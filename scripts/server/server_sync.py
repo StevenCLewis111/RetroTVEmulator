@@ -929,8 +929,11 @@ class ScheduleBroadcaster:
 class ScheduleClient:
     def __init__(self, host, *, port=47532, slot_id=None, on_schedule=None,
                  on_status=None, timeout=4.0, retry_interval=2.0, on_files=None, on_clock=None, on_clocks=None, watching_provider=None, on_server_time=None, next_files_provider=None,
-                 captions_have_provider=None, on_captions=None, live_captions_provider=None, on_rows=None, held_files=None, on_index_copy=None):
+                 captions_have_provider=None, on_captions=None, live_captions_provider=None, on_rows=None, held_files=None, on_index_copy=None,
+                 connect_hosts=None):
         self.host, self.port = host, int(port)
+        # WARNING: owner 2026-11-28 (plan step B4, send_logs89): connect_hosts(host) -> [names or addresses to try, in order]; after a power cut the server's name may not resolve while its address answers, and the schedule link goes there like the shares do.
+        self.connect_hosts = connect_hosts
         # WARNING: on_rows({"slot_id", "digest", "channels": {channel: [row]}}): the profile's schedule as the server's HUB holds it (owner 2026-11-24).
         self.on_rows = on_rows
         # WARNING: captions_have_provider() -> {content key: seconds covered} of the saved captions this User holds, told to the server once per connection; on_captions([items]) takes a batch the server sent; live_captions_provider() -> [content keys] this User is captioning live, sent with each watching report.
@@ -965,6 +968,27 @@ class ScheduleClient:
         self.on_schedule, self.on_status = on_schedule, on_status
         self.timeout, self.retry_interval = float(timeout), float(retry_interval)
         self._stop = threading.Event(); self._thread = None; self.sock = None
+
+    def _connect(self):
+        """The schedule link's socket: each name or address of connect_hosts in turn (only the server's name without it); the last failure is raised when none answers."""
+        hosts = [self.host]
+        if self.connect_hosts is not None:
+            try:
+                hosts = [h for h in self.connect_hosts(self.host) if h] or hosts
+            except Exception as exc:
+                _server_breadcrumb(log, logging.WARNING, f"schedule-connect-hosts:{self.host}",
+                                   "[SERVER DIAG] connect_hosts failed host=%s: %s", self.host, exc)
+        failure = None
+        for name in hosts:
+            try:
+                sock = socket.create_connection((name, self.port), self.timeout)
+            except OSError as exc:
+                failure = exc
+                continue
+            if name != self.host:
+                log.info("[SERVER DIAG] schedule link to %s made at %s", self.host, name)
+            return sock
+        raise failure if failure is not None else OSError("no address for %s" % self.host)
 
     def _status(self, value):
         if self.on_status:
@@ -1254,7 +1278,7 @@ class ScheduleClient:
         while not self._stop.is_set():
             try:
                 self._status("connecting")
-                self.sock = socket.create_connection((self.host, self.port), self.timeout)
+                self.sock = self._connect()
                 self.sock.settimeout(CLIENT_READ_TIMEOUT_S)
                 if not self._handshake(self.sock):
                     self._stop.wait(max(self.retry_interval, 5.0))

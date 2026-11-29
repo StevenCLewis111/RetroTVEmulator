@@ -408,7 +408,7 @@ class TestThroughRealLufsWindowFunction(DriveLatencyBase):
         with mock.patch.object(time, "time", clock), \
                 mock.patch.object(media, "_resolve_ffmpeg_path", lambda: "ffmpeg"), \
                 mock.patch.object(media, "_yield_to_live_playback", lambda *a, **k: None), \
-                mock.patch.object(subprocess, "run", fake_run):
+                mock.patch.object(media._perf_governor, "run_heavy_work", fake_run):
             return media._lufs_window_ffmpeg(PATH, -20.5, start_sec=0.0, length_sec=length_sec)
 
     def test_healthy_900s_window_taking_12s_is_not_degraded(self):
@@ -499,7 +499,7 @@ class TestAsrProbeParity(unittest.TestCase):
         self.assertIsNone(self._probe("nope.mkv", None, exists=False))
 
     def test_scanned_file_is_not_probed_again(self):
-        with patch("subprocess.run") as mock_run:
+        with patch("performance_governor.run_heavy_work") as mock_run:
             result = self._probe("seen.mkv", {"ok": True, "duration": 1500.0, "has_audio": False})
         self.assertEqual(result, {"duration": 1500.0, "has_audio": False})
         mock_run.assert_not_called()
@@ -507,7 +507,7 @@ class TestAsrProbeParity(unittest.TestCase):
 
 class TestSubtitleProbeParity(unittest.TestCase):
     def test_full_file_two_subtitle_streams(self):
-        with patch("subprocess.run", return_value=_mock_result(FAKE_STDERR_FULL)), \
+        with patch("performance_governor.run_heavy_work", return_value=_mock_result(FAKE_STDERR_FULL)), \
              patch.object(media, "_cached_path_exists", return_value=True):
             streams = media._probe_embedded_subtitle_streams("fake.mkv")
         self.assertEqual(len(streams), 2)
@@ -520,20 +520,20 @@ class TestSubtitleProbeParity(unittest.TestCase):
         self.assertFalse(streams[1]["is_text"])
 
     def test_audio_only_file_no_subtitles(self):
-        with patch("subprocess.run", return_value=_mock_result(FAKE_STDERR_AUDIO_ONLY)), \
+        with patch("performance_governor.run_heavy_work", return_value=_mock_result(FAKE_STDERR_AUDIO_ONLY)), \
              patch.object(media, "_cached_path_exists", return_value=True):
             streams = media._probe_embedded_subtitle_streams("fake.mp3")
         self.assertEqual(streams, [])
 
     def test_broken_file_returns_empty_list(self):
-        with patch("subprocess.run", return_value=_mock_result(FAKE_STDERR_BROKEN)), \
+        with patch("performance_governor.run_heavy_work", return_value=_mock_result(FAKE_STDERR_BROKEN)), \
              patch.object(media, "_cached_path_exists", return_value=True):
             streams = media._probe_embedded_subtitle_streams("fake.bad")
         self.assertEqual(streams, [])
 
     def test_missing_path_returns_empty_without_subprocess(self):
         with patch.object(media, "_cached_path_exists", return_value=False), \
-             patch("subprocess.run") as mock_run:
+             patch("performance_governor.run_heavy_work") as mock_run:
             streams = media._probe_embedded_subtitle_streams("nope.mkv")
         self.assertEqual(streams, [])
         mock_run.assert_not_called()
@@ -580,7 +580,7 @@ class TestDimsAndDurationUntouched(unittest.TestCase):
     """The duration and dims fallback probes work standalone with no media_library involvement."""
 
     def test_dims_still_independent_of_media_library(self):
-        with patch("subprocess.run", return_value=_mock_result(FAKE_STDERR_FULL)), \
+        with patch("performance_governor.run_heavy_work", return_value=_mock_result(FAKE_STDERR_FULL)), \
              patch.object(media, "_cached_path_exists", return_value=True), \
              patch.dict(sys.modules, {"media_library": None}):
             dims = media.get_media_video_dimensions("fake.mkv")
@@ -589,7 +589,7 @@ class TestDimsAndDurationUntouched(unittest.TestCase):
         self.assertEqual(h, 800)
 
     def test_duration_still_independent_of_media_library(self):
-        with patch("subprocess.run", return_value=_mock_result(FAKE_STDERR_FULL)), \
+        with patch("performance_governor.run_heavy_work", return_value=_mock_result(FAKE_STDERR_FULL)), \
              patch.object(media, "_cached_path_exists", return_value=True), \
              patch.dict(sys.modules, {"media_library": None}):
             dur = media._probe_duration_seconds_fast("fake.mkv")
@@ -634,7 +634,7 @@ class TestCombinedHeaderProbe(unittest.TestCase):
     def _run(self, stderr_text):
         fake_result = mock.Mock(stderr=stderr_text, stdout="", returncode=0)
         with mock.patch.object(media, "_cached_path_exists", return_value=True), \
-             mock.patch.object(ml.subprocess, "run", return_value=fake_result) as run_mock:
+             mock.patch.object(ml._governor, "run_heavy_work", return_value=fake_result) as run_mock:
             result = ml.combined_header_probe("movie.mp4", ffmpeg_path="ffmpeg")
         return result, run_mock
 
@@ -672,7 +672,7 @@ class TestCombinedHeaderProbe(unittest.TestCase):
     def test_timeout_is_not_ok(self):
         import subprocess as real_subprocess
         with mock.patch.object(media, "_cached_path_exists", return_value=True), \
-             mock.patch.object(ml.subprocess, "run",
+             mock.patch.object(ml._governor, "run_heavy_work",
                                 side_effect=real_subprocess.TimeoutExpired(cmd="ffmpeg", timeout=15)):
             result = ml.combined_header_probe("movie.mp4", ffmpeg_path="ffmpeg")
         self.assertFalse(result.ok)
@@ -829,7 +829,7 @@ class TestDoneWhenDeleteAndReAdd(unittest.TestCase):
         _write_file(original_path, content)
 
         fake_result = mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, stdout="", returncode=0)
-        with mock.patch.object(ml.subprocess, "run", return_value=fake_result) as run_mock, \
+        with mock.patch.object(ml._governor, "run_heavy_work", return_value=fake_result) as run_mock, \
              mock.patch.object(media, "_duration_looks_implausible", return_value=False):
             self.probe_library.get_or_probe_sync(original_path)
         self.assertEqual(run_mock.call_count, 1)
@@ -838,7 +838,7 @@ class TestDoneWhenDeleteAndReAdd(unittest.TestCase):
         readded_path = os.path.join(self.tmp, "movie_readded.mp4")
         _write_file(readded_path, content)
 
-        with mock.patch.object(ml.subprocess, "run") as run_mock_2:
+        with mock.patch.object(ml._governor, "run_heavy_work") as run_mock_2:
             entry = self.probe_library.get_or_probe_sync(readded_path)
         run_mock_2.assert_not_called()
         self.assertIsNotNone(entry)
@@ -862,7 +862,7 @@ class TestNewFileSpawnsOneHeaderProcess(unittest.TestCase):
 
     def test_exactly_one_subprocess_call(self):
         fake_result = mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, stdout="", returncode=0)
-        with mock.patch.object(ml.subprocess, "run", return_value=fake_result) as run_mock, \
+        with mock.patch.object(ml._governor, "run_heavy_work", return_value=fake_result) as run_mock, \
              mock.patch.object(media, "_duration_looks_implausible", return_value=False):
             entry = self.probe_library.get_or_probe_sync(self.file_path)
         self.assertEqual(run_mock.call_count, 1)
@@ -890,7 +890,7 @@ class TestThreeQuickRestartsLoseNothing(unittest.TestCase):
             library = ml.MediaLibrary(self.db_path)
             probe_library = ml.ProbeLibrary(library, ffmpeg_path="ffmpeg")
             if i == 0:
-                with mock.patch.object(ml.subprocess, "run", return_value=fake_result), \
+                with mock.patch.object(ml._governor, "run_heavy_work", return_value=fake_result), \
                      mock.patch.object(media, "_duration_looks_implausible", return_value=False):
                     probe_library.get_or_probe_sync(self.file_path)
             else:
@@ -903,7 +903,7 @@ class TestThreeQuickRestartsLoseNothing(unittest.TestCase):
         library1 = ml.MediaLibrary(self.db_path)
         probe_library1 = ml.ProbeLibrary(library1, ffmpeg_path="ffmpeg")
         fake_result = mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, stdout="", returncode=0)
-        with mock.patch.object(ml.subprocess, "run", return_value=fake_result), \
+        with mock.patch.object(ml._governor, "run_heavy_work", return_value=fake_result), \
              mock.patch.object(media, "_duration_looks_implausible", return_value=False):
             probe_library1.get_or_probe_sync(self.file_path)
 
@@ -931,7 +931,7 @@ class TestResetAllSettingsLeavesLibraryIntact(unittest.TestCase):
         library = ml.MediaLibrary(self.db_path)
         probe_library = ml.ProbeLibrary(library, ffmpeg_path="ffmpeg")
         fake_result = mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, stdout="", returncode=0)
-        with mock.patch.object(ml.subprocess, "run", return_value=fake_result), \
+        with mock.patch.object(ml._governor, "run_heavy_work", return_value=fake_result), \
              mock.patch.object(media, "_duration_looks_implausible", return_value=False):
             probe_library.get_or_probe_sync(self.file_path)
 
@@ -1021,7 +1021,7 @@ class _FakeSamples:
 
 def _detect(stderrs, duration=3000.0):
     fake = _FakeSamples(stderrs)
-    with mock.patch.object(ml.subprocess, "run", fake):
+    with mock.patch.object(ml._governor, "run_heavy_work", fake):
         box = ml.detect_picture_box("movie.mp4", duration=duration, ffmpeg_path="ffmpeg")
     return box, fake
 
@@ -1195,7 +1195,7 @@ class TestPictureBoxInLibrary(unittest.TestCase):
         return mock.patch.object(ml, "detect_picture_box", return_value=box)
 
     def test_result_lands_on_the_same_row_as_the_header_probe(self):
-        with mock.patch.object(ml.subprocess, "run",
+        with mock.patch.object(ml._governor, "run_heavy_work",
                                return_value=mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, returncode=0)), \
              self._detect_with(self.box):
             self.probe_library.detect_picture_box_if_needed(self.file_path)
@@ -1205,14 +1205,14 @@ class TestPictureBoxInLibrary(unittest.TestCase):
         self.assertAlmostEqual(entry["duration"], 1 * 3600 + 19 * 60 + 35.40, places=2)
 
     def test_header_probe_runs_first_and_its_duration_feeds_the_sampler(self):
-        with mock.patch.object(ml.subprocess, "run",
+        with mock.patch.object(ml._governor, "run_heavy_work",
                                return_value=mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, returncode=0)), \
              self._detect_with(self.box) as det:
             self.probe_library.detect_picture_box_if_needed(self.file_path)
         self.assertAlmostEqual(det.call_args.kwargs["duration"], 1 * 3600 + 19 * 60 + 35.40, places=2)
 
     def test_second_call_is_a_library_hit_with_no_rescan(self):
-        with mock.patch.object(ml.subprocess, "run",
+        with mock.patch.object(ml._governor, "run_heavy_work",
                                return_value=mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, returncode=0)), \
              self._detect_with(self.box) as det:
             self.probe_library.detect_picture_box_if_needed(self.file_path)
@@ -1221,7 +1221,7 @@ class TestPictureBoxInLibrary(unittest.TestCase):
         self.assertEqual(again["rect"], [0, 99, 720, 378])
 
     def test_deleted_and_readded_file_is_not_rescanned(self):
-        with mock.patch.object(ml.subprocess, "run",
+        with mock.patch.object(ml._governor, "run_heavy_work",
                                return_value=mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, returncode=0)), \
              self._detect_with(self.box) as det:
             self.probe_library.detect_picture_box_if_needed(self.file_path)
@@ -1235,7 +1235,7 @@ class TestPictureBoxInLibrary(unittest.TestCase):
         self.assertEqual(hit["reason"], "letterbox")
 
     def test_no_answer_is_not_stored_so_it_retries(self):
-        with mock.patch.object(ml.subprocess, "run",
+        with mock.patch.object(ml._governor, "run_heavy_work",
                                return_value=mock.Mock(stderr=SAMPLE_FFMPEG_STDERR, returncode=0)):
             with self._detect_with(None):
                 self.assertIsNone(self.probe_library.detect_picture_box_if_needed(self.file_path))
@@ -8095,6 +8095,7 @@ def suite_duration_scan_ahead():
         "_scan_duration_failed": lambda p: failed.append(p) or False,
         "_background_scan_pace_seconds": lambda base: base,
         "_scan_class_pace_seconds": lambda cls, base: 0.0 if cls == 0 else base,
+        "_note_scan_seconds": lambda *a: None, "_deadline_pace_seconds": lambda kind, cls, gap, upcoming: gap,
         "_scan_thread_slot": lambda kind, cls, tier=0: contextlib.nullcontext(True), "_scan_report_head": lambda *a, **k: None, "_scan_idle_wait": lambda seconds, *a: stop.wait(seconds),
         "server_remote_files": types.SimpleNamespace(server_owns=lambda p: False),
         "SCAN_CLASS_NOW": 0,
@@ -8178,6 +8179,7 @@ def suite_picture_box_lane():
         "_picture_box_done": done, "_scan_pb_has_box": has_box,
         "_background_scan_pace_seconds": lambda base: base,
         "_scan_class_pace_seconds": lambda cls, base: 0.0 if cls == 0 else base,
+        "_note_scan_seconds": lambda *a: None, "_deadline_pace_seconds": lambda kind, cls, gap, upcoming: gap,
         "_scan_thread_slot": lambda kind, cls, tier=0: contextlib.nullcontext(True), "_scan_report_head": lambda *a, **k: None, "_scan_idle_wait": lambda seconds, *a: stop.wait(seconds),
         "SCAN_CLASS_NOW": 0,
         "PICTURE_BOX_BETWEEN_FILES_SECONDS": 1.0,
@@ -8342,6 +8344,7 @@ def suite_scan_lanes_finish():
             "_scan_drive_on_hold": lambda p: False, "_governor_priority_scope": contextlib.nullcontext,
             "_governor_nullscope": contextlib.nullcontext, "_background_scan_pace_seconds": lambda b: b,
             "_scan_class_pace_seconds": lambda cls, b: 0.0 if cls == 0 else b,
+            "_note_scan_seconds": lambda *a: None, "_deadline_pace_seconds": lambda kind, cls, gap, upcoming: gap,
             "_scan_thread_slot": lambda kind, cls, tier=0: contextlib.nullcontext(True), "_scan_report_head": lambda *a, **k: None, "_scan_idle_wait": lambda seconds, *a: stop.wait(seconds),
             "_scan_store_duration": store_fn, "_scan_duration_failed": lambda p: False,
             "_pipeline_stage_picture_box": stage_fn, "_picture_box_done": set(), "_scan_pb_has_box": set(),
@@ -11110,7 +11113,7 @@ class TestTheCaptionModelNeverTakesTheProcessorFromATune(unittest.TestCase):
     def test_the_caption_process_runs_below_normal_and_the_tune_times_the_file_check(self):
         import inspect
         src = inspect.getsource(media._start_caption_model_process)
-        self.assertIn('getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)', src)
+        self.assertIn("process = _heavy_popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, playing=True)", src, "below normal, off the playback cores (plan step B3)")
         self.assertLess(MAIN_SRC.index('_tune_stage("volume applied")'), MAIN_SRC.index('_tune_stage("file checked")'))
         self.assertLess(MAIN_SRC.index('_tune_stage("file checked")'), MAIN_SRC.index('_tune_stage("relay ready")'))
 
@@ -18402,10 +18405,10 @@ class TestFolderListingCacheAndPushOut(unittest.TestCase):
         import time as _t
         old = gov.LISTING_DRIVE_RETEST_SECONDS
         gov.LISTING_DRIVE_RETEST_SECONDS = 0.05
-        real = media.os.path.isdir
+        real = media._bounded_os_path_exists
         answers = {"ok": False}
         try:
-            media.os.path.isdir = lambda p: answers["ok"] if p == "/" else real(p)
+            media._bounded_os_path_exists = lambda p, *a, **k: (media.PATH_PRESENT if answers["ok"] else media.PATH_UNKNOWN) if p == "/" else real(p, *a, **k)
             media.hold_drive("/some/where")
             self.assertTrue(media.is_drive_held("/some/where"))
             self.assertEqual(media.held_drive_roots(), ["/"])
@@ -18418,7 +18421,7 @@ class TestFolderListingCacheAndPushOut(unittest.TestCase):
                 _t.sleep(0.02)
             self.assertEqual(media.held_drive_roots(), [], "shown again once the drive answers")
         finally:
-            media.os.path.isdir = real
+            media._bounded_os_path_exists = real
             gov.LISTING_DRIVE_RETEST_SECONDS = old
             media.release_drive_hold("/")
 
@@ -18703,8 +18706,10 @@ class TestCaptionModelRunsInItsOwnProcess(unittest.TestCase):
             handle.write(self.FAKE_LIBRARY)
         with open(os.path.join(self.tmp, "faster_whisper", "vad.py"), "w", encoding="utf-8") as handle:
             handle.write(self.FAKE_VAD)
+        import performance_governor as _real_gov
         gov = types.SimpleNamespace(caption_mark_crashed=lambda: self.crashed.append(1), caption_watch_stop=lambda: None,
-                                    _caption_marker={"path": os.path.join(self.tmp, "caption_load.marker")})
+                                    _caption_marker={"path": os.path.join(self.tmp, "caption_load.marker")},
+                                    start_heavy_work=_real_gov.start_heavy_work)
         self.crashed, self.refused = [], []
         patches = [mock.patch.object(media, "_perf_governor", gov),
                    mock.patch.object(media, "resolve_whisper_model_dir", lambda: self.tmp),
@@ -18855,19 +18860,12 @@ class TestCaptionModelRunsInItsOwnProcess(unittest.TestCase):
         _body = _media[_media.index("def _get_whisper_model"):_media.index("def _live_asr_running")]
         self.assertNotIn("WhisperModel(", _body)
         self.assertIn("_start_caption_model_process(", _body)
-        self.assertIn("def _advance_status_banner_streaks():\n    _note_live_captions_blocked_at_boot()\n    _apply_caption_memory_refusal()", _src)
+        self.assertIn("def _advance_status_banner_streaks():\n    _apply_caption_memory_refusal()", _src)
 
-    def test_a_pc_known_unable_with_captions_on_stops_live_captions_once_at_boot(self):
-        _gov = types.SimpleNamespace(live_captions_blocked=lambda: True)
-        _db = types.SimpleNamespace(config={"tv_captions_enabled": True, "dvd_captions_enabled": False})
-        ns = {"_caption_lock_boot_checked": False, "_caption_memory_refusal_pending": False, "db": _db, "performance_governor": _gov}
-        exec(main_function_code("_captions_switched_on"), ns)
-        exec(main_function_code("_note_live_captions_blocked_at_boot"), ns)
-        ns["_note_live_captions_blocked_at_boot"]()
-        self.assertTrue(ns["_caption_memory_refusal_pending"])
-        ns["_caption_memory_refusal_pending"] = False
-        ns["_note_live_captions_blocked_at_boot"]()
-        self.assertFalse(ns["_caption_memory_refusal_pending"])
+    def test_a_pc_known_unable_never_starts_live_captions_so_nothing_needs_stopping_at_boot(self):
+        """Owner 2026-11-28: live_captions_allowed keeps live captions from starting, so there is no boot check."""
+        self.assertNotIn("_note_live_captions_blocked_at_boot", MAIN_SRC)
+        self.assertNotIn("_caption_lock_boot_checked", MAIN_SRC)
 
 
 class TestCrashRestartAndModelFilesNote(unittest.TestCase):
@@ -18974,7 +18972,7 @@ class TestCaptionFilesAreCheckedWhenMade(unittest.TestCase):
                     with open(command[-1], "w", encoding="utf-8") as handle:
                         handle.write(text)
                 return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-            with mock.patch("subprocess.run", fake_run), mock.patch.object(media, "_resolve_ffmpeg_path", return_value="ffmpeg"):
+            with mock.patch("performance_governor.run_heavy_work", fake_run), mock.patch.object(media, "_resolve_ffmpeg_path", return_value="ffmpeg"):
                 ok = media._extract_embedded_subtitle_to_file("v.mkv", 2, out_path)
             final = open(out_path, encoding="utf-8").read() if os.path.isfile(out_path) else None
             return ok, calls, final, os.path.exists(os.path.join(tmp, "x.part.srt"))
@@ -20180,7 +20178,7 @@ def suite_picture_box_gpu_decode():
                              stdout=b"\x10" * (ml._PB_FLAT_W * ml._PB_FLAT_H), returncode=0)
 
         with mock.patch.object(gov, "scan_gpu_decode_allowed", lambda profile=None: True), \
-                mock.patch.object(ml.subprocess, "run", fake_run):
+                mock.patch.object(ml._governor, "run_heavy_work", fake_run):
             sample = ml._pb_run_sample("movie.mp4", "ffmpeg", 10.0, 5.0)
         check(len(calls) == 2 and "-hwaccel" in calls[0] and "-hwaccel" not in calls[1],
               "a failed GPU decode is redone on the CPU at once")
@@ -22219,7 +22217,7 @@ class TestPictureEndsEarly(unittest.TestCase):
     def _probe(self, stderr_text):
         fake_result = mock.Mock(stderr=stderr_text, stdout="", returncode=0)
         with mock.patch.object(media, "_cached_path_exists", return_value=True), \
-             mock.patch.object(ml.subprocess, "run", return_value=fake_result):
+             mock.patch.object(ml._governor, "run_heavy_work", return_value=fake_result):
             return ml.combined_header_probe("movie.mkv", ffmpeg_path="ffmpeg")
 
     def test_picture_length_read_from_the_video_stream_only(self):
@@ -25285,7 +25283,7 @@ class TestVersion235LiveCaptionsStartWithoutWaiting(unittest.TestCase):
         import media
         calls = []
         with mock.patch.object(media, "_fast_disk_io_slot", side_effect=lambda label="": calls.append(label) or contextlib.nullcontext()), \
-                mock.patch.object(media.subprocess, "run", return_value=types.SimpleNamespace(returncode=0)), \
+                mock.patch.object(media._perf_governor, "run_heavy_work", return_value=types.SimpleNamespace(returncode=0)), \
                 mock.patch.object(media, "_resolve_ffmpeg_path", return_value="ffmpeg"):
             media._asr_extract_chunk("x.mkv", 10.0, 5.0, os.devnull + "_none.wav", audio_filter="x", live=True)
             self.assertEqual(calls, [])
@@ -25591,7 +25589,8 @@ class TestVersion237BackgroundScansAreWired(unittest.TestCase):
     """Owner 2026-11-28: every Background Scans switch stops its scan (still greyed in the menu); a weak PC starts with them off."""
 
     def _ns(self, config, mode="standard"):
-        ns = {"db": types.SimpleNamespace(config=config), "performance_governor": types.SimpleNamespace(get_mode=lambda: mode)}
+        ns = {"db": types.SimpleNamespace(config=config), "performance_governor": types.SimpleNamespace(get_mode=lambda: mode),
+              "_background_scan_unsafe": lambda kind: ""}
         for name in ("_lite_holds_background_scans", "_background_scan_held"):
             exec(get_function_source(name), ns)
         return ns
@@ -25634,23 +25633,792 @@ class TestVersion237StreamTruth(unittest.TestCase):
         sr._truth.pop(sr._key(path), None)
         self.assertIsNone(sr.stream_truth(path))
         sr._truth_add(path, requests=1)
-        sr._truth_add(path, share_waits=1, waited_s=0.25, longest_wait_s=0.25, bytes_queued=4096)
-        sr._truth_add(path, share_waits=1, waited_s=0.1, longest_wait_s=0.1, bytes_queued=-1024, paced_s=0.25)
+        sr._truth_add(path, share_waits=1, waited_s=0.25, longest_wait_s=0.25)
+        sr._truth_add(path, share_waits=1, waited_s=0.1, longest_wait_s=0.1, paced_s=0.25)
         first = sr.stream_truth(path)
-        self.assertEqual((first["requests"], first["share_waits"], first["bytes_queued"]), (1, 2, 3072))
+        self.assertEqual((first["requests"], first["share_waits"], first["bytes_queued"], first["held_s"]), (1, 2, 0, None), "no buffer held: nothing ahead")
         self.assertAlmostEqual(first["longest_wait_s"], 0.25)
-        again = sr.stream_truth(path)
-        self.assertEqual((again["requests"], again["share_waits"], again["bytes_queued"]), (0, 0, 3072), "what is still queued stays")
+        buf = sr._Buffer(path, 1000, 10 * 1048576, 7, "screen", "test")
+        buf.chunks.append((1000, b"x" * 1048576))
+        buf.end = 1000 + 1048576
+        buf.taken = 1000 + 262144
+        with sr._lock:
+            sr._buffers[sr._key(path)] = [buf]
+            sr._lengths[sr._key(path)] = 10.0
+        try:
+            again = sr.stream_truth(path)
+        finally:
+            with sr._lock:
+                sr._buffers.pop(sr._key(path), None)
+                sr._lengths.pop(sr._key(path), None)
+        self.assertEqual((again["requests"], again["share_waits"], again["bytes_queued"]), (0, 0, 786432), "what the buffer holds past what was taken stays")
+        self.assertAlmostEqual(again["held_s"], 0.75)
 
-    def test_every_queued_block_is_counted_and_every_waiting_read_is_noted(self):
+    def test_every_handed_block_is_counted_and_every_waiting_read_is_noted(self):
         import share_relay as sr
         src = inspect.getsource(sr)
-        self.assertEqual(src.count("_put(out_queue, (True, chunk), cancel, src.path)"), 2)
-        self.assertIn("_put(out_queue, (False, chunk), cancel, src.path)", src)
-        self.assertIn("_put(out_queue, (False, chunk), cancel, path)", src)
-        self.assertIn("_truth_add(src.path, share_waits=1, waited_s=_first_wait, longest_wait_s=_first_wait)", src)
-        self.assertIn("_truth_add(src.path, paced_s=_pace)", src)
+        self.assertIn("_put(out_queue, (True, piece, buf, offset), cancel)", src, "a buffer's bytes count as taken only once sent")
+        self.assertIn("_mark_taken(item[2], item[3])", inspect.getsource(sr._serve))
+        self.assertIn("_truth_add(src.path, share_waits=1, waited_s=waited, longest_wait_s=waited)", src)
+        self.assertIn("_truth_add(buf.path, paced_s=pace)", src)
+        self.assertNotIn("bytes_queued=", src, "what is held ahead is read from the buffer, never counted up and down")
         self.assertIn("_log_stream_truth(f, pos_ms / 1000.0", get_function_source("_note_playback_pulse"))
+        self.assertIn("share_relay.buffer_report()", get_function_source("_log_stream_truth"))
+
+
+class TestVersion237RollingBuffer(unittest.TestCase):
+    """Owner 2026-11-28, plan step B1 (README 518t): one buffer per streamed file kept across the player's requests, filled to two minutes and refilled once under one minute, the show on screen first, the next item from a minute before it starts."""
+
+    PATH = r"\\srv\Videos\Show S01E01.avi"
+
+    def setUp(self):
+        import share_relay as sr
+        self.sr = sr
+        self.data = bytes(range(256)) * (4096 * 40)
+        self.reads = []
+        test = self
+
+        class _Handle:
+            def __init__(self):
+                self.at = 0
+
+            def seek(self, at):
+                self.at = at
+
+            def read(self, n):
+                piece = test.data[self.at:self.at + n]
+                test.reads.append((self.at, len(piece)))
+                self.at += len(piece)
+                return piece
+
+        class _Src:
+            size = len(self.data)
+            path = self.PATH
+
+            def acquire(self):
+                return _Handle()
+
+            def release(self, handle, ok=True):
+                pass
+        self.src = _Src()
+        self.held = (sr._source_for, sr._snapshot_covering, sr._budget[0], dict(sr._lengths))
+        sr._source_for = lambda p: self.src
+        sr._snapshot_covering = lambda *a: None
+        sr._budget[0] = 1 << 30
+        with sr._lock:
+            sr._lengths[sr._key(self.PATH)] = len(self.data) / (1048576 / 8.0)
+
+    def tearDown(self):
+        sr = self.sr
+        for buf in sr._all_buffers():
+            sr._drop(buf, "test over")
+        sr._source_for, sr._snapshot_covering, sr._budget[0] = self.held[:3]
+        with sr._lock:
+            sr._lengths.clear()
+            sr._lengths.update(self.held[3])
+
+    def _wait(self, test, seconds=5.0):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if test():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def test_it_fills_to_the_ceiling_waits_and_refills_only_under_the_floor(self):
+        sr = self.sr
+        rate = 1048576 / 8.0
+        buf = sr._start_buffer(self.PATH, 0, len(self.data), 0, "screen", "test")
+        self.assertTrue(self._wait(lambda: not buf.refilling), "it stops once full")
+        self.assertAlmostEqual(sr._held_bytes(buf) / rate, sr.BUFFER_CEILING_SECONDS, delta=sr.HANDOFF_BYTES / rate + 1)
+        reads = len(self.reads)
+        sr._mark_taken(buf, int(40 * rate))
+        time.sleep(0.3)
+        self.assertEqual(len(self.reads), reads, "80 s still held is over the floor: no read")
+        sr._mark_taken(buf, int(70 * rate))
+        self.assertTrue(self._wait(lambda: len(self.reads) > reads), "under the floor it reads again")
+        self.assertTrue(self._wait(lambda: not buf.refilling))
+        self.assertAlmostEqual(sr._held_bytes(buf) / rate, sr.BUFFER_CEILING_SECONDS, delta=sr.HANDOFF_BYTES / rate + 1)
+        self.assertLessEqual(buf.start, int(70 * rate) - sr.BUFFER_KEEP_BEHIND_BYTES + max(len(d) for _o, d in buf.chunks), "bytes far behind the player leave memory")
+
+    def test_a_second_request_is_answered_by_the_same_buffer_and_the_share_is_read_once(self):
+        import queue as _queue
+        sr = self.sr
+        for start, end in ((0, 999999), (1000000, 2999999)):
+            out = _queue.Queue()
+            sr._produce(self.src, None, (len(self.data), 0, 0, 0), start, end, out, threading.Event())
+            got = bytearray()
+            while True:
+                item = out.get(timeout=5)
+                if item is None:
+                    break
+                got += item[1]
+                sr._mark_taken(item[2], item[3])
+            self.assertEqual(bytes(got), self.data[start:end + 1])
+        self.assertEqual(len(sr._buffers[sr._key(self.PATH)]), 1, "one buffer outlives the player's requests")
+        offsets = [at for at, _n in self.reads]
+        self.assertEqual(len(offsets), len(set(offsets)), "no byte of the share is read twice")
+
+    def test_the_first_blocks_are_small_so_a_channel_change_never_waits_for_a_big_one(self):
+        sr = self.sr
+        buf = sr._start_buffer(self.PATH, 0, len(self.data), 0, "screen", "test")
+        self.assertTrue(self._wait(lambda: not buf.refilling))
+        rate = 1048576 / 8.0
+        quick = [n for at, n in self.reads if at < sr.BUFFER_QUICK_START_SECONDS * rate]
+        self.assertTrue(quick and max(quick) <= sr.QUICK_BLOCK_BYTES, self.reads[:4])
+        self.assertIn(sr.BLOCK_BYTES, [n for _at, n in self.reads], "then the big blocks that use the share's speed")
+        import performance_governor as pg
+        self.assertEqual((pg.SHARE_RELAY_BLOCK_BYTES, pg.SHARE_RELAY_QUICK_BLOCK_BYTES), (4194304, 1048576))
+
+    def test_the_show_on_screen_takes_its_memory_first_and_a_big_file_holds_what_fits(self):
+        sr = self.sr
+        rate = 1048576 / 8.0
+        sr._budget[0] = int(150 * rate)
+        nxt = sr._Buffer(r"\\srv\Videos\Next.avi", 0, len(self.data), 0, "next", "test")
+        scr = sr._Buffer(self.PATH, 0, len(self.data), 0, "screen", "test")
+        with sr._lock:
+            sr._buffers[sr._key(nxt.path)] = [nxt]
+            sr._buffers[sr._key(scr.path)] = [scr]
+            sr._lengths[sr._key(nxt.path)] = len(self.data) / rate
+        self.assertEqual(sr._allowance(scr), int(120 * rate), "the show on screen gets its whole ceiling")
+        self.assertEqual(sr._allowance(nxt), int(30 * rate), "the next item holds what is left")
+        sr._drop(nxt, "test")
+        sr._drop(scr, "test")
+        warnings = []
+        held_warn = sr.log.warning
+        sr.log.warning = lambda fmt, *a: warnings.append(fmt % a)
+        try:
+            big = sr._start_buffer(r"\\srv\Videos\Big.avi", 0, len(self.data), 0, "screen", "test")
+            with sr._lock:
+                sr._lengths[sr._key(big.path)] = len(self.data) / (rate * 4)
+            self.assertTrue(self._wait(lambda: not big.refilling))
+        finally:
+            sr.log.warning = held_warn
+        self.assertTrue(any("holds what fits" in w for w in warnings), warnings)
+
+    def test_the_buffer_that_runs_out_soonest_reads_first_and_the_show_on_screen_wins_a_tie(self):
+        """Plan step B2: Earliest Progressive Deadline First over the buffers."""
+        sr = self.sr
+        now = time.monotonic()
+        scr = sr._Buffer(self.PATH, 0, len(self.data), 0, "screen", "test")
+        nxt = sr._Buffer(r"\\srv\Videos\Next.avi", 0, len(self.data), 0, "next", "test")
+        nxt.next_until = now + sr.BUFFER_IDLE_DROP_SECONDS + 45.0
+        with sr._lock:
+            sr._buffers[sr._key(scr.path)] = [scr]
+            sr._buffers[sr._key(nxt.path)] = [nxt]
+        self.assertAlmostEqual(sr._cover_seconds(nxt, now), 45.0, places=1, msg="a next item's bytes are needed when it starts")
+        self.assertLess(sr._turn_order(scr, now), sr._turn_order(nxt, now), "the empty show on screen runs out first")
+        rate = sr._bytes_per_second(scr)
+        scr.chunks.append((0, b"x" * int(50 * rate)))
+        scr.end = int(50 * rate)
+        self.assertLess(sr._turn_order(nxt, now), sr._turn_order(scr, now), "a next item starting in 45 s comes before a show holding 50 s")
+        nxt.next_until = now + sr.BUFFER_IDLE_DROP_SECONDS + 50.0
+        self.assertLess(sr._turn_order(scr, now), sr._turn_order(nxt, now), "a tie goes to the show on screen")
+        nxt.player_waiting = 1
+        self.assertEqual(sr._cover_seconds(nxt, now), -1.0, "a player waiting on a buffer goes before everything")
+
+    def test_one_read_at_a_time_and_the_share_rests_while_nothing_is_short(self):
+        sr = self.sr
+        scr = sr._Buffer(self.PATH, 0, len(self.data), 0, "screen", "test")
+        rate = sr._bytes_per_second(scr)
+        scr.chunks.append((0, b"x" * int(90 * rate)))
+        scr.end = int(90 * rate)
+        with sr._lock:
+            sr._buffers[sr._key(scr.path)] = [scr]
+        held = dict(sr._turn_state)
+        try:
+            self.assertTrue(sr._take_turn(scr))
+            got = []
+            other = sr._Buffer(r"\\srv\Videos\Other.avi", 0, len(self.data), 0, "screen", "test")
+            t = threading.Thread(target=lambda: got.append(sr._take_turn(other)))
+            t.start()
+            time.sleep(0.2)
+            self.assertEqual(got, [], "no second read while one is going")
+            sr._give_turn(scr, 0.0)
+            t.join(2)
+            self.assertEqual(got, [True])
+            sr._give_turn(other, 0.7)
+            self.assertAlmostEqual(sr._turn_state["free_at"] - time.monotonic(), 0.3, delta=0.05, msg="a 0.7 s read at 70 % busy rests 0.3 s")
+            began = time.monotonic()
+            self.assertTrue(sr._take_turn(scr))
+            self.assertGreaterEqual(time.monotonic() - began, 0.2, "a buffer holding 90 s waits out the rest")
+            sr._give_turn(scr, 0.7)
+            short = sr._Buffer(r"\\srv\Videos\Short.avi", 0, len(self.data), 0, "screen", "test")
+            began = time.monotonic()
+            self.assertTrue(sr._take_turn(short))
+            self.assertLess(time.monotonic() - began, 0.15, "a buffer under its floor never waits for the rest")
+            sr._give_turn(short, 0.0)
+        finally:
+            sr._turn_state.update(held, holder=None)
+        import performance_governor as pg
+        self.assertEqual(pg.STREAM_BUFFER_SHARE_BUSY_PERCENT, 70.0)
+        self.assertFalse(hasattr(sr, "_screen_short"), "the deadline order replaces the next item's wait")
+
+    def test_a_player_read_makes_a_buffer_the_show_on_screen_and_the_old_one_is_freed_once_unread(self):
+        sr = self.sr
+        old = sr._Buffer(r"\\srv\Videos\Old.avi", 0, len(self.data), 0, "screen", "test")
+        nxt = sr._Buffer(self.PATH, 0, len(self.data), 0, "next", "test")
+        nxt.next_until = time.monotonic() + 100
+        with sr._lock:
+            sr._buffers[sr._key(old.path)] = [old]
+            sr._buffers[sr._key(nxt.path)] = [nxt]
+        self.assertIs(sr._window_holding(sr._key(self.PATH), 0), nxt)
+        sr._make_screen(nxt)
+        self.assertEqual((nxt.role, old.role), ("screen", "previous"))
+        old.used_at -= sr.BUFFER_IDLE_DROP_SECONDS + 1
+        sr._reap_buffers()
+        self.assertTrue(old.dropped and not nxt.dropped)
+        waiting = sr._Buffer(r"\\srv\Videos\Later.avi", 0, len(self.data), 0, "next", "test")
+        waiting.used_at -= 1000
+        waiting.next_until = time.monotonic() + 30
+        with sr._lock:
+            sr._buffers[sr._key(waiting.path)] = [waiting]
+        sr._reap_buffers()
+        self.assertFalse(waiting.dropped, "a next item is kept until its time has passed")
+
+    def test_a_far_request_gets_its_own_stretch_and_a_third_frees_the_oldest(self):
+        sr = self.sr
+        sr._budget[0] = 0
+        size = len(self.data)
+        first = sr._buffer_for_player(self.PATH, 0, size, 0)
+        self.assertIs(sr._buffer_for_player(self.PATH, sr.BUFFER_JOIN_BYTES // 2, size, 0), first, "a step just past its end is the same stretch")
+        second = sr._buffer_for_player(self.PATH, size // 2, size, 0)
+        self.assertIsNot(second, first)
+        second.used_at += 1
+        third = sr._buffer_for_player(self.PATH, size - 1048576, size, 0)
+        self.assertTrue(first.dropped)
+        self.assertEqual(sr._buffers[sr._key(self.PATH)], [second, third])
+
+    def test_a_link_slower_than_the_show_says_so_once(self):
+        sr = self.sr
+        buf = sr._Buffer(self.PATH, 0, len(self.data), 0, "screen", "test")
+        warnings = []
+        held_warn = sr.log.warning
+        sr.log.warning = lambda fmt, *a: warnings.append(fmt % a)
+        sr._slow_link_warned.pop(buf.key, None)
+        try:
+            refill = {"bytes": sr.BUFFER_SLOW_LINK_MIN_BYTES, "read_s": 100.0}
+            sr._check_slow_link(buf, refill, sr.BUFFER_SLOW_LINK_MIN_BYTES / 50.0)
+            sr._check_slow_link(buf, refill, sr.BUFFER_SLOW_LINK_MIN_BYTES / 50.0)
+            sr._check_slow_link(buf, {"bytes": sr.BUFFER_SLOW_LINK_MIN_BYTES, "read_s": 1.0}, 1.0)
+        finally:
+            sr.log.warning = held_warn
+            sr._slow_link_warned.pop(buf.key, None)
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn("the link cannot keep it ahead", warnings[0])
+
+    def test_the_program_buffers_the_next_item_a_minute_ahead_and_keeps_a_show_paused_for_its_break(self):
+        import performance_governor as pg
+        self.assertEqual((pg.STREAM_BUFFER_CEILING_SECONDS, pg.STREAM_BUFFER_FLOOR_SECONDS, pg.STREAM_BUFFER_NEXT_AHEAD_SECONDS), (120.0, 60.0, 60.0))
+        nxt = get_function_source("_snapshot_next_item_on_screen")
+        self.assertIn("if _due <= STREAM_BUFFER_NEXT_AHEAD_S:\n        share_relay.prepare_next(_items[0][1], _items[0][2], _due)", nxt)
+        self.assertIn("_again = min(_again, _due - STREAM_BUFFER_NEXT_AHEAD_S)", nxt, "it wakes when the minute before starts")
+        free = get_function_source("_free_aired_file_cache")
+        self.assertIn("share_relay.prepare_next(_norm, _coming[_norm][2], _coming[_norm][0] - _now)", free)
+        self.assertIn("share_relay.drop_buffers(previous_path)", free)
+        self.assertIn('share_relay.note_length(s["path"], _length)', get_function_source("_note_stream_buffer"))
+        self.assertGreater(pg.stream_buffer_budget_bytes(), 0)
+        self.assertLessEqual(pg.stream_buffer_budget_bytes(), pg.STREAM_BUFFER_RAM_MAX_MB * 1048576)
+
+
+class TestVersion237HeavyWorkOffThePlaybackCores(unittest.TestCase):
+    """Owner 2026-11-28, plan step B3: "keep stuff off my video playback core/thread"; ffmpeg and the caption model run at a low priority and off the first processors."""
+
+    def test_the_first_processors_are_kept_free_on_a_pc_that_can_spare_them(self):
+        import performance_governor as pg
+        self.assertEqual([pg.playback_core_count(n) for n in (1, 2, 3, 4, 6, 8, 16)], [0, 0, 0, 1, 1, 2, 2])
+        self.assertEqual(pg.background_core_mask(0b1111), (0b1110, 1), "4 processors (the i5 User PC): the first one is kept")
+        self.assertEqual(pg.background_core_mask(0xFF), (0xFC, 2))
+        self.assertEqual(pg.background_core_mask(0b11), (0, 0), "a 2-processor PC needs every processor")
+        self.assertEqual(pg.background_core_mask(0b11110000), (0b11100000, 1), "it counts from this program's own processors")
+
+    def test_work_for_the_show_on_screen_runs_below_normal_and_the_rest_idle(self):
+        import performance_governor as pg
+        with mock.patch.object(pg.os, "name", "nt"):
+            self.assertEqual(pg.heavy_work_popen_kwargs(playing=False)["creationflags"], 0x00000040 | 0x08000000)
+            self.assertEqual(pg.heavy_work_popen_kwargs(playing=True)["creationflags"], 0x00004000 | 0x08000000)
+            got = []
+            t = threading.Thread(target=lambda: got.append(pg.heavy_work_popen_kwargs()["creationflags"]))
+            t.start()
+            t.join()
+            self.assertEqual(got, [0x00000040 | 0x08000000], "a background thread's scan is idle")
+            with pg.priority_scope():
+                self.assertEqual(pg.heavy_work_popen_kwargs()["creationflags"] & 0x00004000, 0x00004000, "a tune's own scan is below normal")
+        self.assertEqual((pg.HEAVY_WORK_PLAYING_PRIORITY, pg.HEAVY_WORK_BACKGROUND_PRIORITY), ("below_normal", "idle"))
+        self.assertIn("_gate_tls.priority_gates = getattr(_gate_tls, \"priority_gates\", 0) + 1", inspect.getsource(pg.gate.__wrapped__))
+
+    def test_run_heavy_work_answers_like_subprocess_run(self):
+        import performance_governor as pg
+        import subprocess as sp
+        done = pg.run_heavy_work([sys.executable, "-c", "import sys; sys.stdout.write('hi'); sys.stderr.write('err'); sys.exit(3)"], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (3, "hi", "err"))
+        with self.assertRaises(sp.TimeoutExpired):
+            pg.run_heavy_work([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.3, capture_output=True)
+        with self.assertRaises(sp.CalledProcessError):
+            pg.run_heavy_work([sys.executable, "-c", "raise SystemExit(2)"], check=True)
+
+    def test_every_ffmpeg_and_the_caption_model_start_through_the_one_launcher(self):
+        import media_library
+        import audio_analysis
+        for mod in (media, audio_analysis):
+            src = inspect.getsource(mod)
+            self.assertNotIn("BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW\n", src.replace("    kwargs[\"creationflags\"] = kwargs.get(\"creationflags\", 0) | subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW\n", ""), mod.__name__)
+        src = inspect.getsource(media)
+        self.assertEqual(src.count("subprocess.run("), 2, "only the fallback of _heavy_run and the docstring of _run_ffmpeg_interruptible")
+        self.assertEqual(src.count("subprocess.Popen("), 1, "only the fallback of _heavy_popen")
+        self.assertNotIn("_dialogue_popen_kwargs", src)
+        lib = inspect.getsource(media_library)
+        self.assertNotIn("BELOW_NORMAL_PRIORITY_CLASS", lib)
+        self.assertEqual(lib.count("_media._heavy_run("), 4, "the header probe, both picture-box decodes and the burned-in frame")
+        self.assertIn("_governor.run_heavy_work(command", inspect.getsource(audio_analysis.decode_samples))
+        self.assertIn("stderr=subprocess.PIPE, playing=True)", inspect.getsource(media._LiveAudioStream.start), "live captions of the show on screen")
+        self.assertIn("playing=live", inspect.getsource(media._asr_extract_chunk))
+
+
+class TestVersion237ServerUnreachable(unittest.TestCase):
+    """Owner 2026-11-28, plan step B4 (send_logs87 to 89): one address for everything once the server's name stops resolving, no stop sent into a dead share, capped checks, a banner that says what is happening, no re-tune storm or skip, and the boot bar waiting for playback."""
+
+    def setUp(self):
+        import server_remote_files as srf
+        self.srf = srf
+        self.held = (dict(srf._share_aliases), dict(srf._known_addresses), list(srf._address_providers))
+        srf._share_aliases.clear()
+        srf._known_addresses.clear()
+        del srf._address_providers[:]
+
+    def tearDown(self):
+        srf = self.srf
+        srf._share_aliases.clear(); srf._share_aliases.update(self.held[0])
+        srf._known_addresses.clear(); srf._known_addresses.update(self.held[1])
+        srf._address_providers[:] = self.held[2]
+
+    def test_every_open_follows_the_switch_to_the_servers_address(self):
+        srf = self.srf
+        name_path = r"\\SERVER1\Videos\Show\a.mkv"
+        self.assertEqual(srf.current_location(name_path), name_path, "no switch: the name")
+        srf._share_aliases["server1"] = "192.168.1.20"
+        self.assertEqual(srf.current_location(name_path), r"\\192.168.1.20\Videos\Show\a.mkv")
+        self.assertEqual(srf.current_location(r"C:\Videos\a.mkv"), r"C:\Videos\a.mkv")
+        self.assertEqual(srf.current_location(r"\\other\Videos\a.mkv"), r"\\other\Videos\a.mkv")
+        self.assertEqual(media.share_location(name_path), r"\\192.168.1.20\Videos\Show\a.mkv")
+        self.assertIn("text = share_location(path)", inspect.getsource(media.long_form))
+        import share_relay
+        self.assertIn("path = _current_location(str(path or \"\"))", inspect.getsource(share_relay._openable))
+        self.assertIn("root = _drive_root_of(share_location(p))", inspect.getsource(media._PathCheckers.submit))
+        self.assertIn("ok = os.path.exists(long_form(root))", inspect.getsource(media._drive_probe_worker))
+        self.assertIn("media_source = media.share_location(filepath)", MAIN_SRC, "the player's own open of a share file")
+
+    def test_a_name_that_stops_resolving_switches_to_the_last_known_address(self):
+        srf = self.srf
+        self.assertFalse(srf.note_server_address("server1", "127.0.0.1"))
+        self.assertFalse(srf.note_server_address("server1", "not.an.ip"))
+        srf.add_address_provider(lambda host: "192.168.1.20" if host == "server1" else None)
+        ran = []
+
+        def run(cmd):
+            ran.append(cmd[2])
+            return types.SimpleNamespace(returncode=0 if cmd[2].startswith("\\\\192.") else 2, stdout="System error 53: the network path was not found", stderr="")
+        with mock.patch.object(srf, "_resolved_address", return_value=None):
+            self.assertTrue(srf.sign_in_until_it_works("server1", run=run, every=1.0, total=5.0, sleep=lambda s: None))
+        self.assertEqual(srf.share_host("server1"), "192.168.1.20")
+        self.assertEqual(srf.connect_hosts("server1"), ["192.168.1.20", "server1"], "the schedule link tries the address first now")
+        self.assertIn("\\\\192.168.1.20\\IPC$", ran)
+
+    def test_the_announcement_and_the_saved_copy_keep_the_address(self):
+        import server_discovery, server_boot_cache
+        self.assertIn('"address": str(address[0]),', inspect.getsource(server_discovery.ServerListener))
+        self.assertIn('"address": str(picked.get("address", "") or held.get("address", "")),', inspect.getsource(server_boot_cache.save))
+        body = get_function_source("_connect_remote_server")
+        self.assertIn('server_remote_files.note_server_address(_server_host, _picked.get("address") or (cached or {}).get("address"))', body)
+        self.assertIn("connect_hosts=server_remote_files.connect_hosts", body)
+        self.assertIn("server_remote_files.add_address_provider(_announced_server_address)", MAIN_SRC)
+
+    def test_the_schedule_link_tries_each_address_in_turn(self):
+        import server_sync
+        client = server_sync.ScheduleClient("server1", connect_hosts=lambda h: ["192.168.1.20", "server1"])
+        tried = []
+
+        def connect(addr, timeout):
+            tried.append(addr[0])
+            if addr[0] == "192.168.1.20":
+                raise OSError("refused")
+            return "sock"
+        with mock.patch.object(server_sync.socket, "create_connection", connect):
+            self.assertEqual(client._connect(), "sock")
+        self.assertEqual(tried, ["192.168.1.20", "server1"])
+        with mock.patch.object(server_sync.socket, "create_connection", mock.Mock(side_effect=OSError("down"))):
+            with self.assertRaises(OSError):
+                client._connect()
+
+    def test_a_file_on_a_share_that_does_not_answer_is_out_of_reach_never_missing(self):
+        import ntpath
+        held_health = dict(media._drive_health)
+        self.addCleanup(lambda: (media._drive_health.clear(), media._drive_health.update(held_health)))
+        with mock.patch.object(media.sys, "platform", "win32"), mock.patch.object(media.os.path, "splitdrive", ntpath.splitdrive), \
+                mock.patch.object(media.os.path, "exists", return_value=False), mock.patch.object(media.os.path, "isdir", return_value=False), \
+                mock.patch.object(media, "_wake_drive_prober", lambda root: None):
+            got = media._check_folder_paths(r"\\srv\Videos\Show", [r"\\srv\Videos\Show\a.mkv"], 0)
+            self.assertEqual(got, {r"\\srv\Videos\Show\a.mkv": media.PATH_UNKNOWN}, "R17 would take a missing file off its channel for good")
+            self.assertTrue(media.share_unreachable(r"\\srv\Videos\Show\a.mkv"))
+        with mock.patch.object(media.sys, "platform", "win32"), mock.patch.object(media.os.path, "splitdrive", ntpath.splitdrive), \
+                mock.patch.object(media.os.path, "exists", return_value=False), mock.patch.object(media.os.path, "isdir", return_value=True):
+            self.assertEqual(media._check_folder_paths(r"\\srv\Videos\Show", [r"\\srv\Videos\Show\gone.mkv"], 0),
+                             {r"\\srv\Videos\Show\gone.mkv": media.PATH_MISSING}, "a share that answers can still say a file is missing")
+
+    def test_checks_do_not_pile_up_behind_a_stuck_drive(self):
+        checkers = media._PathCheckers()
+        stuck = r"\\srv\Videos\a.mkv"
+        root = media._drive_root_of(media.share_location(stuck)) or ""
+        checkers._drives[root] = {"wake": threading.Event(), "folders": {}, "busy_since": time.monotonic() - 60}
+        self.assertEqual(checkers.submit([stuck]), {stuck: None}, "nothing is put in line behind a checker stuck past the probe time")
+        self.assertEqual(checkers.waiting(), 0)
+        checkers._drives[root]["busy_since"] = time.monotonic()
+        self.assertIsNotNone(checkers.submit([stuck])[stuck], "a checker busy for a moment still takes the check")
+        self.assertIn("event is not None and event.wait(timeout_ms / 1000.0)", inspect.getsource(media._bounded_os_path_exists))
+        self.assertIn("ok = _bounded_os_path_exists(root) == PATH_PRESENT", inspect.getsource(media._listing_drive_retest_loop), "never a direct look at the share root")
+
+    def test_a_share_that_does_not_answer_keeps_its_file_on_the_relay(self):
+        import share_relay as sr
+        path = r"\\srv\Videos\gone.mkv"
+        sr._failed.pop(sr._key(path), None)
+        gone = OSError("The network name cannot be found")
+        gone.winerror = 67
+        sr._mark_failed(path, "open: gone", gone)
+        sr._mark_failed(path, "the share gave no data for 30 s", gone=True)
+        self.assertNotIn(sr._key(path), sr._failed, "a file opened straight from a dead share is what left the player stuck on its stop")
+        sr._mark_failed(path, "read: bad bytes", ValueError("x"))
+        self.assertIn(sr._key(path), sr._failed)
+        sr._failed.pop(sr._key(path), None)
+
+    def test_no_stop_no_re_tune_and_no_skip_while_the_server_does_not_answer(self):
+        self.assertIn('if getattr(self, "_opened_straight_from_share", False) and _server_unreachable_for(getattr(self, "current_filepath", None)):', MAIN_SRC)
+        self.assertIn('if getattr(self, "_set_aside_untouched", False):', MAIN_SRC, "nor a release, which stops the file too")
+        self.assertIn('_note_server_unreachable(_watchdog_owner_ch, _owner_playback_state.get("file", ""), "the open is waiting on the share")', MAIN_SRC)
+        self.assertLess(MAIN_SRC.index("the open is waiting on the share"), MAIN_SRC.index('_mark_file_broken(_stalled_ch_info, _stalled_file, reason="opening_timeout")'))
+        self.assertIn("if (vlc_engine is not None and _stalled_ms >= _stall_threshold and not _server_gone", MAIN_SRC)
+        self.assertIn('_report_missing_media((str(ch).zfill(2), "server_unreachable", "stall"), _server_wait_label())', MAIN_SRC)
+
+    def test_the_banner_says_waiting_then_cant_reach(self):
+        ticks = [1000]
+        ns = {"app_state": {"_remote_connect_started_ms": 0}, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: ticks[0])),
+              "SERVER_WAIT_BANNER_S": 120.0}
+        exec(main_function_code("_server_wait_label"), ns)
+        self.assertTrue(ns["_server_wait_label"]().startswith("WAITING FOR THE SERVER"))
+        ticks[0] = 121000
+        self.assertTrue(ns["_server_wait_label"]().startswith("CAN'T REACH THE SERVER"))
+
+    def test_the_boot_bar_waits_at_100_for_the_first_picture_for_20_seconds_at_most(self):
+        import performance_governor as pg
+        self.assertEqual(pg.BOOT_WAIT_FOR_PLAYBACK_SECONDS, 20.0)
+        ticks = [10000]
+        lines = []
+        ns = {"app_state": {"_boot_playback_wait": {"until": 30000, "channel": "06", "began": 10000}, "_had_first_frame_this_tune": False},
+              "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: ticks[0])), "BOOT_WAIT_FOR_PLAYBACK_S": 20.0,
+              "log": types.SimpleNamespace(info=lambda f, *a: lines.append(f % a), warning=lambda f, *a: lines.append(f % a))}
+        exec(main_function_code("_boot_playback_wait_holds"), ns)
+        holds = ns["_boot_playback_wait_holds"]
+        self.assertTrue(holds("06", {"mode": "Video"}))
+        ticks[0] = 30001
+        self.assertFalse(holds("06", {"mode": "Video"}))
+        self.assertIn("no picture in 20s", lines[-1])
+        self.assertFalse(holds("06", {"mode": "Video"}), "it ends once")
+        ns["app_state"]["_boot_playback_wait"] = {"until": 30000, "channel": "06", "began": 10000}
+        ticks[0] = 12000
+        ns["app_state"]["_had_first_frame_this_tune"] = True
+        self.assertFalse(holds("06", {"mode": "Video"}))
+        self.assertIn("the first picture came 2.0s", lines[-1])
+        ns["app_state"].update(_boot_playback_wait={"until": 30000, "channel": "06", "began": 10000}, _had_first_frame_this_tune=False)
+        self.assertFalse(holds("06", {"mode": "Static"}), "a channel with nothing to play is not waited for")
+        self.assertIn('_draw_boot_loading_screen(screen, 100, "WAITING FOR PLAYBACK")', MAIN_SRC)
+        self.assertIn('app_state["_boot_playback_wait"] = {"until": pygame.time.get_ticks() + int(BOOT_WAIT_FOR_PLAYBACK_S * 1000), "channel": _last_ch,', MAIN_SRC)
+
+    def test_the_link_test_never_measures_a_share_that_does_not_answer(self):
+        body = get_function_source("_server_link_test")
+        self.assertIn("if media.share_unreachable(_paths[0]):", body)
+        self.assertIn("os.path.getsize(media.long_form(_p))", body)
+
+
+class TestVersion237OneScheduler(unittest.TestCase):
+    """Owner 2026-11-28, plan step C1: one order and one budget for the scans, the buffers first, nothing reading the share while the show on screen is under its floor, no second copy of the next-item buffer, and one keep-awake per drive."""
+
+    def test_within_a_class_lengths_go_before_picture_boxes_before_loudness_before_music(self):
+        import performance_governor as pg
+        ns = {"performance_governor": pg, "SCAN_CLASS_NOW": 0, "SCAN_CLASS_NEXT": 2, "SCAN_CLASS_DEEP": 3}
+        exec(main_function_code("_scan_rank"), ns)
+        rank = ns["_scan_rank"]
+        order = sorted(["music", "loudness", "picture_box", "duration"], key=lambda k: rank(2, 1, k))
+        self.assertEqual(order, ["duration", "picture_box", "loudness", "music"])
+        self.assertLess(rank(0, 3, "music"), rank(2, 0, "duration"), "a file airing now still goes before every other class")
+        self.assertLess(rank(2, 0, "loudness"), rank(2, 1, "loudness"), "the tier still orders one kind")
+        self.assertEqual(pg.scan_kind_rank("something else"), len(pg.SCAN_KIND_ORDER))
+        self.assertIn("rank=_scan_rank(scan_class, tier, kind)", get_function_source("_scan_thread_slot"))
+
+    def test_the_hold_is_at_the_floor_and_lets_go_when_the_link_cannot_fill_it(self):
+        import performance_governor as pg
+        held = dict(pg._stream_buffer)
+        self.addCleanup(lambda: (pg._stream_buffer.clear(), pg._stream_buffer.update(held)))
+        pg._stream_buffer.update(path=None, ahead=None, hold=False, ok_since=None, since=None, gave_up=False)
+        path = r"\\srv\Videos\show.mkv"
+        self.assertEqual(pg.note_stream_buffer(path, pg.STREAM_BUFFER_FLOOR_SECONDS - 1, 1800, now=100.0), "hold")
+        self.assertTrue(pg.stream_needs_the_link(r"\\srv\Videos\other.mkv"))
+        self.assertFalse(pg.stream_needs_the_link(r"\\192.168.1.20\Videos\show.mkv"), "the show's own file at the server's address is the same file")
+        self.assertIsNone(pg.note_stream_buffer(path, 10.0, 1800, now=100.0 + pg.STREAM_BUFFER_HOLD_MAX_SECONDS - 1))
+        self.assertEqual(pg.note_stream_buffer(path, 10.0, 1800, now=100.0 + pg.STREAM_BUFFER_HOLD_MAX_SECONDS), "gave_up")
+        self.assertFalse(pg.stream_needs_the_link(r"\\srv\Videos\other.mkv"), "the scans must not stop for good")
+        self.assertIsNone(pg.note_stream_buffer(path, 12.0, 1800, now=300.0), "no new hold until it has held the floor once")
+        pg.note_stream_buffer(path, pg.STREAM_BUFFER_FLOOR_SECONDS, 1800, now=301.0)
+        self.assertEqual(pg.note_stream_buffer(path, 5.0, 1800, now=302.0), "hold", "after reaching the floor, a fall under it holds again")
+        self.assertFalse(hasattr(pg, "STREAM_BUFFER_LOW_SECONDS") or hasattr(pg, "STREAM_BUFFER_OK_SECONDS"), "one value for one job: the floor")
+
+    def test_every_heavy_helper_on_another_share_file_waits_for_the_buffer(self):
+        import performance_governor as pg
+        calls = []
+        short = [True]
+
+        def needs(path=None):
+            calls.append(path)
+            if short[0] and len(calls) > 3:
+                short[0] = False
+            return short[0]
+        with mock.patch.object(pg, "stream_needs_the_link", needs), mock.patch.object(pg, "STREAM_LINK_WAIT_POLL_SECONDS", 0.01):
+            got = []
+            t = threading.Thread(target=lambda: got.append(pg.give_way_to_the_stream(["ffmpeg", "-i", r"\\srv\Videos\x.mkv"])))
+            t.start()
+            t.join(5)
+        self.assertTrue(got and got[0] > 0)
+        self.assertEqual(calls[0], r"\\srv\Videos\x.mkv")
+        self.assertEqual(pg.give_way_to_the_stream(["ffmpeg", "-i", r"C:\local.mkv"]), 0.0, "a file on this PC never waits for the link")
+        self.assertIn("give_way_to_the_stream(command)", inspect.getsource(pg.start_heavy_work))
+
+    def test_no_second_copy_of_the_next_item_buffer_and_no_other_channel_read_where_it_airs(self):
+        import performance_governor as pg
+        for gone in ("def _request_server_next_buffer(", "def _server_next_buffer_worker(", "_server_next_buffer_state", 'name="ServerNextBuffer"', "SERVER_NEXT_BUFFER_"):
+            self.assertNotIn(gone, MAIN_SRC, gone)
+        for gone in ("SERVER_NEXT_BUFFER_LEAD_SECONDS", "SERVER_CHANNEL_WARM_HEAD_MB", "SERVER_CHANNEL_WARM_REREAD_SECONDS"):
+            self.assertFalse(hasattr(pg, gone), gone)
+        warm = get_function_source("_warm_other_server_channels_pass")
+        self.assertNotIn("start_frac=_frac", warm, "B0: no other channel is buffered where it airs")
+        self.assertIn("SERVER_CHANNEL_WARM_INDEX_HEAD_MB", warm, "its header and index are still kept, like every channel's")
+        now = get_function_source("_warm_now_playing_share_file")
+        self.assertIn("if _share_relay_on() and share_relay.wants(_fp):\n            # WARNING", now, "a relay file starts its buffer at the tune instead")
+        self.assertIn("_wait_for_stream_buffer(_others[0] if _others else None", get_function_source("_server_link_test"))
+
+    def test_one_keep_awake_per_drive_when_the_program_and_the_service_share_a_pc(self):
+        import drive_profile
+        import server_scanner
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(drive_profile.drives_kept_awake_elsewhere(tmp), set(), "the program is closed")
+            self.assertTrue(drive_profile.note_drives_kept_awake(tmp, ["F:\\", "\\\\srv\\Videos\\"]))
+            self.assertEqual(drive_profile.drives_kept_awake_elsewhere(tmp), {"f:\\", "\\\\srv\\videos\\"})
+            self.assertEqual(drive_profile.drives_kept_awake_elsewhere(tmp, now=time.time() + drive_profile.KEPT_AWAKE_FRESH_SECONDS + 1), set(), "an old word means the program is closed")
+            keep = server_scanner.DriveKeepAwake(lambda: {}, tmp)
+            ran = {}
+
+            class _Readers:
+                def run_round(self, jobs, timeout):
+                    ran.update(jobs)
+                    return {r: True for r in jobs}
+            keep._readers = _Readers()
+            with mock.patch.object(server_scanner, "scheduled_paths", lambda slots: []), \
+                    mock.patch.object(server_scanner, "drive_candidates", lambda paths: {"F:\\": ["F:\\a.mkv"], "G:\\": ["G:\\b.mkv"]}):
+                keep.round_once()
+            self.assertEqual(sorted(ran), ["G:\\"], "the drive the program keeps awake is left to it")
+        self.assertIn('drive_profile.note_drives_kept_awake(os.path.join(_app_logs_dir(), "temp")', get_function_source("_keep_media_drives_awake_once"))
+
+
+class TestVersion237ScansPacedToTheirDeadline(unittest.TestCase):
+    """Owner 2026-11-28, plan step C2: "speed = work left divided by time until it's needed ... a 45-minute show starting in 20 minutes only needs a slow loudness scan, not full speed"."""
+
+    def setUp(self):
+        import performance_governor as pg
+        self.pg = pg
+        self.held = dict(pg._scan_cost)
+        pg._scan_cost.clear()
+
+    def tearDown(self):
+        self.pg._scan_cost.clear()
+        self.pg._scan_cost.update(self.held)
+
+    def test_the_rest_leaves_every_coming_file_time_to_finish(self):
+        pg = self.pg
+        pg.note_scan_seconds("loudness", 30.0)
+        self.assertAlmostEqual(pg.scan_cost_seconds("loudness"), 30.0)
+        self.assertEqual(pg.deadline_rest_seconds("loudness", [20 * 60]), pg.SCAN_DEADLINE_MAX_REST_SECONDS, "a show 20 minutes away: the longest rest")
+        self.assertEqual(pg.deadline_rest_seconds("loudness", [50.0]), 0.0, "a file needed in 50 s, 60 s of work: no rest")
+        self.assertAlmostEqual(pg.deadline_rest_seconds("loudness", [600.0, 130.0]), 5.0, msg="two files: (130 - 2 x 60) / 2")
+        self.assertEqual(pg.deadline_rest_seconds("loudness", [None, None]), pg.SCAN_DEADLINE_MAX_REST_SECONDS, "a file planned nowhere sets no deadline")
+        pg.note_scan_seconds("loudness", 60.0)
+        self.assertAlmostEqual(pg.scan_cost_seconds("loudness"), 30.0 + pg.SCAN_COST_SMOOTHING * 30.0)
+        self.assertEqual(pg.scan_cost_seconds("duration"), pg.SCAN_COST_START_SECONDS["duration"], "the start value until measured")
+
+    def test_the_hub_says_when_each_file_next_airs(self):
+        import media_library as ml
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = ml.MediaLibrary(os.path.join(tmp, "lib.sqlite3"))
+            hub = ml.ScheduleHub(lib)
+            with lib._lock:
+                with lib._conn as conn:
+                    conn.execute("INSERT INTO hub_schedule_row (channel, slot_key, position, path_key, path, kind, planned_start, used_length, state, updated_at) VALUES ('05','b',0,'a',?, 'episode', 2000, 1800, 'planned', 1)", (r"C:\TV\A.mkv",))
+                    conn.execute("INSERT INTO hub_schedule_row (channel, slot_key, position, path_key, path, kind, planned_start, used_length, state, updated_at) VALUES ('05','b',1,'a',?, 'episode', 500, 1800, 'aired', 1)", (r"C:\TV\A.mkv",))
+                    conn.execute("INSERT INTO hub_future_row (channel, slot_key, position, path, kind, planned_start, used_length, updated_at) VALUES ('06','f',0,?, 'episode', 1500, 1800, 1)", (r"C:\TV\A.mkv",))
+                    conn.execute("INSERT INTO hub_future_row (channel, slot_key, position, path, kind, planned_start, used_length, updated_at) VALUES ('06','f',1,?, 'movie', 9000, 5400, 1)", (r"C:\TV\B.mkv",))
+            got = hub.next_starts([r"C:\TV\A.mkv", r"c:\tv\b.mkv", r"C:\TV\never.mkv"], 1000.0)
+            self.assertEqual(got, {r"c:\tv\a.mkv": 1500.0, r"c:\tv\b.mkv": 9000.0}, "the soonest of every channel's rows; aired rows and files planned nowhere are left out")
+
+    def test_every_scan_times_its_files_and_paces_to_the_deadline(self):
+        for fn, kind in (("_duration_scan_worker", "duration"), ("_picture_box_scan_worker", "picture_box"), ("_probe_upcoming_media", "loudness"), ("_music_precache_worker", "music")):
+            body = get_function_source(fn)
+            self.assertIn('_deadline_pace_seconds("%s"' % kind, body, fn)
+            self.assertIn('_note_scan_seconds("%s"' % kind, body, fn)
+        pace_ns = {"performance_governor": self.pg, "_scan_class_name": lambda c: "now" if c == 0 else "next", "os": os,
+                   "_log_swallowed": lambda *a: None, "_seconds_until_airs": lambda paths: {os.path.normpath(paths[0]): 40.0}}
+        exec(main_function_code("_deadline_pace_seconds"), pace_ns)
+        pace = pace_ns["_deadline_pace_seconds"]
+        with mock.patch.object(self.pg, "pc_is_quiet", return_value=False):
+            self.assertEqual(pace("loudness", 0, 0.0, [r"C:\a.mkv"]), 0.0, "a file airing now never rests")
+            self.assertEqual(pace("loudness", 2, 0.5, [r"C:\a.mkv"]), 0.5, "needed in 40 s: only the load-level pause")
+            pace_ns["_seconds_until_airs"] = lambda paths: {}
+            self.assertEqual(pace("loudness", 2, 0.5, [r"C:\a.mkv"]), self.pg.SCAN_DEADLINE_MAX_REST_SECONDS)
+        with mock.patch.object(self.pg, "pc_is_quiet", return_value=True):
+            self.assertEqual(pace("loudness", 2, 0.0, [r"C:\a.mkv"]), 0.0, "a quiet PC works ahead (Decision 15.10)")
+
+
+class TestVersion237ScansThisPcCannotRun(unittest.TestCase):
+    """Owner 2026-11-28, plan step C3: "greying out any scan options for computers that are so weak they would crash if it was even turned on"."""
+
+    def test_a_pc_too_small_for_any_scan_and_the_caption_models_own_lock(self):
+        import performance_governor as pg
+        small = pg.MachineProfile(logical_cores=1, ram_total_gb=8.0)
+        self.assertIn("1 processor", pg.background_scan_unsafe("scan_loudness", small))
+        self.assertIn("1.5 GB", pg.background_scan_unsafe("scan_music_analysis", pg.MachineProfile(logical_cores=4, ram_total_gb=1.5)))
+        fine = pg.MachineProfile(logical_cores=4, ram_total_gb=16.0)
+        self.assertEqual(pg.background_scan_unsafe("scan_loudness", fine), "")
+        self.assertEqual(pg.background_scan_unsafe("scan_loudness", pg.MachineProfile(logical_cores=4, ram_total_gb=0.0)), "", "memory that could not be read never locks anything")
+        with mock.patch.object(pg, "caption_lock_reason", return_value="memory"):
+            self.assertEqual(pg.background_scan_unsafe("scan_server_captions", fine), "not enough memory for the caption model")
+            self.assertEqual(pg.background_scan_unsafe("scan_live_captions", fine), "not enough memory for the caption model")
+            self.assertEqual(pg.background_scan_unsafe("scan_captions", fine), "", "pulling caption files and tracks out needs no caption model")
+
+    def test_the_memory_floor_and_the_caption_models_processor_floor(self):
+        """Owner 2026-11-29: "increase it to make sure we have enough"; the caption scans greyed where the PC cannot handle them, never the Captions switches."""
+        import performance_governor as pg
+        self.assertEqual(pg.SCAN_UNSAFE_MIN_RAM_GB, 3.5)
+        self.assertIn("3.0 GB", pg.background_scan_unsafe("scan_loudness", pg.MachineProfile(logical_cores=4, ram_total_gb=3.0)))
+        self.assertEqual(pg.background_scan_unsafe("scan_loudness", pg.MachineProfile(logical_cores=4, ram_total_gb=3.8)), "", "a 4 GB PC passes")
+        two = pg.MachineProfile(logical_cores=2, ram_total_gb=8.0)
+        with mock.patch.object(pg, "caption_lock_reason", return_value=""):
+            for kind in ("scan_live_captions", "scan_server_captions"):
+                self.assertIn("caption model needs 4", pg.background_scan_unsafe(kind, two))
+                self.assertEqual(pg.background_scan_unsafe(kind, pg.MachineProfile(logical_cores=4, ram_total_gb=8.0)), "")
+            self.assertEqual(pg.background_scan_unsafe("scan_captions", two), "", "caption files and tracks need no caption model")
+            self.assertEqual(pg.background_scan_unsafe("scan_loudness", two), "")
+
+    def test_a_scan_this_pc_cannot_run_is_held_whatever_its_switch_says_and_the_menu_only_greys_it(self):
+        lines = []
+        ns = {"performance_governor": types.SimpleNamespace(background_scan_unsafe=lambda kind: "this PC has 1 processor" if kind == "scan_loudness" else "",
+                                                            get_mode=lambda: "standard"),
+              "db": types.SimpleNamespace(config={"background_scans": {"scan_loudness": True, "scan_music_loudness": True}}),
+              "log": types.SimpleNamespace(warning=lambda f, *a: lines.append(f % a)), "_log_swallowed": lambda *a: None,
+              "_background_scan_unsafe_logged": set()}
+        for name in ("_lite_holds_background_scans", "_background_scan_unsafe", "_background_scan_held"):
+            exec(main_function_code(name), ns)
+        self.assertTrue(ns["_background_scan_held"]("scan_loudness"), "the switch is on, but this PC cannot run it")
+        self.assertFalse(ns["_background_scan_held"]("scan_music_loudness"))
+        ns["_background_scan_held"]("scan_loudness")
+        self.assertEqual(len(lines), 1, "one line per scan, not one per look")
+        self.assertIn('app_state["background_scan_unsafe"] = {_k: _background_scan_unsafe(_k) for _k in BACKGROUND_SCAN_KINDS}', MAIN_SRC)
+        import ui
+        src = inspect.getsource(ui)
+        self.assertIn('and not (app_state.get("background_scan_unsafe") or {}).get(_rid)', src)
+        self.assertNotIn("Can't run here", src, "owner 2026-11-28: a greyed option says it cannot be used all on its own")
+        self.assertNotIn("_bs_why", src)
+
+    def test_the_live_captions_scan_switch_stops_live_captions_and_never_greys_the_captions_switches(self):
+        """Owner 2026-11-28: "instead of ever greying out the captions toggle, we turn off and grey out the captions scans, so ppl can still use the files if they have them"."""
+        import menu_nav, ui, media
+        import performance_governor as pg
+        self.assertIn("scan_live_captions", menu_nav.background_scans_rows())
+        self.assertEqual(ui.BACKGROUND_SCAN_LABELS["scan_live_captions"], "Live Captions")
+        self.assertIn('"scan_live_captions")', MAIN_SRC.split("BACKGROUND_SCAN_KINDS = ", 1)[1].split("\n", 1)[0])
+        self.assertIn('media.set_live_captions_gate(lambda: _background_scan_held("scan_live_captions"))', MAIN_SRC)
+        for mode in pg.MODE_TABLE:
+            self.assertFalse(pg.feature_locked("tv_captions_enabled", mode))
+            self.assertFalse(pg.feature_locked("dvd_captions_enabled", mode))
+        old_gate, old_failed = media._live_captions_gate[0], media._whisper_model_load_failed
+        try:
+            media._whisper_model_load_failed = False
+            with mock.patch.object(pg, "live_captions_blocked", return_value=False):
+                media.set_live_captions_gate(lambda: True)
+                self.assertFalse(media.live_captions_allowed(), "Live Captions switched off: only caption files and saved captions show")
+                media.set_live_captions_gate(lambda: False)
+                self.assertTrue(media.live_captions_allowed())
+                media.set_live_captions_gate(lambda: 1 / 0)
+                self.assertTrue(media.live_captions_allowed(), "a failed check never stops captions on its own")
+        finally:
+            media._live_captions_gate[0], media._whisper_model_load_failed = old_gate, old_failed
+
+
+class TestVersion237LiteKeepsTheGraphicsCardDecoding(unittest.TestCase):
+    """Owner 2026-11-28: "for files that can use the GPU, if there is a GPU, and a GPU is selected in the menu. it should pick up the work that it can"."""
+
+    def _ns(self, mode, gpu_picked=True, card_decodes=True, gpu_draws=False, neutral=False):
+        warned = []
+        ns = {"performance_governor": types.SimpleNamespace(get_mode=lambda: mode),
+              "_gpu_frame_path_requested": lambda: gpu_picked, "_main_video_hw_decode_allowed": lambda: card_decodes,
+              "_gpu_draws_picture_settings": lambda: gpu_draws, "_picture_settings_neutral": lambda: neutral,
+              "_log_warn_throttled": lambda *a, **k: warned.append(a)}
+        for name in ("_lite_keeps_the_graphics_card_decoding", "_vlc_does_picture_settings"):
+            exec(main_function_code(name), ns)
+        return ns, warned
+
+    def test_lite_with_a_picked_card_never_moves_decoding_to_the_cpu_for_picture_settings(self):
+        ns, warned = self._ns("lite")
+        self.assertFalse(ns["_vlc_does_picture_settings"]())
+        self.assertEqual(len(warned), 1)
+
+    def test_everything_else_is_unchanged(self):
+        self.assertTrue(self._ns("standard")[0]["_vlc_does_picture_settings"](), "Standard keeps the picture settings")
+        self.assertTrue(self._ns("lite", gpu_picked=False)[0]["_vlc_does_picture_settings"](), "CPU Only picked")
+        self.assertTrue(self._ns("lite", card_decodes=False)[0]["_vlc_does_picture_settings"](), "a card that cannot decode")
+        self.assertFalse(self._ns("standard", gpu_draws=True)[0]["_vlc_does_picture_settings"](), "the card draws them")
+        self.assertFalse(self._ns("standard", neutral=True)[0]["_vlc_does_picture_settings"](), "all at 50")
+
+
+class TestVersion237CpuOnlyMeansTheCpuOnly(unittest.TestCase):
+    """Owner 2026-11-28: "in CPU only mode, it needs to use the CPU only"."""
+
+    def setUp(self):
+        import performance_governor as pg
+        self.pg = pg
+        self.addCleanup(pg.set_cpu_only_fn, pg._cpu_only_fn[0])
+
+    def test_cpu_only_picked_by_the_person_stops_every_graphics_card_decode(self):
+        pg = self.pg
+        self.assertTrue(pg.cpu_only_in_config({"render_mode_override": "cpu_only", "render_mode_user_chosen": True}))
+        self.assertFalse(pg.cpu_only_in_config({"render_mode_override": "cpu_only"}), "the stored placeholder before the automatic pick is not a choice")
+        self.assertFalse(pg.cpu_only_in_config({"render_mode_override": "Intel HD 4600", "render_mode_user_chosen": True}))
+        card = pg.MachineProfile(logical_cores=4, ram_total_gb=16.0)
+        card.gpu_tier, card.gpu_names = "onboard", ("Intel HD Graphics 4600",)
+        with mock.patch.object(pg.os, "name", "nt"):
+            pg.set_cpu_only_fn(lambda: False)
+            self.assertTrue(pg.scan_gpu_decode_allowed(card))
+            pg.set_cpu_only_fn(lambda: True)
+            self.assertFalse(pg.scan_gpu_decode_allowed(card))
+            self.assertFalse(pg.vlc_hw_decode_allowed(card))
+            pg.set_cpu_only_fn(lambda: 1 / 0)
+            self.assertTrue(pg.scan_gpu_decode_allowed(card), "a failed check never takes the card away on its own")
+
+    def test_the_player_the_program_and_the_service_all_follow_it(self):
+        self.assertIn("performance_governor.set_cpu_only_fn(_cpu_only_picked)", MAIN_SRC)
+        self.assertIn("elif _cpu_only_picked():\n", MAIN_SRC)
+        self.assertIn('media.add_option(":avcodec-hw=none")', MAIN_SRC)
+        import server_service
+        src = inspect.getsource(server_service)
+        self.assertIn("_gov.set_cpu_only_fn(lambda: _saved_cpu_only(base_dir))", src)
+        with mock.patch.object(server_service, "_read_runtime_config", lambda b: ({"render_mode_override": "cpu_only", "render_mode_user_chosen": True}, {})):
+            self.assertTrue(server_service._saved_cpu_only("x"))
+        with mock.patch.object(server_service, "_read_runtime_config", mock.Mock(side_effect=FileNotFoundError)):
+            self.assertFalse(server_service._saved_cpu_only("x"))
 
 
 class TestVersion236PlaybackStutterFromTheLogs(unittest.TestCase):
@@ -28360,7 +29128,7 @@ class TestServerStreamsReadTheNextItemAhead(unittest.TestCase):
     def test_the_read_ahead_reads_the_head_and_the_tail_of_a_file(self):
         import tempfile, time as _t
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        body = "def _read_ahead_file" + src.split("def _read_ahead_file", 1)[1].split("\ndef _request_server_next_buffer", 1)[0]
+        body = get_function_source("_read_ahead_file") + "\n\n" + get_function_source("_read_ahead_file_blocking")
         ns = {"os": os, "time": _t, "threading": threading, "_log_swallowed": lambda *a, **k: None,
               "_log_warn_throttled": lambda *a, **k: None, "_read_ahead_hung": {}, "WARM_READ_HANG_EXTRA_SECONDS": 3.0,
               "_wait_for_stream_buffer": lambda *a, **k: True, "media": types.SimpleNamespace(long_form=lambda p: p)}
@@ -28374,21 +29142,12 @@ class TestServerStreamsReadTheNextItemAhead(unittest.TestCase):
             self.assertEqual(ns["_read_ahead_file"](os.path.join(tmp, "missing.mkv"), 1048576, 0, _t.monotonic() + 5), 0)
             self.assertEqual(ns["_read_ahead_file"](path, 2 * 1048576, 0, _t.monotonic() - 1), 0)
 
-    def test_only_server_locked_channels_ask_for_it_and_only_share_files_are_read(self):
-        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        self.assertIn('if db.channels_db.get(ch_key, {}).get("server_locked", False):\n                try:\n                    _remaining', src)
-        worker = src.split("def _server_next_buffer_worker", 1)[1].split("\ndef _picture_box_scan_worker", 1)[0]
-        self.assertIn('str(p).startswith("\\\\\\\\")', worker)
-        self.assertIn("SERVER_NEXT_BUFFER_LEAD_SECONDS", worker)
-        self.assertIn('station_clock.arm_in("next_buffer", _countdown_s,', worker, "owner 2026-11-24: a countdown, not a once-a-second look")
-        self.assertNotIn("_app_shutting_down.wait(1.0)", worker)
-
-    def test_numbers_are_in_the_governor(self):
-        self.assertEqual(gov.SERVER_NEXT_BUFFER_LEAD_SECONDS, 45.0)
-        self.assertEqual(gov.SERVER_NEXT_BUFFER_ITEMS, 2)
-        self.assertEqual(gov.SERVER_NEXT_BUFFER_HEAD_MB, 16)
-        self.assertEqual(gov.SERVER_NEXT_BUFFER_TAIL_MB, 2)
-        self.assertEqual(gov.SERVER_NEXT_BUFFER_MAX_SECONDS, 20.0)
+    def test_the_next_items_are_buffered_by_the_relay_not_read_ahead_here(self):
+        """Owner 2026-11-28, plan step C1: the relay's next-item buffer (B1) does this job; ServerNextBuffer was a second copy reading the same share."""
+        self.assertNotIn("def _server_next_buffer_worker", MAIN_SRC)
+        self.assertNotIn("_request_server_next_buffer(", MAIN_SRC)
+        self.assertFalse(hasattr(gov, "SERVER_NEXT_BUFFER_LEAD_SECONDS"))
+        self.assertIn("share_relay.prepare_next(_items[0][1], _items[0][2], _due)", get_function_source("_snapshot_next_item_on_screen"))
 
 
 class TestServerServiceKeepsTheMediaDrivesAwake(unittest.TestCase):
@@ -28407,7 +29166,7 @@ class TestServerServiceKeepsTheMediaDrivesAwake(unittest.TestCase):
 
     def test_the_service_starts_and_stops_it_and_the_numbers_match_the_governor(self):
         svc = open(os.path.join(SCRIPTS, "server", "server_service.py"), encoding="utf-8").read()
-        self.assertIn("server_scanner.DriveKeepAwake(_current_slots)", svc)
+        self.assertIn('server_scanner.DriveKeepAwake(_current_slots, os.path.join(_logs_dir(base_dir), "temp"))', svc)
         self.assertIn("keep_awake.stop()", svc)
         scan = open(os.path.join(SCRIPTS, "server", "server_scanner.py"), encoding="utf-8").read()
         self.assertIn("SERVER_KEEP_AWAKE_INTERVAL_SECONDS = _gov.SERVER_KEEP_AWAKE_INTERVAL_SECONDS if _gov is not None else 120.0", scan)
@@ -28427,7 +29186,7 @@ class TestStreamingPcReadsTheAiringFileWhenTheScheduleArrives(unittest.TestCase)
     def test_a_file_in_progress_is_read_from_where_it_is_airing(self):
         import tempfile, time as _t
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        body = "def _read_ahead_file" + src.split("def _read_ahead_file", 1)[1].split("\ndef _request_server_next_buffer", 1)[0]
+        body = get_function_source("_read_ahead_file") + "\n\n" + get_function_source("_read_ahead_file_blocking")
         ns = {"os": os, "time": _t, "threading": threading, "_log_swallowed": lambda *a, **k: None,
               "_log_warn_throttled": lambda *a, **k: None, "_read_ahead_hung": {}, "WARM_READ_HANG_EXTRA_SECONDS": 3.0,
               "_wait_for_stream_buffer": lambda *a, **k: True, "media": types.SimpleNamespace(long_form=lambda p: p)}
@@ -28967,9 +29726,13 @@ class TestAGuidePreviewIsATune(unittest.TestCase):
         self.assertIn("performance_governor.hold_background_for_tune()", get_function_source("change_channel"))
 
     def test_the_next_items_are_not_read_ahead_during_a_tune(self):
-        body = get_function_source("_server_next_buffer_worker")
-        self.assertIn("while not _stale() and performance_governor is not None and performance_governor.tune_in_progress():", body)
-        self.assertLess(body.index("tune_in_progress()"), body.index("_next_item_prep_plan(ch_key, file_path)"))
+        """Plan step C1 took out ServerNextBuffer; the relay's next-item buffer takes its turn on the share after the show on screen while that one holds less (B2), so a tune's empty buffer always reads first."""
+        import share_relay as sr
+        tuned = sr._Buffer(r"\\srv\Videos\tuned.mkv", 0, 10 ** 9, 0, "screen", "tune")
+        nxt = sr._Buffer(r"\\srv\Videos\next.mkv", 0, 10 ** 9, 0, "next", "next item")
+        nxt.next_until = time.monotonic() + sr.BUFFER_IDLE_DROP_SECONDS + 60.0
+        now = time.monotonic()
+        self.assertLess(sr._turn_order(tuned, now), sr._turn_order(nxt, now))
 
 
 class TestMoviesAreLevelledOnTheirSpeech(unittest.TestCase):
@@ -29474,7 +30237,8 @@ class TestScannedServersAreRememberedAcrossStarts(unittest.TestCase):
         ns, saves = self._ns(config)
         ns["_set_scanned_servers"]([{"name": "Den", "slot_id": "server1", "host": "", "local": True},
                                     {"name": "Steven", "slot_id": "server1", "host": "10.0.0.5", "port": 47532, "extra": 1}])
-        self.assertEqual(config["last_scan_entries"], [{"name": "Steven", "slot_id": "server1", "host": "10.0.0.5", "port": 47532, "local": False}])
+        self.assertEqual(config["last_scan_entries"], [{"name": "Steven", "slot_id": "server1", "host": "10.0.0.5", "address": "", "port": 47532, "local": False}],
+                         "plan step B4: the address the server announced from is kept with it (none in this scan)")
         self.assertEqual(len(saves), 1)
         ns["_set_scanned_servers"]([{"name": "Den", "slot_id": "server1", "host": "", "local": True},
                                     {"name": "Steven", "slot_id": "server1", "host": "10.0.0.5", "port": 47532}])
@@ -30550,7 +31314,7 @@ class TestServerBannerStaysOffChannel03(unittest.TestCase):
 
     def test_the_server_banner_is_never_active_on_channel_03(self):
         ns = {"app_state": {"current_channel": "03"}, "_server_streak_signature": ("S", "offline", ()),
-              "_notice_banner_text": None, "_caption_memory_banner_pending": False,
+              "_notice_banner_text": None,
               "_drive_streak_signature": None, "_gamepad_streak_signature": None, "_missing_media_streak_signature": None,
               "_first_load_wait_is_over": lambda: True, "_fault_static_is_on": lambda: True}
         src = MAIN_SRC[MAIN_SRC.index("def _status_banner_is_active(name):"):MAIN_SRC.index("def _status_banner_is_consumed(name):")]
@@ -30897,8 +31661,8 @@ class TestOtherServerChannelsAreWarmedBeforeAVisit(unittest.TestCase):
         self.assertIn("_ch == _cur or not db.channels_db.get(_ch, {}).get(\"server_locked\", False)", body)
         self.assertNotIn("_had_first_frame_this_tune", body, "owner 2026-11-15: never held back by a tune")
         self.assertNotIn("_warm_loops_should_rest", body)
-        self.assertIn("start_frac=_frac", body)
-        self.assertIn("SERVER_CHANNEL_WARM_REREAD_SECONDS", body)
+        self.assertNotIn("start_frac=_frac", body, "owner 2026-11-28 (B0, plan step C1): no other channel is read where it airs")
+        self.assertIn("SERVER_CHANNEL_WARM_INDEX_REREAD_SECONDS", body, "only its header and index, like every channel's")
         self.assertIn("_app_shutting_down", body)
 
     def test_it_runs_after_each_applied_schedule_and_on_its_own_thread(self):
@@ -30910,7 +31674,7 @@ class TestOtherServerChannelsAreWarmedBeforeAVisit(unittest.TestCase):
     def test_the_governor_numbers_match_the_fallbacks(self):
         import performance_governor as pg
         src = self._src()
-        for name in ("HEAD_MB", "MAX_SECONDS", "PAUSE_SECONDS", "REREAD_SECONDS"):
+        for name in ("MAX_SECONDS", "PAUSE_SECONDS"):
             self.assertTrue(hasattr(pg, "SERVER_CHANNEL_WARM_" + name))
             self.assertIn("SERVER_CHANNEL_WARM_%s = performance_governor.SERVER_CHANNEL_WARM_%s" % (name, name), src)
 
@@ -35601,7 +36365,7 @@ class TestWarmUpReadsOnlyWhatIsNotAlreadyHeld(unittest.TestCase):
         body = MAIN_SRC[MAIN_SRC.index("def _warm_other_server_channels_pass():"):MAIN_SRC.index("_prime_wake = threading.Event()")]
         at = body.index("if _share_relay_on() and share_relay.wants(_fp):")
         self.assertIn("continue", body[at:at + 500])
-        self.assertLess(at, body.index("start_frac=_frac"), "the skip comes before the position read")
+        self.assertNotIn("start_frac=_frac", body, "owner 2026-11-28 (plan step C1): no position read of another channel at all")
         self.assertIn("_get_probe_now_state(_ch)", body)
 
 
@@ -37113,7 +37877,8 @@ class TestScanCapacityTest(unittest.TestCase):
         self.assertIn("performance_governor.pc_is_quiet()", loop)
         self.assertIn("set_measured_capacity(store.workers())", loop)
         self.assertIn("_warm_loops_should_rest()", get_function_source("_run_scan_capacity_test_locked"))
-        self.assertIn("BELOW_NORMAL_PRIORITY_CLASS", get_function_source("_spawn_capacity_scans"))
+        self.assertIn("media._heavy_popen(", get_function_source("_spawn_capacity_scans"))
+        self.assertIn("playing=False", get_function_source("_spawn_capacity_scans"), "plan step B3: the test scans start as real background scans do")
 
 
 class TestCapacityTestIsTheLastStageOfTheFirstLoadingBar(unittest.TestCase):
@@ -38811,15 +39576,16 @@ class TestTheStreamedShowKeepsItsBufferAhead(unittest.TestCase):
     def test_a_short_buffer_holds_the_share_reads_until_it_is_ahead_again(self):
         gov = self.gov
         show = r"\\srv\Series\Show S01E01.mkv"
-        self.assertIsNone(gov.note_stream_buffer(show, 40.0, 1200, now=100.0))
+        floor = gov.STREAM_BUFFER_FLOOR_SECONDS
+        self.assertIsNone(gov.note_stream_buffer(show, floor + 10, 1200, now=100.0))
         self.assertFalse(gov.stream_needs_the_link())
-        self.assertEqual(gov.note_stream_buffer(show, 9.0, 1200, now=101.0), "hold")
+        self.assertEqual(gov.note_stream_buffer(show, 9.0, 1200, now=101.0), "hold", "plan step C1: under the buffer floor")
         self.assertTrue(gov.stream_needs_the_link(r"\\srv\Movies\Other.mkv"), "another file's read waits")
         self.assertFalse(gov.stream_needs_the_link(show), "the show's own file never waits for itself")
-        self.assertIsNone(gov.note_stream_buffer(show, 20.0, 1200, now=102.0), "between the marks it stays held")
-        self.assertIsNone(gov.note_stream_buffer(show, 31.0, 1200, now=103.0))
-        self.assertIsNone(gov.note_stream_buffer(show, 31.0, 1200, now=104.0))
-        self.assertEqual(gov.note_stream_buffer(show, 32.0, 1200, now=106.5), "release", "held ahead long enough")
+        self.assertIsNone(gov.note_stream_buffer(show, floor - 1, 1200, now=102.0), "under the floor it stays held")
+        self.assertIsNone(gov.note_stream_buffer(show, floor, 1200, now=103.0))
+        self.assertIsNone(gov.note_stream_buffer(show, floor + 1, 1200, now=104.0))
+        self.assertEqual(gov.note_stream_buffer(show, floor + 2, 1200, now=106.5), "release", "held the floor long enough")
         self.assertFalse(gov.stream_needs_the_link(r"\\srv\Movies\Other.mkv"))
 
     def test_the_end_of_a_show_cannot_hold_more_than_is_left(self):
@@ -38840,7 +39606,7 @@ class TestTheStreamedShowKeepsItsBufferAhead(unittest.TestCase):
         gov = self.gov
         player = types.SimpleNamespace(get_length=lambda: 1000000, get_time=lambda: pos[0])
         pos = [100000]
-        ns = {"performance_governor": gov, "share_relay": types.SimpleNamespace(known_size=lambda p: 100000000),
+        ns = {"performance_governor": gov, "share_relay": types.SimpleNamespace(known_size=lambda p: 100000000, note_length=lambda p, s: None),
               "_vlc_mrl_path": lambda m: r"\\srv\Series\Show.mkv", "log": MagicMock(), "os": os,
               "_log_swallowed": lambda *a: None, "STREAM_BUFFER_LOW_S": 15.0, "SHARE_RELAY_VLC_CACHING_MS": 2000}
         exec(main_function_code("_note_stream_buffer"), ns)
@@ -39735,33 +40501,28 @@ class TestLiveCaptionsStopButCaptionFilesStillShow(unittest.TestCase):
         self.assertIn("if need_live and live is None and live_captions_allowed():", step)
         self.assertIn("if live is not None and not live_captions_allowed():", step)
 
-    def test_the_banner_shows_once_after_captions_are_turned_on(self):
-        saves = []
-        db = types.SimpleNamespace(config={"tv_captions_enabled": True}, save_settings=lambda: saves.append(1))
+    def test_a_refusal_stops_live_captions_and_shows_no_banner(self):
+        """Owner 2026-11-28: no banner; the greyed Live Captions switch says it."""
+        db = types.SimpleNamespace(config={"tv_captions_enabled": True})
         gov = types.SimpleNamespace(caption_lock_reason=lambda: "speed", live_captions_blocked=lambda: True, CAPTION_LOAD_MARKER_NAME="caption_load.marker")
         released = []
-        ns = {"db": db, "performance_governor": gov, "log": logging.getLogger("t"), "_caption_memory_refusal_pending": True, "_caption_memory_banner_pending": False,
+        ns = {"db": db, "performance_governor": gov, "log": logging.getLogger("t"), "_caption_memory_refusal_pending": True,
               "_release_tv_caption_state_when_off": lambda reason, force_unload=False: released.append(reason),
-              "LIVE_CAPTIONS_OFF_TOLD_KEY": "live_captions_off_told", "_caption_speed_wanted": threading.Event()}
-        for name in ("_captions_switched_on", "_apply_caption_memory_refusal", "_captions_turned_on"):
+              "_caption_speed_wanted": threading.Event()}
+        for name in ("_apply_caption_memory_refusal", "_captions_turned_on"):
             exec(main_function_code(name), ns)
         ns["_apply_caption_memory_refusal"]()
-        self.assertTrue(ns["_caption_memory_banner_pending"])
         self.assertTrue(db.config["tv_captions_enabled"], "the switch stays on")
         self.assertEqual(len(released), 1)
-        ns["_caption_memory_banner_pending"] = False
-        ns["_caption_memory_refusal_pending"] = True
-        ns["_apply_caption_memory_refusal"]()
-        self.assertFalse(ns["_caption_memory_banner_pending"], "once and only once")
+        self.assertFalse(ns["_caption_memory_refusal_pending"])
         ns["_captions_turned_on"]()
         self.assertTrue(ns["_caption_speed_wanted"].is_set())
-        ns["_apply_caption_memory_refusal"]()
-        self.assertTrue(ns["_caption_memory_banner_pending"], "turning captions on again shows it once more")
+        for gone in ("captions_memory", "_caption_memory_banner_pending", "CAPTION_LIVE_OFF_BANNER", "LIVE_CAPTIONS_OFF_TOLD_KEY"):
+            self.assertNotIn(gone, MAIN_SRC.replace("captions_memory_ok", ""))
+        self.assertFalse(hasattr(self.pg, "CAPTION_LIVE_OFF_BANNER_LABEL"))
+        self.assertFalse(hasattr(self.pg, "CAPTION_LIVE_OFF_BANNER_SECONDS"))
 
-    def test_the_banner_text_and_the_dvd_job_gate(self):
-        self.assertIn("CAN'T RUN LIVE CAPTIONS, ONLY CAPTION FILES", self.pg.CAPTION_LIVE_OFF_BANNER_LABEL)
-        main = open(_script("retro_tv_emulator.py"), encoding="utf-8").read()
-        self.assertIn("return CAPTION_LIVE_OFF_BANNER_LABEL", main)
+    def test_the_dvd_job_gate(self):
         deck = open(_script("game_deck.py"), encoding="utf-8").read()
         self.assertIn("and not self.dvd_is_disc_image and self.dvd_file_path and live_captions_allowed()):", deck)
 
@@ -39801,7 +40562,7 @@ class TestTheCaptionSpeedTest(unittest.TestCase):
             return types.SimpleNamespace(returncode=0)
         reads = []
         with mock.patch.object(media, "resolve_whisper_model_dir", lambda: folder), mock.patch.object(media, "_resolve_ffmpeg_path", lambda: "ffmpeg"), \
-                mock.patch.object(media, "_get_whisper_model", lambda: object()), mock.patch("subprocess.run", fake_run), \
+                mock.patch.object(media, "_get_whisper_model", lambda: object()), mock.patch("performance_governor.run_heavy_work", fake_run), \
                 mock.patch.object(media, "_asr_transcribe_chunk", lambda *a, **k: reads.append(k) or time.sleep(0.05)):
             rate = media.caption_speed_test()
         self.assertGreater(rate, 33.0)
@@ -41070,15 +41831,16 @@ class TestVersion223Fixes(unittest.TestCase):
         self.addCleanup(pg._juggle.update, held_j)
         pg._stream_buffer.update(path=pg._stream_key("\\\\s\\m.mkv"), ahead=90.0, hold=False)
         pg._juggle["turn"] = "the captions"
-        self.assertEqual(pg.video_pace_seconds("\\\\s\\m.mkv"), pg.JUGGLE_VIDEO_PACE_SECONDS)
-        self.assertEqual(pg.video_pace_seconds("\\\\s\\other.mkv"), 0.0, "only the show on screen")
-        pg._stream_buffer["ahead"] = 20.0
-        self.assertEqual(pg.video_pace_seconds("\\\\s\\m.mkv"), 0.0, "a picture not yet comfortable reads at full speed")
-        pg._stream_buffer["ahead"] = 90.0
+        self.assertEqual(pg.video_pace_seconds("\\\\s\\m.mkv", 90.0), pg.JUGGLE_VIDEO_PACE_SECONDS)
+        self.assertEqual(pg.video_pace_seconds("\\\\s\\other.mkv", 90.0), 0.0, "only the show on screen")
+        self.assertEqual(pg.video_pace_seconds("\\\\s\\m.mkv", pg.STREAM_BUFFER_FLOOR_SECONDS - 1), 0.0, "a buffer under its floor reads at full speed")
         pg._juggle["turn"] = "the picture's buffer"
-        self.assertEqual(pg.video_pace_seconds("\\\\s\\m.mkv"), 0.0)
+        self.assertEqual(pg.video_pace_seconds("\\\\s\\m.mkv", 90.0), 0.0)
         import share_relay
-        self.assertIn("_governor.video_pace_seconds(src.path)", inspect.getsource(share_relay._produce))
+        fill = inspect.getsource(share_relay._fill)
+        self.assertIn("_governor.video_pace_seconds(buf.path, held / rate) * want / 1048576.0", fill, "the pace is per megabyte, so the bigger blocks keep the same paced speed")
+        self.assertIn("if not waiting and buf.role == \"screen\" and _governor is not None and held >= floor:", fill, "never paced while the player waits or under the floor")
+        self.assertFalse(hasattr(pg, "JUGGLE_VIDEO_COMFORT_SECONDS"), "one value for one job: the buffer floor")
         import media
         src = inspect.getsource(media)
         self.assertIn('_perf_governor.juggle_turn("captions")', src)
@@ -41612,9 +42374,11 @@ class TestSendLogs70StaticCaptionsAndCaching(unittest.TestCase):
         finally:
             with share_relay._lock:
                 share_relay._keyframe_tables.pop(key, None)
-        ns = {"share_relay": types.SimpleNamespace(sent_upto=lambda p: 50000000, seconds_at=lambda p, o: None), "_log_swallowed": lambda *a: None}
+        ns = {"share_relay": types.SimpleNamespace(sent_upto=lambda p: 50000000, seconds_at=lambda p, o: None, held_seconds=lambda p: None), "_log_swallowed": lambda *a: None}
         exec(main_function_code("_stream_held_ahead_from_relay"), ns)
         self.assertAlmostEqual(ns["_stream_held_ahead_from_relay"]("x", 100000000.0, 1000.0, 400.0), 100.0)
+        ns["share_relay"].held_seconds = lambda p: 95.0
+        self.assertAlmostEqual(ns["_stream_held_ahead_from_relay"]("x", 100000000.0, 1000.0, 400.0), 195.0, msg="plan step B1: what the relay's buffer holds past what it handed over counts too")
         import inspect
         self.assertIn("_sent_upto[_key(path)] = (_upto, time.monotonic())", inspect.getsource(share_relay._serve))
 
@@ -41800,44 +42564,43 @@ class TestSendLogs73OnlyResultsTravelAndScanFilesAreCleared(unittest.TestCase):
 class TestVersion232TheTuneReadsItsPlaceFirst(unittest.TestCase):
     """Owner 2026-11-27 (send_logs74): channel changes took 1.8 to 2.5 s, all of it the player waiting for the bytes at the place the show is; "run the grab location first ... allow it to start the video after .5 secs of buffer ... add in the recommended time each share read"."""
 
-    def test_the_players_ask_is_answered_from_a_tune_read_still_filling_and_the_share_is_never_asked(self):
+    def test_the_players_ask_is_answered_from_the_buffer_still_filling_and_the_share_is_never_asked_again(self):
         import queue as _queue
         import share_relay as sr
+        path = r"\\srv\Videos\tuned.mkv"
         payload = bytes(range(256)) * 4096
         start = 1048576
-        read = sr._TuneRead("k", start, start + len(payload), 50000000, 7)
+        buf = sr._Buffer(path, start, 50000000, 7, "screen", "tune at 30.0s")
         with sr._lock:
-            sr._tune_reads["k"] = read
+            sr._buffers[sr._key(path)] = [buf]
 
         def fill():
             for at in range(0, len(payload), 65536):
                 time.sleep(0.002)
-                with read.cond:
-                    read.data += payload[at:at + 65536]
-                    read.cond.notify_all()
-            with read.cond:
-                read.done = True
-                read.cond.notify_all()
+                with buf.cond:
+                    buf.chunks.append((start + at, payload[at:at + 65536]))
+                    buf.end = start + at + 65536
+                    buf.cond.notify_all()
         filler = threading.Thread(target=fill)
         filler.start()
 
         class _Src:
-            path = "k"
             size = 50000000
 
             def acquire(self):
-                raise AssertionError("the share was asked for bytes the tune read holds")
+                raise AssertionError("the share was asked for bytes the buffer is reading")
 
             def release(self, handle, ok=True):
                 pass
-        real_key, real_snap = sr._key, sr._snapshot_covering
+        _Src.path = path
+        real_snap = sr._snapshot_covering
         lines = []
         real_info = sr.log.info
-        sr._key, sr._snapshot_covering = (lambda p: str(p)), (lambda *a: None)
+        sr._snapshot_covering = lambda *a: None
         sr.log.info = lambda fmt, *a: lines.append(fmt % a)
         try:
             out = _queue.Queue()
-            sr._produce(_Src(), None, (50000000, 7, 0, 0), start, start + len(payload) - 1, out, threading.Event(), threading.Semaphore(2))
+            sr._produce(_Src(), None, (50000000, 7, 0, 0), start, start + len(payload) - 1, out, threading.Event())
             got = bytearray()
             while True:
                 item = out.get(timeout=5)
@@ -41845,13 +42608,16 @@ class TestVersion232TheTuneReadsItsPlaceFirst(unittest.TestCase):
                     break
                 self.assertNotIsInstance(item, BaseException, item)
                 got += item[1]
+                if len(item) > 2:
+                    sr._mark_taken(item[2], item[3])
         finally:
-            sr._key, sr._snapshot_covering, sr.log.info = real_key, real_snap, real_info
+            sr._snapshot_covering, sr.log.info = real_snap, real_info
             filler.join()
             with sr._lock:
-                sr._tune_reads.pop("k", None)
-        self.assertEqual(bytes(got), payload, "every byte, in order, while the read was still arriving")
-        self.assertTrue(any("[SHARE TIMING]" in l and "from memory" in l and "the share was not needed" in l for l in lines), lines)
+                sr._buffers.pop(sr._key(path), None)
+        self.assertEqual(bytes(got), payload, "every byte, in order, while the buffer was still arriving")
+        self.assertEqual(buf.taken, start + len(payload), "what was sent counts as taken")
+        self.assertTrue(any("[SHARE TIMING]" in l and "ready in memory" in l for l in lines), lines)
 
     def test_the_tune_read_starts_when_the_channel_change_begins_and_the_player_starts_on_half_a_second(self):
         import performance_governor as pg
@@ -41861,7 +42627,12 @@ class TestVersion232TheTuneReadsItsPlaceFirst(unittest.TestCase):
         self.assertEqual(pg.SHARE_RELAY_VLC_CACHING_MS, 500)
         self.assertGreater(pg.START_TIME_CONFIRM_STREAM_MS, pg.SHARE_RELAY_VLC_CACHING_MS)
         import share_relay as sr
-        self.assertEqual((sr.TUNE_READ_SECONDS, sr.TUNE_READ_MAX_BYTES), (pg.SHARE_RELAY_TUNE_READ_SECONDS, pg.SHARE_RELAY_TUNE_READ_MAX_BYTES))
+        for gone in ("_TuneRead", "_tune_reads", "_send_from_tune_read", "_tune_read_covering", "TUNE_READ_SECONDS", "_take_permit", "READ_AHEAD_BLOCKS"):
+            self.assertFalse(hasattr(sr, gone), "plan step B1: the tune read is the start of the show's buffer; %s is gone" % gone)
+        for gone in ("SHARE_RELAY_TUNE_READ_SECONDS", "SHARE_RELAY_TUNE_READ_MAX_BYTES", "SHARE_RELAY_TUNE_READS_KEPT", "SHARE_RELAY_TUNE_READ_KEEP_SECONDS",
+                     "SHARE_RELAY_READ_AHEAD_BLOCKS", "SHARE_RELAY_RAMP_START_BLOCKS"):
+            self.assertFalse(hasattr(pg, gone), gone)
+        self.assertIn('_start_buffer(path, start, size, mtime_ns, "screen", "tune at %.1fs" % seconds)', inspect.getsource(sr._run_tune_read))
         self.assertFalse(hasattr(sr, "_note_slow_share_read"), "one timing line for every share read replaces the slow-only line")
         self.assertFalse(sr.tune_read("C:\\local\\a.mkv", 10.0), "a file on this PC needs no tune read")
 

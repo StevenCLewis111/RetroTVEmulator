@@ -1293,6 +1293,7 @@ BACKGROUND_SCAN_LABELS = {
     "scan_music_analysis": "Music Analysis",
     "scan_captions": "Captions",
     "scan_server_captions": "Server Captions",
+    "scan_live_captions": "Live Captions",
 }
 
 
@@ -4694,7 +4695,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 menu_canvas.blit(_bs_lbl, (_bx + (_bs_bar_w - _bs_lbl.get_width()) // 2, _by + (box_h_43 - _bs_lbl.get_height()) // 2))
                 _px = _bx + _bs_bar_w + 20
                 _py = _by + (box_h_43 - pill_h) // 2
-                _bs_on = bool(((db.config.get("background_scans") or {}) if db is not None else {}).get(_rid, True))
+                # WARNING: owner 2026-11-28 (plan step C3): a scan this PC cannot run safely shows off and greyed, whatever its saved switch says, with no reason written (the grey says it).
+                _bs_on = bool(((db.config.get("background_scans") or {}) if db is not None else {}).get(_rid, True)) and not (app_state.get("background_scan_unsafe") or {}).get(_rid)
                 pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED, (_px, _py, pill_w, pill_h), border_radius=12)
                 pygame.draw.circle(menu_canvas, COLOR_MENU_DISABLED_GREY, (_px + pill_w - 12 if _bs_on else _px + 12, _py + pill_h // 2), 9)
         _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _bs_cur == len(_bs_rows), f_ch_btn, NEON_GREEN)

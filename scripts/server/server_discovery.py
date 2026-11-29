@@ -256,11 +256,13 @@ class ServerListener:
                     if data.get("magic") != _MAGIC or data.get("device_id") == self.device_id:
                         continue
                     host = str(data.get("host") or address[0])
+                    # WARNING: owner 2026-11-28 (plan step B4): the network address the announcement came from is kept with the server's name, so a User can still reach the server when its name stops resolving (after a power cut, send_logs89).
                     slots = [
                         {
                             "slot_id": str(s.get("slot_id", "")).strip(),
                             "name": str(s.get("name", "")).strip(),
                             "host": host,
+                            "address": str(address[0]),
                             "ready": s.get("ready", True) is not False,
                         }
                         for s in data.get("slots", [])

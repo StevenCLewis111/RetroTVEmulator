@@ -295,11 +295,13 @@ def decode_samples(ffmpeg_path, path):
     command = [ffmpeg_path, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", _long_form(path), "-vn",
                "-map", "0:a:0", "-ac", "1", "-ar", str(SAMPLE_RATE), "-t", str(MAX_ANALYZED_SECONDS),
                "-threads", "1", "-f", "s16le", "-"]
-    flags = 0
-    if os.name == "nt":
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x4000)
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            timeout=DECODE_TIMEOUT_SECONDS, creationflags=flags)
+    if _governor is not None:
+        result = _governor.run_heavy_work(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=DECODE_TIMEOUT_SECONDS)
+    else:
+        # WARNING: used only when performance_governor cannot be imported: below normal priority, no window, every core.
+        flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x4000)) if os.name == "nt" else 0
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=DECODE_TIMEOUT_SECONDS, creationflags=flags)
     if result.returncode != 0 or not result.stdout:
         raise RuntimeError("ffmpeg decode failed (exit %s): %s" % (
             result.returncode, result.stderr.decode("utf-8", "replace").strip()[-200:]))

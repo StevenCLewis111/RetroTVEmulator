@@ -390,7 +390,7 @@ def _build_advanced_table(rows):
 
 # WARNING: owner 2026-11-28: these two columns must match the Background Scans drawing in ui.py (it reads them from here).
 BACKGROUND_SCANS_COLUMNS = (("scan_loudness", "scan_music_loudness", "scan_music_analysis"),
-                            ("scan_captions", "scan_server_captions"))
+                            ("scan_captions", "scan_server_captions", "scan_live_captions"))
 _background_scans_table = None
 
 

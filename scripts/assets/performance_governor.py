@@ -361,6 +361,8 @@ BOOT_FILE_SIZE_TIMEOUT_SECONDS = 1.5
 BOOT_DRIVE_WAKE_SECONDS = 15.0
 # VALUES CHANGE HERE (keep-awake: seconds between the reads that keep every media hard drive awake while the app is up, owner 2026-11-06, 0 = off; the most seconds one drive may take to answer before the next round)
 DRIVE_KEEP_AWAKE_INTERVAL_SECONDS = 120.0
+# VALUES CHANGE HERE (owner 2026-11-28, plan step C1: the server service leaves to the program on the same PC the drives the program kept awake within this many seconds; older than that, the program is taken to be closed and the service reads them itself)
+DRIVES_KEPT_AWAKE_FRESH_SECONDS = 300.0
 DRIVE_KEEP_AWAKE_READ_TIMEOUT_SECONDS = 10.0
 # VALUES CHANGE HERE (owner 2026-11-17, how often the program looks for a media drive it has not measured yet, so a new drive or the first media on a drive is measured within seconds instead of at the next keep-awake round)
 DRIVE_WATCH_SECONDS = 10.0
@@ -860,8 +862,6 @@ UI_COMPOSITOR_FPS = 60.0
 
 # VALUES CHANGE HERE
 STATUS_BANNER_DURATION_MS = 30000
-# VALUES CHANGE HERE (the red banner shown once after captions are turned on when this PC cannot run live captions, for lack of memory, a caption model that crashed, or a speed test it failed; owner 2026-11-24: "Your computer can not use live captions, only caption files. Scans will create saved captions files eventually, try again later or add caption files.")
-CAPTION_LIVE_OFF_BANNER_LABEL = "THIS PC CAN'T RUN LIVE CAPTIONS, ONLY CAPTION FILES. SCANS WILL MAKE SAVED CAPTIONS OVER TIME; TRY AGAIN LATER OR ADD CAPTION FILES"
 # VALUES CHANGE HERE (one-line warnings in the shared banner bar, such as Game Music Not Found: seconds the bar stays up)
 NOTICE_BANNER_SECONDS = 6.0
 # VALUES CHANGE HERE (seconds a green good-news banner stays up)
@@ -1561,10 +1561,13 @@ SHARE_RELAY_TAIL_CACHE_BYTES = 6291456
 SHARE_RELAY_CACHE_CAP_BYTES = 6442450944
 # VALUES CHANGE HERE (owner 2026-11-27: a kept header and index copy used within this many seconds (the 8 days of the schedule) is never removed by the cap above)
 SHARE_RELAY_CACHE_KEEP_USED_SECONDS = 691200.0
-# VALUES CHANGE HERE (share relay: the share is read in blocks of this many bytes, at most this many blocks ahead of the player per request, starting at this many and widening only while the player keeps reading)
-SHARE_RELAY_BLOCK_BYTES = 1048576
-SHARE_RELAY_READ_AHEAD_BLOCKS = 24
-SHARE_RELAY_RAMP_START_BLOCKS = 2
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B1: the share is read in blocks of this many bytes on a handle kept open (4 MB uses about 82% of the share's speed where 1 MB used about half); the buffer hands the player's connection pieces of SHARE_RELAY_HANDOFF_BYTES, at most SHARE_RELAY_HANDOFF_BLOCKS of them waiting, so a byte counts as taken close to when the player really took it)
+SHARE_RELAY_BLOCK_BYTES = 4194304
+SHARE_RELAY_HANDOFF_BLOCKS = 4
+SHARE_RELAY_HANDOFF_BYTES = 262144
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B1: while the player waits on a buffer, or the buffer holds less than STREAM_BUFFER_QUICK_START_SECONDS (a channel change, the old tune read's 10 s), the share is read in blocks of this many bytes so the first picture never waits for a whole big block)
+SHARE_RELAY_QUICK_BLOCK_BYTES = 1048576
+STREAM_BUFFER_QUICK_START_SECONDS = 10.0
 # VALUES CHANGE HERE (share relay: the longest a file's first request waits to copy its index; seconds a file that failed through the relay is opened directly instead; seconds an idle share handle stays open; seconds between sweeps of idle handles; seconds a file named as airing now or next keeps its handles; idle handles kept per file; files registered at once; seconds the share may give no data before a request is dropped)
 SHARE_RELAY_INDEX_FILL_MAX_SECONDS = 8.0
 SHARE_RELAY_FAIL_HOLD_SECONDS = 120.0
@@ -1601,11 +1604,6 @@ SHARE_RELAY_SNAPSHOT_TOTAL_BYTES = 268435456
 SHARE_RELAY_SNAPSHOT_FILE_BYTES = 25165824
 SHARE_RELAY_SNAPSHOT_MAX_AGE_SECONDS = 600.0
 SHARE_RELAY_SNAPSHOT_BACK_SECONDS = 2.0
-# VALUES CHANGE HERE (owner 2026-11-27, the tune read: seconds of the show read from the place a tune opens, from the moment the channel change begins; at most this many bytes; how many files' tune reads are held at once, and for how many seconds)
-SHARE_RELAY_TUNE_READ_SECONDS = 10.0
-SHARE_RELAY_TUNE_READ_MAX_BYTES = 16777216
-SHARE_RELAY_TUNE_READS_KEPT = 3
-SHARE_RELAY_TUNE_READ_KEEP_SECONDS = 60.0
 SHARE_RELAY_SNAPSHOT_READ_MAX_SECONDS = 4.0
 # VALUES CHANGE HERE (share relay, the loopback server: seconds the player has to send its request, the biggest request header in bytes, seconds between looks while it waits for the share, a queue slot or a new connection, and how many connections may wait to be taken)
 SHARE_RELAY_REQUEST_READ_TIMEOUT_SECONDS = 10.0
@@ -2619,6 +2617,63 @@ def scan_threads(profile=None, mode=None):
     return max(1, count)
 
 
+# VALUES CHANGE HERE (owner 2026-11-28, plan step C1: "live buffer, next buffer, captions for what's on now, lengths needed soon, picture box, loudness, captions ahead, music, visualizer analysis"; within one scan class (airing now, commercials, the next shows, the deeper lineup) the scans take the PC's scan places in this order (the buffers come first through the share's turns and the captions through the juggle); a kind not listed goes last)
+SCAN_KIND_ORDER = ("duration", "pending", "commercial_check", "picture_box", "loudness", "music")
+
+
+# VALUES CHANGE HERE (owner 2026-11-28, plan step C2: "pace each scan to its deadline; a 45-minute show starting in 20 minutes only needs a slow loudness scan, not full speed": after a file that is not airing now, on a PC that is not quiet, a scan rests as long as every one of its next SCAN_DEADLINE_LOOKAHEAD_FILES files still finishes before it airs (each counted at SCAN_DEADLINE_SAFETY times the scan's own measured seconds per file, SCAN_COST_START_SECONDS until it has measured one, smoothed by SCAN_COST_SMOOTHING), at most SCAN_DEADLINE_MAX_REST_SECONDS; a file not planned in the HUB's rows sets no deadline)
+SCAN_DEADLINE_LOOKAHEAD_FILES = 24
+SCAN_DEADLINE_SAFETY = 2.0
+SCAN_DEADLINE_MAX_REST_SECONDS = 20.0
+SCAN_COST_START_SECONDS = {"duration": 2.0, "picture_box": 8.0, "loudness": 60.0, "music": 20.0}
+SCAN_COST_SMOOTHING = 0.3
+# VALUES CHANGE HERE (plan step C2: the HUB is asked when the coming files air at most once per this many seconds for the same files)
+SCAN_DEADLINE_LOOKUP_SECONDS = 30.0
+
+_scan_cost = {}
+_scan_cost_lock = threading.Lock()
+
+
+def note_scan_seconds(kind, seconds):
+    """A scan finished one file in this many seconds; kept as the scan's smoothed seconds per file."""
+    try:
+        seconds = float(seconds)
+    except (TypeError, ValueError) as bad_seconds:
+        _log_swallowed("note_scan_seconds: a scan's time per file that is not a number", bad_seconds)
+        return
+    if seconds <= 0:
+        return
+    with _scan_cost_lock:
+        held = _scan_cost.get(kind)
+        _scan_cost[kind] = seconds if held is None else held + SCAN_COST_SMOOTHING * (seconds - held)
+
+
+def scan_cost_seconds(kind):
+    """The scan's smoothed seconds per file on this PC (SCAN_COST_START_SECONDS until it has measured one)."""
+    with _scan_cost_lock:
+        held = _scan_cost.get(kind)
+    return float(held) if held is not None else float(SCAN_COST_START_SECONDS.get(kind, 10.0))
+
+
+def deadline_rest_seconds(kind, seconds_until_needed):
+    """Seconds a scan may rest before its next file so that every coming file (seconds_until_needed, in queue order; None for a file planned nowhere) still finishes before it airs: the least of (time until the file is needed less the work up to it) over the files up to it, at most SCAN_DEADLINE_MAX_REST_SECONDS, never below 0."""
+    cost = scan_cost_seconds(kind) * SCAN_DEADLINE_SAFETY
+    rest = float(SCAN_DEADLINE_MAX_REST_SECONDS)
+    for position, until in enumerate(seconds_until_needed or (), start=1):
+        if until is None:
+            continue
+        rest = min(rest, (float(until) - cost * position) / position)
+    return max(0.0, rest)
+
+
+def scan_kind_rank(kind):
+    """Where a scan kind stands in SCAN_KIND_ORDER (smaller goes first)."""
+    try:
+        return SCAN_KIND_ORDER.index(str(kind))
+    except ValueError:
+        return len(SCAN_KIND_ORDER)
+
+
 # VALUES CHANGE HERE (scan throttle: the scans that decode video or audio and so share the PC's scan capacity, scan_threads(); every other scan only counts; the longest pause after a file in seconds; the pause after a file at each load level 0 to 4, for the files behind the next 3 shows; the share of that pause the next 3 shows get)
 SCAN_HEAVY_KINDS = ("picture_box", "loudness", "music")
 SCAN_GAP_MAX_SECONDS = 1.0
@@ -2751,9 +2806,36 @@ def scan_thread_slot(kind, priority=False, stop=None, rank=None):
         scan_note_progress(kind)
 
 
+_cpu_only_fn = [None]
+
+
+def set_cpu_only_fn(fn):
+    """Takes the check for CPU Only picked on the GPU/CPU button: fn() is True while it is, and then nothing decodes on the graphics card."""
+    _cpu_only_fn[0] = fn
+
+
+def cpu_only_picked():
+    """True while CPU Only is picked on the GPU/CPU button (set_cpu_only_fn); False when no check was given or it failed."""
+    # WARNING: owner 2026-11-28: "in CPU only mode, it needs to use the CPU only" (a card too weak to help, or no card at all).
+    fn = _cpu_only_fn[0]
+    if fn is None:
+        return False
+    try:
+        return bool(fn())
+    except Exception as error:
+        log_swallowed("cpu_only_picked: asking whether CPU Only is picked", error)
+        return False
+
+
+def cpu_only_in_config(config):
+    """True when the saved settings `config` say the person picked CPU Only on the GPU/CPU button (the automatic pick never stores CPU Only on a PC with a card)."""
+    config = config or {}
+    return config.get("render_mode_override") == "cpu_only" and bool(config.get("render_mode_user_chosen", False))
+
+
 def scan_gpu_decode_allowed(profile=None):
-    """True when the picture-box scan may decode on the GPU: the switch is on, this is Windows and the PC has a real GPU of a listed tier."""
-    if not SCAN_GPU_DECODE_ENABLED or os.name != "nt":
+    """True when the picture-box scan may decode on the GPU: the switch is on, this is Windows, CPU Only is not picked and the PC has a real GPU of a listed tier."""
+    if not SCAN_GPU_DECODE_ENABLED or os.name != "nt" or cpu_only_picked():
         return False
     profile = profile or get_profile()
     return str(getattr(profile, "gpu_tier", "none")) in SCAN_GPU_DECODE_TIERS
@@ -3136,8 +3218,7 @@ LIVE_CAPTION_TIGHT_LEAD_SEC = 45.0
 JUGGLE_CAPTION_URGENT_SECONDS = 10.0
 JUGGLE_CAPTION_COMFORT_SECONDS = 30.0
 JUGGLE_LEAD_FRESH_SECONDS = 20.0
-# VALUES CHANGE HERE (owner 2026-11-25: once the picture holds JUGGLE_VIDEO_COMFORT_SECONDS ahead, its reads over the share wait JUGGLE_VIDEO_PACE_SECONDS per block of SHARE_RELAY_BLOCK_BYTES while the captions or caching have their turn; 0.25 s per 1 MB still reads about 4 MB/s, faster than any show plays)
-JUGGLE_VIDEO_COMFORT_SECONDS = 60.0
+# VALUES CHANGE HERE (owner 2026-11-25: once the streamed show on screen holds its buffer floor (STREAM_BUFFER_FLOOR_SECONDS) or more, its buffer's reads over the share wait JUGGLE_VIDEO_PACE_SECONDS for every megabyte read while the captions or caching have their turn; 0.25 s per MB still reads about 4 MB/s, faster than any show plays; a read the player is waiting for, or one under the floor, is never paced)
 JUGGLE_VIDEO_PACE_SECONDS = 0.25
 # VALUES CHANGE HERE (owner 2026-11-25: the next show of the channel on screen goes ahead of the captions once it airs in less than this many seconds)
 JUGGLE_NEXT_SHOW_FIRST_SECONDS = 30.0
@@ -3747,17 +3828,12 @@ NEXT_ITEM_PREP_ITEMS = 3
 NEXT_ITEM_PREP_FIRST_START_WAIT_SECONDS = 60.0
 # VALUES CHANGE HERE (N16 owner 2026-11-03: when the next items are a commercial break, the look-ahead keeps going through the whole break and the item after it, up to this many items in all; while a break is on or next it does not wait for the playing file's first-start scans, since its items are seconds apart)
 NEXT_ITEM_PREP_BREAK_MAX_ITEMS = 12
-# VALUES CHANGE HERE (server-streamed channels only, owner 2026-11-11: when this many seconds are left of a show or a commercial that is streamed from a server, the start of the next this-many items is read ahead from the server's share, so the next one opens at once instead of waiting on the share and falling to Static; each file's first and last megabytes are read (the start is what plays, the end holds the index of some formats), and the read is given up after the longest-seconds limit; a break's items are short, so each one begins this read as soon as it starts)
-SERVER_NEXT_BUFFER_LEAD_SECONDS = 45.0
-SERVER_NEXT_BUFFER_ITEMS = 2
-SERVER_NEXT_BUFFER_HEAD_MB = 16
-SERVER_NEXT_BUFFER_TAIL_MB = 2
-SERVER_NEXT_BUFFER_MAX_SECONDS = 20.0
-# VALUES CHANGE HERE (owner 2026-11-14: the CRT log showed a share file opening in 0.4 s right after a visit and in 10 s about 35 s later, so a file read once every 10-30 minutes is cold again when the viewer tunes to it; every streamed channel's airing file is now touched every few seconds in small reads to keep it hot) (server-streamed channels only, owner 2026-11-13: the first visit to a streamed channel took 3-5 s and the next was smooth, because the share had never opened that channel's file; every other streamed channel's airing file is read this many megabytes in (from where it is airing), one file at a time on a background thread, with a pause between files; a pass runs every interval seconds, a file read in the last re-read seconds is not read again, and each read is given up after the longest-seconds limit)
-SERVER_CHANNEL_WARM_HEAD_MB = 1.5
+# VALUES CHANGE HERE (server-streamed channels only: when a server's schedule arrives, a file of the channel on screen that does not play through the relay is read this many megabytes in from where it is airing, given up after this many seconds, so its open finds it on the server's disk cache; a relay file starts its buffer at the tune instead (plan step C1 took out the next-item read ahead it shared these numbers with, the relay's next-item buffer does that))
+SERVER_AIRING_WARM_HEAD_MB = 16
+SERVER_AIRING_WARM_MAX_SECONDS = 20.0
+# VALUES CHANGE HERE (server-streamed channels only: every other streamed channel's airing file that does not play through the relay has its header and index read (SERVER_CHANNEL_WARM_INDEX_*), one file at a time, each read given up after this many seconds, with this pause between files; owner 2026-11-28 (B0, plan step C1): no other channel's airing position is read any more)
 SERVER_CHANNEL_WARM_MAX_SECONDS = 6.0
 SERVER_CHANNEL_WARM_PAUSE_SECONDS = 0.1
-SERVER_CHANNEL_WARM_REREAD_SECONDS = 12.0
 # VALUES CHANGE HERE (owner 2026-11-25, send_logs66: the most files of a channel's prepared items, commercials of a break included, kept ready on top of its own next items)
 PRIME_PREPARED_FILES_MAX = 40
 LIVE_CAPTION_STREAM_RATE = 16000
@@ -3908,10 +3984,9 @@ FIRST_START_PRIORITY_DISK_SLOTS = 3
 # ============================================================================
 # SECTION: Caption memory check
 # ============================================================================
-# VALUES CHANGE HERE (live captions: the PC must have at least this much memory in total, and this much free right now, before the caption model may load; seconds the red live-captions-off banner stays up)
+# VALUES CHANGE HERE (live captions: the PC must have at least this much memory in total, and this much free right now, before the caption model may load)
 CAPTION_MODEL_MIN_TOTAL_RAM_GB = 8.0
 CAPTION_MODEL_MIN_AVAILABLE_RAM_GB = 1.5
-CAPTION_LIVE_OFF_BANNER_SECONDS = 12.0
 # VALUES CHANGE HERE (captions while they run: the memory watch looks every interval; when the free memory, or the room left before Windows runs out of memory to hand out (the commit limit), stays under the numbers below for the strikes in a row, live captioning stops for the rest of the run and the model is freed (caption files and saved captions still show), so the PC is never taken down by captions; the load also needs the commit room in CAPTION_LOAD_MIN_COMMIT_GB; owner 2026-11-09)
 CAPTION_LOAD_MIN_COMMIT_GB = 2.5
 CAPTION_RUNTIME_MIN_AVAILABLE_RAM_GB = 0.6
@@ -4116,6 +4191,34 @@ def caption_speed_too_slow():
     """True when the caption speed test says this PC reads speech too slowly to keep a buffer (CAPTION_SPEED_MIN_RATE)."""
     rate = _state.get("caption_speed_rate")
     return rate is not None and rate < CAPTION_SPEED_MIN_RATE
+
+
+# VALUES CHANGE HERE (owner 2026-11-28, plan step C3: "greying out any scan options for computers that are so weak they would crash if it was even turned on": a PC with fewer logical processors than this, or less memory than this many GB, cannot run any background scan safely (the picture needs all of it); memory that could not be read never locks anything; owner 2026-11-29 raised the memory floor from 2 to 3.5 GB: Windows itself takes about 2 GB, and a 4 GB PC that reports 3.7 to 3.9 GB still passes)
+SCAN_UNSAFE_MIN_LOGICAL = 2
+SCAN_UNSAFE_MIN_RAM_GB = 3.5
+# VALUES CHANGE HERE (owner 2026-11-29: a PC with fewer logical processors than this cannot run the caption model beside the picture (on a 4-core i5-4570 it took 2 full cores), so its Live Captions and Server Captions scans are off and greyed; the Captions switches stay usable for caption files)
+CAPTION_SCANS_MIN_LOGICAL = 4
+_CAPTION_LOCK_WORDS = {"memory": "not enough memory for the caption model", "crash": "the caption model crashed on this PC",
+                       "speed": "the caption model is too slow on this PC"}
+
+
+def background_scan_unsafe(kind, profile=None):
+    """Why this PC cannot safely run the background scan `kind` (a Background Scans switch key), or '' when it can: too few processors or too little memory for any of them, and for live captions and the server's caption scan (both run the caption model) the caption model's own lock."""
+    profile = profile or get_profile()
+    logical = int(getattr(profile, "logical_cores", 0) or 0)
+    ram = float(getattr(profile, "ram_total_gb", 0.0) or 0.0)
+    if 0 < logical < SCAN_UNSAFE_MIN_LOGICAL:
+        return "this PC has %d processor%s and the picture needs %s" % (logical, "" if logical == 1 else "s", "it" if logical == 1 else "them")
+    if 0.0 < ram < SCAN_UNSAFE_MIN_RAM_GB:
+        return "this PC has only %.1f GB of memory" % ram
+    # WARNING: owner 2026-11-28: the caption model lock greys out the Live Captions and Server Captions scans, never the Captions switches, so caption files and saved captions still show.
+    if kind in ("scan_live_captions", "scan_server_captions"):
+        if 0 < logical < CAPTION_SCANS_MIN_LOGICAL:
+            return "this PC has %d processors and the caption model needs %d beside the picture" % (logical, CAPTION_SCANS_MIN_LOGICAL)
+        lock = caption_lock_reason()
+        if lock:
+            return _CAPTION_LOCK_WORDS.get(lock, "the caption model cannot run on this PC")
+    return ""
 
 
 def caption_lock_reason():
@@ -4640,18 +4743,46 @@ def background_activity(lane):
 # ============================================================================
 # SECTION: The streamed show's buffer (background reads over the share give way to it)
 # ============================================================================
-# VALUES CHANGE HERE (owner 2026-11-23: "use our throttling system to bring those background works down to make sure our streaming buffer stays ahead": seconds of a streamed show the player must hold ahead of the picture; below STREAM_BUFFER_LOW_SECONDS the background reads over the server's share wait, and they go on again once it has held STREAM_BUFFER_OK_SECONDS for STREAM_BUFFER_SETTLE_SECONDS; how often a waiting background read looks again)
-STREAM_BUFFER_LOW_SECONDS = 15.0
-STREAM_BUFFER_OK_SECONDS = 30.0
+# VALUES CHANGE HERE (owner 2026-11-23: "use our throttling system to bring those background works down to make sure our streaming buffer stays ahead"; owner 2026-11-28, plan step C1: "scans read the share only while every buffer is over its floor": below STREAM_BUFFER_FLOOR_SECONDS held ahead the background reads and scans of other files over the server's share wait, and go on again once it has held the floor for STREAM_BUFFER_SETTLE_SECONDS; a hold that has not reached the floor in STREAM_BUFFER_HOLD_MAX_SECONDS lets go until the floor is reached once (the link cannot fill it, and the scans must not stop for good); how often a waiting background read looks again)
 STREAM_BUFFER_SETTLE_SECONDS = 3.0
+STREAM_BUFFER_HOLD_MAX_SECONDS = 90.0
 STREAM_LINK_WAIT_POLL_SECONDS = 0.25
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B1, the rolling buffer in share_relay.py: seconds of a streamed file held in memory ahead of the player at most, and the seconds under which it is filled again up to that ceiling; counted at the file's own bytes per second)
+STREAM_BUFFER_CEILING_SECONDS = 120.0
+STREAM_BUFFER_FLOOR_SECONDS = 60.0
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B1: the memory all the buffers together may hold, this percent of the PC's memory and at most this many MB (about 256 MB on a 4 GB PC, 768 MB on 16 GB); the show on screen takes what it needs first, so a big file on a small PC holds what fits and the log says so)
+STREAM_BUFFER_RAM_PERCENT = 6.25
+STREAM_BUFFER_RAM_MAX_MB = 768
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B1: seconds before the next item of the channel on screen starts that its buffer starts filling (it fills only while the show on screen is over its floor))
+STREAM_BUFFER_NEXT_AHEAD_SECONDS = 60.0
+# VALUES CHANGE HERE (plan step B1: seconds a buffer the player no longer reads (a file that left the screen, a stretch the player left) is kept before it is freed; bytes kept behind the player for a small step back; bytes past a buffer's end a request may land and still be served by that buffer (the gap is read); stretches of one file held at once (an mp4 whose sound is stored apart from its picture needs two); bytes per second assumed for a file whose length is not known yet)
+STREAM_BUFFER_IDLE_DROP_SECONDS = 20.0
+STREAM_BUFFER_KEEP_BEHIND_BYTES = 4194304
+STREAM_BUFFER_JOIN_BYTES = 8388608
+STREAM_BUFFER_WINDOWS_PER_FILE = 2
+STREAM_BUFFER_FALLBACK_BYTES_PER_SECOND = 262144
+# VALUES CHANGE HERE (owner 2026-11-28, the User PC is on Wi-Fi: a refill that read at least STREAM_BUFFER_SLOW_LINK_MIN_BYTES from the share slower than the file plays writes one warning per file at most every STREAM_BUFFER_SLOW_LINK_WARN_SECONDS, saying the link cannot keep that file ahead)
+STREAM_BUFFER_SLOW_LINK_MIN_BYTES = 8388608
+STREAM_BUFFER_SLOW_LINK_WARN_SECONDS = 600.0
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B2: the buffers take turns on the share, whichever runs out soonest reads first; while none of them would run out within STREAM_BUFFER_FLOOR_SECONDS they keep the share at most this percent busy, resting after each read, so the rest of the link stays free)
+STREAM_BUFFER_SHARE_BUSY_PERCENT = 70.0
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B4: for this many seconds after a User PC connects to its server (a boot, a power cut) a channel whose server does not answer says WAITING FOR THE SERVER; after that it says CAN'T REACH THE SERVER)
+SERVER_WAIT_BANNER_SECONDS = 120.0
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B4: the boot's loading screen stays up at 100% saying WAITING FOR PLAYBACK for at most this many seconds after it is done, until the boot channel's first picture)
+BOOT_WAIT_FOR_PLAYBACK_SECONDS = 20.0
 
-_stream_buffer = {"path": None, "ahead": None, "hold": False, "ok_since": None, "since": None}
+_stream_buffer = {"path": None, "ahead": None, "hold": False, "ok_since": None, "since": None, "gave_up": False}
 _stream_buffer_lock = threading.Lock()
 
 
 def _stream_key(path):
-    return os.path.normcase(os.path.normpath(str(path or "")))
+    """A file's key for the buffer hold: a share file without its server part (it is the same file under the server's name or its address, plan step B4), a long-form path in its plain form."""
+    text = str(path or "")
+    if text.startswith("\\\\?\\UNC\\"):
+        text = "\\\\" + text[8:]
+    if text.startswith("\\\\") and not text.startswith("\\\\?\\"):
+        text = "\\\\*\\" + text[2:].partition("\\")[2]
+    return os.path.normcase(os.path.normpath(text))
 
 
 def note_stream_buffer(path, ahead_seconds, left_seconds, now=None):
@@ -4666,21 +4797,27 @@ def note_stream_buffer(path, ahead_seconds, left_seconds, now=None):
             return "release" if was else None
         if state["path"] != _stream_key(path):
             was = state["hold"]
-            state.update(path=_stream_key(path), hold=False, ok_since=None, since=None)
+            state.update(path=_stream_key(path), hold=False, ok_since=None, since=None, gave_up=False)
             if was:
                 state["hold"] = True
                 state["since"] = now
         state["ahead"] = float(ahead_seconds)
         left = max(0.0, float(left_seconds or 0) - 1.0)
-        low = min(STREAM_BUFFER_LOW_SECONDS, left)
-        ok = min(STREAM_BUFFER_OK_SECONDS, left)
+        low = min(STREAM_BUFFER_FLOOR_SECONDS, left)
+        ok = low
         if low > 0 and ahead_seconds < low:
             state["ok_since"] = None
+            if state["gave_up"]:
+                return None
             if not state["hold"]:
                 state["hold"] = True
                 state["since"] = now
                 return "hold"
+            if now - state["since"] >= STREAM_BUFFER_HOLD_MAX_SECONDS:
+                state.update(hold=False, gave_up=True)
+                return "gave_up"
             return None
+        state["gave_up"] = False
         if state["hold"] and ahead_seconds >= ok:
             if state["ok_since"] is None:
                 state["ok_since"] = now
@@ -4693,7 +4830,7 @@ def note_stream_buffer(path, ahead_seconds, left_seconds, now=None):
 
 
 def stream_needs_the_link(path=None):
-    """True while the streamed show on screen holds less of itself ahead than STREAM_BUFFER_LOW_SECONDS and has not caught up yet; a read of that same file never waits for itself."""
+    """True while the streamed show on screen holds less of itself ahead than STREAM_BUFFER_FLOOR_SECONDS and has not caught up yet (at most STREAM_BUFFER_HOLD_MAX_SECONDS at a time); a read of that same file never waits for itself."""
     with _stream_buffer_lock:
         state = _stream_buffer
         return bool(state["hold"] and state["path"] and (path is None or _stream_key(path) != state["path"]))
@@ -4736,15 +4873,24 @@ def juggle_turn(kind, path=None):
     return turn == "caching"
 
 
-def video_pace_seconds(path):
-    """Seconds the relay waits before reading the next block of the streamed show on screen: JUGGLE_VIDEO_PACE_SECONDS while the picture holds JUGGLE_VIDEO_COMFORT_SECONDS or more and the turn is another job's (the captions or caching), so the link is shared instead of filled with picture the viewer will not reach for minutes; 0 otherwise, and always 0 for any other file. The pace still reads faster than any show plays, so the picture's buffer keeps growing, only slower."""
+def video_pace_seconds(path, held_seconds):
+    """Seconds per megabyte the buffer of the streamed show on screen waits before its next read over the share: JUGGLE_VIDEO_PACE_SECONDS while that buffer holds STREAM_BUFFER_FLOOR_SECONDS or more and the turn is another job's (the captions or caching), so the link is shared instead of filled with picture the viewer will not reach for minutes; 0 otherwise, and always 0 for any other file. The pace still reads faster than any show plays, so the buffer keeps growing, only slower."""
     with _stream_buffer_lock:
         state = dict(_stream_buffer)
-    if not state.get("path") or state.get("ahead") is None or _stream_key(path) != state["path"]:
+    if not state.get("path") or held_seconds is None or _stream_key(path) != state["path"]:
         return 0.0
-    if state["ahead"] < JUGGLE_VIDEO_COMFORT_SECONDS or _juggle["turn"] == "the picture's buffer":
+    if held_seconds < STREAM_BUFFER_FLOOR_SECONDS or _juggle["turn"] == "the picture's buffer":
         return 0.0
     return JUGGLE_VIDEO_PACE_SECONDS
+
+
+def stream_buffer_budget_bytes():
+    """The memory all streamed-file buffers together may hold on this PC: STREAM_BUFFER_RAM_PERCENT of its memory, at most STREAM_BUFFER_RAM_MAX_MB (the most when the memory cannot be read)."""
+    cap = int(STREAM_BUFFER_RAM_MAX_MB * 1048576)
+    total_gb = _read_ram_gb()[0]
+    if total_gb <= 0:
+        return cap
+    return int(min(cap, total_gb * 1024 ** 3 * STREAM_BUFFER_RAM_PERCENT / 100.0))
 
 
 def stream_buffer_state():
@@ -5068,12 +5214,16 @@ def gate(lane, priority=False, timeout=None, label=""):
                          now - start, current_level())
     if admitted:
         held.add(lane)
+        if priority:
+            _gate_tls.priority_gates = getattr(_gate_tls, "priority_gates", 0) + 1
     try:
         yield admitted
     finally:
         if admitted:
             held.discard(lane)
             _activity.end(lane)
+            if priority:
+                _gate_tls.priority_gates -= 1
 
 
 # ============================================================================
@@ -5258,8 +5408,8 @@ def gpu_rating_text(rating):
 
 
 def vlc_hw_decode_allowed(profile=None):
-    """True when the main video engine should ask VLC to decode on the graphics card: the switch is on, this is Windows and a real graphics card was found whose rating has a video decoder (or could not be rated)."""
-    if not VLC_HW_DECODE_ENABLED or os.name != "nt":
+    """True when the main video engine should ask VLC to decode on the graphics card: the switch is on, this is Windows, CPU Only is not picked and a real graphics card was found whose rating has a video decoder (or could not be rated)."""
+    if not VLC_HW_DECODE_ENABLED or os.name != "nt" or cpu_only_picked():
         return False
     profile = profile or get_profile()
     if str(getattr(profile, "gpu_tier", "none")) not in ("dedicated", "onboard"):
@@ -5621,3 +5771,149 @@ STATIC_LOOP_CROSSFADE_MS = 200.0
 # VALUES CHANGE HERE: reading a file's audio-stream header (os.stat plus ffmpeg) is bounded to this long, and a failure (a broken or slow network share) is remembered for this long before it is tried again, so a share problem can't pile up overlapping blocked threads every time a file is retried.
 AUDIO_HEADER_STAT_TIMEOUT_MS = 2500.0
 AUDIO_HEADER_FAIL_TTL_MS = 30000.0
+
+
+# ============================================================================
+# SECTION: Heavy work kept off the playback cores (plan step B3; the Windows-only part is in its own section below)
+# ============================================================================
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B3: "keep stuff off my video playback core/thread"; the first logical processors of the PC kept free of the heavy helper programs (ffmpeg scans, the caption model) so the screen thread and the video player always find them free: (logical processors at least, kept free); a PC with fewer than the smallest keeps none, since every processor is needed)
+PLAYBACK_CORES_BY_LOGICAL = ((8, 2), (4, 1))
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B3: the Windows priority of a heavy helper program: work for the show on screen (live captions, the scan a tune waits for) runs below normal, every other scan runs only when the processor has nothing else to do (idle))
+HEAVY_WORK_PLAYING_PRIORITY = "below_normal"
+HEAVY_WORK_BACKGROUND_PRIORITY = "idle"
+
+_heavy_work_logged = {"cores": False, "failed": False}
+
+
+def playback_core_count(logical):
+    """How many of the first logical processors are kept free of heavy helper programs on a PC with this many (PLAYBACK_CORES_BY_LOGICAL)."""
+    for at_least, kept in PLAYBACK_CORES_BY_LOGICAL:
+        if int(logical or 0) >= at_least:
+            return int(kept)
+    return 0
+
+
+def background_core_mask(own_mask):
+    """(mask, kept) for a heavy helper program: this program's own processor mask less its first playback_core_count processors, and how many were kept free; (0, 0) when none can be kept (every processor is needed)."""
+    bits = [b for b in range(max(1, int(own_mask).bit_length())) if int(own_mask) >> b & 1]
+    kept = playback_core_count(len(bits))
+    if kept <= 0 or kept >= len(bits):
+        return 0, 0
+    return sum(1 << b for b in bits[kept:]), kept
+
+
+def heavy_work_is_playing():
+    """True when the calling thread does work for the show on screen: inside priority_scope, a gate admitted at priority, or the screen or playback thread."""
+    return _is_priority_context() or getattr(_gate_tls, "priority_gates", 0) > 0
+
+
+def heavy_work_popen_kwargs(playing=None, extra_flags=0):
+    """The keyword arguments that start a heavy helper program (ffmpeg, the caption model) at its priority with no window: below normal for the show on screen, idle for the rest (playing None reads it from the calling thread)."""
+    playing = heavy_work_is_playing() if playing is None else bool(playing)
+    flags = _windows_priority_flag(HEAVY_WORK_PLAYING_PRIORITY if playing else HEAVY_WORK_BACKGROUND_PRIORITY)
+    if os.name != "nt":
+        return {}
+    return {"creationflags": flags | _WINDOWS_CREATE_NO_WINDOW | int(extra_flags)}
+
+
+def give_way_to_the_stream(command):
+    """Before a helper program reads a file on a server's share: waits, handing back the scan place it holds, while the streamed show on screen is under its buffer floor (stream_needs_the_link; never for the show's own file, never on the screen or playback thread). Returns the seconds waited."""
+    # WARNING: owner 2026-11-28 (plan step C1): "live buffer, next buffer, ... then the scans"; every scan of another file over the share starts through here, so none takes the link from a buffer under its floor.
+    if is_time_critical_thread():
+        return 0.0
+    shared = next((str(a) for a in command or () if isinstance(a, str) and a.startswith("\\\\")), None)
+    if shared is None or not stream_needs_the_link(shared):
+        return 0.0
+    began = time.monotonic()
+    with scan_slot_idle():
+        while stream_needs_the_link(shared):
+            time.sleep(STREAM_LINK_WAIT_POLL_SECONDS)
+    waited = time.monotonic() - began
+    if waited >= 1.0:
+        log.info("[GOVERNOR] a scan of %s waited %.1fs for the streamed show's buffer to reach its floor", os.path.basename(shared), waited)
+    return waited
+
+
+def start_heavy_work(command, playing=None, **kwargs):
+    """subprocess.Popen for a heavy helper program: it first gives way to a streamed show under its buffer floor when it reads another file over the share (give_way_to_the_stream), then starts at its priority with no window (heavy_work_popen_kwargs) and kept off the playback cores (keep_off_playback_cores)."""
+    import subprocess
+    give_way_to_the_stream(command)
+    extra = kwargs.pop("creationflags", 0)
+    kwargs.update(heavy_work_popen_kwargs(playing, extra))
+    process = subprocess.Popen(command, **kwargs)
+    keep_off_playback_cores(process)
+    return process
+
+
+def run_heavy_work(command, playing=None, timeout=None, input=None, check=False, capture_output=False, **kwargs):
+    """subprocess.run for a heavy helper program, started by start_heavy_work; the same answers and errors as subprocess.run (TimeoutExpired after killing the program)."""
+    import subprocess
+    if capture_output:
+        kwargs["stdout"] = subprocess.PIPE
+        kwargs["stderr"] = subprocess.PIPE
+    if input is not None:
+        kwargs["stdin"] = subprocess.PIPE
+    with start_heavy_work(command, playing=playing, **kwargs) as process:
+        try:
+            stdout, stderr = process.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            process.kill()
+            exc.stdout, exc.stderr = process.communicate()
+            raise
+        except BaseException:
+            process.kill()
+            raise
+        code = process.poll()
+    if check and code:
+        raise subprocess.CalledProcessError(code, process.args, output=stdout, stderr=stderr)
+    return subprocess.CompletedProcess(process.args, code, stdout, stderr)
+
+
+# ============================================================================
+# SECTION: Windows-only: priority and cores of the heavy helper programs (plan step B3, R28)
+# ============================================================================
+# WARNING: Windows codes: CREATE_NO_WINDOW, the priority classes, PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION.
+_WINDOWS_CREATE_NO_WINDOW = 0x08000000
+_WINDOWS_PRIORITY_FLAGS = {"idle": 0x00000040, "below_normal": 0x00004000, "normal": 0x00000020}
+_WINDOWS_PROCESS_SET_AND_QUERY = 0x0200 | 0x1000
+
+
+def _windows_priority_flag(name):
+    return _WINDOWS_PRIORITY_FLAGS.get(str(name), _WINDOWS_PRIORITY_FLAGS["below_normal"]) if os.name == "nt" else 0
+
+
+def keep_off_playback_cores(process):
+    """Windows: lets a started helper program run only on the logical processors after the first playback_core_count of this program's own; nothing on other systems, on a PC too small to keep any, or when Windows refuses (one log line)."""
+    if os.name != "nt" or process is None:
+        return False
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.GetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t)]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        kernel32.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        own, system = ctypes.c_size_t(0), ctypes.c_size_t(0)
+        if not kernel32.GetProcessAffinityMask(kernel32.GetCurrentProcess(), ctypes.byref(own), ctypes.byref(system)):
+            raise OSError("GetProcessAffinityMask failed (error %d)" % ctypes.get_last_error())
+        mask, kept = background_core_mask(own.value)
+        if not mask:
+            return False
+        handle = kernel32.OpenProcess(_WINDOWS_PROCESS_SET_AND_QUERY, False, int(process.pid))
+        if not handle:
+            raise OSError("OpenProcess failed (error %d)" % ctypes.get_last_error())
+        try:
+            if not kernel32.SetProcessAffinityMask(handle, mask):
+                raise OSError("SetProcessAffinityMask failed (error %d)" % ctypes.get_last_error())
+        finally:
+            kernel32.CloseHandle(handle)
+        if not _heavy_work_logged["cores"]:
+            _heavy_work_logged["cores"] = True
+            log.info("[GOVERNOR] heavy helper programs (ffmpeg, the caption model) run off the first %d of %d logical processor(s), kept for the screen and the video player", kept, bin(own.value).count("1"))
+        return True
+    except Exception as exc:
+        if not _heavy_work_logged["failed"]:
+            _heavy_work_logged["failed"] = True
+            log.warning("[GOVERNOR] could not keep a helper program off the playback cores (it runs on every core): %s", exc)
+        return False

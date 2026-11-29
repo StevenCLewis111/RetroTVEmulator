@@ -1083,17 +1083,12 @@ def combined_header_probe(file_path: str, ffmpeg_path: Optional[str] = None,
     import media as _media
     if not file_path or not _media._cached_path_exists(file_path):
         return HeaderProbeResult(ok=False, error="path_missing")
-    popen_kwargs = {}
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-        )
     try:
         with _media._fast_disk_io_slot(f"header_probe({os.path.basename(file_path)})"):
-            result = subprocess.run(
+            result = _media._heavy_run(
                 [_resolve_ffmpeg(ffmpeg_path), "-nostdin", "-hide_banner", "-i", _long_form(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=timeout, stdin=subprocess.DEVNULL, **popen_kwargs,
+                timeout=timeout, stdin=subprocess.DEVNULL,
             )
     except subprocess.TimeoutExpired:
         return HeaderProbeResult(ok=False, error="timeout")
@@ -1348,11 +1343,6 @@ class _PbSampleText(str):
 
 def _pb_run_sample(file_path: str, ffmpeg: str, t: float, timeout: float):
     """One short decode: cropdetect text plus a few small gray frames for the flat-bar check."""
-    popen_kwargs = {}
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-        )
     gpu_args = _pb_gpu_decode_args(ffmpeg)
 
     def _command(hw):
@@ -1370,9 +1360,9 @@ def _pb_run_sample(file_path: str, ffmpeg: str, t: float, timeout: float):
         import media as _media
         with _media._fast_disk_io_slot(f"picture_box({os.path.basename(file_path)})"):
             try:
-                result = subprocess.run(
+                result = _media._heavy_run(
                     _command(gpu_args), capture_output=True,
-                    timeout=timeout, stdin=subprocess.DEVNULL, **popen_kwargs,
+                    timeout=timeout, stdin=subprocess.DEVNULL,
                 )
             except subprocess.TimeoutExpired:
                 if not gpu_args:
@@ -1381,9 +1371,9 @@ def _pb_run_sample(file_path: str, ffmpeg: str, t: float, timeout: float):
             # WARNING: a GPU decode that fails must be redone on the CPU in the same slot, or a file the GPU cannot decode would be reported as unreadable and could be removed as broken.
             if gpu_args and (result is None or getattr(result, "returncode", 0) != 0 or not result.stdout):
                 _pb_gpu_decode_failed(file_path, "timeout" if result is None else getattr(result, "returncode", None))
-                result = subprocess.run(
+                result = _media._heavy_run(
                     _command([]), capture_output=True,
-                    timeout=timeout, stdin=subprocess.DEVNULL, **popen_kwargs,
+                    timeout=timeout, stdin=subprocess.DEVNULL,
                 )
     except subprocess.TimeoutExpired as _swallowed_error:
         _log_swallowed("_pb_run_sample: import media as _media", _swallowed_error)
@@ -1766,11 +1756,6 @@ def _bi_frame_text_bands(gray):
 def _bi_grab_frame(file_path, ffmpeg, t, timeout):
     """One scaled gray frame as a numpy array, or None when ffmpeg timed out or produced nothing."""
     import numpy as np
-    popen_kwargs = {}
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-        )
     cmd = [
         ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
         "-ss", f"{t:.3f}", "-i", _long_form(file_path), "-map", "0:v:0", "-frames:v", "1",
@@ -1781,8 +1766,8 @@ def _bi_grab_frame(file_path, ffmpeg, t, timeout):
     try:
         import media as _media
         with _media._fast_disk_io_slot(f"burned_in({os.path.basename(file_path)})"):
-            result = subprocess.run(cmd, capture_output=True, timeout=timeout,
-                                    stdin=subprocess.DEVNULL, **popen_kwargs)
+            result = _media._heavy_run(cmd, capture_output=True, timeout=timeout,
+                                       stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired as _swallowed_error:
         _log_swallowed("_bi_grab_frame: import media as _media", _swallowed_error)
         return "timeout"
@@ -3566,6 +3551,20 @@ class ScheduleHub:
                 row["guide_entry"] = self._decode_guide_entry(record[10])
             rows.append(row)
         return rows
+
+    def next_starts(self, paths, after_epoch):
+        """{lower-case path: the earliest planned start at or after after_epoch} for the given paths, over every channel's planned rows and projected future rows (plan step C2: when a file is next needed); a path planned nowhere is left out."""
+        wanted = sorted({str(p).lower() for p in paths or () if p})
+        if not wanted:
+            return {}
+        marks = ",".join("?" * len(wanted))
+        sql = ("SELECT LOWER(path), MIN(planned_start) FROM ("
+               "SELECT path, planned_start FROM hub_schedule_row WHERE state = 'planned' AND planned_start >= ? AND LOWER(path) IN (%s) "
+               "UNION ALL SELECT path, planned_start FROM hub_future_row WHERE planned_start >= ? AND LOWER(path) IN (%s)) "
+               "GROUP BY LOWER(path)" % (marks, marks))
+        with self.library._lock:
+            found = self.library._conn.execute(sql, [float(after_epoch)] + wanted + [float(after_epoch)] + wanted).fetchall()
+        return {path: float(start) for path, start in found if start is not None}
 
     def planned_rows_between(self, channel, start_epoch, end_epoch):
         """The channel's planned rows (episodes, movies and commercials) that overlap a time span, from sets that were not put aside, in start order; each carries guide_entry like rows_between with full."""

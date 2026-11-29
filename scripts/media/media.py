@@ -57,6 +57,26 @@ except Exception as _governor_import_error:
     logging.getLogger(__name__).warning("[MEDIA] could not import performance_governor, using the fallback values written in media.py: %s", _governor_import_error)
     _perf_governor = None
 
+
+def _heavy_run(command, playing=None, **kwargs):
+    """subprocess.run for ffmpeg: through the governor, at its priority with no window and off the playback cores (plan step B3)."""
+    if _perf_governor is not None:
+        return _perf_governor.run_heavy_work(command, playing=playing, **kwargs)
+    # WARNING: used only when performance_governor cannot be imported: below normal priority, no window, every core.
+    if os.name == "nt":
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
+    return subprocess.run(command, **kwargs)
+
+
+def _heavy_popen(command, playing=None, **kwargs):
+    """subprocess.Popen for ffmpeg and the caption model: through the governor, at its priority with no window and off the playback cores (plan step B3)."""
+    if _perf_governor is not None:
+        return _perf_governor.start_heavy_work(command, playing=playing, **kwargs)
+    # WARNING: used only when performance_governor cannot be imported: below normal priority, no window, every core.
+    if os.name == "nt":
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
+    return subprocess.Popen(command, **kwargs)
+
 # WARNING: owner 2026-11-26: every memo that grows with the library or with time is made by the cache manager, so none can grow without a limit.
 import cache_manager
 
@@ -1139,14 +1159,49 @@ def _check_folder_paths(folder, paths, now_ms):
                 due.append(q)
     targets = list(paths) + due
     if len(targets) < _PATH_CHECK_LIST_MIN_PATHS or not folder:
-        return {q: PATH_PRESENT if os.path.exists(long_form(q)) else PATH_MISSING for q in paths}
+        found = {q: PATH_PRESENT if os.path.exists(long_form(q)) else PATH_MISSING for q in paths}
+    else:
+        try:
+            names = {os.path.normcase(n) for n in os.listdir(long_form(folder))}
+            found = {q: PATH_PRESENT if os.path.normcase(os.path.basename(q)) in names else PATH_MISSING for q in targets}
+        except (FileNotFoundError, NotADirectoryError):
+            found = {q: PATH_MISSING for q in targets}
+        except OSError:
+            found = {q: PATH_PRESENT if os.path.exists(long_form(q)) else PATH_MISSING for q in paths}
+    # WARNING: owner 2026-11-28 (plan step B4, send_logs87 to 89): a file on a server's share whose share does not answer (the server is off, or its name does not resolve after a power cut) is not missing, it is out of reach; "missing" would take it off its channel for good (R17).
+    missing = [q for q, status in found.items() if status == PATH_MISSING and str(q).startswith("\\\\")]
+    if missing and _share_root_gone(missing[0]):
+        for q in missing:
+            found[q] = PATH_UNKNOWN
+    return found
+
+
+def _share_root_gone(path):
+    """For a path on a server's share: True when the share's root folder does not answer at the address it is opened under now; the share is then marked unresponsive, so its health thread watches for it to come back. Checker threads only."""
+    root = _drive_root_of(path)
+    if not root or not str(root).startswith("\\\\"):
+        return False
     try:
-        names = {os.path.normcase(n) for n in os.listdir(long_form(folder))}
-    except (FileNotFoundError, NotADirectoryError):
-        return {q: PATH_MISSING for q in targets}
+        answers = os.path.isdir(long_form(root))
     except OSError:
-        return {q: PATH_PRESENT if os.path.exists(long_form(q)) else PATH_MISSING for q in paths}
-    return {q: PATH_PRESENT if os.path.normcase(os.path.basename(q)) in names else PATH_MISSING for q in targets}
+        answers = False
+    if answers:
+        return False
+    now_ms = _now_ms()
+    with _drive_health_lock:
+        _watched_drive_roots.add(root)
+        _previous = _drive_health.get(root, {})
+        _drive_health[root] = {"responsive": False, "checked_at": now_ms, "checking_since": None,
+                               "unresponsive_since": _previous.get("unresponsive_since") or now_ms}
+    _warn_once_per_while("[DRIVE HEALTH] %s does not answer (the server is off or its name does not resolve): its files are out of reach, not missing, and stay on their channels", root)
+    _wake_drive_prober(root)
+    return True
+
+
+def share_unreachable(path):
+    """True when the path is on a server's share that is not answering now (its drive health says so); memory only."""
+    text = str(path or "")
+    return text.startswith("\\\\") and not _is_drive_responsive(text)
 
 
 class _PathCheckers:
@@ -1157,16 +1212,22 @@ class _PathCheckers:
         self._drives = {}
 
     def submit(self, paths):
-        """Puts the paths in line on their drives' threads; {path: event that is set once its answer is stored}. A path already in line shares the one check."""
+        """Puts the paths in line on their drives' threads; {path: event that is set once its answer is stored, or None when the path's drive checker is stuck}. A path already in line shares the one check."""
         events = {}
+        now = time.monotonic()
         with self._lock:
             for p in paths:
-                root = _drive_root_of(p) or ""
+                # WARNING: owner 2026-11-28 (plan step B4, send_logs89): a share is checked under the address it is opened at now, so checks never queue behind the old name's stuck checker.
+                root = _drive_root_of(share_location(p)) or ""
                 drive = self._drives.get(root)
                 if drive is None:
-                    drive = {"wake": threading.Event(), "folders": {}}
+                    drive = {"wake": threading.Event(), "folders": {}, "busy_since": None}
                     self._drives[root] = drive
                     threading.Thread(target=self._worker, args=(root,), daemon=True, name="PathExistsProbe-%s" % root).start()
+                # WARNING: owner 2026-11-28 (plan step B4, send_logs89: 264 checks stood in line behind one share that did not answer): while a drive's checker is stuck past the probe time no check is put in line for it; the caller gets no answer at once (PATH_UNKNOWN).
+                if drive["busy_since"] is not None and now - drive["busy_since"] > _PATH_EXISTS_PROBE_TIMEOUT_MS / 1000.0:
+                    events[p] = None
+                    continue
                 waiting = drive["folders"].setdefault(os.path.dirname(p), {})
                 event = waiting.get(p)
                 if event is None:
@@ -1185,12 +1246,16 @@ class _PathCheckers:
                     continue
                 folder = next(iter(drive["folders"]))
                 waiting = drive["folders"].pop(folder)
+                drive["busy_since"] = time.monotonic()
             now_ms = _now_ms()
             try:
                 found = _check_folder_paths(folder, list(waiting), now_ms)
             except Exception as _swallowed_error:
                 _log_swallowed("_PathCheckers._worker: checking a folder", _swallowed_error)
                 found = {q: PATH_MISSING for q in waiting}
+            finally:
+                with self._lock:
+                    drive["busy_since"] = None
             for q, status in found.items():
                 _store_path_status(q, status, _now_ms())
             for event in waiting.values():
@@ -1218,7 +1283,8 @@ def _held_path_status(p):
 
 def _bounded_os_path_exists(p, timeout_ms=_PATH_EXISTS_PROBE_TIMEOUT_MS):
     """Whether p exists, answered by its drive's checker thread and waited for at most timeout_ms, so a hung drive can't block the caller."""
-    if _path_checkers.submit([p])[p].wait(timeout_ms / 1000.0):
+    event = _path_checkers.submit([p])[p]
+    if event is not None and event.wait(timeout_ms / 1000.0):
         return _held_path_status(p)
     return _slow_path_check(p, timeout_ms)
 
@@ -1316,7 +1382,8 @@ def _screen_thread_first_look(p, now_ms):
         with _path_exists_cache_lock:
             _queue_path_refresh(p)
         return PATH_UNKNOWN
-    if _path_checkers.submit([p])[p].wait(_SCREEN_THREAD_FIRST_LOOK_MS / 1000.0):
+    event = _path_checkers.submit([p])[p]
+    if event is not None and event.wait(_SCREEN_THREAD_FIRST_LOOK_MS / 1000.0):
         return _held_path_status(p)
     _screen_thread_slow_roots[root] = now_ms + _SCREEN_THREAD_SLOW_DRIVE_HOLD_MS
     with _path_exists_cache_lock:
@@ -1388,7 +1455,7 @@ def _check_path_statuses_now(paths, timeout_ms=_PATH_EXISTS_PROBE_TIMEOUT_MS):
     deadline = time.monotonic() + timeout_ms / 1000.0
     slow_roots = set()
     for p in live:
-        if events[p].wait(max(0.0, deadline - time.monotonic())):
+        if events[p] is not None and events[p].wait(max(0.0, deadline - time.monotonic())):
             out[p] = _held_path_status(p)
             continue
         root = _drive_root_of(p)
@@ -1488,7 +1555,8 @@ def _purge_stale_negative_cache_for_root(root):
 
 def _drive_probe_worker(root):
     try:
-        ok = os.path.exists(root)
+        # WARNING: owner 2026-11-28 (plan step B4): a share is probed at the address it is opened under now, so a name that stopped resolving does not keep it marked dead after the switch to the address.
+        ok = os.path.exists(long_form(root))
     except Exception as _swallowed_error:
         _log_swallowed("_drive_probe_worker: ok = os.path.exists(root)", _swallowed_error)
         ok = False
@@ -1815,7 +1883,8 @@ def _listing_drive_retest_loop():
             for root in roots:
                 ok = False
                 try:
-                    ok = os.path.isdir(root)
+                    # WARNING: owner 2026-11-28 (plan step B4): the drive is tested through its checker thread with the probe's time limit, never by a direct look that can hang on a share that stopped answering.
+                    ok = _bounded_os_path_exists(root) == PATH_PRESENT
                 except Exception as e:
                     _media_warning("listing_drive_retest", "_listing_drive_retest_loop: testing %r failed: %s", root, e)
                 if ok and _is_drive_responsive(root):
@@ -6653,18 +6722,12 @@ def get_media_video_dimensions(file_path):
     try:
         import subprocess, re
 
-        popen_kwargs = {}
-        if os.name == "nt":
-            popen_kwargs["creationflags"] = (
-                subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-            )
 
         with _fast_disk_io_slot(f"ffprobe_duration({os.path.basename(file_path)})"):
-            result = subprocess.run(
+            result = _heavy_run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", long_form(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=15, stdin=subprocess.DEVNULL,
-                **popen_kwargs
+                timeout=15, stdin=subprocess.DEVNULL
             )
         match = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", result.stderr)
         if not match:
@@ -6739,10 +6802,28 @@ _LONG_PATH_CHARS = _perf_governor.LONG_PATH_CHARS if _perf_governor is not None 
 _CAPTION_FEED_UNLANDED_SEC = _perf_governor.CAPTION_FEED_UNLANDED_SEC if _perf_governor is not None else 2.0
 
 
-def long_form(path):
-    """The path in the form Windows opens past 260 characters (\\\\?\\ or \\\\?\\UNC\\), for ffmpeg and for this program's own file calls; shorter paths and other systems get it unchanged."""
-    # WARNING: owner 2026-11-25: "make it to where long names dont matter"; The Walking Dead World Beyond's paths on the share are 262 characters and every plain open of them failed.
+_remote_files_module = [None]
+
+
+def share_location(path):
+    """The path as this PC opens it now (server_remote_files.current_location): a file on a server whose shares are opened under its network address is moved to that address. Memory only."""
     text = str(path or "")
+    if not text.startswith("\\\\"):
+        return text
+    if _remote_files_module[0] is None:
+        try:
+            import server_remote_files as _srf_module
+            _remote_files_module[0] = _srf_module
+        except Exception as _import_error:
+            _log_swallowed("share_location: importing server_remote_files", _import_error)
+            _remote_files_module[0] = False
+    return _remote_files_module[0].current_location(text) if _remote_files_module[0] else text
+
+
+def long_form(path):
+    """The path in the form Windows opens past 260 characters (\\\\?\\ or \\\\?\\UNC\\), at the address its server's shares are opened under now (share_location), for ffmpeg and for this program's own file calls; shorter paths and other systems get it unchanged."""
+    # WARNING: owner 2026-11-25: "make it to where long names dont matter"; The Walking Dead World Beyond's paths on the share are 262 characters and every plain open of them failed.
+    text = share_location(path)
     if os.name != "nt" or len(text) < _LONG_PATH_CHARS or text.startswith("\\\\?\\"):
         return text
     if text.startswith("\\\\"):
@@ -7275,11 +7356,6 @@ def _caption_file_is_usable(path):
 def _build_caption_srt(command_before_output, out_path, timeout, label, use_io_slot):
     """Builds one .srt with ffmpeg into a part file, checks that it holds readable cues and only then moves it to its final name; a bad one is deleted and the build is done once more. True when out_path holds a good file."""
     import subprocess
-    popen_kwargs = {}
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-        )
     _stem, _ext = os.path.splitext(out_path)
     part_path = _stem + ".part" + _ext
     for attempt in range(1, CAPTION_FILE_BUILD_TRIES + 1):
@@ -7291,11 +7367,11 @@ def _build_caption_srt(command_before_output, out_path, timeout, label, use_io_s
         command = list(command_before_output) + ["-f", "srt", part_path]
         if use_io_slot:
             with _fast_disk_io_slot(label):
-                subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               timeout=timeout, stdin=subprocess.DEVNULL, **popen_kwargs)
+                _heavy_run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout, stdin=subprocess.DEVNULL)
         else:
-            subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=timeout, stdin=subprocess.DEVNULL, **popen_kwargs)
+            _heavy_run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout, stdin=subprocess.DEVNULL)
         if _caption_file_is_usable(part_path):
             os.replace(part_path, out_path)
             return True
@@ -8025,8 +8101,7 @@ def _start_caption_model_process(threads, size=None, essential=True):
     if _native_libraries_reporter is not None:
         log.info("[ASR WORKER] native libraries in the program before the caption process starts: %s", _native_libraries_reporter())
     # WARNING: owner log 2026-11-23: the caption model ran at normal priority and took the processor (93% busy, a 30 s chunk took 27 s) while a 1080p channel opened, so its first picture came 5.6 s after the change; like every other worker it runs below normal, so the picture and the channel change always come first.
-    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+    process = _heavy_popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, playing=True)
     _cap_helper_process(process)
     link = []
 
@@ -9473,10 +9548,25 @@ def _asr_filter_cues(cues, chunk_start, chunk_end, at_file_end, prompt=None, mus
     return kept, drops
 
 
+_live_captions_gate = [None]
+
+
+def set_live_captions_gate(fn):
+    """Takes the app's check for the Live Captions background scan: fn() is True while its switch is off or this PC cannot run it."""
+    _live_captions_gate[0] = fn
+
+
 def live_captions_allowed():
-    """True when this PC may caption live from the audio: the caption model can load and neither memory, a crash nor the speed test stopped live captioning (owner 2026-11-24: caption files and saved captions still show when it may not)."""
+    """True when this PC may caption live from the audio: the Live Captions scan is not held, the caption model can load, and neither memory, a crash nor the speed test stopped live captioning (owner 2026-11-24 and 2026-11-28: caption files and saved captions still show when it may not)."""
     if _whisper_model_load_failed:
         return False
+    _gate = _live_captions_gate[0]
+    if _gate is not None:
+        try:
+            if _gate():
+                return False
+        except Exception as _gate_error:
+            _log_swallowed("live_captions_allowed: asking whether the Live Captions scan is held", _gate_error)
     return not (_perf_governor is not None and _perf_governor.live_captions_blocked())
 
 
@@ -9503,10 +9593,9 @@ def caption_speed_test(should_stop=None):
     fd, wav_path = tempfile.mkstemp(prefix="asr_speed_", suffix=".wav")
     os.close(fd)
     try:
-        flags = (subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0
-        made = subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-stream_loop", str(max(0, int(_CAPTION_SPEED_TEST_REPEATS) - 1)),
+        made = _heavy_run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-stream_loop", str(max(0, int(_CAPTION_SPEED_TEST_REPEATS) - 1)),
                                "-i", long_form(sample), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags, timeout=60)
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         if made.returncode != 0:
             log.warning("[CAPTION SPEED] ffmpeg could not prepare the speech clip (exit %s)", made.returncode)
             return None
@@ -9794,14 +9883,9 @@ def _asr_extract_chunk(file_path, start_sec, length_sec, out_wav_path, timeout=1
     coarse_sec = max(0.0, start_sec - accurate_seek_margin_sec)
     fine_sec = start_sec - coarse_sec
     try:
-        popen_kwargs = {}
-        if os.name == "nt":
-            popen_kwargs["creationflags"] = (
-                subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-            )
         # WARNING: owner logs 2026-11-27 (send_logs83): the live window cut on its own took 20 s, waiting with the scans for one of the background disk places; the captions of the show on screen never wait for those.
         with (contextlib.nullcontext() if live else _fast_disk_io_slot(f"asr_extract({os.path.basename(file_path)})")):
-            result = subprocess.run(
+            result = _heavy_run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                  "-ss", f"{coarse_sec:.3f}", "-i", long_form(file_path),
                  "-ss", f"{fine_sec:.3f}",
@@ -9810,10 +9894,10 @@ def _asr_extract_chunk(file_path, start_sec, length_sec, out_wav_path, timeout=1
                  *(["-af", audio_filter] if audio_filter else []),
                  "-f", "wav", out_wav_path],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=timeout, stdin=subprocess.DEVNULL, **popen_kwargs
+                timeout=timeout, stdin=subprocess.DEVNULL, playing=live
             )
     except subprocess.TimeoutExpired as _swallowed_error:
-        _log_swallowed("_asr_extract_chunk: popen_kwargs = {}", _swallowed_error)
+        _log_swallowed("_asr_extract_chunk: cutting the speech window out of the file", _swallowed_error)
         return "failed"
     except Exception as e:
         log.warning("[ASR] chunk extract error for %s: %s", os.path.basename(file_path), e)
@@ -9858,17 +9942,14 @@ class _LiveAudioStream:
 
     def start(self):
         coarse = max(0.0, self.t0 - self._margin)
-        popen_kwargs = {}
-        if os.name == "nt":
-            popen_kwargs["creationflags"] = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
         try:
-            self._proc = subprocess.Popen(
+            self._proc = _heavy_popen(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-loglevel", "error",
                  "-ss", f"{coarse:.3f}", "-i", long_form(self.file_path), "-ss", f"{self.t0 - coarse:.3f}",
                  "-vn", "-ac", "1", "-ar", str(self._RATE),
                  *(["-af", self._filter] if self._filter else []),
                  "-f", "s16le", "-"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **popen_kwargs)
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, playing=True)
             # WARNING: owner logs 2026-11-27 (send_logs83): the stream gave no audio for 120 s and nothing said why; ffmpeg's errors (error level only, a few lines) are kept so a stream that fails can name its cause.
             threading.Thread(target=self._keep_errors, daemon=True, name="LiveCaptionAudioErrors").start()
         except Exception as e:
@@ -11336,17 +11417,11 @@ def _probe_duration_seconds_fast(file_path):
         return _facts.get("duration") if _facts.get("ok") else None
     try:
         import subprocess, re
-        popen_kwargs = {}
-        if os.name == "nt":
-            popen_kwargs["creationflags"] = (
-                subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-            )
         with _fast_disk_io_slot(f"ffprobe_duration({os.path.basename(file_path)})"):
-            result = subprocess.run(
+            result = _heavy_run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", long_form(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=15, stdin=subprocess.DEVNULL,
-                **popen_kwargs
+                timeout=15, stdin=subprocess.DEVNULL
             )
         m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", result.stderr)
         if not m:
@@ -11536,11 +11611,6 @@ def _lufs_window_ffmpeg_inner(file_path, target_lufs, start_sec=None, length_sec
                                stream_index=None):
     """Measure one window in one audio-only decode with ffmpeg's ebur128 frame log: the whole mix's integrated loudness, true peak and range, and with dialogue the dialogue loudness of the same window (speech times from subtitles, or the centre channel)."""
     import subprocess
-    popen_kwargs = {}
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-        )
     _method = dialogue.get("method") if dialogue else None
     _want_center = _method == "center"
     # WARNING: owner 2026-11-16: with method "detect" the same decode that feeds the loudness meter also feeds the voice detector (a third output of 16 kHz mono samples), so speech detection is part of the one loudness scan and not a pass of its own.
@@ -11588,10 +11658,9 @@ def _lufs_window_ffmpeg_inner(file_path, target_lufs, start_sec=None, length_sec
         _yield_to_live_playback("loudness probe")
         _probe_t0 = time.time()
         try:
-            result = subprocess.run(
+            result = _heavy_run(
                 cmd, capture_output=True,
-                timeout=timeout, stdin=subprocess.DEVNULL,
-                **popen_kwargs
+                timeout=timeout, stdin=subprocess.DEVNULL
             )
         finally:
             _sem.release()
@@ -11996,21 +12065,14 @@ def _header_has_center_channel(header_text, stream_position=0):
     return bool(_CENTER_LAYOUT_RE.search(match.group(1)))
 
 
-def _dialogue_popen_kwargs():
-    if os.name == "nt":
-        return {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW}
-    return {}
-
-
 def _dialogue_header_text(file_path):
     """(ffmpeg's stream listing for the file, timed_out)."""
     try:
         with _fast_disk_io_slot(f"dialogue_probe({os.path.basename(file_path)})"):
-            result = subprocess.run(
+            result = _heavy_run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", long_form(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=DIALOGUE_HEADER_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL,
-                **_dialogue_popen_kwargs())
+                timeout=DIALOGUE_HEADER_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired as _swallowed_error:
         _log_swallowed("_dialogue_header_text: with _fast_disk_io_slot(f'dialogue_probe({os.path.basename(file_pat...", _swallowed_error)
         return "", True
@@ -12026,12 +12088,11 @@ def _extract_embedded_subtitle_text(file_path, stream_index, semaphore=None, sem
             return "", True
         _yield_to_live_playback("subtitle read")
         try:
-            result = subprocess.run(
+            result = _heavy_run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-v", "error", "-i", long_form(file_path),
                  "-map", f"0:{int(stream_index)}", "-f", "srt", "-"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=DIALOGUE_EXTRACT_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL,
-                **_dialogue_popen_kwargs())
+                timeout=DIALOGUE_EXTRACT_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             _media_warning(
                 "dialogue_subtitle_timeout",
@@ -12803,13 +12864,10 @@ def _run_ffmpeg_interruptible(cmd, timeout, should_abort=None, poll_interval=0.4
     """Like subprocess.run() but polls should_abort() every poll_interval seconds and terminates ffmpeg early when it returns True."""
     import subprocess, collections
     _FFResult = collections.namedtuple("_FFResult", ["returncode", "stdout", "stderr"])
-    popen_kwargs = {}
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-    proc = subprocess.Popen(
+    proc = _heavy_popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, encoding="utf-8", errors="replace",
-        stdin=subprocess.DEVNULL, **popen_kwargs
+        stdin=subprocess.DEVNULL
     )
     _start = time.monotonic()
     while True:

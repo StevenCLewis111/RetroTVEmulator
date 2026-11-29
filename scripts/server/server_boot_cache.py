@@ -59,6 +59,7 @@ def save(path, picked, schedule_message=None, file_entries=None, force=False):
             "version": CACHE_VERSION,
             "name": str(picked.get("name", "")),
             "host": str(picked.get("host", "")),
+            "address": str(picked.get("address", "") or held.get("address", "")),
             "port": picked.get("port", 47532),
             "slot_id": str(picked.get("slot_id", "")),
             "saved_at": time.time(),

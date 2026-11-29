@@ -102,6 +102,46 @@ def wait_for_sign_in(host, timeout=12.0):
 
 _share_aliases = {}
 _last_sign_in_said = {}
+_known_addresses = {}
+_address_providers = []
+
+
+def note_server_address(host, address):
+    """Remembers the network address a server was last seen at (its announcement, a saved copy, a name that resolved), for when its name stops resolving."""
+    text = str(address or "").strip()
+    parts = text.split(".")
+    if not host or len(parts) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts) or text.startswith("127."):
+        return False
+    _known_addresses[str(host).lower()] = text
+    return True
+
+
+def add_address_provider(provider):
+    """provider(host) -> the address the server is announcing itself from right now, or None; asked when its name does not resolve."""
+    if provider not in _address_providers:
+        _address_providers.append(provider)
+
+
+def current_location(path):
+    """The path as this PC opens it now: a path on a server whose shares are opened under its network address is moved to that address; every other path is unchanged. Memory only, so any thread may call it."""
+    # WARNING: owner 2026-11-28 (plan step B4, send_logs89): after the switch to the address every file opened still used the server's name, which no longer resolved; every open goes through here so one switch moves them all.
+    text = str(path or "")
+    if not _share_aliases or not text.startswith("\\\\") or text.startswith("\\\\?\\"):
+        return text
+    host, sep, rest = text[2:].partition("\\")
+    alias = _share_aliases.get(host.lower())
+    if not alias or not sep:
+        return text
+    return "\\\\" + alias + "\\" + rest
+
+
+def connect_hosts(host):
+    """Where to reach the server's schedule link, in order: the name or address its shares are opened under, then its name, then its last known address."""
+    out = []
+    for name in (share_host(host), str(host or ""), _known_addresses.get(str(host or "").lower())):
+        if name and name not in out:
+            out.append(name)
+    return out
 
 
 def share_host(host):
@@ -118,15 +158,32 @@ def share_hosts(host):
     return tuple(names)
 
 
-def _address_of(host):
-    """The server's IPv4 address as text, or None when its name does not resolve."""
+def _resolved_address(host):
+    """The server's IPv4 address from its name, or None when the name does not resolve."""
     import socket
     try:
         text = str(socket.gethostbyname(str(host)))
     except OSError as caught_error:
         _log_swallowed("server_remote_files: looking up the server's network address", caught_error)
         return None
-    return text if text and not text.startswith("127.") else None
+    if text and not text.startswith("127."):
+        note_server_address(host, text)
+        return text
+    return None
+
+
+def _address_of(host):
+    """The server's IPv4 address as text: from its name, else from where it is announcing itself now, else where it was last seen; None when none is known."""
+    found = _resolved_address(host)
+    if found:
+        return found
+    for provider in list(_address_providers):
+        try:
+            if note_server_address(host, provider(host)):
+                break
+        except Exception as caught_error:
+            _log_swallowed("server_remote_files: asking where the server announces itself", caught_error)
+    return _known_addresses.get(str(host or "").lower())
 
 
 def _default_run(cmd):
@@ -235,8 +292,8 @@ def _held_under_another_name(host):
     return "1219" in said or "multiple connections" in said.lower()
 
 
-def _sign_in_under_the_address(host, run=None):
-    """Windows keeps one sign-in per server name, so a connection it holds to the name under another account (made by an early file touch before this sign-in) blocks the sign-in for good; the same server under its network address has no such connection. True when that sign-in worked and the shares will be opened under the address from now on."""
+def _sign_in_under_the_address(host, run=None, why="Windows holds a connection to it under another sign-in"):
+    """Windows keeps one sign-in per server name, so a connection it holds to the name under another account (made by an early file touch before this sign-in) blocks the sign-in for good, and a name that no longer resolves (after a power cut) cannot be signed in to at all; the same server under its network address has neither problem. True when that sign-in worked and the shares will be opened under the address from now on."""
     # WARNING: owner 2026-11-14: after a restart the CRT sat on 1219 for eight hours, dropping 0 connections every 20 s, and no channel could open a file.
     address = _address_of(host)
     if not address:
@@ -244,8 +301,13 @@ def _sign_in_under_the_address(host, run=None):
     if not sign_in_to_server(address, run=run, attempts=1, pause=0):
         return False
     _share_aliases[str(host or "").lower()] = address
-    log.warning("[SERVER SYNC] Windows holds a connection to %s under another sign-in; the shares are now opened under its address %s", host, address)
+    log.warning("[SERVER SYNC] %s: %s; the shares are now opened under its address %s, every file and the schedule link with them", host, why, address)
     return True
+
+
+def _name_lost(host):
+    """True when the server's name does not resolve but its address is known (the name service is not back yet after a power cut)."""
+    return _resolved_address(host) is None and bool(_address_of(host))
 
 
 def sign_in_until_it_works(host, on_late_success=None, run=None, every=None, total=None, sleep=None):
@@ -258,7 +320,9 @@ def sign_in_until_it_works(host, on_late_success=None, run=None, every=None, tot
     held_rounds = 1 if _held_under_another_name(host) else 0
     waited = 0.0
     while waited < total:
-        if held_rounds >= SIGN_IN_ADDRESS_FALLBACK_AFTER_ROUNDS and _sign_in_under_the_address(host, run=run):
+        _held = held_rounds >= SIGN_IN_ADDRESS_FALLBACK_AFTER_ROUNDS
+        _lost = not _held and _name_lost(host)
+        if (_held or _lost) and _sign_in_under_the_address(host, run=run, why="its name does not resolve" if _lost else "Windows holds a connection to it under another sign-in"):
             if on_late_success is not None:
                 try:
                     on_late_success()
@@ -453,4 +517,5 @@ class RemoteFileMap:
         return len(self._unc_by_server_path)
 
 
-__all__ = ["RemoteFileMap", "server_owns", "share_host", "share_hosts", "unc_path", "sign_in_to_server", "begin_sign_in", "wait_for_sign_in", "sign_in_until_it_works", "sign_in_failed"]
+__all__ = ["RemoteFileMap", "server_owns", "share_host", "share_hosts", "unc_path", "sign_in_to_server", "begin_sign_in", "wait_for_sign_in", "sign_in_until_it_works", "sign_in_failed",
+           "note_server_address", "add_address_provider", "current_location", "connect_hosts"]

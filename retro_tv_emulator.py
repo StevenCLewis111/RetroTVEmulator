@@ -4478,10 +4478,23 @@ def _picture_settings_neutral():
     return (brightness, contrast, color_sat, sharpness, tint) == (50, 50, 50, 50, 50)
 
 
+def _lite_keeps_the_graphics_card_decoding():
+    """True in Lite when a graphics card is found and picked on the GPU/CPU button and it may decode video: the card keeps decoding even when its drawing step is switched off for this run, and VLC is asked for no picture settings."""
+    # WARNING: owner 2026-11-28: "for files that can use the GPU, if there is a GPU, and a GPU is selected in the menu. it should pick up the work that it can"; in Lite the Video tab's picture settings give way to that.
+    if performance_governor is None or performance_governor.get_mode() != "lite":
+        return False
+    return _gpu_frame_path_requested() and _main_video_hw_decode_allowed()
+
+
 def _vlc_does_picture_settings():
-    """True when VLC's own filters must draw the Video tab's picture settings for the file being opened: no graphics-card drawing step applies them and at least one is not at 50; VLC then decodes the file on the CPU, because its filters cannot take a picture the graphics card decoded."""
+    """True when VLC's own filters must draw the Video tab's picture settings for the file being opened: no graphics-card drawing step applies them, at least one is not at 50, and Lite is not keeping the graphics card decoding (_lite_keeps_the_graphics_card_decoding); VLC then decodes the file on the CPU, because its filters cannot take a picture the graphics card decoded."""
     # WARNING: owner log 2026-11-03: with graphics-card decoding VLC dropped every filter ("Failed to compensate for the format changes, removing all filters") and each try made a late picture at every open.
-    return not _gpu_draws_picture_settings() and not _picture_settings_neutral()
+    if _gpu_draws_picture_settings() or _picture_settings_neutral():
+        return False
+    if _lite_keeps_the_graphics_card_decoding():
+        _log_warn_throttled("lite_gpu_over_picture", "[PICTURE ADJUST] Lite: the graphics card keeps decoding; the Video tab's picture settings are not drawn while its drawing step is off")
+        return False
+    return True
 
 
 def _picture_adjust_media_options():
@@ -5060,7 +5073,7 @@ def _ui_layer_expected_this_frame():
                 or app_state.get("show_clear_confirm", False) or app_state.get("file_explorer_active", False)
                 or now < app_state.get("osd_volume_timer", 0) or now < app_state.get("osd_channel_timer", 0)
                 or not _channel_transition_over() or app_state.get("_vis_card_text")
-                or _status_banner_current is not None or _caption_memory_banner_pending)
+                or _status_banner_current is not None)
 
 
 def _translucent_panel_up():
@@ -6562,10 +6575,8 @@ def _cached_sys_font(name, size, bold=False):
     return _rt_font_cache[k]
 
 
-# WARNING: the fallback numbers below must match STATUS_BANNER_DURATION_MS, CAPTION_LIVE_OFF_BANNER_SECONDS and CAPTION_LIVE_OFF_BANNER_LABEL in performance_governor.py; they are used only when that module fails to import.
+# WARNING: the fallback number below must match STATUS_BANNER_DURATION_MS in performance_governor.py; it is used only when that module fails to import.
 STATUS_BANNER_DURATION_MS = performance_governor.STATUS_BANNER_DURATION_MS if performance_governor is not None else 30000
-CAPTION_LIVE_OFF_BANNER_MS = int(performance_governor.CAPTION_LIVE_OFF_BANNER_SECONDS * 1000) if performance_governor is not None else 12000
-CAPTION_LIVE_OFF_BANNER_LABEL = performance_governor.CAPTION_LIVE_OFF_BANNER_LABEL if performance_governor is not None else "THIS PC CAN'T RUN LIVE CAPTIONS, ONLY CAPTION FILES. SCANS WILL MAKE SAVED CAPTIONS OVER TIME; TRY AGAIN LATER OR ADD CAPTION FILES"
 # WARNING: the 6000 fallback must match NOTICE_BANNER_SECONDS in performance_governor.py; it is used only when that module fails to import.
 NOTICE_BANNER_MS = int(performance_governor.NOTICE_BANNER_SECONDS * 1000) if performance_governor is not None else 6000
 # WARNING: the 10000 fallback must match NOTICE_BANNER_GOOD_SECONDS in performance_governor.py; it is used only when that module fails to import.
@@ -6609,7 +6620,6 @@ def _report_missing_media(signature, label):
 _status_banner_current    = None
 _status_banner_started_at = None
 _caption_memory_refusal_pending = False
-_caption_memory_banner_pending = False
 _notice_banner_text = None
 _notice_banner_fresh = False
 _notice_banner_good = False
@@ -6670,39 +6680,21 @@ def _on_caption_memory_refused(total_gb, available_gb, needed_gb):
     _caption_memory_refusal_pending = True
 
 
-_caption_lock_boot_checked = False
-# WARNING: the config key remembering that the live-captions-off banner was shown since captions were last turned on (owner 2026-11-24: "once and only once after turning it on").
-LIVE_CAPTIONS_OFF_TOLD_KEY = "live_captions_off_told"
-
-
 def _captions_switched_on():
     return db is not None and (bool(db.config.get("tv_captions_enabled", False)) or bool(db.config.get("dvd_captions_enabled", False)))
 
 
-def _note_live_captions_blocked_at_boot():
-    """Once per run: when the boot scan already knows live captioning cannot run here and captions are on, the main loop stops live captioning and shows the banner if it was not shown since captions were turned on."""
-    global _caption_lock_boot_checked, _caption_memory_refusal_pending
-    if _caption_lock_boot_checked or db is None or performance_governor is None:
-        return
-    _caption_lock_boot_checked = True
-    if performance_governor.live_captions_blocked() and _captions_switched_on():
-        _caption_memory_refusal_pending = True
-
-
 def _captions_turned_on():
-    """Called when a Captions switch is turned on: the banner may show again once, and the caption speed test runs if it is due."""
-    global _caption_memory_refusal_pending
+    """Called when a Captions switch is turned on: the caption speed test runs if it is due."""
     if db is None:
         return
-    db.config[LIVE_CAPTIONS_OFF_TOLD_KEY] = False
     _caption_speed_wanted.set()
-    if performance_governor is not None and performance_governor.live_captions_blocked():
-        _caption_memory_refusal_pending = True
 
 
 def _apply_caption_memory_refusal():
-    """Main thread: live captioning cannot run on this PC (not enough memory, the caption model crashed, or the speed test said it is too slow), so live captions stop and the caption model is freed; the Captions switches stay as they are and caption files and saved captions keep showing. The red banner shows once after captions are turned on (owner 2026-11-24)."""
-    global _caption_memory_refusal_pending, _caption_memory_banner_pending
+    """Main thread: live captioning cannot run on this PC (not enough memory, the caption model crashed, or the speed test said it is too slow), so live captions stop and the caption model is freed; the Captions switches stay as they are and caption files and saved captions keep showing, and the Live Captions scan shows off and greyed."""
+    # WARNING: owner 2026-11-28: no banner; the greyed Live Captions switch says it.
+    global _caption_memory_refusal_pending
     if not _caption_memory_refusal_pending:
         return
     _caption_memory_refusal_pending = False
@@ -6713,13 +6705,6 @@ def _apply_caption_memory_refusal():
     except Exception as e:
         log.warning("[ASR] could not clear the live caption state: %s", e)
     log.warning("[ASR] live captioning is off on this PC: %s; caption files and saved captions still show", _reason)
-    if _captions_switched_on() and not db.config.get(LIVE_CAPTIONS_OFF_TOLD_KEY, False):
-        db.config[LIVE_CAPTIONS_OFF_TOLD_KEY] = True
-        try:
-            db.save_settings()
-        except Exception as e:
-            log.warning("[ASR] could not save that the live captions banner was shown: %s", e)
-        _caption_memory_banner_pending = True
 
 
 def _drive_banner_roots():
@@ -6921,7 +6906,6 @@ def _picture_still_playing():
 
 
 def _advance_status_banner_streaks():
-    _note_live_captions_blocked_at_boot()
     _apply_caption_memory_refusal()
     _remote_server_lost_tick(pygame.time.get_ticks())
     _server_pick_restore_tick(pygame.time.get_ticks())
@@ -7032,8 +7016,6 @@ def _failure_static_is_due(ch_key):
 def _status_banner_is_active(name):
     if name == "notice":
         return _notice_banner_text is not None
-    if name == "captions_memory":
-        return _caption_memory_banner_pending
     if name == "server":
         # WARNING: owner 2026-11-13: channel 03 plays only this PC's own media and never calls the server, so a server banner must not show over it.
         if str((app_state.get("current_channel", "") if "app_state" in globals() else "")).zfill(2) == "03":
@@ -7049,7 +7031,7 @@ def _status_banner_is_active(name):
 
 
 def _status_banner_is_consumed(name):
-    if name in ("captions_memory", "notice"):
+    if name == "notice":
         return False
     if name in _CHANNEL_BANNER_NAMES and (_channel_banner_done or _failure_banner_is_up()):
         return True
@@ -7067,14 +7049,12 @@ def _status_banner_is_consumed(name):
 def _mark_status_banner_consumed(name):
     global _drive_streak_consumed, _drive_streak_consumed_at, _gamepad_streak_consumed
     global _missing_media_streak_consumed, _missing_media_streak_consumed_at
-    global _server_streak_consumed, _server_streak_consumed_at, _caption_memory_banner_pending
+    global _server_streak_consumed, _server_streak_consumed_at
     global _notice_banner_text
     if name in _CHANNEL_BANNER_NAMES:
         _mark_channel_banner_done()
     if name == "notice":
         _notice_banner_text = None
-    elif name == "captions_memory":
-        _caption_memory_banner_pending = False
     elif name == "server":
         _server_streak_consumed = True
         _server_streak_consumed_at = pygame.time.get_ticks()
@@ -7097,14 +7077,12 @@ def _status_banner_duration_ms(name):
     """How long a shared status banner stays up."""
     if name == "notice":
         return NOTICE_BANNER_GOOD_MS if _notice_banner_good else NOTICE_BANNER_MS
-    return CAPTION_LIVE_OFF_BANNER_MS if name == "captions_memory" else STATUS_BANNER_DURATION_MS
+    return STATUS_BANNER_DURATION_MS
 
 
 def _status_banner_label(name):
     if name == "notice":
         return _notice_banner_text
-    if name == "captions_memory":
-        return CAPTION_LIVE_OFF_BANNER_LABEL
     if name == "server" and _server_streak_signature is not None:
         server_name = _server_streak_signature[0]
         if _server_streak_signature[1] == "media" and _server_streak_signature[2]:
@@ -7129,15 +7107,11 @@ def _draw_status_banners(screen):
     try:
         _advance_status_banner_streaks()
         now = pygame.time.get_ticks()
-        order = ("notice", "captions_memory", "server", "drive", "gamepad", "missing_media")
+        order = ("notice", "server", "drive", "gamepad", "missing_media")
 
         if _notice_banner_fresh and _notice_banner_text is not None:
             _notice_banner_fresh = False
             _status_banner_current = "notice"
-            _status_banner_started_at = now
-
-        if _caption_memory_banner_pending and _status_banner_current != "captions_memory":
-            _status_banner_current = "captions_memory"
             _status_banner_started_at = now
 
         if _status_banner_current is not None:
@@ -8408,15 +8382,6 @@ def _confirm_playback_started(ch_key, attempt_id, file_path, seek_offset, slot_s
             log.warning("_confirm_playback_started: failed to persist playback_anchor for ch%s: %s", ch_key, e)
         if mode in ("Video", "Commercial"):
             _request_next_item_prep(ch_key, file_path)
-            if db.channels_db.get(ch_key, {}).get("server_locked", False):
-                try:
-                    _remaining = float(duration) - float(_anchor_seek or 0.0)
-                except (TypeError, ValueError):
-                    _remaining = None
-                if interior_cut and _remaining is not None:
-                    # WARNING: a part that ends at a cut ends before the file does and its end time is not known here, so the next items are read at once.
-                    _remaining = 0.0
-                _request_server_next_buffer(ch_key, file_path, _remaining)
 
 
 def _make_live_playback_start_callback(ch_key, state, start_reason):
@@ -9299,6 +9264,90 @@ pygame.event.pump()
 print("Loading screen visible - window has popped up. at", time.time(), flush=True)
 
 
+def _boot_playback_wait_holds(ch, state):
+    """True while the boot's WAITING FOR PLAYBACK hold stays on screen: the boot channel airs a show, has no first picture yet and BOOT_WAIT_FOR_PLAYBACK_S has not passed; once it ends, one [BOOT BAR] line says how."""
+    _wait = app_state.get("_boot_playback_wait")
+    if _wait is None:
+        return False
+    _now = pygame.time.get_ticks()
+    _why = None
+    if app_state.get("_had_first_frame_this_tune", False):
+        _why = "the first picture came %.1fs after the bar reached 100%%" % ((_now - _wait["began"]) / 1000.0)
+    elif str(ch).zfill(2) != str(_wait["channel"]).zfill(2):
+        _why = "the channel was changed"
+    elif (state or {}).get("mode") not in ("Video", "Commercial"):
+        _why = "the boot channel has no show to wait for (%s)" % ((state or {}).get("mode") or "no state")
+    elif _now >= _wait["until"]:
+        _why = "no picture in %.0fs; the channel's own Static and banner take over" % BOOT_WAIT_FOR_PLAYBACK_S
+    if _why is None:
+        return True
+    app_state["_boot_playback_wait"] = None
+    (log.warning if "no picture" in _why else log.info)("[BOOT BAR] the WAITING FOR PLAYBACK hold ended: %s", _why)
+    return False
+
+
+def _draw_boot_loading_screen(screen, progress, note=None):
+    """Draws the boot loading screen with its bar at `progress` percent, and `note` under the bar when given (the WAITING FOR PLAYBACK hold at 100%)."""
+    if db is not None and getattr(db, 'ready_flag', False):
+        import colorsys
+        bg_hue = db.config.get("theme_bg_hue", 220) / 360.0
+        ui_hue = db.config.get("theme_ui_hue", 140) / 360.0
+        r, g, b = colorsys.hsv_to_rgb(ui_hue, 0.9, 1.0)
+        ui_color = (int(r * 255), int(g * 255), int(b * 255))
+        r, g, b = colorsys.hsv_to_rgb(bg_hue, 0.6, 0.15)
+        bg_color = (int(r * 255), int(g * 255), int(b * 255))
+        active_theme = {"ui": ui_color, "bg": bg_color, "text": DEFAULT_THEME["text"]}
+    else:
+        active_theme = dict(DEFAULT_THEME)
+
+    LOADING_GREEN = COLOR_LOADING_GREEN
+    if loading_bg_surface:
+        w_w, w_h = screen.get_size()
+        _lbg_w, _lbg_h = loading_bg_surface.get_size()
+        dest_w, dest_h, dest_x, dest_y = _letterbox_fit(_lbg_w, _lbg_h, w_w, w_h)
+        # WARNING: not pure black; (0, 0, 0) is the game-overlay transparency key.
+        screen.fill(COLOR_SCREEN_BLACK)
+        scaled = pygame.transform.scale(loading_bg_surface, (dest_w, dest_h))
+        screen.blit(scaled, (dest_x, dest_y))
+
+        art_scale = dest_w / _lbg_w if _lbg_w else 1.0
+
+        stretched_w = max(60, int(_LOAD_BAR_WIDTH * art_scale))
+        bar_h = max(3, int(_LOAD_BAR_HEIGHT * art_scale))
+
+        bar_x = dest_x + int(_LOAD_BAR_CENTER_X * art_scale) - stretched_w // 2
+        bar_y = dest_y + int(_LOAD_BAR_CENTER_Y * art_scale) - bar_h // 2
+
+        pygame.draw.rect(screen, COLOR_LOADING_BAR_TRACK, (bar_x, bar_y, stretched_w, bar_h), border_radius=3)
+
+        if progress > 0:
+            fill_w = int(stretched_w * (progress / 100.0))
+            pygame.draw.rect(screen, LOADING_GREEN, (bar_x, bar_y, fill_w, bar_h), border_radius=3)
+
+        if DETECTED_ASPECT_RATIO != "4:3":
+            font_size = max(9, int(_LOAD_BAR_FONT_SIZE * art_scale))
+            text_gap = max(2, int(_LOAD_BAR_TEXT_GAP * art_scale))
+            f_load = _cached_sys_font("Courier New", font_size, bold=True)
+            txt_str = f"{progress}%"
+            lbl_txt = f_load.render(txt_str, True, LOADING_GREEN)
+
+            txt_x = dest_x + int(_LOAD_BAR_CENTER_X * art_scale) - lbl_txt.get_width() // 2
+            txt_y = bar_y - lbl_txt.get_height() - text_gap
+            screen.blit(lbl_txt, (txt_x, txt_y))
+        if note:
+            _note_txt = _cached_sys_font("Courier New", max(9, int(_LOAD_BAR_FONT_SIZE * art_scale)), bold=True).render(str(note), True, LOADING_GREEN)
+            screen.blit(_note_txt, (dest_x + int(_LOAD_BAR_CENTER_X * art_scale) - _note_txt.get_width() // 2,
+                                    bar_y + bar_h + max(2, int(_LOAD_BAR_TEXT_GAP * art_scale))))
+    else:
+        green_loading_theme = {"ui": LOADING_GREEN, "bg": active_theme["bg"], "text": DEFAULT_THEME["text"]}
+        render_loading_screen(screen, progress, green_loading_theme)
+        if note:
+            _note_txt = _cached_sys_font("Courier New", _LOAD_BAR_FONT_SIZE, bold=True).render(str(note), True, LOADING_GREEN)
+            screen.blit(_note_txt, ((screen.get_width() - _note_txt.get_width()) // 2, screen.get_height() - _note_txt.get_height() - _LOAD_BAR_TEXT_GAP))
+
+
+
+
 pygame.event.pump()
 print("Part 1 completed. Moving to next sections... at", time.time(), flush=True)
 
@@ -9842,7 +9891,10 @@ def _warm_now_playing_share_file():
         _fp = os.path.normpath(str(_st.get("file", "") or ""))
         if not _fp.startswith("\\\\"):
             return
-        _done = _server_next_buffer_state["done"]
+        if _share_relay_on() and share_relay.wants(_fp):
+            # WARNING: owner 2026-11-28 (plan step C1): a file the relay plays has its buffer started at the tune (B1); reading it here as well read the same bytes twice over the share.
+            return
+        _done = _share_warm_read_at
         if time.monotonic() - _done.get(_fp, -1e9) < 600.0:
             return
         _done[_fp] = time.monotonic()
@@ -9850,7 +9902,7 @@ def _warm_now_playing_share_file():
         _frac = (float(_st.get("seek", 0) or 0) / _dur) if _dur > 0 else 0.0
         _t0 = time.monotonic()
         # WARNING: this is the on-screen channel's own airing file, read for its open; it never gives way to the show it is about to become.
-        _got = _read_ahead_file(_fp, int(SERVER_NEXT_BUFFER_HEAD_MB * 1048576), 0, _t0 + SERVER_NEXT_BUFFER_MAX_SECONDS, start_frac=_frac, give_way=False)
+        _got = _read_ahead_file(_fp, int(SERVER_AIRING_WARM_HEAD_MB * 1048576), 0, _t0 + SERVER_AIRING_WARM_MAX_SECONDS, start_frac=_frac, give_way=False)
         if _got > 0:
             log.info("[SERVER SYNC] read %.0f MB of the file now airing on ch%s (%s) in %.1fs before it is opened", _got / 1048576.0, _ch, os.path.basename(_fp), time.monotonic() - _t0)
     except Exception as _warm_now_err:
@@ -9858,8 +9910,8 @@ def _warm_now_playing_share_file():
 
 
 def _warm_other_server_channels_pass():
-    """One pass of the ServerChannelWarm thread (owner 2026-11-13: the first visit to a streamed channel took 3-5 s, the next was smooth): reads a little of the file each OTHER streamed channel is airing right now, one file at a time, so the share has already opened it when the viewer tunes there."""
-    # WARNING: background thread only, never the screen thread; waits while the channel on screen is still loading its first picture, skips a file read in the last SERVER_CHANNEL_WARM_REREAD_SECONDS, and stops at once on shutdown or when the viewer changes channel.
+    """One pass of the ServerChannelWarm thread (owner 2026-11-13: the first visit to a streamed channel took 3-5 s, the next was smooth): reads the header and index of the file each OTHER streamed channel is airing right now when it does not play through the relay (the relay keeps its own copy), one file at a time, so the share has already opened it when the viewer tunes there."""
+    # WARNING: background thread only, never the screen thread; waits while the channel on screen is still loading its first picture, reads a file's header and index at most once per SERVER_CHANNEL_WARM_INDEX_REREAD_SECONDS, and stops at once on shutdown or when the viewer changes channel.
     if db is None:
         return 0
     _cur = str(app_state.get("current_channel", "") or "").zfill(2)
@@ -9878,15 +9930,9 @@ def _warm_other_server_channels_pass():
             if _share_relay_on() and share_relay.wants(_fp):
                 # WARNING: owner 2026-11-18 (audit A3): a file the relay plays is already readied by the HUB buffer pass (its kept index and open handle), so this extra read of it over the network is left out.
                 continue
-            _done = _server_next_buffer_state["done"]
-            if time.monotonic() - _done.get(_fp, -1e9) < SERVER_CHANNEL_WARM_REREAD_SECONDS:
-                continue
-            _done[_fp] = time.monotonic()
-            _dur = float(_st.get("duration", 0) or 0)
-            _frac = (float(_st.get("seek", 0) or 0) / _dur) if _dur > 0 else 0.0
             _t0 = time.monotonic()
             _got = 0
-            # WARNING: owner 2026-11-14: the position window below goes stale within seconds (the show keeps airing), but the file's start and end (container header and index) are what every open reads first and never move, so they are read too, once per SERVER_CHANNEL_WARM_INDEX_REREAD_SECONDS.
+            # WARNING: owner 2026-11-14: the file's start and end (container header and index) are what every open reads first and never move, so they are read once per SERVER_CHANNEL_WARM_INDEX_REREAD_SECONDS.
             if time.monotonic() - _warm_index_done.get(_fp, -1e9) >= SERVER_CHANNEL_WARM_INDEX_REREAD_SECONDS:
                 _warm_index_done[_fp] = time.monotonic()
                 if _share_relay_on() and share_relay.wants(_fp):
@@ -9896,7 +9942,7 @@ def _warm_other_server_channels_pass():
                 else:
                     _got += _read_ahead_file(_fp, int(SERVER_CHANNEL_WARM_INDEX_HEAD_MB * 1048576), int(SERVER_CHANNEL_WARM_INDEX_TAIL_MB * 1048576),
                                              _t0 + SERVER_CHANNEL_WARM_MAX_SECONDS)
-            _got += _read_ahead_file(_fp, int(SERVER_CHANNEL_WARM_HEAD_MB * 1048576), 0, _t0 + SERVER_CHANNEL_WARM_MAX_SECONDS, start_frac=_frac)
+            # WARNING: owner 2026-11-28 (B0 and plan step C1: "only the show on screen and the next item of that channel are buffered ... no other channel is"): the other channels keep their header and index, never a read of where they are airing.
             if _got > 0:
                 _count += 1
         except Exception as _warm_ch_err:
@@ -10083,6 +10129,9 @@ def _snapshot_next_item_on_screen(report, soonest):
     if _due > PRIME_NEXT_ITEM_AHEAD_SECONDS:
         _wake = _due - PRIME_NEXT_ITEM_AHEAD_SECONDS
         return _wake if soonest is None else min(soonest, _wake)
+    # WARNING: owner 2026-11-28 (plan step B1): STREAM_BUFFER_NEXT_AHEAD_S before the next item starts its buffer starts filling (only while the show on screen holds its floor), so it opens already holding up to two minutes.
+    if _due <= STREAM_BUFFER_NEXT_AHEAD_S:
+        share_relay.prepare_next(_items[0][1], _items[0][2], _due)
     # WARNING: owner 2026-11-25: the coming break waits its turn behind the captions only while it is more than JUGGLE_NEXT_SHOW_FIRST_SECONDS away; closer than that it goes first, after the picture's buffer.
     # WARNING: owner logs 2026-11-25 (send_logs68): while a break is on air each streamed commercial is always short of its buffer, so the rest of the break and the show after it waited the whole break and NCIS opened from the share in 5.8 s; during a break, and in the last JUGGLE_NEXT_SHOW_FIRST_SECONDS before it, the break is the picture's own next work and never waits.
     _in_break = _on_air_is_commercial(_ch, _now)
@@ -10121,6 +10170,8 @@ def _snapshot_next_item_on_screen(report, soonest):
         _ads, "the show after" if not _items[-1][4] else "no show", _held, len(_items),
         " (a break is on air)" if _in_break else "", _due))
     _again = PRIME_SNAPSHOT_RETRY_SECONDS if _missing else max(1.0, _due + 1.0)
+    if _due > STREAM_BUFFER_NEXT_AHEAD_S:
+        _again = min(_again, _due - STREAM_BUFFER_NEXT_AHEAD_S)
     return _again if soonest is None else min(soonest, _again)
 
 
@@ -10139,17 +10190,25 @@ def _screen_file_changed(file_path):
 def _free_aired_file_cache(previous_path, current_path):
     """The cache manager's show-change hook: drops the file that left the air from the memory copies and the primed facts, unless it is coming up again on the channel on screen (a repeated commercial)."""
     _ch = str(app_state.get("current_channel", "") or "").zfill(2)
+    _now = station_clock.now_epoch()
     try:
-        _coming = {os.path.normpath(str(it[1])) for it in _upcoming_break_and_show(_ch, station_clock.now_epoch())}
+        _upcoming = _upcoming_break_and_show(_ch, _now)
     except Exception as _coming_error:
         _log_swallowed("_free_aired_file_cache: reading what comes next", _coming_error)
-        _coming = set()
+        _upcoming = []
+    _coming = {os.path.normpath(str(it[1])): it for it in _upcoming}
     _norm = os.path.normpath(str(previous_path))
-    if _norm in _coming or _norm == os.path.normpath(str(current_path)):
+    if _norm == os.path.normpath(str(current_path)):
+        return
+    if _norm in _coming:
+        # WARNING: owner 2026-11-28 (plan step B1): a show paused for its break comes back after it from where it stopped, which is where its buffer is; the buffer is kept as the next item instead of being read again.
+        if share_relay is not None:
+            share_relay.prepare_next(_norm, _coming[_norm][2], _coming[_norm][0] - _now)
         return
     if share_relay is not None:
         share_relay.drop_snapshot(previous_path)
         share_relay.drop_aged_snapshots()
+        share_relay.drop_buffers(previous_path)
     for _memo in (_primed_dims, _primed_picture_box, _warm_index_done):
         _memo.pop(_norm, None)
         _memo.pop(previous_path, None)
@@ -11175,11 +11234,15 @@ def _server_link_test(name, host, file_map):
         if not _paths:
             log.warning("[SERVER PREP] %s: no server file is mapped yet; the link was not measured", name)
             return
+        # WARNING: owner 2026-11-28 (plan step B4, send_logs87: the PREPARING SERVER bar sat on its link test until it gave up at 30 s while the server's shares did not answer): a share that does not answer is not measured; the bar ends and says why.
+        if media.share_unreachable(_paths[0]):
+            log.warning("[SERVER PREP] %s: the server's shared folders do not answer; the link is measured the next time it connects", name)
+            return
         _server_prep_step(name, 0.75, "measuring the link")
         _big = None
         for _p in _paths[:200]:
             try:
-                if os.path.getsize(_p) >= 2 * int(float(_boot_bar_const("DRIVE_PROFILE_SAMPLE_MB", 8)) * 1048576):
+                if os.path.getsize(media.long_form(_p)) >= 2 * int(float(_boot_bar_const("DRIVE_PROFILE_SAMPLE_MB", 8)) * 1048576):
                     _big = _p
                     break
             except OSError as caught_error:
@@ -11199,6 +11262,9 @@ def _server_link_test(name, host, file_map):
             log.info("[SERVER PREP] %s: link is slow (%.0f MB/s); reading %d files at once", name, _mb_s, 3)
             _server_prep_step(name, 0.9, "testing the slow link")
             _others = [x for x in _paths if x != _big][:2]
+            # WARNING: owner 2026-11-28 (plan step C1): three reads at once take the link; they wait while a streamed show is under its buffer floor.
+            if not _wait_for_stream_buffer(_others[0] if _others else None, time.monotonic() + STREAM_BUFFER_HOLD_MAX_S):
+                return
             _ts = [threading.Thread(target=_measure_drive_speed, args=(_root, x), daemon=True, name="ServerLinkHeavy") for x in _others]
             for _t in _ts:
                 _t.start()
@@ -11241,6 +11307,8 @@ def _connect_remote_server(_picked, cached=None):
     app_state["_remote_schedule_received"] = False
     app_state["_remote_connect_started_ms"] = pygame.time.get_ticks()
     _server_host = _picked.get("host", "")
+    # WARNING: owner 2026-11-28 (plan step B4, send_logs89): the server's last known address (its announcement, or the saved copy at boot) is kept with its name, so the shares and the schedule link reach it when the name stops resolving.
+    server_remote_files.note_server_address(_server_host, _picked.get("address") or (cached or {}).get("address"))
     def _own_library():
         import media_library as _ml
         return _ml.shared_probe_library().library
@@ -11453,7 +11521,7 @@ def _connect_remote_server(_picked, cached=None):
         on_captions=lambda items: _queue_saved_captions("server", items),
         live_captions_provider=_live_caption_keys_now, on_rows=_on_remote_rows,
         held_files=(_held_copy or {}).get("files") if str((_held_copy or {}).get("slot_id", "")) == str(_picked.get("slot_id", "")) else None,
-        on_index_copy=_on_server_index_copy)
+        on_index_copy=_on_server_index_copy, connect_hosts=server_remote_files.connect_hosts)
     def _server_checkin_loop(_my_pick):
         """Every SERVER_CHECKIN_EVERY_S seconds compares this computer's hub with the server's channel clocks (see server_checkin) and does what it says: drops a remembered show that differs, applies the server's schedule again after repeated differences, and tells the viewer while the server is still preparing the channel's files."""
         _checkin = server_checkin.ServerCheckin()
@@ -11860,7 +11928,7 @@ def _start_saved_server_from_cache():
             log.info("[SERVER CACHE] no saved copy of %s yet; it is found on the network as before", pick.get("name"))
             return
         entry = {"name": str(pick["name"]), "host": str(cache["host"]), "port": cache.get("port", 47532),
-                 "slot_id": str(cache.get("slot_id") or pick.get("slot_id", "")), "local": False}
+                 "slot_id": str(cache.get("slot_id") or pick.get("slot_id", "")), "local": False, "address": str(cache.get("address", "") or "")}
         app_state["_server_pick_is_automatic"] = True
         app_state["_server_first_tune"] = entry["name"]
         app_state["_server_pick_hold"] = True
@@ -12164,6 +12232,17 @@ def _remote_slot_missing_from_discovery(remote):
     return bool(entries) and not any(str(e.get("slot_id")) == str(remote.get("slot_id")) for e in entries)
 
 
+def _announced_server_address(host):
+    """The network address the server named `host` is announcing itself from right now (the discovery listener), or None."""
+    _listener = getattr(db, "server_listener", None) if db is not None else None
+    if _listener is None:
+        return None
+    for _entry in _listener.get_discovered_entries():
+        if str(_entry.get("host", "")).lower() == str(host or "").lower() and _entry.get("address"):
+            return _entry["address"]
+    return None
+
+
 def _set_scanned_servers(entries):
     """Sets the User's server list and saves the ones on other computers, so the next start lists them again before any scan; an empty list forgets them."""
     # WARNING: owner 2026-11-11: the list in the Server menu started empty at every launch until Scan was pressed; the last scan is kept in the settings and is shown again at the start (a scan refreshes it).
@@ -12172,7 +12251,7 @@ def _set_scanned_servers(entries):
     if db is None:
         return
     keep = [{"name": str(e.get("name", "")), "slot_id": str(e.get("slot_id", "")), "host": str(e.get("host", "")),
-             "port": e.get("port", 47532), "local": False} for e in entries if not e.get("local") and e.get("name")]
+             "address": str(e.get("address", "") or ""), "port": e.get("port", 47532), "local": False} for e in entries if not e.get("local") and e.get("name")]
     if db.config.get("last_scan_entries") != keep:
         db.config["last_scan_entries"] = keep
         db.save_settings()
@@ -17446,6 +17525,10 @@ _VLC_GETTER_WAIT_S = float(performance_governor.VLC_GETTER_WAIT_SECONDS if perfo
 _VLC_MAIN_CALL_WAIT_S = float(performance_governor.VLC_MAIN_CALL_WAIT_SECONDS if performance_governor is not None else 0.5)
 # WARNING: the fallback number must match STALL_RETUNE_GAP_MS in performance_governor.py; it is used only when that module fails to import.
 STALL_RETUNE_GAP_MS = int(performance_governor.STALL_RETUNE_GAP_MS if performance_governor is not None else 8000)
+# WARNING: the fallback number below must match SERVER_WAIT_BANNER_SECONDS in performance_governor.py; it is used only when that module fails to import.
+SERVER_WAIT_BANNER_S = performance_governor.SERVER_WAIT_BANNER_SECONDS if performance_governor is not None else 120.0
+# WARNING: the fallback number below must match BOOT_WAIT_FOR_PLAYBACK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+BOOT_WAIT_FOR_PLAYBACK_S = performance_governor.BOOT_WAIT_FOR_PLAYBACK_SECONDS if performance_governor is not None else 20.0
 _VLC_CALL_WAIT_S = float(performance_governor.VLC_CALL_WAIT_SECONDS if performance_governor is not None else 5.0)
 
 
@@ -18435,9 +18518,11 @@ def initialize_vlc_on_demand():
                     if is_dvd_iso:
                         media_source = dvd_disc_mrl(filepath)
                     else:
-                        media_source = filepath
+                        # WARNING: owner 2026-11-28 (plan step B4, send_logs89): a file opened straight from the share is opened at the address the server's shares are opened under now, never by a name that stopped resolving.
+                        media_source = media.share_location(filepath)
                         _relay_url = _share_relay_url(filepath)
                         _tune_stage("relay ready")
+                        self._opened_straight_from_share = (not _relay_url) and str(filepath).startswith("\\\\")
                         if _relay_url:
                             media_source = _relay_url
                             log.info("[ATTEMPT %s][SHARE RELAY] played through the relay (the file's header and index are kept on this PC): %s",
@@ -18594,6 +18679,9 @@ def initialize_vlc_on_demand():
                             if _cpu_for_picture:
                                 log.info("[PICTURE ADJUST] no graphics-card drawing step: the CPU decodes %s so VLC can draw the Video tab's picture settings",
                                          os.path.basename(str(filepath)))
+                            elif _cpu_only_picked():
+                                # WARNING: owner 2026-11-28: "in CPU only mode, it needs to use the CPU only".
+                                media.add_option(":avcodec-hw=none")
                             elif self.engine_label == "dvd" and not is_dvd_iso and DVD_FILE_HW_DECODE:
                                 try:
                                     media.add_option(":avcodec-hw=any")
@@ -19429,6 +19517,13 @@ def initialize_vlc_on_demand():
                         return None
                     if self._wedged:
                         return None
+                    # WARNING: owner 2026-11-28 (plan step B4, send_logs89): a stop sent into a file opened straight from a share that is not answering never returns (the player was replaced 17 times in 12 minutes and its stuck threads froze the program); that player is set aside untouched and a new one is made.
+                    if getattr(self, "_opened_straight_from_share", False) and _server_unreachable_for(getattr(self, "current_filepath", None)):
+                        self._wedged = True
+                        self._set_aside_untouched = True
+                        log.warning("[SERVER UNREACHABLE] engine '%s' plays %s straight from a share that is not answering: it is set aside without a stop and a new one is made",
+                                    self.engine_label, os.path.basename(str(getattr(self, "current_filepath", ""))))
+                        return None
 
                     self._seek_generation = getattr(self, "_seek_generation", 0) + 1
 
@@ -19487,10 +19582,13 @@ def initialize_vlc_on_demand():
                     return _stop_done
 
                 def close(self):
-                    """Releases this engine's libVLC player and instance."""
+                    """Releases this engine's libVLC player and instance; an engine set aside on a share that does not answer is left as it is (its release would stop the file and never return)."""
                     if self._closed:
                         return
                     self._closed = True
+                    if getattr(self, "_set_aside_untouched", False):
+                        log.warning("[SERVER UNREACHABLE] engine '%s' is left unreleased: it still holds a file on a share that does not answer", self.engine_label)
+                        return
 
                     _release_done = threading.Event()
                     _release_err = []
@@ -21821,7 +21919,7 @@ def _music_precache_worker():
                     return
                 continue
             _queue_built_at = time.monotonic()
-            for kind, ch_key, block_key, norm_p, _scan_cls in queue:
+            for _idx, (kind, ch_key, block_key, norm_p, _scan_cls) in enumerate(queue):
                 if _app_shutting_down.is_set():
                     return
                 if time.monotonic() - _queue_built_at >= SCAN_PIPELINE_PREEMPT_CHECK_SECONDS:
@@ -21838,9 +21936,10 @@ def _music_precache_worker():
                         _worked = _music_scan_one(kind, ch_key, block_key, norm_p)
                     if _worked:
                         _note_music_scan(_scan_cls, time.monotonic() - _song_t0)
+                        _note_scan_seconds("music", time.monotonic() - _song_t0)
                 # WARNING: a song that needed no scan (gain in cooldown) must still wait the background pace, or a playlist of such songs spins the thread.
-                _pace = (_scan_class_pace_seconds(_scan_cls, MUSIC_PRECACHE_BETWEEN_TRACKS_SECONDS) if _worked
-                         else _scan_pace(MUSIC_PRECACHE_BETWEEN_TRACKS_SECONDS))
+                _pace = (_deadline_pace_seconds("music", _scan_cls, _scan_class_pace_seconds(_scan_cls, MUSIC_PRECACHE_BETWEEN_TRACKS_SECONDS), [_q[3] for _q in queue[_idx + 1:]])
+                         if _worked else _scan_pace(MUSIC_PRECACHE_BETWEEN_TRACKS_SECONDS))
                 if _pace > 0 and _app_shutting_down.wait(_pace):
                     return
     finally:
@@ -22511,6 +22610,7 @@ def _probe_upcoming_media():
             with _scan_thread_slot("loudness", _head_cls, _chunk[0][1]) as _slot_ok:
                 if not _slot_ok:
                     return
+                _chunk_t0 = _time.perf_counter()
                 try:
                     if len(_chunk) == 1:
                         _pipeline_scan_file(_chunk[0])
@@ -22520,6 +22620,7 @@ def _probe_upcoming_media():
                 except RuntimeError as _shutdown_e:
                     _log_warn_throttled("scan_pipeline_shutdown", f"[SCAN PIPELINE] Skipping chunk, interpreter is shutting down: {_shutdown_e}")
                     return
+                _note_scan_seconds("loudness", (_time.perf_counter() - _chunk_t0) / max(1, len(_chunk)))
             if _pass_stats["n"] != _saved_n and _time.perf_counter() - _last_backlog_save >= SAVE_THROTTLE_S:
                 _saved_n = _pass_stats["n"]
                 _last_backlog_save = _time.perf_counter()
@@ -22527,7 +22628,7 @@ def _probe_upcoming_media():
                     db.save_settings_async()
                 except Exception as _swallowed_error:
                     _log_swallowed("_probe_upcoming_media: db.save_settings_async()", _swallowed_error)
-            _pace = _loudness_scan_pace(_head_cls, BETWEEN_PROBES)
+            _pace = _deadline_pace_seconds("loudness", _head_cls, _loudness_scan_pace(_head_cls, BETWEEN_PROBES), [_it[5] for _it in _pipeline_items[_pi:]])
             if _pace > 0 and _app_shutting_down.wait(_pace):
                 return
 
@@ -23347,6 +23448,8 @@ def _keep_media_drives_awake_once():
             results = _drive_keep_awake_readers.run_round(_jobs, _DRIVE_KEEP_AWAKE_READ_TIMEOUT_S)
         else:
             results = {_r: _fn() for _r, _fn in _jobs.items()}
+        if drive_profile is not None:
+            drive_profile.note_drives_kept_awake(os.path.join(_app_logs_dir(), "temp"), [_r for _r, _ok in results.items() if _ok is True])
         _busy = sorted(_r for _r, _ok in results.items() if _ok == "busy")
         if _busy and _busy != _drive_keep_awake_busy_logged[0]:
             log.warning("[DRIVE KEEP-AWAKE] %s still busy from the last read; skipped this round", ", ".join(_busy))
@@ -23389,9 +23492,9 @@ def _spawn_capacity_scans(kind, count):
         source = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=%d" % int(_boot_bar_const("SCAN_CAPACITY_AUDIO_SECONDS", 900)), "-af", "ebur128"]
     else:
         source = ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=%d" % int(_boot_bar_const("SCAN_CAPACITY_VIDEO_SECONDS", 45)), "-vf", "cropdetect"]
-    flags = (subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0
-    return [subprocess.Popen([exe, "-hide_banner", "-nostats", "-loglevel", "error", "-threads", "1"] + source + ["-f", "null", "-"],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags) for _ in range(count)]
+    # WARNING: owner 2026-11-28 (plan step B3): the test scans start exactly as real background scans do (media._heavy_popen: idle priority, off the playback cores), or the capacity measured is not the capacity the scans get.
+    return [media._heavy_popen([exe, "-hide_banner", "-nostats", "-loglevel", "error", "-threads", "1"] + source + ["-f", "null", "-"],
+                               playing=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(count)]
 
 
 # WARNING: a plain flag, not a lock held for the whole test, or the health monitor reports the lock as held too long while a test legitimately runs.
@@ -23940,6 +24043,7 @@ def _start_saved_captions():
     saved_captions.set_library_note(_note_saved_captions_on_library)
     media.set_saved_captions_key_finder(_saved_captions_key_for)
     media.set_live_captions_saved_handler(_live_captions_saved)
+    media.set_live_captions_gate(lambda: _background_scan_held("scan_live_captions"))
     _queue_saved_captions("leftover", None)
 
 
@@ -24223,6 +24327,15 @@ def _best_gpu_name():
     return max(_real, key=lambda a: a.get("dedicated_vram_mb", 0))["name"]
 
 
+def _cpu_only_picked():
+    """True while the person picked CPU Only on the GPU/CPU button."""
+    return db is not None and performance_governor is not None and performance_governor.cpu_only_in_config(db.config)
+
+
+if performance_governor is not None:
+    performance_governor.set_cpu_only_fn(_cpu_only_picked)
+
+
 def _apply_boot_gpu_choice(reason="boot"):
     """Picks the most capable GPU for rendering unless the person chose a GPU or CPU Only themselves on the GPU/CPU button."""
     # WARNING: render_mode_user_chosen is set only by the GPU/CPU button; without it the pick is automatic and is redone on every boot.
@@ -24465,8 +24578,11 @@ def _governor_any_drive_degraded():
 
 # WARNING: the fallback number below must match PLAYBACK_PULSE_EVERY_SECONDS in performance_governor.py; it is used only when that module fails to import.
 PLAYBACK_PULSE_EVERY_S = performance_governor.PLAYBACK_PULSE_EVERY_SECONDS if performance_governor is not None else 10.0
-# WARNING: the fallback numbers below must match STREAM_BUFFER_LOW_SECONDS and STREAM_LINK_WAIT_POLL_SECONDS in performance_governor.py; they are used only when that module fails to import.
-STREAM_BUFFER_LOW_S = performance_governor.STREAM_BUFFER_LOW_SECONDS if performance_governor is not None else 15.0
+# WARNING: the fallback numbers below must match STREAM_BUFFER_FLOOR_SECONDS and STREAM_LINK_WAIT_POLL_SECONDS in performance_governor.py; they are used only when that module fails to import.
+STREAM_BUFFER_FLOOR_S = performance_governor.STREAM_BUFFER_FLOOR_SECONDS if performance_governor is not None else 60.0
+STREAM_BUFFER_HOLD_MAX_S = performance_governor.STREAM_BUFFER_HOLD_MAX_SECONDS if performance_governor is not None else 90.0
+# WARNING: the fallback number below must match SCAN_DEADLINE_LOOKUP_SECONDS in performance_governor.py; it is used only when that module fails to import.
+SCAN_DEADLINE_LOOKUP_S = performance_governor.SCAN_DEADLINE_LOOKUP_SECONDS if performance_governor is not None else 30.0
 STREAM_LINK_WAIT_POLL_S = performance_governor.STREAM_LINK_WAIT_POLL_SECONDS if performance_governor is not None else 0.25
 
 
@@ -24585,17 +24701,22 @@ def _log_stream_truth(f, pos_s, length_s, span_s):
     if truth is None:
         return
     bytes_per_s = float(size) / length_s
+    held = truth.get("held_s")
     handed = _stream_held_ahead_from_relay(path, float(size), length_s, pos_s)
-    log.info("[STREAM TRUTH] %s: picture at %.0fs; the player was handed %s ahead; the relay holds %.1f MB (%.0fs) read and not yet handed over; "
-             "in the last %.0fs: %d request(s) from the player, %d answered by the share while it waited (%.0f ms in all, longest %.0f ms), "
-             "%.1f MB answered from memory, reads paced %.0f ms",
+    if handed is not None and held is not None:
+        handed -= held
+    buffers = "; ".join("%s %s %.0fs of %.0fs%s" % (name, role, held_s, allowed_s, " filling" if filling else "")
+                        for name, role, held_s, allowed_s, filling in share_relay.buffer_report()) or "none"
+    log.info("[STREAM TRUTH] %s: picture at %.0fs; the player was handed %s ahead; the relay's buffer holds %.1f MB (%.0fs) read and not yet handed over; "
+             "in the last %.0fs: %d request(s) from the player, %d wait(s) for bytes still on their way (%.0f ms in all, longest %.0f ms), "
+             "%.1f MB ready in memory, reads paced %.0f ms; buffers: %s",
              os.path.basename(str(path)), pos_s, "%.0fs" % handed if handed is not None else "an unknown time",
-             truth["bytes_queued"] / 1048576.0, truth["bytes_queued"] / bytes_per_s, span_s, truth["requests"], truth["share_waits"],
-             truth["waited_s"] * 1000.0, truth["longest_wait_s"] * 1000.0, truth["from_memory_bytes"] / 1048576.0, truth["paced_s"] * 1000.0)
+             truth["bytes_queued"] / 1048576.0, held if held is not None else truth["bytes_queued"] / bytes_per_s, span_s, truth["requests"], truth["share_waits"],
+             truth["waited_s"] * 1000.0, truth["longest_wait_s"] * 1000.0, truth["from_memory_bytes"] / 1048576.0, truth["paced_s"] * 1000.0, buffers)
 
 
 def _stream_held_ahead_from_relay(path, size, length, pos):
-    """Seconds of the streamed show the player has been handed past the picture, from the relay's count of what it sent (the keyframe table turns the byte place into a time; without one, the file's average bytes per second does); None when the relay has no count for the file."""
+    """Seconds of the streamed show held ahead of the picture: what the relay has handed the player past the picture (the keyframe table turns the byte place into a time; without one, the file's average bytes per second does) plus what its rolling buffer holds past that; None when the relay has no count for the file."""
     # WARNING: owner logs 2026-11-26 (send_logs70): counted from the player's reads after its first picture, the read-ahead it filled before that was never counted; the show read about 2 s ahead for 7 to 16 minutes after each re-tune, the background reads and the caching waited all that time and the live captions with them.
     try:
         upto = share_relay.sent_upto(path) if share_relay is not None else None
@@ -24604,7 +24725,7 @@ def _stream_held_ahead_from_relay(path, size, length, pos):
         at = share_relay.seconds_at(path, upto)
         if at is None:
             at = upto / size * length
-        return at - pos
+        return at - pos + (share_relay.held_seconds(path) or 0.0)
     except Exception as _swallowed_error:
         _log_swallowed("_stream_held_ahead_from_relay", _swallowed_error)
         return None
@@ -24626,6 +24747,7 @@ def _note_stream_buffer(f, engine, key, stats, media_obj):
             _pos = engine.player.get_time() / 1000.0
             if _length <= 0 or _pos < 0:
                 return
+            share_relay.note_length(s["path"], _length)
             # WARNING: the count starts at the first picture, when the player holds its own caching ahead; the index and tail VLC reads before it (an mp4's index sits at the end) are not the show ahead of the picture. Until then the open itself has the link.
             if s["pos0"] is None:
                 if not stats.displayed_pictures:
@@ -24648,7 +24770,11 @@ def _log_stream_buffer_change(change, path):
     if change == "hold":
         _state = performance_governor.stream_buffer_state()
         log.info("[STREAM BUFFER] %s: the player holds %.1fs of the show ahead of the picture (under %.0fs); background reads over the share wait",
-                 os.path.basename(str(path or "")), float(_state.get("ahead") or 0), STREAM_BUFFER_LOW_S)
+                 os.path.basename(str(path or "")), float(_state.get("ahead") or 0), STREAM_BUFFER_FLOOR_S)
+    elif change == "gave_up":
+        _state = performance_governor.stream_buffer_state()
+        log.warning("[STREAM BUFFER] %s: the share has not filled the buffer to %.0fs in %.0fs (%.1fs held); the scans go on, and wait again once it has held the floor",
+                    os.path.basename(str(path or "")), STREAM_BUFFER_FLOOR_S, STREAM_BUFFER_HOLD_MAX_S, float(_state.get("ahead") or 0))
     elif change == "release":
         _state = performance_governor.stream_buffer_state()
         log.info("[STREAM BUFFER] the streamed show is ahead again (%s); background reads over the share go on",
@@ -25662,6 +25788,7 @@ def _background_subsystem_worker():
         try:
             _server_device_id = server_discovery.get_or_create_device_id(db.base_dir)
             db.server_listener = server_discovery.ServerListener(device_id=_server_device_id)
+            server_remote_files.add_address_provider(_announced_server_address)
         except Exception as e:
             _server_breadcrumb(
                 log, logging.ERROR, "server-listener-start",
@@ -27009,14 +27136,35 @@ def _lite_holds_background_scans():
 
 
 # WARNING: owner 2026-11-28: the scans the Advanced Settings Background Scans switches turn off; duration and picture boxing are never among them. The keys match menu_nav.BACKGROUND_SCANS_COLUMNS.
-BACKGROUND_SCAN_KINDS = ("scan_loudness", "scan_music_loudness", "scan_music_analysis", "scan_captions", "scan_server_captions")
+BACKGROUND_SCAN_KINDS = ("scan_loudness", "scan_music_loudness", "scan_music_analysis", "scan_captions", "scan_server_captions", "scan_live_captions")
 
 
 def _background_scan_held(kind):
-    """True while the background scan `kind` may not run: its Background Scans switch is off, or Lite holds it (loudness and captions)."""
+    """True while the background scan `kind` may not run: this PC cannot run it safely (_background_scan_unsafe), its Background Scans switch is off, or Lite holds it (loudness and captions)."""
+    if _background_scan_unsafe(kind):
+        return True
     if kind in ("scan_loudness", "scan_captions") and _lite_holds_background_scans():
         return True
     return db is not None and not (db.config.get("background_scans") or {}).get(kind, True)
+
+
+_background_scan_unsafe_logged = set()
+
+
+def _background_scan_unsafe(kind):
+    """Why this PC cannot safely run the background scan `kind` (performance_governor.background_scan_unsafe), or ''; the first time for each scan, one [BACKGROUND SCANS] line says so."""
+    # WARNING: owner 2026-11-28 (plan step C3): a scan this PC cannot run is held off whatever its switch says, and the Background Scans menu shows it off and greyed.
+    if performance_governor is None:
+        return ""
+    try:
+        _why = performance_governor.background_scan_unsafe(kind)
+    except Exception as _unsafe_error:
+        _log_swallowed("_background_scan_unsafe: asking whether this PC can run the scan", _unsafe_error)
+        return ""
+    if _why and kind not in _background_scan_unsafe_logged:
+        _background_scan_unsafe_logged.add(kind)
+        log.warning("[BACKGROUND SCANS] %s cannot run on this PC (%s): it stays off whatever its switch says", kind, _why)
+    return _why
 
 
 def _background_scan_defaults_for_this_pc():
@@ -27084,11 +27232,55 @@ def _scan_class_pace_seconds(scan_class, base_seconds):
         return 0.0
 
 
-def _scan_rank(scan_class, tier=0):
-    """How urgent a file is for the scan turns: (scan class, tier), smaller is sooner; a music scan's "now", "next" and "deep" map to the same classes as the TV scans."""
+_airs_at_memo = {"at": 0.0, "starts": {}}
+
+
+def _seconds_until_airs(paths):
+    """{normalized path: seconds until it next airs} from the HUB's planned and future rows (plan step C2), read at most once per SCAN_DEADLINE_LOOKUP_SECONDS for the same files; a path planned nowhere is left out. Background threads only."""
+    _now_epoch = station_clock.now_epoch()
+    _norm = [os.path.normpath(str(p)) for p in paths if p]
+    _memo = _airs_at_memo
+    if time.monotonic() - _memo["at"] >= SCAN_DEADLINE_LOOKUP_S or any(p.lower() not in _memo["starts"] for p in _norm):
+        try:
+            import media_library as _ml
+            _memo["starts"] = _ml.shared_schedule_hub().next_starts(_norm, _now_epoch)
+            for _p in _norm:
+                _memo["starts"].setdefault(_p.lower(), None)
+            _memo["at"] = time.monotonic()
+        except Exception as _lookup_error:
+            _log_swallowed("_seconds_until_airs: reading when the coming files air", _lookup_error)
+            return {}
+    return {p: _memo["starts"][p.lower()] - _now_epoch for p in _norm if _memo["starts"].get(p.lower()) is not None}
+
+
+def _deadline_pace_seconds(kind, scan_class, gap, upcoming_paths):
+    """The rest after one file of a scan (plan step C2): the load-level pause, or longer when every coming file still finishes before it airs (performance_governor.deadline_rest_seconds); never for a file airing now or on a quiet PC."""
+    if performance_governor is None or _scan_class_name(scan_class) == "now" or not upcoming_paths:
+        return gap
+    try:
+        if performance_governor.pc_is_quiet():
+            return gap
+        _coming = [os.path.normpath(str(p)) for p in upcoming_paths[:performance_governor.SCAN_DEADLINE_LOOKAHEAD_FILES]]
+        _until = _seconds_until_airs(_coming)
+        return max(gap, performance_governor.deadline_rest_seconds(kind, [_until.get(p) for p in _coming]))
+    except Exception as _pace_error:
+        _log_swallowed("_deadline_pace_seconds: pacing a scan to its deadline", _pace_error)
+        return gap
+
+
+def _note_scan_seconds(kind, seconds):
+    """Tells the governor how long one file of this scan took (its seconds per file on this PC)."""
+    if performance_governor is not None:
+        performance_governor.note_scan_seconds(kind, seconds)
+
+
+def _scan_rank(scan_class, tier=0, kind=None):
+    """How urgent a file is for the scan turns: (scan class, the kind's place in the owner's order, tier), smaller is sooner; a music scan's "now", "next" and "deep" map to the same classes as the TV scans."""
     if isinstance(scan_class, str):
         scan_class = {"now": SCAN_CLASS_NOW, "next": SCAN_CLASS_NEXT, "deep": SCAN_CLASS_DEEP}.get(scan_class, SCAN_CLASS_DEEP)
-    return (int(scan_class), int(tier or 0))
+    # WARNING: owner 2026-11-28 (plan step C1): within one class the lengths go before the picture boxes, the picture boxes before loudness and loudness before music (performance_governor.SCAN_KIND_ORDER).
+    _kind_rank = performance_governor.scan_kind_rank(kind) if performance_governor is not None and kind is not None else 0
+    return (int(scan_class), int(_kind_rank), int(tier or 0))
 
 
 def _scan_report_head(kind, scan_class=None, tier=0):
@@ -27096,7 +27288,7 @@ def _scan_report_head(kind, scan_class=None, tier=0):
     if performance_governor is None:
         return
     try:
-        performance_governor.scan_report_head(kind, None if scan_class is None else _scan_rank(scan_class, tier))
+        performance_governor.scan_report_head(kind, None if scan_class is None else _scan_rank(scan_class, tier, kind))
     except Exception as _swallowed_error:
         _log_swallowed("_scan_report_head: performance_governor.scan_report_head", _swallowed_error)
 
@@ -27108,7 +27300,7 @@ def _scan_thread_slot(kind, scan_class, tier=0):
         return _ctx.nullcontext(True)
     _scan_report_head(kind, scan_class, tier)
     return performance_governor.scan_thread_slot(kind, priority=_scan_class_name(scan_class) == "now",
-                                                 stop=_app_shutting_down, rank=_scan_rank(scan_class, tier))
+                                                 stop=_app_shutting_down, rank=_scan_rank(scan_class, tier, kind))
 
 
 _picture_box_path_locks = {}
@@ -27691,7 +27883,7 @@ def _duration_scan_worker():
         _gathered_at = time.monotonic()
         _stored = 0
         _regather = False
-        for _cls, _tier_idx, _kind, _ch_key, _block_key, _norm_p in _items:
+        for _idx, (_cls, _tier_idx, _kind, _ch_key, _block_key, _norm_p) in enumerate(_items):
             if _app_shutting_down.is_set():
                 return
             if _norm_p in _attempted or _scan_duration_reported(_read_file_probe_facts(_norm_p), False):
@@ -27711,6 +27903,7 @@ def _duration_scan_worker():
             with _scan_thread_slot("duration", _cls, _tier_idx) as _slot_ok:
                 if not _slot_ok:
                     return
+                _file_t0 = time.monotonic()
                 try:
                     with (_governor_priority_scope() if _cls == SCAN_CLASS_NOW else _governor_nullscope()):
                         if _scan_store_duration(_kind, _ch_key, _block_key, _norm_p) > 0:
@@ -27719,7 +27912,8 @@ def _duration_scan_worker():
                             _scan_duration_failed(_norm_p)
                 except Exception as e:
                     log.warning("[DURATION SCAN] %s failed (next file continues): %s", os.path.basename(_norm_p), e)
-            _pace = _scan_class_pace_seconds(_cls, BETWEEN_LOUDNESS_PROBES_SECONDS)
+                _note_scan_seconds("duration", time.monotonic() - _file_t0)
+            _pace = _deadline_pace_seconds("duration", _cls, _scan_class_pace_seconds(_cls, BETWEEN_LOUDNESS_PROBES_SECONDS), [_it[5] for _it in _items[_idx + 1:]])
             if _pace > 0 and _app_shutting_down.wait(_pace):
                 return
             if time.monotonic() - _gathered_at >= SCAN_PIPELINE_PREEMPT_CHECK_SECONDS:
@@ -27788,17 +27982,12 @@ NEXT_ITEM_PREP_ITEMS = performance_governor.NEXT_ITEM_PREP_ITEMS if performance_
 # WARNING: the fallback number below must match NEXT_ITEM_PREP_BREAK_MAX_ITEMS in performance_governor.py; it is used only when that module fails to import.
 NEXT_ITEM_PREP_BREAK_MAX_ITEMS = performance_governor.NEXT_ITEM_PREP_BREAK_MAX_ITEMS if performance_governor is not None else 12
 NEXT_ITEM_PREP_FIRST_START_WAIT_SECONDS = performance_governor.NEXT_ITEM_PREP_FIRST_START_WAIT_SECONDS if performance_governor is not None else 60.0
-# WARNING: the fallback numbers below must match SERVER_NEXT_BUFFER_LEAD_SECONDS, SERVER_NEXT_BUFFER_ITEMS, SERVER_NEXT_BUFFER_HEAD_MB, SERVER_NEXT_BUFFER_TAIL_MB, SERVER_NEXT_BUFFER_MAX_SECONDS in performance_governor.py; they are used only when that module fails to import.
-SERVER_NEXT_BUFFER_LEAD_SECONDS = performance_governor.SERVER_NEXT_BUFFER_LEAD_SECONDS if performance_governor is not None else 45.0
-SERVER_NEXT_BUFFER_ITEMS = performance_governor.SERVER_NEXT_BUFFER_ITEMS if performance_governor is not None else 2
-SERVER_NEXT_BUFFER_HEAD_MB = performance_governor.SERVER_NEXT_BUFFER_HEAD_MB if performance_governor is not None else 16
-SERVER_NEXT_BUFFER_TAIL_MB = performance_governor.SERVER_NEXT_BUFFER_TAIL_MB if performance_governor is not None else 2
-SERVER_NEXT_BUFFER_MAX_SECONDS = performance_governor.SERVER_NEXT_BUFFER_MAX_SECONDS if performance_governor is not None else 20.0
+# WARNING: the fallback numbers below must match SERVER_AIRING_WARM_HEAD_MB and SERVER_AIRING_WARM_MAX_SECONDS in performance_governor.py; they are used only when that module fails to import.
+SERVER_AIRING_WARM_HEAD_MB = performance_governor.SERVER_AIRING_WARM_HEAD_MB if performance_governor is not None else 16
+SERVER_AIRING_WARM_MAX_SECONDS = performance_governor.SERVER_AIRING_WARM_MAX_SECONDS if performance_governor is not None else 20.0
 # WARNING: the fallback numbers below must match SERVER_CHANNEL_WARM_* in performance_governor.py; they are used only when that module fails to import.
-SERVER_CHANNEL_WARM_HEAD_MB = performance_governor.SERVER_CHANNEL_WARM_HEAD_MB if performance_governor is not None else 1.5
 SERVER_CHANNEL_WARM_MAX_SECONDS = performance_governor.SERVER_CHANNEL_WARM_MAX_SECONDS if performance_governor is not None else 6.0
 SERVER_CHANNEL_WARM_PAUSE_SECONDS = performance_governor.SERVER_CHANNEL_WARM_PAUSE_SECONDS if performance_governor is not None else 0.1
-SERVER_CHANNEL_WARM_REREAD_SECONDS = performance_governor.SERVER_CHANNEL_WARM_REREAD_SECONDS if performance_governor is not None else 12.0
 # WARNING: the fallback numbers below must match SERVER_CHANNEL_WARM_INDEX_* in performance_governor.py; they are used only when that module fails to import.
 SERVER_CHANNEL_WARM_INDEX_HEAD_MB = performance_governor.SERVER_CHANNEL_WARM_INDEX_HEAD_MB if performance_governor is not None else 0.5
 SERVER_CHANNEL_WARM_INDEX_TAIL_MB = performance_governor.SERVER_CHANNEL_WARM_INDEX_TAIL_MB if performance_governor is not None else 1.5
@@ -27812,6 +28001,8 @@ PRIME_SNAPSHOT_RETRY_SECONDS = performance_governor.PRIME_SNAPSHOT_RETRY_SECONDS
 PRIME_NEXT_ITEM_AHEAD_SECONDS = performance_governor.PRIME_NEXT_ITEM_AHEAD_SECONDS if performance_governor is not None else 180.0
 # WARNING: the fallback number below must match JUGGLE_NEXT_SHOW_FIRST_SECONDS in performance_governor.py; it is used only when that module fails to import.
 JUGGLE_NEXT_SHOW_FIRST_SECONDS = performance_governor.JUGGLE_NEXT_SHOW_FIRST_SECONDS if performance_governor is not None else 30.0
+# WARNING: the fallback number below must match STREAM_BUFFER_NEXT_AHEAD_SECONDS in performance_governor.py; it is used only when that module fails to import.
+STREAM_BUFFER_NEXT_AHEAD_S = performance_governor.STREAM_BUFFER_NEXT_AHEAD_SECONDS if performance_governor is not None else 60.0
 # WARNING: the fallback number below must match LOCAL_PROFILE_ROWS_HOURS_AHEAD in performance_governor.py; it is used only when that module fails to import.
 LOCAL_PROFILE_ROWS_HOURS_AHEAD = performance_governor.LOCAL_PROFILE_ROWS_HOURS_AHEAD if performance_governor is not None else 12.0
 # WARNING: the fallback number below must match PRIME_PREPARED_FILES_MAX in performance_governor.py; it is used only when that module fails to import.
@@ -27943,7 +28134,7 @@ def _next_item_prep_worker():
                      ch_key, ", ".join(made), time.monotonic() - started, os.path.basename(str(file_path)))
 
 
-_server_next_buffer_state = {"lock": threading.Lock(), "request": None, "thread": None, "wake": threading.Event(), "done": {}}
+_share_warm_read_at = cache_manager.memo("share warm reads")
 
 
 # WARNING: the fallback number below must match WARM_READ_HANG_EXTRA_SECONDS in performance_governor.py; it is used only when that module fails to import.
@@ -28019,78 +28210,6 @@ def _read_ahead_file_blocking(path, head_bytes, tail_bytes, deadline, start_frac
     return total
 
 
-def _request_server_next_buffer(ch_key, file_path, remaining_sec):
-    """For a channel streamed from a server: asks the ServerNextBuffer thread to read the next items ahead once the playing file is near its end."""
-    # WARNING: owner 2026-11-11: this is for server-streamed channels only; every other channel's next-item work is left exactly as it was.
-    if not ch_key or not file_path or remaining_sec is None:
-        return
-    state = _server_next_buffer_state
-    with state["lock"]:
-        state["request"] = (str(ch_key).zfill(2), file_path, time.monotonic() + max(0.0, float(remaining_sec)))
-        if state["thread"] is None or not state["thread"].is_alive():
-            state["thread"] = threading.Thread(target=_server_next_buffer_worker, name="ServerNextBuffer", daemon=True)
-            state["thread"].start()
-    state["wake"].set()
-
-
-def _server_next_buffer_worker():
-    """ServerNextBuffer thread: waits until SERVER_NEXT_BUFFER_LEAD_SECONDS are left of the playing file, then reads the start and end of the next share files; a newer request or another channel on air drops the older one."""
-    state = _server_next_buffer_state
-    while not _app_shutting_down.is_set():
-        state["wake"].wait()
-        state["wake"].clear()
-        with state["lock"]:
-            request, state["request"] = state["request"], None
-        if request is None:
-            continue
-        ch_key, file_path, ends_at = request
-
-        def _stale():
-            return (state["request"] is not None or _app_shutting_down.is_set()
-                    or str(app_state.get("_live_playback_channel", "") or "").zfill(2) != ch_key)
-
-        # WARNING: owner 2026-11-24: a station-clock countdown runs out SERVER_NEXT_BUFFER_LEAD_SECONDS before the file ends; nothing checks the time in between. A newer request wakes the thread first and this one is dropped.
-        _countdown_s = ends_at - time.monotonic() - SERVER_NEXT_BUFFER_LEAD_SECONDS
-        if _countdown_s > 0:
-            _ran_out = threading.Event()
-            station_clock.arm_in("next_buffer", _countdown_s, lambda _key, _done=_ran_out: (_done.set(), state["wake"].set()))
-            state["wake"].wait()
-            state["wake"].clear()
-            if state["request"] is not None:
-                state["wake"].set()
-                continue
-            if not _ran_out.is_set():
-                continue
-        # WARNING: owner log 2026-11-24 15:07: the next commercials were read over a 3 MB/s link while the guide preview of the same channel was opening, and its first picture took 4.1 s; the reads start once the tune hold ends (5 s of steady picture, 15 s at most).
-        while not _stale() and performance_governor is not None and performance_governor.tune_in_progress():
-            if _app_shutting_down.wait(0.25):
-                return
-        if _stale():
-            continue
-        try:
-            paths, _break_near = _next_item_prep_plan(ch_key, file_path)
-        except Exception as e:
-            log.warning("[NEXT BUFFER] ch%s: working out the next items after %s failed: %s", ch_key, os.path.basename(str(file_path)), e)
-            continue
-        started = time.monotonic()
-        deadline = started + SERVER_NEXT_BUFFER_MAX_SECONDS
-        read_names = []
-        for norm_p in [p for p in paths if str(p).startswith("\\\\")][:max(0, int(SERVER_NEXT_BUFFER_ITEMS))]:
-            if _stale() or time.monotonic() >= deadline:
-                break
-            if time.monotonic() - state["done"].get(norm_p, -1e9) < 600.0:
-                continue
-            state["done"][norm_p] = time.monotonic()
-            if len(state["done"]) > 200:
-                state["done"].clear()
-            if _read_ahead_file(norm_p, int(SERVER_NEXT_BUFFER_HEAD_MB * 1048576), int(SERVER_NEXT_BUFFER_TAIL_MB * 1048576), deadline) > 0:
-                read_names.append(os.path.basename(norm_p))
-        if read_names:
-            log.info("[NEXT BUFFER] ch%s: %s read ahead from the server in %.1fs (%.0fs left of %s)",
-                     ch_key, ", ".join(read_names), time.monotonic() - started,
-                     max(0.0, ends_at - time.monotonic()), os.path.basename(str(file_path)))
-
-
 def _picture_box_scan_worker():
     """Background thread: stores the picture box of every scheduled video file in the scan chain's order, without waiting for any file's duration or loudness scan."""
     # WARNING: the picture-box scan has its own thread in the same order as the duration and loudness scans; it must never call into the loudness chain, and the loudness chain must never wait for it.
@@ -28109,7 +28228,7 @@ def _picture_box_scan_worker():
         _gathered_at = time.monotonic()
         _scanned = 0
         _regather = False
-        for _cls, _tier_idx, _kind, _ch_key, _block_key, _norm_p in _items:
+        for _idx, (_cls, _tier_idx, _kind, _ch_key, _block_key, _norm_p) in enumerate(_items):
             if _app_shutting_down.is_set():
                 return
             if _norm_p in _attempted or (_scan_picture_box_reported(_norm_p, [0]) and _scan_burned_in_reported(_norm_p, [0])):
@@ -28126,6 +28245,7 @@ def _picture_box_scan_worker():
             with _scan_thread_slot("picture_box", _cls, _tier_idx) as _slot_ok:
                 if not _slot_ok:
                     return
+                _file_t0 = time.monotonic()
                 try:
                     with (_governor_priority_scope() if _cls == SCAN_CLASS_NOW else _governor_nullscope()):
                         if _pipeline_stage_picture_box(_norm_p):
@@ -28133,7 +28253,8 @@ def _picture_box_scan_worker():
                         _pipeline_stage_burned_in(_norm_p)
                 except Exception as e:
                     log.warning("[PICTURE BOX] lane: %s failed (next file continues): %s", os.path.basename(_norm_p), e)
-            _pace = _scan_class_pace_seconds(_cls, PICTURE_BOX_BETWEEN_FILES_SECONDS)
+                _note_scan_seconds("picture_box", time.monotonic() - _file_t0)
+            _pace = _deadline_pace_seconds("picture_box", _cls, _scan_class_pace_seconds(_cls, PICTURE_BOX_BETWEEN_FILES_SECONDS), [_it[5] for _it in _items[_idx + 1:]])
             if _pace > 0 and _app_shutting_down.wait(_pace):
                 return
             if time.monotonic() - _gathered_at >= SCAN_PIPELINE_PREEMPT_CHECK_SECONDS:
@@ -34250,6 +34371,44 @@ def _open_still_receiving():
         return False
 
 
+def _server_unreachable_for(path):
+    """True when the file is on a server's share that is not answering now (plan step B4); memory only, so the screen thread may call it."""
+    return bool(path) and media.share_unreachable(path)
+
+
+def _server_wait_label():
+    """The banner while a channel's server does not answer: waiting for it in the first SERVER_WAIT_BANNER_S after this PC connected to it (a boot, a power cut), can't reach it after that."""
+    _started = app_state.get("_remote_connect_started_ms")
+    if _started is not None and pygame.time.get_ticks() - _started < SERVER_WAIT_BANNER_S * 1000.0:
+        return "WAITING FOR THE SERVER \u2014 the channel keeps its place and starts when the server answers"
+    return "CAN'T REACH THE SERVER \u2014 the channel keeps its place and comes back when the server answers"
+
+
+_server_unreachable_noted = {}
+
+
+def _note_server_unreachable(ch, path, why):
+    """One [SERVER UNREACHABLE] line per channel and file while its server does not answer, and the banner that says so."""
+    _key = (str(ch).zfill(2), str(path or ""))
+    if _key not in _server_unreachable_noted:
+        if len(_server_unreachable_noted) > 200:
+            _server_unreachable_noted.clear()
+        _server_unreachable_noted[_key] = time.monotonic()
+        log.warning("[SERVER UNREACHABLE] ch%s: %s does not answer (%s); no re-tune and no skip, the channel keeps its place and plays the moment the share answers",
+                    _key[0], media._drive_root_of(path) or path, why)
+    _fault_static_labels[_key[0]] = _server_wait_label()
+
+
+def _server_back(root):
+    """A drive-recovered listener: a share that answers again lets its channels' notes go, so the next outage is written again."""
+    for _key in [k for k in _server_unreachable_noted if media._drive_root_of(k[1]) == root]:
+        _server_unreachable_noted.pop(_key, None)
+    log.info("[SERVER UNREACHABLE] %s answers again: its channels re-tune from the clock", root)
+
+
+media.DRIVE_RECOVERED_LISTENERS.append(_server_back)
+
+
 def _recover_from_playback_stall(stalled_ch, stalled_ms, threshold_ms=None):
     """Re-tunes the stalled channel in place from the clock; it never moves the viewer to another channel."""
     stalled_str = str(stalled_ch).zfill(2)
@@ -37951,6 +38110,7 @@ while True:
                         elif _as_row_id == "background_scans":
                             app_state["menu_layer"] = "BACKGROUND_SCANS_SUB_MENU"
                             app_state["menu_selection_index"] = 0
+                            app_state["background_scan_unsafe"] = {_k: _background_scan_unsafe(_k) for _k in BACKGROUND_SCAN_KINDS}
                         elif _as_row_id == "remote_remap":
                             app_state["menu_layer"] = "REMOTE_REMAP_LIST"
                             app_state["menu_selection_index"] = 0
@@ -39439,55 +39599,7 @@ while True:
         else:
             _held_long_enough = False
         
-        if db is not None and getattr(db, 'ready_flag', False):
-            import colorsys
-            bg_hue = db.config.get("theme_bg_hue", 220) / 360.0
-            ui_hue = db.config.get("theme_ui_hue", 140) / 360.0
-            r, g, b = colorsys.hsv_to_rgb(ui_hue, 0.9, 1.0)
-            ui_color = (int(r * 255), int(g * 255), int(b * 255))
-            r, g, b = colorsys.hsv_to_rgb(bg_hue, 0.6, 0.15)
-            bg_color = (int(r * 255), int(g * 255), int(b * 255))
-            active_theme = {"ui": ui_color, "bg": bg_color, "text": DEFAULT_THEME["text"]}
-        else:
-            active_theme = dict(DEFAULT_THEME)
-        
-        LOADING_GREEN = COLOR_LOADING_GREEN
-        if loading_bg_surface:
-            w_w, w_h = screen.get_size()
-            _lbg_w, _lbg_h = loading_bg_surface.get_size()
-            dest_w, dest_h, dest_x, dest_y = _letterbox_fit(_lbg_w, _lbg_h, w_w, w_h)
-            # WARNING: not pure black; (0, 0, 0) is the game-overlay transparency key.
-            screen.fill(COLOR_SCREEN_BLACK)
-            scaled = pygame.transform.scale(loading_bg_surface, (dest_w, dest_h))
-            screen.blit(scaled, (dest_x, dest_y))
-
-            art_scale = dest_w / _lbg_w if _lbg_w else 1.0
-
-            stretched_w = max(60, int(_LOAD_BAR_WIDTH * art_scale))
-            bar_h = max(3, int(_LOAD_BAR_HEIGHT * art_scale))
-
-            bar_x = dest_x + int(_LOAD_BAR_CENTER_X * art_scale) - stretched_w // 2
-            bar_y = dest_y + int(_LOAD_BAR_CENTER_Y * art_scale) - bar_h // 2
-            
-            pygame.draw.rect(screen, COLOR_LOADING_BAR_TRACK, (bar_x, bar_y, stretched_w, bar_h), border_radius=3)
-            
-            if app_state["load_progress"] > 0:
-                fill_w = int(stretched_w * (app_state["load_progress"] / 100.0))
-                pygame.draw.rect(screen, LOADING_GREEN, (bar_x, bar_y, fill_w, bar_h), border_radius=3)
-
-            if DETECTED_ASPECT_RATIO != "4:3":
-                font_size = max(9, int(_LOAD_BAR_FONT_SIZE * art_scale))
-                text_gap = max(2, int(_LOAD_BAR_TEXT_GAP * art_scale))
-                f_load = _cached_sys_font("Courier New", font_size, bold=True)
-                txt_str = f"{app_state['load_progress']}%"
-                lbl_txt = f_load.render(txt_str, True, LOADING_GREEN)
-
-                txt_x = dest_x + int(_LOAD_BAR_CENTER_X * art_scale) - lbl_txt.get_width() // 2
-                txt_y = bar_y - lbl_txt.get_height() - text_gap
-                screen.blit(lbl_txt, (txt_x, txt_y))
-        else:
-            green_loading_theme = {"ui": LOADING_GREEN, "bg": active_theme["bg"], "text": DEFAULT_THEME["text"]}
-            render_loading_screen(screen, app_state["load_progress"], green_loading_theme)
+        _draw_boot_loading_screen(screen, app_state["load_progress"])
 
         # WARNING: do not leave the loading screen until every real boot step is done and the bar has caught up to 100 and held there for _HOLD_AT_100_S.
         if real_subsystems_loaded and _held_long_enough:
@@ -39535,6 +39647,9 @@ while True:
                     log.warning("[BOOT CHANNEL] saved channel %s has no station on the file now open and the file has no other station either; the screen will show static", _last_ch)
             start_playback_thread()
             change_channel(_last_ch, is_boot=True)
+            # WARNING: owner 2026-11-28 (plan step B4, send_logs87: the bar let go at 21 s with the player not ready and a minute of static followed): the loading screen stays up at 100% saying WAITING FOR PLAYBACK until the boot channel's first picture, for BOOT_WAIT_FOR_PLAYBACK_S at most; then the channel's own Static and banner say what is wrong.
+            app_state["_boot_playback_wait"] = {"until": pygame.time.get_ticks() + int(BOOT_WAIT_FOR_PLAYBACK_S * 1000), "channel": _last_ch,
+                                                 "began": pygame.time.get_ticks()}
             if db is not None and db.config.get("boot_anim_enabled", False):
                 app_state["_crt_power_on_started_at"] = pygame.time.get_ticks()
 
@@ -39637,7 +39752,11 @@ while True:
             vlc_state, _len_ms = vlc_engine.get_playback_state()
             if vlc_state in ("opening", "buffering"):
                 last_play_at = app_state.get("last_video_play_started_at", 0)
-                if last_play_at > 0 and pygame.time.get_ticks() - last_play_at > OPENING_STALL_MS and not _open_still_receiving():
+                if (last_play_at > 0 and pygame.time.get_ticks() - last_play_at > OPENING_STALL_MS and not _open_still_receiving()
+                        and _server_unreachable_for(_owner_playback_state.get("file", ""))):
+                    # WARNING: owner 2026-11-28 (plan step B4, send_logs87): an open held up because its server is not answering is not a finished show; ending it moved the channel on to the next show every 8 s (Jurassic World, then Tremors, then National Treasure). The channel keeps its place and says what is happening.
+                    _note_server_unreachable(_watchdog_owner_ch, _owner_playback_state.get("file", ""), "the open is waiting on the share")
+                elif last_play_at > 0 and pygame.time.get_ticks() - last_play_at > OPENING_STALL_MS and not _open_still_receiving():
                     _stall_attempt_id = getattr(vlc_engine, "_current_attempt_id", None)
                     log.warning(f"[WATCHDOG][ATTEMPT {_stall_attempt_id}] Video stalled in Opening/Buffering on ch{ch} for 8s+, treating as failed.")
                     is_video_finished = True
@@ -40761,7 +40880,11 @@ while True:
             _stall_threshold, _stall_static_ms = _stall_limits_ms(now_ticks, app_state.get("_had_first_frame_this_tune", False), ch)
             # WARNING: owner 2026-11-13: the CRT froze when a channel never produced a picture: this re-tune ran on every pass of the loop (every 4 ms, 11,000 log lines a minute) and the loop skipped drawing, so the screen never updated. One re-tune per STALL_RETUNE_GAP_MS at most.
             # WARNING: owner log 2026-11-18 13:57: the watchdog's load and this re-tune both started in the same frame, and the second threw the first away; a load already on its way for the channel is left to finish (the activation watch sets a stuck one aside).
-            if (vlc_engine is not None and _stalled_ms >= _stall_threshold
+            _server_gone = _stalled_ms >= _stall_threshold and _server_unreachable_for(current_state.get("file"))
+            if _server_gone:
+                # WARNING: owner 2026-11-28 (plan step B4, send_logs87 and 89): no re-tune while the show's server does not answer (each one sent a stop into the dead share and moved on); the channel keeps its place, and the normal re-tune comes the moment the share answers again.
+                _note_server_unreachable(ch, current_state.get("file"), "the picture stalled")
+            if (vlc_engine is not None and _stalled_ms >= _stall_threshold and not _server_gone
                     and not app_state.get("_stall_recovery_inflight", False)
                     and not _open_confirm_pending and not _load_in_flight_for(ch)
                     and now_ticks >= app_state.get("_stall_retune_next_ticks", 0)
@@ -40793,7 +40916,10 @@ while True:
                 _report_missing_media((str(ch).zfill(2), "static_hold", _held_label), _held_label)
             if now_ticks < app_state.get("_first_media_static_until_ticks", 0):
                 _static_hold = True
-            if _stall_is_now_static:
+            if _stall_is_now_static and _server_gone:
+                _fault_static_labels[str(ch).zfill(2)] = _server_wait_label()
+                _report_missing_media((str(ch).zfill(2), "server_unreachable", "stall"), _server_wait_label())
+            elif _stall_is_now_static:
                 # WARNING: the stall Static is the fallback static of owner 2026-11-05 (14.2): it carries the same red banner so the viewer knows the picture is not frozen, only not ready, and the retry goes on under it.
                 _fault_static_labels[str(ch).zfill(2)] = "PLAYBACK STALLED \u2014 the picture is not ready, still trying"
                 _report_missing_media((str(ch).zfill(2), "picture_stalled", "stall"),
@@ -42188,6 +42314,8 @@ while True:
     _banner_for_unexplained_static(ch)
     _draw_status_banners(screen)
     _draw_server_prep_bar(screen)
+    if app_state.get("_boot_playback_wait") is not None and _boot_playback_wait_holds(ch, current_playback_state):
+        _draw_boot_loading_screen(screen, 100, "WAITING FOR PLAYBACK")
 
     _scanlines_wanted = _setting_on("fake_43_scanlines_enabled")
     _gpu_frame_drawn = _gpu_draw_frame(

@@ -275,6 +275,20 @@ def _saved_background_scan_on(base_dir, kind):
         return True
 
 
+def _saved_cpu_only(base_dir):
+    """True when the program's saved settings on this PC say CPU Only is picked on the GPU/CPU button; False when they cannot be read."""
+    if _gov is None:
+        return False
+    try:
+        return _gov.cpu_only_in_config(_read_runtime_config(base_dir)[0])
+    except FileNotFoundError:
+        # WARNING: the normal end: the program has not saved its settings on this PC yet, so nothing was picked.
+        return False
+    except Exception as read_error:
+        log.warning("[SERVER SERVICE] the GPU/CPU choice could not be read from the program's settings: %s", read_error)
+        return False
+
+
 def _saved_performance_mode(base_dir):
     """The performance mode (lite, standard or performance) saved in the program's settings on this PC, or None when it cannot be read."""
     # WARNING: owner 2026-11-26 (tray10: "server pc was and is set to performance mode"): the settings file is {"config": {...}, "channels": {...}} and the mode was looked for at its top level, where it never is, so the caption scan always fell back to the governor's default (standard). The mode is read from the config tree, through the same cached reader as the slots (the file holds every channel's lists and is parsed again only when it changed).
@@ -1156,6 +1170,9 @@ def run_service(base_dir):
                 scanner.regular_allowed_fn = lambda: caption_scanner.profiles_done
                 # WARNING: owner 2026-11-25: the caption scan makes and improves captions at the performance mode this PC is set to in the program (Lite, Standard or Performance), read from the program's saved settings each time it is asked.
                 caption_scanner.mode_fn = lambda: _saved_performance_mode(base_dir)
+                # WARNING: owner 2026-11-28: CPU Only picked in the program means the service's scans decode on the CPU too.
+                if _gov is not None:
+                    _gov.set_cpu_only_fn(lambda: _saved_cpu_only(base_dir))
                 caption_scanner.enabled_fn = lambda: _saved_background_scan_on(base_dir, "scan_server_captions")
                 # WARNING: owner 2026-11-27: the watched channel first at every step of the caption order: what Users report watching and what the program on this PC shows.
                 def _watched_pairs():
@@ -1168,7 +1185,7 @@ def run_service(base_dir):
                 caption_scanner.start()
                 # WARNING: owner 2026-11-26: the tray's menu shows the same file scan progress the program's load bar shows.
                 tray.scan_status = lambda: _disk_warning[0] or server_scanner.progress_line(scanner.progress, caption_scanner.profiles_done)
-                keep_awake = server_scanner.DriveKeepAwake(_current_slots)
+                keep_awake = server_scanner.DriveKeepAwake(_current_slots, os.path.join(_logs_dir(base_dir), "temp"))
                 keep_awake.start()
                 log.info("[SERVER SERVICE] discovery and schedule "
                          "broadcasting started for %d slot(s)", len(slots))

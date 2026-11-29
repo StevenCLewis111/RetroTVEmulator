@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
 <head>
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <meta name="dcterms.date" content="2026-11-28" />
-  <title>Retro TV Emulator — How the Project Works (App V2.3.7, notes V460)</title>
+  <title>Retro TV Emulator — How the Project Works (App V2.3.7, notes V467)</title>
   <style>
     html {
       color: #1a1a1a;
@@ -168,7 +168,7 @@
 <body>
 <header id="title-block-header">
 <h1 class="title">Retro TV Emulator — How the Project Works (App V2.3.7,
-notes V460)</h1>
+notes V467)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
 <p class="date">November 28, 2026</p>
@@ -222,6 +222,48 @@ Anything else is not removed without asking.</li>
 <li>A new decision goes into Part 3 with its date, and Part 1 is updated
 if a standing rule changes.</li>
 </ul>
+<h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
+(handoff, keep this up to date)</h1>
+<p>Updated 2026-11-29, README notes V467. The newest zip holds every
+file changed since the owner’s last push to GitHub and the whole Readme
+folder. The owner pushes to GitHub himself after testing.</p>
+<p><strong>Done, waiting for the owner’s check of part C:</strong> B1 to
+B4 and C1 to C3 of plan A to D (README 518y to 518ae), and the
+follow-ups from that check: the Live Captions scan switch and no greying
+of the Captions switches (518af), the red live-captions banner taken out
+(518af), Lite keeping a picked graphics card decoding (518ag), CPU Only
+meaning the CPU only (518ah), and the scan floors (518ai). The full test
+suite passes (2278 tests).</p>
+<p><strong>Next, in order:</strong></p>
+<ol type="1">
+<li>The owner checks all of C.</li>
+<li>D1, the weak-PC and slow-share test. It needs, from the i5-4570 on
+Wi-Fi: one log with every background scan off and live captions off,
+playing a series for about 10 minutes and a 1080p film for about 10
+minutes, so the [HEALTH VITALS] lines give the real playback cost and
+headroom; then the same with the scans on. That checks the floor numbers
+(518ai) and the 1080p work of B and C.</li>
+<li>D2, the owner’s test with logs.</li>
+</ol>
+<p><strong>Waiting for later (do not do yet):</strong></p>
+<ul>
+<li>Live Captions and Server Captions start off by default, only after
+the Background Scans switches are ungreyed for testing (P5, Unfinished
+sheet P5b). Owner 2026-11-28: “make both scans, default off for
+captions”. Confirm with the owner which two scans “both” means before
+building it; read so far as Live Captions and Server Captions.</li>
+<li>The Background Scans switches stay greyed for everyone until the
+owner says they are ready for testing.</li>
+<li>F11 arrow buttons in place of A and D, F1 cover art, F6 mouse, F8
+website, F10 (Part 6).</li>
+</ul>
+<p><strong>Looked at and not done (owner 2026-11-28, 518ag):</strong> a
+smaller decode picture in Lite, 480p copies of 1080p files made ahead,
+and skipping the decoder’s deblocking filter.</p>
+<p><strong>Keeping track:</strong> every change gets a README item (518
+list), a row in CHANGE_LIST.xlsx (Changes sheet) and, while unfinished,
+a row in its Unfinished sheet; this section is brought up to date with
+every delivery.</p>
 <h1 id="part-1-standing-rules">Part 1 – Standing rules</h1>
 <h2 id="the-clock-and-the-scheduler">1. The clock and the scheduler</h2>
 <ul>
@@ -457,6 +499,21 @@ told what it did. Anything else needs a yes.</li>
 <li><strong>R26 (the hub is never cleared)</strong> holds everywhere
 except a clean start with no <code>retro_config.json</code> and Reset
 All Settings.</li>
+<li><strong>Zips are cumulative (owner 2026-11-28: “make sure each zip
+file contains everything weve work on not just the latest changes, so
+all changes can be grabbed at once from the last zip if
+needed”).</strong> Every zip holds every file changed since the owner’s
+last push to GitHub, each in its own folder, plus the whole Readme
+folder (Project_README .md, .html and .pdf and CHANGE_LIST.xlsx), so the
+latest zip alone brings a copy fully up to date. The Cloudflare relay
+code is never in a zip, and neither is a saved conversation file (owner
+2026-11-28: “you can remove the conversation from future zip
+files”).</li>
+<li><strong>Testing during a lettered part (owner 2026-11-28).</strong>
+While a lettered part of the plan (A, B, C, D) is being built, only the
+tests added or changed for each step are run; the full test suite runs
+once, after every step of that letter is done, and the owner checks the
+whole part before the next letter starts.</li>
 </ul>
 <p><strong>R1.</strong> NOTHING STARTS until the owner says so.</p>
 <p><strong>R2. DO THE RIGHT FIX THE FIRST TIME.</strong> No stopgaps. If
@@ -477,9 +534,12 @@ WHAT a function does, never why or history. Banner style:</p>
 <p><strong>R5.</strong> NEVER DELETE leftover or dead code without
 telling the owner what it did and what removing it affects, then waiting
 for a yes.</p>
-<p><strong>R6.</strong> These files may be changed, but every change to
-them is named in the delivery with its reason. DO NOT TOUCH server files
-or the updater (Section 6).</p>
+<p><strong>R6.</strong> The files in Section 6.2 may be changed, but
+every change to them is named in the delivery with its reason. Owner
+2026-11-28: the server files and the updater are changed as the plan
+lays out (B0 to D2); a change that is not already in the plan is asked
+about first, and the owner is part of every change and decision that is
+not already planned out. Questions are asked rather than guessed.</p>
 <p><strong>R7.</strong> EVERY TUNABLE NUMBER lives in one labeled table
 in performance_governor.py. Colours too, one named colour per kind,
 shared wherever the same colour means the same thing . Each script loads
@@ -1349,14 +1409,17 @@ id="decision-15.13-the-boot-memory-scan-and-what-performance-mode-needs">Decisio
 first use, so it is always done before the first caption load). The
 answer is kept for the whole run and logged as
 <code>[GOVERNOR BOOT SCAN] memory ...</code>.</li>
-<li><strong>Captions are greyed out by that scan, not by Lite
-mode.</strong> If the caption model could not load (free memory under
-<code>CAPTION_MODEL_MIN_AVAILABLE_RAM_GB</code>), the TV Captions and
-DVD Captions switches are greyed out and off in every mode
-(<code>feature_locked</code>). Lite mode no longer locks captions; it
-still locks Warp Screen and Scan Lines. Memory that cannot be read never
-locks anything. The old red “lack of memory” refusal at load time stays
-as the last guard.</li>
+<li><strong>The caption model’s lock greys out the Live Captions scan,
+never the Captions switches (owner 2026-11-28, 518af).</strong> If the
+caption model could not load (free memory under
+<code>CAPTION_MODEL_MIN_AVAILABLE_RAM_GB</code>), crashed here or is too
+slow here, the Live Captions and Server Captions switches under Advanced
+Settings, Background Scans are off and greyed
+(<code>background_scan_unsafe</code>); TV Captions and DVD Captions stay
+usable and show caption files, caption tracks and saved captions. Lite
+mode no longer locks captions; it still locks Warp Screen and Scan
+Lines. Memory that cannot be read never locks anything. The old red
+“lack of memory” refusal at load time stays as the last guard.</li>
 <li><strong>Memory places a PC from weak to strong.</strong> Under 8 GB
 (<code>TIER_WEAK_MIN_RAM_GB</code>) a PC is WEAK; it needs 16 GB
 (<code>TIER_STRONG_MIN_RAM_GB</code>) to be STRONG, and a PC with fewer
@@ -5615,7 +5678,8 @@ vlc-debug.log, and the reports the program and the tray share:
 watching_local.json, program_scan_state.json, server_scan_state.json,
 running.marker). A new version starts with an empty logs folder
 (507g).</p>
-<h2 id="do-not-touch-list-r6">6.2 Do-not-touch list (R6)</h2>
+<h2 id="files-changed-only-as-planned-or-with-a-yes-r6">6.2 Files
+changed only as planned or with a yes (R6)</h2>
 <p>server_service.py, server_sync.py, server_files.py,
 server_remote_files.py, server_discovery.py, server_tray.py,
 server_diagnostics.py; auto_updater.py, update_helper.py;
@@ -5623,7 +5687,11 @@ broadcast_clock.py (clean, leave alone; its one prior edit moved its
 tunables to the governor table by an order of the owner). Since
 2026-10-27 auto_updater.py and update_helper.py may be edited for the
 update flow (V191, V193, V194, V195, V1.5.2); nothing in them is
-removed.</p>
+removed. Owner 2026-11-28: the server files and the updater are no
+longer do-not-touch. They are changed for the work the plan lays out (B0
+to D2, Part 6.4 and the Unfinished sheet), each change named in its
+README item with its reason; anything outside the plan is asked about
+first. broadcast_clock.py stays as it is.</p>
 <h2
 id="reset-all-settings-the-clear-buttons-and-the-apps-own-copies">6.3
 Reset All Settings, the Clear buttons and the app’s own copies</h2>
@@ -5747,6 +5815,20 @@ mGBA; Neo Geo Pocket Color Beetle NeoPop.</li>
 <li>Arcade FinalBurn Neo or MAME 2003-Plus.</li>
 </ul></li>
 </ul></li>
+<li><strong>F11, arrow buttons in place of A and D (owner 2026-11-28:
+“options that require you to highlight them and then use A and D to
+adjust them should be updated to just have the new left and right arrows
+from the game station icons used next to the button and make them
+buttons. when you navigate to that option, it highlights one of the
+arrows, enter selects and navigate to the other arrow to use
+it”).</strong> Every menu option changed today by highlighting it and
+pressing A or D (sliders, value cycles and the like) gets the chrome
+left and right arrows of Channel 03
+(<code>main/images/controls/console_arrow.png</code>, 518l) beside its
+button, and the arrows are buttons: moving onto the option highlights
+one arrow, Enter presses it, and moving across reaches the other arrow.
+Not started; it waits its turn with the other menu changes (it fits with
+F6, mouse support, since the arrows are things a click can press).</li>
 </ul>
 <p><strong>Future plans.</strong></p>
 <ul>
@@ -5836,16 +5918,23 @@ is adjusted by hand.</li>
 each file; off means files play at their own level and the volume is set
 by hand), music loudness (ch03 menu music and Visualizer songs),
 captions (finding and pulling out caption files and tracks ahead of
-time, and the burned-in caption check), the server’s caption scan on a
-server PC, and the visualizer music analysis (the beat and level
-data).</li>
+time, and the burned-in caption check), live captions (the caption model
+reading speech from the show on screen, 518af), the server’s caption
+scan on a server PC, and the visualizer music analysis (the beat and
+level data).</li>
 <li><strong>Cannot be turned off:</strong> duration (schedules are built
 from it) and picture boxing (the picture’s size and black bars). Also
 kept: the file walk that finds new and changed files, and the guide’s
 future rows, which are planning, not scans.</li>
+<li><strong>Later, after the scan switches are ungreyed for testing
+(owner 2026-11-28, not done yet):</strong> Live Captions and Server
+Captions start off by default (“make both scans, default off for
+captions but not yet, after we ungrey scans options for testing”).</li>
 <li><strong>Captions with the scan off:</strong> when Captions is on and
-the caption scan is off, live captions are what is used, and they still
-save their results; a caption file or track already found is still used.
+the caption scan is off, live captions are what is used (unless Live
+Captions is off too), and they still save their results; with Live
+Captions off, Captions shows only caption files, caption tracks and
+saved captions; a caption file or track already found is still used.
 Turning Captions on never turns the scan back on.</li>
 <li><strong>Weak PCs boot with the scans off (in place of a weak mode
 inside Lite):</strong> the boot scan already rates the PC. A PC under 4
@@ -13994,10 +14083,11 @@ left and Stick Deadzone, Multitap and Scroll Style on the right, spread
 evenly. Scans (GAMES_SCANS_SUB_MENU) has each scan beside its clear
 button: Scan For ROMs / Clear ROMs, Scan For Cores / Clear Cores, Scan
 For BIOS / Clear BIOS, Scan For Cover Art / Clear Cover Art
-(<code>menu_nav.GAMES_SCANS_LEFT</code> and <code>_RIGHT</code>). A
-clear button with nothing to clear is greyed; the cover art pair is
-greyed until game art (F1) is built. Scan For BIOS is new: pick a
-folder, and every BIOS file found by its whole name
+(<code>menu_nav.GAMES_SCANS_LEFT</code> and <code>_RIGHT</code>). Each
+clear button stays beside its scan (owner 2026-11-28: “keep them
+there”). A clear button with nothing to clear is greyed; the cover art
+pair is greyed until game art (F1) is built. Scan For BIOS is new: pick
+a folder, and every BIOS file found by its whole name
 (<code>game_deck.BIOS_FILE_NAMES</code>) is copied into its console’s
 BIOS folder, remembered for Clear BIOS, and a console with no BIOS set
 gets the best one (<code>_pick_bios_after_scan</code>). With Kiosk on
@@ -14190,74 +14280,74 @@ step replaces is taken out in that same step. 518t. Buffer research and
 math (plan step A3, owner 2026-11-28: a buffer of 1 min at least and 2
 min at most, juggled by whichever runs out soonest, on every PC). What
 the logs measured (send_logs85, 87, 89, the i5-4570 User, 4 cores, 16
-GB, tier WEAK, server share by name): the share gives 2.2 to 4.1 MB/s
-per folder (Family Movies2 2.3, Family Series 4.0, Videos2 down to 0.7;
-16 MB reads of the airing file median 3.6 MB/s, one at 1.3 MB/s), and a
-fresh open answers its first byte in 264 to 418 ms. The shows themselves
-are small: about 0.6 to 1.1 Mbit/s for the series (0.08 to 0.13 MB/s)
-and 1.7 Mbit/s for Jurassic World.avi (0.21 MB/s, 1.83 GB). So two
-minutes of a show is 11 to 25 MB, and even the slowest folder gives 3 to
-8 times what a show plays: the stutter is not the share’s speed but how
-the relay reads. Three reasons, in the code: (1) the relay’s read-ahead
-belongs to one request of the player and is thrown away when the player
-asks again (about every 1.5 s on that AVI); (2) the juggle pace
-(<code>video_pace_seconds</code>, 250 ms) is waited before every block,
-the first one the player is waiting on included; the logs’ “first byte
-in 250 ms” (the middle and nine in ten of 3,041 reads in send_logs87) is
-that pace, not the share; (3) each block is 1 MB, so a 250 ms wait in
-front of each costs half the share’s speed (at 3.6 MB/s a 1 MB block
-takes 0.28 s to arrive; with 0.25 s in front, 53 % of the speed is used;
-4 MB blocks use 82 %, 8 MB 90 %). The player itself holds only
-<code>SHARE_RELAY_VLC_CACHING_MS</code> (500 ms), and VLC’s own cache
-tops out at 60 s, so the 1 to 2 minutes must be held by the relay, in
-memory, per file. Research: buffer-based streaming (Huang et al.,
-SIGCOMM 2014, Netflix) found that watching the buffer itself, in
-seconds, rather than guessing the network’s speed, cut rebuffering by 10
-to 30 %; serving several streams by Earliest Progressive Deadline First
-(the stream with the fewest seconds left is served first, CMU, Infocom
-2015) gives the least total loss, which is the owner’s “whichever runs
-out soonest”. Windows: a priority class (below normal, idle) only lowers
-CPU; only the process itself can put itself in background mode, which
-also lowers its disk and memory priority (SetPriorityClass,
-PROCESS_MODE_BACKGROUND_BEGIN), so ffmpeg and the caption model get idle
-CPU priority and a core mask from the program, and the program’s own
-scan threads can enter thread background mode (step B3). The math (two
-minutes ceiling, refill at one minute, the show playing while it
-refills, the share kept at most 70 % busy for buffers): refilling 60 s
-of a series takes about 2 s at the share’s median speed and 9 to 13 s at
-the worst folder; of Jurassic World 4 s (26 s worst). A 1080p H.264 file
-(about 1.25 MB/s, 150 MB for 2 minutes) refills in 32 s at the median
-and cannot be kept on the 0.7 MB/s folder; a 1080p remux (about 5 MB/s,
-600 MB) cannot be kept on this share at all, only on a wired gigabit
-one. Plan decisions from this, for B1 to C3 (numbers to the governor):
-one buffer per playing file that lives across the player’s requests,
-filled to <code>STREAM_BUFFER_CEILING_SECONDS</code> (120) and refilled
-when it falls under <code>STREAM_BUFFER_FLOOR_SECONDS</code> (60),
-counted in seconds of the file (bytes / the file’s own bytes per
-second); reads of 4 MB (<code>SHARE_RELAY_BLOCK_BYTES</code>) on a
-handle kept open; no pace ever on a read the player is waiting for, and
-the pace only while a buffer is over its floor; only the show on screen
-and the next item of that channel (from 60 s before it starts) are
-buffered, the one with fewer seconds left read first and the show on
-screen winning a tie; no other channel is buffered (owner: “i want all
-channels more consistant so others dont feels slow … its wasted
-buffering/processing/juggling to keep other channels buffered. i wanna
-work on what we have with the HUB, cached info and improve on that
-method instead”), plan step B0: the server’s memory warm of the channels
-next to the viewer (<code>_server_warm_ranges</code>, the airing
-position and the next <code>SERVER_WARM_AHEAD_SECONDS</code>, 60 s, of 3
-channels ahead and 1 behind, asked every 30 s) and their head start in
-the HUB buffer pass (<code>PRIME_RUSH_AHEAD</code>,
-<code>PRIME_RUSH_BEHIND</code>) are taken out, the pass goes level by
-level over every channel in number order, and every channel keeps alike
-its HUB records, its kept header and index, its open handle and the tune
-read when it is tuned; a memory budget per PC
-(<code>STREAM_BUFFER_RAM_PERCENT</code> of the RAM, at most
-<code>STREAM_BUFFER_RAM_MAX_MB</code>; about 256 MB on a 4 GB PC, 768 MB
-on a 16 GB one), the on-screen file served first, so a big file on a
-small PC holds what fits (a 1080p file on a 4 GB PC about 50 s) and the
-log says so; scans may read the share only while every buffer is over
-its floor (C1), and are greyed out where the share or the PC cannot
+GB, tier WEAK, on Wi-Fi (owner 2026-11-28), server share by name): the
+share gives 2.2 to 4.1 MB/s per folder (Family Movies2 2.3, Family
+Series 4.0, Videos2 down to 0.7; 16 MB reads of the airing file median
+3.6 MB/s, one at 1.3 MB/s), and a fresh open answers its first byte in
+264 to 418 ms. The shows themselves are small: about 0.6 to 1.1 Mbit/s
+for the series (0.08 to 0.13 MB/s) and 1.7 Mbit/s for Jurassic World.avi
+(0.21 MB/s, 1.83 GB). So two minutes of a show is 11 to 25 MB, and even
+the slowest folder gives 3 to 8 times what a show plays: the stutter is
+not the share’s speed but how the relay reads. Three reasons, in the
+code: (1) the relay’s read-ahead belongs to one request of the player
+and is thrown away when the player asks again (about every 1.5 s on that
+AVI); (2) the juggle pace (<code>video_pace_seconds</code>, 250 ms) is
+waited before every block, the first one the player is waiting on
+included; the logs’ “first byte in 250 ms” (the middle and nine in ten
+of 3,041 reads in send_logs87) is that pace, not the share; (3) each
+block is 1 MB, so a 250 ms wait in front of each costs half the share’s
+speed (at 3.6 MB/s a 1 MB block takes 0.28 s to arrive; with 0.25 s in
+front, 53 % of the speed is used; 4 MB blocks use 82 %, 8 MB 90 %). The
+player itself holds only <code>SHARE_RELAY_VLC_CACHING_MS</code> (500
+ms), and VLC’s own cache tops out at 60 s, so the 1 to 2 minutes must be
+held by the relay, in memory, per file. Research: buffer-based streaming
+(Huang et al., SIGCOMM 2014, Netflix) found that watching the buffer
+itself, in seconds, rather than guessing the network’s speed, cut
+rebuffering by 10 to 30 %; serving several streams by Earliest
+Progressive Deadline First (the stream with the fewest seconds left is
+served first, CMU, Infocom 2015) gives the least total loss, which is
+the owner’s “whichever runs out soonest”. Windows: a priority class
+(below normal, idle) only lowers CPU; only the process itself can put
+itself in background mode, which also lowers its disk and memory
+priority (SetPriorityClass, PROCESS_MODE_BACKGROUND_BEGIN), so ffmpeg
+and the caption model get idle CPU priority and a core mask from the
+program, and the program’s own scan threads can enter thread background
+mode (step B3). The math (two minutes ceiling, refill at one minute, the
+show playing while it refills, the share kept at most 70 % busy for
+buffers): refilling 60 s of a series takes about 2 s at the share’s
+median speed and 9 to 13 s at the worst folder; of Jurassic World 4 s
+(26 s worst). A 1080p H.264 file (about 1.25 MB/s, 150 MB for 2 minutes)
+refills in 32 s at the median and cannot be kept on the 0.7 MB/s folder;
+a 1080p remux (about 5 MB/s, 600 MB) cannot be kept on this share at
+all, only on a wired gigabit one. Plan decisions from this, for B1 to C3
+(numbers to the governor): one buffer per playing file that lives across
+the player’s requests, filled to
+<code>STREAM_BUFFER_CEILING_SECONDS</code> (120) and refilled when it
+falls under <code>STREAM_BUFFER_FLOOR_SECONDS</code> (60), counted in
+seconds of the file (bytes / the file’s own bytes per second); reads of
+4 MB (<code>SHARE_RELAY_BLOCK_BYTES</code>) on a handle kept open; no
+pace ever on a read the player is waiting for, and the pace only while a
+buffer is over its floor; only the show on screen and the next item of
+that channel (from 60 s before it starts) are buffered, the one with
+fewer seconds left read first and the show on screen winning a tie; no
+other channel is buffered (owner: “i want all channels more consistant
+so others dont feels slow … its wasted buffering/processing/juggling to
+keep other channels buffered. i wanna work on what we have with the HUB,
+cached info and improve on that method instead”), plan step B0: the
+server’s memory warm of the channels next to the viewer
+(<code>_server_warm_ranges</code>, the airing position and the next
+<code>SERVER_WARM_AHEAD_SECONDS</code>, 60 s, of 3 channels ahead and 1
+behind, asked every 30 s) and their head start in the HUB buffer pass
+(<code>PRIME_RUSH_AHEAD</code>, <code>PRIME_RUSH_BEHIND</code>) are
+taken out, the pass goes level by level over every channel in number
+order, and every channel keeps alike its HUB records, its kept header
+and index, its open handle and the tune read when it is tuned; a memory
+budget per PC (<code>STREAM_BUFFER_RAM_PERCENT</code> of the RAM, at
+most <code>STREAM_BUFFER_RAM_MAX_MB</code>; about 256 MB on a 4 GB PC,
+768 MB on a 16 GB one), the on-screen file served first, so a big file
+on a small PC holds what fits (a 1080p file on a 4 GB PC about 50 s) and
+the log says so; scans may read the share only while every buffer is
+over its floor (C1), and are greyed out where the share or the PC cannot
 spare it (C3). Kept from the code as it is: the header and index copies,
 the tune read, the 10 s pulse and [STREAM TRUTH], which will show the
 seconds held per buffer once B1 is in. 518u. Every channel is readied
@@ -14366,9 +14456,385 @@ tray’s scans; a manual dB stays its own offset on top of the scanned
 gain. 518x. The server profile help popup ends with the owner’s words:
 “If you shut down the program while in editing mode, you will restart in
 your regular profile. Select a server profile in User options to restart
-using your created server profile.” 518. Version 2.3.7 (owner
-2026-11-28). <code>updater/build_info.py</code> says 2.3.7, so the
-updater offers it to every copy on 2.3.6. The build carries README items
-518a to 518x and everything of 2.3.6.</p>
+using your created server profile.” 518y. The streamed show’s real
+buffer (plan step B1, owner 2026-11-28: a buffer of 1 minute at least
+and 2 minutes at most; README 518t). <code>share_relay.py</code> keeps
+one rolling buffer per stretch of a streamed file in memory, and it
+lives across the player’s requests (before, each request had its own
+read-ahead, thrown away when the player asked again about every 1.5 s,
+so the show lived read to read). The buffer is filled up to
+<code>STREAM_BUFFER_CEILING_SECONDS</code> (120) ahead of what the
+player has taken and is filled again only once it falls under
+<code>STREAM_BUFFER_FLOOR_SECONDS</code> (60), counted at the file’s own
+bytes per second (its size over its length: the player’s length
+(<code>note_length</code>), else its last key frame, else
+<code>STREAM_BUFFER_FALLBACK_BYTES_PER_SECOND</code>). It reads the
+share on one handle kept open, in 4 MB blocks
+(<code>SHARE_RELAY_BLOCK_BYTES</code>, was 1 MB), but in 1 MB blocks
+(<code>SHARE_RELAY_QUICK_BLOCK_BYTES</code>) while the player is waiting
+on it or it holds less than
+<code>STREAM_BUFFER_QUICK_START_SECONDS</code> (10), so a channel change
+never waits for a whole big block. A read the player is waiting for, or
+one under the floor, is never paced; over the floor the juggle’s pace
+(<code>video_pace_seconds</code>, now per megabyte so the bigger blocks
+keep the same paced speed, and judged by the buffer’s own seconds
+against the floor) gives the captions and caching their turn. The
+player’s ask is answered from the buffer in 256 KB pieces
+(<code>SHARE_RELAY_HANDOFF_BYTES</code>), and a byte counts as taken
+only once it is sent to the player. What is buffered: the show on screen
+and the next item of that channel. The tune read is now the start of the
+show’s buffer (<code>tune_read</code> at the channel change, from the
+key frame before the tune place): its bytes are never read twice and it
+no longer stops after 10 s; a channel change frees every other buffer.
+The next item’s buffer starts
+<code>STREAM_BUFFER_NEXT_AHEAD_SECONDS</code> (60) before it starts
+(<code>prepare_next</code>, from the commercial cache pass of the
+channel on screen, which now also wakes at that minute); a show paused
+for its break keeps its buffer from where it stopped as the next item,
+since it comes back there; a file that leaves the air for good has its
+buffers freed at once (<code>drop_buffers</code>), and any buffer the
+player no longer reads is freed after
+<code>STREAM_BUFFER_IDLE_DROP_SECONDS</code> (20). In B1 the next item
+fills only while the show on screen holds its floor (B2 replaces that
+with the deadline order). Bytes the commercial cache already holds are
+answered from it and the buffer starts past them. An mp4 whose sound is
+stored apart from its picture gets a second stretch
+(<code>STREAM_BUFFER_WINDOWS_PER_FILE</code>, 2; a request within
+<code>STREAM_BUFFER_JOIN_BYTES</code> past a stretch’s end is that
+stretch). Memory: all buffers together hold at most
+<code>STREAM_BUFFER_RAM_PERCENT</code> (6.25 %) of the PC’s memory and
+<code>STREAM_BUFFER_RAM_MAX_MB</code> (768)
+(<code>stream_buffer_budget_bytes</code>: 256 MB on 4 GB, 768 MB on 16
+GB); the show on screen takes its ceiling first, then the next items,
+soonest first; a file that does not fit holds what fits and says so once
+([STREAM BUFFER] … holds what fits). The User PC is on Wi-Fi (owner): a
+refill of the show on screen that read at least
+<code>STREAM_BUFFER_SLOW_LINK_MIN_BYTES</code> slower than the file
+plays writes one warning per file per
+<code>STREAM_BUFFER_SLOW_LINK_WARN_SECONDS</code> that the link cannot
+keep it ahead. The log: one [STREAM BUFFER] line per fill and refill
+(how far, how many MB, the share’s speed and the file’s), [SHARE TIMING]
+for each buffer’s first bytes and for each player request (what was
+ready in memory, how long the player waited in all), and [STREAM TRUTH]
+now shows the buffer’s seconds held and every buffer (file, role,
+seconds held of seconds allowed, filling). The governor’s count of what
+the streamed show holds ahead
+(<code>_stream_held_ahead_from_relay</code>) adds the buffer’s seconds.
+Taken out, replaced by the buffer: the per-request read-ahead and its
+ramp (<code>SHARE_RELAY_READ_AHEAD_BLOCKS</code>,
+<code>SHARE_RELAY_RAMP_START_BLOCKS</code>, the permits and
+<code>_take_permit</code>), the separate tune read
+(<code>_TuneRead</code>, <code>_tune_reads</code>,
+<code>_send_from_tune_read</code>, <code>_tune_read_covering</code>,
+<code>SHARE_RELAY_TUNE_READ_SECONDS</code>, <code>_MAX_BYTES</code>,
+<code>_READS_KEPT</code>, <code>_KEEP_SECONDS</code>), the
+counted-up-and-down <code>bytes_queued</code>, and
+<code>JUGGLE_VIDEO_COMFORT_SECONDS</code> (the floor does that job). Not
+yet checked on a real PC. 518z. The buffers take turns on the share by
+deadline (plan step B2, owner 2026-11-28: “whichever buffer has the
+fewest seconds left gets the share next”; README 518t). One read of the
+share at a time goes to the buffers (<code>_take_turn</code>,
+<code>_give_turn</code> in <code>share_relay.py</code>), and the turn
+goes to the buffer that would run out soonest
+(<code>_cover_seconds</code>: what it holds ahead, plus, for a next
+item, the seconds before it starts; a buffer the player is waiting on
+goes before all), the show on screen winning a tie (Earliest Progressive
+Deadline First). So an empty show on screen reads first, and a next item
+starting in 45 s reads before a show on screen that holds 50 s. While
+none of the buffers would run out within
+<code>STREAM_BUFFER_FLOOR_SECONDS</code>, each read is followed by a
+rest that keeps the share at most
+<code>STREAM_BUFFER_SHARE_BUSY_PERCENT</code> (70) busy for the buffers
+(a 0.7 s read rests 0.3 s); a buffer under its floor never waits for the
+rest. The juggle’s pace with the captions and caching (518y) still
+applies to the show on screen over its floor. Taken out, replaced by the
+turn: B1’s rule that the next item waited while the show on screen was
+under its floor (<code>_screen_short</code>). Not yet checked on a real
+PC. 518aa. Heavy work kept off the playback cores (plan step B3, owner
+2026-11-28: “keep stuff off my video playback core/thread”; README
+518t). Every ffmpeg the program starts for a scan (lengths, picture
+boxes, loudness, captions pulled from a file, the burned-in caption
+check, the dialogue probe, the visualizer’s song decode, the live
+caption audio, the caption speed test, the boot capacity test) and the
+caption model’s own process now start through one launcher in
+<code>performance_governor.py</code> (<code>start_heavy_work</code>,
+<code>run_heavy_work</code>, which answers like subprocess.run;
+<code>media._heavy_run</code> and <code>media._heavy_popen</code> call
+it, and keep the old below-normal start only for a failed governor
+import). It replaces the fifteen separate copies of the start flags.
+Each such program starts at a Windows priority by what it is for: work
+for the show on screen (the live caption audio, the caption model, a
+scan inside <code>priority_scope</code> or a gate admitted at priority,
+the screen and playback threads) at below normal
+(<code>HEAVY_WORK_PLAYING_PRIORITY</code>), every other scan at idle
+(<code>HEAVY_WORK_BACKGROUND_PRIORITY</code>), so it runs only when the
+processor has nothing else to do; and it may run only on this program’s
+processors after the first <code>PLAYBACK_CORES_BY_LOGICAL</code> (1 of
+4 to 7 logical processors, 2 of 8 or more, none on a PC with fewer than
+4), which stay free for the screen thread and the video player
+(<code>keep_off_playback_cores</code>,
+<code>background_core_mask</code>; one [GOVERNOR] line says how many
+were kept, one warning if Windows refuses). The boot capacity test’s
+test scans start the same way, so the capacity it measures is the
+capacity the scans really get. The server service’s scans use the same
+media functions, so they start the same way. Windows-only (R28):
+<code>keep_off_playback_cores</code> and the priority flags, in their
+own section of <code>performance_governor.py</code>; on other systems
+the programs start as before. Left out by the owner’s decision
+(2026-11-28: “leave it out bc keeping the screen from freezing,
+stuttering or loosing picture is top priority”): Windows background mode
+for the program’s own scan threads (A3 said they “can” enter it). Those
+threads share Python’s one interpreter lock with the screen thread, and
+Windows may leave a background-mode thread off the processor for a long
+time while it holds that lock, which would freeze the screen; the heavy
+decoding is all in the helper programs above. Not changed: the game
+deck’s 7-Zip and the Windows tools (schtasks, PowerShell, taskkill, the
+update helper). Not yet checked on a real PC. 518ab. When the server
+cannot be reached (plan step B4, owner 2026-11-28, send_logs87 to 89: a
+minute of static after a power cut, a re-tune every 8 s that moved on to
+the next show each time, and an outage that froze the program until the
+next power cut). (1) One address for everything. The User now knows the
+server’s network address: the discovery listener keeps the address each
+announcement came from (<code>server_discovery</code>, “address” on each
+slot), the saved copy of the server keeps it
+(<code>server_boot_cache</code>), and a name that resolves records it
+(<code>server_remote_files.note_server_address</code>,
+<code>add_address_provider</code> asks the listener for where the server
+announces itself now). The share sign-in switches to the address when
+Windows holds the name under another sign-in (as before) and now also
+when the name does not resolve but the address is known
+(<code>_name_lost</code>). Once switched, every share path is opened at
+the address through one function,
+<code>server_remote_files.current_location</code>
+(<code>media.share_location</code>): the relay’s reads
+(<code>share_relay._openable</code>), ffmpeg and the program’s own file
+calls (<code>media.long_form</code>), the existence checks (their drive
+checker is chosen by the address, so no check queues behind the old
+name’s stuck checker), the drive health probe, the player’s own open of
+a share file, and the schedule link, which tries the address the shares
+use, then the name, then the last known address
+(<code>ScheduleClient(connect_hosts=...)</code>,
+<code>server_remote_files.connect_hosts</code>). (2) A file is never
+missing because its server is off: a file on a share whose root folder
+does not answer is out of reach (PATH_UNKNOWN), never PATH_MISSING
+(<code>media._share_root_gone</code>), so it is never taken off its
+channel (R17); the share is marked unresponsive and its health thread
+watches for it to come back (<code>media.share_unreachable</code>). (3)
+No re-tune and no skip: while the show’s share does not answer, the
+stall watch does not re-tune (each re-tune sent a stop into the dead
+share), and the open watchdog does not treat an open held up by the
+share as a finished show (that is what moved the channel to the next
+show every 8 s); the channel keeps its place on the clock, one [SERVER
+UNREACHABLE] line names the share, and the normal re-tune comes the
+moment the share answers again (<code>_server_back</code> on the
+drive-recovered listeners). (4) The banner says what is happening:
+“WAITING FOR THE SERVER” for the first
+<code>SERVER_WAIT_BANNER_SECONDS</code> (120) after this PC connected to
+the server (a boot, a power cut), then “CAN’T REACH THE SERVER”, each
+saying the channel keeps its place, in place of PLAYBACK STALLED. (5) No
+stop into a dead share: a player that opened a file straight from a
+share that does not answer is set aside without a stop and without a
+release (both would never return) and a new player is made; and a relay
+read that failed because the share does not answer (Windows errors 53,
+59, 64, 67, 121, 1231, 1232, 2250, or no data for
+<code>SHARE_RELAY_STALL_SECONDS</code>) no longer sends the file to be
+opened straight from the share for two minutes: it stays on the relay,
+which answers the player at once. (6) Checks capped: while a drive’s
+checker has been stuck past the probe time
+(<code>PATH_EXISTS_PROBE_TIMEOUT_MS</code>) no check is put in line
+behind it; the caller gets “unknown” at once (264 waited in line in
+send_logs89). The hidden-drive retest (listing-drive-retest) tests the
+share through its checker with that time limit instead of a direct look
+at the share root (518s). (7) The boot bar waits for playback: once the
+boot is done, the loading screen stays up at 100% with WAITING FOR
+PLAYBACK until the boot channel’s first picture, at most
+<code>BOOT_WAIT_FOR_PLAYBACK_SECONDS</code> (20); a channel with nothing
+to play is not waited for; then the channel’s own Static and banner take
+over; one [BOOT BAR] line says how it ended
+(<code>_boot_playback_wait_holds</code>, the loading screen drawing
+moved into <code>_draw_boot_loading_screen</code> so both use it). (8)
+The PREPARING SERVER bar is kept (owner); it gave up at 30 s because its
+link test read the server’s files while the shares did not answer: the
+link test now skips a share that does not answer (the bar ends and the
+log says why) and sizes its sample at the current address. Windows-only
+(R28): the Windows error numbers in
+<code>share_relay._SHARE_GONE_WINERRORS</code>; the rest works on any
+system. Not yet checked on a real PC. 518ac. One scheduler for the scans
+(plan step C1, owner 2026-11-28: “live buffer, next buffer, captions for
+what’s on now, lengths needed soon, picture box, loudness, captions
+ahead, music, visualizer analysis”). (1) The order: the PC’s scan places
+(<code>scan_thread_slot</code>) went to the most urgent file by its
+class (airing now, commercials, the next shows, the deeper lineup) and
+tier, with every kind equal inside a class; the rank is now (class, the
+kind’s place in <code>SCAN_KIND_ORDER</code>, tier), so within a class
+the lengths go first, then the picture boxes, loudness and music
+(<code>_scan_rank(scan_class, tier, kind)</code>,
+<code>scan_kind_rank</code>). The buffers come before all of them
+through the share’s turns (518z), and live captions through the juggle.
+(2) Nothing reads the share while the show on screen is under its floor:
+the hold of the background reads is now at the buffer floor
+(<code>STREAM_BUFFER_FLOOR_SECONDS</code>, 60;
+<code>STREAM_BUFFER_LOW_SECONDS</code> 15 and
+<code>STREAM_BUFFER_OK_SECONDS</code> 30 are gone, one value for one
+job), and every heavy helper program started for a file on a share
+(every ffmpeg scan, through B3’s launcher) first gives way while it
+holds (<code>give_way_to_the_stream</code>, handing back its scan place
+while it waits); never for the show’s own file, which is matched without
+its server part so the name and the address are the same file
+(<code>_stream_key</code>). A hold that has not reached the floor in
+<code>STREAM_BUFFER_HOLD_MAX_SECONDS</code> (90) lets go (one warning
+line: the link cannot fill the buffer) and does not come back until the
+floor has been held once, so a slow link never stops the scans for good.
+The link test’s three reads at once wait the same way. (3) Taken out,
+second copies of the B1 buffer: ServerNextBuffer
+(<code>_request_server_next_buffer</code>,
+<code>_server_next_buffer_worker</code>,
+<code>SERVER_NEXT_BUFFER_*</code>), which read the first 16 MB and last
+2 MB of the next two share files straight from the share outside the
+relay; the read of the airing file when a server’s schedule arrives now
+skips a relay file (its buffer starts at the tune) and keeps its numbers
+as <code>SERVER_AIRING_WARM_HEAD_MB</code> and
+<code>_MAX_SECONDS</code>; and, by the B0 rule (only the show on screen
+and its next item are buffered), the ServerChannelWarm pass no longer
+reads where every other channel is airing, only the header and index of
+a file the relay does not keep (<code>SERVER_CHANNEL_WARM_HEAD_MB</code>
+and <code>SERVER_CHANNEL_WARM_REREAD_SECONDS</code> gone). (4) One
+keep-awake per drive: when the program and the server service run on one
+PC both read the same drives (518s); the program now writes the drives
+each keep-awake round read
+(<code>logs/temp/drives_kept_awake.json</code>,
+<code>drive_profile.note_drives_kept_awake</code>) and the service
+leaves those to it while the note is fresh
+(<code>DRIVES_KEPT_AWAKE_FRESH_SECONDS</code>, 300;
+<code>drives_kept_awake_elsewhere</code>), so a drive that holds only
+the server’s files is still kept awake by the service. Not yet checked
+on a real PC. 518ad. Each scan paced to its deadline (plan step C2,
+owner 2026-11-28: “speed = work left divided by time until it’s needed …
+a 45-minute show starting in 20 minutes only needs a slow loudness scan,
+not full speed”). Each scan (lengths, picture boxes, loudness, music)
+now times its own files (<code>note_scan_seconds</code>, smoothed by
+<code>SCAN_COST_SMOOTHING</code>; <code>SCAN_COST_START_SECONDS</code>
+until it has measured one) and, after a file that is not airing now on a
+PC that is not quiet, asks the HUB when its next
+<code>SCAN_DEADLINE_LOOKAHEAD_FILES</code> (24) files next air
+(<code>ScheduleHub.next_starts</code>, over every channel’s planned and
+future rows, at most once per <code>SCAN_DEADLINE_LOOKUP_SECONDS</code>)
+and rests as long as every one of them still finishes before it airs,
+counting each at <code>SCAN_DEADLINE_SAFETY</code> (2) times the scan’s
+own time per file: the rest is the least of (seconds until a file airs,
+less the work up to it) over the files up to it, at most
+<code>SCAN_DEADLINE_MAX_REST_SECONDS</code> (20), and never shorter than
+the load-level pause (<code>deadline_rest_seconds</code>,
+<code>_deadline_pace_seconds</code>). A file planned nowhere in the HUB
+sets no deadline. A file airing now never rests, and a quiet PC works
+ahead with no rest (Decision 15.10). Not yet checked on a real PC.
+518ae. A scan this PC cannot run is off and says why (plan step C3,
+owner 2026-11-28: “greying out any scan options for computers that are
+so weak they would crash if it was even turned on”).
+<code>performance_governor.background_scan_unsafe(kind)</code> names why
+this PC cannot safely run a Background Scans scan: fewer logical
+processors than <code>SCAN_UNSAFE_MIN_LOGICAL</code> (2) or less memory
+than <code>SCAN_UNSAFE_MIN_RAM_GB</code> (3.5, owner 2026-11-29, 518ai)
+for every scan (memory that cannot be read never locks anything), and
+for the Live Captions and Server Captions scans (which run the caption
+model, 518af) the caption model’s own lock (not enough memory, it
+crashed here, or it is too slow here); pulling caption files and tracks
+out of files needs no caption model and is not locked by it. Such a scan
+is held whatever its switch says (<code>_background_scan_held</code>
+asks <code>_background_scan_unsafe</code> first, one [BACKGROUND SCANS]
+line per scan), and the Background Scans menu (still greyed for
+everyone, owner) shows its switch off; no reason is written (owner:
+“greyed options says you cant use this all on its own”), the [BACKGROUND
+SCANS] log line names it. The owner set the floor numbers on 2026-11-29
+(518ai). Not yet checked on a real PC. 518af. Live Captions is a
+Background Scans switch, and the caption model’s lock greys it out
+instead of the Captions switches (owner 2026-11-28: “add a scan option
+to turn of in advanced settings/scans/ for live captions to be turned
+off. so when you turn on captions, it can only read files if they exist.
+so instead of ever greying out the captions toggle, we turn off and grey
+out the captions scans, so ppl can still use the files if they have
+them”). <code>scan_live_captions</code> is in
+<code>BACKGROUND_SCAN_KINDS</code>, under Captions and Server Captions
+in the right column (<code>menu_nav.BACKGROUND_SCANS_COLUMNS</code>,
+label Live Captions). <code>media.live_captions_allowed</code> asks the
+app’s check (<code>media.set_live_captions_gate</code>, which is
+<code>_background_scan_held("scan_live_captions")</code>) first, so with
+the switch off, or on a PC that cannot run it, no live caption session
+starts on TV or DVD and a running one stops; Captions still shows
+caption files, caption tracks and saved captions. A check that fails
+logs and never stops captions on its own.
+<code>background_scan_unsafe</code> gives the caption model’s lock
+(memory, crash, speed) to scan_live_captions and scan_server_captions;
+Captions (finding and pulling out caption files and tracks) needs no
+caption model and is not locked. Lite does not hold Live Captions. A
+saved setting from before this switch has no value for it and counts as
+on. The red banner shown once after Captions was turned on where the
+caption model cannot run (2026-11-24, item 421) is gone (owner
+2026-11-28: “this is not needed anymore. if the scans are off then its
+only files and it can run them at almost no cost. and if the scans can
+be turned in, then the computer did not grey them out and they can be
+used”): <code>CAPTION_LIVE_OFF_BANNER_LABEL</code>,
+<code>CAPTION_LIVE_OFF_BANNER_SECONDS</code>, the
+<code>captions_memory</code> banner, the
+<code>live_captions_off_told</code> setting and the boot check that fed
+it are removed. A refusal while the program runs (memory, the memory
+watch, a crash) still stops live captions and frees the caption model,
+with one [ASR] log line. <code>TestVersion237ScansThisPcCannotRun</code>
+and <code>TestLiveCaptionsStopButCaptionFilesStillShow</code> cover it.
+518ag. In Lite a picked graphics card keeps decoding (owner 2026-11-28:
+“for files that can use the GPU, if there is a GPU, and a GPU is
+selected in the menu. it should pick up the work that it can”). VLC
+decodes a file on the CPU only so its own filters can draw the Video
+tab’s picture settings (Brightness, Contrast, Color, Sharpness, Tint),
+and only when the graphics-card drawing step cannot draw them (CPU Only
+picked, no card, or the drawing step switched off for this run after its
+failures). In Lite, when a card is found, picked on the GPU/CPU button
+and may decode video
+(<code>_lite_keeps_the_graphics_card_decoding</code>:
+<code>_gpu_frame_path_requested</code> and
+<code>_main_video_hw_decode_allowed</code>), the card keeps decoding and
+the picture settings are not drawn while the drawing step is off (one
+throttled [PICTURE ADJUST] line). Standard and Performance are
+unchanged. Looked at and not done (owner 2026-11-28): a smaller decode
+picture in Lite (a small gain that looks worse), light 480p copies of
+1080p files made ahead (another heavy scan), and skipping the decoder’s
+deblocking filter (the safe level, non-reference frames only, saves only
+a few percent, and the level that saves more smears until the next
+keyframe). <code>TestVersion237LiteKeepsTheGraphicsCardDecoding</code>
+covers it. 518ah. CPU Only means the CPU only (owner 2026-11-28: “cpu
+only mode is for GPU that either is so weak it dont help any but was
+picked anyways or if there is no GPU at all. so yes in CPU only mode, it
+needs to use the CPU only”).
+<code>performance_governor.cpu_only_picked</code> asks the check given
+with <code>set_cpu_only_fn</code>; <code>cpu_only_in_config</code> reads
+it from the settings: CPU Only saved on the GPU/CPU button and
+<code>render_mode_user_chosen</code> set (the placeholder stored before
+the automatic pick is not a choice). While it is picked,
+<code>vlc_hw_decode_allowed</code> and
+<code>scan_gpu_decode_allowed</code> say no, and every file the TV and
+DVD players open gets <code>:avcodec-hw=none</code>, so the players, the
+picture-box scan and the server service’s scans (it reads the program’s
+saved settings, <code>_saved_cpu_only</code>) all decode on the CPU. A
+check that fails logs and never takes the card away on its own.
+<code>TestVersion237CpuOnlyMeansTheCpuOnly</code> covers it. 518ai. The
+scan floors are set (owner 2026-11-29: “increase it to make sure we have
+enough”; “both live captions and captions background scans should be
+greyed out if the PC cant handle them. just make sure we grey out the on
+off for the scans not the captions toggle in the system tabs so we can
+still run captions files”). <code>SCAN_UNSAFE_MIN_RAM_GB</code> went
+from 2 to 3.5: Windows itself takes about 2 GB, so a 2 or 3 GB PC runs
+no background scan, and a 4 GB PC (it reports 3.7 to 3.9 GB) still does.
+<code>SCAN_UNSAFE_MIN_LOGICAL</code> stays 2. New
+<code>CAPTION_SCANS_MIN_LOGICAL</code> (4): a PC with fewer logical
+processors has its Live Captions and Server Captions scans off and
+greyed (<code>background_scan_unsafe</code>), since the caption model
+took 2 full cores of the 4-core i5-4570 beside the picture. The Captions
+scan (finding and pulling out caption files and tracks) needs no caption
+model and is not locked by it, and the TV and DVD Captions switches are
+never greyed, so caption files, tracks and saved captions always show.
+<code>TestVersion237ScansThisPcCannotRun</code> covers it. 518. Version
+2.3.7 (owner 2026-11-28). <code>updater/build_info.py</code> says 2.3.7,
+so the updater offers it to every copy on 2.3.6. The build carries
+README items 518a to 518ai and everything of 2.3.6.</p>
 </body>
 </html>

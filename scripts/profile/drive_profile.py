@@ -30,6 +30,9 @@ PROFILE_FILE_NAME = "drive_profiles.json"
 SPIN_UP_MS = _governor.DRIVE_PROFILE_SPIN_UP_MS if _governor is not None else 2000.0
 SMOOTHING = _governor.DRIVE_PROFILE_SMOOTHING if _governor is not None else 0.5
 UNCACHED_CHUNK_BYTES = _governor.DRIVE_PROFILE_UNCACHED_CHUNK_BYTES if _governor is not None else 1048576
+# WARNING: the fallback number below must match DRIVES_KEPT_AWAKE_FRESH_SECONDS in performance_governor.py; it is used only when that module fails to import.
+KEPT_AWAKE_FRESH_SECONDS = _governor.DRIVES_KEPT_AWAKE_FRESH_SECONDS if _governor is not None else 300.0
+KEPT_AWAKE_FILE_NAME = "drives_kept_awake.json"
 
 
 # ============================================================================
@@ -229,3 +232,39 @@ def read_uncached(path, offset, nbytes):
             buf.close()
         except Exception as _swallowed_error:
             _log_swallowed("read_uncached: closing the read buffer", _swallowed_error)
+
+
+# ============================================================================
+# SECTION: One keep-awake per drive (plan step C1)
+# ============================================================================
+# WARNING: owner 2026-11-28 (plan step C1, audit 518s): when the program and the server service run on the same PC both kept the same drives awake; the program says which drives it read (logs/temp/drives_kept_awake.json) and the service leaves those to it.
+
+
+def note_drives_kept_awake(logs_temp_dir, roots, now=None):
+    """The program's keep-awake round read these drive roots; written for the server service on the same PC."""
+    try:
+        os.makedirs(logs_temp_dir, exist_ok=True)
+        path = os.path.join(logs_temp_dir, KEPT_AWAKE_FILE_NAME)
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump({"at": time.time() if now is None else now, "roots": sorted(str(r).lower() for r in roots)}, fh)
+        os.replace(path + ".tmp", path)
+        return True
+    except (OSError, ValueError, TypeError) as write_error:
+        _log_swallowed("note_drives_kept_awake: writing the drives the program kept awake", write_error)
+        return False
+
+
+def drives_kept_awake_elsewhere(logs_temp_dir, now=None):
+    """The drive roots (lower case) the program on this PC kept awake within KEPT_AWAKE_FRESH_SECONDS, or an empty set when it is closed or said nothing lately."""
+    try:
+        with open(os.path.join(logs_temp_dir, KEPT_AWAKE_FILE_NAME), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if (time.time() if now is None else now) - float(data.get("at") or 0.0) > KEPT_AWAKE_FRESH_SECONDS:
+            return set()
+        return {str(r).lower() for r in data.get("roots") or ()}
+    except FileNotFoundError:
+        # WARNING: the normal end: the program is closed or has not kept a drive awake yet.
+        return set()
+    except (OSError, ValueError, TypeError, AttributeError) as read_error:
+        _log_swallowed("drives_kept_awake_elsewhere: reading the drives the program kept awake", read_error)
+        return set()

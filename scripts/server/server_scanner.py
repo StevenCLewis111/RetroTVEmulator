@@ -115,8 +115,9 @@ class DriveKeepAwake:
     """Keeps every drive that holds scheduled media awake while the service runs, program open or closed."""
 
     # WARNING: owner 2026-11-11: with the program closed nothing else touched the server PC's drives, so a hard drive could spin down and the next stream waited for it; one drive is read at a time, each on its own short-lived thread so a sleeping drive never holds up the rest.
-    def __init__(self, slots_fn):
+    def __init__(self, slots_fn, logs_temp_dir=None):
         self.slots_fn = slots_fn
+        self.logs_temp_dir = logs_temp_dir
         self._stop = threading.Event()
         self._thread = None
         self._round = 0
@@ -137,6 +138,10 @@ class DriveKeepAwake:
         except Exception as exc:
             log.warning("[SERVER KEEP AWAKE] could not list the scheduled files: %s", exc)
             return {}
+        if self.logs_temp_dir:
+            # WARNING: owner 2026-11-28 (plan step C1): a drive the program on this PC is keeping awake is left to it, so one drive is never read by both.
+            elsewhere = drive_profile.drives_kept_awake_elsewhere(self.logs_temp_dir)
+            by_root = {root: files for root, files in by_root.items() if str(root).lower() not in elsewhere}
         self._round += 1
         round_no = self._round
 
