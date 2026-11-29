@@ -44,6 +44,8 @@ def _log_swallowed(where, error):
 # WARNING: the fallback values below must match the same names in performance_governor.py; they are used only when that module fails to import.
 CAPTION_SCAN_CHUNK_SEC = _gov.CAPTION_SCAN_CHUNK_SEC if _gov is not None else 60.0
 CAPTION_SCAN_LOOK_AHEAD_HOURS = _gov.CAPTION_SCAN_LOOK_AHEAD_HOURS if _gov is not None else 48.0
+# WARNING: the fallback number below must match CAPTION_SCAN_BREAKS_AHEAD in performance_governor.py; it is used only when that module fails to import.
+CAPTION_SCAN_BREAKS_AHEAD = getattr(_gov, "CAPTION_SCAN_BREAKS_AHEAD", 2) if _gov is not None else 2
 CAPTION_SCAN_REORDER_S = _gov.CAPTION_SCAN_REORDER_S if _gov is not None else 300.0
 CAPTION_SCAN_IDLE_LOOK_S = _gov.CAPTION_SCAN_IDLE_LOOK_S if _gov is not None else 60.0
 CAPTION_SCAN_REST_CLOSED = _gov.CAPTION_SCAN_REST_CLOSED if _gov is not None else 0.25
@@ -184,10 +186,12 @@ class CaptionPacer:
 # ============================================================================
 
 
-def airing_order(hub, slots, now_epoch, look_ahead_hours=None):
-    """[(clock time the file starts airing, path)] of every airing on the slots' channels from now to look_ahead_hours ahead, in time order; a show already on air counts from its own start."""
+def airing_order(hub, slots, now_epoch, look_ahead_hours=None, watched=()):
+    """[(clock time the file starts airing, path)] of every airing on the slots' channels from now to look_ahead_hours ahead, in the order the scan captions them: the item on air of every channel, then every channel's next CAPTION_SCAN_BREAKS_AHEAD commercial breaks, then every channel's next show, then the show after that on every channel, and so on (a channel being watched, watched as (slot id, channel) pairs, first at each step); a show already on air counts from its own start."""
+    # WARNING: owner 2026-11-27: "it does need to do all channels then next show for all channels, etc" and "commercials and bumpers have their own stay ahead by 2 commercial breaks rule (captions for commercials/bumpers needs done and saved somewhere in the priority of scanning"; the scan goes one step deep across every channel before it goes deeper on any.
     end = now_epoch + 3600.0 * float(CAPTION_SCAN_LOOK_AHEAD_HOURS if look_ahead_hours is None else look_ahead_hours)
-    found = []
+    watched = {(str(s_id), str(ch).zfill(2)) for s_id, ch in (watched or ())}
+    lanes = []
     for slot_id, channels, _config in slots:
         active = [ch for ch, info in (channels or {}).items() if isinstance(info, dict) and info.get("active", True)]
         with server_clock._slot_scope(slot_id):
@@ -204,10 +208,44 @@ def airing_order(hub, slots, now_epoch, look_ahead_hours=None):
                         continue
                     if isinstance(got, list):
                         rows.extend(got)
-                for row in rows:
-                    if row.get("path") and row.get("planned_start") is not None:
-                        found.append((float(row["planned_start"]), str(row["path"])))
-    return sorted(set(found))
+                items = sorted({(float(r["planned_start"]), str(r["path"]), r.get("kind") == "commercial")
+                                for r in rows if r.get("path") and r.get("planned_start") is not None})
+                lanes.append(((str(slot_id), key) not in watched, key, _caption_steps(items)))
+    lanes.sort(key=lambda lane: (lane[0], lane[1]))
+    order, seen = [], set()
+    depth = max((len(lane[2]) for lane in lanes), default=0)
+    for step in range(depth):
+        for _not_watched, _key, steps in lanes:
+            if step < len(steps):
+                for at, path in steps[step]:
+                    if (at, path) not in seen:
+                        seen.add((at, path))
+                        order.append((at, path))
+    return order
+
+
+def _caption_steps(items):
+    """One channel's airings [(start, path, is a commercial)] in time order as the scan's steps: [the item on air], [the commercials of the next CAPTION_SCAN_BREAKS_AHEAD breaks], then one step per show after the one on air, each with the commercials of later breaks that air after it."""
+    if not items:
+        return []
+    steps = [[(items[0][0], items[0][1])]]
+    ads_first, shows = [], []
+    breaks, in_break = 0, False
+    for at, path, is_ad in items[1:]:
+        if is_ad:
+            if not in_break:
+                breaks += 1
+                in_break = True
+            if breaks <= CAPTION_SCAN_BREAKS_AHEAD or not shows:
+                ads_first.append((at, path))
+            else:
+                shows[-1].append((at, path))
+        else:
+            in_break = False
+            shows.append([(at, path)])
+    if ads_first:
+        steps.append(ads_first)
+    return steps + shows
 
 
 def next_midnight(now_epoch):
@@ -228,7 +266,8 @@ def scan_plan(airings, now_epoch, still_needed):
         norm = os.path.normcase(os.path.normpath(path))
         if at >= lead_until and norm not in first:
             first[norm] = (at, path)
-    order = sorted(first.values())
+    # WARNING: owner 2026-11-27: the order airing_order gives (one step deep across every channel at a time) is kept; it is no longer sorted by air time.
+    order = list(first.values())
     if caught_up:
         tomorrow = next_midnight(now_epoch)
         order = [item for item in order if item[0] >= tomorrow] + [item for item in order if item[0] < tomorrow]
@@ -252,6 +291,8 @@ class CaptionScanner:
         self.profiles_done = False
         self._regular_logged = False
         self.live_keys_fn = live_keys_fn
+        # WARNING: owner 2026-11-27: the channel a User or this PC is watching goes first at every step of the caption order; the service gives watched_fn ([(slot id, channel)]).
+        self.watched_fn = None
         self._stop = threading.Event()
         self._thread = None
         self._model = None
@@ -260,6 +301,7 @@ class CaptionScanner:
         self._caught_up = False
         # WARNING: owner 2026-11-25: the scan works at the performance mode this PC is set to (mode_fn, given by the service); improving is True only during the pass that improves captions saved at a lower mode, which runs after every other scan is done.
         self.mode_fn = None
+        self.enabled_fn = None
         self.improving = False
         self._model_size = None
         self._improve_logged = False
@@ -331,6 +373,16 @@ class CaptionScanner:
         if saved and saved_captions.is_complete(saved_captions.covered_at_least(saved, self.aim_grade()), saved.get("length")):
             return None
         return key, saved
+
+    def _watched(self):
+        """[(slot id, channel)] being watched now, from watched_fn; nothing when it is not set or cannot be read."""
+        if getattr(self, "watched_fn", None) is None:
+            return []
+        try:
+            return list(self.watched_fn() or ())
+        except Exception as watch_error:
+            _log_swallowed("server_captions: reading which channels are watched", watch_error)
+            return []
 
     def scan_mode(self):
         """The performance mode this PC is set to (lite, standard or performance): the program's saved mode (mode_fn), else the governor's own."""
@@ -469,6 +521,9 @@ class CaptionScanner:
         # WARNING: owner 2026-11-25: the profiles' captions come before the regular channels' file scans, so the caption scan waits only for the profiles' files to be scanned.
         if not (getattr(self.facts_scanner, "profiles_idle", False) or getattr(self.facts_scanner, "idle", False)):
             return 0
+        # WARNING: owner 2026-11-28: the Server Captions switch in the program's Background Scans menu stops this scan; captions the server already made are still shared.
+        if self.enabled_fn is not None and not self.enabled_fn():
+            return 0
         probe = self.probe_library_fn()
         import media_library
         hub = media_library.ScheduleHub(probe.library)
@@ -488,7 +543,7 @@ class CaptionScanner:
             except Exception as need_error:
                 _log_swallowed("server_captions: checking whether %s still needs captions" % os.path.basename(str(path)), need_error)
                 return False
-        order, caught_up = scan_plan(airing_order(hub, slots, now), now, _needed)
+        order, caught_up = scan_plan(airing_order(hub, slots, now, watched=self._watched()), now, _needed)
         if caught_up and not self._caught_up:
             log.info("[CAPTION SCAN] the schedule has caught up with the caption scan: what airs before midnight is left to live captions and the scan jumps to tomorrow")
         self._caught_up = caught_up
@@ -521,7 +576,7 @@ class CaptionScanner:
     def _improve_order(self, hub, slots, now, regular):
         """[(clock time it airs or None, path)] for the improving pass: every airing from the next midnight on, in time order across all channels, then the airings before it, then the regular channels' other files; each file once."""
         tomorrow = next_midnight(now)
-        airings = airing_order(hub, slots, now)
+        airings = airing_order(hub, slots, now, watched=self._watched())
         seen, out = set(), []
         for at, path in [a for a in airings if a[0] >= tomorrow] + [a for a in airings if a[0] < tomorrow] + list(regular or []):
             norm = os.path.normcase(os.path.normpath(path))
@@ -613,7 +668,7 @@ class CaptionScanner:
         if not paths:
             return []
         slots = [(None, channels, config) for _regular_id, channels, config in server_scanner.read_slots(paths)]
-        order, _caught_up = scan_plan(airing_order(hub, slots, now), now, still_needed)
+        order, _caught_up = scan_plan(airing_order(hub, slots, now, watched=self._watched()), now, still_needed)
         planned = {os.path.normcase(os.path.normpath(path)) for _at, path in order}
         rest = [(None, path) for path in server_scanner.scheduled_paths(paths) if os.path.normcase(os.path.normpath(path)) not in planned]
         return list(order) + rest

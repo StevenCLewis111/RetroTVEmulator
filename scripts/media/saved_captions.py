@@ -349,6 +349,137 @@ def held(refresh=False):
 
 
 # ============================================================================
+# SECTION: Captions being typed (a live session writes each piece as it is made)
+# ============================================================================
+# WARNING: owner 2026-11-27: "type to the file, read from the file, and then save the file when caption reaches the buffer point"; a live session appends each piece to the file's typing file (<key>.live, beside its saved copy) the moment it is made, the screen reads the captions from there, and save_typed merges the finished pieces into the saved copy when the captions rest at their lead. Nothing is held in memory to be written later.
+
+TYPING_SUFFIX = ".live"
+_typing_lock = threading.Lock()
+_typing_saves = {}
+
+
+def _typing_file_for(key):
+    path = _file_for(key)
+    return None if path is None else path[:-len(".json")] + TYPING_SUFFIX
+
+
+def type_piece(key, chunk_from, chunk_to, cues, done, grade=None, length=None):
+    """Appends one piece to the file's typing file: the cues of the chunk [chunk_from, chunk_to] heard so far (done=False, while it is still being made) or all of them (done=True, with the grade of the check it had and the file's length). True when written."""
+    path = _typing_file_for(key)
+    if path is None:
+        return False
+    line = json.dumps({"chunk": [float(chunk_from), float(chunk_to)], "cues": [[float(s), float(e), str(t)] for s, e, t in (cues or [])],
+                       "done": bool(done), "grade": grade, "length": length}, separators=(",", ":"))
+    try:
+        with _typing_lock:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+    except OSError as caught_error:
+        _log_swallowed("saved_captions: typing a caption piece", caught_error)
+        return False
+    return True
+
+
+def read_typed(key, offset, seen_saves=None):
+    """(pieces, new offset, started over, saves) of the lines typed since offset; started over is True when the typing file was saved and begun again since seen_saves (it is then read from its start); saves is the count to hand back next time."""
+    path = _typing_file_for(key)
+    saves = _typing_saves.get(key, 0)
+    if seen_saves is not None and seen_saves != saves:
+        offset = 0
+    started_over_by_save = seen_saves is not None and seen_saves != saves
+    pieces, offset, started_over = _read_typed_from(path, offset)
+    return pieces, offset, started_over or started_over_by_save, saves
+
+
+def _read_typed_from(path, offset):
+    if path is None:
+        return [], 0, False
+    try:
+        size = os.path.getsize(path)
+    except FileNotFoundError:
+        # WARNING: the normal end: nothing is being typed for this file (never, or it was saved).
+        return [], 0, offset > 0
+    except OSError as caught_error:
+        _log_swallowed("saved_captions: reading the typing file's size", caught_error)
+        return [], offset, False
+    started_over = size < offset
+    if started_over:
+        offset = 0
+    if size == offset:
+        return [], offset, started_over
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(offset)
+            data = fh.read(size - offset)
+    except OSError as caught_error:
+        _log_swallowed("saved_captions: reading the typing file", caught_error)
+        return [], offset, started_over
+    # WARNING: a line still being written has no newline yet; it is read on the next look.
+    whole = data[:data.rfind(b"\n") + 1]
+    pieces = []
+    for raw in whole.splitlines():
+        try:
+            pieces.append(json.loads(raw.decode("utf-8")))
+        except ValueError as caught_error:
+            _log_swallowed("saved_captions: a typing line that is not whole", caught_error)
+    return pieces, offset + len(whole), started_over
+
+
+def typed_cues(pieces_by_chunk):
+    """The cues of {chunk: piece} as [start s, end s, text], each chunk's own (a cue counts for the chunk it starts in), in start order."""
+    out = []
+    for (a, b), piece in pieces_by_chunk.items():
+        out.extend(c for c in piece["cues"] if a - 0.05 <= c[0] < b)
+    return sorted(out, key=lambda c: c[0])
+
+
+def fold_typed(pieces_by_chunk, pieces):
+    """Folds newly read pieces into {chunk: {"cues", "done", "grade", "length"}}: a piece still being made adds its cues, a finished one replaces what its chunk showed."""
+    for piece in pieces:
+        chunk = tuple(piece.get("chunk") or (0.0, 0.0))
+        held = pieces_by_chunk.get(chunk)
+        if piece.get("done") or held is None or held["done"]:
+            pieces_by_chunk[chunk] = {"cues": list(piece.get("cues") or []), "done": bool(piece.get("done")),
+                                      "grade": piece.get("grade"), "length": piece.get("length")}
+        else:
+            held["cues"].extend(piece.get("cues") or [])
+    return pieces_by_chunk
+
+
+def save_typed(key, by):
+    """The save at the buffer point: merges every finished piece typed for the file into its saved copy (add) and removes the typing file. Returns the seconds the finished pieces cover when something new was saved, else 0."""
+    path = _typing_file_for(key)
+    if path is None:
+        return 0.0
+    with _typing_lock:
+        pieces, _end, _over = _read_typed_from(path, 0)
+        done = {c: p for c, p in fold_typed({}, pieces).items() if p["done"]}
+        if not done:
+            return 0.0
+        spans = [[a, b, p["grade"] if p["grade"] is not None else UNKNOWN_GRADE] for (a, b), p in done.items()]
+        length = max(float(p["length"] or 0) for p in done.values())
+        saved_new = add(key, typed_cues(done), spans, length, by)
+        try:
+            os.remove(path)
+        except OSError as caught_error:
+            _log_swallowed("saved_captions: removing the saved typing file", caught_error)
+        _typing_saves[key] = _typing_saves.get(key, 0) + 1
+    return covered_seconds(merge_spans([[a, b] for a, b, _g in spans])) if saved_new else 0.0
+
+
+def typed_keys():
+    """The content keys that have a typing file left (a run that ended before its save)."""
+    root = folder()
+    if root is None:
+        return []
+    try:
+        return [name[:-len(TYPING_SUFFIX)] for name in os.listdir(root) if name.endswith(TYPING_SUFFIX)]
+    except OSError as caught_error:
+        _log_swallowed("saved_captions: listing the typing files", caught_error)
+        return []
+
+
+# ============================================================================
 # SECTION: Cues for the screen and for sending
 # ============================================================================
 
@@ -381,4 +512,5 @@ def add_item(item, by):
 
 __all__ = ["set_root", "set_library_note", "folder", "read", "add", "add_item", "item_for", "held", "version", "cover_end", "cues_between",
            "merge_spans", "missing_stretches", "covered_seconds", "is_complete", "grade_for", "graded", "graded_seconds",
-           "covered_at_least", "GRADES", "LOWEST_GRADE", "FOLDER_NAME", "UNKNOWN_GRADE", "below_grade", "is_unsure_text", "unsure_spans", "overlap"]
+           "covered_at_least", "GRADES", "LOWEST_GRADE", "FOLDER_NAME", "UNKNOWN_GRADE", "below_grade", "is_unsure_text", "unsure_spans", "overlap",
+           "type_piece", "read_typed", "fold_typed", "typed_cues", "save_typed", "typed_keys", "TYPING_SUFFIX"]

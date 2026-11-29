@@ -56,25 +56,25 @@ def _log_swallowed(where, error):
     return None
 
 
-# WARNING: the fallback values below must match their names in performance_governor.py (WARM_ values are SERVER_WARM_ there); they are used only when that module fails to import.
+# WARNING: the fallback values below must match their names in performance_governor.py; they are used only when that module fails to import.
 JOIN_ANSWER_S = _gov.SERVER_JOIN_ANSWER_S if _gov is not None else 5.0
 SERVER_KEEPALIVE_S = _gov.SERVER_KEEPALIVE_S if _gov is not None else 5.0
 CLIENT_READ_TIMEOUT_S = _gov.CLIENT_READ_TIMEOUT_S if _gov is not None else 15.0
 SERVER_FILES_REFRESH_S = _gov.SERVER_FILES_REFRESH_S if _gov is not None else 30.0
 SERVER_FILES_BATCH = _gov.SERVER_FILES_BATCH if _gov is not None else 300
 SERVER_CLOCKS_REFRESH_S = _gov.SERVER_CLOCKS_REFRESH_S if _gov is not None else 5.0
+SERVER_CLOCKS_RESEND_S = _gov.SERVER_CLOCKS_RESEND_S if _gov is not None else 10.0
 CLIENT_RESYNC_MAX_PER_MIN = _gov.CLIENT_RESYNC_MAX_PER_MIN if _gov is not None else 3
 WATCHING_REPORT_S = _gov.WATCHING_REPORT_S if _gov is not None else 5.0
 WATCHING_FRESH_S = _gov.WATCHING_FRESH_S if _gov is not None else 30.0
 WATCHING_NEXT_FILES = _gov.WATCHING_NEXT_FILES if _gov is not None else 12
-WARM_REPORT_S = _gov.SERVER_WARM_REPORT_S if _gov is not None else 30.0
-WARM_RANGE_MAX_BYTES = (_gov.SERVER_WARM_RANGE_MAX_MB if _gov is not None else 48) * 1024 * 1024
-WARM_MAX_FILES = _gov.SERVER_WARM_MAX_FILES if _gov is not None else 60
-WARM_MIN_GAP_S = _gov.SERVER_WARM_MIN_GAP_S if _gov is not None else 10.0
-WARM_REMEMBER_S = _gov.SERVER_WARM_REMEMBER_S if _gov is not None else 120.0
 WATERMARK_SERVER_MAX_BYTES = _gov.WATERMARK_SERVER_MAX_BYTES if _gov is not None else 131072
 SERVER_CAPTIONS_PUSH_S = _gov.SERVER_CAPTIONS_PUSH_S if _gov is not None else 300.0
 SERVER_CAPTIONS_PER_MESSAGE = _gov.SERVER_CAPTIONS_PER_MESSAGE if _gov is not None else 20
+# WARNING: the fallback number below must match INDEX_WANT_MAX_KEYS in performance_governor.py; it is used only when that module fails to import.
+INDEX_WANT_MAX_KEYS = getattr(_gov, "INDEX_WANT_MAX_KEYS", 40) if _gov is not None else 40
+# WARNING: a copy is sent only when it fits one message once written out as text (MAX_FRAME); a bigger one (a long MP4's index) is answered as missing and the User reads it over the share.
+INDEX_COPY_MAX_BYTES = (MAX_FRAME - 65536) * 3 // 4
 
 
 def _rewrite_remote(value, remote_id: str):
@@ -324,7 +324,7 @@ class ScheduleBroadcaster:
     """Polls slot files and pushes changed schedules to subscribed clients."""
     def __init__(self, slots: Callable[[], Mapping[str, str]], *, host="0.0.0.0",
                  port=47532, poll_interval=0.5, remote_id="", playback_provider=None,
-                 files_provider=None, warm_allowed=None, clock_provider=None, captions=None, on_slot_changed=None, rows_provider=None):
+                 files_provider=None, clock_provider=None, captions=None, on_slot_changed=None, rows_provider=None, index_provider=None):
         self.slots = slots
         # WARNING: rows_provider(slot_id, channels) -> (digest, {channel: [row]}): the profile's schedule as this server's HUB holds it, sent to the Users watching the slot (owner 2026-11-24: "everything goes through the HUB").
         self.rows_provider = rows_provider
@@ -334,29 +334,28 @@ class ScheduleBroadcaster:
         self.on_slot_changed = on_slot_changed
         # WARNING: captions: the saved_captions module of this server (held, read, add); None shares no captions.
         self.captions = captions
+        # WARNING: index_provider(content key) -> the kept header and index copy of that video, made from this server's own drive (bytes), or None; owner 2026-11-27: "do the server build it change".
+        self.index_provider = index_provider
+        self._index_queue = []
         self._captions_sent = None
         self._captions_pushed_at = -1e9
         self._captions_queue = []
         self._live_caption_keys = {}
         # WARNING: The profile each connected computer said it watches (None: every profile); a message about one profile goes only to the computers watching it.
         self._slot_of = {}
-        # WARNING: warm_allowed(path) -> True when the server may read this file for a User's warm ask (it lies in a shared folder); None refuses every ask.
-        self.warm_allowed = warm_allowed
-        self._warm_pending = {}
-        self._warm_event = threading.Event()
-        self._warm_last_ask = {}
-        self._warmed = {}
-        self._warm_thread = None
         # WARNING: files_provider(channels) -> list of file entries (server_files.py); None sends no file facts.
         self.files_provider = files_provider
         self._files_digest = {}
         self._files_checked = {}
         self._files_entries = {}
         self._pending_files_clients = set()
+        # WARNING: owner 2026-11-27: "i dont want unnecessary transfer of information"; the digest of the file list each User said it already holds when it joined, so a User holding the current list is told so in one short message instead of being sent all of it again.
+        self._client_has_files = {}
         # WARNING: clock_provider(channels, slot_id) -> {channel: {"now": ..., "next": [...]}} (server_clock.ChannelClocks); None sends no clocks.
         self.clock_provider = clock_provider
         self._clocks_sent_at = {}
         self._clocks_shape = {}
+        self._clocks_broadcast_at = {}
         self._pending_clock_clients = set()
         self.playback_provider = playback_provider
         self.host, self.port = host, int(port)
@@ -381,13 +380,9 @@ class ScheduleBroadcaster:
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="retro-tv-schedule-server", daemon=True)
         self._thread.start()
-        if self.warm_allowed is not None and not (self._warm_thread and self._warm_thread.is_alive()):
-            self._warm_thread = threading.Thread(target=self._warm_loop, name="retro-tv-warm", daemon=True)
-            self._warm_thread.start()
 
     def stop(self):
         self._stop.set()
-        self._warm_event.set()
         with self._lock:
             clients = list(self._clients)
             self._clients.clear()
@@ -448,6 +443,7 @@ class ScheduleBroadcaster:
                     self._slot_of.pop(client, None)
                     self._pending_snapshot_clients.discard(client)
                     self._pending_files_clients.discard(client)
+                    self._client_has_files.pop(client, None)
                     self._pending_clock_clients.discard(client)
                     self._pending_rows_clients.discard(client)
                     self._watching.pop(client, None)
@@ -461,8 +457,11 @@ class ScheduleBroadcaster:
             if message.get("type") == "captions_put":
                 self._take_captions_put(message)
                 continue
-            if message.get("type") == "warm":
-                self._take_warm_ask(client, message)
+            if message.get("type") == "index_want":
+                with self._lock:
+                    for key in [str(k) for k in (message.get("keys") or []) if isinstance(k, str) and k][:INDEX_WANT_MAX_KEYS]:
+                        if (client, key) not in self._index_queue:
+                            self._index_queue.append((client, key))
                 continue
             if message.get("type") == "resync":
                 log.info("[SERVER SYNC] a User asked for the whole file list again (slot %s)", message.get("slot_id"))
@@ -517,6 +516,33 @@ class ScheduleBroadcaster:
         if taken:
             log.info("[SERVER CAPTIONS] kept %d file(s) of captions a User made live", taken)
 
+    def _send_index_copy(self):
+        """Sends one asked-for kept header and index copy per pass, to the User that asked; one it cannot make is answered as missing, so the User reads it over the share itself."""
+        if self.index_provider is None:
+            return
+        with self._lock:
+            if not self._index_queue:
+                return
+            client, key = self._index_queue.pop(0)
+            alive = client in self._clients
+        if not alive:
+            return
+        started = time.monotonic()
+        try:
+            data = self.index_provider(key)
+        except Exception as exc:
+            log.warning("[STREAM INDEX] the copy of %s could not be made here: %s", key, exc)
+            data = None
+        message = {"protocol": PROTOCOL, "type": "index_copy", "key": key}
+        if data and len(data) > INDEX_COPY_MAX_BYTES:
+            data = None
+        if data:
+            message["data"] = base64.b64encode(data).decode("ascii")
+        else:
+            message["missing"] = True
+        if self._broadcast(message, [client]):
+            log.info("[STREAM INDEX] %s: %s to a User in %.1f s", key, "%.1f MB sent" % (len(data) / 1048576.0) if data else "no copy could be made, the User reads it itself", time.monotonic() - started)
+
     def _captions_item(self, key):
         return self.captions.item_for(key)
 
@@ -555,71 +581,6 @@ class ScheduleBroadcaster:
         if items:
             self._broadcast({"protocol": PROTOCOL, "type": "captions", "items": items}, [client])
 
-    def _take_warm_ask(self, client, message):
-        """Takes in a User's ask to read the airing part of some channel files into this server's memory: [[path, start byte, length], ...]. Asks closer together than WARM_MIN_GAP_S from one User are ignored; the newest range for a file wins; nothing is read here (the warm thread does it)."""
-        now = time.monotonic()
-        key = id(client)
-        if now - self._warm_last_ask.get(key, -1e9) < WARM_MIN_GAP_S:
-            return
-        ranges = message.get("ranges")
-        if not isinstance(ranges, list):
-            return
-        self._warm_last_ask[key] = now
-        if len(self._warm_last_ask) > 200:
-            self._warm_last_ask.clear()
-        with self._lock:
-            for item in ranges[:WARM_MAX_FILES]:
-                try:
-                    path, start, length = str(item[0]), int(item[1]), int(item[2])
-                except (TypeError, ValueError, IndexError) as caught_error:
-                    _log_swallowed("server_sync: a warm ask held a range that is not a path, start and length", caught_error)
-                    continue
-                if start < 0 or length <= 0 or not path:
-                    continue
-                self._warm_pending[path] = (start, min(length, WARM_RANGE_MAX_BYTES))
-        self._warm_event.set()
-
-    def _warm_loop(self):
-        """Reads the asked ranges of shared files so this server's own memory holds them when a User tunes there; reads only inside shared folders and only what is not already held."""
-        while not self._stop.is_set():
-            self._warm_event.wait(2.0)
-            self._warm_event.clear()
-            with self._lock:
-                pending, self._warm_pending = self._warm_pending, {}
-            for path, (start, length) in pending.items():
-                if self._stop.is_set():
-                    break
-                try:
-                    self._warm_one(path, start, length)
-                except Exception as exc:
-                    _server_breadcrumb(log, logging.WARNING, "schedule-warm-read",
-                                       "[SERVER DIAG] warm read of %s failed: %s", os.path.basename(path), exc)
-
-    def _warm_one(self, path, start, length):
-        if self.warm_allowed is None or not self.warm_allowed(path):
-            return
-        now = time.monotonic()
-        held = self._warmed.get(path)
-        if held is not None and now - held[2] < WARM_REMEMBER_S and held[0] <= start < held[1]:
-            length -= held[1] - start
-            start = held[1]
-            if length <= 0:
-                self._warmed[path] = (held[0], held[1], now)
-                return
-        done = 0
-        with open(path, "rb", buffering=0) as fh:
-            fh.seek(start)
-            while done < length and not self._stop.is_set():
-                chunk = fh.read(min(1024 * 1024, length - done))
-                if not chunk:
-                    break
-                done += len(chunk)
-        first = held[0] if (held is not None and now - held[2] < WARM_REMEMBER_S and held[0] <= start <= held[1]) else start
-        self._warmed[path] = (first, start + done, now)
-        if len(self._warmed) > 300:
-            for old in sorted(self._warmed, key=lambda k: self._warmed[k][2])[:100]:
-                self._warmed.pop(old, None)
-
     def _read_slot(self, path):
         """The slot file's channels and whether the file changed since the last read; the file is read again only when its size or time changed."""
         stat = os.stat(path)
@@ -657,6 +618,7 @@ class ScheduleBroadcaster:
                     self._slot_of.pop(client, None)
                     self._pending_snapshot_clients.discard(client)
                     self._pending_files_clients.discard(client)
+                    self._client_has_files.pop(client, None)
                     self._pending_clock_clients.discard(client)
                     self._pending_rows_clients.discard(client)
             for client in dead:
@@ -693,6 +655,7 @@ class ScheduleBroadcaster:
                 self._pending_files_clients.add(client)
                 self._pending_clock_clients.add(client)
                 self._pending_rows_clients.add(client)
+                self._client_has_files[client] = str(reply.get("have_digest") or "")
             log.info("[SERVER SYNC] a computer connected peer=%s profile=%s", host, slot)
         except (OSError, ConnectionError, ValueError, json.JSONDecodeError):
             try: client.close()
@@ -728,6 +691,17 @@ class ScheduleBroadcaster:
                 previous_digest = files_digest(previous)
         entries = self._files_entries.get(slot_id, [])
         digest = self._files_digest.get(slot_id, "")
+        with self._lock:
+            holding = [c for c in waiting if digest and self._client_has_files.pop(c, "") == digest]
+        if holding:
+            waiting = [c for c in waiting if c not in holding]
+            sent = self._broadcast({"protocol": PROTOCOL, "type": "files_same", "slot_id": str(slot_id), "digest": digest}, holding)
+            with self._lock:
+                for client in sent:
+                    self._pending_files_clients.discard(client)
+            log.info("[SERVER SYNC] slot %s: %d User(s) already hold the file list (digest %s); nothing more sent", slot_id, len(sent), digest[:8])
+            if not changed and not waiting:
+                return
         if changed and previous_digest is not None:
             # WARNING: a User that already holds the list gets only the entries that changed and the paths that went; a User still waiting for its first list gets all of it.
             held = {e.get("p"): e for e in previous}
@@ -735,7 +709,7 @@ class ScheduleBroadcaster:
             changed_entries = [e for e in entries if held.get(e.get("p")) != e]
             removed = [p for p in held if p not in now_paths]
             log.info("[SERVER SYNC] slot %s file facts changed: sending %d changed and %d removed of %d (digest %s)", slot_id, len(changed_entries), len(removed), len(entries), digest[:8])
-            self._send_parts(slot_id, "files_delta", changed_entries, digest, extra={"base": previous_digest, "removed": removed}, targets=None, skip=set(waiting))
+            self._send_parts(slot_id, "files_delta", changed_entries, digest, extra={"base": previous_digest, "removed": removed}, targets=None, skip=set(waiting) | set(holding))
             if waiting:
                 self._send_parts(slot_id, "files", entries, digest, targets=waiting)
             return
@@ -746,7 +720,7 @@ class ScheduleBroadcaster:
         else:
             return
         log.info("[SERVER SYNC] slot %s: sending the whole file list, %d files (digest %s), to %s", slot_id, len(entries), digest[:8], "every User" if targets is None else "%d waiting User(s)" % len(targets))
-        self._send_parts(slot_id, "files", entries, digest, targets=targets)
+        self._send_parts(slot_id, "files", entries, digest, targets=targets, skip=set(holding))
 
     def _send_parts(self, slot_id, kind, entries, digest, extra=None, targets=None, skip=()):
         """Sends a list of file entries as numbered parts of SERVER_FILES_BATCH files; a User that took the whole list is no longer waiting for one."""
@@ -791,12 +765,14 @@ class ScheduleBroadcaster:
         shape = json.dumps(_clock_shape(clocks or {}), sort_keys=True)
         with self._lock:
             newcomers = {client for client in self._pending_clock_clients if self._may_see(client, slot_id)}
-        if shape == self._clocks_shape.get(slot_id):
+        # WARNING: owner logs 2026-11-27 (send_logs80/81): with nothing changed the clocks went out once in 15 minutes, and the User called them stale after SERVER_CLOCKS_STALE_S and stopped checking its hub against them; unchanged clocks still go to every User every SERVER_CLOCKS_RESEND_S.
+        if shape == self._clocks_shape.get(slot_id) and now - self._clocks_broadcast_at.get(slot_id, -1e9) < SERVER_CLOCKS_RESEND_S:
             if not newcomers:
                 return
             targets = newcomers
         else:
             targets = None
+            self._clocks_broadcast_at[slot_id] = now
         self._clocks_shape[slot_id] = shape
         _server_breadcrumb(log, logging.INFO, f"schedule-clocks-sent:{self.port}:{slot_id}",
                            "[SERVER SYNC] slot %s clocks sent for %d channel(s)%s", slot_id, len(clocks or {}),
@@ -928,6 +904,7 @@ class ScheduleBroadcaster:
                 # WARNING: a User reads with a time limit; without a message every few seconds an unchanged schedule looked like a lost server and the link dropped and reconnected over and over.
                 if anyone:
                     self._send_captions()
+                    self._send_index_copy()
                 _now = time.monotonic()
                 if _now - self._last_ping >= SERVER_KEEPALIVE_S:
                     self._last_ping = _now
@@ -951,19 +928,19 @@ class ScheduleBroadcaster:
 
 class ScheduleClient:
     def __init__(self, host, *, port=47532, slot_id=None, on_schedule=None,
-                 on_status=None, timeout=4.0, retry_interval=2.0, on_files=None, on_clock=None, on_clocks=None, watching_provider=None, warm_provider=None, on_server_time=None, next_files_provider=None,
-                 captions_have_provider=None, on_captions=None, live_captions_provider=None, on_rows=None):
+                 on_status=None, timeout=4.0, retry_interval=2.0, on_files=None, on_clock=None, on_clocks=None, watching_provider=None, on_server_time=None, next_files_provider=None,
+                 captions_have_provider=None, on_captions=None, live_captions_provider=None, on_rows=None, held_files=None, on_index_copy=None):
         self.host, self.port = host, int(port)
         # WARNING: on_rows({"slot_id", "digest", "channels": {channel: [row]}}): the profile's schedule as the server's HUB holds it (owner 2026-11-24).
         self.on_rows = on_rows
         # WARNING: captions_have_provider() -> {content key: seconds covered} of the saved captions this User holds, told to the server once per connection; on_captions([items]) takes a batch the server sent; live_captions_provider() -> [content keys] this User is captioning live, sent with each watching report.
         self.captions_have_provider = captions_have_provider
         self.on_captions = on_captions
+        # WARNING: on_index_copy(content key, bytes or None): a kept header and index copy the server made from its own drive, or None when it could not.
+        self.on_index_copy = on_index_copy
         self.live_captions_provider = live_captions_provider
         # WARNING: watching_provider() -> the channel this User is watching on the picked server ("07") or None; the server scans that channel's files first.
         self.watching_provider = watching_provider
-        # WARNING: warm_provider() -> [[path on the server, start byte, length], ...] of the airing part of the channels this User may tune to, asked of the server every WARM_REPORT_S seconds; None or an empty list asks nothing.
-        self.warm_provider = warm_provider
         # WARNING: next_files_provider() -> [server file paths] of the watched channel (the show on air first, then the next shows and the files the schedule waits to have measured); sent with each watching report so the server scans them first while its own program is closed.
         self.next_files_provider = next_files_provider
         self.on_files = on_files
@@ -976,6 +953,11 @@ class ScheduleClient:
         # WARNING: The list of file entries this computer holds for the slot (by server path), the digest it had when it was complete, and when it last asked for a fresh copy.
         self._held_files = {}
         self._held_digest = ""
+        # WARNING: held_files: the whole file list this User saved from the server last time (server_boot_cache), so a restart tells the server its digest and is not sent the same list again (owner 2026-11-27).
+        if isinstance(held_files, list) and held_files:
+            entries = sorted((e for e in held_files if isinstance(e, dict) and e.get("p")), key=_entry_order)
+            self._held_files = {str(e["p"]): e for e in entries}
+            self._held_digest = files_digest(entries)
         self._resync_times = []
         self._send_lock = threading.Lock()
         # WARNING: one physical server may advertise several named slots. Only the picked slot's schedule may update this connection's live overlay.
@@ -1077,6 +1059,25 @@ class ScheduleClient:
                     "[SERVER DIAG] File facts callback failed host=%s port=%s: %s",
                     self.host, self.port, exc)
 
+    def _take_files_same(self, message):
+        """The server says this User already holds its current file list: the held list is handed to on_files as it is, with no file's facts to save again."""
+        if not self._wanted_slot(message):
+            return
+        digest = str(message.get("digest", ""))
+        if not self._held_files or digest != self._held_digest:
+            self._ask_for_fresh_list("the server said this computer holds its file list, but the list held here is not that one")
+            return
+        everything = sorted(self._held_files.values(), key=_entry_order)
+        log.info("[SERVER SYNC] slot %s file list in step with the server: %d files (digest %s, already held here, nothing downloaded)", message.get("slot_id"), len(everything), digest[:8])
+        if self.on_files:
+            try:
+                self.on_files({"slot_id": message.get("slot_id"), "digest": digest, "files": everything, "changed": set()})
+            except Exception as exc:
+                _server_breadcrumb(
+                    log, logging.WARNING, f"schedule-files-callback:{self.host}:{self.port}",
+                    "[SERVER DIAG] File facts callback failed host=%s port=%s: %s",
+                    self.host, self.port, exc)
+
     def _ask_for_fresh_list(self, why):
         """Asks the server to send the whole list again, at most CLIENT_RESYNC_MAX_PER_MIN times a minute; after that this computer reads what is still missing itself, as it always could."""
         now = time.monotonic()
@@ -1119,6 +1120,33 @@ class ScheduleClient:
             _server_breadcrumb(
                 log, logging.WARNING, f"schedule-captions-callback:{self.host}:{self.port}",
                 "[SERVER DIAG] Captions callback failed host=%s port=%s: %s", self.host, self.port, exc)
+
+    def want_index(self, keys):
+        """Asks the server for the kept header and index copies of these videos (by record key); False when there is no connection to ask over."""
+        sock = self.sock
+        if sock is None or not keys:
+            return False
+        try:
+            self._send(sock, {"protocol": PROTOCOL, "type": "index_want", "keys": list(keys)[:INDEX_WANT_MAX_KEYS]})
+        except (OSError, ConnectionError, ValueError) as exc:
+            log.warning("[STREAM INDEX] could not ask the server for header and index copies: %s", exc)
+            return False
+        return True
+
+    def _take_index_copy(self, message):
+        if self.on_index_copy is None or not message.get("key"):
+            return
+        data = None
+        if message.get("data"):
+            try:
+                data = base64.b64decode(message["data"])
+            except (ValueError, TypeError) as exc:
+                log.warning("[STREAM INDEX] the server's copy of %s could not be read: %s", message.get("key"), exc)
+        try:
+            self.on_index_copy(str(message["key"]), data)
+        except Exception as exc:
+            _server_breadcrumb(log, logging.WARNING, f"schedule-index-callback:{self.host}:{self.port}",
+                               "[SERVER DIAG] Index copy callback failed host=%s port=%s: %s", self.host, self.port, exc)
 
     def send_captions(self, items):
         """Sends the server what this User captioned live ([{"key", "length", "covered", "grades", "cues"}]); False when there is no connection to send it over."""
@@ -1182,12 +1210,11 @@ class ScheduleClient:
         if hello.get("type") != "hello":
             self._status("outdated")
             return False
-        _send_message(sock, {"protocol": PROTOCOL, "type": "join", "slot_id": self.slot_id})
+        _send_message(sock, {"protocol": PROTOCOL, "type": "join", "slot_id": self.slot_id, "have_digest": self._held_digest})
         return True
 
     def _report_watching(self, sock):
-        """Tells the server which of its channels this User is watching, every few seconds while this connection lasts, so the server scans that channel's files first; also asks it, every WARM_REPORT_S seconds, to read the airing part of the channel files into its memory."""
-        warm_sent = -1e9
+        """Tells the server which of its channels this User is watching, every few seconds while this connection lasts, so the server scans that channel's files first."""
         while not self._stop.is_set() and self.sock is sock:
             channel = None
             if self.watching_provider is not None:
@@ -1220,22 +1247,6 @@ class ScheduleClient:
                 except (OSError, ConnectionError, ValueError):
                     # WARNING: the normal end: the connection dropped; the worker's next read notices and connects again.
                     return
-            if self.warm_provider is not None and time.monotonic() - warm_sent >= WARM_REPORT_S:
-                warm_sent = time.monotonic()
-                try:
-                    ranges = self.warm_provider()
-                except Exception as exc:
-                    ranges = None
-                    _server_breadcrumb(
-                        log, logging.WARNING, f"schedule-warm-provider:{self.host}:{self.port}",
-                        "[SERVER DIAG] Warm provider failed host=%s port=%s: %s", self.host, self.port, exc)
-                if ranges:
-                    try:
-                        self._send(sock, {"protocol": PROTOCOL, "type": "warm", "slot_id": self.slot_id,
-                                          "ranges": [list(r) for r in ranges[:WARM_MAX_FILES]]})
-                    except (OSError, ConnectionError, ValueError):
-                        # WARNING: the normal end: the connection dropped; the worker's next read notices and connects again.
-                        return
             self._stop.wait(WATCHING_REPORT_S)
 
     def _run(self):
@@ -1249,7 +1260,7 @@ class ScheduleClient:
                     self._stop.wait(max(self.retry_interval, 5.0))
                     continue
                 self._status("connected")
-                self._held_files, self._held_digest, self._file_parts = {}, "", {}
+                self._file_parts = {}
                 if connection_state != "connected":
                     log.info("[SERVER DIAG] Schedule connection established "
                              "host=%s port=%s slot=%s",
@@ -1262,6 +1273,10 @@ class ScheduleClient:
                     self._take_clock(message)
                     if message.get("type") in ("files", "files_delta"):
                         self._take_files(message)
+                    elif message.get("type") == "files_same":
+                        self._take_files_same(message)
+                    elif message.get("type") == "index_copy":
+                        self._take_index_copy(message)
                     elif message.get("type") == "captions":
                         self._take_captions(message)
                     elif message.get("type") == "clocks":

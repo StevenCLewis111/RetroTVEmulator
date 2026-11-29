@@ -320,8 +320,6 @@ def _free_dll_handle(dll):
 # ============================================================================
 
 
-RETRO_API_VERSION = 1
-
 RETRO_ENVIRONMENT_GET_CAN_DUPE              = 3
 RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL     = 8
 RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY      = 9
@@ -331,17 +329,13 @@ RETRO_ENVIRONMENT_GET_VARIABLE              = 15
 RETRO_ENVIRONMENT_SET_VARIABLES             = 16
 RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE       = 17
 RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME       = 18
-RETRO_ENVIRONMENT_GET_LIBRETRO_PATH         = 19
-RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE      = 23
 RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY        = 31
 RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO        = 32
 RETRO_ENVIRONMENT_SET_CONTROLLER_INFO       = 35
 RETRO_ENVIRONMENT_SET_GEOMETRY              = 37
-RETRO_ENVIRONMENT_GET_USERNAME              = 38
 
 RETRO_MEMORY_SAVE_RAM = 0
 RETRO_ENVIRONMENT_GET_LANGUAGE              = 39
-RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE    = 47
 RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION  = 52
 RETRO_ENVIRONMENT_SET_CORE_OPTIONS          = 53
 RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2       = 67
@@ -1947,6 +1941,37 @@ class LibretroCore:
         self._promote_leftover_state(path)
         return os.path.exists(path)
 
+    def state_slots(self, count):
+        """[(slot, time saved or None)] for slots 1..count of the game loaded, in the active profile."""
+        if not self._loaded:
+            return []
+        found = []
+        for slot in range(1, int(count) + 1):
+            path = self._state_path(slot)
+            self._promote_leftover_state(path)
+            try:
+                found.append((slot, os.path.getmtime(path)))
+            except FileNotFoundError:
+                # WARNING: the normal end: this slot has no save yet.
+                found.append((slot, None))
+            except OSError as caught_error:
+                _log_swallowed("state_slots: reading the time of a save", caught_error)
+                found.append((slot, None))
+        return found
+
+    def oldest_slot(self, count):
+        """The slot a new save goes into when none is picked: the first empty one, else the one saved longest ago."""
+        slots = self.state_slots(count)
+        if not slots:
+            return 1
+        empty = [slot for slot, when in slots if when is None]
+        return empty[0] if empty else min(slots, key=lambda item: item[1])[0]
+
+    def newest_slot(self, count):
+        """The slot saved most recently, or None when the game has no save in this profile."""
+        saved = [(slot, when) for slot, when in self.state_slots(count) if when is not None]
+        return max(saved, key=lambda item: item[1])[0] if saved else None
+
     # ========================================================================
     # SECTION: Audio pass-through & core variables
     # ========================================================================
@@ -1970,7 +1995,9 @@ class LibretroCore:
 # ============================================================================
 
 
-BIOS_REQUIRED_CONSOLES = {"PSX"}
+# WARNING: these two must match BIOS_REQUIRED_CONSOLES and BIOS_SUBFOLDER in game_deck.py; a core looks for some BIOS files in a folder of its own under the system folder (Flycast system/dc, LRPS2 system/pcsx2/bios), so the system folder handed to it stays above that.
+BIOS_REQUIRED_CONSOLES = {"PSX", "A5200", "SEGACD", "LYNX", "SATURN", "DREAMCAST", "PS2"}
+BIOS_SUBFOLDER = {"DREAMCAST": ("dc",), "PS2": ("pcsx2", "bios")}
 
 
 def _remembered_file(saved, old_copy_folder):
@@ -2008,14 +2035,16 @@ def build_core_for_console(console, base_dir, preferred_name=None, preferred_bio
               f"-- add one with Select Core or Scan for Cores")
         return None
 
-    bios_path = _remembered_file(preferred_bios_name, system_dir) if needs_bios else None
+    bios_path = _remembered_file(preferred_bios_name, os.path.join(system_dir, *BIOS_SUBFOLDER.get(console, ()))) if needs_bios else None
     create_system_dir = needs_bios
     if bios_path is not None:
         system_dir = os.path.dirname(bios_path)
+        for _ in BIOS_SUBFOLDER.get(console, ()):
+            system_dir = os.path.dirname(system_dir)
         create_system_dir = False
     elif needs_bios:
         log.warning(f"[LIBRETRO] {console}: BIOS {preferred_bios_name or '(none set)'} not found "
-              f"-- using the built-in HLE BIOS; add one with Add Bios")
+              f"-- the core starts without one where it can; pick one with Change Bios or Scan For BIOS")
 
     core = LibretroCore(dll_path, system_dir, save_dir, create_system_dir=create_system_dir)
 
@@ -2035,7 +2064,7 @@ def build_core_for_console(console, base_dir, preferred_name=None, preferred_bio
 __all__ = [
     "LibretroCore", "LibretroAudio", "LibretroInputManager", "LibretroInputState",
     "CRTFilter", "PixelArtScaler", "build_core_for_console", "lr_id_for",
-    "BIOS_REQUIRED_CONSOLES",
+    "BIOS_REQUIRED_CONSOLES", "BIOS_SUBFOLDER",
     "RETRO_DEVICE_ID_JOYPAD_UP", "RETRO_DEVICE_ID_JOYPAD_DOWN",
     "RETRO_DEVICE_ID_JOYPAD_LEFT", "RETRO_DEVICE_ID_JOYPAD_RIGHT",
     "RETRO_DEVICE_INDEX_ANALOG_LEFT", "RETRO_DEVICE_ID_ANALOG_X", "RETRO_DEVICE_ID_ANALOG_Y",

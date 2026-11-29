@@ -63,13 +63,6 @@ def cancel(key):
         _armed.pop(key, None)
 
 
-def due_in(key):
-    """Seconds left on the countdown named key, or None when there is none."""
-    with _lock:
-        held = _armed.get(key)
-    return None if held is None else max(0.0, held[1] - time.monotonic())
-
-
 # ============================================================================
 # SECTION: The countdown thread
 # ============================================================================

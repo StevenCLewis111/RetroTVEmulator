@@ -10,14 +10,14 @@ server's shared folder and streams it.
 """
 from __future__ import annotations
 
+import json
 import logging
 import ntpath
-import math
 import os
 import threading
 import time
 
-from server_files import SHARE_PASSWORD, SHARE_USER
+from server_files import FACT_COLUMNS, SHARE_PASSWORD, SHARE_USER
 
 log = logging.getLogger(__name__)
 
@@ -285,7 +285,17 @@ def sign_in_until_it_works(host, on_late_success=None, run=None, every=None, tot
 # ============================================================================
 
 # WARNING: the library columns that describe one loudness scan; they move together, never one at a time.
-_GAIN_GROUP = ("gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db", "gain_windows", "track_gains", "gain_checked")
+_GAIN_GROUP = ("gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db", "track_gains", "gain_checked")
+
+
+def _stored(value):
+    """A fact as one comparable text, so a value the library keeps as JSON text equals the same value sent as a list or dictionary."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return value
+    return json.dumps(value, sort_keys=True)
 
 
 _SERVER_OWNED = set()
@@ -320,16 +330,17 @@ class RemoteFileMap:
         self._server_path_by_unc = {}
         self.unshared = []
         self.imported = 0
+        self.refreshed = []
         self.mapping_changed = True
         self._had_update = False
 
     def update(self, entries, changed=None):
         """Takes a server's file entries: remembers each file's location on the server's share and saves the server's facts for it; with changed (a set of server paths) only those files' facts are saved again, the rest are only located. Returns (files located, files not on any share)."""
         mapping, unshared, imported = {}, [], 0
+        refreshed = []
         _originals = {}
         library = None
         _tally = {"files": 0, "no_gain": 0, "no_box": 0, "no_length": 0}
-        _mismatches = []
         for entry in entries or []:
             if not isinstance(entry, dict) or not entry.get("p"):
                 continue
@@ -353,8 +364,9 @@ class RemoteFileMap:
                         library = False
                 if library:
                     try:
-                        if self._save_facts(library, unc, entry, _mismatches):
+                        if self._save_facts(library, unc, entry):
                             imported += 1
+                            refreshed.append(unc)
                     except Exception as exc:
                         log.warning("[SERVER SYNC] could not save server facts for %s: %s", unc, exc)
         _SERVER_OWNED.clear()
@@ -364,61 +376,46 @@ class RemoteFileMap:
             self._last_tally = dict(_tally)
             log.info("[SERVER SYNC] what the server's library sent for %d file(s): %d without a loudness gain, %d without a picture box, %d without a length (this PC must read those itself)",
                      _tally["files"], _tally["no_gain"], _tally["no_box"], _tally["no_length"])
-        if _mismatches:
-            _worst = sorted(_mismatches, key=lambda m: -abs(m[1]))[:5]
-            _signature = (len(_mismatches), round(_worst[0][1], 1))
-            if _signature != getattr(self, "_last_mismatch", None):
-                self._last_mismatch = _signature
-                log.warning("[GAIN MISMATCH] %d of %d file(s) have a different loudness gain on this PC than in the server's library (more than 1 dB apart; this PC keeps its own). Furthest apart: %s",
-                            len(_mismatches), _tally["files"],
-                            "; ".join("%s: this PC %+.1f dB over the server's (scan versions here %s, server %s)" % (n, d, h, s_) for n, d, h, s_ in _worst))
         self.mapping_changed = (mapping != self._unc_by_server_path) or not self._had_update
         self._had_update = True
         self._unc_by_server_path = mapping
         self._server_path_by_unc = {_norm(_u): _originals.get(_p, _p) for _p, _u in mapping.items()}
         self.unshared = unshared
+        # WARNING: the share locations whose record this update rewrote; the caller makes the program forget what it remembered about them.
+        self.refreshed = refreshed
         self.imported += imported
         return len(mapping), len(unshared)
 
     @staticmethod
-    def _save_facts(library, unc, entry, mismatches=None):
-        """Stores the server's path->key row and fills only the library fields this PC does not already have; this PC's own measurements are never overwritten."""
+    def _save_facts(library, unc, entry):
+        """Stores the server's path->key row and the server's results for the file: each one replaces what this PC holds when it differs, so a value the server measured again or finished later (a length that replaced a guess, a new loudness, a new picture box) reaches this PC; only a loudness the owner set on this PC itself is kept."""
+        # WARNING: owner 2026-11-27: "make sure those guessed lengths are going in that videos HUB info and then being replaced. that any other temp info is being stored and replaced like loudness ... its being sended to and updated for users"; the server owns its files' scans, so its result is the one decided value on every User (this replaces the 2026-11-14/15 rule that kept a User's own result).
         key = str(entry["key"])
         size, mtime = entry.get("size"), entry.get("mtime")
         if size is None or mtime is None:
             return False
         library.store_path_key(_norm(unc), int(size), float(mtime), key)
         have = library.get_entry(key) or {}
-        fields = {c: v for c, v in entry["f"].items() if have.get(c) is None}
-        # WARNING: owner 2026-11-14: a result this PC holds from an older detector or scan is replaced by the server's newer one (as a whole group), or this PC rescans files the server already measured; an owner's own gain (scan version 0) and a result at the same or a newer version here are never replaced.
-        sent = entry["f"]
-        if (sent.get("picture_box") and have.get("picture_box") is not None
-                and (sent.get("picture_box_detector_version") or 0) > (have.get("picture_box_detector_version") or 0)):
-            fields["picture_box"] = sent["picture_box"]
-            fields["picture_box_detector_version"] = sent["picture_box_detector_version"]
-        # WARNING: owner 2026-11-14: the burned-in caption verdict (source and reason) moves as one pair; a newer detector's answer from the server replaces an older one here, so a User PC never decodes a server file's picture to decide it.
-        fields.pop("captions_source", None)
-        fields.pop("captions_reason", None)
-        _sent_bi, _held_bi = _burned_in_version(sent.get("captions_reason")), _burned_in_version(have.get("captions_reason"))
-        if sent.get("captions_source") and _sent_bi and _sent_bi > _held_bi:
-            fields["captions_source"] = sent["captions_source"]
-            fields["captions_reason"] = sent["captions_reason"]
-        _held_scan, _sent_scan = have.get("gain_scan_version"), sent.get("gain_scan_version")
-        # WARNING: owner 2026-11-15: a gain this PC already holds is kept, so the same file can play at one level here and another on the server; this only counts the files where the two disagree by more than 1 dB so the log shows how many and by how much.
-        try:
-            if mismatches is not None and sent.get("gain") and have.get("gain") and _held_scan != 0 and _sent_scan != 0:
-                _diff_db = 20.0 * math.log10(float(have["gain"]) / float(sent["gain"]))
-                if abs(_diff_db) > 1.0:
-                    mismatches.append((os.path.basename(str(unc)), _diff_db, _held_scan, _sent_scan))
-        except Exception as _swallowed_error:
-            log.debug("[SERVER SYNC] gain comparison skipped: %s", _swallowed_error)
-        if (sent.get("gain") and have.get("gain") is not None and _held_scan and _sent_scan and _sent_scan > _held_scan):
+        # WARNING: only the results the server is meant to send are taken; a server on an older build still sends the loudness sample windows and its guessed lengths, which no User keeps.
+        sent = {c: v for c, v in entry["f"].items() if c in FACT_COLUMNS}
+        # WARNING: owner 2026-11-14: the burned-in caption verdict (source and reason) moves as one pair and only from a newer detector, so a User PC never decodes a server file's picture to decide it.
+        sent.pop("captions_source", None)
+        sent.pop("captions_reason", None)
+        _sent_bi, _held_bi = _burned_in_version(entry["f"].get("captions_reason")), _burned_in_version(have.get("captions_reason"))
+        if entry["f"].get("captions_source") and _sent_bi and _sent_bi > _held_bi:
+            sent["captions_source"] = entry["f"]["captions_source"]
+            sent["captions_reason"] = entry["f"]["captions_reason"]
+        import media_library
+        if have.get("gain_scan_version") == media_library._OWNER_GAIN_SCAN_VERSION and have.get("gain") is not None:
             for _column in _GAIN_GROUP:
-                if _column in sent:
-                    fields[_column] = sent[_column]
+                sent.pop(_column, None)
+        # WARNING: the server's manual gain only fills an empty one here; it never replaces the one this PC holds.
+        if have.get("manual_gain_db") is not None:
+            sent.pop("manual_gain_db", None)
+        fields = {c: v for c, v in sent.items() if _stored(have.get(c)) != _stored(v)}
         if fields or not have:
             library.upsert_fields(key, size=int(size), **fields)
-        return True
+        return bool(fields)
 
     def rewrite(self, channels):
         """(a copy of the channels with every known server file path replaced by its share location, how many server file paths stayed unchanged)."""

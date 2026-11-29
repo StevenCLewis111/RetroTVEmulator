@@ -1,6 +1,6 @@
 """Send Logs, shared by the app's Send Logs button and the server tray's Send logs row (owner 2026-11-24: one copy of the steps, so the tray sends exactly what the button sends).
 
-It picks the log files, keeps the personal parts out (_LogScrubber), keeps the zip under Discord's size limit and posts it to the Discord webhook. It also finishes a Send Logs upload after the app has closed (owner 2026-11-16): the app writes a small job file when a Send Logs starts, and when the app is closed while the upload is still going, the app starts this module in a separate process (the same program with --finish-send-logs <job file>) and closes at once; that process only posts the finished zip and removes the job. It uses nothing but the standard library, so the closing app and the server service can both load it.
+It picks the log files, keeps the personal parts out (_LogScrubber), keeps the zip under Discord's size limit and posts it to the owner's relay, which hands it to Discord. It also finishes a Send Logs upload after the app has closed (owner 2026-11-16): the app writes a small job file when a Send Logs starts, and when the app is closed while the upload is still going, the app starts this module in a separate process (the same program with --finish-send-logs <job file>) and closes at once; that process only posts the finished zip and removes the job. It uses nothing but the standard library, so the closing app and the server service can both load it.
 """
 import datetime
 import json
@@ -39,7 +39,6 @@ def _governor_value(name, fallback):
     return getattr(governor, name, fallback) if governor is not None else fallback
 
 
-JOB_FILE_NAME = "send_logs_job.json"
 # WARNING: the fallback numbers below must match SEND_LOGS_JOB_MAX_AGE_HOURS, SEND_LOGS_COPY_CHUNK_BYTES, SEND_LOGS_COPY_PAUSE_SECONDS, SEND_LOGS_SCRUB_PIECE_CHARS and SEND_LOGS_SCRUB_PAUSE_SECONDS in performance_governor.py; the finisher process always uses them.
 JOB_MAX_AGE_SECONDS = float(_governor_value("SEND_LOGS_JOB_MAX_AGE_HOURS", 24.0)) * 3600.0
 COPY_CHUNK_BYTES = int(_governor_value("SEND_LOGS_COPY_CHUNK_BYTES", 262144))
@@ -47,12 +46,10 @@ COPY_PAUSE_SECONDS = float(_governor_value("SEND_LOGS_COPY_PAUSE_SECONDS", 0.002
 SCRUB_PIECE_CHARS = int(_governor_value("SEND_LOGS_SCRUB_PIECE_CHARS", 48000))
 SCRUB_PAUSE_SECONDS = float(_governor_value("SEND_LOGS_SCRUB_PAUSE_SECONDS", 0.003))
 
-# WARNING: these decide which files a Send Logs carries; config files and their backups hold the webhook address and the owner's folders, so they never go.
+# WARNING: these decide which files a Send Logs carries; config files and their backups hold the owner's folders, so they never go.
 SKIP_NAMES = ("emulator_config.json", "retro.config.json", "staged_update.json")
 KEEP_EXTENSIONS = (".txt", ".log", ".marker", ".json")
 SKIP_FOLDERS = ("share_index",)
-WEBHOOK_STARTS = ("https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/",
-                  "https://canary.discord.com/api/webhooks/", "https://ptb.discord.com/api/webhooks/")
 
 
 # ============================================================================
@@ -60,10 +57,10 @@ WEBHOOK_STARTS = ("https://discord.com/api/webhooks/", "https://discordapp.com/a
 # ============================================================================
 
 
-def pick_webhook_url(config_url, default_url):
-    """The Discord webhook the logs go to: retro_config.json's send_logs_webhook_url when set, else the governor's SEND_LOGS_WEBHOOK_URL; empty when neither is set or the address is not a Discord webhook."""
-    url = str(config_url or "").strip() or str(default_url or "").strip()
-    return url if url.startswith(WEBHOOK_STARTS) else ""
+def pick_logs_url(relay_url):
+    """Where the logs go: the owner's relay address when it is an https address ending in /logs, else empty."""
+    url = str(relay_url or "").strip()
+    return url if url.startswith("https://") and url.rstrip("/").endswith("/logs") else ""
 
 
 def copy_logs(logs_dir, snapshot_dir, deadline):
@@ -335,12 +332,13 @@ def remove_job(job_path):
 
 
 def post_zip(url, zip_path, message, timeout, urlopen=None):
-    """Posts one zip to a Discord webhook as a file with a short message that pings nobody; returns (ok, text). urlopen is auto_updater._urlopen when the caller has it (it retries with the bundled certificate roots), else urllib's own is used."""
+    """Posts one zip to the relay as a file with a short message that pings nobody; returns (ok, text). urlopen is auto_updater._urlopen when the caller has it (it retries with the bundled certificate roots), else urllib's own is used."""
     boundary = "----RetroTV" + uuid.uuid4().hex
     payload = json.dumps({"content": str(message)[:1800], "allowed_mentions": {"parse": []}}).encode("utf-8")
     with open(zip_path, "rb") as fh:
         zip_bytes = fh.read()
-    name = os.path.basename(zip_path)
+    # WARNING: owner 2026-11-27: the tray's zip (send_logs_tray.zip) was refused by the relay with HTTP 400; every post names its file send_logs.zip, whichever zip it is on this PC.
+    name = "send_logs.zip"
     body = b"".join([
         ("--%s\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n" % boundary).encode("utf-8"),
         payload, b"\r\n",

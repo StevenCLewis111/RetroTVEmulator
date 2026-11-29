@@ -1278,10 +1278,21 @@ SYSTEM_ROW_META = {
     "remote_remap":       {"kind": "button", "label": "Remote Remapping", "blue": True},
     "gpu_render_mode":    {"kind": "button", "label": "GPU/CPU: Disabled (CPU Only)", "blue": True},
     "performance_mode":   {"kind": "button", "label": "Performance Mode: Standard", "blue": True},
+    "background_scans":   {"kind": "button", "label": "Background Scans", "blue": True},
     "advanced_settings":  {"kind": "button", "label": "Advanced Settings", "blue": True},
     "reset_settings":     {"kind": "button", "label": "Reset All Settings"},
     "exit_program":       {"kind": "button", "label": "Exit Program"},
     "poweroff":           {"kind": "button", "label": "Turn Off Computer"},
+}
+
+
+# WARNING: owner 2026-11-28: the Background Scans sub menu lists only the scans that can be turned off; duration and picture boxing always run.
+BACKGROUND_SCAN_LABELS = {
+    "scan_loudness": "Loudness",
+    "scan_music_loudness": "Music Loudness",
+    "scan_music_analysis": "Music Analysis",
+    "scan_captions": "Captions",
+    "scan_server_captions": "Server Captions",
 }
 
 
@@ -1422,8 +1433,34 @@ def kiosk_greys_system_row(db, row_id):
 
 
 # WARNING: owner 2026-11-11: with Kiosk on these Games tab buttons stay in place but are drawn greyed and cannot be pressed; the highlight still moves over them.
-KIOSK_GREYED_GAMES_ROWS = ("scan_for_roms", "clear_roms", "scan_for_cores", "clear_cores", "menu_bg_select_image",
-                           "core_select", "add_bios", "relocate_roms_folder", "clear_console_roms", "dvd_button_mapping")
+KIOSK_GREYED_GAMES_ROWS = ("scans", "menu_bg_select_image",
+                           "core_select", "change_bios", "relocate_roms_folder", "clear_console_roms", "dvd_button_mapping")
+
+
+GAMES_SCAN_LABELS = {
+    "scan_for_roms": "SCAN FOR ROMS",
+    "scan_for_cores": "SCAN FOR CORES",
+    "scan_for_bios": "SCAN FOR BIOS",
+    "scan_for_cover_art": "SCAN FOR COVER ART",
+    "clear_roms": "CLEAR ROMS",
+    "clear_cores": "CLEAR CORES",
+    "clear_bios": "CLEAR BIOS",
+    "clear_cover_art": "CLEAR COVER ART",
+}
+
+
+def games_scan_buttons_live():
+    """Which Scans buttons can be pressed: every scan but cover art (F1, not built yet), and a clear button only when there is something to clear."""
+    import sys as _sys
+    _main = _sys.modules.get("__main__")
+
+    def _has(name):
+        fn = getattr(_main, name, None) if _main else None
+        return bool(fn()) if fn else True
+
+    return {"scan_for_roms": True, "scan_for_cores": True, "scan_for_bios": True, "scan_for_cover_art": False,
+            "clear_roms": _has("_any_manual_roms_exist"), "clear_cores": _has("_any_cores_exist"),
+            "clear_bios": _has("_any_bios_exist"), "clear_cover_art": False}
 
 
 def kiosk_greys_games_row(db, row_id):
@@ -1449,8 +1486,8 @@ def get_system_menu_rows(db, app_state):
 
 
 def get_advanced_settings_menu_rows(db, app_state):
-    """Return the row order for SYSTEM_ADVANCED_SUB_MENU: shortest label first, bars with a side switch last, the Server Menu button right after its row."""
-    return ["update_check", "remote_remap", "performance_mode", "gpu_render_mode",
+    """Return the selection order for SYSTEM_ADVANCED_SUB_MENU: the buttons, then the bars with a side switch, the Server Menu button right after its row, Send Logs last; where each is drawn is menu_nav.ADVANCED_COLUMNS."""
+    return ["update_check", "remote_remap", "performance_mode", "gpu_render_mode", "background_scans",
             "boot_on_start", "server_option", "server_menu_open", "send_logs"]
 
 
@@ -1469,7 +1506,7 @@ def get_channels_settings_menu_rows(db, app_state):
 
 def get_games_sub_menu_rows(db, app_state, console_key, is_on):
     if console_key == "MENU":
-        return ["controller_map", "stick_deadzone", "scan_for_roms", "clear_roms", "scan_for_cores", "clear_cores", "clear_bios",
+        return ["controller_map", "stick_deadzone", "scans",
                 "menu_bg_select_image", "multitap_toggle", "scroll_style", "text_color",
                 "game_screen_mode"]
 
@@ -1491,7 +1528,7 @@ def get_games_sub_menu_rows(db, app_state, console_key, is_on):
 
     from game_deck import BIOS_REQUIRED_CONSOLES
     if console_key in BIOS_REQUIRED_CONSOLES:
-        splash_rows.append("add_bios")
+        splash_rows.append("change_bios")
 
     splash_rows += ["relocate_roms_folder", "clear_console_roms"]
 
@@ -1504,7 +1541,7 @@ def get_games_sub_menu_rows(db, app_state, console_key, is_on):
 
 
 def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_y,
-                                cell_h, y_gap, full_rows, sub_row, f_body, get_font_fn,
+                                cell_h, y_gap, full_rows, sub_row, f_body,
                                 neon_green, text_white, off_green):
     if console_key == "DVD":
         splash_on   = db.config.get("dvd_splash_enabled", False) if db else False
@@ -1567,13 +1604,13 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
                                     btn_row_y + cell_h // 2 - lbl_img.get_height() // 2))
 
     bios_row_y = (btn_row_y + cell_h + y_gap) if has_pickers else btn_row_y
-    if "add_bios" in full_rows:
-        is_bios_focused = (sub_row == full_rows.index("add_bios"))
-        _bios_grey = kiosk_greys_games_row(db, "add_bios")
-        pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bios_grey else COLOR_BUTTON_ADD, (right_col_x, bios_row_y, right_col_w, cell_h), border_radius=6)
+    if "change_bios" in full_rows:
+        is_bios_focused = (sub_row == full_rows.index("change_bios"))
+        _bios_grey = kiosk_greys_games_row(db, "change_bios")
+        pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bios_grey else COLOR_MENU_BUTTON_BLUE, (right_col_x, bios_row_y, right_col_w, cell_h), border_radius=6)
         if is_bios_focused:
             pygame.draw.rect(menu_canvas, neon_green, (right_col_x, bios_row_y, right_col_w, cell_h), 2, border_radius=6)
-        lbl_bios = f_body.render("Add Bios", True, COLOR_MENU_TEXT_GREYED if _bios_grey else (neon_green if is_bios_focused else text_white))
+        lbl_bios = f_body.render("Change Bios", True, COLOR_MENU_TEXT_GREYED if _bios_grey else (neon_green if is_bios_focused else text_white))
         menu_canvas.blit(lbl_bios, (right_col_x + right_col_w // 2 - lbl_bios.get_width() // 2,
                                      bios_row_y + cell_h // 2 - lbl_bios.get_height() // 2))
         bios_row_y += cell_h + y_gap
@@ -3960,12 +3997,15 @@ def _advanced_scroll_tick(app_state):
 
 
 def caption_label_fill_width(progress, label_w):
-    """How many pixels of the Closed Captions label are lit in the theme colour, left to right like a load bar: the share of upcoming files that have captions for their whole length; 0 (the plain label) before the first count and once every file is done."""
+    """How many pixels of the Closed Captions label are lit in the theme colour, left to right like a load bar: the share of upcoming files that have captions for their whole length; 0 (the plain label) before the first count, and the whole label once every file is done."""
+    # WARNING: owner 2026-11-27: "when captions is done ... i want it to stay fully highlighted when its done. so that you can at a glance know when you can use them on a weaker computer at any time"; a finished count stays lit end to end (it went back to the plain label before).
     if not progress:
         return 0
     ready, total = progress
-    if total <= 0 or ready >= total:
+    if total <= 0:
         return 0
+    if ready >= total:
+        return int(label_w)
     return int(label_w * max(0, ready) / float(total))
 
 
@@ -4104,8 +4144,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
     game_ch_on = db.config.get("game_channel_enabled", True) if db is not None else False
     tabs_list = ["System", "Channels", "Games", "Video", "Theme"] if game_ch_on else ["System", "Channels", "Video", "Theme"]
 
-    global f_tab, f_body, f_ch_label, f_ch_btn, f_menu_lg
-    f_tab = _get_font("Courier New", 17, bold=True)
+    global f_body, f_ch_label, f_ch_btn, f_menu_lg
     f_body = _get_font("Courier New", 17, bold=True)
     f_ch_label = _get_font("Courier New", 22, bold=True)
     f_ch_btn   = _get_font("Courier New", 19, bold=True)
@@ -4181,7 +4220,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
     # SECTION: System tab: main list
     # ========================================================================
 
-    if active_tab == "System" and layer not in ("REMOTE_REMAP_LIST", "REMOTE_REMAP_CAPTURE", "NUMBER_REMAP_CAPTURE", "SERVER_MENU", "SYSTEM_ADVANCED_SUB_MENU"):
+    if active_tab == "System" and layer not in ("REMOTE_REMAP_LIST", "REMOTE_REMAP_CAPTURE", "NUMBER_REMAP_CAPTURE", "SERVER_MENU", "SYSTEM_ADVANCED_SUB_MENU", "BACKGROUND_SCANS_SUB_MENU"):
 
         toggle_w = 55
         toggle_h = 24
@@ -4495,9 +4534,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _as_bar_w = int(_advanced_menu_value("ADVANCED_MENU_BAR_WIDTH", 360))
         _as_text_pad = int(_advanced_menu_value("ADVANCED_MENU_TEXT_PAD", 18))
         _as_side_gap = int(_advanced_menu_value("ADVANCED_MENU_SIDE_GAP", 20))
-        _as_header_gap = int(_advanced_menu_value("ADVANCED_MENU_HEADER_GAP", 40))
         _as_bottom_reserved = int(_advanced_menu_value("ADVANCED_MENU_BOTTOM_RESERVED", 70))
-        _as_row_gap_want = int(_advanced_menu_value("ADVANCED_MENU_ROW_GAP", 20))
         _as_row_gap_min = int(_advanced_menu_value("ADVANCED_MENU_ROW_GAP_MIN", 8))
         _as_scroll_speed = float(_advanced_menu_value("ADVANCED_MENU_SCROLL_SPEED_PX", 55))
         _as_scroll_pause = float(_advanced_menu_value("ADVANCED_MENU_SCROLL_PAUSE_SECONDS", 1.0))
@@ -4506,20 +4543,37 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _as_row_h = 44
 
         _as_wm_sel_idx = _as_rows.index("server_menu_open") if "server_menu_open" in _as_rows else None
-        _as_entries = [(_i, _rid) for _i, _rid in enumerate(_as_rows) if _rid not in ("server_menu_open", "send_logs")]
-        _as_count = len(_as_entries)
+        # WARNING: owner 2026-11-28: the rows are drawn in two columns (menu_nav.ADVANCED_COLUMNS, the same table the arrows follow); a row's place is its column and its position in it.
+        _as_columns = menu_nav.advanced_columns(_as_rows)
+        _as_count = max((len(_c) for _c in _as_columns), default=0)
 
-        _as_room = content_h - _as_bottom_reserved - lbl_hdr.get_height() - _as_header_gap - _as_count * _as_row_h
-        if _as_count < 2:
-            _as_row_gap = _as_row_gap_want
-        else:
-            _as_row_gap = max(_as_row_gap_min, min(_as_row_gap_want, _as_room // (_as_count - 1)))
-        _as_block_h = lbl_hdr.get_height() + _as_header_gap + _as_count * _as_row_h + max(0, _as_count - 1) * _as_row_gap
-        _as_block_top = content_y + max(20, (content_h - _as_bottom_reserved - _as_block_h) // 2)
-        _blit_menu_title(menu_canvas, lbl_hdr, cx + content_w // 2 - lbl_hdr.get_width() // 2, _as_block_top)
-        _as_top_y = _as_block_top + lbl_hdr.get_height() + _as_header_gap
+        # WARNING: owner 2026-11-28: the title sits where every other menu's title sits (MENU_TITLE_TOP_PX), and the rows are spread evenly over the space under it (the same space above, between and below them).
+        _as_title_y = content_y + MENU_TITLE_TOP_PX
+        _blit_menu_title(menu_canvas, lbl_hdr, cx + content_w // 2 - lbl_hdr.get_width() // 2, _as_title_y)
+        _as_area_top = _as_title_y + lbl_hdr.get_height()
+        _as_room = content_y + content_h - _as_bottom_reserved - _as_area_top - _as_count * _as_row_h
+        _as_row_gap = max(_as_row_gap_min, _as_room // (_as_count + 1))
+        _as_top_y = _as_area_top + _as_row_gap
 
-        _as_bar_x = cx + content_w // 2 - _as_bar_w // 2
+        _as_col_gap = int(_advanced_menu_value("ADVANCED_MENU_COLUMN_GAP", 40))
+        _as_menu_btn_w = f_ch_btn.size("Menu")[0] + 28
+
+        def _as_column_w(_column):
+            _w = _as_bar_w
+            if any(_r in _as_toggle_labels for _r in _column):
+                _w += _as_side_gap + pill_w
+            if "server_option" in _column and _as_wm_sel_idx is not None:
+                _w += _as_side_gap + _as_menu_btn_w
+            return _w
+
+        _as_col_ws = [_as_column_w(_c) for _c in _as_columns]
+        _as_col_x0 = cx + (content_w - sum(_as_col_ws) - _as_col_gap * (len(_as_columns) - 1)) // 2
+        _as_place = {}
+        for _ci, _column in enumerate(_as_columns):
+            _x = _as_col_x0 + sum(_as_col_ws[:_ci]) + _as_col_gap * _ci
+            for _pi, _rid in enumerate(_column):
+                _as_place[_rid] = (_x, _pi)
+        _as_entries = [(_i, _rid) for _i, _rid in enumerate(_as_rows) if _rid in _as_place]
         _as_inner_w = max(1, _as_bar_w - _as_text_pad * 2)
 
         _as_now = time.time()
@@ -4534,7 +4588,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _as_state["active"] = False
         _as_elapsed = _as_now - _as_state["t0"]
 
-        def _as_draw_text(_font, _txt, _col, _by, _focused):
+        def _as_draw_text(_font, _txt, _col, _by, _focused, _as_bar_x):
             _surf = _font.render(_txt, True, _col)
             _over = _surf.get_width() - _as_inner_w
             _ty = _by + (btn_h - _surf.get_height()) // 2
@@ -4549,7 +4603,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _clip.blit(_surf, (-_off, 0))
             menu_canvas.blit(_clip, (_as_bar_x + _as_text_pad, _ty))
 
-        for _as_pos, (_as_idx, _as_row_id) in enumerate(_as_entries):
+        for _as_idx, _as_row_id in _as_entries:
+            _as_bar_x, _as_pos = _as_place[_as_row_id]
             _as_y = _as_top_y + _as_pos * (_as_row_h + _as_row_gap)
             _as_focused = _as_cur_row == _as_idx
             _as_bar_y = _as_y + (_as_row_h - btn_h) // 2
@@ -4561,7 +4616,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), SELECTION_BORDER_WIDTH, border_radius=6)
                 _as_disabled_row = _as_kiosk_grey or (_as_row_id == "server_option" and not (UPDATER_AND_SERVER_FEATURES_ENABLED and SERVER_TOGGLE_ENABLED))
                 _as_lbl_col = COLOR_MENU_TEXT_GREYED if _as_disabled_row else TEXT_WHITE
-                _as_draw_text(f_ch_label, _as_toggle_labels[_as_row_id], _as_lbl_col, _as_bar_y, _as_focused)
+                _as_draw_text(f_ch_label, _as_toggle_labels[_as_row_id], _as_lbl_col, _as_bar_y, _as_focused, _as_bar_x)
 
                 _as_pill_x = _as_bar_x + _as_bar_w + _as_side_gap
                 _as_on = _as_server_on if _as_row_id == "server_option" else _as_shell_on
@@ -4596,7 +4651,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 pygame.draw.rect(menu_canvas, _as_btn_color, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), border_radius=5)
                 if _as_focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), SELECTION_BORDER_WIDTH, border_radius=5)
-                _as_draw_text(f_ch_btn, _as_lbl_txt, _as_txt_col, _as_bar_y, _as_focused)
+                _as_draw_text(f_ch_btn, _as_lbl_txt, _as_txt_col, _as_bar_y, _as_focused, _as_bar_x)
 
         _as_close_focused = _as_cur_row == _as_close_idx
         _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _as_close_focused, f_ch_btn, NEON_GREEN)
@@ -4607,6 +4662,42 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _draw_shared_button(menu_canvas, _menu_send_logs_rect(cx, content_y, content_h, f_ch_btn), COLOR_MENU_BUTTON_BLUE, _sl_text,
                                 _as_cur_row == _as_rows.index("send_logs"), f_ch_btn, NEON_GREEN)
         _draw_menu_version(menu_canvas, cx, content_y, content_h, _installed_version_text(db), f_ch_btn, above_button="send_logs" in _as_rows)
+
+    # ========================================================================
+    # SECTION: System tab: background scans
+    # ========================================================================
+
+    elif active_tab == "System" and layer == "BACKGROUND_SCANS_SUB_MENU":
+        # WARNING: owner 2026-11-28: each switch shows whether its scan runs (the saved "background_scans" setting) but stays greyed and pressing one does nothing until the owner is ready for them to be used.
+        lbl_hdr = _menu_title_surface("Background Scans")
+        _bs_cur = app_state.get("menu_selection_index", 0)
+        _bs_columns = menu_nav.BACKGROUND_SCANS_COLUMNS
+        _bs_rows = menu_nav.background_scans_rows()
+        _bs_bar_w = max(f_ch_label.size(BACKGROUND_SCAN_LABELS[_r])[0] for _r in _bs_rows) + 36
+        _bs_block_w = _bs_bar_w + 20 + pill_w
+        _bs_col_gap = 90
+        _bs_tall = max(len(_c) for _c in _bs_columns)
+        _bs_title_y = content_y + MENU_TITLE_TOP_PX
+        _bs_area_top = _bs_title_y + lbl_hdr.get_height()
+        _bs_area_bottom = content_y + content_h - CHANNEL_SETTINGS_BOTTOM_RESERVED_PX
+        _bs_gap = max(CHANNEL_SETTINGS_HEADER_GAP_PX // 2, (_bs_area_bottom - _bs_area_top - _bs_tall * box_h_43) // (_bs_tall + 1))
+        _blit_menu_title(menu_canvas, lbl_hdr, cx + content_w // 2 - lbl_hdr.get_width() // 2, _bs_title_y)
+        _bs_x0 = cx + (content_w - _bs_block_w * len(_bs_columns) - _bs_col_gap * (len(_bs_columns) - 1)) // 2
+        for _ci, _column in enumerate(_bs_columns):
+            _bx = _bs_x0 + _ci * (_bs_block_w + _bs_col_gap)
+            for _pi, _rid in enumerate(_column):
+                _by = _bs_area_top + _bs_gap + _pi * (box_h_43 + _bs_gap)
+                pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED, (_bx, _by, _bs_bar_w, box_h_43), border_radius=6)
+                if _bs_cur == _bs_rows.index(_rid):
+                    _aa_rounded_rect(menu_canvas, NEON_GREEN, (_bx, _by, _bs_bar_w, box_h_43), SELECTION_BORDER_WIDTH, border_radius=6)
+                _bs_lbl = f_ch_label.render(BACKGROUND_SCAN_LABELS[_rid], True, COLOR_MENU_TEXT_GREYED)
+                menu_canvas.blit(_bs_lbl, (_bx + (_bs_bar_w - _bs_lbl.get_width()) // 2, _by + (box_h_43 - _bs_lbl.get_height()) // 2))
+                _px = _bx + _bs_bar_w + 20
+                _py = _by + (box_h_43 - pill_h) // 2
+                _bs_on = bool(((db.config.get("background_scans") or {}) if db is not None else {}).get(_rid, True))
+                pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED, (_px, _py, pill_w, pill_h), border_radius=12)
+                pygame.draw.circle(menu_canvas, COLOR_MENU_DISABLED_GREY, (_px + pill_w - 12 if _bs_on else _px + 12, _py + pill_h // 2), 9)
+        _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _bs_cur == len(_bs_rows), f_ch_btn, NEON_GREEN)
 
     # ========================================================================
     # SECTION: System tab: remote remap
@@ -6209,10 +6300,10 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
     elif active_tab == "Games" and layer in ("GAMES_LIST", "TAB_SELECTION"):
         import os
-        from game_deck import CONSOLE_ORDER, CONSOLE_LABELS
+        from game_deck import CONSOLE_LABELS, games_list_consoles
 
         cols = 4
-        console_list = list(CONSOLE_ORDER)
+        console_list = games_list_consoles()
         total = len(console_list)
         cur_sel_g  = app_state.get("menu_selection_index", 0)
 
@@ -6304,7 +6395,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         if is_arrow_focused:
             pygame.draw.rect(menu_canvas, NEON_GREEN,
                              (arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), SELECTION_BORDER_WIDTH, border_radius=6)
-        arrow_char = "\u25ba" if games_page == 0 else "\u25c4"
+        arrow_char = "\u25c4" if games_page == num_pages - 1 and num_pages > 1 else "\u25ba"
         arrow_lbl  = f_body.render(arrow_char, True, TEXT_WHITE)
         menu_canvas.blit(arrow_lbl, (arrow_btn_x + (arrow_btn_w - arrow_lbl.get_width())  // 2,
                                       arrow_btn_y + (arrow_btn_h - arrow_lbl.get_height()) // 2))
@@ -6619,7 +6710,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _cap_right_col_x = cx + content_w - _cap_right_col_w - _cap_right_margin
 
             _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_y,
-                                        cell_h, y_gap, dvd_full_rows, sub_row, f_ch_label, _get_font,
+                                        cell_h, y_gap, dvd_full_rows, sub_row, f_ch_label,
                                         NEON_GREEN, TEXT_WHITE, OFF_GREEN)
 
             _captions_row_y = top_y + (cell_h + y_gap) * 2
@@ -6663,8 +6754,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             grid_row_ids = [r for r in sub_rows if r in ("core_select", "controller_map", "stick_deadzone", "multitap_toggle",
                                                            "menu_bg_select_image", "scroll_style", "text_color",
-                                                           "scan_for_roms", "scan_for_cores", "clear_roms",
-                                                           "clear_cores", "clear_bios", "game_screen_mode")]
+                                                           "scans", "game_screen_mode")]
             has_disc = "disc" in sub_rows
 
             grid_y = top_y + cell_h + y_gap
@@ -6679,26 +6769,20 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _game_mode_labels = {"normal": "Normal Mode", "stretch": "Stretch Fit"}
 
             row_labels = {
-                "core_select":    "SELECT LIBRETRO CORE (.DLL)",
+                "core_select":    "CHANGE CORE",
                 "controller_map": "CONTROLLER MAPPING",
                 "stick_deadzone": "STICK DEADZONE",
                 "multitap_toggle": "MULTITAP (ALL CONSOLES)",
                 "menu_bg_select_image": "BACKGROUND IMAGE",
                 "scroll_style": f"SCROLL STYLE:  {CONSOLE_SCROLL_STYLE_LABELS.get(_cur_scroll_style, 'CAROUSEL')}",
                 "text_color":   f"TEXT COLOR:  {_cur_text_color.upper()}",
-                "scan_for_roms": "SCAN FOR ROMS",
-                "scan_for_cores": "SCAN FOR CORES",
-                "clear_roms":   "CLEAR ROMS",
-                "clear_cores":  "CLEAR CORES",
-                "clear_bios":   "CLEAR BIOS",
+                "scans":        "SCANS",
                 "game_screen_mode":  f"GAME SCREEN MODE:  {_game_mode_labels.get(_cur_game_mode, _cur_game_mode).upper()}",
             }
 
             if console_key == "MENU":
-                _menu_left_order  = ["controller_map", "menu_bg_select_image", "game_screen_mode",
-                                      "scan_for_cores", "clear_cores", "clear_bios"]
-                _menu_right_order = ["stick_deadzone", "multitap_toggle", "scroll_style",
-                                     "scan_for_roms", "clear_roms"]
+                _menu_left_order  = list(menu_nav.GAMES_SUB_MENU_LEFT)
+                _menu_right_order = list(menu_nav.GAMES_SUB_MENU_RIGHT)
                 _left_ids  = [r for r in _menu_left_order if r in grid_row_ids]
                 _right_ids = [r for r in _menu_right_order if r in grid_row_ids]
                 _menu_col_gap = 30
@@ -6706,13 +6790,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _left_col_x   = row_x
                 _right_col_x  = row_x + _menu_col_w + _menu_col_gap
 
+                # WARNING: owner 2026-11-28: the MENU page's buttons are spread evenly (the same space above, between and below them).
                 _menu_n_rows   = max(len(_left_ids), len(_right_ids))
-                _menu_row_gap  = y_gap if _menu_n_rows <= 5 else 10
-                _menu_block_h  = _menu_n_rows * cell_h + (_menu_n_rows - 1) * _menu_row_gap
                 _menu_top_bound    = header_box_y + header_box_h
                 _menu_bottom_bound = content_y + content_h - 52
-                _menu_even_gap = max(14, (_menu_bottom_bound - _menu_top_bound - _menu_block_h) // 2)
-                grid_y = _menu_top_bound + _menu_even_gap
+                _menu_row_gap  = max(10, (_menu_bottom_bound - _menu_top_bound - _menu_n_rows * cell_h) // (_menu_n_rows + 1))
+                grid_y = _menu_top_bound + _menu_row_gap
 
                 row_positions = {}
                 for i, rid in enumerate(_left_ids):
@@ -6722,17 +6805,6 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             else:
                 row_positions = {rid: (row_x, grid_y + i * (cell_h + y_gap), short_row_w)
                                   for i, rid in enumerate(grid_row_ids)}
-
-            import sys as _sys
-            _main = _sys.modules.get("__main__")
-            _any_manual_roms_fn = getattr(_main, "_any_manual_roms_exist", None) if _main else None
-            _any_cores_fn       = getattr(_main, "_any_cores_exist", None) if _main else None
-            _any_bios_fn        = getattr(_main, "_any_bios_exist", None) if _main else None
-            _menu_clear_has_content = {
-                "clear_roms":  bool(_any_manual_roms_fn()) if _any_manual_roms_fn else True,
-                "clear_cores": bool(_any_cores_fn()) if _any_cores_fn else True,
-                "clear_bios":  bool(_any_bios_fn()) if _any_bios_fn else True,
-            }
 
             for row_id in grid_row_ids:
                 if row_id not in row_positions:
@@ -6744,12 +6816,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     rw = rw - _ss_swatch_w - _ss_gap
                 row_idx = full_rows.index(row_id)
                 is_focused = (sub_row == row_idx)
-                if row_id in ("clear_roms", "clear_cores", "clear_bios"):
-                    _has_content = _menu_clear_has_content[row_id]
-                    _row_bg = COLOR_BUTTON_CLEAR if _has_content else COLOR_MENU_BUTTON_GREYED
-                    _row_txt_col = (NEON_GREEN if is_focused else TEXT_WHITE) if _has_content else COLOR_MENU_TEXT_GREYED
-                elif row_id in ("scan_for_roms", "scan_for_cores"):
-                    _row_bg = COLOR_BUTTON_ADD
+                if row_id == "scans":
+                    _row_bg = COLOR_MENU_BUTTON_BLUE
                     _row_txt_col = NEON_GREEN if is_focused else TEXT_WHITE
                 else:
                     _row_bg = COLOR_MENU_BUTTON
@@ -6880,7 +6948,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             if console_key != "MENU":
                 _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_y,
-                                            cell_h, y_gap, full_rows, sub_row, f_ch_label, _get_font,
+                                            cell_h, y_gap, full_rows, sub_row, f_ch_label,
                                             NEON_GREEN, TEXT_WHITE, OFF_GREEN)
 
             if console_key == "MENU":
@@ -6895,6 +6963,103 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             close_row = full_rows.index("close")
             is_close_focused = (sub_row == close_row)
             _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, is_close_focused, f_ch_btn, NEON_GREEN)
+
+    # ========================================================================
+    # SECTION: Games tab: scans
+    # ========================================================================
+
+    elif active_tab == "Games" and layer == "GAMES_SCANS_SUB_MENU":
+        # WARNING: owner 2026-11-28: each scan sits beside its clear button (menu_nav.GAMES_SCANS_LEFT / _RIGHT); a clear button with nothing to clear is greyed, and the cover art pair is greyed until game art (F1) is built.
+        lbl_hdr = _menu_title_surface("Scans")
+        _sc_title_y = content_y + MENU_TITLE_TOP_PX
+        _blit_menu_title(menu_canvas, lbl_hdr, cx + content_w // 2 - lbl_hdr.get_width() // 2, _sc_title_y)
+        _sc_sel = app_state.get("games_scans_row", 0)
+        _sc_rows = menu_nav.games_scans_rows()
+        _sc_live = games_scan_buttons_live()
+        _sc_cell_h = 48
+        _sc_col_gap = 30
+        _sc_col_w = (content_w - 70 - _sc_col_gap) // 2
+        _sc_n = len(menu_nav.GAMES_SCANS_LEFT)
+        _sc_area_top = _sc_title_y + lbl_hdr.get_height()
+        _sc_gap = max(10, (content_y + content_h - 52 - _sc_area_top - _sc_n * _sc_cell_h) // (_sc_n + 1))
+        for _ci, _column in enumerate((menu_nav.GAMES_SCANS_LEFT, menu_nav.GAMES_SCANS_RIGHT)):
+            _sx = cx + 35 + _ci * (_sc_col_w + _sc_col_gap)
+            for _pi, _rid in enumerate(_column):
+                _sy = _sc_area_top + _sc_gap + _pi * (_sc_cell_h + _sc_gap)
+                _focused = _sc_sel == _sc_rows.index(_rid)
+                _live = _sc_live.get(_rid, False)
+                _bg = (COLOR_BUTTON_ADD if _ci == 0 else COLOR_BUTTON_CLEAR) if _live else COLOR_MENU_BUTTON_GREYED
+                _txt = (NEON_GREEN if _focused else TEXT_WHITE) if _live else COLOR_MENU_TEXT_GREYED
+                pygame.draw.rect(menu_canvas, _bg, (_sx, _sy, _sc_col_w, _sc_cell_h), border_radius=6)
+                if _focused:
+                    _aa_rounded_rect(menu_canvas, NEON_GREEN, (_sx, _sy, _sc_col_w, _sc_cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
+                _lbl = f_ch_label.render(GAMES_SCAN_LABELS[_rid], True, _txt)
+                menu_canvas.blit(_lbl, (_sx + _sc_col_w // 2 - _lbl.get_width() // 2, _sy + _sc_cell_h // 2 - _lbl.get_height() // 2))
+        _flash_msg = app_state.get("_games_menu_flash_msg")
+        _flash_at = app_state.get("_games_menu_flash_at")
+        if _flash_msg and _flash_at is not None and (pygame.time.get_ticks() - _flash_at) < 2000:
+            lbl_flash = _get_font("Courier New", 15, bold=True).render(_flash_msg, True, COLOR_MENU_FLASH_TEXT)
+            menu_canvas.blit(lbl_flash, (cx + content_w // 2 - lbl_flash.get_width() // 2,
+                                          content_y + content_h - 52 - lbl_flash.get_height() - 10))
+        _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _sc_sel == len(_sc_rows), f_ch_btn, NEON_GREEN)
+
+    # ========================================================================
+    # SECTION: Games tab: save slots
+    # ========================================================================
+
+    elif active_tab == "Games" and layer == "GAMES_SAVE_SLOTS":
+        # WARNING: owner 2026-11-28: each game has GAME_SAVE_SLOTS saves in each profile; Save lists every slot with the empty or oldest one highlighted, Load lists the saved ones newest first; picking a slot that holds a save asks before writing over it.
+        _ss_mode = app_state.get("games_slots_mode", "save")
+        _ss_entries = list(app_state.get("games_slots_entries", []))
+        _ss_sel = app_state.get("games_slots_row", 0)
+        _ss_profile = app_state.get("games_profile_num", 1)
+        lbl_hdr = _menu_title_surface(("SAVE GAME" if _ss_mode == "save" else "LOAD GAME") + " \u2014 PROFILE %d" % _ss_profile)
+        _ss_title_y = content_y + MENU_TITLE_TOP_PX
+        _blit_menu_title(menu_canvas, lbl_hdr, cx + content_w // 2 - lbl_hdr.get_width() // 2, _ss_title_y)
+        _ss_game = str(app_state.get("games_slots_game", "") or "")
+        _ss_top = _ss_title_y + lbl_hdr.get_height() + 10
+        if _ss_game:
+            _lbl_game = f_body.render(_ss_game, True, COLOR_MENU_SECTION_LABEL)
+            if _lbl_game.get_width() > content_w - 40:
+                _lbl_game = f_body.render(_ss_game[:60] + "...", True, COLOR_MENU_SECTION_LABEL)
+            menu_canvas.blit(_lbl_game, (cx + content_w // 2 - _lbl_game.get_width() // 2, _ss_top))
+            _ss_top += _lbl_game.get_height() + 6
+        _ss_per_col = menu_nav.SAVE_SLOTS_PER_COLUMN
+        _ss_cols = max(1, (len(_ss_entries) + _ss_per_col - 1) // _ss_per_col)
+        _ss_cell_h = 44
+        _ss_col_gap = 30
+        _ss_col_w = (content_w - 70 - _ss_col_gap * (_ss_cols - 1)) // _ss_cols
+        _ss_bottom = content_y + content_h - 90
+        _ss_rows = min(_ss_per_col, len(_ss_entries))
+        _ss_gap = max(8, (_ss_bottom - _ss_top - _ss_rows * _ss_cell_h) // (_ss_rows + 1)) if _ss_rows else 0
+        for _i, (_slot, _when) in enumerate(_ss_entries):
+            _col, _pos = divmod(_i, _ss_per_col)
+            _rx = cx + 35 + _col * (_ss_col_w + _ss_col_gap)
+            _ry = _ss_top + _ss_gap + _pos * (_ss_cell_h + _ss_gap)
+            _focused = _ss_sel == _i
+            pygame.draw.rect(menu_canvas, COLOR_MENU_PLAYER_ROW, (_rx, _ry, _ss_col_w, _ss_cell_h), border_radius=5)
+            pygame.draw.rect(menu_canvas, NEON_GREEN if _focused else COLOR_MENU_DISC_EDGE, (_rx, _ry, _ss_col_w, _ss_cell_h), 2, border_radius=5)
+            _txt_col = NEON_GREEN if _focused else TEXT_WHITE
+            _lbl_slot = f_ch_label.render("SLOT %d" % _slot, True, _txt_col)
+            menu_canvas.blit(_lbl_slot, (_rx + 16, _ry + _ss_cell_h // 2 - _lbl_slot.get_height() // 2))
+            _when_txt = time.strftime("%b %d  %I:%M %p", time.localtime(_when)).upper() if _when else "EMPTY"
+            _lbl_when = f_ch_label.render(_when_txt, True, _txt_col if _when else COLOR_MENU_TEXT_GREYED)
+            menu_canvas.blit(_lbl_when, (_rx + _ss_col_w - 16 - _lbl_when.get_width(), _ry + _ss_cell_h // 2 - _lbl_when.get_height() // 2))
+        _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _ss_sel == len(_ss_entries), f_ch_btn, NEON_GREEN)
+        _ss_confirm = app_state.get("games_slots_confirm")
+        if _ss_confirm is not None:
+            _cw, _ch = 420, 150
+            _cxp, _cyp = cx + content_w // 2 - _cw // 2, content_y + content_h // 2 - _ch // 2
+            pygame.draw.rect(menu_canvas, MIDNIGHT_NAVY, (_cxp, _cyp, _cw, _ch), border_radius=6)
+            pygame.draw.rect(menu_canvas, NEON_GREEN, (_cxp, _cyp, _cw, _ch), 2, border_radius=6)
+            _lbl_q = f_ch_label.render("SAVE OVER SLOT %d?" % _ss_confirm, True, COLOR_ARCADE_GOLD)
+            menu_canvas.blit(_lbl_q, (_cxp + _cw // 2 - _lbl_q.get_width() // 2, _cyp + 24))
+            draw_popup_yes_no(menu_canvas, _cxp + _cw // 2, _cyp + 75, app_state.get("games_slots_confirm_sel", "No"), True, f_ch_btn, NEON_GREEN)
+            _ss_hint = [("a", "d"), "CHOOSE", ("enter",), "CONFIRM", ("esc",), "BACK"]
+        else:
+            _ss_hint = [("w", "a", "s", "d"), "NAVIGATE", ("enter",), "SAVE" if _ss_mode == "save" else "LOAD", ("esc",), "BACK"]
+        draw_key_hint_fitted(menu_canvas, _ss_hint, cx + content_w // 2, content_y + content_h - 72,
+                             "Courier New", 15, COLOR_MENU_POPUP_HINT, content_w - 260)
 
     # ========================================================================
     # SECTION: Games tab: save profile
@@ -7387,6 +7552,74 @@ def _render_kiosk_pin_popup(surface, theme, db, state):
                          "Courier New", 17, COLOR_MENU_POPUP_HINT, box_w - 20)
 
 
+# WARNING: owner 2026-11-28: the words are the owner's own; shown once a server profile is opened with Manage Server, until "Don't show this message again" is ticked.
+SERVER_EDIT_HELP_TEXT = ("To edit your new server profile, leave this menu and go to the Channels Tab to add channels. "
+                         "You can edit or watch as long as you want but when done, come back to this menu, and click on the User button. "
+                         "This will close out the edit. If you wanna keep watching your profile, pick a server profile in the User options. "
+                         "If you shut down the program while in editing mode, you will restart in your regular profile. "
+                         "Select a server profile in User options to restart using your created server profile.")
+
+
+def _wrap_words(font, text, max_w):
+    """The lines `text` breaks into so none is wider than max_w with `font`."""
+    lines, line = [], ""
+    for word in text.split():
+        trial = (line + " " + word).strip()
+        if line and font.size(trial)[0] > max_w:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    if line:
+        lines.append(line)
+    return lines
+
+
+def _draw_server_edit_help_popup(surface, state, ui_color, bg_color):
+    """The server profile help popup: the owner's words, one Close button, the Don't show this message again box and the control hints."""
+    real_w, real_h = surface.get_size()
+    box_w = min(640, real_w - 20)
+    f_title = _get_font("Courier New", 22, bold=True)
+    f_body = _get_font("Courier New", max(POPUP_BODY_FONT_MIN, 16), bold=False)
+    f_btn = _get_font("Courier New", 17, bold=True)
+    lines = _wrap_words(f_body, SERVER_EDIT_HELP_TEXT, box_w - 40)
+    line_h = f_body.get_height() + 3
+    btn_w, btn_h = 140, POPUP_YES_NO_SIZE[1]
+    box_h = 25 + f_title.get_height() + 16 + len(lines) * line_h + 18 + btn_h + 16 + 16 + 20 + 35
+    box_x, box_y = (real_w - box_w) // 2, (real_h - box_h) // 2
+    overlay = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+    overlay.fill((int(bg_color[0]), int(bg_color[1]), int(bg_color[2]), 255))
+    surface.blit(overlay, (box_x, box_y))
+    pygame.draw.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
+    title = f_title.render("YOUR SERVER PROFILE", True, COLOR_ARCADE_GOLD)
+    surface.blit(title, (real_w // 2 - title.get_width() // 2, box_y + 25))
+    y = box_y + 25 + title.get_height() + 16
+    for line in lines:
+        img = f_body.render(line, True, COLOR_TEXT_WHITE)
+        surface.blit(img, (real_w // 2 - img.get_width() // 2, y))
+        y += line_h
+    focus = state.get("clear_confirm_focus", "buttons")
+    btn = pygame.Rect(real_w // 2 - btn_w // 2, y + 18, btn_w, btn_h)
+    pygame.draw.rect(surface, COLOR_MENU_BUTTON_BLUE, btn, border_radius=5)
+    if focus == "buttons":
+        _aa_rounded_rect(surface, ui_color, btn, SELECTION_BORDER_WIDTH, border_radius=5)
+    lbl = f_btn.render("CLOSE", True, COLOR_TEXT_WHITE)
+    surface.blit(lbl, (btn.centerx - lbl.get_width() // 2, btn.centery - lbl.get_height() // 2))
+    cb_size = 16
+    cb_label = f_btn.render("DON'T SHOW THIS MESSAGE AGAIN", True, COLOR_MENU_CHECKBOX)
+    row_w = cb_size + 8 + cb_label.get_width()
+    cb_x, cb_y = real_w // 2 - row_w // 2, btn.bottom + 16
+    pygame.draw.rect(surface, COLOR_MENU_CHECKBOX, (cb_x, cb_y, cb_size, cb_size), 2, border_radius=2)
+    if state.get("clear_confirm_dont_show_again", False):
+        pygame.draw.rect(surface, ui_color, (cb_x + 3, cb_y + 3, cb_size - 6, cb_size - 6), border_radius=1)
+    if focus == "checkbox":
+        pygame.draw.rect(surface, ui_color, (cb_x - 6, cb_y - 5, row_w + 12, cb_size + 10), SELECTION_BORDER_WIDTH, border_radius=4)
+    surface.blit(cb_label, (cb_x + cb_size + 8, cb_y + cb_size // 2 - cb_label.get_height() // 2))
+    hint_font = _get_font("Courier New", 17, bold=True)
+    draw_key_hint_fitted(surface, [("w", "s"), "NAVIGATE", ("enter",), "SELECT", ("esc",), "CLOSE"], real_w // 2,
+                         box_y + box_h - 35 + hint_font.get_height() // 2, "Courier New", 17, COLOR_MENU_POPUP_HINT, box_w - 20)
+
+
 def render_clear_confirm_popup(surface, theme, db=None, app_state=None):
     import colorsys
     if (app_state or {}).get("clear_confirm_target") in KIOSK_PIN_TARGETS:
@@ -7480,6 +7713,10 @@ def render_clear_confirm_popup(surface, theme, db=None, app_state=None):
         except (AttributeError, TypeError, ValueError) as _swallowed_error:
             _log_swallowed("render_clear_confirm_popup: bg_hue = db.config.get('theme_bg_hue', 220) / 360.0", _swallowed_error)
             pass
+
+    if target == "server_edit_help":
+        _draw_server_edit_help_popup(surface, state, ui_color, bg_color)
+        return
 
     target_titles = {
         "channel_schedule": "CLEAR BROADCAST FILES?",

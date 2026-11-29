@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS library (
     picture_box         TEXT,       -- JSON {"rect": [...], ...}; filled by detect_picture_box()
     picture_box_detector_version INTEGER,
 
-    estimated_duration  REAL,       -- saved estimate while the real length is unscanned; kept after the real length arrives
+    estimated_duration  REAL,       -- saved estimate while the real length is unscanned; cleared when the real length arrives
     estimated_at        REAL,       -- when the estimate was saved
     estimate_basis      TEXT,       -- "series_average" | "movie_default"
 
@@ -146,6 +146,8 @@ CREATE TABLE IF NOT EXISTS library (
     no_audio_reason     TEXT,
     loudness_timeout_streak INTEGER,
     loudness_next_retry_ts  REAL,
+    share_index_kept    INTEGER,    -- 1 once the file's header and index are kept on this PC by the share relay (a file on a share)
+    share_index_at      REAL,       -- when that was last confirmed
 
     created_at          REAL,
     updated_at          REAL
@@ -298,6 +300,8 @@ _LIBRARY_ADDED_COLUMNS = (
     ("no_audio_reason", "TEXT"),
     ("loudness_timeout_streak", "INTEGER"),
     ("loudness_next_retry_ts", "REAL"),
+    ("share_index_kept", "INTEGER"),
+    ("share_index_at", "REAL"),
 )
 
 # WARNING: FileFactsHub reads and names these fields in this order; change the library schema, _LIBRARY_ADDED_COLUMNS and this tuple together.
@@ -330,6 +334,25 @@ class MediaLibrary:
         self._ensure_schedule_row_columns()
         self._conn.commit()
         self._clear_peak_held_content_gains()
+        self._clear_guesses_of_measured_files()
+
+    def _clear_guesses_of_measured_files(self):
+        """Once per library (owner 2026-11-27: "make sure those guessed lengths are going in that videos HUB info and then being replaced" and "is everything getting the right reset in order for an update"): a record that already holds its measured length loses the guess an older build kept beside it; from then on the measured length replaces the guess as it is saved (upsert_fields)."""
+        name = "guesses_of_measured_files_cleared"
+        try:
+            if self._conn.execute("SELECT 1 FROM library_once WHERE name=?", (name,)).fetchone():
+                return
+            cleared = self._conn.execute("UPDATE library SET estimated_duration=NULL, estimated_at=NULL, estimate_basis=NULL "
+                                         "WHERE duration > 0 AND estimated_duration IS NOT NULL").rowcount
+            self._conn.execute("INSERT INTO library_once(name, done_at) VALUES (?,?)", (name, time.time()))
+            self._conn.commit()
+            log.info("[DURATION HUB] %d record(s) that already had their measured length lost the guessed length kept beside it", cleared)
+        except Exception as _reset_error:
+            _log_swallowed("_clear_guesses_of_measured_files", _reset_error)
+            try:
+                self._conn.rollback()
+            except Exception as _rollback_error:
+                _log_swallowed("_clear_guesses_of_measured_files: rollback", _rollback_error)
 
     def _clear_peak_held_content_gains(self):
         """Once per library (owner 2026-11-24: "if the dialogue is the same volume as the tv series, the explosions will be as loud as they are meant to be"): shows and movies are no longer held under the true-peak ceiling, so every stored show or movie gain the ceiling held back more than 1 dB is cleared and measured again by the new rule; the file plays with its season's guess or unity until then. Gains it did not hold back, commercials, music and the owner's own gains are kept."""
@@ -606,6 +629,58 @@ class MediaLibrary:
     # SECTION: Library rows
     # ========================================================================
 
+    def records_by_path(self, norm_paths):
+        """{norm_path: file record} for many files in one read: each path's library row (the HUB's one record per file: length, picture size and box, scanned gain and manual dB, chosen audio track, caption source and saved-caption coverage, playability, index kept), through its saved path key; a path with no key or no row is left out. Never waits for a file's key to be worked out."""
+        keys = [str(p) for p in dict.fromkeys(norm_paths or []) if p]
+        out = {}
+        if not keys:
+            return out
+        for start in range(0, len(keys), 400):
+            chunk = keys[start:start + 400]
+            marks = ",".join("?" for _ in chunk)
+            sql = ("SELECT pk.norm_path, l.* FROM path_keys pk JOIN library l ON l.content_key = pk.content_key "
+                   "WHERE pk.norm_path IN (" + marks + ")")
+            with self._lock:
+                self._conn.row_factory = sqlite3.Row
+                try:
+                    found = self._conn.execute(sql, chunk).fetchall()
+                finally:
+                    self._conn.row_factory = None
+            for row in found:
+                d = dict(row)
+                norm = d.pop("norm_path")
+                for json_field in ("audio_streams", "subtitle_streams", "picture_box", "pan_scan_memory"):
+                    if d.get(json_field):
+                        try:
+                            d[json_field] = json.loads(d[json_field])
+                        except (TypeError, ValueError) as _swallowed_error:
+                            _log_swallowed("MediaLibrary.records_by_path: json field", _swallowed_error)
+                            d[json_field] = None
+                d.pop("captions_blob", None)
+                out[norm] = d
+        return out
+
+    def note_share_index(self, content_key, kept):
+        """Writes into the file's record whether its header and index are kept on this PC."""
+        if not content_key:
+            return
+        with self._lock:
+            with self._conn:
+                self._conn.execute("UPDATE library SET share_index_kept = ?, share_index_at = ? WHERE content_key = ?",
+                                   (1 if kept else 0, time.time(), content_key))
+
+    def paths_for_key(self, content_key):
+        """Every path this library knows for one video (its record key), newest first."""
+        with self._lock:
+            rows = self._conn.execute("SELECT norm_path FROM path_keys WHERE content_key = ? ORDER BY rowid DESC", (str(content_key),)).fetchall()
+        return [str(r[0]) for r in rows if r[0]]
+
+    def caption_srt_paths(self):
+        """Every .srt file a record reads its captions from, normalised for comparing."""
+        with self._lock:
+            rows = self._conn.execute("SELECT caption_srt_path FROM library WHERE caption_srt_path IS NOT NULL").fetchall()
+        return {os.path.normcase(os.path.normpath(str(r[0]))) for r in rows if r[0]}
+
     def get_entry(self, content_key: str) -> Optional[dict]:
         """The library row of one content key as a dictionary, or None; on the screen thread while the database is busy, the row last seen (None when none was)."""
         if not self._take_for_reading(("entry", content_key)):
@@ -641,6 +716,9 @@ class MediaLibrary:
         now = time.time()
         json_cols = {"audio_streams", "subtitle_streams", "picture_box", "pan_scan_memory"}
         cols = dict(fields)
+        if cols.get("duration") and "estimated_duration" not in cols:
+            # WARNING: owner 2026-11-27: "make sure those guessed lengths are going in that videos HUB info and then being replaced"; a measured length replaces the record's guess, so the record holds one length.
+            cols.update(estimated_duration=None, estimated_at=None, estimate_basis=None)
         for k in json_cols & cols.keys():
             if cols[k] is not None and not isinstance(cols[k], str):
                 cols[k] = json.dumps(cols[k])
@@ -669,6 +747,19 @@ class MediaLibrary:
                     tuple(cols.values()) + (content_key,),
                 )
             self._conn.commit()
+        _tell_record_listeners(content_key)
+
+
+# WARNING: listener(content key) is told after a file's record was written, on the thread that wrote it; it must return at once (the cache manager only queues an ask).
+RECORD_CHANGE_LISTENERS = []
+
+
+def _tell_record_listeners(content_key):
+    for listener in list(RECORD_CHANGE_LISTENERS):
+        try:
+            listener(content_key)
+        except Exception as listener_error:
+            log.warning("[LIBRARY] a record change listener failed: %s", listener_error)
 
 
 # ============================================================================
@@ -1979,6 +2070,7 @@ class ProbeLibrary:
         if content_key is None:
             return False
         held = self.library.get_entry(content_key)
+        # WARNING: owner 2026-11-28: "if a gain is adjusted for a currently scanning show. it finishes its scan, recognizes a gain was already selected manually and move on"; this is read when the scan's result is written, so a gain the owner set during the scan is never replaced (a manual dB is an offset on top of the scanned gain and stays its own field).
         if held and held.get("gain_scan_version") == _OWNER_GAIN_SCAN_VERSION:
             return True
         fields = {"gain": gain, "gain_target_lufs": target_lufs,
@@ -2316,6 +2408,13 @@ class _PathMemoHub:
                 self._generation += 1
             self._must_resolve.add(key)
 
+    def drop(self, path):
+        """Drops the remembered answer for a path because its record was just rewritten (a server's newer result); the next look-up reads the record again by its saved path row, without touching the file."""
+        key = _hub_key(path)
+        with self._lock:
+            if self._memo.pop(key, None) is not None:
+                self._generation += 1
+
     def run_queued_rechecks(self, limit=None):
         """Asks the library again for the answers the screen thread used while they were due (oldest first, at most `limit`); returns how many were asked. For a background thread only."""
         with self._lock:
@@ -2581,6 +2680,13 @@ class DurationHub(_PathMemoHub):
             return
         self.probe_library.library.upsert_fields(
             content_key, estimated_duration=saved, estimated_at=time.time(), estimate_basis=basis)
+
+
+def drop_remembered_results(path):
+    """After a file's record was rewritten from outside the hubs (a server's newer result on a User): every shared per-file hub that exists forgets its answer for the file, so the next tune, guide or schedule look reads the new one."""
+    for hub in (_shared_duration_hub, _shared_gain_hub, _shared_file_facts_hub):
+        if hub is not None:
+            hub.drop(path)
 
 
 _shared_duration_hub = None
@@ -3169,6 +3275,35 @@ def _forgets_show_facts(method):
     return wrapper
 
 
+def buffer_cut(rows, shows=4, breaks=2, songs=8):
+    """The rows a channel's buffer needs, from rows in start order (the first is the one on air): through the shows-th show after the one on air and the breaks-th whole commercial break after it; a channel that airs music counts songs songs instead. A schedule with no more commercials ahead needs no more breaks."""
+    out = []
+    seen_shows = seen_breaks = seen_songs = 0
+    in_break = False
+    music = any(r.get("kind") == "music" for r in rows[:3])
+    last_ad = max((i for i, r in enumerate(rows) if r.get("kind") == "commercial"), default=-1)
+    for i, row in enumerate(rows):
+        out.append(row)
+        kind = row.get("kind")
+        if kind == "commercial":
+            in_break = True
+        else:
+            if in_break and i > 0:
+                seen_breaks += 1
+            in_break = False
+            if i > 0:
+                if kind == "music":
+                    seen_songs += 1
+                else:
+                    seen_shows += 1
+        if music:
+            if seen_songs >= songs:
+                break
+        elif seen_shows >= shows and (seen_breaks >= breaks or i >= last_ad):
+            break
+    return out
+
+
 class ScheduleHub:
     """Keeps each channel's ordered rows in the library: what is meant to play, when, for how long, and what has played."""
     # WARNING: a row that is airing, aired or static is history; no call here may change or remove it except mark() moving it forward, or aired rows and pass records are lost (R26) and a past slot moves (R18).
@@ -3183,13 +3318,6 @@ class ScheduleHub:
         found = dict(zip(_SCHEDULE_ROW_FIELDS, row))
         found["channel"] = str(found["channel"]).rsplit(":", 1)[-1]
         return found
-
-    @_forgets_show_facts
-    def put_rows(self, channel, slot_key, rows):
-        """Replaces the slot's planned rows with the given ones; rows already airing, aired or static stay as they are and a new row for their position is skipped. A row without a pass number gets one more than the highest pass of that file already on air in this channel, and a continuation of a split show keeps its first part's pass. Returns (written, skipped)."""
-        with self.library._lock:
-            with self.library._conn as conn:
-                return self._put_rows_in(conn, channel, slot_key, rows)
 
     @staticmethod
     def _bundle_history(conn, channel, bundle):
@@ -3224,7 +3352,7 @@ class ScheduleHub:
         return state[0]
 
     def _put_rows_in(self, conn, channel, slot_key, rows):
-        """put_rows inside a transaction the caller already holds, so a set switch and its rows are saved together or not at all."""
+        """Replaces the slot's planned rows with the given ones inside a transaction the caller already holds, so a set switch and its rows are saved together or not at all; rows already airing, aired or static stay as they are and a new row for their position is skipped. A row without a pass number gets one more than the highest pass of that file already on air in this channel, and a continuation of a split show keeps its first part's pass. Returns (written, skipped)."""
         now = time.time()
         written = skipped = 0
         conn.execute("DELETE FROM hub_schedule_row WHERE channel = ? AND slot_key = ? AND state = 'planned'", (channel, slot_key))
@@ -3279,24 +3407,6 @@ class ScheduleHub:
                 found[int(slot[len(prefix):])] = slot
         return found
 
-
-    def set_info(self, channel, slot_key):
-        """The label of one set of rows (mode, active or set aside, and where it was put aside), or None when it has no label."""
-        with self.library._lock:
-            found = self.library._conn.execute(
-                "SELECT mode, state, stop_position, stop_epoch FROM hub_schedule_set WHERE channel = ? AND slot_key = ?", (channel, slot_key)).fetchone()
-        return dict(zip(("mode", "state", "stop_position", "stop_epoch"), found)) if found else None
-
-    def sets(self, channel, block_key):
-        """Every labelled set of one block, oldest first, each with its slot key, mode, state and stopping point."""
-        with self.library._lock:
-            conn = self.library._conn
-            found = self._generations(conn, channel, block_key)
-            result = []
-            for generation in sorted(found):
-                info = self.set_info(channel, found[generation]) or {"mode": None, "state": None, "stop_position": None, "stop_epoch": None}
-                result.append(dict(info, slot_key=found[generation], generation=generation))
-        return result
 
     @_forgets_show_facts
     def place_rows(self, channel, block_key, rows, airing_position=None, now_epoch=None, start_tolerance=None, mode=None):
@@ -3565,6 +3675,28 @@ class ScheduleHub:
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         [(channel, k[0], k[1], v[0], v[1], v[2], v[3], v[4], stamp) for k, v in part])
         return len(changed)
+
+    def buffer_rows(self, channel, now_epoch, shows=4, breaks=2, songs=8, max_rows=120):
+        """A channel's buffer from the HUB in one read: the row on air and the rows after it, in start order, until the buffer rule is met (shows shows after the one on air, and breaks whole commercial breaks; a music channel songs songs), the projected future rows carrying on where the planned ones end. Each row is {start, length, kind, path, path_key, slot_key, position, guide_entry}; the file record is read separately with MediaLibrary.records_by_path."""
+        # WARNING: owner 2026-11-27: "a 4 show buffer done with everything but captions at all times", "commercials and bumpers have their own stay ahead by 2 commercial breaks rule" and "music has its buffers 8 songs forward"; this is the one place the rule is counted.
+        sql = ("SELECT slot_key, position, path, path_key, kind, planned_start, used_length, guide_entry FROM hub_schedule_row "
+               "WHERE channel = ? AND planned_start IS NOT NULL AND planned_start + COALESCE(used_length, 0) > ? "
+               "AND state IN ('planned', 'airing') "
+               "AND NOT EXISTS (SELECT 1 FROM hub_schedule_set s WHERE s.channel = hub_schedule_row.channel "
+               "AND s.slot_key = hub_schedule_row.slot_key AND s.state = 'set_aside') "
+               "ORDER BY planned_start, slot_key, position LIMIT ?")
+        with self.library._lock:
+            found = self.library._conn.execute(sql, (channel, float(now_epoch), int(max_rows))).fetchall()
+            last = max((float(r[5]) + float(r[6] or 0) for r in found), default=float(now_epoch))
+            future = self.library._conn.execute(
+                "SELECT slot_key, position, path, kind, planned_start, used_length, guide_entry FROM hub_future_row "
+                "WHERE channel = ? AND planned_start >= ? ORDER BY planned_start, slot_key, position LIMIT ?",
+                (channel, last - 0.5, int(max_rows))).fetchall()
+        rows = [{"slot_key": r[0], "position": r[1], "path": r[2], "path_key": r[3], "kind": r[4], "start": float(r[5]),
+                 "length": float(r[6] or 0), "guide_entry": self._decode_guide_entry(r[7])} for r in found]
+        rows += [{"slot_key": r[0], "position": r[1], "path": r[2], "path_key": _hub_key(r[2]), "kind": r[3], "start": float(r[4]),
+                  "length": float(r[5] or 0), "guide_entry": self._decode_guide_entry(r[6])} for r in future]
+        return buffer_cut(rows, shows, breaks, songs)
 
     def future_rows_between(self, channel, start_epoch, end_epoch):
         """The channel's projected future rows that overlap a time span, in start order, each with the facts the guide draws its cell from (a dictionary, or None when unreadable); on the screen thread while the database is busy, the answer last seen for that span, or LIBRARY_BUSY when none was."""
@@ -3852,9 +3984,13 @@ _schedule_changes = {}
 _schedule_changes_lock = threading.Lock()
 schedule_changed = threading.Event()
 SCHEDULE_CHANGE_ALL = "*"
-_SCHEDULE_CHANGE_KINDS = {"put_rows": "plan", "place_rows": "plan", "set_aside_other_sets": "plan", "put_aired_rows": "history", "replace_future_rows": "future",
+_SCHEDULE_CHANGE_KINDS = {"place_rows": "plan", "set_aside_other_sets": "plan", "put_aired_rows": "history", "replace_future_rows": "future",
                           "mark": "progress", "mark_airing_static": "progress", "restore_static_to_airing": "progress",
                           "close_passed_rows": "progress", "clear_all_schedule_data": "all", "clear_channel": "history"}
+
+
+# WARNING: listener(channel, kind) is told of every change note on the thread that wrote the rows; it must return at once (the cache manager only queues an ask).
+SCHEDULE_CHANGE_LISTENERS = []
 
 
 def note_schedule_change(channel, kind):
@@ -3863,6 +3999,11 @@ def note_schedule_change(channel, kind):
     with _schedule_changes_lock:
         _schedule_changes.setdefault(key, set()).add(kind)
     schedule_changed.set()
+    for listener in list(SCHEDULE_CHANGE_LISTENERS):
+        try:
+            listener(key, kind)
+        except Exception as listener_error:
+            log.warning("[HUB SCHEDULE] a schedule change listener failed: %s", listener_error)
 
 
 def take_schedule_changes():
@@ -3891,7 +4032,7 @@ for _noted_name, _noted_kind in _SCHEDULE_CHANGE_KINDS.items():
     setattr(ScheduleHub, _noted_name, _notes_schedule_change(getattr(ScheduleHub, _noted_name), _noted_kind))
 
 
-for _scoped_name in ("put_rows", "set_info", "sets", "place_rows", "set_aside_other_sets", "put_aired_rows", "rows", "rows_between", "planned_rows_between", "replace_future_rows", "future_rows_between",
+for _scoped_name in ("buffer_rows", "place_rows", "set_aside_other_sets", "put_aired_rows", "rows", "rows_between", "planned_rows_between", "replace_future_rows", "future_rows_between",
                      "future_signature", "past_signature", "remember_show_facts", "forget_show_facts", "show_facts", "upcoming", "at", "mark",
                      "mark_airing_static", "restore_static_to_airing", "close_passed_rows", "counts", "clear_channel", "plan_state", "set_plan_state"):
     setattr(ScheduleHub, _scoped_name, _scoped_to_setup(getattr(ScheduleHub, _scoped_name)))
@@ -3920,6 +4061,6 @@ __all__ = [
     "probe_duration_with_fallback", "PICTURE_BOX_DETECTOR_VERSION", "detect_picture_box",
     "ProbeLibrary",
     "BURNED_IN_DETECTOR_VERSION", "detect_burned_in_captions", "shared_probe_library",
-    "GainHub", "shared_gain_hub", "FileFactsHub", "shared_file_facts_hub", "FILE_FACT_COLUMNS", "PlayOrderHub", "shared_play_order_hub", "ScheduleHub", "shared_schedule_hub", "note_schedule_change", "take_schedule_changes", "schedule_changed", "set_schedule_scope", "schedule_scope_for", "schedule_scope_of_slot", "SCHEDULE_ROW_STATES", "DurationHub", "shared_duration_hub", "DURATION_KIND_MEASURED", "DURATION_KIND_ESTIMATED",
+    "GainHub", "shared_gain_hub", "FileFactsHub", "shared_file_facts_hub", "FILE_FACT_COLUMNS", "PlayOrderHub", "shared_play_order_hub", "ScheduleHub", "shared_schedule_hub", "note_schedule_change", "take_schedule_changes", "schedule_changed", "SCHEDULE_CHANGE_LISTENERS", "RECORD_CHANGE_LISTENERS", "set_schedule_scope", "schedule_scope_for", "schedule_scope_of_slot", "SCHEDULE_ROW_STATES", "DurationHub", "shared_duration_hub", "DURATION_KIND_MEASURED", "DURATION_KIND_ESTIMATED",
     "ESTIMATE_BASIS_SERIES_AVERAGE", "ESTIMATE_BASIS_MOVIE_DEFAULT",
 ]

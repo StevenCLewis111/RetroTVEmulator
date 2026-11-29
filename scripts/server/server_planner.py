@@ -114,11 +114,70 @@ def _cycle_on_air_rows(ch_info, built, now, before_epoch):
                           max((float(e.get("start_time", 0) or 0) + float(e.get("duration", 0) or 0) for e in timeline if isinstance(e, dict)), default=0.0))
         if end <= now_abs:
             continue
-        rows = [r for r in media.schedule_rows_from_timeline(timeline, schedule_planner.broadcast_epoch_of(start))
+        rows = [r for r in _measured_lengths(media.schedule_rows_from_timeline(timeline, schedule_planner.broadcast_epoch_of(start)))
                 if before_epoch is None or float(r.get("planned_start") or 0) < before_epoch - 0.5]
+        if rows and before_epoch is not None:
+            last = rows[-1]
+            last["used_length"] = max(0.0, min(float(last["used_length"]), before_epoch - float(last["planned_start"])))
         if rows:
             out.append(("%s@%d" % (built, start), rows))
     return out
+
+
+def _measured_lengths(rows):
+    """The rows of a recorded cycle with every guessed show length replaced by the file's measured one and the rows after it moved by the difference, so the cycle ends where the plan, worked out with the measured lengths, begins."""
+    # WARNING: owner logs 2026-11-27 (send_logs75 to 78): the program recorded World Beyond S01E07 with a length that ended at 18:25:26; its real length ends at 18:37:13, where the plan began, so every computer had no row from 18:25 to 18:37 and the Users showed Static for 12 minutes while the episode played on the server.
+    import media
+    shift = 0.0
+    out = []
+    for row in rows:
+        row = dict(row)
+        row["planned_start"] = float(row["planned_start"]) + shift
+        entry = row.get("guide_entry") or {}
+        if row.get("length_source") == "estimate" and row.get("kind") != "commercial" and not entry.get("interior_cut"):
+            seconds, kind = media.read_track_duration(row.get("path") or "", 0)
+            if kind == media.DURATION_MEASURED and seconds and seconds > 0:
+                measured = max(0.0, float(seconds) - float(entry.get("seek_offset", 0) or 0))
+                shift += measured - float(row.get("used_length") or 0)
+                row["used_length"] = measured
+                row["length_source"] = "measured"
+        out.append(row)
+    return out
+
+
+def _held_rows_for_holes(hub, channel_key, written, now_epoch, until_epoch):
+    """[rows] of what the HUB already holds for every stretch between now and until_epoch that this pass left without a row, cut to that stretch: the show on air keeps airing as it was planned instead of the channel going to Static (owner 2026-11-27: "i cant have every update messing with scheduling")."""
+    spans = sorted((float(r["planned_start"]), float(r["planned_start"]) + float(r.get("used_length") or 0)) for r in written)
+    holes = []
+    at = float(now_epoch)
+    for start, end in spans:
+        if end <= at:
+            continue
+        if start > at + 1.0:
+            holes.append((at, min(start, until_epoch)))
+        at = max(at, end)
+        if at >= until_epoch:
+            break
+    if at < until_epoch - 1.0:
+        holes.append((at, until_epoch))
+    held = []
+    for hole_a, hole_b in holes:
+        if hole_b - hole_a <= 1.0:
+            continue
+        for row in hub.planned_rows_between(channel_key, hole_a, hole_b):
+            start = float(row["planned_start"])
+            # WARNING: a row is copied with its own start, so the place in its file stays right; one that began before the hole is taken only when the hole begins now (nothing new airs now).
+            if start < hole_a - 0.5 and hole_a > float(now_epoch) + 0.5:
+                continue
+            end = min(start + float(row.get("used_length") or 0), hole_b)
+            if end <= max(start, hole_a):
+                continue
+            entry = row.get("guide_entry") or {}
+            held.append({"position": len(held), "path": row.get("path") or "", "kind": row.get("kind") or "episode",
+                         "planned_start": start, "used_length": end - start, "length_source": row.get("length_source") or "measured",
+                         "continuation": bool(row.get("kind") != "commercial" and (entry.get("seek_offset", 0) or 0) > 0),
+                         "guide_entry": entry})
+    return held
 
 
 def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
@@ -144,6 +203,7 @@ def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
     written = 0
     kept = []
     first_start = None
+    placed = []
     for _name, key, abs_start, timeline, total in projected[0]:
         start = schedule_planner.broadcast_epoch_of(abs_start)
         if start + float(total or 0) <= now_epoch:
@@ -154,11 +214,21 @@ def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
             set_key = "%s@%d" % (key, int(abs_start))
             written += hub.place_rows(channel_key, set_key, rows, now_epoch=now_epoch)[1]
             kept.append(set_key)
+            placed.extend(rows)
     if built:
         # WARNING: owner logs 2026-11-25 (send_logs60, tray6): the plan starts where the cycle on air ends, so both computers found the server's rows starting 8 to 10 hours away and each worked the hours between out on its own; the cycle on air comes from the ledger the program keeps of it.
         for set_key, rows in _cycle_on_air_rows(ch_info, built, now, first_start):
             written += hub.place_rows(channel_key, set_key, rows, now_epoch=now_epoch)[1]
             kept.append(set_key)
+            placed.extend(rows)
+    if first_start is not None and first_start > now_epoch + 1.0:
+        held = _held_rows_for_holes(hub, channel_key, placed, now_epoch, first_start)
+        if held:
+            set_key = "held@%d" % int(now_epoch)
+            written += hub.place_rows(channel_key, set_key, held, now_epoch=now_epoch)[1]
+            kept.append(set_key)
+            log.info("[SERVER PLAN] ch%s: %d row(s) the HUB already held were kept for %.0f s this pass left without a row (the show on air goes on as planned)",
+                     channel_key, len(held), sum(float(r["used_length"]) for r in held))
     if kept:
         put_aside = hub.set_aside_other_sets(channel_key, kept, now_epoch)
         if put_aside:

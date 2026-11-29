@@ -77,6 +77,7 @@ def combine(layers, now_epoch=None):
     for name in LAYERS:
         for cell in sorted(layers.get(name) or [], key=lambda c: c[0]):
             to_come = now_epoch is not None and cell[0] >= now_epoch
+            moved = False
             while True:
                 i = bisect.bisect_right(starts, cell[0])
                 if i > 0 and kept[i - 1][1] > cell[0] + 0.5:
@@ -85,10 +86,12 @@ def combine(layers, now_epoch=None):
                     blocker = kept[i]
                 else:
                     break
-                if not to_come:
+                # WARNING: owner logs 2026-11-28 (send_logs84): a lower-ranked cell was moved past one higher-ranked cell after another until it found room, so a layer covering the same hours as a higher one was pushed whole past its end (twice the shows in the guide) and the guide's thread held the processor 61 s on a 4-core PC while the picture stuttered. A run-over moves a cell once, to the end of the cell it runs into; a cell that begins with a higher-ranked one, or is still blocked after its move, lies inside time a higher-ranked layer already holds and is left out.
+                if not to_come or moved or abs(blocker[0] - cell[0]) <= 0.5:
                     cell = None
                     break
                 cell = _moved_to(cell, blocker[1])
+                moved = True
             if cell is None:
                 continue
             kept.insert(i, cell)

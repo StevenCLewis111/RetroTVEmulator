@@ -37,13 +37,13 @@ def _log_swallowed(where, error):
     return None
 
 # WARNING: the library columns a User PC receives. The owner's own choices (audio track picked, loudness learning, captions text) are left out on purpose: they belong to the server's owner, not to the file.
+# WARNING: owner 2026-11-27: "for pictureboxing you just need the result, duration is just the decided number ... loudness is a number ... i dont want unnecessary transfer of information"; only results travel: never the loudness sample windows behind a gain, nor a guessed length (a User guesses one itself from its own files, with no transfer).
 FACT_COLUMNS = (
     "duration", "duration_source", "width", "height", "dar_num", "dar_den",
     "audio_streams", "subtitle_streams", "header_probed_at",
     "picture_box", "picture_box_detector_version",
-    "estimated_duration", "estimated_at", "estimate_basis",
     "gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db",
-    "manual_gain_db", "gain_checked", "gain_windows", "track_gains",
+    "manual_gain_db", "gain_checked", "track_gains",
     "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason",
     "captions_source", "captions_reason",
 )
@@ -149,11 +149,11 @@ def list_shares(base_dir=None):
     return shares
 
 
-WARM_EXTENSIONS = (".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".flv", ".mpg", ".mpeg", ".wmv", ".ts")
+SHARED_VIDEO_EXTENSIONS = (".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".flv", ".mpg", ".mpeg", ".wmv", ".ts")
 
 
-def make_warm_allowed(base_dir=None, shares_fn=None):
-    """Returns a function path -> True when a User's ask to read that file into this server's memory is allowed: a video file that exists inside a shared folder (the share list is looked at again each minute). Anything else is refused."""
+def make_shared_video_check(base_dir=None, shares_fn=None):
+    """Returns a function path -> True when the file is a video that exists inside one of this server's shared folders (the share list is looked at again each minute), the files a User may be sent a header and index copy of. Anything else is refused."""
     import time as _time
     state = {"at": -1e9, "shares": {}}
 
@@ -163,11 +163,11 @@ def make_warm_allowed(base_dir=None, shares_fn=None):
                 state["shares"] = shares_fn() if shares_fn else list_shares(base_dir)
                 state["at"] = _time.monotonic()
             clean = os.path.normpath(str(path))
-            if os.path.splitext(clean)[1].lower() not in WARM_EXTENSIONS:
+            if os.path.splitext(clean)[1].lower() not in SHARED_VIDEO_EXTENSIONS:
                 return False
             return share_location(clean, state["shares"])[0] is not None and os.path.isfile(clean)
         except Exception as exc:
-            log.warning("[SERVER FILES] could not tell whether %r may be warmed, so it is refused: %s", path, exc)
+            log.warning("[SERVER FILES] could not tell whether %r is a shared video, so it is refused: %s", path, exc)
             return False
     return allowed
 

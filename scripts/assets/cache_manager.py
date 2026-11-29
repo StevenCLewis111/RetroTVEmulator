@@ -53,10 +53,14 @@ SHOW_MEMO_MAX_AGE_SECONDS = _governor.CACHE_SHOW_MEMO_MAX_AGE_SECONDS if _govern
 TEMP_STRAY_MAX_AGE_SECONDS = _governor.CACHE_TEMP_STRAY_MAX_AGE_SECONDS if _governor is not None else 21600.0
 LOG_FILE_MAX_BYTES = _governor.CACHE_LOG_FILE_MAX_BYTES if _governor is not None else 20971520
 EXTRACTED_ROMS_MAX_BYTES = _governor.CACHE_EXTRACTED_ROMS_MAX_BYTES if _governor is not None else 4294967296
+COMPRESSOR_BAKES_MAX_BYTES = getattr(_governor, "CACHE_COMPRESSOR_BAKES_MAX_BYTES", 2147483648) if _governor is not None else 2147483648
 REPORT_SECONDS = _governor.CACHE_REPORT_SECONDS if _governor is not None else 3600.0
+# WARNING: the fallback numbers below must match DISK_LOW_FREE_BYTES and DISK_LOW_WARN_EVERY_SECONDS in performance_governor.py; they are used only when that module fails to import.
+DISK_LOW_FREE_BYTES = getattr(_governor, "DISK_LOW_FREE_BYTES", 5368709120) if _governor is not None else 5368709120
+DISK_LOW_WARN_EVERY_SECONDS = getattr(_governor, "DISK_LOW_WARN_EVERY_SECONDS", 3600.0) if _governor is not None else 3600.0
 
 # VALUES CHANGE HERE: the name starts of the temp files and folders the program makes in the system temp folder; one older than TEMP_STRAY_MAX_AGE_SECONDS was left by a job that ended badly (a crash, a power cut) and is removed.
-PROGRAM_TEMP_PREFIXES = ("asr_speed_", "asr_", "live_asr_", "caption_scan_", "retrotv_tray_logs_", "retrotv_logs_",
+PROGRAM_TEMP_PREFIXES = ("asr_speed_", "asr_", "live_asr_", "caption_scan_", "caption_improve_", "retrotv_tray_logs_", "retrotv_logs_",
                          "retro-tv-rollback-", "retro-tv-shortcuts-", "retro-tv-update-helper-", "retro_tv_tests_")
 
 
@@ -231,6 +235,7 @@ def memo_sizes():
 _folders = []
 _log_files = []
 _temp_rules = []
+_disks = []
 
 
 def manage_folder(name, path_fn, max_bytes=None, max_age_seconds=None, in_use_fn=None, depth=1):
@@ -244,6 +249,41 @@ def manage_log_file(name, path_fn, max_bytes=None):
     """Registers a log file the program appends to: past max_bytes (default LOG_FILE_MAX_BYTES) it is moved to '<name>_previous' (replacing the older one) and a new file starts, so one log never fills the drive."""
     with _registry_lock:
         _log_files.append({"name": name, "path_fn": path_fn, "max_bytes": max_bytes or LOG_FILE_MAX_BYTES})
+
+
+def watch_disk(name, path_fn, on_low=None):
+    """Registers a folder whose drive must keep DISK_LOW_FREE_BYTES free (owner 2026-11-27: "some saftey or warnings would be nice for that though so ppl know why or if they need to manage that"): each sweep looks at the drive's free space; while it is low a [DISK] WARNING is written every DISK_LOW_WARN_EVERY_SECONDS and on_low(text) gets the line to show (on_low(None) once the space is back)."""
+    with _registry_lock:
+        _disks.append({"name": name, "path_fn": path_fn, "on_low": on_low, "warned_at": -1e9, "low": False})
+
+
+def disk_low_text(path):
+    """'LOW DISK SPACE ...' when the drive holding path has less than DISK_LOW_FREE_BYTES free, else ''."""
+    usage = shutil.disk_usage(path)
+    if usage.free >= DISK_LOW_FREE_BYTES:
+        return ""
+    drive = os.path.splitdrive(os.path.abspath(path))[0] or os.path.abspath(path)
+    return "LOW DISK SPACE: %s HAS %.1f GB FREE - FREE SOME SPACE SO UPDATES AND SCANS CAN FINISH" % (drive, usage.free / 1073741824.0)
+
+
+def _check_disks(mono):
+    with _registry_lock:
+        disks = list(_disks)
+    for rule in disks:
+        try:
+            text = disk_low_text(rule["path_fn"]())
+        except Exception as disk_error:
+            _log_swallowed("cache manager: reading the free space for %s" % rule["name"], disk_error)
+            continue
+        if text and mono - rule["warned_at"] >= DISK_LOW_WARN_EVERY_SECONDS:
+            rule["warned_at"] = mono
+            log.warning("[DISK] %s (%s); an update needs several GB, and the scans and saved captions grow", text.lower(), rule["name"])
+        if text and rule["on_low"] is not None:
+            rule["on_low"](text)
+        elif rule["low"] and not text and rule["on_low"] is not None:
+            rule["on_low"](None)
+            log.info("[DISK] %s has enough free space again", rule["name"])
+        rule["low"] = bool(text)
 
 
 def manage_temp_files(name, dir_fn, prefixes, max_age_seconds=None):
@@ -427,6 +467,7 @@ def sweep(now=None):
     if freed["memo entries"] or freed["files"] or freed["logs moved"] or freed["temp"]:
         log.info("[CACHE] freed %d old memo entries, %d cache files, %d left-behind temp files and folders (%.1f MB), moved %d full log(s) aside",
                  freed["memo entries"], freed["files"], freed["temp"], freed["bytes"] / 1048576.0, freed["logs moved"])
+    _check_disks(mono)
     if mono - _last_report[0] >= REPORT_SECONDS:
         _last_report[0] = mono
         biggest = ", ".join("%s %d/%d" % (name, size, limit) for name, size, limit, _dropped in memo_sizes()[:8])

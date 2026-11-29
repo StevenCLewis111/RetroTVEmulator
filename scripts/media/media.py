@@ -1501,10 +1501,17 @@ def _drive_probe_worker(root):
     if ok and not _was_responsive:
         log.info("[DRIVE HEALTH] %s recovered", root)
         _purge_stale_negative_cache_for_root(root)
+        for _listener in list(DRIVE_RECOVERED_LISTENERS):
+            try:
+                _listener(root)
+            except Exception as _listener_error:
+                _log_swallowed("_drive_probe_worker: a drive-recovered listener", _listener_error)
 
 
 _drive_probers = {}
 _drive_probers_lock = threading.Lock()
+# WARNING: listener(drive root) is told when a drive that did not answer answers again, on that drive's checker thread; it must return at once.
+DRIVE_RECOVERED_LISTENERS = []
 
 
 def _wake_drive_prober(root):
@@ -4275,13 +4282,6 @@ def _movie_runtime_budget(movie_pool, block_duration_seconds,
     )
 
 
-def _fit_movies_to_runtime(candidates, target_seconds, max_movies):
-    """Play whatever the rotation drew -- don't drop candidates for a tighter runtime fit."""
-    if not candidates or max_movies <= 0:
-        return []
-    return list(candidates[:max_movies])
-
-
 # WARNING: the fallback number below must match RANDOM_REPEAT_HOLD_BACK in performance_governor.py; it is used only when that module fails to import.
 RANDOM_REPEAT_HOLD_BACK = _perf_governor.RANDOM_REPEAT_HOLD_BACK if _perf_governor is not None else 10
 
@@ -4947,12 +4947,7 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
                 show_pos, MOVIE_ROTATION_KEY, n_movie_pick, _ordered_pool, _movie_seed,
                 hold_new_pass=movie_pending, state_key=_movie_state_key,
             )
-        movie_budget = _movie_runtime_budget(
-            movie_pool, _bds, series_total, series_runtime
-        )
-        picked_movies = _fit_movies_to_runtime(
-            picked_movies, movie_budget, n_movie_pick
-        )
+        picked_movies = list(picked_movies[:max(0, n_movie_pick)])
         movie_heavy = (series_total == 0) or (len(movie_pool) > MOVIE_HEAVY_RATIO * series_total)
         video_tracks = _place_movies_in_block(video_tracks, picked_movies, day_seed, movie_heavy,
                                                scheduling_mode=scheduling_mode)
@@ -6840,9 +6835,8 @@ def resolve_main_dir():
 # ============================================================================
 # WARNING: owner 2026-11-26: "Move all folders that hold scans to a folder called data root/main/data/media_library and loudness and .json/server and user, have the next update clear the rest of the old folders and move that data to the new folder"; "all the moved files and folders going to data will move the already saved schedule/loudness/server .json/ etc with it so it dont get lost or deleted". Every folder of scan results, the server and user channel files, the saved station positions and the measured drive and scan-speed results live under main/data; the old places are moved in by the program itself, so nothing saved is lost, and the logs folder holds only logs.
 
-# VALUES CHANGE HERE: the data folder's name inside main, the scan-result folders that live in it, the channel-file folder, and the saved files that once lived in the logs folder.
+# VALUES CHANGE HERE: the data folder's name inside main, the channel-file folder, and the saved files that once lived in the logs folder (the scan-result folders moved into it are named in DATA_FOLDERS_FROM_MAIN in update_helper.py).
 SCAN_DATA_FOLDER_NAME = "data"
-SCAN_DATA_FOLDERS = ("media_library", "loudness", "captions", "visualizer_analysis", "saved captions")
 SERVER_DATA_FOLDER_NAME = ".json"
 DATA_FILES_FROM_LOGS = ("playback_runtime.json", "drive_profiles.json", "scan_capacity.json")
 
@@ -7190,21 +7184,9 @@ def _shared_header_probe(file_path, timeout):
     return result
 
 
-_subtitle_probe_import_warned = False
-
-
 def _probe_embedded_subtitle_streams(file_path):
     """List the subtitle streams in a video file's container (header read only)."""
     if not file_path or not _cached_path_exists(file_path):
-        return []
-    try:
-        import media_library as _ml
-    except Exception as e:
-        global _subtitle_probe_import_warned
-        if not _subtitle_probe_import_warned:
-            _subtitle_probe_import_warned = True
-            log.warning("_probe_embedded_subtitle_streams: media_library import failed (%s) -- "
-                        "embedded subtitle detection is unavailable (logged once)", e)
         return []
     result = _shared_header_probe(file_path, 15)
     if not result.ok:
@@ -7490,10 +7472,37 @@ def resolve_caption_source(file_path):
     return result
 
 
+def embedded_caption_srt_path(file_path):
+    """Where the subtitles extracted from a file's own text stream are kept: one name per file, the same in every run."""
+    # WARNING: owner 2026-11-27: "make sure that loudness, captions, etc is deleting its temp files"; the name was made with Python's hash(), which changes every run, so each run extracted the same file's subtitles again into a new copy and left the old one behind.
+    digest = hashlib.sha1(os.path.normcase(os.path.normpath(str(file_path))).encode("utf-8", "replace")).hexdigest()[:16]
+    return os.path.join(resolve_captions_dir(), "tv_%s.srt" % digest)
+
+
+def remove_unused_caption_files(in_use):
+    """Removes every extracted subtitle copy (tv_*.srt) in the captions folder that no record reads from (in_use: the normalised paths the records name); returns how many went."""
+    folder = resolve_captions_dir()
+    removed = 0
+    try:
+        names = os.listdir(folder)
+    except OSError as _swallowed_error:
+        _log_swallowed("remove_unused_caption_files: listing the captions folder", _swallowed_error)
+        return 0
+    for name in names:
+        full = os.path.join(folder, name)
+        if not (name.startswith("tv_") and name.endswith(".srt")) or os.path.normcase(os.path.normpath(full)) in in_use:
+            continue
+        try:
+            os.remove(full)
+            removed += 1
+        except OSError as _swallowed_error:
+            _log_swallowed("remove_unused_caption_files: removing a copy no record reads", _swallowed_error)
+    return removed
+
+
 def _convert_sidecar_to_srt(sidecar_path, timeout=30):
     """Convert an .ass/.ssa/.smi/.sub text sidecar to a cached .srt with ffmpeg, checked before it is used; None when it cannot be converted (for example a bitmap VobSub .sub)."""
     try:
-        import hashlib
         st = os.stat(long_form(sidecar_path))
         digest = hashlib.sha1(f"{os.path.normpath(sidecar_path).lower()}|{st.st_size}|{st.st_mtime}".encode("utf-8", "replace")).hexdigest()[:16]
         out_path = os.path.join(resolve_captions_dir(), f"sidecar_{digest}.srt")
@@ -9766,13 +9775,13 @@ _ASR_ACCURATE_SEEK_MARGIN_SEC = _perf_governor.ASR_ACCURATE_SEEK_MARGIN_SEC if _
 
 
 def _asr_extract_chunk(file_path, start_sec, length_sec, out_wav_path, timeout=120,
-                        accurate_seek_margin_sec=None, audio_filter=None):
-    """Extract mono 16 kHz PCM for just [start, start+length] of the file, through _asr_audio_filter (the centre channel and the voice band) unless audio_filter is given."""
+                        accurate_seek_margin_sec=None, audio_filter=None, live=False):
+    """Extract mono 16 kHz PCM for just [start, start+length] of the file, through _asr_audio_filter (the centre channel and the voice band) unless audio_filter is given; live is a window of the show on screen, which never waits behind the background disk work."""
     if audio_filter is None:
         audio_filter = _asr_audio_filter(file_path)
         if audio_filter.startswith(_ASR_CENTER_CHANNEL_FILTER):
             status = _asr_extract_chunk(file_path, start_sec, length_sec, out_wav_path, timeout=timeout,
-                                        accurate_seek_margin_sec=accurate_seek_margin_sec, audio_filter=audio_filter)
+                                        accurate_seek_margin_sec=accurate_seek_margin_sec, audio_filter=audio_filter, live=live)
             if status != "failed":
                 return status
             # WARNING: a track ffmpeg picks that has no centre channel after all (another audio track than the first) fails the centre filter; the whole mix is read instead and the file is not tried with the centre channel again.
@@ -9790,7 +9799,8 @@ def _asr_extract_chunk(file_path, start_sec, length_sec, out_wav_path, timeout=1
             popen_kwargs["creationflags"] = (
                 subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
             )
-        with _fast_disk_io_slot(f"asr_extract({os.path.basename(file_path)})"):
+        # WARNING: owner logs 2026-11-27 (send_logs83): the live window cut on its own took 20 s, waiting with the scans for one of the background disk places; the captions of the show on screen never wait for those.
+        with (contextlib.nullcontext() if live else _fast_disk_io_slot(f"asr_extract({os.path.basename(file_path)})")):
             result = subprocess.run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                  "-ss", f"{coarse_sec:.3f}", "-i", long_form(file_path),
@@ -9822,6 +9832,7 @@ def _asr_extract_chunk(file_path, start_sec, length_sec, out_wav_path, timeout=1
 _LIVE_CAPTION_STREAM_RATE = _perf_governor.LIVE_CAPTION_STREAM_RATE if _perf_governor is not None else 16000
 # WARNING: the fallback number below must match LIVE_CAPTION_STREAM_SLACK_AHEAD_SEC in performance_governor.py; it is used only when that module fails to import.
 _LIVE_CAPTION_STREAM_SLACK_AHEAD_SEC = _perf_governor.LIVE_CAPTION_STREAM_SLACK_AHEAD_SEC if _perf_governor is not None else 10.0
+_LIVE_CAPTION_STREAM_WAIT_SEC = _perf_governor.LIVE_CAPTION_STREAM_WAIT_SEC if _perf_governor is not None else 15.0
 
 
 class _LiveAudioStream:
@@ -9857,7 +9868,9 @@ class _LiveAudioStream:
                  "-vn", "-ac", "1", "-ar", str(self._RATE),
                  *(["-af", self._filter] if self._filter else []),
                  "-f", "s16le", "-"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **popen_kwargs)
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **popen_kwargs)
+            # WARNING: owner logs 2026-11-27 (send_logs83): the stream gave no audio for 120 s and nothing said why; ffmpeg's errors (error level only, a few lines) are kept so a stream that fails can name its cause.
+            threading.Thread(target=self._keep_errors, daemon=True, name="LiveCaptionAudioErrors").start()
         except Exception as e:
             log.warning("[ASR] the audio stream for %s could not start: %s", os.path.basename(self.file_path), e)
             self._failed = True
@@ -9868,6 +9881,25 @@ class _LiveAudioStream:
 
     def _end_locked(self):
         return self.t0 + (self._dropped + len(self._buf)) / 2.0 / self._RATE
+
+    def _keep_errors(self):
+        """Keeps the last lines ffmpeg wrote to its error output (it writes only errors)."""
+        self.errors = []
+        try:
+            for raw in self._proc.stderr:
+                self.errors = (self.errors + [raw.decode("utf-8", "replace").strip()])[-5:]
+        except (OSError, ValueError) as caught_error:
+            # WARNING: the normal end of a stream that was closed: its error pipe is gone.
+            if not self._closed:
+                _log_swallowed("_LiveAudioStream: reading ffmpeg's errors", caught_error)
+
+    def why_no_audio(self):
+        """In words: whether ffmpeg still runs, how far it got and the last errors it wrote."""
+        proc = self._proc
+        state = "never started" if proc is None else ("still running" if proc.poll() is None else "ended with code %s" % proc.returncode)
+        with self._cond:
+            got = self._end_locked() - self.t0
+        return "ffmpeg %s, %.1f s of audio decoded from %.1f s, errors: %s" % (state, got, self.t0, " | ".join(getattr(self, "errors", None) or []) or "none")
 
     def _read_loop(self):
         try:
@@ -10158,46 +10190,12 @@ LIVE_CAPTION_MAX_LEAD_SEC = _perf_governor.LIVE_CAPTION_MAX_LEAD_SEC if _perf_go
 _LIVE_CAPTION_JUMP_BACK_LEAD_SEC = _perf_governor.LIVE_CAPTION_JUMP_BACK_LEAD_SEC if _perf_governor is not None else 240.0
 # WARNING: the fallback number below must match LIVE_CAPTION_FAST_START_CHUNKS in performance_governor.py; it is used only when that module fails to import.
 LIVE_CAPTION_FAST_START_CHUNKS = _perf_governor.LIVE_CAPTION_FAST_START_CHUNKS if _perf_governor is not None else 3
-# WARNING: the fallback numbers below must match LIVE_CAPTION_SALVAGE_MAX_AGE_SEC, LIVE_CAPTION_SALVAGE_MIN_AHEAD_SEC and LIVE_CAPTION_SALVAGE_MAX_FILES in performance_governor.py; they are used only when that module fails to import.
-_LIVE_CAPTION_SALVAGE_MAX_AGE_SEC = _perf_governor.LIVE_CAPTION_SALVAGE_MAX_AGE_SEC if _perf_governor is not None else 600.0
-_LIVE_CAPTION_SALVAGE_MIN_AHEAD_SEC = _perf_governor.LIVE_CAPTION_SALVAGE_MIN_AHEAD_SEC if _perf_governor is not None else 10.0
-_LIVE_CAPTION_SALVAGE_MAX_FILES = _perf_governor.LIVE_CAPTION_SALVAGE_MAX_FILES if _perf_governor is not None else 8
-
-_caption_salvage = {}
-_caption_salvage_lock = threading.Lock()
-# WARNING: the fallback number below must match LIVE_CAPTION_SAVE_EVERY_SEC in performance_governor.py; it is used only when that module fails to import.
-_LIVE_CAPTION_SAVE_EVERY_SEC = _perf_governor.LIVE_CAPTION_SAVE_EVERY_SEC if _perf_governor is not None else 300.0
-_live_captions_made_handler = [None]
+_live_captions_saved_handler = [None]
 
 
-def set_live_captions_made_handler(handler):
-    """handler(file path, cues [[start s, end s, text]], covered stretches [[start s, end s]], file length) takes what a live session made; it must only queue the work. None keeps nothing."""
-    _live_captions_made_handler[0] = handler
-
-
-def _caption_salvage_put(file_path, cues, covered_from, covered_to):
-    """Keeps the text a live session had made when its channel was left, with the stretch of the file it covers (owner 2026-11-14: the text still ahead of the picture is not thrown away); old entries and all but the newest few files are dropped."""
-    key = os.path.normcase(os.path.normpath(str(file_path)))
-    now = time.monotonic()
-    entry = {"cues": [list(c) for c in cues if c[0] < covered_to], "from": float(covered_from), "to": float(covered_to), "saved": now}
-    with _caption_salvage_lock:
-        _caption_salvage[key] = entry
-        for stale in [k for k, v in _caption_salvage.items() if now - v["saved"] > _LIVE_CAPTION_SALVAGE_MAX_AGE_SEC]:
-            del _caption_salvage[stale]
-        while len(_caption_salvage) > _LIVE_CAPTION_SALVAGE_MAX_FILES:
-            del _caption_salvage[min(_caption_salvage, key=lambda k: _caption_salvage[k]["saved"])]
-
-
-def _caption_salvage_take(file_path, playback_sec):
-    """(cues, covered_from, covered_to) kept for this file when at least _LIVE_CAPTION_SALVAGE_MIN_AHEAD_SEC of it is still ahead of the picture and the picture is not before the stretch it covers; None otherwise. The entry is used up either way."""
-    key = os.path.normcase(os.path.normpath(str(file_path)))
-    with _caption_salvage_lock:
-        entry = _caption_salvage.pop(key, None)
-    if entry is None or time.monotonic() - entry["saved"] > _LIVE_CAPTION_SALVAGE_MAX_AGE_SEC:
-        return None
-    if entry["to"] - playback_sec < _LIVE_CAPTION_SALVAGE_MIN_AHEAD_SEC or playback_sec < entry["from"] - 1.0:
-        return None
-    return [list(c) for c in entry["cues"] if c[1] >= playback_sec - _LIVE_CAPTION_KEEP_PAST_SEC], entry["from"], entry["to"]
+def set_live_captions_saved_handler(handler):
+    """handler(file path, content key, seconds saved) is told when a live session saved its typed pieces (saved_captions.save_typed); it must only queue the work. None tells nobody."""
+    _live_captions_saved_handler[0] = handler
 
 
 def _live_caption_start_plan(file_path, standard_ahead, standard_first_len):
@@ -10311,9 +10309,10 @@ def _caption_catchup_note_due(now):
 class LiveCaptionSession:
     """Transcribes `file_path` forward from `start_sec` on a background thread."""
 
-    def __init__(self, file_path, start_sec=0.0, language=None, position_fn=None):
+    def __init__(self, file_path, start_sec=0.0, language=None, position_fn=None, saved_key=None):
         self.file_path = file_path
         self.start_sec = max(0.0, float(start_sec or 0.0))
+        self.saved_key = saved_key
         self.language = language if language is not None else _ASR_LANGUAGE
         self.position_fn = position_fn
         self.cues = []
@@ -10343,21 +10342,16 @@ class LiveCaptionSession:
         self._quick_next = False
         self._covered_from = None
         self._covered_to = None
-        self._salvage_tried = False
-        self._salvaged = False
         self._max_lead, self._jump_back_lead = _live_caption_lead_limits(file_path)
         self._audio = None
-        # WARNING: owner 2026-11-24: what a live session makes is kept and saved (saved_captions.py) so the file is never captioned live again; every finished cue and every stretch a finished window covered is kept here, untrimmed, apart from the trimmed list the screen reads.
-        self._made = []
-        self._made_spans = []
+        # WARNING: owner 2026-11-27: "type to the file, read from the file, and then save the file when caption reaches the buffer point"; every piece is typed into the file's typing file as it is made (saved_captions.type_piece) and saved when the captions rest at their lead (_save_typed); _typed_unsaved says a finished piece waits for that save.
+        self._typed_unsaved = False
+        self._file_length = None
         # WARNING: owner 2026-11-24: after a catch-up the rest of the show is captioned the light way (no language check, no sound tags, the quick beam), so it does not fall behind again; each catch-up in the same show leaves a bigger cushion.
         self._catchups = 0
         self._light = False
         # WARNING: owner 2026-11-24: each kept stretch is marked with the language check its window really had (Lite, Standard, Performance; "off" when the language model was not ready), so the server scans again what it can make better.
         self._window_check = "off"
-        self._made_duration = None
-        self._made_handed_at = 0.0
-        self._made_lock = threading.Lock()
 
     def _extract_window(self, pos, length, wav_path):
         """Cuts [pos, pos+length] from the session's one audio stream (started on the first window, started again after a jump), falling back to the old per-window extract for this window when the stream cannot serve it."""
@@ -10367,13 +10361,15 @@ class LiveCaptionSession:
                 stream.close()
             stream = self._audio = _LiveAudioStream(
                 self.file_path, pos, _asr_audio_filter(self.file_path, _ASR_LIVE_AUDIO_FILTER), _ASR_LIVE_ACCURATE_SEEK_MARGIN_SEC).start()
-        status = stream.window(pos, length, wav_path)
+        status = stream.window(pos, length, wav_path, timeout=_LIVE_CAPTION_STREAM_WAIT_SEC)
         if status == "failed":
+            log.warning("[ASR] %s: the audio stream gave the window at %.1fs nothing in %.0f s (%s); the window is cut from the file on its own",
+                        os.path.basename(str(self.file_path)), pos, _LIVE_CAPTION_STREAM_WAIT_SEC, stream.why_no_audio())
             stream.close()
             self._audio = None
             return _asr_extract_chunk(self.file_path, pos, length, wav_path,
                                       accurate_seek_margin_sec=_ASR_LIVE_ACCURATE_SEEK_MARGIN_SEC,
-                                      audio_filter=_ASR_LIVE_AUDIO_FILTER)
+                                      audio_filter=_ASR_LIVE_AUDIO_FILTER, live=True)
         return status
 
     def start(self):
@@ -10385,39 +10381,37 @@ class LiveCaptionSession:
         return self
 
     def stop(self):
+        """Ends the session; its own thread saves what it typed (_run), so a stop from the screen thread never waits on the disk."""
         self._stop.set()
         if self._audio is not None:
             self._audio.close()
         with self.lock:
-            if self._attached and self._covered_from is not None and self._covered_to is not None and self.cues:
-                _caption_salvage_put(self.file_path, self.cues, self._covered_from, self._covered_to)
             self.cues = []
-        self._hand_over_made()
 
-    def _hand_over_made(self):
-        """Gives every cue and covered stretch this session has made so far to the handler set by set_live_captions_made_handler; the handler only queues them, so this never waits on a disk or the network and is safe on any thread."""
-        handler = _live_captions_made_handler[0]
-        with self._made_lock:
-            if handler is None or not self._made_spans or self._made_duration is None:
-                return
-            cues, spans = [list(c) for c in self._made], [list(sp) for sp in self._made_spans]
-            self._made_handed_at = sum(sp[1] - sp[0] for sp in spans)
-        try:
-            handler(self.file_path, cues, spans, self._made_duration)
-        except Exception as _swallowed_error:
-            _log_swallowed("LiveCaptionSession._hand_over_made: handler", _swallowed_error)
-
-    def _keep_made(self, cues=None, span=None, check="off"):
-        """Keeps finished cues and the stretch a finished window covered, with the grade of the language check that window really had (check); hands them over every LIVE_CAPTION_SAVE_EVERY_SEC of newly covered audio, so a long show's captions are saved as it goes."""
+    def _type_piece(self, chunk_from, chunk_to, cues, done):
+        """Types one piece of this session's captions into the file's typing file: the cues heard so far of a chunk still being made, or all of a finished one."""
+        if not self.saved_key:
+            return
         import saved_captions
-        with self._made_lock:
-            if cues:
-                self._made.extend([float(c[0]), float(c[1]), str(c[2])] for c in cues)
-            if span is not None and span[1] > span[0]:
-                self._made_spans.append([float(span[0]), float(span[1]), saved_captions.grade_for(check)])
-            due = sum(sp[1] - sp[0] for sp in self._made_spans) - self._made_handed_at >= _LIVE_CAPTION_SAVE_EVERY_SEC
-        if due:
-            self._hand_over_made()
+        if saved_captions.type_piece(self.saved_key, chunk_from, chunk_to, cues, done,
+                                     grade=saved_captions.grade_for(self._window_check) if done else None, length=self._file_length if done else None) and done:
+            self._typed_unsaved = True
+
+    def _save_typed(self, why):
+        """The save at the buffer point (or at the session's end): the finished pieces typed so far go into the file's saved captions, on this session's own thread."""
+        if not (self.saved_key and self._typed_unsaved):
+            return
+        import saved_captions
+        self._typed_unsaved = False
+        seconds = saved_captions.save_typed(self.saved_key, "live")
+        if seconds:
+            log.info("[SAVED CAPTIONS] %s: kept %.0fs of live captions (%s)", os.path.basename(self.file_path), seconds, why)
+            handler = _live_captions_saved_handler[0]
+            if handler is not None:
+                try:
+                    handler(self.file_path, self.saved_key, seconds)
+                except Exception as _swallowed_error:
+                    _log_swallowed("LiveCaptionSession._save_typed: handler", _swallowed_error)
 
     def _stamp_new_cues(self):
         """Notes the playback position at which each cue first reached the store, so the [CAPTION LATE] line can say whether a cue was already waiting before its start or came in after it. Call with self.lock held."""
@@ -10510,7 +10504,7 @@ class LiveCaptionSession:
                 self._audio.close()
             _LIVE_ATTACHED_SESSIONS.discard(self)
             _LIVE_RUNNING_SESSIONS.discard(self)
-            self._hand_over_made()
+            self._save_typed("the session ended")
             log.info("[LIVE ASR] %s session ended: status=%s chunks=%d late_cues=%d partial_late_cues=%d",
                      os.path.basename(self.file_path), self.status, self._chunks_done, self._late_cues,
                      self._partial_late)
@@ -10572,7 +10566,7 @@ class LiveCaptionSession:
             self.status = ASR_REASON_NO_AUDIO
             return
         duration = probe["duration"]
-        self._made_duration = duration
+        self._file_length = duration
         base_name = os.path.basename(self.file_path)
         base_prompt = _asr_prompt_for(self.file_path)
         prompt = base_prompt
@@ -10628,19 +10622,7 @@ class LiveCaptionSession:
                     pos, lead = now, 0.0
                     self._covered_from = pos
 
-            if chunks_done == 0 and self._attached and now is not None and not self._salvage_tried:
-                self._salvage_tried = True
-                _salv = _caption_salvage_take(self.file_path, now)
-                if _salv is not None:
-                    _salv_cues, self._covered_from, self._covered_to = _salv
-                    with self.lock:
-                        self.cues[:] = sorted(self.cues + _salv_cues, key=lambda _c: _c[0])
-                    self._salvaged = True
-                    pos = min(duration, self._covered_to)
-                    lead = pos - now
-                    log.info("[LIVE ASR] %s kept the text made before the channel was left: %d cue(s), %.1fs of it still ahead of the picture; transcribing on from %.1fs",
-                             base_name, len(_salv_cues), lead, pos)
-            if chunks_done == 0 and self._attached and now is not None and not self._salvaged:
+            if chunks_done == 0 and self._attached and now is not None:
                 _plan_ahead, _plan_first_len, _plan_fast = _live_caption_start_plan(self.file_path, _LIVE_CAPTION_FIRST_CHUNK_AHEAD_SEC, None)
                 _first_pos = min(duration, now + _plan_ahead)
                 if pos < _first_pos:
@@ -10672,11 +10654,13 @@ class LiveCaptionSession:
             if self.ready and self._attached:
                 # WARNING: owner 2026-11-25: the picture's buffer goes first; while the streamed show is short of it the next chunk waits, unless the captions are about to run out (performance_governor.juggle_turn).
                 while not self._stopped() and _perf_governor is not None and not _perf_governor.juggle_turn("captions"):
+                    self._save_typed("the turn went to the picture's buffer")
                     self._stop.wait(_LIVE_CAPTION_PACE_POLL_SEC)
                     lead = pos - self._playback_sec()
                     _perf_governor.note_caption_lead(lead)
                 # WARNING: owner logs 2026-11-25 (send_logs62): on a 4-core PC the caption model decoded at real time beside a 1080p film and the picture lost frames whenever the PC was full; while the governor is tight and the captions are well ahead, the next chunk waits.
                 while not self._stopped() and (lead > self._max_lead or _live_caption_yields_to_picture(lead)):
+                    self._save_typed("the captions reached their lead")
                     self._stop.wait(_LIVE_CAPTION_PACE_POLL_SEC)
                     lead = pos - self._playback_sec()
                 if self._stopped():
@@ -10736,6 +10720,7 @@ class LiveCaptionSession:
             t0 = time.monotonic()
             _slot_t0 = t0
             took = None
+            _piece_cues = []
             _extract_sec = 0.0
             wav_fd, wav_path = tempfile.mkstemp(prefix="live_asr_", suffix=".wav")
             os.close(wav_fd)
@@ -10787,6 +10772,7 @@ class LiveCaptionSession:
                                     self.cues.append(_cue)
                                     _shown.append(_cue)
                                 self.cues.sort(key=lambda _c: _c[0])
+                            self._type_piece(_chunk_pos, _chunk_end, _early, done=False)
 
                         # WARNING: owner logs 2026-11-24: the chunk line printed the usual beam after a catch-up while the light one was used; both now use this one number.
                         _chunk_beam = _ASR_LIVE_BEAM_SIZE_BEHIND if self._light else _live_caption_beam(_beam_lead)
@@ -10851,14 +10837,14 @@ class LiveCaptionSession:
                             if new_cues:
                                 _asr_merge_cues(self.cues, new_cues)
                             self._stamp_new_cues()
-                        self._keep_made(cues=new_cues)
+                        _piece_cues = list(new_cues)
                         _music_flags = getattr(segments, "music_secs", None)
                         if _music_flags:
                             with self.lock:
                                 _music_new = _asr_music_cues(_music_flags, pos, length, self.cues)
                                 if _music_new:
                                     _asr_merge_cues(self.cues, _music_new)
-                            self._keep_made(cues=_music_new)
+                            _piece_cues.extend(_music_new or [])
                             if _music_new:
                                 log.info("[LIVE ASR] %s music sign added for %.1fs of music-like audio with no speech "
                                          "(%d cue(s)) at %.1f-%.1fs", base_name,
@@ -10916,7 +10902,8 @@ class LiveCaptionSession:
             chunks_done += 1
             self._chunks_done = chunks_done
             self._quick_next = False
-            self._keep_made(span=(pos, pos + length), check=self._window_check)
+            self._type_piece(pos, pos + length, _piece_cues, done=True)
+            _piece_cues = []
             self._window_check = "off"
             pos += length
             self._covered_to = pos
@@ -10928,6 +10915,8 @@ class LiveCaptionSession:
                     _remaining = _live_caption_pace_wait(_lead_now, length, took + (time.monotonic() - _pace_started))
                     if _remaining <= 0.0:
                         break
+                    # WARNING: owner 2026-11-27: "save the file when caption reaches the buffer point"; the save is the only work done while the captions rest ahead of the picture.
+                    self._save_typed("the captions reached their lead")
                     self._last_lead = _lead_now
                     self._stop.wait(min(_remaining, _LIVE_CAPTION_PACE_POLL_SEC))
 
@@ -10941,7 +10930,7 @@ class LiveCaptionSession:
 # ============================================================================
 
 # WARNING: the fallback numbers below must match CAPTION_FEED_CHECK_SEC, CAPTION_FEED_LIVE_BEFORE_END_SEC and CAPTION_FEED_WINDOW_SEC in performance_governor.py; they are used only when that module fails to import.
-_CAPTION_FEED_CHECK_SEC = _perf_governor.CAPTION_FEED_CHECK_SEC if _perf_governor is not None else 1.0
+_CAPTION_FEED_CHECK_SEC = _perf_governor.CAPTION_FEED_CHECK_SEC if _perf_governor is not None else 0.25
 _CAPTION_FEED_LIVE_BEFORE_END_SEC = _perf_governor.CAPTION_FEED_LIVE_BEFORE_END_SEC if _perf_governor is not None else 30.0
 _CAPTION_FEED_WINDOW_SEC = _perf_governor.CAPTION_FEED_WINDOW_SEC if _perf_governor is not None else 120.0
 _saved_captions_key_finder = [None]
@@ -10967,6 +10956,10 @@ class CaptionFeed:
         self._live = None
         self._window = []
         self._carry = []
+        self._typed = {}
+        self._typed_offset = 0
+        self._typed_saves = None
+        self._typed_view = []
         self._live_reached = None
         self._saved_here = False
         self._anchor_mono = time.monotonic()
@@ -11038,8 +11031,23 @@ class CaptionFeed:
             self._saved_stamp = stamp
             self._saved = saved_captions.read(self._key) if stamp is not None else None
 
+    def _read_typed(self):
+        """Reads the pieces typed since the last look (saved_captions.read_typed); when the typing file was saved and begun again, its finished pieces are in the saved copy now and only the new ones are kept here."""
+        if not self._key:
+            return
+        import saved_captions
+        pieces, self._typed_offset, started_over, self._typed_saves = saved_captions.read_typed(self._key, self._typed_offset, self._typed_saves)
+        if not (pieces or started_over):
+            return
+        typed = {} if started_over else {c: {"cues": list(p["cues"]), "done": p["done"], "grade": p["grade"], "length": p["length"]} for c, p in self._typed.items()}
+        saved_captions.fold_typed(typed, pieces)
+        with self._lock:
+            self._typed = typed
+
     def _step(self):
         import saved_captions
+        # WARNING: the typing file is read before the saved copy: a save between the two then shows its pieces twice for a moment (the typed ones inside a saved stretch are left out), never not at all.
+        self._read_typed()
         self._read_saved()
         pos = self._pos()
         saved = self._saved
@@ -11053,12 +11061,19 @@ class CaptionFeed:
             if ahead_end is not None:
                 log.info("[CAPTION FEED] %s: the live captions reached %.0fs, which is saved up to %.0fs; the live captions stop and the saved ones are used",
                          os.path.basename(self.file_path), live_at, ahead_end)
-                # WARNING: the stopped session's text reaches the saved copy a moment later (through the SavedCaptions thread); until then it is kept here and the stretch it covered is never captioned again.
-                with self._lock:
-                    self._carry = [c for c in live.snapshot() if c[0] >= (pos - _LIVE_CAPTION_KEEP_PAST_SEC) * 1000.0]
+                # WARNING: with no content key nothing is typed to a file, so the stopped session's text is kept here; with one, the typing file holds it until its session saves it.
+                if not self._key:
+                    with self._lock:
+                        self._carry = [c for c in live.snapshot() if c[0] >= (pos - _LIVE_CAPTION_KEEP_PAST_SEC) * 1000.0]
                 self._live_reached = max(self._live_reached or 0.0, live_at)
                 live.stop()
                 live = None
+        with self._lock:
+            _typed_done = [[a, b] for (a, b), p in self._typed.items() if p["done"]]
+        if _typed_done:
+            # WARNING: a stretch typed and finished but not saved yet counts as covered, so a return to the channel before the save never captions it again.
+            _both = {"covered": saved_captions.merge_spans(list((saved or {}).get("covered") or []) + _typed_done)}
+            end = saved_captions.cover_end(_both, pos)
         if end is None and self._live_reached is not None and pos < self._live_reached:
             end = saved_captions.cover_end(saved, self._live_reached) if saved else None
             end = end if end is not None else self._live_reached
@@ -11071,11 +11086,17 @@ class CaptionFeed:
             _from = end if end is not None else pos
             log.info("[CAPTION FEED] %s: %s; live captions start at %.1fs", os.path.basename(self.file_path),
                      "saved captions end at %.0fs" % end if end is not None else "no saved captions for %.0fs" % pos, _from)
-            live = LiveCaptionSession(self.file_path, start_sec=_from, position_fn=self._pos if self.position_fn is not None else None).start()
+            live = LiveCaptionSession(self.file_path, start_sec=_from, position_fn=self._pos if self.position_fn is not None else None,
+                                      saved_key=self._key).start()
         window = saved_captions.cues_between(saved, pos - _LIVE_CAPTION_KEEP_PAST_SEC, pos + _CAPTION_FEED_WINDOW_SEC) if saved else []
+        with self._lock:
+            typed = self._typed
+        typed_view = [[c[0] * 1000.0, c[1] * 1000.0, c[2]] for c in saved_captions.typed_cues(typed)
+                      if c[1] >= pos - _LIVE_CAPTION_KEEP_PAST_SEC and (saved is None or saved_captions.cover_end(saved, c[0]) is None)]
         with self._lock:
             self._live = live
             self._window = window
+            self._typed_view = typed_view
             self._saved_here = end is not None and end - pos > 1.0
 
     def snapshot(self):
@@ -11086,8 +11107,13 @@ class CaptionFeed:
             live = self._live
             saved = self._saved
             carry = self._carry
+            typed_view = self._typed_view
         out.extend(c for c in carry if saved is None or saved_captions.cover_end(saved, c[0] / 1000.0) is None)
-        if live is not None and live.ready:
+        if self._key:
+            # WARNING: owner 2026-11-27: "reading all info from one place"; the live captions on screen are the ones typed into the file (read by _step), never the session's own list.
+            if live is None or live.ready:
+                out.extend(typed_view)
+        elif live is not None and live.ready:
             out.extend(c for c in live.snapshot() if saved is None or saved_captions.cover_end(saved, c[0] / 1000.0) is None)
         if len(out) > len(self._window):
             out.sort(key=lambda c: c[0])
@@ -12646,7 +12672,6 @@ def get_pair_loudness_gain(path1, path2, target_lufs=TARGET_LUFS,
     try:
         import subprocess
         readings = []
-        tp_readings = []
         lra_readings = []
         stderr_for_stream_checks = ""
         any_timeout = False
@@ -12659,7 +12684,6 @@ def get_pair_loudness_gain(path1, path2, target_lufs=TARGET_LUFS,
             _r, _tp_r, _lra_r, _stderr, _timed_out = _sample_lufs_readings(
                 _fp, target_lufs, semaphore=_LOUDNESS_PROBE_SEMAPHORE, dialogue=_pair_dialogue)
             readings.extend(_r)
-            tp_readings.extend(_tp_r)
             lra_readings.extend(_lra_r)
             if not stderr_for_stream_checks and _stderr:
                 stderr_for_stream_checks = _stderr
@@ -12721,9 +12745,7 @@ def get_pair_loudness_gain(path1, path2, target_lufs=TARGET_LUFS,
         gain_db += LOUDNESS_GAIN_OFFSET_DB
         gain = 10 ** (gain_db / 20.0)
         _clamped_gain = max(LOUDNESS_GAIN_FLOOR_STANDARD, min(gain, _ceiling))
-        combined_tp = _combine_true_peak_readings(tp_readings)
-        # WARNING: a pair is two episodes joined, so it is levelled on its speech like any show (_peak_cap_applies).
-        _peak_capped = False
+        # WARNING: a pair is two episodes joined, so it is levelled on its speech like any show (_peak_cap_applies) and never held back by its true peak.
         _max_lra = max(lra_readings) if lra_readings else None
         if _max_lra is not None and _max_lra >= LOUDNESS_WIDE_LRA_FLAG_LU:
             _media_warning(
@@ -12736,12 +12758,9 @@ def get_pair_loudness_gain(path1, path2, target_lufs=TARGET_LUFS,
             _achieved_lufs = measured_i + (20 * math.log10(_clamped_gain))
             _shortfall_db = target_lufs - _achieved_lufs
             _side = "BOOST" if gain > 1.0 else "ATTENUATION"
-            _reason = "TRUE PEAK" if _peak_capped else "LUFS"
-            if shortfall_out is not None and (
-                _side == "BOOST" or (_side == "ATTENUATION" and _reason == "TRUE PEAK")
-            ):
+            if shortfall_out is not None and _side == "BOOST":
                 shortfall_out.update({
-                    "reason": _reason,
+                    "reason": "LUFS",
                     "side": _side,
                     "shortfall_db": _shortfall_db,
                     "needed_gain": gain,
@@ -12821,7 +12840,7 @@ def _compressor_bake_cache_path(file_path):
     file_path = os.path.abspath(file_path)
     stem = os.path.splitext(os.path.basename(file_path))[0]
     _path_key = _hashlib.sha1(file_path.encode("utf-8", "ignore")).hexdigest()[:16]
-    _cache_dir = os.path.join(resolve_loudness_dir(), "compressor_cache")
+    _cache_dir = compressor_bake_dir()
     try:
         os.makedirs(_cache_dir, exist_ok=True)
     except OSError as e:
@@ -12842,6 +12861,11 @@ def get_cached_compressor_bake(file_path):
 
 
 _compressor_bake_inflight = _InFlightGuard()
+
+
+def compressor_bake_dir():
+    """The folder of the compressed copies of music (bake_compressor_pass)."""
+    return os.path.join(resolve_loudness_dir(), "compressor_cache")
 
 
 def bake_compressor_pass(file_path, timeout=180, should_abort=None):

@@ -209,6 +209,7 @@ UPDATABLE_MAIN_FOLDERS = (
     "_internal/main/models",
     "_internal/main/images/banners",
     "_internal/main/images/bezel",
+    "_internal/main/images/controls",
     "_internal/main/images/loading",
     "_internal/main/images/logos",
     "_internal/main/images/screensaver",
@@ -560,7 +561,7 @@ STEP_SCRIPTS_MOVE = "2.2.7 old script folders removed"
 # VALUES CHANGE HERE: what a new version's clean start keeps in the logs folder: the updater's own list and this update's log, the computer's identity, the controller setup, the server's start-with-Windows choice, a pending Reset All Settings, the running copies' pid files, and the saved files the program moves to main/data on its first start (kept here until they are moved). Everything else there (logs, crash logs, temp files, caches written before this version) goes.
 CLEAN_START_KEEP = ("installed_files.json", "update_helper.log", "update_helper.log.1", ".retro_tv_updates", ".retro_tv_device_id",
                     "controllers", "server_launch_on_boot.json", "fresh_start_pending.json", ".retro_tv_program.pid",
-                    ".retro_tv_server_service.pid", "playback_runtime.json", "drive_profiles.json", "scan_capacity.json", "_probe_inflight.json")
+                    ".retro_tv_server_service.pid", "playback_runtime.json", "drive_profiles.json", "scan_capacity.json", "_probe_inflight.json", "airing_at_close.json", "share_index")
 
 
 def _main_dir_of(root):
@@ -1362,6 +1363,55 @@ SERVER_SERVICE_PID_NAME = ".retro_tv_server_service.pid"
 PROGRAM_PID_NAME = ".retro_tv_program.pid"
 
 
+# WARNING: the fallback number below must match UPDATE_HELPER_SPACE_MARGIN_BYTES in performance_governor.py; it is used only when that module fails to import.
+UPDATE_SPACE_MARGIN_BYTES = _governor_value("UPDATE_HELPER_SPACE_MARGIN_BYTES", 536870912)
+
+
+def _disk_space_short(install_dir, files):
+    """'' when the disks have room for the update (its files written in and the old ones copied aside, plus UPDATE_SPACE_MARGIN_BYTES), else what is missing, in words."""
+    need_install = 0
+    need_backup = 0
+    for source, relative in files:
+        try:
+            need_install += os.path.getsize(_long(source))
+        except OSError as size_error:
+            _log_swallowed("update_helper: reading the size of an update file", size_error)
+        target = os.path.join(install_dir, relative)
+        try:
+            need_backup += os.path.getsize(_long(target))
+        except FileNotFoundError:
+            # WARNING: the normal end: a file the update adds has no old copy to set aside.
+            pass
+        except OSError as size_error:
+            _log_swallowed("update_helper: reading the size of an installed file", size_error)
+    wants = {}
+    for where, need in ((install_dir, need_install), (tempfile.gettempdir(), need_backup)):
+        try:
+            drive = os.path.splitdrive(os.path.abspath(where))[0].upper() or os.path.abspath(where)
+            free = shutil.disk_usage(where).free
+        except OSError as usage_error:
+            _log_swallowed("update_helper: reading the free space of %s" % where, usage_error)
+            continue
+        held = wants.setdefault(drive, [free, UPDATE_SPACE_MARGIN_BYTES])
+        held[1] += need
+    short = ["%s has %.1f GB free and needs %.1f GB" % (drive, free / 1073741824.0, need / 1073741824.0)
+             for drive, (free, need) in sorted(wants.items()) if free < need]
+    return "; ".join(short)
+
+
+def _start_again(command, install_dir, program_was_open):
+    """Starts the version that was running again after an update stopped before it changed anything: what started the update (the program or the server's service) and the program when it was open."""
+    try:
+        subprocess.Popen(list(command), cwd=install_dir, close_fds=True,
+                         creationflags=(getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                                        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)) if os.name == "nt" else 0)
+        log.info("[UPDATE DIAG] The running version is started again: %s", " ".join(str(c) for c in command))
+    except Exception as exc:
+        log.warning("[UPDATE DIAG] The running version could not be started again: %s", exc)
+    if program_was_open and len(command) > 1:
+        _start_program(command[0], install_dir)
+
+
 def _start_program(exe, cwd):
     """Starts the program again after an install (it was open when the update began). Never raises."""
     try:
@@ -1614,11 +1664,19 @@ def apply_update(metadata_path):
         progress.close()
         raise RuntimeError("Timed out waiting for the old application to exit")
 
-    _stop_server_service(install_dir)
-    program_was_open = _close_program(install_dir, parent_pid)
     files = _payload_files(staged_path, install_dir)
     if not files:
         raise RuntimeError("Staged update contains no files")
+    short = _disk_space_short(install_dir, files)
+    if short:
+        # WARNING: owner 2026-11-27 (send_logs_tray14): the server's drive filled up while the old files were being copied aside, after the service had been stopped and the program closed, and nothing started them again; the space is checked before anything is stopped, and an update that cannot fit leaves everything running.
+        log.error("[UPDATE DIAG] Not enough space on the disk for the update: %s; nothing was changed and the running version is started again", short)
+        progress.fail("INSTALL FAILED - NOT ENOUGH DISK SPACE")
+        progress.close()
+        _start_again(command, install_dir, False)
+        raise RuntimeError("Not enough space on the disk for the update: %s" % short)
+    _stop_server_service(install_dir)
+    program_was_open = _close_program(install_dir, parent_pid)
     new_exe_name, old_exe_path = _renamed_exe(files, command, install_dir)
     launch_command = list(command)
     if new_exe_name:
@@ -1629,8 +1687,16 @@ def apply_update(metadata_path):
     prepare_from, prepare_to = PROGRESS_PREPARE_BAR
     progress.update("PREPARING THE UPDATE...", prepare_from)
     # WARNING: owner 2026-11-07: the backup is the slow part of preparing, so the bar moves with every file backed up instead of sitting at one number.
-    backup_dir, copied, absent = _backup_targets(install_dir, files, lambda done, total: progress.update(
-        "PREPARING THE UPDATE...", prepare_from + (prepare_to - prepare_from) * done / max(1, total)))
+    try:
+        backup_dir, copied, absent = _backup_targets(install_dir, files, lambda done, total: progress.update(
+            "PREPARING THE UPDATE...", prepare_from + (prepare_to - prepare_from) * done / max(1, total)))
+    except Exception as backup_exc:
+        # WARNING: nothing of the install was changed yet; the copies made so far are removed and the version that was running is started again (tray and program), so a failed backup never leaves them down.
+        log.error("[UPDATE DIAG] The old files could not be copied aside (%s); nothing was changed and the running version is started again", backup_exc)
+        progress.fail("INSTALL FAILED - THE OLD VERSION KEEPS RUNNING")
+        progress.close()
+        _start_again(command, install_dir, program_was_open)
+        raise
     where = install_dir
     try:
         copy_from, copy_to = PROGRESS_COPY_BAR

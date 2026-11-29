@@ -37,13 +37,9 @@ def cache_path_for(server_root, name):
     return os.path.join(str(server_root), CACHE_FOLDER_NAME, safe + ".json")
 
 
-def _slim_files(entries):
-    """Only where each file lives on the server's shares; the facts about it are already kept in this PC's library."""
-    slim = []
-    for entry in entries or []:
-        if isinstance(entry, dict) and entry.get("p") and entry.get("s"):
-            slim.append({"p": entry["p"], "s": entry.get("s"), "r": entry.get("r")})
-    return slim
+def _whole_files(entries):
+    """The server's file list as it came, so its digest still matches the server's and the next connection is not sent it again (owner 2026-11-27: "i dont want unnecessary transfer of information")."""
+    return [entry for entry in entries or [] if isinstance(entry, dict) and entry.get("p")]
 
 
 # ============================================================================
@@ -67,7 +63,7 @@ def save(path, picked, schedule_message=None, file_entries=None, force=False):
             "slot_id": str(picked.get("slot_id", "")),
             "saved_at": time.time(),
             "schedule": schedule_message if schedule_message is not None else held.get("schedule"),
-            "files": _slim_files(file_entries) if file_entries is not None else held.get("files", []),
+            "files": _whole_files(file_entries) if file_entries is not None else held.get("files", []),
         }
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)

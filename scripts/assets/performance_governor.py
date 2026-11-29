@@ -145,6 +145,9 @@ VLC_AVCODEC_THREADS_RESERVED_CORES = 1
 VLC_AVCODEC_THREADS_MIN = 1
 VLC_AVCODEC_THREADS_MAX = 4
 
+# VALUES CHANGE HERE (VLC picture shrink, owner 2026-11-28: every picture is shrunk on the CPU to the Decode Resolution canvas (854 x 480 by default) after the graphics card decodes it; a 1080p file takes two full-size passes per picture; the scaler each mode uses: 0 = fast bilinear (least work), 1 = bilinear, 2 = bicubic (VLC's default, best looking); applied when the VLC engine is created, and the main engine is rebuilt when the mode changes it)
+VLC_SCALER_BY_MODE = {"lite": 0, "standard": 2, "performance": 2}
+
 # VALUES CHANGE HERE (VLC hardware video decoding: when on, every video file the main engine opens asks VLC to decode on the graphics card, on Windows, when the boot scan found a real graphics card whose rating has a video decoder (or a card it cannot rate); a file the card cannot decode is decoded by the CPU, file by file)
 VLC_HW_DECODE_ENABLED = True
 
@@ -397,13 +400,12 @@ DRIVE_PROFILE_SPIN_UP_MS = 2000.0
 DRIVE_PROFILE_SMOOTHING = 0.5
 DRIVE_PROFILE_UNCACHED_CHUNK_BYTES = 1048576
 
-# VALUES CHANGE HERE (Advanced Settings menu: width of every bar in pixels; text padding inside a bar; gap between a bar and its side pill or button; preferred gap between rows, the smallest gap rows may shrink to when the list is tall, gap under the title, space kept free above the Close button; how fast a too-long label scrolls in pixels per second, the pause in seconds at each end of the scroll, and how many times per second the menu is redrawn while one scrolls)
+# VALUES CHANGE HERE (Advanced Settings menu: width of every bar in pixels; text padding inside a bar; gap between a bar and its side pill or button; pixels between the two columns (owner 2026-11-28); the smallest gap between rows (the rows are spread evenly under the title); space kept free above the Close button; how fast a too-long label scrolls in pixels per second, the pause in seconds at each end of the scroll, and how many times per second the menu is redrawn while one scrolls)
 ADVANCED_MENU_BAR_WIDTH = 360
 ADVANCED_MENU_TEXT_PAD = 18
 ADVANCED_MENU_SIDE_GAP = 20
-ADVANCED_MENU_ROW_GAP = 20
+ADVANCED_MENU_COLUMN_GAP = 40
 ADVANCED_MENU_ROW_GAP_MIN = 8
-ADVANCED_MENU_HEADER_GAP = 40
 ADVANCED_MENU_BOTTOM_RESERVED = 70
 ADVANCED_MENU_SCROLL_SPEED_PX = 55
 ADVANCED_MENU_SCROLL_PAUSE_SECONDS = 1.0
@@ -612,8 +614,20 @@ HUB_FUTURE_ROWS_PER_TURN = 200
 SCREEN_LIBRARY_MEMO_MAX = 20000
 # VALUES CHANGE HERE (media_library.py, owner logs 2026-11-25, server PC in profile mode: most file paths whose content key is kept in memory, so a tune never waits for the database to turn a path into its key)
 PATH_KEY_MEMO_MAX = 50000
-# VALUES CHANGE HERE (main script, channel ready, owner 2026-11-25: "it needs something" for profile mode on the PC that holds the media: the airing file and the next this many items of every channel have their key, library row, gain and audio track read ahead off the screen thread)
-CHANNEL_READY_FACTS_NEXT_ITEMS = 4
+# VALUES CHANGE HERE (main script, the HUB buffer manager, owner 2026-11-27: "a 4 show buffer done with everything but captions at all times", "commercials and bumpers have their own stay ahead by 2 commercial breaks rule", "music has its buffers 8 songs forward": shows after the one on air, whole commercial breaks, songs on a music channel; seconds between [READY] lines; header reads, picture-box scans and loudness requests one pass may start)
+HUB_BUFFER_SHOWS = 4
+HUB_BUFFER_BREAKS = 2
+HUB_BUFFER_SONGS = 8
+HUB_BUFFER_REPORT_SECONDS = 60.0
+HUB_BUFFER_HEAVY_PER_PASS = 4
+# VALUES CHANGE HERE (main script, each channel's show clock, owner 2026-11-28: "a heads up the show is changing soon communication with the cache manager so it can step in per channel"; seconds before the show on air ends that its channel's next show and the one that joins the cards are made ready)
+HUB_SHOW_HEADS_UP_SECONDS = 60.0
+# VALUES CHANGE HERE (main script, the cache manager, owner 2026-11-28: when a channel has more to fill than one pass's HUB_BUFFER_HEAVY_PER_PASS, the next part starts this many seconds later, for those channels only)
+HUB_MORE_WORK_PAUSE_SECONDS = 1.0
+# VALUES CHANGE HERE (owner 2026-11-27, no extra reads: a share's drive speed is taken from a header-and-index read that took at least this long; a quicker one came from the copy already on this PC)
+INDEX_SPEED_MIN_READ_SECONDS = 0.2
+# VALUES CHANGE HERE (owner 2026-11-27: seconds a User waits for the server's copy of a video's header and index before it reads it over the share itself)
+INDEX_FROM_SERVER_WAIT_SECONDS = 20.0
 
 # VALUES CHANGE HERE (schedule hub future rows: seconds the background step waits before looking again while heavy work holds it back; owner 2026-11-24: when every channel is up to date it is woken by countdowns and settings changes, never by this)
 HUB_FUTURE_IDLE_SECONDS = 30.0
@@ -810,12 +824,16 @@ WATERMARK_SERVER_MAX_BYTES = 131072
 # VALUES CHANGE HERE (server_sync.py, saved captions, owner 2026-11-24: the server looks for newly saved captions this often (seconds) and sends them to every User as one batch; one message carries at most this many files' captions)
 SERVER_CAPTIONS_PUSH_S = 300.0
 SERVER_CAPTIONS_PER_MESSAGE = 20
+# VALUES CHANGE HERE (owner 2026-11-27, header and index copies made by the server: the most videos one ask from a User may name)
+INDEX_WANT_MAX_KEYS = 40
 # VALUES CHANGE HERE (media/saved_captions.py: a captioned stretch closer than this many seconds to the next one, or to the start or end of the file, counts as joined to it; and the list of saved captions held is trusted this many seconds before the folder is listed again, as another program on this PC such as the server service may have written to it)
 SAVED_CAPTIONS_JOIN_GAP_SECONDS = 1.0
 SAVED_CAPTIONS_INDEX_FRESH_SECONDS = 30.0
 # VALUES CHANGE HERE (server_captions.py, the server's caption scan, owner 2026-11-24: pieces of audio (seconds), how far ahead it reads the schedule (hours), how often it works its order out again and looks again when idle (seconds))
 CAPTION_SCAN_CHUNK_SEC = 60.0
 CAPTION_SCAN_LOOK_AHEAD_HOURS = 48.0
+# VALUES CHANGE HERE (server_captions.py, owner 2026-11-27: "commercials and bumpers have their own stay ahead by 2 commercial breaks rule": the commercials of this many coming breaks of every channel are captioned right after every channel's item on air, before any channel's next show)
+CAPTION_SCAN_BREAKS_AHEAD = 2
 CAPTION_SCAN_REORDER_S = 300.0
 CAPTION_SCAN_IDLE_LOOK_S = 60.0
 # VALUES CHANGE HERE (server_captions.py: the rest after each piece as a share of the time it took, with the program closed and, with it open, by its performance mode; streaming to a User multiplies it by SERVER_SCAN_STREAMING_PAUSE_FACTOR)
@@ -1255,14 +1273,8 @@ LIVE_CAPTION_KEEP_PAST_SEC = 20.0
 LIVE_CAPTION_MAX_CUES = 500
 # VALUES CHANGE HERE (media.py, live captions, owner 2026-11-15: the first chunks of every file, local or streamed, are short fast-beam chunks of the profile's first-chunk length (CAPTION_CADENCE), so captions are up quickly; this many chunks)
 LIVE_CAPTION_FAST_START_CHUNKS = 3
-# VALUES CHANGE HERE (media.py, live captions, owner 2026-11-14: when a channel is left, the text already made for the picture is kept this many seconds; on a return it is reused only when at least this many seconds of it are still ahead of the picture, so the next chunk lands before it runs out; at most this many files are kept)
-LIVE_CAPTION_SALVAGE_MAX_AGE_SEC = 600.0
-LIVE_CAPTION_SALVAGE_MIN_AHEAD_SEC = 10.0
-LIVE_CAPTION_SALVAGE_MAX_FILES = 8
-# VALUES CHANGE HERE (media.py, saved captions, owner 2026-11-24: a live session hands what it made over to be saved every this many seconds of newly captioned audio, and when it ends)
-LIVE_CAPTION_SAVE_EVERY_SEC = 300.0
-# VALUES CHANGE HERE (media.py, CaptionFeed: how often (seconds) the feed looks at where the picture is against the saved captions; live captions start this many seconds before the saved captions end; the saved cues handed to the screen reach this many seconds ahead of the picture)
-CAPTION_FEED_CHECK_SEC = 1.0
+# VALUES CHANGE HERE (media.py, CaptionFeed: how often (seconds) the feed looks at where the picture is against the saved captions and reads what was typed into the typing file since (owner 2026-11-27: the screen shows the live captions from that file); live captions start this many seconds before the saved captions end; the saved cues handed to the screen reach this many seconds ahead of the picture)
+CAPTION_FEED_CHECK_SEC = 0.25
 CAPTION_FEED_LIVE_BEFORE_END_SEC = 30.0
 CAPTION_FEED_WINDOW_SEC = 120.0
 # VALUES CHANGE HERE (media.py, the language model, owner 2026-11-24: "lite only gets small, standard gets help from tiny, and performance runs tiny straight up"; the model that says which language speech is in, how it helps in each mode ("off", "unsure" = only stretches the caption model is unsure of, "every" = every stretch of speech), its thread count, and how sure it must be to write the language's name or, less sure, [speaking foreign language]; the server's caption scan always checks every stretch)
@@ -1378,6 +1390,9 @@ UPDATE_HELPER_ASK_PAD = 30
 UPDATE_HELPER_INFORM_BUTTON_WIDTH = 110
 UPDATE_HELPER_SHORTCUT_REPAIR_TIMEOUT_SECONDS = 60
 UPDATE_HELPER_REBOOT_HOLD_SECONDS = 1.5
+# VALUES CHANGE HERE (owner 2026-11-27: an update needs this many bytes of free disk for every byte of its package (the package, its unpacked files and the copies of the old files), plus this margin; updater/auto_updater.py checks before the download, updater/update_helper.py before it stops anything)
+UPDATE_SPACE_PER_PACKAGE_BYTE = 3.5
+UPDATE_HELPER_SPACE_MARGIN_BYTES = 536870912
 UPDATE_HELPER_REBOOT_WAIT_SECONDS = 45.0
 UPDATE_HELPER_TRAY_DOWNLOAD_BAR = 0.45
 UPDATE_HELPER_TRAY_UNPACK_BAR = 0.50
@@ -1415,6 +1430,10 @@ GUIDE_PAST_HALF_HOURS = 0
 # VALUES CHANGE HERE (main script, the guide's prepared table, owner 2026-11-23: seconds the table worker waits after the hub notes a change so a run of writes is taken in one build; hours back from now whose aired rows are read again when a show starts or ends (older history is kept as built); the longest it sleeps with no change noted, so midnight and a switch of setup are never missed by more)
 GUIDE_TABLE_SETTLE_SECONDS = 1.0
 GUIDE_TABLE_RECENT_HOURS = 6.0
+# VALUES CHANGE HERE (owner 2026-11-27: "the guide needs to build that once for 8 days. leave day 8 not visible": days the guide's table keeps ready after the 7 it shows; at midnight the table moves on one day and only the new last day is read)
+GUIDE_TABLE_HIDDEN_DAYS = 1
+# VALUES CHANGE HERE (seconds between writes of the guide's saved table, main/data/guide_table.json, while only shows start and end; a build, a start and a midnight write it at once)
+GUIDE_TABLE_SAVE_EVERY_SECONDS = 300.0
 GUIDE_TABLE_IDLE_WAKE_SECONDS = 60.0
 NAME_CELL_SIDE_PAD = 10
 GUIDE_ROW_CACHE_TTL_S = 20.0
@@ -1424,6 +1443,8 @@ GUIDE_ROW_CACHE_MAX = 24
 SERVER_TOGGLE_ENABLED = True
 # VALUES CHANGE HERE (Server service: seconds the app waits after starting the detached server service before it may start another, so a failed liveness check can never start a copy every second)
 SERVER_SERVICE_RELAUNCH_COOLDOWN_S = 15.0
+# VALUES CHANGE HERE (owner 2026-11-27, Server Mode turned off in the program: seconds the server service is given to see it and close by itself, taking its tray icon with it, before it is ended by force)
+SERVER_SERVICE_CLOSE_WAIT_S = 15.0
 # VALUES CHANGE HERE (server/server_service.py): how often (seconds) the service's main loop looks at its slots and the tray, the most seconds the tray spends copying the logs before it zips what it has (the program's button uses the same 6 seconds), and the fewest seconds between two writes of the update progress file the helper's bar reads
 SERVER_SERVICE_POLL_INTERVAL = 1.0
 SEND_LOGS_TRAY_COPY_SECONDS = 6.0
@@ -1443,9 +1464,11 @@ VLC_NATIVE_LOG_MAX_BYTES = 8000000
 VLC_GETTER_WAIT_SECONDS = 0.25
 VLC_MAIN_CALL_WAIT_SECONDS = 0.5
 VLC_CALL_WAIT_SECONDS = 5.0
-# VALUES CHANGE HERE (retro_tv_emulator.py and server_service.py, the Send Logs button at the bottom left of Advanced Settings and the server tray's Send logs row: the Discord webhook address the zipped logs are posted to, which the owner makes in Discord (a private channel, Edit Channel, Integrations, Webhooks, New Webhook, Copy Webhook URL) and pastes between the quotes; empty means the button says Not Set Up and nothing is sent; a send_logs_webhook_url entry in retro_config.json, when present, wins over this one)
-# WARNING: owner 2026-11-25: "i just want it to work like before"; the old webhook was deleted after a bot got into the logs channel, so this is the new one; a retro_config.json send_logs_webhook_url still takes its place on a PC that sets one.
-SEND_LOGS_WEBHOOK_URL = "https://discord.com/api/webhooks/1575209056040259675/Bku0BysVpzKK7GtD-QeJBYM47wMhX8x6Y1KI1X_bw5vG48RWoHMtwOuTfKSKs9lkLuTh"
+# VALUES CHANGE HERE (retro_tv_emulator.py, owner logs 2026-11-28 (send_logs85): the captions asked VLC for the playback time on every frame and the screen thread waited inside libvlc up to 1.4 s; a reader thread reads the TV player's file, time and play state this often, in seconds, and the captions use its copy)
+VLC_CLOCK_SAMPLE_SEC = 0.05
+# VALUES CHANGE HERE (retro_tv_emulator.py and server_service.py, the Send Logs button at the bottom left of Advanced Settings and the server tray's Send logs row: the address of the owner's Send Logs relay (a Cloudflare Worker named retro-tv-logs; its code is kept and edited only in Cloudflare, Edit code) the zipped logs are posted to, ending in /logs; empty shows Not Set Up)
+# WARNING: owner 2026-11-27: the repo is public, so a Discord webhook written here was found by bots on every push and used to spam the logs channel; the webhook lives only in the relay as its DISCORD_WEBHOOK secret, and this address can post nothing but a Retro TV log zip. Nothing else can name another address (owner 2026-11-28).
+SEND_LOGS_RELAY_URL = "https://retro-tv-logs.retrotvemulator.workers.dev/logs"
 # VALUES CHANGE HERE (retro_tv_emulator.py and server_service.py, Send Logs and the tray's Send logs: the biggest zip in bytes that is posted, 9 MB because Discord refuses bigger files on a server with no boost; a log longer than the per-file number below keeps only its newest part, and when the zip is still too big the per-file number is halved and the zip is built again, down to the least number below)
 SEND_LOGS_MAX_ZIP_BYTES = 9000000
 SEND_LOGS_FILE_TAIL_BYTES = 3000000
@@ -1474,16 +1497,8 @@ PROGRAM_STATE_FRESH_S = 45.0
 WATCHING_FRESH_S = 30.0
 # VALUES CHANGE HERE (server_sync.py, owner 2026-11-18: with each watching report a User names at most this many files of the channel it watches (the show on air, the next shows and the files its schedule waits to have measured), so the server scans them first while its own program is closed)
 WATCHING_NEXT_FILES = 12
-# VALUES CHANGE HERE (server_sync.py, owner 2026-11-16: a User asks the server to read the airing part of its channels' files into the server's own memory every SERVER_WARM_REPORT_S seconds; the server reads at most SERVER_WARM_RANGE_MAX_MB of one file and SERVER_WARM_MAX_FILES files per ask and ignores asks from one User closer than SERVER_WARM_MIN_GAP_S)
-SERVER_WARM_REPORT_S = 30.0
-SERVER_WARM_RANGE_MAX_MB = 48
-SERVER_WARM_MAX_FILES = 60
-SERVER_WARM_MIN_GAP_S = 10.0
-# VALUES CHANGE HERE (server/server_sync.py): the server keeps a User's warm-up ask in mind this long (seconds) before the same file may be read again for it, and a computer has this many seconds after the server's hello to say which profile it watches
-SERVER_WARM_REMEMBER_S = 120.0
+# VALUES CHANGE HERE (server/server_sync.py): a computer has this many seconds after the server's hello to say which profile it watches
 SERVER_JOIN_ANSWER_S = 5.0
-# VALUES CHANGE HERE (main script, server warm: how many seconds of each channel's airing show past the position the User asks the server to hold in its memory; owner 2026-11-16)
-SERVER_WARM_AHEAD_SECONDS = 60.0
 # VALUES CHANGE HERE: the server service (program closed) looks for unscanned scheduled files this often (seconds), waits this long between two files, and gives up on a file after this many failed reads (mirrored in server_scanner.py).
 SERVER_SCAN_LOOK_S = 20.0
 SERVER_SCAN_PAUSE_S = 0.5
@@ -1502,6 +1517,8 @@ SERVER_FILES_BATCH = 300
 # VALUES CHANGE HERE (server_sync.py: how often the server sends every User the channel clocks, and how many times a minute a User may ask for its whole file list again before it reads the missing files itself)
 SERVER_CLOCKS_REFRESH_S = 5.0
 CLIENT_RESYNC_MAX_PER_MIN = 3
+# VALUES CHANGE HERE (owner logs 2026-11-27 send_logs80/81: the most seconds the server lets pass without sending the channel clocks, unchanged or not; it must stay under SERVER_CLOCKS_STALE_S, after which a User stops checking its hub against them)
+SERVER_CLOCKS_RESEND_S = 10.0
 # VALUES CHANGE HERE (server_service.py: how often the server service writes its heartbeat, and how old a heartbeat may be before the program ends that service and starts it again; main script: how often a User checks its own hub against the server's clocks, how many seconds the two may differ, and how long the clocks may be missing before they are called stale; a difference is only written to the log, the User keeps playing and catches up at a channel change or in a commercial break)
 SERVER_HEARTBEAT_EVERY_S = 5.0
 SERVER_HEARTBEAT_STALE_S = 90.0
@@ -1527,9 +1544,7 @@ SERVER_CLOCK_DRIFT_TOLERANCE_S = 2.0
 SERVER_CLOCK_SAMPLES = 5
 # VALUES CHANGE HERE (owner 2026-11-24: "need to add a time dont match warning"; a User whose clock is this many seconds or more from its server's, or whose time zone differs from the server's, gets a red banner once each time it links to the server; channels still air on the server's time)
 SERVER_CLOCK_MISMATCH_WARN_S = 60.0
-# VALUES CHANGE HERE (owner 2026-11-18, a User catching up with its server between commercials; mirrored in retro_tv_emulator.py: the longest flash of the transition screen between two commercials, the most flash time one break may add, and how far back a commercial counts as aired for the one added to a break)
-SERVER_BREAK_FLASH_EACH_S = 0.5
-SERVER_BREAK_FLASH_TOTAL_S = 2.0
+# VALUES CHANGE HERE (owner 2026-11-18, a User catching up with its server between commercials; mirrored in retro_tv_emulator.py: how far back a commercial counts as aired for the one added to a break)
 SERVER_BREAK_RECENT_ADS_S = 3600.0
 # VALUES CHANGE HERE (a file played from the server's shared folder, a path starting with two backslashes: milliseconds of picture and sound VLC reads ahead before and while it plays, so a slow moment on the network does not show as a glitch; a file on this PC keeps the player's own small read-ahead; mirrored in retro_tv_emulator.py)
 NETWORK_FILE_CACHING_MS = 10000
@@ -1537,13 +1552,15 @@ NETWORK_FILE_CACHING_MS = 10000
 LOCAL_DISK_FILE_CACHING_MS = 10000
 # VALUES CHANGE HERE (owner 2026-11-14, share relay in share_relay.py: a streamed mkv, mp4, m4v, mov, avi, webm or flv is played through a loopback address that keeps the file's first and last megabytes on this PC's disk and reads the rest of the share in large blocks ahead of the player; False plays every file straight from the share as before; the app setting share_relay_enabled can also turn it off; mirrored in retro_tv_emulator.py)
 SHARE_RELAY_ENABLED = True
-# VALUES CHANGE HERE (milliseconds the player waits to fill before it shows a file served by the relay; the relay's own read-ahead is the deep buffer, so this stays short for a quick channel change; mirrored in retro_tv_emulator.py)
-SHARE_RELAY_VLC_CACHING_MS = 2000
+# VALUES CHANGE HERE (milliseconds the player waits to fill before it shows a file served by the relay; the relay's own read-ahead is the deep buffer, so this stays short for a quick channel change; mirrored in retro_tv_emulator.py; owner 2026-11-27: "allow it to start the video after .5 secs of buffer since the buffer will climb from there right away anyways")
+SHARE_RELAY_VLC_CACHING_MS = 500
 
 # VALUES CHANGE HERE (share relay, pipeline/share_relay.py, a User PC streaming from a server: bytes kept on this PC's disk from the start and from the end of each streamed file (its header and index), and the most disk all those kept copies may use (the least recently used are removed first))
 SHARE_RELAY_HEAD_CACHE_BYTES = 3145728
 SHARE_RELAY_TAIL_CACHE_BYTES = 6291456
-SHARE_RELAY_CACHE_CAP_BYTES = 1258291200
+SHARE_RELAY_CACHE_CAP_BYTES = 6442450944
+# VALUES CHANGE HERE (owner 2026-11-27: a kept header and index copy used within this many seconds (the 8 days of the schedule) is never removed by the cap above)
+SHARE_RELAY_CACHE_KEEP_USED_SECONDS = 691200.0
 # VALUES CHANGE HERE (share relay: the share is read in blocks of this many bytes, at most this many blocks ahead of the player per request, starting at this many and widening only while the player keeps reading)
 SHARE_RELAY_BLOCK_BYTES = 1048576
 SHARE_RELAY_READ_AHEAD_BLOCKS = 24
@@ -1584,6 +1601,11 @@ SHARE_RELAY_SNAPSHOT_TOTAL_BYTES = 268435456
 SHARE_RELAY_SNAPSHOT_FILE_BYTES = 25165824
 SHARE_RELAY_SNAPSHOT_MAX_AGE_SECONDS = 600.0
 SHARE_RELAY_SNAPSHOT_BACK_SECONDS = 2.0
+# VALUES CHANGE HERE (owner 2026-11-27, the tune read: seconds of the show read from the place a tune opens, from the moment the channel change begins; at most this many bytes; how many files' tune reads are held at once, and for how many seconds)
+SHARE_RELAY_TUNE_READ_SECONDS = 10.0
+SHARE_RELAY_TUNE_READ_MAX_BYTES = 16777216
+SHARE_RELAY_TUNE_READS_KEPT = 3
+SHARE_RELAY_TUNE_READ_KEEP_SECONDS = 60.0
 SHARE_RELAY_SNAPSHOT_READ_MAX_SECONDS = 4.0
 # VALUES CHANGE HERE (share relay, the loopback server: seconds the player has to send its request, the biggest request header in bytes, seconds between looks while it waits for the share, a queue slot or a new connection, and how many connections may wait to be taken)
 SHARE_RELAY_REQUEST_READ_TIMEOUT_SECONDS = 10.0
@@ -1773,6 +1795,9 @@ GAME_LEGEND_SECTION_GAP_PX = 36
 
 # VALUES CHANGE HERE (game_deck.py, console picker and ROM list in pixels: size of the console switch arrows, their space beside the logo, how far past the Back column the ROM list arrows sit, the space under the ROM list and the gap of its arrows from the middle; the ROM list logo box width and height (on the menu canvas, scaled with it), how much taller it is, and its top space)
 GAME_NAV_ARROW_SIZE_PX = 15
+# VALUES CHANGE HERE (game_deck.py, owner 2026-11-28: the console switch arrows are the chrome arrow picture main/images/controls/console_arrow.png; its long side in pixels, how see-through it is when there is only one console to switch to (0 to 255), and the arrow is tinted the theme colour while pressed or highlighted)
+GAME_NAV_ARROW_IMAGE_LONG_PX = 46
+GAME_NAV_ARROW_DISABLED_ALPHA = 90
 GAME_CONSOLE_ARROW_PAD_PX = 46
 GAME_ROMLIST_ARROW_PAST_BACK_PX = 140
 GAME_ROMLIST_BOTTOM_SPACE_PX = 90
@@ -2354,6 +2379,32 @@ def apply_cv2_threads(mode=None):
         return None
 
 
+# VALUES CHANGE HERE (owner 2026-11-28, Background Scans: a PC that starts for the first time with fewer threads than this, or a DDR3-era chip (Intel up to this generation, Celeron, Pentium and Atom, AMD FX, Athlon, Phenom and A-series) with fewer physical cores than this, or less memory than this many GB, starts with every Background Scans switch off; the viewer may turn them on later)
+WEAK_PC_SCANS_MIN_THREADS = 4
+WEAK_PC_SCANS_MIN_DDR3_CORES = 4
+WEAK_PC_SCANS_DDR3_INTEL_LAST_GEN = 5
+WEAK_PC_SCANS_MIN_RAM_GB = 4.0
+
+
+def weak_pc_starts_scans_off(profile=None):
+    """True when this PC is under the floor for background scans (WEAK_PC_SCANS_*), so its Background Scans switches start off; (answer, why)."""
+    profile = profile or get_profile()
+    vendor, generation, _label, _note = parse_cpu_class(getattr(profile, "cpu_name", ""))
+    ddr3_era = (vendor == "intel" and generation <= WEAK_PC_SCANS_DDR3_INTEL_LAST_GEN) or (vendor == "amd" and generation == 0)
+    if profile.logical_cores < WEAK_PC_SCANS_MIN_THREADS:
+        return True, "%d threads" % profile.logical_cores
+    if ddr3_era and profile.physical_cores < WEAK_PC_SCANS_MIN_DDR3_CORES:
+        return True, "a DDR3-era chip with %d cores" % profile.physical_cores
+    if 0.0 < profile.ram_total_gb < WEAK_PC_SCANS_MIN_RAM_GB:
+        return True, "%.1f GB of memory" % profile.ram_total_gb
+    return False, ""
+
+
+def vlc_scaler(mode=None):
+    """VLC's picture scaler (--swscale-mode) for the given (default: current) mode."""
+    return int(VLC_SCALER_BY_MODE.get(_resolve_mode(mode), 2))
+
+
 def vlc_decoder_threads(profile=None):
     """Video decoder thread count for the VLC engine, chosen from the PC's effective physical cores."""
     profile = profile or get_profile()
@@ -2803,6 +2854,10 @@ GAME_AUTOSAVE_SLOW_STATE_MS = 40
 GAME_AUTOSAVE_RETRY_SECONDS = 15
 GAME_AUTOSAVE_WRITE_ATTEMPTS = 8
 GAME_AUTOSAVE_WRITE_RETRY_SECONDS = 0.5
+# VALUES CHANGE HERE (game_deck.py, owner 2026-11-28: save slots each game has in each of the 3 profiles; Save picks one, Load lists them newest first, and Auto Save, the save hotkey and a quit with Auto Save on write over the empty or oldest one)
+GAME_SAVE_SLOTS = 10
+# VALUES CHANGE HERE (menu_nav.py and ui.py, owner 2026-11-28: the Save and Load pages list a game's save slots in columns of this many, top to bottom then the next column)
+SAVE_SLOTS_PER_COLUMN = 5
 DINPUT_AXIS_LIVENESS_THRESHOLD = 1500
 
 # VALUES CHANGE HERE (seconds the screen waits for a fresh controller identity scan before using the last answer; the scan runs on its own thread so a controller that does not answer cannot freeze the app)
@@ -3025,10 +3080,6 @@ HEALTH_STALL_LOUD_MS = 1000
 CAPTION_SCAN_FFMPEG_WAIT_S = 300.0
 HEALTH_STALL_LOUD_MAX_PER_MINUTE = 6
 HEALTH_STALL_CPU_EVERY_SECONDS = 1.0
-# VALUES CHANGE HERE (owner logs 2026-11-27, send_logs71: the freezes used little processor and the monitor could take almost no looks, so one thread held Python while it waited inside a call; Python's own watchdog writes every thread's stack to logs/temp/freeze_stacks.txt when the screen has not come round for this many seconds (0 turns it off); seconds between re-arms; the file is emptied past this size)
-FREEZE_STACKS_AFTER_SECONDS = 1.25
-FREEZE_STACKS_REARM_SECONDS = 0.25
-FREEZE_STACKS_MAX_BYTES = 4194304
 
 # VALUES CHANGE HERE (health_monitor.py, stuck threads: seconds a thread may sit on one line of code before it is reported stuck; the shorter limit for the screen thread; seconds a short job thread may wait before it is reported; seconds between full dumps of every thread; ms a watched lock may be held before it is reported; how many places each busy thread lists)
 HEALTH_STUCK_SECONDS = 10.0
@@ -3070,6 +3121,8 @@ PLAYBACK_STALL_TIMEOUT_MS = 10000
 PICTURE_STOPPED_RETUNE_MS = 4000
 # VALUES CHANGE HERE (owner logs 2026-11-25, send_logs65: milliseconds VLC's shown-pictures count must stand still, while it plays, before the picture counts as stopped; VLC refreshes the count only now and then)
 PICTURE_STOPPED_CONFIRM_MS = 1500
+# VALUES CHANGE HERE (owner logs 2026-11-28, send_logs85: The Walking Dead's picture stood still 5 s while the sound played; once the count has stood still PICTURE_STOPPED_CONFIRM_MS, the player is moved to the spot it is playing, which drops the late pictures; milliseconds the picture then gets to move again before the stall rules (Static, re-tune) take over)
+PICTURE_RESYNC_WAIT_MS = 2000
 # VALUES CHANGE HERE (owner logs 2026-11-27, send_logs71: after the program itself stood still, VLC's shown-pictures count stood still another 2 s while 148 new pictures showed in those 10 s, and the rule put up Static; milliseconds after such a freeze in which a stopped picture is not called)
 PICTURE_STOPPED_AFTER_FREEZE_MS = 5000
 # VALUES CHANGE HERE (owner 2026-11-27: seconds between looks in this computer's HUB for a server's channel that has no rows of the server's schedule in memory yet)
@@ -3136,10 +3189,8 @@ PLAY_SEGMENTED_STOP_FAST_WAIT_SECONDS = 0.05
 PRE_OPEN_DIMS_PROBE_BOUND_SECONDS = 0.35
 SEEK_FRAME_READY_GRACE_MS = 600
 SEEK_GUARD_TAIL_MARGIN_SECONDS = 5.0
-# VALUES CHANGE HERE (when a clip reaches its real end and the schedule still has this many seconds or fewer left of the same clip's slot, the screen waits out those seconds and then goes to the next item instead of reopening the clip's last moment, which was an audio hiccup at the end of every commercial; owner 2026-11-09; 0 = always reopen)
-SLOT_TAIL_HOLD_MAX_SECONDS = 3.0
-# VALUES CHANGE HERE (owner 2026-11-24 "commercial started and ended within a sec. not keeping schedule with commercials": when a held last picture runs out and the schedule still has the same clip on air, the hold is taken again for what is left, at most this many times, instead of reopening the clip at its very end)
-SLOT_TAIL_HOLD_REARMS_MAX = 3
+# VALUES CHANGE HERE (when a clip reaches its real end and the schedule still has this many seconds or fewer left of the same clip's slot, the scheduler takes the next item at once instead of reopening the clip's last moment; owner 2026-11-28: a show that ends before its slot is never held, the next item plays in order; also how near a break's end the server catch-up looks for the next row)
+SLOT_END_SKIP_SECONDS = 3.0
 # VALUES CHANGE HERE (the most seconds into its slot the next item may be found when it starts after another ends; at or under this the item starts at its first second, so no commercial or bumper loses its opening to the open time; owner 2026-11-09; 0 = start where the clock is)
 SLOT_START_GRACE_SECONDS = 0.3
 PLAY_OPEN_ERROR_CHECK_SECONDS = 0.25
@@ -3338,9 +3389,6 @@ MEDIA_WARNING_REPEAT_SECONDS = 600.0
 FRAME_GAP_LOG_GAP_MS = 10000
 # VALUES CHANGE HERE (captions: a guard that holds captions back this long on one channel is written to the log once)
 CAPTION_BLOCKED_WARN_MS = 15000
-# VALUES CHANGE HERE (temporary loudness diagnostic: how many files a User PC measures again to compare with the Server's gains, and how long a file plays first)
-LOCAL_SCAN_COMPARE_MAX_FILES = 3
-LOCAL_SCAN_COMPARE_DELAY_SECONDS = 45.0
 # VALUES CHANGE HERE (guide highlight: the seconds the drawn highlight time is nudged forward so a show start that drifted just past it still holds the highlight)
 GUIDE_HIGHLIGHT_NUDGE_SECONDS = 0.75
 KEY_CAPTURE_SAME_PRESS_MS = 250
@@ -3369,6 +3417,11 @@ CACHE_SHOW_MEMO_MAX_AGE_SECONDS = 21600.0
 CACHE_TEMP_STRAY_MAX_AGE_SECONDS = 21600.0
 CACHE_LOG_FILE_MAX_BYTES = 20971520
 CACHE_EXTRACTED_ROMS_MAX_BYTES = 4294967296
+# VALUES CHANGE HERE (owner 2026-11-27: the program and the server service warn, in the log and on screen or in the tray menu, while the drive holding the program has less than this free; the log line repeats at most this often)
+DISK_LOW_FREE_BYTES = 5368709120
+DISK_LOW_WARN_EVERY_SECONDS = 3600.0
+# VALUES CHANGE HERE (owner 2026-11-27: the compressed copies of music made for the music channel are kept up to this many bytes; the ones played longest ago go first)
+CACHE_COMPRESSOR_BAKES_MAX_BYTES = 2147483648
 CACHE_REPORT_SECONDS = 3600.0
 CACHE_GAME_MUSIC_SOUNDS_KEPT = 3
 
@@ -3704,18 +3757,14 @@ SERVER_NEXT_BUFFER_MAX_SECONDS = 20.0
 SERVER_CHANNEL_WARM_HEAD_MB = 1.5
 SERVER_CHANNEL_WARM_MAX_SECONDS = 6.0
 SERVER_CHANNEL_WARM_PAUSE_SECONDS = 0.1
-SERVER_CHANNEL_WARM_INTERVAL_SECONDS = 8.0
 SERVER_CHANNEL_WARM_REREAD_SECONDS = 12.0
-# VALUES CHANGE HERE (owner 2026-11-15, channel priming: every streamed channel's airing file and this many shows after it (a whole commercial break when one is on or next) have their header and index copies kept on this PC, their open handles held, and their picture size and box in memory, before the viewer tunes to them)
-# WARNING: owner 2026-11-25: "it was 4 shows forward cached ... its a safety for short commercials"; four items ahead, commercials counted.
-CHANNEL_PRIME_NEXT_ITEMS = 4
 # VALUES CHANGE HERE (owner 2026-11-25, send_logs66: the most files of a channel's prepared items, commercials of a break included, kept ready on top of its own next items)
 PRIME_PREPARED_FILES_MAX = 40
-PRIME_LEAD_SECONDS = 180.0
 LIVE_CAPTION_STREAM_RATE = 16000
 LIVE_CAPTION_STREAM_SLACK_AHEAD_SEC = 10.0
+# VALUES CHANGE HERE (owner logs 2026-11-27 send_logs83: the most seconds a live caption window waits for the show's audio stream before that window is cut from the file on its own; the stream gave nothing for its old 120 s and the first captions came 140 s late)
+LIVE_CAPTION_STREAM_WAIT_SEC = 15.0
 PRIME_RECHECK_SECONDS = 600.0
-PRIME_NOT_READY_RETRY_SECONDS = 5.0
 # VALUES CHANGE HERE (main script, priming, owner 2026-11-24: a primed file is held open (the relay never closes its share handle) until its channel's countdown runs out plus this many seconds, so no pass has to keep renewing it)
 PRIME_HOLD_MARGIN_SECONDS = 120.0
 # VALUES CHANGE HERE (server_planner.py, owner 2026-11-24: the schedule rows a server sends its Users start this many seconds before now, so the show on air and the ones just before it are in them)
@@ -3726,25 +3775,12 @@ SERVER_PLAN_RETRY_SECONDS = 120.0
 LOCAL_PROFILE_ROWS_LOOK_SECONDS = 30.0
 # VALUES CHANGE HERE (owner logs 2026-11-25: hours ahead of the service's rows the server's own program reads on each look; playback needs only the next hours and the guide reads the HUB itself)
 LOCAL_PROFILE_ROWS_HOURS_AHEAD = 12.0
-# VALUES CHANGE HERE (main script, priming: a held file's share handle and index are renewed when the last renewal is older than this; owner 2026-11-16)
-PRIME_INDEX_RENEW_SECONDS = 20.0
-# VALUES CHANGE HERE (main script, priming: the most files per pass that get a missing picture size or picture box made; owner 2026-11-16)
-PRIME_FACTS_PER_PASS = 3
-# VALUES CHANGE HERE (main script, priming: channels readied ahead of the viewer in the direction they are stepping, and behind them; owner 2026-11-16)
-PRIME_RUSH_AHEAD = 3
-PRIME_RUSH_BEHIND = 1
-# VALUES CHANGE HERE (main script, priming: the most channels waiting in the rush queue at once; a full queue drops the oldest; owner 2026-11-16)
-PRIME_RUSH_QUEUE_MAX = 12
-# VALUES CHANGE HERE (main script, channel snapshots: seconds of the airing show kept in memory ahead of the position for a channel the viewer may reach next; a tune that arrives inside it is answered from memory; owner 2026-11-16)
+# VALUES CHANGE HERE (main script, the commercial cache of the channel on screen: seconds of the show after the coming break kept in memory from its start, so it opens from memory; owner 2026-11-25)
 PRIME_SNAPSHOT_SECONDS = 30.0
 # VALUES CHANGE HERE (main script, channel snapshots, owner 2026-11-24: a snapshot is extended on its channel's countdown, when the picture passes its middle or the show ends; a channel whose read gave no snapshot is tried again after this many seconds)
 PRIME_SNAPSHOT_RETRY_SECONDS = 10.0
 # VALUES CHANGE HERE (owner 2026-11-25: seconds before the item on air on the channel on screen ends that the commercial cache keeps the whole coming break and the start of the show after it in memory; must stay below SHARE_RELAY_SNAPSHOT_MAX_AGE_SECONDS)
 PRIME_NEXT_ITEM_AHEAD_SECONDS = 180.0
-# VALUES CHANGE HERE (main script, channel snapshots: how long a channel stays in the zone after the viewer last moved near it, then its snapshot is freed; owner 2026-11-16)
-PRIME_SNAPSHOT_ZONE_SECONDS = 60.0
-# VALUES CHANGE HERE (main script, channel snapshots: the most channels kept as snapshots at once; owner 2026-11-16)
-PRIME_SNAPSHOT_CHANNELS_MAX = 40
 # VALUES CHANGE HERE: the most often, in seconds, the [PRIME SNAPSHOT] line is written (it lists every streamed channel and whether its airing spot is held).
 PRIME_SNAPSHOT_LOG_EVERY_SECONDS = 30.0
 # VALUES CHANGE HERE (owner 2026-11-15, channel priming: how many files' picture size and picture box are kept in memory for the tune to read, the oldest dropped first)
@@ -3810,11 +3846,10 @@ PENDING_PROBE_URGENT_COUNT = 4
 # VALUES CHANGE HERE (pending-file probe: seconds between stores of one block's backlog lengths; each store makes that block's lineup be built again, so they are stored together; a length needed soon is stored at once)
 PENDING_PROBE_STORE_BATCH_SECONDS = 15.0
 
-# VALUES CHANGE HERE (quiet PC: when the load level is 0, the whole PC's CPU use is at or below the percent and the app's frame time is at or below the share of its frame budget for the seconds given, the scans speed back up; their pause is multiplied by the quiet multiplier until the PC is busy again)
+# VALUES CHANGE HERE (quiet PC: the PC is quiet when the load level is 0, the whole PC's CPU use is at or below the percent and the app's frame time is at or below the share of its frame budget for the seconds given)
 SCAN_QUIET_MAX_SYSTEM_CPU_PCT = 40.0
 SCAN_QUIET_MAX_BUSY_RATIO = 0.6
 SCAN_QUIET_AFTER_SECONDS = 20.0
-SCAN_QUIET_PACE_MULTIPLIER = 0.5
 # VALUES CHANGE HERE (quiet PC: extra jobs a lane may run at the same time while the PC is quiet and the load level is 0; the extra job is not started when the PC is busy, and the lane falls back to its normal count as soon as the quiet ends)
 QUIET_LANE_BONUS = {"loudness_and_bake": 1}
 

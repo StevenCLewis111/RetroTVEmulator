@@ -11,6 +11,7 @@ import ntpath
 import os
 import queue
 import re
+import shutil
 import socket
 import struct
 import threading
@@ -45,7 +46,7 @@ RELAY_EXTENSIONS = (".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".flv")
 # WARNING: the fallback numbers below must match the SHARE_RELAY_ values of the same names in performance_governor.py; they are used only when that module fails to import.
 HEAD_CACHE_BYTES = _governor.SHARE_RELAY_HEAD_CACHE_BYTES if _governor is not None else 3145728
 TAIL_CACHE_BYTES = _governor.SHARE_RELAY_TAIL_CACHE_BYTES if _governor is not None else 6291456
-CACHE_CAP_BYTES = _governor.SHARE_RELAY_CACHE_CAP_BYTES if _governor is not None else 1258291200
+CACHE_CAP_BYTES = _governor.SHARE_RELAY_CACHE_CAP_BYTES if _governor is not None else 6442450944
 BLOCK_BYTES = _governor.SHARE_RELAY_BLOCK_BYTES if _governor is not None else 1048576
 READ_AHEAD_BLOCKS = _governor.SHARE_RELAY_READ_AHEAD_BLOCKS if _governor is not None else 24
 RAMP_START_BLOCKS = _governor.SHARE_RELAY_RAMP_START_BLOCKS if _governor is not None else 2
@@ -69,6 +70,8 @@ MKV_HEAD_SCAN_BYTES = _governor.SHARE_RELAY_MKV_HEAD_SCAN_BYTES if _governor is 
 INDEX_REACH_FILES = _governor.SHARE_RELAY_INDEX_REACH_FILES if _governor is not None else 2000
 KEYFRAME_TABLES_KEPT = _governor.SHARE_RELAY_KEYFRAME_TABLES_KEPT if _governor is not None else 64
 STALE_TEMP_SECONDS = _governor.SHARE_RELAY_STALE_TEMP_SECONDS if _governor is not None else 3600.0
+# WARNING: the fallback number below must match SHARE_RELAY_CACHE_KEEP_USED_SECONDS in performance_governor.py; it is used only when that module fails to import.
+CACHE_KEEP_USED_SECONDS = getattr(_governor, "SHARE_RELAY_CACHE_KEEP_USED_SECONDS", 691200.0) if _governor is not None else 691200.0
 SNAPSHOT_TOTAL_BYTES = _governor.SHARE_RELAY_SNAPSHOT_TOTAL_BYTES if _governor is not None else 268435456
 SNAPSHOT_FILE_BYTES = _governor.SHARE_RELAY_SNAPSHOT_FILE_BYTES if _governor is not None else 25165824
 LONG_PATH_CHARS = _governor.LONG_PATH_CHARS if _governor is not None else 260
@@ -78,6 +81,11 @@ STREAM_MIN_BYTES = getattr(_governor, "SHARE_RELAY_STREAM_MIN_BYTES", 2097152) i
 OTHER_TRACK_NEAR_BYTES = _governor.SHARE_RELAY_OTHER_TRACK_NEAR_BYTES if _governor is not None else 8388608
 SNAPSHOT_MAX_AGE_SECONDS = _governor.SHARE_RELAY_SNAPSHOT_MAX_AGE_SECONDS if _governor is not None else 600.0
 SNAPSHOT_BACK_SECONDS = _governor.SHARE_RELAY_SNAPSHOT_BACK_SECONDS if _governor is not None else 2.0
+# WARNING: the fallback numbers below must match SHARE_RELAY_TUNE_READ_SECONDS, SHARE_RELAY_TUNE_READ_MAX_BYTES, SHARE_RELAY_TUNE_READS_KEPT and SHARE_RELAY_TUNE_READ_KEEP_SECONDS in performance_governor.py; they are used only when that module fails to import.
+TUNE_READ_SECONDS = getattr(_governor, "SHARE_RELAY_TUNE_READ_SECONDS", 10.0) if _governor is not None else 10.0
+TUNE_READ_MAX_BYTES = getattr(_governor, "SHARE_RELAY_TUNE_READ_MAX_BYTES", 16777216) if _governor is not None else 16777216
+TUNE_READS_KEPT = getattr(_governor, "SHARE_RELAY_TUNE_READS_KEPT", 3) if _governor is not None else 3
+TUNE_READ_KEEP_SECONDS = getattr(_governor, "SHARE_RELAY_TUNE_READ_KEEP_SECONDS", 60.0) if _governor is not None else 60.0
 SNAPSHOT_READ_MAX_SECONDS = _governor.SHARE_RELAY_SNAPSHOT_READ_MAX_SECONDS if _governor is not None else 4.0
 REQUEST_READ_TIMEOUT_SECONDS = _governor.SHARE_RELAY_REQUEST_READ_TIMEOUT_SECONDS if _governor is not None else 10.0
 REQUEST_HEADER_MAX_BYTES = _governor.SHARE_RELAY_REQUEST_HEADER_MAX_BYTES if _governor is not None else 16384
@@ -112,6 +120,32 @@ _sources = {}
 _held = {}
 _served_at = {}
 _sent_upto = {}
+# WARNING: owner 2026-11-28 (A2, "measure the real buffer"): per streamed file, what the relay really did for the player since the last look (stream_truth): requests, how many the share answered with the player waiting, the time it waited and was paced, and the bytes read ahead and not yet handed over.
+_truth = {}
+_truth_lock = threading.Lock()
+
+
+def _truth_add(path, **amounts):
+    """Adds to one file's counters in _truth (bytes_queued may go down)."""
+    with _truth_lock:
+        entry = _truth.setdefault(_key(path), {"requests": 0, "share_waits": 0, "waited_s": 0.0, "longest_wait_s": 0.0,
+                                               "paced_s": 0.0, "from_memory_bytes": 0, "bytes_queued": 0})
+        for name, amount in amounts.items():
+            if name == "longest_wait_s":
+                entry[name] = max(entry[name], amount)
+            else:
+                entry[name] += amount
+
+
+def stream_truth(path):
+    """What the relay did for `path` since the last call (the counters start again), with the bytes read ahead that the player has not taken yet; None when the relay has served it nothing."""
+    with _truth_lock:
+        entry = _truth.get(_key(path))
+        if entry is None:
+            return None
+        report = dict(entry)
+        entry.update(requests=0, share_waits=0, waited_s=0.0, longest_wait_s=0.0, paced_s=0.0, from_memory_bytes=0)
+    return report
 
 
 # ============================================================================
@@ -378,10 +412,97 @@ def _reap_idle_handles():
 # SECTION: The kept index copy
 # ============================================================================
 
+def move_kept_copies(old_dir):
+    """Moves every kept copy from an older folder into the index folder (a copy already there stays), then removes the emptied old folder; returns how many moved."""
+    if not _cache_dir or not old_dir or not os.path.isdir(old_dir) or os.path.normcase(os.path.abspath(old_dir)) == os.path.normcase(os.path.abspath(_cache_dir)):
+        return 0
+    moved = 0
+    for name in os.listdir(old_dir):
+        source = os.path.join(old_dir, name)
+        target = os.path.join(_cache_dir, name)
+        if not name.endswith(".rix") or os.path.exists(target):
+            continue
+        try:
+            os.replace(source, target)
+            moved += 1
+        except OSError as _swallowed_error:
+            _log_swallowed("move_kept_copies: moving one kept copy", _swallowed_error)
+    shutil.rmtree(old_dir, ignore_errors=True)
+    return moved
+
+
+_content_keys = {}
+
+
+def note_content_key(path, content_key):
+    """Tells the relay the record key of a file (the same on the server and on every User), so its kept copy is named by the video, not by where it is reached; a copy already kept under the old name moves to the new one once."""
+    if not path or not content_key or not re.match(r"^[0-9A-Za-z_-]{6,128}$", str(content_key)):
+        return
+    with _lock:
+        if len(_content_keys) > MAX_REGISTERED_FILES * 64:
+            _content_keys.clear()
+        _content_keys[_key(path)] = str(content_key)
+
+
 def _cache_file(path):
     if not _cache_dir:
         return None
-    return os.path.join(_cache_dir, hashlib.sha1(_key(path).encode("utf-8", "replace")).hexdigest() + ".rix")
+    by_path = os.path.join(_cache_dir, hashlib.sha1(_key(path).encode("utf-8", "replace")).hexdigest() + ".rix")
+    with _lock:
+        content_key = _content_keys.get(_key(path))
+    if not content_key:
+        return by_path
+    by_video = os.path.join(_cache_dir, content_key + ".rix")
+    # WARNING: owner 2026-11-27: "should we do something more perminint for those headers and index"; a copy kept under the old path name before the record key was known is moved under the video's name the first time it is asked for.
+    if not os.path.exists(by_video) and os.path.exists(by_path):
+        try:
+            os.replace(by_path, by_video)
+        except OSError as _swallowed_error:
+            _log_swallowed("_cache_file: moving a kept copy under the video's name", _swallowed_error)
+            return by_path
+    return by_video
+
+
+def kept_copy_bytes(path):
+    """The whole kept copy of a file (its header line, head and tail) as bytes, for sending to a User, or None."""
+    cache_path = _cache_file(path)
+    if not cache_path or _load_meta(cache_path) is None:
+        return None
+    try:
+        with open(cache_path, "rb") as fh:
+            return fh.read()
+    except OSError as _swallowed_error:
+        _log_swallowed("kept_copy_bytes: reading a kept copy", _swallowed_error)
+        return None
+
+
+def install_kept_copy(path, data):
+    """Saves a kept copy another computer made of the same video (the server, from its own drive) as this PC's copy of path; its header is written again with the size and time this PC sees for the file (one look at the share), so it matches the relay's own check. False when the copy is not a whole one or the sizes differ."""
+    cache_path = _cache_file(path)
+    if not cache_path or not data or len(data) < _META.size:
+        return False
+    try:
+        st = os.stat(_openable(path))
+    except OSError as _swallowed_error:
+        _log_swallowed("install_kept_copy: looking at the file on the share", _swallowed_error)
+        return False
+    size, mtime_ns = int(st.st_size), int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)))
+    magic, sent_size, _sent_mtime, head_len, tail_len = _META.unpack(data[:_META.size])
+    if magic != _MAGIC or int(sent_size) != int(size) or len(data) != _META.size + head_len + tail_len:
+        return False
+    tmp = cache_path + ".tmp%d" % threading.get_ident()
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(_META.pack(_MAGIC, int(size), int(mtime_ns), head_len, tail_len))
+            fh.write(data[_META.size:])
+        os.replace(tmp, cache_path)
+    except OSError as _swallowed_error:
+        _log_swallowed("install_kept_copy: writing the copy the server sent", _swallowed_error)
+        return False
+    with _lock:
+        _keyframe_tables.pop(_key(path), None)
+    _trim_cache()
+    return True
 
 
 def _read_exact(handle, offset, length, deadline=None):
@@ -553,6 +674,8 @@ def _trim_cache():
             entries.append((st.st_mtime, st.st_size, full))
             total += st.st_size
         entries.sort()
+        # WARNING: owner 2026-11-27: a copy used within CACHE_KEEP_USED_SECONDS (the 8 days of the schedule) is never removed; only copies of videos nothing aired lately go when the folder is over the cap.
+        entries = [e for e in entries if time.time() - e[0] > CACHE_KEEP_USED_SECONDS]
         while total > CACHE_CAP_BYTES and entries:
             _mtime, size, full = entries.pop(0)
             try:
@@ -999,7 +1122,7 @@ def _avi_keyframes(view):
     if count < 2:
         return None
     entries = struct.unpack("<" + "4sIII" * count, raw[:count * 16])
-    ids, flags, offs, sizes = entries[0::4], entries[1::4], entries[2::4], entries[3::4]
+    ids, flags, offs = entries[0::4], entries[1::4], entries[2::4]
     video = [j for j, i in enumerate(ids) if i in wanted]
     if len(video) < 2:
         return None
@@ -1244,14 +1367,6 @@ def drop_aged_snapshots():
     return len(old)
 
 
-def drop_snapshots(keep_paths=()):
-    """Frees the snapshots of every file not in keep_paths."""
-    keep = {_key(p) for p in keep_paths}
-    with _lock:
-        for key in [k for k in _snapshots if k not in keep]:
-            _snapshots.pop(key, None)
-
-
 def _snapshot_covering(path, offset, size, mtime_ns):
     """(start, data) of this file's snapshot when it holds the byte at offset, else None."""
     with _lock:
@@ -1293,19 +1408,16 @@ def _segments(start, end, size, head_len, tail_len):
         pos = stop + 1
 
 
-def _note_slow_share_read(path, offset, seconds, had_snapshot):
-    """One line (at most one per file each SLOW_WARN_REPEAT_SECONDS) when the share took SLOW_ANSWER_SECONDS or more to give the first bytes of a stretch the player asked for, saying whether a snapshot held the start of it (owner 2026-11-16: a tune 30 minutes after the start waited and the log did not say on what)."""
-    # WARNING: log only the slow case; a normal read writes nothing.
-    if seconds < SLOW_ANSWER_SECONDS:
-        return
+def _note_share_read(path, offset, from_memory, waited, first_byte):
+    """One [SHARE TIMING] line for each stretch the player asked for that lies on the share (owner 2026-11-27: "add in the recommended time each share read"): how much came from memory (a snapshot or the tune read) and how long the player waited for it, then how long the share took to give its first byte (None when memory answered all of it); a WARNING when the share took SLOW_ANSWER_SECONDS or more."""
     _name = ntpath.basename(path)
-    if time.monotonic() - _slow_warned.get(_name + "#read", -1e9) < SLOW_WARN_REPEAT_SECONDS:
-        return
-    if len(_slow_warned) > SLOW_WARN_FILES:
-        _slow_warned.clear()
-    _slow_warned[_name + "#read"] = time.monotonic()
-    log.warning("[SHARE RELAY] slow read: %s the share took %.1fs to give the first bytes at byte %d (the start of this stretch %s in the in-memory snapshot)",
-                _name, seconds, offset, "was" if had_snapshot else "was not")
+    share_part = "the share was not needed" if first_byte is None else "then the share gave its first byte in %d ms" % (first_byte * 1000.0)
+    line = "[SHARE TIMING] %s at byte %d: %d KB from memory (the player waited %d ms for it), %s"
+    args = (_name, offset, from_memory // 1024, waited * 1000.0, share_part)
+    if first_byte is not None and first_byte >= SLOW_ANSWER_SECONDS:
+        log.warning(line, *args)
+    else:
+        log.info(line, *args)
 
 
 def _produce(src, cache_path, meta, start, end, out_queue, cancel, permits):
@@ -1317,7 +1429,8 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel, permits):
         for kind, offset, length in _segments(start, end, size, head_len, tail_len):
             done = 0
             if kind == "share":
-                # WARNING: owner 2026-11-16: the bytes of a channel's airing position, kept ahead of the viewer, are answered from memory so a tune does not wait on the share for them.
+                _asked_at, _asked_offset, _from_memory = time.monotonic(), offset, 0
+                # WARNING: owner 2026-11-25: the bytes the commercial cache keeps in memory (the coming break and the start of the show after it, on the channel on screen) are answered from memory so they do not wait on the share.
                 snap = _snapshot_covering(src.path, offset, size, meta[1] if meta else 0)
                 if snap is not None:
                     snap_start, snap_data = snap
@@ -1326,11 +1439,22 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel, permits):
                     while sent < take and not cancel.is_set():
                         chunk = snap_data[offset - snap_start + sent:offset - snap_start + sent + min(BLOCK_BYTES, take - sent)]
                         sent += len(chunk)
-                        _put(out_queue, (True, chunk), cancel)
+                        _put(out_queue, (True, chunk), cancel, src.path)
                     offset += take
                     length -= take
-                    if length <= 0 or cancel.is_set():
-                        continue
+                    _from_memory += take
+                # WARNING: owner 2026-11-27: "run the grab location first"; the bytes at the place the tune opens are read from the moment the channel change began (tune_read), and the player's ask is answered from that read as it fills, never by a second read of the same bytes.
+                tune = _tune_read_covering(src.path, offset, size) if length > 0 and not cancel.is_set() else None
+                if tune is not None:
+                    took = _send_from_tune_read(tune, offset, length, out_queue, cancel, src.path)
+                    offset += took
+                    length -= took
+                    _from_memory += took
+                if _from_memory:
+                    _truth_add(src.path, from_memory_bytes=_from_memory)
+                if length <= 0 or cancel.is_set():
+                    _note_share_read(src.path, _asked_offset, _from_memory, time.monotonic() - _asked_at, None)
+                    continue
                 if handle is None:
                     handle = src.acquire()
                 handle.seek(offset)
@@ -1340,15 +1464,19 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel, permits):
                         break
                     # WARNING: owner 2026-11-25: "slow down video buffering, pick up speed on captions buffering, and back and forth"; a picture already well ahead reads at a pace while the captions or caching have their turn (performance_governor.video_pace_seconds).
                     _pace = _governor.video_pace_seconds(src.path) if _governor is not None else 0.0
-                    if _pace > 0 and cancel.wait(_pace):
-                        break
+                    if _pace > 0:
+                        _truth_add(src.path, paced_s=_pace)
+                        if cancel.wait(_pace):
+                            break
                     chunk = handle.read(min(BLOCK_BYTES, length - done))
                     if not chunk:
                         raise OSError("the share ended early at byte %d of %d" % (offset + done, size))
                     if done == 0:
-                        _note_slow_share_read(src.path, offset, time.monotonic() - _t_first, snap is not None)
+                        _first_wait = time.monotonic() - _asked_at
+                        _truth_add(src.path, share_waits=1, waited_s=_first_wait, longest_wait_s=_first_wait)
+                        _note_share_read(src.path, _asked_offset, _from_memory, _t_first - _asked_at, time.monotonic() - _t_first)
                     done += len(chunk)
-                    _put(out_queue, (True, chunk), cancel)
+                    _put(out_queue, (True, chunk), cancel, src.path)
             else:
                 with open(cache_path, "rb") as fh:
                     base = _META.size + (0 if kind == "head" else head_len)
@@ -1359,7 +1487,7 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel, permits):
                         if not chunk:
                             raise OSError("the kept index copy ended early")
                         done += len(chunk)
-                        _put(out_queue, (False, chunk), cancel)
+                        _put(out_queue, (False, chunk), cancel, src.path)
             if cancel.is_set():
                 break
         handle_ok = True
@@ -1371,6 +1499,119 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel, permits):
             src.release(handle, ok=handle_ok)
 
 
+# ============================================================================
+# SECTION: The tune read
+# ============================================================================
+
+_tune_reads = collections.OrderedDict()
+
+
+class _TuneRead:
+    """The bytes of one file from the place a tune opens on, filled by one thread from the moment the channel change began and read by the player's ask while they arrive."""
+
+    def __init__(self, key, start, end, size, mtime_ns):
+        self.key, self.start, self.end, self.size, self.mtime_ns = key, start, end, size, mtime_ns
+        self.data = bytearray()
+        self.done = False
+        self.cond = threading.Condition()
+        self.began = time.monotonic()
+
+
+def tune_read(path, seconds):
+    """Starts, on its own thread, reading the file from the key frame before `seconds` for TUNE_READ_SECONDS of the show (at most TUNE_READ_MAX_BYTES), so the player's first ask at that place finds its bytes on the way; never waits, and touches nothing on the calling thread but this module's memory."""
+    if not wants(path) or _recently_failed(_key(path)):
+        return False
+    threading.Thread(target=_run_tune_read, args=(str(path), float(seconds)), daemon=True, name="ShareRelayTuneRead").start()
+    return True
+
+
+def _run_tune_read(path, seconds):
+    """ShareRelayTuneRead thread: works out where the tune opens from the kept index, then reads that stretch from the share block by block into memory, waking the player's ask after every block; one [SHARE TIMING] line says how it went."""
+    table = keyframe_table(path)
+    kept = _read_kept(path)
+    if not table or kept is None:
+        return
+    size, mtime_ns = kept[1], kept[2]
+    start = locate(path, max(0.0, seconds - SNAPSHOT_BACK_SECONDS))
+    after = next((off for t, off in table if t > seconds + TUNE_READ_SECONDS), None)
+    if start is None:
+        return
+    end = min(after if after is not None else size, start + TUNE_READ_MAX_BYTES, size)
+    if end <= start:
+        return
+    key = _key(path)
+    read = _TuneRead(key, start, end, size, mtime_ns)
+    with _lock:
+        _tune_reads.pop(key, None)
+        _tune_reads[key] = read
+        while len(_tune_reads) > TUNE_READS_KEPT:
+            _tune_reads.popitem(last=False)
+    src = _source_for(path)
+    handle = None
+    ok = False
+    first_byte = None
+    failure = ""
+    try:
+        handle = src.acquire()
+        handle.seek(start)
+        pos = start
+        while pos < end:
+            chunk = handle.read(min(BLOCK_BYTES, end - pos))
+            if not chunk:
+                break
+            with read.cond:
+                if first_byte is None:
+                    first_byte = time.monotonic() - read.began
+                read.data += chunk
+                read.cond.notify_all()
+            pos += len(chunk)
+        ok = True
+    except OSError as exc:
+        failure = " (it stopped: %s)" % exc
+    finally:
+        if handle is not None:
+            src.release(handle, ok=ok)
+        with read.cond:
+            read.done = True
+            read.cond.notify_all()
+    log.info("[SHARE TIMING] tune read of %s at %.1fs: the share gave its first byte in %s, %.1f MB in %d ms%s",
+             ntpath.basename(path), seconds, "-" if first_byte is None else "%d ms" % (first_byte * 1000.0),
+             len(read.data) / 1048576.0, (time.monotonic() - read.began) * 1000.0, failure)
+
+
+def _tune_read_covering(path, offset, size):
+    """The tune read of this file whose stretch holds the byte at offset (already read or still coming), or None."""
+    now = time.monotonic()
+    with _lock:
+        for key in [k for k, r in _tune_reads.items() if now - r.began > TUNE_READ_KEEP_SECONDS]:
+            _tune_reads.pop(key, None)
+        read = _tune_reads.get(_key(path))
+    if read is None or read.size != size or not (read.start <= offset < read.end):
+        return None
+    with read.cond:
+        if read.done and offset >= read.start + len(read.data):
+            return None
+    return read
+
+
+def _send_from_tune_read(read, offset, length, out_queue, cancel, path=None):
+    """Hands the player the bytes from offset on out of the tune read, waiting for each block as it arrives; returns how many were handed over (it stops where the read ended)."""
+    sent = 0
+    while sent < length and not cancel.is_set():
+        with read.cond:
+            have = read.start + len(read.data) - (offset + sent)
+            while have <= 0 and not read.done and not cancel.is_set():
+                read.cond.wait(WAIT_STEP_SECONDS)
+                have = read.start + len(read.data) - (offset + sent)
+            if have <= 0:
+                break
+            begin = offset + sent - read.start
+            chunk = bytes(read.data[begin:begin + min(BLOCK_BYTES, have, length - sent)])
+        sent += len(chunk)
+        _put(out_queue, (False, chunk), cancel, path)
+    return sent
+
+
 def _take_permit(permits, cancel):
     while not cancel.is_set():
         if permits.acquire(timeout=WAIT_STEP_SECONDS):
@@ -1378,10 +1619,12 @@ def _take_permit(permits, cancel):
     return False
 
 
-def _put(out_queue, item, cancel):
+def _put(out_queue, item, cancel, path=None):
     while not cancel.is_set():
         try:
             out_queue.put(item, timeout=WAIT_STEP_SECONDS)
+            if path is not None and isinstance(item, tuple):
+                _truth_add(path, bytes_queued=len(item[1]))
             return
         except queue.Full:
             continue
@@ -1525,6 +1768,7 @@ def _serve(conn, head_only, target, request_headers):
     _send_head(conn, status, head)
     if head_only:
         return
+    _truth_add(path, requests=1)
     cancel = threading.Event()
     out_queue = queue.Queue(maxsize=READ_AHEAD_BLOCKS + 2)
     permits = threading.Semaphore(RAMP_START_BLOCKS)
@@ -1547,6 +1791,7 @@ def _serve(conn, head_only, target, request_headers):
                 _mark_failed(path, "read: %s" % item)
                 break
             from_share, chunk = item
+            _truth_add(path, bytes_queued=-len(chunk))
             conn.sendall(chunk)
             if len(_served_at) > SERVED_AT_KEPT_FILES:
                 _served_at.clear()
@@ -1570,7 +1815,9 @@ def _serve(conn, head_only, target, request_headers):
         cancel.set()
         try:
             while True:
-                out_queue.get_nowait()
+                left = out_queue.get_nowait()
+                if isinstance(left, tuple):
+                    _truth_add(path, bytes_queued=-len(left[1]))
         except queue.Empty:
             pass
 

@@ -263,6 +263,18 @@ def _config_path(base_dir):
 _saved_mode_seen = {"mode": None}
 
 
+def _saved_background_scan_on(base_dir, kind):
+    """Whether the program's Background Scans switch `kind` is on in its saved settings on this PC; on when the settings cannot be read."""
+    try:
+        return bool((_read_runtime_config(base_dir)[0].get("background_scans") or {}).get(kind, True))
+    except FileNotFoundError:
+        # WARNING: the normal end: the program has not saved its settings on this PC yet, so every scan stays on.
+        return True
+    except Exception as read_error:
+        log.warning("[CAPTION SCAN] the Background Scans switches could not be read from the program's settings, the scan stays on: %s", read_error)
+        return True
+
+
 def _saved_performance_mode(base_dir):
     """The performance mode (lite, standard or performance) saved in the program's settings on this PC, or None when it cannot be read."""
     # WARNING: owner 2026-11-26 (tray10: "server pc was and is set to performance mode"): the settings file is {"config": {...}, "channels": {...}} and the mode was looked for at its top level, where it never is, so the caption scan always fell back to the governor's default (standard). The mode is read from the config tree, through the same cached reader as the slots (the file holds every channel's lists and is parsed again only when it changed).
@@ -447,11 +459,23 @@ QUIT_MARKER_NAME = "server_quit_from_tray.json"
 SAME_BOOT_TOLERANCE_S = _gov.SAME_BOOT_TOLERANCE_S if _gov is not None else 120
 
 
-def stop_service(base_dir, wait_s=5.0):
-    """Ends this install folder's server service process (never this one) so an update can replace the program file it has open; the next start of the app starts it again. Returns True when none is left running."""
+def stop_service(base_dir, wait_s=5.0, close_wait_s=0.0, keep_if=None):
+    """Ends this install folder's server service process (never this one) so an update can replace the program file it has open; the next start of the app starts it again. close_wait_s first gives it that long to close on its own (it has read Server Mode off), so its tray icon goes with it; keep_if() turning True meanwhile (Server Mode turned on again) leaves it running. Returns True when none is left running."""
     pid = _read_pid(base_dir)
     if not pid or pid == os.getpid() or not _pid_alive(pid):
         return True
+    # WARNING: owner 2026-11-27: "when i turned off the servers, it should have turned off the tray"; a service ended by taskkill cannot take its icon out of the taskbar, so Windows kept showing it until the mouse passed over it. Only a service that does not close by itself in close_wait_s is ended by force.
+    deadline = time.monotonic() + max(0.0, float(close_wait_s))
+    while _pid_alive(pid) and time.monotonic() < deadline:
+        if keep_if is not None and keep_if():
+            log.info("[SERVER SERVICE] pid=%s is kept: Server Mode was turned on again before it closed", pid)
+            return False
+        time.sleep(0.2)
+    if not _pid_alive(pid):
+        log.info("[SERVER SERVICE] pid=%s closed on its own (Server Mode is off)", pid)
+        return True
+    if close_wait_s:
+        log.warning("[SERVER SERVICE] pid=%s did not close on its own in %.0f s; it is ended by force", pid, float(close_wait_s))
     try:
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15,
@@ -648,27 +672,13 @@ def _open_app(base_dir):
 # ============================================================================
 
 _send_logs_lock = threading.Lock()
-SEND_LOGS_WEBHOOK_URL = _gov.SEND_LOGS_WEBHOOK_URL if _gov is not None else "https://discord.com/api/webhooks/1575209056040259675/Bku0BysVpzKK7GtD-QeJBYM47wMhX8x6Y1KI1X_bw5vG48RWoHMtwOuTfKSKs9lkLuTh"
+SEND_LOGS_RELAY_URL = _gov.SEND_LOGS_RELAY_URL if _gov is not None else "https://retro-tv-logs.retrotvemulator.workers.dev/logs"
 SEND_LOGS_MAX_ZIP_BYTES = _gov.SEND_LOGS_MAX_ZIP_BYTES if _gov is not None else 9000000
 SEND_LOGS_FILE_TAIL_BYTES = _gov.SEND_LOGS_FILE_TAIL_BYTES if _gov is not None else 3000000
 SEND_LOGS_FILE_TAIL_BYTES_LEAST = _gov.SEND_LOGS_FILE_TAIL_BYTES_LEAST if _gov is not None else 60000
 SEND_LOGS_TIMEOUT_SECONDS = _gov.SEND_LOGS_TIMEOUT_SECONDS if _gov is not None else 60.0
 SEND_LOGS_COPY_SECONDS = _gov.SEND_LOGS_TRAY_COPY_SECONDS if _gov is not None else 6.0
 SEND_LOGS_TRAY_NOTE = "Sent from the server tray (it has no note box)."
-
-
-def _send_logs_config_url(base_dir):
-    """retro_config.json's send_logs_webhook_url, or empty when it is not set or the file cannot be read."""
-    try:
-        with open(_config_path(base_dir), "r", encoding="utf-8") as fh:
-            config = json.load(fh).get("config", {})
-        return str(config.get("send_logs_webhook_url", "") or "") if isinstance(config, dict) else ""
-    except FileNotFoundError:
-        # WARNING: the normal end: there is no retro_config.json yet.
-        return ""
-    except (OSError, ValueError, AttributeError) as caught_error:
-        _log_swallowed("server_service: reading the send-logs address from retro_config.json", caught_error)
-        return ""
 
 
 def _send_logs_machine_text():
@@ -689,10 +699,10 @@ def send_logs_from_tray(base_dir):
     out = ""
     try:
         import send_logs_finisher
-        url = send_logs_finisher.pick_webhook_url(_send_logs_config_url(base_dir), SEND_LOGS_WEBHOOK_URL)
+        url = send_logs_finisher.pick_logs_url(SEND_LOGS_RELAY_URL)
         if not url:
-            log.warning("[SERVER TRAY] Send logs: no Discord webhook is set (SEND_LOGS_WEBHOOK_URL in performance_governor.py or send_logs_webhook_url in retro_config.json)")
-            _tray_message("Send logs is not set up: no Discord webhook is set.", base_dir=base_dir)
+            log.warning("[SERVER TRAY] Send logs: no address is set (SEND_LOGS_RELAY_URL in performance_governor.py)")
+            _tray_message("Send logs is not set up: no relay address is set.", base_dir=base_dir)
             return
         auto_updater = _load_auto_updater(base_dir)
         try:
@@ -883,6 +893,9 @@ def check_for_updates_from_tray(base_dir, stop_event):
 # ============================================================================
 
 
+_disk_warning = [None]
+
+
 def run_service(base_dir):
     """Run until Server Mode is explicitly disabled or all slots disappear."""
     base_dir = os.path.abspath(base_dir)
@@ -890,6 +903,8 @@ def run_service(base_dir):
     # WARNING: owner 2026-11-26: the service runs for weeks; the cache manager sweeps its old memo entries and left-behind temp files the same as the program does.
     try:
         import cache_manager as _service_cache_manager
+        # WARNING: owner 2026-11-27 (send_logs_tray14): the server's drive filled and the update failed with no warning; the tray menu shows the low-space line while it lasts.
+        _service_cache_manager.watch_disk("the server's program folder", lambda: base_dir, lambda text: _disk_warning.__setitem__(0, text))
         _service_cache_manager.start()
     except Exception as _cache_start_error:
         logging.getLogger(__name__).warning("[SERVER SERVICE] the cache manager did not start: %s", _cache_start_error)
@@ -1068,14 +1083,30 @@ def run_service(base_dir):
                     log.warning("[SERVER PLAN] the library's length reader could not be installed, so no channel can be planned: %s", caught_error)
                 # WARNING: owner 2026-11-24: the service keeps every served profile's schedule in this server's HUB itself, with the program open or closed (server_planner).
                 profile_planner = server_planner.ProfilePlanner(_current_slots, _probe_library)
+                _index_allowed = server_files.make_shared_video_check(base_dir)
+                _index_store = {"ready": False}
+
+                def _index_copy(content_key):
+                    """The kept header and index copy of one video, made from this server's own drive (owner 2026-11-27: "do the server build it change"), or None when no shared file of that video is here."""
+                    import media as _index_media
+                    import share_relay as _index_relay
+                    if not _index_store["ready"]:
+                        _index_relay.set_cache_dir(_index_media.resolve_scan_folder("stream index"))
+                        _index_store["ready"] = True
+                    for path in _probe_library().library.paths_for_key(content_key):
+                        if path.startswith("\\\\") or not _index_allowed(path) or not os.path.isfile(path):
+                            continue
+                        _index_relay.note_content_key(path, content_key)
+                        if _index_relay.ensure_index(path) is not None:
+                            return _index_relay.kept_copy_bytes(path)
+                    return None
                 broadcaster = server_sync.ScheduleBroadcaster(
                     _current_slots, remote_id=device_id, on_slot_changed=profile_planner.wake, rows_provider=profile_planner.rows_for,
                     playback_provider=_current_playback,
                     files_provider=server_files.make_provider(
                         server_files.library_db_path(base_dir), base_dir),
                     clock_provider=_clock_provider,
-                    warm_allowed=server_files.make_warm_allowed(base_dir),
-                    captions=saved_captions)
+                    captions=saved_captions, index_provider=_index_copy)
                 announcer.start()
                 profile_planner.start()
                 broadcaster.start()
@@ -1125,9 +1156,18 @@ def run_service(base_dir):
                 scanner.regular_allowed_fn = lambda: caption_scanner.profiles_done
                 # WARNING: owner 2026-11-25: the caption scan makes and improves captions at the performance mode this PC is set to in the program (Lite, Standard or Performance), read from the program's saved settings each time it is asked.
                 caption_scanner.mode_fn = lambda: _saved_performance_mode(base_dir)
+                caption_scanner.enabled_fn = lambda: _saved_background_scan_on(base_dir, "scan_server_captions")
+                # WARNING: owner 2026-11-27: the watched channel first at every step of the caption order: what Users report watching and what the program on this PC shows.
+                def _watched_pairs():
+                    pairs = {(str(slot_id), str(ch).zfill(2)) for slot_id in (_current_slots() or {}) for ch in broadcaster.watching(slot_id)}
+                    local = server_scanner.read_local_watching(base_dir)
+                    if local:
+                        pairs.add((str(local[0]), str(local[1]).zfill(2)))
+                    return sorted(pairs)
+                caption_scanner.watched_fn = _watched_pairs
                 caption_scanner.start()
                 # WARNING: owner 2026-11-26: the tray's menu shows the same file scan progress the program's load bar shows.
-                tray.scan_status = lambda: server_scanner.progress_line(scanner.progress, caption_scanner.profiles_done)
+                tray.scan_status = lambda: _disk_warning[0] or server_scanner.progress_line(scanner.progress, caption_scanner.profiles_done)
                 keep_awake = server_scanner.DriveKeepAwake(_current_slots)
                 keep_awake.start()
                 log.info("[SERVER SERVICE] discovery and schedule "

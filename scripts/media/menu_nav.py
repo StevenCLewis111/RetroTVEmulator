@@ -343,32 +343,91 @@ def advanced_table(rows):
     return table
 
 
+# WARNING: owner 2026-11-28 ("turn advanced settings into two rows now to make room for more buttons"): these two columns must match the Advanced Settings drawing in ui.py (it reads them from here); the Server Mode toggle stays last on the left, so Down and Left from it still reach Send Logs at the bottom left.
+ADVANCED_COLUMNS = (("update_check", "performance_mode", "boot_on_start", "server_option"),
+                    ("remote_remap", "gpu_render_mode", "background_scans"))
+
+
+def advanced_columns(rows):
+    """The Advanced Settings rows shown, left column then right column, in their drawn order."""
+    return [[r for r in column if r in rows] for column in ADVANCED_COLUMNS]
+
+
 def _build_advanced_table(rows):
-    visible = [r for r in rows if r not in ("server_menu_open", "send_logs")]
+    left, right = advanced_columns(rows)
     has_menu_button = "server_menu_open" in rows and "server_option" in rows
-    # WARNING: owner 2026-11-13: Down from the last row (the Server Mode toggle and its Server Menu button) goes to Send Logs when it is there, else to Close.
-    bottom_down = "send_logs" if "send_logs" in rows else CLOSE
+    # WARNING: owner 2026-11-13: Down from the last row on the left (the Server Mode toggle and its Server Menu button) goes to Send Logs when it is there, else to Close; Down from the last row on the right goes to Close.
+    left_down = "send_logs" if "send_logs" in rows else CLOSE
     t = NavTable()
     t.known(CLOSE, *rows)
-    for i, row in enumerate(visible):
-        t.link(row, UP, visible[i - 1] if i > 0 else None)
-        t.link(row, DOWN, visible[i + 1] if i + 1 < len(visible) else bottom_down)
+    for column, other, down, across in ((left, right, left_down, RIGHT), (right, left, CLOSE, LEFT)):
+        for k, row in enumerate(column):
+            t.link(row, UP, column[k - 1] if k > 0 else None)
+            t.link(row, DOWN, column[k + 1] if k + 1 < len(column) else down)
+            if k < len(other):
+                t.link(row, across, other[k])
     if "send_logs" in rows and "server_option" in rows:
         # WARNING: owner 2026-11-15: Left from the Server Mode toggle reaches Send Logs, the same place Down goes.
         t.link("server_option", LEFT, "send_logs")
     if has_menu_button:
-        i = visible.index("server_option")
+        i = left.index("server_option")
         t.link("server_option", RIGHT, "server_menu_open")
         t.link("server_menu_open", LEFT, "server_option")
-        t.link("server_menu_open", UP, visible[i - 1] if i > 0 else None)
-        t.link("server_menu_open", DOWN, visible[i + 1] if i + 1 < len(visible) else bottom_down)
-    t.link(CLOSE, UP, visible[-1] if visible else None)
+        t.link("server_menu_open", UP, left[i - 1] if i > 0 else None)
+        t.link("server_menu_open", DOWN, left[i + 1] if i + 1 < len(left) else left_down)
+    t.link(CLOSE, UP, right[-1] if right else (left[-1] if left else None))
     if "send_logs" in rows:
-        # WARNING: the Send Logs button sits at the bottom left, level with Close: Left from Close reaches it, Right from it returns, Up goes to the last row.
+        # WARNING: the Send Logs button sits at the bottom left, level with Close: Left from Close reaches it, Right from it returns, Up goes to the last row on the left.
         t.link(CLOSE, LEFT, "send_logs")
         t.link("send_logs", RIGHT, CLOSE)
-        t.link("send_logs", UP, visible[-1] if visible else None)
+        t.link("send_logs", UP, left[-1] if left else None)
     return t
+
+
+# ============================================================================
+# SECTION: Background Scans
+# ============================================================================
+
+# WARNING: owner 2026-11-28: these two columns must match the Background Scans drawing in ui.py (it reads them from here).
+BACKGROUND_SCANS_COLUMNS = (("scan_loudness", "scan_music_loudness", "scan_music_analysis"),
+                            ("scan_captions", "scan_server_captions"))
+_background_scans_table = None
+
+
+def background_scans_rows():
+    """The Background Scans rows in selection order, left column then right."""
+    return [r for column in BACKGROUND_SCANS_COLUMNS for r in column]
+
+
+def background_scans_cell(selection):
+    """The cell name for a Background Scans selection number: a row name or CLOSE."""
+    rows = background_scans_rows()
+    if isinstance(selection, int) and 0 <= selection < len(rows):
+        return rows[selection]
+    return CLOSE
+
+
+def background_scans_index(cell):
+    """The Background Scans selection number for a cell name."""
+    rows = background_scans_rows()
+    return len(rows) if cell == CLOSE else rows.index(cell)
+
+
+def background_scans_table():
+    """The NavTable for the Background Scans sub menu: up and down in a column, across between the columns, Close under both."""
+    global _background_scans_table
+    if _background_scans_table is None:
+        left, right = BACKGROUND_SCANS_COLUMNS
+        t = NavTable()
+        t.known(CLOSE, *background_scans_rows())
+        for column, other, across in ((left, right, RIGHT), (right, left, LEFT)):
+            for k, row in enumerate(column):
+                t.link(row, UP, column[k - 1] if k > 0 else None)
+                t.link(row, DOWN, column[k + 1] if k + 1 < len(column) else CLOSE)
+                t.link(row, across, other[min(k, len(other) - 1)])
+        t.link(CLOSE, UP, left[-1])
+        _background_scans_table = t
+    return _background_scans_table
 
 
 # ============================================================================
@@ -847,14 +906,96 @@ def _build_games_table(page, total, kiosk):
 
 
 # ============================================================================
+# SECTION: Save slots
+# ============================================================================
+
+# WARNING: the fallback number below must match SAVE_SLOTS_PER_COLUMN in performance_governor.py; it is used only when that module fails to import.
+SAVE_SLOTS_PER_COLUMN = _governor.SAVE_SLOTS_PER_COLUMN if _governor is not None else 5
+_save_slots_tables = {}
+
+
+def save_slots_cell(count, selection):
+    """The cell name for a Save/Load page selection: "slot<n>" for the n-th entry shown, or CLOSE."""
+    return "slot%d" % selection if isinstance(selection, int) and 0 <= selection < count else CLOSE
+
+
+def save_slots_index(count, cell):
+    """The Save/Load page selection number for a cell name."""
+    return count if cell == CLOSE else int(str(cell)[4:])
+
+
+def save_slots_table(count):
+    """The NavTable for a Save/Load page of `count` entries: up and down a column, across to the same row of the next column, Close under the columns."""
+    table = _save_slots_tables.get(count)
+    if table is None:
+        table = NavTable()
+        cells = ["slot%d" % i for i in range(count)]
+        table.known(CLOSE, *cells)
+        columns = [cells[i:i + SAVE_SLOTS_PER_COLUMN] for i in range(0, count, SAVE_SLOTS_PER_COLUMN)]
+        for c, column in enumerate(columns):
+            _chain(table, column, None, CLOSE)
+            for k, cell in enumerate(column):
+                if c > 0:
+                    table.link(cell, LEFT, columns[c - 1][min(k, len(columns[c - 1]) - 1)])
+                if c + 1 < len(columns):
+                    table.link(cell, RIGHT, columns[c + 1][min(k, len(columns[c + 1]) - 1)])
+        if columns:
+            table.link(CLOSE, UP, Remember(columns[0][-1]))
+            table.remember[CLOSE] = tuple(column[-1] for column in columns)
+        _save_slots_tables[count] = table
+    return table
+
+
+# ============================================================================
 # SECTION: Games sub-menu
 # ============================================================================
 
 # WARNING: these lists must match the column split in the Games sub-menu drawing in ui.py (_menu_left_order, _menu_right_order, and the splash panel that fills the right column), or the table and the picture disagree about which cell is where.
-GAMES_SUB_MENU_LEFT = ("controller_map", "menu_bg_select_image", "game_screen_mode", "scan_for_cores", "clear_cores", "clear_bios")
-GAMES_SUB_MENU_RIGHT = ("stick_deadzone", "multitap_toggle", "scroll_style", "scan_for_roms", "clear_roms")
+GAMES_SUB_MENU_LEFT = ("controller_map", "menu_bg_select_image", "game_screen_mode", "scans")
+GAMES_SUB_MENU_RIGHT = ("stick_deadzone", "multitap_toggle", "scroll_style")
+# WARNING: owner 2026-11-28: the Games MENU page's Scans sub menu, each scan beside its clear button; the drawing in ui.py reads these two columns from here.
+GAMES_SCANS_LEFT = ("scan_for_roms", "scan_for_cores", "scan_for_bios", "scan_for_cover_art")
+GAMES_SCANS_RIGHT = ("clear_roms", "clear_cores", "clear_bios", "clear_cover_art")
+_games_scans_table = None
+
+
+def games_scans_rows():
+    """The Scans sub menu rows in selection order: each scan, then its clear button."""
+    return [r for pair in zip(GAMES_SCANS_LEFT, GAMES_SCANS_RIGHT) for r in pair]
+
+
+def games_scans_cell(selection):
+    """The cell name for a Scans selection number: a row name or CLOSE."""
+    rows = games_scans_rows()
+    if isinstance(selection, int) and 0 <= selection < len(rows):
+        return rows[selection]
+    return CLOSE
+
+
+def games_scans_index(cell):
+    """The Scans selection number for a cell name."""
+    rows = games_scans_rows()
+    return len(rows) if cell == CLOSE else rows.index(cell)
+
+
+def games_scans_table():
+    """The NavTable for the Scans sub menu: up and down a column, across to the paired button, Close under both."""
+    global _games_scans_table
+    if _games_scans_table is None:
+        t = NavTable()
+        t.known(CLOSE, *games_scans_rows())
+        _chain(t, list(GAMES_SCANS_LEFT), None, CLOSE)
+        _chain(t, list(GAMES_SCANS_RIGHT), None, CLOSE)
+        for left, right in zip(GAMES_SCANS_LEFT, GAMES_SCANS_RIGHT):
+            t.link(left, RIGHT, right)
+            t.link(right, LEFT, left)
+        t.link(CLOSE, UP, Remember(GAMES_SCANS_LEFT[-1]))
+        t.remember[CLOSE] = (GAMES_SCANS_LEFT[-1], GAMES_SCANS_RIGHT[-1])
+        t.link(CLOSE, LEFT, GAMES_SCANS_LEFT[-1])
+        _games_scans_table = t
+    return _games_scans_table
 GAMES_SUB_RIGHT_COLUMN = ("dvd_captions_toggle", "dvd_resume_toggle", "splash_toggle", "splash_select_image", "splash_select_video",
-                          "add_bios", "relocate_roms_folder", "clear_console_roms")
+                          "change_bios", "relocate_roms_folder", "clear_console_roms")
 GAMES_SUB_CONSOLE_LEFT = ("core_select", "controller_map")
 GAMES_SUB_DVD_LEFT = ("dvd_button_mapping", "dvd_screen_mode", "dvd_audio_track")
 GAMES_SUB_PROFILES = ("profile1", "profile2", "profile3")

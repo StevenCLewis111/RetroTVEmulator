@@ -75,7 +75,6 @@ _MAX_ADAPTERS = 16
 _MAX_OUTPUTS = 16
 
 ADAPTER_POLICY_MONITOR = "monitor"
-ADAPTER_POLICY_FASTEST = "fastest"
 
 
 class GUID(ctypes.Structure):

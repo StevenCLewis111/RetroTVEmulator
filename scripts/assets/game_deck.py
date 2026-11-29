@@ -15,6 +15,7 @@ import subprocess
 import zipfile
 import logging
 import collections
+import copy
 import math
 import pygame
 import pygame.gfxdraw
@@ -302,13 +303,26 @@ def _gd_drive_root_of(path):
 # ============================================================================
 
 
+# WARNING: owner 2026-11-28: the Games tab lists the consoles in the order of the README's console list (P1): home consoles, handhelds, arcade, then the Performance-only consoles (shown only in Performance mode, PERFORMANCE_ONLY_CONSOLES).
 CONSOLE_ORDER = ["MENU", "DVD",
-                  "A2600",
-                  "GB", "GBA", "GBC", "GG",
-                  "NGP", "NGPC", "N64", "NES",
-                  "PSX",
-                  "32X", "GENESIS", "MASTERSYSTEM",
-                  "SNES"]
+                  "A2600", "A5200", "A7800", "NES", "MASTERSYSTEM", "GENESIS", "SEGACD", "SNES", "JAGUAR", "32X", "PSX", "N64",
+                  "GB", "LYNX", "GG", "GBC", "NGP", "NGPC", "GBA",
+                  "ARCADE",
+                  "SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"]
+PERFORMANCE_ONLY_CONSOLES = {"SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"}
+
+
+def console_shown_in_mode(console, mode=None):
+    """False for a Performance-only console while the app is not in Performance mode."""
+    if console not in PERFORMANCE_ONLY_CONSOLES:
+        return True
+    return (mode or _gov.get_mode()) == "performance"
+
+
+def games_list_consoles(mode=None):
+    """The Games tab's consoles for the mode the app is in (CONSOLE_ORDER less the Performance-only ones outside Performance mode)."""
+    return [c for c in CONSOLE_ORDER if console_shown_in_mode(c, mode)]
+
 
 CONSOLE_LABELS = {
     "GB":      "GAME BOY",
@@ -327,6 +341,17 @@ CONSOLE_LABELS = {
     "NGPC":         "NEO GEO POCKET COLOR",
     "32X":          "SEGA 32X",
     "MASTERSYSTEM": "SEGA MASTER SYSTEM",
+    "A5200":        "ATARI 5200",
+    "A7800":        "ATARI 7800",
+    "SEGACD":       "SEGA CD",
+    "JAGUAR":       "ATARI JAGUAR",
+    "LYNX":         "ATARI LYNX",
+    "ARCADE":       "ARCADE",
+    "SATURN":       "SEGA SATURN",
+    "DREAMCAST":    "SEGA DREAMCAST",
+    "PS2":          "PLAYSTATION 2",
+    "GAMECUBE":     "NINTENDO GAMECUBE",
+    "PSP":          "PLAYSTATION PORTABLE",
 }
 
 ROM_EXTENSIONS = {
@@ -345,6 +370,18 @@ ROM_EXTENSIONS = {
     "NGPC":         [".ngc", ".zip", ".7z", ".rar"],
     "32X":          [".32x", ".bin", ".smd", ".md", ".zip", ".7z", ".rar"],
     "MASTERSYSTEM": [".sms", ".zip", ".7z", ".rar"],
+    "A5200":        [".a52", ".bin", ".zip", ".7z", ".rar"],
+    "A7800":        [".a78", ".bin", ".zip", ".7z", ".rar"],
+    "SEGACD":       [".cue", ".chd", ".iso", ".m3u", ".zip", ".7z", ".rar"],
+    "JAGUAR":       [".j64", ".jag", ".rom", ".abs", ".cof", ".zip", ".7z", ".rar"],
+    "LYNX":         [".lnx", ".o", ".zip", ".7z", ".rar"],
+    # WARNING: an arcade game is its whole romset zip; with no other ending listed here the zip is handed to the core as it is, never unpacked.
+    "ARCADE":       [".zip", ".7z"],
+    "SATURN":       [".cue", ".chd", ".iso", ".ccd", ".mds", ".m3u"],
+    "DREAMCAST":    [".gdi", ".chd", ".cdi", ".cue", ".m3u"],
+    "PS2":          [".iso", ".chd", ".cso", ".bin", ".cue"],
+    "GAMECUBE":     [".iso", ".gcm", ".rvz", ".ciso", ".gcz"],
+    "PSP":          [".iso", ".cso", ".pbp", ".chd"],
 }
 
 CONSOLE_FOLDER_ALIASES = {
@@ -364,6 +401,17 @@ CONSOLE_FOLDER_ALIASES = {
     "A2600":        ["a2600", "atari2600", "atari 2600", "2600"],
     "32X":          ["32x", "sega32x", "sega 32x"],
     "MASTERSYSTEM": ["mastersystem", "master system", "sega master system", "sms"],
+    "A5200":        ["a5200", "atari5200", "atari 5200", "5200"],
+    "A7800":        ["a7800", "atari7800", "atari 7800", "7800"],
+    "SEGACD":       ["segacd", "sega cd", "megacd", "mega cd", "sega mega cd"],
+    "JAGUAR":       ["jaguar", "atari jaguar"],
+    "LYNX":         ["lynx", "atari lynx"],
+    "ARCADE":       ["arcade", "mame", "fbneo", "finalburn neo"],
+    "SATURN":       ["saturn", "sega saturn"],
+    "DREAMCAST":    ["dreamcast", "sega dreamcast"],
+    "PS2":          ["ps2", "playstation2", "playstation 2", "sony playstation 2"],
+    "GAMECUBE":     ["gamecube", "game cube", "nintendo gamecube"],
+    "PSP":          ["psp", "playstation portable"],
 }
 
 
@@ -406,9 +454,22 @@ def match_console_for_folder_name(name):
 
 
 HANDHELD_CONSOLES = {"GB", "GBC", "GBA", "GG", "NGP", "NES", "SNES", "GENESIS", "N64", "PSX",
-                      "A2600", "NGPC", "32X", "MASTERSYSTEM"}
+                      "A2600", "NGPC", "32X", "MASTERSYSTEM",
+                      "A5200", "A7800", "SEGACD", "JAGUAR", "LYNX", "ARCADE", "SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"}
 
-BIOS_REQUIRED_CONSOLES = {"PSX"}
+# WARNING: these two must match BIOS_REQUIRED_CONSOLES and BIOS_SUBFOLDER in libretro_core.py; a console listed here gets the Change Bios button and a BIOS folder, like the PlayStation.
+BIOS_REQUIRED_CONSOLES = {"PSX", "A5200", "SEGACD", "LYNX", "SATURN", "DREAMCAST", "PS2"}
+BIOS_SUBFOLDER = {"DREAMCAST": ("dc",), "PS2": ("pcsx2", "bios")}
+# WARNING: owner 2026-11-28 (Scans menu, Scan For BIOS): the BIOS file names a folder scan takes for each console that needs one; a file is matched by its whole name, so a game's own .bin is never taken for a BIOS.
+BIOS_FILE_NAMES = {
+    "PSX": re.compile(r"^(scph[-_ ]?\d{3,4}[a-z]?|psxonpsp660|ps1_rom|openbios)\.bin$", re.IGNORECASE),
+    "A5200": re.compile(r"^(5200|atari5200)\.rom$", re.IGNORECASE),
+    "SEGACD": re.compile(r"^bios_cd_[uej]\.bin$", re.IGNORECASE),
+    "LYNX": re.compile(r"^lynxboot\.img$", re.IGNORECASE),
+    "SATURN": re.compile(r"^(sega_101|mpr-17933|saturn_bios)\.bin$", re.IGNORECASE),
+    "DREAMCAST": re.compile(r"^dc_(boot|flash)\.bin$", re.IGNORECASE),
+    "PS2": re.compile(r"^(scph[-_ ]?\d{5}[^.]*|ps2[^.]*bios[^.]*)\.bin$", re.IGNORECASE),
+}
 
 DVD_SPLASH_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".gif"}
 # WARNING: the splash screen takes every video type the rest of the app plays; the one list lives in media.py.
@@ -446,9 +507,9 @@ CORE_NAME_TO_CONSOLES = {
     "bsnesjg":         ["SNES"],
     "bsnes":           ["SNES"],
     "mesens":          ["SNES"],
-    "genesisplusgxwide": ["GENESIS", "MASTERSYSTEM", "GG"],
-    "genesisplusgx":   ["GENESIS", "MASTERSYSTEM", "GG"],
-    "picodrive":       ["GENESIS", "32X", "MASTERSYSTEM"],
+    "genesisplusgxwide": ["GENESIS", "MASTERSYSTEM", "GG", "SEGACD"],
+    "genesisplusgx":   ["GENESIS", "MASTERSYSTEM", "GG", "SEGACD"],
+    "picodrive":       ["GENESIS", "32X", "MASTERSYSTEM", "SEGACD"],
     "gambatte":        ["GB", "GBC"],
     "gearboy":         ["GB", "GBC"],
     "sameboy":         ["GB", "GBC"],
@@ -470,6 +531,29 @@ CORE_NAME_TO_CONSOLES = {
     "beetlepsx":       ["PSX"],
     "pcsxrearmed":     ["PSX"],
     "swanstation":     ["PSX"],
+    "a5200":           ["A5200"],
+    "atari800":        ["A5200"],
+    "prosystem":       ["A7800"],
+    "virtualjaguar":   ["JAGUAR"],
+    "handy":           ["LYNX"],
+    "mednafenlynx":    ["LYNX"],
+    "beetlelynx":      ["LYNX"],
+    "fbneo":           ["ARCADE"],
+    "fbalpha2012":     ["ARCADE"],
+    "mame2003plus":    ["ARCADE"],
+    "mame2003":        ["ARCADE"],
+    "mame2010":        ["ARCADE"],
+    "mame":            ["ARCADE"],
+    "mednafensaturn":  ["SATURN"],
+    "beetlesaturn":    ["SATURN"],
+    "kronos":          ["SATURN"],
+    "yabasanshiro":    ["SATURN"],
+    "yabause":         ["SATURN"],
+    "flycast":         ["DREAMCAST"],
+    "lrps2":           ["PS2"],
+    "pcsx2":           ["PS2"],
+    "dolphin":         ["GAMECUBE"],
+    "ppsspp":          ["PSP"],
 }
 
 
@@ -490,6 +574,17 @@ PREFERRED_CORE_ORDER = {
     "A2600":        ["stella2023", "stella2014", "stella"],
     "N64":          ["mupen64plusnext", "parallel64"],
     "PSX":          ["mednafenpsx", "beetlepsx", "pcsxrearmed", "swanstation", "mednafenpsxhw"],
+    "A5200":        ["a5200", "atari800"],
+    "A7800":        ["prosystem"],
+    "SEGACD":       ["genesisplusgx", "picodrive", "genesisplusgxwide"],
+    "JAGUAR":       ["virtualjaguar"],
+    "LYNX":         ["handy", "mednafenlynx", "beetlelynx"],
+    "ARCADE":       ["fbneo", "mame2003plus", "fbalpha2012", "mame2003", "mame2010", "mame"],
+    "SATURN":       ["mednafensaturn", "beetlesaturn", "kronos", "yabasanshiro", "yabause"],
+    "DREAMCAST":    ["flycast"],
+    "PS2":          ["lrps2", "pcsx2"],
+    "GAMECUBE":     ["dolphin"],
+    "PSP":          ["ppsspp"],
 }
 
 _LIBRETRO_LOAD_TAU_MS = _gov.GAME_LOAD_BAR_TAU_MS
@@ -523,6 +618,34 @@ def match_consoles_for_core_filename(filename):
     return []
 
 
+# WARNING: owner 2026-11-28 ("the cores grabbed random other folders and files"): the folder scans never walk into these folders, which hold RetroArch's own files or the app's saves, caches and bezels, never cores or games; matched by name, any case.
+SCAN_SKIP_FOLDERS = {"assets", "autoconfig", "cheats", "config", "database", "downloads", "filters", "info", "layouts", "logs",
+                     "overlays", "playlists", "recordings", "screenshots", "shaders", "thumbnails", "saves", "states",
+                     "system", "bezel", "border", ".extracted_cache"}
+
+
+def scan_skips_folder(name):
+    """True for a folder the Scan For ROMs, Cores and BIOS walks never go into (SCAN_SKIP_FOLDERS)."""
+    return str(name).lower() in SCAN_SKIP_FOLDERS
+
+
+def is_core_file(path):
+    """True for a real libretro core: a *_libretro.dll whose name matches a known core and whose first bytes are a Windows program's."""
+    if not str(path).lower().endswith("_libretro.dll") or not match_consoles_for_core_filename(os.path.basename(str(path))):
+        return False
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(2) == b"MZ"
+    except OSError as _swallowed_error:
+        _log_swallowed("is_core_file: reading the first bytes", _swallowed_error)
+        return False
+
+
+def match_consoles_for_bios_filename(filename):
+    """Return the console keys a BIOS file belongs to by its name (BIOS_FILE_NAMES), or []."""
+    return [console for console, pattern in BIOS_FILE_NAMES.items() if pattern.match(os.path.basename(str(filename)))]
+
+
 def resolve_preferred_core_filename(console, present_filenames):
     """Return the best core filename from a console's core folder: first PREFERRED_CORE_ORDER match, else first alphabetically, else None."""
     if not present_filenames:
@@ -537,7 +660,7 @@ def resolve_preferred_core_filename(console, present_filenames):
 def get_bios_dir_for_console(base_dir, console):
     if console not in BIOS_REQUIRED_CONSOLES:
         return None
-    return os.path.join(base_dir, "main", "cores", console, "system")
+    return os.path.join(base_dir, "main", "cores", console, "system", *BIOS_SUBFOLDER.get(console, ()))
 
 
 def _files_have_same_bytes(first, second):
@@ -556,6 +679,31 @@ def _files_have_same_bytes(first, second):
     except OSError as caught_error:
         _log_swallowed("game_deck: comparing two files byte by byte", caught_error)
         return False
+
+
+def ensure_console_folders(base_dir):
+    """Makes every console's folders that are missing, each with its hint file: main/cores/<console> (Add Core Here), main/roms/<console> (Add Roms Here), the BIOS folder of a console that needs one (Add Bios Here) and a handheld's own bezel folder (Add bezel.png Here); nothing already there is touched. Returns the folders made."""
+    # WARNING: owner 2026-11-28: an update cannot write inside main, so the program makes the folders of new consoles itself at start, and the owner only adds what goes in them.
+    made = []
+    for console in CONSOLE_ORDER:
+        if console in ("MENU", "DVD"):
+            continue
+        wanted = [(os.path.join(base_dir, "main", "cores", console), "Add Core Here.txt"),
+                  (os.path.join(base_dir, "main", "roms", console), "Add Roms Here.txt")]
+        if console in BIOS_REQUIRED_CONSOLES:
+            wanted.append((get_bios_dir_for_console(base_dir, console), "Add Bios Here.txt"))
+        if console in BORDER_CONSOLES_HANDHELD:
+            wanted.append((os.path.join(base_dir, "main", "roms", console, "bezel"), "Add bezel.png Here.txt"))
+        for folder, hint in wanted:
+            if os.path.isdir(folder):
+                continue
+            try:
+                os.makedirs(folder, exist_ok=True)
+                open(os.path.join(folder, hint), "a").close()
+                made.append(folder)
+            except OSError as _folder_error:
+                log.warning("[GAMES] could not make the console folder %s: %s", folder, _folder_error)
+    return made
 
 
 def copy_tool_into(source, dest_dir):
@@ -607,9 +755,10 @@ def is_console_core_key(key):
 # ============================================================================
 
 
-BORDER_CONSOLES_HANDHELD = {"GB", "GBC", "GBA", "GG", "NGP", "NGPC"}
+BORDER_CONSOLES_HANDHELD = {"GB", "GBC", "GBA", "GG", "NGP", "NGPC", "LYNX", "PSP"}
 BORDER_CONSOLES_HOME     = {"NES", "SNES", "GENESIS", "N64", "PSX",
-                             "A2600", "32X", "MASTERSYSTEM"}
+                             "A2600", "32X", "MASTERSYSTEM",
+                             "A5200", "A7800", "SEGACD", "JAGUAR", "ARCADE", "SATURN", "DREAMCAST", "PS2", "GAMECUBE"}
 BORDER_CONSOLES = BORDER_CONSOLES_HANDHELD | BORDER_CONSOLES_HOME
 
 
@@ -643,8 +792,23 @@ def _discover_border_style_files(bezel_dir):
 
 
 def border_available_for_console(console):
-    """Whether this console's TV bezel toggle is reachable at all."""
-    return console in BORDER_CONSOLES
+    """Whether this console's bezel toggle is reachable at all: a home console always (the CRT TV bezels), a handheld once its own bezel picture is in main/roms/<console>/bezel (or border)."""
+    # WARNING: owner 2026-11-28: a handheld's own bezel row stays away until a bezel picture is put in its folder, then shows by itself.
+    if console in BORDER_CONSOLES_HOME:
+        return True
+    if console not in BORDER_CONSOLES_HANDHELD:
+        return False
+    rom_dir = os.path.join(resolve_main_dir(), "roms", console)
+    for name in ("bezel", "border"):
+        try:
+            if any(os.path.splitext(f)[1].lower() in (".png", ".jpg", ".jpeg", ".bmp", ".gif") for f in os.listdir(os.path.join(rom_dir, name))):
+                return True
+        except FileNotFoundError:
+            # WARNING: the normal end: this handheld has no bezel folder yet.
+            continue
+        except OSError as _swallowed_error:
+            _log_swallowed("border_available_for_console: listing the bezel folder", _swallowed_error)
+    return False
 
 
 def console_bezel_currently_active(console, db):
@@ -688,6 +852,8 @@ CONSOLE_MAX_PLAYERS = {
     "GB": 1, "GBC": 1, "GBA": 1, "GG": 1, "NGP": 1, "NGPC": 1,
     "A2600": 2, "32X": 2, "MASTERSYSTEM": 2,
     "NES": 4, "SNES": 4, "GENESIS": 4, "N64": 4, "PSX": 4,
+    "A5200": 4, "A7800": 2, "SEGACD": 2, "JAGUAR": 2, "LYNX": 1, "ARCADE": 4,
+    "SATURN": 2, "DREAMCAST": 4, "PS2": 2, "GAMECUBE": 4, "PSP": 1,
 }
 
 SCREEN_SIZE_OPTIONS = [
@@ -2947,6 +3113,17 @@ CONSOLE_BUTTON_DEFS["DVD"] = {
 }
 
 
+# WARNING: owner 2026-11-28: the consoles added from the README's console list (P1) borrow the controller layout and wireframe picture of the console whose pad is most like theirs, until each gets its own; a borrowed layout's hotspots belong to that console's wireframe, so the two always come from the same console.
+CONSOLE_LAYOUT_FROM = {
+    "NGPC": "NGP", "32X": "GENESIS", "MASTERSYSTEM": "GENESIS",
+    "A5200": "NES", "A7800": "NES", "SEGACD": "GENESIS", "JAGUAR": "GENESIS", "LYNX": "GB", "ARCADE": "SNES",
+    "SATURN": "GENESIS", "DREAMCAST": "PSX", "PS2": "PSX", "GAMECUBE": "PSX", "PSP": "PSX",
+}
+for _console, _source in CONSOLE_LAYOUT_FROM.items():
+    if _console not in CONSOLE_BUTTON_DEFS:
+        CONSOLE_BUTTON_DEFS[_console] = copy.deepcopy(CONSOLE_BUTTON_DEFS[_source])
+
+
 def _get_console_def(console):
     """Return the button-def dict for *console*, falling back to GBA."""
     return CONSOLE_BUTTON_DEFS.get(console, CONSOLE_BUTTON_DEFS["GBA"])
@@ -3261,6 +3438,9 @@ class ExternalGameDeck:
         self.cores_dir = os.path.join(self.base_dir, "main", "cores")
         self.roms_dir = os.path.join(self.base_dir, "main", "roms")
         self.logos_dir = os.path.join(self.base_dir, "main", "images", "logos")
+        _made = ensure_console_folders(self.base_dir)
+        if _made:
+            log.info("[GAMES] made %d missing console folder(s): %s", len(_made), ", ".join(_made))
         self.config_path = resolve_emulator_config_path()
         self.last_gameplay_input_ticks = 0
 
@@ -3313,7 +3493,6 @@ class ExternalGameDeck:
         self.emulator_load_pct = 0
         self.emulator_load_msg = ""
 
-        self.overlay_ready = False
 
         self._logo_cache = {}
         self._logo_raw_cache = {}
@@ -3506,7 +3685,7 @@ class ExternalGameDeck:
         if consoles_enabled is None:
             consoles_enabled = {}
         found = []
-        for c in CONSOLE_ORDER:
+        for c in games_list_consoles():
             if c == "MENU":
                 continue
             default_on = (c == "DVD")
@@ -4135,31 +4314,40 @@ class ExternalGameDeck:
             return "THE RUNNING GAME IS %s, NOT %s" % (self._libretro_console, console)
         return ""
 
-    def libretro_save_to_profile(self, console=None, profile=None):
+    def libretro_slot_list(self, console=None, profile=None):
+        """[(slot, time saved or None)] of the running game's GAME_SAVE_SLOTS slots in `profile` (default the active one), or [] when no game of `console` runs."""
+        if self.profile_action_block_reason(console):
+            return []
+        profile = int(profile or self._libretro_active_profile)
+        if hasattr(self._libretro_core, "set_active_profile"):
+            self._libretro_core.set_active_profile(profile)
+        return self._libretro_core.state_slots(_gov.GAME_SAVE_SLOTS)
+
+    def libretro_save_to_profile(self, console=None, profile=None, slot=None):
+        """Saves the running game into `slot` of `profile` (default: the empty or oldest slot of the active profile)."""
         if self.profile_action_block_reason(console):
             return False
-        if profile is None:
-            profile = self._libretro_active_profile
-        slot = int(profile)
+        profile = int(profile or self._libretro_active_profile)
         if hasattr(self._libretro_core, "set_active_profile"):
-            self._libretro_core.set_active_profile(slot)
+            self._libretro_core.set_active_profile(profile)
+        slot = int(slot or self._libretro_core.oldest_slot(_gov.GAME_SAVE_SLOTS))
         ok = self._libretro_core.save_state(slot=slot)
-        log.info(f"[GAMEDECK PROFILE] Save → profile{slot}/slot{slot}: {'OK' if ok else 'FAILED'}")
+        log.info(f"[GAMEDECK PROFILE] Save → profile{profile}/slot{slot}: {'OK' if ok else 'FAILED'}")
         return ok
 
-    def libretro_load_from_profile(self, console=None, profile=None):
+    def libretro_load_from_profile(self, console=None, profile=None, slot=None):
+        """Loads `slot` of `profile` into the running game (default: the newest save of the active profile)."""
         if self.profile_action_block_reason(console):
             return False
-        if profile is None:
-            profile = self._libretro_active_profile
-        slot = int(profile)
+        profile = int(profile or self._libretro_active_profile)
         if hasattr(self._libretro_core, "set_active_profile"):
-            self._libretro_core.set_active_profile(slot)
-        if not self._libretro_core.has_state(slot=slot):
-            log.info(f"[GAMEDECK PROFILE] Load profile{slot}/slot{slot}: no save found")
+            self._libretro_core.set_active_profile(profile)
+        slot = slot or self._libretro_core.newest_slot(_gov.GAME_SAVE_SLOTS)
+        if slot is None or not self._libretro_core.has_state(slot=int(slot)):
+            log.info(f"[GAMEDECK PROFILE] Load profile{profile}/slot{slot}: no save found")
             return False
-        ok = self._libretro_core.load_state(slot=slot)
-        log.info(f"[GAMEDECK PROFILE] Load ← profile{slot}/slot{slot}: {'OK' if ok else 'FAILED'}")
+        ok = self._libretro_core.load_state(slot=int(slot))
+        log.info(f"[GAMEDECK PROFILE] Load ← profile{profile}/slot{slot}: {'OK' if ok else 'FAILED'}")
         return ok
 
     def get_psx_disc_info(self):
@@ -4212,7 +4400,7 @@ class ExternalGameDeck:
             if not core.is_frozen:
                 if hard:
                     if self._libretro_auto_save:
-                        core.save_state(slot=self._libretro_active_profile)
+                        core.save_state(slot=core.oldest_slot(_gov.GAME_SAVE_SLOTS))
                     core.save_sram()
                 core.freeze()
                 log.info(f"[GAMEDECK] Paused ({reason})")
@@ -4896,6 +5084,7 @@ class ExternalGameDeck:
                     unresponsive_roots.add(_gd_drive_root_of(root))
                     dirs[:] = []
                     continue
+                dirs[:] = [d for d in dirs if not scan_skips_folder(d)]
                 for fn in files:
                     if fn.startswith(".") or fn.startswith("$"):
                         continue
@@ -4923,7 +5112,7 @@ class ExternalGameDeck:
                 return
             for entry in entries:
                 try:
-                    if entry.is_dir() and not entry.name.startswith((".", "$")):
+                    if entry.is_dir() and not entry.name.startswith((".", "$")) and not scan_skips_folder(entry.name):
                         yield from _iter_matched_folders(entry.path, depth + 1)
                 except OSError as _swallowed_error:
                     _log_swallowed("ExternalGameDeck.bulk_scan_for_roms._iter_matched_folders: if entry.is_dir() and (not entry.name.startswith(('.', '$'))):", _swallowed_error)
@@ -4984,9 +5173,9 @@ class ExternalGameDeck:
                 return
             for entry in entries:
                 try:
-                    if entry.is_dir() and not entry.name.startswith((".", "$")):
+                    if entry.is_dir() and not entry.name.startswith((".", "$")) and not scan_skips_folder(entry.name):
                         _walk(entry.path, depth + 1)
-                    elif entry.is_file() and entry.name.lower().endswith("_libretro.dll"):
+                    elif entry.is_file() and is_core_file(entry.path):
                         for console in match_consoles_for_core_filename(entry.name):
                             found.setdefault(console, []).append(os.path.abspath(entry.path))
                 except OSError as _swallowed_error:
@@ -5010,11 +5199,53 @@ class ExternalGameDeck:
                 _placed.append(_kept)
                 if _made:
                     self.last_scan_copies.append(_kept)
+                    log.info(f"[CORES] {console}: copied {os.path.basename(_path)} from {os.path.dirname(_path)}")
             found[console] = _placed
 
         set_now = self._assign_default_cores_after_scan(found) if found else set()
         results = {console: (len(paths), 1 if console in set_now else 0) for console, paths in found.items()}
         return results, sorted(r for r in unresponsive_roots if r)
+
+    def bulk_scan_for_bios(self, parent_folder, max_depth=6):
+        """"Scan For BIOS": walk `parent_folder` for BIOS files (BIOS_FILE_NAMES) and copy each into its console's BIOS folder (main/cores/<console>/system); returns ({console: files placed}, unreadable drive roots), and the copies made are left in self.last_scan_copies for the caller to remember."""
+        found = {}
+        unresponsive_roots = set()
+
+        def _walk(folder, depth):
+            if depth > max_depth:
+                return
+            if not _gd_is_drive_responsive(folder):
+                unresponsive_roots.add(_gd_drive_root_of(folder))
+                return
+            try:
+                entries = list(os.scandir(folder))
+            except OSError as _swallowed_error:
+                _log_swallowed("bulk_scan_for_bios: listing a folder", _swallowed_error)
+                return
+            for entry in entries:
+                try:
+                    if entry.is_dir() and not entry.name.startswith((".", "$")):
+                        _walk(entry.path, depth + 1)
+                    elif entry.is_file():
+                        for console in match_consoles_for_bios_filename(entry.name):
+                            found.setdefault(console, {}).setdefault(entry.name.lower(), os.path.abspath(entry.path))
+                except OSError as _swallowed_error:
+                    _log_swallowed("bulk_scan_for_bios: reading a folder entry", _swallowed_error)
+
+        _walk(parent_folder, 0)
+        self.last_scan_copies = []
+        placed = {}
+        for console, by_name in found.items():
+            for _path in by_name.values():
+                try:
+                    _kept, _made = copy_tool_into(_path, get_bios_dir_for_console(self.base_dir, console))
+                except OSError as _copy_error:
+                    log.warning(f"[BIOS] {console}: could not copy {_path} into its BIOS folder ({_copy_error})")
+                    continue
+                placed[console] = placed.get(console, 0) + 1
+                if _made:
+                    self.last_scan_copies.append(_kept)
+        return placed, sorted(r for r in unresponsive_roots if r)
 
     def _assign_default_cores_after_scan(self, found):
         """Give each console whose remembered core is missing the best core the scan found (PREFERRED_CORE_ORDER), remembered where it sits; returns the consoles set."""
@@ -5504,9 +5735,9 @@ class ExternalGameDeck:
         if _use_libretro:
             if console in BIOS_REQUIRED_CONSOLES and resolve_active_bios_path(console, self.active_bios.get(console), self.base_dir) is None:
                 _blocked = bool(_gov.GAME_NO_BIOS_BLOCKS_LAUNCH)
-                log.warning(f"[LIBRETRO] {console}: no BIOS set up -- " + ("not starting the game" if _blocked else "starting with the core's built-in BIOS") + "; add one with Add Bios")
-                self._romlist_error_msg   = (f"No BIOS set up for {console} yet — use Add BIOS" if _blocked
-                                             else f"No BIOS set up for {console} yet — using the built-in BIOS, use Add BIOS")
+                log.warning(f"[LIBRETRO] {console}: no BIOS set up -- " + ("not starting the game" if _blocked else "starting with the core's built-in BIOS") + "; pick one with Change Bios")
+                self._romlist_error_msg   = (f"No BIOS set up for {console} yet — use Change BIOS" if _blocked
+                                             else f"No BIOS set up for {console} yet — using the built-in BIOS, use Change BIOS")
                 self._romlist_error_until = pygame.time.get_ticks() + 4000
                 if _blocked:
                     pygame.event.clear(pygame.KEYDOWN)
@@ -5523,7 +5754,7 @@ class ExternalGameDeck:
     # SECTION: DVD captions
     # ========================================================================
 
-    def _apply_dvd_captions_state(self, enable, vlc, silent=True):
+    def _apply_dvd_captions_state(self, enable, vlc):
         """Turn DVD captions on or off against the given VLC engine, using the subtitle tracks VLC already lists."""
         applied = False
         self.dvd_captions = enable
@@ -5761,7 +5992,7 @@ class ExternalGameDeck:
             return
         if not self._dvd_captions_auto_deadline:
             self._dvd_captions_auto_deadline = now + _gov.DVD_CAPTIONS_TRACK_TIMEOUT_MS
-        applied = self._apply_dvd_captions_state(True, vlc, silent=True)
+        applied = self._apply_dvd_captions_state(True, vlc)
         if applied:
             self._dvd_captions_auto_done = True
             self._dvd_captions_auto_pending = False
@@ -6355,12 +6586,8 @@ class ExternalGameDeck:
 
         if console == "MENU":
             wf_path = os.path.join(self.base_dir, "main", "images", "Wireframes", "PSX_wireframe.png")
-        elif console == "NGPC":
-            wf_path = os.path.join(self.base_dir, "main", "images", "Wireframes", "NGP_wireframe.png")
-        elif console in ("32X", "MASTERSYSTEM"):
-            wf_path = os.path.join(self.base_dir, "main", "images", "Wireframes", "GENESIS_wireframe.png")
         else:
-            wf_path = os.path.join(self.base_dir, "main", "images", "Wireframes", f"{console}_wireframe.png")
+            wf_path = os.path.join(self.base_dir, "main", "images", "Wireframes", f"{CONSOLE_LAYOUT_FROM.get(console, console)}_wireframe.png")
         if not os.path.exists(wf_path):
             wf_path = os.path.join(self.base_dir, "main", "images", "Wireframes", "GBA_wireframe.png")
         if console not in self._wf_surface_cache and os.path.exists(wf_path):
@@ -7258,8 +7485,43 @@ class ExternalGameDeck:
 
     _NAV_ARROW_SIZE = _gov.GAME_NAV_ARROW_SIZE_PX
 
+    _console_arrow_raw = "MISS"
+    _console_arrow_cache = {}
+
+    def _console_arrow_picture(self, direction, state):
+        """The chrome arrow picture turned to `direction` and drawn for `state` ('normal', 'flash' tinted the theme colour, 'off' see-through), or None when the picture is missing."""
+        if ExternalGameDeck._console_arrow_raw == "MISS":
+            path = os.path.join(self.base_dir, "main", "images", "controls", "console_arrow.png")
+            try:
+                ExternalGameDeck._console_arrow_raw = pygame.image.load(path).convert_alpha() if os.path.exists(path) else None
+            except pygame.error as _load_error:
+                log.warning("[GAMES] the console arrow picture %s could not be loaded, plain arrows are drawn: %s", path, _load_error)
+                ExternalGameDeck._console_arrow_raw = None
+        raw = ExternalGameDeck._console_arrow_raw
+        if raw is None:
+            return None
+        tint = tuple(self.ui_color) if state == "flash" else None
+        key = (direction, state, tint)
+        pic = self._console_arrow_cache.get(key)
+        if pic is None:
+            long_px = _gov.GAME_NAV_ARROW_IMAGE_LONG_PX
+            pic = pygame.transform.smoothscale(raw, (long_px, max(1, round(raw.get_height() * long_px / raw.get_width()))))
+            pic = pygame.transform.rotate(pic, {"up": 0, "left": 90, "down": 180, "right": -90}[direction])
+            if tint is not None:
+                pic = pic.copy()
+                pic.fill(tint + (255,), special_flags=pygame.BLEND_RGBA_MULT)
+            elif state == "off":
+                pic = pic.copy()
+                pic.fill((255, 255, 255, _gov.GAME_NAV_ARROW_DISABLED_ALPHA), special_flags=pygame.BLEND_RGBA_MULT)
+            self._console_arrow_cache[key] = pic
+        return pic
+
     def _draw_console_switch_arrow(self, screen, direction, cx, cy, can_switch, flashed):
-        """Draw a filled triangle pointing `direction` ('left'/'right'/'up'/'down') instead of a font glyph."""
+        """Draw the chrome arrow picture pointing `direction` ('left'/'right'/'up'/'down'), or a filled triangle when the picture is missing."""
+        pic = self._console_arrow_picture(direction, "flash" if flashed else ("normal" if can_switch else "off"))
+        if pic is not None:
+            screen.blit(pic, (cx - pic.get_width() // 2, cy - pic.get_height() // 2))
+            return
         if flashed:
             color = self.ui_color
         elif not can_switch:
@@ -8543,14 +8805,14 @@ class ExternalGameDeck:
                 and self._prev_libretro_console
                 and self._prev_libretro_console != console):
             if self._libretro_auto_save:
-                self._libretro_core.save_state(slot=self._libretro_active_profile)
+                self._libretro_core.save_state(slot=self._libretro_core.oldest_slot(_gov.GAME_SAVE_SLOTS))
             self._libretro_core.unload()
             self._libretro_core = None
 
         _reuse_core = None
         if self._libretro_core is not None and self._libretro_core.is_loaded:
             if self._libretro_auto_save:
-                self._libretro_core.save_state(slot=self._libretro_active_profile)
+                self._libretro_core.save_state(slot=self._libretro_core.oldest_slot(_gov.GAME_SAVE_SLOTS))
             self._libretro_core.unload_game()
             _reuse_core = self._libretro_core
 
@@ -8744,10 +9006,10 @@ class ExternalGameDeck:
 
         self._prev_libretro_console = console
         self._build_default_libretro_xinput_map(console)
-        slot = self._libretro_active_profile
-        if self._libretro_auto_load and core.has_state(slot=slot):
+        slot = core.newest_slot(_gov.GAME_SAVE_SLOTS) if self._libretro_auto_load else None
+        if slot is not None:
             core.load_state(slot=slot)
-            log.info(f"[LIBRETRO] Auto-loaded save state slot {slot} (profile {slot})")
+            log.info(f"[LIBRETRO] Auto-loaded the newest save, slot {slot} (profile {self._libretro_active_profile})")
         return False
 
     def _libretro_tick_loading(self):
@@ -8905,16 +9167,18 @@ class ExternalGameDeck:
             now = pygame.time.get_ticks()
             if now >= self._libretro_hotkey_cooldown:
                 if (btns & _XI_LB) and (btns & _XI_RB) and (btns & _XI_BACK):
-                    ok = core.save_state(slot=self._libretro_active_profile)
-                    self._libretro_osd_msg   = f"STATE SAVED (P{self._libretro_active_profile})" if ok else "SAVE FAILED"
+                    _hk_slot = core.oldest_slot(_gov.GAME_SAVE_SLOTS)
+                    ok = core.save_state(slot=_hk_slot)
+                    self._libretro_osd_msg   = f"STATE SAVED (P{self._libretro_active_profile} SLOT {_hk_slot})" if ok else "SAVE FAILED"
                     self._libretro_osd_until = now + 2000
                     self._libretro_hotkey_cooldown = now + _COOLDOWN_MS
                     log.info(f"[LIBRETRO] Save hotkey: {self._libretro_osd_msg}")
                 elif (gp1.bLT >= _TRIG_THRESH and gp1.bRT >= _TRIG_THRESH
                       and (btns & _XI_BACK)):
-                    if core.has_state(slot=self._libretro_active_profile):
-                        ok = core.load_state(slot=self._libretro_active_profile)
-                        self._libretro_osd_msg = f"STATE LOADED (P{self._libretro_active_profile})" if ok else "LOAD FAILED"
+                    _hk_slot = core.newest_slot(_gov.GAME_SAVE_SLOTS)
+                    if _hk_slot is not None:
+                        ok = core.load_state(slot=_hk_slot)
+                        self._libretro_osd_msg = f"STATE LOADED (P{self._libretro_active_profile} SLOT {_hk_slot})" if ok else "LOAD FAILED"
                     else:
                         self._libretro_osd_msg = "NO SAVE FOUND"
                     self._libretro_osd_until = now + 2000
@@ -9175,7 +9439,7 @@ class ExternalGameDeck:
     def _background_auto_save(self, core, why):
         """Auto Save without waiting for the disk: the state is taken here, the file is written in the background and tried again if the disk is busy."""
         _t0 = time.perf_counter()
-        _ok = core.save_state_background(slot=self._libretro_active_profile,
+        _ok = core.save_state_background(slot=core.oldest_slot(_gov.GAME_SAVE_SLOTS),
                                          attempts=_gov.GAME_AUTOSAVE_WRITE_ATTEMPTS,
                                          retry_seconds=_gov.GAME_AUTOSAVE_WRITE_RETRY_SECONDS,
                                          on_fail=self._auto_save_write_failed)
@@ -9324,7 +9588,7 @@ class ExternalGameDeck:
         _auto_save_failed = False
         if self._libretro_auto_save:
             try:
-                _auto_save_failed = not core.save_state(slot=self._libretro_active_profile)
+                _auto_save_failed = not core.save_state(slot=core.oldest_slot(_gov.GAME_SAVE_SLOTS))
             except Exception as e:
                 log.warning("Auto-save on quit raised: %s", e)
                 _auto_save_failed = True
@@ -9602,11 +9866,15 @@ __all__ = [
     "border_available_for_console",
     "console_bezel_currently_active",
     "copy_tool_into",
+    "ensure_console_folders",
+    "games_list_consoles",
+    "console_shown_in_mode",
     "warp_bezel_available",
     "find_psx_disc_siblings",
     "gamepad_permission_denied_path",
     "get_bios_dir_for_console",
     "match_console_for_folder_name",
+    "match_consoles_for_bios_filename",
     "match_consoles_for_core_filename",
     "menu_nav_connected",
     "player1_gpstate",

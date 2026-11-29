@@ -89,6 +89,9 @@ MAX_DOWNLOAD_BYTES = _perf_governor.UPDATE_MAX_DOWNLOAD_BYTES if _perf_governor 
 DOWNLOAD_TIMEOUT_SECONDS = _perf_governor.UPDATE_DOWNLOAD_TIMEOUT_SECONDS if _perf_governor is not None else 60
 DEFAULT_TIMEOUT_SECONDS = _perf_governor.UPDATE_CHECK_TIMEOUT_SECONDS if _perf_governor is not None else 15
 DEFAULT_CHECK_INTERVAL_SECONDS = _perf_governor.UPDATE_CHECK_INTERVAL_SECONDS if _perf_governor is not None else 21600
+# WARNING: the fallback numbers below must match UPDATE_SPACE_PER_PACKAGE_BYTE and UPDATE_HELPER_SPACE_MARGIN_BYTES in performance_governor.py; they are used only when that module fails to import.
+SPACE_PER_PACKAGE_BYTE = getattr(_perf_governor, "UPDATE_SPACE_PER_PACKAGE_BYTE", 3.5) if _perf_governor is not None else 3.5
+SPACE_MARGIN_BYTES = getattr(_perf_governor, "UPDATE_HELPER_SPACE_MARGIN_BYTES", 536870912) if _perf_governor is not None else 536870912
 VERSION_RE = re.compile(r"^[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?$")
 
 # WARNING: a release zip is found by the V1.2.3 style number in its file name, e.g. "Retro TV Emulator Alpha V1.0.1.zip"; a zip without one is never offered.
@@ -466,7 +469,6 @@ def check_github_for_update(installed, repo, api_base=GITHUB_API_BASE, timeout=D
         timeout=timeout, what="GitHub releases list", expect_list=True,
     )
     best = None
-    zips_seen = 0
     for release in releases:
         if not isinstance(release, dict) or release.get("draft"):
             continue
@@ -478,7 +480,6 @@ def check_github_for_update(installed, repo, api_base=GITHUB_API_BASE, timeout=D
                 continue
             if UPDATE_MATCHES_BUILD_TYPE and build_type and build_type_from_name(asset.get("name", "")) != build_type:
                 continue
-            zips_seen += 1
             rank = (parse_version(version), str(release.get("published_at", "") or ""))
             if best is None or rank > best[0]:
                 best = (rank, version, release, asset)
@@ -567,6 +568,11 @@ def _download_package(url, destination, timeout=DEFAULT_TIMEOUT_SECONDS, progres
     try:
         with _urlopen(request, timeout) as response:
             content_length = int(response.headers.get("Content-Length", "0") or 0)
+            # WARNING: owner 2026-11-27 (send_logs_tray14): a 1.5 GB package filled the server's drive part way and the install failed; the package, its unpacked files and the copies of the old ones must all fit before a byte is downloaded.
+            need = int(content_length * SPACE_PER_PACKAGE_BYTE) + SPACE_MARGIN_BYTES
+            free = shutil.disk_usage(os.path.dirname(os.path.abspath(destination))).free
+            if content_length and free < need:
+                raise UpdateError("Not enough space on the disk for the update: %.1f GB free, about %.1f GB needed" % (free / 1073741824.0, need / 1073741824.0))
             with open(destination, "wb") as output:
                 while True:
                     t0 = time.monotonic()
