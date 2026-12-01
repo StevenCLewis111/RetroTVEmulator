@@ -11,8 +11,8 @@ that has its watermark on, that one small image file, and in "captions"
 messages the saved caption text of files (owner 2026-11-24: captions are made
 once and shared, a User sends back what it captioned live). Media files,
 ROMs, cores, BIOS files, and general application settings must never cross
-this boundary; a User PC plays a file straight from the server's shared
-folder over Windows file sharing.
+this boundary; a User PC reads a file from one of the server's served
+folders over the server's HTTP file server (server_http_files.py).
 """
 from __future__ import annotations
 
@@ -70,10 +70,13 @@ WATCHING_FRESH_S = _gov.WATCHING_FRESH_S if _gov is not None else 30.0
 WATCHING_NEXT_FILES = _gov.WATCHING_NEXT_FILES if _gov is not None else 12
 WATERMARK_SERVER_MAX_BYTES = _gov.WATERMARK_SERVER_MAX_BYTES if _gov is not None else 131072
 SERVER_CAPTIONS_PUSH_S = _gov.SERVER_CAPTIONS_PUSH_S if _gov is not None else 300.0
-SERVER_CAPTIONS_PER_MESSAGE = _gov.SERVER_CAPTIONS_PER_MESSAGE if _gov is not None else 20
+SERVER_CAPTIONS_PER_MESSAGE = _gov.SERVER_CAPTIONS_PER_MESSAGE if _gov is not None else 10
+# WARNING: the fallback numbers below must match SERVER_CAPTIONS_GAP_S and SERVER_CAPTIONS_TUNE_QUIET_S in performance_governor.py; they are used only when that module fails to import.
+SERVER_CAPTIONS_GAP_S = getattr(_gov, "SERVER_CAPTIONS_GAP_S", 5.0) if _gov is not None else 5.0
+SERVER_CAPTIONS_TUNE_QUIET_S = getattr(_gov, "SERVER_CAPTIONS_TUNE_QUIET_S", 15.0) if _gov is not None else 15.0
 # WARNING: the fallback number below must match INDEX_WANT_MAX_KEYS in performance_governor.py; it is used only when that module fails to import.
 INDEX_WANT_MAX_KEYS = getattr(_gov, "INDEX_WANT_MAX_KEYS", 40) if _gov is not None else 40
-# WARNING: a copy is sent only when it fits one message once written out as text (MAX_FRAME); a bigger one (a long MP4's index) is answered as missing and the User reads it over the share.
+# WARNING: a copy is sent only when it fits one message once written out as text (MAX_FRAME); a bigger one (a long MP4's index) is answered as missing and the User reads it over HTTP itself.
 INDEX_COPY_MAX_BYTES = (MAX_FRAME - 65536) * 3 // 4
 
 
@@ -340,6 +343,8 @@ class ScheduleBroadcaster:
         self._captions_sent = None
         self._captions_pushed_at = -1e9
         self._captions_queue = []
+        self._captions_last_sent = {}
+        self._tuned_at = {}
         self._live_caption_keys = {}
         # WARNING: The profile each connected computer said it watches (None: every profile); a message about one profile goes only to the computers watching it.
         self._slot_of = {}
@@ -437,7 +442,8 @@ class ScheduleBroadcaster:
             except socket.timeout:
                 # WARNING: the normal end: nothing arrived from this computer within its read wait; it is read again on the next pass.
                 continue
-            except (OSError, ConnectionError, ValueError, json.JSONDecodeError):
+            except (OSError, ConnectionError, ValueError, json.JSONDecodeError) as read_error:
+                log.info("[SERVER DIAG] a User's schedule link ended or sent something unreadable; it is dropped: %s: %s", type(read_error).__name__, read_error)
                 with self._lock:
                     self._clients.discard(client)
                     self._slot_of.pop(client, None)
@@ -474,6 +480,9 @@ class ScheduleBroadcaster:
                 files = [f for f in files if isinstance(f, str) and f][:WATCHING_NEXT_FILES] if isinstance(files, list) else []
                 live = message.get("live_captions")
                 with self._lock:
+                    _before = self._watching.get(client)
+                    if _before is None or _before[1] != str(message["channel"]).zfill(2):
+                        self._tuned_at[client] = time.monotonic()
                     self._watching[client] = (None if slot in (None, "") else str(slot),
                                               str(message["channel"]).zfill(2), time.monotonic(), files)
                     self._live_caption_keys[client] = (time.monotonic(), [str(k) for k in live if isinstance(k, str) and k][:WATCHING_NEXT_FILES]
@@ -517,7 +526,7 @@ class ScheduleBroadcaster:
             log.info("[SERVER CAPTIONS] kept %d file(s) of captions a User made live", taken)
 
     def _send_index_copy(self):
-        """Sends one asked-for kept header and index copy per pass, to the User that asked; one it cannot make is answered as missing, so the User reads it over the share itself."""
+        """Sends one asked-for kept header and index copy per pass, to the User that asked; one it cannot make is answered as missing, so the User reads it over HTTP itself."""
         if self.index_provider is None:
             return
         with self._lock:
@@ -548,7 +557,7 @@ class ScheduleBroadcaster:
         return self.captions.item_for(key)
 
     def _send_captions(self):
-        """Once every SERVER_CAPTIONS_PUSH_S seconds the files whose saved captions grew since the last push are queued for every User; one message of at most SERVER_CAPTIONS_PER_MESSAGE files goes out per call, to one User, so a big batch is spread over the loop's passes."""
+        """Once every SERVER_CAPTIONS_PUSH_S seconds the files whose saved captions grew since the last push are queued for every User; one message of at most SERVER_CAPTIONS_PER_MESSAGE files goes out per call, to one User that had none for SERVER_CAPTIONS_GAP_S and did not change channel in the last SERVER_CAPTIONS_TUNE_QUIET_S, so a big batch is spread out and never lands on a tune."""
         if self.captions is None:
             return
         now = time.monotonic()
@@ -571,7 +580,13 @@ class ScheduleBroadcaster:
         with self._lock:
             if not self._captions_queue:
                 return
-            client = self._captions_queue[0][0]
+            # WARNING: owner 2026-12-01: "this should already have a low priority, wait its turn, every 10 finished captions so that it dont interrupt" (send_logs5: 793 files went to a User during its first channel changes); a User gets SERVER_CAPTIONS_PER_MESSAGE files at most every SERVER_CAPTIONS_GAP_S seconds, and none for SERVER_CAPTIONS_TUNE_QUIET_S after it changed channel.
+            ready = [c for c, _key in self._captions_queue
+                     if now - self._captions_last_sent.get(c, -1e9) >= SERVER_CAPTIONS_GAP_S and now - self._tuned_at.get(c, -1e9) >= SERVER_CAPTIONS_TUNE_QUIET_S]
+            if not ready:
+                return
+            client = ready[0]
+            self._captions_last_sent[client] = now
             keys = [key for c, key in self._captions_queue if c is client][:SERVER_CAPTIONS_PER_MESSAGE]
             taken = set(keys)
             self._captions_queue = [(c, key) for c, key in self._captions_queue if not (c is client and key in taken)]
@@ -610,7 +625,8 @@ class ScheduleBroadcaster:
             try:
                 _send_message(client, message)
                 sent.append(client)
-            except (OSError, ConnectionError, ValueError):
+            except (OSError, ConnectionError, ValueError) as send_error:
+                log.info("[SERVER DIAG] a User's schedule link could not be sent to; it is dropped: %s: %s", type(send_error).__name__, send_error)
                 dead.append(client)
         if dead:
             with self._lock:
@@ -658,7 +674,8 @@ class ScheduleBroadcaster:
                 self._pending_rows_clients.add(client)
                 self._client_has_files[client] = str(reply.get("have_digest") or "")
             log.info("[SERVER SYNC] a computer connected peer=%s profile=%s", host, slot)
-        except (OSError, ConnectionError, ValueError, json.JSONDecodeError):
+        except (OSError, ConnectionError, ValueError, json.JSONDecodeError) as hello_error:
+            log.info("[SERVER SYNC] a computer's connection ended before its hello was read; it is closed: %s: %s", type(hello_error).__name__, hello_error)
             try: client.close()
             except OSError: pass
 

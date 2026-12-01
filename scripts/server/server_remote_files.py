@@ -14,6 +14,7 @@ import json
 import logging
 import ntpath
 import os
+import sys
 
 from server_files import FACT_COLUMNS
 
@@ -328,6 +329,14 @@ class RemoteFileMap:
         _SERVER_FOLDERS.update(_folders)
         _SERVER_CAPTION_FILES.clear()
         _SERVER_CAPTION_FILES.update(_captions)
+        # WARNING: owner 2026-12-01: "it has no need to ask for the file size ... the HUB should have already scanned and stored this data"; the size and time the server's scans stored go to the relay, so a file of the list is read and checked with no ask for them.
+        _relay = sys.modules.get("share_relay")
+        if _relay is not None and hasattr(_relay, "note_server_facts"):
+            try:
+                _relay.note_server_facts([(mapping[_win(e["p"])], e.get("size"), e.get("mtime")) for e in entries or []
+                                          if isinstance(e, dict) and e.get("p") and _win(e["p"]) in mapping])
+            except Exception as caught_error:
+                _log_swallowed("server_remote_files: handing the server's file sizes to the relay", caught_error)
         # WARNING: owner 2026-11-13: file facts change every few seconds while the server scans; only a change in where files live may rebuild the schedule, or the lineup flips between shows.
         if _tally["files"] and _tally != getattr(self, "_last_tally", None):
             self._last_tally = dict(_tally)

@@ -8,8 +8,8 @@ Does not own: the wire protocol (server_sync.py) or the User side (remote_files.
 
 WARNING: only facts and share-relative locations leave this module. A media
 file's bytes never cross the app's connection; the User PC plays the file
-from the server's shared folder, read over the server's HTTP file server
-(server_http_files.py) or, when that does not answer, over Windows file sharing.
+from one of the server's served folders, read over the server's HTTP file
+server (server_http_files.py) only.
 """
 from __future__ import annotations
 
@@ -47,7 +47,6 @@ FACT_COLUMNS = (
     "manual_gain_db", "gain_checked", "track_gains",
     "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason",
     "captions_source", "captions_reason",
-    "remux_size",
 )
 
 _MEDIA_SUFFIXES = (
@@ -280,7 +279,8 @@ def caption_files_beside(paths):
         if folder not in names_by_folder:
             try:
                 names_by_folder[folder] = os.listdir(folder or ".")
-            except OSError:
+            except OSError as list_error:
+                _log_swallowed("server_files: listing the folder %s" % folder, list_error)
                 names_by_folder[folder] = None
         names = names_by_folder[folder]
         if names is None:
@@ -308,7 +308,7 @@ def read_file_facts(db_path, paths, shares):
             conn = None
     use_columns = list(FACT_COLUMNS)
     if conn is not None:
-        # WARNING: owner 2026-11-30: a library the program has not opened since a column was added (remux_size) lacks it; the facts it has are sent and the line says which are left out.
+        # WARNING: owner 2026-11-30: a library the program has not opened since a column was added lacks it; the facts it has are sent and the line says which are left out.
         try:
             present = {row[1] for row in conn.execute("PRAGMA table_info(library)")}
             use_columns = [c for c in FACT_COLUMNS if c in present]
@@ -568,9 +568,9 @@ def add_served_folders(base_dir, roots, shares=None):
     return sorted(added)
 
 
-def grant_sharing(base_dir, paths, shares=None, run_elevated=None, share_checker=None, switch_ready=None, upkeep=None, on_step=None):
+def grant_sharing(base_dir, paths, shares=None):
     """Makes the folders holding `paths` served over HTTP: each folder no entry of the server's own list covers is added to it (add_served_folders); no Windows share, no account, no task and no permission prompt. Returns (True, names added) or (False, reason)."""
-    # WARNING: owner 2026-11-30: "yes" (a new folder goes straight onto the server's own list, with no Windows share and no permission prompt); Users read everything over HTTP (server_http_files.py), so Windows sharing is no longer made. run_elevated, share_checker, switch_ready, upkeep and on_step are kept for callers and do nothing.
+    # WARNING: owner 2026-11-30: "yes" (a new folder goes straight onto the server's own list, with no Windows share and no permission prompt); Users read everything over HTTP (server_http_files.py), so Windows sharing is no longer made.
     shares = served_folders(base_dir) if shares is None else shares
     todo = unshared_paths(paths, shares)
     log.info("[SERVER FILES] served folder check: %d folder path(s) given, %d not on the served list yet", len(list(paths)), len(todo))

@@ -358,7 +358,8 @@ class CaptionScanner:
             return None
         try:
             verdict = probe.get_burned_in_verdict(path)
-        except Exception:
+        except Exception as verdict_error:
+            _log_swallowed("server_captions: reading the burned-in caption verdict of %s" % os.path.basename(path), verdict_error)
             verdict = None
         if verdict:
             self._passed_over[path] = os.path.getmtime(_long_form(path))
@@ -534,7 +535,8 @@ class CaptionScanner:
         done = 0
         try:
             live_keys = set(self.live_keys_fn() or ()) if self.live_keys_fn else set()
-        except Exception:
+        except Exception as keys_error:
+            _log_swallowed("server_captions: asking which files Users caption live", keys_error)
             live_keys = set()
 
         def _needed(path):

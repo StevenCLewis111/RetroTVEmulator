@@ -459,11 +459,8 @@ CHANNELS_FIRST_NUMBER = 5
 CHANNELS_PAGE_BUTTON_SELECTION = 42
 CHANNELS_SETTINGS_SELECTION = 43
 CHANNELS_CLOSE_SELECTION = 99
-# WARNING: owner 2026-11-30, a temporary switch to be taken out after the HTTP tests: "just a toggle that says channel buffer and add it to the bottom center of channel tab. it turns off the buffer 3 channels up and 3 channels down".
-CHANNELS_BUFFER_SELECTION = 44
 CHANNELS_PAGE_BUTTON = "page_button"
 CHANNELS_SETTINGS = "settings"
-CHANNELS_BUFFER = "channel_buffer"
 
 _channels_tables = {}
 
@@ -485,8 +482,6 @@ def channels_cell(selection):
         return CHANNELS_PAGE_BUTTON
     if selection == CHANNELS_SETTINGS_SELECTION:
         return CHANNELS_SETTINGS
-    if selection == CHANNELS_BUFFER_SELECTION:
-        return CHANNELS_BUFFER
     if selection == CHANNELS_CLOSE_SELECTION:
         return CLOSE
     if isinstance(selection, int) and 0 <= selection < CHANNELS_TOTAL:
@@ -500,8 +495,6 @@ def channels_index(cell):
         return CHANNELS_PAGE_BUTTON_SELECTION
     if cell == CHANNELS_SETTINGS:
         return CHANNELS_SETTINGS_SELECTION
-    if cell == CHANNELS_BUFFER:
-        return CHANNELS_BUFFER_SELECTION
     if cell == CLOSE:
         return CHANNELS_CLOSE_SELECTION
     return int(cell[2:]) - CHANNELS_FIRST_NUMBER
@@ -522,7 +515,7 @@ def _build_channels_table(page):
     end = min(start + CHANNELS_PAGE_SIZE, CHANNELS_TOTAL)
     cells = [_channel_cell_name(i) for i in range(start, end)]
     t = NavTable()
-    t.known(CLOSE, CHANNELS_SETTINGS, CHANNELS_BUFFER, CHANNELS_PAGE_BUTTON, *cells)
+    t.known(CLOSE, CHANNELS_SETTINGS, CHANNELS_PAGE_BUTTON, *cells)
     left_bottom = []
     right_bottom = []
     for i in range(start, end):
@@ -545,18 +538,13 @@ def _build_channels_table(page):
     t.link(CHANNELS_SETTINGS, UP, Remember(_channel_cell_name(first_of_last_row)))
     t.remember[CHANNELS_SETTINGS] = tuple(left_bottom)
     t.link(CHANNELS_SETTINGS, DOWN, CLOSE)
-    t.link(CHANNELS_SETTINGS, RIGHT, CHANNELS_BUFFER)
-    t.link(CHANNELS_BUFFER, UP, Remember(_channel_cell_name(first_of_last_row + CHANNELS_COLS // 2 - 1)))
-    t.remember[CHANNELS_BUFFER] = tuple(left_bottom + right_bottom)
-    t.link(CHANNELS_BUFFER, DOWN, CLOSE)
-    t.link(CHANNELS_BUFFER, LEFT, CHANNELS_SETTINGS)
-    t.link(CHANNELS_BUFFER, RIGHT, CHANNELS_PAGE_BUTTON)
+    t.link(CHANNELS_SETTINGS, RIGHT, CHANNELS_PAGE_BUTTON)
     t.link(CHANNELS_PAGE_BUTTON, UP, Remember(_channel_cell_name(end - 1)))
     t.remember[CHANNELS_PAGE_BUTTON] = tuple(right_bottom)
     t.link(CHANNELS_PAGE_BUTTON, DOWN, CLOSE)
-    t.link(CHANNELS_PAGE_BUTTON, LEFT, CHANNELS_BUFFER)
-    t.link(CLOSE, UP, Remember(CHANNELS_BUFFER))
-    t.remember[CLOSE] = (CHANNELS_SETTINGS, CHANNELS_BUFFER, CHANNELS_PAGE_BUTTON)
+    t.link(CHANNELS_PAGE_BUTTON, LEFT, CHANNELS_SETTINGS)
+    t.link(CLOSE, UP, Remember(CHANNELS_SETTINGS))
+    t.remember[CLOSE] = (CHANNELS_SETTINGS, CHANNELS_PAGE_BUTTON)
     return t
 
 

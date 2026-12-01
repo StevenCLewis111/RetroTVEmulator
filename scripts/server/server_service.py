@@ -79,7 +79,8 @@ def _logs_dir(base_dir):
     path = os.path.join(base_dir, "logs")
     try:
         os.makedirs(path, exist_ok=True)
-    except OSError:
+    except OSError as folder_error:
+        _log_swallowed("server_service: making the logs folder %s (the install folder is used)" % path, folder_error)
         return base_dir
     return path
 
@@ -103,8 +104,9 @@ def _configure_logging(base_dir):
         root.addHandler(handler)
         root.setLevel(logging.INFO)
         _service_log_handler = handler
-    except Exception:
+    except Exception as log_file_error:
         logging.basicConfig(level=logging.INFO)
+        _log_swallowed("server_service: opening the service's log file (the log goes to the console)", log_file_error)
 
 
 # ============================================================================
@@ -441,7 +443,11 @@ def launch_on_boot_enabled(base_dir):
     try:
         with open(os.path.join(base_dir, "logs", LAUNCH_ON_BOOT_FILE), "r", encoding="utf-8") as fh:
             return bool(json.load(fh).get("enabled", True))
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
+        # WARNING: the normal end: Launch on boot was never unticked, so there is no file.
+        return True
+    except (OSError, ValueError, AttributeError) as boot_error:
+        _log_swallowed("server_service: reading the Launch on boot choice (it stays on)", boot_error)
         return True
 
 
@@ -684,7 +690,11 @@ def _tray_menu_colors(base_dir):
         if not isinstance(config, dict):
             return None, None
         return config.get("theme_bg_hue"), config.get("theme_ui_hue")
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
+        # WARNING: the normal end: the program has not saved its settings on this PC yet, so the tray keeps its own colours.
+        return None, None
+    except (OSError, ValueError, AttributeError) as theme_error:
+        _log_swallowed("server_service: reading the theme colours from the program's settings", theme_error)
         return None, None
 
 
@@ -722,7 +732,8 @@ def _send_logs_machine_text():
     import platform
     try:
         os_text = platform.platform()
-    except Exception:
+    except Exception as os_error:
+        _log_swallowed("server_service: reading this computer's OS name for the logs zip", os_error)
         os_text = "unknown"
     return "OS=%s | CPU cores=%s | sent by the server service" % (os_text, os.cpu_count() or "unknown")
 
@@ -859,7 +870,11 @@ def check_for_updates_from_tray(base_dir, stop_event):
             auto_updater = _load_auto_updater(base_dir)
             try:
                 config = _read_runtime_config(base_dir)[0]
-            except (OSError, ValueError):
+            except FileNotFoundError:
+                # WARNING: the normal end: the program has not saved its settings on this PC yet.
+                config = {}
+            except (OSError, ValueError) as config_error:
+                _log_swallowed("server_service: reading the program's settings for the update check", config_error)
                 config = {}
             result = auto_updater.check_for_update(base_dir, config=config)
         except Exception as exc:
@@ -1003,7 +1018,7 @@ def run_service(base_dir):
     try:
         tray.start()
         log.info("[SERVER SERVICE] started (pid=%s)", os.getpid())
-        # WARNING: owner 2026-11-29 (playback plan step 4): the Users read the shared videos over HTTP from this service; a User that cannot reach it reads them over Windows file sharing as before.
+        # WARNING: owner 2026-11-29 (playback plan step 4): the Users read the shared videos over HTTP from this service; a User that cannot reach it cannot read them until it answers (there is no share to fall back on).
         http_files = server_http_files.FileServer(base_dir)
         if not http_files.start():
             http_files = None
@@ -1138,17 +1153,11 @@ def run_service(base_dir):
                 _index_allowed = server_files.make_shared_video_check(base_dir)
                 _index_store = {"ready": False}
 
-                def _remux_copy_of(path):
-                    """The MKV copy of an AVI on this PC (main/data/AVI), from its HUB record, or None."""
-                    if not str(path).lower().endswith(".avi"):
-                        return None
-                    try:
-                        return server_scanner.remux_copy_path(_probe_library().get_cached(path))
-                    except Exception as exc:
-                        log.warning("[AVI COPY] could not look up the MKV copy of %s: %s", os.path.basename(str(path)), exc)
-                        return None
-                if http_files is not None:
-                    http_files.remux_fn = _remux_copy_of
+                # WARNING: owner 2026-11-30: "delete the stuff you saved for the last version so i dont have a 52gb build"; the MKV copies of 2.4.3 are deleted at every start until none is left (AVIs are repackaged as they are sent now).
+                try:
+                    server_scanner.remove_avi_copies()
+                except Exception as exc:
+                    log.warning("[AVI COPY] the MKV copies of 2.4.3 could not be deleted: %s", exc)
 
                 def _index_copy(content_key):
                     """The kept header and index copy of one video, made from this server's own drive (owner 2026-11-27: "do the server build it change"), or None when no shared file of that video is here."""
@@ -1160,13 +1169,6 @@ def run_service(base_dir):
                     for path in _probe_library().library.paths_for_key(content_key):
                         if path.startswith("\\\\") or not _index_allowed(path) or not os.path.isfile(path):
                             continue
-                        # WARNING: owner 2026-11-30: a User streams an AVI's MKV copy when it has one, so the header and index sent are the copy's.
-                        _copy = _remux_copy_of(path)
-                        if _copy:
-                            if _index_relay.ensure_index(_copy) is not None:
-                                log.info("[STREAM INDEX] %s: the header and index of its MKV copy are sent", os.path.basename(path))
-                                return _index_relay.kept_copy_bytes(_copy)
-                            log.warning("[STREAM INDEX] %s: the header and index of its MKV copy could not be kept; the AVI's are sent", os.path.basename(path))
                         _index_relay.note_content_key(path, content_key)
                         if _index_relay.ensure_index(path) is not None:
                             return _index_relay.kept_copy_bytes(path)

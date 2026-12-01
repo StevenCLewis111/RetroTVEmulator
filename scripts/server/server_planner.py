@@ -5,6 +5,7 @@ The service works each served profile's channels out with the program's own plan
 from __future__ import annotations
 
 import logging
+import os
 import threading
 
 import server_clock
@@ -366,6 +367,7 @@ class ProfilePlanner:
         self._rows_cache = {}
         self._retry_only = None
         self._last_empty = set()
+        self._show_plan_logged = {}
 
     def start(self):
         self._thread = threading.Thread(target=self._run, daemon=True, name="ProfilePlanner")
@@ -417,7 +419,9 @@ class ProfilePlanner:
                         empty.append(key)
                         self._last_empty.add((slot_id, key))
                         continue
-                    held = len(hub.planned_rows_between(key, now_epoch, now_epoch + 3600.0 * HOURS_AHEAD))
+                    _ahead = hub.planned_rows_between(key, now_epoch, now_epoch + 3600.0 * HOURS_AHEAD)
+                    held = len(_ahead)
+                    self._log_show_plan(slot_id, key, _ahead)
                     if got is None:
                         parts.append("ch%s not planned: %s" % (key, why_not_planned(ch_info)))
                     else:
@@ -437,6 +441,43 @@ class ProfilePlanner:
         if retry:
             station_clock.arm_in("server_plan:retry", PLAN_RETRY_S, self._wake_for_retry)
         return done
+
+    def _log_show_plan(self, slot_id, channel_key, rows):
+        """One [SERVER PLAN] line per show of a channel whose plan changed: its share of the episodes ahead and, for each day, the first and last episode planned, so a log shows whether a show moves on day to day."""
+        # WARNING: owner 2026-12-01: "check our order of how the waking dead is playing ... i only ever see a handful of the same exact episodes"; the logs had no titles of the plan, so the order could not be checked.
+        try:
+            import datetime
+            import media
+            starts = [r for r in rows if r.get("kind") == "episode" and not r.get("continuation") and r.get("path") and r.get("planned_start") is not None]
+            if not starts:
+                return
+            _names, grouped = media.group_shows_flexible([{"path": r["path"], "file": r["path"], "duration": float(r.get("used_length") or 0)} for r in starts])
+            tag_of = {}
+            show_of = {}
+            for show, eps in grouped.items():
+                for ep in eps:
+                    tag_of[ep.get("path")] = "S%02dE%02d" % (int(ep.get("_season_number") or 0), int(ep.get("_episode_number") or 0)) if ep.get("_episode_number") else os.path.basename(str(ep.get("path")))
+                    show_of[ep.get("path")] = show
+            lines = []
+            for show in sorted(grouped):
+                days = {}
+                for r in starts:
+                    if show_of.get(r["path"]) != show:
+                        continue
+                    day = datetime.datetime.fromtimestamp(float(r["planned_start"])).strftime("%m/%d")
+                    days.setdefault(day, []).append(tag_of.get(r["path"], "?"))
+                count = sum(len(v) for v in days.values())
+                lines.append("ch%s %s: %d of the %d episode(s) planned (%.0f%%); %s" % (
+                    channel_key, show, count, len(starts), 100.0 * count / len(starts),
+                    ", ".join("%s %s to %s (%d)" % (d, v[0], v[-1], len(v)) for d, v in sorted(days.items()))))
+            digest = "\n".join(lines)
+            if self._show_plan_logged.get((slot_id, channel_key)) == digest:
+                return
+            self._show_plan_logged[(slot_id, channel_key)] = digest
+            for line in lines:
+                log.info("[SERVER PLAN] slot %s %s", slot_id, line)
+        except Exception as exc:
+            _log_swallowed("server_planner: writing the plan of each show", exc)
 
     def rows_for(self, slot_id, channels):
         """(digest, {channel: [row]}) of the slot's planned rows from ROWS_BEHIND_S ago to HOURS_AHEAD ahead, as the HUB holds them after the last planning run; each row is [planned start, length, kind, slot key, position, guide entry]."""

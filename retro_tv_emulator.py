@@ -2856,8 +2856,8 @@ class _VlcMusicPlayer:
         _player = self._player
         if _player is None:
             return
-        # WARNING: owner 2026-11-30 (send_logs111: "all music is still -12 gain ... i have to manually adjust each one to +12 just to hear it"): VLC's volume is a cube scale (its 50 plays at 0.125 of full, -18 dB), while the level here is pygame's straight scale (0.5 plays at half, -6 dB); the level is turned into VLC's scale (its cube root) so a song plays as loud as it did on pygame.
-        _vlc_level = int(round((max(0.0, min(1.0, self._volume)) ** (1.0 / 3.0)) * 100))
+        # WARNING: owner 2026-12-01: "just use the same exact loudness scans for music as you do for shows"; the level is a straight amplitude worked out by the shows' rule (_music_level), turned into VLC's scale by the same function as a show's.
+        _vlc_level = _vlc_volume_for(self._volume)
         try:
             _ok = _player.audio_set_volume(_vlc_level) == 0
             if not _ok:
@@ -2935,10 +2935,10 @@ class _VlcMusicPlayer:
 
     def set_volume(self, value):
         if self._use_pygame():
-            return pygame.mixer.music.set_volume(value)
+            return pygame.mixer.music.set_volume(max(0.0, min(1.0, float(value))))
         with self._lock:
             try:
-                self._volume = max(0.0, min(1.0, float(value)))
+                self._volume = max(0.0, float(value))
             except (TypeError, ValueError) as _val_err:
                 log.warning("[MUSIC PLAYER] set_volume was given %r, not a number: %s", value, _val_err)
                 return
@@ -5240,12 +5240,13 @@ def _buffer_wheel_state(ch_key, file_path):
         _log_swallowed("_buffer_wheel_state: asking the relay", _swallowed_error)
         return None
     _now = time.monotonic()
-    if _state == "catching_up" and not _held:
+    if _state in ("catching_up", "stuck", "failed") and not _held:
         # WARNING: owner 2026-11-30 (send_logs108: the wheel started 20 ms after every channel change's first picture): it starts only when the picture has really stopped (STALL_FORCES_STATIC_MS) after the show played BUFFER_WHEEL_AFTER_PLAY_S since its first picture; a channel that is still filling is a channel change, not a lost buffer.
         _ticks = pygame.time.get_ticks()
         _played_ms = _ticks - int(app_state.get("_tune_first_picture_ticks") or _ticks)
         _stopped_ms = _ticks - int(app_state.get("_last_new_frame_ticks") or _ticks)
         if _played_ms < BUFFER_WHEEL_AFTER_PLAY_S * 1000.0 or _stopped_ms < STALL_FORCES_STATIC_MS:
+            # WARNING: owner logs 2026-11-30 (send_logs113, 22:13:02): a show that is playing is never failed by the wheel; "stuck" and "failed" count only once the picture has stopped after the show played, like the spin.
             return None
     if _state == "catching_up":
         if not _held:
@@ -9334,6 +9335,17 @@ _PLAY_SEGMENTED_STOP_FAST_WAIT_S = performance_governor.PLAY_SEGMENTED_STOP_FAST
 
 # WARNING: the fallback number below must match OPEN_WAIT_JOIN_CLOCK_MIN_SECONDS in performance_governor.py; it is used only when that module fails to import.
 OPEN_WAIT_JOIN_CLOCK_MIN_S = performance_governor.OPEN_WAIT_JOIN_CLOCK_MIN_SECONDS if performance_governor is not None else 0.5
+STREAM_OPEN_LEAD_MAX_S = performance_governor.STREAM_OPEN_LEAD_MAX_SECONDS if performance_governor is not None else 8.0
+STREAM_OPEN_LEAD_SAMPLES = performance_governor.STREAM_OPEN_LEAD_SAMPLES if performance_governor is not None else 5
+_streamed_open_waits = collections.deque(maxlen=max(1, int(STREAM_OPEN_LEAD_SAMPLES)))
+
+
+def _stream_open_lead():
+    """Seconds a streamed file that follows the clock (a channel change, a guide preview) opens ahead of it: the middle of the last few streamed opens' waits from the open to the picture's landing, held at STREAM_OPEN_LEAD_MAX_S; 0 before any open was timed."""
+    if not _streamed_open_waits:
+        return 0.0
+    _waits = sorted(_streamed_open_waits)
+    return max(0.0, min(STREAM_OPEN_LEAD_MAX_S, _waits[len(_waits) // 2]))
 
 # WARNING: the fallback numbers below must match PRE_OPEN_DIMS_PROBE_BOUND_SECONDS in performance_governor.py; they are used only when that module fails to import.
 PRE_OPEN_DIMS_PROBE_BOUND_S = performance_governor.PRE_OPEN_DIMS_PROBE_BOUND_SECONDS if performance_governor is not None else 0.35
@@ -10271,18 +10283,31 @@ def _server_time_move(step, why):
     log.info("[SERVER TIME] %s: clock moved %+.2f s (now %+.2f s from this computer's; %+.2f s still to go)", why, step, _now_applied, _server_time_pending())
 
 
-def _server_time_settle_at_channel_change():
-    """A channel change puts the next channel straight back on the server's time, and every server channel that played ahead of its rows back on them."""
+def _server_time_settle_at_channel_change(old_ch=None, new_ch=None):
+    """A channel change puts the next channel straight back on the server's time and every server channel back on its rows, except that a channel never airs again what it already aired ahead: the place a channel left ahead of its rows had reached is kept (_server_rows_aired_to), and a return before the schedule gets there joins at that place."""
+    # WARNING: owner 2026-11-29 (S373): "nothing it already played early airs again. That covers shows, commercials, bumpers and every mode"; a channel left while it played ahead, and come back to before the clock caught up, aired those seconds twice.
+    _old = str(old_ch).zfill(2) if old_ch is not None else None
+    if _old is not None and _server_rows_ahead.get(_old, 0.0) > 0:
+        _server_rows_aired_to[_old] = broadcast_clock.now().timestamp() + _server_rows_ahead[_old]
     _gap = _server_time_pending()
     if _gap:
         _server_time_move(_gap, "channel change")
     if _server_rows_ahead:
         log.info("[PLAY AHEAD] a channel change puts %s back on the schedule", ", ".join("ch%s (%.2f s ahead)" % kv for kv in sorted(_server_rows_ahead.items())))
         _server_rows_ahead.clear()
+    _now = broadcast_clock.now().timestamp()
+    for _ch in [c for c, t in _server_rows_aired_to.items() if t <= _now]:
+        _server_rows_aired_to.pop(_ch, None)
+    _new = str(new_ch).zfill(2) if new_ch is not None else None
+    if _new is not None and _new in _server_rows_aired_to:
+        _server_rows_ahead[_new] = _server_rows_aired_to.pop(_new) - _now
+        log.info("[PLAY AHEAD] ch%s: joins %.2f s ahead of the schedule, where it had aired to when it was left, so nothing it aired airs again", _new, _server_rows_ahead[_new])
 
 
 # WARNING: owner 2026-11-28: "now we catch up using commercials ... or just keep playing the shows in order until the channel is changed ... its more important to hide any interruption in scheduling"; seconds each server channel plays ahead of its rows because a show ended before its slot and the next one started at once, taken back by the next break (_server_time_settle_in_break) or a channel change.
 _server_rows_ahead = {}
+# WARNING: owner 2026-11-29 (S373): the schedule time each server channel had aired to when it was left ahead of its rows; kept until the clock passes it.
+_server_rows_aired_to = {}
 
 
 def _note_ended_before_its_slot(ch_key, ended_state):
@@ -10820,7 +10845,7 @@ def _snapshot_next_item_on_screen(report, soonest):
     # WARNING: owner 2026-11-25: "3 mins before the show ends it should cache the whole commercial break and the next show bc no commercial (or very few) is 3 mins long to begin with"; a 4 s bumper fade and a 7 s commercial come and go faster than any look one item at a time.
     _ch = str(app_state.get("current_channel", "") or "").zfill(2)
     _now = station_clock.now_epoch()
-    _items = [it for it in _upcoming_break_and_show(_ch, _now) if share_relay.wants(it[1]) or share_relay.too_long(it[1])]
+    _items = [it for it in _upcoming_break_and_show(_ch, _now) if (share_relay.wants(it[1]) and not share_relay.live_remux(it[1])) or share_relay.too_long(it[1])]
     if not _items:
         return soonest
     _due = _items[0][0] - _now
@@ -11152,7 +11177,7 @@ def _record_gaps(row, record):
         if not (box and not box.get("guessed") and (record.get("picture_box_detector_version") or 0) >= _ml.PICTURE_BOX_DETECTOR_VERSION):
             gaps.append("picture box")
     # WARNING: owner logs 2026-11-27 (send_logs79): the 2.3.2 update's clean start removed the kept copies while every record still said "kept", so none was made again and the tunes read the header and index over the share (8.2 s, a timed-out open); the copy itself on this PC decides.
-    if share_relay is not None and _share_relay_on() and share_relay.wants(path) and not (record.get("share_index_kept") and share_relay.has_index(path)):
+    if share_relay is not None and _share_relay_on() and share_relay.wants(path) and not share_relay.live_remux(path) and not (record.get("share_index_kept") and share_relay.has_index(path)):
         gaps.append("index")
     return gaps
 
@@ -11409,7 +11434,7 @@ def _hub_boot_airing_pass(progress_unit):
         except Exception as _swallowed_error:
             _log_swallowed("_hub_boot_airing_pass: buffer rows", _swallowed_error)
             continue
-        if rows and share_relay.wants(os.path.normpath(str(rows[0].get("path") or ""))):
+        if rows and share_relay.wants(os.path.normpath(str(rows[0].get("path") or ""))) and not share_relay.live_remux(os.path.normpath(str(rows[0].get("path") or ""))):
             airing.append(rows[0])
     records = lib.library.records_by_path([r["path_key"] for r in airing])
     _note_relay_keys(airing, records)
@@ -13799,9 +13824,6 @@ def _apply_loudness_setting_live():
     _raw_volume = int(db.config.get("global_volume", 70))
     _muted = bool(db.config.get("is_muted", False))
     _target_gain = _perceptual_volume_pct(_raw_volume) / 100.0
-    _music_gain = _perceptual_volume_pct(
-        _raw_volume, min_db=STACKED_GAIN_MIN_DB
-    ) / 100.0
 
     try:
         _music_file_now = app_state.get("active_music_track_file", "") or ""
@@ -13828,12 +13850,10 @@ def _apply_loudness_setting_live():
         log.warning("_apply_loudness_setting_live: static audio refresh failed: %s", e)
     try:
         music_player.set_volume(
-            _music_gain * MUSIC_GAIN
-            * _effective_file_gain(app_state.get("active_music_gain", 1.0))
+            _music_level(app_state.get("active_music_gain", 1.0))
         )
         pygame.mixer.Channel(1).set_volume(
-            _music_gain * MUSIC_GAIN
-            * _effective_file_gain(app_state.get("active_music_gain", 1.0))
+            _music_level(app_state.get("active_music_gain", 1.0))
         )
     except Exception as e:
         log.warning("_apply_loudness_setting_live: pygame music refresh failed: %s", e)
@@ -16235,6 +16255,78 @@ def _open_cover_art_popup():
     app_state["cover_art_consoles"] = _cover_art_consoles()
     app_state["cover_art_cell"] = menu_nav.COVER_ART_CELLS[0]
     app_state["menu_layer"] = "GAMES_COVER_ART"
+    _refresh_cover_art_missing()
+
+
+def _cover_art_scope_consoles():
+    """The consoles picked on the Scan For Cover Art page: every console, or the one console between the arrows."""
+    consoles = list(app_state.get("cover_art_consoles") or [])
+    if db is not None and db.config.get("cover_art_scope", "all") == "one":
+        chosen = db.config.get("cover_art_console")
+        consoles = [chosen if chosen in consoles else consoles[0]] if consoles else []
+    return consoles
+
+
+def _refresh_cover_art_missing():
+    """Counts, in the background, the games of the picked consoles with no cover (cover_art_missing), so Start Scan is greyed only when every one has a cover."""
+    consoles = _cover_art_scope_consoles()
+
+    def _count():
+        try:
+            app_state["cover_art_missing"] = len(cover_art.games_without_cover(resolve_main_dir(), _cover_art_games(consoles)))
+        except Exception as _swallowed_error:
+            _log_swallowed("_refresh_cover_art_missing: counting the games with no cover", _swallowed_error)
+    threading.Thread(target=_count, daemon=True, name="CoverArtCount").start()
+
+
+_cover_art_scan_running = threading.Event()
+
+
+def _cover_art_start_available():
+    """Start Scan can be pressed: no cover scan is running and a game of the picked consoles has no cover."""
+    return not _cover_art_scan_running.is_set() and int(app_state.get("cover_art_missing") or 0) > 0
+
+
+def _start_cover_art_scan():
+    """Start Scan (F1): on its own thread, under the ROM scan's load bar, every game of the picked consoles with no cover gets the Libretro box art that surely is its own (cover_art.sure_match); the count of covers given and not given is shown after, and the games with more than one close box art wait in Search By Hand with those box arts as its matches."""
+    # WARNING: owner 2026-11-30: "after the scan ends, it says this many done, this many not and if there is a question about which image, it asks you to pick the image and shows them to you"; "this should not pop up when ever. this should be a sub menu".
+    if not _cover_art_start_available():
+        return
+    _cover_art_scan_running.set()
+    consoles = _cover_art_scope_consoles()
+    app_state["cover_art_result"] = None
+
+    def _run():
+        done = missed = 0
+        unsure = {}
+        try:
+            main_dir = resolve_main_dir()
+            games = cover_art.games_without_cover(main_dir, _cover_art_games(consoles))
+            log.info("[COVER ART] Start Scan: %d game(s) with no cover on %s", len(games), ", ".join(consoles) or "no console")
+            app_state["cover_art_progress"] = (0, len(games))
+            names = {}
+            for i, (console, game, _path) in enumerate(games):
+                if console not in names:
+                    names[console] = cover_art.box_art_names(main_dir, console)
+                pick, close = cover_art.sure_match(names[console], game)
+                if pick and cover_art.fetch_cover(main_dir, console, game, pick):
+                    done += 1
+                else:
+                    missed += 1
+                    if not pick and close:
+                        unsure[(console, game)] = close
+                app_state["cover_art_progress"] = (i + 1, len(games))
+            log.info("[COVER ART] Start Scan done: %d cover(s) given, %d not (%d of them with more than one close box art, waiting in Search By Hand)",
+                     done, missed, len(unsure))
+        except Exception as _swallowed_error:
+            _log_swallowed("_start_cover_art_scan: the scan", _swallowed_error)
+        finally:
+            app_state["cover_search_prefill"] = unsure
+            app_state["cover_art_result"] = (done, missed)
+            app_state["cover_art_progress"] = None
+            _cover_art_scan_running.clear()
+            _refresh_cover_art_missing()
+    threading.Thread(target=_run, daemon=True, name="CoverArtScan").start()
 
 
 def _cover_art_games(consoles):
@@ -16282,16 +16374,17 @@ def _open_cover_search():
     app_state["cover_search_result_i"] = 0
     app_state["cover_search_editing"] = False
     app_state["cover_search_preview"] = None
-    consoles = list(app_state.get("cover_art_consoles") or [])
-    if db.config.get("cover_art_scope", "all") == "one":
-        chosen = db.config.get("cover_art_console")
-        consoles = [chosen if chosen in consoles else consoles[0]] if consoles else []
+    consoles = _cover_art_scope_consoles()
 
     def _read():
         games = cover_art.games_without_cover(resolve_main_dir(), _cover_art_games(consoles))
+        prefill = app_state.get("cover_search_prefill") or {}
+        # WARNING: owner 2026-11-30: the games Start Scan was not sure about come first, with their close box arts already as the matches.
+        games.sort(key=lambda g: (g[0], g[1]) not in prefill)
         if app_state.get("menu_layer") == "GAMES_COVER_SEARCH" and not app_state.get("cover_search_games"):
             app_state["cover_search_games"] = games
-            app_state["cover_search_text"] = games[0][1] if games else ""
+            if games:
+                _cover_search_pick_game(0)
         log.info("[COVER ART] Search By Hand: %d game(s) with no cover on %s", len(games), ", ".join(consoles) or "no console")
     threading.Thread(target=_read, daemon=True, name="CoverArtGames").start()
 
@@ -16304,9 +16397,11 @@ def _cover_search_pick_game(index):
     index %= len(games)
     app_state["cover_search_game_i"] = index
     app_state["cover_search_text"] = games[index][1]
-    app_state["cover_search_results"] = []
+    app_state["cover_search_results"] = list((app_state.get("cover_search_prefill") or {}).get((games[index][0], games[index][1])) or [])
     app_state["cover_search_result_i"] = 0
     app_state["cover_search_preview"] = None
+    if app_state["cover_search_results"]:
+        _cover_search_load_preview()
 
 
 def _cover_search_load_preview():
@@ -16341,6 +16436,7 @@ def _cover_search_press(cell):
     if cell == menu_nav.CLOSE:
         app_state["menu_layer"] = "GAMES_COVER_ART"
         app_state["cover_art_cell"] = "cover_search"
+        _refresh_cover_art_missing()
     elif cell in ("search_game_left", "search_game_right") and games:
         _cover_search_pick_game(gi + (-1 if cell == "search_game_left" else 1))
     elif cell == "search_name" and games:
@@ -16389,13 +16485,17 @@ def _cover_search_press(cell):
 
 def _cover_art_press(cell):
     """Enter on a button of the Scan For Cover Art popup (owner 2026-11-29: "enter on the button selects that mode, but enter on the arrows changes the console"): All Consoles or the one-console button picks that mode, an arrow steps the console, Close goes back to Scans; the greyed buttons do nothing."""
-    # WARNING: owner 2026-11-29: ScreenScraper is greyed for later; Start Scan is greyed until the scan of every game is built.
+    # WARNING: owner 2026-11-29: ScreenScraper is greyed for later; Start Scan is greyed while a cover scan runs or every game of the picked consoles has a cover.
     if cell == menu_nav.CLOSE:
         app_state["menu_layer"] = "GAMES_SCANS_SUB_MENU"
         app_state["games_scans_row"] = menu_nav.games_scans_index("scan_for_cover_art")
+        app_state["cover_art_result"] = None
         return
     if cell == "cover_search":
         _open_cover_search()
+        return
+    if cell == "cover_start":
+        _start_cover_art_scan()
         return
     if cell == "cover_libretro":
         db.config["cover_art_source"] = "libretro"
@@ -16411,6 +16511,8 @@ def _cover_art_press(cell):
     else:
         return
     _mark_settings_dirty()
+    if cell != "cover_libretro":
+        _refresh_cover_art_missing()
 
 
 def _leave_games_scans_menu():
@@ -18055,10 +18157,7 @@ def _step_visualizer_gain(target_ch_str, step):
     else:
         app_state["active_music_gain"] = 10 ** (_vis_gain / 20.0)
     if music_player.get_busy():
-        _vis_live_volume = max(0.0, min(1.0,
-            _effective_audio_gain(min_db=STACKED_GAIN_MIN_DB)
-            * MUSIC_GAIN
-            * _effective_file_gain(app_state.get("active_music_gain", 1.0))))
+        _vis_live_volume = _music_level(app_state.get("active_music_gain", 1.0))
         music_player.set_volume(_vis_live_volume)
         pygame.mixer.Channel(1).set_volume(_vis_live_volume)
     db.save_settings()
@@ -18081,9 +18180,7 @@ def _step_audio_track_gain(_target_engine, step):
                 and music_player.get_busy()):
             app_state["active_music_gain"] = _target_engine.file_gain
             _visualizer_volume = (
-                _effective_audio_gain(min_db=STACKED_GAIN_MIN_DB)
-                * MUSIC_GAIN
-                * _effective_file_gain(app_state["active_music_gain"])
+                _music_level(app_state["active_music_gain"])
             )
             music_player.set_volume(_visualizer_volume)
             pygame.mixer.Channel(1).set_volume(_visualizer_volume)
@@ -18461,6 +18558,13 @@ class _SerializedVlcPlayer:
         object.__setattr__(self, "_lock", threading.RLock())
         object.__setattr__(self, "_last_answer", {})
         object.__setattr__(self, "_released", False)
+        object.__setattr__(self, "_shift", None)
+        object.__setattr__(self, "_reopen", None)
+
+    def set_time_shift(self, start_ms, length_ms=0, reopen=None):
+        """The open plays a stream that starts start_ms into its file (a server's AVI repackaged as it is sent): times read are the file's and its length is length_ms; a seek inside it is not made, and one LIVE_REMUX_REOPEN_MIN_SECONDS or more away calls reopen(target ms) instead. None: the file itself is played."""
+        object.__setattr__(self, "_shift", None if start_ms is None else (int(start_ms), int(length_ms or 0)))
+        object.__setattr__(self, "_reopen", reopen if start_ms is not None else None)
 
     def __setattr__(self, name, value):
         setattr(self._real, name, value)
@@ -18472,6 +18576,17 @@ class _SerializedVlcPlayer:
         is_getter = name.startswith(self._GETTER_PREFIXES)
 
         def _serialized_call(*args, **kwargs):
+            shift = self._shift
+            if shift is not None and name == "set_time":
+                # WARNING: owner 2026-11-30: "if you cant seek how are you finding the spot in the video to keep on schedule"; the server's stream of an AVI cannot be sought in, so a seek far from where it plays asks for a new stream from the clock, and a small one (a key frame gap) is left to the 2% catch-up.
+                target = int(args[0]) if args else 0
+                playing = self._last_answer.get(("get_time", ()))
+                if self._reopen is not None and isinstance(playing, int) and playing >= 0 and abs(target - playing) >= LIVE_REMUX_REOPEN_MIN_SECONDS * 1000.0:
+                    self._reopen(target)
+                    return 0
+                _log_warn_throttled("live_remux_seek", "[LIVE REMUX] a seek to %.1fs inside a stream the server repackages is not made (less than %.0fs away, the catch-up takes it up)",
+                                    target / 1000.0, LIVE_REMUX_REOPEN_MIN_SECONDS)
+                return -1
             if is_getter:
                 wait = _VLC_GETTER_WAIT_S
             elif _time_critical_thread():
@@ -18499,6 +18614,11 @@ class _SerializedVlcPlayer:
                 if _waited > 0.05 and health_monitor is not None:
                     health_monitor.note("VLC player call waited for another thread", _waited)
                 answer = attr(*args, **kwargs)
+                if shift is not None:
+                    if name == "get_time" and isinstance(answer, int) and answer >= 0:
+                        answer += shift[0]
+                    elif name == "get_length" and shift[1] > 0:
+                        answer = shift[1]
                 if name == "release":
                     object.__setattr__(self, "_released", True)
                 if is_getter:
@@ -19093,6 +19213,9 @@ def initialize_vlc_on_demand():
                         with self._state_cond:
                             try:
                                 self._current_length = self._raw_player.get_length()
+                                _shift = getattr(self.player, "_shift", None)
+                                if _shift is not None and _shift[1] > 0:
+                                    self._current_length = _shift[1]
                             except Exception as _swallowed_error:
                                 _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper.__init__._on_length_changed: self._current_length = self._raw_player.get_length()", _swallowed_error)
                             self._state_cond.notify_all()
@@ -19432,15 +19555,26 @@ def initialize_vlc_on_demand():
                     if is_dvd_iso and filepath != getattr(self, "current_filepath", None):
                         self._dvd_src_dims = None
 
+                    self.player.set_time_shift(None)
                     if is_dvd_iso:
                         media_source = dvd_disc_mrl(filepath)
                     else:
                         # WARNING: owner 2026-11-28 (plan step B4, send_logs89): a file opened straight from the share is opened at the address the server's shares are opened under now, never by a name that stopped resolving.
                         media_source = media.share_location(filepath)
-                        _relay_url = _share_relay_url(filepath)
+                        _live = share_relay is not None and share_relay.live_remux(filepath)
+                        _relay_url = None if _live else _share_relay_url(filepath)
+                        if _live:
+                            # WARNING: owner 2026-11-30: "lets try the on the fly remux"; a server's AVI plays from the server's repackaging, which starts on the key frame at or before the asked time, so the player's times are moved by that much.
+                            try:
+                                media_source, _live_start = share_relay.live_open(filepath, seek_seconds)
+                                self.player.set_time_shift(int(_live_start * 1000), int(_known_file_duration(filepath) * 1000), _live_reopen_request)
+                                self._live_start = _live_start
+                            except OSError as _live_err:
+                                log.warning("[ATTEMPT %s][LIVE REMUX] %s: %s; it does not play", _attempt_id, os.path.basename(str(filepath)), _live_err)
+                                media_source = _relay_url_missing_source(filepath)
                         _tune_stage("relay ready")
                         self._opened_straight_from_share = False
-                        if not _relay_url and str(filepath).startswith("\\\\"):
+                        if not _relay_url and not _live and str(filepath).startswith("\\\\"):
                             # WARNING: owner 2026-11-30: the share is never opened in place of the relay; the open fails and the channel shows why.
                             log.warning("[ATTEMPT %s][SHARE RELAY] no relay address for %s; it does not play (the share is not used)", _attempt_id, os.path.basename(str(filepath)))
                             media_source = _relay_url_missing_source(filepath)
@@ -19578,6 +19712,13 @@ def initialize_vlc_on_demand():
                         # WARNING: owner 2026-11-14: a channel re-tuned after a freeze reopens a little ahead of the clock, so it is on time when the picture appears and nothing has to jump it later.
                         _lead = STALL_RETUNE_LEAD_S if (time.monotonic() < app_state.get("_stall_retune_lead_until", 0.0)
                                  and app_state.get("_stall_retune_lead_ch") == str(app_state.get("current_channel", "")).zfill(2)) else 0.0
+                        self._open_started_at = time.monotonic()
+                        if not _lead and str(filepath).startswith("\\\\"):
+                            # WARNING: owner 2026-12-01 (send_logs2: guide previews came up 2 to 12 s behind and were sought again, a skip and a second wait; then "sure" to channel changes doing the same): a streamed file that follows the clock opens ahead of it by how long the last streamed opens took to land, so it lands on time.
+                            _lead = _stream_open_lead()
+                            if _lead > 0.0:
+                                log.info("[ATTEMPT %s][OPEN AHEAD] %s opens %.1fs ahead of the clock, the wait of the last streamed opens: %s",
+                                         _attempt_id, "a guide preview" if _guide_open() else "a channel", _lead, os.path.basename(str(filepath)))
                         if _waited < OPEN_WAIT_JOIN_CLOCK_MIN_S and not _lead:
                             return _requested_seek
                         _joined = (_requested_seek or 0.0) + (_waited if _waited >= OPEN_WAIT_JOIN_CLOCK_MIN_S else 0.0) + _lead
@@ -19635,7 +19776,11 @@ def initialize_vlc_on_demand():
                                                 _picture_option, os.path.basename(str(filepath)), _pic_e)
                             self._adjust_in_chain = _picture_adjust_on
                             _opened_at_position = False
-                            if (SEEK_AT_OPEN and seek_seconds and seek_seconds > 0
+                            if getattr(self.player, "_shift", None) is not None:
+                                _opened_at_position = True
+                                log.info("[ATTEMPT %s][LIVE REMUX] the stream starts at %.1fs of %s; no start time is handed to VLC",
+                                         _attempt_id, self.player._shift[0] / 1000.0, os.path.basename(str(filepath)))
+                            elif (SEEK_AT_OPEN and seek_seconds and seek_seconds > 0
                                     and not is_dvd_iso):
                                 _fast_to = _keyframe_start_for(filepath, seek_seconds)
                                 if _fast_to is not None:
@@ -19655,7 +19800,13 @@ def initialize_vlc_on_demand():
                                 except Exception as _st_e:
                                     log.warning("[ATTEMPT %s][SEEK AT OPEN] could not hand the start position to VLC "
                                                 "(will seek after open instead): %s", _attempt_id, _st_e)
-                            if media_source != filepath and not is_dvd_iso:
+                            if getattr(self.player, "_shift", None) is not None:
+                                try:
+                                    # WARNING: owner 2026-11-30: the relay buffers the server's stream as it does every other one, so the player keeps the relay's short fill; no reconnect, since asking again would start the stream over.
+                                    media.add_option(":network-caching=%d" % SHARE_RELAY_VLC_CACHING_MS)
+                                except Exception as _rl_e:
+                                    log.warning("[LIVE REMUX] could not give VLC its caching for %s: %s", os.path.basename(str(filepath)), _rl_e)
+                            elif media_source != filepath and not is_dvd_iso:
                                 try:
                                     # WARNING: the relay's own read-ahead is the deep buffer; the player keeps a short fill so the first picture comes fast.
                                     media.add_option(":network-caching=%d" % SHARE_RELAY_VLC_CACHING_MS)
@@ -20282,6 +20433,9 @@ def initialize_vlc_on_demand():
                     }
                     state_name = _STATE_NAMES.get(raw_state, "other")
                     length_ms = getattr(self, "_current_length", -1)
+                    _shift = getattr(self.player, "_shift", None)
+                    if _shift is not None and _shift[1] > 0:
+                        length_ms = _shift[1]
                     length_ms = length_ms if length_ms and length_ms > 0 else None
                     return state_name, length_ms
 
@@ -20321,7 +20475,7 @@ def initialize_vlc_on_demand():
                                 if self._current_state == _vlc.State.Stopped:
                                     return
                                 continue
-                            if state in (_vlc.State.Playing, _vlc.State.Paused) and self._current_length > 0:
+                            if state in (_vlc.State.Playing, _vlc.State.Paused) and (self._current_length > 0 or getattr(self.player, "_shift", None) is not None):
                                 if is_disc_image and self._current_title < 1:
                                     _still_in_menu_at_timeout = True
                                     self._state_cond.wait(remaining_ms / 1000.0)
@@ -20384,6 +20538,10 @@ def initialize_vlc_on_demand():
                             _landed_ms = None
                         # WARNING: owner logs 2026-11-25 (send_logs69): the clock VLC reports in the first moments of an open can read the time asked before the picture has really landed; the landing is judged again here, so an open that came up seconds early is moved to the schedule instead of running behind for the whole show.
                         _clock_ms = _target_now()
+                        _open_began = getattr(self, "_open_started_at", None)
+                        if _open_began is not None and str(getattr(self, "current_filepath", "") or "").startswith("\\\\"):
+                            self._open_started_at = None
+                            _streamed_open_waits.append(time.monotonic() - _open_began)
                         if (_opened_there and _landed_ms is not None and _landed_ms >= 0
                                 and abs(_landed_ms - _clock_ms) > _start_time_accept_ms(getattr(self, "current_filepath", ""))):
                             _opened_there = False
@@ -20766,12 +20924,9 @@ def initialize_vlc_on_demand():
                         
                 def set_volume(self, val, mute_flag=False):
                     if self.player:
-                        curved = _perceptual_volume_pct(val, min_db=VLC_GAIN_MIN_DB)
                         # WARNING: owner 2026-11-14: file_gain already holds only the owner's own dB while Loudness Scan is off (_lookup_file_gain), so it is always applied.
                         _applied_gain = self.file_gain * _mono_makeup_gain()
-                        boosted = int(curved * _applied_gain)
-                        _volume_ceiling = min(MAX_COMFORTABLE_VOLUME, VLC_VOLUME_CEILING)
-                        self._last_set_volume = 0 if mute_flag else max(0, min(_volume_ceiling, boosted))
+                        self._last_set_volume = 0 if mute_flag else _vlc_volume_for(_loudness_amplitude(val, _applied_gain))
                         self.player.audio_set_volume(self._last_set_volume)
 
                         try:
@@ -23072,9 +23227,7 @@ def _patch_probed_gain(kind, ch_key, block_key, norm_p, gain=None, duration=None
                     and music_player.get_busy()):
                 app_state["active_music_gain"] = gain
                 music_player.set_volume(
-                    _effective_audio_gain(min_db=STACKED_GAIN_MIN_DB)
-                    * MUSIC_GAIN
-                    * _effective_file_gain(gain)
+                    _music_level(gain)
                 )
         except Exception as _hp_e2:
             log.warning("_patch_probed_gain (channel): visualizer/music live gain hot-patch failed: %s", _hp_e2)
@@ -26065,19 +26218,66 @@ LOCAL_DISK_FILE_CACHING_MS = performance_governor.LOCAL_DISK_FILE_CACHING_MS if 
 SHARE_RELAY_ENABLED = performance_governor.SHARE_RELAY_ENABLED if performance_governor is not None else True
 # WARNING: this fallback must match SHARE_RELAY_VLC_CACHING_MS in performance_governor.py; it is used only when that module fails to import.
 SHARE_RELAY_VLC_CACHING_MS = performance_governor.SHARE_RELAY_VLC_CACHING_MS if performance_governor is not None else 500
+# WARNING: the fallback numbers below must match LIVE_REMUX_REOPEN_MIN_SECONDS and LIVE_REMUX_REOPEN_GAP_SECONDS in performance_governor.py; they are used only when that module fails to import.
+LIVE_REMUX_REOPEN_MIN_SECONDS = getattr(performance_governor, "LIVE_REMUX_REOPEN_MIN_SECONDS", 15.0) if performance_governor is not None else 15.0
+LIVE_REMUX_REOPEN_GAP_SECONDS = getattr(performance_governor, "LIVE_REMUX_REOPEN_GAP_SECONDS", 30.0) if performance_governor is not None else 30.0
+_live_reopen_at = {}
+
+
+def _live_reopen_request(target_ms):
+    """A seek far inside a server's repackaged AVI: the channel on screen is asked to tune again from the clock (on the screen loop, _live_reopen_tick), at most once per LIVE_REMUX_REOPEN_GAP_SECONDS."""
+    ch = str(app_state.get("current_channel", "") or "").zfill(2)
+    if time.monotonic() - _live_reopen_at.get(ch, -1e9) < LIVE_REMUX_REOPEN_GAP_SECONDS:
+        _log_warn_throttled("live_remux_reopen_gap", "[LIVE REMUX] ch%s: a seek to %.1fs is not made; the stream was asked for again less than %.0fs ago", ch, target_ms / 1000.0, LIVE_REMUX_REOPEN_GAP_SECONDS)
+        return
+    _live_reopen_at[ch] = time.monotonic()
+    app_state["_live_reopen"] = (ch, target_ms)
+
+
+def _live_reopen_tick():
+    """Screen loop: tunes the channel on screen again from the clock when a seek inside its repackaged AVI asked for it."""
+    asked = app_state.pop("_live_reopen", None)
+    if not asked or asked[0] != str(app_state.get("current_channel", "") or "").zfill(2):
+        return
+    log.info("[LIVE REMUX] ch%s: a seek to %.1fs cannot be made inside the server's stream; it is asked for again from the clock", asked[0], asked[1] / 1000.0)
+    change_channel(asked[0], force_reload=True, internal_advance=True, snap_internal_advance=False)
+
+
+def _known_file_duration(path):
+    """The length in seconds of a file the channels' cards name (memory only), else its HUB record's; 0 when unknown."""
+    norm = os.path.normpath(str(path or ""))
+    with _tune_cards_lock:
+        for items in _tune_cards.values():
+            for it in items:
+                if os.path.normpath(str(it.get("path") or "")) == norm and it.get("duration"):
+                    return float(it["duration"])
+    try:
+        lib = _get_probe_library()
+        return float(((lib.get_cached(norm) if lib is not None else None) or {}).get("duration") or 0)
+    except Exception as _swallowed_error:
+        _log_swallowed("_known_file_duration: the HUB record", _swallowed_error)
+        return 0.0
 _share_relay_ready = {"done": False}
 
 
-def _server_has_remux_copy(path):
-    """True when the server's facts for this AVI say it has an MKV copy to stream (remux_size over 0); never hashes the file."""
-    lib = _get_probe_library()
-    if lib is None:
-        return False
-    key = lib.keys.peek(path)
-    if not key:
-        return False
-    entry = lib.library.get_entry(key) or {}
-    return int(entry.get("remux_size") or 0) > 0
+def _remove_old_avi_copy_indexes(folder):
+    """Deletes the header and index copies 2.4.3 kept for the server's MKV copies of AVIs (*.remux.rix in main/data/stream index); AVIs are repackaged by the server as they are sent now."""
+    # WARNING: owner 2026-11-30: "delete the stuff you saved for the last version so i dont have a 52gb build".
+    count = freed = 0
+    try:
+        names = [n for n in os.listdir(folder) if n.endswith(".remux.rix")]
+    except OSError as _swallowed_error:
+        _log_swallowed("_remove_old_avi_copy_indexes: listing the stream index folder", _swallowed_error)
+        return
+    for name in names:
+        try:
+            freed += os.path.getsize(os.path.join(folder, name))
+            os.remove(os.path.join(folder, name))
+            count += 1
+        except OSError as _swallowed_error:
+            _log_swallowed("_remove_old_avi_copy_indexes: deleting " + name, _swallowed_error)
+    if count:
+        log.info("[LIVE REMUX] deleted %d header and index copies of the old MKV copies of AVIs (%.0f MB)", count, freed / 1048576.0)
 
 
 def _share_relay_on():
@@ -26089,9 +26289,7 @@ def _share_relay_on():
         if not _share_relay_ready["done"]:
             # WARNING: owner 2026-11-27: "should we do something more perminint for those headers and index"; the kept copies live in main/data with the other scan results (an update never clears them), one per video, and the copies an older build kept in logs/share_index move there once.
             relay.set_cache_dir(media.resolve_scan_folder("stream index"))
-            # WARNING: owner 2026-11-30: an AVI the server made an MKV copy of (its record's remux_size, sent with the server's facts) is streamed from the copy.
-            if hasattr(relay, "set_remux_lookup"):
-                relay.set_remux_lookup(_server_has_remux_copy)
+            _remove_old_avi_copy_indexes(media.resolve_scan_folder("stream index"))
             _moved = relay.move_kept_copies(os.path.join(_app_logs_dir(), "share_index"))
             if _moved:
                 log.info("[SHARE RELAY] %d kept header and index copies moved into main/data/stream index", _moved)
@@ -26147,17 +26345,17 @@ def _unshared_signature():
     return tuple(sorted(server_files.plan_share_roots(todo))) if todo else None
 
 
-def _share_files_now(on_step=None):
-    """Shares the folders holding the server's scheduled files that no share covers yet (Windows asks the owner once, for every local drive); nothing is copied, a User PC streams from the shares. Returns True when nothing is left unshared."""
+def _share_files_now():
+    """Puts the folders holding the server's scheduled files that its served list does not cover yet on that list (every local drive but the Windows drive, whole), with no Windows share and no permission prompt; nothing is copied, a User PC reads them over HTTP. Returns True when nothing is left uncovered."""
     with _share_files_lock:
         try:
-            # WARNING: remember what was tried so the background watcher never asks Windows for permission a second time for the same folders.
+            # WARNING: remember what was tried so the background watcher does not try the same folders again.
             _share_tried["signature"] = _unshared_signature()
         except Exception:
             _share_tried["signature"] = None
         try:
-            # WARNING: owner 2026-11-17: the first Yes is blanket approval, so every local drive (never the Windows drive) is shared in the same prompt as the streaming account and tasks, and adding media later never asks again; the program still only ever reads the files put on a channel.
-            ok, detail = server_files.grant_sharing(db.base_dir, list(_server_scheduled_paths()) + server_files.local_share_drives(), on_step=on_step)
+            # WARNING: owner 2026-11-17: the first Yes is blanket approval, so every local drive (never the Windows drive) goes on the served list at once and adding media later never asks again; the program still only ever reads the files put on a channel.
+            ok, detail = server_files.grant_sharing(db.base_dir, list(_server_scheduled_paths()) + server_files.local_share_drives())
         except Exception as exc:
             ok, detail = False, str(exc)
         if ok:
@@ -30206,6 +30404,8 @@ def calculate_slotted_playback_state(channel_id, snap_internal_advance=False, tr
         _hub = _ml.shared_schedule_hub()
         # WARNING: owner logs 2026-11-28 (send_logs85, 08:43:12): the play-ahead was added only where the rows are read, so the hub's record of the show on air, read at the clock's own time, still named the commercial that had just ended and it was opened again; every answer of what airs now is asked at the time the channel plays at.
         _epoch = broadcast_clock.now().timestamp() + _server_rows_ahead.get(_key, 0.0)
+        if _key not in _server_rows_ahead and _server_rows_aired_to.get(_key, 0.0) > _epoch:
+            _epoch = _server_rows_aired_to[_key]
         _guard = _hub_playback_guard(_key)
         if _plain or _on_screen:
             _facts = _hub.show_facts(_key, _epoch, _guard)
@@ -32723,8 +32923,30 @@ def _perceptual_volume_pct(slider_pct, min_db=-40.0):
 STACKED_GAIN_MIN_DB = performance_governor.STACKED_GAIN_MIN_DB if performance_governor is not None else -48.0
 
 
-# WARNING: the fallback numbers below must match VLC_GAIN_MIN_DB in performance_governor.py; they are used only when that module fails to import.
-VLC_GAIN_MIN_DB = performance_governor.VLC_GAIN_MIN_DB if performance_governor is not None else -18.0
+# WARNING: the fallback numbers below must match VOLUME_SLIDER_RANGE_DB and VOLUME_LEVEL_MAKEUP_DB in performance_governor.py; they are used only when that module fails to import.
+VOLUME_SLIDER_RANGE_DB = getattr(performance_governor, "VOLUME_SLIDER_RANGE_DB", -54.0) if performance_governor is not None else -54.0
+VOLUME_LEVEL_MAKEUP_DB = getattr(performance_governor, "VOLUME_LEVEL_MAKEUP_DB", 10.8) if performance_governor is not None else 10.8
+
+
+def _loudness_amplitude(slider_pct, file_gain):
+    """How loud a file plays, as a straight amplitude (1.0 = as the file is): the volume slider's level times the file's gain. One rule for shows, commercials and visualizer music (owner 2026-12-01: "just use the same exact loudness scans for music as you do for shows. they take turns anyways")."""
+    pct = max(0, min(100, slider_pct))
+    if pct <= 0:
+        return 0.0
+    return 10 ** ((VOLUME_SLIDER_RANGE_DB * (1.0 - pct / 100.0) + VOLUME_LEVEL_MAKEUP_DB) / 20.0) * max(0.0, float(file_gain))
+
+
+def _vlc_volume_for(amplitude):
+    """VLC's volume number for a straight amplitude: VLC cubes its volume (its 50 plays at 0.125), so it gets the cube root, held at the comfortable ceiling."""
+    # WARNING: owner 2026-12-01: the show engine multiplied the gain straight onto VLC's cube scale, so a +8 dB gain played about +24 dB before the ceiling and shows sat about 10 dB over the scan's target while music, turned into VLC's scale, did not; both go through here now.
+    return max(0, min(min(MAX_COMFORTABLE_VOLUME, VLC_VOLUME_CEILING), int(round(100.0 * max(0.0, amplitude) ** (1.0 / 3.0)))))
+
+
+def _music_level(file_gain):
+    """The visualizer music's amplitude for a song of this gain at the volume slider (0 while muted): the same rule as a show's (_loudness_amplitude)."""
+    if db is None or db.config.get("is_muted", False):
+        return 0.0
+    return _loudness_amplitude(int(db.config.get("global_volume", 70)), _effective_file_gain(file_gain))
 
 
 VLC_VOLUME_CEILING = int(100 * LOUDNESS_GAIN_CEILING)
@@ -33745,6 +33967,8 @@ def _note_fresh_live_video_frame(ch):
     app_state["_last_new_frame_ticks"] = pygame.time.get_ticks()
     if not app_state.get("_had_first_frame_this_tune", False) and performance_governor is not None:
         performance_governor.note_tune_first_picture()
+    if not app_state.get("_had_first_frame_this_tune", False) and share_relay is not None:
+        share_relay.tune_picture()
     if not app_state.get("_had_first_frame_this_tune", False) and str(ch) != "04":
         # WARNING: owner 2026-11-15: once a real channel has its picture no guide preview background may be left armed behind it.
         app_state["guide_preview_black_until"] = 0
@@ -34139,196 +34363,6 @@ def _drain_screen_thread_jobs():
             log.exception("[PLAYBACK THREAD] a step handed to the screen thread failed")
 
 
-# ============================================================================
-# SECTION: The surf window (server mode only)
-# ============================================================================
-# WARNING: owner 2026-11-29: "snap shot 3 up and 3 down and by the time we get 3 channels up its already snapshoting the next 3 above and below and if we stopped on one, it would load fast, making sure to stop channels in the old set of 3 so we dont end up with 40 channels all at once"; "if fast surfing maybe hold on the snap shots so it can power through getting the one you land on up quickly"; "only server mode. the other two modes are local media".
-# WARNING: the fallback numbers below must match the SURF_WINDOW_ values in performance_governor.py; they are used only when that module fails to import.
-SURF_WINDOW_MODE_SIZE = getattr(performance_governor, "SURF_WINDOW_MODE_SIZE", {"lite": [3, 3], "standard": [3, 3], "performance": [3, 3]}) if performance_governor is not None else {"lite": [3, 3], "standard": [3, 3], "performance": [3, 3]}
-SURF_WINDOW_LINK_USE = getattr(performance_governor, "SURF_WINDOW_LINK_USE", 0.8) if performance_governor is not None else 0.8
-SURF_WINDOW_LIVE_NEED = getattr(performance_governor, "SURF_WINDOW_LIVE_NEED", 1.5) if performance_governor is not None else 1.5
-SURF_WINDOW_FAST_GAP_S = getattr(performance_governor, "SURF_WINDOW_FAST_GAP_SECONDS", 1.5) if performance_governor is not None else 1.5
-SURF_WINDOW_RESUME_AFTER_PICTURE_S = getattr(performance_governor, "SURF_WINDOW_RESUME_AFTER_PICTURE_SECONDS", 1.0) if performance_governor is not None else 1.0
-SURF_WINDOW_SNAPSHOT_S = getattr(performance_governor, "SURF_WINDOW_SNAPSHOT_SECONDS", 10.0) if performance_governor is not None else 10.0
-SURF_WINDOW_REFRESH_BEFORE_END_S = getattr(performance_governor, "SURF_WINDOW_REFRESH_BEFORE_END_SECONDS", 3.0) if performance_governor is not None else 3.0
-SURF_WINDOW_READ_MAX_S = getattr(performance_governor, "SURF_WINDOW_READ_MAX_SECONDS", 3.0) if performance_governor is not None else 3.0
-_surf_window = {"presses": [], "channel": None, "held_paths": {}, "thread": None, "picture_at": None, "state": "", "lock": threading.Lock()}
-_surf_window_wake = threading.Event()
-
-
-def _surf_window_size(mode=None):
-    """[up, down]: the most channels the window holds above and below the one on screen in this PC's performance mode (SURF_WINDOW_MODE_SIZE), or the named mode's."""
-    if mode is None:
-        try:
-            mode = performance_governor.get_mode() if performance_governor is not None else "lite"
-        except Exception as _swallowed_error:
-            _log_swallowed("_surf_window_size: get_mode", _swallowed_error)
-            mode = "lite"
-    size = SURF_WINDOW_MODE_SIZE.get(str(mode)) or SURF_WINDOW_MODE_SIZE.get("lite") or [3, 3]
-    return [int(size[0]), int(size[1])]
-
-
-def _surf_window_fit(wanted, link_bps, live, rate_of, floor_s, link_use=None, live_need=None):
-    """(the window's channels that fit the link, a note for the log): `wanted` is [(ch, path, seek)] nearest first; the live channel (`live`: (bytes per second, seconds held ahead), or None) keeps live_need times its rate of link_use of the measured link `link_bps`, and the rest goes to the nearest channels, each costing its own file's rate (`rate_of(path)`), until the next one does not fit. Nothing fits while the live channel holds less than its floor; an unmeasured link keeps the mode's top size."""
-    # WARNING: owner 2026-11-29 (S356): "if it can do better, why shouldnt it ... test the internet connection, and computer specs and allow it to run the best it can from computer to computer"; the live channel's lead comes first, the window takes only what is left.
-    link_use = SURF_WINDOW_LINK_USE if link_use is None else link_use
-    live_need = SURF_WINDOW_LIVE_NEED if live_need is None else live_need
-    if link_bps is None:
-        return list(wanted), "the link speed is not measured yet, so the mode's top size"
-    if live is not None and live[1] < floor_s:
-        return [], "the live channel holds %.0fs of its %.0fs floor, so it has the link to itself" % (live[1], floor_s)
-    keep = live[0] * live_need if live is not None else 0.0
-    spare = link_bps * link_use - keep
-    kept, used = [], 0.0
-    stop = ""
-    for item in wanted:
-        cost = float(rate_of(item[1]))
-        if used + cost > spare:
-            stop = "; ch%s needs %.2f MB/s and %.2f MB/s is left" % (item[0], cost / 1048576.0, max(0.0, spare - used) / 1048576.0)
-            break
-        kept.append(item)
-        used += cost
-    return kept, "link %.2f MB/s, the live channel keeps %.2f MB/s, spare %.2f MB/s, the window uses %.2f MB/s%s" % (
-        link_bps / 1048576.0, keep / 1048576.0, max(0.0, spare) / 1048576.0, used / 1048576.0, stop)
-
-
-def _surf_window_channels(current, ring, up=None, down=None):
-    """The streamed channels the window keeps ready round `current`: up to `up` above and `down` below in the ring (number order, coming round at the ends; the mode's size when not given), nearest first, never `current` itself."""
-    if up is None or down is None:
-        _size = _surf_window_size()
-        up = _size[0] if up is None else up
-        down = _size[1] if down is None else down
-    if not ring or current not in ring:
-        return []
-    i = ring.index(current)
-    out = []
-    for step in range(1, max(up, down) + 1):
-        for side, limit in ((1, up), (-1, down)):
-            if step <= limit:
-                ch = ring[(i + side * step) % len(ring)]
-                if ch != current and ch not in out:
-                    out.append(ch)
-    return out
-
-
-def _surf_window_holds(presses, now, gap=None):
-    """True while the viewer surfs fast: the last two channel presses came closer together than `gap` and the last one is still within it."""
-    gap = SURF_WINDOW_FAST_GAP_S if gap is None else gap
-    return len(presses) >= 2 and presses[-1] - presses[-2] < gap and now - presses[-1] < gap
-
-
-def _surf_window_note_press(new_ch):
-    """A channel press: noted for the fast-surf hold, and the window thread is woken (started once, in server mode only)."""
-    if share_relay is None or app_state.get("active_remote_server") is None:
-        return
-    with _surf_window["lock"]:
-        _surf_window["presses"] = (_surf_window["presses"] + [time.monotonic()])[-4:]
-        _surf_window["channel"] = str(new_ch).zfill(2)
-        _surf_window["picture_at"] = None
-        if _surf_window["thread"] is None or not _surf_window["thread"].is_alive():
-            _surf_window["thread"] = threading.Thread(target=_surf_window_worker, daemon=True, name="SurfWindow")
-            _surf_window["thread"].start()
-    _surf_window_wake.set()
-
-
-def _surf_window_ring():
-    """The streamed channels in number order (the ones a server's profile airs here)."""
-    if db is None:
-        return []
-    return [k for k in (str(i).zfill(2) for i in range(5, 45))
-            if db.channels_db.get(k, {}).get("active", False) and db.channels_db.get(k, {}).get("server_locked", False)]
-
-
-def _surf_window_set_state(state, why):
-    """One [SURF WINDOW] line each time the window holds, fills or changes its channels."""
-    if _surf_window["state"] != state:
-        _surf_window["state"] = state
-        log.info("[SURF WINDOW] %s", why)
-
-
-def _surf_window_drop_old(keep_paths, everything=False):
-    """Frees the window's snapshots of channels that left it once they have run out (owner 2026-11-29: "throw away when the snap shot expires since it already exists and you might end up back on that channel"): the channel's show moved on, or its airing spot passed the snapshot's end. One that has not run out costs no reads (only the window's own channels are read), so it is kept for a return; `everything` frees them all (not on a server's profile)."""
-    for _path in [p for p in list(_surf_window["held_paths"]) if p not in keep_paths]:
-        if not everything:
-            _st = _get_probe_now_state(_surf_window["held_paths"][_path]) or {}
-            _span = share_relay.snapshot_span(_path)
-            if (_span is not None and os.path.normpath(str(_st.get("file") or "")) == _path
-                    and float(_st.get("seek", 0) or 0) < _span[1]):
-                continue
-        share_relay.drop_snapshot(_path)
-        _surf_window["held_paths"].pop(_path, None)
-
-
-def _surf_window_pass():
-    """One pass: holds while the viewer surfs fast or the landed channel has no picture yet, else keeps the window's channels' airing spots in memory, nearest first, and drops the rest. Returns seconds until the next pass."""
-    if app_state.get("active_remote_server") is None or not _share_relay_on():
-        _surf_window_drop_old(set(), everything=True)
-        _surf_window_set_state("off", "not on a server's profile: the window keeps nothing")
-        return 2.0
-    if db is not None and not db.config.get("channel_buffer_enabled", False):
-        # WARNING: owner 2026-11-30, the temporary Channel Buffer switch on the Channels tab: off keeps no channel above or below ready.
-        _surf_window_drop_old(set(), everything=True)
-        _surf_window_set_state("switched_off", "the Channel Buffer switch is off: the window keeps nothing")
-        return 1.0
-    now = time.monotonic()
-    with _surf_window["lock"]:
-        presses = list(_surf_window["presses"])
-        current = _surf_window["channel"] or str(app_state.get("current_channel", "")).zfill(2)
-    if _surf_window_holds(presses, now):
-        _surf_window_set_state("held", "held: fast surfing, the link is left to the channel landed on")
-        return max(0.2, SURF_WINDOW_FAST_GAP_S - (now - presses[-1]))
-    # WARNING: the landed channel counts as showing only once its own tune has its first picture (the tune clock is cleared at that picture), never on the flag left from the channel before.
-    if (not app_state.get("_had_first_frame_this_tune", False) or app_state.get("_tune_started_ticks")
-            or str(app_state.get("current_channel", "")).zfill(2) != current):
-        _surf_window_set_state("waiting", "held: ch%s has no picture yet, it has the link to itself" % current)
-        return 0.3
-    if _surf_window["picture_at"] is None:
-        _surf_window["picture_at"] = now
-    if now - _surf_window["picture_at"] < SURF_WINDOW_RESUME_AFTER_PICTURE_S:
-        return SURF_WINDOW_RESUME_AFTER_PICTURE_S - (now - _surf_window["picture_at"])
-    channels = _surf_window_channels(current, _surf_window_ring())
-    wanted = []
-    for ch in channels:
-        st = _get_probe_now_state(ch) or {}
-        fp = os.path.normpath(str(st.get("file") or ""))
-        if st.get("mode") in ("Video", "Commercial") and fp.startswith("\\\\") and share_relay.wants(fp):
-            wanted.append((ch, fp, float(st.get("seek", 0) or 0)))
-    _asked = len(wanted)
-    _live = share_relay.screen_buffer()
-    wanted, _size_note = _surf_window_fit(wanted, share_relay.link_speed(), None if _live is None else (_live[1], _live[2]),
-                                          share_relay.file_bytes_per_second, STREAM_BUFFER_FLOOR_S)
-    _surf_window_drop_old({fp for _ch, fp, _seek in wanted})
-    _surf_window_set_state("filling:" + ",".join(ch for ch, _fp, _s in wanted) + (":" + _size_note.split(",")[0] if _size_note.startswith("the ") else ""),
-                           "fills ch%s round ch%s, nearest first; size: %d of %d channel(s): %s" % (
-                               ", ch".join(ch for ch, _fp, _s in wanted) or " (none)", current, len(wanted), _asked, _size_note))
-    for ch, fp, seek in wanted:
-        if _app_shutting_down.is_set() or _surf_window_wake.is_set():
-            break
-        if _prime_should_wait(fp):
-            return 1.0
-        span = share_relay.snapshot_span(fp)
-        if span is not None and span[0] <= seek and span[1] - SURF_WINDOW_REFRESH_BEFORE_END_S > seek:
-            continue
-        if share_relay.keyframe_table(fp) is None:
-            share_relay.ensure_index(fp, max_seconds=SURF_WINDOW_READ_MAX_S)
-        share_relay.snapshot(fp, seek, seek + SURF_WINDOW_SNAPSHOT_S, max_seconds=SURF_WINDOW_READ_MAX_S)
-        if share_relay.snapshot_span(fp) is not None:
-            _surf_window["held_paths"][fp] = ch
-    return 1.0
-
-
-def _surf_window_worker():
-    """SurfWindow thread: runs a pass, then waits for the next press or the pass's own time."""
-    while not _app_shutting_down.is_set():
-        _surf_window_wake.clear()
-        try:
-            wait = _surf_window_pass()
-        except Exception as _swallowed_error:
-            _log_swallowed("_surf_window_worker", _swallowed_error)
-            wait = 2.0
-        _surf_window_wake.wait(max(0.1, wait))
-
-
 def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advance=False, is_boot=False, pre_captured_position=None, snap_internal_advance=None):
     """Tunes the TV to a channel (or the same channel again for the next item); on any thread but the playback thread it hands the tune to the playback thread and returns at once."""
     if is_boot and not app_state.get("_boot_tune_ticks"):
@@ -34342,7 +34376,6 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
             label="%s to ch%s" % ("next item" if internal_advance else "channel change", str(new_ch).zfill(2))):
         if not internal_advance:
             _note_channel_being_tuned(new_ch)
-            _surf_window_note_press(new_ch)
         return
     if (app_state.get("current_channel") == new_ch and app_state.get("is_playing_video", False)
             and not force_reload):
@@ -34407,7 +34440,7 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
     app_state["_live_playback_channel"] = ""
     if str(old_ch).zfill(2) != str(new_ch).zfill(2):
         if not internal_advance:
-            _server_time_settle_at_channel_change()
+            _server_time_settle_at_channel_change(old_ch, new_ch)
 
     if db is not None and new_ch not in ("03", "04"):
         db.config["last_channel"] = new_ch
@@ -35235,9 +35268,7 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                     safe_seek_pos = max(0.0, min(float(track_seek_start), float(track_total_len) - 1.0))
                     _vis_seek_t0 = _t_state_at
                     _real_music_vol = (
-                        _effective_audio_gain(min_db=STACKED_GAIN_MIN_DB)
-                        * MUSIC_GAIN
-                        * _effective_file_gain(app_state["active_music_gain"])
+                        _music_level(app_state["active_music_gain"])
                     )
 
                     _vis_duck_for_static = (_transition_style_now == "static")
@@ -35527,7 +35558,7 @@ def _nudge_live_gain(step, now):
     _music_file = app_state.get("active_music_track_file", "") or ""
     if _music_file and os.path.normpath(_music_file) == os.path.normpath(_file) and music_player.get_busy():
         app_state["active_music_gain"] = _gain_now
-        _level = _effective_audio_gain(min_db=STACKED_GAIN_MIN_DB) * MUSIC_GAIN * _effective_file_gain(_gain_now)
+        _level = _music_level(_gain_now)
         music_player.set_volume(_level)
         pygame.mixer.Channel(1).set_volume(_level)
     app_state["osd_gain_timer"] = now + 2500
@@ -36133,9 +36164,7 @@ def _reload_visualizer_music_for_loudness_toggle():
     app_state["_music_loaded_playback_path"] = _new_path
     app_state["active_music_gain"] = _lookup_file_gain(_ch_key, _track)
     music_player.set_volume(
-        _effective_audio_gain(min_db=STACKED_GAIN_MIN_DB)
-        * MUSIC_GAIN
-        * _effective_file_gain(app_state["active_music_gain"])
+        _music_level(app_state["active_music_gain"])
     )
     _seek = max(0.0, min(float(_state.get("seek", 0)) + (time.monotonic() - _t0),
                          float(_state.get("duration", 210)) - 1.0))
@@ -39319,7 +39348,6 @@ while True:
                     safe_mute_flag = db.config["is_muted"]
                     current_vol = 0 if safe_mute_flag else int(db.config.get("global_volume", 70))
                     target_gain = _perceptual_volume_pct(current_vol) / 100.0
-                    music_target_gain = _perceptual_volume_pct(current_vol, min_db=STACKED_GAIN_MIN_DB) / 100.0
                     
                     if vlc_engine is not None:
                         _refresh_live_file_gain()
@@ -39328,11 +39356,9 @@ while True:
                     if static_audio is not None: 
                         static_audio.set_volume(target_gain * _effective_loudness_gain(_STATIC_AUDIO_GAIN))
                     music_player.set_volume(
-                        music_target_gain * MUSIC_GAIN
-                        * _effective_file_gain(app_state.get("active_music_gain", 1.0)))
+                        _music_level(app_state.get("active_music_gain", 1.0)))
                     pygame.mixer.Channel(1).set_volume(
-                        music_target_gain * MUSIC_GAIN
-                        * _effective_file_gain(app_state.get("active_music_gain", 1.0)))
+                        _music_level(app_state.get("active_music_gain", 1.0)))
                     if game_deck is not None and hasattr(game_deck, "set_libretro_volume"):
                         game_deck.set_libretro_volume(
                             db.config.get("global_volume", 70), db.config.get("is_muted", False))
@@ -39356,7 +39382,6 @@ while True:
                     db.config["is_muted"] = False 
                     
                     target_gain = _perceptual_volume_pct(db.config["global_volume"]) / 100.0
-                    music_target_gain = _perceptual_volume_pct(db.config["global_volume"], min_db=STACKED_GAIN_MIN_DB) / 100.0
                     
                     if vlc_engine is not None:
                         _refresh_live_file_gain()
@@ -39365,11 +39390,9 @@ while True:
                     if static_audio is not None: 
                         static_audio.set_volume(target_gain * _effective_loudness_gain(_STATIC_AUDIO_GAIN))
                     music_player.set_volume(
-                        music_target_gain * MUSIC_GAIN
-                        * _effective_file_gain(app_state.get("active_music_gain", 1.0)))
+                        _music_level(app_state.get("active_music_gain", 1.0)))
                     pygame.mixer.Channel(1).set_volume(
-                        music_target_gain * MUSIC_GAIN
-                        * _effective_file_gain(app_state.get("active_music_gain", 1.0)))
+                        _music_level(app_state.get("active_music_gain", 1.0)))
                     if game_deck is not None and hasattr(game_deck, "set_libretro_volume"):
                         game_deck.set_libretro_volume(
                             db.config.get("global_volume", 70), db.config.get("is_muted", False))
@@ -39443,12 +39466,6 @@ while True:
                             continue
                         elif cur_sel == 42:
                             app_state["channels_tab_page"] = (app_state.get("channels_tab_page", 0) + 1) % menu_nav.CHANNELS_NUM_PAGES
-                        elif cur_sel == menu_nav.CHANNELS_BUFFER_SELECTION:
-                            # WARNING: owner 2026-11-30, a temporary switch to be taken out after the HTTP tests: "it turns off the buffer 3 channels up and 3 channels down. so i can test how HTTP loads without them, then with them".
-                            db.config["channel_buffer_enabled"] = not db.config.get("channel_buffer_enabled", False)
-                            db.save_settings()
-                            log.info("[SURF WINDOW] Channel Buffer switched %s on the Channels tab", "on" if db.config["channel_buffer_enabled"] else "off: the channels above and below are not kept ready")
-                            _surf_window_wake.set()
                         elif cur_sel == 99:
                             if app_state.get("current_channel") != "04":
                                 app_state["loaded_preview_path_cache"] = ""
@@ -42258,9 +42275,7 @@ while True:
                         _static_sound_stop("guide preview: a visualizer channel's music loaded")
                         app_state["active_music_gain"] = _lookup_file_gain(_gain_ch_key, target_file)
                         music_player.set_volume(
-                            _effective_audio_gain(min_db=STACKED_GAIN_MIN_DB)
-                            * MUSIC_GAIN
-                            * _effective_file_gain(app_state["active_music_gain"])
+                            _music_level(app_state["active_music_gain"])
                         )
 
                         safe_seek = max(0.0, min(float(target_seek_seconds) + (time.monotonic() - _gp_load_t0), float(track_duration_max) - 1.0))
@@ -42454,6 +42469,7 @@ while True:
                 music_player.stop()
 
             _catch_up_tick()
+            _live_reopen_tick()
             _stalled_ms = max(0, now_ticks - app_state.get("_last_new_frame_ticks", 0))
             _stall_threshold, _stall_static_ms = _stall_limits_ms(now_ticks, app_state.get("_had_first_frame_this_tune", False), ch, current_state.get("file"))
             # WARNING: owner 2026-11-13: the CRT froze when a channel never produced a picture: this re-tune ran on every pass of the loop (every 4 ms, 11,000 log lines a minute) and the loop skipped drawing, so the screen never updated. One re-tune per STALL_RETUNE_GAP_MS at most.
@@ -42641,6 +42657,17 @@ while True:
                 if _vis_dead_root is not None and _drive_confirmed_recovered(_vis_dead_root):
                     _visualizer_confirmed_dead_drive.pop(_ch_key_vis, None)
                     _vis_dead_root = None
+                    # WARNING: owner 2026-12-01 (send_logs2: a 17 s network drop at 03:13 left ch10 on Static for 10 hours): the failure a dropped drive wrote is let go when the drive answers again, so the song the clock is on starts part way in, as a video channel re-tunes.
+                    if _ch_key_vis in _channel_playback_failures:
+                        _clear_channel_playback_failure(_ch_key_vis)
+                        log.info("[VISUALIZER CHANNEL] ch%s: the drive answers again; the song the clock is on starts", _ch_key_vis)
+                _vis_old_failure = _channel_playback_failures.get(_ch_key_vis)
+                if (_vis_dead_root is None and _vis_old_failure is not None and target_file
+                        and os.path.normpath(str(_vis_old_failure.get("file_path") or "")).lower() != os.path.normpath(str(target_file)).lower()):
+                    # WARNING: owner 2026-12-01: one song that failed never keeps the station on Static past its own slot; the next song the clock moves to is tried.
+                    _clear_channel_playback_failure(_ch_key_vis)
+                    log.info("[VISUALIZER CHANNEL] ch%s: %s failed; the clock moved on to %s, which is tried", _ch_key_vis,
+                             os.path.basename(str(_vis_old_failure.get("file_path") or "")), os.path.basename(str(target_file)))
                 _vis_drive_confirmed_dead = _vis_dead_root is not None or _ch_key_vis in _channel_playback_failures
 
                 if (not _vis_drive_confirmed_dead
@@ -42715,9 +42742,7 @@ while True:
                             app_state["active_music_gain"] = _lookup_file_gain(_ch_key_vis, target_file)
                             _note_music_gain(_ch_key_vis, target_file, app_state["active_music_gain"])
                             music_player.set_volume(
-                                _effective_audio_gain(min_db=STACKED_GAIN_MIN_DB)
-                                * MUSIC_GAIN
-                                * _effective_file_gain(app_state["active_music_gain"])
+                                _music_level(app_state["active_music_gain"])
                             )
                             try:
                                 _prime_channel_block_loudness(_ch_key_vis, target_file, "Music Tracks")
@@ -43424,18 +43449,15 @@ while True:
                 db.config["is_muted"] = False
                 
                 target_gain_factor = _perceptual_volume_pct(db.config["global_volume"]) / 100.0
-                music_gain_factor = _perceptual_volume_pct(db.config["global_volume"], min_db=STACKED_GAIN_MIN_DB) / 100.0
                 if vlc_engine is not None: vlc_engine.set_volume(int(db.config["global_volume"]), False)
                 _set_dvd_volume(int(db.config["global_volume"]), False)
                 if static_audio is not None:
                     static_audio.set_volume(
                         target_gain_factor * _effective_loudness_gain(_STATIC_AUDIO_GAIN))
                 music_player.set_volume(
-                    music_gain_factor * MUSIC_GAIN
-                    * _effective_file_gain(app_state.get("active_music_gain", 1.0)))
+                    _music_level(app_state.get("active_music_gain", 1.0)))
                 pygame.mixer.Channel(1).set_volume(
-                    music_gain_factor * MUSIC_GAIN
-                    * _effective_file_gain(app_state.get("active_music_gain", 1.0)))
+                    _music_level(app_state.get("active_music_gain", 1.0)))
                 if game_deck is not None and hasattr(game_deck, "set_libretro_volume"):
                     game_deck.set_libretro_volume(
                         db.config.get("global_volume", 70), db.config.get("is_muted", False))

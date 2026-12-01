@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-11-29" />
-  <title>Retro TV Emulator</title>
+  <meta name="dcterms.date" content="2026-12-01" />
+  <title>Retro TV Emulator — How the Project Works (App V2.4.6, notes V514)</title>
   <style>
     html {
       color: #1a1a1a;
@@ -167,14 +167,15 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator</h1>
+<h1 class="title">Retro TV Emulator — How the Project Works (App V2.4.6,
+notes V514)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
-<p class="date">November 29, 2026</p>
+<p class="date">December 1, 2026</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.4.3</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.4.6</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -223,11 +224,39 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-11-30, README notes V501 (app V2.4.3); newest item 522al
-(the length-estimate test fixed; 522ak: a new server channel avoids
-starting with an AVI). The newest zip holds every file changed since the
-owner’s last push to GitHub and the whole Readme folder. The owner
-pushes to GitHub himself after testing.</p>
+<p>Updated 2026-12-01, README notes V514 (app V2.4.6); newest item 522bj
+(522bf to 522bj: faster channel loading, no size or existence asks for
+files the server listed, the bytes after the kept head read with the
+tune, background asks held until the first picture, saved captions sent
+ten at a time, an AVI started with one ask; 522be: a channel change
+opens ahead of the clock like a guide preview, and a slow name lookup no
+longer holds a read; 522bd: send_logs4 and 5, the show’s own buffer was
+freed by the player’s header read, a regression of 522ay, fixed; 522bc:
+version 2.4.6; 522bb: what was left of Windows file sharing is cleaned
+out of the server code; 522ba: each show’s share of its channel is its
+episode count to the power 0.7, so The Walking Dead no longer runs
+alone, with a [SERVER PLAN] line per show; 522az: the server serves
+files whose path is over 260 characters; 522ay: guide previews open
+ahead by the recent wait and a row gone back to keeps its stretch;
+522ax: a repackaged AVI no longer restarts from its first second; 522aw:
+the visualizer comes back when the server answers again and reads its
+next song ahead; 522av: version 2.4.5, which clears every song’s gain
+once more so the scans measure them again; 522au: visualizer music and
+shows use the same loudness rule; 522at: version 2.4.4; 522as: a
+repackaged AVI gets the relay’s buffer, a far seek asks for a new
+stream, and the server’s limit is 8 different AVIs; 522ar: the server
+repackages AVIs as it sends them, and the stored MKV copies of 522ac are
+deleted; 522aq: send_logs113 and 114, five fixes toward channel changes
+under 1 s; on the Unfinished sheet, S346, why the share read slowly, is
+closed since the User no longer reads the share and S421 covers the
+speed over HTTP, and S371 is marked done and waiting for the test;
+522ap: the Channel Buffer switch and the surf window are taken out;
+522am: a channel left ahead of its rows never airs those seconds again,
+S373; 522an: Start Scan for cover art; 522ao: failure lines across the
+server code; then the length-estimate test fixed; 522ak: a new server
+channel avoids starting with an AVI). The newest zip holds every file
+changed since the owner’s last push to GitHub and the whole Readme
+folder. The owner pushes to GitHub himself after testing.</p>
 <p><strong>Done, waiting for the owner’s check of part C:</strong> B1 to
 B4 and C1 to C3 of plan A to D (README 518y to 518ae), and the
 follow-ups from that check (518af to 518ai). Since then: the Background
@@ -15427,7 +15456,590 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522al. The length-estimate test that failed once in a full run
+2.3.7. 522bj. A repackaged AVI starts with one ask (owner 2026-12-01:
+“if this allows us to start faster, on schedule, then i guess we should
+be doing it”). The User asked the server where the key frame was (the
+probe, 0.4 to 2.6 s over Wi-Fi in send_logs2) and then for the stream.
+Now it asks <code>/live/...?t=&lt;seconds&gt;&amp;find=1</code> once:
+the server finds the key frame on its own drive and starts the stream on
+it at once, with the key frame’s time, the file’s length and size in the
+answer’s headers (X-RetroTV-Live-Start, -Length, -Size), so the picture
+is still placed by the clock exactly as before. A server on an older
+build answers without them and the User asks the old way. Log line
+changed:
+<code>[LIVE REMUX] &lt;file&gt;: the server repackages it from the key frame at &lt;s&gt;s (asked &lt;s&gt;s), found and started in &lt;ms&gt; ms</code>
+(the old ask still writes “found in”). Tests:
+TestNoAsksForWhatTheServerAlreadySent.</p>
+<p>522bi. Saved captions go to a User ten at a time and never during a
+tune (owner 2026-12-01: “this should already have a low priority, wait
+its turn, every 10 finished captions so that it dont interrupt, build up
+to large transfers, and keeps things current”). send_logs5: the server
+sent 793 caption files to the User during its first channel changes, 20
+a message on every pass of its loop. Now a User gets
+SERVER_CAPTIONS_PER_MESSAGE (10) files at most every
+SERVER_CAPTIONS_GAP_S (5) seconds, and none for
+SERVER_CAPTIONS_TUNE_QUIET_S (15) seconds after its watching report
+names a new channel; newly saved captions still go out every
+SERVER_CAPTIONS_PUSH_S. No log lines added or changed. Tests:
+TestNoAsksForWhatTheServerAlreadySent.</p>
+<p>522bh. Background asks to the server wait for a tune’s first picture
+(owner 2026-12-01: “yes hold this work, channel loading and clean video
+playback is top priority”). send_logs4: during tunes the next shows’
+size asks took 1.8 s each, 13 folder checks were busy at ch09’s first
+picture, and caption lookups shared the link. From a channel’s open (the
+tune read, or a repackaged AVI’s stream) until its first picture, or
+SHARE_RELAY_TUNE_HOLD_SECONDS (8) at most, these wait: existence asks,
+size asks of files the server did not list, the next shows’ buffers and
+AVI streams read ahead, caption files and the drive checks’ file reads.
+The screen’s own thread is never held. Log line added:
+<code>[SHARE RELAY] the tune's first picture came &lt;s&gt;s after it began; &lt;n&gt; background ask(s) held for it go on</code>
+(only when something waited). Tests:
+TestNoAsksForWhatTheServerAlreadySent.</p>
+<p>522bg. The bytes right after the kept head are read with the tune
+(owner 2026-12-01: “do whats needed and recommended to remove the
+wait”). The User keeps each file’s first 3 MB; the player’s first read
+goes just past it before it goes to the show’s place, and that read went
+to the server on its own (MLP waited 3 s in send_logs4). The tune now
+starts a second small read there beside the tune read,
+SHARE_RELAY_AFTER_HEAD_BYTES (4 MB) and no more unless the player keeps
+reading past it. Keeping more of every file on disk would have cost
+about 8 GB for this library, so it is read at the tune instead. Its
+first bytes are written by the existing
+<code>[SHARE TIMING] screen buffer of &lt;file&gt; (right after the kept head)</code>
+line. Tests: TestNoAsksForWhatTheServerAlreadySent.</p>
+<p>522bf. No size or existence asks for files the server listed (owner
+2026-12-01: “it has no need to ask for the file size … the HUB should
+have already scanned and stored this data when each file goes through
+its scans … if there are unnecessary asks for this info remove them”).
+Every open of a server’s file asked its size and time first (0.5 to 2.8
+s over Wi-Fi in send_logs4, 2 to 4 times a tune), and file checks asked
+the server whether files were there. The server’s file list already
+carries each file’s size and time from its scans; server_remote_files
+now hands them to the relay
+(<code>share_relay.note_server_facts</code>). A file’s kept copy (its
+exact size and time) or else the server’s list is used: an open goes
+straight to reading its bytes, <code>http_stat</code> answers with no
+ask, and <code>http_exists</code> answers a listed file with no ask
+(only files the server did not list are asked). The first answer of each
+read still carries the server’s size and time; when they differ (the
+file changed on the server since its scan), its facts and kept copy are
+let go and the read is made again with an ask. The station clock, the
+rows and each file’s length were already the server’s; nothing about
+where a show lands changes. Log line added:
+<code>[SHARE RELAY HTTP] &lt;file&gt; changed on the server since its facts were stored here (&lt;n&gt; bytes, now &lt;n&gt;); it is asked again</code>.
+The <code>the size ask took</code> line now shows only for files the
+server did not list. Tests: TestNoAsksForWhatTheServerAlreadySent.</p>
+<p>522be. A channel change opens ahead of the clock, and a slow name
+lookup no longer holds a read (owner 2026-12-01: “sure” to both, from
+send_logs4). Every streamed file that follows the clock, a channel
+change as well as a guide preview, now opens ahead of it by the middle
+of the last STREAM_OPEN_LEAD_SAMPLES (5) streamed opens’ waits from the
+open to the picture’s landing, at most STREAM_OPEN_LEAD_MAX_SECONDS (8;
+these were the GUIDE_PREVIEW_LEAD_ values of 522ay), so the picture
+lands on time and is not moved right after it shows. An item that opens
+at its own start (the next show after one that ended) gets no lead.
+After a failed read the relay forgot the server’s address, and every
+read then waited for the server’s name, 1.5 to 3.1 s each in send_logs4;
+now the last address found is kept and used at once, and the name is
+asked again on its own thread, one ask at a time, once the address is
+SHARE_RELAY_HTTP_ADDRESS_KEEP_SECONDS (300) old or a read failed; when
+that ask fails the address is kept and the name is asked again after
+SHARE_RELAY_HTTP_ADDRESS_RETRY_SECONDS (10). Log line changed:
+<code>[ATTEMPT &lt;n&gt;][OPEN AHEAD] a channel|a guide preview opens &lt;s&gt;s ahead of the clock, the wait of the last streamed opens: &lt;file&gt;</code>
+(it was <code>[ATTEMPT &lt;n&gt;][GUIDE PREVIEW] opens ...</code>). Log
+line added:
+<code>[SHARE RELAY HTTP] &lt;server&gt; is at &lt;address&gt; now (it was at &lt;address&gt;)</code>;
+a failed name ask writes a counted [FAILURE] line. Tests:
+TestOpenWaitJoinsTheClock, TestTheFixesFromSendLogs1To3.</p>
+<p>522bd. send_logs4 and 5 (the User and the server on 2.4.5, 2026-12-01
+15:03 to 15:07; owner: “channel changing is much worse and clear freeze
+frames on start”). Channel changes took 4.2 to 11.6 s to the first
+picture, and each picture then froze. The cause was 522ay: when a file
+held too many stretches, the stretch farthest from the new one was
+freed; the player reads a file’s header (byte 3145728) right after the
+tune starts the show’s buffer at its place, so the farthest stretch was
+the show’s own tune buffer. Monster House’s was freed 1 s after the tune
+and the picture froze 8.3 s while that place was read again; NCIS lost
+its 15 s buffer five times in 7 s. The show on screen’s stretch is never
+freed now; of the others, the farthest from the new one goes (which
+keeps 522ay’s guide fix). Also in these logs, not changed here: the link
+to the server dropped for about 4 s at 15:07:16 and finding the server’s
+name then took 1.5 to 3.1 s; the server sent its file’s first bytes in
+0.1 to 0.8 s. The [SERVER PLAN] lines show ch09’s Walking Dead moving on
+day by day (12/01 S03E11 to S04E03, 12/02 S04E04 to S05E12, on to season
+11 by 12/08) at 71% of the channel, Tales of the Walking Dead and Dead
+City at 7% each, World Beyond 16%; Daryl Dixon is not on the plan (its
+files have not been scanned on the server yet). No log lines added or
+changed. Tests: TestTheFixesFromSendLogs1To3.</p>
+<p>522bc. Version 2.4.6 (owner 2026-12-01: “make it version 2.4.6 and
+ill send logs for changes for 2.4.6”).
+<code>updater/build_info.py</code> says 2.4.6, so the updater offers it
+to every copy on 2.4.5 or before. V2.4.5 was never installed, so 2.4.6
+carries everything of it: README items 522au to 522bb and 522bd to 522bj
+and everything of 2.4.4. At its first start it still clears every song’s
+gain once (the 2.4.5 clear of 522av, remembered by its own name, so a
+copy that never ran 2.4.5 runs it now). The server PC and every User
+need it. Tests: suite_build_number.</p>
+<p>522bb. What was left of Windows file sharing is cleaned out of the
+server code (owner 2026-12-01: “are all these scripts still relevent
+after we switched to HTTP server”, then “yes finish cleaning up the old
+stuff”). Every server script is still used; HTTP replaced only how a
+User reads files. Inside them: <code>server_files.grant_sharing</code>
+takes only (base_dir, paths, shares), the five settings left from
+Windows sharing that did nothing are gone, and
+<code>_share_files_now</code> in the main script no longer passes one;
+the descriptions of server_files, server_sync, server_service and
+<code>_share_files_now</code> no longer say a User falls back on Windows
+file sharing or that Windows asks for permission.
+<code>remove_sharing</code> stays: it is the one-time step that takes an
+older version’s Windows shares, account and tasks away, and it runs once
+per PC. The words “SERVER: VIDEO FOLDERS ARE SHARED” and “SERVER: COULD
+NOT SHARE FILES” on screen are unchanged (viewer text is the owner’s
+call). Log line changed:
+<code>[SERVER HTTP FILES] could not listen on port &lt;n&gt; (&lt;why&gt;); Users cannot read this server's files until it can</code>
+(it said Users read the shared folders over Windows file sharing).
+Tests: the served folder tests.</p>
+<p>522ba. Each show’s share of its channel follows the whole channel
+(owner 2026-12-01: “check our order of how the waking dead is playing.
+there is 11 seasons and i only ever see a handful of the same exact
+episodes”; “maybe its being to agressive bc of how many seasons the
+walking dead has”; “it has to be smart enough to take the total amount
+of media and then from there make those decisions … the more media you
+add, it could end up being 1 episode a week”). send_logs2 showed ch09
+airing about 15 Walking Dead episodes in 17 slots overnight, in order
+(03x10 at 00:11 to 04x09 at 12:28); Tales of the Walking Dead aired
+once. The old fairness step compared each show’s aired count to its size
+against a median, so a 177-episode show could run alone for about 14
+rounds while the small shows waited, and then every show got equal
+turns. Now each show has a weight, its episode count (its files not
+scanned yet included) to the power SHOW_SHARE_POWER (0.7; 0 would be
+equal turns, 1 airtime by episode count), and the shows furthest behind
+their share have the turn, so a show’s share is its weight over every
+show’s weight: a small show gets rarer as more media is added, with no
+fixed limit, and a channel holding only one small show plays it. Example
+at 0.7 with about 33 episodes a day: The Walking Dead (177) with three
+spin-offs of 6 to 8 gets about 77% and each spin-off about 8%; a
+3-episode show next to 15 shows of 50 airs about every 3 days, next to
+40 about once a week. A turn runs by the show’s own episode count, not
+its seasons: 1 episode under SHOW_RUN_TWO_FROM (25), 2 from there, 3
+from SHOW_RUN_THREE_FROM (100). A show that joins a channel starts level
+with the show furthest behind, and the series that ended a round never
+opens the next one alone (it would run past three in a row). Every
+channel’s old fairness counters are cleared once by this change, and the
+server plans its 8 days again at its next pass. Log line added: one
+<code>[SERVER PLAN] slot &lt;slot&gt; ch&lt;NN&gt; &lt;show&gt;: &lt;n&gt; of the &lt;total&gt; episode(s) planned (&lt;share&gt;%); &lt;day&gt; &lt;first&gt; to &lt;last&gt; (&lt;count&gt;), ...</code>
+per show of a channel, written when that channel’s plan changes, so a
+log shows whether a show moves on day to day.
+<code>media.build_show_rotation</code> (<code>_fair_show_order</code>),
+<code>_slots_per_block_for_show</code>,
+<code>server_planner.ProfilePlanner._log_show_plan</code>. The stored
+scheduler record (tests/scheduler_record.json) was written again for the
+new lineups. Tests: TestShowSharesFollowTheWholeChannel,
+TestTheFixesFromSendLogs1To3, TestFairnessCountsUnscanned,
+TestSchedulerRecord, TestBlockLineup, TestRebuildKeepsAiringEntry,
+TestFullDayOverrunStartsWhenShowEnds, TestHolidayDayCycles.</p>
+<p>522az. The server serves files whose path is over 260 characters
+(send_logs3). The server answered 404 “no shared video” for Daryl Dixon
+S01E01 to E03 (264 characters with their <code>...[TGx]</code> folders)
+and Avatar S03E18-E21 (263), which are on its drive: Windows stops at
+260 characters unless a path is in its long form.
+<code>server_http_files.long_path</code> gives a path of
+SERVER_HTTP_FILES_LONG_PATH_FROM (248) characters or more the
+<code>\\?\</code> form before it is looked at and opened, for /f/ and
+/live/ alike. No log lines added or changed. Tests:
+TestTheFixesFromSendLogs1To3.</p>
+<p>522ay. Guide previews (owner 2026-12-01: “do recommended for tv guide
+and we will see how it works out”). send_logs2: each preview opened cold
+in 2.0 to 4.9 s, came up 2 to 12 s behind the clock and was sought again
+(a skip, then a second wait). A streamed preview now opens ahead of the
+clock by the middle of the last GUIDE_PREVIEW_LEAD_SAMPLES (5) streamed
+opens’ waits from the open to the picture’s landing, at most
+GUIDE_PREVIEW_LEAD_MAX_SECONDS (8), so it lands on time; a channel
+change is not changed. Going back to a row (Goosebumps, 4.1 s the second
+time) freed the stretch next to where the player went and read it cold
+again; when a file holds too many stretches, the one farthest from the
+new one is freed now, not the one used longest ago. Log line added:
+<code>[ATTEMPT &lt;n&gt;][GUIDE PREVIEW] opens &lt;s&gt;s ahead of the clock, the wait of the last streamed opens: &lt;file&gt;</code>.
+Tests: TestOpenWaitJoinsTheClock, TestTheFixesFromSendLogs1To3.</p>
+<p>522ax. A repackaged AVI no longer restarts from its first second
+(send_logs2: ch07 Billy and Mandy and ch08 Pokemon 11 opened again at
+0.0 s about 2 s after their picture). The clock check did not know the
+relay’s /l/ address of a repackaged AVI (522ar), took it for another
+file and opened “the item the clock moved to” at its own start, which
+was the same AVI; it also started two more server streams in the middle
+of ch09’s tune. <code>share_relay.path_for_url</code> names the file
+behind an /l/ address too. No log lines added or changed. Tests:
+TestTheFixesFromSendLogs1To3.</p>
+<p>522aw. The visualizer comes back on its own, and its next song is
+read ahead (owner 2026-12-01: “its the visuazlier that went static after
+a song play it goes static”; “Visualizer needs buffer ready for next
+show”). send_logs2: the network dropped for 17 s at 03:13; the
+visualizer stopped its song and wrote a channel failure, the drive
+answered again at 03:14, but the failure was only ever cleared by a
+video that started, so ch10 stayed on Static for about 10 hours while
+its schedule moved on. Now the failure is let go when the drive answers
+again and the song the clock is on starts part way in, as a video
+channel re-tunes; and a song that failed never keeps the station on
+Static past its own slot, the next song the clock moves to is tried.
+Every next song was “not in memory: no read made” because a song has no
+key-frame index; its buffer now starts at its first byte (sized over
+HTTP), so it opens from memory. Log lines added:
+<code>[VISUALIZER CHANNEL] ch&lt;NN&gt;: the drive answers again; the song the clock is on starts</code>;
+<code>[VISUALIZER CHANNEL] ch&lt;NN&gt;: &lt;song&gt; failed; the clock moved on to &lt;song&gt;, which is tried</code>;
+<code>[STREAM BUFFER] &lt;song&gt;: the next song's size could not be asked for, so it is not read ahead: &lt;why&gt;</code>.
+Tests: TestTheFixesFromSendLogs1To3.</p>
+<p>522av. Version 2.4.5 (owner 2026-12-01: “clear music gains for next
+version for testing and get us to V2.4.5”).
+<code>updater/build_info.py</code> says 2.4.5, so the updater offers it
+to every copy on 2.4.4 or before. At its first start, every song’s gain
+is cleared once more, the same clear 2.4.3 did
+(<code>MediaLibrary.MUSIC_GAIN_CLEARS</code> now lists 2.4.3 and 2.4.5,
+each run once and remembered in library_once). Songs lose their scanned
+gain, their hand gain and their per-PC gains; videos keep theirs. The
+loudness scan then measures the songs again under 522au. The build
+carries 522au to 522ba and everything of 2.4.4. Log line changed:
+<code>[GAIN HUB] V2.4.5: the gain of every song was cleared once: ...</code>
+(the version is now part of the line; 2.4.3 wrote the same line with
+V2.4.3). Tests: suite_build_number,
+TestMusicAndShowsShareOneLoudnessRule,
+TestVersion243ClearsEverySongsGain.</p>
+<p>522au. Visualizer music and shows play by the same loudness rule
+(owner 2026-12-01: “all my music is till way too quiet on visualizer, im
+still having to max out my manual adjustments”; “just use the same exact
+loudness scans for music as you do for shows. they take turns anyways”).
+The cause: VLC cubes its volume number (its 50 plays at 0.125 of full).
+The show engine multiplied a file’s gain straight onto that number, so a
+gain of +8 dB played about +24 dB before the ceiling, and shows sat
+about 10 dB over the scan’s target. Music was turned into VLC’s scale
+correctly, plus its own MUSIC_GAIN and a separate gain floor, so a song
+at the same scan target played well under a show. Now both go through
+one rule: the amplitude is the volume slider’s level
+(VOLUME_SLIDER_RANGE_DB -54 dB at the bottom of the slider,
+VOLUME_LEVEL_MAKEUP_DB +10.8 dB) times the file’s gain, and VLC gets the
+cube root of that, held at the comfortable ceiling
+(MAX_COMFORTABLE_VOLUME 135). The numbers are set so a typical show
+(gain 1.89 at slider 70) plays at VLC 100, where it did before. A show
+with a high gain now plays quieter than before and one with a low gain
+louder, since the gain is no longer tripled; a song and a show of the
+same gain play at the same volume. <code>_loudness_amplitude</code>,
+<code>_vlc_volume_for</code> and <code>_music_level</code> in the main
+script; every visualizer music start and change uses
+<code>_music_level</code>. VLC_GAIN_MIN_DB is gone; MUSIC_GAIN and
+STACKED_GAIN_MIN_DB stay for channel 03’s menu music, which plays
+through pygame. No log lines added or changed. Tests:
+TestMusicAndShowsShareOneLoudnessRule,
+TestTheVisualizerMusicPlaysThroughVlc, TestLoudnessToggle.</p>
+<p>522at. Version 2.4.4 (owner 2026-11-30: “update to V2.4.4”).
+<code>updater/build_info.py</code> says 2.4.4, so the updater offers it
+to every copy on 2.4.3 or before. The build carries README items 522am
+to 522as (a channel left ahead never airs those seconds again, Start
+Scan for cover art, the server’s failure lines, the surf window and
+Channel Buffer switch taken out, the five channel-change fixes of
+send_logs113 and 114, and the server repackaging AVIs as it sends them
+with the relay’s buffer) and everything of 2.4.3. The server PC and
+every User need it: the server sends AVIs from /live/ and deletes its
+old MKV copies at its first start, and a User on 2.4.3 still asks for
+those copies. Tests: suite_build_number. 522as. A repackaged AVI gets
+the relay’s buffer, a seek far away asks for a new stream, and the
+server’s limit counts different AVIs (owner 2026-11-30: “yes build as
+you recommended, all 3”; “1 sec of buffer is obviously not enough. the
+point of a buffer is to put a buffer between you and losing the video”;
+“if you cant seek how are you finding the spot in the video to keep on
+schedule”; “8 users watching a different avi file is fine. 8 users is
+plenty for a limit. im assuming if they are watching the same AVI file
+that number could go higher”). Changes to 522ar: (1) The buffer: the
+player no longer reads the server’s stream itself with 1 s of its own
+caching. The User’s relay reads the stream into memory
+(<code>_LiveStream</code>, a LiveRemuxBuffer thread) as fast as the link
+gives it, up to <code>STREAM_BUFFER_CEILING_SECONDS</code> (300) at the
+file’s bytes per second (its size over its length, both sent by the
+server with the key frame) and within the buffers’ memory budget; while
+it is full the read waits, so the server’s ffmpeg waits too. The player
+reads it from the relay’s loopback address
+(<code>/l/&lt;token&gt;/&lt;name&gt;</code>, the relay’s short
+<code>SHARE_RELAY_VLC_CACHING_MS</code> fill, no reconnect), and
+<code>SHARE_RELAY_LIVE_KEEP_BEHIND_BYTES</code> (4 MB) is kept behind
+what it took; reads are <code>SHARE_RELAY_LIVE_READ_BYTES</code> (256
+KB). The buffer wheel, the held-ahead count and the player’s wait read
+it like any other buffer (<code>buffer_state</code>,
+<code>held_seconds</code>, <code>player_waiting</code>). The next item,
+when it is an AVI, is read ahead the same way before it starts
+(<code>prepare_next</code>) and used at its start without asking the
+server again; a stream nobody reads for
+<code>STREAM_BUFFER_IDLE_DROP_SECONDS</code> that is not a next item
+still waited for is freed, and a channel change frees the others. Since
+the stream starts on a key frame from the clock, a stream left behind is
+not kept for a return (coming back asks for a new one from the clock).
+(2) Staying on schedule: the place is in the request (the stream starts
+on the key frame at or before the clock), so every open lands on
+schedule. A seek inside a stream that plays,
+<code>LIVE_REMUX_REOPEN_MIN_SECONDS</code> (15) or more from where it
+plays, tunes the channel again from the clock with no transition
+(<code>_live_reopen_request</code>, then <code>_live_reopen_tick</code>
+on the screen loop, at most once per
+<code>LIVE_REMUX_REOPEN_GAP_SECONDS</code>, 30, per channel); a smaller
+gap (one key frame gap) is taken up by the 2% catch-up. (3) The limit:
+<code>SERVER_LIVE_REMUX_MAX_FILES</code> (8, was
+SERVER_LIVE_REMUX_MAX_STREAMS) counts different AVIs being sent at once;
+more streams of an AVI already being sent are always allowed.
+<code>LIVE_REMUX_VLC_CACHING_MS</code> is taken out. Checked here with
+VLC 3.0.20: the key frame answer came in 47 ms and the first picture
+0.46 s after the open, the player’s time plus the key frame’s matching
+the file’s time. New log lines:
+<code>[LIVE REMUX] &lt;file&gt;: the server's first N KB came N ms after the stream was asked for</code>,
+<code>[LIVE REMUX] &lt;file&gt;: the server's stream stopped after N MB: &lt;error&gt;</code>,
+<code>[LIVE REMUX] &lt;file&gt;: the stream read ahead as the next item is used (N KB already here)</code>,
+<code>[LIVE REMUX] &lt;file&gt;: read ahead as the next item, Ns before it starts</code>,
+<code>[LIVE REMUX] &lt;file&gt;: the next item could not be read ahead: &lt;error&gt;</code>,
+<code>[LIVE REMUX] &lt;file&gt;: handing the stream to the player stopped: &lt;error&gt;</code>,
+<code>[LIVE REMUX] chNN: a seek to Ns cannot be made inside the server's stream; it is asked for again from the clock</code>,
+<code>[LIVE REMUX] chNN: a seek to Ns is not made; the stream was asked for again less than Ns ago</code>,
+and on the server
+<code>[SERVER LIVE REMUX] &lt;file&gt; to &lt;address&gt; refused: N other AVIs are already being sent (SERVER_LIVE_REMUX_MAX_FILES)</code>
+(in place of the streams line) and
+<code>[SERVER LIVE REMUX] &lt;file&gt;: its size could not be read: &lt;error&gt;</code>;
+the seek line now ends
+<code>(less than Ns away, the catch-up takes it up)</code>. No viewer
+text. Tests: TestTheServerRepackagesAvisAsItSendsThem and
+test_a_repackaged_stream_reports_the_files_times. 522ar. The server
+repackages a server profile’s AVIs as it sends them, and the stored MKV
+copies are gone (owner 2026-11-30: “lets try the on the fly remux, and
+delete the stuff you saved for the last version so i dont have a 52gb
+build”; the copies of 522ac had reached 45.7 GB in one run, 76 AVIs, in
+main/data/AVI on the server’s C: drive). What Plex and Jellyfin call
+Direct Stream: the picture and sound are copied into an MKV as they are
+read, nothing is re-encoded and nothing is stored. The server: its HTTP
+file server answers
+<code>/live/&lt;share&gt;/&lt;path&gt;?t=&lt;seconds&gt;</code> for an
+AVI of its served folders (on this network only, as every other ask)
+with the AVI repackaged by ffmpeg
+(<code>-ss &lt;t&gt; -i &lt;avi&gt; -map 0 -c copy -f matroska -live 1</code>)
+from the key frame at or before that time until the User stops reading,
+when its ffmpeg is stopped; <code>&amp;probe=1</code> answers only that
+key frame’s time (<code>live_key_frame</code>, ffmpeg reads one picture
+there, about 40 ms on its own drive). At most
+<code>SERVER_LIVE_REMUX_MAX_STREAMS</code> (8) run at once; finding the
+key frame may take <code>SERVER_LIVE_REMUX_PROBE_SECONDS</code> (5).
+ffmpeg runs at normal priority with no window, since a User waits on it.
+At every start the service deletes main/data/AVI and what is in it
+(<code>server_scanner.remove_avi_copies</code>) until none is left. The
+User: a server’s AVI (<code>share_relay.live_remux</code>) never goes
+through the relay’s buffers. At the tune it asks the server which key
+frame the stream starts on (<code>share_relay.live_open</code>, waiting
+at most <code>SHARE_RELAY_LIVE_PROBE_SECONDS</code>, 6) and the player
+opens the server’s /live/ address from there with
+<code>LIVE_REMUX_VLC_CACHING_MS</code> (1000) of its own caching (the
+only buffer such a stream has) and no start time. The player’s times are
+moved by the key frame’s time
+(<code>_SerializedVlcPlayer.set_time_shift</code>): the time it reports
+is the file’s, so captions, the schedule checks and the end of the item
+read the file’s time, and its length is the file’s (from the channel’s
+cards, else the HUB record). The stream cannot be sought in: a seek
+inside it is not made (a later place is reached by the 2% catch-up,
+522j), and the picture starts on the key frame, up to one key frame gap
+before the clock. The relay keeps no header and index copy of a server’s
+AVI, holds none of its handles and fills no buffer for it (the tune
+read, the next item, the commercial cache, the hub buffer pass and the
+boot pass leave it out); the copies 2.4.3 kept for the MKV copies
+(*.remux.rix in main/data/stream index) are deleted at the start. Taken
+out with the stored copies: the AVI copy step of the server’s scan
+(<code>remux_avi</code>, <code>remux_folder</code>,
+<code>remux_copy_path</code>, <code>remux_wanted</code>,
+<code>remove_unfinished_copies</code>, <code>AVI_REMUX_VERSION</code>,
+<code>AVI_REMUX_TIMEOUT_SECONDS</code>,
+<code>AVI_REMUX_FREE_RESERVE_MB</code>,
+<code>AVI_REMUX_LENGTH_SLACK_SECONDS</code>), the copy lookup of the
+HTTP file server (<code>remux_fn</code>, <code>?remux=1</code>,
+<code>X-RetroTV-Remux</code>), the copy’s index sent by the service, the
+<code>remux_size</code> fact sent to Users, and on the User
+<code>streams_remux</code>, its lookup and memo
+(<code>SHARE_RELAY_REMUX_LOOKUP_SECONDS</code>),
+<code>_server_has_remux_copy</code> and 522aq’s fix (3), which asked for
+the copy’s index. The remux columns stay in the HUB records (R26). The
+scan no longer has an AVI step, so the server’s load bar counts one item
+less for each AVI. 522ak (a new server channel avoids starting with an
+AVI) stays. Gone log lines: every <code>[AVI COPY]</code> line but the
+one below. New log lines: on the server
+<code>[SERVER LIVE REMUX] &lt;file&gt; to &lt;address&gt; from Ns: the first N KB left N ms after the ask</code>,
+<code>[SERVER LIVE REMUX] &lt;file&gt; to &lt;address&gt; refused: N streams already run (SERVER_LIVE_REMUX_MAX_STREAMS)</code>,
+<code>[SERVER LIVE REMUX] &lt;file&gt;: ffmpeg ended with N after N MB: &lt;error&gt;</code>,
+<code>[SERVER LIVE REMUX] &lt;file&gt;: the key frame at Ns could not be found: ...</code>
+and
+<code>[AVI COPY] the MKV copies kept by 2.4.3 are deleted: N file(s), N GB freed; AVIs are repackaged as they are sent</code>;
+on the User
+<code>[LIVE REMUX] &lt;file&gt;: the server repackages it from the key frame at Ns (asked Ns), found in N ms</code>,
+<code>[ATTEMPT N][LIVE REMUX] the stream starts at Ns of &lt;file&gt;; no start time is handed to VLC</code>,
+<code>[ATTEMPT N][LIVE REMUX] &lt;file&gt;: &lt;error&gt;; it does not play</code>,
+<code>[LIVE REMUX] a seek to Ns inside a stream the server repackages is not made</code>
+and
+<code>[LIVE REMUX] deleted N header and index copies of the old MKV copies of AVIs (N MB)</code>.
+No viewer text. Checked here with VLC 3.0.20 and ffmpeg: a repackaged
+AVI shows its first picture about 0.4 s after the open on this PC, and
+the player’s clock starts at 0 for the stream (which is why the times
+are moved). Tests: TestTheServerRepackagesAvisAsItSendsThem and
+test_a_repackaged_stream_reports_the_files_times
+(TestAServerProfilesAvisGetAnMkvCopy is taken out with the copies).
+522aq. send_logs113 and 114 (the User, the i5 on Wi-Fi, and the server,
+2026-11-30 21:55 to 22:13, V2.4.3 with the surf window taken out; owner
+2026-11-30: “goal is under 1s channel changes”). What the logs show:
+seven channel changes, first picture after 8.2 s (the boot), 6.7, 2.7,
+2.1, 0.53, 10.4 and 1.4 s. The 0.53 s one was ch05 coming back to a
+buffer kept for it (522k), so a kept buffer already meets the goal. The
+server reads its own drives fast (8 MB in 0.05 to 0.33 s, [SERVER STREAM
+CHECK]); the User got about 4 MB/s from it, and the first 1 MB of every
+new read came 0.6 to 2.5 s after the read started. Five fixes. (1) The
+buffer wheel failed a show that was playing: coming back to ch05 at
+22:13:02, the player’s first wait on the kept buffer counted from that
+buffer’s last bytes a minute before, so 25 ms after the first picture it
+said “no bytes came for 10 s”, put up Static and tried the show again.
+<code>share_relay.buffer_state</code> now counts a wait from when it
+began (<code>wait_began</code>), and <code>_buffer_wheel_state</code>
+lets “stuck” and “failed” count only once the picture has stopped after
+the show played, like the spin. (2) A left channel took the link: at
+22:13:12 three stretches of the Bones buffer just left were waiting for
+their turn on the link and read 4 MB blocks for 4 s more while Scream
+tuned. A buffer left behind that gets its turn now gives it back unread
+(<code>_fill</code>). (3) An AVI’s MKV copy had no header and index
+copy: Pokémon 7 and Scream turned to their copies at 21:56 and were
+tuned at 22:11 and 22:13 with none, so the player waited 4.3 and 6.1 s
+before it heard anything. When an AVI turns to its MKV copy, the
+channels holding it now fill their gaps at once
+(<code>share_relay.set_remux_changed</code>), so the copy’s header and
+index are asked from the server before a tune. (4) Every new HTTP read
+found the server’s name again: the server’s address is now worked out
+once and kept <code>SHARE_RELAY_HTTP_ADDRESS_KEEP_SECONDS</code> (300;
+forgotten at a failed read, so a moved server is found again), and the
+first read of a file goes on the connection its size ask opened (a kept
+connection the server already closed is replaced, never counted as the
+server down). (5) Where the rest of the wait goes is written: on the
+User, a size ask or the start of a read that takes
+<code>SHARE_RELAY_HTTP_SLOW_MS</code> (500) or more; on the server, a
+file whose first bytes leave <code>SERVER_HTTP_FILES_SLOW_MS</code>
+(300) or more after the ask. Not fixed here, for the owner: the server’s
+drive C: has about 2 GB free, so the AVI copies stopped at 22:10
+(<code>[AVI COPY] ... is not copied: 2050 MB free ... 2048 MB is kept free</code>)
+and those AVIs stream as AVIs; and the User’s whole-PC load was 91% at
+the 22:11:41 change with the caption model and scans running. New log
+lines:
+<code>[SHARE RELAY HTTP] &lt;file&gt;: the size ask took N ms (finding the server N ms, its answer N ms)</code>,
+<code>[SHARE RELAY HTTP] &lt;file&gt;: the server took N ms to start sending from byte N</code>,
+and on the server
+<code>[SERVER HTTP FILES] &lt;file&gt; to &lt;address&gt;: the first N KB left N ms after the ask (finding the file N ms, reading and sending the rest)</code>.
+No viewer text. Tests: TestSendLogs113ChannelChanges and
+test_the_first_read_goes_on_the_size_asks_connection_and_a_closed_one_is_asked_again.
+522ap. The Channel Buffer switch and the surf window are taken out
+(owner 2026-11-30: “you can remove the buffer toggle and the buffer
+itself. i dont like the idea of straining over 40 channels and all the
+extra steps. we switched to HTTP to solve this and i believe if we can
+tweak it a little, we can get there. goal is under 1s channel changes”).
+Gone: the Channel Buffer switch on the Channels tab (522s; Settings and
+the page button are next to each other again, as before it), and the
+surf window that kept the streamed channels 3 above and 3 below ready in
+memory on a server profile (520g, sized by the link in 521f): its
+SurfWindow thread and every <code>_surf_window_</code> function in the
+main script, <code>share_relay.link_speed</code> and its measure
+(<code>_note_link_speed</code>),
+<code>share_relay.file_bytes_per_second</code> and
+<code>share_relay.screen_buffer</code> (read only by the window), and
+the governor values <code>SURF_WINDOW_MODE_SIZE</code>,
+<code>SURF_WINDOW_LINK_USE</code>, <code>SURF_WINDOW_LIVE_NEED</code>,
+<code>SURF_WINDOW_FAST_GAP_SECONDS</code>,
+<code>SURF_WINDOW_RESUME_AFTER_PICTURE_SECONDS</code>,
+<code>SURF_WINDOW_SNAPSHOT_SECONDS</code>,
+<code>SURF_WINDOW_REFRESH_BEFORE_END_SECONDS</code>,
+<code>SURF_WINDOW_READ_MAX_SECONDS</code>,
+<code>SHARE_LINK_SPEED_MIN_BYTES</code> and
+<code>SHARE_LINK_SPEED_WEIGHT</code>. A
+<code>channel_buffer_enabled</code> value saved by 2.4.3 is no longer
+read. Kept, since they are not the window: the buffer of the show on
+screen and the buffers a channel you leave keeps while they cover
+(522k), the coming break and next show of the channel on screen held in
+memory (the commercial cache), and the header and index copy each
+streamed file keeps on this PC. A channel change now opens over HTTP
+from that header and index copy and the server’s answer alone. Gone
+viewer text: “Channel Buffer”. Gone log lines: every
+<code>[SURF WINDOW]</code> line. No new text or log lines. Tests:
+TestTheChannelBufferAndTheSurfWindowAreGone (TestVersion239TheSurfWindow
+and TestTheTemporaryChannelBufferSwitch are taken out with the code).
+522ao. Failure lines across the server code (owner 2026-11-30, the
+list’s “full pass over the server code for missing log lines”; R24).
+Every caught failure in scripts/server that wrote nothing now writes its
+line; a caught error that is the normal end of something (a file not
+made yet, a socket already closed, a number that does not parse in an
+HTTP ask that is then refused) keeps its WARNING comment and writes
+nothing. New <code>[FAILURE]</code> lines through the counted
+<code>_log_swallowed</code> (written at the 1st, 10th, 100th … repeat):
+server_captions: reading the burned-in caption verdict of a file, asking
+which files Users caption live; server_discovery: reading a slot file
+(the server stays listed); server_files: listing a folder;
+server_scanner: reading what the program last saved each channel as
+airing (a missing file is the normal end), HOLIDAY_SCAN_LEAD_DAYS from
+the governor, the cached check that a file exists, the picture box
+detector’s and the loudness scan’s versions; server_service: making the
+logs folder, opening the service’s log file, reading the Launch on boot
+choice, the theme colours and the settings for the update check (a
+missing file is the normal end of each), this computer’s OS name for the
+logs zip. New info lines in server_sync:
+<code>[SERVER DIAG] a User's schedule link ended or sent something unreadable; it is dropped: &lt;error&gt;</code>,
+<code>[SERVER DIAG] a User's schedule link could not be sent to; it is dropped: &lt;error&gt;</code>,
+<code>[SERVER SYNC] a computer's connection ended before its hello was read; it is closed: &lt;error&gt;</code>.
+No viewer text. Tests: the server and failure-line tests. 522an. Start
+Scan for cover art (F1, owner 2026-11-30: “after the scan ends, it says
+this many done, this many not and if there is a question about which
+image, it asks you to pick the image and shows them to you”; “this
+should not pop up when ever. this should be a sub menu”; the bar:
+“Downloading Cover Art and the loading cores needs changed to
+Downloading Cores”). Start Scan on the Scan For Cover Art page is live
+while a game of the picked consoles (All Consoles, or the one between
+the arrows) has no cover and no cover scan runs
+(<code>_cover_art_start_available</code>; the games with no cover are
+counted in the background when the page opens, the consoles change,
+Search By Hand closes and a scan ends,
+<code>_refresh_cover_art_missing</code>). Enter starts it on its own
+thread (<code>_start_cover_art_scan</code>): each game with no cover
+gets the Libretro box art that surely is its own
+(<code>cover_art.sure_match</code>: the same name as the game, or the
+only box art holding every word of the game’s name with the fewest words
+left over), under the ROM scan’s load bar with DOWNLOADING COVER ART…..
+(one step per game). A game with more than one close box art (two
+regions, say) is not given one: when the scan ends, the page shows N
+DONE, N NOT under its buttons (until the page is left), and nothing pops
+up; those games come first in Search By Hand, each with its close box
+arts already as its matches and the first one’s picture showing, so the
+owner steps through them and presses Enter on the right one. The cores
+bar’s words are DOWNLOADING CORES….. now. New viewer text, the owner’s
+words: DOWNLOADING COVER ART….., DOWNLOADING CORES….., N DONE, N NOT.
+New log lines:
+<code>[COVER ART] Start Scan: N game(s) with no cover on &lt;consoles&gt;</code>,
+<code>[COVER ART] Start Scan done: N cover(s) given, N not (N of them with more than one close box art, waiting in Search By Hand)</code>,
+and the
+<code>[COVER ART] &lt;game&gt; (&lt;console&gt;) has the cover '&lt;name&gt;'</code>
+line of each cover given. Clear Cover Art is still greyed. Tests:
+TestF1StartScan. 522am. A channel left ahead of its rows never airs
+those seconds again (S373, owner 2026-11-29: “when a channel goes back
+on its schedule, nothing it already played early airs again. That covers
+shows, commercials, bumpers and every mode”). A server channel plays
+ahead of its rows when an item ends before its slot (518 PLAY AHEAD),
+and a channel change put every channel back on its rows; tuning back to
+that channel before the clock caught up aired again the seconds it had
+already played. Now
+<code>_server_time_settle_at_channel_change(old_ch, new_ch)</code>
+keeps, for the channel being left ahead of its rows, the schedule time
+it had aired to (<code>_server_rows_aired_to</code>); tuning back to it
+before the clock gets there joins it at that place, playing that far
+ahead of its rows again (a break or the 2% speed takes it up, 522j), and
+once the clock passes it the record is dropped and the channel joins the
+clock as before. The guide preview reads the same place
+(<code>calculate_slotted_playback_state</code>). A channel behind its
+rows still rejoins the schedule where it is (522i). Regular channels are
+not changed by this: a show that ends early there is handled by their
+own scheduler and its repeat guard, not by a play-ahead count. The
+second half of S373 (a show’s buffer kept for a return, commercials and
+bumpers included, never read twice) is 522k. New log line:
+<code>[PLAY AHEAD] chNN: joins N s ahead of the schedule, where it had aired to when it was left, so nothing it aired airs again</code>.
+No viewer text. Tests:
+test_a_channel_left_ahead_of_its_rows_never_airs_those_seconds_again.
+522al. The length-estimate test that failed once in a full run
 (TestDurationHub; owner 2026-11-30: “i guess fix the test”) is fixed;
 the program did not change. The test runs on the main thread, and the
 library treats the main thread as the screen thread: when one of its
@@ -16651,10 +17263,11 @@ runs in two stages on its CoreDownload thread. First, each console of
 the Games tab with no core gets its first core (and it is made its live
 core, as in 522a) while the ROM scan’s own load bar
 (<code>_fe_draw_busy_overlay</code>, in the file explorer’s colors)
-shows over the Scans page with the label LOADING CORES….. and fills one
-step per console (<code>app_state["core_download_progress"]</code>, in
-the menu picture’s cache key). Then, with no bar, every console gets the
-rest of its cores into its own folder
+shows over the Scans page with the label DOWNLOADING CORES….. (owner
+2026-11-30, 522an; it was LOADING CORES…..) and fills one step per
+console (<code>app_state["core_download_progress"]</code>, in the menu
+picture’s cache key). Then, with no bar, every console gets the rest of
+its cores into its own folder
 (<code>core_download.download_rest</code>):
 <code>CORE_DOWNLOAD_CORES</code> lists each console’s cores in the order
 of PREFERRED_CORE_ORDER as libretro names its Windows builds (NES
@@ -16666,8 +17279,7 @@ live until every console holds all its cores, so pressing it again after
 a failure or a close carries on where it stopped. The core matcher now
 knows libretro’s name for ParaLLEl N64 (<code>paralleln64</code>;
 “parallel64” never matched parallel_n64_libretro.dll). New viewer text:
-LOADING CORES….. on the bar (the ROM bar’s LOADING ROMS….. with CORES).
-New log lines:
+DOWNLOADING CORES….. on the bar (522an). New log lines:
 <code>[CORE DOWNLOAD] started: N console(s) with no core get their first one: ...</code>,
 <code>[CORE DOWNLOAD] first cores done: ...</code>,
 <code>[CORE DOWNLOAD] the rest, in the background: N core file(s) for N console(s)</code>,

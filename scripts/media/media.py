@@ -1268,6 +1268,7 @@ def open_for_read(path):
         relay = _http_relay()
         if relay is None:
             raise OSError("the relay did not import, so %s cannot be read over HTTP" % path)
+        relay.hold_for_tune()
         return relay._open_http(path)
     return open(long_form(path), "rb")
 
@@ -1298,6 +1299,7 @@ def read_text_file(path, max_bytes=None):
         relay = _http_relay()
         if relay is None:
             raise OSError("the relay did not import, so %s cannot be read over HTTP" % path)
+        relay.hold_for_tune()
         handle = relay._open_http(path)
         try:
             if max_bytes is not None and handle.size > max_bytes:
@@ -2182,6 +2184,8 @@ def _file_probe_worker(root, path):
             # WARNING: owner 2026-11-30 (send_logs108, "Invalid argument" on the dead share path): a server's file is read over HTTP; a file the server answers it does not have is gone, not a dead server.
             relay = _http_relay()
             try:
+                if relay is not None:
+                    relay.hold_for_tune()
                 handle = relay._open_http(path)
             except OSError as _http_error:
                 if relay is not None and not relay.http_down(path):
@@ -4530,6 +4534,10 @@ MOVIES_PER_BLOCK = _perf_governor.MOVIES_PER_BLOCK if _perf_governor is not None
 
 # WARNING: the fallback number below must match RANDOM_MAX_EPISODES_IN_A_ROW in performance_governor.py; it is used only when that module fails to import.
 RANDOM_MAX_EPISODES_IN_A_ROW = _perf_governor.RANDOM_MAX_EPISODES_IN_A_ROW if _perf_governor is not None else 3
+SHOW_SHARE_POWER = _perf_governor.SHOW_SHARE_POWER if _perf_governor is not None else 0.7
+SHOW_RUN_TWO_FROM = _perf_governor.SHOW_RUN_TWO_FROM if _perf_governor is not None else 25
+SHOW_RUN_THREE_FROM = _perf_governor.SHOW_RUN_THREE_FROM if _perf_governor is not None else 100
+SHOW_SHARE_RULE = "share_power"
 
 MOVIE_ROTATION_KEY = "__MOVIES__"
 
@@ -5087,7 +5095,7 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         """Returns a show's size for the fairness step: its placed entries plus its files not scanned yet, never below 1."""
         return max(1, len(show_episodes.get(show_name) or []) + len(pending_by_show.get(show_name) or []))
 
-    def _fair_show_order(order, requested_counts):
+    def _fair_show_order(order, requested_counts, ended_last=None):
         """Skip over-visited small shows without creating empty schedules."""
         fairness = show_pos.get("__FAIRNESS__")
         if not isinstance(fairness, dict):
@@ -5103,21 +5111,24 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
             show_pos["__FAIRNESS__"] = {"run": run, "used": usage}
             return usable
 
-        ratios = []
+        # WARNING: owner 2026-12-01: "it has to be smart enough to take the total amount of media and then from there make those decisions"; each show's share of the channel is its episode count to the power SHOW_SHARE_POWER over every show's, so a small show gets rarer as more media is added and is never held to a fixed limit. The old median rule let The Walking Dead (177 episodes) run alone for 14 rounds and then gave every show equal turns.
+        if fairness.get("rule") != SHOW_SHARE_RULE:
+            usage = {}
+            fairness["rule"] = SHOW_SHARE_RULE
+        weight = {sn: float(_fair_show_size(sn)) ** SHOW_SHARE_POWER for sn in usable}
+        ratio = {sn: float(usage[sn] or 0) / weight[sn] for sn in usable if sn in usage}
+        lowest = min(ratio.values()) if ratio else 0.0
         for sn in usable:
-            n = _fair_show_size(sn)
-            ratios.append(float(usage.get(sn, 0) or 0) / n)
-        ratios.sort()
-        baseline = ratios[len(ratios) // 2] if ratios else 0.0
-        pressure_limit = max(0.25, baseline * 1.5)
-
-        eligible = []
-        for sn in usable:
-            n = _fair_show_size(sn)
-            projected = (float(usage.get(sn, 0) or 0) +
-                         requested_counts.get(sn, 1)) / n
-            if projected <= pressure_limit:
-                eligible.append(sn)
+            if sn not in usage:
+                # WARNING: a show that joins the channel starts level with the show furthest behind, so it does not play back to back until it catches up.
+                usage[sn] = int(round(lowest * weight[sn]))
+                ratio[sn] = usage[sn] / weight[sn]
+        lowest = min(ratio.values())
+        one_run = max(requested_counts.get(sn, 1) / weight[sn] for sn in usable)
+        eligible = [sn for sn in usable if ratio[sn] < lowest + one_run - 1e-9]
+        if eligible == [ended_last]:
+            # WARNING: the series that ended the last round never opens the next one alone, or its two runs join into more than RANDOM_MAX_EPISODES_IN_A_ROW in a row; the show furthest behind of the others airs first.
+            eligible.append(min((sn for sn in usable if sn != ended_last), key=lambda sn: ratio[sn]))
 
         if not eligible:
             eligible = usable
@@ -5176,14 +5187,14 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
     else:
         _slot_counts = {sn: len(eps_list)
                         for sn, eps_list in show_episodes.items()}
-        max_slots = max(_slot_counts.values(), default=1)
         requested_counts = {}
         for sn in order:
             slot_len = _slot_counts.get(sn, 0)
-            requested_counts[sn] = _random_run_entries(sn, max(1, min(slot_len, round((slot_len / max_slots) * 3)))) \
+            # WARNING: owner 2026-12-01: a show's run per turn follows its own episode count (not seasons): SHOW_RUN_TWO_FROM episodes or more air 2 in a row, SHOW_RUN_THREE_FROM or more 3; how often its turn comes is the share above.
+            requested_counts[sn] = _random_run_entries(sn, max(1, min(slot_len, 3 if slot_len >= SHOW_RUN_THREE_FROM else 2 if slot_len >= SHOW_RUN_TWO_FROM else 1))) \
                 if slot_len else 0
-        _fair = _fair_show_order(order, requested_counts)
         _last_run = (show_pos.get("__FAIRNESS__") or {}).get("last_run") or {}
+        _fair = _fair_show_order(order, requested_counts, _last_run.get("show"))
         if _fair and _last_run.get("show") == _fair[0] and len(_fair) > 1:
             # WARNING: owner 2026-11-25: the series that ended the last round never opens the next one, or its two runs join into more than RANDOM_MAX_EPISODES_IN_A_ROW episodes in a row.
             _fair = _fair[1:] + _fair[:1]
@@ -5702,10 +5713,8 @@ def _slots_per_block_for_show(show_name, show_episodes, scheduling_mode):
         return 1
     if scheduling_mode == "two_slots":
         return 2
-    slot_counts = {sn: len(v) for sn, v in show_episodes.items()}
-    max_slots = max(slot_counts.values(), default=1)
-    slot_len = slot_counts.get(show_name, len(eps))
-    return max(1, min(slot_len, round((slot_len / max_slots) * 3)))
+    slot_len = len(eps)
+    return max(1, min(slot_len, 3 if slot_len >= SHOW_RUN_THREE_FROM else 2 if slot_len >= SHOW_RUN_TWO_FROM else 1))
 
 
 def fast_forward_show_pos(raw_tracks, scheduling_mode, show_pos, day_seeds,

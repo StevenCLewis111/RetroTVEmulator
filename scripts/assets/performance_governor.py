@@ -825,7 +825,10 @@ WATERMARK_MARGIN_FRAC = 0.12
 WATERMARK_SERVER_MAX_BYTES = 131072
 # VALUES CHANGE HERE (server_sync.py, saved captions, owner 2026-11-24: the server looks for newly saved captions this often (seconds) and sends them to every User as one batch; one message carries at most this many files' captions)
 SERVER_CAPTIONS_PUSH_S = 300.0
-SERVER_CAPTIONS_PER_MESSAGE = 20
+SERVER_CAPTIONS_PER_MESSAGE = 10
+# VALUES CHANGE HERE (server_sync.py, owner 2026-12-01 "low priority, wait its turn, every 10 finished captions": a User gets one batch of saved captions at most every this many seconds, and none for the second number of seconds after it changed channel)
+SERVER_CAPTIONS_GAP_S = 5.0
+SERVER_CAPTIONS_TUNE_QUIET_S = 15.0
 # VALUES CHANGE HERE (owner 2026-11-27, header and index copies made by the server: the most videos one ask from a User may name)
 INDEX_WANT_MAX_KEYS = 40
 # VALUES CHANGE HERE (media/saved_captions.py: a captioned stretch closer than this many seconds to the next one, or to the start or end of the file, counts as joined to it; and the list of saved captions held is trusted this many seconds before the folder is listed again, as another program on this PC such as the server service may have written to it)
@@ -1123,6 +1126,11 @@ RANDOM_REPEAT_HOLD_BACK = 10
 
 # VALUES CHANGE HERE (media.py, NUMBER OF EPISODES: RANDOM, owner 2026-11-25: "make sure random for how many episodes in a row does not do more the 3 episodes in a row"; the most episodes of one series in a row, a pair of short episodes counting as 2, and across the end of one round and the start of the next)
 RANDOM_MAX_EPISODES_IN_A_ROW = 3
+
+# VALUES CHANGE HERE (media.py, show shares, owner 2026-12-01: a show's share of its channel is its episode count to this power over every show's (0 = equal turns, 1 = by episode count); a show with at least the first number of episodes airs 2 in a row per turn, with at least the second 3)
+SHOW_SHARE_POWER = 0.7
+SHOW_RUN_TWO_FROM = 25
+SHOW_RUN_THREE_FROM = 100
 BLOCK_LENGTH_SECONDS = {"Marathon": 86400, "Full Day": 86400, "Morning": 8 * 3600, "Evening": 8 * 3600, "Night": 8 * 3600}
 COMMERCIAL_INTERRUPT_FLOOR_DEFAULT_MINUTES = 15
 
@@ -1511,15 +1519,19 @@ SERVER_SCAN_BUSY_WAIT_S = 10.0
 SERVER_SCAN_BUSY_MAX_WAIT_S = 120.0
 SERVER_SCAN_STREAMING_PAUSE_FACTOR = 3.0
 SERVER_SCAN_MAX_TRIES = 3
-# VALUES CHANGE HERE (owner 2026-11-30: "when you come across an AVI file in the scan process, it gets this saved in its HUB info ... root/main/data/AVI ... This only happens on media added to a server profile": the server scan copies each AVI of a server profile into an MKV (the same picture and sound, no re-encoding) that Users stream in its place, since VLC reads all through a big AVI before its first picture. AVI_REMUX_VERSION: raise it to make every copy again; the longest one copy may take; the disk space left free on the copies' drive besides the copy; how far the copy's length may differ from the AVI's)
-AVI_REMUX_VERSION = 1
-AVI_REMUX_TIMEOUT_SECONDS = 1800.0
-AVI_REMUX_FREE_RESERVE_MB = 2048
-AVI_REMUX_LENGTH_SLACK_SECONDS = 2.0
+# VALUES CHANGE HERE (owner 2026-11-30: "lets try the on the fly remux"; "8 users watching a different avi file is fine. 8 users is plenty for a limit": how many different AVIs the server repackages and sends at once (more streams of the same AVI are always allowed), and the seconds it may take to find the key frame a stream starts on)
+SERVER_LIVE_REMUX_MAX_FILES = 8
+SERVER_LIVE_REMUX_PROBE_SECONDS = 5.0
 # VALUES CHANGE HERE (owner 2026-11-30: "servers should avoid the first media on a channel being added to be an AVI file. if you can start a different series or movie do it": how many start numbers a server profile's new channel tries for one whose first show is not an AVI)
 INTRO_SEED_AVI_TRIES = 24
-# VALUES CHANGE HERE (owner 2026-11-30: seconds a User's relay keeps its answer to "does the server have an MKV copy of this AVI" before it looks again)
-SHARE_RELAY_REMUX_LOOKUP_SECONDS = 30.0
+# VALUES CHANGE HERE (owner 2026-11-30, the on the fly remux: seconds a User waits for the server to say which key frame an AVI's stream starts on before the tune fails)
+SHARE_RELAY_LIVE_PROBE_SECONDS = 6.0
+# VALUES CHANGE HERE (owner 2026-11-30: "1 sec of buffer is obviously not enough": a server's repackaged AVI is read into the relay's memory like any other stream, up to STREAM_BUFFER_CEILING_SECONDS ahead; bytes per read of it, and bytes kept behind what the player has taken)
+SHARE_RELAY_LIVE_READ_BYTES = 262144
+SHARE_RELAY_LIVE_KEEP_BEHIND_BYTES = 4194304
+# VALUES CHANGE HERE (owner 2026-11-30: "if you cant seek how are you finding the spot in the video to keep on schedule": a seek this many seconds or more away from where a repackaged AVI plays asks the server for a new stream from the clock (no more than once per LIVE_REMUX_REOPEN_GAP_SECONDS on a channel); a smaller gap, at most one key frame gap, is taken up by the 2% catch-up)
+LIVE_REMUX_REOPEN_MIN_SECONDS = 15.0
+LIVE_REMUX_REOPEN_GAP_SECONDS = 30.0
 # VALUES CHANGE HERE (owner 2026-11-30: "i should just be able to let go of enter and keep holding down volume button and it scroll": a volume key the keyboard hook catches (media Volume keys, a remote bound to Volume) is repeated by the program when Windows stops repeating it: ms with no key-down from Windows before the program takes over (longer than Windows' first repeat wait, so a normal hold is Windows' own), ms between the program's repeats (the volume hold's repeat), and seconds of repeats before a hold whose key-up never came is taken as let go)
 HOOK_KEY_REPEAT_TAKEOVER_MS = 600
 HOOK_KEY_REPEAT_MS = 160
@@ -1574,12 +1586,23 @@ SHARE_RELAY_ENABLED = True
 # VALUES CHANGE HERE (owner 2026-11-29, playback plan step 4, and 2026-11-30: "just remove it now so i know when HTTP dont work instead of wondering when the share comes up": the server service answers its Users' reads of the shared videos over HTTP on this port (server_http_files.py), sending CHUNK bytes at a time and reading its share list again every SHARES seconds; a User's relay reads a server's videos over HTTP only, giving up on an ask the server does not answer within CONNECT seconds and on a read that waits READ seconds for bytes)
 SERVER_HTTP_FILES_PORT = 47533
 SERVER_HTTP_FILES_CHUNK_BYTES = 1048576
+# VALUES CHANGE HERE (owner logs 2026-11-30, send_logs113 and 114: from how many milliseconds after the ask the server writes that a file's first bytes left slowly)
+SERVER_HTTP_FILES_SLOW_MS = 300.0
+
+# VALUES CHANGE HERE (server_http_files.py, owner 2026-12-01: a file whose full path is at least this many characters is opened in Windows' long form, since Windows stops at 260)
+SERVER_HTTP_FILES_LONG_PATH_FROM = 248
 SERVER_HTTP_FILES_SHARES_SECONDS = 60.0
 # VALUES CHANGE HERE (owner 2026-11-30, "yes we are moving over to HTTP fully": the most files a User asks the server about in one "are these there" ask, and the seconds a User waits for the server's answer to it or to "are you up")
 SERVER_HTTP_FILES_EXISTS_MAX = 2000
 SHARE_RELAY_HTTP_CHECK_SECONDS = 5.0
 SHARE_RELAY_HTTP_CONNECT_SECONDS = 2.0
 SHARE_RELAY_HTTP_READ_SECONDS = 10.0
+# VALUES CHANGE HERE (owner logs 2026-11-30, send_logs113: how long, in seconds, a server's worked-out address is kept before its name is asked again, and from how many milliseconds a size ask or the start of a read over HTTP is written as slow)
+SHARE_RELAY_HTTP_ADDRESS_KEEP_SECONDS = 300.0
+
+# VALUES CHANGE HERE (share_relay.py, owner 2026-12-01: when asking for the server's name again fails, the last address it had is kept and the name is asked again after this many seconds)
+SHARE_RELAY_HTTP_ADDRESS_RETRY_SECONDS = 10.0
+SHARE_RELAY_HTTP_SLOW_MS = 500.0
 # VALUES CHANGE HERE (milliseconds the player waits to fill before it shows a file served by the relay; the relay's own read-ahead is the deep buffer, so this stays short for a quick channel change; mirrored in retro_tv_emulator.py; owner 2026-11-27: "allow it to start the video after .5 secs of buffer since the buffer will climb from there right away anyways")
 SHARE_RELAY_VLC_CACHING_MS = 500
 
@@ -3407,10 +3430,12 @@ MISSING_DIAG_LEVEL_WAIT_SECONDS = 3.0
 DEAD_DRIVE_SWEEP_INTERVAL_MS = 2000
 DVD_AUDIO_TRACK_COUNT_TTL_SECONDS = 1.0
 
-# VALUES CHANGE HERE (main script, sound levels: the music volume multiplier; the quietest dB the stacked volume curve reaches, and the VLC volume curve; the Static sound level; dB a smoothed gain may sit above the show's floor)
+# VALUES CHANGE HERE (main script, sound levels: the music volume multiplier and the quietest dB the stacked volume curve reaches (the channel 03 menu music); the Static sound level; dB a smoothed gain may sit above the show's floor)
 MUSIC_GAIN = 1.0
 STACKED_GAIN_MIN_DB = -48.0
-VLC_GAIN_MIN_DB = -18.0
+# VALUES CHANGE HERE (owner 2026-12-01: "just use the same exact loudness scans for music as you do for shows. they take turns anyways": one loudness rule for shows, commercials and visualizer music; the dB the volume slider spans from its top to its bottom, and the dB added to every file so a file at the scan's target plays at slider 70 as loud as a typical show did before (VLC cubes its volume number, so the amplitude's cube root is handed to it))
+VOLUME_SLIDER_RANGE_DB = -54.0
+VOLUME_LEVEL_MAKEUP_DB = 10.8
 STATIC_AUDIO_GAIN_PRECACHED = 0.25
 SHOW_SMOOTH_TOLERANCE_DB = 0.3
 
@@ -3938,6 +3963,10 @@ VLC_BLUR_SIGMA_PER_STEP = 0.02
 # VALUES CHANGE HERE (retro_tv_emulator.py, N16 owner 2026-11-03: a station file whose open waited at least this many seconds after its start position was worked out (picture box, size probe, stop) opens that much further in, so it joins where the clock is)
 OPEN_WAIT_JOIN_CLOCK_MIN_SECONDS = 0.5
 
+# VALUES CHANGE HERE (main script, streamed opens, owner 2026-12-01 "do recommended for tv guide", then "sure" for channel changes: a streamed file that follows the clock opens this far ahead of it, the middle of the last this-many streamed opens' waits from the open to the picture, never more than the most in seconds)
+STREAM_OPEN_LEAD_SAMPLES = 5
+STREAM_OPEN_LEAD_MAX_SECONDS = 8.0
+
 # VALUES CHANGE HERE
 PICTURE_BOX_PRE_SHOW_BUDGET_S = 8.0
 # VALUES CHANGE HERE (main script, before a server's file is shown on a User PC: the most seconds to wait for its picture box; a slower scan lands behind the picture)
@@ -3980,16 +4009,6 @@ PRIME_SNAPSHOT_RETRY_SECONDS = 10.0
 PRIME_NEXT_ITEM_AHEAD_SECONDS = 180.0
 # VALUES CHANGE HERE: the most often, in seconds, the [PRIME SNAPSHOT] line is written (it lists every streamed channel and whether its airing spot is held).
 PRIME_SNAPSHOT_LOG_EVERY_SECONDS = 30.0
-# VALUES CHANGE HERE (main script, the surf window, server mode only, owner 2026-11-29: "snap shot 3 up and 3 down ... making sure to stop channels in the old set of 3"; "if fast surfing maybe hold on the snap shots so it can power through getting the one you land on up quickly"): streamed channels kept ready above and below the one on screen; two channel presses closer together than this many seconds count as fast surfing and hold the window; seconds after the landed channel's first picture before the window fills again; seconds of each channel's show kept from its airing spot; seconds before a snapshot's end that it is read again; the longest one snapshot read may take)
-# VALUES CHANGE HERE (main script, the surf window sized by the PC and the link, S356, owner 2026-11-29: "if it can do better, why shouldnt it"; "start lite with 3 and 3 and ill test": the most channels above and below the one on screen the window holds in each performance mode ([up, down]); the share of the measured link the live channel and the window use together; how many times the live file's own rate is kept for the live channel before any spare goes to the window)
-SURF_WINDOW_MODE_SIZE = {"lite": [3, 3], "standard": [3, 3], "performance": [3, 3]}
-SURF_WINDOW_LINK_USE = 0.8
-SURF_WINDOW_LIVE_NEED = 1.5
-SURF_WINDOW_FAST_GAP_SECONDS = 1.5
-SURF_WINDOW_RESUME_AFTER_PICTURE_SECONDS = 1.0
-SURF_WINDOW_SNAPSHOT_SECONDS = 10.0
-SURF_WINDOW_REFRESH_BEFORE_END_SECONDS = 3.0
-SURF_WINDOW_READ_MAX_SECONDS = 3.0
 # VALUES CHANGE HERE (owner 2026-11-15, channel priming: how many files' picture size and picture box are kept in memory for the tune to read, the oldest dropped first)
 PRIMED_FACTS_LIMIT = 600
 # VALUES CHANGE HERE (owner 2026-11-14, channel warm: the file's own start and end hold the container header and index the player reads first on every open, and they never move, so each streamed channel's file gets its first and last blocks read once and again only after this many seconds)
@@ -4925,13 +4944,16 @@ STREAM_BUFFER_IDLE_DROP_SECONDS = 20.0
 STREAM_BUFFER_KEEP_BEHIND_BYTES = 4194304
 STREAM_BUFFER_JOIN_BYTES = 8388608
 STREAM_BUFFER_WINDOWS_PER_FILE = 2
+
+# VALUES CHANGE HERE (share_relay.py, owner 2026-12-01: at a tune, this many bytes right after a file's kept head are read beside the tune read, for the player's first read past the head)
+SHARE_RELAY_AFTER_HEAD_BYTES = 4194304
+
+# VALUES CHANGE HERE (share_relay.py, owner 2026-12-01 "channel loading and clean video playback is top priority": from a channel's open until its first picture, the background asks to the server (the next shows, folder checks, caption files) wait, for this many seconds at most)
+SHARE_RELAY_TUNE_HOLD_SECONDS = 8.0
 STREAM_BUFFER_FALLBACK_BYTES_PER_SECOND = 262144
 # VALUES CHANGE HERE (owner 2026-11-28, the User PC is on Wi-Fi: a refill that read at least STREAM_BUFFER_SLOW_LINK_MIN_BYTES from the share slower than the file plays writes one warning per file at most every STREAM_BUFFER_SLOW_LINK_WARN_SECONDS, saying the link cannot keep that file ahead)
 STREAM_BUFFER_SLOW_LINK_MIN_BYTES = 8388608
 STREAM_BUFFER_SLOW_LINK_WARN_SECONDS = 600.0
-# VALUES CHANGE HERE (share_relay.py, the link speed the surf window is sized by, S356 owner 2026-11-29: a read from the share of at least this many bytes counts toward the measured speed, and each new one counts this much of the running figure)
-SHARE_LINK_SPEED_MIN_BYTES = 1048576
-SHARE_LINK_SPEED_WEIGHT = 0.3
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B2: the buffers take turns on the share, whichever runs out soonest reads first; while none of them would run out within STREAM_BUFFER_FLOOR_SECONDS they keep the share at most this percent busy, resting after each read, so the rest of the link stays free)
 STREAM_BUFFER_SHARE_BUSY_PERCENT = 70.0
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B4: for this many seconds after a User PC connects to its server (a boot, a power cut) a channel whose server does not answer says WAITING FOR THE SERVER; after that it says CAN'T REACH THE SERVER)

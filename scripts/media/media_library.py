@@ -356,17 +356,20 @@ class MediaLibrary:
         self._conn.commit()
         self._clear_peak_held_content_gains()
         self._clear_guesses_of_measured_files()
-        self._clear_music_gains_once()
+        for _version in self.MUSIC_GAIN_CLEARS:
+            self._clear_music_gains_once(_version)
 
     # WARNING: owner 2026-11-30: "clear the visualizer music gain on next version that is V2.4.3 so it can fix the audio"; asked which, the owner picked "Presses and measured gain".
     MUSIC_GAIN_COLUMNS = ("gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db", "gain_checked", "gain_windows", "track_gains",
                           "manual_gain_db", "loudness_off_gain_db", "learn_series_key", "learn_change_db", "learn_change_at", "learn_baseline_db",
                           "learn_applied_db", "learn_slider_db", "learn_slider_at", "learn_watch_volume", "learn_watch_at")
+    # WARNING: owner 2026-12-01: "clear music gains for next version for testing and get us to V2.4.5"; each version named here clears every song's gain once per library.
+    MUSIC_GAIN_CLEARS = ("2.4.3", "2.4.5")
     MUSIC_SUFFIXES = (".mp3", ".wav", ".flac", ".ogg", ".m4a", ".wma", ".aac", ".opus", ".aif", ".aiff")
 
-    def _clear_music_gains_once(self):
-        """Once per library (version 2.4.3): every song's gain is cleared, the owner's own presses in every setup (regular, server profiles, streamed servers) and the measured loudness, so the songs are measured again and play at the gain the scan finds; videos are not touched."""
-        name = "music_gains_cleared_2_4_3"
+    def _clear_music_gains_once(self, version="2.4.3"):
+        """Once per library for each version of MUSIC_GAIN_CLEARS: every song's gain is cleared, the owner's own presses in every setup (regular, server profiles, streamed servers) and the measured loudness, so the songs are measured again and play at the gain the scan finds; videos are not touched."""
+        name = "music_gains_cleared_" + str(version).replace(".", "_")
         try:
             if self._conn.execute("SELECT 1 FROM library_once WHERE name=?", (name,)).fetchone():
                 return
@@ -382,8 +385,8 @@ class MediaLibrary:
                 offs += self._conn.execute("DELETE FROM context_off_gain WHERE content_key IN (%s)" % marks, part).rowcount
             self._conn.execute("INSERT INTO library_once(name, done_at) VALUES (?,?)", (name, time.time()))
             self._conn.commit()
-            log.info("[GAIN HUB] V2.4.3: the gain of every song was cleared once: %d song record(s) lost their measured loudness and the owner's own gain, "
-                     "%d own gain(s) in server profiles and streamed servers and %d Loudness Scan off gain(s) were removed; the songs are measured again", records, contexts, offs)
+            log.info("[GAIN HUB] V%s: the gain of every song was cleared once: %d song record(s) lost their measured loudness and the owner's own gain, "
+                     "%d own gain(s) in server profiles and streamed servers and %d Loudness Scan off gain(s) were removed; the songs are measured again", version, records, contexts, offs)
         except Exception as _swallowed_error:
             _log_swallowed("_clear_music_gains_once", _swallowed_error)
             try:

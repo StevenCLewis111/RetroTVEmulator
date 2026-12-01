@@ -21,6 +21,8 @@ import ipaddress
 import json
 import logging
 import os
+import re
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -39,6 +41,8 @@ except Exception as _governor_error:
 # WARNING: the fallback numbers below must match SERVER_HTTP_FILES_PORT, SERVER_HTTP_FILES_CHUNK_BYTES and SERVER_HTTP_FILES_SHARES_SECONDS in performance_governor.py; they are used only when that module fails to import.
 PORT = _gov.SERVER_HTTP_FILES_PORT if _gov is not None else 47533
 CHUNK_BYTES = _gov.SERVER_HTTP_FILES_CHUNK_BYTES if _gov is not None else 1048576
+# WARNING: the fallback number below must match SERVER_HTTP_FILES_SLOW_MS in performance_governor.py; it is used only when that module fails to import.
+SLOW_MS = getattr(_gov, "SERVER_HTTP_FILES_SLOW_MS", 300.0) if _gov is not None else 300.0
 SHARES_SECONDS = _gov.SERVER_HTTP_FILES_SHARES_SECONDS if _gov is not None else 60.0
 URL_PREFIX = "/f/"
 # WARNING: owner 2026-11-30: "yes we are moving over to HTTP fully"; the caption files that sit beside a video are served with it, so a User reads them over HTTP too.
@@ -48,9 +52,17 @@ EXISTS_PATH = "/exists"
 # WARNING: the fallback number below must match SERVER_HTTP_FILES_EXISTS_MAX in performance_governor.py; it is used only when that module fails to import.
 EXISTS_MAX = _gov.SERVER_HTTP_FILES_EXISTS_MAX if _gov is not None else 2000
 MTIME_HEADER = "X-RetroTV-Mtime-Ns"
-# WARNING: owner 2026-11-30: a User's relay asks for an AVI with ?remux=1 to stream its MKV copy (server_scanner.remux_avi); this header says which one was sent (1 the copy, 0 the AVI itself because it has no copy).
-REMUX_QUERY = "remux=1"
-REMUX_HEADER = "X-RetroTV-Remux"
+# WARNING: owner 2026-11-30: "lets try the on the fly remux"; /live/<share>/<path>?t=<seconds> sends an AVI repackaged as an MKV as it is read (ffmpeg, nothing re-encoded, nothing stored), starting at the key frame at or before that time; with &probe=1 it answers only that key frame's time, as JSON.
+LIVE_PREFIX = "/live/"
+LIVE_START_HEADER, LIVE_LENGTH_HEADER, LIVE_SIZE_HEADER = "X-RetroTV-Live-Start", "X-RetroTV-Live-Length", "X-RetroTV-Live-Size"
+LIVE_EXTENSIONS = (".avi",)
+# WARNING: the fallback numbers below must match SERVER_LIVE_REMUX_MAX_FILES and SERVER_LIVE_REMUX_PROBE_SECONDS in performance_governor.py; they are used only when that module fails to import.
+LIVE_MAX_FILES = getattr(_gov, "SERVER_LIVE_REMUX_MAX_FILES", 8) if _gov is not None else 8
+LONG_PATH_FROM = getattr(_gov, "SERVER_HTTP_FILES_LONG_PATH_FROM", 248) if _gov is not None else 248
+LIVE_PROBE_SECONDS = getattr(_gov, "SERVER_LIVE_REMUX_PROBE_SECONDS", 5.0) if _gov is not None else 5.0
+_FRAME_LINE = re.compile(r"^\s*\d+,\s*-?\d+,\s*(-?\d+),")
+_TIME_BASE = re.compile(r"^#tb \d+: (\d+)/(\d+)")
+_DURATION = re.compile(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)")
 
 
 def _log_swallowed(where, error):
@@ -105,9 +117,76 @@ def resolve_parts(parts, shares):
             return None
     except ValueError:
         return None
+    target = long_path(target)
     if os.path.splitext(target)[1].lower() not in SERVED_EXTENSIONS or not os.path.isfile(target):
         return None
     return target
+
+
+def long_path(path):
+    """The path in Windows' long form (\\\\?\\) when it is near or over the 260-character limit, so the file opens; any other path as it is."""
+    # WARNING: owner logs 2026-12-01 (send_logs3): Daryl Dixon S01E01 to E03 (264 characters with their [TGx] folders) and an Avatar episode (263) were answered 404 as "no shared video" although they are on the drive, so every User marked them failed.
+    text = str(path)
+    if os.name != "nt" or len(text) < LONG_PATH_FROM or text.startswith("\\\\?\\"):
+        return text
+    if text.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + text[2:]
+    return "\\\\?\\" + text
+
+
+def _ffmpeg():
+    """This PC's ffmpeg program, or None."""
+    try:
+        import media
+        return media._resolve_ffmpeg_path()
+    except Exception as caught_error:
+        _log_swallowed("server_http_files: finding ffmpeg", caught_error)
+        return None
+
+
+def _quiet_flags():
+    """No console window for ffmpeg on Windows (0 elsewhere); normal priority, since a User is waiting on it."""
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def live_key_frame(target, seconds):
+    """The time in seconds of the key frame at or before `seconds` in the video `target`, the one a live stream from there starts on; None when ffmpeg cannot say."""
+    return live_probe(target, seconds)[0]
+
+
+def live_probe(target, seconds):
+    """(key frame time or None, the file's length in seconds or 0) of the video `target` at `seconds`, from one short ffmpeg read."""
+    ffmpeg = _ffmpeg()
+    if not ffmpeg:
+        return None, 0.0
+    command = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "info", "-fflags", "+genpts", "-ss", "%.3f" % max(0.0, float(seconds)),
+               "-i", target, "-map", "0:v:0", "-c", "copy", "-copyts", "-frames:v", "1", "-f", "framemd5", "-"]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=LIVE_PROBE_SECONDS, stdin=subprocess.DEVNULL, creationflags=_quiet_flags())
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("[SERVER LIVE REMUX] %s: the key frame at %.1fs could not be found: %s", os.path.basename(target), float(seconds), exc)
+        return None, 0.0
+    length = 0.0
+    found_length = _DURATION.search(done.stderr or "")
+    if found_length:
+        length = int(found_length.group(1)) * 3600 + int(found_length.group(2)) * 60 + float(found_length.group(3))
+    base = None
+    for line in (done.stdout or "").splitlines():
+        found = _TIME_BASE.match(line)
+        if found:
+            base = int(found.group(1)) / float(int(found.group(2)) or 1)
+            continue
+        found = _FRAME_LINE.match(line)
+        if found and base:
+            return max(0.0, int(found.group(1)) * base), length
+    log.warning("[SERVER LIVE REMUX] %s: ffmpeg named no key frame at %.1fs: %s", os.path.basename(target), float(seconds), (done.stderr or "").strip()[-200:])
+    return None, length
+
+
+def live_command(target, seconds):
+    """The ffmpeg command that sends `target` from `seconds` as an MKV on its standard output, picture and sound copied as they are."""
+    return [_ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "error", "-fflags", "+genpts", "-ss", "%.3f" % max(0.0, float(seconds)),
+            "-i", target, "-map", "0", "-c", "copy", "-ignore_unknown", "-f", "matroska", "-live", "1", "pipe:1"]
 
 
 def parse_range(header, size):
@@ -149,7 +228,101 @@ class _Handler(BaseHTTPRequestHandler):
                 self.server.files.note_refused(self.client_address[0], "not on this network")
                 return self._refuse(403)
             return self._refuse(204)
+        if urllib.parse.urlsplit(self.path).path.startswith(LIVE_PREFIX):
+            return self._live()
         self._answer(body=True)
+
+    def _live(self):
+        """A /live/ ask: the key frame's time (probe=1), or the AVI repackaged as it is read from there until the User stops reading."""
+        files = self.server.files
+        if not address_allowed(self.client_address[0]):
+            files.note_refused(self.client_address[0], "not on this network")
+            return self._refuse(403)
+        began = time.monotonic()
+        split = urllib.parse.urlsplit(self.path)
+        query = urllib.parse.parse_qs(split.query or "")
+        parts = [urllib.parse.unquote(p) for p in split.path[len(LIVE_PREFIX):].split("/") if p]
+        target = resolve_parts(parts, files.shares())
+        if target is None or os.path.splitext(target)[1].lower() not in LIVE_EXTENSIONS:
+            files.note_refused(self.client_address[0], "no shared AVI at %s" % self.path)
+            return self._refuse(404)
+        try:
+            seconds = max(0.0, float((query.get("t") or ["0"])[0]))
+        except ValueError:
+            files.note_refused(self.client_address[0], "a start time that is not a number in %s" % self.path)
+            return self._refuse(400)
+        if (query.get("probe") or [""])[0] == "1":
+            start, length = live_probe(target, seconds)
+            if start is None:
+                return self._refuse(500)
+            try:
+                size = os.path.getsize(target)
+            except OSError as exc:
+                log.warning("[SERVER LIVE REMUX] %s: its size could not be read: %s", os.path.basename(target), exc)
+                size = 0
+            answer = json.dumps({"start": start, "size": size, "length": length}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+            return None
+        found_start = found_length = None
+        if (query.get("find") or [""])[0] == "1":
+            # WARNING: owner 2026-12-01 ("if this allows us to start faster, on schedule, then i guess we should be doing it"): with find=1 the key frame is found here and the stream starts on it at once, its time sent in the answer's headers, so the User makes one ask instead of a probe and then the stream.
+            found_start, found_length = live_probe(target, seconds)
+            if found_start is None:
+                return self._refuse(500)
+            seconds = found_start
+        if not files.live_begin(target):
+            log.warning("[SERVER LIVE REMUX] %s to %s refused: %d other AVIs are already being sent (SERVER_LIVE_REMUX_MAX_FILES)", os.path.basename(target), self.client_address[0], LIVE_MAX_FILES)
+            return self._refuse(503)
+        process = None
+        sent = 0
+        try:
+            if not _ffmpeg():
+                log.warning("[SERVER LIVE REMUX] %s: no ffmpeg program was found", os.path.basename(target))
+                return self._refuse(500)
+            process = subprocess.Popen(live_command(target, seconds), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       stdin=subprocess.DEVNULL, creationflags=_quiet_flags())
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "video/x-matroska")
+            self.send_header("Connection", "close")
+            if found_start is not None:
+                try:
+                    _size = os.path.getsize(target)
+                except OSError as exc:
+                    log.warning("[SERVER LIVE REMUX] %s: its size could not be read: %s", os.path.basename(target), exc)
+                    _size = 0
+                self.send_header(LIVE_START_HEADER, "%.3f" % found_start)
+                self.send_header(LIVE_LENGTH_HEADER, "%.3f" % float(found_length or 0.0))
+                self.send_header(LIVE_SIZE_HEADER, str(_size))
+            self.end_headers()
+            while True:
+                chunk = process.stdout.read1(CHUNK_BYTES) if hasattr(process.stdout, "read1") else process.stdout.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                files.sent(len(chunk))
+                if sent == 0:
+                    log.info("[SERVER LIVE REMUX] %s to %s from %.1fs: the first %d KB left %.0f ms after the ask",
+                             os.path.basename(target), self.client_address[0], seconds, len(chunk) // 1024, (time.monotonic() - began) * 1000.0)
+                sent += len(chunk)
+            if process.wait(timeout=5) not in (0, None):
+                log.warning("[SERVER LIVE REMUX] %s: ffmpeg ended with %s after %.0f MB: %s", os.path.basename(target), process.returncode,
+                            sent / 1048576.0, process.stderr.read().decode("utf-8", "replace").strip()[-300:])
+        except (ConnectionError, OSError) as exc:
+            # WARNING: the normal end of a live stream: the User changed channel or the show ended, and closed the connection.
+            if not isinstance(exc, ConnectionError):
+                log.warning("[SERVER LIVE REMUX] sending %s to %s stopped: %s", os.path.basename(target), self.client_address[0], exc)
+        except subprocess.SubprocessError as exc:
+            log.warning("[SERVER LIVE REMUX] %s: ffmpeg did not end when the stream did: %s", os.path.basename(target), exc)
+        finally:
+            if process is not None and process.poll() is None:
+                process.kill()
+            files.live_end(target)
+        return None
 
     def do_POST(self):
         files = self.server.files
@@ -185,6 +358,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _answer(self, body):
+        began = time.monotonic()
         files = self.server.files
         if not address_allowed(self.client_address[0]):
             files.note_refused(self.client_address[0], "not on this network")
@@ -193,17 +367,13 @@ class _Handler(BaseHTTPRequestHandler):
         if target is None:
             files.note_refused(self.client_address[0], "no shared video at %s" % self.path)
             return self._refuse(404)
-        remux = None
-        if REMUX_QUERY in (urllib.parse.urlsplit(self.path).query or "").split("&"):
-            remux = files.remux_for(target)
-            if remux:
-                target = remux
         try:
             st = os.stat(target)
         except OSError as exc:
             files.note_refused(self.client_address[0], "%s could not be looked at: %s" % (target, exc))
             return self._refuse(404)
         size = int(st.st_size)
+        found_ms = (time.monotonic() - began) * 1000.0
         span = parse_range(self.headers.get("Range"), size)
         if span is False:
             files.note_refused(self.client_address[0], "a byte range %r outside %s (%d bytes)" % (self.headers.get("Range"), os.path.basename(target), size))
@@ -219,8 +389,6 @@ class _Handler(BaseHTTPRequestHandler):
         if span:
             self.send_header("Content-Range", "bytes %d-%d/%d" % (first, last, size))
         self.send_header(MTIME_HEADER, str(int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)))))
-        if REMUX_QUERY in (urllib.parse.urlsplit(self.path).query or "").split("&"):
-            self.send_header(REMUX_HEADER, "1" if remux else "0")
         self.send_header("Content-Type", "application/octet-stream")
         self.end_headers()
         if not body or size == 0:
@@ -230,6 +398,7 @@ class _Handler(BaseHTTPRequestHandler):
             with open(target, "rb") as fh:
                 fh.seek(first)
                 left = last - first + 1
+                first_sent = False
                 while left > 0:
                     chunk = fh.read(min(CHUNK_BYTES, left))
                     if not chunk:
@@ -237,6 +406,13 @@ class _Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
                     left -= len(chunk)
                     files.sent(len(chunk))
+                    if not first_sent:
+                        first_sent = True
+                        took = (time.monotonic() - began) * 1000.0
+                        if took >= SLOW_MS:
+                            # WARNING: owner logs 2026-11-30 (send_logs113 and 114): the User waited 0.6 to 2.5 s for the first 1 MB of each read and the server's log could not say where; a slow start is written with its parts.
+                            log.info("[SERVER HTTP FILES] %s to %s: the first %d KB left %.0f ms after the ask (finding the file %.0f ms, reading and sending the rest)",
+                                     os.path.basename(target), self.client_address[0], len(chunk) // 1024, took, found_ms)
         except (ConnectionError, OSError) as exc:
             # WARNING: the normal end when the User's relay stops reading part way (a seek, a channel change): the connection is closed; a read of the file itself that failed is written.
             self.close_connection = True
@@ -249,10 +425,8 @@ class _Handler(BaseHTTPRequestHandler):
 class FileServer:
     """The HTTP file server of the service: start() listens on PORT on every address of this PC, stop() closes it."""
 
-    def __init__(self, base_dir=None, shares_fn=None, port=None, host="", remux_fn=None):
+    def __init__(self, base_dir=None, shares_fn=None, port=None, host=""):
         self.base_dir = base_dir
-        # WARNING: remux_fn(AVI path on this PC) -> its MKV copy's path or None; set by the service once its media library is open.
-        self.remux_fn = remux_fn
         self._shares_fn = shares_fn or (lambda: server_files.served_folders(base_dir))
         self._shares = {"at": -1e9, "held": {}}
         self.port = PORT if port is None else int(port)
@@ -276,29 +450,25 @@ class FileServer:
             self._shares = {"at": now, "held": held}
         return held
 
-    def remux_for(self, target):
-        """The MKV copy to send for an AVI a relay asked to stream, or None (the AVI itself is sent, with a line saying why)."""
-        if self.remux_fn is None:
-            self._note_once("[SERVER HTTP FILES] an AVI's MKV copy was asked for before the media library was open; the AVI itself is sent")
-            return None
-        try:
-            found = self.remux_fn(target)
-        except Exception as exc:
-            log.warning("[SERVER HTTP FILES] the MKV copy of %s could not be looked up; the AVI itself is sent: %s", os.path.basename(target), exc)
-            return None
-        if not found:
-            self._note_once("[SERVER HTTP FILES] %s has no MKV copy yet; the AVI itself is sent" % os.path.basename(target))
-        return found or None
-
-    def _note_once(self, line):
+    def live_begin(self, target):
+        """Counts one more live stream of `target`; False when it is a new file and SERVER_LIVE_REMUX_MAX_FILES other files are already being sent (more streams of a file already being sent are always allowed)."""
+        # WARNING: owner 2026-11-30: "8 users watching a different avi file is fine. 8 users is plenty for a limit. im assuming if they are watching the same AVI file that number could go higher".
         with self._lock:
-            seen = self._counts.setdefault("noted", set())
-            if line in seen:
-                return
-            if len(seen) >= 500:
-                seen.clear()
-            seen.add(line)
-        log.info("%s", line)
+            running = self._counts.setdefault("live_files", {})
+            if target not in running and len(running) >= LIVE_MAX_FILES:
+                return False
+            running[target] = running.get(target, 0) + 1
+            self._counts["live"] = self._counts.get("live", 0) + 1
+            return True
+
+    def live_end(self, target):
+        with self._lock:
+            running = self._counts.setdefault("live_files", {})
+            if running.get(target, 0) <= 1:
+                running.pop(target, None)
+            else:
+                running[target] -= 1
+            self._counts["live"] = max(0, self._counts.get("live", 0) - 1)
 
     def reading(self, step):
         with self._lock:
@@ -322,7 +492,7 @@ class FileServer:
         try:
             httpd = ThreadingHTTPServer((self.host, self.port), _Handler)
         except OSError as exc:
-            log.warning("[SERVER HTTP FILES] could not listen on port %s (%s); Users read the shared folders over Windows file sharing", self.port, exc)
+            log.warning("[SERVER HTTP FILES] could not listen on port %s (%s); Users cannot read this server's files until it can", self.port, exc)
             return False
         httpd.daemon_threads = True
         httpd.files = self

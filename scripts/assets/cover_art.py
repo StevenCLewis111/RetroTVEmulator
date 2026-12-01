@@ -163,6 +163,26 @@ def best_matches(names, search, limit=None):
     return [s[3] for s in scored[:limit]]
 
 
+def sure_match(names, game):
+    """(name, []) when one box art surely is the game's: the same name as the game, or the only one holding every word of the game's name with the fewest words left over; (None, the closest names) when more than one could be it; (None, []) when none is near."""
+    target = libretro_file_name(game).lower()
+    for name in names:
+        if libretro_file_name(name).lower() == target:
+            return name, []
+    found = best_matches(names, game)
+    if not found:
+        return None, []
+    wanted = _words(game)
+
+    def _fit(name):
+        have = _words(name)
+        return sum(1 for w in wanted if w in have), len([w for w in have if w not in wanted])
+    best = _fit(found[0])
+    if best[0] == len(wanted) and (len(found) == 1 or _fit(found[1]) != best):
+        return found[0], []
+    return None, found
+
+
 def box_art_bytes(console, name, fetch=None):
     """The picture of the box art `name` of the console from Libretro Thumbnails (PNG bytes), or None when it cannot be fetched or is not a picture. `fetch(url, timeout)` is replaceable for tests."""
     base = _system_url(console)

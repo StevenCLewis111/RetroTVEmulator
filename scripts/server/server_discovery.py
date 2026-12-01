@@ -100,7 +100,8 @@ def slot_has_media(path) -> bool:
         answer = _slot_file_has_media(path)
         _slot_media_answers[path] = (stamp, answer)
         return answer
-    except OSError:
+    except OSError as read_error:
+        _log_swallowed("server_discovery: reading the slot file %s (the server stays listed)" % path, read_error)
         return True
 
 

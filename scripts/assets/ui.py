@@ -1617,12 +1617,24 @@ def _draw_cover_art_page(canvas, app_state, db, cx, content_y, content_w, conten
     pygame.draw.circle(canvas, focus_color if scope_one else COLOR_MENU_CARD_EDGE, (r.x + 16, r.centery), 7, 0 if scope_one else 2)
     lbl = f_btn.render(console, True, COLOR_TEXT_WHITE)
     canvas.blit(lbl, (r.centerx - lbl.get_width() // 2 + 8, r.centery - lbl.get_height() // 2))
-    # WARNING: Start Scan is greyed (and does nothing) until the scan of every game is built; the highlight still reaches it.
-    _draw_shared_button(canvas, rects["cover_start"], COLOR_MENU_BUTTON_GREYED, "START SCAN", focus == "cover_start", f_btn, focus_color, text_color=COLOR_MENU_TEXT_GREYED)
+    # WARNING: Start Scan is greyed (and does nothing) while a cover scan runs or every game of the picked consoles has a cover; the highlight still reaches it.
+    import sys as _sys
+    _avail = getattr(_sys.modules.get("__main__"), "_cover_art_start_available", None)
+    _start_live = bool(_avail()) if _avail else False
+    _draw_shared_button(canvas, rects["cover_start"], COLOR_MENU_BUTTON_BLUE if _start_live else COLOR_MENU_BUTTON_GREYED, "START SCAN", focus == "cover_start", f_btn, focus_color,
+                        text_color=COLOR_TEXT_WHITE if _start_live else COLOR_MENU_TEXT_GREYED)
     _draw_shared_button(canvas, rects["cover_search"], COLOR_MENU_BUTTON_BLUE, "SEARCH BY HAND", focus == "cover_search", f_btn, focus_color)
     _draw_shared_button(canvas, rects[menu_nav.CLOSE], COLOR_BUTTON_CLOSE, "Close", focus == menu_nav.CLOSE, f_btn, focus_color)
     for cell, rect in rects.items():
         mouse_target(canvas, rect, {"menu_layer": "GAMES_COVER_ART", "cover_art_cell": cell})
+    _result = app_state.get("cover_art_result")
+    if _result:
+        # WARNING: owner 2026-11-30: "after the scan ends, it says this many done, this many not".
+        lbl = f_label.render("%d DONE, %d NOT" % _result, True, COLOR_TEXT_WHITE)
+        canvas.blit(lbl, (cx + content_w // 2 - lbl.get_width() // 2, (rects["cover_start"].bottom + rects[menu_nav.CLOSE].y) // 2 - lbl.get_height() // 2))
+    _prog = app_state.get("cover_art_progress")
+    if _prog:
+        _draw_scan_load_bar(canvas, db, cx, content_y, content_w, content_h, "DOWNLOADING COVER ART.....", _prog[0] / float(max(1, _prog[1])))
 
 
 def cover_search_page_rects(cx, content_y, content_w, content_h):
@@ -4381,6 +4393,9 @@ def _compute_settings_menu_cache_key(app_state, db, real_w, real_h):
         app_state.get("cover_search_text"),
         app_state.get("cover_search_busy"),
         app_state.get("core_download_progress"),
+        app_state.get("cover_art_progress"),
+        app_state.get("cover_art_result"),
+        app_state.get("cover_art_missing"),
         (pygame.time.get_ticks() // 500) if app_state.get("cover_search_editing") else app_state.get("cover_search_editing"),
         _safe_state_hash(app_state.get("cover_search_games")),
         _safe_state_hash(app_state.get("cover_search_results")),
@@ -5590,30 +5605,6 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         menu_canvas.blit(_settings_lbl,
                          (_settings_btn_x + (_settings_btn_w - _settings_lbl.get_width()) // 2,
                           _settings_btn_y + (_settings_btn_h - _settings_lbl.get_height()) // 2))
-
-        # WARNING: owner 2026-11-30, a temporary switch to be taken out after the HTTP tests: "just a toggle that says channel buffer and add it to the bottom center of channel tab. it turns off the buffer 3 channels up and 3 channels down".
-        _buf_on = bool(db.config.get("channel_buffer_enabled", False)) if db is not None else False
-        _buf_focused = layer == "CHANNEL_LIST" and cur_sel == 44
-        _buf_lbl = f_ch_btn.render("Channel Buffer", True, TEXT_WHITE)
-        _buf_box_w = _buf_lbl.get_width() + 24
-        _buf_total_w = _buf_box_w + 10 + pill_w
-        _buf_x = grid_start_x + grid_w_total // 2 - _buf_total_w // 2
-        _buf_y = _settings_btn_y
-        _buf_h = _settings_btn_h
-        _mouse_menu((_buf_x, _buf_y, _buf_total_w, _buf_h), "CHANNEL_LIST", 44)
-        pygame.draw.rect(menu_canvas, COLOR_MENU_ON_BLUE_EDGE if _buf_focused else COLOR_MENU_ON_BLUE, (_buf_x, _buf_y, _buf_box_w, _buf_h), border_radius=5)
-        if _buf_focused:
-            _aa_rounded_rect(menu_canvas, NEON_GREEN, (_buf_x, _buf_y, _buf_box_w, _buf_h), SELECTION_BORDER_WIDTH, border_radius=5)
-        menu_canvas.blit(_buf_lbl, (_buf_x + (_buf_box_w - _buf_lbl.get_width()) // 2, _buf_y + (_buf_h - _buf_lbl.get_height()) // 2))
-        _buf_px = _buf_x + _buf_box_w + 10
-        _buf_py = _buf_y + (_buf_h - pill_h) // 2
-        pygame.draw.rect(menu_canvas, OFF_GREEN if _buf_on else COLOR_MENU_SWITCH_OFF, (_buf_px, _buf_py, pill_w, pill_h), border_radius=12)
-        if _buf_focused:
-            _aa_rounded_rect(menu_canvas, NEON_GREEN, (_buf_px, _buf_py, pill_w, pill_h), SELECTION_BORDER_WIDTH, border_radius=12)
-        _buf_knob_x = _buf_px + pill_w - 12 if _buf_on else _buf_px + 12
-        pygame.draw.circle(menu_canvas, TEXT_WHITE, (_buf_knob_x, _buf_py + pill_h // 2), 9)
-        if _buf_focused:
-            pygame.draw.circle(menu_canvas, NEON_GREEN, (_buf_knob_x, _buf_py + pill_h // 2), 11, SELECTION_BORDER_WIDTH)
 
     # ========================================================================
     # SECTION: Channels tab: settings sub-menu
@@ -7565,7 +7556,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _cd = app_state.get("core_download_progress")
         if _cd:
             # WARNING: owner 2026-11-29: "add the roms load bar to use here for loading the cores"; it shows while each console with no core gets its first one, and the rest download in the background with no bar.
-            _draw_scan_load_bar(menu_canvas, db, cx, content_y, content_w, content_h, "LOADING CORES.....", _cd[0] / float(max(1, _cd[1])))
+            _draw_scan_load_bar(menu_canvas, db, cx, content_y, content_w, content_h, "DOWNLOADING CORES.....", _cd[0] / float(max(1, _cd[1])))
 
     # ========================================================================
     # SECTION: Games tab: save slots
