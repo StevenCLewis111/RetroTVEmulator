@@ -14,10 +14,8 @@ import json
 import logging
 import ntpath
 import os
-import threading
-import time
 
-from server_files import FACT_COLUMNS, SHARE_PASSWORD, SHARE_USER
+from server_files import FACT_COLUMNS
 
 log = logging.getLogger(__name__)
 
@@ -39,10 +37,6 @@ def _log_swallowed(where, error):
     return None
 
 
-# WARNING: the fallback numbers below must match their SERVER_ names in performance_governor.py; they are used only when that module fails to import.
-SIGN_IN_RETRY_EVERY_SECONDS = _gov.SERVER_SIGN_IN_RETRY_EVERY_SECONDS if _gov is not None else 5.0
-SIGN_IN_RETRY_FOR_SECONDS = _gov.SERVER_SIGN_IN_RETRY_FOR_SECONDS if _gov is not None else 180.0
-SIGN_IN_ADDRESS_FALLBACK_AFTER_ROUNDS = _gov.SERVER_SIGN_IN_ADDRESS_FALLBACK_AFTER_ROUNDS if _gov is not None else 2
 
 
 # ============================================================================
@@ -71,37 +65,12 @@ def unc_path(host, share, rel):
     return "\\\\" + host + "\\" + share + "\\" + "\\".join(parts)
 
 
-_sign_in_events = {}
-_sign_in_lock = threading.Lock()
-
-
 # ============================================================================
-# SECTION: Signing in to the server's shares
+# SECTION: The server's address when its name stops resolving
 # ============================================================================
-
-
-def sign_in_failed(host):
-    """True when the last sign-in to this server's shares was not accepted."""
-    return str(host or "").lower() in _last_sign_in_said
-
-
-def begin_sign_in(host):
-    """Marks this server's sign-in as not done yet; wait_for_sign_in then holds callers until it is."""
-    with _sign_in_lock:
-        event = threading.Event()
-        _sign_in_events[str(host or "").lower()] = event
-        return event
-
-
-def wait_for_sign_in(host, timeout=12.0):
-    """Waits (at most `timeout` seconds) for this server's sign-in to finish; True when it did or none was started."""
-    with _sign_in_lock:
-        event = _sign_in_events.get(str(host or "").lower())
-    return True if event is None else event.wait(max(0.0, float(timeout)))
 
 
 _share_aliases = {}
-_last_sign_in_said = {}
 _known_addresses = {}
 _address_providers = []
 
@@ -186,162 +155,23 @@ def _address_of(host):
     return _known_addresses.get(str(host or "").lower())
 
 
-def _default_run(cmd):
-    import subprocess
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=20,
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-
-
-def _drop_connections_to(host, run):
-    """Disconnects every Windows connection this PC holds to the host's shares (Windows refuses a second sign-in under another name while one exists, error 1219)."""
-    listed = run(["net", "use"])
-    text = (getattr(listed, "stdout", "") or "")
-    prefix = "\\\\" + str(host).lower() + "\\"
-    dropped = 0
-    for line in text.splitlines():
-        for word in line.split():
-            if word.lower().startswith(prefix):
-                run(["net", "use", word, "/delete", "/y"])
-                dropped += 1
-                break
-    # WARNING: owner 2026-11-13: Windows opens a hidden connection (one `net use` does not list) the moment any \\host\share path is touched before the sign-in; the CRT log showed "dropped 0" while 1219 kept coming. Those are cancelled by name, forced: the IPC$ share, the host itself and every share this app has touched.
-    names = ["\\\\" + str(host) + "\\IPC$", "\\\\" + str(host)]
-    names += _touched_share_roots(host)
-    for name in names:
-        if _force_cancel_connection(name):
-            dropped += 1
-        else:
-            try:
-                run(["net", "use", name, "/delete", "/y"])
-            except Exception as caught_error:
-                _log_swallowed("server_remote_files: dropping an old share connection", caught_error)
-    return dropped
-
-
-def _touched_share_roots(host):
-    """The \\\\host\\share roots media.py has probed, so each hidden connection can be cancelled by name."""
-    found = []
-    try:
-        import media
-        wanted = "\\\\" + str(host).lower() + "\\"
-        for root in list(getattr(media, "_watched_drive_roots", ())):
-            text = str(root).rstrip("\\/")
-            if text.lower().startswith(wanted):
-                parts = text.split("\\")
-                if len(parts) >= 4 and text not in found:
-                    found.append("\\\\" + parts[2] + "\\" + parts[3])
-    except Exception as caught_error:
-        _log_swallowed("server_remote_files: listing this PC's share connections", caught_error)
-        return []
-    return found
-
-
-def _force_cancel_connection(name):
-    """Windows WNetCancelConnection2 with force; True when Windows says it was cancelled."""
-    if os.name != "nt":
+def use_address_if_name_lost(host):
+    """When the server's name does not resolve but its address is known (the name service is not back yet after a power cut), every path of the server is read at its address from now on (current_location); True when that switch was made."""
+    # WARNING: owner 2026-11-28 (plan step B4) and 2026-11-30 ("yes we are moving over to HTTP fully"): the switch the share sign-in made is made here for the HTTP reads.
+    key = str(host or "").lower()
+    if not key or key in _share_aliases or not _name_lost(host):
         return False
-    try:
-        import ctypes
-        return ctypes.windll.mpr.WNetCancelConnection2W(str(name), 0, True) == 0
-    except Exception as caught_error:
-        _log_swallowed("server_remote_files: dropping a share connection through Windows", caught_error)
-        return False
-
-
-def sign_in_to_server(host, run=None, attempts=3, pause=2.0):
-    """Signs this PC in to the server's shared folders with the read-only account the server's app made (no Windows setup, no administrator rights needed on this PC). Returns True when Windows accepted it; a failure is logged and the share may still open with whatever sign-in Windows already holds."""
-    # WARNING: owner 2026-11-13: after a restart in shell mode the first file opens ran before this sign-in finished, Windows kept a connection under another name (error 1219) and every open then failed with 'user name or password is incorrect'; a 1219 now drops the old connections and signs in again, and callers wait on wait_for_sign_in.
-    event = None
-    with _sign_in_lock:
-        event = _sign_in_events.get(str(host or "").lower())
-    try:
-        if os.name != "nt" and run is None:
-            return False
-        runner = run or _default_run
-        command = ["net", "use", "\\\\" + str(host) + "\\IPC$", SHARE_PASSWORD,
-                   "/user:" + SHARE_USER, "/persistent:no"]
-        for attempt in range(1, max(1, int(attempts)) + 1):
-            try:
-                result = runner(command)
-            except Exception as exc:
-                log.warning("[SERVER SYNC] share sign-in to %s failed: %s: %s", host, type(exc).__name__, exc)
-                result = None
-            if result is not None and getattr(result, "returncode", 1) == 0:
-                _last_sign_in_said.pop(str(host or "").lower(), None)
-                return True
-            said = ""
-            if result is not None:
-                said = (getattr(result, "stdout", "") or getattr(result, "stderr", "") or "").strip()
-                _last_sign_in_said[str(host or "").lower()] = said
-                log.warning("[SERVER SYNC] share sign-in to %s was not accepted (try %d): %s", host, attempt, said[:200])
-            if "1219" in said or "multiple connections" in said.lower():
-                try:
-                    log.info("[SERVER SYNC] dropped %d old connection(s) to %s before signing in again", _drop_connections_to(host, runner), host)
-                except Exception as exc:
-                    log.warning("[SERVER SYNC] could not drop old connections to %s: %s", host, exc)
-            if attempt < attempts and pause:
-                time.sleep(pause)
-        return False
-    finally:
-        if event is not None:
-            event.set()
-
-
-def _held_under_another_name(host):
-    said = _last_sign_in_said.get(str(host or "").lower(), "")
-    return "1219" in said or "multiple connections" in said.lower()
-
-
-def _sign_in_under_the_address(host, run=None, why="Windows holds a connection to it under another sign-in"):
-    """Windows keeps one sign-in per server name, so a connection it holds to the name under another account (made by an early file touch before this sign-in) blocks the sign-in for good, and a name that no longer resolves (after a power cut) cannot be signed in to at all; the same server under its network address has neither problem. True when that sign-in worked and the shares will be opened under the address from now on."""
-    # WARNING: owner 2026-11-14: after a restart the CRT sat on 1219 for eight hours, dropping 0 connections every 20 s, and no channel could open a file.
     address = _address_of(host)
     if not address:
         return False
-    if not sign_in_to_server(address, run=run, attempts=1, pause=0):
-        return False
-    _share_aliases[str(host or "").lower()] = address
-    log.warning("[SERVER SYNC] %s: %s; the shares are now opened under its address %s, every file and the schedule link with them", host, why, address)
+    _share_aliases[key] = address
+    log.warning("[SERVER SYNC] %s: its name does not resolve; its files are read at its address %s from now on, and the schedule link with them", host, address)
     return True
 
 
 def _name_lost(host):
     """True when the server's name does not resolve but its address is known (the name service is not back yet after a power cut)."""
     return _resolved_address(host) is None and bool(_address_of(host))
-
-
-def sign_in_until_it_works(host, on_late_success=None, run=None, every=None, total=None, sleep=None):
-    """Signs in to the server's shares and, when the first round fails (no network yet, a wrong name held), keeps trying every few seconds for a few minutes; the callers waiting on wait_for_sign_in are released after the first round, and on_late_success runs once if a later round is the one that works. Returns True when signed in."""
-    every = SIGN_IN_RETRY_EVERY_SECONDS if every is None else every
-    total = SIGN_IN_RETRY_FOR_SECONDS if total is None else total
-    pause = sleep or time.sleep
-    if sign_in_to_server(host, run=run):
-        return True
-    held_rounds = 1 if _held_under_another_name(host) else 0
-    waited = 0.0
-    while waited < total:
-        _held = held_rounds >= SIGN_IN_ADDRESS_FALLBACK_AFTER_ROUNDS
-        _lost = not _held and _name_lost(host)
-        if (_held or _lost) and _sign_in_under_the_address(host, run=run, why="its name does not resolve" if _lost else "Windows holds a connection to it under another sign-in"):
-            if on_late_success is not None:
-                try:
-                    on_late_success()
-                except Exception as exc:
-                    log.warning("[SERVER SYNC] the late sign-in follow-up failed: %s", exc)
-            return True
-        pause(every)
-        waited += every
-        if sign_in_to_server(host, run=run, attempts=1, pause=0):
-            log.info("[SERVER SYNC] share sign-in to %s worked after %.0f s of retrying", host, waited)
-            if on_late_success is not None:
-                try:
-                    on_late_success()
-                except Exception as exc:
-                    log.warning("[SERVER SYNC] the late sign-in follow-up failed: %s", exc)
-            return True
-        held_rounds = held_rounds + 1 if _held_under_another_name(host) else 0
-    log.warning("[SERVER SYNC] share sign-in to %s did not work in %.0f s; the shares may be unreachable", host, total)
-    return False
 
 
 # ============================================================================
@@ -363,6 +193,10 @@ def _stored(value):
 
 
 _SERVER_OWNED = set()
+# WARNING: owner 2026-11-30 ("audit anything still using the share and fix that"): {folder, lower case: [the server's files in it, as sent]}, so a season folder of the server is known from the server's own list, never by listing its share.
+_SERVER_FOLDERS = {}
+# WARNING: owner 2026-11-29 (S321): {share location: the caption file the server says sits beside it, "" for none}; a file missing here was sent by a server too old to say, so this PC looks for it itself.
+_SERVER_CAPTION_FILES = {}
 
 
 def _burned_in_version(reason):
@@ -382,6 +216,54 @@ def server_owns(path):
     except Exception as caught_error:
         _log_swallowed("server_remote_files: checking whether the server owns a file", caught_error)
         return False
+
+
+def server_files_in(folder):
+    """The connected server's files in one of its folders (share paths, as the server sent them), from the server's own list; None when this PC has no list from a server for that folder."""
+    try:
+        found = _SERVER_FOLDERS.get(_norm(folder)) if folder else None
+    except Exception as caught_error:
+        _log_swallowed("server_remote_files: looking up a server folder's files", caught_error)
+        return None
+    return list(found) if found is not None else None
+
+
+def server_subfolders(folder):
+    """The connected server's folders directly inside one of its folders (share paths), from the server's own list; None when this PC has no list from a server under that folder."""
+    try:
+        parent = _norm(folder) if folder else None
+        if parent is None:
+            return None
+        found = sorted({ntpath.dirname(files[0]) for key, files in _SERVER_FOLDERS.items()
+                        if files and _norm(ntpath.dirname(key)) == parent})
+    except Exception as caught_error:
+        _log_swallowed("server_remote_files: looking up a server folder's subfolders", caught_error)
+        return None
+    return found or None
+
+
+def server_caption_file(path):
+    """For a file the connected server sent: the full share path of the caption file the server says sits beside it, "" when it says there is none; None when the server did not say (this PC looks itself)."""
+    try:
+        name = _SERVER_CAPTION_FILES.get(_norm(path)) if path else None
+    except Exception as caught_error:
+        _log_swallowed("server_remote_files: reading the server's caption file note", caught_error)
+        return None
+    if name is None:
+        return None
+    return ntpath.join(ntpath.dirname(str(path)), name) if name else ""
+
+
+def is_server_file(path):
+    """True for a file this PC got from a server (Clear Server HUB Data): one the connected server owns now, or one on the share of a server this PC has been linked to."""
+    if server_owns(path):
+        return True
+    text = str(path or "")
+    if not text.startswith("\\\\"):
+        return False
+    host = text[2:].split("\\", 1)[0].lower()
+    known = set(_known_addresses) | set(_known_addresses.values()) | {str(k).lower() for k in _share_aliases}
+    return bool(host) and host in known
 
 
 class RemoteFileMap:
@@ -404,7 +286,8 @@ class RemoteFileMap:
         refreshed = []
         _originals = {}
         library = None
-        _tally = {"files": 0, "no_gain": 0, "no_box": 0, "no_length": 0}
+        _tally = {"files": 0, "no_gain": 0, "no_box": 0, "no_length": 0, "caption_files": 0}
+        _captions = {}
         for entry in entries or []:
             if not isinstance(entry, dict) or not entry.get("p"):
                 continue
@@ -419,6 +302,9 @@ class RemoteFileMap:
             _tally["no_gain"] += 0 if _sent_facts.get("gain") else 1
             _tally["no_box"] += 0 if _sent_facts.get("picture_box") else 1
             _tally["no_length"] += 0 if _sent_facts.get("duration") else 1
+            if isinstance(entry.get("c"), str):
+                _captions[_norm(unc)] = entry["c"]
+                _tally["caption_files"] += 1 if entry["c"] else 0
             if entry.get("key") and isinstance(entry.get("f"), dict) and (changed is None or str(entry["p"]) in changed):
                 if library is None:
                     try:
@@ -435,11 +321,18 @@ class RemoteFileMap:
                         log.warning("[SERVER SYNC] could not save server facts for %s: %s", unc, exc)
         _SERVER_OWNED.clear()
         _SERVER_OWNED.update(_norm(_u) for _u in mapping.values())
+        _folders = {}
+        for _u in mapping.values():
+            _folders.setdefault(_norm(ntpath.dirname(str(_u))), []).append(ntpath.normpath(str(_u)))
+        _SERVER_FOLDERS.clear()
+        _SERVER_FOLDERS.update(_folders)
+        _SERVER_CAPTION_FILES.clear()
+        _SERVER_CAPTION_FILES.update(_captions)
         # WARNING: owner 2026-11-13: file facts change every few seconds while the server scans; only a change in where files live may rebuild the schedule, or the lineup flips between shows.
         if _tally["files"] and _tally != getattr(self, "_last_tally", None):
             self._last_tally = dict(_tally)
-            log.info("[SERVER SYNC] what the server's library sent for %d file(s): %d without a loudness gain, %d without a picture box, %d without a length (this PC must read those itself)",
-                     _tally["files"], _tally["no_gain"], _tally["no_box"], _tally["no_length"])
+            log.info("[SERVER SYNC] what the server's library sent for %d file(s): %d without a loudness gain, %d without a picture box, %d without a length (this PC must read those itself); %d with a caption file beside them, %d the server did not say about",
+                     _tally["files"], _tally["no_gain"], _tally["no_box"], _tally["no_length"], _tally["caption_files"], _tally["files"] - len(_captions))
         self.mapping_changed = (mapping != self._unc_by_server_path) or not self._had_update
         self._had_update = True
         self._unc_by_server_path = mapping
@@ -517,5 +410,5 @@ class RemoteFileMap:
         return len(self._unc_by_server_path)
 
 
-__all__ = ["RemoteFileMap", "server_owns", "share_host", "share_hosts", "unc_path", "sign_in_to_server", "begin_sign_in", "wait_for_sign_in", "sign_in_until_it_works", "sign_in_failed",
+__all__ = ["RemoteFileMap", "server_owns", "server_files_in", "server_subfolders", "share_host", "share_hosts", "unc_path", "use_address_if_name_lost",
            "note_server_address", "add_address_provider", "current_location", "connect_hosts"]

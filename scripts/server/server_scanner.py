@@ -11,6 +11,8 @@ import json
 import logging
 import ntpath
 import os
+import shutil
+import subprocess
 import threading
 import time
 
@@ -55,6 +57,10 @@ SERVER_SCAN_BUSY_WAIT_S = _gov.SERVER_SCAN_BUSY_WAIT_S if _gov is not None else 
 SERVER_SCAN_BUSY_MAX_WAIT_S = _gov.SERVER_SCAN_BUSY_MAX_WAIT_S if _gov is not None else 120.0
 SERVER_SCAN_STREAMING_PAUSE_FACTOR = _gov.SERVER_SCAN_STREAMING_PAUSE_FACTOR if _gov is not None else 3.0
 SERVER_SCAN_MAX_TRIES = _gov.SERVER_SCAN_MAX_TRIES if _gov is not None else 3
+AVI_REMUX_VERSION = getattr(_gov, "AVI_REMUX_VERSION", 1) if _gov is not None else 1
+AVI_REMUX_TIMEOUT_SECONDS = getattr(_gov, "AVI_REMUX_TIMEOUT_SECONDS", 1800.0) if _gov is not None else 1800.0
+AVI_REMUX_FREE_RESERVE_MB = getattr(_gov, "AVI_REMUX_FREE_RESERVE_MB", 2048) if _gov is not None else 2048
+AVI_REMUX_LENGTH_SLACK_SECONDS = getattr(_gov, "AVI_REMUX_LENGTH_SLACK_SECONDS", 2.0) if _gov is not None else 2.0
 WATCHING_FRESH_S = _gov.WATCHING_FRESH_S if _gov is not None else 30.0
 PROGRAM_STATE_FRESH_S = _gov.PROGRAM_STATE_FRESH_S if _gov is not None else 45.0
 SERVER_KEEP_AWAKE_INTERVAL_SECONDS = _gov.SERVER_KEEP_AWAKE_INTERVAL_SECONDS if _gov is not None else 120.0
@@ -278,22 +284,19 @@ def read_program_scan_state(base_dir, now=None):
 SERVICE_STATE_FILE = "server_scan_state.json"
 
 
-def progress_line(progress, captions_done=None):
-    """The tray's line for the scan progress: "Scans: 1,234 of 1,500 files ready" over every profile, "Scans: all 1,500 files ready" when done; None before the first whole pass."""
-    files = [v for chans in (progress or {}).values() for v in chans.values()]
-    if not files:
-        return None
-    done = sum(int(v[0]) for v in files)
-    total = sum(int(v[1]) for v in files)
+def scan_fraction(progress):
+    """How much of the file scan is done over every profile (0 to 1) from the last whole pass, for the tray's load bar; None before the first whole pass or when there are no files."""
+    done = total = 0
+    for channels in (progress or {}).values():
+        for counts in (channels or {}).values():
+            try:
+                done += int(counts[0])
+                total += int(counts[1])
+            except (TypeError, ValueError, IndexError) as exc:
+                log.warning("[SERVER SCAN] a channel's scan count could not be read for the tray's load bar: %s", exc)
     if total <= 0:
         return None
-    if done >= total:
-        text = "Scans: all %s files ready" % format(total, ",")
-    else:
-        text = "Scans: %s of %s files ready" % (format(done, ","), format(total, ","))
-    if captions_done is False:
-        text += ", captions still being made"
-    return text
+    return min(1.0, done / float(total))
 
 
 def write_service_scan_state(base_dir, profiles_done, progress=None):
@@ -450,6 +453,26 @@ def make_slot_source(channels, pending_fn, watched=(), anchors=None, hub_now=Non
 # ============================================================================
 
 
+_burned_check_fn = None
+
+
+def set_burned_check_fn(fn):
+    """Sets fn() -> True while the burned-in caption check may run on this PC (performance_governor.burned_in_check_wanted over the saved Background Scans switches); unset, the check runs."""
+    global _burned_check_fn
+    _burned_check_fn = fn
+
+
+def _burned_check_wanted():
+    """True while the burned-in caption check may run (set_burned_check_fn); True when it cannot be asked."""
+    if _burned_check_fn is None:
+        return True
+    try:
+        return bool(_burned_check_fn())
+    except Exception as exc:
+        log.warning("[SERVER SCAN] could not read whether the burned-in caption check may run, it runs: %s", exc)
+        return True
+
+
 def missing_items(probe, path, want_gain=True):
     """What the shared checklist (file_profile) still lacks for a file on this server's disk: a list of 'header', 'box', 'gain', 'burned'; [] for a complete file and for a file that is not there."""
     if not os.path.isfile(path):
@@ -467,15 +490,165 @@ def missing_items(probe, path, want_gain=True):
         gain_version = media.LOUDNESS_GAIN_SCAN_VERSION if want_gain else None
     except Exception:
         gain_version = None
-    verdict = probe.get_burned_in_verdict(path) if not audio else None
+    # WARNING: owner 2026-11-29: the burned-in check runs only while Live Captions or Server Captions is on; caption files and text tracks never need it.
+    want_burned = not audio and _burned_check_wanted()
+    verdict = probe.get_burned_in_verdict(path) if want_burned else None
     # WARNING: owner 2026-11-18: the caption file beside a video is looked for only while the burned-in item is still open (a video with its header read, no verdict and no text track of its own), and only once per file; it used to list the file's folder every time the file was asked about, thousands of times a minute on a big server.
     sidecar_found = False
-    if (not audio and verdict is None and entry.get("header_probed_at") and entry.get("duration")
+    if (want_burned and verdict is None and entry.get("header_probed_at") and entry.get("duration")
             and not file_profile.has_text_subtitles(entry)):
         sidecar_found = _sidecar_known(path)
     return file_profile.missing(
         entry, is_audio=audio, box_version=box_version, gain_version=gain_version,
-        burned_verdict=verdict, want_gain=want_gain, want_burned=True, sidecar_found=sidecar_found)
+        burned_verdict=verdict, want_gain=want_gain, want_burned=want_burned, sidecar_found=sidecar_found)
+
+
+# ============================================================================
+# SECTION: AVI copies (an MKV of each AVI of a server profile)
+# ============================================================================
+
+
+def remux_folder():
+    """main/data/AVI, where the MKV copies of a server profile's AVI files are kept (owner 2026-11-30)."""
+    import media
+    folder = media.resolve_scan_folder("AVI")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def remux_copy_path(entry):
+    """The MKV copy a HUB record names, when it is there, whole and of the current version; else None."""
+    entry = entry or {}
+    name = entry.get("remux_file")
+    size = int(entry.get("remux_size") or 0)
+    if not name or size <= 0 or int(entry.get("remux_version") or 0) < AVI_REMUX_VERSION:
+        return None
+    try:
+        path = os.path.join(remux_folder(), os.path.basename(str(name)))
+        return path if os.path.isfile(path) and os.path.getsize(path) == size else None
+    except OSError as exc:
+        log.warning("[AVI COPY] could not look at the copy %s: %s", name, exc)
+        return None
+
+
+def remux_wanted(probe, path):
+    """True when an AVI's header is read and it has no good MKV copy yet, and no copy of this version failed for it for good."""
+    if not str(path).lower().endswith(".avi") or not os.path.isfile(path):
+        return False
+    entry = probe.get_cached(path) or {}
+    if not entry.get("duration"):
+        return False
+    if remux_copy_path(entry):
+        return False
+    if int(entry.get("remux_version") or 0) >= AVI_REMUX_VERSION and entry.get("remux_reason"):
+        return False
+    return True
+
+
+def _remux_done(probe, path, **fields):
+    key = probe.keys.resolve(path)
+    if key is None:
+        log.warning("[AVI COPY] %s: the HUB has no record of the file, so the copy's result is not kept", os.path.basename(path))
+        return
+    probe.library.upsert_fields(key, **fields)
+
+
+def remux_avi(probe, path):
+    """Copies one AVI into an MKV in main/data/AVI (ffmpeg, picture and sound copied as they are, nothing re-encoded) and records it in the file's HUB record; True when the copy is made and checked."""
+    import media
+    name = os.path.basename(path)
+    entry = probe.get_cached(path) or {}
+    key = probe.keys.resolve(path)
+    if key is None:
+        log.warning("[AVI COPY] %s: the file could not be keyed, so it is not copied", name)
+        return False
+    try:
+        folder = remux_folder()
+    except OSError as exc:
+        log.warning("[AVI COPY] the folder for the copies could not be made: %s", exc)
+        return False
+    out = os.path.join(folder, key + ".mkv")
+    part = os.path.join(folder, key + ".part.mkv")
+    try:
+        size = os.path.getsize(path)
+        free = shutil.disk_usage(folder).free
+    except OSError as exc:
+        log.warning("[AVI COPY] %s: its size or the free space could not be read: %s", name, exc)
+        return False
+    if free < size + AVI_REMUX_FREE_RESERVE_MB * 1048576:
+        log.warning("[AVI COPY] %s is not copied: %.0f MB free on the drive of %s, the copy needs %.0f MB and %d MB is kept free",
+                    name, free / 1048576.0, folder, size / 1048576.0, AVI_REMUX_FREE_RESERVE_MB)
+        return False
+    ffmpeg = media._resolve_ffmpeg_path()
+    if not ffmpeg:
+        log.warning("[AVI COPY] %s is not copied: no ffmpeg program was found", name)
+        return False
+    command = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-fflags", "+genpts",
+               "-i", media.long_form(path), "-map", "0", "-c", "copy", "-ignore_unknown", "-f", "matroska", part]
+    started = time.monotonic()
+    log.info("[AVI COPY] copying %s (%.0f MB) into an MKV for Users to stream", name, size / 1048576.0)
+    try:
+        result = media._heavy_run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=AVI_REMUX_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        log.warning("[AVI COPY] %s: the copy took over %.0f s and was stopped; it is tried again on a later pass", name, AVI_REMUX_TIMEOUT_SECONDS)
+        _remove_quietly(part)
+        return False
+    except Exception as exc:
+        log.warning("[AVI COPY] %s: ffmpeg could not be run: %s", name, exc)
+        _remove_quietly(part)
+        return False
+    if result.returncode != 0 or not os.path.isfile(part) or os.path.getsize(part) == 0:
+        why = (result.stderr or "").strip()[-300:] or "ffmpeg ended with %s and wrote nothing" % result.returncode
+        log.warning("[AVI COPY] %s could not be copied (exit %s): %s", name, result.returncode, why)
+        _remove_quietly(part)
+        _remux_done(probe, path, remux_file=None, remux_size=0, remux_version=AVI_REMUX_VERSION, remux_reason="ffmpeg: " + why[:200])
+        return False
+    try:
+        import media_library
+        check = media_library.combined_header_probe(part)
+        got = float(getattr(check, "duration", 0) or 0) if getattr(check, "ok", False) else 0.0
+    except Exception as exc:
+        log.warning("[AVI COPY] %s: the copy's length could not be read: %s", name, exc)
+        got = 0.0
+    want = float(entry.get("duration") or 0)
+    if got <= 0 or abs(got - want) > AVI_REMUX_LENGTH_SLACK_SECONDS:
+        why = "the copy is %.1f s long, the AVI %.1f s" % (got, want)
+        log.warning("[AVI COPY] %s: the copy is not kept: %s", name, why)
+        _remove_quietly(part)
+        _remux_done(probe, path, remux_file=None, remux_size=0, remux_version=AVI_REMUX_VERSION, remux_reason=why)
+        return False
+    try:
+        os.replace(part, out)
+        made = os.path.getsize(out)
+    except OSError as exc:
+        log.warning("[AVI COPY] %s: the finished copy could not be put in place: %s", name, exc)
+        _remove_quietly(part)
+        return False
+    _remux_done(probe, path, remux_file=os.path.basename(out), remux_size=int(made), remux_version=AVI_REMUX_VERSION, remux_reason=None)
+    log.info("[AVI COPY] %s copied into %s (%.0f MB, %.1f s long) in %.0f s; Users stream the copy",
+             name, os.path.basename(out), made / 1048576.0, got, time.monotonic() - started)
+    return True
+
+
+def _remove_quietly(path):
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except OSError as exc:
+        log.warning("[AVI COPY] the unfinished copy %s could not be removed: %s", os.path.basename(path), exc)
+
+
+def remove_unfinished_copies():
+    """Removes the .part.mkv files a copy left when the service stopped part way; called when the scan starts."""
+    try:
+        folder = remux_folder()
+        for item in os.listdir(folder):
+            if item.endswith(".part.mkv"):
+                _remove_quietly(os.path.join(folder, item))
+                log.info("[AVI COPY] removed the unfinished copy %s left by the last run", item)
+    except OSError as exc:
+        log.warning("[AVI COPY] the folder of the copies could not be cleaned: %s", exc)
 
 
 _sidecar_answers = cache_manager.memo("caption file answers")
@@ -536,8 +709,11 @@ class FactsScanner:
         # WARNING: owner 2026-11-26: one load bar everywhere; progress is {slot id or "regular": {channel: [files with every fact read, files]}} from the last whole pass, which the tray shows, the program on this PC shows for a profile and the Users get with the channel clocks.
         self.progress = {}
         self._path_place = {}
+        # WARNING: owner 2026-11-30: "This only happens on media added to a server profile"; the files of the server profiles in the last order made, for the AVI copy.
+        self._profile_paths = set()
 
     def start(self):
+        remove_unfinished_copies()
         self._thread = threading.Thread(target=self._run, daemon=True, name="ServerFactsScan")
         self._thread.start()
 
@@ -547,6 +723,8 @@ class FactsScanner:
     def _needs(self, probe, path):
         """The kinds of facts ('header', 'box', 'gain', 'burned') this file still lacks and has tries left for."""
         need = missing_items(probe, path, want_gain=self.loudness_fn is not None)
+        if path in self._profile_paths and not need and remux_wanted(probe, path):
+            need = need + ["remux"]
         return [kind for kind in need if self._tries.get((path, kind), 0) < SERVER_SCAN_MAX_TRIES]
 
     def _hub(self, probe):
@@ -611,6 +789,7 @@ class FactsScanner:
                 out.append((path, 3, False))
         # WARNING: owner 2026-11-25: "the tray, when the app is closed, also lets its regular media finish scans on regular, non server profile channels, in the background ... prioritizes profile media first ... and then finish any unscanned items on the regular channels"; while the program is open it scans regular mode itself.
         self._profile_items = len(out)
+        self._profile_paths = {item[0] for item in out}
         # WARNING: owner 2026-11-25: with the program open it scans the regular channels itself (what airs now and next at once, its future scans once every profile file is scanned and captioned), so the tray's file scan adds them only while it is closed.
         regular = {} if self.program_open_fn() else self._regular_paths()
         self._pass_had_regular = bool(regular)
@@ -757,6 +936,11 @@ class FactsScanner:
                 if "burned" in need and not self._stop.is_set():
                     self._tries[(path, "burned")] = self._tries.get((path, "burned"), 0) + 1
                     if probe.detect_burned_in_if_needed(path) is not None:
+                        read = True
+                # WARNING: owner 2026-11-30: "pipeline it into the scans"; an AVI of a server profile gets its MKV copy last, once its other facts are read, as one more item of the same scan and load bar.
+                if "remux" in need and not self._stop.is_set():
+                    self._tries[(path, "remux")] = self._tries.get((path, "remux"), 0) + 1
+                    if remux_avi(probe, path):
                         read = True
         except Exception as exc:
             log.warning("[SERVER SCAN] could not read %s: %s", path, exc)

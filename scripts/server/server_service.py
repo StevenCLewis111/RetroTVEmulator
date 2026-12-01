@@ -33,6 +33,7 @@ import server_clock
 import server_discovery
 import server_planner
 import server_files
+import server_http_files
 import server_scanner
 import server_sync
 from server_diagnostics import breadcrumb as _server_breadcrumb
@@ -263,16 +264,37 @@ def _config_path(base_dir):
 _saved_mode_seen = {"mode": None}
 
 
+def _background_scan_start_value(kind):
+    """The switch's start value (performance_governor.background_scan_switch_on with nothing saved); on when the governor did not import."""
+    if _gov is None:
+        return True
+    return _gov.background_scan_switch_on(None, kind, _saved_performance_mode(_base_dir_for_start_values[0]) if _base_dir_for_start_values[0] else None)
+
+
+_base_dir_for_start_values = [None]
+
+
 def _saved_background_scan_on(base_dir, kind):
-    """Whether the program's Background Scans switch `kind` is on in its saved settings on this PC; on when the settings cannot be read."""
+    """Whether the program's Background Scans switch `kind` is on in its saved settings on this PC; its start value when the settings cannot be read (Live Captions and Server Captions start off)."""
+    _base_dir_for_start_values[0] = base_dir
     try:
-        return bool((_read_runtime_config(base_dir)[0].get("background_scans") or {}).get(kind, True))
+        saved = _read_runtime_config(base_dir)[0].get("background_scans")
     except FileNotFoundError:
-        # WARNING: the normal end: the program has not saved its settings on this PC yet, so every scan stays on.
-        return True
+        # WARNING: the normal end: the program has not saved its settings on this PC yet, so every scan keeps its start value.
+        return _background_scan_start_value(kind)
     except Exception as read_error:
-        log.warning("[CAPTION SCAN] the Background Scans switches could not be read from the program's settings, the scan stays on: %s", read_error)
+        log.warning("[CAPTION SCAN] the Background Scans switches could not be read from the program's settings, %s keeps its start value: %s", kind, read_error)
+        return _background_scan_start_value(kind)
+    if _gov is None:
+        return bool((saved or {}).get(kind, True))
+    return _gov.background_scan_switch_on(saved, kind, _saved_performance_mode(base_dir))
+
+
+def _burned_in_check_wanted(base_dir):
+    """True while the burned-in caption check may run on this PC: the program's Live Captions or Server Captions switch is on (performance_governor.burned_in_check_wanted)."""
+    if _gov is None:
         return True
+    return _gov.burned_in_check_wanted(lambda kind: _saved_background_scan_on(base_dir, kind))
 
 
 def _saved_cpu_only(base_dir):
@@ -931,6 +953,12 @@ def run_service(base_dir):
         return 0
 
     _tidy_legacy_files(base_dir)
+    # WARNING: owner 2026-11-29: a moved project folder is followed before the service reads a saved path; the program runs the same step (one lock keeps them from running it at once).
+    try:
+        import project_move
+        project_move.follow_moved_project_folder(base_dir)
+    except Exception as _project_move_error:
+        log.warning("[PROJECT MOVED] the check for a moved project folder failed: %s", _project_move_error)
     clear_quit_marker(base_dir)
     try:
         _write_pid(base_dir)
@@ -938,13 +966,15 @@ def run_service(base_dir):
         log.exception("[SERVER SERVICE] could not claim pid file")
         return 1
 
-    server_files.set_streaming(True, log)
+    # WARNING: owner 2026-11-30: Users read over HTTP, so Stop Server closes the HTTP file server first (the Users stop reading at once), then stops the service; the Windows sharing an older version made is taken away by the program once (_remove_old_windows_sharing).
     stop_event = threading.Event()
+    _http_holder = {"files": None}
     def _stop_from_tray():
-        # WARNING: owner 2026-11-15: Stop Server also turns streaming off (the sign-in the other computers use is disabled and their connections closed) and the next start of the service turns it back on; Server Mode stays on and the start-at-login entry stays, so the service comes back at the next boot (or when the program is opened while it was closed). Turning Server Mode off is done in the program.
         try:
             note_quit_from_tray(base_dir)
-            server_files.stop_streaming_verified(log)
+            if _http_holder["files"] is not None:
+                _http_holder["files"].stop()
+                _http_holder["files"] = None
         finally:
             stop_event.set()
 
@@ -968,10 +998,16 @@ def run_service(base_dir):
     _scan_state_written = {"value": None, "at": -1e9}
     keep_awake = None
     profile_planner = None
+    http_files = None
     device_id = server_discovery.get_or_create_device_id(base_dir)
     try:
         tray.start()
         log.info("[SERVER SERVICE] started (pid=%s)", os.getpid())
+        # WARNING: owner 2026-11-29 (playback plan step 4): the Users read the shared videos over HTTP from this service; a User that cannot reach it reads them over Windows file sharing as before.
+        http_files = server_http_files.FileServer(base_dir)
+        if not http_files.start():
+            http_files = None
+        _http_holder["files"] = http_files
         bad_reads = 0
         _beat_at = -1e9
         while not stop_event.is_set():
@@ -1063,6 +1099,8 @@ def run_service(base_dir):
                         return _shared_library["probe"]
                 _clock_library = {}
                 # WARNING: owner 2026-11-18 (audit A8): one reading of a slot's channel clocks, kept SERVER_CLOCK_KEEP_S, serves the clocks sent to Users, the scan order and the scanner's show on air; each read the hub on its own before.
+                # WARNING: owner 2026-11-29: the burned-in caption check of this server's files runs only while Live Captions or Server Captions is on in the program's Background Scans.
+                server_scanner.set_burned_check_fn(lambda: _burned_in_check_wanted(base_dir))
                 _channel_clocks = server_clock.ChannelClocks(keep_s=server_clock.KEEP_S,
                                                              missing_fn=lambda path: server_scanner.missing_items(_probe_library(), path))
                 def _clock_provider(channels, slot_id=None):
@@ -1100,6 +1138,18 @@ def run_service(base_dir):
                 _index_allowed = server_files.make_shared_video_check(base_dir)
                 _index_store = {"ready": False}
 
+                def _remux_copy_of(path):
+                    """The MKV copy of an AVI on this PC (main/data/AVI), from its HUB record, or None."""
+                    if not str(path).lower().endswith(".avi"):
+                        return None
+                    try:
+                        return server_scanner.remux_copy_path(_probe_library().get_cached(path))
+                    except Exception as exc:
+                        log.warning("[AVI COPY] could not look up the MKV copy of %s: %s", os.path.basename(str(path)), exc)
+                        return None
+                if http_files is not None:
+                    http_files.remux_fn = _remux_copy_of
+
                 def _index_copy(content_key):
                     """The kept header and index copy of one video, made from this server's own drive (owner 2026-11-27: "do the server build it change"), or None when no shared file of that video is here."""
                     import media as _index_media
@@ -1110,6 +1160,13 @@ def run_service(base_dir):
                     for path in _probe_library().library.paths_for_key(content_key):
                         if path.startswith("\\\\") or not _index_allowed(path) or not os.path.isfile(path):
                             continue
+                        # WARNING: owner 2026-11-30: a User streams an AVI's MKV copy when it has one, so the header and index sent are the copy's.
+                        _copy = _remux_copy_of(path)
+                        if _copy:
+                            if _index_relay.ensure_index(_copy) is not None:
+                                log.info("[STREAM INDEX] %s: the header and index of its MKV copy are sent", os.path.basename(path))
+                                return _index_relay.kept_copy_bytes(_copy)
+                            log.warning("[STREAM INDEX] %s: the header and index of its MKV copy could not be kept; the AVI's are sent", os.path.basename(path))
                         _index_relay.note_content_key(path, content_key)
                         if _index_relay.ensure_index(path) is not None:
                             return _index_relay.kept_copy_bytes(path)
@@ -1149,6 +1206,12 @@ def run_service(base_dir):
                     cpu_percent_fn=_scan_cpu_percent, streaming_fn=lambda: bool(broadcaster.watching()) or server_scanner.read_local_watching(base_dir) is not None)
                 scanner.start()
                 try:
+                    # WARNING: owner 2026-11-29 (send_logs95 and 96): the share read 1 to 4 MB/s while the link was fast; once a minute while a User watches, this PC says how fast its own drive reads the show on air and what its drives and network did.
+                    import server_stream_check
+                    server_stream_check.StreamCheck(broadcaster.watching_next, _scan_cpu_percent).start()
+                except Exception as exc:
+                    log.warning("[SERVER STREAM CHECK] could not start: %s", exc)
+                try:
                     import performance_governor as _caption_gov
                     _caption_cpu = _caption_gov.SystemCpuSampler()
                     # WARNING: owner logs 2026-11-25 (tray8): the caption scan's own model and this service are left out of the load it paces by; other programs and the open program still count.
@@ -1183,8 +1246,9 @@ def run_service(base_dir):
                     return sorted(pairs)
                 caption_scanner.watched_fn = _watched_pairs
                 caption_scanner.start()
-                # WARNING: owner 2026-11-26: the tray's menu shows the same file scan progress the program's load bar shows.
-                tray.scan_status = lambda: _disk_warning[0] or server_scanner.progress_line(scanner.progress, caption_scanner.profiles_done)
+                # WARNING: owner 2026-11-30: "remove scans text on tray" and "i asked for the border line to be a load bar on top of it and disappear when done"; the tray shows the scan as the line under its title filling up, and a disk warning when there is one.
+                tray.scan_status = lambda: _disk_warning[0]
+                tray.scan_fraction = lambda: server_scanner.scan_fraction(scanner.progress)
                 keep_awake = server_scanner.DriveKeepAwake(_current_slots, os.path.join(_logs_dir(base_dir), "temp"))
                 keep_awake.start()
                 log.info("[SERVER SERVICE] discovery and schedule "
@@ -1203,6 +1267,11 @@ def run_service(base_dir):
         log.exception("[SERVER SERVICE] fatal service error")
         return 1
     finally:
+        if http_files is not None and _http_holder["files"] is not None:
+            try:
+                http_files.stop()
+            except Exception:
+                log.exception("[SERVER SERVICE] HTTP file server stop failed")
         if scanner is not None:
             scanner.stop()
         if caption_scanner is not None:

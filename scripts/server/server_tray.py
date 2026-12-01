@@ -74,6 +74,14 @@ TRAY_MENU_PAD_Y_PX = _gov.TRAY_MENU_PAD_Y_PX if _gov is not None else 5
 TRAY_MENU_GAP_PX = _gov.TRAY_MENU_GAP_PX if _gov is not None else 6
 TRAY_MENU_FALLBACK_LIFT_PX = _gov.TRAY_MENU_FALLBACK_LIFT_PX if _gov is not None else 28
 TRAY_MENU_CHECKBOX_PX = _gov.TRAY_MENU_CHECKBOX_PX if _gov is not None else 12
+TRAY_MENU_LOAD_BAR_PX = getattr(_gov, "TRAY_MENU_LOAD_BAR_PX", 3) if _gov is not None else 3
+
+
+def load_bar_width(row_width, fraction):
+    """Pixels of the title line the scan load bar covers: none when there is no scan to show (fraction None) or it is done, else the share of the row the scan has done."""
+    if fraction is None or fraction >= 1.0:
+        return 0
+    return max(0, min(int(row_width), int(round(int(row_width) * max(0.0, float(fraction))))))
 COLOR_MENU_CHECKBOX_GREY = tuple(_gov.COLOR_MENU_BUTTON_GREYED) if _gov is not None else (32, 32, 40)
 
 
@@ -140,8 +148,10 @@ class ServerTray:
                  menu_colors=None):
         # WARNING: launch_on_boot() -> True when the Launch on boot row is ticked; on_toggle_launch_on_boot() flips it. menu_colors() -> (Background Color hue, Border/Text Color hue) from the program's saved theme, read each time the menu opens.
         self.menu_colors = menu_colors
-        # WARNING: owner 2026-11-26: "that load bar between server streaming, profile watching on server, and the tray to all show the same load progress"; scan_status() -> the line the menu shows under its title (how many of the profiles' files are scanned), or None.
+        # WARNING: owner 2026-11-30: "remove scans text on tray"; scan_status() -> a disk warning the menu shows under its title, or None; no scan progress is shown as text.
         self.scan_status = None
+        # WARNING: owner 2026-11-30: "i asked for the border line to be a load bar on top of it and disappear when done"; scan_fraction() -> how much of the server's file scan is done (0 to 1), or None when there is nothing to show; the line under the title fills that far and is a plain line again once it is done.
+        self.scan_fraction = None
         self.launch_on_boot = launch_on_boot
         self.on_toggle_launch_on_boot = on_toggle_launch_on_boot
         self.title = title
@@ -367,6 +377,10 @@ class ServerTray:
             if kind == "title":
                 line = wintypes.RECT(rect.left, rect.bottom - 1, rect.right, rect.bottom)
                 user32.FillRect(hdc, ctypes.byref(line), edge_brush)
+                filled = load_bar_width(rect.right - rect.left, draw.get("scan_fraction"))
+                if filled:
+                    bar = wintypes.RECT(rect.left, rect.bottom - TRAY_MENU_LOAD_BAR_PX, rect.left + filled, rect.bottom)
+                    user32.FillRect(hdc, ctypes.byref(bar), brush(colors["title"]))
             # WARNING: Windows gives an owner-drawn popup menu no border of its own, so each row paints its share: a strip down both sides, the top strip on the first row and the bottom strip on the last row (Stop Server).
             for strip in (wintypes.RECT(rect.left, rect.top, rect.left + 1, rect.bottom), wintypes.RECT(rect.right - 1, rect.top, rect.right, rect.bottom)):
                 user32.FillRect(hdc, ctypes.byref(strip), edge_brush)
@@ -412,12 +426,18 @@ class ServerTray:
             info.hbrBack = brush(colors["back"])
             user32.SetMenuInfo(menu, ctypes.byref(info))
             user32.AppendMenuW(menu, MF_GRAYED | MF_OWNERDRAW, 0, 1)
+            draw["scan_fraction"] = None
+            if self.scan_fraction:
+                try:
+                    draw["scan_fraction"] = self.scan_fraction()
+                except Exception:
+                    log.warning("[SERVER TRAY] the scan load bar could not be read; the title line is drawn plain", exc_info=True)
             _status = None
             if self.scan_status:
                 try:
                     _status = self.scan_status()
                 except Exception:
-                    log.warning("[SERVER TRAY] the scan progress line could not be made", exc_info=True)
+                    log.warning("[SERVER TRAY] the disk warning line could not be made", exc_info=True)
             if _status:
                 rows[7] = (str(_status), "status")
                 user32.AppendMenuW(menu, MF_GRAYED | MF_OWNERDRAW, 0, 7)

@@ -221,6 +221,17 @@ def small_memo(name, limit=None):
     return memo(name, SMALL_MEMO_MAX if limit is None else limit)
 
 
+def clear_file_memos():
+    """Empties every registered memo kept per file (made with the PATH_MEMO_MAX limit): what this run remembered about each file's length, gain, picture box and caption answer; returns how many entries went."""
+    with _registry_lock:
+        chosen = [m for m in _memos if m.limit == PATH_MEMO_MAX]
+    dropped = 0
+    for m in chosen:
+        dropped += len(m)
+        m.clear()
+    return dropped
+
+
 def memo_sizes():
     """[(name, entries, limit, dropped so far)] of every registered memo, biggest first."""
     with _registry_lock:

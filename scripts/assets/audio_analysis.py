@@ -91,6 +91,12 @@ def _long_form(path):
     import media as _media
     return _media.long_form(path)
 
+def _probe_target(path):
+    """media.probe_target: a server's song at its HTTP address, a song of this PC in its long form."""
+    import media as _media
+    return _media.probe_target(path)
+
+
 def _band_matrix():
     """Returns the (FFT bins x 24) averaging matrix for the log-spaced spectrum bands."""
     freqs = np.fft.rfftfreq(FFT_SIZE, 1.0 / SAMPLE_RATE)
@@ -247,8 +253,15 @@ def reactive_frame(analysis, position_seconds, state, full):
 
 
 def _cache_file(cache_dir, path):
-    stat = os.stat(_long_form(path))
-    key = "%s|%d|%d|%d" % (os.path.normpath(path), stat.st_size, stat.st_mtime_ns, ANALYSIS_VERSION)
+    # WARNING: owner 2026-11-30 ("audit anything still using the share"): a server's song is sized and dated over its HTTP file server (media.file_stat_key), never over the share.
+    import media as _media
+    if _media._on_server_share(path):
+        mtime, size = _media.file_stat_key(path)
+        size, mtime_ns = int(size), int(round(mtime * 1e9))
+    else:
+        stat = os.stat(_long_form(path))
+        size, mtime_ns = stat.st_size, stat.st_mtime_ns
+    key = "%s|%d|%d|%d" % (os.path.normpath(path), size, mtime_ns, ANALYSIS_VERSION)
     return os.path.join(cache_dir, "viz_%s.npz" % hashlib.sha1(key.encode("utf-8", "replace")).hexdigest()[:24])
 
 
@@ -292,7 +305,7 @@ def _prune_cache(cache_dir):
 
 def decode_samples(ffmpeg_path, path):
     """Decodes a song to mono float32 samples at SAMPLE_RATE with one low-priority ffmpeg thread; raises on failure."""
-    command = [ffmpeg_path, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", _long_form(path), "-vn",
+    command = [ffmpeg_path, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", _probe_target(path), "-vn",
                "-map", "0:a:0", "-ac", "1", "-ar", str(SAMPLE_RATE), "-t", str(MAX_ANALYZED_SECONDS),
                "-threads", "1", "-f", "s16le", "-"]
     if _governor is not None:

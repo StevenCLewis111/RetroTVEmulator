@@ -266,6 +266,22 @@ CREATE TABLE IF NOT EXISTS library_once (
 """
 
 
+# WARNING: owner 2026-11-29: the library columns a scan fills, cleared by Clear HUB Data and Clear Server HUB Data; a new scan column goes here, an owner's choice goes in OWNER_COLUMNS (TestVersion237ClearScanData checks every column is in one of the two lists or in KEPT_COLUMNS).
+SCAN_FACT_COLUMNS = (
+    "duration", "duration_source", "width", "height", "dar_num", "dar_den", "audio_streams", "subtitle_streams", "header_probed_at",
+    "picture_box", "picture_box_detector_version", "estimated_duration", "estimated_at", "estimate_basis",
+    "gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db", "gain_checked", "gain_windows", "track_gains",
+    "captions_blob", "captions_source", "captions_reason", "caption_kind", "caption_srt_path",
+    "unplayable_strikes", "unplayable_reason", "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason",
+    "loudness_timeout_streak", "loudness_next_retry_ts", "share_index_kept", "share_index_at",
+    "remux_file", "remux_size", "remux_version", "remux_reason")
+OWNER_COLUMNS = (
+    "manual_gain_db", "loudness_off_gain_db", "audio_track_id", "audio_track_name", "audio_track_index",
+    "learn_series_key", "learn_change_db", "learn_change_at", "learn_baseline_db", "learn_applied_db", "learn_slider_db",
+    "learn_slider_at", "learn_watch_volume", "learn_watch_at", "pan_scan_memory")
+KEPT_COLUMNS = ("content_key", "size", "saved_captions_file", "saved_captions_covered", "saved_captions_complete", "created_at", "updated_at")
+
+
 _LIBRARY_ADDED_COLUMNS = (
     ("estimated_duration", "REAL"),
     ("estimated_at", "REAL"),
@@ -302,6 +318,11 @@ _LIBRARY_ADDED_COLUMNS = (
     ("loudness_next_retry_ts", "REAL"),
     ("share_index_kept", "INTEGER"),
     ("share_index_at", "REAL"),
+    # WARNING: owner 2026-11-30: an AVI of a server profile has an MKV copy in the server's main/data/AVI; the HUB holds its file name, size (0 when there is none), the copy's version and why it could not be made.
+    ("remux_file", "TEXT"),
+    ("remux_size", "INTEGER"),
+    ("remux_version", "INTEGER"),
+    ("remux_reason", "TEXT"),
 )
 
 # WARNING: FileFactsHub reads and names these fields in this order; change the library schema, _LIBRARY_ADDED_COLUMNS and this tuple together.
@@ -335,6 +356,40 @@ class MediaLibrary:
         self._conn.commit()
         self._clear_peak_held_content_gains()
         self._clear_guesses_of_measured_files()
+        self._clear_music_gains_once()
+
+    # WARNING: owner 2026-11-30: "clear the visualizer music gain on next version that is V2.4.3 so it can fix the audio"; asked which, the owner picked "Presses and measured gain".
+    MUSIC_GAIN_COLUMNS = ("gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db", "gain_checked", "gain_windows", "track_gains",
+                          "manual_gain_db", "loudness_off_gain_db", "learn_series_key", "learn_change_db", "learn_change_at", "learn_baseline_db",
+                          "learn_applied_db", "learn_slider_db", "learn_slider_at", "learn_watch_volume", "learn_watch_at")
+    MUSIC_SUFFIXES = (".mp3", ".wav", ".flac", ".ogg", ".m4a", ".wma", ".aac", ".opus", ".aif", ".aiff")
+
+    def _clear_music_gains_once(self):
+        """Once per library (version 2.4.3): every song's gain is cleared, the owner's own presses in every setup (regular, server profiles, streamed servers) and the measured loudness, so the songs are measured again and play at the gain the scan finds; videos are not touched."""
+        name = "music_gains_cleared_2_4_3"
+        try:
+            if self._conn.execute("SELECT 1 FROM library_once WHERE name=?", (name,)).fetchone():
+                return
+            keys = sorted({row[1] for row in self._conn.execute("SELECT norm_path, content_key FROM path_keys").fetchall()
+                           if str(row[0]).lower().endswith(self.MUSIC_SUFFIXES)})
+            set_clause = ", ".join("%s=NULL" % c for c in self.MUSIC_GAIN_COLUMNS)
+            records = contexts = offs = 0
+            for start in range(0, len(keys), 500):
+                part = keys[start:start + 500]
+                marks = ",".join("?" for _ in part)
+                records += self._conn.execute("UPDATE library SET %s WHERE content_key IN (%s)" % (set_clause, marks), part).rowcount
+                contexts += self._conn.execute("DELETE FROM context_gain WHERE content_key IN (%s)" % marks, part).rowcount
+                offs += self._conn.execute("DELETE FROM context_off_gain WHERE content_key IN (%s)" % marks, part).rowcount
+            self._conn.execute("INSERT INTO library_once(name, done_at) VALUES (?,?)", (name, time.time()))
+            self._conn.commit()
+            log.info("[GAIN HUB] V2.4.3: the gain of every song was cleared once: %d song record(s) lost their measured loudness and the owner's own gain, "
+                     "%d own gain(s) in server profiles and streamed servers and %d Loudness Scan off gain(s) were removed; the songs are measured again", records, contexts, offs)
+        except Exception as _swallowed_error:
+            _log_swallowed("_clear_music_gains_once", _swallowed_error)
+            try:
+                self._conn.rollback()
+            except Exception as _rollback_error:
+                _log_swallowed("_clear_music_gains_once: rollback", _rollback_error)
 
     def _clear_guesses_of_measured_files(self):
         """Once per library (owner 2026-11-27: "make sure those guessed lengths are going in that videos HUB info and then being replaced" and "is everything getting the right reset in order for an update"): a record that already holds its measured length loses the guess an older build kept beside it; from then on the measured length replaces the guess as it is saved (upsert_fields)."""
@@ -589,7 +644,7 @@ class MediaLibrary:
     def lookup_path_key(self, norm_path: str, size: int, mtime: float) -> Optional[str]:
         """Return the cached content_key for norm_path if its recorded size/mtime still match the file on disk; answered from memory once seen, and on the screen thread never waits for a busy database (None, as for a path not keyed yet)."""
         held = self._path_key_memo.get(norm_path)
-        if held is not None and held[0] == size and held[1] == mtime:
+        if held is not None and held[0] == size and _same_mtime(held[1], mtime):
             return held[2]
         if not self._take_for_reading(("path_key", norm_path)):
             return None
@@ -606,7 +661,7 @@ class MediaLibrary:
             self._path_key_memo.clear()
         self._path_key_memo[norm_path] = (row[0], row[1], row[2])
         cached_size, cached_mtime, content_key = row
-        if cached_size == size and cached_mtime == mtime:
+        if cached_size == size and _same_mtime(cached_mtime, mtime):
             return content_key
         return None
 
@@ -674,6 +729,42 @@ class MediaLibrary:
         with self._lock:
             rows = self._conn.execute("SELECT norm_path FROM path_keys WHERE content_key = ? ORDER BY rowid DESC", (str(content_key),)).fetchall()
         return [str(r[0]) for r in rows if r[0]]
+
+    def clear_scan_facts(self, chosen):
+        """Forgets what the scans found for every file whose path chosen(norm_path) picks (Clear HUB Data / Clear Server HUB Data): lengths, headers, picture boxes, loudness, caption answers and the unplayable and no-audio marks. The owner's own choices and the saved captions stay. Returns how many records were cleared."""
+        # WARNING: owner 2026-11-29: "clear data clears everything except saved captions, the clear saved captions button does that"; SCAN_FACT_COLUMNS lists every column a scan fills, OWNER_COLUMNS the ones that are the owner's and are never cleared here.
+        with self._lock:
+            rows = self._conn.execute("SELECT norm_path, content_key FROM path_keys").fetchall()
+            keys = sorted({str(ck) for path, ck in rows if ck and chosen(str(path))})
+            paths = [str(path) for path, ck in rows if ck and chosen(str(path))]
+            if not keys:
+                return 0
+            sets = ", ".join("%s=NULL" % name for name in SCAN_FACT_COLUMNS)
+            try:
+                for start in range(0, len(keys), 500):
+                    part = keys[start:start + 500]
+                    self._conn.execute("UPDATE library SET %s WHERE content_key IN (%s)" % (sets, ",".join("?" * len(part))), part)
+                for start in range(0, len(paths), 500):
+                    part = paths[start:start + 500]
+                    self._conn.execute("DELETE FROM hub_part_group_gain WHERE anchor_path IN (%s)" % ",".join("?" * len(part)), part)
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            self._screen_memo.clear()
+        return len(keys)
+
+    def clear_saved_caption_notes(self):
+        """Forgets every record's note of its saved captions (Clear Saved Captions); the files themselves are removed by saved_captions.clear_all. Returns how many records had one."""
+        with self._lock:
+            try:
+                count = self._conn.execute("UPDATE library SET saved_captions_file=NULL, saved_captions_covered=NULL, saved_captions_complete=NULL WHERE saved_captions_file IS NOT NULL OR saved_captions_covered IS NOT NULL").rowcount
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            self._screen_memo.clear()
+        return count
 
     def caption_srt_paths(self):
         """Every .srt file a record reads its captions from, normalised for comparing."""
@@ -841,13 +932,34 @@ def _is_screen_critical_thread():
     return threading.current_thread().name == "content-activate"
 
 
+# WARNING: the fallback number below must match PATH_KEY_MTIME_SLACK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+PATH_KEY_MTIME_SLACK_SECONDS = getattr(_governor, "PATH_KEY_MTIME_SLACK_SECONDS", 0.000002) if _governor is not None else 0.000002
+
+
+def _same_mtime(a, b):
+    """True when two modified times are the same time: a server keys its files by os.stat's st_mtime and a User reads the time over HTTP in nanoseconds, so the two floats can differ in their last digit (owner 2026-11-30, send_logs111: the Visualizer songs found no gain and played at the -6 dB fallback)."""
+    try:
+        return abs(float(a) - float(b)) <= PATH_KEY_MTIME_SLACK_SECONDS
+    except (TypeError, ValueError):
+        # WARNING: the normal end: a time that is not a number is never the same time.
+        return False
+
+
+def _stat_any(path):
+    """os.stat of a file of this PC; for a server's file the same two fields asked over its HTTP file server (owner 2026-11-30: "yes we are moving over to HTTP fully")."""
+    import media as _media
+    if _media._on_server_share(path):
+        return _media._StatView(*_media.file_stat_key(path))
+    return os.stat(_long_form(path))
+
+
 def stat_for_screen_thread(path):
     """os.stat, except that a network path asked from the screen thread waits at most _SHARE_CHECK_WAIT_S and a share that did not answer reads as down for _SHARE_DOWN_FOR_S without being asked again; raises OSError for a share that is down. Any other thread, and any local path, is a plain os.stat."""
     # WARNING: owner 2026-11-13: the screen thread sat inside os.stat on a share that could not be reached (CRT log, _stored > get_cached > resolve), freezing Static, channel changes and the guide.
     root = _share_root_of(path) if _is_screen_critical_thread() else None
     _on_share = str(path or "").startswith("\\\\")
     if root is None:
-        st = os.stat(_long_form(path))
+        st = _stat_any(path)
         if _on_share:
             _stat_cache_put(path, st)
         return st
@@ -862,7 +974,7 @@ def stat_for_screen_thread(path):
 
     def _ask():
         try:
-            box["st"] = os.stat(_long_form(path))
+            box["st"] = _stat_any(path)
             _stat_cache_put(path, box["st"])
             with _share_down_lock:
                 _share_down_until.pop(root, None)
@@ -892,17 +1004,19 @@ def _sample_offsets(size: int):
 
 def compute_identity_key(file_path: str, growing_check_delay: float = _GROWING_FILE_CHECK_DELAY_S) -> Optional[str]:
     """File size plus a SHA-1 of up to three 64 KB samples (start, middle, end)."""
+    import media as _media
+    # WARNING: owner 2026-11-30 (send_logs111: "The user name or password is incorrect" on a server's share): a server's file is sized and sampled over its HTTP file server, the same bytes the server keys it from, so the key matches the server's.
     try:
-        size_before = os.path.getsize(_long_form(file_path))
+        size_before = _media.file_size(file_path)
     except OSError as _swallowed_error:
-        _log_swallowed("compute_identity_key: size_before = os.path.getsize(file_path)", _swallowed_error)
+        _log_swallowed("compute_identity_key: size_before = media.file_size(file_path)", _swallowed_error)
         return None
     if growing_check_delay > 0:
         time.sleep(growing_check_delay)
         try:
-            size_after = os.path.getsize(_long_form(file_path))
+            size_after = _media.file_size(file_path)
         except OSError as _swallowed_error:
-            _log_swallowed("compute_identity_key: size_after = os.path.getsize(file_path)", _swallowed_error)
+            _log_swallowed("compute_identity_key: size_after = media.file_size(file_path)", _swallowed_error)
             return None
         if size_after != size_before:
             return None
@@ -914,14 +1028,23 @@ def compute_identity_key(file_path: str, growing_check_delay: float = _GROWING_F
     h.update(str(size).encode("ascii"))
     try:
         # WARNING: the disk read must stay inside _fast_disk_io_slot so it yields to live playback.
-        import media as _media
         with _media._fast_disk_io_slot(f"identity_key({os.path.basename(file_path)})"):
-            with open(file_path, "rb") as f:
+            f = _media.open_for_read(file_path)
+            try:
                 for offset in _sample_offsets(size):
                     f.seek(offset)
-                    h.update(f.read(_SAMPLE_SIZE))
+                    want, got = _SAMPLE_SIZE, b""
+                    while want > 0:
+                        part = f.read(want)
+                        if not part:
+                            break
+                        got += part
+                        want -= len(part)
+                    h.update(got)
+            finally:
+                f.close()
     except OSError as _swallowed_error:
-        _log_swallowed("compute_identity_key: import media as _media", _swallowed_error)
+        _log_swallowed("compute_identity_key: reading the file's samples", _swallowed_error)
         return None
     return f"{size:x}-{h.hexdigest()}"
 
@@ -963,7 +1086,7 @@ class PathKeyResolver:
         if content_key is None:
             return None
         try:
-            st = os.stat(_long_form(file_path))
+            st = _stat_any(file_path)
         except OSError as _swallowed_error:
             _log_swallowed("PathKeyResolver.resolve: st = os.stat(file_path)", _swallowed_error)
             return None
@@ -1050,6 +1173,12 @@ def _long_form(path):
     return _media.long_form(path)
 
 
+def _probe_target(path):
+    """media.probe_target: a server's file at its HTTP address, a file of this PC in its long form."""
+    import media as _media
+    return _media.probe_target(path)
+
+
 def _resolve_ffmpeg(ffmpeg_path: Optional[str]) -> str:
     if ffmpeg_path:
         return ffmpeg_path
@@ -1086,7 +1215,7 @@ def combined_header_probe(file_path: str, ffmpeg_path: Optional[str] = None,
     try:
         with _media._fast_disk_io_slot(f"header_probe({os.path.basename(file_path)})"):
             result = _media._heavy_run(
-                [_resolve_ffmpeg(ffmpeg_path), "-nostdin", "-hide_banner", "-i", _long_form(file_path)],
+                [_resolve_ffmpeg(ffmpeg_path), "-nostdin", "-hide_banner", "-i", _media.probe_target(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=timeout, stdin=subprocess.DEVNULL,
             )
@@ -1349,7 +1478,7 @@ def _pb_run_sample(file_path: str, ffmpeg: str, t: float, timeout: float):
         return [
             ffmpeg, "-nostdin", "-hide_banner", "-threads", str(_pb_cropdetect_threads()),
         ] + list(hw) + [
-            "-ss", f"{t:.3f}", "-i", _long_form(file_path), "-t", f"{_PB_SAMPLE_SECONDS:g}",
+            "-ss", f"{t:.3f}", "-i", _probe_target(file_path), "-t", f"{_PB_SAMPLE_SECONDS:g}",
             "-map", "0:v:0", "-vf", f"cropdetect=limit={_PB_LIMIT}:round=2:reset=0",
             "-an", "-sn", "-dn", "-f", "null", "-",
             "-map", "0:v:0", "-vf", f"fps=1,scale={_PB_FLAT_W}:{_PB_FLAT_H}:flags=area,format=gray",
@@ -1758,7 +1887,7 @@ def _bi_grab_frame(file_path, ffmpeg, t, timeout):
     import numpy as np
     cmd = [
         ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-        "-ss", f"{t:.3f}", "-i", _long_form(file_path), "-map", "0:v:0", "-frames:v", "1",
+        "-ss", f"{t:.3f}", "-i", _probe_target(file_path), "-map", "0:v:0", "-frames:v", "1",
         "-an", "-sn", "-dn",
         "-vf", f"scale={_BI_FRAME_W}:{_BI_FRAME_H}:flags=area,format=gray",
         "-f", "rawvideo", "-pix_fmt", "gray", "-",
@@ -1973,9 +2102,10 @@ class ProbeLibrary:
                         os.path.basename(file_path), result.error)
             return
         try:
-            size = os.path.getsize(_long_form(file_path))
+            import media as _media
+            size = _media.file_size(file_path)
         except OSError as _swallowed_error:
-            _log_swallowed("ProbeLibrary._probe_header_into: size = os.path.getsize(file_path)", _swallowed_error)
+            _log_swallowed("ProbeLibrary._probe_header_into: size = media.file_size(file_path)", _swallowed_error)
             size = None
         if self.use_vlc_fallback:
             duration, source = probe_duration_with_fallback(file_path, result)
@@ -2182,12 +2312,12 @@ class ProbeLibrary:
     def file_changed_on_disk(self, file_path: str) -> bool:
         """True when the library keyed this path before and the file's size or modified time no longer match what was recorded."""
         try:
-            st = os.stat(_long_form(file_path))
+            st = _stat_any(file_path)
         except OSError as _swallowed_error:
             _log_swallowed("ProbeLibrary.file_changed_on_disk: st = os.stat(file_path)", _swallowed_error)
             return False
         stamp = self.library.path_key_stamp(os.path.normpath(os.path.abspath(file_path)).lower())
-        return stamp is not None and (stamp[0] != st.st_size or stamp[1] != st.st_mtime)
+        return stamp is not None and (stamp[0] != st.st_size or not _same_mtime(stamp[1], st.st_mtime))
 
 
     def get_burned_in_verdict(self, file_path: str) -> Optional[bool]:

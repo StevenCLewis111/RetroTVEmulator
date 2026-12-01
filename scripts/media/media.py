@@ -406,6 +406,10 @@ def iter_files_resolving_shortcuts(root, ignored_dir_names=None, valid_exts=None
         tally[name] = tally.get(name, 0) + 1
 
     def _walk(dir_path):
+        if _on_server_share(dir_path):
+            # WARNING: owner 2026-11-30 ("audit anything still using the share"): a server's folders are never walked over the share; the server scans its own folders and sends the list.
+            _count("server share, not walked")
+            return
         if is_drive_responsive is not None and not is_drive_responsive(dir_path):
             _count("asleep")
             return
@@ -1158,6 +1162,19 @@ def _check_folder_paths(folder, paths, now_ms):
             if q not in asked and entry is not None and entry[0] == PATH_PRESENT and now_ms - entry[1] >= _PATH_FOUND_TTL_MS * _PATH_CHECK_SIBLING_DUE_FRACTION:
                 due.append(q)
     targets = list(paths) + due
+    if _on_server_share(folder) or any(_on_server_share(q) for q in paths):
+        # WARNING: owner 2026-11-30: "yes we are moving over to HTTP fully"; a server's files are checked with one ask to its HTTP file server, never over the share; when it does not answer nothing is known (unknown, never missing).
+        relay = _http_relay()
+        try:
+            answer = relay.http_exists(targets) if relay else None
+        except Exception as _swallowed_error:
+            _log_swallowed("_check_folder_paths: asking the server over HTTP", _swallowed_error)
+            answer = None
+        if answer is None:
+            if targets:
+                _share_root_gone(targets[0])
+            return {q: PATH_UNKNOWN for q in targets}
+        return {q: PATH_PRESENT if answer.get(q) else PATH_MISSING for q in targets}
     if len(targets) < _PATH_CHECK_LIST_MIN_PATHS or not folder:
         found = {q: PATH_PRESENT if os.path.exists(long_form(q)) else PATH_MISSING for q in paths}
     else:
@@ -1176,16 +1193,137 @@ def _check_folder_paths(folder, paths, now_ms):
     return found
 
 
+_share_relay_module = [None]
+
+
+def _http_relay():
+    """share_relay (imported on first use), which reads a server's files over its HTTP file server; None when it did not import."""
+    if _share_relay_module[0] is None:
+        try:
+            import share_relay as _relay_module
+            _share_relay_module[0] = _relay_module
+        except Exception as _import_error:
+            _log_swallowed("_http_relay: importing share_relay", _import_error)
+            _share_relay_module[0] = False
+    return _share_relay_module[0] or None
+
+
+def _on_server_share(path):
+    """True for a path on a server's share (two backslashes, not a \\\\?\\ form): owner 2026-11-30, "yes we are moving over to HTTP fully", so such a path is never opened, listed or looked at over the share."""
+    text = str(path or "")
+    return text.startswith("\\\\") and not text.startswith("\\\\?\\") and not text.startswith("\\\\.\\")
+
+
+def _server_answers(path):
+    """True when the server of a share path answers over HTTP."""
+    relay = _http_relay()
+    try:
+        return bool(relay and relay.server_answers(path))
+    except Exception as _swallowed_error:
+        _log_swallowed("_server_answers: asking the server over HTTP", _swallowed_error)
+        return False
+
+
+def probe_target(path):
+    """What ffmpeg and the duration probe open for a file: a server's file at its HTTP address, a file of this PC in the form Windows opens past 260 characters."""
+    if _on_server_share(path):
+        relay = _http_relay()
+        url = relay.http_url(path) if relay else None
+        if url:
+            return url
+    return long_form(path)
+
+
+def file_size(path):
+    """The size in bytes of a file: a server's file asked over HTTP, a file of this PC read from its drive; raises OSError when it cannot be had."""
+    if _on_server_share(path):
+        relay = _http_relay()
+        if relay is None:
+            raise OSError("the relay did not import, so %s cannot be asked over HTTP" % path)
+        return relay.http_stat(path)[0]
+    return os.path.getsize(long_form(path))
+
+
+def file_exists(path):
+    """True when the file is there: a server's file asked over its HTTP file server (False when the server does not answer, with a line saying so), a file of this PC looked up on its drive. Background threads only."""
+    if not path:
+        return False
+    if _on_server_share(path):
+        relay = _http_relay()
+        try:
+            answer = relay.http_exists([path]) if relay else None
+        except Exception as _exists_err:
+            log.warning("[SERVER HTTP] could not ask the server whether %s is there: %s", os.path.basename(str(path)), _exists_err)
+            return False
+        if answer is None:
+            log.info("[SERVER HTTP] the server did not answer whether %s is there; it is taken as not there for now", os.path.basename(str(path)))
+            return False
+        return bool(answer.get(path))
+    return os.path.exists(long_form(path))
+
+
+def open_for_read(path):
+    """A file opened to read bytes (seek and read): a server's file over its HTTP file server, a file of this PC from its drive; raises OSError. The caller closes it."""
+    if _on_server_share(path):
+        relay = _http_relay()
+        if relay is None:
+            raise OSError("the relay did not import, so %s cannot be read over HTTP" % path)
+        return relay._open_http(path)
+    return open(long_form(path), "rb")
+
+
+class _StatView:
+    """The two fields of an os.stat result the caption steps read, made from file_stat_key."""
+
+    def __init__(self, mtime, size):
+        self.st_mtime, self.st_size = mtime, size
+        self.st_mtime_ns = int(mtime * 1e9)
+
+
+def file_stat_key(path):
+    """(mtime, size) of a file, for telling whether it changed: over HTTP for a server's file, from the drive otherwise; raises OSError."""
+    if _on_server_share(path):
+        relay = _http_relay()
+        if relay is None:
+            raise OSError("the relay did not import, so %s cannot be asked over HTTP" % path)
+        size, mtime_ns = relay.http_stat(path)
+        return mtime_ns / 1e9, size
+    st = os.stat(long_form(path))
+    return st.st_mtime, st.st_size
+
+
+def read_text_file(path, max_bytes=None):
+    """The text of a small file (a caption file): a server's file read over its HTTP file server, a file of this PC from its drive; raises OSError (and ValueError when it is over max_bytes)."""
+    if _on_server_share(path):
+        relay = _http_relay()
+        if relay is None:
+            raise OSError("the relay did not import, so %s cannot be read over HTTP" % path)
+        handle = relay._open_http(path)
+        try:
+            if max_bytes is not None and handle.size > max_bytes:
+                raise ValueError("%s is over %d bytes" % (path, max_bytes))
+            parts = []
+            while True:
+                chunk = handle.read(1048576)
+                if not chunk:
+                    break
+                parts.append(chunk)
+        finally:
+            handle.close()
+        return b"".join(parts).decode("utf-8-sig", errors="replace")
+    if max_bytes is not None and os.path.getsize(long_form(path)) > max_bytes:
+        raise ValueError("%s is over %d bytes" % (path, max_bytes))
+    with open(long_form(path), "r", encoding="utf-8-sig", errors="replace") as handle:
+        return handle.read()
+
+
 def _share_root_gone(path):
     """For a path on a server's share: True when the share's root folder does not answer at the address it is opened under now; the share is then marked unresponsive, so its health thread watches for it to come back. Checker threads only."""
     root = _drive_root_of(path)
     if not root or not str(root).startswith("\\\\"):
         return False
-    try:
-        answers = os.path.isdir(long_form(root))
-    except OSError:
-        answers = False
-    if answers:
+    # WARNING: owner 2026-11-30: "yes we are moving over to HTTP fully"; the server is asked over HTTP whether it is up, never its share.
+    if _server_answers(root):
         return False
     now_ms = _now_ms()
     with _drive_health_lock:
@@ -1202,6 +1340,14 @@ def share_unreachable(path):
     """True when the path is on a server's share that is not answering now (its drive health says so); memory only."""
     text = str(path or "")
     return text.startswith("\\\\") and not _is_drive_responsive(text)
+
+
+def local_drive_unreachable(path):
+    """The root of the drive of this PC (a hard drive or USB drive, not a server's share) the path is on when that drive is not answering now or is unplugged (its drive health says so), else ''; memory only."""
+    text = str(path or "")
+    if not text or text.startswith("\\\\") or _is_drive_responsive(text):
+        return ""
+    return _drive_root_of(text) or ""
 
 
 class _PathCheckers:
@@ -1292,7 +1438,18 @@ def _bounded_os_path_exists(p, timeout_ms=_PATH_EXISTS_PROBE_TIMEOUT_MS):
 def _slow_path_check(p, timeout_ms):
     """A check of p did not come back within timeout_ms: the second slow check on its drive within DRIVE_SLOW_STRIKE_WINDOW_SECONDS marks the drive unresponsive; the answer is PATH_UNKNOWN."""
     root = _drive_root_of(p)
-    if root is not None and not _drive_slow_probe_is_second_strike(root):
+    if root is not None and _on_server_share(root):
+        # WARNING: owner 2026-11-30 (send_logs111: one HTTP existence ask that took over 2.5 s marked the music share unresponsive, and the Visualizer stopped a song that was streaming fine): a server's share is marked unresponsive only when its HTTP file server has stopped answering (the relay's own count of failed asks), never for one slow ask.
+        relay = _http_relay()
+        try:
+            _down = bool(relay and relay.http_down(p))
+        except Exception as _down_err:
+            log.warning("[DRIVE HEALTH] could not ask the relay whether %s answers over HTTP: %s", root, _down_err)
+            _down = False
+        if not _down:
+            _warn_once_per_while("[DRIVE HEALTH] %s: an existence check over HTTP took over %dms; the server still answers over HTTP, so it is not marked unresponsive", root, timeout_ms)
+            return PATH_UNKNOWN
+    elif root is not None and not _drive_slow_probe_is_second_strike(root):
         return PATH_UNKNOWN
     if root is not None:
         with _drive_health_lock:
@@ -1556,7 +1713,7 @@ def _purge_stale_negative_cache_for_root(root):
 def _drive_probe_worker(root):
     try:
         # WARNING: owner 2026-11-28 (plan step B4): a share is probed at the address it is opened under now, so a name that stopped resolving does not keep it marked dead after the switch to the address.
-        ok = os.path.exists(long_form(root))
+        ok = _server_answers(root) if _on_server_share(root) else os.path.exists(long_form(root))
     except Exception as _swallowed_error:
         _log_swallowed("_drive_probe_worker: ok = os.path.exists(root)", _swallowed_error)
         ok = False
@@ -1602,6 +1759,24 @@ def _drive_prober_loop(root, wake):
         _drive_probe_worker(root)
 
 
+# ============================================================================
+# SECTION: Windows-only: the drive letters Windows lists
+# ============================================================================
+# WARNING: owner 2026-11-21 (R28): Windows-only code. The Linux version asks whether the drive's mount point is mounted.
+
+
+def _drive_letter_listed(root):
+    """False only for a drive letter of this PC that Windows no longer lists (the drive was unplugged); True for a share, a letter Windows lists, and off Windows. It reads Windows' own list and never touches the drive."""
+    text = str(root or "")
+    if sys.platform != "win32" or text.startswith("\\\\") or len(text) < 2 or text[1] != ":":
+        return True
+    try:
+        return bool(ctypes.windll.kernel32.GetLogicalDrives() & (1 << (ord(text[0].upper()) - ord("A"))))
+    except Exception as _swallowed_error:
+        _log_swallowed("_drive_letter_listed: GetLogicalDrives", _swallowed_error)
+        return True
+
+
 def drive_checks_in_flight():
     """How many drives have a health check that has not come back yet."""
     with _drive_health_lock:
@@ -1637,6 +1812,9 @@ def _drive_health_monitor_loop():
                                     "file is still caught when it fails to play.",
                                     root, _DRIVE_CHECK_TIMEOUT_MS,
                                 )
+                    continue
+                # WARNING: owner 2026-11-29: "when it becomes active again or plugged back in it will tell the computer its there. it dont need to check constantly for a missing drive"; an unplugged drive is not touched until Windows lists its letter again, then it is checked at once.
+                if not entry.get("responsive", True) and not _drive_letter_listed(root):
                     continue
                 interval = _DRIVE_UNRESPONSIVE_RECHECK_MS if not entry.get("responsive", True) else _DRIVE_RECHECK_INTERVAL_MS
                 if now_ms - entry.get("checked_at", 0) >= interval:
@@ -1782,7 +1960,7 @@ def _is_optical_drive_path(path):
     if sys.platform != "win32":
         return False
     root = _drive_root_of(path)
-    if not root:
+    if not root or _on_server_share(root):
         return False
     try:
         return ctypes.windll.kernel32.GetDriveTypeW(root) == 5
@@ -1882,6 +2060,9 @@ def _listing_drive_retest_loop():
                     return
             for root in roots:
                 ok = False
+                if not _drive_letter_listed(root):
+                    # WARNING: owner 2026-11-29: an unplugged drive is not touched until Windows lists its letter again.
+                    continue
                 try:
                     # WARNING: owner 2026-11-28 (plan step B4): the drive is tested through its checker thread with the probe's time limit, never by a direct look that can hang on a share that stopped answering.
                     ok = _bounded_os_path_exists(root) == PATH_PRESENT
@@ -1997,12 +2178,26 @@ FILE_PROBE_GONE = "file_gone"
 def _file_probe_worker(root, path):
     ok = False
     try:
-        with open(path, "rb") as f:
-            f.read(_FILE_PROBE_READ_BYTES)
+        if _on_server_share(path):
+            # WARNING: owner 2026-11-30 (send_logs108, "Invalid argument" on the dead share path): a server's file is read over HTTP; a file the server answers it does not have is gone, not a dead server.
+            relay = _http_relay()
+            try:
+                handle = relay._open_http(path)
+            except OSError as _http_error:
+                if relay is not None and not relay.http_down(path):
+                    raise FileNotFoundError(str(_http_error))
+                raise
+            try:
+                handle.read(_FILE_PROBE_READ_BYTES)
+            finally:
+                handle.close()
+        else:
+            with open(path, "rb") as f:
+                f.read(_FILE_PROBE_READ_BYTES)
         ok = True
     except FileNotFoundError as _gone_error:
         # WARNING: owner 2026-11-15: a file that is gone from a folder that still answers is a missing file, not a dead drive; it is reported as FILE_PROBE_GONE so the drive is not held waiting for a file that will never come back (one missing show re-read every few seconds wrote 3,700 warnings).
-        ok = FILE_PROBE_GONE if os.path.isdir(os.path.dirname(path)) else False
+        ok = FILE_PROBE_GONE if (_server_answers(path) if _on_server_share(path) else os.path.isdir(os.path.dirname(path))) else False
         if ok is False:
             _log_swallowed("_file_probe_worker: with open(path, 'rb') as f:", _gone_error)
     except Exception as _swallowed_error:
@@ -2078,9 +2273,15 @@ _disc_info_lock  = threading.Lock()
 _DISC_INFO_RECHECK_MS = _perf_governor.DISC_INFO_RECHECK_MS if _perf_governor is not None else 4000
 
 
+DRIVE_REMOTE = 4
+
+
 def _win_drive_type_raw(drive_root):
     if sys.platform != "win32":
         return None
+    # WARNING: owner 2026-11-30 (send_logs111: the screen thread waited 15.2 s inside GetDriveTypeW on a server's share with no sign-in): a server's share is a network drive, said without asking Windows about it.
+    if _on_server_share(drive_root):
+        return DRIVE_REMOTE
     try:
         return ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(drive_root))
     except Exception as _swallowed_error:
@@ -2098,7 +2299,7 @@ def is_optical_drive_root(path):
 
 
 def _get_volume_label_raw(drive_root):
-    if sys.platform != "win32":
+    if sys.platform != "win32" or _on_server_share(drive_root):
         return None
     try:
         vol_buf = ctypes.create_unicode_buffer(261)
@@ -2116,6 +2317,8 @@ def _get_volume_label_raw(drive_root):
 
 
 def _has_video_ts_raw(drive_root):
+    if _on_server_share(drive_root):
+        return False
     try:
         return os.path.isdir(os.path.join(drive_root, "VIDEO_TS"))
     except Exception as _swallowed_error:
@@ -6435,7 +6638,8 @@ def build_scheduled_block_content(folder_items, block_name, ch_info,
 def bumper_tracks_for_channel(ch_info):
     """Returns the saved Fade-in and Fade-out schedule media as timeline-ready tracks."""
     schedules = (ch_info or {}).get("schedules", {}) or {}
-    path_exists = lambda path: bool(path and os.path.isfile(path))
+    # WARNING: owner 2026-11-30 ("audit anything still using the share"): a server's bumper is looked up over its HTTP file server (the cached check), never the share.
+    path_exists = lambda path: bool(path and (_cached_path_exists(path) if _on_server_share(path) else os.path.isfile(path)))
     fade_in_entries = schedules.get("Fade-in")
     if fade_in_entries is None:
         fade_in_entries = schedules.get("Intros", [])
@@ -6591,7 +6795,7 @@ def _duration_looks_implausible(file_path, duration_sec):
     try:
         if not duration_sec or duration_sec <= 0:
             return False
-        size_bytes = os.path.getsize(long_form(file_path))
+        size_bytes = file_size(file_path)
         implied_mbps = (size_bytes * 8 / 1_000_000) / duration_sec
         return implied_mbps > _DURATION_SANITY_MAX_PLAUSIBLE_MBPS
     except Exception as _swallowed_error:
@@ -6613,8 +6817,13 @@ def get_media_duration(file_path):
         instance, _slot_lock = _slot[0], _slot[1]
         _yield_to_live_playback(f"media_duration_probe({os.path.basename(file_path)})")
         with _slot_lock:
-            media = instance.media_new(file_path)
-            media.parse_with_options(vlc.MediaParseFlag.local, 5000)
+            # WARNING: owner 2026-11-30: a server's file is probed at its HTTP address, never over the share.
+            if _on_server_share(file_path):
+                media = instance.media_new(probe_target(file_path))
+                media.parse_with_options(vlc.MediaParseFlag.network, 5000)
+            else:
+                media = instance.media_new(file_path)
+                media.parse_with_options(vlc.MediaParseFlag.local, 5000)
             
             import time
             start_time = time.time()
@@ -6725,7 +6934,7 @@ def get_media_video_dimensions(file_path):
 
         with _fast_disk_io_slot(f"ffprobe_duration({os.path.basename(file_path)})"):
             result = _heavy_run(
-                [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", long_form(file_path)],
+                [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", probe_target(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=15, stdin=subprocess.DEVNULL
             )
@@ -7244,8 +7453,8 @@ def _shared_header_probe(file_path, timeout):
     """combined_header_probe(), reusing a successful result for the same unchanged file for a short time."""
     import media_library as _ml
     try:
-        st = os.stat(long_form(file_path))
-        key = (os.path.normpath(file_path).lower(), st.st_mtime, st.st_size)
+        _mtime, _size = file_stat_key(file_path)
+        key = (os.path.normpath(file_path).lower(), _mtime, _size)
     except OSError as _swallowed_error:
         _log_swallowed("_shared_header_probe: st = os.stat(file_path)", _swallowed_error)
         return _ml.combined_header_probe(file_path, timeout=timeout)
@@ -7316,6 +7525,15 @@ def _find_sidecar_caption_file(file_path):
     """Look next to `file_path` for its caption file: same name plus .srt/.vtt/etc., or with a language label (movie.en.srt)."""
     if not file_path:
         return None
+    # WARNING: owner 2026-11-29 (S321): for a server's file the server says which caption file sits beside it, so this PC never lists the server's folder over the share.
+    try:
+        import server_remote_files as _srf
+        _told = _srf.server_caption_file(file_path)
+    except Exception as _swallowed_error:
+        _log_swallowed("_find_sidecar_caption_file: the server's caption file note", _swallowed_error)
+        _told = None
+    if _told is not None:
+        return _told or None
     folder, name = os.path.split(file_path)
     stem_lower = os.path.splitext(name)[0].lower()
     base, _ = os.path.splitext(file_path)
@@ -7323,6 +7541,9 @@ def _find_sidecar_caption_file(file_path):
         candidate = base + ext
         if _cached_path_exists(candidate):
             return candidate
+    if _on_server_share(file_path):
+        # WARNING: owner 2026-11-30: "yes we are moving over to HTTP fully"; a server's folder is never listed over the share (the server names its caption file, above).
+        return None
     try:
         names = os.listdir(folder or ".")
     except OSError as _swallowed_error:
@@ -7350,7 +7571,16 @@ def filename_says_captions_baked_in(file_path):
 
 def _caption_file_is_usable(path):
     """True when a caption file exists, is not empty and holds at least one readable cue."""
-    return bool(path) and os.path.isfile(path) and os.path.getsize(path) > 0 and bool(parse_caption_cues(path))
+    if not path:
+        return False
+    if _on_server_share(path):
+        # WARNING: owner 2026-11-30 ("audit anything still using the share"): a server's caption file is sized over HTTP and read over HTTP (parse_caption_cues reads through read_text_file).
+        try:
+            return file_size(path) > 0 and bool(parse_caption_cues(path))
+        except OSError as _size_err:
+            log.warning("[CAPTIONS] the server's caption file %s could not be sized over HTTP: %s", os.path.basename(str(path)), _size_err)
+            return False
+    return os.path.isfile(path) and os.path.getsize(path) > 0 and bool(parse_caption_cues(path))
 
 
 def _build_caption_srt(command_before_output, out_path, timeout, label, use_io_slot):
@@ -7411,7 +7641,7 @@ def _extract_embedded_subtitle_to_file(file_path, stream_index, out_path, timeou
     ok = False
     try:
         ok = _build_caption_srt(
-            [_resolve_ffmpeg_path(), "-nostdin", "-y", "-i", long_form(file_path), "-map", f"0:{stream_index}", "-c:s", "srt"],
+            [_resolve_ffmpeg_path(), "-nostdin", "-y", "-i", probe_target(file_path), "-map", f"0:{stream_index}", "-c:s", "srt"],
             out_path, timeout, f"extract_subs({os.path.basename(file_path)})", True)
     except Exception as e:
         _log_embedded_subtitle_failure(file_path, e)
@@ -7503,45 +7733,62 @@ def note_caption_source(file_path, kind, srt_path):
 def resolve_caption_source(file_path):
     """Looks up the caption source of a file ahead of ASR and returns a dict whose "kind" says where the captions come from, or None when live transcription may take over."""
     result = {"kind": None, "srt_path": None, "stream_index": None,
-              "mtime": None, "size": None}
+              "mtime": None, "size": None, "step_ms": {}}
+    # WARNING: send_logs92 01:43:41: Darkwing Duck's caption file was found 11.6 s after its picture started and the log could not say which step took the time; step_ms holds each step's milliseconds for the [CAPTION SOURCE SLOW] line.
+    _steps = result["step_ms"]
+    _t = [time.monotonic()]
+
+    def _step(name):
+        _now = time.monotonic()
+        _steps[name] = int((_now - _t[0]) * 1000)
+        _t[0] = _now
+
     if not file_path or not _cached_path_exists(file_path):
         return result
     try:
-        st = os.stat(long_form(file_path))
-        result["mtime"], result["size"] = st.st_mtime, st.st_size
+        result["mtime"], result["size"] = file_stat_key(file_path)
     except OSError as _swallowed_error:
         _log_swallowed("resolve_caption_source: st = os.stat(file_path)", _swallowed_error)
         return result
+    _step("file check")
 
     if filename_says_captions_baked_in(file_path):
         result["kind"] = "baked"
         return result
 
     facts = file_facts(file_path)
+    _step("file facts")
     saved_srt = facts["caption_srt_path"]
     if facts["caption_kind"] == "embedded" and saved_srt and _cached_path_exists(saved_srt) and not _caption_file_is_usable(saved_srt):
         log.warning("[CAPTION FILE] the saved captions %s are empty or unreadable, so they are made again", os.path.basename(saved_srt))
     elif facts["caption_kind"] in ("embedded", "sidecar") and saved_srt and _cached_path_exists(saved_srt):
         newer_sidecar = None if facts["caption_kind"] == "sidecar" else _find_sidecar_caption_file(file_path)
+        _step("caption file look")
         if not newer_sidecar:
             result["kind"] = "cache"
             result["srt_path"] = saved_srt
             return result
 
     sidecar = _find_sidecar_caption_file(file_path)
+    _step("caption file look")
     if sidecar:
         result["kind"] = "sidecar"
         result["srt_path"] = sidecar
         note_caption_source(file_path, "sidecar", sidecar)
         return result
 
-    for stream in _probe_embedded_subtitle_streams(file_path):
+    _streams = _probe_embedded_subtitle_streams(file_path)
+    _step("caption track look")
+    for stream in _streams:
         if stream["is_text"]:
             result["kind"] = "embedded"
             result["stream_index"] = stream["index"]
             return result
 
-    if _burned_in_verdict(file_path):
+    # WARNING: owner 2026-11-29 (send_logs91: the burned-in check ran on Flubber, Daddy Day Care and Galaxy Quest with Live Captions and Server Captions off); the caption source only scans for burned-in captions while the check may run, else it uses a verdict already stored.
+    _baked = _burned_in_verdict(file_path, allow_scan=burned_in_check_allowed())
+    _step("burned-in check")
+    if _baked:
         result["kind"] = "baked"
         return result
 
@@ -7579,13 +7826,13 @@ def remove_unused_caption_files(in_use):
 def _convert_sidecar_to_srt(sidecar_path, timeout=30):
     """Convert an .ass/.ssa/.smi/.sub text sidecar to a cached .srt with ffmpeg, checked before it is used; None when it cannot be converted (for example a bitmap VobSub .sub)."""
     try:
-        st = os.stat(long_form(sidecar_path))
-        digest = hashlib.sha1(f"{os.path.normpath(sidecar_path).lower()}|{st.st_size}|{st.st_mtime}".encode("utf-8", "replace")).hexdigest()[:16]
+        _mtime, _size = file_stat_key(sidecar_path)
+        digest = hashlib.sha1(f"{os.path.normpath(sidecar_path).lower()}|{_size}|{_mtime}".encode("utf-8", "replace")).hexdigest()[:16]
         out_path = os.path.join(resolve_captions_dir(), f"sidecar_{digest}.srt")
         if _caption_file_is_usable(out_path):
             return out_path
         if _build_caption_srt(
-                [_resolve_ffmpeg_path(), "-nostdin", "-y", "-i", long_form(sidecar_path), "-c:s", "srt"],
+                [_resolve_ffmpeg_path(), "-nostdin", "-y", "-i", probe_target(sidecar_path), "-c:s", "srt"],
                 out_path, timeout, f"convert_subs({os.path.basename(sidecar_path)})", False):
             return out_path
     except Exception as e:
@@ -7610,8 +7857,7 @@ def parse_caption_cues(srt_or_vtt_path):
         if not srt_or_vtt_path:
             return []
     try:
-        with open(long_form(srt_or_vtt_path), "r", encoding="utf-8-sig", errors="replace") as f:
-            raw = f.read()
+        raw = read_text_file(srt_or_vtt_path)
     except OSError as e:
         log.warning("parse_caption_cues: could not read %s: %s", srt_or_vtt_path, e)
         return []
@@ -7926,7 +8172,9 @@ class _RemoteWhisperModel:
 
     def _ask(self, request):
         """Sends one request to the other process and returns its answer; raises RuntimeError when that process failed or died."""
-        with self._call_lock:
+        # WARNING: send_logs92 03:48:51: a loudness scan asking the voice detector waits here while live captions decode a chunk in the same process; the wait is written as acquire() so the health monitor reads it as a wait for its turn, not a stuck thread.
+        self._call_lock.acquire()
+        try:
             if self.dead:
                 raise RuntimeError("the caption model process is not running")
             try:
@@ -7944,6 +8192,8 @@ class _RemoteWhisperModel:
                 log.warning("[ASR WORKER] the caption model process died with exit code %s (a crash inside the model library); the program keeps running and Live Captions are switched off. Its own crash report:\n%s", hex(code & 0xFFFFFFFF), _caption_worker_crash_tail())
                 _caption_model_process_died()
                 raise RuntimeError("the caption model process died")
+        finally:
+            self._call_lock.release()
         if reply[0] != "ok":
             raise RuntimeError(reply[1])
         return reply
@@ -8299,7 +8549,7 @@ def _whisper_idle_watch_start():
 # ============================================================================
 # SECTION: The language model (tiny), helping the caption model by mode
 # ============================================================================
-# WARNING: owner 2026-11-24: "lite only gets small, standard gets help from tiny, and performance runs tiny straight up"; small.en always writes the words, tiny (a model that knows many languages) only says which language a stretch of speech is in, so speech that is not English shows as [speaking Spanish] or [speaking foreign language] instead of made-up English words.
+# WARNING: owner 2026-11-24: "lite only gets small, standard gets help from tiny, and performance runs tiny straight up"; the word model of each mode is CAPTION_WORD_MODEL (owner 2026-11-29: Lite base.en, Standard and Performance small.en), tiny (a model that knows many languages) only says which language a stretch of speech is in, so speech that is not English shows as [speaking Spanish] or [speaking foreign language] instead of made-up English words.
 # WARNING: the fallback values below must match CAPTION_LANGUAGE_MODEL, CAPTION_LANGUAGE_CHECK, CAPTION_LANGUAGE_MODEL_THREADS, CAPTION_LANGUAGE_NAMED_MIN_PROB and CAPTION_LANGUAGE_FOREIGN_MIN_PROB in performance_governor.py; they are used only when that module fails to import.
 _CAPTION_LANGUAGE_MODEL = _perf_governor.CAPTION_LANGUAGE_MODEL if _perf_governor is not None else "tiny"
 _CAPTION_LANGUAGE_CHECK = _perf_governor.CAPTION_LANGUAGE_CHECK if _perf_governor is not None else {"lite": "off", "standard": "unsure", "performance": "every"}
@@ -8323,12 +8573,12 @@ CAPTION_INAUDIBLE_TEXT = "[inaudible]"
 
 
 # WARNING: the fallback values below must match CAPTION_WORD_MODEL in performance_governor.py; they are used only when that module fails to import.
-_CAPTION_WORD_MODEL = _perf_governor.CAPTION_WORD_MODEL if _perf_governor is not None else {"lite": "small.en", "standard": "small.en", "performance": "tiny"}
+_CAPTION_WORD_MODEL = _perf_governor.CAPTION_WORD_MODEL if _perf_governor is not None else {"lite": "base.en", "standard": "small.en", "performance": "small.en"}
 _whisper_model_size = [None]
 
 
 def caption_word_model(mode=None):
-    """The model that writes the caption words on this PC (CAPTION_WORD_MODEL by performance mode: Lite and Standard small.en, Performance tiny); mode picks a row by name instead of the PC's own mode."""
+    """The model that writes the caption words on this PC (CAPTION_WORD_MODEL by performance mode: Lite base.en, Standard and Performance small.en); mode picks a row by name instead of the PC's own mode."""
     if mode is None:
         try:
             mode = _perf_governor.get_mode() if _perf_governor is not None else "lite"
@@ -8564,11 +8814,10 @@ _ASR_RECOVER_MIN_AVG_LOGPROB = _perf_governor.ASR_RECOVER_MIN_AVG_LOGPROB if _pe
 _ASR_RECOVER_MAX_NO_SPEECH = _perf_governor.ASR_RECOVER_MAX_NO_SPEECH if _perf_governor is not None else 0.5
 _ASR_RECOVER_MAX_WORDS_PER_SEC = _perf_governor.ASR_RECOVER_MAX_WORDS_PER_SEC if _perf_governor is not None else 5.0
 _ASR_RECOVER_MAX_OVERLAP_FRAC = _perf_governor.ASR_RECOVER_MAX_OVERLAP_FRAC if _perf_governor is not None else 0.3
-# WARNING: the fallback numbers below must match ASR_THIN_MIN_SEC, ASR_THIN_WORDS_PER_SEC, CAPTION_THIN_RECHECK and ASR_THIN_AGREE_FRAC in performance_governor.py; they are used only when that module fails to import.
+# WARNING: the fallback numbers below must match ASR_THIN_MIN_SEC, ASR_THIN_WORDS_PER_SEC and CAPTION_THIN_RECHECK in performance_governor.py; they are used only when that module fails to import.
 _ASR_THIN_MIN_SEC = _perf_governor.ASR_THIN_MIN_SEC if _perf_governor is not None else 3.0
 _ASR_THIN_WORDS_PER_SEC = _perf_governor.ASR_THIN_WORDS_PER_SEC if _perf_governor is not None else 0.8
 _CAPTION_THIN_RECHECK = _perf_governor.CAPTION_THIN_RECHECK if _perf_governor is not None else {"lite": False, "standard": True, "performance": True}
-_ASR_THIN_AGREE_FRAC = _perf_governor.ASR_THIN_AGREE_FRAC if _perf_governor is not None else 0.6
 _ASR_RUNAWAY_CHAR_RUN = _perf_governor.ASR_RUNAWAY_CHAR_RUN if _perf_governor is not None else 12
 _ASR_RUNAWAY_WORD_RUN = _perf_governor.ASR_RUNAWAY_WORD_RUN if _perf_governor is not None else 6
 
@@ -8983,13 +9232,10 @@ def _asr_is_thin(clip_sec, n_words):
     return clip_sec >= _ASR_THIN_MIN_SEC and n_words < _ASR_THIN_WORDS_PER_SEC * clip_sec
 
 
-def _asr_thin_second_read(model, clip, offset_sec, language, clip_cues):
-    """(kept, words heard the second time): reads a thin clip again with the gap recovery's beam and keeps only what passes its strict gate (_asr_recovery_reject_reason); the first read's words are kept when at least ASR_THIN_AGREE_FRAC of them are heard again."""
-    first = set(_asr_words(" ".join((getattr(c, "text", "") or "") for c in clip_cues)))
-    if not first:
-        return True, ""
+def _asr_thin_second_read(model, clip, offset_sec, language):
+    """(the second read's cues, their text): reads a thin clip again with the gap recovery's beam and keeps only the cues that pass its strict confidence gate (_asr_recovery_reject_reason); no cues when the second read is sure of nothing."""
     clip_sec = clip.size / 16000.0
-    heard, texts = set(), []
+    kept = []
     segs, _info = model.transcribe(
         clip, language=language, beam_size=_ASR_RECOVER_BEAM, vad_filter=False,
         condition_on_previous_text=False, initial_prompt=None, word_timestamps=True,
@@ -9000,9 +9246,8 @@ def _asr_thin_second_read(model, clip, offset_sec, language, clip_cues):
             text = (c.text or "").strip()
             if getattr(c, "runaway", None) or _asr_recovery_reject_reason(text, c.word_prob, c.avg_logprob, c.no_speech_prob, clip_sec, frozenset()):
                 continue
-            heard.update(_asr_words(text))
-            texts.append(text)
-    return len(first & heard) / float(len(first)) >= _ASR_THIN_AGREE_FRAC, " ".join(texts)
+            kept.append(c)
+    return kept, " ".join((c.text or "").strip() for c in kept)
 
 
 def _asked_to_stop(should_stop):
@@ -9231,18 +9476,19 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
                          _clip_end_sec - span_start_sec, span_start_sec, _foreign, len(_clip_cues))
                 _clip_cues = [_foreign_clip_cue(span_start_sec, _clip_end_sec, _foreign)]
             elif recheck and _n_raw and _clip_cues and _asr_is_thin(clip.size / float(sampling_rate), _n_words):
-                # WARNING: owner 2026-11-24 (option A): a stretch of detected speech that came back as only a word or two is most often noise or music the model put words to ('Oh, fuck.' over a commercial's sound); its words are kept only when a stricter second read hears them too.
+                # WARNING: owner 2026-11-24 (option A): a stretch of detected speech that came back as only a word or two is most often noise or music the model put words to ('Oh, fuck.' over a commercial's sound).
+                # WARNING: owner 2026-11-29: "since the rescan is a better model ... we use the better models text. only hide it if the second model is not confident enough"; the second read's confident words replace the first read's, and the stretch is left out only when the second read is sure of none.
                 try:
-                    _agree, _second = _asr_thin_second_read(model, clip, span_start_sec, language, _clip_cues)
+                    _second_cues, _second = _asr_thin_second_read(model, clip, span_start_sec, language)
                 except Exception as _thin_error:
                     log.warning("[ASR THIN] the second read of %.1fs of speech starting %.1fs into the chunk failed, its words are left out: %s",
                                 clip.size / float(sampling_rate), span_start_sec, _thin_error)
-                    _agree, _second = False, ""
-                log.info("[ASR THIN] %.1fs of speech starting %.1fs into the chunk: first read %r, second read %r -> %s",
-                         clip.size / float(sampling_rate), span_start_sec, _thin_text[:120], _second[:120],
-                         "kept, both reads agree" if _agree else "left out, the reads do not agree")
-                if not _agree:
-                    _clip_cues = []
+                    _second_cues, _second = [], ""
+                else:
+                    log.info("[ASR THIN] %.1fs of speech starting %.1fs into the chunk: first read %r, second read %r -> %s",
+                             clip.size / float(sampling_rate), span_start_sec, _thin_text[:120], _second[:120],
+                             "the second read's words are used" if _second_cues else "left out, the second read is not sure of any words")
+                _clip_cues = _second_cues
             if _clip_cues and any(_asr_cue_is_inaudible(getattr(c, "word_list", None)) for c in _clip_cues) and not _asked_to_stop(should_stop):
                 try:
                     _clip_cues, _tried, _fixed = _asr_inaudible_second_read(model, clip, span_start_sec, language, _clip_cues, initial_prompt)
@@ -9551,6 +9797,26 @@ def _asr_filter_cues(cues, chunk_start, chunk_end, at_file_end, prompt=None, mus
 _live_captions_gate = [None]
 
 
+_burned_in_check_gate = [None]
+
+
+def set_burned_in_check_gate(fn):
+    """Takes the app's check for the burned-in caption check: fn() is True while it may run (Live Captions or Server Captions runs, owner 2026-11-29)."""
+    _burned_in_check_gate[0] = fn
+
+
+def burned_in_check_allowed():
+    """True while the burned-in caption check may decode a file's picture (the app's gate); True when no gate was given."""
+    _gate = _burned_in_check_gate[0]
+    if _gate is None:
+        return True
+    try:
+        return bool(_gate())
+    except Exception as _swallowed_error:
+        _log_swallowed("burned_in_check_allowed: asking the app", _swallowed_error)
+        return True
+
+
 def set_live_captions_gate(fn):
     """Takes the app's check for the Live Captions background scan: fn() is True while its switch is off or this PC cannot run it."""
     _live_captions_gate[0] = fn
@@ -9594,7 +9860,7 @@ def caption_speed_test(should_stop=None):
     os.close(fd)
     try:
         made = _heavy_run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-stream_loop", str(max(0, int(_CAPTION_SPEED_TEST_REPEATS) - 1)),
-                               "-i", long_form(sample), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
+                               "-i", probe_target(sample), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         if made.returncode != 0:
             log.warning("[CAPTION SPEED] ffmpeg could not prepare the speech clip (exit %s)", made.returncode)
@@ -9887,7 +10153,7 @@ def _asr_extract_chunk(file_path, start_sec, length_sec, out_wav_path, timeout=1
         with (contextlib.nullcontext() if live else _fast_disk_io_slot(f"asr_extract({os.path.basename(file_path)})")):
             result = _heavy_run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                 "-ss", f"{coarse_sec:.3f}", "-i", long_form(file_path),
+                 "-ss", f"{coarse_sec:.3f}", "-i", probe_target(file_path),
                  "-ss", f"{fine_sec:.3f}",
                  "-t", f"{max(0.1, length_sec):.3f}",
                  "-vn", "-ac", "1", "-ar", "16000",
@@ -9945,7 +10211,7 @@ class _LiveAudioStream:
         try:
             self._proc = _heavy_popen(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-loglevel", "error",
-                 "-ss", f"{coarse:.3f}", "-i", long_form(self.file_path), "-ss", f"{self.t0 - coarse:.3f}",
+                 "-ss", f"{coarse:.3f}", "-i", probe_target(self.file_path), "-ss", f"{self.t0 - coarse:.3f}",
                  "-vn", "-ac", "1", "-ar", str(self._RATE),
                  *(["-af", self._filter] if self._filter else []),
                  "-f", "s16le", "-"],
@@ -10086,7 +10352,7 @@ def generate_captions_via_asr_chunked(file_path, start_sec=0.0, language=None,
     if not file_path or not _cached_path_exists(file_path):
         return None, ASR_REASON_EXTRACT_FAILED
     try:
-        st = os.stat(long_form(file_path))
+        st = _StatView(*file_stat_key(file_path))
     except OSError as _swallowed_error:
         _log_swallowed("generate_captions_via_asr_chunked: st = os.stat(file_path)", _swallowed_error)
         return None, ASR_REASON_EXTRACT_FAILED
@@ -10300,6 +10566,26 @@ _ASR_LIVE_BEAM_SIZE = _perf_governor.ASR_LIVE_BEAM_SIZE if _perf_governor is not
 # WARNING: the fallback numbers below must match ASR_LIVE_BEAM_SIZE_BEHIND and LIVE_CAPTION_FAST_BEAM_BELOW_LEAD_SEC in performance_governor.py; they are used only when that module fails to import.
 _ASR_LIVE_BEAM_SIZE_BEHIND = _perf_governor.ASR_LIVE_BEAM_SIZE_BEHIND if _perf_governor is not None else 1
 _LIVE_CAPTION_FAST_BEAM_BELOW_LEAD_SEC = _perf_governor.LIVE_CAPTION_FAST_BEAM_BELOW_LEAD_SEC if _perf_governor is not None else 30.0
+# WARNING: the fallback values below must match CAPTION_LIVE_FULL_BEAM in performance_governor.py; they are used only when that module fails to import.
+_CAPTION_LIVE_FULL_BEAM = _perf_governor.CAPTION_LIVE_FULL_BEAM if _perf_governor is not None else {"lite": False, "standard": False, "performance": True}
+
+
+def _live_caption_full_beam(mode=None):
+    """True when this PC's mode (or the named one) reads every live chunk at the full beam (CAPTION_LIVE_FULL_BEAM: Performance)."""
+    if mode is None:
+        try:
+            mode = _perf_governor.get_mode() if _perf_governor is not None else "lite"
+        except Exception as _swallowed_error:
+            _log_swallowed("_live_caption_full_beam: get_mode", _swallowed_error)
+            mode = "lite"
+    return bool(_CAPTION_LIVE_FULL_BEAM.get(str(mode), False))
+
+
+def _live_chunk_beam(light, lead, mode=None):
+    """The beam for the next live chunk: the full beam in a full-beam mode (owner 2026-11-29: Performance's stricter read), else the quick one in the light way after a catch-up, else _live_caption_beam(lead)."""
+    if _live_caption_full_beam(mode):
+        return _ASR_BEAM_SIZE
+    return _ASR_LIVE_BEAM_SIZE_BEHIND if light else _live_caption_beam(lead)
 
 
 def _live_caption_beam(lead):
@@ -10856,7 +11142,7 @@ class LiveCaptionSession:
                             self._type_piece(_chunk_pos, _chunk_end, _early, done=False)
 
                         # WARNING: owner logs 2026-11-24: the chunk line printed the usual beam after a catch-up while the light one was used; both now use this one number.
-                        _chunk_beam = _ASR_LIVE_BEAM_SIZE_BEHIND if self._light else _live_caption_beam(_beam_lead)
+                        _chunk_beam = _live_chunk_beam(self._light, _beam_lead)
                         try:
                             segments = _asr_transcribe_chunk(
                                 model, wav_path, self.language, _chunk_beam,
@@ -11419,7 +11705,7 @@ def _probe_duration_seconds_fast(file_path):
         import subprocess, re
         with _fast_disk_io_slot(f"ffprobe_duration({os.path.basename(file_path)})"):
             result = _heavy_run(
-                [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", long_form(file_path)],
+                [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", probe_target(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=15, stdin=subprocess.DEVNULL
             )
@@ -11452,8 +11738,8 @@ def set_audio_track_resolver(fn):
 def _scan_header_text(file_path):
     """ffmpeg's stream listing for the file, cached by size and time; "" when it cannot be read."""
     try:
-        _st = os.stat(long_form(file_path))
-        key = (os.path.normpath(file_path), _st.st_size, _st.st_mtime_ns)
+        _mtime, _size = file_stat_key(file_path)
+        key = (os.path.normpath(file_path), _size, int(_mtime * 1e9))
     except OSError as e:
         _media_warning("loudness_header_stat", "[LOUDNESS PROBE] could not read %s to list its audio tracks: %s",
                        os.path.basename(str(file_path)), e)
@@ -11621,7 +11907,7 @@ def _lufs_window_ffmpeg_inner(file_path, target_lufs, start_sec=None, length_sec
         cmd += ["-ss", f"{max(0.0, start_sec):.2f}"]
     if length_sec is not None:
         cmd += ["-t", f"{length_sec:.2f}"]
-    cmd += ["-i", long_form(file_path)]
+    cmd += ["-i", probe_target(file_path)]
     branches = ["full"] + (["center"] if _want_center else []) + (["vad"] if _want_vad else [])
     source = f"[0:a:{_stream}]"
     graph = []
@@ -12009,11 +12295,21 @@ def _paired_subtitle_paths(file_path):
     """Subtitle files that sit next to the media file and carry its name (Show.srt, Show.en.srt), best first: not forced, exact name, English."""
     folder, name = os.path.split(file_path)
     stem = os.path.splitext(name)[0].lower()
-    try:
-        entries = os.listdir(folder or ".")
-    except OSError as _swallowed_error:
-        _log_swallowed("_paired_subtitle_paths: entries = os.listdir(folder or '.')", _swallowed_error)
-        return []
+    if _on_server_share(file_path):
+        # WARNING: owner 2026-11-30 ("audit anything still using the share"): a server's folder is never listed over the share; the caption file the server names beside the file is the one paired subtitle.
+        try:
+            import server_remote_files as _srf
+            _told = _srf.server_caption_file(file_path)
+        except Exception as _swallowed_error:
+            _log_swallowed("_paired_subtitle_paths: the server's caption file note", _swallowed_error)
+            _told = None
+        entries = [os.path.basename(_told)] if _told else []
+    else:
+        try:
+            entries = os.listdir(folder or ".")
+        except OSError as _swallowed_error:
+            _log_swallowed("_paired_subtitle_paths: entries = os.listdir(folder or '.')", _swallowed_error)
+            return []
     found = []
     for entry in entries:
         base, extension = os.path.splitext(entry)
@@ -12031,10 +12327,9 @@ def _paired_subtitle_paths(file_path):
 
 def _read_subtitle_text(path):
     try:
-        if os.path.getsize(path) > DIALOGUE_SUBTITLE_MAX_BYTES:
-            return ""
-        with open(long_form(path), "r", encoding="utf-8-sig", errors="replace") as handle:
-            return handle.read()
+        return read_text_file(path, DIALOGUE_SUBTITLE_MAX_BYTES)
+    except ValueError:
+        return ""
     except OSError as _swallowed_error:
         _log_swallowed("_read_subtitle_text: if os.path.getsize(path) > DIALOGUE_SUBTITLE_MAX_BYTES:", _swallowed_error)
         return ""
@@ -12070,7 +12365,7 @@ def _dialogue_header_text(file_path):
     try:
         with _fast_disk_io_slot(f"dialogue_probe({os.path.basename(file_path)})"):
             result = _heavy_run(
-                [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", long_form(file_path)],
+                [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", probe_target(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=DIALOGUE_HEADER_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired as _swallowed_error:
@@ -12089,7 +12384,7 @@ def _extract_embedded_subtitle_text(file_path, stream_index, semaphore=None, sem
         _yield_to_live_playback("subtitle read")
         try:
             result = _heavy_run(
-                [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-v", "error", "-i", long_form(file_path),
+                [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-v", "error", "-i", probe_target(file_path),
                  "-map", f"0:{int(stream_index)}", "-f", "srt", "-"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=DIALOGUE_EXTRACT_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
@@ -12128,8 +12423,8 @@ def _resolve_dialogue_basis(file_path, duration_sec=None, semaphore=None, semaph
             if duration_sec and _duration_looks_implausible(file_path, duration_sec):
                 duration_sec = None
         try:
-            _stat = os.stat(long_form(file_path))
-            _key = (os.path.normpath(os.path.abspath(file_path)), _stat.st_mtime_ns, _stat.st_size)
+            _mtime, _size = file_stat_key(file_path)
+            _key = (os.path.normpath(os.path.abspath(file_path)), int(_mtime * 1e9), _size)
         except OSError as _swallowed_error:
             _log_swallowed("_resolve_dialogue_basis: _stat = os.stat(file_path)", _swallowed_error)
             _key = None
@@ -12958,7 +13253,7 @@ def bake_compressor_pass(file_path, timeout=180, should_abort=None):
         with _gov_gate("loudness_and_bake", label=f"compressor_bake({os.path.basename(norm_p)})"), _LOUDNESS_PROBE_SEMAPHORE:
             result, aborted = _run_ffmpeg_interruptible(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-y",
-                 "-i", long_form(norm_p), "-vn", "-af", af, "-f", "wav", tmp_path],
+                 "-i", probe_target(norm_p), "-vn", "-af", af, "-f", "wav", tmp_path],
                 timeout, should_abort=should_abort,
             )
         if aborted:
@@ -13873,6 +14168,7 @@ class RetroDatabase:
             "show_controls_on_launch": True,
             "tv_guide_enabled": True,
             "start_on_boot": False,
+            "mouse_enabled": False,
             "kiosk_mode_enabled": False,
             "server_mode_enabled": False,
             "is_muted": False,

@@ -215,11 +215,30 @@ def learned_offset_applied(norm_path, hub=None):
 # ============================================================================
 
 
+_unlisted_server_folders = set()
+
+
 def gain_bundle_members(norm_path):
     """The video files in the same season folder as norm_path as normalised paths; empty when the file is not in a season folder or the drive is slow."""
     if get_show_smoothing_key(norm_path) is None:
         return []
     folder = os.path.dirname(norm_path)
+    if media._on_server_share(folder):
+        # WARNING: owner 2026-11-30 (send_logs111: "could not list the season folder ... The user name or password is incorrect"): a server's season folder is known from the file list the server sent, never by listing its share.
+        try:
+            import server_remote_files as _remote
+            listed = _remote.server_files_in(folder)
+        except Exception as e:
+            log.warning("[LOUDNESS CHECK] the server's file list could not be read for the season folder %s: %s", folder, e)
+            return []
+        if listed is None:
+            if folder not in _unlisted_server_folders:
+                if len(_unlisted_server_folders) > 512:
+                    _unlisted_server_folders.clear()
+                _unlisted_server_folders.add(folder)
+                log.info("[LOUDNESS CHECK] the season folder %s is on a server that sent no file list for it; its season is not compared", folder)
+            return []
+        return sorted(os.path.normpath(p) for p in listed if os.path.splitext(p)[1].lower() in media.VIDEO_DISPLAY_EXTS)
     if media._is_drive_degraded(folder):
         return []
     try:

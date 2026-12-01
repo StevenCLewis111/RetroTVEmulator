@@ -67,6 +67,17 @@ def planners_rows(rows):
     return newest_sets_only(own if own else rows)
 
 
+def with_row_on_air(hub, channel_key, now_epoch, rows):
+    """The rows to send with the row on air added when the program on this server marked it airing (it is no longer a planned row) and no planned row covers now; in start order."""
+    # WARNING: owner logs 2026-11-29 (send_logs101 and 103): the program on the server PC aired the profile, so World Beyond S01E08's row was marked airing; the rows sent after the profile was edited held only planned rows, which began at its end 9 minutes later, and the User showed Static over the show the server still aired.
+    if any(float(r["planned_start"]) <= now_epoch < float(r["planned_start"]) + float(r.get("used_length") or 0) for r in rows):
+        return rows
+    on_air = [r for r in hub.rows_between(channel_key, now_epoch, now_epoch + 0.001, now_epoch, full=True) if r.get("state") == "airing"]
+    if not on_air:
+        return rows
+    return sorted(rows + on_air[-1:], key=lambda r: (float(r["planned_start"]), str(r.get("slot_key", "")), int(r.get("position") or 0)))
+
+
 def why_not_planned(ch_info):
     """The reason plan_channel gave no plan for a channel, in words for the log."""
     if ch_info.get("is_visualizer", False):
@@ -178,6 +189,31 @@ def _held_rows_for_holes(hub, channel_key, written, now_epoch, until_epoch):
                          "continuation": bool(row.get("kind") != "commercial" and (entry.get("seek_offset", 0) or 0) > 0),
                          "guide_entry": entry})
     return held
+
+
+def first_show_path(channel_key, ch_info, config, now, path_exists, seed):
+    """The file of the first show (not a commercial) that is on air now or comes next on a channel if its start number were seed, worked out the same way plan_channel works a channel out; None when it cannot be worked out (a Marathon or Visualizer channel, or nothing to air)."""
+    import media
+    import schedule_planner
+    if ch_info.get("is_visualizer", False) or ch_info.get("scheduling_mode", "random_slots") == "marathon":
+        return None
+    snap = schedule_planner.snapshot(ch_info)
+    snap.setdefault("playback_log", {})
+    snap["playback_log"]["intro_seed"] = int(seed)
+    if not snap["playback_log"].get("sched_block_key"):
+        snap["playback_log"]["sched_block_key"] = _block_before(snap.get("block_mode", "full_day"), now) or ""
+    forced = media.holiday_forced_key_for_channel(config, channel_key)
+    projected = schedule_planner.project_station(channel_key, snap, now, path_exists, lambda offset: "%d:%d" % (int(seed), int(offset)),
+                                                 forced, 1, require_block_on_air=False)
+    if projected is None or not projected[0]:
+        return None
+    now_epoch = now.timestamp()
+    for _name, _key, abs_start, timeline, total in projected[0]:
+        start = schedule_planner.broadcast_epoch_of(abs_start)
+        for row in media.schedule_rows_from_timeline(timeline, start):
+            if row["kind"] == "episode" and row["planned_start"] + row["used_length"] > now_epoch:
+                return row["path"]
+    return None
 
 
 def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
@@ -418,7 +454,7 @@ class ProfilePlanner:
                 if not channel_is_active(ch_info):
                     continue
                 key = str(channel_key).zfill(2)
-                rows = planners_rows(hub.planned_rows_between(key, now - ROWS_BEHIND_S, now + 3600.0 * HOURS_AHEAD))
+                rows = with_row_on_air(hub, key, now, planners_rows(hub.planned_rows_between(key, now - ROWS_BEHIND_S, now + 3600.0 * HOURS_AHEAD)))
                 if rows:
                     out[key] = [[float(r["planned_start"]), float(r.get("used_length") or 0.0), r.get("kind", ""), str(r.get("slot_key", "")),
                                  int(r.get("position") or 0), r.get("guide_entry") or {"path": r.get("path", "")}] for r in rows]
@@ -440,4 +476,4 @@ class ProfilePlanner:
             self._wake.clear()
 
 
-__all__ = ["ProfilePlanner", "plan_channel", "plan_loop_channel", "channel_is_active", "why_not_planned", "HOURS_AHEAD"]
+__all__ = ["ProfilePlanner", "with_row_on_air", "plan_channel", "plan_loop_channel", "channel_is_active", "why_not_planned", "HOURS_AHEAD"]

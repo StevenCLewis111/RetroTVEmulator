@@ -417,6 +417,10 @@ CONSOLE_BTN_TO_LIBRETRO = {
 
 CONSOLE_BTN_TO_LIBRETRO_OVERRIDES = {
     ("N64", "Z"): RETRO_DEVICE_ID_JOYPAD_X,
+    # WARNING: owner 2026-11-30: the Lynx's own buttons, as the libretro Handy core reads them (Option 1 = L, Option 2 = R, Pause = Start).
+    ("LYNX", "Option 1"): RETRO_DEVICE_ID_JOYPAD_L,
+    ("LYNX", "Option 2"): RETRO_DEVICE_ID_JOYPAD_R,
+    ("LYNX", "Pause"): RETRO_DEVICE_ID_JOYPAD_START,
 }
 
 def lr_id_for(console, btn_name):
@@ -2032,7 +2036,7 @@ def build_core_for_console(console, base_dir, preferred_name=None, preferred_bio
     dll_path = _remembered_file(preferred_name, emu_dir)
     if dll_path is None:
         log.warning(f"[LIBRETRO] {console}: core {preferred_name or '(none set)'} not found "
-              f"-- add one with Select Core or Scan for Cores")
+              f"-- add one with Select Core or Download Cores")
         return None
 
     bios_path = _remembered_file(preferred_bios_name, os.path.join(system_dir, *BIOS_SUBFOLDER.get(console, ()))) if needs_bios else None

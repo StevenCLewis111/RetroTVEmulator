@@ -54,7 +54,7 @@ _RING_S = _governor.HEALTH_RING_SECONDS if _governor is not None else 15.0
 _EXPLAIN_GAP_MS = _governor.HEALTH_EXPLAIN_GAP_MS if _governor is not None else 100
 _EXPLAIN_MAX_PER_MINUTE = _governor.HEALTH_EXPLAIN_MAX_PER_MINUTE if _governor is not None else 20
 # WARNING: the fallback values below must match HEALTH_STALL_LOUD_MS, HEALTH_STALL_LOUD_MAX_PER_MINUTE and HEALTH_STALL_CPU_EVERY_SECONDS in performance_governor.py; they are used only when that module fails to import.
-_STALL_LOUD_MS = getattr(_governor, "HEALTH_STALL_LOUD_MS", 1000) if _governor is not None else 1000
+_STALL_LOUD_MS = getattr(_governor, "HEALTH_STALL_LOUD_MS", 300) if _governor is not None else 300
 _STALL_LOUD_MAX_PER_MINUTE = getattr(_governor, "HEALTH_STALL_LOUD_MAX_PER_MINUTE", 6) if _governor is not None else 6
 _STALL_CPU_EVERY_S = getattr(_governor, "HEALTH_STALL_CPU_EVERY_SECONDS", 1.0) if _governor is not None else 1.0
 _STUCK_REPEAT_S = _governor.HEALTH_STUCK_REPEAT_SECONDS if _governor is not None else 600.0
@@ -74,7 +74,7 @@ _HOT_CELSIUS = _governor.HEALTH_HOT_CELSIUS if _governor is not None else 85.0
 _CPU_SLOWED_PERCENT = _governor.HEALTH_CPU_SLOWED_PERCENT if _governor is not None else 70.0
 _BUSY_PROGRAM_MIN_PERCENT = _governor.HEALTH_BUSY_PROGRAM_MIN_PERCENT if _governor is not None else 3.0
 _NEVER_STUCK = tuple(_governor.HEALTH_NEVER_STUCK_THREADS) if _governor is not None else (
-    "OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe")
+    "OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors")
 _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None else (
     "content-activate", "vlc-open", "vlc-stop", "pre-show-picbox", "first-scan-picbox", "prime-", "HubRowSync",
     "NewChannelFirstShow", "_probe_and_patch_durations", "compressor-bake")
@@ -82,12 +82,12 @@ _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None
 # WARNING: a stall is named by the innermost frame in one of these scripts; a script left out here is passed over and the stall is put on whoever called it. TestHelpersFolderAudit checks that every script of the program is listed.
 _APP_MODULES = frozenset((
     "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "libretro_core", "ui",
-    "visualizers", "station_clock", "schedule_planner", "cache_manager",
+    "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "core_download", "server_http_files",
     "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference",
     "media", "media_library", "menu_nav", "guide_table", "saved_captions",
     "loudness_pipeline", "music_pipeline", "scan_capacity", "scan_pipeline", "share_relay",
-    "drive_profile", "file_profile",
-    "server_boot_cache", "server_captions", "server_checkin", "server_clock", "server_diagnostics", "server_discovery", "server_files",
+    "drive_profile", "file_profile", "project_move",
+    "server_boot_cache", "server_captions", "server_checkin", "server_clock", "server_diagnostics", "server_discovery", "server_files", "server_stream_check",
     "server_planner", "server_remote_files", "server_scanner", "server_service", "server_sync", "server_tray",
     "auto_updater", "update_helper", "build_info",
     "health_monitor", "log_manager", "send_logs_finisher"))

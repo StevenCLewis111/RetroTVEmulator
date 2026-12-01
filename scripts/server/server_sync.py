@@ -535,6 +535,7 @@ class ScheduleBroadcaster:
             data = None
         message = {"protocol": PROTOCOL, "type": "index_copy", "key": key}
         if data and len(data) > INDEX_COPY_MAX_BYTES:
+            log.warning("[STREAM INDEX] %s: the copy is %.1f MB, over the %.1f MB one message can carry; the User is told there is no copy and reads it itself", key, len(data) / 1048576.0, INDEX_COPY_MAX_BYTES / 1048576.0)
             data = None
         if data:
             message["data"] = base64.b64encode(data).decode("ascii")

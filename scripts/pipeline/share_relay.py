@@ -6,6 +6,8 @@ Only files whose index the player reads first (mkv, mp4, m4v, mov, avi, webm, fl
 """
 import collections
 import hashlib
+import http.client
+import json
 import logging
 import ntpath
 import os
@@ -42,11 +44,15 @@ except Exception:
 # ============================================================================
 
 # WARNING: only files whose index the player reads before it can seek go through the relay; every other file opens straight from the share.
-RELAY_EXTENSIONS = (".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".flv")
+# WARNING: owner 2026-11-30: "once we have HTTP working we are removing the share so just remove it now so i know when HTTP dont work instead of wondering when the share comes up"; every video on a server's share plays through the relay, which reads it over HTTP only.
+RELAY_EXTENSIONS = (".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".flv", ".mpg", ".mpeg", ".wmv", ".ts", ".m2ts", ".vob", ".divx", ".ogv", ".3gp", ".asf",
+                    ".mp3", ".wav", ".flac", ".ogg", ".m4a", ".wma", ".aac")
 # WARNING: the fallback numbers below must match the SHARE_RELAY_ values of the same names in performance_governor.py; they are used only when that module fails to import.
 HEAD_CACHE_BYTES = _governor.SHARE_RELAY_HEAD_CACHE_BYTES if _governor is not None else 3145728
 TAIL_CACHE_BYTES = _governor.SHARE_RELAY_TAIL_CACHE_BYTES if _governor is not None else 6291456
 CACHE_CAP_BYTES = _governor.SHARE_RELAY_CACHE_CAP_BYTES if _governor is not None else 6442450944
+AVI_PIECE_BYTES = getattr(_governor, "SHARE_RELAY_AVI_PIECE_BYTES", 65536) if _governor is not None else 65536
+AVI_PIECES_MAX_BYTES = getattr(_governor, "SHARE_RELAY_AVI_PIECES_MAX_BYTES", 2621440) if _governor is not None else 2621440
 BLOCK_BYTES = _governor.SHARE_RELAY_BLOCK_BYTES if _governor is not None else 4194304
 HANDOFF_BLOCKS = _governor.SHARE_RELAY_HANDOFF_BLOCKS if _governor is not None else 4
 HANDOFF_BYTES = _governor.SHARE_RELAY_HANDOFF_BYTES if _governor is not None else 262144
@@ -54,6 +60,17 @@ QUICK_BLOCK_BYTES = _governor.SHARE_RELAY_QUICK_BLOCK_BYTES if _governor is not 
 INDEX_FILL_MAX_SECONDS = _governor.SHARE_RELAY_INDEX_FILL_MAX_SECONDS if _governor is not None else 8.0
 FAIL_HOLD_SECONDS = _governor.SHARE_RELAY_FAIL_HOLD_SECONDS if _governor is not None else 120.0
 IDLE_HANDLE_SECONDS = _governor.SHARE_RELAY_IDLE_HANDLE_SECONDS if _governor is not None else 60.0
+# WARNING: the fallback numbers below must match SHARE_RELAY_HTTP_CONNECT_SECONDS, SHARE_RELAY_HTTP_READ_SECONDS and SERVER_HTTP_FILES_PORT in performance_governor.py; they are used only when that module fails to import.
+HTTP_CONNECT_SECONDS = getattr(_governor, "SHARE_RELAY_HTTP_CONNECT_SECONDS", 2.0) if _governor is not None else 2.0
+HTTP_READ_SECONDS = getattr(_governor, "SHARE_RELAY_HTTP_READ_SECONDS", 10.0) if _governor is not None else 10.0
+HTTP_PORT = getattr(_governor, "SERVER_HTTP_FILES_PORT", 47533) if _governor is not None else 47533
+# WARNING: the fallback number below must match BUFFER_WHEEL_STUCK_SECONDS in performance_governor.py (the same count the buffer wheel gives up on); it is used only when that module fails to import.
+RECONNECT_SECONDS = getattr(_governor, "BUFFER_WHEEL_STUCK_SECONDS", 10.0) if _governor is not None else 10.0
+# WARNING: the fallback number below must match SHARE_RELAY_HTTP_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+HTTP_CHECK_SECONDS = getattr(_governor, "SHARE_RELAY_HTTP_CHECK_SECONDS", 5.0) if _governor is not None else 5.0
+HTTP_MTIME_HEADER = "X-RetroTV-Mtime-Ns"
+# WARNING: the fallback number below must match SERVER_HTTP_FILES_EXISTS_MAX in performance_governor.py; it is used only when that module fails to import.
+EXISTS_BATCH = getattr(_governor, "SERVER_HTTP_FILES_EXISTS_MAX", 2000) if _governor is not None else 2000
 IDLE_REAP_INTERVAL_SECONDS = _governor.SHARE_RELAY_IDLE_REAP_INTERVAL_SECONDS if _governor is not None else 15.0
 HOLD_SECONDS = _governor.SHARE_RELAY_HOLD_SECONDS if _governor is not None else 150.0
 MAX_IDLE_HANDLES_PER_FILE = _governor.SHARE_RELAY_MAX_IDLE_HANDLES_PER_FILE if _governor is not None else 2
@@ -83,9 +100,9 @@ OTHER_TRACK_NEAR_BYTES = _governor.SHARE_RELAY_OTHER_TRACK_NEAR_BYTES if _govern
 SNAPSHOT_MAX_AGE_SECONDS = _governor.SHARE_RELAY_SNAPSHOT_MAX_AGE_SECONDS if _governor is not None else 600.0
 SNAPSHOT_BACK_SECONDS = _governor.SHARE_RELAY_SNAPSHOT_BACK_SECONDS if _governor is not None else 2.0
 # WARNING: the fallback numbers below must match the STREAM_BUFFER_ values of the same names in performance_governor.py; they are used only when that module fails to import.
-BUFFER_CEILING_SECONDS = _governor.STREAM_BUFFER_CEILING_SECONDS if _governor is not None else 120.0
+BUFFER_CEILING_SECONDS = _governor.STREAM_BUFFER_CEILING_SECONDS if _governor is not None else 300.0
 BUFFER_FLOOR_SECONDS = _governor.STREAM_BUFFER_FLOOR_SECONDS if _governor is not None else 60.0
-BUFFER_QUICK_START_SECONDS = _governor.STREAM_BUFFER_QUICK_START_SECONDS if _governor is not None else 10.0
+BUFFER_QUICK_START_SECONDS = _governor.STREAM_BUFFER_QUICK_START_SECONDS if _governor is not None else 20.0
 BUFFER_RAM_MAX_MB = _governor.STREAM_BUFFER_RAM_MAX_MB if _governor is not None else 768
 BUFFER_IDLE_DROP_SECONDS = _governor.STREAM_BUFFER_IDLE_DROP_SECONDS if _governor is not None else 20.0
 BUFFER_KEEP_BEHIND_BYTES = _governor.STREAM_BUFFER_KEEP_BEHIND_BYTES if _governor is not None else 4194304
@@ -94,6 +111,9 @@ BUFFER_WINDOWS_PER_FILE = _governor.STREAM_BUFFER_WINDOWS_PER_FILE if _governor 
 BUFFER_FALLBACK_BYTES_PER_SECOND = _governor.STREAM_BUFFER_FALLBACK_BYTES_PER_SECOND if _governor is not None else 262144
 BUFFER_SLOW_LINK_MIN_BYTES = _governor.STREAM_BUFFER_SLOW_LINK_MIN_BYTES if _governor is not None else 8388608
 BUFFER_SLOW_LINK_WARN_SECONDS = _governor.STREAM_BUFFER_SLOW_LINK_WARN_SECONDS if _governor is not None else 600.0
+# WARNING: the fallback numbers below must match SHARE_LINK_SPEED_MIN_BYTES and SHARE_LINK_SPEED_WEIGHT in performance_governor.py; they are used only when that module fails to import.
+LINK_SPEED_MIN_BYTES = _governor.SHARE_LINK_SPEED_MIN_BYTES if _governor is not None else 1048576
+LINK_SPEED_WEIGHT = _governor.SHARE_LINK_SPEED_WEIGHT if _governor is not None else 0.3
 BUFFER_SHARE_BUSY_PERCENT = _governor.STREAM_BUFFER_SHARE_BUSY_PERCENT if _governor is not None else 70.0
 SNAPSHOT_READ_MAX_SECONDS = _governor.SHARE_RELAY_SNAPSHOT_READ_MAX_SECONDS if _governor is not None else 4.0
 REQUEST_READ_TIMEOUT_SECONDS = _governor.SHARE_RELAY_REQUEST_READ_TIMEOUT_SECONDS if _governor is not None else 10.0
@@ -255,7 +275,7 @@ def seconds_at(path, offset):
 def wants(path):
     """True when this file would be served through the relay (no disk or network access)."""
     text = str(path or "")
-    return bool(_enabled and text.startswith("\\\\") and ntpath.splitext(text)[1].lower() in RELAY_EXTENSIONS)
+    return bool(text.startswith("\\\\") and ntpath.splitext(text)[1].lower() in RELAY_EXTENSIONS)
 
 
 def _recently_failed(key):
@@ -278,6 +298,10 @@ def _share_gone(error):
 
 
 def _mark_failed(path, why, error=None, gone=False):
+    if str(path or "").startswith("\\\\"):
+        # WARNING: owner 2026-11-30: the share is never opened; a server file that failed stays on the relay and is read over HTTP again at the next ask.
+        log.warning("[SHARE RELAY] %s failed through the relay (%s); it stays on the relay, read over HTTP only", os.path.basename(str(path)), why)
+        return
     # WARNING: owner 2026-11-28 (plan step B4, send_logs89): a share that does not answer is not a reason to open the file straight from the share; that open is what left the video player stuck on its stop. The file stays on the relay, which answers the player at once.
     if gone or _share_gone(error):
         log.warning("[SHARE RELAY] %s: its share does not answer (%s); it stays on the relay", os.path.basename(str(path)), why)
@@ -338,11 +362,267 @@ def path_for_url(url):
 # SECTION: Share file handles
 # ============================================================================
 
+_http_down = {}
+_http_down_count = {}
+
+
+def _http_target(path, remux=False):
+    """(host, url path) a share file is read at over the server's HTTP file server (server_http_files.py), or None for a path that is not on a share; remux asks for an AVI's MKV copy."""
+    location = _current_location(str(path or ""))
+    if not location.startswith("\\\\") or location.startswith("\\\\?\\"):
+        return None
+    parts = [p for p in location[2:].split("\\") if p]
+    if len(parts) < 3:
+        return None
+    rest = [urllib.parse.quote(p, safe="") for p in parts[1:]]
+    return parts[0], "/f/" + "/".join(rest) + ("?" + REMUX_QUERY if remux else "")
+
+
+# WARNING: owner 2026-11-30 ("when you come across an AVI file in the scan process ... This only happens on media added to a server profile"): an AVI the server made an MKV copy of is streamed from the copy (the same picture and sound, an index VLC reads in a few reads); its size, time and key stay the AVI's for everything else.
+REMUX_QUERY = "remux=1"
+REMUX_HEADER = "X-RetroTV-Remux"
+# WARNING: the fallback number below must match SHARE_RELAY_REMUX_LOOKUP_SECONDS in performance_governor.py; it is used only when that module fails to import.
+REMUX_LOOKUP_SECONDS = getattr(_governor, "SHARE_RELAY_REMUX_LOOKUP_SECONDS", 30.0) if _governor is not None else 30.0
+_remux_lookup = [None]
+_remux_memo = {}
+
+
+def set_remux_lookup(fn):
+    """fn(path) -> True when the server said this AVI has an MKV copy (its HUB record's remux_size); set by the program."""
+    _remux_lookup[0] = fn
+
+
+def streams_remux(path):
+    """True when this share AVI is streamed from the server's MKV copy; asked at most every REMUX_LOOKUP_SECONDS per file."""
+    text = str(path or "")
+    if not text.lower().endswith(".avi") or not text.startswith("\\\\") or _remux_lookup[0] is None:
+        return False
+    key = _key(text)
+    now = time.monotonic()
+    held = _remux_memo.get(key)
+    if held is not None and now - held[1] < REMUX_LOOKUP_SECONDS:
+        return held[0]
+    try:
+        found = bool(_remux_lookup[0](text))
+    except Exception as exc:
+        log.warning("[SHARE RELAY] could not look up whether %s has an MKV copy on the server; the AVI is streamed: %s", ntpath.basename(text), exc)
+        found = False
+    if held is None or held[0] != found:
+        log.info("[SHARE RELAY] %s: %s", ntpath.basename(text), "streamed from the server's MKV copy" if found else "streamed as the AVI (the server has no MKV copy of it)")
+    if len(_remux_memo) > MAX_REGISTERED_FILES:
+        _remux_memo.clear()
+    _remux_memo[key] = (found, now)
+    return found
+
+
+def _share_parts(path):
+    """(host, [share, folder, ..., name]) of a path on a server's share at the address it is reached at now, or None."""
+    location = _current_location(str(path or ""))
+    if not location.startswith("\\\\") or location.startswith("\\\\?\\"):
+        return None
+    parts = [p for p in location[2:].split("\\") if p]
+    return (parts[0], parts[1:]) if len(parts) >= 2 else None
+
+
+def http_url(path):
+    """The address a server's media file is read at over its HTTP file server (for the player's and the header probe's own reads), or None for a file of this PC."""
+    target = _http_target(path)
+    return None if target is None else "http://%s:%d%s" % (target[0], HTTP_PORT, target[1])
+
+
+def server_answers(path):
+    """True when the server a share path (a file, or the share's root) is on answers its HTTP file server's /alive; never touches the share. Marks the server down or up for http_down."""
+    found = _share_parts(path)
+    if found is None:
+        return False
+    host = found[0]
+    conn = http.client.HTTPConnection(host, HTTP_PORT, timeout=HTTP_CHECK_SECONDS)
+    try:
+        conn.request("GET", "/alive")
+        answer = conn.getresponse()
+        answer.read()
+        ok = answer.status == 204
+    except (OSError, http.client.HTTPException) as exc:
+        _http_mark_down(host, exc)
+        return False
+    finally:
+        conn.close()
+    if ok and host in _http_down:
+        _since = _http_down.pop(host, None)
+        if _since is not None:
+            log.info("[SHARE RELAY HTTP] %s answers over HTTP again after %d failed ask(s) over %.0f s; its files are read over HTTP", host,
+                     _http_down_count.pop(host, 0), time.monotonic() - _since)
+    return ok
+
+
+def http_exists(paths):
+    """{path: True or False} for files on one server's shares, from one ask to its HTTP file server; None when the server does not answer (nothing is known then)."""
+    asked = [(p, _share_parts(p)) for p in paths]
+    asked = [(p, found) for p, found in asked if found is not None]
+    if not asked:
+        return {}
+    host = asked[0][1][0]
+    out = {}
+    for start in range(0, len(asked), EXISTS_BATCH):
+        part = asked[start:start + EXISTS_BATCH]
+        body = json.dumps([found[1] for _p, found in part]).encode("utf-8")
+        conn = http.client.HTTPConnection(host, HTTP_PORT, timeout=HTTP_CHECK_SECONDS)
+        try:
+            conn.request("POST", "/exists", body=body, headers={"Content-Type": "application/json"})
+            answer = conn.getresponse()
+            data = answer.read()
+            if answer.status != 200:
+                raise OSError("the server answered %s" % answer.status)
+            flags = json.loads(data.decode("utf-8"))
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            _http_mark_down(host, exc)
+            return None
+        finally:
+            conn.close()
+        out.update({p: bool(flag) for (p, _found), flag in zip(part, flags)})
+    return out
+
+
+def http_stat(path):
+    """(size, mtime_ns) of a server's media file, read over its HTTP file server; raises OSError when the server does not answer or does not have the file."""
+    handle = _open_http(path)
+    handle.close()
+    return handle.size, handle.mtime_ns
+
+
+def _http_mark_down(host, why):
+    if isinstance(why, socket.gaierror) and _switch_to_address("\\\\" + str(host) + "\\x"):
+        return
+    first = host not in _http_down
+    _http_down_count[host] = _http_down_count.get(host, 0) + 1
+    if first:
+        _http_down[host] = time.monotonic()
+        log.warning("[SHARE RELAY HTTP] %s did not answer over HTTP (%s); its files cannot be read until it answers (the share is not used), and every new read asks it again", host, why)
+
+
+def http_down(path):
+    """True while the server a share file is on has not answered over HTTP since its last failure (memory only; the screen thread can call it)."""
+    target = _http_target(path) if str(path or "").startswith("\\\\") else None
+    return bool(target and target[0] in _http_down)
+
+
+class _HttpHandle:
+    """A share file read from the server's HTTP file server, with the seek and read a share handle has: one open ranged answer is read on while the reads follow each other, and a seek elsewhere asks again from there."""
+
+    def __init__(self, host, url, remux=False):
+        self.host, self.url = host, url
+        self.pos = 0
+        self._conn = None
+        self._answer = None
+        self._answer_pos = None
+        conn = http.client.HTTPConnection(host, HTTP_PORT, timeout=HTTP_CONNECT_SECONDS)
+        try:
+            conn.request("HEAD", url)
+            answer = conn.getresponse()
+            answer.read()
+        except BaseException:
+            conn.close()
+            raise
+        conn.close()
+        if answer.status != 200:
+            raise _HttpRefused(answer.status)
+        self.size = int(answer.getheader("Content-Length") or 0)
+        self.mtime_ns = int(answer.getheader(HTTP_MTIME_HEADER) or 0)
+        if remux and answer.getheader(REMUX_HEADER) != "1":
+            log.warning("[SHARE RELAY HTTP] %s: the MKV copy was asked for and the server sent the AVI itself (%s)", url,
+                        "it has no copy" if answer.getheader(REMUX_HEADER) == "0" else "an older server that does not make copies")
+
+    def seek(self, pos):
+        self.pos = int(pos)
+
+    def _ask(self):
+        self._drop_answer()
+        self._conn = http.client.HTTPConnection(self.host, HTTP_PORT, timeout=HTTP_CONNECT_SECONDS)
+        self._conn.request("GET", self.url, headers={"Range": "bytes=%d-" % self.pos})
+        if self._conn.sock is not None:
+            self._conn.sock.settimeout(HTTP_READ_SECONDS)
+        answer = self._conn.getresponse()
+        if answer.status != 206:
+            raise _HttpRefused(answer.status)
+        self._answer, self._answer_pos = answer, self.pos
+
+    def read(self, count):
+        if self.pos >= self.size:
+            return b""
+        try:
+            if self._answer is None or self._answer_pos != self.pos:
+                self._ask()
+            chunk = self._answer.read(int(count))
+        except (OSError, http.client.HTTPException) as exc:
+            self._drop_answer()
+            if not isinstance(exc, _HttpRefused):
+                _http_mark_down(self.host, "a read failed: %s" % exc)
+            raise OSError("HTTP read of %s failed: %s" % (self.url, exc))
+        self.pos += len(chunk)
+        self._answer_pos = self.pos
+        return chunk
+
+    def _drop_answer(self):
+        conn, self._conn, self._answer = self._conn, None, None
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError as _swallowed_error:
+                _log_swallowed("_HttpHandle: closing an HTTP read", _swallowed_error)
+
+    def close(self):
+        self._drop_answer()
+
+
+class _HttpRefused(OSError):
+    """The server's HTTP file server answered, but not with the file (an old server, or a file outside its shared videos)."""
+
+
+def _switch_to_address(path):
+    """server_remote_files.use_address_if_name_lost for the server of a share path; True when its paths now go to its address."""
+    _current_location(path)
+    module = _remote_files_module[0]
+    if not module:
+        return False
+    try:
+        return bool(module.use_address_if_name_lost(str(path)[2:].split("\\", 1)[0]))
+    except Exception as _swallowed_error:
+        _log_swallowed("_switch_to_address", _swallowed_error)
+        return False
+
+
+def _open_http(path, _retry=False, remux=False):
+    """A handle reading a share file over the server's HTTP file server (remux: an AVI's MKV copy); raises OSError when the server does not answer or does not serve that file (the share is never opened in its place)."""
+    target = _http_target(path, remux)
+    if target is None:
+        raise OSError("%s is not a path on a server's share" % path)
+    host, url = target
+    was_down = host in _http_down
+    try:
+        handle = _HttpHandle(host, url, remux)
+    except _HttpRefused as exc:
+        log.warning("[SHARE RELAY HTTP] %s answered %s for %s; it cannot be read (the share is not used)", host, exc, ntpath.basename(str(path)))
+        raise OSError("the server answered %s for %s" % (exc, ntpath.basename(str(path))))
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        # WARNING: owner 2026-11-28 (plan step B4): a server whose name stopped resolving is read at its last known address; one more try is made there at once.
+        if isinstance(exc, socket.gaierror) and not _retry and _switch_to_address(path):
+            return _open_http(path, _retry=True, remux=remux)
+        _http_mark_down(host, exc)
+        raise OSError("%s did not answer over HTTP: %s" % (host, exc))
+    if was_down:
+        _since = _http_down.pop(host, None)
+        if _since is not None:
+            log.info("[SHARE RELAY HTTP] %s answers over HTTP again after %d failed ask(s) over %.0f s; its files are read over HTTP", host,
+                     _http_down_count.pop(host, 0), time.monotonic() - _since)
+    return handle
+
+
 class _Source:
     """One share file: its size and time, and a few idle handles kept open so each request does not pay the server's open again."""
 
-    def __init__(self, path):
+    def __init__(self, path, remux=False):
         self.path = str(path)
+        self.remux = bool(remux)
         self.lock = threading.Lock()
         self.idle = []
         self.size = None
@@ -354,12 +634,17 @@ class _Source:
         with self.lock:
             while self.idle:
                 handle, since = self.idle.pop()
-                if now - since <= IDLE_HANDLE_SECONDS:
+                if now - since <= IDLE_HANDLE_SECONDS and not (isinstance(handle, _HttpHandle) and handle.host in _http_down):
                     return handle
                 try:
                     handle.close()
                 except OSError as _swallowed_error:
                     _log_swallowed("_Source.acquire: closing an old share handle", _swallowed_error)
+        # WARNING: owner 2026-11-30: "just remove it now so i know when HTTP dont work instead of wondering when the share comes up"; a share file is read over the server's HTTP file server only.
+        if str(self.path).startswith("\\\\"):
+            handle = _open_http(self.path, remux=self.remux)
+            self.size, self.mtime_ns = handle.size, handle.mtime_ns
+            return handle
         handle = open(_openable(self.path), "rb", buffering=0)
         st = os.fstat(handle.fileno())
         self.size, self.mtime_ns = int(st.st_size), int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)))
@@ -395,10 +680,16 @@ class _Source:
 
 def _source_for(path):
     key = _key(path)
+    remux = streams_remux(path)
     with _lock:
         src = _sources.get(key)
+        if src is not None and src.remux != remux:
+            # WARNING: owner 2026-11-30: the server finished (or lost) an AVI's MKV copy; the file's open handles were of the other one, so they are closed and the next read opens the right one.
+            _sources.pop(key, None)
+            src.close_all()
+            src = None
         if src is None:
-            src = _Source(path)
+            src = _Source(path, remux)
             _sources[key] = src
             if len(_sources) > MAX_REGISTERED_FILES:
                 for old_key in [k for k in _sources if k != key][:len(_sources) - MAX_REGISTERED_FILES]:
@@ -416,6 +707,20 @@ def hold(paths, seconds=None):
             now = time.monotonic()
             for key in [k for k, t in _held.items() if t < now]:
                 _held.pop(key, None)
+
+
+def has_open_handle(path):
+    """True when this PC already holds the share file open (an idle handle kept by the relay), or the file is held as airing now or next and was opened before; the tune's file check is then answered without asking the share again."""
+    # WARNING: owner 2026-11-29: "wouldnt it be nice for windows to just have a like a shortcut to that file ready"; the file check asked the share by its path on every tune (530 to 830 ms over Wi-Fi in send_logs95) though the relay had the file open. A file that went missing still fails when it is opened, and that path deals with it as before.
+    key = _key(path)
+    with _lock:
+        src = _sources.get(key)
+    if src is None:
+        return False
+    with src.lock:
+        if src.idle:
+            return True
+    return src.size is not None and _is_held(key, time.monotonic())
 
 
 def _is_held(key, now):
@@ -489,12 +794,14 @@ def note_content_key(path, content_key):
 def _cache_file(path):
     if not _cache_dir:
         return None
-    by_path = os.path.join(_cache_dir, hashlib.sha1(_key(path).encode("utf-8", "replace")).hexdigest() + ".rix")
+    # WARNING: owner 2026-11-30: an AVI streamed from the server's MKV copy keeps the copy's header and index apart from the AVI's.
+    suffix = ".remux.rix" if streams_remux(path) else ".rix"
+    by_path = os.path.join(_cache_dir, hashlib.sha1(_key(path).encode("utf-8", "replace")).hexdigest() + suffix)
     with _lock:
         content_key = _content_keys.get(_key(path))
     if not content_key:
         return by_path
-    by_video = os.path.join(_cache_dir, content_key + ".rix")
+    by_video = os.path.join(_cache_dir, content_key + suffix)
     # WARNING: owner 2026-11-27: "should we do something more perminint for those headers and index"; a copy kept under the old path name before the record key was known is moved under the video's name the first time it is asked for.
     if not os.path.exists(by_video) and os.path.exists(by_path):
         try:
@@ -524,13 +831,23 @@ def install_kept_copy(path, data):
     if not cache_path or not data or len(data) < _META.size:
         return False
     try:
-        st = os.stat(_openable(path))
+        if str(path or "").startswith("\\\\"):
+            src = _source_for(path)
+            src.release(src.acquire())
+            size, mtime_ns = int(src.size), int(src.mtime_ns)
+        else:
+            st = os.stat(_openable(path))
+            size, mtime_ns = int(st.st_size), int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)))
     except OSError as _swallowed_error:
-        _log_swallowed("install_kept_copy: looking at the file on the share", _swallowed_error)
+        _log_swallowed("install_kept_copy: looking at the file on the server", _swallowed_error)
         return False
-    size, mtime_ns = int(st.st_size), int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)))
     magic, sent_size, _sent_mtime, head_len, tail_len = _META.unpack(data[:_META.size])
-    if magic != _MAGIC or int(sent_size) != int(size) or len(data) != _META.size + head_len + tail_len:
+    whole = _META.size + head_len + tail_len
+    if magic != _MAGIC or int(sent_size) != int(size) or len(data) < whole:
+        return False
+    # WARNING: owner 2026-11-30 (send_logs110): a big AVI's copy carries its header pieces after the start and end; a copy with anything else after them is not a whole one.
+    if len(data) > whole and _parse_pieces(data[whole:], int(size)) is None:
+        log.warning("[SHARE RELAY] %s: the copy sent has a broken list of AVI header pieces; it is not kept", os.path.basename(str(path)))
         return False
     tmp = cache_path + ".tmp%d" % threading.get_ident()
     try:
@@ -596,13 +913,150 @@ def _load_meta(cache_path):
         return None
 
 
+_PIECES_MAGIC = b"RIXP"
+_PIECES_COUNT = struct.Struct("<I")
+_PIECE_ENTRY = struct.Struct("<qq")
+
+
+def _wants_pieces(path, size):
+    """True for an AVI bigger than its kept start and end: its header pieces from through the file are kept too (owner 2026-11-30, send_logs110)."""
+    return (ntpath.splitext(str(path or ""))[1].lower() == ".avi" and int(size or 0) > HEAD_CACHE_BYTES + TAIL_CACHE_BYTES
+            and not streams_remux(path))
+
+
+def _parse_pieces(blob, size):
+    """[(offset, length, position in blob of its bytes)] from a piece list (magic, count, entries, then the bytes), or None when blob is not a whole one."""
+    if len(blob) < len(_PIECES_MAGIC) + _PIECES_COUNT.size or blob[:len(_PIECES_MAGIC)] != _PIECES_MAGIC:
+        return None
+    (count,) = _PIECES_COUNT.unpack_from(blob, len(_PIECES_MAGIC))
+    pos = len(_PIECES_MAGIC) + _PIECES_COUNT.size
+    if len(blob) < pos + count * _PIECE_ENTRY.size:
+        return None
+    entries = [_PIECE_ENTRY.unpack_from(blob, pos + i * _PIECE_ENTRY.size) for i in range(count)]
+    data_pos = pos + count * _PIECE_ENTRY.size
+    out = []
+    last_end = -1
+    for offset, length in entries:
+        if length <= 0 or offset < 0 or offset + length > size or offset < last_end:
+            return None
+        out.append((offset, length, data_pos))
+        data_pos += length
+        last_end = offset + length
+    if data_pos != len(blob):
+        return None
+    return out
+
+
+def _load_pieces(cache_path, meta):
+    """[(offset, length, file position)] of the AVI header pieces in a kept copy, [] when it was checked and has none, None when the copy has no piece list (or a broken one)."""
+    size, _mtime, head_len, tail_len = meta
+    start = _META.size + head_len + tail_len
+    try:
+        with open(cache_path, "rb") as fh:
+            fh.seek(start)
+            blob = fh.read()
+    except OSError as _pieces_err:
+        log.warning("[SHARE RELAY] the AVI header pieces of the kept copy %s could not be read: %s", os.path.basename(str(cache_path)), _pieces_err)
+        return None
+    if not blob:
+        return None
+    parsed = _parse_pieces(blob, size)
+    if parsed is None:
+        log.warning("[SHARE RELAY] the kept copy %s has a broken list of AVI header pieces; it is made again", os.path.basename(str(cache_path)))
+        return None
+    return [(offset, length, start + pos) for offset, length, pos in parsed]
+
+
+def _avi_piece_spans(head, size, read_at):
+    """(spans, note): the stretches of a big AVI that VLC reads at the open, other than its start and end: the start of each top-level RIFF part, and each index piece its main index (indx) points to; note says what could not be read, or None."""
+    spans = []
+    note = None
+    pos = 0
+    for _part in range(4096):
+        if pos + 12 > size:
+            break
+        hdr = head[pos:pos + 12] if pos + 12 <= len(head) else read_at(pos, 12)
+        if hdr is None or len(hdr) < 12:
+            note = "the RIFF part at byte %d could not be read" % pos
+            break
+        if hdr[:4] != b"RIFF":
+            break
+        part_len = struct.unpack_from("<I", hdr, 4)[0]
+        if pos > 0:
+            spans.append((pos, AVI_PIECE_BYTES))
+        nxt = pos + 8 + part_len + (part_len & 1)
+        if part_len == 0 or nxt <= pos:
+            break
+        pos = nxt
+    at = head.find(b"indx")
+    while at >= 0:
+        if at + 32 <= len(head):
+            chunk_len = struct.unpack_from("<I", head, at + 4)[0]
+            longs, _sub, kind, in_use = struct.unpack_from("<HBBI", head, at + 8)
+            # WARNING: only an index of indexes (kind 0, four longs an entry) points at index pieces; a frame index here has nothing to follow.
+            if kind == 0 and longs == 4:
+                room = max(0, min(int(in_use), (chunk_len - 24) // 16))
+                for i in range(room):
+                    entry_at = at + 32 + i * 16
+                    if entry_at + 16 > len(head):
+                        break
+                    piece_at, piece_len, _dur = struct.unpack_from("<QII", head, entry_at)
+                    if 0 < piece_at < size:
+                        spans.append((int(piece_at), max(int(piece_len) + 8, AVI_PIECE_BYTES)))
+        at = head.find(b"indx", at + 4)
+    return spans, note
+
+
+def _avi_pieces_blob(path, head, size, head_len, tail_len, read_at):
+    """The piece list kept after the start and end of a big AVI's copy (owner 2026-11-30, send_logs110: VLC read 13 places of a 1.2 GB AVI over HTTP before its first picture, 28 s); an empty list when the file has no such pieces."""
+    name = os.path.basename(str(path))
+    spans, note = _avi_piece_spans(head, size, read_at)
+    tail_start = size - tail_len
+    merged = []
+    for offset, length in sorted(spans):
+        end = min(size, offset + length)
+        offset = max(offset, head_len)
+        end = min(end, tail_start) if offset < tail_start else offset
+        if end <= offset:
+            continue
+        if merged and offset <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([offset, end])
+    kept, total, missing, cut = [], 0, 0, 0
+    for offset, end in merged:
+        if total + (end - offset) > AVI_PIECES_MAX_BYTES:
+            cut += 1
+            continue
+        data = read_at(offset, end - offset)
+        if data is None or len(data) != end - offset:
+            missing += 1
+            continue
+        kept.append((offset, data))
+        total += len(data)
+    if note:
+        log.warning("[SHARE RELAY] %s: %s; the header pieces found before it are kept and VLC reads the rest from the server", name, note)
+    if missing:
+        log.warning("[SHARE RELAY] %s: %d of %d header piece(s) of the AVI could not be read; the rest are kept and VLC reads the missing ones from the server", name, missing, len(merged))
+    if cut:
+        log.warning("[SHARE RELAY] %s: %d header piece(s) of the AVI were left out, past the %d MB kept for one file (SHARE_RELAY_AVI_PIECES_MAX_BYTES)", name, cut, AVI_PIECES_MAX_BYTES // 1048576)
+    log.info("[SHARE RELAY] %s: kept %d header piece(s) from through the AVI (%d KB), so VLC opens it from this PC", name, len(kept), total // 1024)
+    out = [_PIECES_MAGIC, _PIECES_COUNT.pack(len(kept))]
+    out += [_PIECE_ENTRY.pack(offset, len(data)) for offset, data in kept]
+    out += [data for _offset, data in kept]
+    return b"".join(out)
+
+
 def has_index(path, size=None, mtime_ns=None):
-    """True when a current kept copy of this file's header and index exists on this PC."""
+    """True when a current kept copy of this file's header and index exists on this PC (for a big AVI, with its header pieces from through the file)."""
     cache_path = _cache_file(path)
     meta = _load_meta(cache_path) if cache_path else None
     if meta is None:
         return False
     if size is not None and (meta[0] != size or (mtime_ns is not None and meta[1] != mtime_ns)):
+        return False
+    # WARNING: owner 2026-11-30 (send_logs110): a big AVI's copy made before its header pieces were kept is not a whole copy, so it is asked for (or made) again.
+    if _wants_pieces(path, meta[0]) and _load_pieces(cache_path, meta) is None:
         return False
     return True
 
@@ -635,6 +1089,8 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
                 if len(_index_reach_checked) > INDEX_REACH_FILES:
                     _index_reach_checked.clear()
                 if reach is None or (reach[0] <= meta[2] and reach[1] <= meta[3]):
+                    if _wants_pieces(path, size) and _load_pieces(cache_path, meta) is None:
+                        _add_avi_pieces(path, cache_path, meta, lambda o, n: _read_exact(handle, o, n, time.monotonic() + max_seconds))
                     try:
                         os.utime(cache_path, None)
                     except OSError as _swallowed_error:
@@ -665,11 +1121,15 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
             if head is None or tail is None:
                 ok = True
                 return None
+            pieces = b""
+            if _wants_pieces(path, size):
+                pieces = _avi_pieces_blob(path, head, size, head_len, tail_len, lambda o, n: _read_exact(handle, o, n, deadline))
             tmp = cache_path + ".tmp%d" % threading.get_ident()
             with open(tmp, "wb") as fh:
                 fh.write(_META.pack(_MAGIC, size, mtime_ns, head_len, tail_len))
                 fh.write(head)
                 fh.write(tail)
+                fh.write(pieces)
             os.replace(tmp, cache_path)
             with _lock:
                 # WARNING: a table made from the old kept copy (None when its index was cut off) is dropped, or the new copy would never be read for it.
@@ -690,6 +1150,31 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
         finally:
             if handle is not None:
                 src.release(handle, ok=ok)
+
+
+def _add_avi_pieces(path, cache_path, meta, read_at):
+    """Adds the header pieces to a big AVI's kept copy made before they were kept; the start and end already kept stay as they are."""
+    size, _mtime, head_len, tail_len = meta
+    try:
+        with open(cache_path, "rb") as fh:
+            kept = fh.read(_META.size + head_len + tail_len)
+    except OSError as _kept_err:
+        log.warning("[SHARE RELAY] %s: the kept copy could not be read to add the AVI header pieces: %s", os.path.basename(str(path)), _kept_err)
+        return False
+    if len(kept) != _META.size + head_len + tail_len:
+        log.warning("[SHARE RELAY] %s: the kept copy is shorter than its header says; the AVI header pieces are not added", os.path.basename(str(path)))
+        return False
+    pieces = _avi_pieces_blob(path, kept[_META.size:_META.size + head_len], size, head_len, tail_len, read_at)
+    tmp = cache_path + ".tmp%d" % threading.get_ident()
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(kept)
+            fh.write(pieces)
+        os.replace(tmp, cache_path)
+    except OSError as _write_err:
+        log.warning("[SHARE RELAY] %s: the AVI header pieces could not be added to the kept copy: %s", os.path.basename(str(path)), _write_err)
+        return False
+    return True
 
 
 def _trim_cache():
@@ -1312,7 +1797,9 @@ def snapshot(path, from_seconds, to_seconds, max_seconds=None):
     try:
         handle = src.acquire()
         # WARNING: a read that runs out of time keeps what it got (the next pass carries on from there), so a slow share or a big file still ends up held after a few passes instead of failing the same way every time.
+        _read_began = time.monotonic()
         fresh = _read_partial(handle, read_from, end - read_from, began + max_seconds)
+        _note_link_speed(len(fresh), time.monotonic() - _read_began)
         ok = True
     except OSError as exc:
         fresh = b""
@@ -1431,9 +1918,10 @@ def _snapshot_covering(path, offset, size, mtime_ns):
 # ============================================================================
 
 
-def _segments(start, end, size, head_len, tail_len):
-    """Splits the inclusive range into (kind, offset, length): 'head' and 'tail' come from the kept copy, 'share' from the share."""
+def _segments(start, end, size, head_len, tail_len, pieces=None):
+    """Splits the inclusive range into (kind, offset, length): 'head', 'tail' and 'piece' (a big AVI's header piece, pieces as from _load_pieces) come from the kept copy, 'share' from the share."""
     tail_start = size - tail_len
+    pieces = pieces or []
     pos = start
     while pos <= end:
         if pos < head_len:
@@ -1446,7 +1934,15 @@ def _segments(start, end, size, head_len, tail_len):
             stop = min(end, (tail_start - 1) if tail_len else end)
             if stop < pos:
                 stop = end
-            yield ("share", pos, stop - pos + 1)
+            inside = next((p for p in pieces if p[0] <= pos < p[0] + p[1]), None)
+            if inside is not None:
+                stop = min(stop, inside[0] + inside[1] - 1)
+                yield ("piece", pos, stop - pos + 1)
+            else:
+                after = next((p[0] for p in pieces if p[0] > pos), None)
+                if after is not None:
+                    stop = min(stop, after - 1)
+                yield ("share", pos, stop - pos + 1)
         pos = stop + 1
 
 
@@ -1468,7 +1964,8 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
         size, _mtime, head_len, tail_len = meta if meta else (src.size, 0, 0, 0)
         mtime_ns = meta[1] if meta else 0
         on_share = str(src.path).startswith("\\\\")
-        for kind, offset, length in _segments(start, end, size, head_len, tail_len):
+        pieces = (_load_pieces(cache_path, meta) or []) if meta and cache_path and _wants_pieces(src.path, size) else []
+        for kind, offset, length in _segments(start, end, size, head_len, tail_len, pieces):
             done = 0
             if kind == "share":
                 _asked_at, _asked_offset, _from_memory, _waited = time.monotonic(), offset, 0, 0.0
@@ -1498,30 +1995,40 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
                             _put(out_queue, (True, chunk), cancel)
                     continue
                 # WARNING: owner 2026-11-28 (plan step B1): everything else of a share file comes from its rolling buffer, which outlives this request; the player's wait for bytes still on their way is never paced.
-                while length > 0 and not cancel.is_set():
-                    buf = _buffer_for_player(src.path, offset, size, mtime_ns)
-                    if buf is None:
-                        break
-                    got = _take(buf, offset, length, cancel)
-                    if got is None:
-                        continue
-                    piece, waited = got
-                    if waited >= WAIT_STEP_SECONDS / 10.0:
-                        _waited += waited
-                        _truth_add(src.path, share_waits=1, waited_s=waited, longest_wait_s=waited)
-                    else:
-                        _from_memory += len(piece)
-                    offset += len(piece)
-                    length -= len(piece)
-                    _put(out_queue, (True, piece, buf, offset), cancel)
+                reading = None
+                try:
+                    while length > 0 and not cancel.is_set():
+                        buf = _buffer_for_player(src.path, offset, size, mtime_ns, reading)
+                        reading = buf
+                        if buf is None:
+                            break
+                        got = _take(buf, offset, length, cancel)
+                        if got is None:
+                            continue
+                        piece, waited = got
+                        if waited >= WAIT_STEP_SECONDS / 10.0:
+                            _waited += waited
+                            _truth_add(src.path, share_waits=1, waited_s=waited, longest_wait_s=waited)
+                        else:
+                            _from_memory += len(piece)
+                        offset += len(piece)
+                        length -= len(piece)
+                        _put(out_queue, (True, piece, buf, offset), cancel)
+                finally:
+                    with _lock:
+                        _claim(None, reading)
                 if _from_memory:
                     _truth_add(src.path, from_memory_bytes=_from_memory)
                 _note_share_read(src.path, _asked_offset, _from_memory, time.monotonic() - _asked_at, _waited)
             else:
                 with open(cache_path, "rb") as fh:
-                    base = _META.size + (0 if kind == "head" else head_len)
-                    inner = offset if kind == "head" else offset - (size - tail_len)
-                    fh.seek(base + inner)
+                    if kind == "piece":
+                        _piece = next(p for p in pieces if p[0] <= offset < p[0] + p[1])
+                        fh.seek(_piece[2] + offset - _piece[0])
+                    else:
+                        base = _META.size + (0 if kind == "head" else head_len)
+                        inner = offset if kind == "head" else offset - (size - tail_len)
+                        fh.seek(base + inner)
                     while done < length and not cancel.is_set():
                         chunk = fh.read(min(BLOCK_BYTES, length - done))
                         if not chunk:
@@ -1569,6 +2076,8 @@ class _Buffer:
         self.failed = None
         self.refilling = True
         self.player_waiting = 0
+        self.bytes_at = time.monotonic()
+        self.readers = 0
         self.used_at = time.monotonic()
         self.began = time.monotonic()
         self.first_byte = None
@@ -1632,7 +2141,8 @@ def _allowance(buf):
         want = int(BUFFER_CEILING_SECONDS * _bytes_per_second(other))
         give = max(0, min(want, left))
         if other is buf:
-            return give
+            # WARNING: owner 2026-11-30 (send_logs108): a buffer left behind keeps what it holds and reads no more, so it never takes the link from the channel on screen.
+            return min(give, _held_bytes(buf)) if buf.role == "previous" else give
         left -= max(give, other.end - other.start)
     return 0
 
@@ -1717,14 +2227,50 @@ def drop_buffers(path, why="it left the air"):
     return bool(windows)
 
 
+def _kept_seconds(buf):
+    """Seconds a buffer the player left is kept: as long as what it holds ahead would have played (owner 2026-11-29: "if its buffered for 5 mins it will stay in memory for 5 mins. if its buffered one min, it will stay in memory 1 min"), and never less than BUFFER_IDLE_DROP_SECONDS."""
+    return max(float(BUFFER_IDLE_DROP_SECONDS), _held_bytes(buf) / _bytes_per_second(buf))
+
+
 def _reap_buffers():
-    """Frees buffers the player stopped reading (BUFFER_IDLE_DROP_SECONDS) and next items whose time passed unread."""
+    """Frees buffers the player stopped reading once the time they hold ahead has passed (_kept_seconds), next items whose time passed unread, and, while all the buffers hold more than the memory budget, the ones left longest ago."""
     now = time.monotonic()
     for buf in _all_buffers():
         if buf.role == "next" and (buf.next_until is None or now < buf.next_until):
             continue
-        if now - buf.used_at > BUFFER_IDLE_DROP_SECONDS:
-            _drop(buf, "not read for %.0fs" % (now - buf.used_at))
+        if buf.readers <= 0 and now - buf.used_at > _kept_seconds(buf):
+            _drop(buf, "not read for %.0fs, the %.0fs it held have aired" % (now - buf.used_at, _kept_seconds(buf)))
+    # WARNING: owner 2026-11-29: "dont throw away a good buffer we already have if it cost nothing to keep it"; a buffer left behind is kept only while it does not take memory the show on screen and the next items need.
+    left = [b for b in _all_buffers() if b.role == "previous" and b.readers <= 0]
+    total = sum(max(0, b.end - b.start) for b in _all_buffers())
+    for buf in sorted(left, key=lambda b: b.used_at):
+        if total <= _budget_bytes():
+            break
+        total -= max(0, buf.end - buf.start)
+        _drop(buf, "its memory is needed by the show on screen and the next items")
+
+
+def leave_buffers(path, why="it left the screen"):
+    """The show of `path` left the screen: its stretches that still hold seconds ahead are kept as left behind (freed by _reap_buffers when those seconds have aired), the empty ones are freed now; True when one was kept."""
+    with _lock:
+        windows = list(_buffers.get(_key(path)) or [])
+    kept = False
+    for buf in windows:
+        if buf.role == "next":
+            kept = True
+            continue
+        if buf.role == "previous":
+            kept = True
+            continue
+        if buf.readers <= 0 and _held_bytes(buf) / _bytes_per_second(buf) >= 1.0:
+            buf.role = "previous"
+            buf.used_at = time.monotonic()
+            kept = True
+            log.info("[STREAM BUFFER] %s: %s; its %.0fs ahead are kept for %.0fs in case the channel comes back", ntpath.basename(buf.path), why,
+                     _held_bytes(buf) / _bytes_per_second(buf), _kept_seconds(buf))
+        else:
+            _drop(buf, why)
+    return kept
 
 
 def _window_holding(key, offset):
@@ -1735,23 +2281,36 @@ def _window_holding(key, offset):
     return None
 
 
-def _start_buffer(path, offset, size, mtime_ns, role, why):
-    """Makes and starts the buffer of `path` from `offset` (moved past what the commercial cache already holds there); None when there is nothing left to read."""
+def _start_buffer(path, offset, size, mtime_ns, role, why, reader=False, reading=None):
+    """Makes and starts the buffer of `path` from `offset` (moved past what the commercial cache already holds there); None when there is nothing left to read. With `reader` the asking request reads it from the moment it is made (and no longer reads `reading`)."""
     snap = _snapshot_covering(path, offset, size, mtime_ns)
     if snap is not None:
         offset = snap[0] + len(snap[1])
     if offset >= size:
+        if reader:
+            with _lock:
+                _claim(None, reading)
         return None
     buf = _Buffer(path, offset, size, mtime_ns, role, why)
     victims = []
     with _lock:
         windows = _buffers.setdefault(buf.key, [])
         windows.append(buf)
+        if reader:
+            _claim(buf, reading)
+        # WARNING: owner logs 2026-11-29 (send_logs100): an .m4v read at three places at once freed a stretch another request was still reading; that request started it again and freed the next one, about 23,500 times in two minutes, and none of them got its bytes. A stretch a request is reading is never freed for another; the file holds more than BUFFER_WINDOWS_PER_FILE while they are all read, and the extra ones go once no request reads them.
         while len(windows) > BUFFER_WINDOWS_PER_FILE:
-            victims.append(min((w for w in windows if w is not buf), key=lambda w: w.used_at))
+            idle = [w for w in windows if w is not buf and w.readers <= 0]
+            if not idle:
+                break
+            victims.append(min(idle, key=lambda w: w.used_at))
             windows.remove(victims[-1])
+        over = len(windows) > BUFFER_WINDOWS_PER_FILE
+        held = len(windows)
     for old in victims:
         _drop(old, "a third stretch of the file was asked for")
+    if over:
+        log.info("[STREAM BUFFER] %s: the player reads %d stretches of the file at once; all are kept while they are read", ntpath.basename(path), held)
     threading.Thread(target=_fill, args=(buf,), daemon=True, name="ShareRelayBuffer").start()
     return buf
 
@@ -1768,14 +2327,27 @@ def _make_screen(buf):
             buf.cond.notify_all()
 
 
-def _buffer_for_player(path, offset, size, mtime_ns):
-    """The buffer that answers the player's ask at offset: the stretch already holding it, else a new one started there."""
-    buf = _window_holding(_key(path), offset)
+def _buffer_for_player(path, offset, size, mtime_ns, reading=None):
+    """The buffer that answers the player's ask at offset: the stretch already holding it, else a new one started there. The request now reads it (it is not freed for another stretch) and no longer reads `reading`, the stretch it read before."""
+    with _lock:
+        buf = _window_holding(_key(path), offset)
+        if buf is not None:
+            _claim(buf, reading)
     if buf is None:
-        buf = _start_buffer(path, offset, size, mtime_ns, "screen", "the player asked at byte %d" % offset)
+        buf = _start_buffer(path, offset, size, mtime_ns, "screen", "the player asked at byte %d" % offset, reader=True, reading=reading)
     if buf is not None:
         _make_screen(buf)
     return buf
+
+
+def _claim(buf, reading):
+    """A request moves from the stretch `reading` to `buf` (either may be None); called under _lock."""
+    if buf is reading:
+        return
+    if reading is not None:
+        reading.readers -= 1
+    if buf is not None:
+        buf.readers += 1
 
 
 def _locate_start(path, seconds):
@@ -1800,9 +2372,13 @@ def tune_read(path, seconds):
 
 def _run_tune_read(path, seconds):
     """ShareRelayTuneRead thread: works out where the tune opens and starts the buffer there."""
-    for buf in _all_buffers():
-        if buf.key != _key(path):
-            _drop(buf, "the channel changed")
+    # WARNING: owner 2026-11-29 (522k): "dont throw away a good buffer we already have if it cost nothing to keep it"; send_logs108 showed every channel change freeing them all ("freed (the channel changed)"), so a buffer that holds seconds ahead is kept as left behind (it reads no more) and only the empty ones are freed.
+    for other in [b for b in _all_buffers() if b.key != _key(path) and b.role == "next"]:
+        other.role = "previous" if _held_bytes(other) / _bytes_per_second(other) >= 1.0 else other.role
+        if other.role == "next":
+            _drop(other, "the channel changed")
+    for other_path in {b.path for b in _all_buffers() if b.key != _key(path)}:
+        leave_buffers(other_path, why="the channel changed")
     found = _locate_start(path, seconds)
     if found is None:
         return
@@ -1843,6 +2419,25 @@ def _run_prepare_next(path, seconds, until):
 def _lead_buffer(path):
     windows = _buffers.get(_key(path)) or []
     return max(windows, key=lambda b: b.used_at) if windows else None
+
+
+def buffer_state(path, stuck_seconds):
+    """How the player's wait for bytes of the file stands: None while it waits on none of its buffers, "catching_up" while it waits and bytes came from the share within stuck_seconds, "stuck" when none came for that long, "failed" when the share read failed; never touches the disk."""
+    with _lock:
+        windows = [b for b in (_buffers.get(_key(path)) or []) if b.player_waiting > 0 and not b.dropped]
+    if not windows:
+        return None
+    if any(b.failed is not None for b in windows):
+        return "failed"
+    newest = max(b.bytes_at for b in windows)
+    return "catching_up" if time.monotonic() - newest < float(stuck_seconds) else "stuck"
+
+
+def player_waiting(path):
+    """True while the player is waiting for bytes of the file that are still on their way from the share (a request at the edge of one of its buffers); never touches the disk."""
+    with _lock:
+        windows = list(_buffers.get(_key(path)) or [])
+    return any(buf.player_waiting > 0 and not buf.dropped for buf in windows)
 
 
 def held_seconds(path):
@@ -1922,15 +2517,35 @@ def _fill(buf):
                 if not _take_turn(buf):
                     return
                 t0 = time.monotonic()
+                lost = None
                 try:
                     if handle is None:
                         handle = src.acquire()
+                        handle_at = None
                     if handle_at != pos:
                         handle.seek(pos)
                     chunk = handle.read(want)
+                except OSError as exc:
+                    # WARNING: owner 2026-11-30: "if it loses server connection during buffering it counts down and falls back to static if it dont reconnect and start buffering in that time"; a server's video that lost its server asks again until RECONNECT_SECONDS pass with no bytes, then the read fails.
+                    if not str(buf.path).startswith("\\\\") or time.monotonic() - buf.bytes_at >= RECONNECT_SECONDS:
+                        raise
+                    lost = exc
                 finally:
                     took = time.monotonic() - t0
                     _give_turn(buf, took)
+                if lost is not None:
+                    if handle is not None:
+                        src.release(handle, ok=False)
+                        handle = None
+                    if not refill.get("lost"):
+                        refill["lost"] = True
+                        log.warning("[SHARE RELAY HTTP] %s: the server stopped answering while it buffered (%s); it is asked again until %.0fs pass with no bytes",
+                                    name, lost, RECONNECT_SECONDS)
+                    with buf.cond:
+                        buf.cond.wait(1.0)
+                    continue
+                if refill.pop("lost", None):
+                    log.info("[SHARE RELAY HTTP] %s: the server answers again %.1fs after the last bytes; buffering goes on", name, time.monotonic() - buf.bytes_at)
                 if not chunk:
                     raise OSError("the share ended early at byte %d of %d" % (pos, buf.size))
                 handle_at = pos + len(chunk)
@@ -1947,6 +2562,7 @@ def _fill(buf):
                 if buf.end != pos:
                     continue
                 buf.chunks.append((pos, chunk))
+                buf.bytes_at = time.monotonic()
                 buf.end = pos + len(chunk)
                 keep_from = buf.taken - BUFFER_KEEP_BEHIND_BYTES
                 while buf.chunks and buf.chunks[0][0] + len(buf.chunks[0][1]) <= keep_from:
@@ -1975,10 +2591,56 @@ def _note_refill_done(buf, refill, rate, why):
     """One [STREAM BUFFER] line when a fill or refill ends: how far it went and how fast the share gave it."""
     if refill["bytes"] <= 0:
         return
+    _note_link_speed(refill["bytes"], refill["read_s"])
     speed = refill["bytes"] / refill["read_s"] / 1048576.0 if refill["read_s"] > 0 else 0.0
     log.info("[STREAM BUFFER] %s (%s): %s from %.0fs to %.0fs held ahead (%s), %.1f MB from the share in %.1fs, the share gave %.1f MB/s, the file plays %.2f MB/s",
              ntpath.basename(buf.path), buf.role, "filled" if refill["from_s"] <= 0 else "refilled", refill["from_s"],
              _held_bytes(buf) / rate, why, refill["bytes"] / 1048576.0, time.monotonic() - refill["began"], speed, rate / 1048576.0)
+
+
+_link = {"bps": None}
+# WARNING: its own lock: a refill notes its speed while it holds its buffer's condition, which must never wait on _lock.
+_link_lock = threading.Lock()
+
+
+def _note_link_speed(nbytes, seconds):
+    """Counts one read from the share toward the measured link speed (a running figure, each read of at least LINK_SPEED_MIN_BYTES weighted LINK_SPEED_WEIGHT)."""
+    if nbytes < LINK_SPEED_MIN_BYTES or seconds <= 0:
+        return
+    speed = nbytes / float(seconds)
+    with _link_lock:
+        held = _link["bps"]
+        _link["bps"] = speed if held is None else held + LINK_SPEED_WEIGHT * (speed - held)
+
+
+def link_speed():
+    """The share's measured read speed for this PC in bytes per second (from the live buffer's refills and the snapshot reads), or None before any read counted."""
+    with _link_lock:
+        return _link["bps"]
+
+
+def file_bytes_per_second(path):
+    """A streamed file's own bytes per second (its size over its length, from what this PC already holds), else BUFFER_FALLBACK_BYTES_PER_SECOND; never touches the share."""
+    size = known_size(path)
+    key = _key(path)
+    with _lock:
+        length = _lengths.get(key)
+        held = _keyframe_tables.get(key)
+    if not length and held is not None and held[2]:
+        length = float(held[2][-1][0])
+    if size and length and length > 0:
+        return max(1.0, size / float(length))
+    return float(BUFFER_FALLBACK_BYTES_PER_SECOND)
+
+
+def screen_buffer():
+    """(path, bytes per second, seconds held ahead) of the show on screen's buffer, or None when there is none."""
+    screens = [b for b in _all_buffers() if b.role == "screen"]
+    if not screens:
+        return None
+    buf = max(screens, key=lambda b: b.used_at)
+    rate = _bytes_per_second(buf)
+    return buf.path, rate, _held_bytes(buf) / rate
 
 
 def _check_slow_link(buf, refill, rate):

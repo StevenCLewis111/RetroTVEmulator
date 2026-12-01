@@ -70,7 +70,7 @@ The Main Menu opens on the System tab.
 Games (Channel 03): Turns the game and DVD channel on or off. When it is off, Channel 03 is skipped while channel surfing and the Games tab is hidden.
 TV Guide (Channel 04): Turns the TV Guide channel on or off.
 Controls Menu: The Controls Menu toggle decides if the app shows the Controls Menu when the program boots.
-Kiosk: This will lock the app for everyday viewing once it is set up: the scheduling and setup options are hidden so they can not be changed.
+Kiosk: This will lock the app for everyday viewing once it is set up: the scheduling and setup options are greyed out so they can not be changed.
 Loudness Scan: This turns off if you are using the saved gain number that helps equalize audio from show to show, channel to channel. Turning this off does not stop scans.
 Pixel Orbiter: This option moves the on-screen picture and text very slightly over time so nothing sits on the same pixels, to help prevent burn-in. Turning it off shows a warning about burn in.
 Closed Captions: This shows captions on the TV stations. The small box beside the switch sets the caption color. The DVD player has its own captions switch. This option is not available in Lite Mode.
@@ -242,7 +242,7 @@ Every menu, pop up, or channel has some kind of burn in protection. Menus close 
 Warnings: Turning off the Pixel Orbiter or the screen saver, turning on a bezel, or locking a music station to one visualizer shows a warning about burn in. There is a do not show this again box you can check for each one if you don't want to be reminded later.
 Display care: These help reduce the risk; they cannot remove it. Follow your display maker’s advice, especially for OLED, plasma and CRT screens. All burn in is on by default, with warnings when turned off or using features that increase the risk of burn in. I am not responsible for burn in.
 Kiosk Mode
-Once everything is set up, you can turn on Kiosk Mode. Scheduling and setup are hidden while the picture, theme and game choices stay available, and the C key no longer opens the Controls Menu and it launches in full screen. In Kiosk Mode the System tab shows only the Kiosk switch and Exit Program. It hides the Channels Tab. Turn Kiosk off to make changes again.
+Once everything is set up, you can turn on Kiosk Mode. Scheduling and setup are greyed out while the picture, theme and game choices stay available, and the C key no longer opens the Controls Menu and it launches in full screen. In Kiosk Mode the setup buttons stay where they are but are greyed out and can not be pressed: in the System tab Games (Channel 03), TV Guide (Channel 04), Controls Menu and Reset All Settings; in Advanced Settings Remote Remapping, Performance Mode, GPU/CPU and Custom Shell Launcher; and the scan and setup buttons of the Games tab. The Channels Tab stays so you can still change a show's audio track and loudness gain: in each channel's settings only the Audio Settings and Watermark buttons work, and everything else is greyed out. Turn Kiosk off to make changes again.
 Files, Backups & Problem Reports
 Settings: retro_config.json in the app folder holds your settings, channels and schedule positions; back it up before big changes or you can delete it to start fresh but there is a setting in the app that does the same thing.
 Media library: main/media_library/library.sqlite3 holds the scan results. Files are recognized by their content, so moved or renamed files keep their results.

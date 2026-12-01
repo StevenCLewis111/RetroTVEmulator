@@ -1187,6 +1187,8 @@ CAPTION_NEW_SPEAKER_MARK = ">> "
 CAPTION_NEW_SPEAKER_GAP_MS = 1500
 # VALUES CHANGE HERE (main script, caption log: a caption first drawn more than this many milliseconds after its start time stamp is written to the log as [CAPTION LATE])
 CAPTION_LATE_LOG_MS = 400
+# VALUES CHANGE HERE (main script, caption log: a caption source lookup (caption file, caption track, burned-in check) that takes more than this many milliseconds is written to the log as [CAPTION SOURCE SLOW] with each step's time)
+CAPTION_SOURCE_SLOW_LOG_MS = 1000
 # VALUES CHANGE HERE (media.py, caption word times: how many live cues keep the time each of their words is said)
 CUE_WORD_STARTS_MAX = 4000
 CAPTION_SAME_SPEECH_FRAC = 0.6
@@ -1238,10 +1240,9 @@ ASR_CARRY_NEAR_SEC = 1.5
 # VALUES CHANGE HERE (media.py, caption diagnostics: a stretch of detected speech at least this many seconds long that came back as fewer than this many words per second is logged as [ASR THIN] with its text, so missing words can be found in the logs)
 ASR_THIN_MIN_SEC = 3.0
 ASR_THIN_WORDS_PER_SEC = 0.8
-# VALUES CHANGE HERE (media.py, generated captions, owner 2026-11-24 option A for "middle of a commercial with some noise and it just types fuck": a thin stretch (above) keeps its words only when a second, stricter read of the same audio (the gap recovery's beam and confidence limits) hears the same words; which modes do it (Lite cannot afford the second read), whether the server's scan does it, and the share of the first read's words the second read must hear)
+# VALUES CHANGE HERE (media.py, generated captions, owner 2026-11-24 option A for "middle of a commercial with some noise and it just types fuck": a thin stretch (above) is read a second time, more strictly (the gap recovery's beam and confidence limits); owner 2026-11-29: the second read's confident words are used, and the stretch is left out only when it is sure of none; which modes do it (Lite cannot afford the second read) and whether the server's scan does it)
 CAPTION_THIN_RECHECK = {"lite": False, "standard": True, "performance": True}
 CAPTION_SCAN_THIN_RECHECK = True
-ASR_THIN_AGREE_FRAC = 0.6
 ASR_FIRST_CHUNK_SEC = 60.0
 ASR_CHUNK_SEC = 300.0
 ASR_CHUNK_OVERLAP_SEC = 8.0
@@ -1279,8 +1280,8 @@ CAPTION_FEED_LIVE_BEFORE_END_SEC = 30.0
 CAPTION_FEED_WINDOW_SEC = 120.0
 # VALUES CHANGE HERE (media.py, the language model, owner 2026-11-24: "lite only gets small, standard gets help from tiny, and performance runs tiny straight up"; the model that says which language speech is in, how it helps in each mode ("off", "unsure" = only stretches the caption model is unsure of, "every" = every stretch of speech), its thread count, and how sure it must be to write the language's name or, less sure, [speaking foreign language]; the server's caption scan always checks every stretch)
 CAPTION_LANGUAGE_MODEL = "tiny"
-# VALUES CHANGE HERE (media.py, the model that writes the caption words in each mode, owner 2026-11-25: "lite uses small. standard uses small with tiny double checking stuff that its unsure about, other languages, and noises, and performance mode uses only tiny"; the model files must be in the program's model folder)
-CAPTION_WORD_MODEL = {"lite": "small.en", "standard": "small.en", "performance": "tiny"}
+# VALUES CHANGE HERE (media.py, the model that writes the caption words in each mode, owner 2026-11-29: "change lite to base, standard to small, and performance to small with stricter read"; of the three models in the folder tiny is the smallest and least accurate, base.en the middle and small.en the largest and most accurate; tiny only says which language speech is in (CAPTION_LANGUAGE_MODEL); the model files must be in the program's model folder)
+CAPTION_WORD_MODEL = {"lite": "base.en", "standard": "small.en", "performance": "small.en"}
 # VALUES CHANGE HERE (media.py and server_captions.py, improving saved captions, owner 2026-11-25: seconds added on each side of an unsure caption ([inaudible], a sound, another language) when that stretch is read again)
 CAPTION_UNSURE_PAD_SEC = 1.0
 CAPTION_LANGUAGE_CHECK = {"lite": "off", "standard": "unsure", "performance": "every"}
@@ -1311,6 +1312,8 @@ ASR_LIVE_BEAM_SIZE = 3
 # VALUES CHANGE HERE (media.py, live captions, owner 2026-11-11: while the transcription is less than this many seconds ahead of the picture, a chunk is decoded with this smaller beam (1 is the fastest) so the captions catch up; with more lead the usual ASR_LIVE_BEAM_SIZE gives the better text)
 ASR_LIVE_BEAM_SIZE_BEHIND = 1
 LIVE_CAPTION_FAST_BEAM_BELOW_LEAD_SEC = 30.0
+# VALUES CHANGE HERE (media.py, live captions, owner 2026-11-29: "performance to small with stricter read", picked: full beam always; the modes whose live captions read every chunk at the full beam ASR_BEAM_SIZE (5), never the usual ASR_LIVE_BEAM_SIZE nor the quick ASR_LIVE_BEAM_SIZE_BEHIND, even while behind or after a catch-up)
+CAPTION_LIVE_FULL_BEAM = {"lite": False, "standard": False, "performance": True}
 ASR_LIVE_ACCURATE_SEEK_MARGIN_SEC = 4.0
 LIVE_CAPTION_CLOCK_MIN_DT = 0.75
 LIVE_CAPTION_CLOCK_TOLERANCE = 0.4
@@ -1413,8 +1416,6 @@ SETTINGS_SAVE_PIECE_ENTRIES = 500
 CHANNEL_SCAN_BAR_HEIGHT_PX = 3
 CHANNEL_SCAN_BAR_HEAD_PX = 6
 CHANNEL_SCAN_BAR_HALO_MIX = 0.35
-# VALUES CHANGE HERE (Channels tab: the whole button of the channel that is on in the background is filled with the navigation highlight colour at this share of its brightness, so it reads darker than the highlight under the cursor and still follows the theme colour)
-CHANNEL_ACTIVE_HIGHLIGHT_BRIGHTNESS = 0.5
 # VALUES CHANGE HERE (Channels-tab scan bar: narrowest the bar is drawn while its channel still has files to scan, in pixels; a music station lists hundreds of songs and few are scanned, so its true share is under one pixel (owner log 2026-11-06))
 CHANNEL_SCAN_BAR_MIN_PX = 12
 
@@ -1510,6 +1511,19 @@ SERVER_SCAN_BUSY_WAIT_S = 10.0
 SERVER_SCAN_BUSY_MAX_WAIT_S = 120.0
 SERVER_SCAN_STREAMING_PAUSE_FACTOR = 3.0
 SERVER_SCAN_MAX_TRIES = 3
+# VALUES CHANGE HERE (owner 2026-11-30: "when you come across an AVI file in the scan process, it gets this saved in its HUB info ... root/main/data/AVI ... This only happens on media added to a server profile": the server scan copies each AVI of a server profile into an MKV (the same picture and sound, no re-encoding) that Users stream in its place, since VLC reads all through a big AVI before its first picture. AVI_REMUX_VERSION: raise it to make every copy again; the longest one copy may take; the disk space left free on the copies' drive besides the copy; how far the copy's length may differ from the AVI's)
+AVI_REMUX_VERSION = 1
+AVI_REMUX_TIMEOUT_SECONDS = 1800.0
+AVI_REMUX_FREE_RESERVE_MB = 2048
+AVI_REMUX_LENGTH_SLACK_SECONDS = 2.0
+# VALUES CHANGE HERE (owner 2026-11-30: "servers should avoid the first media on a channel being added to be an AVI file. if you can start a different series or movie do it": how many start numbers a server profile's new channel tries for one whose first show is not an AVI)
+INTRO_SEED_AVI_TRIES = 24
+# VALUES CHANGE HERE (owner 2026-11-30: seconds a User's relay keeps its answer to "does the server have an MKV copy of this AVI" before it looks again)
+SHARE_RELAY_REMUX_LOOKUP_SECONDS = 30.0
+# VALUES CHANGE HERE (owner 2026-11-30: "i should just be able to let go of enter and keep holding down volume button and it scroll": a volume key the keyboard hook catches (media Volume keys, a remote bound to Volume) is repeated by the program when Windows stops repeating it: ms with no key-down from Windows before the program takes over (longer than Windows' first repeat wait, so a normal hold is Windows' own), ms between the program's repeats (the volume hold's repeat), and seconds of repeats before a hold whose key-up never came is taken as let go)
+HOOK_KEY_REPEAT_TAKEOVER_MS = 600
+HOOK_KEY_REPEAT_MS = 160
+HOOK_KEY_REPEAT_MAX_SECONDS = 20.0
 # VALUES CHANGE HERE (server service, program closed, owner 2026-11-11: seconds between the service's reads of a small piece of one scheduled file on every drive that holds shared media, so a hard drive never spins down between two streams; the read gives up after the second number of seconds; mirrored in server_scanner.py)
 SERVER_KEEP_AWAKE_INTERVAL_SECONDS = 120.0
 SERVER_KEEP_AWAKE_READ_TIMEOUT_SECONDS = 10.0
@@ -1539,9 +1553,14 @@ TRAY_MENU_GAP_PX = 6
 TRAY_MENU_FALLBACK_LIFT_PX = 28
 # VALUES CHANGE HERE (server tray icon's menu, mirrored in server/server_tray.py: the side in pixels of the Launch on boot checkbox drawn at the right of its row; its unticked centre is COLOR_MENU_BUTTON_GREYED and a tick fills it with the theme's border colour)
 TRAY_MENU_CHECKBOX_PX = 12
+# VALUES CHANGE HERE (owner 2026-11-30: "i asked for the border line to be a load bar on top of it and disappear when done": pixels high of the load bar drawn over the line under the tray menu's title while the server's file scan is not done)
+TRAY_MENU_LOAD_BAR_PX = 3
 # VALUES CHANGE HERE (owner 2026-11-18, a User keeping time with its server; mirrored in retro_tv_emulator.py: seconds the two clocks may differ before anything is corrected, and how many of the server's time stamps are kept to take the middle one, so one slow network moment does not move the clock)
 SERVER_CLOCK_DRIFT_TOLERANCE_S = 2.0
 SERVER_CLOCK_SAMPLES = 5
+# VALUES CHANGE HERE (owner 2026-11-29, playback plan step 2: "2% is the only number to use, slower or faster"; a server channel's show plays this many percent faster while the channel is behind its rows or the server's clock and this many percent slower while it is ahead, with the pitch held, until the seconds are taken up or the show ends; seconds off below CATCH_UP_SPEED_MIN_SECONDS are left alone)
+CATCH_UP_SPEED_PERCENT = 2.0
+CATCH_UP_SPEED_MIN_SECONDS = 0.5
 # VALUES CHANGE HERE (owner 2026-11-24: "need to add a time dont match warning"; a User whose clock is this many seconds or more from its server's, or whose time zone differs from the server's, gets a red banner once each time it links to the server; channels still air on the server's time)
 SERVER_CLOCK_MISMATCH_WARN_S = 60.0
 # VALUES CHANGE HERE (owner 2026-11-18, a User catching up with its server between commercials; mirrored in retro_tv_emulator.py: how far back a commercial counts as aired for the one added to a break)
@@ -1552,6 +1571,15 @@ NETWORK_FILE_CACHING_MS = 10000
 LOCAL_DISK_FILE_CACHING_MS = 10000
 # VALUES CHANGE HERE (owner 2026-11-14, share relay in share_relay.py: a streamed mkv, mp4, m4v, mov, avi, webm or flv is played through a loopback address that keeps the file's first and last megabytes on this PC's disk and reads the rest of the share in large blocks ahead of the player; False plays every file straight from the share as before; the app setting share_relay_enabled can also turn it off; mirrored in retro_tv_emulator.py)
 SHARE_RELAY_ENABLED = True
+# VALUES CHANGE HERE (owner 2026-11-29, playback plan step 4, and 2026-11-30: "just remove it now so i know when HTTP dont work instead of wondering when the share comes up": the server service answers its Users' reads of the shared videos over HTTP on this port (server_http_files.py), sending CHUNK bytes at a time and reading its share list again every SHARES seconds; a User's relay reads a server's videos over HTTP only, giving up on an ask the server does not answer within CONNECT seconds and on a read that waits READ seconds for bytes)
+SERVER_HTTP_FILES_PORT = 47533
+SERVER_HTTP_FILES_CHUNK_BYTES = 1048576
+SERVER_HTTP_FILES_SHARES_SECONDS = 60.0
+# VALUES CHANGE HERE (owner 2026-11-30, "yes we are moving over to HTTP fully": the most files a User asks the server about in one "are these there" ask, and the seconds a User waits for the server's answer to it or to "are you up")
+SERVER_HTTP_FILES_EXISTS_MAX = 2000
+SHARE_RELAY_HTTP_CHECK_SECONDS = 5.0
+SHARE_RELAY_HTTP_CONNECT_SECONDS = 2.0
+SHARE_RELAY_HTTP_READ_SECONDS = 10.0
 # VALUES CHANGE HERE (milliseconds the player waits to fill before it shows a file served by the relay; the relay's own read-ahead is the deep buffer, so this stays short for a quick channel change; mirrored in retro_tv_emulator.py; owner 2026-11-27: "allow it to start the video after .5 secs of buffer since the buffer will climb from there right away anyways")
 SHARE_RELAY_VLC_CACHING_MS = 500
 
@@ -1559,6 +1587,11 @@ SHARE_RELAY_VLC_CACHING_MS = 500
 SHARE_RELAY_HEAD_CACHE_BYTES = 3145728
 SHARE_RELAY_TAIL_CACHE_BYTES = 6291456
 SHARE_RELAY_CACHE_CAP_BYTES = 6442450944
+# VALUES CHANGE HERE (owner 2026-11-30, send_logs110: a big AVI has small header pieces all through the file (the start of each RIFF part and the index pieces its main index points to) that VLC reads at the open; bytes kept on this PC from the start of each such piece, and the most kept for all the pieces of one file; the start, the end and the pieces together must stay under the most one copy the server sends a User, INDEX_COPY_MAX_BYTES in server_sync.py, about 11.9 MB)
+SHARE_RELAY_AVI_PIECE_BYTES = 65536
+SHARE_RELAY_AVI_PIECES_MAX_BYTES = 2621440
+# VALUES CHANGE HERE (owner 2026-11-30, send_logs111: seconds two modified times of one file may differ and still be the same time; a server keys its files by os.stat's float time and a User reads the time over HTTP in nanoseconds, so the last digit can differ)
+PATH_KEY_MTIME_SLACK_SECONDS = 0.000002
 # VALUES CHANGE HERE (owner 2026-11-27: a kept header and index copy used within this many seconds (the 8 days of the schedule) is never removed by the cap above)
 SHARE_RELAY_CACHE_KEEP_USED_SECONDS = 691200.0
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B1: the share is read in blocks of this many bytes on a handle kept open (4 MB uses about 82% of the share's speed where 1 MB used about half); the buffer hands the player's connection pieces of SHARE_RELAY_HANDOFF_BYTES, at most SHARE_RELAY_HANDOFF_BLOCKS of them waiting, so a byte counts as taken close to when the player really took it)
@@ -1567,7 +1600,8 @@ SHARE_RELAY_HANDOFF_BLOCKS = 4
 SHARE_RELAY_HANDOFF_BYTES = 262144
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B1: while the player waits on a buffer, or the buffer holds less than STREAM_BUFFER_QUICK_START_SECONDS (a channel change, the old tune read's 10 s), the share is read in blocks of this many bytes so the first picture never waits for a whole big block)
 SHARE_RELAY_QUICK_BLOCK_BYTES = 1048576
-STREAM_BUFFER_QUICK_START_SECONDS = 10.0
+# VALUES CHANGE HERE (owner 2026-11-29, playback plan step 3: "for shows with no buffer, load it as soon as the first frame loads and quick buffer the first 20secs to get ahead fast to prevent stutter. just not so fast it causes stutter")
+STREAM_BUFFER_QUICK_START_SECONDS = 20.0
 # VALUES CHANGE HERE (share relay: the longest a file's first request waits to copy its index; seconds a file that failed through the relay is opened directly instead; seconds an idle share handle stays open; seconds between sweeps of idle handles; seconds a file named as airing now or next keeps its handles; idle handles kept per file; files registered at once; seconds the share may give no data before a request is dropped)
 SHARE_RELAY_INDEX_FILL_MAX_SECONDS = 8.0
 SHARE_RELAY_FAIL_HOLD_SECONDS = 120.0
@@ -1714,10 +1748,9 @@ NAV_DUP_PATH_MS = 50
 NAV_MOVE_MIN_MS = 150
 
 # VALUES CHANGE HERE (menu_nav.py, sliders: one left or right press moves SLIDER_STEP; each slider is (config key, value when unset, lowest, highest); the Reactive Strength slider on a music channel's editor the same way; the fastest a value control (slider, volume) may step in milliseconds, however fast the key is pressed or held, kept below the held-key repeat intervals in HOLD_RULES so a hold is never dropped)
-# VALUES CHANGE HERE (theme colour, owner 2026-11-21: the border/text colour slider has every hue; the blue, red, green and yellow buttons turn away from that colour instead, so a border or highlight is never the colour of the button it is on; the hue each colour of button sits at, and the fewest degrees kept between the highlight and the buttons: as the highlight comes nearer than that, the buttons of that colour move to keep the gap, and they jump to the far side when the highlight crosses their resting hue)
-THEME_BUTTON_FAMILY_REST = {"blue": 218, "red": 354, "green": 134, "yellow": 47}
-# WARNING: owner 2026-11-23: the highlight must stand well apart from the button it is on, so the buttons keep a wider gap from its hue.
-THEME_BUTTON_HUE_SAFE_GAP = 60
+# VALUES CHANGE HERE (theme colour, owner 2026-11-29, V2.3.8: "i dont want the menu button changing color anymore. not the red, yellow, green, or blue buttons. instead. if the color for the button and highlight come close to the same button, the highlight when going on that color, shifts color from that red button (or blue, green or yellow) to a lighter color to make it pop"; the fewest degrees of hue the highlight stands from the button it is on before it turns to the button's own colour made lighter, and how far toward white that lighter colour is mixed (0 the button's colour, 1 white))
+THEME_HIGHLIGHT_NEAR_HUE = 60
+THEME_HIGHLIGHT_LIGHTEN_MIX = 0.6
 
 SLIDER_STEP = 5
 SLIDER_SPECS = {
@@ -1795,6 +1828,84 @@ GAME_LEGEND_SECTION_GAP_PX = 36
 GAME_NAV_ARROW_SIZE_PX = 15
 # VALUES CHANGE HERE (game_deck.py, owner 2026-11-28: the console switch arrows are the chrome arrow picture main/images/controls/console_arrow.png; its long side in pixels, how see-through it is when there is only one console to switch to (0 to 255), and the arrow is tinted the theme colour while pressed or highlighted)
 GAME_NAV_ARROW_IMAGE_LONG_PX = 46
+# VALUES CHANGE HERE (ui.py, F11 owner 2026-11-28/29: "options that require you to highlight them and then use A and D to adjust them should be updated to just have the new left and right arrows from the game station icons used next to the button and make them buttons"; "do not include sliders, just buttons that show the A and D icons": the gap in pixels between each arrow button and the button it sits beside, and the arrow picture's height as a share of the button's height)
+# VALUES CHANGE HERE (Download Cores, F10, owner 2026-11-29: "it should replace scan cores, download cores instead"; "after it downloads the 1st one for each console, in the background it needs to add the rest too. download them all for each console"; Retro TV is free, open source and takes no money, so every core may be offered: where libretro keeps its Windows cores, every core each console gets in the order of PREFERRED_CORE_ORDER as libretro names its Windows builds (the first is the one fetched first and made live; the PS2 gets pcsx2, lrps2 is not built there), and how long one download may take)
+CORE_DOWNLOAD_URL = "https://buildbot.libretro.com/nightly/windows/x86_64/latest"
+CORE_DOWNLOAD_CORES = {
+    "NES": ["fceumm", "mesen", "nestopia", "quicknes"],
+    "SNES": ["snes9x", "bsnes_mercury_accuracy", "bsnes_mercury_balanced", "bsnes_mercury_performance", "bsnes", "mesen-s",
+             "snes9x2010", "snes9x2005_plus", "snes9x2005", "snes9x2002", "bsnes2014_accuracy", "bsnes2014_balanced",
+             "bsnes2014_performance", "bsnes_hd_beta", "bsnes_jg"],
+    "GENESIS": ["genesis_plus_gx", "picodrive", "genesis_plus_gx_wide"],
+    "32X": ["picodrive"],
+    "MASTERSYSTEM": ["genesis_plus_gx", "smsplus", "picodrive", "genesis_plus_gx_wide"],
+    "GB": ["sameboy", "gambatte", "mgba", "gearboy", "tgbdual"],
+    "GBC": ["sameboy", "gambatte", "mgba", "gearboy", "tgbdual"],
+    "GBA": ["mgba", "vba_next", "vbam", "meteor"],
+    "GG": ["genesis_plus_gx", "smsplus", "genesis_plus_gx_wide"],
+    "NGP": ["mednafen_ngp"],
+    "NGPC": ["mednafen_ngp"],
+    "A2600": ["stella2023", "stella2014", "stella"],
+    "N64": ["mupen64plus_next", "parallel_n64"],
+    "PSX": ["mednafen_psx", "pcsx_rearmed", "swanstation", "mednafen_psx_hw"],
+    "A5200": ["a5200", "atari800"],
+    "A7800": ["prosystem"],
+    "SEGACD": ["genesis_plus_gx", "picodrive", "genesis_plus_gx_wide"],
+    "JAGUAR": ["virtualjaguar"],
+    "LYNX": ["handy", "mednafen_lynx"],
+    "ARCADE": ["fbneo", "mame2003_plus", "fbalpha2012", "mame2003", "mame2010", "mame"],
+    "SATURN": ["mednafen_saturn", "kronos", "yabasanshiro", "yabause"],
+    "DREAMCAST": ["flycast"],
+    "PS2": ["pcsx2"],
+    "GAMECUBE": ["dolphin"],
+    "PSP": ["ppsspp"],
+}
+CORE_DOWNLOAD_TIMEOUT_SECONDS = 120.0
+
+# VALUES CHANGE HERE (cover_art.py, F1 owner 2026-11-28/29: front box art from Libretro Thumbnails: its address; the folder it keeps each console's box art under (its own system names, edit one here if a console finds nothing); how long a console's list of box art names is kept before it is read again; the longest one read may take; how many matches a search shows)
+COVER_ART_LIBRETRO_URL = "https://thumbnails.libretro.com"
+COVER_ART_LIBRETRO_SYSTEMS = {
+    "A2600": "Atari - 2600", "A5200": "Atari - 5200", "A7800": "Atari - 7800",
+    "NES": "Nintendo - Nintendo Entertainment System", "MASTERSYSTEM": "Sega - Master System - Mark III",
+    "GENESIS": "Sega - Mega Drive - Genesis", "SEGACD": "Sega - Mega-CD - Sega CD",
+    "SNES": "Nintendo - Super Nintendo Entertainment System", "JAGUAR": "Atari - Jaguar", "32X": "Sega - 32X",
+    "PSX": "Sony - PlayStation", "N64": "Nintendo - Nintendo 64", "GB": "Nintendo - Game Boy", "LYNX": "Atari - Lynx",
+    "GG": "Sega - Game Gear", "GBC": "Nintendo - Game Boy Color", "NGP": "SNK - Neo Geo Pocket",
+    "NGPC": "SNK - Neo Geo Pocket Color", "GBA": "Nintendo - Game Boy Advance", "ARCADE": "MAME",
+    "SATURN": "Sega - Saturn", "DREAMCAST": "Sega - Dreamcast", "PS2": "Sony - PlayStation 2",
+    "GAMECUBE": "Nintendo - GameCube", "PSP": "Sony - PlayStation Portable",
+}
+COVER_ART_LIST_KEEP_SECONDS = 604800.0
+COVER_ART_FETCH_TIMEOUT_SECONDS = 20.0
+COVER_ART_SEARCH_RESULTS = 20
+# VALUES CHANGE HERE (ui.py, F1 owner 2026-11-29 "yes it looks right", then "maybe we should make these sub menus and not pop ups for more room": the Scan For Cover Art sub menu (its three rows are spread evenly between its title and Close): the width of the SOURCE: and CONSOLES: words' column, and each button's width (the one-console button is its two arrow buttons and the button between them))
+COVER_ART_LABEL_W = 190
+COVER_ART_BUTTON_W = {"cover_libretro": 320, "cover_screenscraper": 260, "cover_all": 260, "cover_one": 320,
+                      "cover_start": 280, "cover_search": 280}
+# VALUES CHANGE HERE (ui.py, F1 owner 2026-11-29: the Search By Hand sub menu: its three rows' places from the top of the panel, the Search button's width, and the width of the match's picture at its right ("room for an image so we can see the ones it shows up and pick one"))
+COVER_SEARCH_ROW_TOPS = (90, 170, 250)
+COVER_SEARCH_GO_W = 150
+COVER_SEARCH_PREVIEW_W = 300
+# VALUES CHANGE HERE (main script, F1: the most characters the Search By Hand words may be)
+COVER_SEARCH_TEXT_MAX = 48
+# VALUES CHANGE HERE (main script, F6 owner 2026-11-29: "for the mouse cursor", the owner's picture main/images/controls/Glossy_Chrome_Cursor_Arrow.png: its height on screen in pixels; the pointer's tip is the picture's top left point)
+MOUSE_CURSOR_HEIGHT_PX = 40
+# VALUES CHANGE HERE (owner 2026-11-29: "sliders must work with the mouse: click and drag side to side, or hover and use the scroll wheel (scroll up = right, scroll down = left)": pixels the pointer moves side to side while the button is held for the slider under it to take one step, as one press of D or A)
+MOUSE_SLIDER_DRAG_STEP_PX = 8
+# VALUES CHANGE HERE (the buffer wheel, owner 2026-11-29: "this is for only if you lose your buffer, not between channels, this is in place of direct static fall back for catching up on buffer. it should spin until it catches up. if its not catching up, cant buffer, lost server, etc, then it falls back to static bc it errored out": the picture of the wheel (main/images/controls), its height on screen, milliseconds each of its 12 bars stays lit in the theme's highlight colour as the light goes round, seconds the player may wait on the share with no new bytes coming before the buffer counts as failed, and seconds the wheel stays up after the player has its bytes again, while the player fills its own buffer and shows its next picture)
+BUFFER_WHEEL_FILE = "Glossy_Chrome_Loading_Spinner.png"
+BUFFER_WHEEL_HEIGHT_PX = 160
+BUFFER_WHEEL_STEP_MS = 90
+BUFFER_WHEEL_STUCK_SECONDS = 10.0
+BUFFER_WHEEL_SETTLE_SECONDS = 5.0
+# VALUES CHANGE HERE (owner 2026-11-30, send_logs108: the wheel started on every channel change; it is only for a show that has played this many seconds since its first picture and whose picture then stopped)
+BUFFER_WHEEL_AFTER_PLAY_SECONDS = 5.0
+# VALUES CHANGE HERE (owner 2026-11-30: "play the music through VLC player": seconds a song VLC could not open is refused before VLC is asked to open it again, so a Visualizer that polls every frame does not reopen a dead song each frame)
+MUSIC_PLAYER_RETRY_SECONDS = 5.0
+# VALUES CHANGE HERE (owner 2026-11-30: milliseconds one VLC music call may take before it is logged as slow; the Visualizer and the guide call it from the screen thread)
+MUSIC_PLAYER_SLOW_MS = 100.0
+MENU_ARROW_BUTTON_GAP_PX = 8
+MENU_ARROW_PICTURE_SHARE = 0.6
 GAME_NAV_ARROW_DISABLED_ALPHA = 90
 GAME_CONSOLE_ARROW_PAD_PX = 46
 GAME_ROMLIST_ARROW_PAST_BACK_PX = 140
@@ -2618,14 +2729,14 @@ def scan_threads(profile=None, mode=None):
 
 
 # VALUES CHANGE HERE (owner 2026-11-28, plan step C1: "live buffer, next buffer, captions for what's on now, lengths needed soon, picture box, loudness, captions ahead, music, visualizer analysis"; within one scan class (airing now, commercials, the next shows, the deeper lineup) the scans take the PC's scan places in this order (the buffers come first through the share's turns and the captions through the juggle); a kind not listed goes last)
-SCAN_KIND_ORDER = ("duration", "pending", "commercial_check", "picture_box", "loudness", "music")
+SCAN_KIND_ORDER = ("duration", "pending", "commercial_check", "picture_box", "loudness", "captions", "music")
 
 
 # VALUES CHANGE HERE (owner 2026-11-28, plan step C2: "pace each scan to its deadline; a 45-minute show starting in 20 minutes only needs a slow loudness scan, not full speed": after a file that is not airing now, on a PC that is not quiet, a scan rests as long as every one of its next SCAN_DEADLINE_LOOKAHEAD_FILES files still finishes before it airs (each counted at SCAN_DEADLINE_SAFETY times the scan's own measured seconds per file, SCAN_COST_START_SECONDS until it has measured one, smoothed by SCAN_COST_SMOOTHING), at most SCAN_DEADLINE_MAX_REST_SECONDS; a file not planned in the HUB's rows sets no deadline)
 SCAN_DEADLINE_LOOKAHEAD_FILES = 24
 SCAN_DEADLINE_SAFETY = 2.0
 SCAN_DEADLINE_MAX_REST_SECONDS = 20.0
-SCAN_COST_START_SECONDS = {"duration": 2.0, "picture_box": 8.0, "loudness": 60.0, "music": 20.0}
+SCAN_COST_START_SECONDS = {"duration": 2.0, "picture_box": 8.0, "loudness": 60.0, "captions": 10.0, "music": 20.0}
 SCAN_COST_SMOOTHING = 0.3
 # VALUES CHANGE HERE (plan step C2: the HUB is asked when the coming files air at most once per this many seconds for the same files)
 SCAN_DEADLINE_LOOKUP_SECONDS = 30.0
@@ -2675,7 +2786,7 @@ def scan_kind_rank(kind):
 
 
 # VALUES CHANGE HERE (scan throttle: the scans that decode video or audio and so share the PC's scan capacity, scan_threads(); every other scan only counts; the longest pause after a file in seconds; the pause after a file at each load level 0 to 4, for the files behind the next 3 shows; the share of that pause the next 3 shows get)
-SCAN_HEAVY_KINDS = ("picture_box", "loudness", "music")
+SCAN_HEAVY_KINDS = ("picture_box", "loudness", "captions", "music")
 SCAN_GAP_MAX_SECONDS = 1.0
 SCAN_GAP_BY_LEVEL = (0.0, 0.25, 0.5, 1.0, 1.0)
 SCAN_GAP_NEXT_SHARE = 0.5
@@ -3157,11 +3268,16 @@ HEALTH_RING_SECONDS = 15.0
 HEALTH_EXPLAIN_GAP_MS = 100
 HEALTH_EXPLAIN_MAX_PER_MINUTE = 20
 # VALUES CHANGE HERE (owner 2026-11-26, "add what logs you need to find the freeze": a screen gap this many ms or longer is written as a WARNING (always kept, never quieted) with the CPU each thread used over the gap; how many of those per minute at most; seconds between the CPU readings they are measured from)
-HEALTH_STALL_LOUD_MS = 1000
+# WARNING: owner 2026-11-30 (send_logs106: a 705 ms freeze with 14 lost pictures had no explanation, as the INFO stall lines are quieted): "we need to make sure you are at the very least when adding new code, adding in the debugging"; every freeze of 300 ms or more is written loud.
+HEALTH_STALL_LOUD_MS = 300
 # VALUES CHANGE HERE (server_captions.py: seconds the server's caption scan waits before it looks again when ffmpeg is not found on the PC; owner logs 2026-11-27, tray11)
 CAPTION_SCAN_FFMPEG_WAIT_S = 300.0
 HEALTH_STALL_LOUD_MAX_PER_MINUTE = 6
 HEALTH_STALL_CPU_EVERY_SECONDS = 1.0
+# VALUES CHANGE HERE (owner 2026-11-30, send_logs106: "navigation the new menu you did is jumping keys or freezing or moving too fast" on the Games tab's Scans page, with no key in the log: every key the open menu takes is written as one [MENU KEY] line, and a menu page that takes this many ms or more to draw writes one [MENU BUILD] line, at most once per MENU_BUILD_LOG_EVERY_SECONDS for the same page)
+MENU_KEY_LOG_ENABLED = True
+MENU_BUILD_SLOW_MS = 40.0
+MENU_BUILD_LOG_EVERY_SECONDS = 2.0
 
 # VALUES CHANGE HERE (health_monitor.py, stuck threads: seconds a thread may sit on one line of code before it is reported stuck; the shorter limit for the screen thread; seconds a short job thread may wait before it is reported; seconds between full dumps of every thread; ms a watched lock may be held before it is reported; how many places each busy thread lists)
 HEALTH_STUCK_SECONDS = 10.0
@@ -3186,14 +3302,13 @@ HEALTH_BUSY_PROGRAM_MIN_PERCENT = 3.0
 HEALTH_STUCK_REPEAT_SECONDS = 600.0
 
 # VALUES CHANGE HERE (health_monitor.py: threads whose long waits are normal and are never reported stuck; name starts of short job threads, which are reported when they wait too long)
-HEALTH_NEVER_STUCK_THREADS = ("OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe")
+HEALTH_NEVER_STUCK_THREADS = ("OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors")
 HEALTH_JOB_THREAD_STARTS = ("content-activate", "vlc-open", "vlc-stop", "pre-show-picbox", "first-scan-picbox", "prime-", "HubRowSync", "NewChannelFirstShow", "_probe_and_patch_durations", "compressor-bake")
 
-# VALUES CHANGE HERE (main script, playback: ms a guide preview may take to load; ms a playing file may stall before it is called stalled, and the longer limit for its first buffering; ms the sound is held after a seek; ms from the end that counts as ending; seconds a stuck stop may take; seconds of the short wait for a quick stop; seconds the picture-size probe may hold up an open; ms of grace for the first frame after a seek; seconds from the end a seek is kept away from; seconds an open is checked for an error, the longer window when it may be retried, seconds Stopped must last to count as a failed open, and the seconds before each retry; failed plays on one drive before that drive is held; seconds the sound is muted while stereo or mono is switched; failures before a file is set aside as unplayable; ms a channel's failure message stays; ms between sweeps for dead drives; seconds a DVD's audio track count is kept)
+# VALUES CHANGE HERE (main script, playback: ms a playing file may stall before it is called stalled, and the longer limit for its first buffering; ms the sound is held after a seek; ms from the end that counts as ending; seconds a stuck stop may take; seconds of the short wait for a quick stop; seconds the picture-size probe may hold up an open; ms of grace for the first frame after a seek; seconds from the end a seek is kept away from; seconds an open is checked for an error, the longer window when it may be retried, seconds Stopped must last to count as a failed open, and the seconds before each retry; failed plays on one drive before that drive is held; seconds the sound is muted while stereo or mono is switched; failures before a file is set aside as unplayable; ms a channel's failure message stays; ms between sweeps for dead drives; seconds a DVD's audio track count is kept)
 # VALUES CHANGE HERE (owner 2026-11-17: the one length of the cover between channels in every mode, profile, server and regular, whether a channel is typed, surfed, or reached from the guide: ms of Black; ms of Static)
 BLACK_TRANSITION_MS = 350
 STATIC_TRANSITION_MS = 1050
-GUIDE_PREVIEW_LOAD_TIMEOUT_MS = 2500
 # VALUES CHANGE HERE (owner 2026-11-14: when the show previewed in the guide ends and the next one starts on the same channel, the last picture stays on the preview for up to this many milliseconds until the next show's first picture arrives, like a station cutting to the next show, instead of falling to grey or Static; a channel that failed, or a row the viewer moved to, never gets the held picture; mirrored in retro_tv_emulator.py)
 GUIDE_PREVIEW_BOUNDARY_HOLD_MS = 5000
 # VALUES CHANGE HERE (owner 2026-11-14: the red SERVER OFFLINE banner waits until the picture on screen has had no new frame for this many milliseconds, or the channel has fallen to Static; while the show is still playing the banner stays away; mirrored in retro_tv_emulator.py)
@@ -3518,6 +3633,8 @@ CH03_BACKDROP_BORDER_PX = 3
 # VALUES CHANGE HERE (game_deck.py, channel 03 border, owner 2026-11-23 and 2026-11-24: the gap in pixels at a 680-pixel-high screen between the screen edges and the inner border, the same on all four sides, so some background colour shows evenly outside it; the control hints sit inside it)
 CH03_BACKDROP_EDGE_GAP_PX = 14
 COLOR_TRANSITION_GREY = (15, 15, 15)
+# VALUES CHANGE HERE (the buffer wheel: the colour of the wedge that picks out one bar to light; white keeps the bar's own chrome shading under the highlight colour)
+COLOR_BUFFER_WHEEL_WEDGE = (255, 255, 255, 255)
 COLOR_GUIDE_PREVIEW_ERROR_FILL = (40, 40, 40)
 
 # VALUES CHANGE HERE (loading screen: the fill when there is no loading art, the loading bar's track and its green bar and percentage)
@@ -3641,6 +3758,8 @@ COLOR_MENU_BUTTON_BLUE = (40, 78, 145)
 COLOR_MENU_BUTTON_BLUE_DIM = (32, 58, 105)
 COLOR_MENU_ON_BLUE = (40, 100, 180)
 COLOR_MENU_ON_BLUE_EDGE = (60, 140, 220)
+# VALUES CHANGE HERE (owner 2026-11-29, Channels tab: the button of the channel on air, an off shade of the channel button colour, so the green highlight border and the green scan bar still show on it; it turns with the theme like the other blue buttons)
+COLOR_CHANNEL_ON_AIR = (80, 115, 170)
 COLOR_MENU_OFF_BUTTON = (35, 45, 60)
 COLOR_MENU_OFF_RED = (220, 53, 69)
 COLOR_MENU_ON_GREEN = (40, 167, 69)
@@ -3677,6 +3796,8 @@ POPUP_YES_NO_SIZE = (110, 36)
 # VALUES CHANGE HERE (ui.py popup body text and retro_tv_emulator.py busy/update bar: the body text of the Yes/No popups starts at this size and may shrink to the minimum, which is the smallest text the menus use so a CRT can read it (the popup grows wider instead of shrinking the text further); the busy bar's text size, its smallest width, its height and its bar height)
 POPUP_BODY_FONT_START = 19
 POPUP_BODY_FONT_MIN = 17
+# VALUES CHANGE HERE (ui.py: the pixels a Yes/No popup grows by for each body line past its third, so the buttons sit under the last line)
+POPUP_BODY_EXTRA_LINE_PX = 24
 BUSY_OVERLAY_FONT = 22
 BUSY_OVERLAY_MIN_WIDTH = 440
 BUSY_OVERLAY_HEIGHT = 120
@@ -3859,6 +3980,16 @@ PRIME_SNAPSHOT_RETRY_SECONDS = 10.0
 PRIME_NEXT_ITEM_AHEAD_SECONDS = 180.0
 # VALUES CHANGE HERE: the most often, in seconds, the [PRIME SNAPSHOT] line is written (it lists every streamed channel and whether its airing spot is held).
 PRIME_SNAPSHOT_LOG_EVERY_SECONDS = 30.0
+# VALUES CHANGE HERE (main script, the surf window, server mode only, owner 2026-11-29: "snap shot 3 up and 3 down ... making sure to stop channels in the old set of 3"; "if fast surfing maybe hold on the snap shots so it can power through getting the one you land on up quickly"): streamed channels kept ready above and below the one on screen; two channel presses closer together than this many seconds count as fast surfing and hold the window; seconds after the landed channel's first picture before the window fills again; seconds of each channel's show kept from its airing spot; seconds before a snapshot's end that it is read again; the longest one snapshot read may take)
+# VALUES CHANGE HERE (main script, the surf window sized by the PC and the link, S356, owner 2026-11-29: "if it can do better, why shouldnt it"; "start lite with 3 and 3 and ill test": the most channels above and below the one on screen the window holds in each performance mode ([up, down]); the share of the measured link the live channel and the window use together; how many times the live file's own rate is kept for the live channel before any spare goes to the window)
+SURF_WINDOW_MODE_SIZE = {"lite": [3, 3], "standard": [3, 3], "performance": [3, 3]}
+SURF_WINDOW_LINK_USE = 0.8
+SURF_WINDOW_LIVE_NEED = 1.5
+SURF_WINDOW_FAST_GAP_SECONDS = 1.5
+SURF_WINDOW_RESUME_AFTER_PICTURE_SECONDS = 1.0
+SURF_WINDOW_SNAPSHOT_SECONDS = 10.0
+SURF_WINDOW_REFRESH_BEFORE_END_SECONDS = 3.0
+SURF_WINDOW_READ_MAX_SECONDS = 3.0
 # VALUES CHANGE HERE (owner 2026-11-15, channel priming: how many files' picture size and picture box are kept in memory for the tune to read, the oldest dropped first)
 PRIMED_FACTS_LIMIT = 600
 # VALUES CHANGE HERE (owner 2026-11-14, channel warm: the file's own start and end hold the container header and index the player reads first on every open, and they never move, so each streamed channel's file gets its first and last blocks read once and again only after this many seconds)
@@ -4200,6 +4331,39 @@ SCAN_UNSAFE_MIN_RAM_GB = 3.5
 CAPTION_SCANS_MIN_LOGICAL = 4
 _CAPTION_LOCK_WORDS = {"memory": "not enough memory for the caption model", "crash": "the caption model crashed on this PC",
                        "speed": "the caption model is too slow on this PC"}
+# VALUES CHANGE HERE (owner 2026-11-29, a moved project folder: how long a start waits while the program or the server service is already moving the saved paths, the age after which a lock left by a crashed start is taken over, how often the lock is looked at, and how long the media library may stay busy while its paths are moved; seconds)
+PROJECT_MOVE_LOCK_WAIT_SECONDS = 120.0
+PROJECT_MOVE_LOCK_STALE_SECONDS = 600.0
+PROJECT_MOVE_LOCK_POLL_SECONDS = 0.25
+PROJECT_MOVE_LIBRARY_TIMEOUT_SECONDS = 30.0
+# VALUES CHANGE HERE (owner 2026-11-29: "the captions toggle in the system tabs, and both captions scan toggles in the advanced settings/scans/ are both default off"; owner 2026-11-29 later: "captions scans are only off by default on lite mode"): the Background Scans switches that start off, and the performance modes they start off in (in the other modes they start on like every other switch; every switch starts off on a PC under the WEAK_PC_SCANS_* floor)
+BACKGROUND_SCANS_START_OFF = ("scan_server_captions", "scan_live_captions")
+BACKGROUND_SCANS_START_OFF_MODES = ("lite",)
+# WARNING: owner 2026-11-29: the two scans that run the caption model; the burned-in caption check runs only while one of them is on ("this only runs if either captions scan is turned on").
+CAPTION_MODEL_SCANS = ("scan_server_captions", "scan_live_captions")
+
+
+# WARNING: owner 2026-11-29: "combine the music loudness and regular loudness as one toggle ... they come on and go off together"; a scan named here has no switch of its own and follows the one it names.
+BACKGROUND_SCAN_SWITCH_OF = {"scan_music_loudness": "scan_loudness"}
+# WARNING: owner 2026-11-29: "remove music visualizer beat movement scan from the scan sub menu. it already has its on off in the visualizer settings"; a scan named here has no Background Scans switch and a switch saved for it earlier no longer counts.
+BACKGROUND_SCANS_WITHOUT_SWITCH = ("scan_music_analysis",)
+
+
+def background_scan_switch_on(saved_switches, kind, mode=None):
+    """Whether the Background Scans switch of `kind` is on in the saved switches (the "background_scans" setting, or None); Music Loudness follows Loudness (BACKGROUND_SCAN_SWITCH_OF); a switch never saved reads as its start value, which for the caption scans depends on the performance mode (`mode`, else this PC's)."""
+    kind = BACKGROUND_SCAN_SWITCH_OF.get(kind, kind)
+    if kind in BACKGROUND_SCANS_WITHOUT_SWITCH:
+        return True
+    if isinstance(saved_switches, dict) and kind in saved_switches:
+        return bool(saved_switches[kind])
+    if kind not in BACKGROUND_SCANS_START_OFF:
+        return True
+    return normalize_mode(mode if mode is not None else get_mode()) not in BACKGROUND_SCANS_START_OFF_MODES
+
+
+def burned_in_check_wanted(scan_runs):
+    """True when the burned-in caption check may run: scan_runs(kind) says one of the caption model scans (CAPTION_MODEL_SCANS) runs."""
+    return any(scan_runs(kind) for kind in CAPTION_MODEL_SCANS)
 
 
 def background_scan_unsafe(kind, profile=None):
@@ -4748,13 +4912,14 @@ STREAM_BUFFER_SETTLE_SECONDS = 3.0
 STREAM_BUFFER_HOLD_MAX_SECONDS = 90.0
 STREAM_LINK_WAIT_POLL_SECONDS = 0.25
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B1, the rolling buffer in share_relay.py: seconds of a streamed file held in memory ahead of the player at most, and the seconds under which it is filled again up to that ceiling; counted at the file's own bytes per second)
-STREAM_BUFFER_CEILING_SECONDS = 120.0
+# VALUES CHANGE HERE (owner 2026-11-29, playback plan step 3: about 5 minutes ahead on the channel being watched, as Netflix keeps)
+STREAM_BUFFER_CEILING_SECONDS = 300.0
 STREAM_BUFFER_FLOOR_SECONDS = 60.0
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B1: the memory all the buffers together may hold, this percent of the PC's memory and at most this many MB (about 256 MB on a 4 GB PC, 768 MB on 16 GB); the show on screen takes what it needs first, so a big file on a small PC holds what fits and the log says so)
 STREAM_BUFFER_RAM_PERCENT = 6.25
 STREAM_BUFFER_RAM_MAX_MB = 768
-# VALUES CHANGE HERE (owner 2026-11-28, plan step B1: seconds before the next item of the channel on screen starts that its buffer starts filling (it fills only while the show on screen is over its floor))
-STREAM_BUFFER_NEXT_AHEAD_SECONDS = 60.0
+# VALUES CHANGE HERE (owner 2026-11-28, plan step B1: seconds before the next item of the channel on screen starts that its buffer starts filling (it fills only while the show on screen is over its floor); owner 2026-11-29: "keep the expected buffer lead": the same as STREAM_BUFFER_CEILING_SECONDS, so the show's end never shortens the lead, and every item starting within it gets its buffer)
+STREAM_BUFFER_NEXT_AHEAD_SECONDS = 300.0
 # VALUES CHANGE HERE (plan step B1: seconds a buffer the player no longer reads (a file that left the screen, a stretch the player left) is kept before it is freed; bytes kept behind the player for a small step back; bytes past a buffer's end a request may land and still be served by that buffer (the gap is read); stretches of one file held at once (an mp4 whose sound is stored apart from its picture needs two); bytes per second assumed for a file whose length is not known yet)
 STREAM_BUFFER_IDLE_DROP_SECONDS = 20.0
 STREAM_BUFFER_KEEP_BEHIND_BYTES = 4194304
@@ -4764,6 +4929,9 @@ STREAM_BUFFER_FALLBACK_BYTES_PER_SECOND = 262144
 # VALUES CHANGE HERE (owner 2026-11-28, the User PC is on Wi-Fi: a refill that read at least STREAM_BUFFER_SLOW_LINK_MIN_BYTES from the share slower than the file plays writes one warning per file at most every STREAM_BUFFER_SLOW_LINK_WARN_SECONDS, saying the link cannot keep that file ahead)
 STREAM_BUFFER_SLOW_LINK_MIN_BYTES = 8388608
 STREAM_BUFFER_SLOW_LINK_WARN_SECONDS = 600.0
+# VALUES CHANGE HERE (share_relay.py, the link speed the surf window is sized by, S356 owner 2026-11-29: a read from the share of at least this many bytes counts toward the measured speed, and each new one counts this much of the running figure)
+SHARE_LINK_SPEED_MIN_BYTES = 1048576
+SHARE_LINK_SPEED_WEIGHT = 0.3
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B2: the buffers take turns on the share, whichever runs out soonest reads first; while none of them would run out within STREAM_BUFFER_FLOOR_SECONDS they keep the share at most this percent busy, resting after each read, so the rest of the link stays free)
 STREAM_BUFFER_SHARE_BUSY_PERCENT = 70.0
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B4: for this many seconds after a User PC connects to its server (a boot, a power cut) a channel whose server does not answer says WAITING FOR THE SERVER; after that it says CAN'T REACH THE SERVER)
@@ -5739,24 +5907,19 @@ STALL_RETUNE_GAP_MS = 8000
 # VALUES CHANGE HERE: the PREPARING SERVER bar and the link test it runs.
 SERVER_PREP_MAX_SECONDS = 30.0
 SERVER_PREP_LINGER_SECONDS = 0.6
+# VALUES CHANGE HERE (main script, owner 2026-11-29: "when the preparing server hits 100%, it starts when its ready or falls back to static after 20 seconds. load bar disappears either after the 20 secs or when the video plays"; seconds after the PREPARING SERVER bar reaches 100% that the channel waits for its picture, under the bar, before Static)
+SERVER_PREP_PICTURE_WAIT_SECONDS = 20.0
+# VALUES CHANGE HERE (server/server_stream_check.py, owner 2026-11-29 "add what we need to track down why its slow": seconds between two [SERVER STREAM CHECK] lines while a User watches, and the MB read from the show on air on the server's own drive for each)
+SERVER_STREAM_CHECK_SECONDS = 60.0
+SERVER_STREAM_CHECK_READ_MB = 8
 SERVER_LINK_HEAVY_BELOW_MB_S = 40.0
 DRIVE_SAMPLE_SEARCH_SECONDS = 4.0
 DRIVE_SAMPLE_SEARCH_FOLDERS = 400
 DRIVE_SAMPLE_RETRY_SECONDS = 300.0
 DRIVE_TEST_FILE_MB = 16
-SERVER_PERMISSION_LOCK_MAX_SECONDS = 120.0
-# VALUES CHANGE HERE (owner 2026-11-18: seconds the controls stay locked after the Server menu click while Windows' permission box is still on its way; past this with no box on screen they are let go and the set-up goes on in the background)
-SERVER_PERMISSION_BOX_WAIT_SECONDS = 8.0
 # VALUES CHANGE HERE (server/server_files.py: the most seconds the app waits for the drive upkeep script and for the switch to the streaming account; giving the streaming account read access to a whole drive makes Windows walk every file on it, which takes minutes on a big drive, so the elevated sharing script may run this long; how often the app looks for Windows' permission box while it waits for it; and the seconds the app keeps trying to read the sharing script's result while Windows still holds the file open, the script finishing or a virus scanner reading the new file)
 SERVER_FILES_UPKEEP_WAIT_SECONDS = 90
 SERVER_FILES_STREAM_SWITCH_TIMEOUT_SECONDS = 15
-SERVER_FILES_SHARE_SCRIPT_TIMEOUT_SECONDS = 900
-SERVER_FILES_PERMISSION_BOX_POLL_SECONDS = 0.05
-SERVER_FILES_SHARE_RESULT_READ_WAIT_SECONDS = 10.0
-# VALUES CHANGE HERE (server/server_remote_files.py: after a restart the network may not be up yet when this PC first tries to sign in to the server's shares, as the Windows shell mode has no desktop to wait for it, so the sign-in is tried again every this many seconds for at most this many seconds; and a server whose sign-in keeps coming back "multiple connections" (1219) this many rounds in a row is signed in to under its network address instead of its name)
-SERVER_SIGN_IN_RETRY_EVERY_SECONDS = 5.0
-SERVER_SIGN_IN_RETRY_FOR_SECONDS = 180.0
-SERVER_SIGN_IN_ADDRESS_FALLBACK_AFTER_ROUNDS = 2
 # VALUES CHANGE HERE (server/server_discovery.py: a server announces itself on the home network this often, in seconds, and a User forgets a server it has not heard from for this long)
 SERVER_DISCOVERY_ANNOUNCE_INTERVAL = 2.0
 SERVER_DISCOVERY_ENTRY_TIMEOUT = 6.0

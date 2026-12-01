@@ -344,8 +344,9 @@ def advanced_table(rows):
 
 
 # WARNING: owner 2026-11-28 ("turn advanced settings into two rows now to make room for more buttons"): these two columns must match the Advanced Settings drawing in ui.py (it reads them from here); the Server Mode toggle stays last on the left, so Down and Left from it still reach Send Logs at the bottom left.
-ADVANCED_COLUMNS = (("update_check", "performance_mode", "boot_on_start", "server_option"),
-                    ("remote_remap", "gpu_render_mode", "background_scans"))
+# WARNING: owner 2026-11-29 (F6): "look for updates stays the first button, the one under look for updates was suppose to move to the bottom right"; the Enable Mouse switch takes Performance Mode's place under Look for Updates, above the other switches, and Performance Mode moved to the free place at the bottom right.
+ADVANCED_COLUMNS = (("update_check", "mouse_enabled", "boot_on_start", "server_option"),
+                    ("remote_remap", "gpu_render_mode", "background_scans", "performance_mode"))
 
 
 def advanced_columns(rows):
@@ -389,43 +390,56 @@ def _build_advanced_table(rows):
 # ============================================================================
 
 # WARNING: owner 2026-11-28: these two columns must match the Background Scans drawing in ui.py (it reads them from here).
-BACKGROUND_SCANS_COLUMNS = (("scan_loudness", "scan_music_loudness", "scan_music_analysis"),
-                            ("scan_captions", "scan_server_captions", "scan_live_captions"))
+BACKGROUND_SCANS_COLUMNS = (("scan_loudness",),
+                            ("scan_server_captions", "scan_live_captions"))
+# WARNING: owner 2026-11-29: the three Clear buttons sit in one row under the switches and over Close, in this order; each opens the Are you sure? Yes/No.
+BACKGROUND_SCANS_BUTTONS = ("clear_hub_data", "clear_server_hub_data", "clear_saved_captions")
 _background_scans_table = None
 
 
 def background_scans_rows():
-    """The Background Scans rows in selection order, left column then right."""
+    """The Background Scans switch rows in selection order, left column then right."""
     return [r for column in BACKGROUND_SCANS_COLUMNS for r in column]
 
 
+def background_scans_cells():
+    """Every Background Scans cell in selection order: the switches, then the Clear buttons (Close comes after them)."""
+    return background_scans_rows() + list(BACKGROUND_SCANS_BUTTONS)
+
+
 def background_scans_cell(selection):
-    """The cell name for a Background Scans selection number: a row name or CLOSE."""
-    rows = background_scans_rows()
-    if isinstance(selection, int) and 0 <= selection < len(rows):
-        return rows[selection]
+    """The cell name for a Background Scans selection number: a switch, a Clear button or CLOSE."""
+    cells = background_scans_cells()
+    if isinstance(selection, int) and 0 <= selection < len(cells):
+        return cells[selection]
     return CLOSE
 
 
 def background_scans_index(cell):
     """The Background Scans selection number for a cell name."""
-    rows = background_scans_rows()
-    return len(rows) if cell == CLOSE else rows.index(cell)
+    cells = background_scans_cells()
+    return len(cells) if cell == CLOSE else cells.index(cell)
 
 
 def background_scans_table():
-    """The NavTable for the Background Scans sub menu: up and down in a column, across between the columns, Close under both."""
+    """The NavTable for the Background Scans sub menu: up and down in a column, across between the columns, the Clear buttons in a row under them, Close under the buttons."""
     global _background_scans_table
     if _background_scans_table is None:
         left, right = BACKGROUND_SCANS_COLUMNS
+        buttons = BACKGROUND_SCANS_BUTTONS
         t = NavTable()
-        t.known(CLOSE, *background_scans_rows())
-        for column, other, across in ((left, right, RIGHT), (right, left, LEFT)):
+        t.known(CLOSE, *background_scans_cells())
+        for column, other, across, below in ((left, right, RIGHT, buttons[0]), (right, left, LEFT, buttons[-1])):
             for k, row in enumerate(column):
                 t.link(row, UP, column[k - 1] if k > 0 else None)
-                t.link(row, DOWN, column[k + 1] if k + 1 < len(column) else CLOSE)
+                t.link(row, DOWN, column[k + 1] if k + 1 < len(column) else below)
                 t.link(row, across, other[min(k, len(other) - 1)])
-        t.link(CLOSE, UP, left[-1])
+        for k, button in enumerate(buttons):
+            t.link(button, LEFT, buttons[k - 1] if k > 0 else None)
+            t.link(button, RIGHT, buttons[k + 1] if k + 1 < len(buttons) else None)
+            t.link(button, UP, left[-1] if k < len(buttons) // 2 else right[-1] if k > len(buttons) // 2 else left[-1])
+            t.link(button, DOWN, CLOSE)
+        t.link(CLOSE, UP, buttons[len(buttons) // 2])
         _background_scans_table = t
     return _background_scans_table
 
@@ -445,8 +459,11 @@ CHANNELS_FIRST_NUMBER = 5
 CHANNELS_PAGE_BUTTON_SELECTION = 42
 CHANNELS_SETTINGS_SELECTION = 43
 CHANNELS_CLOSE_SELECTION = 99
+# WARNING: owner 2026-11-30, a temporary switch to be taken out after the HTTP tests: "just a toggle that says channel buffer and add it to the bottom center of channel tab. it turns off the buffer 3 channels up and 3 channels down".
+CHANNELS_BUFFER_SELECTION = 44
 CHANNELS_PAGE_BUTTON = "page_button"
 CHANNELS_SETTINGS = "settings"
+CHANNELS_BUFFER = "channel_buffer"
 
 _channels_tables = {}
 
@@ -468,6 +485,8 @@ def channels_cell(selection):
         return CHANNELS_PAGE_BUTTON
     if selection == CHANNELS_SETTINGS_SELECTION:
         return CHANNELS_SETTINGS
+    if selection == CHANNELS_BUFFER_SELECTION:
+        return CHANNELS_BUFFER
     if selection == CHANNELS_CLOSE_SELECTION:
         return CLOSE
     if isinstance(selection, int) and 0 <= selection < CHANNELS_TOTAL:
@@ -481,6 +500,8 @@ def channels_index(cell):
         return CHANNELS_PAGE_BUTTON_SELECTION
     if cell == CHANNELS_SETTINGS:
         return CHANNELS_SETTINGS_SELECTION
+    if cell == CHANNELS_BUFFER:
+        return CHANNELS_BUFFER_SELECTION
     if cell == CLOSE:
         return CHANNELS_CLOSE_SELECTION
     return int(cell[2:]) - CHANNELS_FIRST_NUMBER
@@ -501,7 +522,7 @@ def _build_channels_table(page):
     end = min(start + CHANNELS_PAGE_SIZE, CHANNELS_TOTAL)
     cells = [_channel_cell_name(i) for i in range(start, end)]
     t = NavTable()
-    t.known(CLOSE, CHANNELS_SETTINGS, CHANNELS_PAGE_BUTTON, *cells)
+    t.known(CLOSE, CHANNELS_SETTINGS, CHANNELS_BUFFER, CHANNELS_PAGE_BUTTON, *cells)
     left_bottom = []
     right_bottom = []
     for i in range(start, end):
@@ -524,13 +545,18 @@ def _build_channels_table(page):
     t.link(CHANNELS_SETTINGS, UP, Remember(_channel_cell_name(first_of_last_row)))
     t.remember[CHANNELS_SETTINGS] = tuple(left_bottom)
     t.link(CHANNELS_SETTINGS, DOWN, CLOSE)
-    t.link(CHANNELS_SETTINGS, RIGHT, CHANNELS_PAGE_BUTTON)
+    t.link(CHANNELS_SETTINGS, RIGHT, CHANNELS_BUFFER)
+    t.link(CHANNELS_BUFFER, UP, Remember(_channel_cell_name(first_of_last_row + CHANNELS_COLS // 2 - 1)))
+    t.remember[CHANNELS_BUFFER] = tuple(left_bottom + right_bottom)
+    t.link(CHANNELS_BUFFER, DOWN, CLOSE)
+    t.link(CHANNELS_BUFFER, LEFT, CHANNELS_SETTINGS)
+    t.link(CHANNELS_BUFFER, RIGHT, CHANNELS_PAGE_BUTTON)
     t.link(CHANNELS_PAGE_BUTTON, UP, Remember(_channel_cell_name(end - 1)))
     t.remember[CHANNELS_PAGE_BUTTON] = tuple(right_bottom)
     t.link(CHANNELS_PAGE_BUTTON, DOWN, CLOSE)
-    t.link(CHANNELS_PAGE_BUTTON, LEFT, CHANNELS_SETTINGS)
-    t.link(CLOSE, UP, Remember(CHANNELS_SETTINGS))
-    t.remember[CLOSE] = (CHANNELS_SETTINGS, CHANNELS_PAGE_BUTTON)
+    t.link(CHANNELS_PAGE_BUTTON, LEFT, CHANNELS_BUFFER)
+    t.link(CLOSE, UP, Remember(CHANNELS_BUFFER))
+    t.remember[CLOSE] = (CHANNELS_SETTINGS, CHANNELS_BUFFER, CHANNELS_PAGE_BUTTON)
     return t
 
 
@@ -954,7 +980,8 @@ def save_slots_table(count):
 GAMES_SUB_MENU_LEFT = ("controller_map", "menu_bg_select_image", "game_screen_mode", "scans")
 GAMES_SUB_MENU_RIGHT = ("stick_deadzone", "multitap_toggle", "scroll_style")
 # WARNING: owner 2026-11-28: the Games MENU page's Scans sub menu, each scan beside its clear button; the drawing in ui.py reads these two columns from here.
-GAMES_SCANS_LEFT = ("scan_for_roms", "scan_for_cores", "scan_for_bios", "scan_for_cover_art")
+# WARNING: owner 2026-11-29: "it should replace scan cores, download cores instead ... we dont need scan for cores on the PC".
+GAMES_SCANS_LEFT = ("scan_for_roms", "download_cores", "scan_for_bios", "scan_for_cover_art")
 GAMES_SCANS_RIGHT = ("clear_roms", "clear_cores", "clear_bios", "clear_cover_art")
 _games_scans_table = None
 
@@ -994,6 +1021,80 @@ def games_scans_table():
         t.link(CLOSE, LEFT, GAMES_SCANS_LEFT[-1])
         _games_scans_table = t
     return _games_scans_table
+
+
+# ============================================================================
+# SECTION: The Scan For Cover Art popup (F1, owner 2026-11-29: "yes it looks right")
+# ============================================================================
+# WARNING: owner 2026-11-29: "put the left right arrows on either side of one console choice so it can be changed and enter on the button selects that mode, but enter on the arrows changes the console"; the rows as drawn: the two sources; All Consoles, the left arrow, the one-console button, the right arrow; Start Scan, Search By Hand, Close.
+COVER_ART_ROWS = (("cover_libretro", "cover_screenscraper"),
+                  ("cover_all", "cover_left", "cover_one", "cover_right"),
+                  ("cover_start", "cover_search", CLOSE))
+COVER_ART_CELLS = tuple(c for row in COVER_ART_ROWS for c in row)
+_COVER_ART_DOWN = {"cover_libretro": "cover_all", "cover_screenscraper": "cover_one",
+                   "cover_all": "cover_start", "cover_left": "cover_search", "cover_one": "cover_search", "cover_right": CLOSE}
+_COVER_ART_UP = {"cover_all": "cover_libretro", "cover_left": "cover_screenscraper", "cover_one": "cover_screenscraper", "cover_right": "cover_screenscraper",
+                 "cover_start": "cover_all", "cover_search": "cover_one", CLOSE: "cover_right"}
+_cover_art_table = None
+
+
+def cover_art_table():
+    """The NavTable of the Scan For Cover Art popup: across a row, and up or down to the button drawn above or below."""
+    global _cover_art_table
+    if _cover_art_table is None:
+        t = NavTable()
+        t.known(*COVER_ART_CELLS)
+        for row in COVER_ART_ROWS:
+            for i, cell in enumerate(row):
+                t.link(cell, LEFT, row[i - 1] if i else None)
+                t.link(cell, RIGHT, row[i + 1] if i + 1 < len(row) else None)
+        for cell in COVER_ART_CELLS:
+            t.link(cell, DOWN, _COVER_ART_DOWN.get(cell))
+            t.link(cell, UP, _COVER_ART_UP.get(cell))
+        _cover_art_table = t
+    return _cover_art_table
+
+
+# WARNING: owner 2026-11-29: "add the by hand search were you can rename the search for that game"; "should replace the pop up with a new pop up same size and close goes back to the first pop up"; the rows as drawn: the game (an arrow button on each side steps through the games with no cover), the search words and Search, the match (an arrow button on each side steps through the matches; Enter on it gives the game that cover), Close.
+COVER_SEARCH_ROWS = (("search_game_left", "search_game", "search_game_right"),
+                     ("search_name", "search_go"),
+                     ("search_result_left", "search_result", "search_result_right"),
+                     (CLOSE,))
+COVER_SEARCH_CELLS = tuple(c for row in COVER_SEARCH_ROWS for c in row)
+_COVER_SEARCH_DOWN = {"search_game_left": "search_name", "search_game": "search_name", "search_game_right": "search_go",
+                      "search_name": "search_result", "search_go": "search_result_right",
+                      "search_result_left": CLOSE, "search_result": CLOSE, "search_result_right": CLOSE}
+_COVER_SEARCH_UP = {"search_name": "search_game", "search_go": "search_game_right",
+                    "search_result_left": "search_name", "search_result": "search_name", "search_result_right": "search_go",
+                    CLOSE: "search_result_right"}
+_cover_search_table = None
+
+
+def cover_search_table():
+    """The NavTable of the Search By Hand popup: across a row, and up or down to the button drawn above or below."""
+    global _cover_search_table
+    if _cover_search_table is None:
+        t = NavTable()
+        t.known(*COVER_SEARCH_CELLS)
+        for row in COVER_SEARCH_ROWS:
+            for i, cell in enumerate(row):
+                t.link(cell, LEFT, row[i - 1] if i else None)
+                t.link(cell, RIGHT, row[i + 1] if i + 1 < len(row) else None)
+        for cell in COVER_SEARCH_CELLS:
+            t.link(cell, DOWN, _COVER_SEARCH_DOWN.get(cell))
+            t.link(cell, UP, _COVER_SEARCH_UP.get(cell))
+        _cover_search_table = t
+    return _cover_search_table
+
+
+def cover_search_cell(name):
+    """The Search By Hand cell the highlight is on (the game when none is kept or it is unknown)."""
+    return name if name in COVER_SEARCH_CELLS else "search_game"
+
+
+def cover_art_cell(name):
+    """The popup cell the highlight is on (the first source when none is kept or it is unknown)."""
+    return name if name in COVER_ART_CELLS else COVER_ART_CELLS[0]
 GAMES_SUB_RIGHT_COLUMN = ("dvd_captions_toggle", "dvd_resume_toggle", "splash_toggle", "splash_select_image", "splash_select_video",
                           "change_bios", "relocate_roms_folder", "clear_console_roms")
 GAMES_SUB_CONSOLE_LEFT = ("core_select", "controller_map")
@@ -2569,6 +2670,8 @@ def dvd_hold_due(held_ms, now, cooldown):
 # ============================================================================
 
 __all__ = [
+    "COVER_ART_ROWS", "COVER_ART_CELLS", "cover_art_table", "cover_art_cell",
+    "COVER_SEARCH_ROWS", "COVER_SEARCH_CELLS", "cover_search_table", "cover_search_cell",
     "UP", "DOWN", "LEFT", "RIGHT", "DIRECTIONS", "TAB_BAR", "PANEL", "CLOSE",
     "ACCEPT", "BACK", "Remember", "NavTable", "key_to_direction", "key_to_action", "action_keys", "action_key", "pressed_actions", "is_accept", "is_back", "navigate",
     "SLIDER_STEP", "SLIDER_SPECS", "REACTIVE_STRENGTH_SPEC", "slider_adjust", "reactive_strength_adjust", "VALUE_STEP_MIN_MS", "step_ready",

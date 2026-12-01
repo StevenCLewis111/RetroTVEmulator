@@ -526,6 +526,8 @@ CORE_NAME_TO_CONSOLES = {
     "stella":          ["A2600"],
     "mupen64plusnext": ["N64"],
     "parallel64":      ["N64"],
+    # WARNING: owner 2026-11-29 (Download Cores): libretro names the ParaLLEl core parallel_n64_libretro.dll, which "parallel64" never matched.
+    "paralleln64":     ["N64"],
     "mednafenpsxhw":   ["PSX"],
     "mednafenpsx":     ["PSX"],
     "beetlepsx":       ["PSX"],
@@ -2883,6 +2885,75 @@ CONSOLE_BUTTON_DEFS = {
         },
     },
 
+    # WARNING: owner 2026-11-30: "psp wire frame for you to add, rename, and hook up to the controller button layout in the controller mapping menu"; the hotspots are the button centres on main/images/Wireframes/PSP_wireframe.png (1774 x 887). The PSP has one L and one R shoulder (the core's L and R); its analog nub is not on the layout, as on the PSX.
+    "PSP": {
+        "buttons":    ["Up", "Down", "Left", "Right", "Cross", "Circle", "Square", "Triangle", "L", "R", "Start", "Select"],
+        "left_btns":  ["L", "Up", "Left", "Right", "Down"],
+        "right_btns": ["R", "Triangle", "Circle", "Square", "Cross", "Select", "Start"],
+        "btn_seq":    ["Up", "Left", "Right", "Down", "L", "R", "Cross", "Circle", "Square", "Triangle", "Start", "Select"],
+        "hotspots": {
+            "Up":       (0.131, 0.344),
+            "Left":     (0.083, 0.445),
+            "Right":    (0.179, 0.445),
+            "Down":     (0.131, 0.547),
+            "Cross":    (0.874, 0.560),
+            "Circle":   (0.930, 0.451),
+            "Square":   (0.820, 0.451),
+            "Triangle": (0.874, 0.344),
+            "L":        (0.165, 0.130),
+            "R":        (0.835, 0.130),
+            "Start":    (0.772, 0.821),
+            "Select":   (0.705, 0.821),
+        },
+        "default_map": {
+            "Cross":  0x58, "Circle": 0x43, "Square": 0x5A, "Triangle": 0x53,
+            "L":      0x41, "R":      0x44,
+            "Start":  0x0D, "Select": 0x08,
+            "Up":     0x26, "Down":   0x28,
+            "Left":   0x25, "Right":  0x27,
+            "stick_as_dpad": False,
+        },
+        "xinput_map": {
+            _XI_A: "Cross", _XI_B: "Circle", _XI_X: "Square", _XI_Y: "Triangle",
+            _XI_LB: "L", _XI_RB: "R",
+            _XI_START: "Start", _XI_BACK: "Select",
+            _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+        },
+    },
+
+    # WARNING: owner 2026-11-30 (a Lynx wireframe sent with the PSP's): the hotspots are the button centres on main/images/Wireframes/LYNX_wireframe.png (1774 x 887); Option 1, Option 2 and Pause reach the core as L, R and Start (the libretro Handy core's own mapping). The drawing has no Pause button; Pause points at the third button under Option 2 (labelled RESET in the drawing).
+    "LYNX": {
+        "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "Option 1", "Option 2", "Pause"],
+        "left_btns":  ["Up", "Left", "Right", "Down"],
+        "right_btns": ["B", "A", "Option 1", "Option 2", "Pause"],
+        "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "Option 1", "Option 2", "Pause"],
+        "hotspots": {
+            "Up":       (0.132, 0.378),
+            "Left":     (0.083, 0.479),
+            "Right":    (0.182, 0.479),
+            "Down":     (0.132, 0.581),
+            "A":        (0.839, 0.271),
+            "B":        (0.904, 0.214),
+            "Option 1": (0.776, 0.435),
+            "Option 2": (0.776, 0.534),
+            "Pause":    (0.776, 0.633),
+        },
+        "default_map": {
+            "A":        0x5A, "B":        0x58,
+            "Option 1": 0x41, "Option 2": 0x53,
+            "Pause":    0x0D,
+            "Up":       0x26, "Down":     0x28,
+            "Left":     0x25, "Right":    0x27,
+            "stick_as_dpad": False,
+        },
+        "xinput_map": {
+            _XI_A: "B", _XI_B: "A",
+            _XI_LB: "Option 1", _XI_RB: "Option 2",
+            _XI_START: "Pause",
+            _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+        },
+    },
+
     "MENU": {
         "buttons":    ["Up", "Down", "Left", "Right", "Cross", "Circle", "Square", "Triangle", "L1", "L2", "R1", "R2", "Start", "Select"],
         "left_btns":  ["L2", "L1", "Up", "Left", "Right", "Down", "Select"],
@@ -3116,8 +3187,8 @@ CONSOLE_BUTTON_DEFS["DVD"] = {
 # WARNING: owner 2026-11-28: the consoles added from the README's console list (P1) borrow the controller layout and wireframe picture of the console whose pad is most like theirs, until each gets its own; a borrowed layout's hotspots belong to that console's wireframe, so the two always come from the same console.
 CONSOLE_LAYOUT_FROM = {
     "NGPC": "NGP", "32X": "GENESIS", "MASTERSYSTEM": "GENESIS",
-    "A5200": "NES", "A7800": "NES", "SEGACD": "GENESIS", "JAGUAR": "GENESIS", "LYNX": "GB", "ARCADE": "SNES",
-    "SATURN": "GENESIS", "DREAMCAST": "PSX", "PS2": "PSX", "GAMECUBE": "PSX", "PSP": "PSX",
+    "A5200": "NES", "A7800": "NES", "SEGACD": "GENESIS", "JAGUAR": "GENESIS", "ARCADE": "SNES",
+    "SATURN": "GENESIS", "DREAMCAST": "PSX", "PS2": "PSX", "GAMECUBE": "PSX",
 }
 for _console, _source in CONSOLE_LAYOUT_FROM.items():
     if _console not in CONSOLE_BUTTON_DEFS:
@@ -5155,57 +5226,6 @@ class ExternalGameDeck:
                 results[console] = (n_added, n_skipped)
         return results, sorted(r for r in unresponsive_roots if r)
 
-    def bulk_scan_for_cores(self, parent_folder, max_depth=6):
-        """"Scan For Cores": walk `parent_folder` for *_libretro.dll files and copy each one into the folder of every console it plays (main/cores/<console>), so each console's own folder holds its cores; the copies made are left in self.last_scan_copies for the caller to remember."""
-        found = {}
-        unresponsive_roots = set()
-
-        def _walk(folder, depth):
-            if depth > max_depth:
-                return
-            if not _gd_is_drive_responsive(folder):
-                unresponsive_roots.add(_gd_drive_root_of(folder))
-                return
-            try:
-                entries = list(os.scandir(folder))
-            except Exception as _swallowed_error:
-                _log_swallowed("_walk: entries = list(os.scandir(folder))", _swallowed_error)
-                return
-            for entry in entries:
-                try:
-                    if entry.is_dir() and not entry.name.startswith((".", "$")) and not scan_skips_folder(entry.name):
-                        _walk(entry.path, depth + 1)
-                    elif entry.is_file() and is_core_file(entry.path):
-                        for console in match_consoles_for_core_filename(entry.name):
-                            found.setdefault(console, []).append(os.path.abspath(entry.path))
-                except OSError as _swallowed_error:
-                    _log_swallowed("ExternalGameDeck.bulk_scan_for_cores._walk: if entry.is_dir() and (not entry.name.startswith(('.', '$'))):", _swallowed_error)
-                    continue
-
-        _walk(parent_folder, 0)
-
-        self.last_scan_copies = []
-        for console in list(found):
-            _by_name = {}
-            for _path in found[console]:
-                _by_name.setdefault(os.path.basename(_path).lower(), _path)
-            _placed = []
-            for _path in _by_name.values():
-                try:
-                    _kept, _made = copy_tool_into(_path, os.path.join(self.cores_dir, console))
-                except OSError as _copy_error:
-                    log.warning(f"[CORES] {console}: could not copy {_path} into its folder ({_copy_error}); it stays where it is")
-                    _kept, _made = os.path.abspath(_path), False
-                _placed.append(_kept)
-                if _made:
-                    self.last_scan_copies.append(_kept)
-                    log.info(f"[CORES] {console}: copied {os.path.basename(_path)} from {os.path.dirname(_path)}")
-            found[console] = _placed
-
-        set_now = self._assign_default_cores_after_scan(found) if found else set()
-        results = {console: (len(paths), 1 if console in set_now else 0) for console, paths in found.items()}
-        return results, sorted(r for r in unresponsive_roots if r)
-
     def bulk_scan_for_bios(self, parent_folder, max_depth=6):
         """"Scan For BIOS": walk `parent_folder` for BIOS files (BIOS_FILE_NAMES) and copy each into its console's BIOS folder (main/cores/<console>/system); returns ({console: files placed}, unreadable drive roots), and the copies made are left in self.last_scan_copies for the caller to remember."""
         found = {}
@@ -5745,8 +5765,8 @@ class ExternalGameDeck:
             self._launch_libretro(console, full_path)
         else:
             log.warning(f"[LIBRETRO DBG] {console}: no libretro core -- nothing to launch this ROM with. "
-                        f"Check that main/cores/{console}/ contains a *_libretro.dll (Scan For Cores copies one there).")
-            self._romlist_error_msg   = f"No core set up for {console} yet — use Scan For Cores"
+                        f"Check that main/cores/{console}/ contains a *_libretro.dll (Download Cores puts one there).")
+            self._romlist_error_msg   = f"No core set up for {console} yet — use Download Cores"
             self._romlist_error_until = pygame.time.get_ticks() + 4000
             pygame.event.clear(pygame.KEYDOWN)
 
@@ -8491,7 +8511,7 @@ class ExternalGameDeck:
         path = resolve_active_core_path(console, saved, self.cores_dir)
         if path is None:
             log.warning(f"[LIBRETRO] {console}: no core to play with ({saved or 'none set'}) "
-                  f"-- add one with Select Core or Scan for Cores")
+                  f"-- add one with Select Core or Download Cores")
         return path
 
     def _apply_menu_nav_mapping_from_libretro_map(self):

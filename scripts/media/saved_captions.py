@@ -41,7 +41,9 @@ FOLDER_NAME = "saved captions"
 FORMAT_VERSION = 1
 # WARNING: how well a stretch was made, by the mode that made it (media.caption_language_check): Lite's "off", Standard's "unsure", and Performance's "every". A copy from before grades were kept, or one whose grade is not known, counts as Lite (UNKNOWN_GRADE); only a live stretch made at the quick beam is below it.
 # WARNING: owner 2026-11-25: "as long as those get overwritten later with better ones thats fine"; a live stretch made at the quick beam to catch up ("fast") is below every mode, so any scan's copy replaces it.
-GRADES = {"fast": 0, "off": 1, "unsure": 2, "every": 3}
+# WARNING: owner 2026-11-29: "why would they not just be replaced after we change small to the new best"; Performance wrote its captions with tiny, the weakest model, until 2026-11-29 (README 521d), and those stretches were saved at 3; Performance now writes with small.en at 4, so every stretch saved at 3 is below it and a new Performance copy (the server's scan) replaces it.
+TINY_PERFORMANCE_GRADE = 3
+GRADES = {"fast": 0, "off": 1, "unsure": 2, "every": 4}
 LOWEST_GRADE = min(GRADES.values())
 UNKNOWN_GRADE = GRADES["off"]
 
@@ -306,6 +308,32 @@ def add(key, cues, spans, length, by, grade=None):
 # ============================================================================
 
 
+def clear_all():
+    """Clear Saved Captions (owner 2026-11-29): removes every saved captions file and typing file of this PC and forgets the index; returns how many files went."""
+    removed = 0
+    with _lock:
+        root = folder()
+        if root is not None:
+            try:
+                names = os.listdir(root)
+            except OSError as caught_error:
+                _log_swallowed("saved_captions.clear_all: listing the folder", caught_error)
+                names = []
+            for name in names:
+                if not (name.endswith(".json") or name.endswith(TYPING_SUFFIX)):
+                    continue
+                try:
+                    os.remove(os.path.join(root, name))
+                    removed += 1
+                except OSError as caught_error:
+                    _log_swallowed("saved_captions.clear_all: removing a saved captions file", caught_error)
+        _index.clear()
+        _stamps.clear()
+        _index_read_at[0] = 0.0
+        _version[0] += 1
+    return removed
+
+
 def version():
     """A number that moves whenever this program saves something new."""
     return _version[0]
@@ -512,5 +540,5 @@ def add_item(item, by):
 
 __all__ = ["set_root", "set_library_note", "folder", "read", "add", "add_item", "item_for", "held", "version", "cover_end", "cues_between",
            "merge_spans", "missing_stretches", "covered_seconds", "is_complete", "grade_for", "graded", "graded_seconds",
-           "covered_at_least", "GRADES", "LOWEST_GRADE", "FOLDER_NAME", "UNKNOWN_GRADE", "below_grade", "is_unsure_text", "unsure_spans", "overlap",
+           "covered_at_least", "GRADES", "TINY_PERFORMANCE_GRADE", "LOWEST_GRADE", "FOLDER_NAME", "UNKNOWN_GRADE", "below_grade", "is_unsure_text", "unsure_spans", "overlap",
            "type_piece", "read_typed", "fold_typed", "typed_cues", "save_typed", "typed_keys", "TYPING_SUFFIX"]
