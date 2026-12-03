@@ -303,25 +303,32 @@ def _gd_drive_root_of(path):
 # ============================================================================
 
 
-# WARNING: owner 2026-11-28: the Games tab lists the consoles in the order of the README's console list (P1): home consoles, handhelds, arcade, then the Performance-only consoles (shown only in Performance mode, PERFORMANCE_ONLY_CONSOLES).
+# WARNING: owner 2026-11-28: the Games tab lists the consoles in the order of the README's console list (P1): home consoles, handhelds, arcade, then the heavier consoles. Owner 2026-12-01: every console shows in every mode (each has its own on/off switch, consoles_enabled, for a PC that cannot run it), but the ones that need a graphics card are left out while the PC draws on the CPU only (GPU_REQUIRED_CONSOLES).
 CONSOLE_ORDER = ["MENU", "DVD",
-                  "A2600", "A5200", "A7800", "NES", "MASTERSYSTEM", "GENESIS", "SEGACD", "SNES", "JAGUAR", "32X", "PSX", "N64",
+                  "A2600", "A7800", "NES", "MASTERSYSTEM", "GENESIS", "SEGACD", "SNES", "JAGUAR", "32X", "PSX", "N64",
                   "GB", "LYNX", "GG", "GBC", "NGP", "NGPC", "GBA",
                   "ARCADE",
                   "SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"]
-PERFORMANCE_ONLY_CONSOLES = {"SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"}
 
 
-def console_shown_in_mode(console, mode=None):
-    """False for a Performance-only console while the app is not in Performance mode."""
-    if console not in PERFORMANCE_ONLY_CONSOLES:
-        return True
-    return (mode or _gov.get_mode()) == "performance"
+# WARNING: owner 2026-12-01 ("make any game consoles that require a GPU not show up in cpu only mode"): these consoles' cores draw only through a graphics card (Flycast refuses to start without one, LRPS2 falls back to a CPU renderer far too slow to play, Dolphin shows nothing or crawls on its software renderer; with one they draw through libretro_gl.py, S461); the PSP's PPSSPP and the Saturn's Mednafen draw on the CPU and stay.
+GPU_REQUIRED_CONSOLES = ("DREAMCAST", "PS2", "GAMECUBE")
 
 
-def games_list_consoles(mode=None):
-    """The Games tab's consoles for the mode the app is in (CONSOLE_ORDER less the Performance-only ones outside Performance mode)."""
-    return [c for c in CONSOLE_ORDER if console_shown_in_mode(c, mode)]
+def cpu_only_now():
+    """True while this PC draws on the CPU only: CPU Only is picked on the GPU/CPU button, or the boot scan found no graphics hardware."""
+    try:
+        return bool(_gov.cpu_only_picked() or not _gov.has_graphics())
+    except Exception as _swallowed_error:
+        _log_swallowed("cpu_only_now: asking whether this PC draws on the CPU only", _swallowed_error)
+        return False
+
+
+def games_list_consoles():
+    """The Games tab's consoles (CONSOLE_ORDER) the same in every mode, less GPU_REQUIRED_CONSOLES while this PC draws on the CPU only."""
+    if cpu_only_now():
+        return [c for c in CONSOLE_ORDER if c not in GPU_REQUIRED_CONSOLES]
+    return list(CONSOLE_ORDER)
 
 
 CONSOLE_LABELS = {
@@ -341,7 +348,6 @@ CONSOLE_LABELS = {
     "NGPC":         "NEO GEO POCKET COLOR",
     "32X":          "SEGA 32X",
     "MASTERSYSTEM": "SEGA MASTER SYSTEM",
-    "A5200":        "ATARI 5200",
     "A7800":        "ATARI 7800",
     "SEGACD":       "SEGA CD",
     "JAGUAR":       "ATARI JAGUAR",
@@ -370,7 +376,6 @@ ROM_EXTENSIONS = {
     "NGPC":         [".ngc", ".zip", ".7z", ".rar"],
     "32X":          [".32x", ".bin", ".smd", ".md", ".zip", ".7z", ".rar"],
     "MASTERSYSTEM": [".sms", ".zip", ".7z", ".rar"],
-    "A5200":        [".a52", ".bin", ".zip", ".7z", ".rar"],
     "A7800":        [".a78", ".bin", ".zip", ".7z", ".rar"],
     "SEGACD":       [".cue", ".chd", ".iso", ".m3u", ".zip", ".7z", ".rar"],
     "JAGUAR":       [".j64", ".jag", ".rom", ".abs", ".cof", ".zip", ".7z", ".rar"],
@@ -401,7 +406,6 @@ CONSOLE_FOLDER_ALIASES = {
     "A2600":        ["a2600", "atari2600", "atari 2600", "2600"],
     "32X":          ["32x", "sega32x", "sega 32x"],
     "MASTERSYSTEM": ["mastersystem", "master system", "sega master system", "sms"],
-    "A5200":        ["a5200", "atari5200", "atari 5200", "5200"],
     "A7800":        ["a7800", "atari7800", "atari 7800", "7800"],
     "SEGACD":       ["segacd", "sega cd", "megacd", "mega cd", "sega mega cd"],
     "JAGUAR":       ["jaguar", "atari jaguar"],
@@ -455,20 +459,21 @@ def match_console_for_folder_name(name):
 
 HANDHELD_CONSOLES = {"GB", "GBC", "GBA", "GG", "NGP", "NES", "SNES", "GENESIS", "N64", "PSX",
                       "A2600", "NGPC", "32X", "MASTERSYSTEM",
-                      "A5200", "A7800", "SEGACD", "JAGUAR", "LYNX", "ARCADE", "SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"}
+                      "A7800", "SEGACD", "JAGUAR", "LYNX", "ARCADE", "SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"}
 
 # WARNING: these two must match BIOS_REQUIRED_CONSOLES and BIOS_SUBFOLDER in libretro_core.py; a console listed here gets the Change Bios button and a BIOS folder, like the PlayStation.
-BIOS_REQUIRED_CONSOLES = {"PSX", "A5200", "SEGACD", "LYNX", "SATURN", "DREAMCAST", "PS2"}
+BIOS_REQUIRED_CONSOLES = {"PSX", "SEGACD", "LYNX", "SATURN", "DREAMCAST", "PS2"}
 BIOS_SUBFOLDER = {"DREAMCAST": ("dc",), "PS2": ("pcsx2", "bios")}
 # WARNING: owner 2026-11-28 (Scans menu, Scan For BIOS): the BIOS file names a folder scan takes for each console that needs one; a file is matched by its whole name, so a game's own .bin is never taken for a BIOS.
 BIOS_FILE_NAMES = {
     "PSX": re.compile(r"^(scph[-_ ]?\d{3,4}[a-z]?|psxonpsp660|ps1_rom|openbios)\.bin$", re.IGNORECASE),
-    "A5200": re.compile(r"^(5200|atari5200)\.rom$", re.IGNORECASE),
     "SEGACD": re.compile(r"^bios_cd_[uej]\.bin$", re.IGNORECASE),
     "LYNX": re.compile(r"^lynxboot\.img$", re.IGNORECASE),
-    "SATURN": re.compile(r"^(sega_101|mpr-17933|saturn_bios)\.bin$", re.IGNORECASE),
+    # WARNING: owner 2026-12-01 ("add that to the code so each system knows what to grab in the bios search"), from the libretro BIOS pages: Beetle Saturn needs sega_101.bin (JP) and mpr-17933.bin (US/EU), Kronos and Yabause saturn_bios.bin, and two cartridge games need mpr-18811-mx.ic1 (The King of Fighters '95) and mpr-19367-mx.ic1 (Ultraman).
+    "SATURN": re.compile(r"^((sega_101|mpr-17933|saturn_bios)\.bin|mpr-(18811|19367)-mx\.ic1)$", re.IGNORECASE),
     "DREAMCAST": re.compile(r"^dc_(boot|flash)\.bin$", re.IGNORECASE),
-    "PS2": re.compile(r"^(scph[-_ ]?\d{5}[^.]*|ps2[^.]*bios[^.]*)\.bin$", re.IGNORECASE),
+    # WARNING: owner 2026-12-01 (the same): PCSX2 takes any PS2 BIOS dump in pcsx2/bios whatever its name; the names dumps go by are the console's model (SCPH-70012.bin, scph39001.bin), the BIOS version (ps2-0200a-20040614.bin) or the words PS2 and BIOS.
+    "PS2": re.compile(r"^(scph[-_ ]?\d{5}[^.]*|ps2[^.]*bios[^.]*|ps2-\d{4}[a-z]-\d{8}[^.]*)\.bin$", re.IGNORECASE),
 }
 
 DVD_SPLASH_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".gif"}
@@ -533,8 +538,6 @@ CORE_NAME_TO_CONSOLES = {
     "beetlepsx":       ["PSX"],
     "pcsxrearmed":     ["PSX"],
     "swanstation":     ["PSX"],
-    "a5200":           ["A5200"],
-    "atari800":        ["A5200"],
     "prosystem":       ["A7800"],
     "virtualjaguar":   ["JAGUAR"],
     "handy":           ["LYNX"],
@@ -576,7 +579,6 @@ PREFERRED_CORE_ORDER = {
     "A2600":        ["stella2023", "stella2014", "stella"],
     "N64":          ["mupen64plusnext", "parallel64"],
     "PSX":          ["mednafenpsx", "beetlepsx", "pcsxrearmed", "swanstation", "mednafenpsxhw"],
-    "A5200":        ["a5200", "atari800"],
     "A7800":        ["prosystem"],
     "SEGACD":       ["genesisplusgx", "picodrive", "genesisplusgxwide"],
     "JAGUAR":       ["virtualjaguar"],
@@ -683,8 +685,58 @@ def _files_have_same_bytes(first, second):
         return False
 
 
+# WARNING: owner 2026-12-01 ("at a text files to each system folder named after the needed bios"): the empty hint files in each console's BIOS folder, one per file its core looks for there; GameCube's Dolphin needs its Sys folder (not a BIOS) in system/dolphin-emu.
+BIOS_HINT_FILES = {
+    "PSX": ("Add scph5500.bin Here.txt", "Add scph5501.bin Here.txt", "Add scph5502.bin Here.txt"),
+    "SEGACD": ("Add bios_CD_U.bin Here.txt", "Add bios_CD_E.bin Here.txt", "Add bios_CD_J.bin Here.txt"),
+    "LYNX": ("Add lynxboot.img Here.txt",),
+    "SATURN": ("Add sega_101.bin Here.txt", "Add mpr-17933.bin Here.txt"),
+    "DREAMCAST": ("Add dc_boot.bin Here.txt", "Add dc_flash.bin Here.txt"),
+    "PS2": ("Add PS2 BIOS Here (scph#####.bin).txt",),
+    "GAMECUBE": ("Add Dolphin Sys Folder Here.txt",),
+}
+OLD_BIOS_HINT = "Add Bios Here.txt"
+
+
+def bios_hint_dir(base_dir, console):
+    """The folder a console's BIOS hint files go in: its BIOS folder, or GameCube's system/dolphin-emu; None for a console with none."""
+    if console == "GAMECUBE":
+        return os.path.join(base_dir, "main", "cores", console, "system", "dolphin-emu")
+    return get_bios_dir_for_console(base_dir, console) if console in BIOS_HINT_FILES else None
+
+
+def _ensure_bios_hints(folder, console):
+    """Puts the console's BIOS hint files in its BIOS folder while it holds none of the files they name, and takes away the old general hint; returns True when it wrote one."""
+    try:
+        names = os.listdir(folder)
+    except OSError as _list_error:
+        log.warning("[GAMES] could not read the BIOS folder %s: %s", folder, _list_error)
+        return False
+    if console == "GAMECUBE":
+        has_bios = any(n.lower() == "sys" for n in names)
+    else:
+        pattern = BIOS_FILE_NAMES.get(console)
+        has_bios = bool(pattern) and any(pattern.match(n) for n in names)
+    wrote = False
+    if not has_bios:
+        for hint in BIOS_HINT_FILES[console]:
+            if hint not in names:
+                try:
+                    open(os.path.join(folder, hint), "a").close()
+                    wrote = True
+                except OSError as _hint_error:
+                    log.warning("[GAMES] could not write the BIOS hint %s in %s: %s", hint, folder, _hint_error)
+    old = os.path.join(folder, OLD_BIOS_HINT)
+    if OLD_BIOS_HINT in names and os.path.getsize(old) == 0:
+        try:
+            os.remove(old)
+        except OSError as _old_error:
+            log.warning("[GAMES] could not take away the old BIOS hint %s: %s", old, _old_error)
+    return wrote
+
+
 def ensure_console_folders(base_dir):
-    """Makes every console's folders that are missing, each with its hint file: main/cores/<console> (Add Core Here), main/roms/<console> (Add Roms Here), the BIOS folder of a console that needs one (Add Bios Here) and a handheld's own bezel folder (Add bezel.png Here); nothing already there is touched. Returns the folders made."""
+    """Makes every console's folders that are missing, each with its hint file: main/cores/<console> (Add Core Here), main/roms/<console> (Add Roms Here), the BIOS folder of a console that needs one (one hint per BIOS file, BIOS_HINT_FILES, kept there while no BIOS is) and a handheld's own bezel folder (Add bezel.png Here); nothing else already there is touched. Returns the folders made."""
     # WARNING: owner 2026-11-28: an update cannot write inside main, so the program makes the folders of new consoles itself at start, and the owner only adds what goes in them.
     made = []
     for console in CONSOLE_ORDER:
@@ -692,8 +744,16 @@ def ensure_console_folders(base_dir):
             continue
         wanted = [(os.path.join(base_dir, "main", "cores", console), "Add Core Here.txt"),
                   (os.path.join(base_dir, "main", "roms", console), "Add Roms Here.txt")]
-        if console in BIOS_REQUIRED_CONSOLES:
-            wanted.append((get_bios_dir_for_console(base_dir, console), "Add Bios Here.txt"))
+        _hint_dir = bios_hint_dir(base_dir, console)
+        if _hint_dir is not None:
+            if not os.path.isdir(_hint_dir):
+                try:
+                    os.makedirs(_hint_dir, exist_ok=True)
+                    made.append(_hint_dir)
+                except OSError as _folder_error:
+                    log.warning("[GAMES] could not make the console folder %s: %s", _hint_dir, _folder_error)
+            if os.path.isdir(_hint_dir):
+                _ensure_bios_hints(_hint_dir, console)
         if console in BORDER_CONSOLES_HANDHELD:
             wanted.append((os.path.join(base_dir, "main", "roms", console, "bezel"), "Add bezel.png Here.txt"))
         for folder, hint in wanted:
@@ -760,7 +820,7 @@ def is_console_core_key(key):
 BORDER_CONSOLES_HANDHELD = {"GB", "GBC", "GBA", "GG", "NGP", "NGPC", "LYNX", "PSP"}
 BORDER_CONSOLES_HOME     = {"NES", "SNES", "GENESIS", "N64", "PSX",
                              "A2600", "32X", "MASTERSYSTEM",
-                             "A5200", "A7800", "SEGACD", "JAGUAR", "ARCADE", "SATURN", "DREAMCAST", "PS2", "GAMECUBE"}
+                             "A7800", "SEGACD", "JAGUAR", "ARCADE", "SATURN", "DREAMCAST", "PS2", "GAMECUBE"}
 BORDER_CONSOLES = BORDER_CONSOLES_HANDHELD | BORDER_CONSOLES_HOME
 
 
@@ -854,7 +914,7 @@ CONSOLE_MAX_PLAYERS = {
     "GB": 1, "GBC": 1, "GBA": 1, "GG": 1, "NGP": 1, "NGPC": 1,
     "A2600": 2, "32X": 2, "MASTERSYSTEM": 2,
     "NES": 4, "SNES": 4, "GENESIS": 4, "N64": 4, "PSX": 4,
-    "A5200": 4, "A7800": 2, "SEGACD": 2, "JAGUAR": 2, "LYNX": 1, "ARCADE": 4,
+    "A7800": 2, "SEGACD": 2, "JAGUAR": 2, "LYNX": 1, "ARCADE": 4,
     "SATURN": 2, "DREAMCAST": 4, "PS2": 2, "GAMECUBE": 4, "PSP": 1,
 }
 
@@ -2454,6 +2514,68 @@ def _draw_stick_test(panel, center_x, center_y, sticks, ui_color, font, config, 
             panel.blit(font.render(text, True, color), (text_x, center_y - radius + 6 + row * 22))
 
 
+def _mouse_panel_target(real_surface, target, base, rect, state, **kwargs):
+    """Registers one mouse button of a page drawn at base size and scaled into `target` on real_surface: rect is in the page's own coordinates."""
+    tx, ty, tw, th = target
+    sx, sy = tw / float(base[0]), th / float(base[1])
+    x, y, w, h = rect
+    _ui.mouse_target(real_surface, (tx + x * sx, ty + y * sy, w * sx, h * sy), state, **kwargs)
+
+
+def render_core_options_ui(surface, rect, ui_color, db, rows, cursor):
+    """Draws a console's Core Options page into rect: one row a choice (its name in the core's own words on the left, its value between arrows on the right), then Reset To Defaults and Close; cursor is the row index (len(rows) Reset, len(rows) + 1 Close), rows from the main script's _core_opts_page."""
+    import colorsys
+    target_x, target_y, target_w, target_h = rect
+    base_w, base_h = 996, 525
+    panel = pygame.Surface((base_w, base_h), pygame.SRCALPHA)
+    config = db.config if db is not None else {}
+    hue = config.get("theme_bg_hue", 220) / 360.0
+    r, g, b = colorsys.hsv_to_rgb(hue, 0.6, 0.15)
+    opacity = int((config.get("menu_opacity", 50) / 100.0) * 255)
+    panel.fill((int(r * 255), int(g * 255), int(b * 255), opacity))
+    f_title = _cached_font("Courier New", 24, bold=True)
+    f_opt = _cached_font("Courier New", 17, bold=True)
+    center_x = base_w // 2
+    mouse_rects = []
+    # WARNING: owner 2026-12-02: "no we are not doing on screen hints to visit a menu"; the page has its title, rows and buttons only (while the core's options are read, only the Renderer row shows).
+    title = f_title.render("CORE OPTIONS", True, ui_color)
+    panel.blit(title, (center_x - title.get_width() // 2, 16))
+    label_x, value_right = 60, base_w - 60
+    row_y, row_gap = 66, 30
+    label_room = 560
+    for i, row in enumerate(rows):
+        y = row_y + i * row_gap
+        colour = ui_color if cursor == i else _gov.COLOR_GAME_LABEL_GREY
+        label = str(row["label"]).upper()
+        while f_opt.size(label)[0] > label_room and len(label) > 4:
+            label = label[:-2].rstrip() + "…"
+        panel.blit(f_opt.render(label, True, colour), (label_x, y))
+        value = f_opt.render("<  %s  >" % row["value"], True, colour)
+        panel.blit(value, (value_right - value.get_width(), y))
+        if cursor == i:
+            pygame.draw.rect(panel, ui_color, (label_x - 10, y - 4, value_right - label_x + 20, f_opt.get_height() + 8), SELECTION_BORDER_WIDTH, border_radius=6)
+        mouse_rects.append(((label_x - 10, y - 4, value_right - label_x + 20, f_opt.get_height() + 8),
+                            {"menu_layer": "GAMES_CORE_OPTS", "core_opts_cursor": i}, {"slider": True}))
+    reset_index = len(rows)
+    reset = f_opt.render("[ RESET TO DEFAULTS ]", True, ui_color if cursor == reset_index else _gov.COLOR_GAME_LABEL_GREY)
+    reset_y = row_y + len(rows) * row_gap + 8
+    panel.blit(reset, (center_x - reset.get_width() // 2, reset_y))
+    mouse_rects.append(((center_x - reset.get_width() // 2 - 5, reset_y - 3, reset.get_width() + 10, reset.get_height() + 6),
+                        {"menu_layer": "GAMES_CORE_OPTS", "core_opts_cursor": reset_index}, {}))
+    close_w, close_h = 110, 40
+    close_x, close_y = base_w - close_w - 25, base_h - 52
+    pygame.draw.rect(panel, _ui.COLOR_GAME_OFF_RED, (close_x, close_y, close_w, close_h), border_radius=4)
+    if cursor == reset_index + 1:
+        pygame.draw.rect(panel, ui_color, (close_x, close_y, close_w, close_h), SELECTION_BORDER_WIDTH, border_radius=4)
+    close_lbl = f_opt.render("Close", True, _gov.COLOR_TEXT_WHITE)
+    panel.blit(close_lbl, (close_x + close_w // 2 - close_lbl.get_width() // 2, close_y + close_h // 2 - close_lbl.get_height() // 2))
+    mouse_rects.append(((close_x, close_y, close_w, close_h), {"menu_layer": "GAMES_CORE_OPTS", "core_opts_cursor": reset_index + 1}, {}))
+    if target_w > 0 and target_h > 0:
+        surface.blit(pygame.transform.smoothscale(panel, (target_w, target_h)), (target_x, target_y))
+        for _m_rect, _m_state, _m_kw in mouse_rects:
+            _mouse_panel_target(surface, (target_x, target_y, target_w, target_h), (base_w, base_h), _m_rect, _m_state, **_m_kw)
+
+
 def render_stick_deadzone_ui(surface, rect, ui_color, db, cursor, rows, sticks=None, player=1):
     """Draws the Stick Deadzone screen of one player into rect: the switch, the setting rows and Reset to Defaults while the player's switch is on, the four player squares at the bottom left, and the Close button; cursor is the index into rows and sticks the pair from stick_test_sticks."""
     import colorsys
@@ -2479,6 +2601,11 @@ def render_stick_deadzone_ui(surface, rect, ui_color, db, cursor, rows, sticks=N
         _nav.STICK_DZ_AXIS: "BUTTON AXIS THRESHOLD",
     }
     selected = _nav.stick_dz_cell(rows, cursor)
+    mouse_rects = []
+
+    def _mouse_cell(rect, cell, **kwargs):
+        if cell in rows:
+            mouse_rects.append((rect, {"menu_layer": "GAMES_STICK_DZ", "stick_dz_cursor": rows.index(cell)}, kwargs))
 
     def option_color(cell):
         return ui_color if selected == cell else _gov.COLOR_GAME_LABEL_GREY
@@ -2498,6 +2625,7 @@ def render_stick_deadzone_ui(surface, rect, ui_color, db, cursor, rows, sticks=N
     pygame.draw.circle(panel, _gov.COLOR_TEXT_WHITE, (sw_x + sw_w - 14 if enabled else sw_x + 14, sw_y + sw_h // 2), 9)
     if selected == _nav.STICK_DZ_SWITCH:
         pygame.draw.rect(panel, ui_color, (sw_x, sw_y, sw_w, sw_h), SELECTION_BORDER_WIDTH, border_radius=12)
+    _mouse_cell((left, sw_y - 4, group_w, sw_h + 8), _nav.STICK_DZ_SWITCH)
 
     if enabled:
         bar_w, bar_h = 260, 10
@@ -2518,8 +2646,11 @@ def render_stick_deadzone_ui(surface, rect, ui_color, db, cursor, rows, sticks=N
                 pygame.draw.circle(panel, ui_color, (bar_x + fill, bar_y + bar_h // 2), 9, SELECTION_BORDER_WIDTH)
             number = f_opt.render("%d%%" % value, True, option_color(name))
             panel.blit(number, (bar_x + bar_w + 22, y_pos))
+            _mouse_cell((label_x, y_pos - 6, bar_x + bar_w + 22 + number.get_width() - label_x, text.get_height() + 12), name, enter=False, slider=True)
         reset = f_opt.render("[ RESET TO DEFAULTS ]", True, option_color(_nav.STICK_DZ_RESET))
-        panel.blit(reset, (center_x - reset.get_width() // 2, row_y + row_gap * (len(_nav.STICK_DZ_SETTINGS) + 1)))
+        _reset_y = row_y + row_gap * (len(_nav.STICK_DZ_SETTINGS) + 1)
+        panel.blit(reset, (center_x - reset.get_width() // 2, _reset_y))
+        _mouse_cell((center_x - reset.get_width() // 2 - 5, _reset_y - 3, reset.get_width() + 10, reset.get_height() + 6), _nav.STICK_DZ_RESET)
         hint = f_small.render("LEFT / RIGHT change the highlighted value", True, _gov.COLOR_GAME_HINT_TEXT)
         panel.blit(hint, (center_x - hint.get_width() // 2, 54))
         _draw_stick_test(panel, center_x, 408, sticks, ui_color, f_small, config, player)
@@ -2539,6 +2670,10 @@ def render_stick_deadzone_ui(surface, rect, ui_color, db, cursor, rows, sticks=N
             fill = _gov.COLOR_GAME_PLAYER_BOX_EMPTY
         txt_col = _gov.COLOR_GAME_PLAYER_TEXT_LIT if is_active else (_gov.COLOR_GAME_PLAYER_TEXT_CONNECTED if connected else _gov.COLOR_GAME_PLAYER_TEXT_OFF)
         pygame.draw.rect(panel, fill, (sq_x, sq_y, sq_size, sq_size), border_radius=6)
+        _p_rows = _nav.stick_dz_rows(stick_switch_on(config, p))
+        mouse_rects.append(((sq_x, sq_y, sq_size, sq_size), {"menu_layer": "GAMES_STICK_DZ", "stick_dz_player": p,
+                                                             "stick_dz_cursor": _p_rows.index(_nav.STICK_DZ_PLAYERS)},
+                            {"hover_state": {"menu_layer": "GAMES_STICK_DZ", "stick_dz_cursor": rows.index(_nav.STICK_DZ_PLAYERS)}}))
         if selected == _nav.STICK_DZ_PLAYERS and is_active:
             pygame.draw.rect(panel, _gov.COLOR_TEXT_WHITE, (sq_x, sq_y, sq_size, sq_size), 2, border_radius=6)
         num_surf = f_opt.render(str(p), True, txt_col)
@@ -2552,6 +2687,7 @@ def render_stick_deadzone_ui(surface, rect, ui_color, db, cursor, rows, sticks=N
     close_x = base_w - close_w - 25
     close_y = base_h - 52
     pygame.draw.rect(panel, off_red, (close_x, close_y, close_w, close_h), border_radius=4)
+    _mouse_cell((close_x, close_y, close_w, close_h), _nav.CLOSE)
     if selected == _nav.CLOSE:
         pygame.draw.rect(panel, ui_color, (close_x, close_y, close_w, close_h), SELECTION_BORDER_WIDTH, border_radius=4)
     close_lbl = f_opt.render("Close", True, _gov.COLOR_TEXT_WHITE)
@@ -2559,6 +2695,9 @@ def render_stick_deadzone_ui(surface, rect, ui_color, db, cursor, rows, sticks=N
 
     if target_w > 0 and target_h > 0:
         surface.blit(pygame.transform.smoothscale(panel, (target_w, target_h)), (target_x, target_y))
+        # WARNING: owner 2026-12-02 (the mouse audit): this page had no mouse targets; a player square is pointed at like any button and a click shows that player's settings.
+        for _m_rect, _m_state, _m_kw in mouse_rects:
+            _mouse_panel_target(surface, (target_x, target_y, target_w, target_h), (base_w, base_h), _m_rect, _m_state, **_m_kw)
 
 
 # ============================================================================
@@ -2954,6 +3093,177 @@ CONSOLE_BUTTON_DEFS = {
         },
     },
 
+    # WARNING: owner 2026-12-01: "arcade wire frame for button mapping. could probably be used for neo geo, arcade, and MAME"; the hotspots are the button centres on main/images/Wireframes/ARCADE_wireframe.png (1774 x 887). The six buttons keep the RetroPad names the arcade cores read (top row Y X L, bottom row B A R; FBNeo puts punches on the top row and kicks on the bottom, Neo Geo A B C D on B A Y X); Select (coin) and Start are the two small buttons at the top left; a fight stick's face buttons reach the same places (its RB and RT are the right-hand column).
+    "ARCADE": {
+        "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Start", "Select"],
+        "left_btns":  ["Select", "Start", "Up", "Left", "Right", "Down"],
+        "right_btns": ["Y", "X", "L", "B", "A", "R"],
+        "btn_seq":    ["Up", "Left", "Right", "Down", "B", "A", "R", "Y", "X", "L", "Start", "Select"],
+        "hotspots": {
+            "Up":     (0.228, 0.282),
+            "Left":   (0.145, 0.541),
+            "Right":  (0.311, 0.541),
+            "Down":   (0.228, 0.676),
+            "Y":      (0.521, 0.359),
+            "X":      (0.651, 0.344),
+            "L":      (0.781, 0.344),
+            "B":      (0.516, 0.584),
+            "A":      (0.653, 0.569),
+            "R":      (0.786, 0.569),
+            "Select": (0.231, 0.099),
+            "Start":  (0.304, 0.099),
+        },
+        "default_map": {
+            "A":      0x58, "B":      0x5A,
+            "X":      0x53, "Y":      0x41,
+            "L":      0x51, "R":      0x57,
+            "Start":  0x0D, "Select": 0x08,
+            "Up":     0x26, "Down":   0x28,
+            "Left":   0x25, "Right":  0x27,
+            "stick_as_dpad": False,
+        },
+        "xinput_map": {
+            _XI_A: "B", _XI_B: "A", _XI_X: "Y", _XI_Y: "X",
+            _XI_RB: "L", _XI_RT: "R",
+            _XI_START: "Start", _XI_BACK: "Select",
+            _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+        },
+    },
+
+    # WARNING: owner 2026-12-01 ("hook them up based on their controls"): the hotspots are the button centres on main/images/Wireframes/GAMECUBE_wireframe.png (1536 x 1024). The names are the GameCube's own; the libretro Dolphin core reads L and R as L2 and R2 and Z as R (CONSOLE_BTN_TO_LIBRETRO_OVERRIDES in libretro_core.py). The drawing shows no shoulders, so L, R and Z point at the top bumps. The two sticks are not on the layout, as on the PSX.
+    "GAMECUBE": {
+        "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Z", "Start"],
+        "left_btns":  ["L", "Up", "Left", "Right", "Down"],
+        "right_btns": ["R", "Z", "Y", "X", "A", "B", "Start"],
+        "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "X", "Y", "L", "R", "Z", "Start"],
+        "hotspots": {
+            "Up":     (0.358, 0.518),
+            "Left":   (0.317, 0.583),
+            "Right":  (0.402, 0.583),
+            "Down":   (0.358, 0.645),
+            "A":      (0.781, 0.347),
+            "B":      (0.677, 0.410),
+            "X":      (0.879, 0.298),
+            "Y":      (0.741, 0.208),
+            "Start":  (0.500, 0.319),
+            "L":      (0.215, 0.070),
+            "R":      (0.814, 0.068),
+            "Z":      (0.749, 0.078),
+        },
+        "default_map": {
+            "A":      0x58, "B":      0x5A,
+            "X":      0x53, "Y":      0x41,
+            "L":      0x51, "R":      0x57, "Z": 0x45,
+            "Start":  0x0D,
+            "Up":     0x26, "Down":   0x28,
+            "Left":   0x25, "Right":  0x27,
+            "stick_as_dpad": False,
+        },
+        "xinput_map": {
+            _XI_A: "A", _XI_B: "B", _XI_X: "X", _XI_Y: "Y",
+            _XI_LT: "L", _XI_RT: "R", _XI_RB: "Z",
+            _XI_START: "Start",
+            _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+        },
+    },
+
+    # WARNING: owner 2026-12-01 ("hook them up based on their controls"): the hotspots are the button centres on main/images/Wireframes/DREAMCAST_wireframe.png (1536 x 1024). The names are the Dreamcast's own; the Flycast core reads A, B, X and Y on the RetroPad's B, A, Y and X and the L and R triggers as L2 and R2 (CONSOLE_BTN_TO_LIBRETRO_OVERRIDES in libretro_core.py). The analog stick is not on the layout, as on the PSX.
+    "DREAMCAST": {
+        "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Start"],
+        "left_btns":  ["L", "Up", "Left", "Right", "Down"],
+        "right_btns": ["R", "Y", "X", "B", "A", "Start"],
+        "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "X", "Y", "L", "R", "Start"],
+        "hotspots": {
+            "Up":     (0.292, 0.488),
+            "Left":   (0.242, 0.547),
+            "Right":  (0.340, 0.547),
+            "Down":   (0.292, 0.607),
+            "A":      (0.750, 0.498),
+            "B":      (0.814, 0.410),
+            "X":      (0.686, 0.408),
+            "Y":      (0.749, 0.322),
+            "Start":  (0.500, 0.674),
+            "L":      (0.251, 0.164),
+            "R":      (0.758, 0.171),
+        },
+        "default_map": {
+            "A":      0x58, "B":      0x43,
+            "X":      0x5A, "Y":      0x53,
+            "L":      0x51, "R":      0x57,
+            "Start":  0x0D,
+            "Up":     0x26, "Down":   0x28,
+            "Left":   0x25, "Right":  0x27,
+            "stick_as_dpad": False,
+        },
+        "xinput_map": {
+            _XI_A: "A", _XI_B: "B", _XI_X: "X", _XI_Y: "Y",
+            _XI_LT: "L", _XI_RT: "R",
+            _XI_START: "Start",
+            _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+        },
+    },
+
+    # WARNING: owner 2026-12-01 (the Jaguar drawing, "remove those cords and logos"): the hotspots are the button centres on main/images/Wireframes/JAGUAR_wireframe.png (1536 x 1024). The libretro Virtual Jaguar core reads A and B as the RetroPad's A and B, C as Y, Pause as Select and Option as Start (CONSOLE_BTN_TO_LIBRETRO_OVERRIDES in libretro_core.py). The controller's number pad is not on the drawing and not on the layout.
+    "JAGUAR": {
+        "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "C", "Pause", "Option"],
+        "left_btns":  ["Up", "Left", "Right", "Down", "Pause"],
+        "right_btns": ["C", "B", "A", "Option"],
+        "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "C", "Pause", "Option"],
+        "hotspots": {
+            "Up":     (0.228, 0.327),
+            "Left":   (0.179, 0.397),
+            "Right":  (0.285, 0.397),
+            "Down":   (0.228, 0.471),
+            "A":      (0.669, 0.493),
+            "B":      (0.732, 0.400),
+            "C":      (0.806, 0.322),
+            "Pause":  (0.501, 0.481),
+            "Option": (0.501, 0.568),
+        },
+        "default_map": {
+            "A":      0x41, "B":      0x53, "C":      0x44,
+            "Pause":  0x08, "Option": 0x0D,
+            "Up":     0x26, "Down":   0x28,
+            "Left":   0x25, "Right":  0x27,
+            "stick_as_dpad": False,
+        },
+        "xinput_map": {
+            _XI_X: "A", _XI_A: "B", _XI_B: "C",
+            _XI_BACK: "Pause", _XI_START: "Option",
+            _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+        },
+    },
+
+    # WARNING: owner 2026-12-01 (the 7800 drawing, "remove those cords and logos"): the hotspots are the button centres on main/images/Wireframes/A7800_wireframe.png (1536 x 1024). The ProSystem core reads its button 1 (the left one, A in the drawing) on the RetroPad's B and button 2 (B) on A (CONSOLE_BTN_TO_LIBRETRO_OVERRIDES in libretro_core.py); Start and Select are the console's Pause and Select switches, which the pad does not have, so they point at the empty panel at the top.
+    "A7800": {
+        "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "Start", "Select"],
+        "left_btns":  ["Up", "Left", "Right", "Down", "Select"],
+        "right_btns": ["A", "B", "Start"],
+        "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "Start", "Select"],
+        "hotspots": {
+            "Up":     (0.199, 0.474),
+            "Left":   (0.135, 0.563),
+            "Right":  (0.267, 0.563),
+            "Down":   (0.199, 0.654),
+            "A":      (0.669, 0.643),
+            "B":      (0.857, 0.643),
+            "Select": (0.560, 0.342),
+            "Start":  (0.755, 0.342),
+        },
+        "default_map": {
+            "A":      0x5A, "B":      0x58,
+            "Start":  0x0D, "Select": 0x08,
+            "Up":     0x26, "Down":   0x28,
+            "Left":   0x25, "Right":  0x27,
+            "stick_as_dpad": False,
+        },
+        "xinput_map": {
+            _XI_A: "A", _XI_B: "B",
+            _XI_START: "Start", _XI_BACK: "Select",
+            _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+        },
+    },
+
     "MENU": {
         "buttons":    ["Up", "Down", "Left", "Right", "Cross", "Circle", "Square", "Triangle", "L1", "L2", "R1", "R2", "Start", "Select"],
         "left_btns":  ["L2", "L1", "Up", "Left", "Right", "Down", "Select"],
@@ -3187,8 +3497,8 @@ CONSOLE_BUTTON_DEFS["DVD"] = {
 # WARNING: owner 2026-11-28: the consoles added from the README's console list (P1) borrow the controller layout and wireframe picture of the console whose pad is most like theirs, until each gets its own; a borrowed layout's hotspots belong to that console's wireframe, so the two always come from the same console.
 CONSOLE_LAYOUT_FROM = {
     "NGPC": "NGP", "32X": "GENESIS", "MASTERSYSTEM": "GENESIS",
-    "A5200": "NES", "A7800": "NES", "SEGACD": "GENESIS", "JAGUAR": "GENESIS", "ARCADE": "SNES",
-    "SATURN": "GENESIS", "DREAMCAST": "PSX", "PS2": "PSX", "GAMECUBE": "PSX",
+    "SEGACD": "GENESIS",
+    "SATURN": "GENESIS", "PS2": "PSX",
 }
 for _console, _source in CONSOLE_LAYOUT_FROM.items():
     if _console not in CONSOLE_BUTTON_DEFS:
@@ -3559,6 +3869,8 @@ class ExternalGameDeck:
         self.ready_flag = False
         self.ui_color = _gov.DEFAULT_THEME["ui"]
         self.scroll_style = "carousel"
+        self.show_rom_images = False
+        self._cover_cache = {}
         self.list_text_color = _gov.COLOR_TEXT_WHITE
         self.emulator_loading  = False
         self.emulator_load_pct = 0
@@ -4377,17 +4689,13 @@ class ExternalGameDeck:
     # SECTION: Libretro profile save/load & PSX discs
     # ========================================================================
 
-    def profile_action_block_reason(self, console):
-        """Why a profile Save or Load cannot run for this console's profile screen: "" when it can, else the sentence for the screen."""
-        if self._libretro_core is None:
-            return "NO GAME IS RUNNING"
-        if console and self._libretro_console and self._libretro_console != console:
-            return "THE RUNNING GAME IS %s, NOT %s" % (self._libretro_console, console)
-        return ""
+    def profile_actions_ready(self, console):
+        """True when a profile's Save Now and Load Now can run for this console: a game of this console is running. The buttons are greyed while it is not."""
+        return self._libretro_core is not None and not (console and self._libretro_console and self._libretro_console != console)
 
     def libretro_slot_list(self, console=None, profile=None):
         """[(slot, time saved or None)] of the running game's GAME_SAVE_SLOTS slots in `profile` (default the active one), or [] when no game of `console` runs."""
-        if self.profile_action_block_reason(console):
+        if not self.profile_actions_ready(console):
             return []
         profile = int(profile or self._libretro_active_profile)
         if hasattr(self._libretro_core, "set_active_profile"):
@@ -4396,7 +4704,7 @@ class ExternalGameDeck:
 
     def libretro_save_to_profile(self, console=None, profile=None, slot=None):
         """Saves the running game into `slot` of `profile` (default: the empty or oldest slot of the active profile)."""
-        if self.profile_action_block_reason(console):
+        if not self.profile_actions_ready(console):
             return False
         profile = int(profile or self._libretro_active_profile)
         if hasattr(self._libretro_core, "set_active_profile"):
@@ -4408,7 +4716,7 @@ class ExternalGameDeck:
 
     def libretro_load_from_profile(self, console=None, profile=None, slot=None):
         """Loads `slot` of `profile` into the running game (default: the newest save of the active profile)."""
-        if self.profile_action_block_reason(console):
+        if not self.profile_actions_ready(console):
             return False
         profile = int(profile or self._libretro_active_profile)
         if hasattr(self._libretro_core, "set_active_profile"):
@@ -4590,6 +4898,7 @@ class ExternalGameDeck:
         self.dvd_resume_positions = dict(db_config.get("dvd_resume_positions", {}) or {})
 
         _scroll_style = db_config.get("console_scroll_style", "carousel")
+        self.show_rom_images = bool(db_config.get("rom_images_enabled", False))
         self.scroll_style = _scroll_style if _scroll_style in CONSOLE_SCROLL_STYLES else "carousel"
         _text_color_name = db_config.get("menu_text_color", "white")
         self.list_text_color = LIST_TEXT_COLOR_RGB.get(_text_color_name, _gov.COLOR_TEXT_WHITE)
@@ -4657,6 +4966,11 @@ class ExternalGameDeck:
                 return True
 
             _list_move = _nav.deck_list_step(action)
+            if self._romlist_shows_covers() and self.scroll_style == "side":
+                # WARNING: owner 2026-12-03 ("it mimics the option picked for the console picking page"): Side To Side covers move with Left and Right, so Up and Down reach the console arrows.
+                _list_move = {_nav.LEFT: _nav.DECK_PREV, _nav.RIGHT: _nav.DECK_NEXT, _nav.UP: _nav.DECK_TO_ARROWS, _nav.DOWN: _nav.DECK_TO_ARROWS}.get(action)
+                if _list_move == _nav.DECK_TO_ARROWS:
+                    self.romlist_arrow_sel = "up" if action == _nav.UP else "down"
             if _list_move == _nav.DECK_PREV:
                 if self.roms and self.rom_index > 0:
                     self.rom_index -= 1
@@ -4697,8 +5011,9 @@ class ExternalGameDeck:
         _main_mod = sys.modules.get("__main__")
         _held = getattr(_main_mod, "app_state", {}).get("_held_keys", set()) if _main_mod else set()
 
-        _up_keys   = _nav.action_keys(_nav.UP, arrows=True)
-        _down_keys = _nav.action_keys(_nav.DOWN, arrows=True)
+        _side = self._romlist_shows_covers() and self.scroll_style == "side"
+        _up_keys   = _nav.action_keys(_nav.LEFT if _side else _nav.UP, arrows=True)
+        _down_keys = _nav.action_keys(_nav.RIGHT if _side else _nav.DOWN, arrows=True)
         held_up   = any(k in _held for k in _up_keys)
         held_down = any(k in _held for k in _down_keys)
 
@@ -5045,6 +5360,7 @@ class ExternalGameDeck:
         self._snap_rom_cursor_if_scan_landed()
         self.romlist_focus = "list"
         self.mode = "ROMLIST"
+        self._cover_cache.clear()
 
     def _first_content_index(self):
         if not self.roms:
@@ -6920,7 +7236,9 @@ class ExternalGameDeck:
             surface.blit(num_surf, (sq_x0 + sq_size // 2 - num_surf.get_width() // 2,
                                      sq_y + sq_size // 2 - num_surf.get_height() // 2))
             squares_right_edge = sq_x0 + sq_size
+            _mouse_rects = []
         else:
+            _mouse_rects = []
             active_player = getattr(self, "_active_mapping_player", 1)
             nav_player    = getattr(self, "_ctrl_map_player_sel", active_player)
             reassign_pending_player = self.mapping_reassign_pending_player()
@@ -6943,6 +7261,7 @@ class ExternalGameDeck:
                 txt_col = _gov.COLOR_GAME_PLAYER_TEXT_LIT if (is_active or is_armed) else (
                     _gov.COLOR_GAME_PLAYER_TEXT_CONNECTED if connected else _gov.COLOR_GAME_PLAYER_TEXT_OFF)
                 pygame.draw.rect(surface, fill, (sq_x, sq_y, sq_size, sq_size), border_radius=6)
+                _mouse_rects.append(((sq_x, sq_y, sq_size, sq_size), {"ctrl_map_cursor": 0, "ctrl_map_player_sel": p, "ctrl_map_on_pick": False}))
                 if is_navved:
                     pygame.draw.rect(surface, _gov.COLOR_TEXT_WHITE, (sq_x, sq_y, sq_size, sq_size), 2, border_radius=6)
                 num_surf = f_opt.render(str(p), True, txt_col)
@@ -6964,6 +7283,7 @@ class ExternalGameDeck:
             pick_pickable  = self._player_slot_pickable(pick_target)
         pick_col = _gov.COLOR_GAME_PLAYER_TEXT_OFF if not pick_pickable else (ui_color if pick_is_navved else _gov.COLOR_GAME_PLAYER_TEXT_CONNECTED)
         pygame.draw.rect(surface, _gov.COLOR_GAME_PICK_BUTTON, pick_rect, border_radius=6)
+        _mouse_rects.append((tuple(pick_rect), {"ctrl_map_cursor": 0, "ctrl_map_on_pick": True}))
         pygame.draw.rect(surface, pick_col, pick_rect, SELECTION_BORDER_WIDTH, border_radius=6)
         pick_lbl = f_small.render("PICK CONTROLLER", True, pick_col)
         surface.blit(pick_lbl, (pick_rect.centerx - pick_lbl.get_width() // 2,
@@ -7010,7 +7330,7 @@ class ExternalGameDeck:
             map_label = f"MAPPING  —  press button for: {active_btn}"
         else:
             map_label = "[ MAP CONTROLLER ]"
-        _draw_option(1, map_label, opt_y, warn=_reject_active)
+        _mouse_rects.append((tuple(_draw_option(1, map_label, opt_y, warn=_reject_active)), {"ctrl_map_cursor": 1}))
 
         is_n64 = (console == "N64")
         if not is_n64:
@@ -7021,7 +7341,7 @@ class ExternalGameDeck:
             pygame.draw.rect(sw_surf, sw_bg, (0, 0, sw_w, sw_h), border_radius=12)
             handle_x = sw_w - 14 if sad else 14
             pygame.draw.circle(sw_surf, _gov.COLOR_TEXT_WHITE, (handle_x, sw_h // 2), 9)
-            _draw_option(2, "L-STICK AS D-PAD", opt_y + opt_gap, sw_surf)
+            _mouse_rects.append((tuple(_draw_option(2, "L-STICK AS D-PAD", opt_y + opt_gap, sw_surf)), {"ctrl_map_cursor": 2}))
             close_idx = 3
         else:
             close_idx = 2
@@ -7031,6 +7351,7 @@ class ExternalGameDeck:
         close_y = y + h - _close_up
         is_close_sel = (cursor == close_idx)
         pygame.draw.rect(surface, _ui.COLOR_BUTTON_CLOSE, (close_x, close_y, close_w, close_h), border_radius=4)
+        _mouse_rects.append(((close_x, close_y, close_w, close_h), {"ctrl_map_cursor": close_idx}))
         if is_close_sel:
             pygame.draw.rect(surface, ui_color, (close_x, close_y, close_w, close_h), SELECTION_BORDER_WIDTH, border_radius=4)
         lbl_close = f_opt.render("Close", True, _gov.COLOR_TEXT_WHITE)
@@ -7048,6 +7369,11 @@ class ExternalGameDeck:
         if _target_w > 0 and _target_h > 0:
             _scaled_panel = pygame.transform.smoothscale(surface, (_target_w, _target_h))
             _real_surface.blit(_scaled_panel, (_target_x, _target_y))
+            # WARNING: owner 2026-12-02 ("its not working in the controller remapping"): this page had no mouse targets. While a remap, a button reassign or the pick-layout popup is up, Enter skips or confirms, so the page offers none then.
+            if not (seq_running or self.mapping_reassign_pending() or getattr(self, "_pick_layout_popup_player", None) is not None):
+                for _m_rect, _m_state in _mouse_rects:
+                    _mouse_panel_target(_real_surface, (_target_x, _target_y, _target_w, _target_h), (BASE_W, BASE_H), _m_rect,
+                                        dict({"menu_layer": "GAMES_CTRL_MAP"}, **_m_state))
 
     def start_sequential_remap(self, console=None):
         """Begin the auto-advance sequential remap flow (all buttons in order)."""
@@ -7349,9 +7675,8 @@ class ExternalGameDeck:
         if bg_surf is not None:
             try:
                 scaled_bg = _scale_to_canvas(bg_surf, w, h)
+                # WARNING: owner 2026-12-03 ("when a background image is added, that border should disappear on channel 03"): a background picture replaces the theme colour and its border line; this replaces the owner's 2026-11-23 border over the picture.
                 screen.blit(scaled_bg, (x, y))
-                # WARNING: owner 2026-11-23: a background picture still replaces the theme colour, and the border line is drawn over it too.
-                self._draw_screen_border(screen, rect)
             except Exception as _swallowed_error:
                 _log_swallowed("ExternalGameDeck.render: scaled_bg = _scale_to_canvas(bg_surf, w, h)", _swallowed_error)
                 self._draw_theme_backdrop(screen, rect)
@@ -7725,6 +8050,14 @@ class ExternalGameDeck:
                 self._draw_romlist_busy_overlay(screen, x, y, w, h)
             return
 
+        if self._romlist_shows_covers():
+            self._render_romlist_covers(screen, rect, list_top_offset)
+            self._draw_romlist_console_arrows(screen, x, y, w, h, list_top_offset, groups=_romlist_groups)
+            self._draw_legend(screen, cx, y, h, _romlist_groups)
+            if _busy_due:
+                self._draw_romlist_busy_overlay(screen, x, y, w, h)
+            return
+
         line_h  = 35
         visible = max(3, (h - list_top_offset - 80) // line_h)
         if self.rom_index < self.rom_scroll:
@@ -7752,6 +8085,114 @@ class ExternalGameDeck:
 
         if _busy_due:
             self._draw_romlist_busy_overlay(screen, x, y, w, h)
+
+    # ========================================================================
+    # SECTION: Rendering: ROM list as covers
+    # ========================================================================
+
+    def _romlist_shows_covers(self):
+        """True when the ROM list shows the games as covers: Show ROM Images is on and the console is a game console (not the media player)."""
+        return bool(self.show_rom_images and self.roms and self.active_console not in ("DVD", "MENU", None, ""))
+
+    def _rom_cover(self, full_path, card_w, card_h):
+        """The game's cover fitted inside card_w x card_h (its shape kept), or None when it has none; kept until the ROM list is entered again."""
+        import cover_art
+        game = self._clean_rom_display_name(os.path.splitext(os.path.basename(str(full_path)))[0])
+        key = (self.active_console, game, int(card_w), int(card_h))
+        if key in self._cover_cache:
+            return self._cover_cache[key]
+        picture = None
+        path = cover_art.cover_path(resolve_main_dir(), self.active_console, game)
+        if os.path.isfile(path):
+            try:
+                raw = pygame.image.load(path)
+                raw = raw.convert_alpha() if pygame.display.get_surface() is not None else raw
+                scale = min(card_w / float(raw.get_width()), card_h / float(raw.get_height()))
+                picture = pygame.transform.smoothscale(raw, (max(1, int(raw.get_width() * scale)), max(1, int(raw.get_height() * scale))))
+            except (pygame.error, OSError, ZeroDivisionError) as exc:
+                _log_warn_throttled("rom_cover_load", "[GAMES] the cover %s could not be loaded, the game's name is shown: %s", path, exc)
+        if len(self._cover_cache) >= _gov.GAME_ROM_COVER_CACHE_MAX:
+            self._cover_cache.clear()
+        self._cover_cache[key] = picture
+        return picture
+
+    def _draw_rom_card(self, screen, index, cx, cy, card_w, card_h, selected):
+        """One game as a card card_w x card_h centred on (cx, cy): its cover, or its name on a plain card when it has none; the highlighted game gets the theme colour border."""
+        display_name, full_path = self.roms[index]
+        rect = pygame.Rect(int(cx - card_w / 2), int(cy - card_h / 2), int(card_w), int(card_h))
+        cover = None if display_name.startswith(("[MISSING] ", "[OFFLINE] ")) else self._rom_cover(full_path, card_w, card_h)
+        if cover is not None:
+            screen.blit(cover, (cx - cover.get_width() // 2, cy - cover.get_height() // 2))
+            edge = pygame.Rect(cx - cover.get_width() // 2, cy - cover.get_height() // 2, cover.get_width(), cover.get_height())
+        else:
+            pygame.draw.rect(screen, _gov.COLOR_GAME_ROM_CARD, rect, border_radius=8)
+            if display_name.startswith(("[MISSING] ", "[OFFLINE] ")):
+                colour = _gov.COLOR_GAME_MISSING_ROM_SELECTED if selected else _gov.COLOR_GAME_MISSING_ROM
+            else:
+                colour = self.ui_color if selected else self.list_text_color
+            font = _cached_font("Courier New", max(int(_gov.GAME_ROM_CARD_NAME_MIN_PX), min(22, int(card_w / 9))), bold=True)
+            lines = self._wrap_card_name(display_name, font, card_w - 16)
+            top = cy - len(lines) * font.get_height() // 2
+            for n, line in enumerate(lines):
+                lbl = font.render(line, True, colour)
+                screen.blit(lbl, (cx - lbl.get_width() // 2, top + n * font.get_height()))
+            edge = rect
+        if selected:
+            pygame.draw.rect(screen, self.ui_color, edge.inflate(8, 8), SELECTION_BORDER_WIDTH, border_radius=8)
+
+    @staticmethod
+    def _wrap_card_name(name, font, room):
+        """A game's name broken into the lines that fit `room` pixels across, at most GAME_ROM_CARD_NAME_LINES of them (the last ending in … when cut)."""
+        words, lines, line = str(name).split(), [], ""
+        for word in words:
+            trial = (line + " " + word).strip()
+            if font.size(trial)[0] <= room or not line:
+                line = trial
+            else:
+                lines.append(line)
+                line = word
+        if line:
+            lines.append(line)
+        most = int(_gov.GAME_ROM_CARD_NAME_LINES)
+        if len(lines) > most:
+            lines = lines[:most]
+            lines[-1] = lines[-1].rstrip() + "…"
+        return lines
+
+    def _render_romlist_covers(self, screen, rect, list_top_offset):
+        """The ROM list as covers, laid out like the console picker for its Scroll Style (owner 2026-12-03: "carousel shows 3, the other 2 options show 1 at a time"): Carousel the games before and after, smaller, above and below the highlighted one; Up / Down and Side To Side the highlighted game alone between its arrows."""
+        x, y, w, h = rect
+        cx = x + w // 2
+        top = y + list_top_offset
+        bottom = y + h - _gov.GAME_ROMLIST_BOTTOM_SPACE_PX
+        area_h = max(40, bottom - top)
+        cy = top + area_h // 2
+        ratio = float(_gov.GAME_ROM_CARD_WIDTH_RATIO)
+        n = len(self.roms)
+        i = max(0, min(self.rom_index, n - 1))
+        selected = self.romlist_focus == "list"
+        if self.scroll_style == "carousel":
+            gap = int(area_h * _gov.GAME_ROM_CARD_GAP_FRACTION)
+            side = float(_gov.GAME_ROM_CARD_SIDE_SCALE)
+            main_h = (area_h - 2 * gap) / (1.0 + 2.0 * side)
+            side_h = main_h * side
+            for offset in (-1, 1):
+                j = i + offset
+                if 0 <= j < n:
+                    slot_y = cy + offset * (main_h / 2 + gap + side_h / 2)
+                    self._draw_rom_card(screen, j, cx, slot_y, side_h * ratio, side_h, False)
+            self._draw_rom_card(screen, i, cx, cy, main_h * ratio, main_h, selected)
+            return
+        card_h = area_h * float(_gov.GAME_ROM_CARD_SINGLE_FRACTION)
+        card_w = card_h * ratio
+        self._draw_rom_card(screen, i, cx, cy, card_w, card_h, selected)
+        pad = _gov.GAME_CONSOLE_ARROW_PAD_PX
+        if self.scroll_style == "side":
+            self._draw_console_switch_arrow(screen, "left", cx - card_w / 2 - pad, cy, i > 0, False)
+            self._draw_console_switch_arrow(screen, "right", cx + card_w / 2 + pad, cy, i < n - 1, False)
+        else:
+            self._draw_console_switch_arrow(screen, "up", cx, cy - card_h / 2 - pad, i > 0, False)
+            self._draw_console_switch_arrow(screen, "down", cx, cy + card_h / 2 + pad, i < n - 1, False)
 
     def _draw_romlist_busy_overlay(self, screen, x, y, w, h):
         import colorsys
@@ -8896,6 +9337,13 @@ class ExternalGameDeck:
 
             if hasattr(core, "set_variable"):
                 core.set_variable("mgba_sgb_borders", "OFF")
+            try:
+                import core_options as _core_opts
+                _main = sys.modules.get("__main__")
+                if _main is not None and getattr(_main, "db", None) is not None:
+                    _core_opts.apply_to_core(core, console, _main.db.config)
+            except Exception as _opts_error:
+                _log_swallowed("ExternalGameDeck._launch_libretro_worker: handing the Core Options to the core", _opts_error)
 
             if not _gd_is_drive_responsive(extracted):
                 result["drive_failed_path"] = extracted
@@ -9086,6 +9534,9 @@ class ExternalGameDeck:
             try: core.run_frame()
             except Exception as e:
                 _log_warn_throttled("libretro_tick_run_frame", "core.run_frame() during loading-splash tick failed: %s", e)
+            if core.gpu_failed():
+                self._close_game_that_cannot_draw(core)
+                return False
         first_frame = core is not None and core.has_visible_frame
         min_done    = elapsed >= self._libretro_load_min_ms
         timed_out   = elapsed >= self._libretro_first_frame_giveup_ms
@@ -9602,6 +10053,23 @@ class ExternalGameDeck:
     # SECTION: Libretro: quit & volume
     # ========================================================================
 
+    def _close_game_that_cannot_draw(self, core):
+        """A game whose core could not start drawing with the graphics card goes back to the list with the launch's own failure message; no state is saved, since the game never ran."""
+        _name = os.path.basename(self._libretro_rom_path or "")
+        log.warning("[GAME GPU] %s: the game is closed because its core could not draw with the graphics card: %s", _name, core.gpu_failed())
+        try:
+            core.unload()
+        except Exception as e:
+            log.warning("[GAME GPU] unloading the core that could not draw failed: %s", e)
+        self._libretro_core = None
+        self._libretro_rom_path = ""
+        self._stop_console_splash_video()
+        self._libretro_loading = False
+        self.emulator_loading = False
+        self.mode = "ROMLIST"
+        self._romlist_error_msg = f"Failed to load: {_name}"
+        self._romlist_error_until = pygame.time.get_ticks() + 4000
+
     def _libretro_quit_to_romlist(self, core):
         log.info("[LIBRETRO] Start+Select: quitting to ROM list")
         pad_poller_stop()
@@ -9887,8 +10355,7 @@ __all__ = [
     "console_bezel_currently_active",
     "copy_tool_into",
     "ensure_console_folders",
-    "games_list_consoles",
-    "console_shown_in_mode",
+    "games_list_consoles", "GPU_REQUIRED_CONSOLES", "cpu_only_now", "render_core_options_ui",
     "warp_bezel_available",
     "find_psx_disc_siblings",
     "gamepad_permission_denied_path",

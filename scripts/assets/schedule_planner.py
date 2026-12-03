@@ -106,8 +106,28 @@ def project_station(channel_key, snap, now, path_exists, order_seed_for, forced_
 # ============================================================================
 
 
+def visualizer_lineup_summary(stack, assets, pending, lineup, now):
+    """One line on a Visualizer channel's songs: how many its file holds, how many may air, wait for a length or can never air, how many today's order holds and which of them airs now."""
+    order = (lineup or {}).get("order") or []
+    durations = (lineup or {}).get("durations") or {}
+    total = sum(durations.get(p, 0) for p in order)
+    airing = "nothing"
+    if order and total > 0:
+        pos = (now.hour * 3600 + now.minute * 60 + now.second - (lineup or {}).get("origin", 0.0)) % total
+        walked = 0
+        for i, p in enumerate(order):
+            walked += durations.get(p, 0)
+            if walked > pos:
+                airing = "song %d of %d" % (i + 1, len(order))
+                break
+    count = len(stack or [])
+    return "%d song(s) in its file: %d may air, %d wait for a length, %d can never air; today's order (%s) holds %d, %d of them not measured yet; airing now: %s" % (
+        count, len(assets or []), len(pending or []), max(0, count - len(assets or []) - len(pending or [])), (lineup or {}).get("day", "-"),
+        len(order), len((lineup or {}).get("unmeasured") or []), airing)
+
+
 def visualizer_lineup(channel_key, assets, saved, now, scanned_length):
-    """(lineup, changed): a Visualizer channel's lineup for now's day, {"day", "members", "order", "durations", "origin"}, kept from saved when saved is that day's lineup. A new day's lineup is the day's own shuffle of the admitted songs (assets, as (path, asset) pairs) starting at midnight; during the day a change of the songs or a newly measured length keeps the order and moves the origin so the song airing now keeps its exact position. scanned_length(path) is the measured length in whole seconds or None."""
+    """(lineup, changed): a Visualizer channel's lineup for now's day, {"day", "members", "order", "durations", "origin"}, kept from saved when saved is that day's lineup. A new day's lineup is the day's own shuffle of the admitted songs (assets, as (path, asset) pairs) starting at midnight; during the day a change of the songs or a newly measured length keeps the order and moves the origin so the song airing now keeps its exact position; an added song goes in at a seeded random place after the song airing now. scanned_length(path) is the measured length in whole seconds or None."""
     # WARNING: this is the ONLY place a Visualizer lineup is worked out; the program's scheduler, its guide and the server service all use it, so they can never disagree.
     import random
     current_seconds = now.hour * 3600 + now.minute * 60 + now.second + now.microsecond / 1_000_000.0
@@ -154,7 +174,12 @@ def visualizer_lineup(channel_key, assets, saved, now, scanned_length):
         survivors_before = sum(1 for p in old_order[:airing_idx] if p in member_set)
         added = [p for p, _a in assets if p not in old_members]
         random.Random(day_seed).shuffle(added)
-        new_order = [p for p in old_order if p in member_set] + added
+        new_order = [p for p in old_order if p in member_set]
+        # WARNING: owner 2026-12-02 ("if you add more media, it needs to find its place not just be stacked at the end"): each added song goes in at a seeded random place among the songs still to air in today's pass, after the song airing now, never all at the end.
+        first_free = survivors_before + (1 if airing_survived else 0)
+        join_rng = random.Random("%d:join:%d" % (day_seed, len(old_order)))
+        for p in added:
+            new_order.insert(join_rng.randint(min(first_free, len(new_order)), len(new_order)), p)
         asset_by_path = {}
         for p, a in assets:
             asset_by_path.setdefault(p, a)
@@ -288,7 +313,7 @@ def loop_plan(channel_key, ch_info, now, path_exists, hours_ahead, day_lineup, m
     seed = (ch_info.get("playback_log") or {}).get("intro_seed")
     if not raw or not isinstance(seed, int) or isinstance(seed, bool):
         return plan
-    ordered = media.build_ordered_tracks(raw, "marathon", "%d:marathon" % seed)
+    ordered = media.build_ordered_tracks(raw, "marathon", "%d:marathon" % seed, show_order=(ch_info.get("playback_log") or {}).get("marathon_show_order"))
     durs = (ch_info.get("playback_log") or {}).get("marathon_cached_durations", {}) or {}
     tracks = media.apply_cached_durations(ordered, durs) if durs else ordered
     commercials = []

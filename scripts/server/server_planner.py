@@ -36,6 +36,8 @@ def _log_swallowed(where, error):
 HOURS_AHEAD = _gov.HUB_FUTURE_HOURS_AHEAD if _gov is not None else 192.0
 ROWS_BEHIND_S = _gov.SERVER_ROWS_BEHIND_S if _gov is not None else 10800.0
 PLAN_RETRY_S = _gov.SERVER_PLAN_RETRY_SECONDS if _gov is not None else 120.0
+# WARNING: the fallback below must match SERVER_PLAN_LENGTHS_RECHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+PLAN_LENGTHS_RECHECK_S = _gov.SERVER_PLAN_LENGTHS_RECHECK_SECONDS if _gov is not None else 300.0
 
 
 # ============================================================================
@@ -291,6 +293,24 @@ def _scanned_length(path):
     return int(real) if real_kind == media.DURATION_MEASURED and real and real > 0 else None
 
 
+_VISUALIZER_SUMMARY_LOGGED = {}
+
+
+def waiting_for_lengths(ch_info, config, path_exists):
+    """The files of a channel a plan leaves out because their length is not known yet: a Visualizer's songs waiting for a length, or any other schedule's files whose length is only a guess."""
+    import media
+    if ch_info.get("is_visualizer", False):
+        unseekable, exts = _visualizer_admission(config)
+        return frozenset(media.pending_visualizer_paths(ch_info.get("schedules", {}).get("Music Tracks", []), unseekable, exts))
+    waiting = set()
+    for items in (ch_info.get("schedules") or {}).values():
+        for item in items or []:
+            path = item.get("path", item.get("file", "")) if isinstance(item, dict) else str(item)
+            if path and path_exists(path) and media.track_duration_is_estimated(path, item.get("duration", 0) if isinstance(item, dict) else 0):
+                waiting.add(path)
+    return frozenset(waiting)
+
+
 def plan_loop_channel(hub, channel_key, ch_info, config, now, path_exists):
     """Works a Marathon or Visualizer channel of a profile out day by day with the program's own loop planner (schedule_planner.loop_plan) and writes each day's rows into the hub (the caller has set the profile's scope). Today's Visualizer lineup and a Marathon's clock anchor are kept in the hub, so a change of the songs during the day keeps the song on air and the loop stays on the clock. Returns the number of rows written, or None when the channel cannot be planned (no media, or a Marathon with no start number saved yet)."""
     # WARNING: owner 2026-11-24: Marathon and Visualizer work the same as the other modes; the server's HUB holds their 8 days, each day built with its own lineup.
@@ -319,6 +339,12 @@ def plan_loop_channel(hub, channel_key, ch_info, config, now, path_exists):
             lineup, changed = schedule_planner.visualizer_lineup(channel_key, assets, kept, naive, _scanned_length)
             if changed or not in_hub:
                 hub.set_plan_state(channel_key, "visualizer_lineup", lineup)
+            # WARNING: owner 2026-12-02 (send_logs14, "i have over 300 songs added to that visualizer channel ... it never added the rest"): no log said how many songs the server's lineup held, so whether the added songs were in it could not be read.
+            _summary = schedule_planner.visualizer_lineup_summary(stack, assets, media.pending_visualizer_paths(stack, unseekable, exts), lineup, naive)
+            _digest = _summary.rsplit("; airing now:", 1)[0]
+            if _VISUALIZER_SUMMARY_LOGGED.get(channel_key) != _digest:
+                _VISUALIZER_SUMMARY_LOGGED[channel_key] = _digest
+                log.info("[SERVER PLAN] ch%s music: %s%s", channel_key, _summary, " (the order changed this pass)" if changed else "")
             return schedule_planner.visualizer_tracks(lineup)
     else:
         if not ch_info.get("schedules", {}).get("Marathon"):
@@ -368,6 +394,8 @@ class ProfilePlanner:
         self._retry_only = None
         self._last_empty = set()
         self._show_plan_logged = {}
+        self._waiting = {}
+        self._lengths_only = False
 
     def start(self):
         self._thread = threading.Thread(target=self._run, daemon=True, name="ProfilePlanner")
@@ -379,6 +407,15 @@ class ProfilePlanner:
 
     def wake(self, _key=None):
         self._retry_only = None
+        self._lengths_only = False
+        self._wake.set()
+
+    def _wake_for_lengths(self, _key=None):
+        """The look again at the channels whose last plan left files out for want of a length: each is planned again once one of those lengths is measured."""
+        # WARNING: owner 2026-12-02 (send_logs14, "i have over 300 songs added to that visualizer channel ... it never added the rest"): the planner ran only when a profile's file changed and at midnight, so songs added at 01:01 whose lengths the scan measured afterwards stayed out of the day's lineup until the next midnight.
+        if self._retry_only is None:
+            self._retry_only = {k for k, v in self._waiting.items() if v}
+            self._lengths_only = True
         self._wake.set()
 
     def _wake_for_retry(self, _key=None):
@@ -388,8 +425,8 @@ class ProfilePlanner:
             self._retry_only = set(self._last_empty)
         self._wake.set()
 
-    def plan_all(self, only=None):
-        """Plans every active channel of every served profile (only: just these (slot id, channel) pairs); returns {slot id: rows written}."""
+    def plan_all(self, only=None, lengths_only=False):
+        """Plans every active channel of every served profile (only: just these (slot id, channel) pairs; lengths_only: only those of them with a file measured since their last plan left it out for want of a length); returns {slot id: rows written}."""
         import broadcast_clock
         import media
         import media_library
@@ -406,11 +443,19 @@ class ProfilePlanner:
                     key = str(channel_key).zfill(2)
                     if not isinstance(ch_info, dict) or not key.isdigit() or not 5 <= int(key) <= 44:
                         continue
+                    if only is not None and (slot_id, key) not in only:
+                        continue
                     if not channel_is_active(ch_info):
                         parts.append("ch%s off" % key)
                         continue
-                    if only is not None and (slot_id, key) not in only:
+                    _waiting_now = waiting_for_lengths(ch_info, config, path_exists)
+                    _waiting_before = self._waiting.get((slot_id, key), frozenset())
+                    if lengths_only and not (_waiting_before - _waiting_now):
                         continue
+                    if lengths_only:
+                        log.info("[SERVER PLAN] slot %s ch%s: %d file(s) left out for want of a length are measured now; planned again (%d still wait)",
+                                 slot_id, key, len(_waiting_before - _waiting_now), len(_waiting_now))
+                    self._waiting[(slot_id, key)] = _waiting_now
                     try:
                         got = plan_channel(hub, key, ch_info, config, now, path_exists)
                     except Exception as exc:
@@ -431,6 +476,8 @@ class ProfilePlanner:
                         empty.append(key)
                         self._last_empty.add((slot_id, key))
             done[slot_id] = written
+            if lengths_only and not parts:
+                continue
             self.generation += 1
             log.info("[SERVER PLAN] slot %s: the next %.0f hours are in the HUB (%d row(s) written): %s", slot_id, HOURS_AHEAD, written,
                      "; ".join(parts) or "the profile has no channels 05 to 44")
@@ -440,6 +487,8 @@ class ProfilePlanner:
                             slot_id, ", ".join("ch" + k for k in empty), PLAN_RETRY_S)
         if retry:
             station_clock.arm_in("server_plan:retry", PLAN_RETRY_S, self._wake_for_retry)
+        if any(self._waiting.values()):
+            station_clock.arm_in("server_plan:lengths", PLAN_LENGTHS_RECHECK_S, self._wake_for_lengths)
         return done
 
     def _log_show_plan(self, slot_id, channel_key, rows):
@@ -456,7 +505,7 @@ class ProfilePlanner:
             show_of = {}
             for show, eps in grouped.items():
                 for ep in eps:
-                    tag_of[ep.get("path")] = "S%02dE%02d" % (int(ep.get("_season_number") or 0), int(ep.get("_episode_number") or 0)) if ep.get("_episode_number") else os.path.basename(str(ep.get("path")))
+                    tag_of[ep.get("path")] = media.season_movie_tag(ep.get("_season_number"), ep.get("_episode_number")) if ep.get("_episode_number") else os.path.basename(str(ep.get("path")))
                     show_of[ep.get("path")] = show
             lines = []
             for show in sorted(grouped):
@@ -507,8 +556,9 @@ class ProfilePlanner:
         while not self._stop.is_set():
             try:
                 only, self._retry_only = self._retry_only, None
+                lengths_only, self._lengths_only = self._lengths_only, False
                 self._last_empty = set()
-                self.plan_all(only)
+                self.plan_all(only, lengths_only=lengths_only and only is not None)
             except Exception:
                 log.exception("[SERVER PLAN] planning the served profiles failed")
             # WARNING: owner 2026-11-24: at midnight the day that ended drops off and a new last day is added; nothing looks at the clock in between.

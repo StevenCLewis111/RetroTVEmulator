@@ -804,7 +804,7 @@ def _build_theme_table():
 # SECTION: Games tab list
 # ============================================================================
 
-# WARNING: these numbers must match cols and the three grid rows in the Games tab drawing in ui.py, and the selection numbers 95 to 103 there, or the table and the picture disagree about which cell is where.
+# WARNING: these numbers must match cols and the three grid rows in the Games tab drawing in ui.py, and the selection numbers 95 to 104 there, or the table and the picture disagree about which cell is where.
 GAMES_COLS = 4
 GAMES_ROWS_PER_PAGE = 3
 GAMES_PAGE_SIZE = GAMES_COLS * GAMES_ROWS_PER_PAGE
@@ -816,11 +816,13 @@ GAMES_SCREENSAVER = "screensaver"
 GAMES_SS_TIMER = "ss_timer"
 GAMES_ALL_SETTINGS = "all_settings"
 GAMES_PAGE_BUTTON = "page_button"
+GAMES_PAGE_BACK = "page_back"
 GAMES_SYNC_PROFILE = "sync_profile"
 
 _GAMES_SELECTIONS = {
     95: GAMES_ALL_CONSOLES, 96: GAMES_SET_MUSIC, 97: GAMES_MENU_MUSIC, 98: GAMES_SCREENSAVER,
     99: CLOSE, 100: GAMES_SS_TIMER, 101: GAMES_ALL_SETTINGS, 102: GAMES_PAGE_BUTTON, 103: GAMES_SYNC_PROFILE,
+    104: GAMES_PAGE_BACK,
 }
 _GAMES_CELL_SELECTIONS = {cell: number for number, cell in _GAMES_SELECTIONS.items()}
 
@@ -830,6 +832,14 @@ _games_tables = {}
 def games_page_count(total):
     """Returns how many pages the console grid has."""
     return max(1, (total + GAMES_PAGE_SIZE - 1) // GAMES_PAGE_SIZE)
+
+
+def games_page_arrows(page, total):
+    """(back shown, next shown) for a page of the console grid: back on every page but the first, next on every page but the last (a grid of one page keeps its one arrow, which stays on that page)."""
+    # WARNING: owner 2026-12-01: "the second menu of lists of games needs 2 arrows or you cant ever go back to page one"; one arrow that went forward and wrapped round from the last page left the middle page with no way back.
+    last = games_page_count(total) - 1
+    page = max(0, min(int(page or 0), last))
+    return page > 0, page < last or last == 0
 
 
 def games_page_of(selection, total, stored_page=0):
@@ -869,8 +879,11 @@ def _build_games_table(page, total, kiosk):
     end = min(start + GAMES_PAGE_SIZE, total)
     name = lambda i: "console%02d" % i
     t = NavTable()
+    back, forward = games_page_arrows(page, total)
+    arrows = [a for a, shown in ((GAMES_PAGE_BACK, back), (GAMES_PAGE_BUTTON, forward)) if shown]
+    pager = arrows[-1]
     t.known(CLOSE, GAMES_ALL_CONSOLES, GAMES_MENU_MUSIC, GAMES_SCREENSAVER, GAMES_SS_TIMER, GAMES_ALL_SETTINGS,
-            GAMES_PAGE_BUTTON, GAMES_SYNC_PROFILE, *[name(i) for i in range(start, end)])
+            GAMES_SYNC_PROFILE, *arrows, *[name(i) for i in range(start, end)])
     if not kiosk:
         t.known(GAMES_SET_MUSIC)
     bottoms = []
@@ -880,17 +893,21 @@ def _build_games_table(page, total, kiosk):
         if i + GAMES_COLS < end:
             t.link(name(i), DOWN, name(i + GAMES_COLS))
         else:
-            t.link(name(i), DOWN, GAMES_PAGE_BUTTON)
+            t.link(name(i), DOWN, pager)
             bottoms.append(name(i))
         if col > 0:
             t.link(name(i), LEFT, name(i - 1))
         if col < GAMES_COLS - 1 and i + 1 < end:
             t.link(name(i), RIGHT, name(i + 1))
-    t.link(GAMES_PAGE_BUTTON, UP, Remember(name(end - 1)))
-    t.link(GAMES_PAGE_BUTTON, DOWN, Remember(GAMES_ALL_CONSOLES))
-    t.remember[GAMES_PAGE_BUTTON] = {UP: tuple(bottoms), DOWN: (GAMES_ALL_CONSOLES, GAMES_ALL_SETTINGS)}
+    for arrow in arrows:
+        t.link(arrow, UP, Remember(name(end - 1)))
+        t.link(arrow, DOWN, Remember(GAMES_ALL_CONSOLES))
+        t.remember[arrow] = {UP: tuple(bottoms), DOWN: (GAMES_ALL_CONSOLES, GAMES_ALL_SETTINGS)}
+    if len(arrows) == 2:
+        t.link(GAMES_PAGE_BACK, RIGHT, GAMES_PAGE_BUTTON)
+        t.link(GAMES_PAGE_BUTTON, LEFT, GAMES_PAGE_BACK)
 
-    t.link(GAMES_ALL_CONSOLES, UP, GAMES_PAGE_BUTTON)
+    t.link(GAMES_ALL_CONSOLES, UP, pager)
     t.link(GAMES_ALL_CONSOLES, DOWN, GAMES_SCREENSAVER)
     t.link(GAMES_ALL_CONSOLES, RIGHT, GAMES_ALL_SETTINGS)
     t.link(GAMES_SCREENSAVER, UP, GAMES_ALL_CONSOLES)
@@ -905,7 +922,7 @@ def _build_games_table(page, total, kiosk):
         t.link(GAMES_SET_MUSIC, DOWN, CLOSE)
         t.link(GAMES_SET_MUSIC, LEFT, GAMES_MENU_MUSIC)
     for cell in (GAMES_ALL_SETTINGS, GAMES_SYNC_PROFILE):
-        t.link(cell, UP, GAMES_PAGE_BUTTON)
+        t.link(cell, UP, pager)
         t.link(cell, DOWN, GAMES_SS_TIMER)
     t.link(GAMES_ALL_SETTINGS, LEFT, GAMES_ALL_CONSOLES)
     t.link(GAMES_ALL_SETTINGS, RIGHT, GAMES_SYNC_PROFILE)
@@ -966,7 +983,7 @@ def save_slots_table(count):
 
 # WARNING: these lists must match the column split in the Games sub-menu drawing in ui.py (_menu_left_order, _menu_right_order, and the splash panel that fills the right column), or the table and the picture disagree about which cell is where.
 GAMES_SUB_MENU_LEFT = ("controller_map", "menu_bg_select_image", "game_screen_mode", "scans")
-GAMES_SUB_MENU_RIGHT = ("stick_deadzone", "multitap_toggle", "scroll_style")
+GAMES_SUB_MENU_RIGHT = ("stick_deadzone", "multitap_toggle", "scroll_style", "rom_images_toggle")
 # WARNING: owner 2026-11-28: the Games MENU page's Scans sub menu, each scan beside its clear button; the drawing in ui.py reads these two columns from here.
 # WARNING: owner 2026-11-29: "it should replace scan cores, download cores instead ... we dont need scan for cores on the PC".
 GAMES_SCANS_LEFT = ("scan_for_roms", "download_cores", "scan_for_bios", "scan_for_cover_art")
@@ -1085,7 +1102,7 @@ def cover_art_cell(name):
     return name if name in COVER_ART_CELLS else COVER_ART_CELLS[0]
 GAMES_SUB_RIGHT_COLUMN = ("dvd_captions_toggle", "dvd_resume_toggle", "splash_toggle", "splash_select_image", "splash_select_video",
                           "change_bios", "relocate_roms_folder", "clear_console_roms")
-GAMES_SUB_CONSOLE_LEFT = ("core_select", "controller_map")
+GAMES_SUB_CONSOLE_LEFT = ("core_select", "controller_map", "core_options")
 GAMES_SUB_DVD_LEFT = ("dvd_button_mapping", "dvd_screen_mode", "dvd_audio_track")
 GAMES_SUB_PROFILES = ("profile1", "profile2", "profile3")
 
@@ -2424,7 +2441,7 @@ def explorer_button_at(buttons, x, y):
 JOY_AXIS_THRESHOLD = float(_governor.STICK_MENU_AXIS_THRESHOLD) if _governor is not None else 0.6
 JOY_VERTICAL_AXIS = _governor.JOY_VERTICAL_AXIS if _governor is not None else 1
 JOY_HORIZONTAL_AXIS = _governor.JOY_HORIZONTAL_AXIS if _governor is not None else 0
-JOY_ACCEPT_BUTTONS = _governor.JOY_ACCEPT_BUTTONS if _governor is not None else (0, 7)
+JOY_ACCEPT_BUTTONS = _governor.JOY_ACCEPT_BUTTONS if _governor is not None else (0,)
 JOY_BACK_BUTTONS = _governor.JOY_BACK_BUTTONS if _governor is not None else (1, 6)
 
 
@@ -2670,7 +2687,7 @@ __all__ = [
     "SAVE_PROFILE_ACTIVE", "SAVE_PROFILE_LEFT", "SAVE_PROFILE_RIGHT", "save_profile_rows", "save_profile_cell", "save_profile_index", "save_profile_table",
     "STICK_DZ_SWITCH", "STICK_DZ_DEADZONE", "STICK_DZ_SENSITIVITY", "STICK_DZ_AXIS", "STICK_DZ_RESET", "STICK_DZ_PLAYERS", "STICK_DZ_PLAYER_COUNT", "stick_dz_player_step", "STICK_DZ_SETTINGS", "stick_dz_rows", "stick_dz_cell", "stick_dz_index", "stick_dz_table",
     "CTRL_MAP_SQUARES", "CTRL_MAP_BUTTONS", "CTRL_MAP_STICK", "ctrl_map_rows", "ctrl_map_cell", "ctrl_map_index", "ctrl_map_table", "ctrl_map_squares_step",
-    "GAMES_COLS", "GAMES_ROWS_PER_PAGE", "GAMES_PAGE_SIZE", "games_cell", "games_index", "games_table", "games_page_of", "games_page_count",
+    "GAMES_COLS", "GAMES_ROWS_PER_PAGE", "GAMES_PAGE_SIZE", "games_cell", "games_index", "games_table", "games_page_of", "games_page_count", "games_page_arrows",
     "CHANNELS_COLS", "CHANNELS_ROWS_PER_PAGE", "CHANNELS_TOTAL", "CHANNELS_PAGE_SIZE", "CHANNELS_NUM_PAGES",
     "channels_cell", "channels_index", "channels_table", "channels_page_of",
     "channel_settings_cell", "channel_settings_index", "channel_settings_table",

@@ -374,7 +374,8 @@ def make_slot_source(channels, pending_fn, watched=(), anchors=None, hub_now=Non
                 name = scan_pipeline.airing_block_name(info, now)
                 if name == "Marathon":
                     items = info.get("schedules", {}).get("Marathon", [])
-                    ordered = media.build_ordered_tracks(items, "marathon", "%d:marathon" % _intro_seed(info) if items else 0)
+                    ordered = media.build_ordered_tracks(items, "marathon", "%d:marathon" % _intro_seed(info) if items else 0,
+                                                         show_order=(info.get("playback_log") or {}).get("marathon_show_order"))
                     result = (ordered, "Marathon") if ordered else ([], None)
                 else:
                     result = media.read_block_lineup(ch, info, name, now, _exists, _seed)

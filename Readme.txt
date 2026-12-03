@@ -3,9 +3,9 @@ Start Here - Watch or Read Below
 What You Need
 Retro TV Emulator will turn your own downloaded video and music library into scheduled TV Stations and Music Visualizer Stations on a Windows PC. Channel 03 adds retro games front end and a DVD/media player (need optical drive for DVDs), Channel 04 is a TV Guide, and there are plenty of theme and static options to have fun with.
 Computer: A 64-bit Windows 10 or 11 PC. The app checks your hardware at every start and adjusts itself to run its best on any PC that can run windows 10 or 11. Linux and Mac can run Windows programs through compatibility tools; how well depends on the tool and your setup but you can run this on Linux and Mac with those tools.
-Keyboard, mouse and controller: A keyboard for the TV and menus controls, a mouse for the file explorer controls, and a compatible controller for playing games (launched games only use a controller). You can also remap a PC remote to control channel changing and menu navigation.
+Keyboard, mouse and controller: A keyboard for the TV and menus controls, a mouse for the menus and the file explorer, and a compatible controller for playing games (launched games only use a controller). You can also remap a PC remote to control channel changing and menu navigation.
 Your media: You will need your own videos, music and commercials (including commercial bumpers). They can stay on any drive, internal or external (for app portability put the app on an external drive with the files you want to travel with it); the app will open a file explorer and you will point to the location of your media. The app will remember and pull from those locations. You can also create shortcuts to media so you can organize media per channel without duplicate files.
-For games: You will need your own ROMs, BIOS files and libretro emulator Cores. For now i just point my app at the System, Core, and Roms folders in my Retroarch folder. DVDs work from an optical drive or as .iso backups. You can use the same DVD player as a media player for any video file.
+For games: You will need your own ROMs and BIOS files. The libretro emulator Cores can be downloaded inside the app with Download Cores (Games tab, Scans), or you can point the app at the Core folder in your RetroArch folder. Dreamcast, PS2 and GameCube need a graphics card; they are hidden when the app runs on the CPU only. DVDs work from an optical drive or as .iso backups. You can use the same DVD player as a media player for any video file.
 Included tools: Everything you need to run this app is here. No side downloads, installs, or coding needed.
 Download & Install
 Download the app from the Download page, unzip the app folder somewhere such as your Desktop, Program Files or portable storage drive for a portable build, and run "Retro TV Emulator.exe". Create a shortcut for desktop or pin it to your taskbar or start if you would like. Do not move, rename, or delete anything inside _internal.
@@ -61,7 +61,7 @@ Controls Menu
 The Controls Menu shows all the controls across the project and what each one does. It is on by default and shows up when you boot the program so you are greeted with a way to understand how to use the program. This can be turned off in the menu and at any time you can use the C key to bring it back up or close it.
 TV Controls: The Up/Down arrow keys will change channels. The Left/Right arrow keys will change the volume, N mutes/unmute, M opens/closes the Main Menu, C opens/closes the Controls Menu. To minimize or full screen the program, hit Escape then Enter. If you want to go straight to a channel you can use the number keys to type it in.
 TV Guide: The W/S keys will move up and down between channels loading a preview window to view what is on each station, A/D move through the time slots moving left and right to see what is on later, Enter will take you to the highlighted channel.
-Main Menu: The W/S keys move up and down, A/D move sideways or change a value that adjusts up and down, Enter selects, Escape goes back from sub menus or quits menu. The file explorer is used with the mouse only.
+Main Menu: The W/S keys move up and down, A/D move sideways or change a value that adjusts up and down, Enter selects, Escape goes back from sub menus or quits menu. The mouse works in every menu too: pointing at a button highlights it, a click selects it, and the wheel or a drag moves a slider (a click beside a slider's circle jumps it that way). The file explorer is used with the mouse only.
 Games: Keyboard (W/A/S/D, Enter, Escape (to quit)) for the game menus navigation, and the controller uses (D-pad, A, B, Start + Select (to quit)). Launched games are played with a controller only.
 DVD Player: The DVD player’s keyboard keys and controller buttons are the same as the games for navigation of menus, select and quit but when menus are not open the controller left, down, and right are for rewind, pause/unpause, and fast-forward. The keyboard controls for this are keys with those symbols. Backspace or Y when playing a real DVD or DVD backup will take you back to the main menu.
 System Tab
@@ -70,7 +70,7 @@ The Main Menu opens on the System tab.
 Games (Channel 03): Turns the game and DVD channel on or off. When it is off, Channel 03 is skipped while channel surfing and the Games tab is hidden.
 TV Guide (Channel 04): Turns the TV Guide channel on or off.
 Controls Menu: The Controls Menu toggle decides if the app shows the Controls Menu when the program boots.
-Kiosk: This will lock the app for everyday viewing once it is set up: the scheduling and setup options are greyed out so they can not be changed.
+Kiosk: This will lock the app for everyday viewing once it is set up: the scheduling and setup options are greyed out so they can not be changed. The first time you turn it on it asks for a 4 digit PIN (twice); turning it off asks for that PIN, and turning it back on uses the same PIN. See Kiosk Mode below if you forget it.
 Loudness Scan: This turns off if you are using the saved gain number that helps equalize audio from show to show, channel to channel. Turning this off does not stop scans.
 Pixel Orbiter: This option moves the on-screen picture and text very slightly over time so nothing sits on the same pixels, to help prevent burn-in. Turning it off shows a warning about burn in.
 Closed Captions: This shows captions on the TV stations. The small box beside the switch sets the caption color. The DVD player has its own captions switch. This option is not available in Lite Mode.
@@ -202,18 +202,26 @@ Background Image: A picture behind the game menus.
 Multitap (All Consoles): Adds players three and four on consoles that support them.
 Game Screen Mode: Normal Aspect Ratio Mode keeps the game original size; Stretch to Fit fills the screen. The other screen modes are not included so game menus always stay on screen.
 Scroll Style: How the consoles move on Channel 03: Carousel, Side to Side or Up / Down. The color box beside it sets the menu text color.
-Scan for Cores and Scan for ROMs: Point them at your RetroArch folder or your retro collection; the app finds and sorts the emulator cores, ROMs and BIOS files for you.
-Clear Cores, Clear BIOS and Clear ROMs: Forget the app’s core, BIOS and ROM lists. Clearing cores and BIOS also deletes the copies the app made in main/cores; your own files elsewhere are never deleted.
+Show ROM Images: Shows each console's games as their cover art instead of a list of names, moving the same way as the Scroll Style (Carousel shows 3 at a time, Side to Side and Up / Down show 1). A game with no cover shows its name on a card the same size.
+Scans: Opens the Scans sub menu, with a clear button beside each scan:
+  Scan For ROMs: Point it at your retro collection; the app finds and sorts your ROMs by console.
+  Download Cores: Downloads an emulator core for every console that has none, with a load bar for the first ones and the rest of each console's cores in the background.
+  Scan For BIOS: Point it at a folder with your BIOS files; the app finds the ones each console needs and puts them in that console's BIOS folder.
+  Scan For Cover Art: Finds the box art for games that have none, for all consoles or one. A game it cannot match can be searched for by hand and given the cover you pick.
+  Clear ROMs, Clear Cores, Clear BIOS and Clear Cover Art: Forget the app’s lists. Clearing cores and BIOS also deletes the copies the app made in main/cores; your own files elsewhere are never deleted.
 Console and Profile Settings
 Select the console you want to edit. You can add splash screens, change core/bios files, change save profiles, map controllers and turn on bezel options.
-Select Libretro Core (.dll): After adding cores in the MENU options, you can switch them in the consoles menu.
+Change Core: After adding cores in the MENU options, you can switch them in the consoles menu.
 Controller Mapping: Each console provides a mapping option.
-Save Profiles: Profile 1, 2 or 3 keeps different players’ saves apart; the active one is marked. Each profile has bezel options and save options.
+Core Options (Dreamcast, PS2 and GameCube): The Renderer (DirectX 11, OpenGL, or Software for PS2 and GameCube) and the core's own settings that help games run right, like speed, frame skipping, CPU clock and upscaling. A change made while that console's game runs is used right away when the core allows it; otherwise a banner says it applies when the next game starts.
+Change Bios: For consoles that need a BIOS, picks which BIOS file the console uses.
+Add/Remove Roms and Clear Roms: Adds or removes games for this console only, or clears its game list.
+Save Profiles: Profile 1, 2 or 3 keeps different players’ saves apart; the active one is marked. Each profile has bezel options and save options. Save Now and Load Now open the save slots while a game of that console is running; until then they are greyed out.
 Splash Screen: Your own picture or video while a disc loads. If it is turned on but nothing added it uses the default splash screen.
 Auto-Save and Auto-Load: Auto Save writes a save state when you quit the game, leave Channel 03 or the screen saver starts. Auto Load loads that state when the game starts.
 Screen Size and TV Bezel: Screen Size allows you to change the size of the screen between 100%, 75%, and 50%. These settings work well with handheld consoles so the image is not stretched big. With bezels on, it works out really well.
 Channel 03 Menus
-Tune to Channel 03 to see the console picker. It shows the consoles you turned on, plus the DVD player. Select a console to see its games. The highlighted game can be selected to launch the game. The arrows to the right of the roms list will cycle through console lists.
+Tune to Channel 03 to see the console picker. It shows the consoles you turned on, plus the DVD player. Select a console to see its games, as a list of names or, with Show ROM Images on, as cover art. The highlighted game can be selected to launch the game. The arrows to the right of the roms list will cycle through console lists.
 Playing Games
 While a game starts, this loading screen shows a progress bar.
 Playing: Launched games are played with a controller only.
@@ -243,6 +251,7 @@ Warnings: Turning off the Pixel Orbiter or the screen saver, turning on a bezel,
 Display care: These help reduce the risk; they cannot remove it. Follow your display maker’s advice, especially for OLED, plasma and CRT screens. All burn in is on by default, with warnings when turned off or using features that increase the risk of burn in. I am not responsible for burn in.
 Kiosk Mode
 Once everything is set up, you can turn on Kiosk Mode. Scheduling and setup are greyed out while the picture, theme and game choices stay available, and the C key no longer opens the Controls Menu and it launches in full screen. In Kiosk Mode the setup buttons stay where they are but are greyed out and can not be pressed: in the System tab Games (Channel 03), TV Guide (Channel 04), Controls Menu and Reset All Settings; in Advanced Settings Remote Remapping, Performance Mode, GPU/CPU and Custom Shell Launcher; and the scan and setup buttons of the Games tab. The Channels Tab stays so you can still change a show's audio track and loudness gain: in each channel's settings only the Audio Settings and Watermark buttons work, and everything else is greyed out. Turn Kiosk off to make changes again.
+Kiosk PIN: Your PIN is also saved in a text file named Kiosk Password.txt in the app's main folder (_internal\main in the installed app). Open it to see your PIN. Delete it to clear the PIN and turn Kiosk off; this happens the next time the app starts, or when you press the Kiosk button.
 Files, Backups & Problem Reports
 Settings: retro_config.json in the app folder holds your settings, channels and schedule positions; back it up before big changes or you can delete it to start fresh but there is a setting in the app that does the same thing.
 Media library: main/media_library/library.sqlite3 holds the scan results. Files are recognized by their content, so moved or renamed files keep their results.

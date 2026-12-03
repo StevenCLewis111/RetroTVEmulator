@@ -2447,18 +2447,22 @@ def _natural_ep_key(item):
     name = os.path.splitext(os.path.basename(p))[0].lower()
     if re.search(r"(?:^|[ ._()\[\]-])pilot(?:$|[ ._()\[\]-])", name):
         return (-1, 0, 0, name)
+    _tag = movie_tag_parts(name)
+    if _tag:
+        return (0, _tag[0] if _tag[0] is not None else SEASON_MOVIE_NUMBER_BASE, episode_order_value(movie_tag_number(_tag[1], _tag[2])), name)
     m = re.search(r's(\d+)[\s._-]*[ex][\s._-]*(\d+)', name)
-    if m: return (0, int(m.group(1)), int(m.group(2)), name)
+    if m: return (0, int(m.group(1)), episode_order_value(int(m.group(2))), name)
     m = re.search(r'season[\s._-]*(\d+).*?episode[\s._-]*(\d+)', name)
-    if m: return (0, int(m.group(1)), int(m.group(2)), name)
+    if m: return (0, int(m.group(1)), episode_order_value(int(m.group(2))), name)
     m = re.search(r'ep(?:isode)?\W*(\d+)', name)
-    if m: return (0, 0, int(m.group(1)), name)
+    if m: return (0, 0, episode_order_value(int(m.group(1))), name)
     parts = re.split(r'(\d+)', name)
     norm = tuple((0, int(x)) if x.isdigit() else (1, x) for x in parts)
     return (1, norm)
 
 
-def build_ordered_tracks(items, sched_mode="natural", seed=0):
+def build_ordered_tracks(items, sched_mode="natural", seed=0, show_order=None, after_show=None):
+    """The tracks of items in airing order: a marathon airs each series whole, the series in the order saved (show_order) or, with none saved, in the seed's shuffle; a series not in the saved order goes in at a seeded random place after after_show (after the first series when after_show is not in the order). Other modes group by folder in episode order."""
     tracks = []
     for a in items:
         p = a.get("path", a.get("file", "")) if isinstance(a, dict) else str(a)
@@ -2472,6 +2476,17 @@ def build_ordered_tracks(items, sched_mode="natural", seed=0):
     if sched_mode == "marathon":
         show_names, show_episodes = group_shows_flexible(tracks)
         import random as _random
+        if show_order:
+            _known = set(show_names)
+            order = [sn for sn in show_order if sn in _known]
+            # WARNING: owner 2026-12-02 ("if you add more media, it needs to find its place not just be stacked at the end"): a series added to a marathon goes in at a seeded random place among the series still to come after the one airing, never at the end and never as a new shuffle of the whole order.
+            _joiners = sorted(sn for sn in show_names if sn not in set(order))
+            _join_rng = _random.Random("%s:joiners" % seed)
+            _join_rng.shuffle(_joiners)
+            _first_free = order.index(after_show) + 1 if after_show in order else min(1, len(order))
+            for _joiner in _joiners:
+                order.insert(_join_rng.randint(min(_first_free, len(order)), len(order)), _joiner)
+            return [ep for sn in order for ep in show_episodes[sn]]
         rng = _random.Random(seed)
         rng.shuffle(show_names)
         return [ep for sn in show_names for ep in show_episodes[sn]]
@@ -2491,6 +2506,25 @@ def build_ordered_tracks(items, sched_mode="natural", seed=0):
     return [t for g in groups for t in g]
 
 
+def marathon_series_by_path(tracks):
+    """{path: series name} of a marathon's tracks, grouped the way build_ordered_tracks groups them."""
+    if not tracks:
+        return {}
+    _names, _episodes = group_shows_flexible([{"path": t.get("path", ""), "duration": t.get("duration", 1800)} for t in tracks if isinstance(t, dict)])
+    return {ep.get("path"): sn for sn, eps in _episodes.items() for ep in eps}
+
+
+def marathon_show_order(tracks):
+    """The series of a marathon's tracks in the order they air (each series once, where its first episode is)."""
+    series_of = marathon_series_by_path(tracks)
+    order = []
+    for t in tracks or ():
+        sn = series_of.get(t.get("path") if isinstance(t, dict) else None)
+        if sn is not None and sn not in order:
+            order.append(sn)
+    return order
+
+
 def _flex_path_parts(path):
     parts = [p for p in re.split(r"[\\/]+", str(path)) if p and p not in (".", "..")]
     # WARNING: strip the drive letter here or a file under a generic wrapper folder gets titled "C:" and the filename fallback never runs.
@@ -2499,8 +2533,62 @@ def _flex_path_parts(path):
     return parts
 
 
+# WARNING: the fallback number below must match SEASON_MOVIE_NUMBER_BASE in performance_governor.py; it is used only when that module fails to import.
+SEASON_MOVIE_NUMBER_BASE = int(getattr(_perf_governor, "SEASON_MOVIE_NUMBER_BASE", 1000)) if _perf_governor is not None else 1000
+# WARNING: owner 2026-12-03: a movie's tag says where it belongs: S04M02 is season 4's second movie (after the season), S01E11M01 the first movie after season 1 episode 11, and a bare M01 / M02 ties films named differently in one folder together in that order (after the series, or after the season its Season folder names). The bare form needs two or three digits so a stray "m4" in a title is not read as one.
+_MOVIE_TAG_RE = re.compile(r"(?i)(?:^|[^a-z0-9])(?:s(\d+)[\s._-]*(?:e(\d+)[\s._-]*)?m(\d+)|m(\d{2,3}))(?:$|[^a-z0-9])")
+_SEASON_MOVIE_RE = r"\bs(\d+)[\s._-]*(?:e\d+[\s._-]*)?m(\d+)\b|(?:^|[^a-z0-9])m\d{2,3}(?:$|[^a-z0-9])"
+
+
+def movie_tag_parts(text):
+    """(season or None, the episode it airs after or 0 for the season's end, movie number) a name's movie tag carries, or None: S04M02 -> (4, 0, 2), S01E11M01 -> (1, 11, 1), M02 -> (None, 0, 2)."""
+    m = _MOVIE_TAG_RE.search(str(text))
+    if not m:
+        return None
+    if m.group(4) is not None:
+        return None, 0, int(m.group(4))
+    return int(m.group(1)), int(m.group(2) or 0), int(m.group(3))
+
+
+def movie_tag_number(after_episode, movie):
+    """The number a tagged movie is kept under: SEASON_MOVIE_NUMBER_BASE x (episode it follows + 1) + its movie number, unique per tag and never an episode's."""
+    return SEASON_MOVIE_NUMBER_BASE * (int(after_episode or 0) + 1) + int(movie)
+
+
+def episode_order_value(number):
+    """Where an entry's number airs in its season: an episode by its number, a tagged movie right after the episode it follows (several in movie-number order), a movie with no episode after every episode of the season."""
+    number = int(number or 0)
+    if number < SEASON_MOVIE_NUMBER_BASE:
+        return number * 2 * SEASON_MOVIE_NUMBER_BASE
+    after, movie = number // SEASON_MOVIE_NUMBER_BASE - 1, number % SEASON_MOVIE_NUMBER_BASE
+    if after <= 0:
+        after = SEASON_MOVIE_NUMBER_BASE * SEASON_MOVIE_NUMBER_BASE
+    return after * 2 * SEASON_MOVIE_NUMBER_BASE + SEASON_MOVIE_NUMBER_BASE + movie
+
+
+def is_season_movie(track):
+    """True when a file's name carries a movie tag (S04M02, S01E11M01 or M01)."""
+    path = track.get("path", track.get("file", "")) if isinstance(track, dict) else str(track)
+    return movie_tag_parts(os.path.splitext(os.path.basename(str(path)))[0]) is not None
+
+
+def season_movie_tag(season, number):
+    """The tag a season and number read as: "S04M02" for a season's movie, "S01E11M01" for a movie after an episode, "M02" for a movie of no season, "S04E02" for an episode."""
+    season, number = int(season or 0), int(number or 0)
+    if number >= SEASON_MOVIE_NUMBER_BASE:
+        after, movie = number // SEASON_MOVIE_NUMBER_BASE - 1, number % SEASON_MOVIE_NUMBER_BASE
+        if season >= SEASON_MOVIE_NUMBER_BASE:
+            return "M%02d" % movie
+        return "S%02dE%02dM%02d" % (season, after, movie) if after > 0 else "S%02dM%02d" % (season, movie)
+    return "S%02dE%02d" % (season, number)
+
+
 def _flex_episode_marker(text):
     low = str(text).lower()
+    # WARNING: owner 2026-12-03: "S04M02 is the second movie for season 4", "if its S01E11M01 ... it would play after season one episode 11"; a movie tag is read first (S01E11M01 would otherwise read as episode 11) and kept under movie_tag_number, so each is its own entry; a bare M01 carries no season (None), which its folder or the series' end gives it.
+    tag = movie_tag_parts(low)
+    if tag:
+        return tag[0], movie_tag_number(tag[1], tag[2])
     m = re.search(r"\bs(\d+)[\s._-]*[ex][\s._-]*(\d+)\b", low)
     if m:
         return int(m.group(1)), int(m.group(2))
@@ -2544,12 +2632,15 @@ def _flex_is_non_episode_track(track):
     ))
 
 
-_FLEX_EPISODE_SPLIT = r"(?i)\bs\d+[\s._-]*e\d+\b|\b\d{1,2}[\s._-]*x[\s._-]*\d+\b|\bseason[\s._-]*\d+|\b(?:episode|ep|part|chapter)[\s._-]*\d+\b"
-_FLEX_SEASON_MARKER = r"(?i)\bs\d+[\s._-]*[ex][\s._-]*\d+\b|\b\d{1,2}[\s._-]*x[\s._-]*\d{1,3}\b|\bseason[\s._-]*\d+.*?\bepisode[\s._-]*\d+\b"
+_FLEX_EPISODE_SPLIT = r"(?i)\bs\d+[\s._-]*e\d+[\s._-]*m\d+\b|(?:^|(?<=[^a-z0-9]))m\d{2,3}(?:$|(?=[^a-z0-9]))|\bs\d+[\s._-]*[em]\d+\b|\b\d{1,2}[\s._-]*x[\s._-]*\d+\b|\bseason[\s._-]*\d+|\b(?:episode|ep|part|chapter)[\s._-]*\d+\b"
+_FLEX_SEASON_MARKER = r"(?i)\bs\d+[\s._-]*e\d+[\s._-]*m\d+\b|\bs\d+[\s._-]*[exm][\s._-]*\d+\b|\b\d{1,2}[\s._-]*x[\s._-]*\d{1,3}\b|\bseason[\s._-]*\d+.*?\bepisode[\s._-]*\d+\b"
 
 
 def _flex_own_show_name(filename_stem):
-    """The show name a file name carries before its episode marker; empty when it carries none, as in "Episode 4"."""
+    """The show name a file name carries before its episode marker; empty when it carries none, as in "Episode 4", and for a tagged movie (S04M02, S01E11M01, M01), which belongs to the show of its folder."""
+    # WARNING: owner 2026-12-03: "movies that are named completely different but belong together. in same folder but tagged M01 and M02. so it dont get confused like its just two things in a folder bc they dont share a name"; a tagged movie's own words never name a show of their own.
+    if movie_tag_parts(filename_stem) is not None:
+        return ""
     own = _flex_clean_series_title(re.split(_FLEX_EPISODE_SPLIT, str(filename_stem), maxsplit=1)[0])
     if not own or not re.search(r"[A-Za-z]", own) or _flex_is_generic_folder(own):
         return ""
@@ -2690,16 +2781,19 @@ def _flex_series_and_season(track):
         season_number = season_number if season_number is not None else shared_season
 
     if (not title or _flex_is_generic_folder(title)) and marker:
-        before = re.split(r"(?i)\bs\d+[\s._-]*e\d+\b|\b\d{1,2}[\s._-]*x[\s._-]*\d+\b",
+        before = re.split(r"(?i)\bs\d+[\s._-]*[em]\d+\b|\b\d{1,2}[\s._-]*x[\s._-]*\d+\b",
                            filename_stem, maxsplit=1)[0]
         cleaned = _flex_clean_series_title(before)
         if not cleaned and re.search(r"[A-Za-z]", re.sub(
-                r"(?i)\bs\d+[\s._-]*e\d+\b|\b\d{1,2}[\s._-]*x[\s._-]*\d+\b", " ", filename_stem)):
+                r"(?i)\bs\d+[\s._-]*[em]\d+\b|\b\d{1,2}[\s._-]*x[\s._-]*\d+\b", " ", filename_stem)):
             cleaned = clean_video_display_title(filename)
         if cleaned:
             title = cleaned
 
     title = _flex_clean_series_title(title or os.path.splitext(filename)[0])
+    if season_number is None and marker and marker[1] >= SEASON_MOVIE_NUMBER_BASE:
+        # WARNING: a bare M01 outside any Season folder airs after the whole series.
+        season_number = SEASON_MOVIE_NUMBER_BASE
     return title, season_number, marker[1] if marker else None
 
 
@@ -2711,7 +2805,7 @@ def _flex_episode_sort_key(item):
         return (item["_season_number"], nk)
     path = item.get("path", item.get("file", ""))
     name = os.path.splitext(os.path.basename(str(path)))[0].lower()
-    return (item["_season_number"], (0, item["_episode_number"], 0, name))
+    return (item["_season_number"], (0, episode_order_value(item["_episode_number"]), 0, name))
 
 
 # WARNING: the fallback number below must match SHOW_NAME_MEMO_MAX in performance_governor.py; it is used only when that module fails to import.
@@ -3927,6 +4021,10 @@ def _cached_lineup_durations_stale(cached_durations,
     return False
 
 
+# WARNING: the fallback words below must match MOVIE_FOLDER_WORDS in performance_governor.py; they are used only when that module fails to import.
+_MOVIE_FOLDER_WORD = re.compile(r"(?:^|[^a-z0-9])(?:%s)(?:$|[^a-z0-9])" % "|".join(re.escape(w) for w in (getattr(_perf_governor, "MOVIE_FOLDER_WORDS", ("movie", "movies")) if _perf_governor is not None else ("movie", "movies"))))
+
+
 def is_movie_track(track, threshold_seconds=MOVIE_LENGTH_THRESHOLD_SECONDS):
     if not isinstance(track, dict):
         return False
@@ -3942,6 +4040,25 @@ def is_movie_track(track, threshold_seconds=MOVIE_LENGTH_THRESHOLD_SECONDS):
             _log_swallowed("is_movie_track: p = str(path).lower().replace('//', '/')", _swallowed_error)
     dur = track.get("duration", 0)
     return bool(dur and dur >= threshold_seconds)
+
+
+def is_movie_folder_show(episodes):
+    """True when most of a show's files sit in a folder whose name has the word movie or movies (MOVIE_FOLDER_WORDS), such as "Pokemon Movies" or "Family Movies": a collection of films grouped by name, not a series."""
+    paths = [str(_episode_path(ep) or "").lower().replace("\\", "/") for ep in (episodes or [])]
+    if not paths:
+        return False
+    hits = sum(1 for p in paths if any(_MOVIE_FOLDER_WORD.search(part) for part in p.split("/")[:-1]))
+    return hits * 2 > len(paths)
+
+
+def show_order_mode(show_name, episodes, episode_order_mode):
+    """The order a show's entries air in: "random" for a movie collection (is_movie_folder_show) whatever the channel's setting, otherwise the channel's setting for the show."""
+    # WARNING: owner 2026-12-03: "movies should play random unless its on marathon mode"; a Marathon channel never reaches the rotation.
+    if is_movie_folder_show(episodes):
+        return "random"
+    if isinstance(episode_order_mode, dict):
+        return episode_order_mode.get(show_name, episode_order_mode.get("__default__", "sequential"))
+    return episode_order_mode or "sequential"
 
 
 def stable_series_id(series_title, channel_id=None):
@@ -4145,7 +4262,8 @@ def split_movies_and_series(raw_tracks, threshold_seconds=MOVIE_LENGTH_THRESHOLD
     movie_pool = []
     series_tracks = []
     for t in raw_tracks:
-        if is_movie_track(t, threshold_seconds):
+        # WARNING: owner 2026-12-03: "make sure this extends to marathon mode and other modes so it can play after each season it belongs to when things should play in order"; a season's movie (S04M02) of any length stays with its series, so a series that airs in order airs it after that season's episodes instead of losing it to the channel's movie pool.
+        if is_movie_track(t, threshold_seconds) and not is_season_movie(t):
             movie_pool.append(t)
         else:
             series_tracks.append(t)
@@ -4280,7 +4398,7 @@ def _order_key_for_path(path):
     """The sort key a show's episode list uses, worked out from a path alone; None when it cannot be."""
     try:
         _title, season, episode = _flex_series_and_season({"path": path})
-        return (season if season is not None else 0, episode if episode is not None else 0,
+        return (season if season is not None else 0, episode_order_value(episode) if episode is not None else 0,
                 _natural_ep_key({"path": path}))
     except Exception as _swallowed_error:
         _log_swallowed("_order_key_for_path: _title, season, episode = _flex_series_and_season({'path': p", _swallowed_error)
@@ -4949,7 +5067,7 @@ def _place_movies_in_block(video_tracks, picked_movies, day_seed, movie_heavy,
 
 def _episode_sort_key(ep):
     """The order a show's episode list keeps: season, episode, then the natural file name."""
-    return (ep.get("_season_number", 0), ep.get("_episode_number", 0), _natural_ep_key(ep))
+    return (ep.get("_season_number", 0), episode_order_value(ep.get("_episode_number", 0)), _natural_ep_key(ep))
 
 
 def group_pending_tracks(pending_tracks, show_names, show_episodes):
@@ -4961,7 +5079,7 @@ def group_pending_tracks(pending_tracks, show_names, show_episodes):
     key_to_show = {_normalize_show_key(sn): sn for sn in show_names}
     episode_files = []
     for track in pending_tracks:
-        if is_movie_track(track):
+        if is_movie_track(track) and not is_season_movie(track):
             movie_pending = True
         else:
             episode_files.append(track)
@@ -5031,10 +5149,11 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
             for sn, eps in show_episodes.items()
         }
 
+    # WARNING: owner 2026-12-03: "seems like nothing but pokemon is airing. fix why ever it decided to repeat an movie"; films shorter than MOVIE_LENGTH_THRESHOLD_SECONDS in a folder such as "Pokemon Movies" were a series here, so the folder of 26 aired 2 films in a row every turn and Shrek 2 led straight into Shrek 3. A movie collection airs one film per turn, drawn from its shuffle bag (each film once a pass); how often its turn comes is still the share below.
+    movie_shows = {sn for sn in show_names if is_movie_folder_show(show_raw_episodes.get(sn))}
+
     def _order_mode_for(show_name):
-        if isinstance(episode_order_mode, dict):
-            return episode_order_mode.get(show_name, episode_order_mode.get("__default__", "sequential"))
-        return episode_order_mode or "sequential"
+        return show_order_mode(show_name, show_raw_episodes.get(show_name), episode_order_mode)
 
     def _take_sequential(show_name, count, eps):
         state_key = stable_series_id(show_name, channel_id)
@@ -5164,10 +5283,13 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         _known = set(show_names)
         order = [sn for sn in fixed_show_order if sn in _known]
         _placed = set(order)
-        # WARNING: owner 2026-11-23: a show that joins a saved order (its files were scanned after the order was saved) goes in at a seeded random place among the other joiners, never in name order, or a new channel's later shows air alphabetically.
+        # WARNING: owner 2026-11-23: a show that joins a saved order (its files were scanned after the order was saved) goes in at a seeded random place, never in name order, or a new channel's later shows air alphabetically.
+        # WARNING: owner 2026-12-02 ("if you add more media, it needs to find its place not just be stacked at the end"): each joiner goes in at a seeded random place among the shows after the first (which opens the round), never all at the end.
         _joiners = sorted(sn for sn in show_names if sn not in _placed)
-        _random.Random("%s:joiners" % (order_seed if order_seed is not None else day_seed)).shuffle(_joiners)
-        order.extend(_joiners)
+        _join_rng = _random.Random("%s:joiners" % (order_seed if order_seed is not None else day_seed))
+        _join_rng.shuffle(_joiners)
+        for _joiner in _joiners:
+            order.insert(_join_rng.randint(min(1, len(order)), len(order)), _joiner)
     else:
         rng = _random.Random(order_seed if order_seed is not None else day_seed)
         order = list(show_names)
@@ -5191,7 +5313,7 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         for sn in order:
             slot_len = _slot_counts.get(sn, 0)
             # WARNING: owner 2026-12-01: a show's run per turn follows its own episode count (not seasons): SHOW_RUN_TWO_FROM episodes or more air 2 in a row, SHOW_RUN_THREE_FROM or more 3; how often its turn comes is the share above.
-            requested_counts[sn] = _random_run_entries(sn, max(1, min(slot_len, 3 if slot_len >= SHOW_RUN_THREE_FROM else 2 if slot_len >= SHOW_RUN_TWO_FROM else 1))) \
+            requested_counts[sn] = (1 if sn in movie_shows else _random_run_entries(sn, max(1, min(slot_len, 3 if slot_len >= SHOW_RUN_THREE_FROM else 2 if slot_len >= SHOW_RUN_TWO_FROM else 1)))) \
                 if slot_len else 0
         _last_run = (show_pos.get("__FAIRNESS__") or {}).get("last_run") or {}
         _fair = _fair_show_order(order, requested_counts, _last_run.get("show"))
@@ -5311,10 +5433,7 @@ def pick_first_show_lead(paths, episode_order_mode, seed):
         if names:
             name = names[rng.randrange(len(names))]
             eps = sorted(grouped[name], key=_episode_sort_key)
-            if isinstance(episode_order_mode, dict):
-                mode = episode_order_mode.get(name, episode_order_mode.get("__default__", "sequential"))
-            else:
-                mode = episode_order_mode or "sequential"
+            mode = show_order_mode(name, eps, episode_order_mode)
             return _episode_path(eps[rng.randrange(len(eps))] if mode == "random" else eps[0])
     if others:
         return others[rng.randrange(len(others))]["path"]
@@ -5400,6 +5519,26 @@ def positions_after_aired_entries(raw_tracks, ch_info, start_pos, day_seed, bloc
         channel_id, fixed_show_order, order_seed, pending_tracks=pending_tracks,
         entry_limits=limits)
     return positions
+
+
+def _entries_ended_before(timeline, position_seconds):
+    """{lineup index: the whole length it aired with} for every entry of a cycle whose parts all ended by position_seconds of the cycle; a Shorts entry (two lineup entries in one) is left out."""
+    index = -1
+    ends, lengths, shorts = {}, {}, set()
+    for item in timeline or []:
+        if not isinstance(item, dict) or item.get("is_commercial"):
+            continue
+        seek = float(item.get("seek_offset", 0) or 0)
+        if not seek:
+            index += 2 if item.get("shorts") else 1
+            if item.get("shorts"):
+                shorts.update((index - 1, index))
+        if index < 0:
+            continue
+        duration = float(item.get("duration", 0) or 0)
+        ends[index] = max(ends.get(index, 0.0), float(item.get("start_time", 0) or 0) + duration)
+        lengths[index] = max(lengths.get(index, 0.0), seek + duration)
+    return {i: lengths[i] for i, end in ends.items() if i not in shorts and lengths[i] > 0 and end <= position_seconds}
 
 
 def entries_started_before(timeline, lineup, cutoff_seconds):
@@ -5676,6 +5815,11 @@ def reflavor_holiday_cycle(raw_tracks, ch_info, commercial_tracks, h_log, positi
     kept = entries_started_before(timeline, lineup, float(position_seconds) + 0.001)
     if kept is None or kept < prior:
         return None
+    kept_lineup = [dict(entry) if isinstance(entry, dict) else entry for entry in lineup[:kept]]
+    for index, length in _entries_ended_before(timeline, float(position_seconds)).items():
+        if index < kept and isinstance(kept_lineup[index], dict) and not kept_lineup[index].get("_aired_duration"):
+            # WARNING: owner 2026-12-02 (S433): an entry that already ended keeps the length it aired with; a longer length measured after it ended would put the clock back inside it and air its last minutes again.
+            kept_lineup[index]["_aired_duration"] = length
     fixed_order = h_log.get("show_order")
     if kept == prior:
         tail_start = copy.deepcopy(record["positions"])
@@ -5687,12 +5831,15 @@ def reflavor_holiday_cycle(raw_tracks, ch_info, commercial_tracks, h_log, positi
             return None
     return build_holiday_cycle(
         raw_tracks, ch_info, commercial_tracks, tail_start, h_log.get("cycle_start_commercial"), seed,
-        channel_id, fixed_order, order_seed, cutoff_seconds, kept_lineup=lineup[:kept],
+        channel_id, fixed_order, order_seed, cutoff_seconds, kept_lineup=kept_lineup,
         pending_tracks=pending_tracks)
 
 
 def _episode_label(path):
     name = os.path.splitext(os.path.basename(str(path)))[0]
+    _tag = movie_tag_parts(name)
+    if _tag:
+        return season_movie_tag(_tag[0] if _tag[0] is not None else SEASON_MOVIE_NUMBER_BASE, movie_tag_number(_tag[1], _tag[2]))
     m = re.search(r's(\d+)[\s._-]*[ex][\s._-]*(\d+)', name, re.IGNORECASE)
     if m:
         return f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}"
@@ -5713,6 +5860,8 @@ def _slots_per_block_for_show(show_name, show_episodes, scheduling_mode):
         return 1
     if scheduling_mode == "two_slots":
         return 2
+    if is_movie_folder_show(eps):
+        return 1
     slot_len = len(eps)
     return max(1, min(slot_len, 3 if slot_len >= SHOW_RUN_THREE_FROM else 2 if slot_len >= SHOW_RUN_TWO_FROM else 1))
 
@@ -5741,9 +5890,7 @@ def fast_forward_show_pos(raw_tracks, scheduling_mode, show_pos, day_seeds,
         }
 
     def _order_mode_for(show_name):
-        if isinstance(episode_order_mode, dict):
-            return episode_order_mode.get(show_name, episode_order_mode.get("__default__", "sequential"))
-        return episode_order_mode
+        return show_order_mode(show_name, raw_show_episodes.get(show_name), episode_order_mode)
 
     def _sequential_label(show_name, before):
         raw_eps = raw_show_episodes.get(show_name) or []
@@ -6315,6 +6462,8 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
 
     def _resolved_show_duration(show):
         # WARNING: resolve probe results before using stored durations so sentinel values never enter schedule math.
+        if isinstance(show, dict) and (show.get("_aired_duration") or 0) > 0:
+            return show["_aired_duration"]
         if isinstance(show, dict) and show.get("is_pair"):
             p1 = show.get("pair_ep1_path", show.get("path", ""))
             p2 = show.get("pair_ep2_path", "")
@@ -14091,6 +14240,41 @@ class RetroDatabase:
         except Exception as note_err:
             log.warning("[SETTINGS LOAD] could not describe the settings file: %s", note_err)
 
+    @staticmethod
+    def _regular_channels_summary(channels):
+        """{channel: (on, number of files in its schedules)} of a channel set, for the [REGULAR CHANNELS] lines."""
+        out = {}
+        for key, channel in (channels or {}).items():
+            if not isinstance(channel, dict):
+                continue
+            files = sum(len(items) for items in (channel.get("schedules") or {}).values() if isinstance(items, list))
+            out[str(key)] = (bool(channel.get("active")), files)
+        return out
+
+    def _note_regular_channels(self, channels, why):
+        """Logs the regular channels (the ones kept in retro_config.json) at start, and after that every write that turns one on or off or changes how many files it holds, so a regular set that changed can be traced to the moment it was written."""
+        # WARNING: owner 2026-12-02 (send_logs13, "why is channel 09 on and did i lose channel 05 and 06 ... or lost scheduling for regular"): the regular set had ch05 and ch09 on with nothing scheduled, and no log said when it became that.
+        try:
+            now = self._regular_channels_summary(channels)
+            before = getattr(self, "_regular_channels_seen", None)
+            self._regular_channels_seen = now
+            if before is None:
+                shown = ["ch%s %s (%d files)" % (k, "on" if on else "off", n) for k, (on, n) in sorted(now.items()) if on or n]
+                log.info("[REGULAR CHANNELS] %s: %s", why, "; ".join(shown) or "no channel is on or holds files")
+                return
+            changes = []
+            for k in sorted(set(before) | set(now)):
+                b_on, b_n = before.get(k, (False, 0))
+                n_on, n_n = now.get(k, (False, 0))
+                if b_on != n_on:
+                    changes.append("ch%s turned %s (%d files)" % (k, "on" if n_on else "off", n_n))
+                if b_n != n_n:
+                    changes.append("ch%s files %d -> %d" % (k, b_n, n_n))
+            if changes:
+                log.warning("[REGULAR CHANNELS] changed by a %s: %s", why, "; ".join(changes))
+        except Exception as _swallowed_error:
+            _log_swallowed("_note_regular_channels", _swallowed_error)
+
     def _back_up_loaded_settings(self):
         """Copies the settings file that just loaded to logs/config_backups/retro_config_<time>.json and keeps the newest CONFIG_BACKUPS_KEPT copies, so a settings file that is lost or overwritten can be put back by copying one."""
         try:
@@ -14112,6 +14296,8 @@ class RetroDatabase:
                 self.config = self._apply_config_defaults(data.get("config", {}))
                 raw_channels = data.get("channels", {})
                 self._log_settings_loaded(data.get("config", {}))
+                self._regular_channels_seen = None
+                self._note_regular_channels(raw_channels, "start (retro_config.json as it loaded)")
                 self._back_up_loaded_settings()
 
                 self._main_channels_cache = raw_channels
@@ -14403,6 +14589,7 @@ class RetroDatabase:
                     tmp_path, self.config_path,
                     {"config": config_snapshot, "channels": self._main_channels_cache},
                 )
+            self._note_regular_channels(self._main_channels_cache, "settings save while a profile or server held the channels")
         except Exception as save_err:
             log.error("Main config write failed path=%s: %s", self.config_path, save_err)
 
@@ -14421,6 +14608,7 @@ class RetroDatabase:
                             tmp_path, self.config_path,
                             {"config": copy.deepcopy(self.config), "channels": channels_snapshot},
                         )
+                    self._note_regular_channels(channels_snapshot, "channels save")
                 else:
                     dir_name = os.path.dirname(path)
                     if dir_name:
@@ -14598,6 +14786,7 @@ class RetroDatabase:
                     log.error("[SETTINGS SAVE] writing %s failed: %s: %s", self.config_path, type(save_err).__name__, save_err)
                     return
                 written = time.perf_counter()
+                self._note_regular_channels(self.channels_db, "settings save")
             self._note_settings_write((encoded - started) * 1000.0, (written - encoded) * 1000.0, len(text))
 
     def _note_settings_write(self, encode_ms, write_ms, size):

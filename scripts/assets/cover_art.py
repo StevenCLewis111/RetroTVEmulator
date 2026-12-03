@@ -2,7 +2,7 @@
 
 Owns: where a game's cover is kept (main/images/boxart/<console>/<game>/cover.png),
 whether a game has one, the list of box art names Libretro Thumbnails has for a
-console (read from its web listing and kept for a while in main/data/cover art),
+console (read from the Libretro Thumbnails repositories on GitHub and kept for a while in main/data/cover art),
 finding the names that best match a search, and fetching one cover into place.
 Does not own: the popups (ui.py, the main script) or which ROMs a console has
 (the game deck; the main script hands the list in).
@@ -36,8 +36,9 @@ def _log_swallowed(where, error):
     return None
 
 
-# WARNING: the fallback values below must match COVER_ART_LIBRETRO_URL, COVER_ART_LIBRETRO_SYSTEMS, COVER_ART_LIST_KEEP_SECONDS, COVER_ART_FETCH_TIMEOUT_SECONDS and COVER_ART_SEARCH_RESULTS in performance_governor.py; they are used only when that module fails to import.
-LIBRETRO_URL = _gov.COVER_ART_LIBRETRO_URL if _gov is not None else "https://thumbnails.libretro.com"
+# WARNING: the fallback values below must match COVER_ART_LIST_URL, COVER_ART_PICTURE_URL, COVER_ART_LIBRETRO_SYSTEMS, COVER_ART_LIST_KEEP_SECONDS, COVER_ART_FETCH_TIMEOUT_SECONDS and COVER_ART_SEARCH_RESULTS in performance_governor.py; they are used only when that module fails to import.
+LIST_URL = _gov.COVER_ART_LIST_URL if _gov is not None else "https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/master:Named_Boxarts"
+PICTURE_URL = _gov.COVER_ART_PICTURE_URL if _gov is not None else "https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{file}"
 LIBRETRO_SYSTEMS = _gov.COVER_ART_LIBRETRO_SYSTEMS if _gov is not None else {}
 LIST_KEEP_SECONDS = _gov.COVER_ART_LIST_KEEP_SECONDS if _gov is not None else 604800.0
 FETCH_TIMEOUT_SECONDS = _gov.COVER_ART_FETCH_TIMEOUT_SECONDS if _gov is not None else 20.0
@@ -48,7 +49,8 @@ LIST_FOLDER = ("data", "cover art")
 COVER_FILE = "cover.png"
 # WARNING: Libretro Thumbnails writes these characters of a game's name as _ in its file names.
 _LIBRETRO_BAD_CHARS = '&*/:`<>?\\|"'
-_HREF_RE = re.compile(r'href="([^"]+\.png)"', re.I)
+# WARNING: a git link (mode 120000) in a Libretro Thumbnails repository holds the name of the picture it stands for, not the picture; a reply this short that names a .png is followed once.
+_LINK_MAX_BYTES = 1024
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _lists = {}
 _lists_lock = threading.Lock()
@@ -84,11 +86,23 @@ def _list_file(main_dir, console):
     return os.path.join(main_dir, *LIST_FOLDER, "%s.json" % _safe_folder_name(console))
 
 
-def _system_url(console):
+def _repo(console):
+    """The console's Libretro Thumbnails repository on GitHub (its system name with _ for each space), or None when it has no Libretro name."""
+    # WARNING: owner 2026-12-02 (send_logs11, "all my games failed when i scrapped for images"): thumbnails.libretro.com answered 404 for every console's folder list, so no game found a cover; the same pictures are read from their GitHub repositories.
     system = LIBRETRO_SYSTEMS.get(console)
     if not system:
         return None
-    return "%s/%s/Named_Boxarts/" % (LIBRETRO_URL.rstrip("/"), urllib.parse.quote(system))
+    return system.replace(" ", "_")
+
+
+def _list_url(console):
+    repo = _repo(console)
+    return None if repo is None else LIST_URL.format(repo=urllib.parse.quote(repo))
+
+
+def _picture_url(console, file_name):
+    repo = _repo(console)
+    return None if repo is None else PICTURE_URL.format(repo=urllib.parse.quote(repo), file=urllib.parse.quote(file_name))
 
 
 def _read_url(url, timeout):
@@ -117,17 +131,19 @@ def box_art_names(main_dir, console, fetch=None, now=None):
         pass
     except Exception as _swallowed_error:
         _log_swallowed("cover_art.box_art_names: reading the kept list", _swallowed_error)
-    url = _system_url(console)
+    url = _list_url(console)
     if url is None:
         log.warning("[COVER ART] %s has no Libretro Thumbnails name, so it has no covers to search", console)
         return []
     started = time.monotonic()
     try:
-        page = (fetch or _read_url)(url, FETCH_TIMEOUT_SECONDS).decode("utf-8", "replace")
+        listing = json.loads((fetch or _read_url)(url, FETCH_TIMEOUT_SECONDS).decode("utf-8", "replace"))
+        entries = listing["tree"]
     except Exception as exc:
         log.warning("[COVER ART] the Libretro Thumbnails list for %s could not be read (%s): %s", console, url, exc)
         return []
-    names = sorted({urllib.parse.unquote(h)[:-4] for h in _HREF_RE.findall(page) if "/" not in urllib.parse.unquote(h)})
+    names = sorted({str(e.get("path", ""))[:-4] for e in entries
+                    if isinstance(e, dict) and e.get("type") == "blob" and str(e.get("path", "")).lower().endswith(".png") and "/" not in str(e.get("path", ""))})
     log.info("[COVER ART] read the Libretro Thumbnails list for %s: %d box art name(s) in %.1fs", console, len(names), time.monotonic() - started)
     with _lists_lock:
         _lists[console] = (now, names)
@@ -185,12 +201,13 @@ def sure_match(names, game):
 
 def box_art_bytes(console, name, fetch=None):
     """The picture of the box art `name` of the console from Libretro Thumbnails (PNG bytes), or None when it cannot be fetched or is not a picture. `fetch(url, timeout)` is replaceable for tests."""
-    base = _system_url(console)
-    if base is None:
+    url = _picture_url(console, libretro_file_name(name))
+    if url is None:
         return None
-    url = base + urllib.parse.quote(libretro_file_name(name))
     try:
         data = (fetch or _read_url)(url, FETCH_TIMEOUT_SECONDS)
+        if len(data) <= _LINK_MAX_BYTES and data.strip().lower().endswith(b".png"):
+            data = (fetch or _read_url)(_picture_url(console, data.strip().decode("utf-8", "replace").split("/")[-1]), FETCH_TIMEOUT_SECONDS)
     except Exception as exc:
         log.warning("[COVER ART] the box art '%s' (%s) could not be fetched: %s", name, console, exc)
         return None

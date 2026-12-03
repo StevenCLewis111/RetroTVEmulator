@@ -1,0 +1,225 @@
+"""Core Options: the play-right settings of the consoles whose cores draw with the graphics card (Dreamcast, PS2, GameCube).
+
+Owns: which rows a console's Core Options page shows (GAME_CORE_OPTIONS, in the core's
+own words and choices), the Renderer row, the saved choices (retro_config.json
+"core_options"), the list of each core's options (read from the running game's core,
+else from a copy kept in "core_option_lists", else by loading the core alone on a
+background thread), stepping a row, and handing the choices to a core before its game
+starts or while it runs.
+Does not own: drawing the page (game_deck.render_core_options_ui), its keys and mouse
+(the main script), or the core itself (libretro_core.py).
+"""
+import logging
+import os
+import sys
+import threading
+
+log = logging.getLogger(__name__)
+
+try:
+    import performance_governor as _gov
+except Exception as _governor_import_error:
+    logging.getLogger(__name__).warning("[CORE OPTIONS] could not import performance_governor, so no console has a Core Options page: %s", _governor_import_error)
+    _gov = None
+
+try:
+    from performance_governor import log_swallowed as _log_swallowed
+except Exception:
+    def _log_swallowed(where, error):
+        """Fallback used only when performance_governor cannot be imported: the failure line is lost, nothing else changes."""
+        return None
+
+
+# ============================================================================
+# SECTION: Constants
+# ============================================================================
+
+RENDERER = "renderer"
+RENDERER_LABEL = "Renderer"
+DIRECTX_11 = "DirectX 11"
+OPENGL = "OpenGL"
+SOFTWARE = "Software"
+# WARNING: the fallback tables below are empty; they are used only when performance_governor fails to import, and then no console has the page.
+OPTIONS = dict(getattr(_gov, "GAME_CORE_OPTIONS", {})) if _gov is not None else {}
+RENDERERS = dict(getattr(_gov, "GAME_CORE_RENDERERS", {})) if _gov is not None else {}
+RENDERER_OPTION = dict(getattr(_gov, "GAME_CORE_RENDERER_OPTION", {})) if _gov is not None else {}
+
+_lists_lock = threading.Lock()
+_reading = {}
+
+
+def consoles():
+    """The consoles that have a Core Options page."""
+    return tuple(OPTIONS.keys())
+
+
+def has_page(console):
+    """True when this console's menu shows the Core Options button."""
+    return console in OPTIONS
+
+
+def renderer_choices(console, windows=None):
+    """The Renderer row's choices for this console, DirectX 11 left out off Windows."""
+    windows = (sys.platform == "win32") if windows is None else windows
+    return [c for c in RENDERERS.get(console, ()) if windows or c != DIRECTX_11]
+
+
+# ============================================================================
+# SECTION: Saved choices
+# ============================================================================
+
+def saved(config, console):
+    """The choices saved for this console: {key: value}, the Renderer under "renderer"."""
+    return dict((config.get("core_options") or {}).get(console) or {})
+
+
+def set_choice(config, console, key, value):
+    """Saves one choice of this console."""
+    config.setdefault("core_options", {}).setdefault(console, {})[key] = str(value)
+
+
+def reset(config, console):
+    """Forgets every choice of this console, so its core's own defaults (and the first Renderer) apply again."""
+    (config.get("core_options") or {}).pop(console, None)
+
+
+def renderer_choice(config, console, windows=None):
+    """The Renderer this console uses: the saved one when it is still offered, else the first offered."""
+    offered = renderer_choices(console, windows)
+    chosen = saved(config, console).get(RENDERER)
+    return chosen if chosen in offered else (offered[0] if offered else "")
+
+
+# ============================================================================
+# SECTION: The page's rows
+# ============================================================================
+
+def rows(config, console, info, windows=None):
+    """The page's rows in GAME_CORE_OPTIONS order: {"key", "label", "values", "value", "restart"} each; the Renderer first, then each option the core declared (one it does not declare is left out). info is the core's option_info()."""
+    out = []
+    choice = saved(config, console)
+    for key in OPTIONS.get(console, ()):
+        if key == RENDERER:
+            values = renderer_choices(console, windows)
+            if values:
+                out.append({"key": RENDERER, "label": RENDERER_LABEL, "values": values, "value": renderer_choice(config, console, windows), "restart": True})
+            continue
+        option = (info or {}).get(key)
+        if not option or not option.get("values"):
+            continue
+        value = choice.get(key)
+        if value not in option["values"]:
+            value = option.get("default") if option.get("default") in option["values"] else option["values"][0]
+        label = option.get("label") or key
+        out.append({"key": key, "label": label, "values": list(option["values"]), "value": value, "restart": "restart" in label.lower()})
+    return out
+
+
+def step(row, direction):
+    """The row's value one choice to the right (direction 1) or left (-1), wrapping at the ends."""
+    values = row["values"]
+    if not values:
+        return row["value"]
+    index = values.index(row["value"]) if row["value"] in values else 0
+    return values[(index + (1 if direction > 0 else -1)) % len(values)]
+
+
+# ============================================================================
+# SECTION: The lists of each core's options
+# ============================================================================
+
+def _list_key(dll_path):
+    try:
+        return "%s|%d" % (os.path.basename(dll_path), int(os.path.getmtime(dll_path)))
+    except OSError as exc:
+        _log_swallowed("core_options._list_key: reading the core's date", exc)
+        return os.path.basename(dll_path)
+
+
+def known_list(config, console, dll_path):
+    """The kept list of this core's options, when it was read from this same core file; None otherwise."""
+    kept = (config.get("core_option_lists") or {}).get(console) or {}
+    if kept.get("core") == _list_key(dll_path) and isinstance(kept.get("options"), dict):
+        return kept["options"]
+    return None
+
+
+def keep_list(config, console, dll_path, info):
+    """Keeps a core's option list, so the page opens at once next time."""
+    with _lists_lock:
+        config.setdefault("core_option_lists", {})[console] = {"core": _list_key(dll_path), "options": info}
+
+
+def reading(console):
+    """True while a core's options are being read on a background thread."""
+    thread = _reading.get(console)
+    return thread is not None and thread.is_alive()
+
+
+def read_list_in_background(config, console, dll_path, system_dir, save_dir, on_done=None):
+    """Loads the core alone on its own thread to read its options, keeps the list, then calls on_done(); does nothing while a read of this console runs."""
+    if reading(console):
+        return
+    import libretro_core
+
+    def _run():
+        try:
+            info = libretro_core.read_core_options(dll_path, system_dir, save_dir)
+            if info:
+                keep_list(config, console, dll_path, info)
+                log.info("[CORE OPTIONS] %s: %d options read from %s", console, len(info), os.path.basename(dll_path))
+            else:
+                log.warning("[CORE OPTIONS] %s: %s declared no options or could not be loaded", console, os.path.basename(dll_path))
+        except Exception as exc:
+            log.warning("[CORE OPTIONS] %s: reading the options of %s failed: %s", console, os.path.basename(dll_path), exc)
+        if on_done is not None:
+            try:
+                on_done()
+            except Exception as exc:
+                _log_swallowed("core_options.read_list_in_background: on_done", exc)
+
+    thread = threading.Thread(target=_run, daemon=True, name="CoreOptionsRead")
+    _reading[console] = thread
+    thread.start()
+
+
+# ============================================================================
+# SECTION: Handing the choices to a core
+# ============================================================================
+
+def apply_to_core(core, console, config, windows=None):
+    """Before a game starts: hands the saved choices this core declares to it, and its Renderer (OpenGL only, or the core's own software renderer). A saved value the core no longer offers is left out and logged."""
+    if not has_page(console):
+        return
+    info = core.option_info() if hasattr(core, "option_info") else {}
+    given = []
+    for key, value in saved(config, console).items():
+        if key == RENDERER:
+            continue
+        option = info.get(key)
+        if option is None or value not in option.get("values", ()):
+            log.warning("[CORE OPTIONS] %s: the saved %s = %s is not offered by this core, so its default is used", console, key, value)
+            continue
+        core.set_variable(key, value)
+        given.append("%s=%s" % (key, value))
+    renderer = renderer_choice(config, console, windows)
+    software = RENDERER_OPTION.get(console)
+    if software is not None and software[0] in info:
+        core.set_variable(software[0], software[2] if renderer == SOFTWARE else software[1])
+    if hasattr(core, "prefer_opengl"):
+        core.prefer_opengl(renderer == OPENGL)
+    log.info("[CORE OPTIONS] %s: renderer %s; %s", console, renderer or "none offered", ", ".join(given) if given else "the core's own defaults")
+
+
+def change_live(core, console, key, value):
+    """A choice changed while this console's game runs: an option goes to the core at once (it reads it on its next update); the Renderer waits for the next start. True when it went to the core."""
+    if core is None or key == RENDERER or not hasattr(core, "change_variable"):
+        return False
+    core.change_variable(key, value)
+    log.info("[CORE OPTIONS] %s: %s = %s handed to the running game", console, key, value)
+    return True
+
+
+__all__ = ["consoles", "has_page", "renderer_choices", "saved", "set_choice", "reset", "renderer_choice", "rows", "step",
+           "known_list", "keep_list", "reading", "read_list_in_background", "apply_to_core", "change_live",
+           "RENDERER", "DIRECTX_11", "OPENGL", "SOFTWARE"]

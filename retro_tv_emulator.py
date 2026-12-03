@@ -481,26 +481,149 @@ if "--caption-model-worker" in sys.argv:
 # WARNING: check this before any log file is opened so the crash and VLC logs of the process that triggered the relaunch survive.
 _IS_RELAUNCH = "--relaunched" in sys.argv
 
-def _clear_stale_logs_on_fresh_boot():
-    if _IS_RELAUNCH:
-        return
-    _dir = _log_output_dir()
-    for _name, _prev_name in (("crash_log.txt", "crash_log_previous.txt"),
-                               ("vlc-debug.log", "vlc-debug_previous.log")):
-        try:
-            os.replace(os.path.join(_dir, _name), os.path.join(_dir, _prev_name))
-        except FileNotFoundError:
-            # WARNING: the normal end: there was no earlier log of that name to keep.
-            pass
-        except Exception as e:
-            try:
-                sys.stderr.write(
-                    f"[BOOT] could not rotate {_name} to {_prev_name}: {e}\n")
-            except Exception:
-                # WARNING: the normal end: a crash writer itself; with this failing there is nowhere left to write (R24 lets crash writers stay quiet).
-                pass
+# ============================================================================
+# SECTION: Start by the update helper
+# ============================================================================
 
-_clear_stale_logs_on_fresh_boot()
+
+# WARNING: these run before the log is open (the last boot's logs are moved first), so their failures wait in _EARLY_BOOT_NOTES and are written once it is.
+_EARLY_BOOT_NOTES = []
+_APP_START_MONOTONIC = time.monotonic()
+_CLOSE_SOURCE = []
+
+
+def _parent_process_name():
+    """The file name of this process's parent, read with the Windows process snapshot; empty when it cannot be read."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    class _PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
+                    ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    _k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+    _k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+    _k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _snap = _k32.CreateToolhelp32Snapshot(0x2, 0)
+    if not _snap or _snap == wintypes.HANDLE(-1).value:
+        return ""
+    try:
+        _entry = _PROCESSENTRY32W()
+        _entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        _names, _parent_pid, _me = {}, None, os.getpid()
+        _ok = _k32.Process32FirstW(_snap, ctypes.byref(_entry))
+        while _ok:
+            _names[_entry.th32ProcessID] = _entry.szExeFile
+            if _entry.th32ProcessID == _me:
+                _parent_pid = _entry.th32ParentProcessID
+            _ok = _k32.Process32NextW(_snap, ctypes.byref(_entry))
+        return (_names.get(_parent_pid) or "") if _parent_pid else ""
+    finally:
+        _k32.CloseHandle(_snap)
+
+
+def _started_by_update_helper():
+    """True when this process was started by RetroTVUpdateHelper.exe (or update_helper.py in a source run)."""
+    try:
+        _pname = _parent_process_name().lower()
+        if _pname == "retrotvupdatehelper.exe":
+            return True
+        if _pname.startswith("python"):
+            try:
+                import psutil as _psutil
+                return any(os.path.basename(str(_a)).lower() == "update_helper.py" for _a in _psutil.Process(os.getpid()).parent().cmdline())
+            except Exception as _parent_cmd_error:
+                _EARLY_BOOT_NOTES.append("[FAILURE] _started_by_update_helper: the parent's command line could not be read: %s" % _parent_cmd_error)
+                return False
+    except Exception as _parent_err:
+        _EARLY_BOOT_NOTES.append("[FAILURE] _started_by_update_helper: could not read the parent process: %s" % _parent_err)
+    return False
+
+
+_STARTED_BY_UPDATE_HELPER = _started_by_update_helper()
+
+
+# WARNING: the fallback values below must match LOGS_LAST_BOOT_FOLDER and LOGS_LAST_BOOT_NAMES in performance_governor.py; they are used only when that module fails to import.
+try:
+    import performance_governor as _boot_logs_governor
+except Exception as _boot_logs_governor_err:
+    _boot_logs_governor = None
+    sys.stderr.write("[BOOT LOGS] performance_governor did not load; the last-boot log settings use their fallbacks: %s\n" % _boot_logs_governor_err)
+_LAST_BOOT_FOLDER = getattr(_boot_logs_governor, "LOGS_LAST_BOOT_FOLDER", "last_boot")
+_LAST_BOOT_NAMES = tuple(getattr(_boot_logs_governor, "LOGS_LAST_BOOT_NAMES", ("app_log", "crash_log", "vlc-debug", "vlc-native-", "tester_report")))
+
+
+def _last_boot_dir():
+    """logs/last_boot: the logs of the run before this one."""
+    return os.path.join(_app_logs_dir(), _LAST_BOOT_FOLDER)
+
+
+def _another_copy_is_running():
+    """True when another copy of the app holds the single-instance lock (Windows only), asked before anything is moved."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        _k32.OpenMutexW.restype = ctypes.c_void_p
+        _k32.OpenMutexW.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p]
+        _k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        _handle = _k32.OpenMutexW(0x00100000, 0, "RetroTVEmulator_SingleInstance_Mutex")
+        if not _handle:
+            return False
+        _k32.CloseHandle(_handle)
+        return True
+    except Exception as _mutex_error:
+        _EARLY_BOOT_NOTES.append("[FAILURE] _another_copy_is_running: the single-instance lock could not be asked about: %s" % _mutex_error)
+        return False
+
+
+def _keep_last_boot_logs():
+    """A start by hand (not the app relaunching itself after a crash, which keeps writing the same logs): the logs of the boot before last are deleted, the last boot's logs (app_log, crash_log, vlc-debug, VLC's own logs, tester_report in logs/temp and logs/temp/temp) are moved into logs/last_boot, and this boot starts new ones. Returns lines for the log, which is not open yet."""
+    # WARNING: owner 2026-12-03: "restarting app does but it keeps a backup from last boot. so on boot it clears out no last boot but the boot before that, keeps last boot, and makes the new boot logs. so we keep losing last boot logs."
+    if _IS_RELAUNCH:
+        return []
+    if _another_copy_is_running():
+        # WARNING: owner 2026-12-03, send_logs24: the TV played all night ("i know what tv i fell asleep watching and woke up to, still playing") while the app's log has nothing after 04:53:53; the logs are moved here before the single-instance check, so a copy that is about to quit as a duplicate must not touch the running copy's logs.
+        return ["[BOOT LOGS] another copy of the app is running, so its logs are left where they are (this copy quits as a duplicate)"]
+    if _STARTED_BY_UPDATE_HELPER:
+        # WARNING: owner 2026-12-03, send_logs23: the start after the 2.5.7 update moved the run before it (the one the update was installed from) into last_boot and deleted the PS2 test run before that; a start by the update helper is not a boot of its own, so the logs carry on in logs/temp.
+        return ["[BOOT LOGS] started by the update helper, so the logs of the run before the update stay in logs/temp and this run adds to them; logs/last_boot is left as it was"]
+    done = []
+    temp = _log_output_dir()
+    last = _last_boot_dir()
+    import shutil as _boot_shutil
+    try:
+        _boot_shutil.rmtree(last, ignore_errors=True)
+        os.makedirs(last, exist_ok=True)
+    except OSError as _last_error:
+        return ["[BOOT LOGS] the last boot's logs could not be kept: %s" % _last_error]
+    for folder in (temp, os.path.join(temp, "temp")):
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            # WARNING: the normal end: no logs/temp/temp folder yet (VLC's own logs are made there on first play).
+            continue
+        for name in names:
+            if not name.lower().startswith(_LAST_BOOT_NAMES) or not (".txt" in name.lower() or ".log" in name.lower()):
+                continue
+            try:
+                os.replace(os.path.join(folder, name), os.path.join(last, name))
+                done.append(name)
+            except OSError as _move_error:
+                done.append("%s could not be moved (%s)" % (name, _move_error))
+    return ["[BOOT LOGS] the last boot's logs are in %s: %s" % (last, ", ".join(done) if done else "none were left")]
+
+
+_BOOT_LAST_BOOT_LINES = _keep_last_boot_logs()
 
 
 def _remove_retired_log_files():
@@ -523,7 +646,7 @@ _remove_retired_log_files()
 # ============================================================================
 # SECTION: Native crash stack
 # ============================================================================
-# WARNING: this must run after _clear_stale_logs_on_fresh_boot; Windows will not rename crash_log.txt while this stream has it open.
+# WARNING: this must run after _keep_last_boot_logs; Windows will not move crash_log.txt while this stream has it open.
 # WARNING: keep the stream in _native_crash_stream; if it is closed or collected, faulthandler writes to a dead handle and a native crash leaves nothing.
 _native_crash_stream = None
 
@@ -743,11 +866,16 @@ for _moved_path in _BOOT_MOVED_FOLDERS_REMOVED:
     log.info("[BOOT] removed the old copy left by the scripts move: %s", _moved_path)
 for _moved_path in _BOOT_MOVED_FOLDERS_KEPT:
     log.info("[BOOT] kept after the scripts move: %s", _moved_path)
+for _last_boot_line in _BOOT_LAST_BOOT_LINES:
+    log.info(_last_boot_line)
+for _early_note in _EARLY_BOOT_NOTES:
+    log.warning(_early_note)
 if _BOOT_CLEAN_START_REMOVED:
     log.info("[BOOT] clean start for this version: removed %d old log, crash and temp item(s) from the logs folder", len(_BOOT_CLEAN_START_REMOVED))
 for _busy_line in _BOOT_CLEAN_START_BUSY:
     log.info("[BOOT] kept in the logs folder: %s", _busy_line)
-log.info("=== App start %s ===", broadcast_clock.now().replace(tzinfo=None).isoformat())
+log.info("=== App start %s === process %s, exe %s, log %s", broadcast_clock.now().replace(tzinfo=None).isoformat(), os.getpid(),
+         sys.executable if getattr(sys, "frozen", False) else os.path.abspath(sys.argv[0]), os.path.join(_log_output_dir(), "app_log.txt"))
 for _moved_line in _ROOT_MOVED_INTO_LOGS:
     log.info("[LOGS FOLDER] %s", _moved_line)
 def _folder_icon_job():
@@ -1096,8 +1224,8 @@ def _check_previous_run_exit():
                 _log_swallowed("_check_previous_run_exit: with open(_path, 'r', encoding='utf-8') as _f:", _swallowed_error)
                 _started = "unknown"
             log.warning("[BOOT] The previous run (started %s) did not exit cleanly: it ended by a crash, a task kill, a power loss or a forced exit, not by a quit. "
-                        "Look in %s: crash_log.txt (kept when the app relaunched itself) or crash_log_previous.txt (moved there when the app was started by hand), "
-                        "and vlc-debug_previous.log.", _started, _log_output_dir())
+                        "Look in %s: crash_log.txt (kept when the app relaunched itself), or the last boot's crash_log.txt and vlc-debug.log in %s (moved there when the app was started by hand).",
+                        _started, _log_output_dir(), _last_boot_dir())
             _start_shutdown_events_reader()
         with open(_path, "w", encoding="utf-8") as _f:
             _f.write(broadcast_clock.now().replace(tzinfo=None).isoformat())
@@ -1156,8 +1284,8 @@ def _write_tester_report(reason):
             "machine: %s" % _boot_environment_text,
             "previous run ended uncleanly: %s" % ("yes" if _previous_run_unclean else "no"),
         ]
-        for _name in ("crash_log.txt", "crash_log_previous.txt"):
-            _lines = _tester_report_tail_lines(os.path.join(_dir, _name), _TESTER_REPORT_LOG_TAIL_BYTES)
+        for _name, _path in (("crash_log.txt", os.path.join(_dir, "crash_log.txt")), ("last boot's crash_log.txt", os.path.join(_last_boot_dir(), "crash_log.txt"))):
+            _lines = _tester_report_tail_lines(_path, _TESTER_REPORT_LOG_TAIL_BYTES)
             _out += ["", "=== %s (last %d lines) ===" % (_name, _TESTER_REPORT_MAX_CRASH_LINES)]
             _out += ["(none) - an empty or missing crash file means the app did not crash"] if not _lines else _lines[-_TESTER_REPORT_MAX_CRASH_LINES:]
         _lines = _tester_report_tail_lines(os.path.join(os.path.dirname(_dir), "caption_worker_crash.txt"), _TESTER_REPORT_LOG_TAIL_BYTES)
@@ -1337,6 +1465,7 @@ def _hard_exit_process(code):
         except Exception as _flush_error:
             log.warning("[QUIT] _hard_exit_process: writing the waiting settings save failed: %s", _flush_error)
         _clear_run_marker()
+    log.info("[EXIT] process %s ends now (exit code %s)", os.getpid(), code)
     try:
         _exit_health = globals().get("health_monitor")
         if _exit_health is not None:
@@ -1363,6 +1492,33 @@ def _hard_exit_process(code):
         _log_swallowed("_hard_exit_process: if os.name == 'nt':", _swallowed_error)
         pass
     os._exit(code)
+
+
+# WARNING: the fallback number below must match QUIT_GIVE_UP_SECONDS in performance_governor.py; it is used only when that module fails to import.
+QUIT_GIVE_UP_SECONDS = float(getattr(performance_governor, "QUIT_GIVE_UP_SECONDS", 10.0)) if performance_governor is not None else 10.0
+
+
+def _start_quit_watchdog():
+    """QuitWatchdog thread, started when a close is asked for: if the process is still running QUIT_GIVE_UP_SECONDS later, writes where every thread is and how many threads the process has (a game core's own threads count there), then ends the process."""
+    # WARNING: owner 2026-12-03, send_logs23: "even after closing ps2, app continued to be laggy in menu and refused to close. had to use ctrl alt delete and close it there."
+    def _watch():
+        time.sleep(QUIT_GIVE_UP_SECONDS)
+        try:
+            _names = {t.ident: t.name for t in threading.enumerate()}
+            _stacks = []
+            for _ident, _frame in sys._current_frames().items():
+                _stacks.append("--- %s:\n%s" % (_names.get(_ident, _ident), "".join(traceback.format_stack(_frame)).rstrip()))
+            try:
+                import psutil as _quit_psutil
+                _os_threads = _quit_psutil.Process(os.getpid()).num_threads()
+            except Exception as _count_error:
+                _os_threads = "unknown (%s)" % _count_error
+            log.warning("[QUIT] the app has not closed %.0f s after the close was asked for, so it is ended now; %s thread(s) in the process, %d of them the app's own; where each of the app's threads is:\n%s",
+                        QUIT_GIVE_UP_SECONDS, _os_threads, len(_names), "\n".join(_stacks))
+        except Exception as _watch_error:
+            log.warning("[QUIT] the app has not closed %.0f s after the close was asked for, and its threads could not be listed: %s", QUIT_GIVE_UP_SECONDS, _watch_error)
+        _hard_exit_process(0)
+    threading.Thread(target=_watch, daemon=True, name="QuitWatchdog").start()
 
 
 if __name__ == "__main__":
@@ -2076,68 +2232,6 @@ def _get_channel_visualizer_style(ch_conf):
     return style
 
 
-# ============================================================================
-# SECTION: Start by the update helper
-# ============================================================================
-
-
-def _parent_process_name():
-    """The file name of this process's parent, read with the Windows process snapshot; empty when it cannot be read."""
-    if sys.platform != "win32":
-        return ""
-    import ctypes
-    from ctypes import wintypes
-
-    class _PROCESSENTRY32W(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
-                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
-                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
-                    ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
-
-    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    _k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    _k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    _k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
-    _k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
-    _k32.CloseHandle.argtypes = [wintypes.HANDLE]
-    _snap = _k32.CreateToolhelp32Snapshot(0x2, 0)
-    if not _snap or _snap == wintypes.HANDLE(-1).value:
-        return ""
-    try:
-        _entry = _PROCESSENTRY32W()
-        _entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
-        _names, _parent_pid, _me = {}, None, os.getpid()
-        _ok = _k32.Process32FirstW(_snap, ctypes.byref(_entry))
-        while _ok:
-            _names[_entry.th32ProcessID] = _entry.szExeFile
-            if _entry.th32ProcessID == _me:
-                _parent_pid = _entry.th32ParentProcessID
-            _ok = _k32.Process32NextW(_snap, ctypes.byref(_entry))
-        return (_names.get(_parent_pid) or "") if _parent_pid else ""
-    finally:
-        _k32.CloseHandle(_snap)
-
-
-def _started_by_update_helper():
-    """True when this process was started by RetroTVUpdateHelper.exe (or update_helper.py in a source run)."""
-    try:
-        _pname = _parent_process_name().lower()
-        if _pname == "retrotvupdatehelper.exe":
-            return True
-        if _pname.startswith("python"):
-            try:
-                import psutil as _psutil
-                return any(os.path.basename(str(_a)).lower() == "update_helper.py" for _a in _psutil.Process(os.getpid()).parent().cmdline())
-            except Exception as _swallowed_error:
-                _log_swallowed("_started_by_update_helper: import psutil as _psutil", _swallowed_error)
-                return False
-    except Exception as _parent_err:
-        log.warning(f"[FAILURE] _started_by_update_helper: could not read the parent process: {_parent_err}")
-    return False
-
-
-_STARTED_BY_UPDATE_HELPER = _started_by_update_helper()
 
 
 def _read_boot_fullscreen_pref():
@@ -2690,6 +2784,15 @@ except Exception:
 # WARNING: the fallback numbers below must match MUSIC_PLAYER_RETRY_SECONDS and MUSIC_PLAYER_SLOW_MS in performance_governor.py; they are used only when that module fails to import.
 MUSIC_PLAYER_RETRY_S = getattr(performance_governor, "MUSIC_PLAYER_RETRY_SECONDS", 5.0) if performance_governor is not None else 5.0
 MUSIC_PLAYER_SLOW_MS = getattr(performance_governor, "MUSIC_PLAYER_SLOW_MS", 100.0) if performance_governor is not None else 100.0
+# WARNING: owner 2026-12-01 ("yeah fix those other formats"): VLC opens an .aac song from its first second whatever start time it is given, and an .ogg song lands 25 to 60 s past it; these are started muted and moved to their place once VLC plays them (an .aac by its time, an .ogg by its place in the file), then heard.
+MUSIC_SEEK_AFTER_OPEN_BY_TIME = (".aac",)
+MUSIC_SEEK_AFTER_OPEN_BY_POSITION = (".ogg", ".oga")
+# WARNING: the fallback number below must match MUSIC_SEEK_AFTER_OPEN_WAIT_SECONDS in performance_governor.py; it is used only when that module fails to import.
+MUSIC_SEEK_AFTER_OPEN_WAIT_S = getattr(performance_governor, "MUSIC_SEEK_AFTER_OPEN_WAIT_SECONDS", 5.0) if performance_governor is not None else 5.0
+
+
+# WARNING: the fallback number below must match MUSIC_SOUND_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+MUSIC_SOUND_CHECK_SECONDS = float(getattr(performance_governor, "MUSIC_SOUND_CHECK_SECONDS", 3.0)) if performance_governor is not None else 3.0
 
 
 class _VlcMusicPlayer:
@@ -2822,7 +2925,9 @@ class _VlcMusicPlayer:
                 raise OSError("VLC gave no media for this song")
             _start = max(0.0, float(start or 0.0))
             _media.add_option(":no-video")
-            if _start > 0.0:
+            _ext = os.path.splitext(str(self._path or ""))[1].lower()
+            _seek_after = _start > 0.0 and _ext in (MUSIC_SEEK_AFTER_OPEN_BY_TIME + MUSIC_SEEK_AFTER_OPEN_BY_POSITION)
+            if _start > 0.0 and not _seek_after:
                 _media.add_option(":start-time=%.3f" % _start)
             if loops and loops < 0:
                 _media.add_option(":input-repeat=65535")
@@ -2850,7 +2955,74 @@ class _VlcMusicPlayer:
                 raise OSError("VLC refused to play this song")
             self._busy = True
             self._apply_volume()
+            _check = threading.Timer(MUSIC_SOUND_CHECK_SECONDS, self._sound_check, args=(_player,))
+            _check.daemon = True
+            _check.name = "MusicSoundCheck"
+            _check.start()
+            if _seek_after:
+                try:
+                    _player.audio_set_mute(True)
+                except Exception as _mute_err:
+                    log.warning("[MUSIC PLAYER] %s could not be muted while it is moved to %.1fs: %s", os.path.basename(str(self._path)), _start, _mute_err)
+                threading.Thread(target=self._land_after_open, args=(_player, _start, time.monotonic(), _ext in MUSIC_SEEK_AFTER_OPEN_BY_POSITION),
+                                 daemon=True, name="MusicSeekAfterOpen").start()
         self._timed("play", _t0)
+
+    def _sound_check(self, player):
+        """MusicSoundCheck timer, MUSIC_SOUND_CHECK_SECONDS after a song was started: one line, only when the song cannot be heard (VLC not playing it, muted, its VLC volume 0, or the app's level 0), saying which."""
+        if self._player is not player:
+            return
+        _name = os.path.basename(str(self._path or ""))
+        try:
+            _state = player.get_state()
+            _vlc_volume = player.audio_get_volume()
+            _muted = player.audio_get_mute()
+        except Exception as _check_err:
+            log.warning("[MUSIC PLAYER] %s: VLC could not say whether it is heard: %s", _name, _check_err)
+            return
+        _why = []
+        if _state != vlc.State.Playing:
+            _why.append("VLC's state is %s" % _state)
+        if _muted == 1:
+            _why.append("VLC has it muted")
+        if _vlc_volume == 0:
+            _why.append("its VLC volume is 0")
+        if self._volume <= 0.0:
+            _why.append("the app's level for it is 0")
+        if _why:
+            log.warning("[MUSIC PLAYER] %s cannot be heard %.0f s after it started: %s (level %.3f, VLC volume %s, muted %s, channel %s)", _name, MUSIC_SOUND_CHECK_SECONDS,
+                        "; ".join(_why), self._volume, _vlc_volume, _muted, app_state.get("current_channel", "?") if "app_state" in globals() else "?")
+
+    def _land_after_open(self, player, start, began, by_position):
+        """MusicSeekAfterOpen thread: once VLC plays the song (muted) and knows its length, moves it to where the clock is now, then unmutes it."""
+        _name = os.path.basename(str(self._path or ""))
+        try:
+            _deadline = began + MUSIC_SEEK_AFTER_OPEN_WAIT_S
+            while time.monotonic() < _deadline:
+                if self._player is not player:
+                    return
+                if player.get_state() == vlc.State.Playing and player.get_length() > 0:
+                    break
+                time.sleep(0.02)
+            else:
+                log.warning("[MUSIC PLAYER] %s was not playing %.0fs after it was started, so it plays from its first second instead of %.1fs", _name, MUSIC_SEEK_AFTER_OPEN_WAIT_S, start)
+                return
+            _target_ms = int((start + time.monotonic() - began) * 1000.0)
+            _length_ms = player.get_length()
+            if by_position:
+                player.set_position(min(0.999, _target_ms / float(_length_ms)))
+            else:
+                player.set_time(_target_ms)
+            log.info("[MUSIC PLAYER] %s: VLC cannot open this kind of song at a time, so it started muted and was moved to %.1fs by its %s %.0f ms after it was started",
+                     _name, _target_ms / 1000.0, "place in the file" if by_position else "time", (time.monotonic() - began) * 1000.0)
+        except Exception as _land_err:
+            log.warning("[MUSIC PLAYER] %s could not be moved to %.1fs after it started: %s", _name, start, _land_err)
+        finally:
+            if self._player is player:
+                try:
+                    player.audio_set_mute(False)
+                except Exception as _unmute_err:
+                    log.warning("[MUSIC PLAYER] %s could not be unmuted: %s", _name, _unmute_err)
 
     def _apply_volume(self):
         _player = self._player
@@ -2937,11 +3109,17 @@ class _VlcMusicPlayer:
         if self._use_pygame():
             return pygame.mixer.music.set_volume(max(0.0, min(1.0, float(value))))
         with self._lock:
+            _before = self._volume
             try:
                 self._volume = max(0.0, float(value))
             except (TypeError, ValueError) as _val_err:
                 log.warning("[MUSIC PLAYER] set_volume was given %r, not a number: %s", value, _val_err)
                 return
+            if (_before > 0.0) != (self._volume > 0.0):
+                # WARNING: owner 2026-12-03, send_logs22: "the visualizer channel had no audio"; the song was playing at level 0.537 and nothing in the log said why it was silent, so each change to or from silence names who made it.
+                _caller = sys._getframe(1).f_code.co_name
+                log.info("[MUSIC PLAYER] %s %s by %s", os.path.basename(str(self._path or "")) or "the song player",
+                         "silenced (level 0)" if self._volume <= 0.0 else "given sound again (level %.3f)" % self._volume, _caller)
             self._apply_volume()
 
     def get_volume(self):
@@ -5161,14 +5339,14 @@ _mouse_pointer = {"shown": False, "menu_open": False, "cursor": None}
 MOUSE_CURSOR_HEIGHT_PX = performance_governor.MOUSE_CURSOR_HEIGHT_PX if performance_governor is not None else 40
 # WARNING: the fallback below must match MOUSE_SLIDER_DRAG_STEP_PX in performance_governor.py; it is used only when that module fails to import.
 MOUSE_SLIDER_DRAG_STEP_PX = performance_governor.MOUSE_SLIDER_DRAG_STEP_PX if performance_governor is not None else 8
+# WARNING: the fallback below must match MOUSE_SLIDER_JUMP_FRACTION in performance_governor.py; it is used only when that module fails to import.
+MOUSE_SLIDER_JUMP_FRACTION = performance_governor.MOUSE_SLIDER_JUMP_FRACTION if performance_governor is not None else 0.1
 # WARNING: the fallbacks below must match BUFFER_WHEEL_FILE, BUFFER_WHEEL_HEIGHT_PX, BUFFER_WHEEL_STEP_MS, BUFFER_WHEEL_STUCK_SECONDS and BUFFER_WHEEL_SETTLE_SECONDS in performance_governor.py; they are used only when that module fails to import.
 BUFFER_WHEEL_FILE = performance_governor.BUFFER_WHEEL_FILE if performance_governor is not None else "Glossy_Chrome_Loading_Spinner.png"
 BUFFER_WHEEL_HEIGHT_PX = performance_governor.BUFFER_WHEEL_HEIGHT_PX if performance_governor is not None else 160
 BUFFER_WHEEL_STEP_MS = performance_governor.BUFFER_WHEEL_STEP_MS if performance_governor is not None else 90
 BUFFER_WHEEL_STUCK_S = performance_governor.BUFFER_WHEEL_STUCK_SECONDS if performance_governor is not None else 10.0
 BUFFER_WHEEL_SETTLE_S = performance_governor.BUFFER_WHEEL_SETTLE_SECONDS if performance_governor is not None else 5.0
-# WARNING: the fallback below must match BUFFER_WHEEL_AFTER_PLAY_SECONDS in performance_governor.py; it is used only when that module fails to import.
-BUFFER_WHEEL_AFTER_PLAY_S = getattr(performance_governor, "BUFFER_WHEEL_AFTER_PLAY_SECONDS", 5.0) if performance_governor is not None else 5.0
 BUFFER_FAILED_LABEL = "BUFFER FAILED, RETRYING"
 BUFFER_NO_SERVER_LABEL = "CAN'T CONNECT TO SERVER, RETRYING"
 _buffer_wheel_art = {"key": None, "frames": [], "missing": False}
@@ -5241,11 +5419,11 @@ def _buffer_wheel_state(ch_key, file_path):
         return None
     _now = time.monotonic()
     if _state in ("catching_up", "stuck", "failed") and not _held:
-        # WARNING: owner 2026-11-30 (send_logs108: the wheel started 20 ms after every channel change's first picture): it starts only when the picture has really stopped (STALL_FORCES_STATIC_MS) after the show played BUFFER_WHEEL_AFTER_PLAY_S since its first picture; a channel that is still filling is a channel change, not a lost buffer.
+        # WARNING: owner 2026-11-30 (send_logs108: the wheel started 20 ms after every channel change's first picture): it starts only when the picture has really stopped (STALL_FORCES_STATIC_MS); a channel whose pictures keep coming is filling, not a lost buffer.
+        # WARNING: owner 2026-12-01 ("i clearly saw it go playback stall error warning right away instead of the new buffer wheel for so many seconds before falling back to static"): a picture that stopped in the first 5 s after the show's first picture went straight to Static with PLAYBACK STALLED; any stop after the first picture now spins while the bytes come.
         _ticks = pygame.time.get_ticks()
-        _played_ms = _ticks - int(app_state.get("_tune_first_picture_ticks") or _ticks)
         _stopped_ms = _ticks - int(app_state.get("_last_new_frame_ticks") or _ticks)
-        if _played_ms < BUFFER_WHEEL_AFTER_PLAY_S * 1000.0 or _stopped_ms < STALL_FORCES_STATIC_MS:
+        if _stopped_ms < STALL_FORCES_STATIC_MS:
             # WARNING: owner logs 2026-11-30 (send_logs113, 22:13:02): a show that is playing is never failed by the wheel; "stuck" and "failed" count only once the picture has stopped after the show played, like the spin.
             return None
     if _state == "catching_up":
@@ -5332,7 +5510,7 @@ def _mouse_pointer_sync():
         _mouse_pointer["shown"] = want
 
 
-_mouse_drag = {"x": None, "carry": 0.0}
+_mouse_drag = {"x": None, "carry": 0.0, "track": None, "value": 0.0}
 
 
 def _mouse_post_key(action):
@@ -5343,30 +5521,62 @@ def _mouse_post_key(action):
 
 
 def _mouse_hover_allowed(target):
-    """Pointing at any drawn button moves the highlight there: a button of the page, a tab of the tab bar (the tab's page shows, as with A and D on the tab bar), or a popup's button."""
+    """Pointing at any drawn button moves the highlight there: a button of the page or a popup's button; a tab of the tab bar is only lit (its hover_state), and a click shows its page."""
     # WARNING: owner 2026-11-29: "some spots don't highlight on hover until clicked"; the tabs answered only a click, and a page's buttons only while the highlight was already on that page. Only the buttons drawn on screen this frame are targets, so every one of them may take the highlight.
     return bool(target["hover"])
 
 
+def _mouse_slider_steps(track, value, steps):
+    """Presses D (steps > 0) or A (steps < 0) that many times for a slider whose bar is `track` and whose value is `value` now, never past its ends; returns the value after them."""
+    step = track["step"]
+    for _i in range(abs(int(steps))):
+        moved = value + (step if steps > 0 else -step)
+        if moved < track["low"] - 1e-6 or moved > track["high"] + 1e-6:
+            break
+        _mouse_post_key(menu_nav.RIGHT if steps > 0 else menu_nav.LEFT)
+        value = moved
+    return value
+
+
 def _mouse_menu_event(event):
-    """A pointer move moves the highlight to the button under it (on the menu page on screen or the popup), and a left click picks that button and presses Enter, through the keyboard's own code. On a slider, dragging side to side with the button held and the wheel step it (wheel up as D, down as A)."""
+    """A pointer move moves the highlight to the button under it (on the menu page on screen or the popup), and a left click picks that button and presses Enter, through the keyboard's own code. On a slider, the wheel steps it (wheel up as D, down as A); a press on its knob grabs it and a press beside the knob jumps toward the press; while the button is held the knob follows the pointer."""
     # WARNING: owner 2026-11-29: "sliders must work with the mouse: click and drag side to side, or hover and use the scroll wheel (scroll up = right, scroll down = left)".
+    # WARNING: owner 2026-12-02: "if you click on the slider on either side of the slider circle, it will jump in the direction you click. and grab and slide needs to be a little smoother".
     if event.type == pygame.MOUSEBUTTONUP:
         _mouse_drag["x"] = None
+        _mouse_drag["track"] = None
         return
     _pos = pygame.mouse.get_pos() if event.type == pygame.MOUSEWHEEL else event.pos
-    target = ui.mouse_hit(_real_to_virtual_pos(_pos))
+    _vpos = _real_to_virtual_pos(_pos)
+    target = ui.mouse_hit(_vpos)
     if event.type == pygame.MOUSEMOTION and _mouse_drag["x"] is not None:
         if not getattr(event, "buttons", (0,))[0]:
             _mouse_drag["x"] = None
+            _mouse_drag["track"] = None
         else:
+            app_state["last_input_time"] = pygame.time.get_ticks()
+            _track = _mouse_drag["track"]
+            if _track is not None:
+                _mouse_drag["carry"] += (_vpos[0] - _mouse_drag["x"]) * (_track["high"] - _track["low"]) / _track["w"]
+                _mouse_drag["x"] = _vpos[0]
+                _steps = int(_mouse_drag["carry"] / _track["step"])
+                if _steps:
+                    _before = _mouse_drag["value"]
+                    _mouse_drag["value"] = _mouse_slider_steps(_track, _before, _steps)
+                    if _mouse_drag["value"] - _before == _steps * _track["step"]:
+                        _mouse_drag["carry"] -= _steps * _track["step"]
+                    else:
+                        # WARNING: at an end of the slider the pointer's extra travel is dropped, so turning back moves the knob at once.
+                        _mouse_drag["carry"] = 0.0
+                return
             _mouse_drag["carry"] += event.pos[0] - _mouse_drag["x"]
             _mouse_drag["x"] = event.pos[0]
-            app_state["last_input_time"] = pygame.time.get_ticks()
             while abs(_mouse_drag["carry"]) >= MOUSE_SLIDER_DRAG_STEP_PX:
                 _mouse_post_key(menu_nav.RIGHT if _mouse_drag["carry"] > 0 else menu_nav.LEFT)
                 _mouse_drag["carry"] -= MOUSE_SLIDER_DRAG_STEP_PX if _mouse_drag["carry"] > 0 else -MOUSE_SLIDER_DRAG_STEP_PX
             return
+    if event.type == pygame.MOUSEMOTION and app_state.get("menu_tab_hover") and (target is None or not target.get("hover_state")):
+        app_state["menu_tab_hover"] = None
     if target is None:
         return
     if event.type == pygame.MOUSEWHEEL:
@@ -5376,18 +5586,36 @@ def _mouse_menu_event(event):
             for _step in range(min(abs(int(event.y)), 10)):
                 _mouse_post_key(menu_nav.RIGHT if event.y > 0 else menu_nav.LEFT)
         return
+    _on_update_popup = target.get("modal") and app_state.get("show_clear_confirm") and app_state.get("clear_confirm_target") == "app_update"
     if event.type == pygame.MOUSEMOTION:
         if _mouse_hover_allowed(target):
+            _hover = target.get("hover_state") or target["state"]
+            if _on_update_popup and _hover.get("clear_confirm_selection", app_state.get("clear_confirm_selection")) != app_state.get("clear_confirm_selection"):
+                _update_trail_note("pointer moved the popup's highlight from %s to %s" % (app_state.get("clear_confirm_selection"), _hover.get("clear_confirm_selection")))
             # WARNING: pointing at a button counts as the viewer being there, the same as a key, for the menus' burn-in close.
             app_state["last_input_time"] = pygame.time.get_ticks()
-            app_state.update(target["state"])
+            app_state.update(_hover)
         return
     if getattr(event, "button", 1) != 1:
         return
+    if _on_update_popup:
+        _update_trail_note("click on the popup's %s button (it presses Enter: %s)" % (target["state"].get("clear_confirm_selection", target["state"].get("clear_confirm_focus", "?")), target["enter"]))
     app_state.update(target["state"])
+    app_state["menu_tab_hover"] = None
     app_state["last_input_time"] = pygame.time.get_ticks()
     if target.get("slider"):
-        _mouse_drag.update({"x": event.pos[0], "carry": 0.0})
+        _track = target.get("track")
+        if _track is None:
+            _mouse_drag.update({"x": event.pos[0], "carry": 0.0, "track": None})
+        else:
+            _value = _track["value"]
+            _knob_x = _track["x"] + _track["w"] * (_value - _track["low"]) / max(1e-6, _track["high"] - _track["low"])
+            _on_bar = _track["y"] - _track["grab"] <= _vpos[1] <= _track["y"] + _track["h"] + _track["grab"]
+            if _on_bar and abs(_vpos[0] - _knob_x) > _track["grab"]:
+                _to_press = abs(_vpos[0] - _knob_x) * (_track["high"] - _track["low"]) / _track["w"]
+                _jump = min(_to_press, MOUSE_SLIDER_JUMP_FRACTION * (_track["high"] - _track["low"]))
+                _value = _mouse_slider_steps(_track, _value, max(1, int(_jump / _track["step"] + 1e-6)) * (1 if _vpos[0] > _knob_x else -1))
+            _mouse_drag.update({"x": _vpos[0], "carry": 0.0, "track": _track, "value": _value})
     if target["enter"]:
         _enter = menu_nav.action_key(menu_nav.ACCEPT)
         pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=_enter, mod=0, unicode="\r", scancode=0, synthetic=True, mouse=True))
@@ -9422,6 +9650,9 @@ def _start_guide_preview_load(hl_ch, hl_state):
     # WARNING: owner 2026-11-24 15:07: a guide preview is a tune like a channel change, so background work waits for its picture the same way (it did not, and the first preview took 4.1 s).
     if performance_governor is not None:
         performance_governor.hold_background_for_tune()
+    # WARNING: owner 2026-12-01 ("channel changing seems more consistant ... it feels like the tv guide was not updated to the same standard"): a preview never started the relay's tune read, so the bytes at its place and right after the kept head came only when the player asked for them, one after the other; it starts here before the old picture stops, as a channel change does.
+    if hl_state.get("file") and share_relay is not None and _share_relay_on():
+        share_relay.tune_read(os.path.normpath(str(hl_state["file"])), float(hl_state.get("seek", 0) or 0), hl_state.get("duration"))
     try:
         vlc_engine.player.audio_set_mute(True)
     except Exception as _swallowed_error:
@@ -9786,11 +10017,17 @@ if sys.platform == "win32" and pygame_hwnd:
     ]
 
     # WARNING: WM_APPCOMMAND handling below turns hardware media keys into SDL key events; removing it breaks media keys.
+    _CLOSE_MESSAGES = {0x0010: "WM_CLOSE (the window was told to close: its X, Alt+F4, the taskbar's Close window, or another program)",
+                       0x0011: "WM_QUERYENDSESSION (Windows is signing out, restarting or shutting down)",
+                       0x0016: "WM_ENDSESSION (Windows is signing out, restarting or shutting down)"}
 
     _orig_wndproc_ptr = None
 
     def _app_wndproc(hwnd, msg, wParam, lParam):
         try:
+            if msg in _CLOSE_MESSAGES or (msg == _WM_SYSCOMMAND and (int(wParam) & 0xFFF0) == 0xF060):
+                # WARNING: owner 2026-12-03, send_logs24: the app closed by itself 6 s after its 04:53 start ("[QUIT] window close requested") and the owner thought it ran all night; the [QUIT] line now says which Windows message asked for the close.
+                _CLOSE_SOURCE.append((_CLOSE_MESSAGES.get(msg, "the window's close command (its X, Alt+F4 or its title-bar menu)"), time.monotonic()))
             if msg == _WM_SYSCOMMAND and (int(wParam) & 0xFFF0) == _SC_MINIMIZE:
 
                 _state = globals().get("app_state")
@@ -16585,6 +16822,79 @@ def _fe_active_core_path(console_key):
                                     os.path.join(resolve_main_dir(), "cores"))
 
 
+# ============================================================================
+# SECTION: Games tab: Core Options page
+# ============================================================================
+
+
+def _core_opts_running_core(console_key):
+    """The core of the game running now when it is this console's, else None."""
+    if game_deck is None or getattr(game_deck, "_libretro_console", None) != console_key:
+        return None
+    core = getattr(game_deck, "_libretro_core", None)
+    return core if core is not None and core.is_loaded else None
+
+
+# WARNING: the fallback number below must match CORE_OPTS_RECHECK_MS in performance_governor.py; it is used only when that module fails to import.
+CORE_OPTS_RECHECK_MS = int(getattr(performance_governor, "CORE_OPTS_RECHECK_MS", 1000)) if performance_governor is not None else 1000
+_core_opts_cache = {"console": None, "at": 0, "value": None}
+
+
+def _core_opts_info(console_key, fresh=False):
+    """This console's core options: from its running game, else the kept list of this core file, else None while (or after) a background read of the core runs. Starts that read when needed. The answer is kept for CORE_OPTS_RECHECK_MS, since the page is drawn every frame."""
+    now = pygame.time.get_ticks()
+    if (not fresh and _core_opts_cache["console"] == console_key and _core_opts_cache["value"] is not None
+            and now - _core_opts_cache["at"] < CORE_OPTS_RECHECK_MS):
+        return _core_opts_cache["value"]
+    value = _core_opts_info_now(console_key)
+    _core_opts_cache.update(console=console_key, at=now, value=value)
+    return value
+
+
+def _core_opts_info_now(console_key):
+    import core_options as _co
+    running = _core_opts_running_core(console_key)
+    if running is not None:
+        return running.option_info()
+    dll = _fe_active_core_path(console_key)
+    if not dll:
+        return None
+    kept = _co.known_list(db.config, console_key, dll)
+    if kept is not None:
+        return kept
+    held = getattr(game_deck, "_libretro_core", None) if game_deck is not None else None
+    if held is not None and os.path.normcase(str(getattr(held, "dll_path", ""))) == os.path.normcase(str(dll)):
+        return held.option_info()
+    if game_deck is not None and (getattr(game_deck, "_libretro_loading", False) or getattr(game_deck, "_libretro_launch_pending", False)):
+        # WARNING: a core loaded alone to read its options would start again (retro_init) a .dll a game being launched holds; the read waits until the launch is over.
+        return None
+    emu_dir = os.path.join(resolve_main_dir(), "cores", console_key)
+    _co.read_list_in_background(db.config, console_key, dll, os.path.join(emu_dir, "system"),
+                                os.path.join(base_dir, "main", "roms", console_key, "saves"), on_done=db.save_settings)
+    return None
+
+
+def _core_opts_page(console_key):
+    """The Core Options page's rows: the Renderer, then the listed options the core declares (only the Renderer while they are read or when no core is set up)."""
+    import core_options as _co
+    return _co.rows(db.config, console_key, _core_opts_info(console_key) or {})
+
+
+def _core_opts_change(console_key, row, direction):
+    """Steps one row of the Core Options page, saves it, and hands it to this console's running game; a change the running game cannot take until its next start puts the banner up."""
+    import core_options as _co
+    value = _co.step(row, direction)
+    _co.set_choice(db.config, console_key, row["key"], value)
+    db.save_settings()
+    log.info("[CORE OPTIONS] %s: %s set to %s", console_key, row["key"], value)
+    running = _core_opts_running_core(console_key)
+    if running is None:
+        return
+    if row["restart"] or not _co.change_live(running, console_key, row["key"], value):
+        # WARNING: owner 2026-12-02 ("make sure these error message are going through our banner system"): the note goes to the banner bar, never into the page.
+        post_status_notice("CHANGE APPLIES WHEN THE NEXT GAME STARTS")
+
+
 def _fe_active_bios_path(console_key):
     """The BIOS file this console actually boots with right now, wherever it sits, else None."""
     from game_deck import resolve_active_bios_path
@@ -18518,6 +18828,9 @@ def _vlc_native_log_read(path, state):
             state["offset"] = 0
         except OSError as _trim_error:
             _log_warn_throttled("vlc_native_log_trim", "[VLC LOG] VLC's own log %s could not be emptied: %s", path, _trim_error)
+
+
+_VLC_BAD_STREAM_PIECES = ("unable to read KaxCluster",)
 
 
 def _vlc_native_log_reader_loop():
@@ -21644,6 +21957,9 @@ def _visualizer_frozen_lineup(ch_key, ch_info, now):
         lineup, changed = schedule_planner.visualizer_lineup(ch_key, assets, vlog.get("visualizer_lineup"), now, _visualizer_scanned_length)
         if changed:
             vlog["visualizer_lineup"] = lineup
+            # WARNING: owner 2026-12-02 (send_logs14): the songs a lineup holds, with the ones waiting for a length, are logged each time it changes, so added songs can be followed into it.
+            log.info("[VISUALIZER SCHEDULE] ch%s: %s", ch_key, schedule_planner.visualizer_lineup_summary(
+                stack, assets, media.pending_visualizer_paths(stack, unseekable, unseekable_exts), lineup, now))
             if lineup["unmeasured"]:
                 log.info("[VISUALIZER SCHEDULE] ch%s: %d track(s) await a scanned length: %s", ch_key,
                          len(lineup["unmeasured"]), [os.path.basename(e) for e in lineup["unmeasured"]])
@@ -21679,7 +21995,8 @@ def _get_channel_ordered_content(ch_key, ch_info):
 
     if block_name == "Marathon":
         folder_items = ch_info.get("schedules", {}).get("Marathon", [])
-        ordered = build_ordered_tracks(folder_items, "marathon", _marathon_start_seed(ch_info) if folder_items else 0)
+        ordered = build_ordered_tracks(folder_items, "marathon", _marathon_start_seed(ch_info) if folder_items else 0,
+                                       show_order=(ch_info.get("playback_log") or {}).get("marathon_show_order"))
         if not ordered:
             return [], None
         return ordered, "Marathon"
@@ -21773,6 +22090,37 @@ def _channel_intro_seed(ch_info):
 def _start_order_seed(ch_info, block_offset):
     """The seed for a block's first show order and first movie draw: the channel's saved start number plus the block, never the date."""
     return "%d:%d" % (_channel_intro_seed(ch_info), int(block_offset))
+
+
+def _marathon_keep_airing_place(ch_key, ch_info, raw_tracks, old_paths, old_durations, saved_order, commercial_tracks, day_seed, seconds_into_block, epoch_now):
+    """After a marathon's files changed: (the new airing order, seconds into the loop) with each added series placed after the series airing now and marathon_anchor_epoch moved so the episode airing now keeps its exact place; None when the airing episode is gone or cannot be found."""
+    old_video = [{"path": _p, "duration": (old_durations or {}).get(_p) or 1800} for _p in old_paths if _p]
+    playback_log = ch_info.setdefault("playback_log", {})
+    old_tl, old_total, _state = build_channel_timeline(old_video, commercial_tracks, ch_info, day_seed, commercial_state=playback_log.get("commercial_pos"))
+    if not old_tl or old_total <= 0:
+        return None
+    pos = seconds_into_block % old_total
+    airing, airing_start = None, 0.0
+    for item in old_tl:
+        if item["start_time"] > pos:
+            break
+        if not item.get("is_commercial") and item.get("path") != airing:
+            airing, airing_start = item.get("path"), item["start_time"]
+    series_of = media.marathon_series_by_path(raw_tracks)
+    if airing is None or airing not in series_of:
+        return None
+    ordered = build_ordered_tracks(raw_tracks, "marathon", _marathon_start_seed(ch_info), show_order=saved_order, after_show=series_of[airing])
+    new_video = apply_cached_durations(ordered, _snapshot_track_durations(ordered))
+    new_tl, new_total, _state = build_channel_timeline(new_video, commercial_tracks, ch_info, day_seed, commercial_state=playback_log.get("commercial_pos"))
+    new_start = next((item["start_time"] for item in new_tl or () if not item.get("is_commercial") and item.get("path") == airing), None)
+    if new_start is None or new_total <= 0:
+        return None
+    new_pos = new_start + (pos - airing_start)
+    ch_info["marathon_anchor_epoch"] = epoch_now - new_pos
+    _old_set, _new_set = set(old_paths), {t["path"] for t in ordered}
+    log.info("[SCHEDULER] ch%s marathon: its files changed (%d added, %d gone); %s keeps its place and each added series goes in after %s",
+             ch_key, len(_new_set - _old_set), len(_old_set - _new_set), os.path.basename(str(airing)), series_of[airing])
+    return ordered, new_pos
 
 
 def _marathon_start_seed(ch_info):
@@ -25836,6 +26184,8 @@ def _note_pictures_stopped(f, engine, key, stats):
             app_state["_last_new_frame_ticks"] = min(app_state.get("_last_new_frame_ticks", fr["moved_at"]) or fr["moved_at"], fr["moved_at"])
             log.warning("[PICTURE STOPPED] ch%s: VLC plays but has shown no new picture for %d ms; the stall rules count from when it last moved",
                         app_state.get("current_channel", "?"), _now_t - fr["moved_at"])
+            if share_relay is not None:
+                share_relay.verify_recent("the picture stopped")
     except Exception as _swallowed_error:
         _log_swallowed("_note_pictures_stopped", _swallowed_error)
 
@@ -26351,7 +26701,8 @@ def _share_files_now():
         try:
             # WARNING: remember what was tried so the background watcher does not try the same folders again.
             _share_tried["signature"] = _unshared_signature()
-        except Exception:
+        except Exception as _signature_error:
+            _log_swallowed("_share_files_now: listing the folders still needing a share (the background watcher may try them again)", _signature_error)
             _share_tried["signature"] = None
         try:
             # WARNING: owner 2026-11-17: the first Yes is blanket approval, so every local drive (never the Windows drive) goes on the served list at once and adding media later never asks again; the program still only ever reads the files put on a channel.
@@ -26461,6 +26812,42 @@ def _defer_update_popup(record, automatic):
     threading.Thread(target=_wait, daemon=True, name="UpdatePopupWait").start()
 
 
+# WARNING: the fallback below must match UPDATE_TRAIL_MAX_LINES in performance_governor.py; it is used only when that module fails to import.
+UPDATE_TRAIL_MAX_LINES = performance_governor.UPDATE_TRAIL_MAX_LINES if performance_governor is not None else 40
+_update_trail = []
+
+
+def _update_trail_note(text, also_log=True):
+    """Keeps one line of what led to an update (the popup opening, each key and pointer move that reaches it, how it was answered) for the copy into update_helper.log when an install starts, and logs it as [UPDATE TRAIL] unless also_log is False (a line logged already under its own tag)."""
+    try:
+        _update_trail.append("%s %s" % (datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3], text))
+        del _update_trail[:-UPDATE_TRAIL_MAX_LINES]
+        if also_log:
+            log.info("[UPDATE TRAIL] %s", text)
+    except Exception as _swallowed_error:
+        _log_swallowed("_update_trail_note", _swallowed_error)
+
+
+def _update_trail_to_helper_log():
+    """Copies the update trail into logs/update_helper.log, the one log the update keeps (owner 2026-11-26: every other log is cleared for the new version), so what started an install can be read after it."""
+    # WARNING: owner 2026-12-02 ("do logs so we can find out why vs adding in stuff when we dont know what caused it"): the install that started when the owner left Advanced Settings could not be traced, because the update's clean start removed the run's app log.
+    try:
+        _path = os.path.join(_app_root_dir(), LOGS_FOLDER_NAME, "update_helper.log")
+        _stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S,%f")[:-3]
+        with open(_path, "a", encoding="utf-8") as _handle:
+            for _line in list(_update_trail):
+                _handle.write("%s [INFO] retro_tv.app: [UPDATE DIAG] Before the install (from the app): %s\n" % (_stamp, _line))
+    except Exception as _swallowed_error:
+        _log_swallowed("_update_trail_to_helper_log", _swallowed_error)
+
+
+def _update_popup_scene():
+    """Where the viewer was when the update popup got an input: the menu page and highlight behind it, or no menu."""
+    if not app_state.get("show_menu", False):
+        return "no menu open"
+    return "menu %s/%s at selection %s" % (app_state.get("active_menu_tab"), app_state.get("menu_layer"), app_state.get("menu_selection_index"))
+
+
 def _open_update_popup(record, automatic):
     """Opens the shared Yes/No update popup unless another confirm is up; an automatic (boot) check is held back when the owner ticked Don't show this again, a manual check always shows it."""
     if automatic and db is not None and db.config.get("update_prompt_skip_confirm", False):
@@ -26475,6 +26862,8 @@ def _open_update_popup(record, automatic):
     # WARNING: the box must start ticked when Don't show this again is saved, or a manual check could never turn the boot prompt back on.
     _open_confirm("app_update", focus="buttons", dont_show_again=bool(db is not None and db.config.get("update_prompt_skip_confirm", False)))
     log.info("[UPDATE] popup opened for version %s (%s check)", app_state["update_prompt_version"], "boot" if automatic else "manual")
+    _update_trail_note("popup opened for version %s (%s check), highlight on %s, %s" % (app_state["update_prompt_version"], "boot" if automatic else "manual",
+                                                                                     app_state.get("clear_confirm_selection"), _update_popup_scene()), also_log=False)
     return True
 
 
@@ -26600,11 +26989,56 @@ def _apply_kiosk_fullscreen():
     )
 
 
-def _set_kiosk_mode(turn_on, pin=None):
-    """Turns Kiosk mode on (saving the PIN) or off (forgetting the PIN) and saves."""
-    db.config["kiosk_mode_enabled"] = bool(turn_on)
-    db.config["kiosk_pin"] = str(pin) if (turn_on and pin) else ""
+# WARNING: the fallback name below must match KIOSK_PIN_FILE_NAME in assets/performance_governor.py; it is used only when that module fails to import.
+_KIOSK_PIN_FILE_NAME = str(performance_governor.KIOSK_PIN_FILE_NAME) if performance_governor is not None else "Kiosk Password.txt"
+
+
+def _kiosk_pin_file():
+    """The text file in the main folder that holds the Kiosk PIN."""
+    return os.path.join(resolve_main_dir(), _KIOSK_PIN_FILE_NAME)
+
+
+def _write_kiosk_pin_file(pin):
+    """Writes the Kiosk PIN to its text file in the main folder and notes in the settings that the file was written."""
+    try:
+        with open(_kiosk_pin_file(), "w", encoding="utf-8") as fh:
+            fh.write(str(pin) + "\n")
+        db.config["kiosk_pin_file_written"] = True
+    except OSError as write_error:
+        log.warning("[KIOSK] the PIN could not be written to %s, so deleting that file will not clear it: %s", _kiosk_pin_file(), write_error)
+
+
+def _kiosk_pin_file_check(why):
+    """The PIN's text file is the owner's way out (owner 2026-12-02): when a PIN is saved and its file was written but is gone now, the PIN is forgotten and Kiosk is turned off; a PIN saved before the file existed gets its file. Returns True when Kiosk was cleared."""
+    # WARNING: owner 2026-12-02: "go into the project in main and a text file says kiosk password. you can open to see your password or delete it to clear the password and kiosk mode. until i find a better way"
+    pin = str(db.config.get("kiosk_pin", "") or "")
+    if not pin:
+        return False
+    if not db.config.get("kiosk_pin_file_written", False):
+        _write_kiosk_pin_file(pin)
+        db.save_settings()
+        log.info("[KIOSK] the saved PIN was written to %s (%s)", _kiosk_pin_file(), why)
+        return False
+    if os.path.exists(_kiosk_pin_file()):
+        return False
+    db.config["kiosk_pin"] = ""
+    db.config["kiosk_pin_file_written"] = False
+    db.config["kiosk_mode_enabled"] = False
     db.save_settings()
+    log.warning("[KIOSK] %s was deleted, so the PIN is cleared and Kiosk is off (%s)", _kiosk_pin_file(), why)
+    return True
+
+
+def _set_kiosk_mode(turn_on, pin=None):
+    """Turns Kiosk mode on (saving a new PIN when one is given) or off, and saves; the PIN is kept when Kiosk is turned off, so turning it on again uses it."""
+    # WARNING: owner 2026-12-02: "i should not have to put in new password every time i turn it back on. if its turned off, the password is needed but turning it back on should just use the old password."
+    db.config["kiosk_mode_enabled"] = bool(turn_on)
+    if turn_on and pin:
+        db.config["kiosk_pin"] = str(pin)
+        _write_kiosk_pin_file(pin)
+    db.save_settings()
+    log.info("[KIOSK] turned %s (%s)", "on" if turn_on else "off",
+             "a new PIN was chosen" if (turn_on and pin) else ("with the saved PIN" if str(db.config.get("kiosk_pin", "") or "") else "no PIN is saved"))
     if turn_on:
         _apply_kiosk_fullscreen()
 
@@ -26832,6 +27266,10 @@ def _background_subsystem_worker():
             log.warning("[FRESH START] could not empty the guide's old schedule: %s", _fresh_error)
     _mark_boot_step("db")
     threading.Thread(target=_start_saved_server_from_cache, daemon=True, name="ServerCacheBoot").start()
+    try:
+        _kiosk_pin_file_check("start")
+    except Exception as _kiosk_file_error:
+        _log_swallowed("boot: checking the Kiosk PIN's text file", _kiosk_file_error)
     threading.Thread(target=_wake_media_drives, daemon=True, name="BootDriveWake").start()
     threading.Thread(target=_keep_media_drives_awake_loop, daemon=True, name="DriveKeepAwakeLoop").start()
     threading.Thread(target=_drive_watch_loop, daemon=True, name="DriveWatch").start()
@@ -32036,11 +32474,23 @@ def _scheduler_playback_state(channel_id, snap_internal_advance=False, trust_rec
           commercial_tracks = _ads_held_for_airing_break(playback_log, commercial_tracks, _now_epoch)
 
       if _marathon_mode:
-        _marathon_ordered = build_ordered_tracks(raw_tracks, "marathon", _marathon_start_seed(ch_info) if raw_tracks else 0)
         _mara_log = ch_info.setdefault("playback_log", {})
         _mara_cached_paths = _mara_log.get("marathon_cached_tracks")
         _mara_cached_durs  = _mara_log.get("marathon_cached_durations", {})
+        _mara_saved_order = _mara_log.get("marathon_show_order")
+        if not _mara_saved_order and _mara_cached_paths:
+            _mara_saved_order = media.marathon_show_order([{"path": _p} for _p in _mara_cached_paths if _p])
+        _marathon_ordered = build_ordered_tracks(raw_tracks, "marathon", _marathon_start_seed(ch_info) if raw_tracks else 0, show_order=_mara_saved_order)
         _mara_live_paths   = [t["path"] for t in _marathon_ordered] if _marathon_ordered else []
+        if _mara_cached_paths and _marathon_ordered and set(_mara_live_paths) != set(_mara_cached_paths):
+            # WARNING: owner 2026-12-02 ("if you add more media, it needs to find its place not just be stacked at the end"): when a marathon's files change, the episode airing now keeps its exact place on the clock, each added series goes in at a seeded random place after the series airing now, and an added episode takes its place in its own series.
+            _mara_reanchored = _marathon_keep_airing_place(target_clean_key, ch_info, raw_tracks, _mara_cached_paths, _mara_cached_durs, _mara_saved_order,
+                                                           commercial_tracks, day_seed, seconds_into_block, epoch_now)
+            if _mara_reanchored is not None:
+                _marathon_ordered, seconds_into_block = _mara_reanchored
+                _mara_live_paths = [t["path"] for t in _marathon_ordered]
+        if _marathon_ordered and _mara_log.get("marathon_show_order") != media.marathon_show_order(_marathon_ordered):
+            _mara_log["marathon_show_order"] = media.marathon_show_order(_marathon_ordered)
 
         if _mara_cached_paths is not None:
             _mara_reconciled_ordered, _mara_dropped_transient = reconcile_cached_lineup(
@@ -35008,7 +35458,7 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
 
             if t_state.get("file") and not _cc_station_drive_confirmed_dead and share_relay is not None and _share_relay_on():
                 # WARNING: owner 2026-11-27: "run the grab location first so the rest of the .09 sec the app took is already processing the video throughout that .09 secs instead of after it"; the bytes at the place the tune opens start coming from the share now, on their own thread, while the old channel stops and the player opens the file.
-                share_relay.tune_read(os.path.normpath(str(t_state["file"])), float(t_state.get("seek", 0) or 0))
+                share_relay.tune_read(os.path.normpath(str(t_state["file"])), float(t_state.get("seek", 0) or 0), t_state.get("duration"))
             def _content_activate(new_ch=new_ch, t_state=dict(t_state), force_reload=force_reload,
                                    _drive_confirmed_dead=_cc_station_drive_confirmed_dead,
                                    _ch_key=_cc_station_ch_key, _seek_worked_out_at=_t_state_at):
@@ -36358,6 +36808,8 @@ def _begin_update_install():
     if not record:
         return False
     already_staged = bool(record.get("staged_path"))
+    _update_trail_note("install started for version %s" % record.get("version", "?"), also_log=False)
+    _update_trail_to_helper_log()
     # WARNING: Yes closes every menu behind the popup; the Yes/No popup and the load bar stay up until the update is done.
     _close_menus_behind_update_popup()
     app_state["update_install_active"] = True
@@ -36581,10 +37033,49 @@ def _note_vlc_decode_line(line_text):
 _vlc_log_written = [0]
 
 
+def _vlc_repeat_lines(repeats, stamp):
+    """The lines written in place of the lines VLC repeated word for word within one window: one per repeated line, with its count."""
+    return ["%s(VLC repeated \"%s\" %d more time(s) since %s)" % (stamp, body[:160], seen["count"], seen["since"])
+            for body, seen in repeats.items() if seen["count"] > 0]
+
+
 def _vlc_log_writer_loop():
     f = None
+    repeats = {}
+    window_end = [0.0]
+    last_stamp = [""]
     while True:
-        line_text = _vlc_log_queue.get()
+        try:
+            line_text = _vlc_log_queue.get(timeout=max(0.05, window_end[0] - time.monotonic()) if repeats else None)
+        except queue.Empty:
+            line_text = ""
+        if line_text:
+            try:
+                _note_vlc_decode_line(line_text)
+            except Exception as _decode_watch_err:
+                _log_warn_throttled("vlc_decode_watch", "[VIDEO DECODE] reading VLC's decoder pick failed: %s", _decode_watch_err)
+        stamp, _sep, body = line_text.partition("] ")
+        held = []
+        if repeats and time.monotonic() >= window_end[0]:
+            held = _vlc_repeat_lines(repeats, last_stamp[0])
+            repeats.clear()
+        if _sep:
+            last_stamp[0] = stamp + "] "
+        quiet = not line_text or bool(_VLC_QUIET_PIECES and any(piece in line_text for piece in _VLC_QUIET_PIECES))
+        if _sep and not quiet:
+            # WARNING: owner 2026-12-02 ("we dont do that kinda debugging. it bogs things down"): VLC wrote the same three mkv lines about 680 times each in one second (send_logs17); within each VLC_LOG_REPEAT_WINDOW_S a line VLC repeats word for word is written once, then once with its count.
+            seen = repeats.get(body)
+            if seen is not None:
+                seen["count"] += 1
+                quiet = True
+            else:
+                if not repeats:
+                    window_end[0] = time.monotonic() + VLC_LOG_REPEAT_WINDOW_S
+                repeats[body] = {"count": 0, "since": stamp.strip("[")}
+        if quiet:
+            line_text = ""
+        if held:
+            line_text = "\n".join(held + ([line_text] if line_text else []))
         if _vlc_log_paused.is_set():
             try:
                 if f is not None:
@@ -36595,15 +37086,17 @@ def _vlc_log_writer_loop():
             _vlc_log_idle.set()
             _vlc_log_gate.wait(30.0)
             _vlc_log_idle.clear()
+        if not line_text:
+            continue
         try:
-            _note_vlc_decode_line(line_text)
-        except Exception as _decode_watch_err:
-            _log_warn_throttled("vlc_decode_watch", "[VIDEO DECODE] reading VLC's decoder pick failed: %s", _decode_watch_err)
+            # WARNING: owner 2026-12-02 (send_logs17): VLC could not find the file's next picture block where its index said one was; the pieces it was handed are checked against the file.
+            if share_relay is not None and any(_bad in line_text for _bad in _VLC_BAD_STREAM_PIECES):
+                share_relay.verify_recent("VLC could not read the file: %s" % line_text.split("] ", 1)[-1][:80])
+        except Exception as _verify_err:
+            _log_swallowed("_vlc_log_writer_loop: checking the bytes VLC was handed", _verify_err)
         try:
             path = VLC_DEBUG_LOG_PATH
             if not path:
-                continue
-            if _VLC_QUIET_PIECES and any(piece in line_text for piece in _VLC_QUIET_PIECES):
                 continue
             if f is None:
                 f = open(path, "a", encoding="utf-8", errors="ignore")
@@ -36625,6 +37118,8 @@ def _vlc_log_writer_loop():
             f = None
 
 
+# WARNING: the fallback value below must match VLC_LOG_REPEAT_WINDOW_SECONDS in performance_governor.py; it is used only when that module fails to import.
+VLC_LOG_REPEAT_WINDOW_S = float(performance_governor.VLC_LOG_REPEAT_WINDOW_SECONDS) if performance_governor is not None else 5.0
 # WARNING: the quiet list comes from performance_governor.py; when that module fails to import nothing is left out.
 _VLC_QUIET_PIECES = tuple(performance_governor.LOG_QUIET_VLC_PIECES) if performance_governor is not None else ()
 
@@ -37098,6 +37593,7 @@ _FACTORY_DEFAULT_CONFIG = {
     "mouse_enabled": False,
     "kiosk_mode_enabled": False,
     "kiosk_pin": "",
+    "kiosk_pin_file_written": False,
     "is_muted": False,
     "audio_stereo": True,
     "brightness": 50,
@@ -37311,8 +37807,11 @@ def _check_airing_record():
 
 def _exit_program(tag, keep_settings=True):
     """Stops playback, the engines and the game deck and ends the app; keep_settings=False skips saving the last channel (Reset All Settings)."""
+    _start_quit_watchdog()
+    _marks = [("start", time.perf_counter())]
     if keep_settings:
         _write_airing_record()
+    _marks.append(("airing record", time.perf_counter()))
     _app_shutting_down.set()
     _service_wake_lock()
     try:
@@ -37327,19 +37826,23 @@ def _exit_program(tag, keep_settings=True):
             except Exception as e: log.warning(f"[{tag}] server listener stop failed: {e}")
         try: _disconnect_remote_server("application closing")
         except Exception as e: log.warning(f"[{tag}] remote server disconnect failed: {e}")
+        _marks.append(("playback, music and server stopped", time.perf_counter()))
         if vlc_engine is not None:
             try: vlc_engine.stop()
             except Exception as e: log.warning(f"[{tag}] vlc stop failed: {e}")
             try: vlc_engine.close()
             except Exception as e: log.warning(f"[{tag}] vlc close failed: {e}")
+        _marks.append(("VLC closed", time.perf_counter()))
         if dvd_engine is not None:
             try: dvd_engine.stop()
             except Exception as e: log.warning(f"[{tag}] dvd engine stop failed: {e}")
             try: dvd_engine.close()
             except Exception as e: log.warning(f"[{tag}] dvd engine close failed: {e}")
+        _marks.append(("DVD engine closed", time.perf_counter()))
         if game_deck is not None and hasattr(game_deck, "shutdown_deck"):
             try: game_deck.shutdown_deck()
             except Exception as e: log.warning(f"[{tag}] game_deck shutdown failed: {e}")
+        _marks.append(("game deck shut down", time.perf_counter()))
         if db is not None and keep_settings and db.config.get("active_server_slot") is not None:
             # WARNING: owner 2026-11-15: closing the app ends a server under construction, as clicking User does; the next start opens the last picked profile, or the regular channels when none was picked.
             try: db.leave_server_slot()
@@ -37350,10 +37853,14 @@ def _exit_program(tag, keep_settings=True):
                 db.config["last_channel"] = _exit_ch
             try: db.save_settings()
             except Exception as e: log.warning(f"[{tag}] save_settings failed: {e}")
+        _marks.append(("settings saved", time.perf_counter()))
         if db is not None and keep_settings and db.config.get("start_on_boot", False):
             _launch_explorer_fallback(hide_window=True)
     except Exception as e:
         log.error(f"[{tag}] unexpected error during shutdown cleanup -- exiting anyway: {e}", exc_info=True)
+    # WARNING: owner 2026-12-03, send_logs26: Exit program took 18 s and the owner pressed it again and again; this line gives the time of each step of the close.
+    log.info("[%s] closing took %.0f ms: %s", tag, (time.perf_counter() - _marks[0][1]) * 1000.0,
+             ", ".join("%s %.0f ms" % (name, (at - _marks[i][1]) * 1000.0) for i, (name, at) in enumerate(_marks[1:])))
     pygame.quit()
     _hard_exit_process(0)
 
@@ -38255,7 +38762,9 @@ while True:
         if event.type == pygame.KEYDOWN and MENU_KEY_LOG_ENABLED and app_state.get("show_menu", False):
             _note_menu_key(event, now_ticks)
         if event.type == pygame.QUIT:
-            log.info("[QUIT] window close requested; shutting down")
+            _close_from = ("; asked by %s %.1f s ago" % (_CLOSE_SOURCE[-1][0], time.monotonic() - _CLOSE_SOURCE[-1][1])) if _CLOSE_SOURCE else "; no Windows close message was seen (an SDL quit, or the app's own)"
+            log.info("[QUIT] window close requested %.1f s after the start%s; shutting down", time.monotonic() - _APP_START_MONOTONIC, _close_from)
+            _start_quit_watchdog()
             # WARNING: owner logs 2026-11-27 (send_logs80): only Menu > Exit wrote the airing record, so a close of the window or by an update left nothing for the next start's [SCHEDULE CHECK].
             _write_airing_record()
             _app_shutting_down.set()
@@ -38534,6 +39043,37 @@ while True:
                     app_state["ch03_ss_was_game_running"] = False
                     continue
 
+            if app_state.get("show_menu") and app_state.get("menu_layer") == "GAMES_CORE_OPTS":
+                _co_console = app_state.get("core_opts_console", "")
+                _co_rows = _core_opts_page(_co_console)
+                _co_count = len(_co_rows) + 2
+                _co_cur = min(max(0, int(app_state.get("core_opts_cursor", 0))), _co_count - 1)
+                _co_dir = menu_nav.key_to_direction(event.key, arrows=True)
+                if _co_dir in (menu_nav.UP, menu_nav.DOWN):
+                    app_state["core_opts_cursor"] = (_co_cur + (1 if _co_dir == menu_nav.DOWN else -1)) % _co_count
+                    continue
+                if _co_dir in (menu_nav.LEFT, menu_nav.RIGHT):
+                    if _co_cur < len(_co_rows):
+                        _core_opts_change(_co_console, _co_rows[_co_cur], 1 if _co_dir == menu_nav.RIGHT else -1)
+                    else:
+                        app_state["core_opts_cursor"] = len(_co_rows) + (1 if _co_dir == menu_nav.RIGHT else 0)
+                    continue
+                if menu_nav.is_accept(event.key):
+                    if _co_cur < len(_co_rows):
+                        _core_opts_change(_co_console, _co_rows[_co_cur], 1)
+                    elif _co_cur == len(_co_rows):
+                        import core_options as _co_mod
+                        _co_mod.reset(db.config, _co_console)
+                        db.save_settings()
+                        log.info("[CORE OPTIONS] %s: reset to the core's own defaults", _co_console)
+                        if _core_opts_running_core(_co_console) is not None:
+                            post_status_notice("CHANGE APPLIES WHEN THE NEXT GAME STARTS")
+                    else:
+                        app_state["menu_layer"] = "GAMES_SUB_MENU"
+                    continue
+                if not menu_nav.is_back(event.key):
+                    continue
+
             if (app_state.get("show_menu") and
                     app_state.get("menu_layer") == "GAMES_STICK_DZ" and
                     game_deck is not None):
@@ -38743,6 +39283,10 @@ while True:
             )
 
             if app_state.get("show_clear_confirm", False):
+                if app_state.get("clear_confirm_target") == "app_update":
+                    _update_trail_note("popup key %s%s with the highlight on %s (%s), %s" % (
+                        pygame.key.name(event.key) or event.key, " (from the mouse)" if getattr(event, "mouse", False) else (" (posted)" if getattr(event, "synthetic", False) else ""),
+                        app_state.get("clear_confirm_selection"), app_state.get("clear_confirm_focus", "buttons"), _update_popup_scene()))
                 if app_state.get("update_install_active", False):
                     # WARNING: while the update downloads, the bar owns the screen; no key may close the popup or start a second install.
                     continue
@@ -38841,6 +39385,7 @@ while True:
                         elif _cc_target == "poweroff":
                             _trigger_crt_off("shutdown")
                         elif _cc_target == "app_update":
+                            _update_trail_note("popup answered Yes")
                             # WARNING: the popup stays up on Yes; the download runs on a worker thread, the bar is drawn over the popup, and the app restarts itself at 100%.
                             if _begin_update_install():
                                 continue
@@ -38933,6 +39478,7 @@ while True:
                             print(f"[SETTINGS] Screen Saver = False (confirmed after burn-in warning, "
                                   f"skip_confirm={app_state.get('clear_confirm_dont_show_again', False)}).")
                     if _cc_target == "app_update" and app_state.get("clear_confirm_selection") != "Yes":
+                        _update_trail_note("popup closed without installing (highlight on %s)" % app_state.get("clear_confirm_selection"))
                         _remember_update_prompt_skip(app_state.get("clear_confirm_dont_show_again", False))
                     app_state["show_clear_confirm"]     = False
                     app_state["clear_confirm_target"]   = None
@@ -39195,6 +39741,7 @@ while True:
                     "GAMES_SUB_MENU":       "GAMES_LIST",
                     "GAMES_CTRL_MAP":       "GAMES_SUB_MENU",
                     "GAMES_STICK_DZ":       "GAMES_SUB_MENU",
+                    "GAMES_CORE_OPTS":      "GAMES_SUB_MENU",
                     "GAMES_SCANS_SUB_MENU": "GAMES_SUB_MENU",
                     "GAMES_COVER_ART":      "GAMES_SCANS_SUB_MENU",
                     "GAMES_COVER_SEARCH":   "GAMES_COVER_ART",
@@ -39655,6 +40202,8 @@ while True:
                         elif _as_row_id == "update_check" and not UPDATER_AND_SERVER_FEATURES_ENABLED:
                             pass
                         elif _as_row_id == "update_check":
+                            _update_trail_note("Advanced Settings update button pressed%s (update known: %s, check running: %s)" % (
+                                " (from the mouse)" if getattr(event, "mouse", False) else "", bool(app_state.get("_update_available")), bool(app_state.get("_update_check_inflight"))))
                             if app_state.get("_update_check_inflight", False):
                                 pass
                             elif app_state.get("_update_ready", False):
@@ -39752,8 +40301,12 @@ while True:
                             app_state["menu_layer"] = "SYSTEM_ADVANCED_SUB_MENU"
                             app_state["menu_selection_index"] = 0
                         elif row_id == "kiosk_mode":
-                            # WARNING: owner 2026-11-11: turning Kiosk on asks for a 4 digit PIN (twice); turning it off asks for that PIN. A Kiosk saved before the PIN existed has none and turns off at once. The PIN is kept as plain text in retro_config.json (kiosk_pin) so an owner who forgot it can read it there.
-                            if not db.config.get("kiosk_mode_enabled", False):
+                            _kiosk_pin_file_check("the Kiosk row was pressed")
+                            # WARNING: owner 2026-11-11: turning Kiosk on the first time asks for a 4 digit PIN (twice); turning it off asks for that PIN. A Kiosk saved before the PIN existed has none and turns off at once. The PIN is kept as plain text in retro_config.json (kiosk_pin) so an owner who forgot it can read it there.
+                            # WARNING: owner 2026-12-02: once a PIN is saved, turning Kiosk back on uses it and asks for nothing.
+                            if not db.config.get("kiosk_mode_enabled", False) and str(db.config.get("kiosk_pin", "") or ""):
+                                _set_kiosk_mode(True)
+                            elif not db.config.get("kiosk_mode_enabled", False):
                                 _open_kiosk_pin_popup("kiosk_pin_new")
                             elif str(db.config.get("kiosk_pin", "") or ""):
                                 _open_kiosk_pin_popup("kiosk_pin_off")
@@ -40017,7 +40570,8 @@ while True:
 
                     if is_music_mode and sub_row == 5 and ch_info.get("reactive_visualizer_enabled", True) and event.key in (pygame.K_a, pygame.K_d):
                         # WARNING: this slider must move exactly like the Video and Theme sliders: the same SLIDER_STEP and rule (menu_nav.reactive_strength_adjust), the same step gate, and the same deferred save; the menu picture redraws at once because _channel_menu_fingerprint in ui.py includes this value.
-                        if not menu_nav.step_ready(app_state.setdefault("_step_gate", {}), "reactive_strength", now_ticks):
+                        # WARNING: owner 2026-12-02 ("grab and slide needs to be a little smoother"): the step gate dropped the presses a mouse drag makes; a press from the mouse is never dropped.
+                        if not getattr(event, "mouse", False) and not menu_nav.step_ready(app_state.setdefault("_step_gate", {}), "reactive_strength", now_ticks):
                             continue
                         _rs_dir = menu_nav.key_to_direction(event.key)
                         if menu_nav.reactive_strength_adjust(ch_info, _rs_dir):
@@ -40399,9 +40953,16 @@ while True:
                         elif cur_sel == 103:
                             if _all_sync_on:
                                 _adjust_all_settings_sync_profile(1, wrap=True)
-                        elif cur_sel == 102:
+                        elif cur_sel in (102, 104):
                             _num_pages = menu_nav.games_page_count(total)
-                            app_state["games_tab_page"] = (app_state.get("games_tab_page", 0) + 1) % _num_pages
+                            _new_page = max(0, min(_num_pages - 1, app_state.get("games_tab_page", 0) + (1 if cur_sel == 102 else -1)))
+                            app_state["games_tab_page"] = _new_page
+                            _back_shown, _next_shown = menu_nav.games_page_arrows(_new_page, total)
+                            # WARNING: owner 2026-12-01 (two page arrows): an arrow that leads nowhere on the new page is not drawn, so the highlight moves to the one that is.
+                            if cur_sel == 102 and not _next_shown:
+                                app_state["menu_selection_index"] = 104
+                            elif cur_sel == 104 and not _back_shown:
+                                app_state["menu_selection_index"] = 102
                         elif cur_sel == 100:
                             if _ss_on:
                                 _adjust_ss_timer(5, wrap=True)
@@ -40578,6 +41139,12 @@ while True:
                                 start=_os.path.dirname(_active_core) if _active_core else emu_folder,
                                 folder=emu_folder
                             )
+                        elif row_id == "rom_images_toggle":
+                            db.config["rom_images_enabled"] = not db.config.get("rom_images_enabled", False)
+                            db.save_settings()
+                            log.info("[GAMES] Show ROM Images turned %s", "on" if db.config["rom_images_enabled"] else "off")
+                            if game_deck is not None:
+                                game_deck.refresh_from_config(db.config)
                         elif row_id == "multitap_toggle":
                             from game_deck import MULTITAP_CONSOLES
                             enabled = not db.config.get("multitap_enabled_global", False)
@@ -40589,6 +41156,14 @@ while True:
                                 status = game_deck.toggle_multitap_live(enabled)
                                 if status == "UNSUPPORTED":
                                     post_status_notice("MULTITAP NOT SUPPORTED THIS SESSION")
+                        elif row_id == "core_options":
+                            app_state["menu_layer"] = "GAMES_CORE_OPTS"
+                            app_state["core_opts_console"] = console_key
+                            app_state["core_opts_cursor"] = 0
+                            _core_opts_info(console_key, fresh=True)
+                            log.info("[CORE OPTIONS] %s: page opened", console_key)
+                            if not _fe_active_core_path(console_key):
+                                post_status_notice(f"No core set up for {console_key} yet — use Download Cores".upper())
                         elif row_id == "stick_deadzone":
                             app_state["menu_layer"] = "GAMES_STICK_DZ"
                             app_state["stick_dz_cursor"] = 0
@@ -40958,12 +41533,9 @@ while True:
                         is_active = (_active_prof(console_key) == profile_num)
                         if profile_row == 0:
                             _set_active_prof(console_key, profile_num)
-                        elif profile_row in (SAVE_ROW, LOAD_ROW) and is_active and game_deck is not None:
-                            _why = game_deck.profile_action_block_reason(console_key)
-                            if _why:
-                                post_status_notice(_why)
-                            else:
-                                _open_save_slots_page("save" if profile_row == SAVE_ROW else "load", console_key, profile_num)
+                        elif (profile_row in (SAVE_ROW, LOAD_ROW) and is_active and game_deck is not None
+                              and game_deck.profile_actions_ready(console_key)):
+                            _open_save_slots_page("save" if profile_row == SAVE_ROW else "load", console_key, profile_num)
                         elif profile_row == AUTO_SAVE_ROW and is_active:
                             cfg = _get_prof_cfg(console_key, profile_num)
                             cfg["auto_save"] = not cfg.get("auto_save", False)
@@ -41024,7 +41596,7 @@ while True:
                         elif _vd_to is not None:
                             app_state["menu_selection_index"] = menu_nav.video_index(_vd_to)
                         elif (_vd_from in menu_nav.SLIDER_SPECS and _vd_dir in (menu_nav.LEFT, menu_nav.RIGHT)
-                                and menu_nav.step_ready(app_state.setdefault("_step_gate", {}), _vd_from, now_ticks)
+                                and (getattr(event, "mouse", False) or menu_nav.step_ready(app_state.setdefault("_step_gate", {}), _vd_from, now_ticks))
                                 and menu_nav.slider_adjust(db.config, _vd_from, _vd_dir)):
                             _mark_settings_dirty()
                         continue
@@ -41078,7 +41650,7 @@ while True:
                             app_state["menu_selection_index"] = menu_nav.theme_index(_th_to)
                             app_state["theme_row2_col"] = menu_nav.theme_row2_column(_th_to)
                         elif (_th_from in menu_nav.SLIDER_SPECS and _th_dir in (menu_nav.LEFT, menu_nav.RIGHT)
-                                and menu_nav.step_ready(app_state.setdefault("_step_gate", {}), _th_from, now_ticks)
+                                and (getattr(event, "mouse", False) or menu_nav.step_ready(app_state.setdefault("_step_gate", {}), _th_from, now_ticks))
                                 and menu_nav.slider_adjust(db.config, _th_from, _th_dir)):
                             _mark_settings_dirty()
                         continue
@@ -43098,6 +43670,7 @@ while True:
         _upd_shown_at = app_state.get("clear_confirm_shown_at", 0) or now_ticks_ms
         if now_ticks_ms - _upd_shown_at >= UPDATE_POPUP_MAX_OPEN_MS or now_ticks_ms - max(last_input, _upd_shown_at) >= SERVER_POPUP_IDLE_CLOSE_MS:
             log.warning("[ANTI-BURN-IN SHIELD] Update popup timed out. Closing it.")
+            _update_trail_note("popup timed out and closed", also_log=False)
             app_state["update_prompt_version"] = ""
             _close_update_popup()
     _cc_idle_limit_ms = SERVER_POPUP_IDLE_CLOSE_MS if app_state.get("clear_confirm_target") in _LONG_IDLE_POPUP_TARGETS else CONFIRM_POPUP_IDLE_CLOSE_MS
@@ -43493,6 +44066,18 @@ while True:
         _gain_menu_watch()
         app_state["dvd_audio_track_count"] = _get_dvd_audio_track_count(dvd_engine)
         render_settings_overlay_menu(_overlay_target_for_menu(screen), active_theme, app_state, db)
+
+        if app_state.get("menu_layer") == "GAMES_CORE_OPTS":
+            import colorsys as _cocs
+            import game_deck as _co_draw
+            _co_hue = db.config.get("theme_ui_hue", 140) / 360.0 if db else 0.39
+            _co_r, _co_g, _co_b = _cocs.hsv_to_rgb(_co_hue, 0.88, 1.0)
+            _co_surf = _overlay_target_for_menu(screen)
+            _co_px, _co_py, _co_pw, _co_ph = menu_panel_rect(_co_surf.get_width(), _co_surf.get_height(), db)
+            _co_region = _menu_content_region(_co_px, _co_py, _co_pw, _co_ph, _bezel_led_stem() if _full_tv_border_geometry(*screen.get_size()) is not None else None)
+            _co_console = app_state.get("core_opts_console", "")
+            _co_draw.render_core_options_ui(_co_surf, _co_region, (int(_co_r * 255), int(_co_g * 255), int(_co_b * 255)), db,
+                                            _core_opts_page(_co_console), app_state.get("core_opts_cursor", 0))
 
         if app_state.get("menu_layer") == "GAMES_STICK_DZ" and game_deck is not None:
             import colorsys as _szcs

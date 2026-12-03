@@ -377,9 +377,20 @@ def mouse_frame_begin():
     _MOUSE["frame"] = []
 
 
-def mouse_target(surface, rect, state, enter=True, hover=True, modal=False, slider=False):
-    """Registers one button the mouse can use: `rect` on `surface` (the menu canvas being built, or the screen or one of its subsurfaces), `state` the app_state values that pick it, `enter` whether a click also presses Enter, `hover` whether pointing at it moves the highlight, `modal` for a popup's button (while one shows, only popup buttons answer), `slider` for a row that A and D move (dragging and the wheel step it)."""
-    target = {"rect": tuple(int(v) for v in rect), "state": dict(state), "enter": bool(enter), "hover": bool(hover), "modal": bool(modal), "slider": bool(slider)}
+# WARNING: the fallback number below must match MOUSE_SLIDER_GRAB_PX in performance_governor.py; it is used only when that module fails to import.
+MOUSE_SLIDER_GRAB_PX = performance_governor.MOUSE_SLIDER_GRAB_PX if performance_governor is not None else 14
+
+
+def slider_track(x, y, w, h, value, low, high, step=None):
+    """The bar of a slider for mouse_target(track=...): its place on the canvas, its value now, its lowest and highest values, the value one A or D press moves (menu_nav.SLIDER_STEP when not given) and how near the knob a press grabs it (MOUSE_SLIDER_GRAB_PX)."""
+    return {"x": float(x), "y": float(y), "w": float(max(1, w)), "h": float(h), "value": float(value), "low": float(low), "high": float(high),
+            "step": float(step if step is not None else menu_nav.SLIDER_STEP), "grab": float(MOUSE_SLIDER_GRAB_PX)}
+
+
+def mouse_target(surface, rect, state, enter=True, hover=True, modal=False, slider=False, hover_state=None, track=None):
+    """Registers one button the mouse can use: `rect` on `surface` (the menu canvas being built, or the screen or one of its subsurfaces), `state` the app_state values that pick it, `enter` whether a click also presses Enter, `hover` whether pointing at it moves the highlight, `modal` for a popup's button (while one shows, only popup buttons answer), `slider` for a row that A and D move (dragging and the wheel step it), `hover_state` the app_state values pointing at it sets in place of `state` (a click still sets `state`), `track` a slider's bar from slider_track (a press beside its knob jumps and a drag follows the pointer)."""
+    target = {"rect": tuple(int(v) for v in rect), "state": dict(state), "enter": bool(enter), "hover": bool(hover), "modal": bool(modal), "slider": bool(slider),
+              "hover_state": dict(hover_state) if hover_state is not None else None, "track": dict(track) if track is not None else None}
     if _MOUSE["building"] is not None and surface is _MOUSE["canvas"]:
         _MOUSE["building"].append(target)
         return
@@ -390,6 +401,9 @@ def mouse_target(surface, rect, state, enter=True, hover=True, modal=False, slid
         ox, oy = 0, 0
     x, y, w, h = target["rect"]
     target["rect"] = (x + ox, y + oy, w, h)
+    if target["track"] is not None:
+        target["track"]["x"] += ox
+        target["track"]["y"] += oy
     _MOUSE["frame"].append(target)
 
 
@@ -409,6 +423,10 @@ def _mouse_add_menu(targets, surface, pos, scale):
         x, y, w, h = t["rect"]
         placed = dict(t)
         placed["rect"] = (ox + pos[0] + x * scale, oy + pos[1] + y * scale, w * scale, h * scale)
+        if t.get("track") is not None:
+            tr = dict(t["track"])
+            tr.update(x=ox + pos[0] + tr["x"] * scale, y=oy + pos[1] + tr["y"] * scale, w=tr["w"] * scale, h=tr["h"] * scale, grab=tr["grab"] * scale)
+            placed["track"] = tr
         _MOUSE["frame"].append(placed)
 
 
@@ -987,6 +1005,25 @@ def _guide_merge_cells(timeline_entries):
         _merged_entries.append((_entry, _e_start, _e_end, _e_block))
     _merged_entries.extend(_held)
     return _merged_entries
+
+
+def _guide_drop_overlaps(timeline_entries):
+    """The timeline with no two cells over the same time: where a cell starts inside the one before it, the hub's row (what the server planned and aired) keeps its whole span and the guide's own cell gives way; between two of the same kind the earlier one ends where the later one starts."""
+    # WARNING: owner 2026-12-01 ("there was a double highlight bug"; send_logs9: ch09 drew a hub row of The Walking Dead 04x02 and the guide's own World Beyond S02E03 over the same time): a cell that gives way to the whole of another is dropped.
+    out = []
+    for entry, start, end, block in sorted(timeline_entries, key=lambda item: item[1]):
+        if entry is not None and out and out[-1][0] is not None and start < out[-1][2] - 0.5:
+            p_entry, p_start, p_end, p_block = out[-1]
+            if p_block == "" and block != "":
+                start = p_end
+                if end - start <= 0.5:
+                    continue
+            else:
+                out[-1] = (p_entry, p_start, start, p_block)
+                if start - p_start <= 0.5:
+                    out.pop()
+        out.append((entry, start, end, block))
+    return out
 
 
 _guide_hub_past_cache = {}
@@ -1815,7 +1852,7 @@ def get_games_sub_menu_rows(db, app_state, console_key, is_on):
     if console_key == "MENU":
         return ["controller_map", "stick_deadzone", "scans",
                 "menu_bg_select_image", "multitap_toggle", "scroll_style", "text_color",
-                "game_screen_mode"]
+                "rom_images_toggle", "game_screen_mode"]
 
     if not is_on:
         return []
@@ -1827,6 +1864,9 @@ def get_games_sub_menu_rows(db, app_state, console_key, is_on):
 
     rows = ["core_select"]
     rows.append("controller_map")
+    import core_options as _core_opts
+    if _core_opts.has_page(console_key):
+        rows.append("core_options")
     rows.extend(["profile1", "profile2", "profile3"])
     if console_key == "PSX":
         rows.append("disc")
@@ -1858,6 +1898,11 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
         splash_path = db.config.get("console_splash_path", {}).get(console_key, "") if db else ""
     splash_path = media.console_splash_file(console_key, splash_path)
 
+    def _mouse_row(rect, row_id):
+        # WARNING: owner 2026-12-02 ("its not working in ... half the buttons on the in each consoles menu"): this right-hand column had no mouse targets, so the mouse could not reach Splash Screen, Video, Image, Change Bios, Add/Remove Roms or Clear Roms.
+        if row_id in full_rows:
+            mouse_target(menu_canvas, rect, {"menu_layer": "GAMES_SUB_MENU", "games_sub_row": full_rows.index(row_id)})
+
     right_col_w = content_w // 3
     right_margin = 40
     right_col_x = cx + content_w - right_col_w - right_margin
@@ -1870,6 +1915,7 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
     sw_x = right_col_x + 210
     sw_bg = off_green if splash_on else COLOR_MENU_SWITCH_OFF
     pygame.draw.rect(menu_canvas, sw_bg, (sw_x, splash_row_y, 55, 24), border_radius=12)
+    _mouse_row((right_col_x, splash_row_y - 4, sw_x + 55 - right_col_x, 32), "splash_toggle")
     if is_splash_focused:
         pygame.draw.rect(menu_canvas, neon_green, (sw_x, splash_row_y, 55, 24), 2, border_radius=12)
     sw_handle_x = sw_x + 42 if splash_on else sw_x + 12
@@ -1893,6 +1939,7 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
         is_vid_focused = (sub_row == full_rows.index("splash_select_video"))
         _vid_bg = COLOR_MENU_BUTTON if splash_on else _dim_bg
         pygame.draw.rect(menu_canvas, _vid_bg, (vid_x, btn_row_y, btn_w, cell_h), border_radius=6)
+        _mouse_row((vid_x, btn_row_y, btn_w, cell_h), "splash_select_video")
         if is_vid_focused:
             pygame.draw.rect(menu_canvas, neon_green, (vid_x, btn_row_y, btn_w, cell_h), 2, border_radius=6)
         _vid_txt_col = neon_green if (is_vid_focused and splash_on) else (text_white if splash_on else _dim_txt)
@@ -1903,6 +1950,7 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
         is_img_focused = (sub_row == full_rows.index("splash_select_image"))
         _img_bg = COLOR_MENU_BUTTON if splash_on else _dim_bg
         pygame.draw.rect(menu_canvas, _img_bg, (img_x, btn_row_y, btn_w, cell_h), border_radius=6)
+        _mouse_row((img_x, btn_row_y, btn_w, cell_h), "splash_select_image")
         if is_img_focused:
             pygame.draw.rect(menu_canvas, neon_green, (img_x, btn_row_y, btn_w, cell_h), 2, border_radius=6)
         _img_txt_col = neon_green if (is_img_focused and splash_on) else (text_white if splash_on else _dim_txt)
@@ -1915,6 +1963,7 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
         is_bios_focused = (sub_row == full_rows.index("change_bios"))
         _bios_grey = kiosk_greys_games_row(db, "change_bios")
         pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bios_grey else COLOR_MENU_BUTTON_BLUE, (right_col_x, bios_row_y, right_col_w, cell_h), border_radius=6)
+        _mouse_row((right_col_x, bios_row_y, right_col_w, cell_h), "change_bios")
         if is_bios_focused:
             pygame.draw.rect(menu_canvas, neon_green, (right_col_x, bios_row_y, right_col_w, cell_h), 2, border_radius=6)
         lbl_bios = f_body.render("Change Bios", True, COLOR_MENU_TEXT_GREYED if _bios_grey else (neon_green if is_bios_focused else text_white))
@@ -1927,6 +1976,7 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
         is_reloc_focused = (sub_row == full_rows.index("relocate_roms_folder"))
         _reloc_grey = kiosk_greys_games_row(db, "relocate_roms_folder")
         pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _reloc_grey else COLOR_BUTTON_ADD, (right_col_x, reloc_row_y, right_col_w, cell_h), border_radius=6)
+        _mouse_row((right_col_x, reloc_row_y, right_col_w, cell_h), "relocate_roms_folder")
         if is_reloc_focused:
             pygame.draw.rect(menu_canvas, neon_green, (right_col_x, reloc_row_y, right_col_w, cell_h), 2, border_radius=6)
         lbl_reloc = f_body.render("Add/Remove Roms", True, COLOR_MENU_TEXT_GREYED if _reloc_grey else (neon_green if is_reloc_focused else text_white))
@@ -1948,6 +1998,7 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
                 _clear_bg  = COLOR_MENU_BUTTON_GREYED
                 _clear_txt = COLOR_MENU_TEXT_GREYED
             pygame.draw.rect(menu_canvas, _clear_bg, (right_col_x, clear_row_y, right_col_w, cell_h), border_radius=6)
+            _mouse_row((right_col_x, clear_row_y, right_col_w, cell_h), "clear_console_roms")
             if is_clear_focused:
                 pygame.draw.rect(menu_canvas, neon_green, (right_col_x, clear_row_y, right_col_w, cell_h), 2, border_radius=6)
             lbl_clear = f_body.render("Clear Roms", True, _clear_txt)
@@ -2614,6 +2665,33 @@ def _guide_spot_clock(abs_seconds):
     return ("%02d:%02d:%02d" % (_s // 3600, (_s % 3600) // 60, _s % 60)) + ("+%dd" % _day if _day else "")
 
 
+_guide_overlap_seen = {}
+
+
+def _guide_cell_words(cell):
+    """One guide cell as 'title start-end (block)' for the [GUIDE ROW] overlap line."""
+    _show, _start, _end, _block = cell
+    if isinstance(_show, dict):
+        _title = "COMMERCIAL BREAK" if _show.get("is_commercial") else os.path.basename(str(_show.get("path") or "?"))
+    else:
+        _title = os.path.basename(str(_show))
+    # WARNING: owner logs 2026-12-01 (send_logs9): two clock times joined by a dash were taken for a network card's address and hidden by the log cleaner; they are written apart.
+    return "%s from %s to %s%s" % (_title, _guide_spot_clock(_start), _guide_spot_clock(_end), (" (%s)" % _block) if _block else " (from the hub)")
+
+
+def _note_guide_overlap(ch_str, earlier, later):
+    """Writes one [GUIDE ROW] line the first time a row draws two cells that cover the same time (the double highlight), naming both cells and where each came from."""
+    try:
+        _sig = (round(float(earlier[1])), round(float(later[1])))
+        if _guide_overlap_seen.get(ch_str) == _sig:
+            return
+        _guide_overlap_seen[ch_str] = _sig
+        log.warning("[GUIDE ROW] ch%s draws two cells over the same time; only the first is highlighted: %s and %s",
+                    ch_str, _guide_cell_words(earlier), _guide_cell_words(later))
+    except Exception as _swallowed_error:
+        _log_swallowed("_note_guide_overlap: naming two cells that cover the same time", _swallowed_error)
+
+
 def _note_guide_row(ch_str, time_idx, window_start, num_cols, stops, how):
     """Writes one [GUIDE ROW] line when a row comes up with different spots than it had in the same time window, naming where each version came from (the saved picture of the row and its age, or a fresh draw and what it was drawn from); a row drawn the same again writes nothing."""
     # WARNING: owner 2026-11-30 (send_logs109: "its changing full blocks to a bunch of small blocks"): this only writes what happened; it changes nothing that is drawn.
@@ -3223,6 +3301,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
         else:
             last_drawn_pixel_x = col_width
             has_rendered_any_video = False
+            _row_selected_drawn = False
+            _row_prev_cell = None
             
             _is_six_block_guide = (not ch_info.get("is_visualizer", False)
                                    and ch_info.get("scheduling_mode", "random_slots") != "marathon"
@@ -3361,7 +3441,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                     "intro_seed",
                     ch_info.get("playback_log", {}).get("start_number", 0),
                 )
-                ordered = media.build_ordered_tracks(folder_items, "marathon", "%s:marathon" % _marathon_seed)
+                ordered = media.build_ordered_tracks(folder_items, "marathon", "%s:marathon" % _marathon_seed,
+                                                     show_order=ch_info.get("playback_log", {}).get("marathon_show_order"))
                 if not ordered:
                     return []
                 _mara_cached_durs = ch_info.get("playback_log", {}).get("marathon_cached_durations", {})
@@ -3727,7 +3808,7 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                         viewport_adjusted_start, viewport_adjusted_end))
 
             if _tl_hit is None:
-                timeline_entries = _guide_merge_cells(timeline_entries)
+                timeline_entries = _guide_drop_overlaps(_guide_merge_cells(timeline_entries))
                 # WARNING: owner log 2026-11-23: a row drawn while the hub's future could not be read shows the guide's own future (OFF AIR past what it knows); it is drawn this once and never kept, so the next build reads the hub's rows.
                 if not _future_unread and _tl_key is not None:
                     if len(_guide_timeline_cache) > 80:
@@ -4073,8 +4154,13 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                             surface.blit(_lbl_oa, (_oa_x + 8, start_y + (row_height // 2 - _lbl_oa.get_height() // 2)))
                         _oa_x = _oa_end
                 
-                is_selected_cell = (is_highlighted_row and
+                is_selected_cell = (is_highlighted_row and not _row_selected_drawn and
                                      show_abs_start <= _guide_target_abs < show_abs_end)
+                # WARNING: owner 2026-12-01 ("there was a double highlight bug. was highlighting two episodes of ben 10 and the walking dead and then it stopped later"; send_logs6 showed ch07 and ch09 rows with two spots at the same second): two cells that cover the same time are named once in the log and only the first is highlighted.
+                if _row_prev_cell is not None and show_abs_start < _row_prev_cell[2] - 0.5:
+                    _note_guide_overlap(ch_str, _row_prev_cell, (show, show_abs_start, show_abs_end, block_name))
+                _row_prev_cell = (show, show_abs_start, show_abs_end, block_name)
+                _row_selected_drawn = _row_selected_drawn or is_selected_cell
                 cell_bg = HIGHLIGHT_BG if is_selected_cell else UNSELECTED_BLUE
                 cell_txt_col = (0, 0, 0) if is_selected_cell else TEXT_WHITE
                 
@@ -4566,7 +4652,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         tx = start_tab_x + i * (tab_w + tab_gap)
         is_focused_tab = (tab_name == active_tab)
         
-        t_bg = DARK_BLUE if is_focused_tab else COLOR_MENU_BUTTON
+        # WARNING: owner 2026-12-01: "you can highlight the tabs when hovering but they should require a mouse click to actually take you there"; the tab under the pointer is lit, and only a click shows its page.
+        t_bg = DARK_BLUE if is_focused_tab else (COLOR_MENU_ON_BLUE_EDGE if app_state.get("menu_tab_hover") == tab_name else COLOR_MENU_BUTTON)
         
         tab_surface = pygame.Surface((tab_w, tab_h), pygame.SRCALPHA)
         tab_surface.fill(t_bg + (menu_opacity,))
@@ -4576,8 +4663,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         if is_focused_tab:
             _aa_rounded_rect(menu_canvas, NEON_GREEN, (tx, tab_y, tab_w, tab_h), SELECTION_BORDER_WIDTH, border_radius=4)
             
-        # WARNING: F6: a click shows that tab, as moving along the tab bar does; pointing alone never switches tabs.
-        mouse_target(menu_canvas, (tx, tab_y, tab_w, tab_h), {"menu_layer": "TAB_SELECTION", "active_menu_tab": tab_name}, enter=False)
+        # WARNING: F6: a click shows that tab, as moving along the tab bar does; pointing alone never switches tabs, it only lights the tab (menu_tab_hover).
+        mouse_target(menu_canvas, (tx, tab_y, tab_w, tab_h), {"menu_layer": "TAB_SELECTION", "active_menu_tab": tab_name}, enter=False,
+                     hover_state={"menu_tab_hover": tab_name})
         lbl_t = f_nav_tab.render(tab_name, True, TEXT_WHITE)
         tab_txt_y_offset = (tab_h // 2) - (lbl_t.get_height() // 2)
         menu_canvas.blit(lbl_t, (tx + (tab_w // 2) - (lbl_t.get_width() // 2), tab_y + tab_txt_y_offset))
@@ -5935,13 +6023,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             slider_x = row_x + label_w + vis_gap
             slider_w = row_w - label_w - vis_gap
             strength_text = f_ch_label.render(strength_label, True, strength_color)
-            # WARNING: F6: a slider is pointed at and picked only; it moves with A and D.
-            if _sub_mouse:
-                mouse_target(menu_canvas, (row_x, strength_y, row_w, vis_row_h), {"menu_layer": "CHANNEL_SUB_MENU", "sub_menu_row_index": _reactive_strength_row_idx, "sub_menu_col_index": 0}, enter=False, slider=True)
             menu_canvas.blit(strength_text, (row_x + 14, strength_y + vis_row_h // 2 - strength_text.get_height() // 2))
             slider_y = strength_y + vis_row_h // 2
             track_x = slider_x + 18
             track_w = max(20, slider_w - 36)
+            # WARNING: F6: a slider is pointed at and picked; it moves with A and D, the wheel, a drag, or a press beside its knob.
+            if _sub_mouse:
+                mouse_target(menu_canvas, (row_x, strength_y, row_w, vis_row_h), {"menu_layer": "CHANNEL_SUB_MENU", "sub_menu_row_index": _reactive_strength_row_idx, "sub_menu_col_index": 0}, enter=False, slider=True,
+                             track=slider_track(track_x, slider_y - 3, track_w, 6, strength, 0, 100))
             track_color = COLOR_MENU_BUTTON if reactive_enabled else COLOR_MENU_TRACK_OFF
             _lock_rect(menu_canvas, track_color, (track_x, slider_y - 3, track_w, 6), border_radius=3)
             handle_x = track_x + int(track_w * (strength / 100.0))
@@ -6612,8 +6701,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             
             lbl_s = f_menu_lg.render(f"{s_lbl} {s_val}", True, t_color)
             menu_canvas.blit(lbl_s, (cx + slider_padding_x, sy))
-            # WARNING: F6: a slider is pointed at and picked only; it moves with A and D.
-            mouse_target(menu_canvas, (cx + slider_padding_x, sy, slider_w_total, 44), {"menu_layer": "VIDEO_ROWS", "menu_selection_index": s_idx}, enter=False, slider=True)
+            # WARNING: F6: a slider is pointed at and picked; it moves with A and D, the wheel, a drag, or a press beside its knob.
+            mouse_target(menu_canvas, (cx + slider_padding_x, sy, slider_w_total, 44), {"menu_layer": "VIDEO_ROWS", "menu_selection_index": s_idx}, enter=False, slider=True,
+                         track=slider_track(cx + slider_padding_x, sy + 30, slider_w_total, slider_bar_h, s_val, 0, 100))
             
             pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON, (cx + slider_padding_x, sy + 30, slider_w_total, slider_bar_h), border_radius=inner_radius)
             handle_x = cx + slider_padding_x + int((slider_w_total * (s_val / 100.0)))
@@ -6757,8 +6847,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         lbl_trans = f_menu_lg.render(f"MENU OPACITY: {trans_val}%", True, title_color)
         trans_title_x = cx + (content_w // 2) - (lbl_trans.get_width() // 2)
         menu_canvas.blit(lbl_trans, (trans_title_x, trans_title_y))
-        # WARNING: F6: the three sliders are pointed at and picked only; they move with A and D.
-        mouse_target(menu_canvas, (cx + slider_padding_x, trans_title_y, slider_w_total, trans_slider_y + 16 - trans_title_y), {"menu_layer": "THEME_ROWS", "menu_selection_index": 3}, enter=False, slider=True)
+        # WARNING: F6: the three sliders are pointed at and picked; they move with A and D, the wheel, a drag, or a press beside the knob.
+        mouse_target(menu_canvas, (cx + slider_padding_x, trans_title_y, slider_w_total, trans_slider_y + 16 - trans_title_y), {"menu_layer": "THEME_ROWS", "menu_selection_index": 3}, enter=False, slider=True,
+                     track=slider_track(cx + slider_padding_x, trans_slider_y + 5, slider_w_total, slider_bar_h, trans_val, 0, 100))
         
         pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON, (cx + slider_padding_x, trans_slider_y + 5, slider_w_total, slider_bar_h), border_radius=inner_radius)
         handle_x = cx + slider_padding_x + int((slider_w_total * (trans_val / 100.0)))
@@ -6783,7 +6874,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         lbl_bg = f_menu_lg.render("BACKGROUND COLOR", True, title_color)
         bg_title_x = cx + (content_w // 2) - (lbl_bg.get_width() // 2)
         menu_canvas.blit(lbl_bg, (bg_title_x, bg_title_y))
-        mouse_target(menu_canvas, (slider_x, bg_title_y, slider_width, bg_slider_y + gradient_height - bg_title_y), {"menu_layer": "THEME_ROWS", "menu_selection_index": 4}, enter=False, slider=True)
+        mouse_target(menu_canvas, (slider_x, bg_title_y, slider_width, bg_slider_y + gradient_height - bg_title_y), {"menu_layer": "THEME_ROWS", "menu_selection_index": 4}, enter=False, slider=True,
+                     track=slider_track(slider_x, bg_slider_y, slider_width, gradient_height, bg_hue, 0, 360))
         
         menu_canvas.blit(_cached_bg_gradient_surf, (slider_x, bg_slider_y))
         
@@ -6798,7 +6890,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         lbl_ui = f_menu_lg.render("BORDER/TEXT COLOR", True, title_color)
         ui_title_x = cx + (content_w // 2) - (lbl_ui.get_width() // 2)
         menu_canvas.blit(lbl_ui, (ui_title_x, ui_title_y))
-        mouse_target(menu_canvas, (slider_x, ui_title_y, slider_width, ui_slider_y + gradient_height - ui_title_y), {"menu_layer": "THEME_ROWS", "menu_selection_index": 5}, enter=False, slider=True)
+        mouse_target(menu_canvas, (slider_x, ui_title_y, slider_width, ui_slider_y + gradient_height - ui_title_y), {"menu_layer": "THEME_ROWS", "menu_selection_index": 5}, enter=False, slider=True,
+                     track=slider_track(slider_x, ui_slider_y, slider_width, gradient_height, ui_hue, 0, 360))
         
         menu_canvas.blit(_cached_bg_gradient_surf, (slider_x, ui_slider_y))
         
@@ -6824,6 +6917,10 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         console_list = games_list_consoles()
         total = len(console_list)
         cur_sel_g  = app_state.get("menu_selection_index", 0)
+        # WARNING: owner 2026-12-01: the consoles that need a graphics card leave the list when CPU Only is picked, so a highlight past the shorter list goes to its last console.
+        if layer == "GAMES_LIST" and isinstance(cur_sel_g, int) and total <= cur_sel_g < 95:
+            cur_sel_g = total - 1
+            app_state["menu_selection_index"] = cur_sel_g
 
         PAGE_SIZE  = cols * 3
         num_pages  = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
@@ -6907,18 +7004,23 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         arrow_btn_w = 44
         arrow_btn_h = 30
         arrow_btn_x = cx + content_w - arrow_btn_w - 14
-        is_arrow_focused = (layer == "GAMES_LIST" and cur_sel_g == 102)
-        arrow_bg = COLOR_MENU_ON_BLUE_EDGE if is_arrow_focused else COLOR_MENU_ON_BLUE
-        pygame.draw.rect(menu_canvas, arrow_bg,
-                         (arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), border_radius=6)
-        _mouse_menu((arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), "GAMES_LIST", 102)
-        if is_arrow_focused:
-            _draw_highlight_rect(menu_canvas, NEON_GREEN,
-                             (arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), SELECTION_BORDER_WIDTH, border_radius=6)
-        arrow_char = "\u25c4" if games_page == num_pages - 1 and num_pages > 1 else "\u25ba"
-        arrow_lbl  = f_body.render(arrow_char, True, TEXT_WHITE)
-        menu_canvas.blit(arrow_lbl, (arrow_btn_x + (arrow_btn_w - arrow_lbl.get_width())  // 2,
-                                      arrow_btn_y + (arrow_btn_h - arrow_lbl.get_height()) // 2))
+        # WARNING: owner 2026-12-01: "the second menu of lists of games needs 2 arrows or you cant ever go back to page one"; back (104) sits left of next (102), each shown only where it leads somewhere (menu_nav.games_page_arrows).
+        _show_back, _show_next = menu_nav.games_page_arrows(games_page, total)
+        for _arrow_sel, _arrow_char, _arrow_x, _shown in ((104, "\u25c4", arrow_btn_x - (arrow_btn_w + 10 if _show_next else 0), _show_back),
+                                                          (102, "\u25ba", arrow_btn_x, _show_next)):
+            if not _shown:
+                continue
+            is_arrow_focused = (layer == "GAMES_LIST" and cur_sel_g == _arrow_sel)
+            arrow_bg = COLOR_MENU_ON_BLUE_EDGE if is_arrow_focused else COLOR_MENU_ON_BLUE
+            pygame.draw.rect(menu_canvas, arrow_bg,
+                             (_arrow_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), border_radius=6)
+            _mouse_menu((_arrow_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), "GAMES_LIST", _arrow_sel)
+            if is_arrow_focused:
+                _draw_highlight_rect(menu_canvas, NEON_GREEN,
+                                 (_arrow_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), SELECTION_BORDER_WIDTH, border_radius=6)
+            arrow_lbl  = f_body.render(_arrow_char, True, TEXT_WHITE)
+            menu_canvas.blit(arrow_lbl, (_arrow_x + (arrow_btn_w - arrow_lbl.get_width())  // 2,
+                                          arrow_btn_y + (arrow_btn_h - arrow_lbl.get_height()) // 2))
 
         kiosk_on_gl       = db.config.get("kiosk_mode_enabled",          False) if db else False
         mm_enabled        = db.config.get("ch03_menu_music_enabled",     True)  if db else True
@@ -7290,7 +7392,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             sub_rows = get_games_sub_menu_rows(db, app_state, console_key, is_on)
             full_rows = sub_rows + ["close"] if console_key == "MENU" else ["status"] + sub_rows + ["close"]
 
-            grid_row_ids = [r for r in sub_rows if r in ("core_select", "controller_map", "stick_deadzone", "multitap_toggle",
+            grid_row_ids = [r for r in sub_rows if r in ("core_select", "controller_map", "core_options", "stick_deadzone", "multitap_toggle", "rom_images_toggle",
                                                            "menu_bg_select_image", "scroll_style", "text_color",
                                                            "scans", "game_screen_mode")]
             has_disc = "disc" in sub_rows
@@ -7302,6 +7404,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _cur_scroll_style = db.config.get("console_scroll_style", "carousel") if db else "carousel"
             _cur_text_color   = db.config.get("menu_text_color", "white") if db else "white"
             _multitap_on      = bool(db.config.get("multitap_enabled_global", False)) if db else False
+            # WARNING: owner 2026-12-03: "we need to add some kind of show rom images toggle or check box in one of the sub menus"; off until it is switched on.
+            _switch_rows      = {"multitap_toggle": _multitap_on,
+                                 "rom_images_toggle": bool(db.config.get("rom_images_enabled", False)) if db else False}
 
             _cur_game_mode   = db.config.get("game_screen_mode", "normal") if db else "normal"
             _game_mode_labels = {"normal": "Normal Mode", "stretch": "Stretch Fit"}
@@ -7309,8 +7414,10 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             row_labels = {
                 "core_select":    "CHANGE CORE",
                 "controller_map": "CONTROLLER MAPPING",
+                "core_options":   "CORE OPTIONS",
                 "stick_deadzone": "STICK DEADZONE",
                 "multitap_toggle": "MULTITAP (ALL CONSOLES)",
+                "rom_images_toggle": "SHOW ROM IMAGES",
                 "menu_bg_select_image": "BACKGROUND IMAGE",
                 "scroll_style": f"SCROLL STYLE:  {CONSOLE_SCROLL_STYLE_LABELS.get(_cur_scroll_style, 'CAROUSEL')}",
                 "text_color":   f"TEXT COLOR:  {_cur_text_color.upper()}",
@@ -7386,19 +7493,20 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     pygame.draw.rect(menu_canvas, _swatch_col, (_sw_x, _sw_y, _sw_size, _sw_size), border_radius=4)
                     pygame.draw.rect(menu_canvas, COLOR_MENU_SWATCH_EDGE, (_sw_x, _sw_y, _sw_size, _sw_size), 1, border_radius=4)
 
-                if row_id == "multitap_toggle":
-                    _mt_sw_bg = OFF_GREEN if _multitap_on else COLOR_MENU_SWITCH_OFF
+                if row_id in _switch_rows:
+                    _switch_on = _switch_rows[row_id]
+                    _mt_sw_bg = OFF_GREEN if _switch_on else COLOR_MENU_SWITCH_OFF
                     _mt_sw_w, _mt_sw_h = 55, 24
                     _mt_sw_x = rx + rw - _mt_sw_w - 16
                     _mt_sw_y = ry + cell_h // 2 - _mt_sw_h // 2
                     pygame.draw.rect(menu_canvas, _mt_sw_bg, (_mt_sw_x, _mt_sw_y, _mt_sw_w, _mt_sw_h), border_radius=12)
                     if is_focused:
                         _aa_rounded_rect(menu_canvas, NEON_GREEN, (_mt_sw_x, _mt_sw_y, _mt_sw_w, _mt_sw_h), SELECTION_BORDER_WIDTH, border_radius=12)
-                    _mt_hx = _mt_sw_x + _mt_sw_w - 14 if _multitap_on else _mt_sw_x + 14
+                    _mt_hx = _mt_sw_x + _mt_sw_w - 14 if _switch_on else _mt_sw_x + 14
                     pygame.draw.circle(menu_canvas, TEXT_WHITE, (_mt_hx, _mt_sw_y + _mt_sw_h // 2), 9)
                     _mt_on_lbl = _get_font("Courier New", 14, bold=True).render(
-                        "ON" if _multitap_on else "OFF", True,
-                        COLOR_MENU_VALUE_MINT if _multitap_on else COLOR_MENU_HINT_TEXT)
+                        "ON" if _switch_on else "OFF", True,
+                        COLOR_MENU_VALUE_MINT if _switch_on else COLOR_MENU_HINT_TEXT)
                     menu_canvas.blit(_mt_on_lbl, (_mt_sw_x - _mt_on_lbl.get_width() - 8,
                                                    _mt_sw_y + _mt_sw_h // 2 - _mt_on_lbl.get_height() // 2))
 
@@ -7805,10 +7913,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         act_label = "ACTIVE PROFILE" if is_active else "SET AS ACTIVE PROFILE"
         _draw_prof_row(0, act_label, banner_x, banner_y, banner_w, active_square=(True if is_active else None))
 
+        # WARNING: owner 2026-12-03 ("i guess its bc i was not running a game. so just grey them out unit a game is running"): Save Now and Load Now are greyed until a game of this console runs.
+        _no_game = _gd is None or not _gd.profile_actions_ready(console_key)
         _draw_prof_row(SAVE_ROW,      "SAVE NOW",  left_x, rows_top + 0 * (cell_h2 + gap2), col_w,
-                       greyed=not is_active)
+                       greyed=(not is_active) or _no_game)
         _draw_prof_row(LOAD_ROW,      "LOAD NOW",  left_x, rows_top + 1 * (cell_h2 + gap2), col_w,
-                       greyed=not is_active)
+                       greyed=(not is_active) or _no_game)
         _draw_prof_row(AUTO_SAVE_ROW, "AUTO-SAVE", left_x, rows_top + 2 * (cell_h2 + gap2), col_w,
                        toggle_val=auto_save_on, greyed=not is_active)
         _draw_prof_row(AUTO_LOAD_ROW, "AUTO-LOAD", left_x, rows_top + 3 * (cell_h2 + gap2), col_w,

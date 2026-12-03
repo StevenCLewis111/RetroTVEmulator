@@ -16,6 +16,7 @@ import sys
 import math
 import ctypes
 import ctypes.wintypes
+import json
 import threading
 import collections
 import time
@@ -23,6 +24,18 @@ import logging
 
 import pygame
 import numpy as np
+
+try:
+    import libretro_gl
+except Exception as _gl_import_error:
+    logging.getLogger(__name__).warning("[GAME GPU] libretro_gl.py could not be imported, so no core can draw with the graphics card: %s", _gl_import_error)
+    libretro_gl = None
+
+try:
+    import libretro_d3d11
+except Exception as _d3d11_import_error:
+    logging.getLogger(__name__).warning("[GAME GPU] libretro_d3d11.py could not be imported, so no core can draw with DirectX 11: %s", _d3d11_import_error)
+    libretro_d3d11 = None
 
 log = logging.getLogger(__name__)
 
@@ -333,6 +346,37 @@ RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY        = 31
 RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO        = 32
 RETRO_ENVIRONMENT_SET_CONTROLLER_INFO       = 35
 RETRO_ENVIRONMENT_SET_GEOMETRY              = 37
+RETRO_ENVIRONMENT_SET_HW_RENDER             = 14
+RETRO_ENVIRONMENT_EXPERIMENTAL              = 0x10000
+RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE   = 41 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE = 43 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT     = 44 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER   = 56
+RETRO_HW_FRAME_BUFFER_VALID = ctypes.c_void_p(-1).value
+RETRO_ENVIRONMENT_SET_MESSAGE               = 6
+RETRO_ENVIRONMENT_GET_LOG_INTERFACE         = 27
+RETRO_ENVIRONMENT_SET_MESSAGE_EXT           = 60
+RETRO_LOG_LEVEL_NAMES = {0: "debug", 1: "info", 2: "warning", 3: "error"}
+# WARNING: a core's log call is printf-style with any number of arguments; the callback takes the first eight as plain 64-bit values (where a Windows x64 caller also puts floating-point ones) and hands them to the C library's snprintf. A format with more conversions than that, or a %n, is written as it stands.
+RETRO_LOG_ARGS = 8
+RETRO_LOG_CB = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, *([ctypes.c_void_p] * RETRO_LOG_ARGS))
+ENVIRONMENT_NAMES = {1: "SET_ROTATION", 2: "GET_OVERSCAN", 7: "SHUTDOWN", 11: "SET_INPUT_DESCRIPTORS", 12: "SET_KEYBOARD_CALLBACK",
+                     19: "GET_LIBRETRO_PATH", 21: "SET_FRAME_TIME_CALLBACK", 22: "SET_AUDIO_CALLBACK", 23: "GET_RUMBLE_INTERFACE",
+                     24: "GET_INPUT_DEVICE_CAPABILITIES", 27: "GET_LOG_INTERFACE", 28: "GET_PERF_INTERFACE", 30: "GET_CORE_ASSETS_DIRECTORY",
+                     33: "SET_PROC_ADDRESS_CALLBACK", 34: "SET_SUBSYSTEM_INFO", 36: "SET_MEMORY_MAPS", 38: "GET_USERNAME",
+                     40: "GET_CURRENT_SOFTWARE_FRAMEBUFFER", 42: "SET_SUPPORT_ACHIEVEMENTS", 45: "GET_VFS_INTERFACE", 46: "GET_LED_INTERFACE",
+                     47: "GET_AUDIO_VIDEO_ENABLE", 49: "GET_FASTFORWARDING", 50: "GET_TARGET_REFRESH_RATE", 51: "GET_INPUT_BITMASKS",
+                     54: "SET_CORE_OPTIONS_INTL", 55: "SET_CORE_OPTIONS_DISPLAY", 57: "GET_DISK_CONTROL_INTERFACE_VERSION",
+                     58: "SET_DISK_CONTROL_EXT_INTERFACE", 59: "GET_MESSAGE_INTERFACE_VERSION", 61: "GET_INPUT_MAX_USERS",
+                     62: "SET_AUDIO_BUFFER_STATUS_CALLBACK", 63: "SET_MINIMUM_AUDIO_LATENCY", 64: "SET_FASTFORWARDING_OVERRIDE",
+                     65: "SET_CONTENT_INFO_OVERRIDE", 66: "GET_GAME_INFO_EXT", 68: "SET_CORE_OPTIONS_V2_INTL",
+                     69: "SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK", 70: "SET_VARIABLE", 71: "GET_THROTTLE_STATE", 72: "GET_SAVESTATE_CONTEXT",
+                     73 | 0x10000: "GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT", 74: "GET_JIT_CAPABLE", 75: "GET_MICROPHONE_INTERFACE",
+                     77: "GET_DEVICE_POWER", 78: "SET_NETPACKET_INTERFACE", 79: "GET_PLAYLIST_DIRECTORY", 80: "GET_FILE_BROWSER_START_DIRECTORY"}
+
+
+class retro_message(ctypes.Structure):
+    _fields_ = [("msg", ctypes.c_char_p), ("frames", ctypes.c_uint)]
 
 RETRO_MEMORY_SAVE_RAM = 0
 RETRO_ENVIRONMENT_GET_LANGUAGE              = 39
@@ -421,6 +465,24 @@ CONSOLE_BTN_TO_LIBRETRO_OVERRIDES = {
     ("LYNX", "Option 1"): RETRO_DEVICE_ID_JOYPAD_L,
     ("LYNX", "Option 2"): RETRO_DEVICE_ID_JOYPAD_R,
     ("LYNX", "Pause"): RETRO_DEVICE_ID_JOYPAD_START,
+    # WARNING: owner 2026-12-01: the GameCube's own buttons as the libretro Dolphin core reads them (L and R triggers = L2 and R2, Z = R).
+    ("GAMECUBE", "L"): RETRO_DEVICE_ID_JOYPAD_L2,
+    ("GAMECUBE", "R"): RETRO_DEVICE_ID_JOYPAD_R2,
+    ("GAMECUBE", "Z"): RETRO_DEVICE_ID_JOYPAD_R,
+    # WARNING: owner 2026-12-01: the Dreamcast's own buttons as the Flycast core reads them (A = B, B = A, X = Y, Y = X, triggers = L2 and R2).
+    ("DREAMCAST", "A"): RETRO_DEVICE_ID_JOYPAD_B,
+    ("DREAMCAST", "B"): RETRO_DEVICE_ID_JOYPAD_A,
+    ("DREAMCAST", "X"): RETRO_DEVICE_ID_JOYPAD_Y,
+    ("DREAMCAST", "Y"): RETRO_DEVICE_ID_JOYPAD_X,
+    ("DREAMCAST", "L"): RETRO_DEVICE_ID_JOYPAD_L2,
+    ("DREAMCAST", "R"): RETRO_DEVICE_ID_JOYPAD_R2,
+    # WARNING: owner 2026-12-01: the Jaguar's own buttons as the libretro Virtual Jaguar core reads them (C = Y, Pause = Select, Option = Start).
+    ("JAGUAR", "C"): RETRO_DEVICE_ID_JOYPAD_Y,
+    ("JAGUAR", "Pause"): RETRO_DEVICE_ID_JOYPAD_SELECT,
+    ("JAGUAR", "Option"): RETRO_DEVICE_ID_JOYPAD_START,
+    # WARNING: owner 2026-12-01: the 7800's two buttons as the ProSystem core reads them (button 1, the left one, = B; button 2 = A).
+    ("A7800", "A"): RETRO_DEVICE_ID_JOYPAD_B,
+    ("A7800", "B"): RETRO_DEVICE_ID_JOYPAD_A,
 }
 
 def lr_id_for(console, btn_name):
@@ -453,6 +515,26 @@ class retro_game_geometry(ctypes.Structure):
         ("max_height",   ctypes.c_uint),
         ("aspect_ratio", ctypes.c_float),
     ]
+
+
+class retro_hw_render_callback(ctypes.Structure):
+    _fields_ = [
+        ("context_type",            ctypes.c_int),
+        ("context_reset",           ctypes.c_void_p),
+        ("get_current_framebuffer", ctypes.c_void_p),
+        ("get_proc_address",        ctypes.c_void_p),
+        ("depth",                   ctypes.c_bool),
+        ("stencil",                 ctypes.c_bool),
+        ("bottom_left_origin",      ctypes.c_bool),
+        ("version_major",           ctypes.c_uint),
+        ("version_minor",           ctypes.c_uint),
+        ("cache_context",           ctypes.c_bool),
+        ("context_destroy",         ctypes.c_void_p),
+        ("debug_context",           ctypes.c_bool),
+    ]
+
+
+RETRO_HW_CONTEXT_CB = ctypes.CFUNCTYPE(None)
 
 
 class retro_system_timing(ctypes.Structure):
@@ -1030,6 +1112,78 @@ PIXEL_ART_SCALER_DEFAULT_FACTOR = _governor.LIBRETRO_PIXEL_ART_SCALE_FACTOR if _
 # ============================================================================
 
 
+# WARNING: the fallback number below must match CORE_LOG_INFO_MAX in performance_governor.py; it is used only when that module fails to import.
+CORE_LOG_INFO_MAX = int(getattr(_governor, "CORE_LOG_INFO_MAX", 300)) if _governor is not None else 300
+# WARNING: the fallback number below must match GAME_GPU_NO_PICTURE_SECONDS in performance_governor.py; it is used only when that module fails to import.
+GAME_GPU_NO_PICTURE_SECONDS = float(getattr(_governor, "GAME_GPU_NO_PICTURE_SECONDS", 10.0)) if _governor is not None else 10.0
+# WARNING: the fallback number below must match GAME_GPU_D3D11_GIVE_UP_SECONDS in performance_governor.py; it is used only when that module fails to import.
+GAME_GPU_D3D11_GIVE_UP_SECONDS = float(getattr(_governor, "GAME_GPU_D3D11_GIVE_UP_SECONDS", 3.0)) if _governor is not None else 3.0
+# WARNING: owner 2026-12-03, send_logs21: the PS2 core took the DirectX 11 device and then said "GS: no device could be created on the frontend's context (type 7); there will be no picture"; a core that hands over no frame on DirectX 11 is started again on OpenGL, and its later games this session start on OpenGL (file names of those cores).
+_D3D11_GAVE_UP = set()
+# WARNING: the fallback number below must match GAME_END_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+# WARNING: the fallback name below must match GAME_GPU_GAVE_UP_FILE in performance_governor.py; it is used only when that module fails to import.
+GAME_GPU_GAVE_UP_FILE = str(getattr(_governor, "GAME_GPU_GAVE_UP_FILE", "retro_tv_renderer.json")) if _governor is not None else "retro_tv_renderer.json"
+GAME_END_CHECK_SECONDS = float(getattr(_governor, "GAME_END_CHECK_SECONDS", 5.0)) if _governor is not None else 5.0
+
+
+def _process_thread_count():
+    """How many threads this process has (a core's own threads included), or None when it cannot be read."""
+    try:
+        import psutil
+        return psutil.Process(os.getpid()).num_threads()
+    except Exception as count_error:
+        _log_swallowed("libretro_core: counting the process's threads", count_error)
+        return None
+
+
+def _log_after_core_end(core_name, threads_at_load):
+    """GameEndCheck timer, GAME_END_CHECK_SECONDS after a core was unloaded: one line with the process's threads now and when the core was loaded, and the CPU it used over the next second (owner 2026-12-03, send_logs23: "even after closing ps2, app continued to be laggy in menu")."""
+    try:
+        import psutil
+        process = psutil.Process(os.getpid())
+        process.cpu_percent(None)
+        time.sleep(1.0)
+        cpu = process.cpu_percent(None)
+        threads = process.num_threads()
+    except Exception as check_error:
+        log.warning("[GAME END] %s: the process could not be measured after the core was unloaded: %s", core_name, check_error)
+        return
+    log.info("[GAME END] %.0f s after %s was unloaded: %d thread(s) in the process (%s when it was loaded), the app used %.0f%% of one core over the next second",
+             GAME_END_CHECK_SECONDS, core_name, threads, threads_at_load if threads_at_load is not None else "unknown", cpu)
+_snprintf = None
+
+
+def _format_core_log(fmt, args):
+    """A core's printf-style log line written out by the C library's snprintf with the callback's eight raw arguments; the format as it stands when it has more conversions than that or a %n."""
+    global _snprintf
+    raw = fmt.decode("utf-8", "replace")
+    conversions = raw.replace("%%", "").count("%")
+    if conversions == 0:
+        return raw
+    if conversions > RETRO_LOG_ARGS or "%n" in raw:
+        return raw
+    try:
+        if _snprintf is None:
+            libc = ctypes.cdll.msvcrt if sys.platform == "win32" else ctypes.CDLL(None)
+            _snprintf = libc._snprintf if sys.platform == "win32" else libc.snprintf
+        buf = ctypes.create_string_buffer(2048)
+        _snprintf(buf, 2047, fmt, *[ctypes.c_void_p(a) for a in args])
+        return buf.value.decode("utf-8", "replace")
+    except Exception as e:
+        _log_swallowed("_format_core_log: writing out a core's log line", e)
+        return raw
+
+
+class _NoScope:
+    """LibretroCore._hw_scope() for a core that draws on the CPU: a `with` block that does nothing."""
+
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *exc):
+        return False
+
+
 class LibretroCore:
 
     # ========================================================================
@@ -1086,12 +1240,32 @@ class LibretroCore:
 
         self._core_variables = {}
         self._var_dirty      = False
+        self._option_info    = {}
+        # WARNING: the core keeps the log callback's address; it must stay referenced until the core is unloaded.
+        self._cb_log         = RETRO_LOG_CB(self._core_log)
+        self._log_struct     = ctypes.c_void_p(ctypes.cast(self._cb_log, ctypes.c_void_p).value)
+        self._log_state      = {"info": 0, "last": None, "repeats": 0}
+        self._env_unanswered = set()
 
         self._controller_info = None
         self._multitap_hub_port = None
 
         self._rom_load_ts        = None
         self._first_nonblack_ts  = None
+
+        # WARNING: a core that draws with the graphics card holds the context's callbacks or interface (inside _hw_ctx) and calls the two functions it handed over (_hw_reset, _hw_destroy); all stay referenced until the core is unloaded.
+        self._hw_ctx          = None
+        self._hw_reset    = None
+        self._hw_destroy  = None
+        self._hw_ready    = False
+        self._hw_failed   = ""
+        self._force_opengl = False
+        self._pending_state = None
+        self._state_slot_loaded = None
+        self._audio_calls = 0
+        self._hw_watch    = {"since": 0.0, "runs": 0, "calls": 0, "dupes": 0, "frames": 0, "unbound": 0, "said": False}
+        self._max_w       = 0
+        self._max_h       = 0
 
 
     def load_dll(self):
@@ -1109,6 +1283,7 @@ class LibretroCore:
                     log.warning("add_dll_directory(%s) failed (core DLL load may fail next if it needs bundled dependencies): %s", dll_dir, e)
             self._dll = ctypes.CDLL(self.dll_path)
             log.info("[LIBRETRO] Loaded: %s", os.path.basename(self.dll_path))
+            self._threads_at_load = _process_thread_count()
         except Exception as e:
             log.warning(f"[LIBRETRO] DLL load failed: {e}")
             return False
@@ -1191,6 +1366,8 @@ class LibretroCore:
             if av.timing.sample_rate > 0:  self._sample_rate = av.timing.sample_rate
             if av.geometry.base_width:     self._base_w      = av.geometry.base_width
             if av.geometry.base_height:    self._base_h      = av.geometry.base_height
+            if av.geometry.max_width and av.geometry.max_height:
+                self._max_w, self._max_h = av.geometry.max_width, av.geometry.max_height
         except Exception as e:
             log.warning("_read_av_info: retro_get_system_av_info failed, keeping previous fps/sample_rate/geometry values: %s", e)
 
@@ -1275,6 +1452,8 @@ class LibretroCore:
                         self._base_w = av.geometry.base_width
                     if av.geometry.base_height:
                         self._base_h = av.geometry.base_height
+                    if av.geometry.max_width and av.geometry.max_height:
+                        self._max_w, self._max_h = av.geometry.max_width, av.geometry.max_height
                 except Exception as e:
                     log.warning(f"[LIBRETRO ENV] SET_SYSTEM_AV_INFO read failed: {e}")
                 return True
@@ -1297,6 +1476,9 @@ class LibretroCore:
                         default = raw.split(";", 1)[-1].strip().split("|", 1)[0].strip()
                         if key and key not in self._core_variables and default:
                             self._core_variables[key] = default.encode("utf-8")
+                        if key and ";" in raw:
+                            self._note_option(key, raw.split(";", 1)[0].strip(),
+                                              [v.strip() for v in raw.split(";", 1)[1].split("|") if v.strip()], default)
                         i += 1
                 except Exception as e:
                     log.warning(f"[LIBRETRO ENV] SET_VARIABLES parse failed: {e}")
@@ -1316,6 +1498,8 @@ class LibretroCore:
                             default = ""
                         if key and key not in self._core_variables and default:
                             self._core_variables[key] = default.encode("utf-8")
+                        if key:
+                            self._note_option(key, (arr[i].desc or b"").decode("utf-8", "ignore"), self._option_values(arr[i].values), default)
                         i += 1
                 except Exception as e:
                     log.warning(f"[LIBRETRO ENV] SET_CORE_OPTIONS parse failed: {e}")
@@ -1336,21 +1520,340 @@ class LibretroCore:
                             default = ""
                         if key and key not in self._core_variables and default:
                             self._core_variables[key] = default.encode("utf-8")
+                        if key:
+                            self._note_option(key, (defs[i].desc or b"").decode("utf-8", "ignore"), self._option_values(defs[i].values), default)
                         i += 1
                 except Exception as e:
                     log.warning(f"[LIBRETRO ENV] SET_CORE_OPTIONS_V2 parse failed: {e}")
                 return True
-            elif cmd in (RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME,
-                         RETRO_ENVIRONMENT_SET_GEOMETRY, RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL):
+            elif cmd == RETRO_ENVIRONMENT_SET_HW_RENDER:
+                return self._set_hw_render(data)
+            elif cmd == RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+                preferred = self._preferred_hw()
+                if preferred is None:
+                    return False
+                ctypes.cast(data, ctypes.POINTER(ctypes.c_uint))[0] = preferred
                 return True
+            elif cmd == RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT:
+                return libretro_gl is not None
+            elif cmd == RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+                address = self._hw_ctx.interface_address() if (self._hw_ctx is not None and hasattr(self._hw_ctx, "interface_address")) else 0
+                if not address:
+                    return False
+                ctypes.cast(data, ctypes.POINTER(ctypes.c_void_p))[0] = address
+                return True
+            elif cmd == RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
+                return False
+            elif cmd == RETRO_ENVIRONMENT_SET_GEOMETRY:
+                try:
+                    geo = ctypes.cast(data, ctypes.POINTER(retro_game_geometry)).contents
+                    if geo.base_width:
+                        self._base_w = geo.base_width
+                    if geo.base_height:
+                        self._base_h = geo.base_height
+                except Exception as e:
+                    log.warning(f"[LIBRETRO ENV] SET_GEOMETRY read failed: {e}")
+                return True
+            elif cmd in (RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL):
+                return True
+            elif cmd == RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+                ctypes.cast(data, ctypes.POINTER(ctypes.c_void_p))[0] = self._log_struct.value
+                return True
+            elif cmd in (RETRO_ENVIRONMENT_SET_MESSAGE, RETRO_ENVIRONMENT_SET_MESSAGE_EXT):
+                text = ctypes.cast(data, ctypes.POINTER(retro_message)).contents.msg if data else None
+                text = text.decode("utf-8", "replace").strip() if text else ""
+                if text and text != self._log_state.get("message"):
+                    self._log_state["message"] = text
+                    log.warning("[CORE MESSAGE] %s: %s", os.path.basename(self.dll_path), text)
+                return True
+            elif cmd not in self._env_unanswered:
+                # WARNING: owner 2026-12-03 (send_logs19, a PS2 game with no picture and no sound, and nothing in the log): each environment command the app does not answer is named once per core, so a core waiting on one shows in the log.
+                self._env_unanswered.add(cmd)
+                log.info("[LIBRETRO ENV] %s asked for environment command %d (%s); not answered", os.path.basename(self.dll_path),
+                         cmd & 0xFFFF, ENVIRONMENT_NAMES.get(cmd, ENVIRONMENT_NAMES.get(cmd & 0xFFFF, "unknown")))
         except Exception as e:
             _log_warn_throttled("env_cb_cmd_failed", f"[LIBRETRO ENV] cmd={cmd}: {e}")
         return False
+
+    def _core_log(self, level, fmt, *args):
+        """The core's own log lines: warnings and errors as warnings, information lines up to CORE_LOG_INFO_MAX a game, debug lines left out; a line the core repeats word for word is written once with a count."""
+        try:
+            if level <= 0 or not fmt:
+                return
+            text = _format_core_log(fmt, args).strip()
+            if not text:
+                return
+            state = self._log_state
+            if text == state["last"]:
+                state["repeats"] += 1
+                return
+            name = os.path.basename(self.dll_path)
+            if state["repeats"]:
+                log.info("[CORE LOG] %s: (the line above repeated %d more time(s))", name, state["repeats"])
+            state["last"], state["repeats"] = text, 0
+            if level >= 2:
+                log.warning("[CORE LOG] %s %s: %s", name, RETRO_LOG_LEVEL_NAMES.get(level, "error"), text)
+                return
+            state["info"] += 1
+            if state["info"] <= CORE_LOG_INFO_MAX:
+                log.info("[CORE LOG] %s: %s", name, text)
+            elif state["info"] == CORE_LOG_INFO_MAX + 1:
+                log.info("[CORE LOG] %s: %d information lines written; later ones are left out (its warnings and errors are still written)", name, CORE_LOG_INFO_MAX)
+        except Exception as e:
+            _log_warn_throttled("core_log", "[CORE LOG] a line from the core could not be written: %s" % e)
 
     # WARNING: the fallback number below must match LIBRETRO_MAX_FRAME_DIM in performance_governor.py; it is used only when that module fails to import.
     _MAX_FRAME_DIM   = _governor.LIBRETRO_MAX_FRAME_DIM if _governor is not None else 4096
     _MAX_FRAME_PITCH = _MAX_FRAME_DIM * 4
     _MAX_FRAME_BYTES = 64 * 1024 * 1024
+
+    # ========================================================================
+    # SECTION: Graphics-card drawing (RETRO_ENVIRONMENT_SET_HW_RENDER)
+    # ========================================================================
+
+    def _d3d11_offered(self):
+        """True when DirectX 11 is offered to this game: Windows, no DirectX 11 device has failed this session, and this game was not started again on OpenGL."""
+        return (libretro_d3d11 is not None and libretro_d3d11.available() and not self._force_opengl
+                and not self._d3d11_gave_up_before(os.path.basename(self.dll_path)))
+
+    def _preferred_hw(self):
+        """The drawing kind answered to GET_PREFERRED_HW_RENDER: DirectX 11 where it is offered (every Windows 10 and 11 PC has it), else OpenGL core; None when neither can be made."""
+        # WARNING: owner 2026-12-02 ("proceed with recommended"): DirectX 11 first, its drivers being the most reliable on Windows, with OpenGL as the fallback (_restart_on_opengl).
+        if self._d3d11_offered():
+            return libretro_d3d11.RETRO_HW_CONTEXT_D3D11
+        if libretro_gl is not None:
+            return libretro_gl.RETRO_HW_CONTEXT_OPENGL_CORE
+        return None
+
+    def _set_hw_render(self, data):
+        """The core asks to draw with the graphics card: an OpenGL request, or a DirectX 11 one where DirectX 11 is offered, is taken (the context itself is made on the screen thread before the first frame) and, for OpenGL, the two functions the core needs are handed back; any other kind is refused, so the core can ask for another."""
+        req = ctypes.cast(data, ctypes.POINTER(retro_hw_render_callback)).contents
+        kind = libretro_gl.CONTEXT_NAMES.get(req.context_type, "type %d" % req.context_type) if libretro_gl is not None else "type %d" % req.context_type
+        is_d3d11 = libretro_d3d11 is not None and req.context_type == libretro_d3d11.RETRO_HW_CONTEXT_D3D11 and req.version_major in (0, 11)
+        if is_d3d11 and not self._d3d11_offered():
+            log.info("[GAME GPU] %s asked to draw with %s %d.%d: refused (%s)", os.path.basename(self.dll_path), kind, req.version_major, req.version_minor,
+                     "this game was started again on OpenGL" if self._force_opengl else libretro_d3d11.unavailable_reason())
+            return False
+        if not is_d3d11 and (libretro_gl is None or req.context_type not in libretro_gl.SUPPORTED_CONTEXTS):
+            log.info("[GAME GPU] %s asked to draw with %s %d.%d: refused (only DirectX 11 and OpenGL are offered)",
+                     os.path.basename(self.dll_path), kind, req.version_major, req.version_minor)
+            return False
+        if self._hw_ctx is not None:
+            self._drop_hw("the core asked again")
+        if is_d3d11:
+            ctx = libretro_d3d11.D3D11Context(req.context_type, req.version_major, req.version_minor, req.depth, req.stencil, req.bottom_left_origin)
+        else:
+            ctx = libretro_gl.GLContext(req.context_type, req.version_major, req.version_minor, req.depth, req.stencil, req.bottom_left_origin)
+            req.get_current_framebuffer = ctypes.cast(ctx.get_current_framebuffer_cb, ctypes.c_void_p).value
+            req.get_proc_address = ctypes.cast(ctx.get_proc_address_cb, ctypes.c_void_p).value
+        self._hw_ctx = ctx
+        self._hw_reset = RETRO_HW_CONTEXT_CB(req.context_reset) if req.context_reset else None
+        self._hw_destroy = RETRO_HW_CONTEXT_CB(req.context_destroy) if req.context_destroy else None
+        self._hw_ready = False
+        self._hw_failed = ""
+        log.info("[GAME GPU] %s asked to draw with %s: taken", os.path.basename(self.dll_path), ctx.describe_request())
+        return True
+
+    def uses_gpu(self):
+        """True when the loaded core draws with the graphics card."""
+        return self._hw_ctx is not None
+
+    def gpu_failed(self):
+        """Why the core's graphics-card drawing could not start; empty when it did or was never asked for."""
+        return self._hw_failed
+
+    def _hw_scope(self):
+        """A `with` block in which the core's OpenGL context is current on this thread, when the core draws with one and it is ready; otherwise a block that does nothing."""
+        if self._hw_ctx is not None and self._hw_ready:
+            return self._hw_ctx.using()
+        return _NoScope()
+
+    def _start_hw(self):
+        """Makes the core's OpenGL context and the picture it draws into, then tells the core (its context_reset); runs on the thread that runs the first frame. True when the core can draw."""
+        if self._hw_ready:
+            return True
+        if self._hw_failed:
+            return False
+        ctx = self._hw_ctx
+        if not ctx.create():
+            if libretro_d3d11 is not None and isinstance(ctx, libretro_d3d11.D3D11Context):
+                if self._restart_on_opengl():
+                    return self._start_hw()
+                self._hw_failed = self._hw_failed or "no DirectX 11 device and no OpenGL to fall back to: %s" % libretro_d3d11.unavailable_reason()
+                return False
+            self._hw_failed = "no OpenGL context: %s" % (libretro_gl.last_reason() or "the graphics driver refused it")
+            return False
+        width = self._max_w or self._base_w
+        height = self._max_h or self._base_h
+        try:
+            with ctx.using():
+                if not ctx.ensure_framebuffer(width, height):
+                    self._hw_failed = "the %dx%d picture the core draws into could not be made" % (width, height)
+                    return False
+                if self._hw_reset is not None:
+                    self._hw_reset()
+        except Exception as e:
+            self._hw_failed = "starting the core's drawing failed: %s" % e
+            log.warning("[GAME GPU] %s", self._hw_failed)
+            return False
+        self._hw_ready = True
+        self._hw_watch.update(since=time.monotonic(), runs=0, calls=0, dupes=0, frames=0, unbound=0, said=False)
+        log.info("[GAME GPU] %s draws with the graphics card (%s)", os.path.basename(self.dll_path), ctx.info)
+        self._load_pending_state()
+        return True
+
+    def _load_pending_state(self):
+        """A save asked for before the core's drawing started is loaded now, once the core has its context (owner 2026-12-03, send_logs21: the PS2 state loaded before its device was made was rejected, "GS block rejected")."""
+        slot, self._pending_state = self._pending_state, None
+        if slot is None:
+            return
+        if self.load_state(slot):
+            log.info("[LIBRETRO] the save of slot %s was loaded once the core's drawing started", slot)
+
+    def _give_up_on_d3d11(self):
+        """A core on DirectX 11 handed over no frame in GAME_GPU_D3D11_GIVE_UP_SECONDS: the core is shut down and its .dll freed (its saves written first), then loaded fresh with only OpenGL offered, the game loaded again, and the save loaded at the start loaded again once it draws; the core is written down in its system folder so its later games start on OpenGL."""
+        # WARNING: owner 2026-12-03, send_logs26: after the 2.5.6 restart on OpenGL the PS2 core ran 2.5 ms a frame, never read the controller and handed over only repeats: unloading the game and loading it again in the same running core left PCSX2 without a running game, and the first run's sound stream was never stopped ("audio was worse and skippy"); the core is now shut down and loaded fresh.
+        name = os.path.basename(self.dll_path)
+        path = self._rom_path
+        slot = self._state_slot_loaded
+        _D3D11_GAVE_UP.add(name)
+        self._write_d3d11_gave_up(name)
+        log.warning("[GAME GPU] %s: no frame handed over in %.0f s on DirectX 11, so the core is loaded fresh and %s started again with OpenGL (its later games start on OpenGL)",
+                    name, GAME_GPU_D3D11_GIVE_UP_SECONDS, os.path.basename(path))
+        self._force_opengl = True
+        self.unload()
+        if not self.load_dll():
+            self._hw_failed = "the core could not be loaded again for OpenGL"
+            log.warning("[GAME GPU] %s: %s", name, self._hw_failed)
+            return
+        if not self.load_rom(path):
+            self._hw_failed = "the game could not be started again with OpenGL"
+            log.warning("[GAME GPU] %s: %s", name, self._hw_failed)
+            return
+        if self._hw_ctx is None or (libretro_d3d11 is not None and isinstance(self._hw_ctx, libretro_d3d11.D3D11Context)):
+            log.warning("[GAME GPU] %s: the core did not ask for OpenGL when started again", name)
+        self._pending_state = slot
+        self._state_slot_loaded = slot
+
+    def _d3d11_gave_up_file(self):
+        """The file in the core's system folder that lists the cores that drew nothing on DirectX 11."""
+        return os.path.join(self.system_dir, GAME_GPU_GAVE_UP_FILE)
+
+    def _d3d11_gave_up_before(self, name):
+        """True when this core drew nothing on DirectX 11 before, this session or an earlier one."""
+        if name in _D3D11_GAVE_UP:
+            return True
+        try:
+            with open(self._d3d11_gave_up_file(), "r", encoding="utf-8") as fh:
+                listed = json.load(fh).get("d3d11_drew_nothing", [])
+        except FileNotFoundError:
+            # WARNING: the normal end: no core of this console has failed on DirectX 11.
+            return False
+        except Exception as read_error:
+            _log_swallowed("libretro_core: reading %s" % GAME_GPU_GAVE_UP_FILE, read_error)
+            return False
+        if name in listed:
+            _D3D11_GAVE_UP.add(name)
+            return True
+        return False
+
+    def _write_d3d11_gave_up(self, name):
+        """Adds the core to the list in its system folder."""
+        path = self._d3d11_gave_up_file()
+        try:
+            try:
+                with open(path, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except FileNotFoundError:
+                data = {}
+            listed = sorted(set(data.get("d3d11_drew_nothing", [])) | {name})
+            data["d3d11_drew_nothing"] = listed
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=1)
+        except Exception as write_error:
+            log.warning("[GAME GPU] %s: writing down that it draws nothing on DirectX 11 failed (%s): %s", name, path, write_error)
+
+    def _watch_hw_frames(self):
+        """Once, GAME_GPU_NO_PICTURE_SECONDS after the core started drawing with no picture read: what the core handed over in that time (owner 2026-12-03, send_logs19: a PS2 game ran with no picture and no sound)."""
+        watch = self._hw_watch
+        watch["runs"] += 1
+        if watch["said"] or watch["frames"] or time.monotonic() - watch["since"] < GAME_GPU_NO_PICTURE_SECONDS:
+            return
+        watch["said"] = True
+        log.warning("[GAME GPU] %s: no picture in %.0f s of running (%d frame(s) run; the core handed over %d frame(s): %d repeat(s) of the last one, "
+                    "%d with no picture bound to read; %d sound call(s))", os.path.basename(self.dll_path), GAME_GPU_NO_PICTURE_SECONDS, watch["runs"],
+                    watch["calls"], watch["dupes"], watch["unbound"], self._audio_calls)
+
+    def _restart_on_opengl(self):
+        """DirectX 11 could not start for this game: the core is shut down and loaded fresh with only OpenGL offered, and the game loaded again. True when the core then asked for OpenGL."""
+        path = self._rom_path
+        name = os.path.basename(self.dll_path)
+        log.warning("[GAME GPU] %s: DirectX 11 could not start, so %s is started again with OpenGL (%s)", name, os.path.basename(path), libretro_d3d11.unavailable_reason())
+        self._force_opengl = True
+        self._free_hw("DirectX 11 could not start")
+        # WARNING: owner 2026-12-03, send_logs26: a game loaded again in the same running core may not run (PCSX2); the core is shut down and loaded fresh, as in _give_up_on_d3d11.
+        self.unload()
+        if not self.load_dll():
+            self._hw_failed = "the core could not be loaded again for OpenGL"
+            log.warning("[GAME GPU] %s: %s", name, self._hw_failed)
+            return False
+        if not self.load_rom(path):
+            self._hw_failed = "the game could not be started again with OpenGL"
+            log.warning("[GAME GPU] %s: %s", name, self._hw_failed)
+            return False
+        if self._hw_ctx is None or (libretro_d3d11 is not None and isinstance(self._hw_ctx, libretro_d3d11.D3D11Context)):
+            self._hw_failed = "the core did not ask for OpenGL when started again"
+            log.warning("[GAME GPU] %s: %s", name, self._hw_failed)
+            return False
+        return True
+
+    def _drop_hw(self, why, then=None):
+        """Tells the core its context is going (its context_destroy), runs `then` (the game's unload) while the context is still current, the order RetroArch uses, and frees the context; with no graphics-card drawing, only runs `then`."""
+        ctx = self._hw_ctx
+        if ctx is None or not self._hw_ready:
+            if then is not None:
+                then()
+            if ctx is not None:
+                self._free_hw(why)
+            return
+        try:
+            with ctx.using():
+                if self._hw_destroy is not None:
+                    try:
+                        self._hw_destroy()
+                    except Exception as e:
+                        log.warning("[GAME GPU] the core's context_destroy failed (%s): %s", why, e)
+                if then is not None:
+                    then()
+        except OSError as e:
+            log.warning("[GAME GPU] the context could not be made current to end the core's drawing (%s): %s", why, e)
+            if then is not None:
+                then()
+        self._free_hw(why)
+
+    def _free_hw(self, why):
+        """Frees the core's OpenGL context and forgets the functions the core handed over."""
+        ctx = self._hw_ctx
+        if ctx is None:
+            return
+        try:
+            ctx.destroy()
+        except Exception as e:
+            log.warning("[GAME GPU] freeing the context failed (%s): %s", why, e)
+        log.info("[GAME GPU] %s: graphics-card drawing ended (%s)", os.path.basename(self.dll_path), why)
+        self._hw_ctx = None
+        self._hw_reset = None
+        self._hw_destroy = None
+        self._hw_ready = False
+
+    def _read_hw_frame(self, width, height):
+        """The finished graphics-card picture as XRGB8888 rows, sized width x height; the framebuffer grows first when the core drew more than it holds next frame."""
+        ctx = self._hw_ctx
+        if getattr(ctx, "grows", True) and (width > ctx.size[0] or height > ctx.size[1]):
+            _log_warn_throttled("gpu_frame_larger", "[GAME GPU] the core drew %dx%d into a %dx%d picture; it is made larger for the next frame" % (width, height, ctx.size[0], ctx.size[1]))
+            self._max_w, self._max_h = max(width, self._max_w), max(height, self._max_h)
+        return ctx.read_frame(width, height)
 
     def _cb_video_refresh(self, data, width, height, pitch):
         _t0 = time.perf_counter()
@@ -1360,8 +1863,25 @@ class LibretroCore:
             GAME_FRAME_TIMER.add("video_cb", (time.perf_counter() - _t0) * 1000.0)
 
     def _cb_video_refresh_impl(self, data, width, height, pitch):
+        if self._hw_ctx is not None:
+            self._hw_watch["calls"] += 1
+            if data is None:
+                self._hw_watch["dupes"] += 1
         if data is None:
             return
+        hw_rows = None
+        if self._hw_ctx is not None and data == RETRO_HW_FRAME_BUFFER_VALID:
+            try:
+                hw_rows = self._read_hw_frame(int(width), int(height))
+            except Exception as e:
+                _log_warn_throttled("gpu_frame_read", "[GAME GPU] the finished picture could not be read: %s" % e)
+                return
+            if hw_rows is None:
+                self._hw_watch["unbound"] += 1
+                return
+            self._hw_watch["frames"] += 1
+            height, width = hw_rows.shape[0], hw_rows.shape[1]
+            pitch = width * 4
         try:
             width, height, pitch = int(width), int(height), int(pitch)
         except (TypeError, ValueError):
@@ -1370,7 +1890,7 @@ class LibretroCore:
         if width <= 0 or height <= 0 or pitch <= 0:
             _log_warn_throttled("video_cb_bad_geometry", f"[LIBRETRO VIDEO] non-positive frame geometry w={width} h={height} pitch={pitch}")
             return
-        _bytes_per_pixel = 4 if self._pixel_fmt == RETRO_PIXEL_FORMAT_XRGB8888 else 2
+        _bytes_per_pixel = 4 if (hw_rows is not None or self._pixel_fmt == RETRO_PIXEL_FORMAT_XRGB8888) else 2
         if (width > self._MAX_FRAME_DIM or height > self._MAX_FRAME_DIM
                 or pitch > self._MAX_FRAME_PITCH or pitch < width * _bytes_per_pixel):
             _log_warn_throttled("video_cb_bad_geometry", f"[LIBRETRO VIDEO] frame geometry out of bounds w={width} h={height} pitch={pitch}")
@@ -1379,11 +1899,14 @@ class LibretroCore:
             _log_warn_throttled("video_cb_bad_geometry", f"[LIBRETRO VIDEO] frame size exceeds cap w={width} h={height} pitch={pitch}")
             return
         try:
-            if self._pixel_fmt == RETRO_PIXEL_FORMAT_XRGB8888:
-                total = height * pitch
-                raw   = (ctypes.c_uint8 * total).from_address(
-                    ctypes.cast(data, ctypes.c_void_p).value)
-                arr   = np.frombuffer(raw, dtype=np.uint8).reshape((height, pitch))
+            if hw_rows is not None or self._pixel_fmt == RETRO_PIXEL_FORMAT_XRGB8888:
+                if hw_rows is not None:
+                    arr = hw_rows.reshape((height, pitch))
+                else:
+                    total = height * pitch
+                    raw   = (ctypes.c_uint8 * total).from_address(
+                        ctypes.cast(data, ctypes.c_void_p).value)
+                    arr   = np.frombuffer(raw, dtype=np.uint8).reshape((height, pitch))
                 r = arr[:height, 2:width*4:4].copy()
                 g = arr[:height, 1:width*4:4].copy()
                 b = arr[:height, 0:width*4:4].copy()
@@ -1426,6 +1949,7 @@ class LibretroCore:
             _log_warn_throttled("video_cb", f"[LIBRETRO VIDEO] {e}")
 
     def _cb_audio_sample(self, left, right):
+        self._audio_calls += 1
         pair = np.array([[left, right]], dtype=np.int16)
         with self._audio._buf_lock:
             self._audio._in_blocks.append(pair)
@@ -1435,6 +1959,7 @@ class LibretroCore:
                 self._audio._in_count -= len(dropped)
 
     def _cb_audio_batch(self, data, frames):
+        self._audio_calls += 1
         _t0 = time.perf_counter()
         try:
             return self._audio.push_samples(data, frames)
@@ -1655,9 +2180,10 @@ class LibretroCore:
             # WARNING: save SRAM before the core and its memory buffer are released.
             self.save_sram()
             try:
-                self._dll.retro_unload_game()
+                self._drop_hw("the core was unloaded", then=self._dll.retro_unload_game)
             except Exception as e:
                 log.warning(f"[LIBRETRO] Unload error (unload game): {e}")
+        self._drop_hw("the core was unloaded")
         if getattr(self, "_initialized", False):
             try:
                 self._dll.retro_deinit()
@@ -1672,6 +2198,10 @@ class LibretroCore:
         _free_dll_handle(self._dll)
         self._dll    = None
         log.info("[LIBRETRO] Core unloaded.")
+        _after = threading.Timer(GAME_END_CHECK_SECONDS, _log_after_core_end, args=(os.path.basename(self.dll_path), getattr(self, "_threads_at_load", None)))
+        _after.daemon = True
+        _after.name = "GameEndCheck"
+        _after.start()
 
     def unload_game(self):
         if not self._loaded or self._dll is None:
@@ -1679,15 +2209,18 @@ class LibretroCore:
         # WARNING: save SRAM before the game and its memory buffer are released.
         self.save_sram()
         try:
-            self._dll.retro_unload_game()
+            self._drop_hw("the game was unloaded", then=self._dll.retro_unload_game)
         except Exception as e:
             log.warning(f"[LIBRETRO] unload_game error: {e}")
+        self._drop_hw("the game was unloaded")
         self._audio.stop()
         self._loaded = False
         self._frozen = False
         self._disk_control = None
         self._rom_data_ref = None
         self._disc_data_ref = None
+        self._pending_state = None
+        self._state_slot_loaded = None
         log.info("[LIBRETRO] Game unloaded (core still initialized).")
 
     # ========================================================================
@@ -1698,9 +2231,21 @@ class LibretroCore:
         if not self._loaded or self._frozen or self._dll is None:
             return self._vid_surface
 
+        if self._hw_ctx is not None and not self._start_hw():
+            _log_warn_throttled("gpu_not_ready", "[GAME GPU] %s cannot draw: %s" % (os.path.basename(self.dll_path), self._hw_failed))
+            return self._vid_surface
         _t0 = time.perf_counter()
         try:
-            self._dll.retro_run()
+            with self._hw_scope():
+                if self._hw_ctx is not None and self._hw_ctx.grows and (self._max_w, self._max_h) != self._hw_ctx.size and self._max_w and self._max_h:
+                    self._hw_ctx.ensure_framebuffer(self._max_w, self._max_h)
+                self._dll.retro_run()
+            if self._hw_ready:
+                self._watch_hw_frames()
+                if (not self._hw_watch["calls"] and libretro_d3d11 is not None and isinstance(self._hw_ctx, libretro_d3d11.D3D11Context)
+                        and time.monotonic() - self._hw_watch["since"] >= GAME_GPU_D3D11_GIVE_UP_SECONDS):
+                    self._give_up_on_d3d11()
+                    return self._vid_surface
 
         except Exception as e:
             _log_warn_throttled("retro_run", f"[LIBRETRO] retro_run(): {e}")
@@ -1868,12 +2413,13 @@ class LibretroCore:
 
     def _serialize_state(self):
         """The core's state as bytes, or None when the core cannot give one."""
-        sz = self._dll.retro_serialize_size()
-        if sz == 0:
-            return None
-        buf = (ctypes.c_uint8 * sz)()
-        if not self._dll.retro_serialize(ctypes.cast(buf, ctypes.c_void_p), sz):
-            return None
+        with self._hw_scope():
+            sz = self._dll.retro_serialize_size()
+            if sz == 0:
+                return None
+            buf = (ctypes.c_uint8 * sz)()
+            if not self._dll.retro_serialize(ctypes.cast(buf, ctypes.c_void_p), sz):
+                return None
         return bytes(buf)
 
     def save_state(self, slot=0):
@@ -1928,10 +2474,16 @@ class LibretroCore:
         path = self._state_path(slot)
         self._promote_leftover_state(path)
         if not os.path.exists(path): return False
+        self._state_slot_loaded = slot
+        if self._hw_ctx is not None and not self._hw_ready:
+            self._pending_state = slot
+            log.info("[LIBRETRO] the save of slot %s waits for the core's drawing to start", slot)
+            return True
         try:
             with open(path, "rb") as f: data = f.read()
             buf = (ctypes.c_uint8 * len(data)).from_buffer_copy(data)
-            ok  = self._dll.retro_unserialize(ctypes.cast(buf, ctypes.c_void_p), len(data))
+            with self._hw_scope():
+                ok  = self._dll.retro_unserialize(ctypes.cast(buf, ctypes.c_void_p), len(data))
             if not ok:
                 log.warning("[LIBRETRO] State FAILED to load ← %s", os.path.basename(path))
             return ok
@@ -1993,6 +2545,34 @@ class LibretroCore:
     def set_variable(self, key, value):
         self._core_variables[key] = str(value).encode("utf-8")
 
+    def change_variable(self, key, value):
+        """Changes one core option while a game runs: the core is told on its next GET_VARIABLE_UPDATE."""
+        self._core_variables[key] = str(value).encode("utf-8")
+        self._var_dirty = True
+
+    def _note_option(self, key, label, values, default):
+        """Keeps one option the core declared: its own name, its choices in the core's order, and its default."""
+        if values:
+            self._option_info[key] = {"label": label or key, "values": list(values), "default": default or values[0]}
+
+    @staticmethod
+    def _option_values(values):
+        """The choices of a SET_CORE_OPTIONS definition, read up to the empty entry that ends them."""
+        out = []
+        for j in range(len(values)):
+            if not values[j].value:
+                break
+            out.append(values[j].value.decode("utf-8", "ignore"))
+        return out
+
+    def option_info(self):
+        """{key: {"label", "values", "default"}} of every option the core declared, in the core's own words."""
+        return {k: dict(v, values=list(v["values"])) for k, v in self._option_info.items()}
+
+    def prefer_opengl(self, on):
+        """True: this core is offered OpenGL and not DirectX 11 (the Renderer core option)."""
+        self._force_opengl = bool(on)
+
 
 # ============================================================================
 # SECTION: Core factory
@@ -2000,8 +2580,19 @@ class LibretroCore:
 
 
 # WARNING: these two must match BIOS_REQUIRED_CONSOLES and BIOS_SUBFOLDER in game_deck.py; a core looks for some BIOS files in a folder of its own under the system folder (Flycast system/dc, LRPS2 system/pcsx2/bios), so the system folder handed to it stays above that.
-BIOS_REQUIRED_CONSOLES = {"PSX", "A5200", "SEGACD", "LYNX", "SATURN", "DREAMCAST", "PS2"}
+BIOS_REQUIRED_CONSOLES = {"PSX", "SEGACD", "LYNX", "SATURN", "DREAMCAST", "PS2"}
 BIOS_SUBFOLDER = {"DREAMCAST": ("dc",), "PS2": ("pcsx2", "bios")}
+
+
+def read_core_options(dll_path, system_dir, save_dir):
+    """The options a core declares, read by loading it without a game (retro_init only) and freeing it again; {} when it cannot be loaded. Never call it for a core whose .dll a running game holds: retro_init would start that core again."""
+    core = LibretroCore(dll_path, system_dir, save_dir, create_system_dir=False)
+    try:
+        if not core.load_dll():
+            return {}
+        return core.option_info()
+    finally:
+        core.unload()
 
 
 def _remembered_file(saved, old_copy_folder):

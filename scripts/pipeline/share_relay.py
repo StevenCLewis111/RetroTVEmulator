@@ -54,6 +54,11 @@ TAIL_CACHE_BYTES = _governor.SHARE_RELAY_TAIL_CACHE_BYTES if _governor is not No
 CACHE_CAP_BYTES = _governor.SHARE_RELAY_CACHE_CAP_BYTES if _governor is not None else 6442450944
 AVI_PIECE_BYTES = getattr(_governor, "SHARE_RELAY_AVI_PIECE_BYTES", 65536) if _governor is not None else 65536
 AVI_PIECES_MAX_BYTES = getattr(_governor, "SHARE_RELAY_AVI_PIECES_MAX_BYTES", 2621440) if _governor is not None else 2621440
+# WARNING: the fallback number below must match SHARE_RELAY_MP4_TEXT_PIECE_BYTES in performance_governor.py; it is used only when that module fails to import.
+MP4_TEXT_PIECE_BYTES = getattr(_governor, "SHARE_RELAY_MP4_TEXT_PIECE_BYTES", 32768) if _governor is not None else 32768
+MP4_PIECE_EXTENSIONS = (".mp4", ".m4v", ".mov")
+# WARNING: the fallback number below must match SHARE_RELAY_MP4_CHAPTER_SAMPLES_MAX in performance_governor.py; it is used only when that module fails to import.
+MP4_CHAPTER_SAMPLES_MAX = getattr(_governor, "SHARE_RELAY_MP4_CHAPTER_SAMPLES_MAX", 300) if _governor is not None else 300
 BLOCK_BYTES = _governor.SHARE_RELAY_BLOCK_BYTES if _governor is not None else 4194304
 HANDOFF_BLOCKS = _governor.SHARE_RELAY_HANDOFF_BLOCKS if _governor is not None else 4
 HANDOFF_BYTES = _governor.SHARE_RELAY_HANDOFF_BYTES if _governor is not None else 262144
@@ -105,6 +110,8 @@ STREAM_MIN_BYTES = getattr(_governor, "SHARE_RELAY_STREAM_MIN_BYTES", 2097152) i
 OTHER_TRACK_NEAR_BYTES = _governor.SHARE_RELAY_OTHER_TRACK_NEAR_BYTES if _governor is not None else 8388608
 SNAPSHOT_MAX_AGE_SECONDS = _governor.SHARE_RELAY_SNAPSHOT_MAX_AGE_SECONDS if _governor is not None else 600.0
 SNAPSHOT_BACK_SECONDS = _governor.SHARE_RELAY_SNAPSHOT_BACK_SECONDS if _governor is not None else 2.0
+# WARNING: the fallback below must match SHARE_RELAY_SONG_TUNE_BACK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+SONG_TUNE_BACK_SECONDS = float(getattr(_governor, "SHARE_RELAY_SONG_TUNE_BACK_SECONDS", 10.0)) if _governor is not None else 10.0
 # WARNING: the fallback numbers below must match the STREAM_BUFFER_ values of the same names in performance_governor.py; they are used only when that module fails to import.
 BUFFER_CEILING_SECONDS = _governor.STREAM_BUFFER_CEILING_SECONDS if _governor is not None else 300.0
 BUFFER_FLOOR_SECONDS = _governor.STREAM_BUFFER_FLOOR_SECONDS if _governor is not None else 60.0
@@ -392,13 +399,14 @@ def _http_target(path):
 # SECTION: AVIs repackaged by the server as they are sent
 # ============================================================================
 # WARNING: owner 2026-11-30: "lets try the on the fly remux"; a server's AVI is never read through the relay: the player opens the server's /live/ address, where the server repackages it into an MKV from the key frame at or before the tune's time (nothing re-encoded, nothing stored), so no AVI index is read over the network.
-LIVE_EXTENSIONS = (".avi",)
+# WARNING: owner 2026-12-01 ("yeah fix those other formats"): an FLV has no index, so VLC hunted for the tune's place over the network with ask after ask (5 to 17 s in the channel test), and VLC over HTTP opens a .ts or .m2ts from its first second whatever start time it is given; the server starts them from the key frame like an AVI.
+LIVE_EXTENSIONS = (".avi", ".flv", ".ts", ".m2ts")
 # WARNING: the fallback number below must match SHARE_RELAY_LIVE_PROBE_SECONDS in performance_governor.py; it is used only when that module fails to import.
 LIVE_PROBE_SECONDS = getattr(_governor, "SHARE_RELAY_LIVE_PROBE_SECONDS", 6.0) if _governor is not None else 6.0
 
 
 def live_remux(path):
-    """True for a server's AVI: it plays from the server's live repackaging, never through the relay's buffers (no disk or network access)."""
+    """True for a server's AVI, FLV, TS or M2TS: it plays from the server's live repackaging, never through the relay's buffers (no disk or network access)."""
     text = str(path or "")
     return text.startswith("\\\\") and ntpath.splitext(text)[1].lower() in LIVE_EXTENSIONS
 
@@ -678,6 +686,19 @@ def _prepare_live_next(path, seconds, starts_in):
     return True
 
 
+def _send_live(conn, data, stream):
+    """Sends all of data to the player, waiting in WAIT_STEP_SECONDS steps while the player is not reading; raises ConnectionError once the stream is dropped."""
+    view = memoryview(data)
+    while view:
+        if stream.dropped:
+            raise ConnectionError("the stream was dropped")
+        try:
+            sent = conn.send(view)
+        except socket.timeout:
+            continue
+        view = view[sent:]
+
+
 def _serve_live(conn, head_only, token):
     """Hands the player a live stream from its start, as it comes; the player cannot seek in it."""
     with _live_lock:
@@ -685,19 +706,21 @@ def _serve_live(conn, head_only, token):
     if stream is None or stream.dropped:
         _send_head(conn, 404, [("Content-Length", "0")])
         return
-    _send_head(conn, 200, [("Content-Type", "video/x-matroska")])
+    _send_head(conn, 200, [("Content-Type", "video/mp2t" if str(stream.path).lower().endswith((".ts", ".m2ts")) else "video/x-matroska")])
     if head_only:
         return
     cancel = threading.Event()
     offset = 0
     with stream.cond:
         stream.serving += 1
+    # WARNING: owner 2026-12-01 (send_logs10, "ed edd and eddy keeps going static"): the player stops reading while its own read-ahead is full, and the request's 10 s read timeout ended the hand-off about 17 s into every show; the player then played the 3 minutes it held and fell to Static. A full player is waited on for as long as the stream lives.
+    conn.settimeout(WAIT_STEP_SECONDS)
     try:
         while True:
             data = stream.take(offset, cancel)
             if not data:
                 return
-            conn.sendall(data)
+            _send_live(conn, data, stream)
             offset += len(data)
     except OSError as exc:
         log.warning("[LIVE REMUX] %s: handing the stream to the player stopped: %s", ntpath.basename(stream.path), exc)
@@ -1031,10 +1054,11 @@ class _HttpHandle:
         except ValueError:
             total = None
         mtime_ns = int(answer.getheader(HTTP_MTIME_HEADER) or 0)
-        slack = 0 if known[2] == "kept" else 1000000000
+        # WARNING: owner logs 2026-12-01 (send_logs6, Ben 10 "changed on the server ... (214386618 bytes, now 214386618)"): a kept copy made from the server's file list holds the list's time, which is to the second, so its time is never compared closer than that; a copy held to the nanosecond was thrown away for a file that had not changed, and the show and its guide preview opened cold (7 s).
+        slack = 1000000000
         if (total is not None and total != known[0]) or (mtime_ns and abs(mtime_ns - known[1]) > slack):
-            log.warning("[SHARE RELAY HTTP] %s changed on the server since its facts were stored here (%s bytes, now %s); it is asked again",
-                        _url_name(self.url), known[0], total)
+            log.warning("[SHARE RELAY HTTP] %s changed on the server since its facts were stored here (%s bytes, now %s; its time %.3f s apart); it is asked again",
+                        _url_name(self.url), known[0], total, abs(mtime_ns - known[1]) / 1e9 if mtime_ns else 0.0)
             if self.path:
                 _forget_facts(self.path)
             self._drop_answer()
@@ -1351,7 +1375,7 @@ def install_kept_copy(path, data):
     if magic != _MAGIC or int(sent_size) != int(size) or len(data) < whole:
         return False
     # WARNING: owner 2026-11-30 (send_logs110): a big AVI's copy carries its header pieces after the start and end; a copy with anything else after them is not a whole one.
-    if len(data) > whole and _parse_pieces(data[whole:], int(size)) is None:
+    if len(data) > whole and _parse_pieces(data[whole:], int(size), _pieces_magic(path)) is None:
         log.warning("[SHARE RELAY] %s: the copy sent has a broken list of AVI header pieces; it is not kept", os.path.basename(str(path)))
         return False
     tmp = cache_path + ".tmp%d" % threading.get_ident()
@@ -1419,18 +1443,20 @@ def _load_meta(cache_path):
 
 
 _PIECES_MAGIC = b"RIXP"
+# WARNING: owner logs 2026-12-01 (send_logs9): an MP4's piece list made by 2.4.8's first rule (every text sample, so Die Hard 3's subtitles crowded out its chapter titles) carries RIXP; the chapter-track list carries this mark, and a list without it is made again.
+_PIECES_MAGIC_MP4 = b"RIXM"
 _PIECES_COUNT = struct.Struct("<I")
 _PIECE_ENTRY = struct.Struct("<qq")
 
 
 def _wants_pieces(path, size):
-    """True for an AVI bigger than its kept start and end: its header pieces from through the file are kept too (owner 2026-11-30, send_logs110)."""
-    return ntpath.splitext(str(path or ""))[1].lower() == ".avi" and int(size or 0) > HEAD_CACHE_BYTES + TAIL_CACHE_BYTES
+    """True for an AVI, MP4, M4V or MOV bigger than its kept start and end: the pieces VLC reads from through the file at the open are kept too (an AVI's header pieces, owner 2026-11-30, send_logs110; an MP4's chapter and caption samples, send_logs8)."""
+    return ntpath.splitext(str(path or ""))[1].lower() in (".avi",) + MP4_PIECE_EXTENSIONS and int(size or 0) > HEAD_CACHE_BYTES + TAIL_CACHE_BYTES
 
 
-def _parse_pieces(blob, size):
+def _parse_pieces(blob, size, magic=_PIECES_MAGIC):
     """[(offset, length, position in blob of its bytes)] from a piece list (magic, count, entries, then the bytes), or None when blob is not a whole one."""
-    if len(blob) < len(_PIECES_MAGIC) + _PIECES_COUNT.size or blob[:len(_PIECES_MAGIC)] != _PIECES_MAGIC:
+    if len(blob) < len(magic) + _PIECES_COUNT.size or blob[:len(magic)] != magic:
         return None
     (count,) = _PIECES_COUNT.unpack_from(blob, len(_PIECES_MAGIC))
     pos = len(_PIECES_MAGIC) + _PIECES_COUNT.size
@@ -1451,8 +1477,13 @@ def _parse_pieces(blob, size):
     return out
 
 
-def _load_pieces(cache_path, meta):
-    """[(offset, length, file position)] of the AVI header pieces in a kept copy, [] when it was checked and has none, None when the copy has no piece list (or a broken one)."""
+def _pieces_magic(path):
+    """The mark a piece list of this file starts with: RIXM for an MP4, M4V or MOV, RIXP for an AVI."""
+    return _PIECES_MAGIC_MP4 if ntpath.splitext(str(path or ""))[1].lower() in MP4_PIECE_EXTENSIONS else _PIECES_MAGIC
+
+
+def _load_pieces(cache_path, meta, path=None):
+    """[(offset, length, file position)] of the header pieces in a kept copy, [] when it was checked and has none, None when the copy has no piece list (or a broken one, or an MP4 list made by the first rule)."""
     size, _mtime, head_len, tail_len = meta
     start = _META.size + head_len + tail_len
     try:
@@ -1464,7 +1495,10 @@ def _load_pieces(cache_path, meta):
         return None
     if not blob:
         return None
-    parsed = _parse_pieces(blob, size)
+    magic = _pieces_magic(path)
+    if magic == _PIECES_MAGIC_MP4 and blob[:len(_PIECES_MAGIC)] == _PIECES_MAGIC:
+        return None
+    parsed = _parse_pieces(blob, size, magic)
     if parsed is None:
         log.warning("[SHARE RELAY] the kept copy %s has a broken list of AVI header pieces; it is made again", os.path.basename(str(cache_path)))
         return None
@@ -1511,10 +1545,112 @@ def _avi_piece_spans(head, size, read_at):
     return spans, note
 
 
-def _avi_pieces_blob(path, head, size, head_len, tail_len, read_at):
-    """The piece list kept after the start and end of a big AVI's copy (owner 2026-11-30, send_logs110: VLC read 13 places of a 1.2 GB AVI over HTTP before its first picture, 28 s); an empty list when the file has no such pieces."""
+def _mp4_text_piece_spans(head, size, tail=b""):
+    """(spans, note): where the samples of an MP4's chapter track lie, each MP4_TEXT_PIECE_BYTES long; VLC reads every chapter title at the open, from through the file."""
+    try:
+        view = _View(head, tail, size)
+        off, moov = 0, None
+        while off < size and moov is None:
+            raw = view.get(off, 16)
+            if raw is None or len(raw) < 8:
+                break
+            box_size, kind = struct.unpack_from(">I4s", raw, 0)
+            header = 8
+            if box_size == 1 and len(raw) >= 16:
+                box_size, header = struct.unpack_from(">Q", raw, 8)[0], 16
+            elif box_size == 0:
+                box_size = size - off
+            if box_size < header:
+                break
+            if kind == b"moov":
+                moov = view.get(off + header, box_size - header)
+                break
+            off += box_size
+        if moov is None:
+            return [], "its index is not in the kept start or end"
+        # WARNING: owner logs 2026-12-01 (send_logs9): Die Hard 3 also has a subtitle track of 2,760 lines, which VLC reads as it plays, never at the open; only the chapter track (the one another track names in its tref/chap box) is kept, or, in a file that names none, a text track of no more than MP4_CHAPTER_SAMPLES_MAX samples.
+        traks = [moov[start:end] for kind, start, end in _mp4_boxes(moov) if kind == b"trak"]
+        chapter_ids = set()
+        for trak in traks:
+            for kind, start, end in _mp4_boxes(trak):
+                if kind == b"tref":
+                    for rkind, rs, re_ in _mp4_boxes(trak[start:end]):
+                        if rkind == b"chap":
+                            body = trak[start:end][rs:re_]
+                            chapter_ids.update(struct.unpack_from(">%dI" % (len(body) // 4), body, 0))
+        spans = []
+        for trak in traks:
+            samples = _mp4_text_track_samples(trak)
+            if not samples:
+                continue
+            if chapter_ids:
+                if _mp4_track_id(trak) in chapter_ids:
+                    spans += samples
+            elif len(samples) <= MP4_CHAPTER_SAMPLES_MAX:
+                spans += samples
+        return [(offset, max(length, MP4_TEXT_PIECE_BYTES)) for offset, length in spans], None
+    except (struct.error, IndexError, ValueError) as exc:
+        return [], "its text tracks could not be read (%s)" % exc
+
+
+def _mp4_track_id(trak):
+    """The track number in a trak box's tkhd, or None."""
+    tkhd = next((trak[s:e] for k, s, e in _mp4_boxes(trak) if k == b"tkhd"), None)
+    if tkhd is None or len(tkhd) < 24:
+        return None
+    return struct.unpack_from(">I", tkhd, 20 if tkhd[0] == 1 else 12)[0]
+
+
+def _mp4_text_track_samples(trak):
+    """[(byte offset, length)] of every sample of a text, subtitle or chapter track; [] for any other track."""
+    mdia = next((trak[s:e] for k, s, e in _mp4_boxes(trak) if k == b"mdia"), None)
+    if mdia is None:
+        return []
+    handler, stbl = b"", None
+    for kind, s, e in _mp4_boxes(mdia):
+        if kind == b"hdlr":
+            handler = bytes(mdia[s + 8:s + 12])
+        elif kind == b"minf":
+            minf = mdia[s:e]
+            stbl = next((minf[a:b] for k, a, b in _mp4_boxes(minf) if k == b"stbl"), None)
+    if handler not in (b"text", b"sbtl", b"subt") or stbl is None:
+        return []
+    boxes = {k: stbl[s:e] for k, s, e in _mp4_boxes(stbl)}
+    stsc, stsz = boxes[b"stsc"], boxes[b"stsz"]
+    chunk_box, wide = (boxes[b"stco"], False) if b"stco" in boxes else (boxes[b"co64"], True)
+    n_stsc = struct.unpack_from(">I", stsc, 4)[0]
+    firsts = [struct.unpack_from(">III", stsc, 8 + 12 * i) for i in range(n_stsc)]
+    fixed, count = struct.unpack_from(">II", stsz, 4)
+    sizes = [fixed] * count if fixed else list(struct.unpack_from(">%dI" % count, stsz, 12))
+    n_chunks = struct.unpack_from(">I", chunk_box, 4)[0]
+    offsets = list(struct.unpack_from(">%d%s" % (n_chunks, "Q" if wide else "I"), chunk_box, 8))
+    out, sample = [], 0
+    for ci in range(n_chunks):
+        per_chunk = 0
+        for i, (first, n, _desc) in enumerate(firsts):
+            if first - 1 <= ci and (i + 1 == len(firsts) or firsts[i + 1][0] - 1 > ci):
+                per_chunk = n
+                break
+        at = offsets[ci]
+        for _ in range(per_chunk):
+            if sample >= count:
+                break
+            out.append((at, sizes[sample]))
+            at += sizes[sample]
+            sample += 1
+    return out
+
+
+def _avi_pieces_blob(path, head, size, head_len, tail_len, read_at, tail=b""):
+    """The piece list kept after the start and end of a big AVI's or MP4's copy (owner 2026-11-30, send_logs110: VLC read 13 places of a 1.2 GB AVI over HTTP before its first picture, 28 s; send_logs8: an MP4's 42 chapter titles, read from through the file at its open, kept it from opening over Wi-Fi); an empty list when the file has no such pieces."""
     name = os.path.basename(str(path))
-    spans, note = _avi_piece_spans(head, size, read_at)
+    kind = "MP4" if ntpath.splitext(str(path or ""))[1].lower() in MP4_PIECE_EXTENSIONS else "AVI"
+    if ntpath.splitext(str(path or ""))[1].lower() in MP4_PIECE_EXTENSIONS:
+        spans, note = _mp4_text_piece_spans(head, size, tail)
+        if not spans and not note:
+            return _PIECES_MAGIC_MP4 + _PIECES_COUNT.pack(0)
+    else:
+        spans, note = _avi_piece_spans(head, size, read_at)
     tail_start = size - tail_len
     merged = []
     for offset, length in sorted(spans):
@@ -1541,11 +1677,11 @@ def _avi_pieces_blob(path, head, size, head_len, tail_len, read_at):
     if note:
         log.warning("[SHARE RELAY] %s: %s; the header pieces found before it are kept and VLC reads the rest from the server", name, note)
     if missing:
-        log.warning("[SHARE RELAY] %s: %d of %d header piece(s) of the AVI could not be read; the rest are kept and VLC reads the missing ones from the server", name, missing, len(merged))
+        log.warning("[SHARE RELAY] %s: %d of %d header piece(s) of the %s could not be read; the rest are kept and VLC reads the missing ones from the server", name, missing, len(merged), kind)
     if cut:
-        log.warning("[SHARE RELAY] %s: %d header piece(s) of the AVI were left out, past the %d MB kept for one file (SHARE_RELAY_AVI_PIECES_MAX_BYTES)", name, cut, AVI_PIECES_MAX_BYTES // 1048576)
-    log.info("[SHARE RELAY] %s: kept %d header piece(s) from through the AVI (%d KB), so VLC opens it from this PC", name, len(kept), total // 1024)
-    out = [_PIECES_MAGIC, _PIECES_COUNT.pack(len(kept))]
+        log.warning("[SHARE RELAY] %s: %d header piece(s) of the %s were left out, past the %d MB kept for one file (SHARE_RELAY_AVI_PIECES_MAX_BYTES)", name, cut, kind, AVI_PIECES_MAX_BYTES // 1048576)
+    log.info("[SHARE RELAY] %s: kept %d header piece(s) from through the %s (%d KB), so VLC opens it from this PC", name, len(kept), kind, total // 1024)
+    out = [_pieces_magic(path), _PIECES_COUNT.pack(len(kept))]
     out += [_PIECE_ENTRY.pack(offset, len(data)) for offset, data in kept]
     out += [data for _offset, data in kept]
     return b"".join(out)
@@ -1560,7 +1696,7 @@ def has_index(path, size=None, mtime_ns=None):
     if size is not None and (meta[0] != size or (mtime_ns is not None and meta[1] != mtime_ns)):
         return False
     # WARNING: owner 2026-11-30 (send_logs110): a big AVI's copy made before its header pieces were kept is not a whole copy, so it is asked for (or made) again.
-    if _wants_pieces(path, meta[0]) and _load_pieces(cache_path, meta) is None:
+    if _wants_pieces(path, meta[0]) and _load_pieces(cache_path, meta, path) is None:
         return False
     return True
 
@@ -1593,7 +1729,7 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
                 if len(_index_reach_checked) > INDEX_REACH_FILES:
                     _index_reach_checked.clear()
                 if reach is None or (reach[0] <= meta[2] and reach[1] <= meta[3]):
-                    if _wants_pieces(path, size) and _load_pieces(cache_path, meta) is None:
+                    if _wants_pieces(path, size) and _load_pieces(cache_path, meta, path) is None:
                         _add_avi_pieces(path, cache_path, meta, lambda o, n: _read_exact(handle, o, n, time.monotonic() + max_seconds))
                     try:
                         os.utime(cache_path, None)
@@ -1627,7 +1763,7 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
                 return None
             pieces = b""
             if _wants_pieces(path, size):
-                pieces = _avi_pieces_blob(path, head, size, head_len, tail_len, lambda o, n: _read_exact(handle, o, n, deadline))
+                pieces = _avi_pieces_blob(path, head, size, head_len, tail_len, lambda o, n: _read_exact(handle, o, n, time.monotonic() + max_seconds), tail)
             tmp = cache_path + ".tmp%d" % threading.get_ident()
             with open(tmp, "wb") as fh:
                 fh.write(_META.pack(_MAGIC, size, mtime_ns, head_len, tail_len))
@@ -1668,7 +1804,7 @@ def _add_avi_pieces(path, cache_path, meta, read_at):
     if len(kept) != _META.size + head_len + tail_len:
         log.warning("[SHARE RELAY] %s: the kept copy is shorter than its header says; the AVI header pieces are not added", os.path.basename(str(path)))
         return False
-    pieces = _avi_pieces_blob(path, kept[_META.size:_META.size + head_len], size, head_len, tail_len, read_at)
+    pieces = _avi_pieces_blob(path, kept[_META.size:_META.size + head_len], size, head_len, tail_len, read_at, kept[_META.size + head_len:])
     tmp = cache_path + ".tmp%d" % threading.get_ident()
     try:
         with open(tmp, "wb") as fh:
@@ -1971,13 +2107,13 @@ def _mp4_track_keyframes(trak):
     want = set(sync)
     sample_offset = {}
     sample = 0
+    # WARNING: owner logs 2026-12-02 (send_logs16, Tremors 4 on ch06): the samples-per-chunk table was walked from its start for every chunk; a file with one entry per chunk took that many squared steps, the channel's load was stuck for 20 s and the player was replaced. The walk moves on through the table once.
+    run = -1
+    per = 0
     for ci in range(n_chunks):
-        per = 0
-        for first, spc, _desc in firsts:
-            if first - 1 <= ci:
-                per = spc
-            else:
-                break
+        while run + 1 < len(firsts) and firsts[run + 1][0] - 1 <= ci:
+            run += 1
+            per = firsts[run][1]
         pos = offsets[ci]
         for _ in range(per):
             if sample >= count:
@@ -2098,7 +2234,9 @@ def other_track_tables(path):
             return held[2]
     try:
         tables = _mp4_other_tables(view)
-    except (struct.error, IndexError, ValueError):
+    except (struct.error, IndexError, ValueError) as table_error:
+        log.warning("[SHARE RELAY] %s: the chunk tables of its other tracks could not be read from the kept copy, so their bytes are not read ahead: %s: %s",
+                    ntpath.basename(str(path)), type(table_error).__name__, table_error)
         tables = []
     with _lock:
         _other_tables[key] = (size, mtime_ns, tables)
@@ -2218,7 +2356,9 @@ def keyframe_table(path):
             table = _avi_keyframes(view)
         else:
             table = None
-    except (struct.error, IndexError, ValueError):
+    except (struct.error, IndexError, ValueError) as table_error:
+        log.warning("[SHARE RELAY] %s: its key frame table could not be read from the kept copy, so a tune into it gets no memory snapshot: %s: %s",
+                    ntpath.basename(str(path)), type(table_error).__name__, table_error)
         table = None
     with _lock:
         _keyframe_tables[key] = (size, mtime_ns, table)
@@ -2458,6 +2598,67 @@ def _note_share_read(path, offset, from_memory, lasted, waited):
         log.info(line, *args)
 
 
+# WARNING: the fallback values below must match SHARE_RELAY_VERIFY_PIECES_KEPT, SHARE_RELAY_VERIFY_PIECES_CHECKED and SHARE_RELAY_VERIFY_GAP_SECONDS in performance_governor.py; they are used only when that module fails to import.
+VERIFY_PIECES_KEPT = int(getattr(_governor, "SHARE_RELAY_VERIFY_PIECES_KEPT", 64)) if _governor is not None else 64
+VERIFY_PIECES_CHECKED = int(getattr(_governor, "SHARE_RELAY_VERIFY_PIECES_CHECKED", 8)) if _governor is not None else 8
+VERIFY_GAP_SECONDS = float(getattr(_governor, "SHARE_RELAY_VERIFY_GAP_SECONDS", 60.0)) if _governor is not None else 60.0
+_served = collections.deque(maxlen=VERIFY_PIECES_KEPT)
+_verify_last = {}
+
+
+def _note_served(path, offset, data, source):
+    """Keeps a fingerprint of one piece the player was handed (its file, place, length, where it came from and its SHA-1), for verify_recent."""
+    try:
+        _served.append((str(path), int(offset), len(data), source, hashlib.sha1(data).digest()))
+    except Exception as exc:
+        _log_swallowed("_note_served: keeping a fingerprint of what the player was handed", exc)
+
+
+def verify_recent(why):
+    """On its own thread, after any tune hold: reads again from the share the last VERIFY_PIECES_CHECKED pieces the player was handed of the file it read last and logs whether each matches what the player got ([STREAM VERIFY]); at most once per file per VERIFY_GAP_SECONDS. Returns True when a check was started."""
+    # WARNING: owner 2026-12-02 (send_logs17, "it loads and seeks fine in vlc outside the app"): My Little Pony S01E19 stopped at 926.8 s and its re-tune could not find a cluster at 932 s, while the same file plays and seeks in VLC on its own; whether the player was handed the file's real bytes could not be read from any log.
+    if not _served:
+        return False
+    path = _served[-1][0]
+    now = time.monotonic()
+    if now - _verify_last.get(path, -VERIFY_GAP_SECONDS) < VERIFY_GAP_SECONDS:
+        return False
+    _verify_last[path] = now
+    pieces = [p for p in list(_served) if p[0] == path][-VERIFY_PIECES_CHECKED:]
+    threading.Thread(target=_run_verify, args=(path, pieces, str(why)), daemon=True, name="ShareRelayVerify").start()
+    return True
+
+
+def _run_verify(path, pieces, why):
+    name = ntpath.basename(path)
+    handle = None
+    src = None
+    try:
+        hold_for_tune()
+        src = _source_for(path)
+        handle = src.acquire()
+        same, differ = 0, []
+        for _path, offset, length, source, digest in pieces:
+            data = _read_exact(handle, offset, length)
+            if data is None:
+                differ.append("bytes %d to %d (%s): the share gave fewer bytes than the player got" % (offset, offset + length - 1, source))
+                continue
+            if hashlib.sha1(data).digest() == digest:
+                same += 1
+            else:
+                differ.append("bytes %d to %d (%s) differ from the file" % (offset, offset + length - 1, source))
+        if differ:
+            log.warning("[STREAM VERIFY] %s (%s): %d of the last %d piece(s) the player was handed differ from the file: %s", name, why, len(differ), len(pieces), "; ".join(differ))
+        else:
+            log.info("[STREAM VERIFY] %s (%s): the last %d piece(s) the player was handed (bytes %d to %d, from %s) match the file", name, why, same,
+                     min(p[1] for p in pieces), max(p[1] + p[2] for p in pieces) - 1, ", ".join(sorted({p[3] for p in pieces})))
+    except Exception as exc:
+        log.warning("[STREAM VERIFY] %s (%s): the check could not read the file: %s", name, why, exc)
+    finally:
+        if handle is not None and src is not None:
+            src.release(handle, ok=True)
+
+
 def _produce(src, cache_path, meta, start, end, out_queue, cancel):
     """Hands the player the range: the kept copy for the ends, the commercial cache's memory, then the file's rolling buffer for the rest of a share file (a file on this PC is read straight from its disk); ends with None or an exception."""
     handle = None
@@ -2466,7 +2667,7 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
         size, _mtime, head_len, tail_len = meta if meta else (src.size, 0, 0, 0)
         mtime_ns = meta[1] if meta else 0
         on_share = str(src.path).startswith("\\\\")
-        pieces = (_load_pieces(cache_path, meta) or []) if meta and cache_path and _wants_pieces(src.path, size) else []
+        pieces = (_load_pieces(cache_path, meta, src.path) or []) if meta and cache_path and _wants_pieces(src.path, size) else []
         for kind, offset, length in _segments(start, end, size, head_len, tail_len, pieces):
             done = 0
             if kind == "share":
@@ -2479,6 +2680,7 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
                     sent = 0
                     while sent < take and not cancel.is_set():
                         chunk = snap_data[offset - snap_start + sent:offset - snap_start + sent + min(BLOCK_BYTES, take - sent)]
+                        _note_served(src.path, offset + sent, chunk, "memory snapshot")
                         sent += len(chunk)
                         _put(out_queue, (True, chunk), cancel)
                     offset += take
@@ -2508,6 +2710,7 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
                         if got is None:
                             continue
                         piece, waited = got
+                        _note_served(src.path, offset, piece, "buffer")
                         if waited >= WAIT_STEP_SECONDS / 10.0:
                             _waited += waited
                             _truth_add(src.path, share_waits=1, waited_s=waited, longest_wait_s=waited)
@@ -2535,6 +2738,8 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
                         chunk = fh.read(min(BLOCK_BYTES, length - done))
                         if not chunk:
                             raise OSError("the kept index copy ended early")
+                        if on_share:
+                            _note_served(src.path, offset + done, chunk, "kept copy (%s)" % kind)
                         done += len(chunk)
                         _put(out_queue, (False, chunk), cancel)
             if cancel.is_set():
@@ -2655,6 +2860,12 @@ def _allowance(buf):
 _turn = threading.Condition()
 _turn_state = {"holder": None, "free_at": 0.0}
 _turn_wanted = []
+_tune_left = {"keys": frozenset(), "until": 0.0}
+
+
+def _left_by_tune(key):
+    """True when `key` is a file a channel change or guide preview just left: for TUNE_HOLD_SECONDS a late ask of the player that played it does not take the screen from the show tuned to."""
+    return key in _tune_left["keys"] and time.monotonic() < _tune_left["until"]
 
 
 def _cover_seconds(buf, now=None):
@@ -2673,7 +2884,10 @@ def _turn_order(buf, now):
 
 
 def _take_turn(buf):
-    """Waits for this buffer's turn on the share: no other buffer is reading, none waiting needs its bytes sooner, and (unless it is short) the share has had its rest. False when the buffer was freed meanwhile."""
+    """Waits for this buffer's turn on the share: no other buffer is reading, none waiting needs its bytes sooner, and (unless it is short) the share has had its rest. The show on screen's buffers never wait. False when the buffer was freed meanwhile."""
+    # WARNING: owner 2026-12-01 ("start with recommended"): the one-at-a-time turn was made for the Windows share's disk; over HTTP the player's two first reads (right after the kept head and the tune's place) waited on each other, 2.1 s a channel change on a slow Wi-Fi stand-in against 0.88 s side by side, so the show on screen's buffers read at once and only the others (next item, left behind) take turns.
+    if buf.role == "screen":
+        return not buf.dropped
     with _turn:
         _turn_wanted.append(buf)
         try:
@@ -2695,10 +2909,11 @@ def _take_turn(buf):
 
 
 def _give_turn(buf, read_seconds):
-    """The read is done: the turn is free, after a rest that keeps the share at most BUFFER_SHARE_BUSY_PERCENT busy for the buffers."""
+    """The read is done: the turn is free, after a rest that keeps the share at most BUFFER_SHARE_BUSY_PERCENT busy for the buffers; a read that held no turn (the show on screen's) changes nothing."""
     with _turn:
-        if _turn_state["holder"] is buf:
-            _turn_state["holder"] = None
+        if _turn_state["holder"] is not buf:
+            return
+        _turn_state["holder"] = None
         busy = max(1.0, min(100.0, float(BUFFER_SHARE_BUSY_PERCENT))) / 100.0
         _turn_state["free_at"] = time.monotonic() + read_seconds * (1.0 - busy) / busy
         _turn.notify_all()
@@ -2720,15 +2935,6 @@ def _drop(buf, why):
         buf.chunks.clear()
         buf.cond.notify_all()
     log.info("[STREAM BUFFER] %s: freed (%s), it held %.0fs ahead", ntpath.basename(buf.path), why, held / _bytes_per_second(buf))
-
-
-def drop_buffers(path, why="it left the air"):
-    """Frees every buffer of one file; True when one was held."""
-    with _lock:
-        windows = list(_buffers.get(_key(path)) or [])
-    for buf in windows:
-        _drop(buf, why)
-    return bool(windows)
 
 
 def _kept_seconds(buf):
@@ -2839,9 +3045,11 @@ def _buffer_for_player(path, offset, size, mtime_ns, reading=None):
         buf = _window_holding(_key(path), offset)
         if buf is not None:
             _claim(buf, reading)
+    # WARNING: owner logs 2026-12-02 (send_logs15, "channels 06 i think wouldnt load for a while, then another one stalled in the tv guide"): the asks the player of the channel left still had on their way came in after the tune and took the screen back, so the tuned show's buffer became left behind, read nothing, and Short Circuit waited 17.8 s for its bytes; an ask for a file the tune just left is answered without taking the screen.
+    left = _left_by_tune(_key(path))
     if buf is None:
-        buf = _start_buffer(path, offset, size, mtime_ns, "screen", "the player asked at byte %d" % offset, reader=True, reading=reading)
-    if buf is not None:
+        buf = _start_buffer(path, offset, size, mtime_ns, "previous" if left else "screen", "the player asked at byte %d" % offset, reader=True, reading=reading)
+    if buf is not None and not left:
         _make_screen(buf)
     return buf
 
@@ -2856,18 +3064,23 @@ def _claim(buf, reading):
         buf.readers += 1
 
 
-def _locate_start(path, seconds):
-    """(offset, size, mtime_ns) of the key frame SNAPSHOT_BACK_SECONDS before `seconds`, from the kept index; a song (no key frames) from its first byte; None when a video's index is not kept."""
+def _locate_start(path, seconds, length=None):
+    """(offset, size, mtime_ns) of the key frame SNAPSHOT_BACK_SECONDS before `seconds`, from the kept index; a song (no key frames) from its first byte, or tuned in the middle (its length given) from SONG_TUNE_BACK_SECONDS before its place by the song's average bytes a second; None when a video's index is not kept or a song's length is not known."""
     if str(path).lower().endswith(AUDIO_EXTENSIONS):
-        if float(seconds) >= 1.0:
+        middle = float(seconds) >= 1.0
+        if middle and not (length and float(length) > float(seconds)):
             return None
         # WARNING: owner 2026-12-01: "Visualizer needs buffer ready for next show"; every next song was "not in memory: no read made" because a song has no key-frame index, so its buffer starts at its first byte, sized over HTTP.
         try:
             size, mtime_ns = http_stat(path)
         except OSError as exc:
-            log.info("[STREAM BUFFER] %s: the next song's size could not be asked for, so it is not read ahead: %s", ntpath.basename(str(path)), exc)
+            log.info("[STREAM BUFFER] %s: the song's size could not be asked for, so it is not read ahead: %s", ntpath.basename(str(path)), exc)
             return None
-        return 0, size, mtime_ns
+        if not middle:
+            return 0, size, mtime_ns
+        # WARNING: owner 2026-12-02 (S449): a .wav or .flac song tuned in the middle took up to 2.4 s on slow Wi-Fi because no read was started at its place; VLC finds a song's place by its bytes a second (a .wav exactly, a .flac by its seek table or by halving), so the read starts that far back.
+        start = int(max(0.0, float(seconds) - SONG_TUNE_BACK_SECONDS) * size / float(length))
+        return start - start % 4096, size, mtime_ns
     kept = _read_kept(path)
     if kept is None or not keyframe_table(path):
         return None
@@ -2877,7 +3090,7 @@ def _locate_start(path, seconds):
     return start, kept[1], kept[2]
 
 
-def tune_read(path, seconds):
+def tune_read(path, seconds, length=None):
     """A channel change: starts, on its own thread, the buffer of the show on screen at the key frame before `seconds`, so the player's first ask at that place finds its bytes on the way, and frees every other buffer (the channel left behind and its next item); never waits, and touches nothing on the calling thread but this module's memory."""
     # WARNING: owner 2026-11-27: "run the grab location first"; the tune read is the start of the show's buffer, so its bytes are never read twice and the read does not stop after a few seconds.
     if live_remux(path):
@@ -2886,20 +3099,22 @@ def tune_read(path, seconds):
     if not wants(path) or _recently_failed(_key(path)):
         return False
     _hold_on_for_tune()
-    threading.Thread(target=_run_tune_read, args=(str(path), float(seconds)), daemon=True, name="ShareRelayTuneRead").start()
+    threading.Thread(target=_run_tune_read, args=(str(path), float(seconds), length), daemon=True, name="ShareRelayTuneRead").start()
     return True
 
 
-def _run_tune_read(path, seconds):
+def _run_tune_read(path, seconds, length=None):
     """ShareRelayTuneRead thread: works out where the tune opens and starts the buffer there."""
     # WARNING: owner 2026-11-29 (522k): "dont throw away a good buffer we already have if it cost nothing to keep it"; send_logs108 showed every channel change freeing them all ("freed (the channel changed)"), so a buffer that holds seconds ahead is kept as left behind (it reads no more) and only the empty ones are freed.
     for other in [b for b in _all_buffers() if b.key != _key(path) and b.role == "next"]:
         other.role = "previous" if _held_bytes(other) / _bytes_per_second(other) >= 1.0 else other.role
         if other.role == "next":
             _drop(other, "the channel changed")
-    for other_path in {b.path for b in _all_buffers() if b.key != _key(path)}:
+    _left_paths = {b.path for b in _all_buffers() if b.key != _key(path)}
+    _tune_left.update(keys=frozenset(_key(p) for p in _left_paths), until=time.monotonic() + TUNE_HOLD_SECONDS)
+    for other_path in _left_paths:
         leave_buffers(other_path, why="the channel changed")
-    found = _locate_start(path, seconds)
+    found = _locate_start(path, seconds, length)
     if found is None:
         return
     start, size, mtime_ns = found
@@ -3007,7 +3222,6 @@ def _fill(buf):
     src = _source_for(buf.path)
     handle = None
     handle_at = None
-    handle_ok = False
     name = ntpath.basename(buf.path)
     refill = {"bytes": 0, "read_s": 0.0, "from_s": 0.0, "began": time.monotonic()}
     try:
@@ -3036,13 +3250,14 @@ def _fill(buf):
                         log.warning("[STREAM BUFFER] %s holds what fits: %.0fs of the %.0fs ceiling (the buffers may use %d MB of this PC's memory)",
                                     name, allow / rate, BUFFER_CEILING_SECONDS, _budget_bytes() // 1048576)
                 if not buf.refilling:
-                    if buf.role in ("screen", "next") and (held < floor or buf.player_waiting):
+                    if (buf.role in ("screen", "next") and (held < floor or buf.player_waiting)) or (buf.role == "previous" and buf.player_waiting):
                         buf.refilling = True
                         refill.update(bytes=0, read_s=0.0, from_s=held / rate, began=time.monotonic())
                     else:
                         buf.cond.wait(WAIT_STEP_SECONDS)
                         continue
-                if buf.role == "previous" or (buf.role == "next" and tune_holding()):
+                # WARNING: owner logs 2026-12-02 (send_logs15): a left-behind buffer a player is waiting on reads (taking its turn); before, it read nothing while the player waited.
+                if (buf.role == "previous" and not buf.player_waiting) or (buf.role == "next" and tune_holding()):
                     buf.cond.wait(WAIT_STEP_SECONDS)
                     continue
                 pos = buf.end
@@ -3065,7 +3280,7 @@ def _fill(buf):
                                 return
                 if not _take_turn(buf):
                     return
-                if buf.role == "previous":
+                if buf.role == "previous" and not buf.player_waiting:
                     # WARNING: owner logs 2026-11-30 (send_logs113, 22:13:12): the channel was left while this buffer waited for its turn; a buffer left behind reads no more, so the channel tuned now has the link.
                     _give_turn(buf, 0.0)
                     continue
@@ -3122,7 +3337,6 @@ def _fill(buf):
                     buf.chunks.popleft()
                 buf.start = buf.chunks[0][0] if buf.chunks else buf.end
                 buf.cond.notify_all()
-        handle_ok = True
     except OSError as exc:
         with buf.cond:
             buf.failed = str(exc)
@@ -3137,7 +3351,7 @@ def _fill(buf):
         _drop(buf, "it stopped on an error")
     finally:
         if handle is not None:
-            src.release(handle, ok=handle_ok)
+            src.release(handle, ok=False)
 
 
 def _note_refill_done(buf, refill, rate, why):

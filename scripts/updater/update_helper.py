@@ -558,10 +558,12 @@ UPGRADE_RECORD_NAME = "upgrade_steps.json"
 # VALUES CHANGE HERE: the one-time steps of this build (README 507h, "One-time steps").
 # WARNING: owner 2026-11-26: "if we need it there until everyone is been updated then just leave them bc its online and i cant control ppl updating"; no step's code is taken out while a copy from before it may still update, so none has a version it leaves in.
 STEP_SCRIPTS_MOVE = "2.2.7 old script folders removed"
-# VALUES CHANGE HERE: what a new version's clean start keeps in the logs folder: the updater's own list and this update's log, the computer's identity, the controller setup, the server's start-with-Windows choice, a pending Reset All Settings, the running copies' pid files, and the saved files the program moves to main/data on its first start (kept here until they are moved). Everything else there (logs, crash logs, temp files, caches written before this version) goes.
+# WARNING: owner 2026-12-03: "make it to where the updates dont clear out logs, restarting app does but it keeps a backup from last boot"; the logs (temp) and the last boot's logs (last_boot) are kept, and the app's start by hand moves them on (retro_tv_emulator._keep_last_boot_logs).
+# VALUES CHANGE HERE: what a new version's clean start keeps in the logs folder: the app's logs and the last boot's logs, the updater's own list and this update's log, the computer's identity, the controller setup, the server's start-with-Windows choice, a pending Reset All Settings, the running copies' pid files, and the saved files the program moves to main/data on its first start (kept here until they are moved). Everything else there (logs, crash logs, temp files, caches written before this version) goes.
 CLEAN_START_KEEP = ("installed_files.json", "update_helper.log", "update_helper.log.1", ".retro_tv_updates", ".retro_tv_device_id",
                     "controllers", "server_launch_on_boot.json", "fresh_start_pending.json", ".retro_tv_program.pid",
-                    ".retro_tv_server_service.pid", "playback_runtime.json", "drive_profiles.json", "scan_capacity.json", "_probe_inflight.json", "airing_at_close.json", "share_index")
+                    ".retro_tv_server_service.pid", "playback_runtime.json", "drive_profiles.json", "scan_capacity.json", "_probe_inflight.json", "airing_at_close.json", "share_index",
+                    "temp", "last_boot")
 
 
 def _main_dir_of(root):

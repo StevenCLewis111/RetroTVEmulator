@@ -1120,6 +1120,10 @@ DISC_INFO_RECHECK_MS = 4000
 
 # VALUES CHANGE HERE (media.py, scheduling: seconds from which a file counts as a movie; the movie-heavy ratio and movies per block; recent picks held back from random play; block lengths in seconds by block name (the six-hour blocks are added from their hours); the default commercial interrupt floor in minutes)
 MOVIE_LENGTH_THRESHOLD_SECONDS = 4800
+# VALUES CHANGE HERE (media.py is_movie_track, owner 2026-12-03: a file in a folder whose name has one of these words, lower case, is a movie whatever its length, so "Pokemon Movies" and "Family Movies" air one film at a time at random, not as a series)
+MOVIE_FOLDER_WORDS = ("movie", "movies")
+# VALUES CHANGE HERE (media.py, owner 2026-12-03: a name such as S04M02 is season 4's second movie; it is kept as season 4 with this number added to its movie number, so it sorts after the season's episodes and never shares a number with one; must stay above any real episode number)
+SEASON_MOVIE_NUMBER_BASE = 1000
 MOVIE_HEAVY_RATIO = 2
 MOVIES_PER_BLOCK = 2
 RANDOM_REPEAT_HOLD_BACK = 10
@@ -1411,6 +1415,9 @@ UPDATE_HELPER_TRAY_UNPACK_EASE_SECONDS = 10.0
 UPDATE_HELPER_TRAY_FOLLOW_POLL_SECONDS = 0.2
 # VALUES CHANGE HERE (tests/log_manager.py, the logs folder: how many rotated app logs (app_log1.txt and so on) are kept, and the days after which a file in logs/temp is removed)
 LOGS_ROTATED_APP_LOGS_KEPT = 2
+# VALUES CHANGE HERE: the folder under logs/ that holds the last boot's logs, and the starts of the log file names moved there on each start by hand.
+LOGS_LAST_BOOT_FOLDER = "last_boot"
+LOGS_LAST_BOOT_NAMES = ("app_log", "crash_log", "vlc-debug", "vlc-native-", "tester_report")
 LOGS_TEMP_FILE_MAX_AGE_DAYS = 7
 SETTINGS_SAVE_REPORT_SECONDS = 60.0
 # VALUES CHANGE HERE (media.py, N13 owner 2026-11-03: the settings text is made in pieces of at most this many schedule entries, and the screen gets a turn between pieces, so a big library never holds the picture for the whole save)
@@ -1613,6 +1620,10 @@ SHARE_RELAY_CACHE_CAP_BYTES = 6442450944
 # VALUES CHANGE HERE (owner 2026-11-30, send_logs110: a big AVI has small header pieces all through the file (the start of each RIFF part and the index pieces its main index points to) that VLC reads at the open; bytes kept on this PC from the start of each such piece, and the most kept for all the pieces of one file; the start, the end and the pieces together must stay under the most one copy the server sends a User, INDEX_COPY_MAX_BYTES in server_sync.py, about 11.9 MB)
 SHARE_RELAY_AVI_PIECE_BYTES = 65536
 SHARE_RELAY_AVI_PIECES_MAX_BYTES = 2621440
+# VALUES CHANGE HERE (owner logs 2026-12-01, send_logs8: VLC reads every chapter title of an MP4 at its open, from through the file; how much is kept from each one, VLC reading a little past the title itself)
+SHARE_RELAY_MP4_TEXT_PIECE_BYTES = 32768
+# VALUES CHANGE HERE (owner logs 2026-12-01, send_logs9: Die Hard 3's subtitle track has 2,760 lines; in a file whose tracks name no chapter track, a text track of more samples than this is subtitles, read as the file plays, and is not kept)
+SHARE_RELAY_MP4_CHAPTER_SAMPLES_MAX = 300
 # VALUES CHANGE HERE (owner 2026-11-30, send_logs111: seconds two modified times of one file may differ and still be the same time; a server keys its files by os.stat's float time and a User reads the time over HTTP in nanoseconds, so the last digit can differ)
 PATH_KEY_MTIME_SLACK_SECONDS = 0.000002
 # VALUES CHANGE HERE (owner 2026-11-27: a kept header and index copy used within this many seconds (the 8 days of the schedule) is never removed by the cap above)
@@ -1661,6 +1672,8 @@ SHARE_RELAY_SNAPSHOT_TOTAL_BYTES = 268435456
 SHARE_RELAY_SNAPSHOT_FILE_BYTES = 25165824
 SHARE_RELAY_SNAPSHOT_MAX_AGE_SECONDS = 600.0
 SHARE_RELAY_SNAPSHOT_BACK_SECONDS = 2.0
+# VALUES CHANGE HERE (share_relay._locate_start, owner 2026-12-02, S449: how many seconds before a song's place, by its average bytes a second, the read for a song tuned in the middle starts)
+SHARE_RELAY_SONG_TUNE_BACK_SECONDS = 10.0
 SHARE_RELAY_SNAPSHOT_READ_MAX_SECONDS = 4.0
 # VALUES CHANGE HERE (share relay, the loopback server: seconds the player has to send its request, the biggest request header in bytes, seconds between looks while it waits for the share, a queue slot or a new connection, and how many connections may wait to be taken)
 SHARE_RELAY_REQUEST_READ_TIMEOUT_SECONDS = 10.0
@@ -1810,7 +1823,8 @@ EXPLORER_SB_PAD = 4
 # VALUES CHANGE HERE (menu_nav.py, controller in menus: the stick axis that moves up and down and the one that moves left and right; the buttons that accept and the buttons that go back)
 JOY_VERTICAL_AXIS = 1
 JOY_HORIZONTAL_AXIS = 0
-JOY_ACCEPT_BUTTONS = (0, 7)
+# WARNING: owner 2026-12-03: "start should not select for controller navigation on console and rom picker pages"; only A (button 0) accepts, Start (7) does nothing there.
+JOY_ACCEPT_BUTTONS = (0,)
 JOY_BACK_BUTTONS = (1, 6)
 
 # VALUES CHANGE HERE (menu_nav.py, channel number entry: milliseconds a single typed digit waits for a second one)
@@ -1871,7 +1885,6 @@ CORE_DOWNLOAD_CORES = {
     "A2600": ["stella2023", "stella2014", "stella"],
     "N64": ["mupen64plus_next", "parallel_n64"],
     "PSX": ["mednafen_psx", "pcsx_rearmed", "swanstation", "mednafen_psx_hw"],
-    "A5200": ["a5200", "atari800"],
     "A7800": ["prosystem"],
     "SEGACD": ["genesis_plus_gx", "picodrive", "genesis_plus_gx_wide"],
     "JAGUAR": ["virtualjaguar"],
@@ -1885,10 +1898,11 @@ CORE_DOWNLOAD_CORES = {
 }
 CORE_DOWNLOAD_TIMEOUT_SECONDS = 120.0
 
-# VALUES CHANGE HERE (cover_art.py, F1 owner 2026-11-28/29: front box art from Libretro Thumbnails: its address; the folder it keeps each console's box art under (its own system names, edit one here if a console finds nothing); how long a console's list of box art names is kept before it is read again; the longest one read may take; how many matches a search shows)
-COVER_ART_LIBRETRO_URL = "https://thumbnails.libretro.com"
+# VALUES CHANGE HERE (cover_art.py, F1 owner 2026-11-28/29: front box art from Libretro Thumbnails, read from its GitHub repositories since 2026-12-02 (send_logs11: thumbnails.libretro.com answered 404 for every folder list): the address of a console's list of box art names and of one picture ({repo} is the system name below with _ for each space, {file} the picture's file name); the system names (edit one here if a console finds nothing); how long a console's list of box art names is kept before it is read again; the longest one read may take; how many matches a search shows)
+COVER_ART_LIST_URL = "https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/master:Named_Boxarts"
+COVER_ART_PICTURE_URL = "https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{file}"
 COVER_ART_LIBRETRO_SYSTEMS = {
-    "A2600": "Atari - 2600", "A5200": "Atari - 5200", "A7800": "Atari - 7800",
+    "A2600": "Atari - 2600", "A7800": "Atari - 7800",
     "NES": "Nintendo - Nintendo Entertainment System", "MASTERSYSTEM": "Sega - Master System - Mark III",
     "GENESIS": "Sega - Mega Drive - Genesis", "SEGACD": "Sega - Mega-CD - Sega CD",
     "SNES": "Nintendo - Super Nintendo Entertainment System", "JAGUAR": "Atari - Jaguar", "32X": "Sega - 32X",
@@ -1915,18 +1929,23 @@ COVER_SEARCH_TEXT_MAX = 48
 MOUSE_CURSOR_HEIGHT_PX = 40
 # VALUES CHANGE HERE (owner 2026-11-29: "sliders must work with the mouse: click and drag side to side, or hover and use the scroll wheel (scroll up = right, scroll down = left)": pixels the pointer moves side to side while the button is held for the slider under it to take one step, as one press of D or A)
 MOUSE_SLIDER_DRAG_STEP_PX = 8
+# VALUES CHANGE HERE (owner 2026-12-02: "if you click on the slider on either side of the slider circle, it will jump in the direction you click. and grab and slide needs to be a little smoother": pixels either side of a slider's knob (on the menu's own canvas, before it is scaled to the screen) where a press grabs the knob instead of jumping; the share of the slider's whole range one press beside the knob jumps toward the press (never past it); a slider with a bar follows the pointer while dragged, value for pixel, and MOUSE_SLIDER_DRAG_STEP_PX above is only for the Stick Deadzone rows, which have no bar to follow)
+MOUSE_SLIDER_GRAB_PX = 14
+MOUSE_SLIDER_JUMP_FRACTION = 0.1
+# VALUES CHANGE HERE (owner 2026-12-02: "do logs so we can find out why": how many lines of what led to an update (the popup opening, each key and pointer move that reaches it, how it was answered) the app keeps and copies into logs/update_helper.log when an install starts)
+UPDATE_TRAIL_MAX_LINES = 40
 # VALUES CHANGE HERE (the buffer wheel, owner 2026-11-29: "this is for only if you lose your buffer, not between channels, this is in place of direct static fall back for catching up on buffer. it should spin until it catches up. if its not catching up, cant buffer, lost server, etc, then it falls back to static bc it errored out": the picture of the wheel (main/images/controls), its height on screen, milliseconds each of its 12 bars stays lit in the theme's highlight colour as the light goes round, seconds the player may wait on the share with no new bytes coming before the buffer counts as failed, and seconds the wheel stays up after the player has its bytes again, while the player fills its own buffer and shows its next picture)
 BUFFER_WHEEL_FILE = "Glossy_Chrome_Loading_Spinner.png"
 BUFFER_WHEEL_HEIGHT_PX = 160
 BUFFER_WHEEL_STEP_MS = 90
 BUFFER_WHEEL_STUCK_SECONDS = 10.0
 BUFFER_WHEEL_SETTLE_SECONDS = 5.0
-# VALUES CHANGE HERE (owner 2026-11-30, send_logs108: the wheel started on every channel change; it is only for a show that has played this many seconds since its first picture and whose picture then stopped)
-BUFFER_WHEEL_AFTER_PLAY_SECONDS = 5.0
 # VALUES CHANGE HERE (owner 2026-11-30: "play the music through VLC player": seconds a song VLC could not open is refused before VLC is asked to open it again, so a Visualizer that polls every frame does not reopen a dead song each frame)
 MUSIC_PLAYER_RETRY_SECONDS = 5.0
 # VALUES CHANGE HERE (owner 2026-11-30: milliseconds one VLC music call may take before it is logged as slow; the Visualizer and the guide call it from the screen thread)
 MUSIC_PLAYER_SLOW_MS = 100.0
+# VALUES CHANGE HERE (owner 2026-12-01, "yeah fix those other formats": the longest an .aac or .ogg song started muted is waited on to play before it is moved to the clock's place; past it, it plays from its first second)
+MUSIC_SEEK_AFTER_OPEN_WAIT_SECONDS = 5.0
 MENU_ARROW_BUTTON_GAP_PX = 8
 MENU_ARROW_PICTURE_SHARE = 0.6
 GAME_NAV_ARROW_DISABLED_ALPHA = 90
@@ -3321,6 +3340,8 @@ HEALTH_SHUTDOWN_EVENTS_READ = 6
 HEALTH_HOT_CELSIUS = 85.0
 HEALTH_CPU_SLOWED_PERCENT = 70.0
 HEALTH_BUSY_PROGRAM_MIN_PERCENT = 3.0
+# VALUES CHANGE HERE (tests/health_monitor.py, owner 2026-12-03, send_logs25/26: the first buffer size, in bytes, for the one Windows snapshot of every process the vitals line reads the busiest programs from; it grows when Windows asks for more)
+HEALTH_PROCESS_SNAPSHOT_BYTES = 1048576
 # VALUES CHANGE HERE (health_monitor.py: the same thread stuck again within this many seconds of its last full report is only counted)
 HEALTH_STUCK_REPEAT_SECONDS = 600.0
 
@@ -3391,6 +3412,8 @@ LOG_QUIET_APP_PREFIXES = (
 # VALUES CHANGE HERE (app_log.txt: an INFO line of the scheduler that starts with [SCHEDULER] and holds one of these pieces of text is not written)
 LOG_QUIET_SCHEDULER_PIECES = ("background probe stored", "is inactive (disabled)")
 # VALUES CHANGE HERE (vlc-debug.log: a line holding one of these pieces of text is not written; VLC prints the blending lines for every picture it draws and they were nine tenths of the file; VLC error lines other than these are always written)
+# VALUES CHANGE HERE (owner 2026-12-02, "we dont do that kinda debugging. it bogs things down": within each window of this many seconds, a line VLC writes again word for word goes into vlc-debug.log once, and at the window's end one "(VLC repeated "<line>" N more time(s) since <time>)" line takes the place of the rest)
+VLC_LOG_REPEAT_WINDOW_SECONDS = 5.0
 LOG_QUIET_VLC_PIECES = (
     "blend debug:", "video blending module", "blending YUVA to DXN failed", "blending RGBA to DXN failed",
     "picture might be displayed late", "auto hiding mouse cursor", "waiting decoder fifos to empty",
@@ -3590,6 +3613,8 @@ BOOT_SUBSYSTEM_YIELD_SECONDS = 0.05
 BOOT_PREWARM_WORKERS = 8
 BOOT_PREWARM_SETTINGS_WAIT_SECONDS = 15.0
 SHUTDOWN_PROBE_GRACE_SECONDS = 0.4
+# VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-03, send_logs23: how many seconds after a close is asked for the app is ended if it has not closed by itself, after writing where its threads are)
+QUIT_GIVE_UP_SECONDS = 10.0
 FILE_EXPLORER_TITLE_H = 44
 FILE_EXPLORER_TOOLBAR_H = 40
 FILE_EXPLORER_LEFT_ITEMS_TTL_MS = 2000
@@ -3891,6 +3916,8 @@ LOCK_GREY_MULTIPLY = (140, 140, 140)
 
 # VALUES CHANGE HERE: how many numbers the Kiosk PIN has.
 KIOSK_PIN_LENGTH = 4
+# VALUES CHANGE HERE (owner 2026-12-02: the text file in the main folder that holds the Kiosk PIN; open it to read the PIN, delete it to clear the PIN and turn Kiosk off at the next start or the next press of the Kiosk row)
+KIOSK_PIN_FILE_NAME = "Kiosk Password.txt"
 COLOR_MENU_LOCKED_CELL = (48, 48, 55)
 COLOR_MENU_LOCKED_TEXT = (150, 150, 160)
 COLOR_MENU_EDGE_LOCKED = (145, 145, 155)
@@ -3997,6 +4024,12 @@ PRIME_HOLD_MARGIN_SECONDS = 120.0
 SERVER_ROWS_BEHIND_S = 10800.0
 # VALUES CHANGE HERE (server_planner.py, owner 2026-11-24 "bones is on the server computer and monk is on the user computer. its not on schedule at all": seconds after a planning run that left a served channel with no rows in the HUB before it plans again, instead of waiting for the next midnight or a change of the profile)
 SERVER_PLAN_RETRY_SECONDS = 120.0
+# VALUES CHANGE HERE (owner 2026-12-02, send_logs14: how often the server's planner looks again at channels whose last plan left files out because their length was not measured yet; a channel is planned again only when one of those lengths has been measured since)
+SERVER_PLAN_LENGTHS_RECHECK_SECONDS = 300.0
+# VALUES CHANGE HERE (share_relay.verify_recent, owner 2026-12-02, send_logs17: how many pieces the player was handed the relay keeps a fingerprint of; how many of the last ones a check reads again from the share and compares when the picture stops or VLC cannot read the file; the fewest seconds between two checks of one file)
+SHARE_RELAY_VERIFY_PIECES_KEPT = 64
+SHARE_RELAY_VERIFY_PIECES_CHECKED = 8
+SHARE_RELAY_VERIFY_GAP_SECONDS = 60.0
 # VALUES CHANGE HERE (main script, owner 2026-11-24 "the profile created by the server is one .json, one schedule. all is shared and all is the same": seconds between two looks of the server's own program, while it shows one of this computer's server profiles, at the rows the server service keeps for that profile in this computer's HUB)
 LOCAL_PROFILE_ROWS_LOOK_SECONDS = 30.0
 # VALUES CHANGE HERE (owner logs 2026-11-25: hours ahead of the service's rows the server's own program reads on each look; playback needs only the next hours and the guide reads the HUB itself)
@@ -6102,3 +6135,58 @@ def keep_off_playback_cores(process):
             _heavy_work_logged["failed"] = True
             log.warning("[GOVERNOR] could not keep a helper program off the playback cores (it runs on every core): %s", exc)
         return False
+
+# VALUES CHANGE HERE (libretro_gl.py, owner 2026-12-02, S461: the lowest OpenGL core version a game core is given, the version Dreamcast, GameCube and PS2 draw with; the largest side in pixels of the picture a core draws into)
+GAME_GPU_GL_MAJOR = 3
+GAME_GPU_GL_MINOR = 3
+GAME_GPU_MAX_SIDE = 4096
+# VALUES CHANGE HERE (libretro_gl.py, owner 2026-12-03, send_logs22: the OpenGL core versions above the core's own asked for in turn, newest first, so a driver that gives exactly what is asked for still gives a core its newer shader words)
+GAME_GPU_GL_CORE_VERSIONS = ((4, 6), (4, 5), (4, 3), (4, 1), (4, 0))
+
+# VALUES CHANGE HERE (core_options.py, owner 2026-12-02: "a sub menu for the core options. to switch between openGL and others"; "fixes to play right are more options im looking for vs screen adjustments": the consoles with a Core Options page, and the core options each page shows, in order; "renderer" is the app's own row; an option the installed core does not declare is left out)
+GAME_CORE_OPTIONS = {
+    "DREAMCAST": ("renderer", "reicast_threaded_rendering", "reicast_auto_skip_frame", "reicast_frame_skipping", "reicast_sh4clock",
+                  "reicast_alpha_sorting", "reicast_emulate_framebuffer", "reicast_delay_frame_swapping", "reicast_gdrom_fast_loading",
+                  "reicast_internal_resolution"),
+    "PS2": ("renderer", "pcsx2_ee_cycle_rate", "pcsx2_ee_cycle_skip", "pcsx2_mtvu", "pcsx2_enable_hw_hacks", "pcsx2_half_pixel_offset",
+            "pcsx2_round_sprite", "pcsx2_blending_accuracy", "pcsx2_fastboot", "pcsx2_fastcdvd", "pcsx2_upscale_multiplier"),
+    "GAMECUBE": ("renderer", "dolphin_main_cpu_thread", "dolphin_cpu_clock_rate", "dolphin_skip_dupe_frames", "dolphin_sync_gpu",
+                 "dolphin_cpu_core", "dolphin_shader_compilation_mode", "dolphin_efb_access_enable", "dolphin_fast_disc_speed",
+                 "dolphin_efb_scale"),
+}
+# VALUES CHANGE HERE (core_options.py: the Renderer row's choices for each console, the first being the default (owner 2026-12-02, "proceed with recommended": DirectX 11 first); "DirectX 11" is shown on Windows only; "Software" draws on the CPU through the core option given)
+GAME_CORE_RENDERERS = {
+    "DREAMCAST": ("DirectX 11", "OpenGL"),
+    "PS2": ("DirectX 11", "OpenGL", "Software"),
+    "GAMECUBE": ("DirectX 11", "OpenGL", "Software"),
+}
+GAME_CORE_RENDERER_OPTION = {
+    "PS2": ("pcsx2_renderer", "Auto", "Software (SW)"),
+    "GAMECUBE": ("dolphin_renderer", "Hardware", "Software"),
+}
+# VALUES CHANGE HERE (main script, Core Options page: how long, in ms, the list of a core's options is kept before it is looked up again while the page is drawn)
+CORE_OPTS_RECHECK_MS = 1000
+
+# VALUES CHANGE HERE (game_deck.py, the ROM list as covers, owner 2026-12-03: a card's width to its height (box art is upright); the smallest letters a name on a card is written in; Carousel: the space between cards as a share of the list's height and the size of the games above and below to the highlighted one; Up / Down and Side To Side: the card's height as a share of the list's height; the most lines a game's name takes on a card with no cover; how many fitted covers are kept)
+GAME_ROM_CARD_WIDTH_RATIO = 0.72
+GAME_ROM_CARD_GAP_FRACTION = 0.02
+GAME_ROM_CARD_SIDE_SCALE = 0.55
+GAME_ROM_CARD_SINGLE_FRACTION = 0.78
+GAME_ROM_CARD_NAME_LINES = 4
+GAME_ROM_CARD_NAME_MIN_PX = 10
+GAME_ROM_COVER_CACHE_MAX = 120
+# VALUES CHANGE HERE (game_deck.py: the plain card a game with no cover shows its name on)
+COLOR_GAME_ROM_CARD = (34, 40, 58)
+
+# VALUES CHANGE HERE (libretro_core.py, owner 2026-12-03: how many of a core's own information lines are written each game; its warnings and errors are always written)
+CORE_LOG_INFO_MAX = 300
+# VALUES CHANGE HERE (libretro_core.py, owner 2026-12-03, send_logs19: how many seconds a graphics-card core may run with no picture read before the log says what it handed over)
+GAME_GPU_NO_PICTURE_SECONDS = 10.0
+# VALUES CHANGE HERE (libretro_core.py, owner 2026-12-03, send_logs21: how many seconds a core drawing with DirectX 11 may run without handing over a single frame before the game is started again on OpenGL)
+GAME_GPU_D3D11_GIVE_UP_SECONDS = 3.0
+# VALUES CHANGE HERE (libretro_core.py, owner 2026-12-03, send_logs26: the file in a console's core system folder that lists the cores that drew nothing on DirectX 11, so their later games start on OpenGL; delete it to try DirectX 11 again)
+GAME_GPU_GAVE_UP_FILE = "retro_tv_renderer.json"
+# VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-03, send_logs22: how many seconds after a song starts the song player checks once that it can be heard; a line is written only when it cannot)
+MUSIC_SOUND_CHECK_SECONDS = 3.0
+# VALUES CHANGE HERE (libretro_core.py, owner 2026-12-03, send_logs23: how many seconds after a game core is unloaded the app's threads and CPU are written once)
+GAME_END_CHECK_SECONDS = 5.0

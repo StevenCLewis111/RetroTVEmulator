@@ -557,9 +557,37 @@ def _boot_epoch():
         return 0
 
 
+PROGRAM_PID_NAME = ".retro_tv_program.pid"
+_stale_marker_said = {"pid": None}
+
+
 def _app_is_open(base_dir):
-    """True while the program is running: it keeps a running marker in logs/temp until a clean quit."""
-    return os.path.isfile(os.path.join(_logs_dir(base_dir), "temp", "running.marker"))
+    """True while the program is running: it keeps a running marker in logs/temp until a clean quit, and its process number in logs; a marker left by a program that ended without a clean quit (it crashed or was ended) does not count once that process is gone."""
+    # WARNING: owner 2026-12-03: "the program is not open", about the tray's "Close the Retro TV program on this computer first, then check again." after the program had refused to close and was ended, which left its running marker behind.
+    if not os.path.isfile(os.path.join(_logs_dir(base_dir), "temp", "running.marker")):
+        return False
+    try:
+        with open(os.path.join(_logs_dir(base_dir), PROGRAM_PID_NAME), "r", encoding="ascii") as fh:
+            pid = int(fh.read().strip())
+    except (OSError, ValueError) as pid_error:
+        _log_swallowed("server_service: reading the program's process number", pid_error)
+        return True
+    if _pid_alive(pid):
+        return True
+    if _stale_marker_said["pid"] != pid:
+        _stale_marker_said["pid"] = pid
+        log.info("[SERVER TRAY] the program's running marker was left behind by process %s, which has ended; the program is not open", pid)
+    return False
+
+
+def _read_program_pid(base_dir):
+    """The program's process number from logs, or "unknown"."""
+    try:
+        with open(os.path.join(_logs_dir(base_dir), PROGRAM_PID_NAME), "r", encoding="ascii") as fh:
+            return fh.read().strip() or "unknown"
+    except OSError as pid_error:
+        _log_swallowed("server_service: reading the program's process number for the log", pid_error)
+        return "unknown"
 
 
 def note_quit_from_tray(base_dir):
@@ -889,6 +917,7 @@ def check_for_updates_from_tray(base_dir, stop_event):
                 manifest.get("version", "?"), result.get("current_version", "?"))):
             return
         if _app_is_open(base_dir):
+            log.info("[SERVER TRAY] update not started: the program is open (process %s)", _read_program_pid(base_dir))
             _tray_message("Close the Retro TV program on this computer first, then check again.", base_dir=base_dir)
             return
         progress_path = os.path.join(auto_updater._update_dir(base_dir), "tray_progress.json")

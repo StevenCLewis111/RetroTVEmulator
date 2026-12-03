@@ -55,7 +55,8 @@ MTIME_HEADER = "X-RetroTV-Mtime-Ns"
 # WARNING: owner 2026-11-30: "lets try the on the fly remux"; /live/<share>/<path>?t=<seconds> sends an AVI repackaged as an MKV as it is read (ffmpeg, nothing re-encoded, nothing stored), starting at the key frame at or before that time; with &probe=1 it answers only that key frame's time, as JSON.
 LIVE_PREFIX = "/live/"
 LIVE_START_HEADER, LIVE_LENGTH_HEADER, LIVE_SIZE_HEADER = "X-RetroTV-Live-Start", "X-RetroTV-Live-Length", "X-RetroTV-Live-Size"
-LIVE_EXTENSIONS = (".avi",)
+# WARNING: owner 2026-12-01 ("yeah fix those other formats"): an FLV has no index, so VLC hunted for the tune's place over the network with ask after ask (5 to 17 s in the channel test), and VLC over HTTP opens a .ts or .m2ts from its first second whatever start time it is given; the server starts them from the key frame like an AVI.
+LIVE_EXTENSIONS = (".avi", ".flv", ".ts", ".m2ts")
 # WARNING: the fallback numbers below must match SERVER_LIVE_REMUX_MAX_FILES and SERVER_LIVE_REMUX_PROBE_SECONDS in performance_governor.py; they are used only when that module fails to import.
 LIVE_MAX_FILES = getattr(_gov, "SERVER_LIVE_REMUX_MAX_FILES", 8) if _gov is not None else 8
 LONG_PATH_FROM = getattr(_gov, "SERVER_HTTP_FILES_LONG_PATH_FROM", 248) if _gov is not None else 248
@@ -82,12 +83,6 @@ def address_allowed(address):
     if getattr(ip, "ipv4_mapped", None) is not None:
         ip = ip.ipv4_mapped
     return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
-
-
-def url_path(share, rel):
-    """The path a User asks for: /f/<share>/<path inside the share>, with forward slashes, each part quoted."""
-    parts = [p for p in str(rel or "").replace("\\", "/").split("/") if p]
-    return URL_PREFIX + "/".join(urllib.parse.quote(p, safe="") for p in [str(share)] + parts)
 
 
 def resolve(url, shares):
@@ -149,11 +144,6 @@ def _quiet_flags():
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def live_key_frame(target, seconds):
-    """The time in seconds of the key frame at or before `seconds` in the video `target`, the one a live stream from there starts on; None when ffmpeg cannot say."""
-    return live_probe(target, seconds)[0]
-
-
 def live_probe(target, seconds):
     """(key frame time or None, the file's length in seconds or 0) of the video `target` at `seconds`, from one short ffmpeg read."""
     ffmpeg = _ffmpeg()
@@ -183,10 +173,17 @@ def live_probe(target, seconds):
     return None, length
 
 
+def live_is_ts(target):
+    """True for a .ts or .m2ts: it is sent on as a transport stream, since its AAC sound cannot go into an MKV copied as it is."""
+    return os.path.splitext(str(target))[1].lower() in (".ts", ".m2ts")
+
+
 def live_command(target, seconds):
-    """The ffmpeg command that sends `target` from `seconds` as an MKV on its standard output, picture and sound copied as they are."""
+    """The ffmpeg command that sends `target` from `seconds` on its standard output, picture and sound copied as they are: an MKV, or a transport stream for a .ts or .m2ts."""
+    # WARNING: owner 2026-12-01 (the channel test): an MKV made from a .ts with AAC sound fails at once ("Error parsing AAC extradata"), so a .ts or .m2ts stays a transport stream.
+    out = ["-f", "mpegts", "-muxdelay", "0", "-muxpreload", "0"] if live_is_ts(target) else ["-f", "matroska", "-live", "1"]
     return [_ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "error", "-fflags", "+genpts", "-ss", "%.3f" % max(0.0, float(seconds)),
-            "-i", target, "-map", "0", "-c", "copy", "-ignore_unknown", "-f", "matroska", "-live", "1", "pipe:1"]
+            "-i", target, "-map", "0", "-c", "copy", "-ignore_unknown"] + out + ["pipe:1"]
 
 
 def parse_range(header, size):
@@ -287,7 +284,7 @@ class _Handler(BaseHTTPRequestHandler):
                                        stdin=subprocess.DEVNULL, creationflags=_quiet_flags())
             self.close_connection = True
             self.send_response(200)
-            self.send_header("Content-Type", "video/x-matroska")
+            self.send_header("Content-Type", "video/mp2t" if live_is_ts(target) else "video/x-matroska")
             self.send_header("Connection", "close")
             if found_start is not None:
                 try:

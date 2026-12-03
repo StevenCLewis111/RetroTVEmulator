@@ -73,6 +73,8 @@ _SHUTDOWN_EVENTS_READ = _governor.HEALTH_SHUTDOWN_EVENTS_READ if _governor is no
 _HOT_CELSIUS = _governor.HEALTH_HOT_CELSIUS if _governor is not None else 85.0
 _CPU_SLOWED_PERCENT = _governor.HEALTH_CPU_SLOWED_PERCENT if _governor is not None else 70.0
 _BUSY_PROGRAM_MIN_PERCENT = _governor.HEALTH_BUSY_PROGRAM_MIN_PERCENT if _governor is not None else 3.0
+# WARNING: the fallback number below must match HEALTH_PROCESS_SNAPSHOT_BYTES in performance_governor.py; it is used only when that module fails to import.
+_HEALTH_PROCESS_SNAPSHOT_BYTES = int(getattr(_governor, "HEALTH_PROCESS_SNAPSHOT_BYTES", 1048576)) if _governor is not None else 1048576
 _NEVER_STUCK = tuple(_governor.HEALTH_NEVER_STUCK_THREADS) if _governor is not None else (
     "OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors")
 _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None else (
@@ -81,7 +83,7 @@ _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None
 
 # WARNING: a stall is named by the innermost frame in one of these scripts; a script left out here is passed over and the stall is put on whoever called it. TestHelpersFolderAudit checks that every script of the program is listed.
 _APP_MODULES = frozenset((
-    "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "libretro_core", "ui",
+    "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "libretro_core", "libretro_gl", "libretro_d3d11", "core_options", "ui",
     "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "core_download", "server_http_files",
     "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference",
     "media", "media_library", "menu_nav", "guide_table", "saved_captions",
@@ -195,6 +197,46 @@ def _stack_text(frame, limit=25):
 
 _LOCK_TYPES = (type(threading.Lock()), type(threading.RLock()))
 _watched_locks = []
+
+
+def _psutil_process_times():
+    """(pid, name, CPU seconds) of every process through psutil, for systems other than Windows."""
+    for proc in _psutil.process_iter(["pid", "name", "cpu_times"]):
+        times = proc.info.get("cpu_times")
+        if times is not None:
+            yield proc.info["pid"], proc.info.get("name"), times.user + times.system
+
+
+def _windows_process_times():
+    """(pid, name, CPU seconds) of every process from one Windows snapshot (NtQuerySystemInformation, SystemProcessInformation)."""
+    # WARNING: owner 2026-12-03, send_logs25/26: the visualizer froze for 0.5 to 4 s once a minute and the close took 18 s; every stall had the HealthReport thread in busiest_programs, where psutil asked each process for its times and, for every process it may not open, took a fresh snapshot of all processes (psutil _proc_info), hundreds of snapshots a minute that held up the screen thread. One snapshot gives every process's times.
+    import ctypes
+    ntdll = ctypes.WinDLL("ntdll")
+    size = ctypes.c_ulong(_HEALTH_PROCESS_SNAPSHOT_BYTES)
+    for _attempt in range(4):
+        buf = ctypes.create_string_buffer(size.value)
+        status = ntdll.NtQuerySystemInformation(5, buf, size, ctypes.byref(size)) & 0xFFFFFFFF
+        if status == 0:
+            break
+        if status != 0xC0000004:
+            raise OSError("NtQuerySystemInformation answered 0x%08X" % status)
+        size = ctypes.c_ulong(size.value + 65536)
+    else:
+        raise OSError("the process snapshot kept growing")
+    raw = buf.raw
+    out, offset = [], 0
+    while True:
+        next_offset = int.from_bytes(raw[offset:offset + 4], "little")
+        user = int.from_bytes(raw[offset + 40:offset + 48], "little")
+        kernel = int.from_bytes(raw[offset + 48:offset + 56], "little")
+        name_len = int.from_bytes(raw[offset + 56:offset + 58], "little")
+        name_ptr = int.from_bytes(raw[offset + 64:offset + 72], "little")
+        pid = int.from_bytes(raw[offset + 80:offset + 88], "little")
+        name = ctypes.wstring_at(name_ptr, name_len // 2) if name_ptr and name_len else ""
+        out.append((pid, name, (user + kernel) / 1e7))
+        if not next_offset:
+            return out
+        offset += next_offset
 
 
 class WatchedLock:
@@ -889,19 +931,16 @@ class _Monitor:
         return "graphics card %s %s C, %s%% busy, %s MHz, %s W" % (fields[0], fields[1], fields[2], fields[3], fields[4])
 
     def busiest_programs(self, span):
-        """The busiest other programs on the PC since the last look, as 'name percent-of-one-core'."""
+        """The busiest other programs on the PC since the last look, as 'name percent-of-one-core'; on Windows from one snapshot of every process (_windows_process_times)."""
         mine = os.getpid()
         now, rows = {}, []
-        for proc in _psutil.process_iter(["pid", "name", "cpu_times"]):
-            info = proc.info
-            times = info.get("cpu_times")
-            if times is None or info["pid"] in (0, mine):
+        for pid, name, used in (_windows_process_times() if os.name == "nt" else _psutil_process_times()):
+            if pid in (0, mine):
                 continue
-            used = times.user + times.system
-            now[info["pid"]] = used
-            before = self.program_times_last.get(info["pid"])
+            now[pid] = used
+            before = self.program_times_last.get(pid)
             if before is not None and used > before:
-                rows.append(((used - before) / span * 100.0, info.get("name") or "?"))
+                rows.append(((used - before) / span * 100.0, name or "?"))
         self.program_times_last = now
         merged = collections.Counter()
         for percent, name in rows:

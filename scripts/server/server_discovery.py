@@ -120,8 +120,10 @@ def _slot_file_has_media(path) -> bool:
                 if isinstance(items, dict) and any(isinstance(v, (list, tuple)) and len(v) > 0 for k, v in items.items() if k not in _NOT_PROGRAMS):
                     return True
         return False
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (OSError, ValueError, AttributeError, TypeError) as read_error:
         # WARNING: A file that cannot be read now is not reported as empty: the server stays listed.
+        _server_breadcrumb(log, logging.WARNING, "slot-file-read:%s" % path,
+                           "[SERVER DIAG] the slot file %s could not be read, so the server stays listed as having media: %s: %s", path, type(read_error).__name__, read_error)
         return True
 
 
