@@ -426,6 +426,9 @@ WHISPER_UNLOAD_WAIT_SECONDS = 20.0
 GAME_FRAME_TIMING_LOG_SECONDS = 5.0
 GAME_FRAME_TIMING_EARLY_SECONDS = 20.0
 GAME_FRAME_TIMING_EARLY_LOG_SECONDS = 1.0
+# VALUES CHANGE HERE (libretro_core.py, owner 2026-12-04 "for sure anything that repeats in the logs": a game's timing window is written always when a tick took this many ms or more or a tick caught up, and otherwise at most once in this many seconds)
+GAME_FRAME_TIMING_SLOW_TICK_MS = 40.0
+GAME_FRAME_TIMING_QUIET_LOG_SECONDS = 60.0
 GAME_PAD_POLL_HZ = 120.0
 GAME_PAD_SNAPSHOT_MAX_AGE_SECONDS = 0.25
 GAME_PAD_WARMUP_MAX_WAIT_SECONDS = 3.0
@@ -1413,6 +1416,8 @@ UPDATE_HELPER_TRAY_DOWNLOAD_BAR = 0.45
 UPDATE_HELPER_TRAY_UNPACK_BAR = 0.50
 UPDATE_HELPER_TRAY_UNPACK_EASE_SECONDS = 10.0
 UPDATE_HELPER_TRAY_FOLLOW_POLL_SECONDS = 0.2
+# VALUES CHANGE HERE (the main script, owner 2026-12-04 "it needs to do that itself": the longest vlc-cache-gen.exe may take to write VLC's plugin cache again, in seconds, before it is stopped)
+VLC_CACHE_GEN_TIMEOUT_SECONDS = 180.0
 # VALUES CHANGE HERE (tests/log_manager.py, the logs folder: how many rotated app logs (app_log1.txt and so on) are kept, and the days after which a file in logs/temp is removed)
 LOGS_ROTATED_APP_LOGS_KEPT = 2
 # VALUES CHANGE HERE: the folder under logs/ that holds the last boot's logs, and the starts of the log file names moved there on each start by hand.
@@ -1872,7 +1877,7 @@ CORE_DOWNLOAD_CORES = {
     "NES": ["fceumm", "mesen", "nestopia", "quicknes"],
     "SNES": ["snes9x", "bsnes_mercury_accuracy", "bsnes_mercury_balanced", "bsnes_mercury_performance", "bsnes", "mesen-s",
              "snes9x2010", "snes9x2005_plus", "snes9x2005", "snes9x2002", "bsnes2014_accuracy", "bsnes2014_balanced",
-             "bsnes2014_performance", "bsnes_hd_beta", "bsnes_jg"],
+             "bsnes2014_performance", "bsnes_hd_beta", "bsnes-jg"],
     "GENESIS": ["genesis_plus_gx", "picodrive", "genesis_plus_gx_wide"],
     "32X": ["picodrive"],
     "MASTERSYSTEM": ["genesis_plus_gx", "smsplus", "picodrive", "genesis_plus_gx_wide"],
@@ -1897,6 +1902,20 @@ CORE_DOWNLOAD_CORES = {
     "PSP": ["ppsspp"],
 }
 CORE_DOWNLOAD_TIMEOUT_SECONDS = 120.0
+# VALUES CHANGE HERE (core_download.py, owner 2026-12-04 "Download Cores could fetch these files and Dolphin's Sys folder too ... yes": the address of libretro's system files, the same zips RetroArch's Core System Files Downloader takes, and for each console whose core needs them: the zip's name, the folders under main/cores/<console>/system they go in (where the core reads them: Dolphin <system>/dolphin-emu/Sys, PPSSPP <system>/PPSSPP), the folder or file in the zip that marks them, and whether that marker is a "folder" whose contents are taken or a "file" whose folder's contents are)
+# VALUES CHANGE HERE (libretro_core.py, owner 2026-12-04 "we would like it to actually find the file": the cores that read a console's BIOS under a name and folder of their own, by console and core, and where under the console's system folder the BIOS picked for the console is copied for them (from libretro's core information files: Kronos kronos/saturn_bios.bin, Yabause and YabaSanshiro saturn_bios.bin))
+GAME_CORE_BIOS_COPIES = {
+    "SATURN": {"kronos": ("kronos", "saturn_bios.bin"), "yabause": ("saturn_bios.bin",), "yabasanshiro": ("saturn_bios.bin",)},
+}
+CORE_DOWNLOAD_SYSTEM_URL = "https://buildbot.libretro.com/assets/system"
+# VALUES CHANGE HERE (libretro_core.py and game_deck.py, owner 2026-12-04 "for known games that need a bios should show a need bios banner": the consoles whose core runs games on its own built-in BIOS, so no BIOS set up shows no banner at launch; the words in a warning of Flycast's built-in BIOS ([REIOS]) that mean it met a call it cannot do (its errors always count), after which the banner GAME_HLE_BIOS_BANNER shows once for that game)
+GAME_BIOS_BUILT_IN_CONSOLES = ("DREAMCAST",)
+GAME_HLE_BIOS_TROUBLE_WORDS = ("unhandled", "unknown", "not handled")
+GAME_HLE_BIOS_BANNER = "DREAMCAST BIOS NEEDED FOR THIS GAME"
+CORE_DOWNLOAD_SYSTEM_FILES = {
+    "GAMECUBE": ("Dolphin.zip", ("dolphin-emu", "Sys"), "Sys", "folder"),
+    "PSP": ("PPSSPP.zip", ("PPSSPP",), "ppge_atlas.zim", "file"),
+}
 
 # VALUES CHANGE HERE (cover_art.py, F1 owner 2026-11-28/29: front box art from Libretro Thumbnails, read from its GitHub repositories since 2026-12-02 (send_logs11: thumbnails.libretro.com answered 404 for every folder list): the address of a console's list of box art names and of one picture ({repo} is the system name below with _ for each space, {file} the picture's file name); the system names (edit one here if a console finds nothing); how long a console's list of box art names is kept before it is read again; the longest one read may take; how many matches a search shows)
 COVER_ART_LIST_URL = "https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/master:Named_Boxarts"
@@ -1950,9 +1969,12 @@ MENU_ARROW_BUTTON_GAP_PX = 8
 MENU_ARROW_PICTURE_SHARE = 0.6
 GAME_NAV_ARROW_DISABLED_ALPHA = 90
 GAME_CONSOLE_ARROW_PAD_PX = 46
-GAME_ROMLIST_ARROW_PAST_BACK_PX = 140
 GAME_ROMLIST_BOTTOM_SPACE_PX = 90
-GAME_ROMLIST_ARROW_GAP_PX = 46
+# VALUES CHANGE HERE (game_deck.py, the Up / Down console arrows on the ROM list, owner 2026-12-04 "moved to the right side ... stay in the same spot of the image" and "bigger then the ones for the rom change": across and down the page as a share of its width and height (the background is stretched to the page, so the arrows keep their spot on it), each arrow's distance from that point and its long side as shares of the page height; always drawn bigger than GAME_NAV_ARROW_IMAGE_LONG_PX, the arrows that change games)
+GAME_ROMLIST_CONSOLE_ARROW_X_SHARE = 0.90
+GAME_ROMLIST_CONSOLE_ARROW_Y_SHARE = 0.55
+GAME_ROMLIST_CONSOLE_ARROW_GAP_SHARE = 0.10
+GAME_ROMLIST_CONSOLE_ARROW_SIZE_SHARE = 0.11
 GAME_ROMLIST_LOGO_BOX_W_PX = 226
 GAME_ROMLIST_LOGO_BOX_H_PX = 72
 GAME_ROMLIST_LOGO_HEADER_TALLER = 1.35
@@ -4032,6 +4054,8 @@ SHARE_RELAY_VERIFY_PIECES_CHECKED = 8
 SHARE_RELAY_VERIFY_GAP_SECONDS = 60.0
 # VALUES CHANGE HERE (main script, owner 2026-11-24 "the profile created by the server is one .json, one schedule. all is shared and all is the same": seconds between two looks of the server's own program, while it shows one of this computer's server profiles, at the rows the server service keeps for that profile in this computer's HUB)
 LOCAL_PROFILE_ROWS_LOOK_SECONDS = 30.0
+# VALUES CHANGE HERE (the main script, owner 2026-12-04 "for sure anything that repeats in the logs": seconds between two [SERVER ROWS] lines for the same profile and channels while its rows are taken again as they move on)
+LOCAL_PROFILE_ROWS_LOG_SECONDS = 600.0
 # VALUES CHANGE HERE (owner logs 2026-11-25: hours ahead of the service's rows the server's own program reads on each look; playback needs only the next hours and the guide reads the HUB itself)
 LOCAL_PROFILE_ROWS_HOURS_AHEAD = 12.0
 # VALUES CHANGE HERE (main script, the commercial cache of the channel on screen: seconds of the show after the coming break kept in memory from its start, so it opens from memory; owner 2026-11-25)
@@ -5375,16 +5399,6 @@ def _is_priority_context():
     return getattr(_gate_tls, "depth", 0) > 0 or is_time_critical_thread()
 
 
-@contextlib.contextmanager
-def activity(lane):
-    """Report work that is not gated (Whisper) so attribution can see it."""
-    _activity.begin(lane)
-    try:
-        yield
-    finally:
-        _activity.end(lane)
-
-
 def _lane_limit(lane, level):
     if lane not in CEILINGS:
         return 1 << 30
@@ -5946,7 +5960,7 @@ __all__ = [
     "ffmpeg_scans_at_once", "tune_loudness_settle_seconds", "loudness_parallel_windows", "note_tune_steady", "hold_background_for_next_item",
     "make_fingerprint",
     "build_profile", "classify_tier", "BusyWindow", "LossTracker", "SystemCpuSampler", "format_status",
-    "gate", "activity", "priority_scope", "in_priority_scope", "lane_held", "first_start_scan_plan", "first_start_scans_concurrent", "background_active", "enforcing", "set_enabled",
+    "gate", "priority_scope", "in_priority_scope", "lane_held", "first_start_scan_plan", "first_start_scans_concurrent", "background_active", "enforcing", "set_enabled",
     "register_throttle", "current_level",
     "run_boot_scan", "get_boot_scan", "parse_cpu_class", "rate_gpu", "rate_gpus", "gpu_rating_text", "vlc_hw_decode_allowed", "make_hardware_fingerprint",
     "vlc_decoder_threads", "affordable_threads", "caption_cadence", "cv2_threads", "apply_cv2_threads", "rate_cpu",
@@ -6143,13 +6157,64 @@ GAME_GPU_MAX_SIDE = 4096
 # VALUES CHANGE HERE (libretro_gl.py, owner 2026-12-03, send_logs22: the OpenGL core versions above the core's own asked for in turn, newest first, so a driver that gives exactly what is asked for still gives a core its newer shader words)
 GAME_GPU_GL_CORE_VERSIONS = ((4, 6), (4, 5), (4, 3), (4, 1), (4, 0))
 
+# VALUES CHANGE HERE (core_options.py, owner 2026-12-04: the options shared by the consoles Genesis Plus GX and PicoDrive run, and by the Game Boy and Game Boy Color cores; used in GAME_CORE_OPTIONS below)
+_GPGX_AND_PICODRIVE_OPTIONS = ("genesis_plus_gx_region_detect", "genesis_plus_gx_overclock", "genesis_plus_gx_no_sprite_limit",
+                               "genesis_plus_gx_frameskip", "genesis_plus_gx_frameskip_threshold",
+                               "picodrive_region", "picodrive_drc", "picodrive_renderer", "picodrive_overclk68k", "picodrive_sprlim",
+                               "picodrive_frameskip", "picodrive_frameskip_threshold")
+_GB_OPTIONS = ("sameboy_model", "sameboy_rtc", "gambatte_gb_hwmode", "gambatte_up_down_allowed",
+               "mgba_gb_model", "mgba_skip_bios", "mgba_idle_optimization", "mgba_frameskip", "mgba_frameskip_threshold",
+               "mgba_allow_opposing_directions")
 # VALUES CHANGE HERE (core_options.py, owner 2026-12-02: "a sub menu for the core options. to switch between openGL and others"; "fixes to play right are more options im looking for vs screen adjustments": the consoles with a Core Options page, and the core options each page shows, in order; "renderer" is the app's own row; an option the installed core does not declare is left out)
 GAME_CORE_OPTIONS = {
+    # WARNING: owner 2026-12-04 ("add Core Options button to all consoles ... for weaker computers, openGL vs other options", then "stick to the stuff we already picked to be there. no bezel options, no filters, and other useless options that dont matter for gameplay"): each console lists the options of every core it may run (CORE_DOWNLOAD_CORES) that change speed, the renderer, the resolution, the system run or play itself, read from each core's source; a core shows only the ones it declares, so a console's page holds its installed core's.
+    "NES": ("fceumm_region", "fceumm_overclocking", "fceumm_nospritelimit", "fceumm_up_down_allowed",
+            "mesen_region", "mesen_overclock", "mesen_nospritelimit",
+            "nestopia_favored_system", "nestopia_nospritelimit"),
+    "SNES": ("snes9x_region", "snes9x_overclock_superfx", "snes9x_overclock_cycles", "snes9x_reduce_sprite_flicker",
+             "snes9x_mode7_hires", "snes9x_up_down_allowed"),
+    "GENESIS": _GPGX_AND_PICODRIVE_OPTIONS,
+    "SEGACD": _GPGX_AND_PICODRIVE_OPTIONS + ("genesis_plus_gx_cd_latency", "genesis_plus_gx_cd_precache"),
+    "32X": _GPGX_AND_PICODRIVE_OPTIONS,
+    "MASTERSYSTEM": _GPGX_AND_PICODRIVE_OPTIONS,
+    "GG": _GPGX_AND_PICODRIVE_OPTIONS,
+    "GB": _GB_OPTIONS,
+    "GBC": _GB_OPTIONS,
+    "GBA": ("mgba_skip_bios", "mgba_idle_optimization", "mgba_frameskip", "mgba_frameskip_threshold", "mgba_allow_opposing_directions",
+            "mgba_solar_sensor_level", "vbanext_bios", "vbanext_frameskip", "vbanext_threaded_renderer"),
+    "NGP": ("ngp_language",),
+    "NGPC": ("ngp_language",),
+    "A2600": ("stella_console",),
+    "A7800": ("prosystem_gamepad_dual_stick_hack",),
+    "LYNX": ("handy_rot", "handy_overclock", "handy_frameskip", "handy_frameskip_threshold", "lynx_rot_screen", "lynx_force_60hz"),
+    "JAGUAR": ("virtualjaguar_usefastblitter", "virtualjaguar_doom_res_hack", "virtualjaguar_bios", "virtualjaguar_pal", "virtualjaguar_frameskip"),
+    "ARCADE": ("fbneo-neogeo-mode", "fbneo-cpu-speed-adjust", "fbneo-frameskip-type", "fbneo-frameskip-manual-threshold", "fbneo-hiscores",
+               "fbneo-vertical-mode", "fbneo-force-60hz",
+               "mame2003-plus_frameskip", "mame2003-plus_skip_disclaimer", "mame2003-plus_skip_warnings", "mame2003-plus_four_way_emulation",
+               "mame2003-plus_neogeo_bios", "mame2003-plus_tate_mode"),
+    "SATURN": ("beetle_saturn_region", "beetle_saturn_cart", "beetle_saturn_cdimagecache", "beetle_saturn_sh2_jit", "beetle_saturn_jit_scu",
+               "beetle_saturn_jit_scsp", "beetle_saturn_cpucache_emumode", "beetle_saturn_opposite_directions",
+               "yabause_frameskip", "yabause_numthreads", "yabause_addon_cartridge", "yabause_force_hle_bios"),
+    "N64": ("mupen64plus-rdp-plugin", "mupen64plus-rsp-plugin", "mupen64plus-cpucore", "mupen64plus-43screensize", "mupen64plus-ThreadedRenderer",
+            "mupen64plus-EnableFBEmulation", "mupen64plus-Framerate", "mupen64plus-FrameDuping", "mupen64plus-pak1", "mupen64plus-pak2",
+            "parallel-n64-gfxplugin", "parallel-n64-rspplugin", "parallel-n64-cpucore", "parallel-n64-screensize", "parallel-n64-pak1"),
+    "PSX": ("beetle_psx_hw_renderer", "beetle_psx_hw_internal_resolution", "beetle_psx_hw_cpu_dynarec", "beetle_psx_cpu_dynarec",
+            "beetle_psx_hw_cpu_freq_scale", "beetle_psx_cpu_freq_scale", "beetle_psx_hw_pgxp_mode", "beetle_psx_pgxp_mode",
+            "beetle_psx_hw_cd_fastload", "beetle_psx_cd_fastload", "beetle_psx_hw_skip_bios", "beetle_psx_skip_bios",
+            "beetle_psx_hw_region", "beetle_psx_region", "beetle_psx_hw_analog_toggle", "beetle_psx_analog_toggle",
+            "pcsx_rearmed_drc", "pcsx_rearmed_psxclock", "pcsx_rearmed_gpu_thread_rendering", "pcsx_rearmed_frameskip_type",
+            "pcsx_rearmed_frameskip_threshold", "pcsx_rearmed_region", "pcsx_rearmed_show_bios_bootlogo",
+            "swanstation_GPU_Renderer", "swanstation_GPU_ResolutionScale", "swanstation_CPU_ExecutionMode", "swanstation_CPU_Overclock",
+            "swanstation_BIOS_PatchFastBoot", "swanstation_CDROM_ReadSpeedup", "swanstation_Console_Region"),
+    "PSP": ("renderer", "ppsspp_cpu_core", "ppsspp_internal_resolution", "ppsspp_auto_frameskip", "ppsspp_frameskip", "ppsspp_rendering_mode",
+            "ppsspp_fast_memory", "ppsspp_io_timing_method", "ppsspp_gpu_hardware_transform", "ppsspp_vertex_cache",
+            "ppsspp_block_transfer_gpu", "ppsspp_locked_cpu_speed"),
     "DREAMCAST": ("renderer", "reicast_threaded_rendering", "reicast_auto_skip_frame", "reicast_frame_skipping", "reicast_sh4clock",
                   "reicast_alpha_sorting", "reicast_emulate_framebuffer", "reicast_delay_frame_swapping", "reicast_gdrom_fast_loading",
                   "reicast_internal_resolution"),
     "PS2": ("renderer", "pcsx2_ee_cycle_rate", "pcsx2_ee_cycle_skip", "pcsx2_mtvu", "pcsx2_enable_hw_hacks", "pcsx2_half_pixel_offset",
-            "pcsx2_round_sprite", "pcsx2_blending_accuracy", "pcsx2_fastboot", "pcsx2_fastcdvd", "pcsx2_upscale_multiplier"),
+            "pcsx2_round_sprite", "pcsx2_blending_accuracy", "pcsx2_fastboot", "pcsx2_fastcdvd", "pcsx2_upscale_multiplier",
+            "pcsx2_analog_mode1", "pcsx2_analog_mode2"),
     "GAMECUBE": ("renderer", "dolphin_main_cpu_thread", "dolphin_cpu_clock_rate", "dolphin_skip_dupe_frames", "dolphin_sync_gpu",
                  "dolphin_cpu_core", "dolphin_shader_compilation_mode", "dolphin_efb_access_enable", "dolphin_fast_disc_speed",
                  "dolphin_efb_scale"),
@@ -6157,8 +6222,29 @@ GAME_CORE_OPTIONS = {
 # VALUES CHANGE HERE (core_options.py: the Renderer row's choices for each console, the first being the default (owner 2026-12-02, "proceed with recommended": DirectX 11 first); "DirectX 11" is shown on Windows only; "Software" draws on the CPU through the core option given)
 GAME_CORE_RENDERERS = {
     "DREAMCAST": ("DirectX 11", "OpenGL"),
+    "PSP": ("DirectX 11", "OpenGL"),
     "PS2": ("DirectX 11", "OpenGL", "Software"),
     "GAMECUBE": ("DirectX 11", "OpenGL", "Software"),
+}
+# VALUES CHANGE HERE (core_options.py, owner 2026-12-03, "should I auto-pick Internal Resolution? sure", then "fix the other game consoles that need it ... core options needed": the Core Options choices made for this PC while the owner has not picked them: per console, a list of (the option, its value for each (graphics card kind, age class from BOOT_SCAN_GPU_YEAR_CLASS) the games draw with ("dedicated" when the card has at least GPU_DEDICATED_VRAM_FLOOR_BYTES of its own memory, else "onboard"), the value for any other card, for CPU Only and for the Software renderer); a value written as a tuple is several spellings of one choice (cores of different builds name it differently), the first the core declares is used; owner 2026-12-04, "i cant rotate my camera with the right joystick": the PS2 pads start in analog mode (pcsx2_analog_modeN, "Start in Analog Mode"; off, a pad starts digital and the core sends the game no stick at all until the game or the ANALOG button turns analog on; a game that locks the pad's mode is not changed))
+GAME_CORE_AUTO_OPTIONS = {
+    "PS2": (("pcsx2_upscale_multiplier", {("dedicated", "C"): "2x"}, "1x (Native)"),
+            ("pcsx2_analog_mode1", {}, "enabled"),
+            ("pcsx2_analog_mode2", {}, "enabled")),
+    "GAMECUBE": (("dolphin_efb_scale", {("dedicated", "C"): "2"}, "1"),
+                 ("dolphin_shader_compilation_mode", {("dedicated", "C"): "2"}, "0")),
+    "DREAMCAST": (("reicast_internal_resolution", {("dedicated", "C"): ("2x", "1280x960")}, ("1x", "640x480")),),
+    "N64": (("mupen64plus-43screensize", {("dedicated", "C"): "1280x960"}, "640x480"),),
+    "PSX": (("beetle_psx_hw_internal_resolution", {("dedicated", "C"): "2x"}, "1x(native)"),
+            ("swanstation_GPU_ResolutionScale", {("dedicated", "C"): "2"}, "1")),
+    "PSP": (("ppsspp_internal_resolution", {("dedicated", "C"): "960x544"}, "480x272"),),
+}
+# VALUES CHANGE HERE (core_options.py, owner 2026-12-04: a choice a core offers that the page leaves out, by option: the app gives a core no Vulkan and no DirectX 12 to draw with, so picking one would show no picture)
+GAME_CORE_HIDDEN_VALUES = {
+    "mupen64plus-rdp-plugin": ("parallel",),
+    "parallel-n64-gfxplugin": ("parallel",),
+    "beetle_psx_hw_renderer": ("hardware_vk",),
+    "swanstation_GPU_Renderer": ("Vulkan", "D3D12"),
 }
 GAME_CORE_RENDERER_OPTION = {
     "PS2": ("pcsx2_renderer", "Auto", "Software (SW)"),
@@ -6166,6 +6252,8 @@ GAME_CORE_RENDERER_OPTION = {
 }
 # VALUES CHANGE HERE (main script, Core Options page: how long, in ms, the list of a core's options is kept before it is looked up again while the page is drawn)
 CORE_OPTS_RECHECK_MS = 1000
+# VALUES CHANGE HERE (game_deck.py, Core Options page, owner 2026-12-04: the most option rows shown at once; more scroll with the highlighted row)
+CORE_OPTS_VISIBLE_ROWS = 12
 
 # VALUES CHANGE HERE (game_deck.py, the ROM list as covers, owner 2026-12-03: a card's width to its height (box art is upright); the smallest letters a name on a card is written in; Carousel: the space between cards as a share of the list's height and the size of the games above and below to the highlighted one; Up / Down and Side To Side: the card's height as a share of the list's height; the most lines a game's name takes on a card with no cover; how many fitted covers are kept)
 GAME_ROM_CARD_WIDTH_RATIO = 0.72
@@ -6186,6 +6274,12 @@ GAME_GPU_NO_PICTURE_SECONDS = 10.0
 GAME_GPU_D3D11_GIVE_UP_SECONDS = 3.0
 # VALUES CHANGE HERE (libretro_core.py, owner 2026-12-03, send_logs26: the file in a console's core system folder that lists the cores that drew nothing on DirectX 11, so their later games start on OpenGL; delete it to try DirectX 11 again)
 GAME_GPU_GAVE_UP_FILE = "retro_tv_renderer.json"
+# VALUES CHANGE HERE (libretro_d3d11.py and libretro_gl.py, owner 2026-12-03, "fine do recommended", OpenGL added "fix the other game consoles that need it": True shows a graphics-card game's picture (DirectX 11 or OpenGL) one game frame late (about 17 ms) so the app reads a picture the graphics card has already finished and never waits for it; False reads the newest picture and waits for the card to finish it)
+GAME_GPU_READ_ONE_FRAME_LATE = True
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-03, "fix the other game consoles that need it": a trigger pulled no further than this (0 to 255, XInput's own suggested deadzone is 30) sends no pressure to the core, so a trigger at rest never half-presses a button)
+GAME_ANALOG_TRIGGER_DEADZONE = 30
+# VALUES CHANGE HERE (libretro_core.py, owner 2026-12-04, "fix all controllers to work as they should": the pad types a core offers that are taken over its plain pad, by the core's own name for them, case ignored; "DualShock" gives the PSX cores the pad with both sticks and L3 and R3)
+GAME_PORT_DEVICE_NAMES = ("DualShock",)
 # VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-03, send_logs22: how many seconds after a song starts the song player checks once that it can be heard; a line is written only when it cannot)
 MUSIC_SOUND_CHECK_SECONDS = 3.0
 # VALUES CHANGE HERE (libretro_core.py, owner 2026-12-03, send_logs23: how many seconds after a game core is unloaded the app's threads and CPU are written once)

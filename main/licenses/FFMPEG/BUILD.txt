@@ -1,0 +1,12 @@
+FFmpeg in Retro TV Emulator
+
+Retro TV Emulator ships ffmpeg.exe (tools/ffmpeg) from the "essentials" build
+by Gyan Doshi (www.gyan.dev), version 2026-07-02-git-95a888b9ca.
+
+That build is made with --enable-gpl and --enable-version3 (it includes x264
+and x265), so this ffmpeg.exe as a whole is under the GNU General Public
+License version 3 (COPYING.GPLv3 in this folder). FFmpeg's own code is under the
+LGPL 2.1 or later (COPYING.LGPLv2.1, LICENSE.md).
+
+Source: https://github.com/FFmpeg/FFmpeg (commit 95a888b9ca), and the build
+scripts and library list at https://www.gyan.dev/ffmpeg/builds/

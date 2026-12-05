@@ -91,6 +91,10 @@ _GL_VENDOR = 0x1F00
 _GL_RENDERER = 0x1F01
 _GL_VERSION = 0x1F02
 _GL_NO_ERROR = 0
+_GL_PIXEL_PACK_BUFFER = 0x88EB
+_GL_PIXEL_PACK_BUFFER_BINDING = 0x88ED
+_GL_STREAM_READ = 0x88E1
+_GL_MAP_READ_BIT = 0x0001
 
 GET_PROC_ADDRESS_CB = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)
 GET_CURRENT_FRAMEBUFFER_CB = ctypes.CFUNCTYPE(ctypes.c_size_t)
@@ -211,6 +215,10 @@ class GLContext:
         self._lock = threading.RLock()
         self._depth = 0
         self._readback = None
+        self._pbos = [0, 0]
+        self._pbo_bytes = [0, 0]
+        self._slot = 1
+        self._slot_frames = [None, None]
         # WARNING: these two ctypes callbacks are handed to the core; they must stay referenced for as long as the core can call them.
         self.get_proc_address_cb = GET_PROC_ADDRESS_CB(self._get_proc_address)
         self.get_current_framebuffer_cb = GET_CURRENT_FRAMEBUFFER_CB(self._get_current_framebuffer)
@@ -291,6 +299,26 @@ class GLContext:
             if not address:
                 raise OSError("%s is missing" % name)
             self._gl[name] = ctypes.CFUNCTYPE(restype, *argtypes)(address)
+        optional = {
+            "glGenBuffers": (None, [ctypes.c_int, ctypes.POINTER(ctypes.c_uint)]),
+            "glDeleteBuffers": (None, [ctypes.c_int, ctypes.POINTER(ctypes.c_uint)]),
+            "glBindBuffer": (None, [ctypes.c_uint, ctypes.c_uint]),
+            "glBufferData": (None, [ctypes.c_uint, ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint]),
+            "glMapBufferRange": (ctypes.c_void_p, [ctypes.c_uint, ctypes.c_ssize_t, ctypes.c_ssize_t, ctypes.c_uint]),
+            "glUnmapBuffer": (ctypes.c_ubyte, [ctypes.c_uint]),
+            "glGetIntegerv": (None, [ctypes.c_uint, ctypes.POINTER(ctypes.c_int)]),
+            "glFlush": (None, []),
+        }
+        found = {}
+        for name, (restype, argtypes) in optional.items():
+            address = self._get_proc_address(name.encode("ascii"))
+            if address:
+                found[name] = ctypes.CFUNCTYPE(restype, *argtypes)(address)
+        if len(found) == len(optional):
+            self._gl.update(found)
+        else:
+            log.warning("[GAME GPU] OpenGL has no pixel buffers (%s missing): each picture is read with the processor waiting for the card",
+                        ", ".join(sorted(set(optional) - set(found))))
 
     def _gl_string(self, which):
         value = self._gl["glGetString"](which)
@@ -355,24 +383,122 @@ class GLContext:
                 gl["glDeleteRenderbuffers"](1, ctypes.byref(ctypes.c_uint(rb)))
         self.fbo, self.color_rb, self.depth_rb, self.size = 0, 0, 0, (0, 0)
 
-    def read_frame(self, width, height):
-        """The finished picture's top-left width x height, read from the framebuffer right side up as XRGB8888 rows (4 bytes a pixel, no padding); the context must be current. None when nothing could be read."""
-        import numpy as np
+    @property
+    def can_keep(self):
+        """True when this OpenGL has pixel buffers, so a picture can be kept on the card and read later."""
+        return "glMapBufferRange" in self._gl
+
+    def _read_area(self, width, height):
+        """The width, height and first row to read for a picture of width x height; None when there is nothing to read."""
         width, height = min(int(width), self.size[0]), min(int(height), self.size[1])
         if not self.fbo or width <= 0 or height <= 0:
             return None
+        # WARNING: the core draws its picture at the framebuffer's bottom-left corner when bottom_left_origin is set (the OpenGL way), so it is read from row 0 and turned right side up; otherwise its top rows are the framebuffer's top rows.
+        y = 0 if self.bottom_left_origin else self.size[1] - height
+        return width, height, y
+
+    def _read_now(self, width, height):
+        """The picture read with glReadPixels into the processor's memory, waiting for the card; for a driver with no pixel buffers."""
+        import numpy as np
+        area = self._read_area(width, height)
+        if area is None:
+            return None
+        width, height, y = area
         if self._readback is None or self._readback.shape != (height, width, 4):
             self._readback = np.empty((height, width, 4), dtype=np.uint8)
         gl = self._gl
         gl["glBindFramebuffer"](_GL_READ_FRAMEBUFFER, self.fbo)
         gl["glPixelStorei"](_GL_PACK_ALIGNMENT, 1)
-        # WARNING: the core draws its picture at the framebuffer's bottom-left corner when bottom_left_origin is set (the OpenGL way), so it is read from row 0 and turned right side up; otherwise its top rows are the framebuffer's top rows.
-        y = 0 if self.bottom_left_origin else self.size[1] - height
         gl["glReadPixels"](0, y, width, height, _GL_BGRA, _GL_UNSIGNED_BYTE, self._readback.ctypes.data_as(ctypes.c_void_p))
         error = gl["glGetError"]()
         if error != _GL_NO_ERROR:
             raise OSError("glReadPixels failed (OpenGL error 0x%X)" % error)
         return np.ascontiguousarray(self._readback[::-1])
+
+    def keep_frame(self, width, height):
+        """Starts copying the finished picture into the next of two pixel buffers on the card, without waiting; the slot it went into, or None when there is no picture or no pixel buffers. The context must be current."""
+        gl = self._gl
+        if "glMapBufferRange" not in gl:
+            return None
+        area = self._read_area(width, height)
+        if area is None:
+            return None
+        width, height, y = area
+        slot = 1 - self._slot
+        size = width * height * 4
+        held = ctypes.c_int(0)
+        gl["glGetIntegerv"](_GL_PIXEL_PACK_BUFFER_BINDING, ctypes.byref(held))
+        if not self._pbos[slot]:
+            name = ctypes.c_uint(0)
+            gl["glGenBuffers"](1, ctypes.byref(name))
+            self._pbos[slot] = name.value
+        gl["glBindBuffer"](_GL_PIXEL_PACK_BUFFER, self._pbos[slot])
+        try:
+            if self._pbo_bytes[slot] != size:
+                gl["glBufferData"](_GL_PIXEL_PACK_BUFFER, size, None, _GL_STREAM_READ)
+                self._pbo_bytes[slot] = size
+            gl["glBindFramebuffer"](_GL_READ_FRAMEBUFFER, self.fbo)
+            gl["glPixelStorei"](_GL_PACK_ALIGNMENT, 1)
+            gl["glReadPixels"](0, y, width, height, _GL_BGRA, _GL_UNSIGNED_BYTE, None)
+            error = gl["glGetError"]()
+            if error != _GL_NO_ERROR:
+                raise OSError("glReadPixels into a pixel buffer failed (OpenGL error 0x%X)" % error)
+        finally:
+            gl["glBindBuffer"](_GL_PIXEL_PACK_BUFFER, held.value)
+        # WARNING: owner 2026-12-03 (the PS2's DirectX 11 read waited for the card until it was flushed, 522el): Flush sends the copy to the card now, so the buffer read a frame later is finished.
+        gl["glFlush"]()
+        self._slot = slot
+        self._slot_frames[slot] = (width, height)
+        return slot
+
+    def _map_slot(self, slot):
+        """The picture in one pixel buffer as XRGB8888 rows right side up, copied out so the buffer can be used again."""
+        import numpy as np
+        gl = self._gl
+        width, height = self._slot_frames[slot]
+        size = width * height * 4
+        held = ctypes.c_int(0)
+        gl["glGetIntegerv"](_GL_PIXEL_PACK_BUFFER_BINDING, ctypes.byref(held))
+        gl["glBindBuffer"](_GL_PIXEL_PACK_BUFFER, self._pbos[slot])
+        try:
+            address = gl["glMapBufferRange"](_GL_PIXEL_PACK_BUFFER, 0, size, _GL_MAP_READ_BIT)
+            if not address:
+                raise OSError("a pixel buffer could not be mapped for reading (OpenGL error 0x%X)" % gl["glGetError"]())
+            try:
+                raw = (ctypes.c_uint8 * size).from_address(address)
+                rows = np.frombuffer(raw, dtype=np.uint8).reshape((height, width, 4))
+                return np.ascontiguousarray(rows[::-1])
+            finally:
+                gl["glUnmapBuffer"](_GL_PIXEL_PACK_BUFFER)
+        finally:
+            gl["glBindBuffer"](_GL_PIXEL_PACK_BUFFER, held.value)
+
+    def read_kept(self):
+        """The newest picture kept by keep_frame as XRGB8888 rows; None when none was kept."""
+        if self._slot_frames[self._slot] is None:
+            return None
+        return self._map_slot(self._slot)
+
+    def read_frame(self, width, height):
+        """The picture to show as XRGB8888 rows right side up (4 bytes a pixel, no padding); the context must be current. Through pixel buffers the one the core just finished is kept first and the one kept before it is read when GAME_GPU_READ_ONE_FRAME_LATE is on, else the new one; with no pixel buffers it is read at once. None when nothing could be read."""
+        slot = self.keep_frame(width, height)
+        if slot is None:
+            if "glMapBufferRange" in self._gl:
+                return None
+            return self._read_now(width, height)
+        late = _governor.GAME_GPU_READ_ONE_FRAME_LATE if _governor is not None else True
+        older = 1 - slot
+        if late and self._slot_frames[older] is not None:
+            return self._map_slot(older)
+        return self._map_slot(slot)
+
+    def _delete_pixel_buffers(self):
+        gl = self._gl
+        for slot, name in enumerate(self._pbos):
+            if name and "glDeleteBuffers" in gl:
+                gl["glDeleteBuffers"](1, ctypes.byref(ctypes.c_uint(name)))
+            self._pbos[slot], self._pbo_bytes[slot] = 0, 0
+        self._slot_frames = [None, None]
 
     def destroy(self):
         """Frees the framebuffer and the context; safe to call twice."""
@@ -382,6 +508,7 @@ class GLContext:
         try:
             with self.using():
                 if self._gl:
+                    self._delete_pixel_buffers()
                     self._delete_framebuffer()
         except Exception as exc:
             _log_swallowed("GLContext.destroy: freeing the framebuffer", exc)

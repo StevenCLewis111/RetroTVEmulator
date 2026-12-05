@@ -146,7 +146,11 @@ def _read_json(path, default=None):
         with open(path, "r", encoding="utf-8") as handle:
             value = json.load(handle)
         return value
-    except (FileNotFoundError, OSError, ValueError, TypeError):
+    except FileNotFoundError:
+        # WARNING: the normal end: the file has not been written yet.
+        return default
+    except (OSError, ValueError, TypeError) as read_error:
+        _log_swallowed("auto_updater: reading %s (its default is used)" % os.path.basename(str(path)), read_error)
         return default
 
 
@@ -726,7 +730,11 @@ def prune_update_folder(base_dir, now=None, min_age=None, keep_staged=True):
     removed, freed = 0, 0
     try:
         names = os.listdir(update_dir)
-    except OSError:
+    except FileNotFoundError:
+        # WARNING: the normal end: no update has been downloaded yet.
+        return 0, 0
+    except OSError as list_error:
+        _log_swallowed("auto_updater: listing the update folder to clear old downloads", list_error)
         return 0, 0
     for name in names:
         if not (name.startswith("download-") or (name.startswith(".update-") and name.endswith(".tmp"))):

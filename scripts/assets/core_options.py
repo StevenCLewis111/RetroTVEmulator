@@ -43,6 +43,10 @@ SOFTWARE = "Software"
 OPTIONS = dict(getattr(_gov, "GAME_CORE_OPTIONS", {})) if _gov is not None else {}
 RENDERERS = dict(getattr(_gov, "GAME_CORE_RENDERERS", {})) if _gov is not None else {}
 RENDERER_OPTION = dict(getattr(_gov, "GAME_CORE_RENDERER_OPTION", {})) if _gov is not None else {}
+AUTO_OPTIONS = dict(getattr(_gov, "GAME_CORE_AUTO_OPTIONS", {})) if _gov is not None else {}
+HIDDEN_VALUES = dict(getattr(_gov, "GAME_CORE_HIDDEN_VALUES", {})) if _gov is not None else {}
+DEDICATED = "dedicated"
+ONBOARD = "onboard"
 
 _lists_lock = threading.Lock()
 _reading = {}
@@ -91,13 +95,61 @@ def renderer_choice(config, console, windows=None):
 
 
 # ============================================================================
+# SECTION: The choice made for this PC
+# ============================================================================
+
+def graphics_card(config, adapters):
+    """The graphics card the games draw with: {"name", "kind", "class"} for the card picked on the GPU/CPU button (else the one with the most memory of its own), or None for CPU Only or a PC with no real card. adapters: the main script's db._detected_gpu_adapters."""
+    real = [a for a in (adapters or ()) if not a.get("is_software") and str(a.get("name", "")).strip()]
+    if not real or _gov is None or _gov.cpu_only_in_config(config):
+        return None
+    chosen = str((config or {}).get("render_mode_override") or "")
+    card = next((a for a in real if a["name"] == chosen), None) or max(real, key=lambda a: a.get("dedicated_vram_mb", 0))
+    kind = DEDICATED if card.get("dedicated_vram_mb", 0) * 1024 * 1024 >= _gov.GPU_DEDICATED_VRAM_FLOOR_BYTES else ONBOARD
+    return {"name": card["name"], "kind": kind, "class": _gov.rate_gpu(card["name"]).get("class")}
+
+
+def _first_offered(value, values):
+    """value itself, or for a tuple of spellings the first one the core offers (the first spelling when values is None)."""
+    if isinstance(value, tuple):
+        if values is None:
+            return value[0]
+        return next((v for v in value if v in values), value[0])
+    return value
+
+
+def auto_choices(config, console, adapters, windows=None, info=None):
+    """The options this console gets from this PC while the owner has not picked them: [(key, value, why)], in GAME_CORE_AUTO_OPTIONS order; a value given as several spellings is the first one the core declares in info."""
+    out = []
+    for key, by_card, other in AUTO_OPTIONS.get(console, ()):
+        values = ((info or {}).get(key) or {}).get("values") if info is not None else None
+        if renderer_choice(config, console, windows) == SOFTWARE:
+            out.append((key, _first_offered(other, values), "the Software renderer"))
+            continue
+        card = graphics_card(config, adapters)
+        if card is None:
+            out.append((key, _first_offered(other, values), "no graphics card is used (CPU Only or none found)"))
+            continue
+        value = by_card.get((card["kind"], card["class"]), other)
+        out.append((key, _first_offered(value, values), "%s, %s card, class %s" % (card["name"], card["kind"], card["class"] or "?")))
+    return out
+
+
+# ============================================================================
 # SECTION: The page's rows
 # ============================================================================
 
-def rows(config, console, info, windows=None):
+def offered_values(key, option):
+    """The choices of a core option the page offers: the core's own, less the ones in GAME_CORE_HIDDEN_VALUES (a Vulkan or DirectX 12 renderer the app cannot show)."""
+    hidden = HIDDEN_VALUES.get(key, ())
+    return [v for v in ((option or {}).get("values") or ()) if v not in hidden]
+
+
+def rows(config, console, info, windows=None, adapters=None):
     """The page's rows in GAME_CORE_OPTIONS order: {"key", "label", "values", "value", "restart"} each; the Renderer first, then each option the core declared (one it does not declare is left out). info is the core's option_info()."""
     out = []
     choice = saved(config, console)
+    auto = {key: value for key, value, _why in auto_choices(config, console, adapters, windows, info)}
     for key in OPTIONS.get(console, ()):
         if key == RENDERER:
             values = renderer_choices(console, windows)
@@ -105,13 +157,16 @@ def rows(config, console, info, windows=None):
                 out.append({"key": RENDERER, "label": RENDERER_LABEL, "values": values, "value": renderer_choice(config, console, windows), "restart": True})
             continue
         option = (info or {}).get(key)
-        if not option or not option.get("values"):
+        values = offered_values(key, option)
+        if not values:
             continue
         value = choice.get(key)
-        if value not in option["values"]:
-            value = option.get("default") if option.get("default") in option["values"] else option["values"][0]
+        if value is None and key in auto:
+            value = auto[key]
+        if value not in values:
+            value = option.get("default") if option.get("default") in values else values[0]
         label = option.get("label") or key
-        out.append({"key": key, "label": label, "values": list(option["values"]), "value": value, "restart": "restart" in label.lower()})
+        out.append({"key": key, "label": label, "values": values, "value": value, "restart": "restart" in label.lower()})
     return out
 
 
@@ -187,8 +242,8 @@ def read_list_in_background(config, console, dll_path, system_dir, save_dir, on_
 # SECTION: Handing the choices to a core
 # ============================================================================
 
-def apply_to_core(core, console, config, windows=None):
-    """Before a game starts: hands the saved choices this core declares to it, and its Renderer (OpenGL only, or the core's own software renderer). A saved value the core no longer offers is left out and logged."""
+def apply_to_core(core, console, config, windows=None, adapters=None):
+    """Before a game starts: hands the saved choices this core declares to it, the choice made for this PC where the owner picked none, and its Renderer (OpenGL only, or the core's own software renderer). A saved value the core no longer offers is left out and logged."""
     if not has_page(console):
         return
     info = core.option_info() if hasattr(core, "option_info") else {}
@@ -197,11 +252,22 @@ def apply_to_core(core, console, config, windows=None):
         if key == RENDERER:
             continue
         option = info.get(key)
-        if option is None or value not in option.get("values", ()):
+        if option is None:
+            # WARNING: owner 2026-12-04: a console lists the options of all its cores, so a saved choice of another of its cores is passed over without a warning.
+            continue
+        if value not in offered_values(key, option):
             log.warning("[CORE OPTIONS] %s: the saved %s = %s is not offered by this core, so its default is used", console, key, value)
             continue
         core.set_variable(key, value)
         given.append("%s=%s" % (key, value))
+    for key, value, why in auto_choices(config, console, adapters, windows, info):
+        if key in saved(config, console) or key not in info:
+            continue
+        if value in offered_values(key, info.get(key)):
+            core.set_variable(key, value)
+            given.append("%s=%s picked for this PC (%s)" % (key, value, why))
+        else:
+            log.warning("[CORE OPTIONS] %s: %s = %s, picked for this PC (%s), is not offered by this core, so its default is used", console, key, value, why)
     renderer = renderer_choice(config, console, windows)
     software = RENDERER_OPTION.get(console)
     if software is not None and software[0] in info:
@@ -216,10 +282,9 @@ def change_live(core, console, key, value):
     if core is None or key == RENDERER or not hasattr(core, "change_variable"):
         return False
     core.change_variable(key, value)
-    log.info("[CORE OPTIONS] %s: %s = %s handed to the running game", console, key, value)
     return True
 
 
-__all__ = ["consoles", "has_page", "renderer_choices", "saved", "set_choice", "reset", "renderer_choice", "rows", "step",
+__all__ = ["consoles", "has_page", "offered_values", "renderer_choices", "saved", "set_choice", "reset", "renderer_choice", "rows", "step", "graphics_card", "auto_choices",
            "known_list", "keep_list", "reading", "read_list_in_background", "apply_to_core", "change_live",
            "RENDERER", "DIRECTX_11", "OPENGL", "SOFTWARE"]

@@ -1,0 +1,7 @@
+libdvdcss in Retro TV Emulator
+
+tools/vlc/libdvdcss-2.dll is libdvdcss, a VideoLAN library that lets VLC read
+DVDs. Copyright VideoLAN and the libdvdcss authors.
+
+It is under the GNU General Public License version 2 or later (COPYING.txt in
+this folder). Source: https://code.videolan.org/videolan/libdvdcss

@@ -194,7 +194,7 @@ Games Settings - Games Menu
 Menu Options holds the settings shared by every console:
 Controller Mapping: The Menu mapping is not for game play. It is for controlling channel 03 and the DVD player. Each console will have its own mapping option.
 Map Controller: Goes through the buttons one by one: press the button you want for each one.
-L-Stick as D-Pad: Lets the left analogue stick move around the menus like the D-pad.
+L-Stick as D-Pad: Lets the left analogue stick work as the D-pad. Consoles whose games use the sticks themselves (N64, PlayStation 2, GameCube, Dreamcast, PSP) do not have it.
 Pick Controller: Chooses which connected controller you are mapping; the number beside it is the player.
 Close: Returns to the Games menu.
 Stick Deadzone: How far the analogue stick must move before it counts, so a worn stick does not drift.
@@ -205,21 +205,38 @@ Scroll Style: How the consoles move on Channel 03: Carousel, Side to Side or Up 
 Show ROM Images: Shows each console's games as their cover art instead of a list of names, moving the same way as the Scroll Style (Carousel shows 3 at a time, Side to Side and Up / Down show 1). A game with no cover shows its name on a card the same size.
 Scans: Opens the Scans sub menu, with a clear button beside each scan:
   Scan For ROMs: Point it at your retro collection; the app finds and sorts your ROMs by console.
-  Download Cores: Downloads an emulator core for every console that has none, with a load bar for the first ones and the rest of each console's cores in the background.
+  Download Cores: Downloads the emulator cores from libretro, the same place RetroArch gets them. First every console that has no core gets its main core, with a load bar, and that core is set as the console's core; then GameCube's Dolphin Sys folder and PSP's PPSSPP data files; then the rest of each console's cores download in the background, so you can try another one later with Change Core. Nothing is shipped with the app; see main/licenses/LIBRETRO/CORES.txt for each core's authors and licence.
   Scan For BIOS: Point it at a folder with your BIOS files; the app finds the ones each console needs and puts them in that console's BIOS folder.
-  Scan For Cover Art: Finds the box art for games that have none, for all consoles or one. A game it cannot match can be searched for by hand and given the cover you pick.
+  Scan For Cover Art: Gets box art for games that have none, from Libretro Thumbnails (ScreenScraper is shown greyed for later). Pick All Consoles, or one console with the arrows on either side of it, then Start Scan: each game gets the cover that surely is its own, with a load bar, and the page then says how many were done and how many not. Search By Hand steps through the games still without a cover, the unsure ones first with their close matches ready: change the search words if you need to, look at each match's picture and press Enter on the right one. Covers show on Channel 03 when Show ROM Images is on.
   Clear ROMs, Clear Cores, Clear BIOS and Clear Cover Art: Forget the app’s lists. Clearing cores and BIOS also deletes the copies the app made in main/cores; your own files elsewhere are never deleted.
 Console and Profile Settings
 Select the console you want to edit. You can add splash screens, change core/bios files, change save profiles, map controllers and turn on bezel options.
-Change Core: After adding cores in the MENU options, you can switch them in the consoles menu.
+Change Core: Opens the file explorer in that console's core folder (main/cores/<console>), where Download Cores put every core it has for the console. Pick one to make it the console's core; you can also pick a core from your own RetroArch cores folder. Core Options then shows that core's settings.
 Controller Mapping: Each console provides a mapping option.
-Core Options (Dreamcast, PS2 and GameCube): The Renderer (DirectX 11, OpenGL, or Software for PS2 and GameCube) and the core's own settings that help games run right, like speed, frame skipping, CPU clock and upscaling. A change made while that console's game runs is used right away when the core allows it; otherwise a banner says it applies when the next game starts.
+Core Options (every console): The core's own settings that help games run right, like speed, frame skipping, CPU clock, region and upscaling; Dreamcast, PS2, GameCube and PSP also have the Renderer (DirectX 11, OpenGL, or Software for PS2 and GameCube). The page shows the settings of the core the console uses now. On the 3D consoles the resolution is picked for your PC until you change it. A change made while that console's game runs is used right away when the core allows it; otherwise a banner says it applies when the next game starts.
 Change Bios: For consoles that need a BIOS, picks which BIOS file the console uses.
 Add/Remove Roms and Clear Roms: Adds or removes games for this console only, or clears its game list.
 Save Profiles: Profile 1, 2 or 3 keeps different players’ saves apart; the active one is marked. Each profile has bezel options and save options. Save Now and Load Now open the save slots while a game of that console is running; until then they are greyed out.
 Splash Screen: Your own picture or video while a disc loads. If it is turned on but nothing added it uses the default splash screen.
 Auto-Save and Auto-Load: Auto Save writes a save state when you quit the game, leave Channel 03 or the screen saver starts. Auto Load loads that state when the game starts.
 Screen Size and TV Bezel: Screen Size allows you to change the size of the screen between 100%, 75%, and 50%. These settings work well with handheld consoles so the image is not stretched big. With bezels on, it works out really well.
+BIOS and System Files
+Some consoles need files from the real console (BIOS files) or a folder of files for their emulator. They go in that console's own folder under main/cores (in the installed app, _internal\main\cores). Scan For BIOS puts the BIOS files it knows in the right place for you; the names must match exactly. Each folder has an empty text file named after the file that goes there. A game still starts without its BIOS where the core has a built-in one, with a banner saying so.
+Needed:
+  PlayStation: scph5500.bin (Japan), scph5501.bin (USA) or scph5502.bin (Europe), for your games' region, in main/cores/PSX/system. Beetle PSX needs it; PCSX ReARMed and SwanStation can run without one.
+  Sega CD: bios_CD_U.bin (USA), bios_CD_E.bin (Europe) or bios_CD_J.bin (Japan) in main/cores/SEGACD/system.
+  Saturn: sega_101.bin (Japan) and mpr-17933.bin (USA and Europe) in main/cores/SATURN/system for Beetle Saturn. If you pick Kronos, Yabause or YabaSanshiro with Change Core, the app copies the BIOS you picked to the name and folder that core reads (saturn_bios.bin, for Kronos in system/kronos) when the game starts. The King of Fighters '95 also needs mpr-18811-mx.ic1 and Ultraman needs mpr-19367-mx.ic1, in main/cores/SATURN/system.
+  PS2: a PS2 BIOS dump (named like SCPH-70012.bin) in main/cores/PS2/system/pcsx2/bios.
+  Lynx: lynxboot.img in main/cores/LYNX/system. Beetle Lynx needs it; Handy runs without it.
+  Dreamcast: dc_boot.bin, and dc_flash.bin if you have it, in main/cores/DREAMCAST/system/dc. Flycast runs most games without them on its built-in BIOS, so no banner shows at launch; if a game asks for something the built-in BIOS cannot do, the banner DREAMCAST BIOS NEEDED FOR THIS GAME shows.
+Setup besides a BIOS:
+  GameCube: no BIOS is needed. Dolphin needs its Sys folder in main/cores/GAMECUBE/system/dolphin-emu/Sys; Download Cores gets it for you from libretro (Dolphin.zip, the same file RetroArch's Core System Files Downloader uses). The GameCube BIOS (IPL.bin in Sys/GC/USA, EUR or JAP) is optional; Dolphin skips it.
+  PSP: no BIOS is needed. PPSSPP needs its data files (ppge_atlas.zim and the rest) in main/cores/PSP/system/PPSSPP; Download Cores gets them for you from libretro (PPSSPP.zip). Without them PSP games have no system fonts and some do not start.
+Only for some games:
+  Arcade: Neo Geo games need neogeo.zip next to the games in main/roms/ARCADE.
+  NES: Famicom Disk System games need disksys.rom in main/cores/NES/system.
+  N64: 64DD games need IPL.n64 in main/cores/N64/system/Mupen64plus.
+Not needed: SNES, Genesis, 32X, Master System, Game Gear, Game Boy, Game Boy Color, Game Boy Advance, Neo Geo Pocket, Atari 2600, 7800 and Jaguar run without any. Their BIOS or boot files are optional; most only add the console's start-up screen.
 Channel 03 Menus
 Tune to Channel 03 to see the console picker. It shows the consoles you turned on, plus the DVD player. Select a console to see its games, as a list of names or, with Show ROM Images on, as cover art. The highlighted game can be selected to launch the game. The arrows to the right of the roms list will cycle through console lists.
 Playing Games

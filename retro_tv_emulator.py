@@ -299,6 +299,7 @@ for _subfolder in SCRIPT_FOLDERS:
 
 # WARNING: owner 2026-11-26: "updates should have deleted the old folders and it did not"; at every start the old folders the scripts move left (their scripts, __pycache__, the old helper exe, then the emptied folder) are removed from this copy, installed or source, by the same function the update helper runs after a swap, because the helper that installs a build is the one from the build before.
 _BOOT_MOVED_FOLDERS_REMOVED, _BOOT_MOVED_FOLDERS_KEPT = [], []
+_BOOT_PS2_STATES = ("", [], [])
 _BOOT_CLEAN_START_REMOVED, _BOOT_CLEAN_START_BUSY = [], []
 try:
     import update_helper as _update_helper_for_cleanup
@@ -308,6 +309,8 @@ try:
     _moved_state, _BOOT_MOVED_FOLDERS_REMOVED, _BOOT_MOVED_FOLDERS_KEPT = _update_helper_for_cleanup.remove_moved_folders_once(_here)
     _BOOT_MOVED_FOLDERS_REMOVED = ["moved into main/data: " + _p for _p in _data_moved] + _BOOT_MOVED_FOLDERS_REMOVED
     _BOOT_MOVED_FOLDERS_KEPT = ["not moved into main/data: " + _p for _p in _data_kept] + _BOOT_MOVED_FOLDERS_KEPT
+    # WARNING: owner 2026-12-03: "clear auto save and load bc its holding a bug for anyone that used it while it was broken"; a one-time step, written as done in main/data after its one pass.
+    _BOOT_PS2_STATES = _update_helper_for_cleanup.remove_old_ps2_states_once(_here)
     # WARNING: owner 2026-11-26: "clean start for how that version is working"; the first start of a new version empties the logs folder of the logs, crash logs and temp files written before it (saved files kept). A source copy with no build version is left alone.
     try:
         import build_info as _build_info_for_cleanup
@@ -866,6 +869,11 @@ for _moved_path in _BOOT_MOVED_FOLDERS_REMOVED:
     log.info("[BOOT] removed the old copy left by the scripts move: %s", _moved_path)
 for _moved_path in _BOOT_MOVED_FOLDERS_KEPT:
     log.info("[BOOT] kept after the scripts move: %s", _moved_path)
+if _BOOT_PS2_STATES[0] == "finished":
+    log.info("[PS2 SAVES] the PS2 save states made before 2.6.0 (made while the PS2 drew no picture) were deleted once: %d deleted%s",
+             len(_BOOT_PS2_STATES[1]), "; " + ", ".join(os.path.basename(_p) for _p in _BOOT_PS2_STATES[1]) if _BOOT_PS2_STATES[1] else "")
+for _ps2_kept in _BOOT_PS2_STATES[2]:
+    log.warning("[PS2 SAVES] a PS2 save state made before 2.6.0 could not be deleted and stays: %s", _ps2_kept)
 for _last_boot_line in _BOOT_LAST_BOOT_LINES:
     log.info(_last_boot_line)
 for _early_note in _EARLY_BOOT_NOTES:
@@ -1846,14 +1854,6 @@ if vlc is not None:
     except Exception as _vlc_ver_err:
         log.warning(f"[BOOT ENV] Could not read libvlc version: {_vlc_ver_err}")
 
-try:
-    import tkinter as tk
-    root_preload = tk.Tk()
-    root_preload.withdraw()
-    root_preload.destroy()
-    print("Tkinter backend preloader initialized successfully.", flush=True)
-except Exception as tk_err:
-    log.warning(f"Tkinter preloader skipped: {tk_err}")
 
 
 pygame.display.init()
@@ -2644,9 +2644,9 @@ def _present_window(gpu_frame_drawn):
 _BOOT_FULLSCREEN = _read_boot_fullscreen_pref()
 print(f"[BOOT] start flags: relaunched_flag={_IS_RELAUNCH} started_by_update_helper={_STARTED_BY_UPDATE_HELPER} fullscreen={_BOOT_FULLSCREEN}", flush=True)
 print(f"Boot display mode: {'FULLSCREEN' if _BOOT_FULLSCREEN else 'WINDOWED'} "
-      f"(kiosk_mode_enabled/start_on_boot based). at", time.time(), flush=True)
+      f"(kiosk_mode_enabled/start_on_boot based).", flush=True)
 
-print("Display info retrieved. Creating boot window... at", time.time(), flush=True)
+print("[BOOT] display read; making the window", flush=True)
 
 if _BOOT_FULLSCREEN:
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.NOFRAME)
@@ -2766,7 +2766,7 @@ def _install_silent_mixer():
 try:
     pygame.mixer.pre_init(44100, -16, 2, 2048)
     pygame.mixer.init()
-    print("High-Fidelity Audio mixer initialized successfully with secure buffer allocations. at", time.time(), flush=True)
+    print("[BOOT] sound mixer ready", flush=True)
 except Exception:
     try:
         pygame.mixer.init(buffer=2048)
@@ -9903,7 +9903,7 @@ def _render_visualizer_frame(surface, theme, amplitude, style_override=None, rea
 pygame_hwnd = pygame.display.get_wm_info().get("window")
 
 
-print("Initial window created successfully! at", time.time(), flush=True)
+print("[BOOT] window made", flush=True)
 
 if not _BOOT_FULLSCREEN and sys.platform == "win32" and pygame_hwnd:
     try:
@@ -9979,7 +9979,7 @@ if sys.platform == "win32" and pygame_hwnd:
         _set_window_topmost(pygame_hwnd, topmost=True)
 
     print(f"Window focus acquired={_focus_ok} (AttachThreadInput trick); "
-          f"shell layer restored above window. at", time.time(), flush=True)
+          f"shell layer restored above window.", flush=True)
 
 if sys.platform == "win32" and pygame_hwnd:
     _WM_APPCOMMAND   = 0x0319
@@ -10063,7 +10063,7 @@ if sys.platform == "win32" and pygame_hwnd:
         _orig_wndproc_ptr = ctypes.windll.user32.SetWindowLongPtrW(
             pygame_hwnd, _GWLP_WNDPROC, ctypes.cast(_APPCMD_WNDPROC_PTR, ctypes.c_void_p))
         if _orig_wndproc_ptr:
-            print("[BOOT] WM_APPCOMMAND diagnostic subclass installed.", flush=True)
+            print("[BOOT] window message hook installed (media keys, minimize, what asked the window to close)", flush=True)
         else:
             print("[APPCOMMAND] SetWindowLongPtrW returned NULL -- subclass inactive.", flush=True)
     except Exception as _subclass_err:
@@ -10121,14 +10121,14 @@ if os.path.exists(img_path):
             log.warning(f"Could not pre-stamp frame-zero typography: {txt_init_err}")
     
     _present_cpu_window()
-    print("Loading image displayed immediately. at", time.time(), flush=True)
+    print("[BOOT] loading picture shown", flush=True)
 else:
     loading_bg_surface = None
     screen.fill(COLOR_LOADING_EMPTY_BG)
     _present_cpu_window()
 
 pygame.event.pump()
-print("Loading screen visible - window has popped up. at", time.time(), flush=True)
+print("[BOOT] loading screen up", flush=True)
 
 
 def _boot_playback_wait_holds(ch, state):
@@ -10209,10 +10209,9 @@ def _draw_boot_loading_screen(screen, progress):
 
 
 pygame.event.pump()
-print("Part 1 completed. Moving to next sections... at", time.time(), flush=True)
 
 
-print("Entering Part 2 at", time.time())
+print("[BOOT] building the app state")
 
 from media import (
     apply_video_effects,
@@ -10726,11 +10725,23 @@ def _server_break_apply(ch_key, hold):
     _path, _len = hold["add"]
     _take_back(ch_key, _len, "break on ch%s: %s added (%.1f s)" % (ch_key, os.path.basename(str(_path)), _len))
     app_state["_break_hold"] = {"ch": ch_key, "add": hold["add"], "started": broadcast_clock.now().timestamp(), "block": hold.get("block")}
+    # WARNING: owner 2026-12-03 (send_logs27, "why did it go static between commercials"): the clip before had set is_playing_video off, and this open reported back to nothing, so the added commercial's end was never looked for (that check needs is_playing_video), the hold never ended and nothing opened the next commercial until the stall watchdog 10 s later. Its open is confirmed like every other item's.
+    _added_state = {"file": str(_path), "seek": 0, "seek_slot_offset": 0, "duration": _len, "mode": "Commercial", "block": hold.get("block") or "Morning"}
+    _confirm = _make_live_playback_start_callback(ch_key, _added_state, "added_commercial_open_failed")
+
+    def _on_added_confirmed(success, attempt_id, deferred):
+        _confirm(success, attempt_id, deferred)
+        if not success and (app_state.get("_break_hold") or {}).get("ch") == ch_key:
+            app_state["_break_hold"] = None
+            log.warning("[SERVER TIME] ch%s: the added commercial %s did not open; the break goes on with its next item", ch_key, os.path.basename(str(_path)))
+
     try:
         app_state["last_video_play_started_at"] = pygame.time.get_ticks()
-        vlc_engine.play_file_segmented(str(_path), 0, gain=_lookup_file_gain(ch_key, str(_path)), defer_unmute=False)
+        vlc_engine.play_file_segmented(str(_path), 0, gain=_lookup_file_gain(ch_key, str(_path)), defer_unmute=False, on_confirmed=_on_added_confirmed)
     except Exception as e:
-        log.warning("[SERVER TIME] ch%s: the added commercial %s did not open: %s", ch_key, os.path.basename(str(_path)), e)
+        app_state["_break_hold"] = None
+        log.warning("[SERVER TIME] ch%s: the added commercial %s did not open: %s; the break goes on with its next item", ch_key, os.path.basename(str(_path)), e)
+        return False
     return True
 
 
@@ -16877,7 +16888,7 @@ def _core_opts_info_now(console_key):
 def _core_opts_page(console_key):
     """The Core Options page's rows: the Renderer, then the listed options the core declares (only the Renderer while they are read or when no core is set up)."""
     import core_options as _co
-    return _co.rows(db.config, console_key, _core_opts_info(console_key) or {})
+    return _co.rows(db.config, console_key, _core_opts_info(console_key) or {}, adapters=getattr(db, "_detected_gpu_adapters", None))
 
 
 def _core_opts_change(console_key, row, direction):
@@ -16886,13 +16897,16 @@ def _core_opts_change(console_key, row, direction):
     value = _co.step(row, direction)
     _co.set_choice(db.config, console_key, row["key"], value)
     db.save_settings()
-    log.info("[CORE OPTIONS] %s: %s set to %s", console_key, row["key"], value)
     running = _core_opts_running_core(console_key)
     if running is None:
+        log.info("[CORE OPTIONS] %s: %s set to %s (no game running; used from the next start)", console_key, row["key"], value)
         return
     if row["restart"] or not _co.change_live(running, console_key, row["key"], value):
+        log.info("[CORE OPTIONS] %s: %s set to %s (the running game takes it at its next start)", console_key, row["key"], value)
         # WARNING: owner 2026-12-02 ("make sure these error message are going through our banner system"): the note goes to the banner bar, never into the page.
         post_status_notice("CHANGE APPLIES WHEN THE NEXT GAME STARTS")
+        return
+    log.info("[CORE OPTIONS] %s: %s set to %s and handed to the running game", console_key, row["key"], value)
 
 
 def _fe_active_bios_path(console_key):
@@ -18198,10 +18212,8 @@ def _fe_draw_busy_overlay(screen, fx, fy, fw, fh, ui_c, panel_c, bg_c, label="PR
 
 
 print("Imports completed.")
-print("[TELEMETRY - PART 2] Core ready. Heavy work deferred.")
 
 
-print("Entering Part 2A at", time.time())
 
 db = None
 server_broadcaster = None
@@ -18816,6 +18828,8 @@ def _vlc_native_log_read(path, state):
         text = raw.rstrip(b"\r").decode("utf-8", errors="replace")
         if not text:
             continue
+        if "stale plugins cache" in text and not _vlc_cache_rebuild_started.is_set():
+            _start_vlc_cache_rebuild()
         try:
             _vlc_log_queue.put_nowait(stamp + text)
         except queue.Full:
@@ -18831,6 +18845,47 @@ def _vlc_native_log_read(path, state):
 
 
 _VLC_BAD_STREAM_PIECES = ("unable to read KaxCluster",)
+
+
+# WARNING: the fallback number below must match VLC_CACHE_GEN_TIMEOUT_SECONDS in performance_governor.py; it is used only when that module fails to import.
+_VLC_CACHE_GEN_TIMEOUT_S = float(getattr(performance_governor, "VLC_CACHE_GEN_TIMEOUT_SECONDS", 180.0)) if performance_governor is not None else 180.0
+_vlc_cache_rebuild_started = threading.Event()
+
+
+def _start_vlc_cache_rebuild():
+    """VLC said its plugin cache (plugins.dat) no longer matches the plugin files: once a run, on its own thread and at low priority, VLC's own vlc-cache-gen.exe (beside libvlc.dll in tools\\vlc) writes the cache again, so the next start reads it instead of every plugin."""
+    # WARNING: Windows-only (vlc-cache-gen.exe). Owner 2026-12-04 ("ill put it in there for you but it needs to do that itself"): copying the build or an update gives the plugin files new dates, VLC then writes "stale plugins cache" for each one at every start and reads them one by one.
+    _vlc_cache_rebuild_started.set()
+    vlc_dir = os.environ.get("PYTHON_VLC_MODULE_PATH") or ""
+    plugins_dir = os.path.join(vlc_dir, "plugins")
+    exe = os.path.join(vlc_dir, "vlc-cache-gen.exe")
+    if not vlc_dir or not os.path.isdir(plugins_dir):
+        log.warning("[VLC CACHE] the plugin cache is stale but the VLC plugins folder was not found (%s); it is not rewritten", plugins_dir)
+        return
+    if not os.path.isfile(exe):
+        log.warning("[VLC CACHE] the plugin cache is stale and cannot be rewritten: vlc-cache-gen.exe is not at %s (put it beside libvlc.dll in tools\\vlc)", exe)
+        return
+
+    def _run():
+        started = time.monotonic()
+        try:
+            done = subprocess.run([exe, plugins_dir], cwd=vlc_dir, capture_output=True, timeout=_VLC_CACHE_GEN_TIMEOUT_S,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+        except subprocess.TimeoutExpired:
+            log.warning("[VLC CACHE] vlc-cache-gen.exe did not finish in %d s and was stopped; the cache stays stale until the next start", int(_VLC_CACHE_GEN_TIMEOUT_S))
+            return
+        except OSError as run_error:
+            log.warning("[VLC CACHE] vlc-cache-gen.exe could not be started: %s", run_error)
+            return
+        output = (done.stdout + done.stderr).decode("utf-8", errors="replace").strip().replace("\r", "").replace("\n", " | ")[:400]
+        if done.returncode == 0:
+            log.info("[VLC CACHE] the plugin cache was written again in %.1f s (%s); VLC reads it from the next start", time.monotonic() - started,
+                     os.path.join(plugins_dir, "plugins.dat"))
+        else:
+            log.warning("[VLC CACHE] vlc-cache-gen.exe ended with code %d after %.1f s: %s", done.returncode, time.monotonic() - started, output or "no output")
+
+    log.info("[VLC CACHE] VLC's plugin cache is stale (the plugin files have newer dates); vlc-cache-gen.exe writes it again in the background")
+    threading.Thread(target=_run, daemon=True, name="VlcCacheGen").start()
 
 
 def _vlc_native_log_reader_loop():
@@ -31096,6 +31151,8 @@ def _forget_server_rows():
 
 # WARNING: the fallback number below must match LOCAL_PROFILE_ROWS_LOOK_SECONDS in performance_governor.py; it is used only when that module fails to import.
 LOCAL_PROFILE_ROWS_LOOK_SECONDS = performance_governor.LOCAL_PROFILE_ROWS_LOOK_SECONDS if performance_governor is not None else 30.0
+# WARNING: the fallback number below must match LOCAL_PROFILE_ROWS_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
+LOCAL_PROFILE_ROWS_LOG_S = performance_governor.LOCAL_PROFILE_ROWS_LOG_SECONDS if performance_governor is not None else 600.0
 _server_rows_local = set()
 _local_profile_rows_seen = {"slot": None, "signature": None, "empty_noted": set()}
 
@@ -31172,8 +31229,13 @@ def _local_profile_rows_step():
     _seen["signature"] = _signature
     _server_rows_local.update(_raw)
     _take_server_rows(_raw)
-    log.info("[SERVER ROWS] profile %s: the service's rows for %s taken from this computer's HUB (%d row(s)); the same rows its Users play",
-             _slot, ", ".join("ch" + c for c in sorted(_raw)) or "no channel", sum(len(v) for v in _raw.values()))
+    _taken = ", ".join("ch" + c for c in sorted(_raw)) or "no channel"
+    # WARNING: owner 2026-12-04 ("for sure anything that repeats in the logs"): the rows are taken again each time the service's window moves on (about every 30 s); the line is written when the profile or its channels change and otherwise once per LOCAL_PROFILE_ROWS_LOG_SECONDS.
+    _now = time.monotonic()
+    if _seen.get("logged_channels") != (_slot, _taken) or _now - _seen.get("logged_at", -1e9) >= LOCAL_PROFILE_ROWS_LOG_S:
+        _seen.update({"logged_channels": (_slot, _taken), "logged_at": _now})
+        log.info("[SERVER ROWS] profile %s: the service's rows for %s taken from this computer's HUB (%d row(s)); the same rows its Users play (taken again as they move on, this line at most once per %d s)",
+                 _slot, _taken, sum(len(v) for v in _raw.values()), int(LOCAL_PROFILE_ROWS_LOG_S))
     return True
 
 
@@ -37518,11 +37580,13 @@ def _download_cores_consoles():
 
 
 def _download_cores_available():
-    """Download Cores can be pressed: no download is running and a console of the Games tab is missing one of its cores."""
+    """Download Cores can be pressed: no download is running and a console of the Games tab is missing one of its cores or the system files its core reads (GameCube's Dolphin Sys folder, PSP's PPSSPP data)."""
     if _download_cores_running.is_set() or game_deck is None:
         return False
     import core_download
-    return bool(core_download.missing_cores(os.path.join(resolve_main_dir(), "cores"), _download_cores_consoles()))
+    _cores_dir = os.path.join(resolve_main_dir(), "cores")
+    _consoles = _download_cores_consoles()
+    return bool(core_download.missing_cores(_cores_dir, _consoles) or core_download.missing_system_files(_cores_dir, _consoles))
 
 
 def _start_download_cores():
@@ -37552,6 +37616,13 @@ def _start_download_cores():
                 game_deck.reload_emulator_config()
             log.info("[CORE DOWNLOAD] first cores done: %d console(s) got a core (%d made live), %d could not: %s",
                      len(placed), len(set_now), len(failed), "; ".join("%s %s" % kv for kv in sorted(failed.items())) or "none")
+            # WARNING: owner 2026-12-04 ("Download Cores could fetch these files and Dolphin's Sys folder too ... yes"): GameCube's Dolphin needs its Sys folder and PSP's PPSSPP its data files to play, so they come right after the first cores.
+            _sys_wanted = core_download.missing_system_files(cores_dir, consoles)
+            if _sys_wanted:
+                _sys_placed, _sys_failed = core_download.download_system_files(cores_dir, consoles)
+                log.info("[CORE DOWNLOAD] system files done: %s; could not: %s",
+                         "; ".join("%s %d file(s)" % kv for kv in sorted(_sys_placed.items())) or "none",
+                         "; ".join("%s %s" % kv for kv in sorted(_sys_failed.items())) or "none")
             rest = core_download.missing_cores(cores_dir, consoles)
             log.info("[CORE DOWNLOAD] the rest, in the background: %d core file(s) for %d console(s)", len(rest), len({c for c, _n in rest}))
             placed, failed, written = core_download.download_rest(cores_dir, consoles)
@@ -38529,11 +38600,17 @@ while True:
             if now_ticks - _fgap_state["at"] >= FRAME_GAP_LOG_GAP_MS:
                 _fgap_threads = (health_monitor.thread_groups_text() if health_monitor is not None
                                  else ", ".join(t.name for t in threading.enumerate() if t.is_alive()))
+                # WARNING: owner 2026-12-04 ("for sure anything that repeats in the logs"): the thread list is written when it differs from the last [FRAME GAP] line's.
+                if _fgap_threads == _fgap_state.get("threads"):
+                    _fgap_threads_text = "as in the last line"
+                else:
+                    _fgap_state["threads"] = _fgap_threads
+                    _fgap_threads_text = _fgap_threads
                 log.warning(
                     "[FRAME GAP] iteration took %sms (top-of-loop to top-of-loop), "
                     "channel=%s, guide_open=%s, alive_threads=[%s]%s",
                     _fgap_ms, app_state.get("current_channel"),
-                    app_state.get("current_channel") == "04", _fgap_threads,
+                    app_state.get("current_channel") == "04", _fgap_threads_text,
                     "" if _fgap_state["count"] <= 1 else "; %d slow frames since the last line, the worst %dms" % (_fgap_state["count"], _fgap_state["worst"]),
                 )
                 _fgap_state.update({"at": now_ticks, "count": 0, "worst": 0})
@@ -38761,8 +38838,9 @@ while True:
     for event in events:
         if event.type == pygame.KEYDOWN and MENU_KEY_LOG_ENABLED and app_state.get("show_menu", False):
             _note_menu_key(event, now_ticks)
-        if event.type == pygame.QUIT:
-            _close_from = ("; asked by %s %.1f s ago" % (_CLOSE_SOURCE[-1][0], time.monotonic() - _CLOSE_SOURCE[-1][1])) if _CLOSE_SOURCE else "; no Windows close message was seen (an SDL quit, or the app's own)"
+        # WARNING: owner 2026-12-03 (the X did nothing after a PS2 game): SDL sends QUIT only when its last window closes, and the hidden window the OpenGL game cores draw through (libretro_gl._hidden_window) stays until the app quits, so after such a game the X brought only WINDOWCLOSE; both are the app's close.
+        if event.type == pygame.QUIT or event.type == pygame.WINDOWCLOSE:
+            _close_from =("; asked by %s %.1f s ago" % (_CLOSE_SOURCE[-1][0], time.monotonic() - _CLOSE_SOURCE[-1][1])) if _CLOSE_SOURCE else "; no Windows close message was seen (an SDL quit, or the app's own)"
             log.info("[QUIT] window close requested %.1f s after the start%s; shutting down", time.monotonic() - _APP_START_MONOTONIC, _close_from)
             _start_quit_watchdog()
             # WARNING: owner logs 2026-11-27 (send_logs80): only Menu > Exit wrote the airing record, so a close of the window or by an update left nothing for the next start's [SCHEDULE CHECK].
@@ -39155,18 +39233,18 @@ while True:
                         continue
 
                 _cm_console   = getattr(game_deck, "_active_mapping_console", None) or "GBA"
-                _cm_is_n64    = (_cm_console == "N64")
+                _cm_no_stick_switch    = not game_deck.console_has_stick_switch(_cm_console)
                 _cm_squares_idx = 0
                 _cm_map_idx     = 1
-                _cm_stick_idx   = None if _cm_is_n64 else 2
-                _cm_close_idx   = 2 if _cm_is_n64 else 3
+                _cm_stick_idx   = None if _cm_no_stick_switch else 2
+                _cm_close_idx   = 2 if _cm_no_stick_switch else 3
                 _ci = app_state.get("ctrl_map_cursor", _cm_map_idx)
 
                 _cm_active_player = getattr(game_deck, "_active_mapping_player", 1)
 
                 _cm_dir = menu_nav.key_to_direction(event.key, arrows=True)
                 if _cm_dir is not None:
-                    _cm_rows = menu_nav.ctrl_map_rows(not _cm_is_n64)
+                    _cm_rows = menu_nav.ctrl_map_rows(not _cm_no_stick_switch)
                     _cm_from = menu_nav.ctrl_map_cell(_cm_rows, _ci)
                     _cm_to = None
                     if _cm_from == menu_nav.CTRL_MAP_SQUARES and _cm_dir in (menu_nav.LEFT, menu_nav.RIGHT):
@@ -39177,9 +39255,9 @@ while True:
                         app_state["ctrl_map_player_sel"] = _cm_sel
                         app_state["ctrl_map_on_pick"] = _cm_on_pick
                         if _cm_leave:
-                            _cm_to = menu_nav.navigate(app_state, "GAMES_CTRL_MAP", menu_nav.ctrl_map_table(not _cm_is_n64), _cm_from, _cm_dir)
+                            _cm_to = menu_nav.navigate(app_state, "GAMES_CTRL_MAP", menu_nav.ctrl_map_table(not _cm_no_stick_switch), _cm_from, _cm_dir)
                     else:
-                        _cm_to = menu_nav.navigate(app_state, "GAMES_CTRL_MAP", menu_nav.ctrl_map_table(not _cm_is_n64), _cm_from, _cm_dir)
+                        _cm_to = menu_nav.navigate(app_state, "GAMES_CTRL_MAP", menu_nav.ctrl_map_table(not _cm_no_stick_switch), _cm_from, _cm_dir)
                     if _cm_to is not None:
                         app_state["ctrl_map_cursor"] = menu_nav.ctrl_map_index(_cm_rows, _cm_to)
                         if _cm_to == menu_nav.CTRL_MAP_SQUARES:
@@ -42472,7 +42550,8 @@ while True:
             if game_deck is not None:
                 game_deck.set_theme(active_theme.get("ui", DEFAULT_THEME["ui"]))
                 crt_cfg = {}
-                if db is not None:
+                # WARNING: owner 2026-12-03 (PS2 sound broke up until the Video tab sliders went back to 50): while a game plays its whole screen is broadcast picture (_picture_layer_rect), so where the graphics card applies the Video tab settings the game's own CPU pass put them on a second time and, at 60 to 90 ms a tick, held the game to about 40 of its 60 frames a second; the game's CPU pass is for a PC whose graphics card does not apply them.
+                if db is not None and not _gpu_draws_picture_settings():
                     crt_cfg = {
                         "brightness": db.config.get("brightness", 50),
                         "contrast":   db.config.get("contrast",   50),

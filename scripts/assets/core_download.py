@@ -41,6 +41,11 @@ CORES = _gov.CORE_DOWNLOAD_CORES if _gov is not None else {}
 PICKS = {console: names[0] for console, names in CORES.items() if names}
 TIMEOUT_SECONDS = _gov.CORE_DOWNLOAD_TIMEOUT_SECONDS if _gov is not None else 120.0
 CORE_SUFFIX = "_libretro.dll"
+# WARNING: the fallback values below must match CORE_DOWNLOAD_SYSTEM_URL, CORE_DOWNLOAD_SYSTEM_FILES and GAME_ARCHIVE_MAX_ENTRIES / GAME_ARCHIVE_MAX_ENTRY_BYTES in performance_governor.py; they are used only when that module fails to import.
+SYSTEM_URL = _gov.CORE_DOWNLOAD_SYSTEM_URL if _gov is not None else "https://buildbot.libretro.com/assets/system"
+SYSTEM_FILES = _gov.CORE_DOWNLOAD_SYSTEM_FILES if _gov is not None else {}
+MAX_ENTRIES = _gov.GAME_ARCHIVE_MAX_ENTRIES if _gov is not None else 20000
+MAX_ENTRY_BYTES = _gov.GAME_ARCHIVE_MAX_ENTRY_BYTES if _gov is not None else 8 * 1024 ** 3
 
 
 def core_file_name(name):
@@ -83,6 +88,103 @@ def fetch_core(name, fetch=None):
             return archive.read(inside[0])
     except zipfile.BadZipFile as error:
         raise OSError("the download of %s is not a zip: %s" % (url, error)) from error
+
+
+def system_files_dir(cores_dir, console):
+    """Where a console's core reads its system files (CORE_DOWNLOAD_SYSTEM_FILES): main/cores/<console>/system/<its folders>; None for a console with none."""
+    entry = SYSTEM_FILES.get(console)
+    if entry is None:
+        return None
+    return os.path.join(cores_dir, console, "system", *entry[1])
+
+
+def has_system_files(cores_dir, console):
+    """True when the console needs no system files or its folder holds them: the marker file itself, or, for a marker folder, any file in it."""
+    entry = SYSTEM_FILES.get(console)
+    if entry is None:
+        return True
+    target = system_files_dir(cores_dir, console)
+    if entry[3] == "file":
+        return os.path.isfile(os.path.join(target, entry[2]))
+    try:
+        return any(os.scandir(target))
+    except FileNotFoundError:
+        # WARNING: the normal end: the folder has not been made yet.
+        return False
+    except OSError as error:
+        _log_swallowed("core_download: looking in %s" % target, error)
+        return False
+
+
+def missing_system_files(cores_dir, consoles):
+    """The consoles of the list whose core needs system files that their folder does not hold yet, in the list's order."""
+    return [c for c in consoles if not has_system_files(cores_dir, c)]
+
+
+def _system_file_members(archive, marker, kind):
+    """[(member name, path inside the target folder)] of the zip's files that belong in the target folder: the files under the marker folder, or the files beside and under the marker file; [] when the zip holds no marker."""
+    names = [n for n in archive.namelist() if not n.endswith("/")]
+    prefix = None
+    for name in names:
+        parts = name.replace("\\", "/").split("/")
+        lowered = [p.lower() for p in parts]
+        if kind == "folder" and marker.lower() in lowered[:-1]:
+            prefix = parts[:lowered.index(marker.lower()) + 1]
+            break
+        if kind == "file" and lowered[-1] == marker.lower():
+            prefix = parts[:-1]
+            break
+    if prefix is None:
+        return []
+    out = []
+    for name in names:
+        parts = name.replace("\\", "/").split("/")
+        if [p.lower() for p in parts[:len(prefix)]] != [p.lower() for p in prefix]:
+            continue
+        rest = parts[len(prefix):]
+        if not rest or any(p in ("", ".", "..") or ":" in p for p in rest):
+            continue
+        out.append((name, os.path.join(*rest)))
+    return out
+
+
+def download_system_files(cores_dir, consoles, fetch=None):
+    """Downloads the system files of each console of the list that lacks them (GameCube's Dolphin Sys folder, PSP's PPSSPP data) from libretro's server, the same zips RetroArch's Core System Files Downloader takes, and puts them where the core reads them. Returns ({console: files written}, {console: why it failed})."""
+    placed, failed = {}, {}
+    for console in missing_system_files(cores_dir, consoles):
+        zip_name, _folders, marker, kind = SYSTEM_FILES[console]
+        url = "%s/%s" % (SYSTEM_URL.rstrip("/"), zip_name)
+        target = system_files_dir(cores_dir, console)
+        try:
+            data = (fetch or _read_url)(url, TIMEOUT_SECONDS)
+        except Exception as error:
+            failed[console] = "%s could not be downloaded from %s: %s" % (zip_name, url, error)
+            log.warning("[CORE DOWNLOAD] %s: %s", console, failed[console])
+            continue
+        written = 0
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                members = _system_file_members(archive, marker, kind)
+                if not members:
+                    raise OSError("the download of %s holds no %s" % (url, marker))
+                if len(members) > MAX_ENTRIES:
+                    raise OSError("the download of %s holds %d files, more than %d" % (url, len(members), MAX_ENTRIES))
+                for name, relative in members:
+                    if archive.getinfo(name).file_size > MAX_ENTRY_BYTES:
+                        raise OSError("%s in %s is larger than %d bytes" % (name, url, MAX_ENTRY_BYTES))
+                    path = os.path.join(target, relative)
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path + ".part", "wb") as fh:
+                        fh.write(archive.read(name))
+                    os.replace(path + ".part", path)
+                    written += 1
+        except (OSError, zipfile.BadZipFile) as error:
+            failed[console] = "%s: %s (%d file(s) were written before it stopped)" % (zip_name, error, written)
+            log.warning("[CORE DOWNLOAD] %s: the system files could not be put in place: %s", console, failed[console])
+            continue
+        placed[console] = written
+        log.info("[CORE DOWNLOAD] %s: %s from libretro, %d file(s) put in %s", console, zip_name, written, target)
+    return placed, failed
 
 
 def missing_cores(cores_dir, consoles):
@@ -140,4 +242,4 @@ def download_rest(cores_dir, consoles, fetch=None):
     return _place(cores_dir, missing_cores(cores_dir, consoles), fetch)
 
 
-__all__ = ["core_file_name", "has_core", "consoles_to_download", "missing_cores", "fetch_core", "download_missing", "download_rest", "CORES", "PICKS"]
+__all__ = ["system_files_dir", "has_system_files", "missing_system_files", "download_system_files", "core_file_name", "has_core", "consoles_to_download", "missing_cores", "fetch_core", "download_missing", "download_rest", "CORES", "PICKS"]

@@ -21687,7 +21687,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.5.9", "build_info.py says 2.5.9 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.6.4", "build_info.py says 2.6.4 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -23270,7 +23270,7 @@ class TestAllSettingsTurnsOnSticksAndSyncsProfiles(unittest.TestCase):
             with open(path, "r", encoding="utf-8") as handle:
                 saved = json.load(handle)
         for console in gd.CONSOLE_ORDER:
-            if console in ("DVD", "N64"):
+            if console == "DVD" or not gd.console_has_stick_switch(console):
                 self.assertNotIn(gd.ExternalGameDeck._mapping_key(console, 1), saved if console == "DVD" else {}, console)
                 continue
             for player in range(1, gd.CONSOLE_MAX_PLAYERS.get(console, 4) + 1):
@@ -25769,7 +25769,7 @@ class TestTheArcadeGameCubeAndDreamcastHaveTheirOwnLayouts(unittest.TestCase):
             d = gd.CONSOLE_BUTTON_DEFS[console]
             self.assertEqual(sorted(d["hotspots"]), sorted(d["buttons"]), console)
             self.assertEqual(sorted(d["btn_seq"]), sorted(d["buttons"]), console)
-            self.assertEqual(set(d["left_btns"]) | set(d["right_btns"]), set(d["buttons"]), console)
+            self.assertEqual(set(d["left_btns"]) | set(d["right_btns"]), set(d["buttons"]) | set(d.get("sticks", {})), console)
             self.assertEqual(set(d["default_map"]) - {"stick_as_dpad"}, set(d["buttons"]), console)
             self.assertTrue(set(d["xinput_map"].values()) <= set(d["buttons"]), console)
             for b in d["buttons"]:
@@ -30665,7 +30665,7 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
         taken, logged = [], []
         ns = {"app_state": {"active_local_profile": slot}, "db": types.SimpleNamespace(channels_db=channels if channels is not None else {
                   "05": {"server_locked": True, "active": True}, "06": {"server_locked": True}, "07": {"server_locked": False}}),
-              "_HUB_FUTURE_HOURS_AHEAD": 192.0, "LOCAL_PROFILE_ROWS_HOURS_AHEAD": 12.0, "SERVER_ROWS_BEHIND_S": 10800.0, "station_clock": types.SimpleNamespace(now_epoch=lambda: 1000.0),
+              "_HUB_FUTURE_HOURS_AHEAD": 192.0, "LOCAL_PROFILE_ROWS_HOURS_AHEAD": 12.0, "LOCAL_PROFILE_ROWS_LOG_S": 600.0, "time": time, "SERVER_ROWS_BEHIND_S": 10800.0, "station_clock": types.SimpleNamespace(now_epoch=lambda: 1000.0),
               "_take_server_rows": lambda raw: taken.append(raw), "log": types.SimpleNamespace(info=lambda f, *a: logged.append(f % a), warning=lambda f, *a: logged.append(f % a)),
               "_server_rows_local": set(), "_local_profile_rows_seen": {"slot": None, "signature": None, "empty_noted": set()},
               "_server_rows": {}, "_server_rows_starts": {}, "_server_rows_watched_at_last_ask": {}, "_server_rows_on_air": {}, "_server_rows_placed": {},
@@ -37589,7 +37589,8 @@ class TestUserKeepsTheServersTime(unittest.TestCase):
               "log": logging.getLogger("test-server-time"), "os": os, "_log_swallowed": lambda *a: None,
               "db": types.SimpleNamespace(channels_db={"07": {"server_locked": locked}}),
               "app_state": state, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 5000)),
-              "vlc_engine": types.SimpleNamespace(play_file_segmented=lambda f, seek, gain=1.0, defer_unmute=False: opened.append((f, seek))),
+              "vlc_engine": types.SimpleNamespace(play_file_segmented=lambda f, seek, gain=1.0, defer_unmute=False, on_confirmed=None: opened.append((f, seek))),
+              "_make_live_playback_start_callback": lambda ch_key, state, reason: (lambda success, attempt_id, deferred: None),
               "_lookup_file_gain": lambda ch, f: 1.0, "_configured_transition_style": lambda: "black", "_is_server_channel": lambda ch: locked}
         exec(MAIN_SRC[MAIN_SRC.index("_server_time_state = {"):MAIN_SRC.index("def _disconnect_remote_server(")], ns)
         return ns, moves, state, opened
@@ -45223,7 +45224,7 @@ class TestThePspHasItsOwnControllerLayout(unittest.TestCase):
         self.assertNotIn("PSP", gd.CONSOLE_LAYOUT_FROM, "the PSP no longer borrows the PSX layout")
         cdef = gd.CONSOLE_BUTTON_DEFS["PSP"]
         self.assertEqual(set(cdef["buttons"]), set(cdef["hotspots"]), "every button has its place on the picture")
-        self.assertEqual(set(cdef["buttons"]), set(cdef["left_btns"]) | set(cdef["right_btns"]))
+        self.assertEqual(set(cdef["buttons"]) | set(cdef.get("sticks", {})), set(cdef["left_btns"]) | set(cdef["right_btns"]))
         self.assertEqual(sorted(cdef["btn_seq"]), sorted(cdef["buttons"]))
         for button in cdef["buttons"]:
             self.assertIsNotNone(lc.lr_id_for("PSP", button), "%s reaches the core" % button)
@@ -47269,7 +47270,8 @@ class TestGameCoresDrawWithTheGraphicsCard(unittest.TestCase):
         r = self.result
         self.assertTrue(r["dll"] and r["loaded_on_other_thread"] and r["uses_gpu"])
         sizes = [f[0] for f in r["frames"]]
-        self.assertEqual(sizes, [[320, 240]] * 3 + [[400, 300]] * 2, "the picture follows the size the core draws each frame")
+        self.assertTrue(gov.GAME_GPU_READ_ONE_FRAME_LATE)
+        self.assertEqual(sizes, [[320, 240]] * 4 + [[400, 300]], "the picture follows the size the core draws, one frame late through the pixel buffers (522eo)")
         for _size, top_left, bottom_right, middle in r["frames"]:
             self.assertEqual((top_left, bottom_right, middle), ([255, 0, 0], [0, 255, 0], [0, 0, 255]), "red top-left, green bottom-right, blue between")
         self.assertIn("[GAME GPU] the picture the core draws into is 640x480 with depth and stencil", r["log"])
@@ -47385,7 +47387,7 @@ class TestADirectX11PictureIsReadBack(unittest.TestCase):
             self.assertEqual(rows.shape, (48, 64, 4))
             self.assertEqual(list(rows[0, 0]), expect_first, "DXGI format %d is handed on as B, G, R, A" % fmt)
             self.assertEqual(list(rows[47, 63][:3]), [40, 50, 60] if fmt == 87 else [60, 50, 40], "the picture is top-down: no flip")
-            self.assertEqual(calls, [73, 7, 10, 5, 46, 14, 15], "PSGetShaderResources, GetResource, GetDesc, CreateTexture2D (staging), CopySubresourceRegion, Map, Unmap")
+            self.assertEqual(calls, [73, 7, 10, 5, 46, 111, 14, 15], "PSGetShaderResources, GetResource, GetDesc, CreateTexture2D (staging), CopySubresourceRegion, Flush, Map, Unmap")
             self.assertEqual(released, [0x51, 0x7E], "the view and the texture the core's binding lent are released")
             self.assertEqual(ctx.size, (64, 48))
 
@@ -47397,7 +47399,7 @@ class TestADirectX11PictureIsReadBack(unittest.TestCase):
             ctx = d3.D3D11Context(7, 11, 0, False, False, False)
             ctx.device.value, ctx.context.value = 0xDE, 0xC0
             ctx.read_frame(64, 48)
-        self.assertEqual(calls, [73, 7, 10, 5, 57, 5, 46, 14, 15], "a resolve texture and ResolveSubresource first")
+        self.assertEqual(calls, [73, 7, 10, 5, 57, 5, 46, 111, 14, 15], "a resolve texture and ResolveSubresource first")
         core = lc.LibretroCore("/nowhere/core.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
         core._hw_ctx = ctx
         out = ctypes.c_void_p(0)
@@ -47439,7 +47441,7 @@ class TestCoreOptionsForTheGraphicsCardConsoles(unittest.TestCase):
         self.assertEqual(co.rows({}, "PS2", self.INFO, windows=False)[0]["values"], ["OpenGL", "Software"], "DirectX 11 is offered on Windows only")
         self.assertEqual(co.step(rows[1], 1), "130% (Overclock)")
         self.assertEqual(co.step(rows[1], 1 if False else -1), "130% (Overclock)", "wraps at the ends")
-        self.assertEqual([c for c in co.consoles()], ["DREAMCAST", "PS2", "GAMECUBE"])
+        self.assertTrue({"DREAMCAST", "PS2", "GAMECUBE"} <= set(co.consoles()), "since 2026-12-04 every console has the page")
         for console, keys in gov.GAME_CORE_OPTIONS.items():
             for key in keys:
                 self.assertFalse(any(word in key for word in ("widescreen", "filter", "aniso", "anti_alias", "texupscale", "pixel_lighting")), key)
@@ -47480,14 +47482,15 @@ class TestCoreOptionsForTheGraphicsCardConsoles(unittest.TestCase):
 
     def test_the_page_opens_from_the_three_consoles_menus_and_is_not_greyed_by_kiosk(self):
         self.assertIn("core_options", ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "PS2", True))
-        self.assertNotIn("core_options", ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "GENESIS", True))
+        self.assertIn("core_options", ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "GENESIS", True), "since 2026-12-04 every console has the page")
+        self.assertNotIn("core_options", ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "DVD", True))
         self.assertNotIn("core_options", ui.KIOSK_GREYED_GAMES_ROWS)
         self.assertIn('"GAMES_CORE_OPTS":      "GAMES_SUB_MENU",', MAIN_SRC)
         self.assertIn('elif row_id == "core_options":', MAIN_SRC)
         change = get_function_source("_core_opts_change")
         self.assertIn('post_status_notice("CHANGE APPLIES WHEN THE NEXT GAME STARTS")', change, "notes go to the banner bar")
         self.assertIn('post_status_notice(f"No core set up for {console_key} yet — use Download Cores".upper())', MAIN_SRC)
-        self.assertIn("_core_opts.apply_to_core(core, console, _main.db.config)", inspect.getsource(sys.modules["game_deck"].ExternalGameDeck._launch_libretro_worker) if "game_deck" in sys.modules else open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read())
+        self.assertIn("_core_opts.apply_to_core(core, console, _main.db.config, adapters=getattr(_main.db, \"_detected_gpu_adapters\", None))", inspect.getsource(sys.modules["game_deck"].ExternalGameDeck._launch_libretro_worker) if "game_deck" in sys.modules else open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read())
 
     def test_the_page_answers_the_mouse(self):
         import game_deck
@@ -47572,6 +47575,265 @@ class TestTheRomListAsCovers(unittest.TestCase):
         self.assertIn('"rom_images_toggle": "SHOW ROM IMAGES",', open(os.path.join(ROOT, "scripts", "assets", "ui.py")).read())
         self.assertIn('elif row_id == "rom_images_toggle":', MAIN_SRC)
         self.assertIn('self.show_rom_images = bool(db_config.get("rom_images_enabled", False))', open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read())
+
+
+class TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture(unittest.TestCase):
+    """Owner 2026-12-04: "roms list in carousel mode does not have a consistant 3 images to show ... top of the list vs cycling through the list"; "the arrows ... that changes consoles up and down needs moved to the right side ... stay in the same spot of the image and move with it"; "make the arrows for console change bigger then the ones for the rom change"."""
+
+    def _deck(self, style, n=3, index=0):
+        import game_deck as gd
+        d = object.__new__(gd.ExternalGameDeck)
+        d.roms = [(f"Game {k}", f"/r/Game {k}.md") for k in range(n)]
+        d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = index, "list", "GENESIS", True, {}
+        d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), style, ROOT
+        d.consoles, d.romlist_arrow_sel = ["GENESIS", "SNES"], "up"
+        return d
+
+    def _drawn(self, d):
+        import game_deck as gd
+        drawn = []
+        with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda self, s, i, *a: drawn.append(i)):
+            d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
+        return drawn
+
+    def test_the_carousel_always_shows_three_and_goes_round(self):
+        self.assertEqual(self._drawn(self._deck("carousel", 5, 0)), [4, 1, 0], "the first game has the last one above it")
+        self.assertEqual(self._drawn(self._deck("carousel", 5, 4)), [3, 0, 4], "the last game has the first one below it")
+        self.assertEqual(self._drawn(self._deck("carousel", 2, 0)), [1, 0])
+        self.assertEqual(self._drawn(self._deck("carousel", 2, 1)), [0, 1])
+        self.assertEqual(self._drawn(self._deck("carousel", 1, 0)), [0])
+
+    def test_only_the_carousel_covers_go_round(self):
+        d = self._deck("carousel", 4, 0)
+        d._step_rom(-1)
+        self.assertEqual(d.rom_index, 3)
+        d._step_rom(1)
+        self.assertEqual(d.rom_index, 0)
+        for style, covers in (("updown", True), ("side", True), ("carousel", False)):
+            d = self._deck(style, 4, 0)
+            d.show_rom_images = covers
+            d._step_rom(-1)
+            self.assertEqual(d.rom_index, 0, style)
+            d.rom_index = 3
+            d._step_rom(1)
+            self.assertEqual(d.rom_index, 3, style)
+
+    def test_the_console_arrows_keep_their_share_of_the_page_and_are_bigger(self):
+        import game_deck as gd
+        for w, h in ((1271, 713), (1920, 1080), (1024, 768)):
+            d = self._deck("carousel")
+            calls = []
+            with patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda self, s, direction, cx, cy, ok, sel, long_px=None: calls.append((direction, cx, cy, long_px))):
+                d._draw_romlist_console_arrows(pygame.Surface((w, h)), 0, 0, w, h, 120)
+            self.assertEqual([c[0] for c in calls], ["up", "down"])
+            for _direction, cx, cy, long_px in calls:
+                self.assertAlmostEqual(cx / w, gov.GAME_ROMLIST_CONSOLE_ARROW_X_SHARE, delta=0.002)
+                self.assertGreater(long_px, gov.GAME_NAV_ARROW_IMAGE_LONG_PX)
+            self.assertAlmostEqual((calls[0][2] + calls[1][2]) / 2 / h, gov.GAME_ROMLIST_CONSOLE_ARROW_Y_SHARE, delta=0.003)
+        d = self._deck("updown")
+        sizes = []
+        with patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda self, s, direction, cx, cy, ok, sel, long_px=None: sizes.append(long_px)):
+            d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
+        self.assertEqual(sizes, [None, None], "the arrows that change games keep the governor's size")
+
+    def test_a_bigger_arrow_picture_is_drawn_bigger(self):
+        d = self._deck("carousel")
+        small = d._console_arrow_picture("up", "normal")
+        big = d._console_arrow_picture("up", "normal", 80)
+        if small is None:
+            self.skipTest("no arrow picture in this checkout")
+        self.assertEqual(small.get_width(), gov.GAME_NAV_ARROW_IMAGE_LONG_PX)
+        self.assertEqual(big.get_width(), 80)
+
+
+class TestTheAuditOfDecember4(unittest.TestCase):
+    """Owner 2026-12-04: "do an audit and update my licensing folder ... look for duplicate, leftover code or missing debugging error lines at failure points or old debugging we can remove. for sure anything that repeats in the logs"."""
+
+    def test_a_steady_game_timing_window_is_written_once_a_minute_and_a_slow_one_always(self):
+        import libretro_core as lc
+        written = []
+        timer = lc.GameFrameTimer()
+        timer._flush = lambda: written.append(timer._win["worst"]) or setattr(timer, "_last_written", lc.time.monotonic())
+        timer._session_t0 -= 1000.0
+        timer._last_written = lc.time.monotonic()
+
+        def window(tick_ms):
+            timer._win_start -= 10.0
+            timer._t0 = lc.time.perf_counter() - tick_ms / 1000.0
+            timer._phase = timer._prev_phase = "play"
+            timer.tick_end("play", "PS2", 1, 4)
+
+        window(5.0)
+        self.assertEqual(written, [], "a steady window just after a written line is not written")
+        window(gov.GAME_FRAME_TIMING_SLOW_TICK_MS + 5.0)
+        self.assertEqual(len(written), 1, "a slow window is always written")
+        timer._last_written -= gov.GAME_FRAME_TIMING_QUIET_LOG_SECONDS
+        window(5.0)
+        self.assertEqual(len(written), 2, "a steady window is written once the quiet time has passed")
+
+    def test_only_game_controllers_are_asked_for_their_serial(self):
+        src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read()
+        self.assertIn('entry["vid"] is not None and _hid_is_game_controller(hid, handle) and hid.HidD_GetSerialNumberString(', src)
+        self.assertIn("return caps.UsagePage == _HID_USAGE_PAGE_GENERIC_DESKTOP and caps.Usage in _HID_GAME_CONTROLLER_USAGES", src)
+
+    def test_a_core_options_change_writes_one_line(self):
+        import core_options as co
+        core = types.SimpleNamespace(change_variable=lambda k, v: None)
+        with self.assertNoLogs("core_options", level="INFO"):
+            self.assertTrue(co.change_live(core, "PS2", "pcsx2_ee_cycle_rate", "1"))
+        body = get_function_source("_core_opts_change")
+        self.assertEqual(body.count('log.info("[CORE OPTIONS]'), 3, "one line on each of the three ends")
+
+    def test_the_update_helper_says_plainly_when_no_server_ran(self):
+        import update_helper as uh
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with self.assertLogs(uh.log, level="INFO") as caught:
+            uh._stop_server_service(tmp)
+        self.assertTrue(any("No server service is running" in line for line in caught.output))
+
+    def test_the_bsnes_jg_core_has_its_server_name(self):
+        self.assertIn("bsnes-jg", gov.CORE_DOWNLOAD_CORES["SNES"])
+        self.assertNotIn("bsnes_jg", gov.CORE_DOWNLOAD_CORES["SNES"])
+
+    def test_the_licences_folder_credits_every_shipped_and_downloaded_part(self):
+        folder = os.path.join(ROOT, "main", "licenses")
+        credits = open(os.path.join(folder, "CREDITS.txt"), encoding="utf-8").read()
+        for name in ("PYTHON", "PYGAME", "NUMPY", "CV2", "PSUTIL", "CERTIFI", "VLC", "python-vlc", "FFMPEG", "7zip", "Faster Whisper", "YAMNET", "MUSIC", "LIBRETRO"):
+            self.assertTrue(os.path.isdir(os.path.join(folder, name)), name)
+            self.assertIn(name, credits)
+        cores = open(os.path.join(folder, "LIBRETRO", "CORES.txt"), encoding="utf-8").read()
+        for console, names in gov.CORE_DOWNLOAD_CORES.items():
+            for name in names:
+                self.assertIn("(%s)" % name, cores, name)
+        self.assertTrue(os.path.isfile(os.path.join(folder, "FFMPEG", "COPYING.GPLv3")), "the shipped ffmpeg.exe is a GPL v3 build")
+
+    def test_the_tutorial_lists_the_bios_and_system_files(self):
+        text = open(os.path.join(ROOT, "README.txt"), encoding="utf-8").read()
+        for needed in ("scph5501.bin", "bios_CD_U.bin", "mpr-17933.bin", "pcsx2/bios", "lynxboot.img", "dc_boot.bin",
+                       "main/cores/GAMECUBE/system/dolphin-emu/Sys", "main/cores/PSP/system/PPSSPP", "neogeo.zip"):
+            self.assertIn(needed, text)
+        self.assertEqual(text, open(os.path.join(ROOT, "Readme.txt"), encoding="utf-8").read())
+
+
+class TestTheOwnersAnswersOfDecember4(unittest.TestCase):
+    """Owner 2026-12-04: Download Cores gets Dolphin's Sys folder and PPSSPP's data ("yes"); Kronos finds the Saturn BIOS ("we would like it to actually find the file"); the Dreamcast needs no BIOS, with a banner for a game that does ("Short"); the hidden Tkinter window goes ("yes if nothing uses it")."""
+
+    def _zip(self, files):
+        import io, zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+        return buf.getvalue()
+
+    def test_download_cores_puts_the_system_files_where_the_cores_read_them(self):
+        import core_download as cd
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        zips = {"Dolphin.zip": self._zip({"dolphin-emu/Sys/codehandler.bin": b"c", "dolphin-emu/Sys/GC/USA/x.ini": b"i", "readme.txt": b"r"}),
+                "PPSSPP.zip": self._zip({"PPSSPP/ppge_atlas.zim": b"z", "PPSSPP/flash0/font/a.pgf": b"f", "PPSSPP/../evil.txt": b"e"})}
+        asked = []
+
+        def fetch(url, timeout):
+            asked.append(url)
+            return zips[url.rsplit("/", 1)[1]]
+        self.assertEqual(cd.missing_system_files(tmp, ["GAMECUBE", "PSP", "NES"]), ["GAMECUBE", "PSP"])
+        placed, failed = cd.download_system_files(tmp, ["GAMECUBE", "PSP", "NES"], fetch=fetch)
+        self.assertEqual((placed, failed), ({"GAMECUBE": 2, "PSP": 2}, {}))
+        self.assertEqual(asked, ["https://buildbot.libretro.com/assets/system/Dolphin.zip", "https://buildbot.libretro.com/assets/system/PPSSPP.zip"])
+        self.assertTrue(os.path.isfile(os.path.join(tmp, "GAMECUBE", "system", "dolphin-emu", "Sys", "GC", "USA", "x.ini")))
+        self.assertTrue(os.path.isfile(os.path.join(tmp, "PSP", "system", "PPSSPP", "flash0", "font", "a.pgf")))
+        self.assertFalse(os.path.exists(os.path.join(tmp, "PSP", "system", "evil.txt")), "a path that climbs out is never written")
+        self.assertEqual(cd.missing_system_files(tmp, ["GAMECUBE", "PSP"]), [])
+        self.assertIn("core_download.missing_system_files(_cores_dir, _consoles)", get_function_source("_download_cores_available"))
+        self.assertIn("core_download.download_system_files(cores_dir, consoles)", MAIN_SRC)
+
+    def test_a_zip_without_its_files_is_named_and_writes_nothing(self):
+        import core_download as cd
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        placed, failed = cd.download_system_files(tmp, ["PSP"], fetch=lambda url, t: self._zip({"other/file.txt": b"x"}))
+        self.assertEqual(placed, {})
+        self.assertIn("holds no ppge_atlas.zim", failed["PSP"])
+
+    def test_the_psp_folder_gets_its_hint(self):
+        import game_deck as gd
+        self.assertTrue(gd.bios_hint_dir("B", "PSP").replace("\\", "/").endswith("main/cores/PSP/system/PPSSPP"))
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        gd._ensure_bios_hints(tmp, "PSP")
+        self.assertEqual(os.listdir(tmp), [gd.BIOS_HINT_FILES["PSP"][0]])
+
+    def test_kronos_and_yabause_get_the_saturn_bios_where_they_read_it(self):
+        import libretro_core as lc
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        system = os.path.join(tmp, "system")
+        os.makedirs(system)
+        bios = os.path.join(system, "mpr-17933.bin")
+        open(bios, "wb").write(b"saturn")
+        lc._place_bios_where_the_core_reads_it("SATURN", "x/kronos_libretro.dll", bios, system)
+        lc._place_bios_where_the_core_reads_it("SATURN", "x/yabause_libretro.dll", bios, system)
+        lc._place_bios_where_the_core_reads_it("SATURN", "x/mednafen_saturn_libretro.dll", bios, system)
+        self.assertEqual(open(os.path.join(system, "kronos", "saturn_bios.bin"), "rb").read(), b"saturn")
+        self.assertEqual(open(os.path.join(system, "saturn_bios.bin"), "rb").read(), b"saturn")
+        self.assertEqual(sorted(os.listdir(system)), ["kronos", "mpr-17933.bin", "saturn_bios.bin"])
+        self.assertIn("_place_bios_where_the_core_reads_it(console, dll_path, bios_path, system_dir)", inspect.getsource(lc.build_core_for_console))
+
+    def test_the_dreamcast_starts_without_the_banner_and_a_bios_error_brings_it(self):
+        import libretro_core as lc
+        self.assertIn("DREAMCAST", gov.GAME_BIOS_BUILT_IN_CONSOLES)
+        self.assertEqual(gov.GAME_HLE_BIOS_BANNER, "DREAMCAST BIOS NEEDED FOR THIS GAME")
+        self.assertTrue(lc._is_hle_bios_trouble(3, "[REIOS] Boot file '1ST_READ.BIN' not found"))
+        self.assertTrue(lc._is_hle_bios_trouble(2, "[REIOS] Unknown SYS_MISC call: 5"))
+        self.assertFalse(lc._is_hle_bios_trouble(2, "[REIOS] Can't read system settings from flash"))
+        self.assertFalse(lc._is_hle_bios_trouble(3, "[PVR] something else"))
+        src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read()
+        self.assertIn("console not in _gov.GAME_BIOS_BUILT_IN_CONSOLES", src)
+        self.assertIn("_main_module.post_status_notice(_gov.GAME_HLE_BIOS_BANNER)", src)
+
+    def test_no_hidden_tkinter_window_at_start(self):
+        self.assertNotIn("tk.Tk()", MAIN_SRC)
+
+
+class TestTheVlcPluginCacheIsWrittenAgainByTheApp(unittest.TestCase):
+    """Owner 2026-12-04: "ill put it in there for you but it needs to do that itself. for the vlc cache gen.exe"."""
+
+    def _ns(self, vlc_dir, runs, lines):
+        ns = {"os": os, "time": time, "threading": types.SimpleNamespace(Event=threading.Event, Thread=lambda target, **k: types.SimpleNamespace(start=target)),
+              "subprocess": types.SimpleNamespace(run=lambda cmd, **k: runs.append((cmd, k)) or types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""),
+                                                  TimeoutExpired=__import__("subprocess").TimeoutExpired, CREATE_NO_WINDOW=0x08000000, BELOW_NORMAL_PRIORITY_CLASS=0x4000),
+              "log": types.SimpleNamespace(info=lambda f, *a: lines.append(f % a), warning=lambda f, *a: lines.append(f % a)),
+              "_VLC_CACHE_GEN_TIMEOUT_S": 180.0, "_vlc_cache_rebuild_started": threading.Event()}
+        exec(get_function_source("_start_vlc_cache_rebuild"), ns)
+        return ns
+
+    def test_a_stale_cache_runs_vlc_cache_gen_once_on_the_plugins_folder(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        os.makedirs(os.path.join(tmp, "plugins"))
+        open(os.path.join(tmp, "vlc-cache-gen.exe"), "wb").close()
+        runs, lines = [], []
+        ns = self._ns(tmp, runs, lines)
+        with patch.dict(os.environ, {"PYTHON_VLC_MODULE_PATH": tmp}):
+            ns["_start_vlc_cache_rebuild"]()
+        self.assertEqual(runs[0][0], [os.path.join(tmp, "vlc-cache-gen.exe"), os.path.join(tmp, "plugins")])
+        self.assertEqual(runs[0][1]["creationflags"], 0x08000000 | 0x4000)
+        self.assertTrue(any("written again" in line for line in lines))
+        self.assertTrue(ns["_vlc_cache_rebuild_started"].is_set())
+        self.assertIn('if "stale plugins cache" in text and not _vlc_cache_rebuild_started.is_set():', MAIN_SRC)
+
+    def test_without_the_exe_it_says_where_to_put_it(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        os.makedirs(os.path.join(tmp, "plugins"))
+        runs, lines = [], []
+        ns = self._ns(tmp, runs, lines)
+        with patch.dict(os.environ, {"PYTHON_VLC_MODULE_PATH": tmp}):
+            ns["_start_vlc_cache_rebuild"]()
+        self.assertEqual(runs, [])
+        self.assertTrue(any("vlc-cache-gen.exe is not at" in line for line in lines))
 
 
 class TestSaveAndLoadNowAreGreyedUntilAGameRuns(unittest.TestCase):
@@ -47870,7 +48132,7 @@ class TestACoreThatDrewNothingOnDirectX11IsWrittenDown(unittest.TestCase):
         self.assertFalse(first._d3d11_gave_up_before("pcsx2_libretro.dll"))
         first._write_d3d11_gave_up("pcsx2_libretro.dll")
         with open(os.path.join(system, gov.GAME_GPU_GAVE_UP_FILE)) as fh:
-            self.assertEqual(json.load(fh), {"d3d11_drew_nothing": ["pcsx2_libretro.dll"]})
+            self.assertEqual(json.load(fh), {"d3d11_drew_nothing_at_11_0": ["pcsx2_libretro.dll"]})
         lc._D3D11_GAVE_UP.discard("pcsx2_libretro.dll")
         later = lc.LibretroCore("/x/pcsx2_libretro.dll", system, tempfile.mkdtemp())
         try:
@@ -47932,3 +48194,808 @@ class TestAGraphicsCardCoreWithNoPictureSaysWhatItHandedOver(unittest.TestCase):
         self.assertIn("no picture in 10 s of running (1 frame(s) run; the core handed over 5 frame(s): 0 repeat(s) of the last one, 5 with no picture bound to read; 0 sound call(s))", lines[0])
         self.assertEqual(gov.GAME_GPU_NO_PICTURE_SECONDS, 10.0)
         self.assertEqual(gov.CORE_LOG_INFO_MAX, 300)
+
+
+class TestThePs2CoreReadsEveryButtonAtOnce(unittest.TestCase):
+    """Owner 2026-12-03: "still no controller" in a PS2 game: the PS2 core reads the pad with RETRO_DEVICE_ID_JOYPAD_MASK without asking GET_INPUT_BITMASKS, and the app answered it as one button, 0."""
+
+    def test_the_mask_holds_every_held_button(self):
+        import libretro_core as lc
+        manager = lc.LibretroInputManager()
+        manager.set_buttons(0, {lc.RETRO_DEVICE_ID_JOYPAD_B: True, lc.RETRO_DEVICE_ID_JOYPAD_START: True, lc.RETRO_DEVICE_ID_JOYPAD_A: False})
+        self.assertEqual(manager.get_button_mask(0), (1 << 0) | (1 << 3))
+        self.assertEqual(manager.get_button_mask(1), 0, "a port with nothing held reads 0")
+        manager.set_buttons(0, {lc.RETRO_DEVICE_ID_JOYPAD_R3: True})
+        self.assertEqual(manager.get_button_mask(0) & 0xFFFF, 1 << 15, "R3 is bit 15 of the 16-bit answer")
+        self.assertEqual(lc.RETRO_DEVICE_ID_JOYPAD_MASK, 256)
+
+    def test_the_input_callback_answers_the_mask_and_single_buttons(self):
+        import libretro_core as lc
+        core = lc.LibretroCore.__new__(lc.LibretroCore)
+        core._input = lc.LibretroInputManager()
+        core._input.set_buttons(0, {lc.RETRO_DEVICE_ID_JOYPAD_UP: True, lc.RETRO_DEVICE_ID_JOYPAD_X: True})
+        self.assertEqual(core._cb_input_state(0, lc.RETRO_DEVICE_JOYPAD, 0, lc.RETRO_DEVICE_ID_JOYPAD_MASK), (1 << 4) | (1 << 9))
+        self.assertEqual(core._cb_input_state(0, lc.RETRO_DEVICE_JOYPAD, 0, lc.RETRO_DEVICE_ID_JOYPAD_UP), 1)
+        self.assertEqual(core._cb_input_state(0, lc.RETRO_DEVICE_JOYPAD, 0, lc.RETRO_DEVICE_ID_JOYPAD_DOWN), 0)
+        callback = lc.RETRO_INPUT_STATE_CB(core._cb_input_state)
+        core._input.set_buttons(0, {lc.RETRO_DEVICE_ID_JOYPAD_R3: True})
+        self.assertEqual(callback(0, lc.RETRO_DEVICE_JOYPAD, 0, lc.RETRO_DEVICE_ID_JOYPAD_MASK) & 0xFFFF, 1 << 15, "R3 passes the 16-bit callback")
+
+
+class TestTheWindowXClosesTheAppAfterAnOpenGLGame(unittest.TestCase):
+    """Owner 2026-12-03: "still cant use the window X to close the app after opening it (exit program works now)": the hidden OpenGL window stays open, so SDL sends only WINDOWCLOSE for the X."""
+
+    def test_window_close_is_the_apps_close(self):
+        self.assertIn("if event.type == pygame.QUIT or event.type == pygame.WINDOWCLOSE:", MAIN_SRC)
+        import libretro_gl
+        self.assertIn("kept until the app quits", libretro_gl._hidden_window.__doc__)
+
+
+class TestAGamePictureGetsThePictureSettingsOnce(unittest.TestCase):
+    """Owner 2026-12-03: "audio sounded like shit" in a PS2 game; the game's CPU picture pass ran on every catch-up frame on top of the graphics card's, at 60 to 90 ms a tick, until the Video tab sliders were back at 50."""
+
+    def test_the_cpu_pass_is_only_for_a_pc_whose_graphics_card_does_not_apply_them(self):
+        self.assertIn("if db is not None and not _gpu_draws_picture_settings():", MAIN_SRC)
+        self.assertLess(MAIN_SRC.index("if db is not None and not _gpu_draws_picture_settings():"), MAIN_SRC.index("game_deck.render_libretro(screen, _deck_render_rect, crt_cfg=crt_cfg,"))
+
+    def test_only_the_shown_catch_up_run_gets_the_picture_pass(self):
+        import game_deck
+        src = inspect.getsource(game_deck.ExternalGameDeck._render_libretro_impl)
+        self.assertIn("_shown = _run == _n_runs - 1", src)
+        self.assertIn("core.run_frame(crt_cfg=crt_cfg if _shown else None, pixel_cfg=pixel_cfg if _shown else None, shown=_shown)", src)
+
+    def test_run_frame_without_settings_leaves_the_picture_alone(self):
+        import libretro_core as lc
+        core = lc.LibretroCore("/x/pcsx2_libretro.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
+        core._loaded, core._frozen, core._hw_ctx = True, False, None
+        core._dll = types.SimpleNamespace(retro_run=lambda: None)
+        core._audio = types.SimpleNamespace(tick=lambda: None)
+        raw = object()
+        core._raw_vid_surface = core._vid_surface = raw
+        calls = []
+        core._crt = types.SimpleNamespace(apply=lambda surf, **kw: calls.append(kw) or "adjusted")
+        self.assertIs(core.run_frame(crt_cfg=None), raw)
+        self.assertEqual(calls, [])
+        self.assertEqual(core.run_frame(crt_cfg={"brightness": 60, "contrast": 50, "saturation": 50, "sharpness": 50, "hue_shift": 50}), "adjusted")
+        self.assertEqual(len(calls), 1)
+
+
+class TestThePs2SaveStatesMadeWhileItDrewNoPictureAreDeletedOnce(unittest.TestCase):
+    """Owner 2026-12-03: "clear auto save and load bc its holding a bug for anyone that used it while it was broken, why i never got a picture. now i do"."""
+
+    def _layout(self, root):
+        made = {}
+        for rel in ("main/roms/PS2/saves/profile1/Kingdom Hearts_slot5.state", "main/roms/PS2/saves/profile1/Kingdom Hearts_slot1.state.tmp",
+                    "main/roms/PS2/saves/profile2/Other_slot0.state", "main/roms/PS2/saves/profile1/Kingdom Hearts.srm",
+                    "main/roms/PS2/saves/profile1/pcsx2/memcards/Mcd001.ps2", "main/roms/PSX/saves/profile1/Crash_slot1.state",
+                    "main/data/keep.json"):
+            path = os.path.join(root, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as fh:
+                fh.write("x")
+            made[rel] = path
+        return made
+
+    def test_ps2_states_go_once_and_everything_else_stays(self):
+        import update_helper as h
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        made = self._layout(root)
+        state, removed, kept = h.remove_old_ps2_states_once(root)
+        self.assertEqual(state, "finished")
+        self.assertEqual(sorted(os.path.basename(p) for p in removed), ["Kingdom Hearts_slot1.state.tmp", "Kingdom Hearts_slot5.state", "Other_slot0.state"])
+        self.assertEqual(kept, [])
+        for rel in ("main/roms/PS2/saves/profile1/Kingdom Hearts.srm", "main/roms/PS2/saves/profile1/pcsx2/memcards/Mcd001.ps2",
+                    "main/roms/PSX/saves/profile1/Crash_slot1.state"):
+            self.assertTrue(os.path.isfile(made[rel]), "%s stays" % rel)
+        with open(os.path.join(root, "main", "roms", "PS2", "saves", "profile1", "New_slot0.state"), "w") as fh:
+            fh.write("new")
+        state, removed, kept = h.remove_old_ps2_states_once(root)
+        self.assertEqual((state, removed, kept), ("done before", [], []))
+        self.assertTrue(os.path.isfile(os.path.join(root, "main", "roms", "PS2", "saves", "profile1", "New_slot0.state")), "a state made after the step is never touched")
+
+    def test_a_copy_with_no_ps2_saves_finishes_the_step(self):
+        import update_helper as h
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, "main"))
+        self.assertEqual(h.remove_old_ps2_states_once(root)[0], "finished")
+
+    def test_the_app_runs_it_at_start_and_names_it_in_the_log(self):
+        self.assertIn("_BOOT_PS2_STATES = _update_helper_for_cleanup.remove_old_ps2_states_once(_here)", MAIN_SRC)
+        self.assertIn("[PS2 SAVES] the PS2 save states made before 2.6.0", MAIN_SRC)
+
+
+class TestThePs2InternalResolutionIsPickedForThisPc(unittest.TestCase):
+    """Owner 2026-12-03: "is there a way to auto those settings for ppl based on their computer?"; then "should I auto-pick Internal Resolution? sure"."""
+
+    ADAPTERS = [{"name": "Intel(R) Arc(TM) A380 Graphics", "dedicated_vram_mb": 6058, "is_software": False},
+                {"name": "Intel(R) UHD Graphics 730", "dedicated_vram_mb": 128, "is_software": False},
+                {"name": "Microsoft Basic Render Driver", "dedicated_vram_mb": 0, "is_software": True}]
+    INFO = {"pcsx2_upscale_multiplier": {"label": "Internal Resolution (Restart)", "values": ["1x (Native)", "2x", "4x", "8x"], "default": "1x (Native)"},
+            "pcsx2_mtvu": {"label": "MTVU (Multi-Threaded VU1) (Restart)", "values": ["enabled", "disabled"], "default": "enabled"}}
+
+    def test_the_table_lives_in_the_governor(self):
+        self.assertEqual(gov.GAME_CORE_AUTO_OPTIONS["PS2"][0], ("pcsx2_upscale_multiplier", {("dedicated", "C"): "2x"}, "1x (Native)"))
+
+    def test_the_card_the_games_draw_with_decides(self):
+        import core_options as co
+        config = {"render_mode_override": "Intel(R) Arc(TM) A380 Graphics"}
+        self.assertEqual(co.graphics_card(config, self.ADAPTERS), {"name": "Intel(R) Arc(TM) A380 Graphics", "kind": "dedicated", "class": "C"})
+        self.assertEqual(co.auto_choices(config, "PS2", self.ADAPTERS, windows=True)[0][:2], ("pcsx2_upscale_multiplier", "2x"))
+        onboard = {"render_mode_override": "Intel(R) UHD Graphics 730", "render_mode_user_chosen": True}
+        self.assertEqual(co.graphics_card(onboard, self.ADAPTERS)["kind"], "onboard")
+        self.assertEqual(co.auto_choices(onboard, "PS2", self.ADAPTERS, windows=True)[0][1], "1x (Native)")
+        cpu_only = {"render_mode_override": "cpu_only", "render_mode_user_chosen": True}
+        self.assertIsNone(co.graphics_card(cpu_only, self.ADAPTERS))
+        self.assertEqual(co.auto_choices(cpu_only, "PS2", self.ADAPTERS, windows=True)[0][1], "1x (Native)")
+        software = dict(config, core_options={"PS2": {"renderer": "Software"}})
+        self.assertEqual(co.auto_choices(software, "PS2", self.ADAPTERS, windows=True)[0][1], "1x (Native)")
+        self.assertEqual(co.auto_choices(config, "NES", self.ADAPTERS, windows=True), [], "a console with no pick has none")
+
+    def test_the_page_shows_the_pick_and_an_owner_choice_wins(self):
+        import core_options as co
+        config = {"render_mode_override": "Intel(R) Arc(TM) A380 Graphics"}
+        row = next(r for r in co.rows(config, "PS2", self.INFO, windows=True, adapters=self.ADAPTERS) if r["key"] == "pcsx2_upscale_multiplier")
+        self.assertEqual(row["value"], "2x")
+        co.set_choice(config, "PS2", "pcsx2_upscale_multiplier", "4x")
+        row = next(r for r in co.rows(config, "PS2", self.INFO, windows=True, adapters=self.ADAPTERS) if r["key"] == "pcsx2_upscale_multiplier")
+        self.assertEqual(row["value"], "4x")
+
+    def test_the_pick_goes_to_the_core_unless_the_owner_picked(self):
+        import core_options as co
+        given = {}
+        core = types.SimpleNamespace(option_info=lambda: self.INFO, set_variable=lambda k, v: given.__setitem__(k, v), prefer_opengl=lambda on: None)
+        config = {"render_mode_override": "Intel(R) Arc(TM) A380 Graphics"}
+        lines = []
+        with patch.object(co.log, "info", lambda fmt, *a: lines.append(fmt % a)):
+            co.apply_to_core(core, "PS2", config, windows=True, adapters=self.ADAPTERS)
+        self.assertEqual(given.get("pcsx2_upscale_multiplier"), "2x")
+        self.assertIn("pcsx2_upscale_multiplier=2x picked for this PC (Intel(R) Arc(TM) A380 Graphics, dedicated card, class C)", lines[-1])
+        given.clear()
+        co.set_choice(config, "PS2", "pcsx2_upscale_multiplier", "1x (Native)")
+        co.apply_to_core(core, "PS2", config, windows=True, adapters=self.ADAPTERS)
+        self.assertEqual(given.get("pcsx2_upscale_multiplier"), "1x (Native)")
+
+    def test_both_callers_pass_the_cards(self):
+        self.assertIn('_co.rows(db.config, console_key, _core_opts_info(console_key) or {}, adapters=getattr(db, "_detected_gpu_adapters", None))', MAIN_SRC)
+        import game_deck
+        self.assertIn('apply_to_core(core, console, _main.db.config, adapters=getattr(_main.db, "_detected_gpu_adapters", None))', inspect.getsource(game_deck))
+
+
+class TestAnAddedCommercialEndsAndTheBreakGoesOn(unittest.TestCase):
+    """Owner 2026-12-03 (send_logs27): "why did it go static between commercials" -- an 11 s commercial added to a break to catch up with the server played, ended, and nothing opened the next one until the stall watchdog 10 s later."""
+
+    def _ns(self, opens):
+        app_state = {"is_playing_video": False}
+
+        def make_callback(ch_key, state, reason):
+            def _cb(success, attempt_id, deferred):
+                app_state["is_playing_video"] = bool(success)
+                app_state["confirmed"] = (ch_key, state["file"], state["mode"], state["duration"], reason)
+            return _cb
+
+        engine = types.SimpleNamespace(play_file_segmented=lambda path, seek, **kw: opens.append((path, seek, kw)))
+        ns = {"app_state": app_state, "_take_back": lambda ch, seconds, why: None, "os": os,
+              "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime(2026, 12, 3, 18, 7, 8)),
+              "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 1000)),
+              "vlc_engine": engine, "_lookup_file_gain": lambda ch, path: 1.0,
+              "_make_live_playback_start_callback": make_callback,
+              "log": types.SimpleNamespace(warning=lambda *a: None, info=lambda *a: None)}
+        return ns, app_state
+
+    def test_the_added_commercial_is_confirmed_like_any_item(self):
+        opens = []
+        ns, app_state = self._ns(opens)
+        apply = load_function("_server_break_apply", ns)
+        self.assertTrue(apply("05", {"add": ("//s/Commercials2/90s Commercials - S02.E38.mp4", 11.0), "block": "Full Day"}))
+        self.assertEqual(app_state["_break_hold"]["ch"], "05")
+        path, seek, kw = opens[0]
+        self.assertIn("on_confirmed", kw, "the open reports back, so the channel counts as playing and its end is looked for")
+        kw["on_confirmed"](True, 18, False)
+        self.assertTrue(app_state["is_playing_video"])
+        self.assertEqual(app_state["confirmed"], ("05", "//s/Commercials2/90s Commercials - S02.E38.mp4", "Commercial", 11.0, "added_commercial_open_failed"))
+        self.assertIsNotNone(app_state["_break_hold"], "a confirmed open keeps the added commercial on air until its file ends")
+
+    def test_a_failed_open_lets_the_break_go_on(self):
+        opens = []
+        ns, app_state = self._ns(opens)
+        apply = load_function("_server_break_apply", ns)
+        apply("05", {"add": ("//s/c.mp4", 11.0)})
+        opens[0][2]["on_confirmed"](False, 18, False)
+        self.assertIsNone(app_state["_break_hold"])
+        ns["vlc_engine"].play_file_segmented = lambda *a, **kw: (_ for _ in ()).throw(OSError("gone"))
+        self.assertFalse(apply("05", {"add": ("//s/c.mp4", 11.0)}), "an open that raises lets the next item open at once")
+        self.assertIsNone(app_state["_break_hold"])
+
+    def test_the_end_check_needs_the_channel_marked_as_playing(self):
+        self.assertIn('if vlc_engine is not None and app_state.get("is_playing_video", False) and not _switch_pending', MAIN_SRC)
+
+
+class TestTheDirectX11DeviceGoesNoHigherThan110(unittest.TestCase):
+    """Owner 2026-12-03: "next step is fixing directX 11". The PS2 core builds its shaders for the feature level it is handed (shader model 5.1 at 11.1), DirectX 11 refuses shader model 5.1, and on the app's 11.1 device the core made no device ("GS: no device could be created on the frontend's context (type 7)")."""
+
+    def test_the_levels_asked_for_stop_at_11_0(self):
+        import libretro_d3d11
+        self.assertEqual(libretro_d3d11._FEATURE_LEVELS, (0xB000, 0xA100, 0xA000))
+        src = inspect.getsource(libretro_d3d11.D3D11Context.create)
+        self.assertIn("arr = (ctypes.c_int * len(_FEATURE_LEVELS))(*_FEATURE_LEVELS)", src)
+        self.assertNotIn("0xB100", inspect.getsource(libretro_d3d11))
+
+    def test_a_list_written_on_the_11_1_device_is_not_read(self):
+        import libretro_core as lc
+        system = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, system, True)
+        with open(os.path.join(system, gov.GAME_GPU_GAVE_UP_FILE), "w") as fh:
+            json.dump({"d3d11_drew_nothing": ["pcsx2_libretro.dll"]}, fh)
+        lc._D3D11_GAVE_UP.discard("pcsx2_libretro.dll")
+        core = lc.LibretroCore("/x/pcsx2_libretro.dll", system, tempfile.mkdtemp())
+        try:
+            self.assertFalse(core._d3d11_gave_up_before("pcsx2_libretro.dll"), "the PS2 tries DirectX 11 again")
+            core._write_d3d11_gave_up("pcsx2_libretro.dll")
+            with open(os.path.join(system, gov.GAME_GPU_GAVE_UP_FILE)) as fh:
+                self.assertEqual(json.load(fh), {"d3d11_drew_nothing": ["pcsx2_libretro.dll"], "d3d11_drew_nothing_at_11_0": ["pcsx2_libretro.dll"]})
+        finally:
+            lc._D3D11_GAVE_UP.discard("pcsx2_libretro.dll")
+
+
+class _FakeD3D11Picture:
+    """A stand-in for the DirectX 11 context: keep_frame and read_frame hand back a filled picture and count their calls."""
+
+    grows = False
+
+    def __init__(self, width=4, height=2):
+        import numpy as np
+        self.size = (width, height)
+        self.kept = self.read = self.read_kept_calls = 0
+        self.rows = np.zeros((height, width, 4), dtype=np.uint8)
+        self.rows[..., 0], self.rows[..., 1], self.rows[..., 2] = 30, 60, 200
+
+    def keep_frame(self, width, height):
+        self.kept += 1
+        return 0
+
+    def read_frame(self, width, height):
+        self.read += 1
+        return self.rows.copy()
+
+    def read_kept(self):
+        self.read_kept_calls += 1
+        return self.rows.copy()
+
+
+class TestAPs2CatchUpPictureIsNotReadBack(unittest.TestCase):
+    """Owner 2026-12-03: "ps2 still sucks": the 2.6.0 log showed about 82 ms of every 95 ms tick spent reading the picture back from the graphics card, four times a tick, though only the last picture of the catch-up was shown."""
+
+    def _core(self):
+        import libretro_core as lc
+        core = lc.LibretroCore("/x/pcsx2_libretro.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
+        core._hw_ctx = _FakeD3D11Picture()
+        return lc, core
+
+    def test_a_catch_up_frame_is_kept_on_the_card_and_not_read(self):
+        lc, core = self._core()
+        core._picture_wanted = False
+        core._cb_video_refresh_impl(lc.RETRO_HW_FRAME_BUFFER_VALID, 4, 2, 0)
+        self.assertEqual((core._hw_ctx.kept, core._hw_ctx.read), (1, 0))
+        self.assertIsNone(core._raw_vid_surface, "no picture was made for a frame nobody sees")
+        self.assertEqual(core._hw_watch["frames"], 1, "the frame still counts as drawn")
+        core._picture_wanted = True
+        core._cb_video_refresh_impl(lc.RETRO_HW_FRAME_BUFFER_VALID, 4, 2, 0)
+        self.assertEqual(core._hw_ctx.read, 1)
+        self.assertIsNotNone(core._raw_vid_surface)
+        self.assertIsNone(core._hw_unread)
+
+    def test_a_repeated_shown_frame_shows_the_kept_picture(self):
+        lc, core = self._core()
+        core._picture_wanted = False
+        core._cb_video_refresh_impl(lc.RETRO_HW_FRAME_BUFFER_VALID, 4, 2, 0)
+        core._picture_wanted = True
+        core._cb_video_refresh_impl(None, 4, 2, 0)
+        self.assertEqual(core._hw_ctx.read_kept_calls, 1)
+        self.assertIsNotNone(core._raw_vid_surface)
+        core._cb_video_refresh_impl(None, 4, 2, 0)
+        self.assertEqual(core._hw_ctx.read_kept_calls, 1, "a kept picture is read once")
+
+    def test_only_the_shown_catch_up_run_asks_for_its_picture(self):
+        import libretro_core as lc
+        self.assertIn("def run_frame(self, crt_cfg=None, pixel_cfg=None, shown=True):", inspect.getsource(lc.LibretroCore))
+        self.assertIn("self._picture_wanted = bool(shown)", inspect.getsource(lc.LibretroCore.run_frame))
+        import game_deck
+        self.assertIn("pixel_cfg=pixel_cfg if _shown else None, shown=_shown)", inspect.getsource(game_deck))
+
+
+class TestTheGamePictureIsHandedOverInOneCopy(unittest.TestCase):
+    """Owner 2026-12-03 (the PS2 ran at about 10 pictures a second): an XRGB8888 picture went through splitting and joining its colours, about five copies of a 2x PS2 picture; it now goes into the picture in one copy, with the same colours."""
+
+    def test_a_graphics_card_picture_keeps_its_colours(self):
+        import libretro_core as lc
+        core = lc.LibretroCore("/x/pcsx2_libretro.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
+        core._hw_ctx = _FakeD3D11Picture(5, 3)
+        core._hw_ctx.rows[2, 4] = (1, 2, 3, 0)
+        core._cb_video_refresh_impl(lc.RETRO_HW_FRAME_BUFFER_VALID, 5, 3, 0)
+        surface = core._raw_vid_surface
+        self.assertEqual(surface.get_size(), (5, 3))
+        self.assertEqual(tuple(surface.get_at((0, 0)))[:3], (200, 60, 30))
+        self.assertEqual(tuple(surface.get_at((4, 2)))[:3], (3, 2, 1))
+        self.assertFalse(surface.get_flags() & pygame.SRCALPHA, "the unused fourth byte is not see-through")
+        self.assertFalse(surface.get_locked(), "the pixel view is let go")
+
+    def test_a_padded_core_picture_keeps_its_colours(self):
+        import ctypes
+        import numpy as np
+        import libretro_core as lc
+        core = lc.LibretroCore("/x/a_libretro.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
+        core._pixel_fmt = lc.RETRO_PIXEL_FORMAT_XRGB8888
+        width, height, pitch = 3, 2, 16
+        buf = np.zeros((height, pitch), dtype=np.uint8)
+        buf[:, 0:width * 4:4], buf[:, 1:width * 4:4], buf[:, 2:width * 4:4] = 10, 20, 250
+        buf[:, width * 4:] = 99
+        core._cb_video_refresh_impl(buf.ctypes.data_as(ctypes.c_void_p).value, width, height, pitch)
+        surface = core._raw_vid_surface
+        self.assertEqual(surface.get_size(), (3, 2))
+        self.assertEqual(tuple(surface.get_at((2, 1)))[:3], (250, 20, 10))
+
+
+class TestDirectX11ReadsThePictureOneFrameLate(unittest.TestCase):
+    """Owner 2026-12-03, "fine do recommended": the app reads the picture the card finished one game frame before, so it never stands and waits for the card; GAME_GPU_READ_ONE_FRAME_LATE turns it off."""
+
+    def _context(self):
+        import libretro_d3d11
+        ctx = libretro_d3d11.D3D11Context.__new__(libretro_d3d11.D3D11Context)
+        ctx._slot, ctx._slot_frames = 1, [None, None]
+
+        def keep(width, height):
+            ctx._slot = 1 - ctx._slot
+            ctx._slot_frames[ctx._slot] = (width, height, 87)
+            return ctx._slot
+        ctx.keep_frame = keep
+        ctx._map_slot = lambda slot: ("slot", slot)
+        return libretro_d3d11, ctx
+
+    def test_the_older_picture_is_read(self):
+        mod, ctx = self._context()
+        self.assertTrue(gov.GAME_GPU_READ_ONE_FRAME_LATE)
+        self.assertEqual(ctx.read_frame(4, 2), ("slot", 0), "the first picture has nothing older, so it is read")
+        self.assertEqual(ctx.read_frame(4, 2), ("slot", 0), "the second picture shows the first")
+        self.assertEqual(ctx.read_frame(4, 2), ("slot", 1))
+        self.assertEqual(ctx.read_kept(), ("slot", 0), "a kept picture nobody read is the newest one")
+
+    def test_turned_off_the_newest_picture_is_read(self):
+        mod, ctx = self._context()
+        old = gov.GAME_GPU_READ_ONE_FRAME_LATE
+        gov.GAME_GPU_READ_ONE_FRAME_LATE = False
+        try:
+            ctx.read_frame(4, 2)
+            self.assertEqual(ctx.read_frame(4, 2), ("slot", 1))
+        finally:
+            gov.GAME_GPU_READ_ONE_FRAME_LATE = old
+
+    def test_two_reading_textures_are_kept_and_freed(self):
+        import libretro_d3d11
+        src = inspect.getsource(libretro_d3d11.D3D11Context)
+        self.assertIn("self._stagings = (ctypes.c_void_p(), ctypes.c_void_p())", src)
+        self.assertIn("for holder in self._stagings + (self._resolve,):", src)
+
+
+class TestLongCoreOptionNamesScrollWhenHighlighted(unittest.TestCase):
+    """Owner 2026-12-03: "i have no way of reading that. it either needs to scroll the text when hovered over or use multiple lines to display the text"."""
+
+    def setUp(self):
+        pygame.font.init()
+
+    def test_the_highlighted_long_name_scrolls_and_the_others_end_in_dots(self):
+        import game_deck
+        font = game_deck._cached_font("Courier New", 17, bold=True)
+        text = "HW HACKS > ENABLE MANUAL HARDWARE RENDERER FIXES (NOT RECOMMENDED) AND MORE WORDS"
+        room = 300
+        game_deck._core_opts_scroll.update(row=0, t0=100.0, seen=100.0)
+        start = game_deck._core_opts_label(font, text, (255, 255, 255), room, True, 100.0)
+        later = game_deck._core_opts_label(font, text, (255, 255, 255), room, True, 100.0 + gov.ADVANCED_MENU_SCROLL_PAUSE_SECONDS + 2.0)
+        self.assertEqual(start.get_width(), room)
+        self.assertNotEqual(pygame.image.tobytes(start, "RGBA"), pygame.image.tobytes(later, "RGBA"), "the name has moved")
+        plain = game_deck._core_opts_label(font, text, (255, 255, 255), room, False, 100.0)
+        self.assertLessEqual(plain.get_width(), room)
+        short = game_deck._core_opts_label(font, "RENDERER", (255, 255, 255), room, True, 100.0)
+        self.assertEqual(short.get_width(), font.size("RENDERER")[0], "a name that fits stands still")
+
+    def test_the_page_uses_it(self):
+        import game_deck
+        self.assertIn("_core_opts_label(f_opt, str(row[\"label\"]).upper(), colour, label_room, cursor == i, now)",
+                      inspect.getsource(game_deck.render_core_options_ui))
+
+
+class TestThePs2PadHasBothSticksAndTheirClicks(unittest.TestCase):
+    """Owner 2026-12-03 (send_logs28): "its setup like PSX and not PS2 so no way to use the joysticks for movement". Only the N64's stick reached a core."""
+
+    def test_the_ps2_layout_adds_l3_and_r3_on_the_drawn_sticks(self):
+        import game_deck
+        import libretro_core as lc
+        ps2, psx = game_deck.CONSOLE_BUTTON_DEFS["PS2"], game_deck.CONSOLE_BUTTON_DEFS["PSX"]
+        for name in ("L3", "R3"):
+            self.assertIn(name, ps2["buttons"])
+            self.assertIn(name, ps2["btn_seq"])
+            self.assertIn(name, ps2["hotspots"])
+            self.assertIn(name, psx["buttons"], "since 2026-12-04 the PSX pad is a DualShock too, and the PS2 borrows it whole")
+        self.assertEqual(ps2["xinput_map"][game_deck._XI_LS], "L3")
+        self.assertEqual(ps2["xinput_map"][game_deck._XI_RS], "R3")
+        self.assertIn("L3", ps2["left_btns"])
+        self.assertIn("R3", ps2["right_btns"])
+        self.assertEqual(lc.lr_id_for("PS2", "L3"), lc.RETRO_DEVICE_ID_JOYPAD_L3)
+        self.assertEqual(lc.lr_id_for("PS2", "R3"), lc.RETRO_DEVICE_ID_JOYPAD_R3)
+        self.assertEqual(game_deck.CONSOLE_LAYOUT_FROM["PS2"], "PSX", "the PS2 still uses the PSX wireframe, a DualShock with both sticks")
+
+    def test_both_sticks_go_to_the_core(self):
+        import game_deck
+        import libretro_core as lc
+        self.assertIn("PS2", game_deck.GAME_ANALOG_STICK_CONSOLES)
+        self.assertEqual(lc.RETRO_DEVICE_INDEX_ANALOG_RIGHT, 1)
+        src = inspect.getsource(game_deck)
+        for line in ("RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, gp.sLX)",
+                     "RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, -gp.sLY)",
+                     "RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, gp.sRX)",
+                     "RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, -gp.sRY)"):
+            self.assertIn(line, src)
+        core = lc.LibretroCore("/x/pcsx2_libretro.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
+        core._input = lc.LibretroInputManager()
+        core._input.set_analog(0, lc.RETRO_DEVICE_INDEX_ANALOG_RIGHT, lc.RETRO_DEVICE_ID_ANALOG_Y, 32768)
+        self.assertEqual(core._cb_input_state(0, lc.RETRO_DEVICE_ANALOG, lc.RETRO_DEVICE_INDEX_ANALOG_RIGHT, lc.RETRO_DEVICE_ID_ANALOG_Y), 32767, "a stick pushed fully up reads in range")
+
+
+class TestTheDirectX11CopyIsSentToTheCardAtOnce(unittest.TestCase):
+    """Owner 2026-12-03 (send_logs28): "video still plays with a constant skip"; reading the picture still took about 12 ms a tick, because nothing sent the copy to the card until the read waited for it."""
+
+    def test_keep_frame_flushes_after_the_copy(self):
+        import libretro_d3d11
+        src = inspect.getsource(libretro_d3d11.D3D11Context.keep_frame)
+        self.assertLess(src.index("_CTX_CopySubresourceRegion"), src.index("_core.call(self.context, _CTX_Flush, None, [])"))
+
+
+class TestTheGameCubeAndDreamcastGetTheirPicksForThisPc(unittest.TestCase):
+    """Owner 2026-12-03: "knowing what we know about ps2 now, fix the other game consoles that need it. sticks, how graphics work, core options needed, etc"."""
+
+    ADAPTERS = TestThePs2InternalResolutionIsPickedForThisPc.ADAPTERS
+
+    def test_the_picks(self):
+        import core_options as co
+        config = {"render_mode_override": "Intel(R) Arc(TM) A380 Graphics"}
+        self.assertEqual([c[:2] for c in co.auto_choices(config, "GAMECUBE", self.ADAPTERS, windows=True)],
+                         [("dolphin_efb_scale", "2"), ("dolphin_shader_compilation_mode", "2")])
+        onboard = {"render_mode_override": "Intel(R) UHD Graphics 730", "render_mode_user_chosen": True}
+        self.assertEqual([c[:2] for c in co.auto_choices(onboard, "GAMECUBE", self.ADAPTERS, windows=True)],
+                         [("dolphin_efb_scale", "1"), ("dolphin_shader_compilation_mode", "0")])
+        for key in ("dolphin_efb_scale", "dolphin_shader_compilation_mode"):
+            self.assertIn(key, gov.GAME_CORE_OPTIONS["GAMECUBE"])
+        self.assertIn("reicast_internal_resolution", gov.GAME_CORE_OPTIONS["DREAMCAST"])
+
+    def test_a_pick_spelled_two_ways_takes_the_cores_spelling(self):
+        import core_options as co
+        config = {"render_mode_override": "Intel(R) Arc(TM) A380 Graphics"}
+        new = {"reicast_internal_resolution": {"label": "Internal Resolution", "values": ["1x", "2x", "4x", "8x"], "default": "1x"}}
+        old = {"reicast_internal_resolution": {"label": "Internal Resolution", "values": ["640x480", "1280x960", "1920x1440"], "default": "640x480"}}
+        self.assertEqual(co.auto_choices(config, "DREAMCAST", self.ADAPTERS, True, new)[0][1], "2x")
+        self.assertEqual(co.auto_choices(config, "DREAMCAST", self.ADAPTERS, True, old)[0][1], "1280x960")
+        given = {}
+        core = types.SimpleNamespace(option_info=lambda: old, set_variable=lambda k, v: given.__setitem__(k, v), prefer_opengl=lambda on: None)
+        co.apply_to_core(core, "DREAMCAST", config, windows=True, adapters=self.ADAPTERS)
+        self.assertEqual(given, {"reicast_internal_resolution": "1280x960"})
+        row = next(r for r in co.rows(config, "DREAMCAST", new, windows=True, adapters=self.ADAPTERS) if r["key"] == "reicast_internal_resolution")
+        self.assertEqual(row["value"], "2x")
+
+
+class TestTheGameCubeDreamcastAndPspSticksAndTriggersReachTheirCores(unittest.TestCase):
+    """Owner 2026-12-03: "fix the other game consoles that need it. sticks, ..."; read from the cores' source: Dolphin reads both sticks (main stick and C-stick) and the triggers' travel, Flycast its stick and the triggers' travel, PPSSPP its stick."""
+
+    def test_the_stick_consoles(self):
+        import game_deck
+        self.assertEqual(set(game_deck.GAME_ANALOG_STICK_CONSOLES), {"PS2", "PSX", "GAMECUBE", "DREAMCAST", "PSP"})
+
+    def test_trigger_travel_is_the_buttons_pressure(self):
+        import libretro_core as lc
+        manager = lc.LibretroInputManager()
+        manager.set_button_pressures(0, {lc.RETRO_DEVICE_ID_JOYPAD_L2: 16383})
+        self.assertEqual(manager.get_analog(0, lc.RETRO_DEVICE_INDEX_ANALOG_BUTTON, lc.RETRO_DEVICE_ID_JOYPAD_L2), 16383)
+        manager.set_analog(0, lc.RETRO_DEVICE_INDEX_ANALOG_LEFT, lc.RETRO_DEVICE_ID_ANALOG_X, 1000)
+        manager.set_button_pressures(0, {})
+        self.assertEqual(manager.get_analog(0, lc.RETRO_DEVICE_INDEX_ANALOG_BUTTON, lc.RETRO_DEVICE_ID_JOYPAD_L2), 0, "a released trigger reads 0")
+        self.assertEqual(manager.get_analog(0, lc.RETRO_DEVICE_INDEX_ANALOG_LEFT, lc.RETRO_DEVICE_ID_ANALOG_X), 1000, "the sticks are left alone")
+        self.assertEqual(lc.RETRO_DEVICE_INDEX_ANALOG_BUTTON, 2)
+        self.assertEqual(gov.GAME_ANALOG_TRIGGER_DEADZONE, 30)
+        import game_deck
+        src = inspect.getsource(game_deck)
+        self.assertIn("for _xi_bit, _travel in ((_XI_LT, gp.bLT), (_XI_RT, gp.bRT)):", src)
+        self.assertIn("_pressures[_lr] = max(_pressures.get(_lr, 0), int(_travel) * 32767 // 255)", src)
+        self.assertIn("core._input.set_button_pressures(port, _pressures)", src)
+
+
+class TestOpenGlReadsThePictureOneFrameLateToo(unittest.TestCase):
+    """Owner 2026-12-03: "knowing what we know about ps2 now, fix ... how graphics work": the OpenGL fallback read every picture with the processor waiting for the card; it now keeps two pixel buffers on the card, flushes, and reads the one kept the frame before."""
+
+    def _context(self):
+        import libretro_gl
+        ctx = libretro_gl.GLContext.__new__(libretro_gl.GLContext)
+        ctx._gl = {"glMapBufferRange": object()}
+        ctx._slot, ctx._slot_frames = 1, [None, None]
+
+        def keep(width, height):
+            ctx._slot = 1 - ctx._slot
+            ctx._slot_frames[ctx._slot] = (width, height)
+            return ctx._slot
+        ctx.keep_frame = keep
+        ctx._map_slot = lambda slot: ("slot", slot)
+        return ctx
+
+    def test_the_older_picture_is_read(self):
+        ctx = self._context()
+        self.assertTrue(ctx.can_keep)
+        self.assertEqual(ctx.read_frame(4, 2), ("slot", 0))
+        self.assertEqual(ctx.read_frame(4, 2), ("slot", 0))
+        self.assertEqual(ctx.read_frame(4, 2), ("slot", 1))
+        self.assertEqual(ctx.read_kept(), ("slot", 0))
+
+    def test_without_pixel_buffers_it_reads_at_once(self):
+        import libretro_gl
+        ctx = libretro_gl.GLContext.__new__(libretro_gl.GLContext)
+        ctx._gl = {}
+        ctx._read_now = lambda w, h: "read now"
+        self.assertFalse(ctx.can_keep)
+        self.assertEqual(ctx.read_frame(4, 2), "read now")
+
+    def test_the_copy_is_flushed_and_the_bindings_put_back(self):
+        import libretro_gl
+        src = inspect.getsource(libretro_gl.GLContext.keep_frame)
+        self.assertLess(src.index('gl["glReadPixels"](0, y, width, height, _GL_BGRA, _GL_UNSIGNED_BYTE, None)'), src.index('gl["glFlush"]()'))
+        self.assertIn('gl["glBindBuffer"](_GL_PIXEL_PACK_BUFFER, held.value)', src)
+        self.assertIn("self._delete_pixel_buffers()", inspect.getsource(libretro_gl.GLContext.destroy))
+
+    def test_a_catch_up_frame_without_pixel_buffers_is_read_when_shown(self):
+        import libretro_core as lc
+        core = lc.LibretroCore("/x/flycast_libretro.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
+        ctx = _FakeD3D11Picture()
+        ctx.can_keep = False
+        core._hw_ctx = ctx
+        core._picture_wanted = False
+        core._cb_video_refresh_impl(lc.RETRO_HW_FRAME_BUFFER_VALID, 4, 2, 0)
+        self.assertEqual((ctx.kept, core._hw_watch["unbound"], core._hw_watch["frames"]), (0, 0, 1))
+        core._picture_wanted = True
+        core._cb_video_refresh_impl(None, 4, 2, 0)
+        self.assertEqual((ctx.read_kept_calls, ctx.read), (0, 1), "read from the framebuffer, which still holds it")
+
+
+class TestEveryPadButtonReachesTheButtonItsCoreReads(unittest.TestCase):
+    """Owner 2026-12-04: "fix all controllers to work as they should, with the buttons they should". Read from each core's source: Genesis Plus GX and PicoDrive (Genesis, Sega CD, 32X), Beetle Saturn, Beetle NeoPop, Stella, Mupen64Plus-Next."""
+
+    def test_the_cores_buttons(self):
+        import libretro_core as lc
+        J = lc
+        for console in ("GENESIS", "SEGACD", "32X"):
+            got = {b: lc.lr_id_for(console, b) for b in ("A", "B", "C", "X", "Y", "Z", "Start")}
+            self.assertEqual(got, {"A": J.RETRO_DEVICE_ID_JOYPAD_Y, "B": J.RETRO_DEVICE_ID_JOYPAD_B, "C": J.RETRO_DEVICE_ID_JOYPAD_A,
+                                   "X": J.RETRO_DEVICE_ID_JOYPAD_L, "Y": J.RETRO_DEVICE_ID_JOYPAD_X, "Z": J.RETRO_DEVICE_ID_JOYPAD_R,
+                                   "Start": J.RETRO_DEVICE_ID_JOYPAD_START}, console)
+        self.assertEqual({b: lc.lr_id_for("SATURN", b) for b in ("A", "B", "C", "X", "Y", "Z", "L", "R")},
+                         {"A": J.RETRO_DEVICE_ID_JOYPAD_B, "B": J.RETRO_DEVICE_ID_JOYPAD_A, "C": J.RETRO_DEVICE_ID_JOYPAD_R,
+                          "X": J.RETRO_DEVICE_ID_JOYPAD_Y, "Y": J.RETRO_DEVICE_ID_JOYPAD_X, "Z": J.RETRO_DEVICE_ID_JOYPAD_L,
+                          "L": J.RETRO_DEVICE_ID_JOYPAD_L2, "R": J.RETRO_DEVICE_ID_JOYPAD_R2})
+        for console in ("NGP", "NGPC"):
+            self.assertEqual((lc.lr_id_for(console, "A"), lc.lr_id_for(console, "B"), lc.lr_id_for(console, "Option")),
+                             (J.RETRO_DEVICE_ID_JOYPAD_B, J.RETRO_DEVICE_ID_JOYPAD_A, J.RETRO_DEVICE_ID_JOYPAD_START))
+        self.assertEqual((lc.lr_id_for("A2600", "A"), lc.lr_id_for("A2600", "Reset"), lc.lr_id_for("A2600", "Select")),
+                         (J.RETRO_DEVICE_ID_JOYPAD_B, J.RETRO_DEVICE_ID_JOYPAD_START, J.RETRO_DEVICE_ID_JOYPAD_SELECT))
+        self.assertEqual((lc.lr_id_for("N64", "A"), lc.lr_id_for("N64", "B"), lc.lr_id_for("N64", "Z")),
+                         (J.RETRO_DEVICE_ID_JOYPAD_B, J.RETRO_DEVICE_ID_JOYPAD_Y, J.RETRO_DEVICE_ID_JOYPAD_L2))
+        for c in ("CUp", "CDown", "CLeft", "CRight"):
+            self.assertIsNone(lc.lr_id_for("N64", c), "the C buttons go to the right stick, not a RetroPad button")
+        self.assertEqual((lc.lr_id_for("MASTERSYSTEM", "1"), lc.lr_id_for("MASTERSYSTEM", "2"), lc.lr_id_for("MASTERSYSTEM", "Pause")),
+                         (J.RETRO_DEVICE_ID_JOYPAD_B, J.RETRO_DEVICE_ID_JOYPAD_A, J.RETRO_DEVICE_ID_JOYPAD_START))
+
+    def test_every_button_of_every_pad_reaches_its_core(self):
+        import game_deck as gd
+        import libretro_core as lc
+        for console, cdef in gd.CONSOLE_BUTTON_DEFS.items():
+            if console in ("DVD", "MENU"):
+                continue
+            for b in cdef["buttons"]:
+                if console == "N64" and b in ("CUp", "CDown", "CLeft", "CRight"):
+                    continue
+                self.assertIsNotNone(lc.lr_id_for(console, b), (console, b))
+
+    def test_the_n64_c_buttons_and_stick(self):
+        import game_deck as gd
+        src = inspect.getsource(gd)
+        self.assertIn("core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, gp.sLX)", src)
+        self.assertIn('if "CLeft" in held:  c_x = -32767', src)
+        self.assertIn('if "CUp" in held:    c_y = -32767', src)
+        self.assertIn("core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, max(-32767, min(32767, c_x)))", src)
+
+
+class TestATriggerPressesTheButtonMappedToIt(unittest.TestCase):
+    """Owner 2026-12-04: an XInput pad's triggers were not in its button bits, so a button mapped to LT or RT was never pressed in a game."""
+
+    def test_the_pressed_bits(self):
+        import game_deck as gd
+        gp = gd._GPState()
+        gp.wButtons = gd._XI_A
+        gp.bLT, gp.bRT = gov.TRIGGER_PRESS_THRESHOLD, gov.TRIGGER_PRESS_THRESHOLD - 1
+        bits = gd._pad_pressed_bits(gp)
+        self.assertTrue(bits & gd._XI_A and bits & gd._XI_LT)
+        self.assertFalse(bits & gd._XI_RT)
+        self.assertIn("btns = _pad_pressed_bits(gp)\n", inspect.getsource(gd.ExternalGameDeck._poll_libretro_input))
+
+
+class TestTheMappingPageLightsEveryButtonAndStick(unittest.TestCase):
+    """Owner 2026-12-04: "light up the dot when that button is used in mapping menu when mapping isnt happening"."""
+
+    def _lit(self, console, **pad):
+        import game_deck as gd
+        deck = gd.ExternalGameDeck.__new__(gd.ExternalGameDeck)
+        deck.ctrl_mapping_active_btn = None
+        deck._seq_remap_active = False
+        deck._active_mapping_player = 1
+        deck._libretro_xinput_map = {}
+        deck.ctrl_mapping = {"stick_as_dpad": pad.pop("stick_as_dpad", False)}
+        gp = gd._GPState()
+        for k, v in pad.items():
+            setattr(gp, k, v)
+        with patch.object(gd, "_WIN", True), patch.object(gd, "player1_gpstate", lambda: gp), \
+             patch.object(gd.ExternalGameDeck, "mapping_reassign_pending", lambda self: False), \
+             patch.object(gd.ExternalGameDeck, "_load_libretro_xinput_map", lambda self, c, p=1: {}):
+            deck.poll_controller_test_lights(console)
+        return deck._ctrl_test_lit
+
+    def test_l3_r3_triggers_and_sticks(self):
+        import game_deck as gd
+        self.assertEqual(self._lit("PS2", wButtons=gd._XI_LS | gd._XI_RS), {"L3", "R3"})
+        self.assertEqual(self._lit("PS2", bLT=255), {"L2"})
+        self.assertEqual(self._lit("GAMECUBE", sRX=30000), {"C-Stick"})
+        self.assertEqual(self._lit("PS2", sLX=30000), {"L Stick"}, "the stick does not light the D-pad while L-STICK AS D-PAD is off")
+        self.assertEqual(self._lit("PSX", sLX=30000, stick_as_dpad=True), {"L Stick", "Right"})
+        self.assertEqual(self._lit("NES", sLX=30000), set())
+        self.assertEqual(self._lit("A2600", wButtons=gd._XI_START), {"Reset"})
+
+
+class TestEveryPadHasItsButtonsAndPicture(unittest.TestCase):
+    """Owner 2026-12-04: the right buttons, dots on the right buttons, a Saturn pad drawing, and no logos or button letters on the pictures."""
+
+    def test_the_layouts(self):
+        import game_deck as gd
+        self.assertNotIn("SATURN", gd.CONSOLE_LAYOUT_FROM)
+        self.assertNotIn("MASTERSYSTEM", gd.CONSOLE_LAYOUT_FROM, "the Master System has its own picture")
+        self.assertIsNone(gd.CONSOLE_BUTTON_DEFS["MASTERSYSTEM"]["hotspots"]["Pause"], "Pause is on the console, not the pad")
+        self.assertEqual(set(gd.CONSOLE_BUTTON_DEFS["MASTERSYSTEM"]["buttons"]), {"Up", "Down", "Left", "Right", "1", "2", "Pause"})
+        self.assertTrue({"L", "R"} <= set(gd.CONSOLE_BUTTON_DEFS["SATURN"]["buttons"]))
+        self.assertTrue({"L3", "R3"} <= set(gd.CONSOLE_BUTTON_DEFS["PSX"]["buttons"]))
+        self.assertEqual(gd.CONSOLE_BUTTON_DEFS["PS2"]["buttons"], gd.CONSOLE_BUTTON_DEFS["PSX"]["buttons"])
+        for console, cdef in gd.CONSOLE_BUTTON_DEFS.items():
+            if console == "DVD":
+                continue
+            self.assertEqual(set(cdef["left_btns"]) | set(cdef["right_btns"]), set(cdef["buttons"]) | set(cdef.get("sticks", {})), console)
+            for name, spot in list(cdef["hotspots"].items()) + [(n, v[1]) for n, v in cdef.get("sticks", {}).items()]:
+                if spot is not None:
+                    self.assertTrue(0 < spot[0] < 1 and 0 < spot[1] < 1, (console, name))
+            picture = "PSX" if console == "MENU" else gd.CONSOLE_LAYOUT_FROM.get(console, console)
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "Wireframes", picture + "_wireframe.png")), console)
+
+    def test_every_page_draws(self):
+        import game_deck as gd
+        if pygame.display.get_surface() is None:
+            pygame.display.set_mode((1, 1))
+        deck = gd.ExternalGameDeck()
+        for console in gd.CONSOLE_BUTTON_DEFS:
+            if console == "DVD":
+                continue
+            deck._ctrl_test_lit = set(gd.CONSOLE_BUTTON_DEFS[console]["buttons"]) | set(gd.CONSOLE_BUTTON_DEFS[console].get("sticks", {}))
+            surface = pygame.Surface((996, 525))
+            deck.render_controller_mapping_ui(surface, (0, 0, 996, 525), (90, 200, 255), None, console)
+
+    def test_a_saved_name_the_pad_no_longer_has_presses_nothing(self):
+        import game_deck as gd
+        deck = gd.ExternalGameDeck.__new__(gd.ExternalGameDeck)
+        deck._libretro_xinput_map = {}
+        with patch.object(gd.ExternalGameDeck, "_load_libretro_xinput_map", lambda self, c, p=1: {"C": gd._XI_X, "1": gd._XI_Y}):
+            got = deck._ensure_xi_map("MASTERSYSTEM", 1)
+        self.assertNotIn("C", got)
+        self.assertEqual(got["1"], gd._XI_Y, "a saved choice of a button it has still wins")
+
+
+class TestThePsxCoreGetsTheDualShock(unittest.TestCase):
+    """Owner 2026-12-04: the PSX cores offer a DualShock (both sticks, L3 and R3); it is taken over the plain pad when offered."""
+
+    def test_the_pick(self):
+        import libretro_core as lc
+        core = lc.LibretroCore("/x/mednafen_psx_libretro.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
+        self.assertEqual(core._pick_plain_joypad_id([("PlayStation Controller", 1), ("DualShock", 261), ("Analog Controller", 517)]), 261)
+        self.assertEqual(core._pick_plain_joypad_id([("RetroPad", 1), ("Analog", 5)]), 1, "a core with no DualShock gets its plain pad")
+        self.assertEqual(gov.GAME_PORT_DEVICE_NAMES, ("DualShock",))
+
+
+class TestThePs2PadIsAnalogAndHasNoStickSwitch(unittest.TestCase):
+    """Owner 2026-12-04: "i cant rotate my camera with the right joystick and it keeps setting off the directional buttons", then "obviously remove the turn on joystick toggle from ps2 bc its always on and does its own thing"."""
+
+    def test_the_stick_switch(self):
+        import game_deck as gd
+        for console in ("PS2", "N64", "GAMECUBE", "DREAMCAST", "PSP"):
+            self.assertFalse(gd.console_has_stick_switch(console), console)
+        for console in ("PSX", "NES", "SNES", "GENESIS"):
+            self.assertTrue(gd.console_has_stick_switch(console), console)
+        self.assertIn("if console_has_stick_switch(_active_console_for_input) and player_ctrl_mapping.get(\"stick_as_dpad\", False):", inspect.getsource(gd))
+        self.assertIn("_cm_no_stick_switch    = not game_deck.console_has_stick_switch(_cm_console)", MAIN_SRC)
+
+    def test_a_saved_switch_does_not_press_the_dpad(self):
+        import game_deck as gd
+        lit = TestTheMappingPageLightsEveryButtonAndStick()._lit("PS2", sLX=30000, stick_as_dpad=True)
+        self.assertEqual(lit, {"L Stick"})
+
+    def test_the_pads_start_in_analog_mode(self):
+        import core_options as co
+        config = {"render_mode_override": "Intel(R) Arc(TM) A380 Graphics"}
+        got = {k: v for k, v, _ in co.auto_choices(config, "PS2", TestThePs2InternalResolutionIsPickedForThisPc.ADAPTERS, windows=True)}
+        self.assertEqual((got["pcsx2_analog_mode1"], got["pcsx2_analog_mode2"]), ("enabled", "enabled"))
+        cpu_only = {"render_mode_override": "cpu_only", "render_mode_user_chosen": True}
+        got = {k: v for k, v, _ in co.auto_choices(cpu_only, "PS2", TestThePs2InternalResolutionIsPickedForThisPc.ADAPTERS, windows=True)}
+        self.assertEqual(got["pcsx2_analog_mode1"], "enabled", "on any PC")
+        self.assertIn("pcsx2_analog_mode1", gov.GAME_CORE_OPTIONS["PS2"])
+
+
+class TestEveryConsoleHasCoreOptions(unittest.TestCase):
+    """Owner 2026-12-04: "add Core Options button to all consoles", then "stick to the stuff we already picked to be there. no bezel options, no filters, and other useless options that dont matter for gameplay"."""
+
+    ADAPTERS = TestThePs2InternalResolutionIsPickedForThisPc.ADAPTERS
+
+    def test_every_console_but_the_dvd_has_the_page(self):
+        import core_options as co
+        import game_deck as gd
+        for console in gd.CONSOLE_ORDER:
+            if console in ("DVD", "MENU"):
+                self.assertFalse(co.has_page(console), "%s runs no core" % console)
+                continue
+            self.assertTrue(co.has_page(console), console)
+            self.assertTrue(gov.GAME_CORE_OPTIONS[console], console)
+        for console in gov.GAME_CORE_OPTIONS:
+            self.assertIn(console, gov.CORE_DOWNLOAD_CORES, console)
+        for keys in gov.GAME_CORE_OPTIONS.values():
+            for key in keys:
+                for word in ("bezel", "filter", "palette", "overscan", "crosshair"):
+                    self.assertNotIn(word, key.lower(), key)
+
+    def test_a_vulkan_or_directx_12_choice_is_not_offered(self):
+        import core_options as co
+        info = {"mupen64plus-rdp-plugin": {"label": "RDP Plugin", "values": ["angrylion", "parallel", "gliden64"], "default": "gliden64"},
+                "swanstation_GPU_Renderer": {"label": "GPU Renderer", "values": ["Auto", "D3D11", "D3D12", "OpenGL", "Vulkan", "Software"], "default": "Auto"}}
+        rows = {r["key"]: r for r in co.rows({}, "N64", info, windows=True, adapters=self.ADAPTERS)}
+        self.assertEqual(rows["mupen64plus-rdp-plugin"]["values"], ["angrylion", "gliden64"])
+        rows = {r["key"]: r for r in co.rows({}, "PSX", info, windows=True, adapters=self.ADAPTERS)}
+        self.assertEqual(rows["swanstation_GPU_Renderer"]["values"], ["Auto", "D3D11", "OpenGL", "Software"])
+
+    def test_another_cores_saved_choice_is_passed_over_quietly(self):
+        import core_options as co
+        given = {}
+        info = {"pcsx_rearmed_drc": {"label": "Dynamic Recompiler", "values": ["disabled", "enabled"], "default": "enabled"}}
+        core = types.SimpleNamespace(option_info=lambda: info, set_variable=lambda k, v: given.__setitem__(k, v), prefer_opengl=lambda on: None)
+        config = {"core_options": {"PSX": {"beetle_psx_hw_renderer": "software", "pcsx_rearmed_drc": "disabled"}}}
+        with self.assertNoLogs(level="WARNING"):
+            co.apply_to_core(core, "PSX", config, windows=True, adapters=self.ADAPTERS)
+        self.assertEqual(given, {"pcsx_rearmed_drc": "disabled"})
+
+    def test_the_picks_for_this_pc(self):
+        import core_options as co
+        strong = {"render_mode_override": "Intel(R) Arc(TM) A380 Graphics"}
+        onboard = {"render_mode_override": "Intel(R) UHD Graphics 730", "render_mode_user_chosen": True}
+        for console, key, high, low in (("N64", "mupen64plus-43screensize", "1280x960", "640x480"),
+                                        ("PSX", "beetle_psx_hw_internal_resolution", "2x", "1x(native)"),
+                                        ("PSX", "swanstation_GPU_ResolutionScale", "2", "1"),
+                                        ("PSP", "ppsspp_internal_resolution", "960x544", "480x272")):
+            self.assertEqual({k: v for k, v, _ in co.auto_choices(strong, console, self.ADAPTERS, True)}[key], high, key)
+            self.assertEqual({k: v for k, v, _ in co.auto_choices(onboard, console, self.ADAPTERS, True)}[key], low, key)
+        self.assertEqual(co.renderer_choices("PSP", windows=True), ["DirectX 11", "OpenGL"])
+
+    def test_a_long_list_scrolls(self):
+        import game_deck as gd
+        if pygame.display.get_surface() is None:
+            pygame.display.set_mode((1, 1))
+        rows = [{"key": "k%d" % i, "label": "Option %d" % i, "values": ["a", "b"], "value": "a", "restart": False} for i in range(20)]
+        surface = pygame.Surface((996, 525))
+        gd.render_core_options_ui(surface, (0, 0, 996, 525), (90, 200, 255), None, rows, 19)
+        self.assertEqual(gd._core_opts_scroll["first"], 20 - gov.CORE_OPTS_VISIBLE_ROWS)
+        gd.render_core_options_ui(surface, (0, 0, 996, 525), (90, 200, 255), None, rows, 0)
+        self.assertEqual(gd._core_opts_scroll["first"], 0)

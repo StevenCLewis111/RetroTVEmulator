@@ -24,6 +24,11 @@ except Exception:
         """Fallback used only when performance_governor cannot be imported: the failure line is lost, nothing else changes."""
         return None
 
+try:
+    import performance_governor as _gov
+except Exception:
+    _gov = None
+
 _core = None
 _import_reason = ""
 if sys.platform == "win32":
@@ -46,8 +51,8 @@ RETRO_HW_RENDER_INTERFACE_D3D11_VERSION = 1
 _D3D_DRIVER_TYPE_HARDWARE = 1
 _D3D11_CREATE_DEVICE_BGRA_SUPPORT = 0x20
 _D3D11_SDK_VERSION = 7
-_FEATURE_LEVELS = (0xB100, 0xB000, 0xA100, 0xA000)
-_E_INVALIDARG = -2147024809
+# WARNING: owner 2026-12-03 ("next step is fixing directX 11"): a core builds its shaders for the feature level it is handed (the PS2 core: shader model 5.1 at 11.1), and DirectX 11 refuses shader model 5.1, so on an 11.1 device the PS2 core made no device and drew nothing ("GS: no device could be created on the frontend's context (type 7)"). The device goes no higher than 11.0, as RetroArch's own and standalone PCSX2's do; cores still reach the 11.1 interfaces (ID3D11Device1) through it.
+_FEATURE_LEVELS = (0xB000, 0xA100, 0xA000)
 _D3D11_USAGE_DEFAULT = 0
 _D3D11_USAGE_STAGING = 3
 _D3D11_CPU_ACCESS_READ = 0x20000
@@ -135,8 +140,11 @@ class D3D11Context:
         self.size = (0, 0)
         self.interface = retro_hw_render_interface_d3d11()
         self._compiler = None
-        self._staging = ctypes.c_void_p()
-        self._staging_key = None
+        self._stagings = (ctypes.c_void_p(), ctypes.c_void_p())
+        self._staging_key_0 = None
+        self._staging_key_1 = None
+        self._slot = 1
+        self._slot_frames = [None, None]
         self._resolve = ctypes.c_void_p()
         self._resolve_key = None
         self._lock = threading.RLock()
@@ -159,13 +167,9 @@ class D3D11Context:
             create.restype = ctypes.c_long
             create.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint,
                                ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_void_p)]
-            hr = None
-            for levels in (_FEATURE_LEVELS, _FEATURE_LEVELS[1:]):
-                arr = (ctypes.c_int * len(levels))(*levels)
-                hr = create(None, _D3D_DRIVER_TYPE_HARDWARE, None, _D3D11_CREATE_DEVICE_BGRA_SUPPORT, arr, len(levels), _D3D11_SDK_VERSION,
-                            ctypes.byref(self.device), ctypes.byref(self.feature_level), ctypes.byref(self.context))
-                if hr != _E_INVALIDARG:
-                    break
+            arr = (ctypes.c_int * len(_FEATURE_LEVELS))(*_FEATURE_LEVELS)
+            hr = create(None, _D3D_DRIVER_TYPE_HARDWARE, None, _D3D11_CREATE_DEVICE_BGRA_SUPPORT, arr, len(_FEATURE_LEVELS), _D3D11_SDK_VERSION,
+                        ctypes.byref(self.device), ctypes.byref(self.feature_level), ctypes.byref(self.context))
             if hr is None or hr < 0 or not self.device.value or not self.context.value:
                 raise OSError("D3D11CreateDevice failed (%s)" % _core.describe_hr(hr if hr is not None else -1))
             self._compiler = ctypes.WinDLL("d3dcompiler_47.dll")
@@ -253,9 +257,8 @@ class D3D11Context:
         setattr(self, key, (desc.Width, desc.Height, desc.Format))
         return holder
 
-    def read_frame(self, width, height):
-        """The finished picture's top-left width x height as XRGB8888 rows (4 bytes a pixel, no padding); None when the core bound no picture."""
-        import numpy as np
+    def keep_frame(self, width, height):
+        """Copies the finished picture's top-left width x height into the next of two reading textures on the graphics card, without waiting for the card; the slot it went into, or None when the core bound no picture."""
         texture = self._texture_bound_by_core()
         if texture is None:
             return None
@@ -270,38 +273,66 @@ class D3D11Context:
                 source = self._texture_like(self._resolve, "_resolve_key", desc, _D3D11_USAGE_DEFAULT, 0, 0)
                 _core.call(self.context, _CTX_ResolveSubresource, None, [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint],
                            source, 0, texture, 0, desc.Format)
-            staging = self._texture_like(self._staging, "_staging_key", desc, _D3D11_USAGE_STAGING, _D3D11_CPU_ACCESS_READ, 0)
+            slot = 1 - self._slot
+            staging = self._texture_like(self._stagings[slot], "_staging_key_%d" % slot, desc, _D3D11_USAGE_STAGING, _D3D11_CPU_ACCESS_READ, 0)
             box = _D3D11_BOX(0, 0, 0, width, height, 1)
             _core.call(self.context, _CTX_CopySubresourceRegion, None,
                        [ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p],
                        staging, 0, 0, 0, 0, source, 0, ctypes.byref(box))
-            mapped = _core.D3D11_MAPPED_SUBRESOURCE()
-            hr = _core.call(self.context, _CTX_Map, ctypes.c_long, [ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p],
-                            staging, 0, _D3D11_MAP_READ, 0, ctypes.byref(mapped))
-            if hr < 0 or not mapped.pData:
-                raise OSError("the picture could not be mapped for reading (%s)" % _core.describe_hr(hr))
-            try:
-                raw = (ctypes.c_uint8 * (mapped.RowPitch * height)).from_address(mapped.pData)
-                rows = np.frombuffer(raw, dtype=np.uint8).reshape((height, mapped.RowPitch))[:, :width * 4].reshape((height, width, 4))
-                if desc.Format in _RGBA_FORMATS:
-                    out = np.ascontiguousarray(rows[:, :, [2, 1, 0, 3]])
-                else:
-                    out = np.array(rows, copy=True)
-            finally:
-                _core.call(self.context, _CTX_Unmap, None, [ctypes.c_void_p, ctypes.c_uint], staging, 0)
+            # WARNING: owner 2026-12-03 (send_logs28, "video still plays with a constant skip", video_cb still about 12 ms a tick): the app never presents, so nothing sent the core's drawing and this copy to the card until the next Map, which then waited for all of it; Flush starts the card on them now, so the picture read a frame later is finished.
+            _core.call(self.context, _CTX_Flush, None, [])
+            self._slot = slot
+            self._slot_frames[slot] = (width, height, desc.Format)
             self.size = (desc.Width, desc.Height)
-            return out
+            return slot
         finally:
             _core.release(texture)
+
+    def _map_slot(self, slot):
+        """The picture kept in one reading texture as XRGB8888 rows (4 bytes a pixel, no padding), copied out so the texture can be used again."""
+        import numpy as np
+        width, height, fmt = self._slot_frames[slot]
+        staging = self._stagings[slot]
+        mapped = _core.D3D11_MAPPED_SUBRESOURCE()
+        hr = _core.call(self.context, _CTX_Map, ctypes.c_long, [ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p],
+                        staging, 0, _D3D11_MAP_READ, 0, ctypes.byref(mapped))
+        if hr < 0 or not mapped.pData:
+            raise OSError("the picture could not be mapped for reading (%s)" % _core.describe_hr(hr))
+        try:
+            raw = (ctypes.c_uint8 * (mapped.RowPitch * height)).from_address(mapped.pData)
+            rows = np.frombuffer(raw, dtype=np.uint8).reshape((height, mapped.RowPitch))[:, :width * 4].reshape((height, width, 4))
+            if fmt in _RGBA_FORMATS:
+                return np.ascontiguousarray(rows[:, :, [2, 1, 0, 3]])
+            return np.array(rows, copy=True)
+        finally:
+            _core.call(self.context, _CTX_Unmap, None, [ctypes.c_void_p, ctypes.c_uint], staging, 0)
+
+    def read_kept(self):
+        """The newest picture kept by keep_frame as XRGB8888 rows; None when none was kept."""
+        if self._slot_frames[self._slot] is None:
+            return None
+        return self._map_slot(self._slot)
+
+    def read_frame(self, width, height):
+        """The picture to show as XRGB8888 rows (4 bytes a pixel, no padding): the one the core just finished is kept first; the one kept before it is read when GAME_GPU_READ_ONE_FRAME_LATE is on and there is one, else the new one. None when the core bound no picture."""
+        slot = self.keep_frame(width, height)
+        if slot is None:
+            return None
+        late = _gov.GAME_GPU_READ_ONE_FRAME_LATE if _gov is not None else True
+        older = 1 - slot
+        if late and self._slot_frames[older] is not None:
+            return self._map_slot(older)
+        return self._map_slot(slot)
 
     def destroy(self):
         """Frees the reading textures, the immediate context and the device; safe to call twice."""
         if _core is None:
             return
-        for holder in (self._staging, self._resolve):
+        for holder in self._stagings + (self._resolve,):
             _core.release(holder)
             holder.value = None
-        self._staging_key = self._resolve_key = None
+        self._staging_key_0 = self._staging_key_1 = self._resolve_key = None
+        self._slot_frames = [None, None]
         if self.context.value:
             try:
                 _core.call(self.context, _CTX_ClearState, None, [])

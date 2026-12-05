@@ -233,7 +233,7 @@ try:
         build_core_for_console, lr_id_for, _remembered_file,
         RETRO_DEVICE_ID_JOYPAD_UP,     RETRO_DEVICE_ID_JOYPAD_DOWN,
         RETRO_DEVICE_ID_JOYPAD_LEFT,   RETRO_DEVICE_ID_JOYPAD_RIGHT,
-        RETRO_DEVICE_INDEX_ANALOG_LEFT,
+        RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_INDEX_ANALOG_BUTTON,
         RETRO_DEVICE_ID_ANALOG_X,       RETRO_DEVICE_ID_ANALOG_Y,
         GAME_FRAME_TIMER,
     )
@@ -633,18 +633,6 @@ def scan_skips_folder(name):
     return str(name).lower() in SCAN_SKIP_FOLDERS
 
 
-def is_core_file(path):
-    """True for a real libretro core: a *_libretro.dll whose name matches a known core and whose first bytes are a Windows program's."""
-    if not str(path).lower().endswith("_libretro.dll") or not match_consoles_for_core_filename(os.path.basename(str(path))):
-        return False
-    try:
-        with open(path, "rb") as fh:
-            return fh.read(2) == b"MZ"
-    except OSError as _swallowed_error:
-        _log_swallowed("is_core_file: reading the first bytes", _swallowed_error)
-        return False
-
-
 def match_consoles_for_bios_filename(filename):
     """Return the console keys a BIOS file belongs to by its name (BIOS_FILE_NAMES), or []."""
     return [console for console, pattern in BIOS_FILE_NAMES.items() if pattern.match(os.path.basename(str(filename)))]
@@ -694,6 +682,7 @@ BIOS_HINT_FILES = {
     "DREAMCAST": ("Add dc_boot.bin Here.txt", "Add dc_flash.bin Here.txt"),
     "PS2": ("Add PS2 BIOS Here (scph#####.bin).txt",),
     "GAMECUBE": ("Add Dolphin Sys Folder Here.txt",),
+    "PSP": ("Add PPSSPP Data Here (ppge_atlas.zim and the rest).txt",),
 }
 OLD_BIOS_HINT = "Add Bios Here.txt"
 
@@ -702,6 +691,8 @@ def bios_hint_dir(base_dir, console):
     """The folder a console's BIOS hint files go in: its BIOS folder, or GameCube's system/dolphin-emu; None for a console with none."""
     if console == "GAMECUBE":
         return os.path.join(base_dir, "main", "cores", console, "system", "dolphin-emu")
+    if console == "PSP":
+        return os.path.join(base_dir, "main", "cores", console, "system", "PPSSPP")
     return get_bios_dir_for_console(base_dir, console) if console in BIOS_HINT_FILES else None
 
 
@@ -714,6 +705,9 @@ def _ensure_bios_hints(folder, console):
         return False
     if console == "GAMECUBE":
         has_bios = any(n.lower() == "sys" for n in names)
+    elif console == "PSP":
+        # WARNING: owner 2026-12-04: PPSSPP reads its data files (fonts, ppge_atlas.zim) from <system>/PPSSPP; without them PSP games have no system fonts and some do not start.
+        has_bios = any(n.lower() == "ppge_atlas.zim" for n in names)
     else:
         pattern = BIOS_FILE_NAMES.get(console)
         has_bios = bool(pattern) and any(pattern.match(n) for n in names)
@@ -998,6 +992,17 @@ _DI_RAW_BUTTON_BASE = 1 << 24
 def _di_raw_button_bit(index):
     return _DI_RAW_BUTTON_BASE << int(index)
 
+
+def _pad_pressed_bits(gp):
+    """Every button bit a pad holds: its buttons (DirectInput's raw buttons included) and, past TRIGGER_PRESS_THRESHOLD, its triggers as _XI_LT and _XI_RT."""
+    # WARNING: owner 2026-12-04 ("fix all controllers to work as they should"): an XInput pad's triggers are not in wButtons, so a button mapped to LT or RT (N64 Z, PSX and PS2 L2 and R2, GameCube and Dreamcast L and R, Saturn L and R) was never pressed in a game; the game, the mapping page's lights and the remap all read the triggers this one way.
+    bits = int(getattr(gp, "wButtons", 0))
+    if getattr(gp, "bLT", 0) >= _gov.TRIGGER_PRESS_THRESHOLD:
+        bits |= _XI_LT
+    if getattr(gp, "bRT", 0) >= _gov.TRIGGER_PRESS_THRESHOLD:
+        bits |= _XI_RT
+    return bits
+
 _XI_LABELS = {
     _XI_UP: "Dpad U", _XI_DOWN: "Dpad D", _XI_LEFT: "Dpad L", _XI_RIGHT: "Dpad R",
     _XI_START: "Start", _XI_BACK: "Select",
@@ -1263,7 +1268,14 @@ if _WIN:
                     ("ProductID", ctypes.c_ushort),
                     ("VersionNumber", ctypes.c_ushort)]
 
+    class _HIDP_CAPS(ctypes.Structure):
+        _fields_ = [("Usage", ctypes.c_ushort), ("UsagePage", ctypes.c_ushort),
+                    ("Rest", ctypes.c_ushort * 30)]
 
+
+_HID_USAGE_PAGE_GENERIC_DESKTOP = 0x01
+_HID_GAME_CONTROLLER_USAGES = frozenset({0x04, 0x05, 0x08})
+_HIDP_STATUS_SUCCESS = 0x00110000
 _hid_identity_cache = None
 _HID_IDENTITY_CACHE_TTL = _gov.HID_IDENTITY_CACHE_TTL_SECONDS
 _HID_SCAN_WAIT = _gov.HID_SCAN_WAIT_SECONDS
@@ -1300,11 +1312,32 @@ def _hid_api():
     hid.HidD_GetAttributes.argtypes = [HANDLE, PVOID]
     hid.HidD_GetSerialNumberString.restype = ctypes.c_ubyte
     hid.HidD_GetSerialNumberString.argtypes = [HANDLE, PVOID, DWORD]
+    hid.HidD_GetPreparsedData.restype = ctypes.c_ubyte
+    hid.HidD_GetPreparsedData.argtypes = [HANDLE, ctypes.POINTER(ctypes.c_void_p)]
+    hid.HidD_FreePreparsedData.restype = ctypes.c_ubyte
+    hid.HidD_FreePreparsedData.argtypes = [PVOID]
+    hid.HidP_GetCaps.restype = ctypes.c_long
+    hid.HidP_GetCaps.argtypes = [PVOID, PVOID]
     _hid_api_cache = (setupapi, hid, kernel32)
     return _hid_api_cache
 
 
+def _hid_is_game_controller(hid, handle):
+    """True when Windows' own description of the device (no request reaches the device) says it is a joystick, gamepad or multi-axis controller."""
+    preparsed = ctypes.c_void_p()
+    if not hid.HidD_GetPreparsedData(handle, ctypes.byref(preparsed)) or not preparsed.value:
+        return False
+    try:
+        caps = _HIDP_CAPS()
+        if (hid.HidP_GetCaps(preparsed, ctypes.byref(caps)) & 0xFFFFFFFF) != _HIDP_STATUS_SUCCESS:
+            return False
+        return caps.UsagePage == _HID_USAGE_PAGE_GENERIC_DESKTOP and caps.Usage in _HID_GAME_CONTROLLER_USAGES
+    finally:
+        hid.HidD_FreePreparsedData(preparsed)
+
+
 def _scan_hid_identities():
+    # WARNING: Windows-only (setupapi, hid.dll). Owner send_logs28, 2026-12-03: HidD_GetSerialNumberString asks the device itself and a device that is not a controller held the scan 11 s and more at every game start ([HEALTH STUCK] HidIdentityScan, with a whole-app stack dump); only game controllers are asked for their serial.
     out = []
     if not _WIN or _is_running_under_wine():
         return out
@@ -1378,7 +1411,7 @@ def _scan_hid_identities():
                         entry["vid"] = attrs.VendorID
                         entry["pid"] = attrs.ProductID
                     ser_buf = ctypes.create_unicode_buffer(256)
-                    if hid.HidD_GetSerialNumberString(
+                    if entry["vid"] is not None and _hid_is_game_controller(hid, handle) and hid.HidD_GetSerialNumberString(
                             handle, ser_buf, ctypes.sizeof(ser_buf)):
                         s = (ser_buf.value or "").strip()
                         if s:
@@ -2522,6 +2555,26 @@ def _mouse_panel_target(real_surface, target, base, rect, state, **kwargs):
     _ui.mouse_target(real_surface, (tx + x * sx, ty + y * sy, w * sx, h * sy), state, **kwargs)
 
 
+_core_opts_scroll = {"row": None, "t0": 0.0, "seen": 0.0, "first": 0}
+
+
+def _core_opts_label(font, text, colour, room, highlighted, now):
+    """One Core Options label no wider than room: a label that fits is drawn whole; a longer one scrolls sideways while its row is highlighted (as Advanced Settings labels do) and ends in "…" otherwise."""
+    whole = font.render(text, True, colour)
+    over = whole.get_width() - room
+    if over <= 0:
+        return whole
+    if not highlighted:
+        while font.size(text)[0] > room and len(text) > 4:
+            text = text[:-2].rstrip() + "…"
+        return font.render(text, True, colour)
+    state = _core_opts_scroll
+    offset = _ui._marquee_offset(over, now - state["t0"], _gov.ADVANCED_MENU_SCROLL_SPEED_PX, _gov.ADVANCED_MENU_SCROLL_PAUSE_SECONDS)
+    clip = pygame.Surface((room, whole.get_height()), pygame.SRCALPHA)
+    clip.blit(whole, (-offset, 0))
+    return clip
+
+
 def render_core_options_ui(surface, rect, ui_color, db, rows, cursor):
     """Draws a console's Core Options page into rect: one row a choice (its name in the core's own words on the left, its value between arrows on the right), then Reset To Defaults and Close; cursor is the row index (len(rows) Reset, len(rows) + 1 Close), rows from the main script's _core_opts_page."""
     import colorsys
@@ -2543,22 +2596,41 @@ def render_core_options_ui(surface, rect, ui_color, db, rows, cursor):
     label_x, value_right = 60, base_w - 60
     row_y, row_gap = 66, 30
     label_room = 560
+    now = time.time()
+    # WARNING: owner 2026-12-03: "it either needs to scroll the text when hovered over or use multiple lines"; the highlighted row's long label scrolls from its start each time the highlight moves to it (a mouse over a row highlights it).
+    if cursor != _core_opts_scroll["row"] or now - _core_opts_scroll["seen"] > 0.75:
+        _core_opts_scroll["row"], _core_opts_scroll["t0"] = cursor, now
+    _core_opts_scroll["seen"] = now
+    # WARNING: owner 2026-12-04 (every console got the page; a core may list more rows than the page holds): at most CORE_OPTS_VISIBLE_ROWS rows show, the window moving to keep the highlighted row in it, with an arrow above or below when rows are hidden that way.
+    shown = max(1, int(_gov.CORE_OPTS_VISIBLE_ROWS))
+    first = min(max(0, _core_opts_scroll.get("first", 0)), max(0, len(rows) - shown))
+    if cursor < len(rows):
+        if cursor < first:
+            first = cursor
+        elif cursor >= first + shown:
+            first = cursor - shown + 1
+    _core_opts_scroll["first"] = first
+    if first > 0:
+        up = f_opt.render("^", True, _gov.COLOR_GAME_LABEL_GREY)
+        panel.blit(up, (center_x - up.get_width() // 2, row_y - row_gap // 2 - 4))
     for i, row in enumerate(rows):
-        y = row_y + i * row_gap
+        if not first <= i < first + shown:
+            continue
+        y = row_y + (i - first) * row_gap
         colour = ui_color if cursor == i else _gov.COLOR_GAME_LABEL_GREY
-        label = str(row["label"]).upper()
-        while f_opt.size(label)[0] > label_room and len(label) > 4:
-            label = label[:-2].rstrip() + "…"
-        panel.blit(f_opt.render(label, True, colour), (label_x, y))
+        panel.blit(_core_opts_label(f_opt, str(row["label"]).upper(), colour, label_room, cursor == i, now), (label_x, y))
         value = f_opt.render("<  %s  >" % row["value"], True, colour)
         panel.blit(value, (value_right - value.get_width(), y))
         if cursor == i:
             pygame.draw.rect(panel, ui_color, (label_x - 10, y - 4, value_right - label_x + 20, f_opt.get_height() + 8), SELECTION_BORDER_WIDTH, border_radius=6)
         mouse_rects.append(((label_x - 10, y - 4, value_right - label_x + 20, f_opt.get_height() + 8),
                             {"menu_layer": "GAMES_CORE_OPTS", "core_opts_cursor": i}, {"slider": True}))
+    if first + shown < len(rows):
+        down = f_opt.render("v", True, _gov.COLOR_GAME_LABEL_GREY)
+        panel.blit(down, (center_x - down.get_width() // 2, row_y + shown * row_gap - 8))
     reset_index = len(rows)
     reset = f_opt.render("[ RESET TO DEFAULTS ]", True, ui_color if cursor == reset_index else _gov.COLOR_GAME_LABEL_GREY)
-    reset_y = row_y + len(rows) * row_gap + 8
+    reset_y = row_y + min(len(rows), shown) * row_gap + (20 if first + shown < len(rows) else 8)
     panel.blit(reset, (center_x - reset.get_width() // 2, reset_y))
     mouse_rects.append(((center_x - reset.get_width() // 2 - 5, reset_y - 3, reset.get_width() + 10, reset.get_height() + 6),
                         {"menu_layer": "GAMES_CORE_OPTS", "core_opts_cursor": reset_index}, {}))
@@ -2751,14 +2823,14 @@ CONSOLE_BUTTON_DEFS = {
         "right_btns": ["A", "B", "Start"],
         "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "Start", "Select"],
         "hotspots": {
-            "Up":     (0.234, 0.521),
-            "Left":   (0.072, 0.633),
-            "Right":  (0.397, 0.633),
-            "Down":   (0.234, 0.744),
+            "Up":     (0.237, 0.565),
+            "Left":   (0.130, 0.633),
+            "Right":  (0.345, 0.633),
+            "Down":   (0.237, 0.700),
             "A":      (0.832, 0.613),
             "B":      (0.680, 0.661),
-            "Start":  (0.537, 0.834),
-            "Select": (0.389, 0.835),
+            "Start":  (0.537, 0.789),
+            "Select": (0.388, 0.789),
         },
         "default_map": {
             "A":      0x5A,
@@ -2781,14 +2853,14 @@ CONSOLE_BUTTON_DEFS = {
         "right_btns": ["A", "B", "Start"],
         "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "Start", "Select"],
         "hotspots": {
-            "Up":     (0.247, 0.527),
-            "Down":   (0.247, 0.705),
-            "Left":   (0.112, 0.616),
-            "Right":  (0.381, 0.616),
+            "Up":     (0.248, 0.560),
+            "Down":   (0.248, 0.675),
+            "Left":   (0.158, 0.617),
+            "Right":  (0.338, 0.617),
             "A":      (0.808, 0.599),
             "B":      (0.649, 0.638),
-            "Select": (0.416, 0.791),
-            "Start":  (0.563, 0.791),
+            "Select": (0.417, 0.761),
+            "Start":  (0.563, 0.761),
         },
         "default_map": {
             "A":      0x5A, "B":      0x58,
@@ -2810,16 +2882,16 @@ CONSOLE_BUTTON_DEFS = {
         "right_btns": ["R", "A", "B", "Start", "Select"],
         "btn_seq":    ["Up", "Down", "Left", "Right", "L", "R", "A", "B", "Start", "Select"],
         "hotspots": {
-            "Up":     (0.145, 0.280),
-            "Down":   (0.145, 0.570),
-            "Left":   (0.066, 0.424),
-            "Right":  (0.225, 0.424),
+            "Up":     (0.146, 0.345),
+            "Down":   (0.146, 0.500),
+            "Left":   (0.100, 0.420),
+            "Right":  (0.192, 0.420),
             "A":      (0.899, 0.413),
             "B":      (0.812, 0.493),
             "Start":  (0.158, 0.665),
             "Select": (0.158, 0.772),
-            "L":      (0.130, 0.062),
-            "R":      (0.857, 0.056),
+            "L":      (0.130, 0.130),
+            "R":      (0.870, 0.130),
         },
         "default_map": {
             "A":      0x5A, "B":      0x58,
@@ -2843,14 +2915,14 @@ CONSOLE_BUTTON_DEFS = {
         "right_btns": ["A", "B", "Start"],
         "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "Start", "Select"],
         "hotspots": {
-            "Up":     (0.279, 0.364),
-            "Down":   (0.279, 0.673),
-            "Left":   (0.195, 0.519),
-            "Right":  (0.364, 0.519),
+            "Up":     (0.280, 0.434),
+            "Down":   (0.280, 0.600),
+            "Left":   (0.235, 0.515),
+            "Right":  (0.325, 0.515),
             "B":      (0.689, 0.575),
             "A":      (0.782, 0.575),
-            "Select": (0.456, 0.620),
-            "Start":  (0.557, 0.620),
+            "Select": (0.457, 0.568),
+            "Start":  (0.557, 0.568),
         },
         "default_map": {
             "A":      0x5A, "B":      0x58,
@@ -2872,18 +2944,18 @@ CONSOLE_BUTTON_DEFS = {
         "right_btns": ["R", "X", "Y", "A", "B", "Start"],
         "btn_seq":    ["Up", "Left", "Right", "Down", "L", "R", "A", "B", "X", "Y", "Start", "Select"],
         "hotspots": {
-            "Up":     (0.251, 0.338),
-            "Left":   (0.152, 0.486),
-            "Right":  (0.350, 0.486),
-            "Down":   (0.251, 0.635),
+            "Up":     (0.251, 0.400),
+            "Left":   (0.198, 0.485),
+            "Right":  (0.305, 0.485),
+            "Down":   (0.251, 0.570),
             "A":      (0.820, 0.546),
             "B":      (0.738, 0.622),
             "X":      (0.779, 0.402),
             "Y":      (0.680, 0.496),
-            "L":      (0.260, 0.177),
-            "R":      (0.740, 0.177),
-            "Start":  (0.536, 0.593),
-            "Select": (0.447, 0.593),
+            "L":      (0.260, 0.205),
+            "R":      (0.740, 0.205),
+            "Start":  (0.537, 0.512),
+            "Select": (0.447, 0.512),
         },
         "default_map": {
             "A":      0x58, "B":      0x5A,
@@ -2908,17 +2980,17 @@ CONSOLE_BUTTON_DEFS = {
         "right_btns": ["X", "Y", "Z", "A", "B", "C",],
         "btn_seq":    ["Up", "Left", "Right", "Down", "Start", "A", "B", "C", "X", "Y", "Z"],
         "hotspots": {
-            "Up":     (0.249, 0.335),
-            "Left":   (0.150, 0.475),
-            "Right":  (0.348, 0.475),
-            "Down":   (0.249, 0.625),
+            "Up":     (0.250, 0.390),
+            "Left":   (0.190, 0.483),
+            "Right":  (0.310, 0.483),
+            "Down":   (0.250, 0.577),
             "A":      (0.697, 0.666),
             "B":      (0.772, 0.607),
             "C":      (0.854, 0.555),
             "X":      (0.635, 0.477),
             "Y":      (0.725, 0.418),
             "Z":      (0.809, 0.363),
-            "Start":  (0.501, 0.525),
+            "Start":  (0.500, 0.490),
         },
         "default_map": {
             "A":      0x41, "B":      0x53, "C":      0x45,
@@ -2942,15 +3014,15 @@ CONSOLE_BUTTON_DEFS = {
         "right_btns": ["R", "CUp", "CLeft", "CRight", "CDown", "A", "B"],
         "btn_seq":    ["Up", "Down", "Left", "Right", "A", "B", "Z", "L", "R", "CUp", "CDown", "CLeft", "CRight", "Start"],
         "hotspots": {
-            "Up":     (0.271, 0.245),
-            "Left":   (0.216, 0.323),
-            "Right":  (0.327, 0.323),
-            "Down":   (0.271, 0.401),
+            "Up":     (0.271, 0.272),
+            "Left":   (0.235, 0.321),
+            "Right":  (0.307, 0.321),
+            "Down":   (0.271, 0.372),
             "A":      (0.676, 0.435),
             "B":      (0.630, 0.360),
             "Z":      (0.380, 0.592),
-            "L":      (0.271, 0.120),
-            "R":      (0.736, 0.120),
+            "L":      (0.270, 0.147),
+            "R":      (0.730, 0.147),
             "CUp":    (0.740, 0.243),
             "CDown":  (0.736, 0.384),
             "CLeft":  (0.691, 0.309),
@@ -2987,30 +3059,33 @@ CONSOLE_BUTTON_DEFS = {
     },
 
     "PSX": {
-        "buttons":    ["Up", "Down", "Left", "Right", "Cross", "Circle", "Square", "Triangle", "L1", "L2", "R1", "R2", "Start", "Select"],
-        "left_btns":  ["L2", "L1", "Up", "Left", "Right", "Down", "Select"],
-        "right_btns": ["R2", "R1", "Triangle", "Circle", "Square", "Cross", "Start"],
-        "btn_seq":    ["Up", "Left", "Right", "Down", "L1", "L2", "R1", "R2", "Cross", "Circle", "Square", "Triangle", "Start", "Select"],
+        "buttons":    ["Up", "Down", "Left", "Right", "Cross", "Circle", "Square", "Triangle", "L1", "L2", "R1", "R2", "Start", "Select", "L3", "R3"],
+        "left_btns":  ["L2", "L1", "Up", "Left", "Right", "Down", "Select", "L3", "L Stick"],
+        "right_btns": ["R2", "R1", "Triangle", "Circle", "Square", "Cross", "Start", "R3", "R Stick"],
+        "btn_seq":    ["Up", "Left", "Right", "Down", "L1", "L2", "R1", "R2", "Cross", "Circle", "Square", "Triangle", "L3", "R3", "Start", "Select"],
         "hotspots": {
-            "Up":     (0.280, 0.285),
-            "Left":   (0.188, 0.405),
-            "Right":  (0.372, 0.405),
-            "Down":   (0.280, 0.530),
+            "Up":     (0.283, 0.320),
+            "Left":   (0.222, 0.405),
+            "Right":  (0.345, 0.405),
+            "Down":   (0.283, 0.490),
             "Cross":  (0.720, 0.480),
             "Circle": (0.785, 0.400),
             "Square": (0.660, 0.400),
             "Triangle":(0.720, 0.320),
-            "L1":     (0.200, 0.175),
-            "L2":     (0.235, 0.125),
-            "R1":     (0.795, 0.175),
-            "R2":     (0.760, 0.125),
-            "Start":  (0.545, 0.450),
-            "Select": (0.455, 0.450),
+            "L1":     (0.285, 0.225),
+            "L2":     (0.285, 0.188),
+            "R1":     (0.716, 0.225),
+            "R2":     (0.715, 0.188),
+            "Start":  (0.540, 0.408),
+            "Select": (0.460, 0.408),
+            "L3":     (0.388, 0.553),
+            "R3":     (0.612, 0.553),
         },
+        "sticks": {"L Stick": ("left", (0.388, 0.553)), "R Stick": ("right", (0.612, 0.553))},
         "default_map": {
             "Cross":    0x58, "Circle":  0x43, "Square":  0x5A, "Triangle": 0x53,
             "L1":       0x41, "L2":      0x51, "R1":      0x44, "R2":       0x45,
-            "Start":    0x0D, "Select":  0x08,
+            "Start":    0x0D, "Select":  0x08, "L3":      0x46, "R3":       0x47,
             "Up":       0x26, "Down":    0x28,
             "Left":     0x25, "Right":   0x27,
             "stick_as_dpad": False,
@@ -3019,7 +3094,7 @@ CONSOLE_BUTTON_DEFS = {
             _XI_A: "Cross", _XI_B: "Circle", _XI_X: "Square", _XI_Y: "Triangle",
             _XI_LB: "L1", _XI_RB: "R1",
             _XI_LT: "L2", _XI_RT: "R2",
-            _XI_START: "Start", _XI_BACK: "Select",
+            _XI_START: "Start", _XI_BACK: "Select", _XI_LS: "L3", _XI_RS: "R3",
             _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
         },
     },
@@ -3027,7 +3102,7 @@ CONSOLE_BUTTON_DEFS = {
     # WARNING: owner 2026-11-30: "psp wire frame for you to add, rename, and hook up to the controller button layout in the controller mapping menu"; the hotspots are the button centres on main/images/Wireframes/PSP_wireframe.png (1774 x 887). The PSP has one L and one R shoulder (the core's L and R); its analog nub is not on the layout, as on the PSX.
     "PSP": {
         "buttons":    ["Up", "Down", "Left", "Right", "Cross", "Circle", "Square", "Triangle", "L", "R", "Start", "Select"],
-        "left_btns":  ["L", "Up", "Left", "Right", "Down"],
+        "left_btns":  ["L", "Up", "Left", "Right", "Down", "Stick"],
         "right_btns": ["R", "Triangle", "Circle", "Square", "Cross", "Select", "Start"],
         "btn_seq":    ["Up", "Left", "Right", "Down", "L", "R", "Cross", "Circle", "Square", "Triangle", "Start", "Select"],
         "hotspots": {
@@ -3044,6 +3119,7 @@ CONSOLE_BUTTON_DEFS = {
             "Start":    (0.772, 0.821),
             "Select":   (0.705, 0.821),
         },
+        "sticks": {"Stick": ("left", (0.131, 0.689))},
         "default_map": {
             "Cross":  0x58, "Circle": 0x43, "Square": 0x5A, "Triangle": 0x53,
             "L":      0x41, "R":      0x44,
@@ -3133,8 +3209,8 @@ CONSOLE_BUTTON_DEFS = {
     # WARNING: owner 2026-12-01 ("hook them up based on their controls"): the hotspots are the button centres on main/images/Wireframes/GAMECUBE_wireframe.png (1536 x 1024). The names are the GameCube's own; the libretro Dolphin core reads L and R as L2 and R2 and Z as R (CONSOLE_BTN_TO_LIBRETRO_OVERRIDES in libretro_core.py). The drawing shows no shoulders, so L, R and Z point at the top bumps. The two sticks are not on the layout, as on the PSX.
     "GAMECUBE": {
         "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Z", "Start"],
-        "left_btns":  ["L", "Up", "Left", "Right", "Down"],
-        "right_btns": ["R", "Z", "Y", "X", "A", "B", "Start"],
+        "left_btns":  ["L", "Up", "Left", "Right", "Down", "Stick"],
+        "right_btns": ["R", "Z", "Y", "X", "A", "B", "Start", "C-Stick"],
         "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "X", "Y", "L", "R", "Z", "Start"],
         "hotspots": {
             "Up":     (0.358, 0.518),
@@ -3150,6 +3226,7 @@ CONSOLE_BUTTON_DEFS = {
             "R":      (0.814, 0.068),
             "Z":      (0.749, 0.078),
         },
+        "sticks": {"Stick": ("left", (0.228, 0.317)), "C-Stick": ("right", (0.652, 0.595))},
         "default_map": {
             "A":      0x58, "B":      0x5A,
             "X":      0x53, "Y":      0x41,
@@ -3170,7 +3247,7 @@ CONSOLE_BUTTON_DEFS = {
     # WARNING: owner 2026-12-01 ("hook them up based on their controls"): the hotspots are the button centres on main/images/Wireframes/DREAMCAST_wireframe.png (1536 x 1024). The names are the Dreamcast's own; the Flycast core reads A, B, X and Y on the RetroPad's B, A, Y and X and the L and R triggers as L2 and R2 (CONSOLE_BTN_TO_LIBRETRO_OVERRIDES in libretro_core.py). The analog stick is not on the layout, as on the PSX.
     "DREAMCAST": {
         "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Start"],
-        "left_btns":  ["L", "Up", "Left", "Right", "Down"],
+        "left_btns":  ["L", "Up", "Left", "Right", "Down", "Stick"],
         "right_btns": ["R", "Y", "X", "B", "A", "Start"],
         "btn_seq":    ["Up", "Left", "Right", "Down", "A", "B", "X", "Y", "L", "R", "Start"],
         "hotspots": {
@@ -3186,6 +3263,7 @@ CONSOLE_BUTTON_DEFS = {
             "L":      (0.251, 0.164),
             "R":      (0.758, 0.171),
         },
+        "sticks": {"Stick": ("left", (0.239, 0.317))},
         "default_map": {
             "A":      0x58, "B":      0x43,
             "X":      0x5A, "Y":      0x53,
@@ -3247,8 +3325,8 @@ CONSOLE_BUTTON_DEFS = {
             "Down":   (0.199, 0.654),
             "A":      (0.669, 0.643),
             "B":      (0.857, 0.643),
-            "Select": (0.560, 0.342),
-            "Start":  (0.755, 0.342),
+            "Select": None,
+            "Start":  None,
         },
         "default_map": {
             "A":      0x5A, "B":      0x58,
@@ -3271,20 +3349,20 @@ CONSOLE_BUTTON_DEFS = {
         "btn_seq":    ["Up", "Left", "Right", "Down", "Cross", "Circle",
                         "Square", "Triangle", "L1", "R1", "L2", "R2", "Start", "Select"],
         "hotspots": {
-            "Up":     (0.280, 0.285),
-            "Left":   (0.188, 0.405),
-            "Right":  (0.372, 0.405),
-            "Down":   (0.280, 0.530),
+            "Up":     (0.283, 0.320),
+            "Left":   (0.222, 0.405),
+            "Right":  (0.345, 0.405),
+            "Down":   (0.283, 0.490),
             "Cross":  (0.720, 0.480),
             "Circle": (0.785, 0.400),
             "Square": (0.660, 0.400),
             "Triangle":(0.720, 0.320),
-            "L1":     (0.200, 0.175),
-            "L2":     (0.235, 0.125),
-            "R1":     (0.795, 0.175),
-            "R2":     (0.760, 0.125),
-            "Start":  (0.545, 0.450),
-            "Select": (0.455, 0.450),
+            "L1":     (0.285, 0.225),
+            "L2":     (0.285, 0.188),
+            "R1":     (0.716, 0.225),
+            "R2":     (0.715, 0.188),
+            "Start":  (0.540, 0.408),
+            "Select": (0.460, 0.408),
         },
         "default_map": {
             "Cross":  _nav.action_key(_nav.ACCEPT),
@@ -3363,25 +3441,27 @@ CONSOLE_BUTTON_DEFS = {
     },
 
     "A2600": {
-        "buttons":    ["Up", "Down", "Left", "Right", "A"],
-        "left_btns":  ["A", "Left", "Down"],
-        "right_btns": ["Up", "Right"],
-        "btn_seq":    ["Up", "Down", "Left", "Right", "A"],
+        "buttons":    ["Up", "Down", "Left", "Right", "A", "Reset", "Select"],
+        "left_btns":  ["A", "Left", "Down", "Select"],
+        "right_btns": ["Up", "Right", "Reset"],
+        "btn_seq":    ["Up", "Down", "Left", "Right", "A", "Reset", "Select"],
         "hotspots": {
             "Up":     (0.500, 0.459),
             "Left":   (0.305, 0.552),
             "Right":  (0.696, 0.552),
             "Down":   (0.500, 0.644),
             "A":      (0.186, 0.512),
+            "Reset":  None,
+            "Select": None,
         },
         "default_map": {
-            "A":      0x5A,
+            "A":      0x5A, "Reset":  0x0D, "Select": 0x08,
             "Up":     0x26, "Down":   0x28,
             "Left":   0x25, "Right":  0x27,
             "stick_as_dpad": False,
         },
         "xinput_map": {
-            _XI_A: "A", _XI_B: "A",
+            _XI_A: "A", _XI_B: "A", _XI_START: "Reset", _XI_BACK: "Select",
             _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
         },
     },
@@ -3496,13 +3576,91 @@ CONSOLE_BUTTON_DEFS["DVD"] = {
 
 # WARNING: owner 2026-11-28: the consoles added from the README's console list (P1) borrow the controller layout and wireframe picture of the console whose pad is most like theirs, until each gets its own; a borrowed layout's hotspots belong to that console's wireframe, so the two always come from the same console.
 CONSOLE_LAYOUT_FROM = {
-    "NGPC": "NGP", "32X": "GENESIS", "MASTERSYSTEM": "GENESIS",
-    "SEGACD": "GENESIS",
-    "SATURN": "GENESIS", "PS2": "PSX",
+    "NGPC": "NGP", "32X": "GENESIS",
+    "SEGACD": "GENESIS", "PS2": "PSX",
+}
+
+# WARNING: owner 2026-12-04 ("fix all controllers to work as they should, with the buttons they should", and a Saturn pad drawing): the Saturn has its own pad and picture (main/images/Wireframes/SATURN_wireframe.png, 1536 x 1024, the dots are the button centres on it); its L and R shoulders were missing while it borrowed the Genesis pad. Beetle Saturn reads A, B, X, Y, L and R on the RetroPad's B, A, Y, X, L2 and R2 (CONSOLE_BTN_TO_LIBRETRO_OVERRIDES).
+CONSOLE_BUTTON_DEFS["SATURN"] = {
+    "buttons":    ["Up", "Down", "Left", "Right", "A", "B", "C", "X", "Y", "Z", "L", "R", "Start"],
+    "left_btns":  ["L", "Up", "Left", "Right", "Down", "Start"],
+    "right_btns": ["R", "X", "Y", "Z", "A", "B", "C"],
+    "btn_seq":    ["Up", "Left", "Right", "Down", "Start", "A", "B", "C", "X", "Y", "Z", "L", "R"],
+    "hotspots": {
+        "Up":     (0.241, 0.400),
+        "Left":   (0.174, 0.488),
+        "Right":  (0.306, 0.488),
+        "Down":   (0.241, 0.576),
+        "A":      (0.706, 0.640),
+        "B":      (0.785, 0.537),
+        "C":      (0.885, 0.479),
+        "X":      (0.664, 0.493),
+        "Y":      (0.738, 0.391),
+        "Z":      (0.828, 0.334),
+        "L":      (0.260, 0.098),
+        "R":      (0.749, 0.098),
+        "Start":  (0.499, 0.549),
+    },
+    "default_map": {
+        "A":      0x41, "B":      0x53, "C":      0x45,
+        "X":      0x44, "Y":      0x51, "Z":      0x57,
+        "L":      0x46, "R":      0x47,
+        "Start":  0x0D,
+        "Up":     0x26, "Down":   0x28,
+        "Left":   0x25, "Right":  0x27,
+        "stick_as_dpad": False,
+    },
+    "xinput_map": {
+        _XI_A: "A", _XI_B: "B", _XI_X: "C", _XI_Y: "X",
+        _XI_LB: "Y", _XI_RB: "Z",
+        _XI_LT: "L", _XI_RT: "R",
+        _XI_START: "Start",
+        _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+    },
+}
+
+# WARNING: owner 2026-12-04 ("master system shares one and if it shouldnt, let me know", then a Master System pad drawing): the Master System pad has a D-pad and buttons 1 and 2 only, on its own picture (main/images/Wireframes/MASTERSYSTEM_wireframe.png, 1516 x 572, logo and cord taken out and cropped to the pad, the 1 and 2 labels kept); Pause is on the console, so it has no dot. Genesis Plus GX reads 1, 2 and Pause on the RetroPad's B, A and Start.
+CONSOLE_BUTTON_DEFS["MASTERSYSTEM"] = {
+    "buttons":    ["Up", "Down", "Left", "Right", "1", "2", "Pause"],
+    "left_btns":  ["Up", "Left", "Right", "Down", "Pause"],
+    "right_btns": ["1", "2"],
+    "btn_seq":    ["Up", "Left", "Right", "Down", "1", "2", "Pause"],
+    "hotspots": {
+        "Up":     (0.210, 0.289),
+        "Left":   (0.125, 0.486),
+        "Right":  (0.293, 0.486),
+        "Down":   (0.210, 0.681),
+        "1":      (0.726, 0.620),
+        "2":      (0.871, 0.620),
+        "Pause":  None,
+    },
+    "default_map": {
+        "1":      0x5A, "2":      0x58, "Pause":  0x0D,
+        "Up":     0x26, "Down":   0x28,
+        "Left":   0x25, "Right":  0x27,
+        "stick_as_dpad": False,
+    },
+    "xinput_map": {
+        _XI_A: "1", _XI_B: "2",
+        _XI_START: "Pause",
+        _XI_UP: "Up", _XI_DOWN: "Down", _XI_LEFT: "Left", _XI_RIGHT: "Right",
+    },
 }
 for _console, _source in CONSOLE_LAYOUT_FROM.items():
     if _console not in CONSOLE_BUTTON_DEFS:
         CONSOLE_BUTTON_DEFS[_console] = copy.deepcopy(CONSOLE_BUTTON_DEFS[_source])
+
+# WARNING: owner 2026-12-03 ("fix the other game consoles that need it. sticks, ..."): the consoles whose cores read both sticks as analog sticks (read from their source: Dolphin's main stick and C-stick, Flycast's stick, PPSSPP's stick, the PS2's two sticks); the N64 keeps its own one-stick rule.
+GAME_ANALOG_STICK_CONSOLES = ("PS2", "PSX", "GAMECUBE", "DREAMCAST", "PSP")
+
+
+def console_has_stick_switch(console):
+    """True when the console's mapping page shows L-STICK AS D-PAD: not for a console whose stick goes to the core as a stick (STICK_SWITCH_LESS_CONSOLES)."""
+    return console not in STICK_SWITCH_LESS_CONSOLES and console != "DVD"
+
+
+# WARNING: owner 2026-12-04 ("obviously remove the turn on joystick toggle from ps2 bc its always on and does its own thing"): these consoles' sticks go to the core as sticks (GAME_ANALOG_STICK_CONSOLES, the N64's own rule), so L-STICK AS D-PAD only made the left stick press the D-pad too; the switch is not shown and a saved one is not used. The PSX keeps it: its games from before the DualShock read only the D-pad.
+STICK_SWITCH_LESS_CONSOLES = ("N64", "PS2", "GAMECUBE", "DREAMCAST", "PSP")
 
 
 def _get_console_def(console):
@@ -4972,13 +5130,11 @@ class ExternalGameDeck:
                 if _list_move == _nav.DECK_TO_ARROWS:
                     self.romlist_arrow_sel = "up" if action == _nav.UP else "down"
             if _list_move == _nav.DECK_PREV:
-                if self.roms and self.rom_index > 0:
-                    self.rom_index -= 1
+                self._step_rom(-1)
                 return True
 
             elif _list_move == _nav.DECK_NEXT:
-                if self.roms and self.rom_index < len(self.roms) - 1:
-                    self.rom_index += 1
+                self._step_rom(1)
                 return True
 
             elif _list_move == _nav.DECK_TO_ARROWS:
@@ -5054,10 +5210,21 @@ class ExternalGameDeck:
         if _step != _nav.HOLD_REPEAT:
             return
 
-        if direction == -1 and self.rom_index > 0:
-            self.rom_index -= 1
-        elif direction == 1 and self.rom_index < len(self.roms) - 1:
-            self.rom_index += 1
+        self._step_rom(direction)
+
+    def _rom_list_cycles(self):
+        """True when the ROM list goes round from the last game to the first: the covers in Carousel, like the console carousel."""
+        return self._romlist_shows_covers() and self.scroll_style == "carousel"
+
+    def _step_rom(self, delta):
+        """Moves the highlighted game one step; the Carousel covers go round the list, every other list stops at its ends."""
+        n = len(self.roms)
+        if n == 0:
+            return
+        if self._rom_list_cycles():
+            self.rom_index = (self.rom_index + delta) % n
+        else:
+            self.rom_index = max(0, min(n - 1, self.rom_index + delta))
 
     def _poll_dvd_hold(self):
         if self.dvd_in_menu or getattr(self, "dvd_exit_confirm", False) or getattr(self, "dvd_return_menu_confirm", False):
@@ -6069,7 +6236,8 @@ class ExternalGameDeck:
         _core_dll = self._has_libretro_core(console)
         _use_libretro = bool(_LIBRETRO_AVAILABLE and _core_dll)
         if _use_libretro:
-            if console in BIOS_REQUIRED_CONSOLES and resolve_active_bios_path(console, self.active_bios.get(console), self.base_dir) is None:
+            if (console in BIOS_REQUIRED_CONSOLES and console not in _gov.GAME_BIOS_BUILT_IN_CONSOLES
+                    and resolve_active_bios_path(console, self.active_bios.get(console), self.base_dir) is None):
                 _blocked = bool(_gov.GAME_NO_BIOS_BLOCKS_LAUNCH)
                 log.warning(f"[LIBRETRO] {console}: no BIOS set up -- " + ("not starting the game" if _blocked else "starting with the core's built-in BIOS") + "; pick one with Change Bios")
                 self._romlist_error_msg   = (f"No BIOS set up for {console} yet — use Change BIOS" if _blocked
@@ -6588,7 +6756,7 @@ class ExternalGameDeck:
             if os.path.exists(cfg_path):
                 data = read_emulator_config_file(cfg_path)
             for console in CONSOLE_ORDER:
-                if console in ("DVD", "N64") or "stick_as_dpad" not in _get_console_def(console)["default_map"]:
+                if not console_has_stick_switch(console) or "stick_as_dpad" not in _get_console_def(console)["default_map"]:
                     continue
                 for player in range(1, CONSOLE_MAX_PLAYERS.get(console, 4) + 1):
                     mapping = self._load_controller_mapping(console, player)
@@ -6744,17 +6912,9 @@ class ExternalGameDeck:
             self._ctrl_test_lit_joy = set()
             return
 
-        TRIGGER_PRESS_THRESHOLD = _gov.TRIGGER_PRESS_THRESHOLD
-        btns = gp.wButtons
-        pressed_bits = set()
-        for bit in (_XI_UP, _XI_DOWN, _XI_LEFT, _XI_RIGHT, _XI_A, _XI_B, _XI_X, _XI_Y,
-                    _XI_LB, _XI_RB, _XI_START, _XI_BACK):
-            if btns & bit:
-                pressed_bits.add(bit)
-        if gp.bLT >= TRIGGER_PRESS_THRESHOLD:
-            pressed_bits.add(_XI_LT)
-        if gp.bRT >= TRIGGER_PRESS_THRESHOLD:
-            pressed_bits.add(_XI_RT)
+        # WARNING: owner 2026-12-04 ("light up the dot when that button is used in mapping menu when mapping isnt happening"): every held bit lights its button (L3 and R3, the triggers and a DirectInput pad's raw buttons included); the left stick lights the D-pad only while L-STICK AS D-PAD is on, as in a game, and each stick lights its own row.
+        btns = _pad_pressed_bits(gp)
+        pressed_bits = {1 << i for i in range(64) if btns & (1 << i)}
 
         STICK_LIGHT_THRESH = stick_axis_threshold_raw(player)
         joy_lit = set()
@@ -6762,23 +6922,23 @@ class ExternalGameDeck:
             self._ctrl_test_lit_dpad_latch = {}
         _lit_up, _lit_down, _lit_left, _lit_right = _stick_to_dpad_hysteresis(
             gp.sLX, gp.sLY, STICK_LIGHT_THRESH, self._ctrl_test_lit_dpad_latch)
-        if _lit_up:
-            if console != "N64": pressed_bits.add(_XI_UP)
-            joy_lit.add("JoyUp")
-        if _lit_down:
-            if console != "N64": pressed_bits.add(_XI_DOWN)
-            joy_lit.add("JoyDown")
-        if _lit_left:
-            if console != "N64": pressed_bits.add(_XI_LEFT)
-            joy_lit.add("JoyLeft")
-        if _lit_right:
-            if console != "N64": pressed_bits.add(_XI_RIGHT)
-            joy_lit.add("JoyRight")
+        stick_as_dpad = console_has_stick_switch(console) and bool((getattr(self, "ctrl_mapping", None) or {}).get("stick_as_dpad", False))
+        for held, bit, joy in ((_lit_up, _XI_UP, "JoyUp"), (_lit_down, _XI_DOWN, "JoyDown"),
+                               (_lit_left, _XI_LEFT, "JoyLeft"), (_lit_right, _XI_RIGHT, "JoyRight")):
+            if held:
+                joy_lit.add(joy)
+                if stick_as_dpad:
+                    pressed_bits.add(bit)
         self._ctrl_test_lit_joy = joy_lit
 
         console_map = self._ensure_xi_map(console, player)
         lit = {btn_name for btn_name, xi_bit in console_map.items()
                if xi_bit in pressed_bits}
+
+        for stick_name, (side, _spot) in _get_console_def(console).get("sticks", {}).items():
+            sx, sy = (gp.sLX, gp.sLY) if side == "left" else (gp.sRX, gp.sRY)
+            if abs(sx) > STICK_LIGHT_THRESH or abs(sy) > STICK_LIGHT_THRESH:
+                lit.add(stick_name)
 
         if console == "N64":
             if not hasattr(self, "_ctrl_test_lit_cstick_latch"):
@@ -7027,24 +7187,15 @@ class ExternalGameDeck:
 
         wireframe_bottom = draw_y + ih
 
-        _XI_LABELS = {
-            _XI_UP: "Dpad U", _XI_DOWN: "Dpad D", _XI_LEFT: "Dpad L", _XI_RIGHT: "Dpad R",
-            _XI_START: "Start", _XI_BACK: "Select",
-            _XI_LB: "L", _XI_RB: "R",
-            _XI_A: "A", _XI_B: "B", _XI_X: "X", _XI_Y: "Y",
-            _XI_LT: "LT", _XI_RT: "RT",
-        }
-        for _di_label_index in range(32):
-            _XI_LABELS.setdefault(
-                _di_raw_button_bit(_di_label_index),
-                f"Button {_di_label_index + 1}",
-            )
-
         _N64_C_BTN_DEFAULT_LABELS = {
             "CUp": "R-Joy U", "CDown": "R-Joy D", "CLeft": "R-Joy L", "CRight": "R-Joy R",
         }
 
+        STICKS = cdef.get("sticks", {})
+
         def _ctrl_label_for_btn(btn):
+            if btn in STICKS:
+                return "L-Joy" if STICKS[btn][0] == "left" else "R-Joy"
             _label_player = getattr(self, "_active_mapping_player", 1) or 1
             xi_bit = self._ensure_xi_map(console, _label_player).get(btn)
             if xi_bit is not None:
@@ -7066,14 +7217,23 @@ class ExternalGameDeck:
         seq_running = getattr(self, "_seq_remap_active", False)
 
         def _btn_screen_pos(btn_name):
-            """Hotspot fraction → screen px within the drawn image."""
-            fx, fy = HOTSPOTS.get(btn_name, (0.5, 0.5))
+            """Hotspot fraction → screen px within the drawn image; None for a button with no place on the picture (a console switch)."""
+            if btn_name in STICKS:
+                spot = STICKS[btn_name][1]
+            else:
+                spot = HOTSPOTS.get(btn_name, (0.5, 0.5))
+            if spot is None:
+                return None
+            fx, fy = spot
             return (int(draw_x + fx * iw), int(draw_y + fy * ih))
 
         def _draw_btn_label(btn, right_edge, row_y, align_right=True, fixed_box_x=None):
             is_active = (active_btn == btn)
+            hotspot = _btn_screen_pos(btn)
+            lit_now = (not is_active) and (btn in getattr(self, "_ctrl_test_lit", ()))
 
-            name_col = _gov.COLOR_ARCADE_GOLD if is_active else _gov.COLOR_GAME_LABEL_GREY
+            # WARNING: owner 2026-12-04: a button with no place on the picture (the 2600's Reset and Select, the 7800's Select and Pause switches) has no line or dot, so its name lights instead.
+            name_col = _gov.COLOR_ARCADE_GOLD if is_active else (_gov.COLOR_GAME_HOTSPOT_DOT if (lit_now and hotspot is None) else _gov.COLOR_GAME_LABEL_GREY)
             name_surf = f_label.render(btn, True, name_col)
             value_text = "..." if is_active else _ctrl_label_for_btn(btn)
 
@@ -7108,15 +7268,16 @@ class ExternalGameDeck:
             surface.blit(val_surf, (box_x + VAL_BOX_W // 2 - val_surf.get_width() // 2,
                                      box_y + VAL_BOX_H // 2 - val_surf.get_height() // 2))
 
-            hotspot = _btn_screen_pos(btn)
             if align_right:
                 line_anchor = (right_edge + 4, row_y)
             else:
                 line_anchor = (name_x - 4, row_y)
             dim = (ui_color[0] // 4, ui_color[1] // 4, ui_color[2] // 4)
             bright = ui_color if is_active else (ui_color[0] // 2, ui_color[1] // 2, ui_color[2] // 2)
-            is_lit = (not is_active) and (btn in getattr(self, "_ctrl_test_lit", ()))
-            if is_lit:
+            is_lit = lit_now
+            if hotspot is None:
+                pass
+            elif is_lit:
                 pygame.draw.line(surface, _gov.COLOR_GAME_HOTSPOT_LINE, line_anchor, hotspot, 2)
                 pygame.draw.circle(surface, _gov.COLOR_GAME_HOTSPOT_DOT, hotspot, 6)
                 pygame.draw.circle(surface, _gov.COLOR_GAME_HOTSPOT_DOT, hotspot, 6, 1)
@@ -7332,8 +7493,7 @@ class ExternalGameDeck:
             map_label = "[ MAP CONTROLLER ]"
         _mouse_rects.append((tuple(_draw_option(1, map_label, opt_y, warn=_reject_active)), {"ctrl_map_cursor": 1}))
 
-        is_n64 = (console == "N64")
-        if not is_n64:
+        if console_has_stick_switch(console):
             sad      = self.ctrl_mapping.get("stick_as_dpad", False)
             sw_bg    = _ui.COLOR_GAME_SWITCH_ON if sad else _ui.COLOR_GAME_SWITCH_OFF
             sw_w, sw_h = 55, 24
@@ -7402,19 +7562,6 @@ class ExternalGameDeck:
             console = getattr(self, "_active_mapping_console", "GBA") or "GBA"
         cdef    = _get_console_def(console)
         BTN_SEQ = cdef["btn_seq"]
-
-        _XI_LABELS = {
-            _XI_UP: "Dpad U", _XI_DOWN: "Dpad D", _XI_LEFT: "Dpad L", _XI_RIGHT: "Dpad R",
-            _XI_START: "Start", _XI_BACK: "Select",
-            _XI_LB: "L", _XI_RB: "R",
-            _XI_A: "A", _XI_B: "B", _XI_X: "X", _XI_Y: "Y",
-            _XI_LT: "LT", _XI_RT: "RT",
-        }
-        for _di_label_index in range(32):
-            _XI_LABELS.setdefault(
-                _di_raw_button_bit(_di_label_index),
-                f"Button {_di_label_index + 1}",
-            )
 
         TRIGGER_PRESS_THRESHOLD = _gov.TRIGGER_PRESS_THRESHOLD
 
@@ -7833,8 +7980,8 @@ class ExternalGameDeck:
     _console_arrow_raw = "MISS"
     _console_arrow_cache = {}
 
-    def _console_arrow_picture(self, direction, state):
-        """The chrome arrow picture turned to `direction` and drawn for `state` ('normal', 'flash' tinted the theme colour, 'off' see-through), or None when the picture is missing."""
+    def _console_arrow_picture(self, direction, state, long_px=None):
+        """The chrome arrow picture `long_px` across (the governor's size when None) turned to `direction` and drawn for `state` ('normal', 'flash' tinted the theme colour, 'off' see-through), or None when the picture is missing."""
         if ExternalGameDeck._console_arrow_raw == "MISS":
             path = os.path.join(self.base_dir, "main", "images", "controls", "console_arrow.png")
             try:
@@ -7846,10 +7993,12 @@ class ExternalGameDeck:
         if raw is None:
             return None
         tint = tuple(self.ui_color) if state == "flash" else None
-        key = (direction, state, tint)
+        long_px = max(1, int(long_px if long_px else _gov.GAME_NAV_ARROW_IMAGE_LONG_PX))
+        key = (direction, state, tint, long_px)
         pic = self._console_arrow_cache.get(key)
         if pic is None:
-            long_px = _gov.GAME_NAV_ARROW_IMAGE_LONG_PX
+            if len(self._console_arrow_cache) >= 64:
+                self._console_arrow_cache.clear()
             pic = pygame.transform.smoothscale(raw, (long_px, max(1, round(raw.get_height() * long_px / raw.get_width()))))
             pic = pygame.transform.rotate(pic, {"up": 0, "left": 90, "down": 180, "right": -90}[direction])
             if tint is not None:
@@ -7861,9 +8010,9 @@ class ExternalGameDeck:
             self._console_arrow_cache[key] = pic
         return pic
 
-    def _draw_console_switch_arrow(self, screen, direction, cx, cy, can_switch, flashed):
-        """Draw the chrome arrow picture pointing `direction` ('left'/'right'/'up'/'down'), or a filled triangle when the picture is missing."""
-        pic = self._console_arrow_picture(direction, "flash" if flashed else ("normal" if can_switch else "off"))
+    def _draw_console_switch_arrow(self, screen, direction, cx, cy, can_switch, flashed, long_px=None):
+        """Draw the chrome arrow picture pointing `direction` ('left'/'right'/'up'/'down') `long_px` across (the governor's size when None), or a filled triangle when the picture is missing."""
+        pic = self._console_arrow_picture(direction, "flash" if flashed else ("normal" if can_switch else "off"), long_px)
         if pic is not None:
             screen.blit(pic, (cx - pic.get_width() // 2, cy - pic.get_height() // 2))
             return
@@ -7875,6 +8024,8 @@ class ExternalGameDeck:
             color = self.list_text_color
 
         s = self._NAV_ARROW_SIZE
+        if long_px:
+            s = max(1, int(s * long_px / float(_gov.GAME_NAV_ARROW_IMAGE_LONG_PX)))
         if direction == "left":
             pts = [(cx + s, cy - s), (cx + s, cy + s), (cx - s, cy)]
         elif direction == "right":
@@ -7970,35 +8121,19 @@ class ExternalGameDeck:
             _log_swallowed("ExternalGameDeck._draw_romlist_error_banner: post_status_notice", _swallowed_error)
 
     def _draw_romlist_console_arrows(self, screen, x, y, w, h, list_top_offset, groups=None):
-        cx = x + w // 2
-
-        col_w   = 130
-        groups  = groups or []
-        back_i  = len(groups) - 1
-        total_w = col_w * len(groups) if groups else col_w
-        block_x = cx - total_w // 2
-        back_col_cx = block_x + back_i * col_w + col_w // 2 if groups else cx
-
-        PUSH_PAST_BACK = _gov.GAME_ROMLIST_ARROW_PAST_BACK_PX
-
-        arrow_col_x = back_col_cx + PUSH_PAST_BACK
-
-        _arrow_right_margin = 40
-        arrow_col_x = min(arrow_col_x, x + w - _arrow_right_margin)
-
-        list_area_top    = y + list_top_offset
-        list_area_bottom = y + h - _gov.GAME_ROMLIST_BOTTOM_SPACE_PX
-        list_area_mid    = (list_area_top + list_area_bottom) // 2
-        arrow_gap = _gov.GAME_ROMLIST_ARROW_GAP_PX
-        arrow_up_y   = list_area_mid - arrow_gap
-        arrow_down_y = list_area_mid + arrow_gap
+        """The Up / Down console arrows on the ROM list, placed by their share of the page so they keep their spot on the background picture at every screen size, and drawn bigger than the arrows that change games."""
+        # WARNING: owner 2026-12-04 ("needs moved to the right side ... stay in the same spot of the image and move with it vs getting left off screen"; "make the arrows for console change bigger then the ones for the rom change"): the place and size follow the page (the background is stretched to it), never fixed pixels from the legend.
+        arrow_col_x = x + w * float(_gov.GAME_ROMLIST_CONSOLE_ARROW_X_SHARE)
+        list_area_mid = y + h * float(_gov.GAME_ROMLIST_CONSOLE_ARROW_Y_SHARE)
+        arrow_gap = h * float(_gov.GAME_ROMLIST_CONSOLE_ARROW_GAP_SHARE)
+        long_px = max(_gov.GAME_NAV_ARROW_IMAGE_LONG_PX + 1, int(h * float(_gov.GAME_ROMLIST_CONSOLE_ARROW_SIZE_SHARE)))
 
         focused = (self.romlist_focus == "arrows")
         can_switch = len(self.consoles) > 1
 
-        for direction, cy, is_up in (("up", arrow_up_y, True), ("down", arrow_down_y, False)):
+        for direction, cy, is_up in (("up", list_area_mid - arrow_gap, True), ("down", list_area_mid + arrow_gap, False)):
             sel = focused and (self.romlist_arrow_sel == ("up" if is_up else "down"))
-            self._draw_console_switch_arrow(screen, direction, arrow_col_x, cy, can_switch, sel)
+            self._draw_console_switch_arrow(screen, direction, int(arrow_col_x), int(cy), can_switch, sel, long_px)
 
     def _render_romlist(self, screen, rect):
         x, y, w, h = rect
@@ -8176,11 +8311,16 @@ class ExternalGameDeck:
             side = float(_gov.GAME_ROM_CARD_SIDE_SCALE)
             main_h = (area_h - 2 * gap) / (1.0 + 2.0 * side)
             side_h = main_h * side
-            for offset in (-1, 1):
-                j = i + offset
-                if 0 <= j < n:
-                    slot_y = cy + offset * (main_h / 2 + gap + side_h / 2)
-                    self._draw_rom_card(screen, j, cx, slot_y, side_h * ratio, side_h, False)
+            # WARNING: owner 2026-12-04 ("does not have a consistant 3 images to show ... top of the list vs cycling through the list"): the games above and below go round the list like the console carousel; two games show the other one once, below the first and above the second.
+            if n >= 3:
+                offsets = (-1, 1)
+            elif n == 2:
+                offsets = (1,) if i == 0 else (-1,)
+            else:
+                offsets = ()
+            for offset in offsets:
+                slot_y = cy + offset * (main_h / 2 + gap + side_h / 2)
+                self._draw_rom_card(screen, (i + offset) % n, cx, slot_y, side_h * ratio, side_h, False)
             self._draw_rom_card(screen, i, cx, cy, main_h * ratio, main_h, selected)
             return
         card_h = area_h * float(_gov.GAME_ROM_CARD_SINGLE_FRACTION)
@@ -8989,11 +9129,13 @@ class ExternalGameDeck:
             console_map.update(per_console[1])
             return
 
-        # WARNING: personal per-console overrides load first and always win.
-        for btn_name, xi_bit in saved.items():
-            console_map.setdefault(btn_name, xi_bit)
-
         cdef = _get_console_def(console)
+        # WARNING: personal per-console overrides load first and always win; owner 2026-12-04: a saved name the console's pad no longer has (the Master System's old Genesis buttons) is left out, so it presses nothing in a game.
+        known = set(cdef.get("buttons", [])) | set(cdef.get("xinput_map", {}).values())
+        for btn_name, xi_bit in saved.items():
+            if btn_name in known:
+                console_map.setdefault(btn_name, xi_bit)
+
         static_xinput_map = cdef.get("xinput_map", {})
         static_by_name = {name: bit for bit, name in static_xinput_map.items()}
         for btn_name in cdef.get("buttons", []):
@@ -9341,7 +9483,7 @@ class ExternalGameDeck:
                 import core_options as _core_opts
                 _main = sys.modules.get("__main__")
                 if _main is not None and getattr(_main, "db", None) is not None:
-                    _core_opts.apply_to_core(core, console, _main.db.config)
+                    _core_opts.apply_to_core(core, console, _main.db.config, adapters=getattr(_main.db, "_detected_gpu_adapters", None))
             except Exception as _opts_error:
                 _log_swallowed("ExternalGameDeck._launch_libretro_worker: handing the Core Options to the core", _opts_error)
 
@@ -9667,7 +9809,7 @@ class ExternalGameDeck:
             for btn_name, xi_bit in console_xinput_map.items():
                 xi_to_names.setdefault(xi_bit, []).append(btn_name)
 
-            btns = gp.wButtons
+            btns = _pad_pressed_bits(gp)
             libretro_state = {}
             for xi_bit, btn_names in xi_to_names.items():
                 pressed = bool(btns & xi_bit)
@@ -9677,7 +9819,7 @@ class ExternalGameDeck:
                         libretro_state[lr_id] = libretro_state.get(lr_id, False) or pressed
 
             player_ctrl_mapping = self._gameplay_ctrl_mapping_for_player(_active_console_for_input, player_num)
-            if _active_console_for_input != "N64" and player_ctrl_mapping.get("stick_as_dpad", False):
+            if console_has_stick_switch(_active_console_for_input) and player_ctrl_mapping.get("stick_as_dpad", False):
                 DZ = stick_axis_threshold_raw(player_num)
                 if not hasattr(self, "_gameplay_dpad_latch"):
                     self._gameplay_dpad_latch = {}
@@ -9690,14 +9832,34 @@ class ExternalGameDeck:
 
             core._input.set_buttons(port, libretro_state)
 
-            if _active_console_for_input == "N64":
-                DZ = stick_axis_threshold_raw(player_num)
-                if abs(gp.sRX) > DZ or abs(gp.sRY) > DZ:
-                    stick_x, stick_y = gp.sRX, gp.sRY
-                else:
-                    stick_x, stick_y = gp.sLX, gp.sLY
-                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, stick_x)
-                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, -stick_y)
+            # WARNING: owner 2026-12-03: the triggers' travel goes to the core as the pressure of the buttons they are mapped to (RETRO_DEVICE_INDEX_ANALOG_BUTTON), as Dolphin's and Flycast's analog triggers and the PS2's pressure buttons read it; a core that reads 0 falls back to the button's on or off.
+            _pressures = {}
+            for _xi_bit, _travel in ((_XI_LT, gp.bLT), (_XI_RT, gp.bRT)):
+                if _travel <= _gov.GAME_ANALOG_TRIGGER_DEADZONE:
+                    continue
+                for _btn_name in xi_to_names.get(_xi_bit, ()):
+                    _lr = lr_id_for(_active_console_for_input, _btn_name)
+                    if _lr is not None:
+                        _pressures[_lr] = max(_pressures.get(_lr, 0), int(_travel) * 32767 // 255)
+            core._input.set_button_pressures(port, _pressures)
+
+            if _active_console_for_input in GAME_ANALOG_STICK_CONSOLES:
+                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, gp.sLX)
+                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, -gp.sLY)
+                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, gp.sRX)
+                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, -gp.sRY)
+            elif _active_console_for_input == "N64":
+                # WARNING: owner 2026-12-04 ("fix all controllers to work as they should"): Mupen64Plus-Next reads the N64 stick on the left analog stick and the C buttons on the right one (left/up negative); the mapping page shows the C buttons on the right stick ("R-Joy"), so the right stick no longer also moved the N64 stick, and a C button mapped to a pad button pushes the right stick fully its way.
+                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, gp.sLX)
+                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, -gp.sLY)
+                c_x, c_y = int(gp.sRX), -int(gp.sRY)
+                held = {name for bit, names in xi_to_names.items() if btns & bit for name in names}
+                if "CLeft" in held:  c_x = -32767
+                if "CRight" in held: c_x = 32767
+                if "CUp" in held:    c_y = -32767
+                if "CDown" in held:  c_y = 32767
+                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, max(-32767, min(32767, c_x)))
+                core._input.set_analog(port, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, max(-32767, min(32767, c_y)))
 
         for player_num in (1, 2, 3, 4):
             if player_num not in player_gps:
@@ -9855,10 +10017,22 @@ class ExternalGameDeck:
         self._gft_runs = _n_runs
 
         surf = None
-        for _ in range(_n_runs):
-            surf = core.run_frame(crt_cfg=crt_cfg, pixel_cfg=pixel_cfg)
+        for _run in range(_n_runs):
+            # WARNING: only the last run's picture is shown, so only it gets the picture settings and the pixel scaler; done on every catch-up run they cost the game the time the catch-up was for.
+            _shown = _run == _n_runs - 1
+            surf = core.run_frame(crt_cfg=crt_cfg if _shown else None, pixel_cfg=pixel_cfg if _shown else None, shown=_shown)
         if surf:
             self._blit_libretro_frame(screen, surf, dest_rect)
+        if getattr(core, "hle_bios_trouble", None) and not getattr(core, "_hle_bios_banner_shown", False):
+            # WARNING: owner 2026-12-04 (the banner's words picked by the owner, "Short"): once per game, through the banner bar.
+            core._hle_bios_banner_shown = True
+            log.warning("[LIBRETRO] %s: banner shown: %s", self._libretro_console, _gov.GAME_HLE_BIOS_BANNER)
+            _main_module = sys.modules.get("__main__")
+            if _main_module is not None and hasattr(_main_module, "post_status_notice"):
+                try:
+                    _main_module.post_status_notice(_gov.GAME_HLE_BIOS_BANNER)
+                except Exception as _banner_error:
+                    _log_swallowed("ExternalGameDeck: the Dreamcast BIOS banner", _banner_error)
         self._auto_save_tick(core)
         now = pygame.time.get_ticks()
         if self._libretro_osd_msg and now < self._libretro_osd_until:

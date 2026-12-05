@@ -1,0 +1,95 @@
+Libretro cores used by Retro TV Emulator
+
+The app does not ship any core. When the viewer presses Download Cores, each
+core below is downloaded from libretro's own build server
+(https://buildbot.libretro.com), the same place RetroArch's online updater
+gets them, and runs through the libretro API (see "libretro.h LICENSE.txt").
+Each core keeps its own licence and authors, listed here from libretro's core
+information files (https://github.com/libretro/libretro-core-info). Each
+core's source is on https://github.com/libretro.
+
+Some cores are licensed for non-commercial use only (Snes9x, Genesis Plus GX,
+PicoDrive, FinalBurn Neo, FB Alpha and the older MAME builds). Retro TV
+Emulator is free, takes no payment or donations in any way, and never sells or
+bundles these cores, so that use fits their licences.
+
+BIOS files are copyrighted and are never downloaded or shipped; the viewer
+adds their own.
+
+Console | Core | Licence | Authors
+NES | FCEUmm (fceumm) | GPLv2 | FCEU Team, CaH4e3
+NES | Mesen (mesen) | GPLv3 | M. Bibaud (aka Sour)
+NES | Nestopia (nestopia) | GPLv2 | Martin Freij, R. Danbrook, Rupert Carmichael
+NES | QuickNES (quicknes) | LGPLv2.1+ | blargg, kode54
+SNES | Snes9x (snes9x) | Non-commercial | Snes9x Team
+SNES | bsnes-mercury Accuracy (bsnes_mercury_accuracy) | GPLv3 | Near, Alcaro
+SNES | bsnes-mercury Balanced (bsnes_mercury_balanced) | GPLv3 | Near, Alcaro
+SNES | bsnes-mercury Performance (bsnes_mercury_performance) | GPLv3 | Near, Alcaro
+SNES | bsnes (bsnes) | GPLv3 | Near
+SNES | Mesen-S (mesen-s) | GPLv3 | M. Bibaud (aka Sour)
+SNES | Snes9x 2010 (snes9x2010) | Non-commercial | Snes9x Team, Squarepusher
+SNES | Snes9x 2005 Plus (snes9x2005_plus) | Non-commercial | Snes9x Team, dking, BassAceGold, ShadauxCat, Nebuleon
+SNES | Snes9x 2005 (snes9x2005) | Non-commercial | Snes9x Team, dking, BassAceGold, ShadauxCat, Nebuleon
+SNES | Snes9x 2002 (snes9x2002) | Non-commercial | Snes9x Team, PocketSNES Team, Toadking
+SNES | bsnes 2014 Accuracy (bsnes2014_accuracy) | GPLv3 | Near
+SNES | bsnes 2014 Balanced (bsnes2014_balanced) | GPLv3 | Near
+SNES | bsnes 2014 Performance (bsnes2014_performance) | GPLv3 | Near
+SNES | bsnes-hd beta (bsnes_hd_beta) | GPLv3 | Near, DerKoun
+SNES | bsnes-jg (bsnes-jg) | GPLv3 | Near, Rupert Carmichael
+GENESIS | Genesis Plus GX (genesis_plus_gx) | Non-commercial | Charles McDonald, Eke-Eke
+GENESIS | PicoDrive (picodrive) | MAME licence (non-commercial) | notaz, fdave, irixxxx
+GENESIS | Genesis Plus GX Wide (genesis_plus_gx_wide) | Non-commercial | Charles McDonald, Eke-Eke, heyjoeway
+32X | PicoDrive (picodrive) | MAME licence (non-commercial) | notaz, fdave, irixxxx
+MASTERSYSTEM | Genesis Plus GX (genesis_plus_gx) | Non-commercial | Charles McDonald, Eke-Eke
+MASTERSYSTEM | SMS Plus GX (smsplus) | GPLv2 | Charles MacDonald, gameblabla
+MASTERSYSTEM | PicoDrive (picodrive) | MAME licence (non-commercial) | notaz, fdave, irixxxx
+MASTERSYSTEM | Genesis Plus GX Wide (genesis_plus_gx_wide) | Non-commercial | Charles McDonald, Eke-Eke, heyjoeway
+GB | SameBoy (sameboy) | MIT | LIJI32
+GB | Gambatte (gambatte) | GPLv2 | Sinamas
+GB | mGBA (mgba) | MPLv2.0 | endrift
+GB | Gearboy (gearboy) | GPLv3 | Nacho Sanchez
+GB | TGB Dual (tgbdual) | GPLv2 | GIGO, Hii
+GBC | SameBoy (sameboy) | MIT | LIJI32
+GBC | Gambatte (gambatte) | GPLv2 | Sinamas
+GBC | mGBA (mgba) | MPLv2.0 | endrift
+GBC | Gearboy (gearboy) | GPLv3 | Nacho Sanchez
+GBC | TGB Dual (tgbdual) | GPLv2 | GIGO, Hii
+GBA | mGBA (mgba) | MPLv2.0 | endrift
+GBA | VBA Next (vba_next) | GPLv2 | Forgotten, VBA-M Team, Squarepusher
+GBA | VBA-M (vbam) | GPLv2 | Forgotten, VBA-M Team
+GBA | Meteor (meteor) | GPLv3 | Philippe Daouadi
+GG | Genesis Plus GX (genesis_plus_gx) | Non-commercial | Charles McDonald, Eke-Eke
+GG | SMS Plus GX (smsplus) | GPLv2 | Charles MacDonald, gameblabla
+GG | Genesis Plus GX Wide (genesis_plus_gx_wide) | Non-commercial | Charles McDonald, Eke-Eke, heyjoeway
+NGP | Beetle NeoPop (mednafen_ngp) | GPLv2 | neopop_uk, Mednafen Team
+NGPC | Beetle NeoPop (mednafen_ngp) | GPLv2 | neopop_uk, Mednafen Team
+A2600 | Stella 2023 (stella2023) | GPLv2 | Stephen Anthony, Bradford Mott, Eckhard Stolberg, Brian Watson
+A2600 | Stella 2014 (stella2014) | GPLv2 | Stephen Anthony, Bradford Mott, Eckhard Stolberg, Brian Watson
+A2600 | Stella (stella) | GPLv2 | Stephen Anthony, Bradford Mott, Eckhard Stolberg, Brian Watson
+N64 | Mupen64Plus-Next (mupen64plus_next) | GPLv2 | m4xw, Hacktarux, gonetz, GLideN64 Contributors, Mupen64Plus Team
+N64 | ParaLLEl N64 (parallel_n64) | GPLv2 | Hacktarux, Mupen64Plus Team, TinyTiger, Libretro
+PSX | Beetle PSX (mednafen_psx) | GPLv2 | Mednafen Team
+PSX | PCSX ReARMed (pcsx_rearmed) | GPLv2 | PCSX Team, notaz, Exophase
+PSX | SwanStation (swanstation) | GPLv3 | stenzek
+PSX | Beetle PSX HW (mednafen_psx_hw) | GPLv2 | Mednafen Team
+A7800 | ProSystem (prosystem) | GPLv2 | Greg Stanton, Brian Berlin, Leonis, Greg DeMent
+SEGACD | Genesis Plus GX (genesis_plus_gx) | Non-commercial | Charles McDonald, Eke-Eke
+SEGACD | PicoDrive (picodrive) | MAME licence (non-commercial) | notaz, fdave, irixxxx
+SEGACD | Genesis Plus GX Wide (genesis_plus_gx_wide) | Non-commercial | Charles McDonald, Eke-Eke, heyjoeway
+JAGUAR | Virtual Jaguar (virtualjaguar) | GPLv3 | Joseph Mattiello, David Raingeard, Shamus
+LYNX | Handy (handy) | Zlib | K. Wilkins
+LYNX | Beetle Lynx (mednafen_lynx) | Zlib and GPLv2 | K. Wilkins, Mednafen Team
+ARCADE | FinalBurn Neo (fbneo) | Non-commercial | Team FBNeo
+ARCADE | MAME 2003-Plus (mame2003_plus) | MAME licence (non-commercial) | MAMEdev, MAME 2003-Plus Team, et al (see license and changelog)
+ARCADE | FB Alpha 2012 (fbalpha2012) | Non-commercial | Team FB Alpha
+ARCADE | MAME 2003 (mame2003) | MAME licence (non-commercial) | MAMEdev
+ARCADE | MAME 2010 (mame2010) | MAME licence (non-commercial) | MAMEdev
+ARCADE | MAME (mame) | GPLv2+ | MAMEdev
+SATURN | Beetle Saturn (mednafen_saturn) | GPLv2 | Mednafen Team
+SATURN | Kronos (kronos) | GPLv2 | Guillaume Duhammel, Theo Berkau, Anders Montonen, devmiyax, FCare, barbudreadmon
+SATURN | YabaSanshiro (yabasanshiro) | GPLv2 | Guillaume Duhammel, Theo Berkau, Anders Montonen, devmiyax
+SATURN | Yabause (yabause) | GPLv2 | Guillaume Duhammel, Theo Berkau, Anders Montonen
+DREAMCAST | Flycast (flycast) | GPLv2 | flyinghead
+PS2 | LRPS2 (pcsx2) | GPLv3 | PCSX2 Team
+GAMECUBE | Dolphin (dolphin) | GPLv2+ | Team Dolphin
+PSP | PPSSPP (ppsspp) | GPLv2 | Henrik Hrydgard

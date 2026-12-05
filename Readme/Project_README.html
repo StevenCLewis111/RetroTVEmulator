@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-12-01" />
+  <meta name="dcterms.date" content="2026-12-03" />
   <title>Retro TV Emulator - Project README</title>
   <style>
     html {
@@ -167,15 +167,14 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator — How the Project Works (App V2.5.9,
-notes V562)</h1>
+<h1 class="title">Retro TV Emulator - Project README</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
-<p class="date">December 1, 2026</p>
+<p class="date">December 3, 2026</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.4.6</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.6.4</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -224,119 +223,159 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-03, README notes V562 (app V2.5.9); newest item 522dy
-(522dy: S01E11M01 airs after S01E11, bare M01/M02 tie films together, in
-every ordered mode; 522dx: S04M02 reads as season 4, movie 2; 522dw:
-movie collections air one film at a time at random; 522dv: a second copy
-no longer moves the running copy’s logs, and each start and exit names
-its process; 522du: version 2.5.9; 522dt: the once-a-minute freeze, the
-PS2 core loaded fresh for OpenGL and written down, Exit program timed
-and watched, the close named; 522ds: the start after an update keeps the
-logs, an app that will not close is ended after saying why, and a line
-after a game core ends; 522dr: version 2.5.8; 522dq: the tray’s update
-check no longer blocks on a program that is not open; 522dp: version
-2.5.7; 522do: OpenGL cores are given the newest OpenGL first, and the
-song player says when it cannot be heard; 522dn: version 2.5.6; 522dm: a
-core that draws nothing on DirectX 11 is started again on OpenGL, and a
-save waits for the core’s drawing; 522dl: updates no longer clear the
-logs, and each start by hand keeps the last boot’s logs in
-logs/last_boot; 522dk: the libretro host writes a core’s own log lines,
-its on-screen messages, every environment command it is not answered,
-and a graphics-card core running with no picture; 522dj: version 2.5.5
-and Start no longer accepts on the Channel 03 pickers; 522di: Channel
-03’s border line is left off when a background picture is set; 522dh:
-the Atari 2600, Jaguar and Saturn logos made see-through, and the 13
-logos on wide sheets put on the picker’s 1024 x 1024 sheet; 522dg: the
-tutorial (README.txt) brought up to date; 522df: a profile’s Save Now
-and Load Now are greyed until a game of that console runs; 522de: F1’s
-last step, the ROM list as covers behind a Show ROM Images switch;
-522dd: a Core Options page for Dreamcast, PS2 and GameCube: the Renderer
-and the cores’ play-right options; 522dc: DirectX 11 drawing for the
-graphics-card cores, first on every Windows PC, with OpenGL as the
-fallback; 522db: S461, Dreamcast, GameCube and PS2 cores draw with the
-graphics card through OpenGL; 522da: S449, a .wav or .flac song tuned in
-the middle gets a read at its place; 522cz: S433, a holiday file that
-grows after it ended no longer airs its last minutes again; 522cy:
-version 2.5.4, the owner’s call for the Kiosk change; 522cx: Kiosk keeps
-its PIN when turned off, and main/Kiosk Password.txt holds it (delete it
-to clear the PIN and turn Kiosk off); 522cw: VLC’s repeated lines are
-written once with a count, and the server audit’s failure lines and
-leftover code; 522cv: [STREAM VERIFY] checks the bytes the player was
-handed against the file when the picture stops or VLC cannot read it;
-522cu: the key frame table of an .mp4 with one samples-per-chunk entry
-per chunk is read in one walk instead of hanging the channel’s load;
-522ct: version 2.5.3; 522cs: a late ask of the channel just left no
-longer takes the screen from the show tuned to; 522cr: version 2.5.2;
-522cq: the server plans a channel again once a length it was waiting on
-is measured, so added songs join the day’s lineup; 522cp: [REGULAR
-CHANNELS] lines show the regular set at start and every write that
-changes it; 522co: the update trail is copied into update_helper.log
-when an install starts; 522cn: added media finds its place in every mode
-instead of going to the end; 522cm: version 2.5.1; 522cl: a press beside
-a slider’s knob jumps toward it and a dragged knob follows the pointer;
-522ck: the mouse reaches every button of a console’s menu, Controller
-Mapping and Stick Deadzone; 522cj: cover art from the Libretro
-Thumbnails repositories on GitHub; 522ci: send_logs10, a live-repackaged
-show (AVI, FLV, TS) no longer falls to Static about 3 minutes in; 522ch:
-version 2.5.0, never a 10 after the last dot; 522cg: the buffer wheel
-spins for a stop just after a channel’s first picture too, instead of
-PLAYBACK STALLED at once; 522cf: version 2.4.9; 522ce: send_logs9, guide
-cells over the same time give way to the hub’s rows; 522cd: send_logs9,
-an MP4 keeps only its chapter titles, so Die Hard 3 opens; 522cc: each
-BIOS folder holds an empty text file named after each BIOS it needs, and
-Scan For BIOS knows every Saturn and PS2 file name; 522cb: the consoles
-that need a graphics card leave the Games tab in CPU only mode, and what
-each new console needs to work; 522ca: the Arcade, Lynx, MAME and Neo
-Geo logos are drawn the size of the other logos in controller mapping;
-522bz: a tab lights when the mouse points at it and only a click takes
-you there; 522by: the Games tab’s console pages have a back and a next
-arrow; 522bx: version 2.4.8; 522bw: send_logs8, an MP4’s chapter titles
-are kept with its header so it opens over Wi-Fi; 522bv: send_logs6, the
-guide preview starts the relay’s tune read like a channel change; 522bu:
-a kept copy is no longer thrown away for a file that did not change;
-522bt: the double highlight is named in the log and only one cell is
-highlighted; 522bs: .flv, .ts and .m2ts videos start from the server’s
-key frame like AVIs, and .aac and .ogg songs are moved to the clock once
-they play; 522br: the Jaguar and Atari 7800 wireframes, cords and logos
-taken out, hooked up to button mapping; 522bq: the Atari 5200 is taken
-out; 522bp: the show on screen’s reads no longer wait for each other,
-channel changes on a slow Wi-Fi stand-in from 2.1 s to 0.7 s; 522bo:
-version 2.4.7; 522bn: the arcade stick, GameCube and Dreamcast
-wireframes hooked up to button mapping; 522bm: the Arcade and Lynx
-logos; 522bl: every console shows in the Games tab in every mode; 522bk:
-the test suite removes its temporary folders; 522bf to 522bj: faster
-channel loading, no size or existence asks for files the server listed,
-the bytes after the kept head read with the tune, background asks held
-until the first picture, saved captions sent ten at a time, an AVI
-started with one ask; 522be: a channel change opens ahead of the clock
-like a guide preview, and a slow name lookup no longer holds a read;
-522bd: send_logs4 and 5, the show’s own buffer was freed by the player’s
-header read, a regression of 522ay, fixed; 522bc: version 2.4.6; 522bb:
-what was left of Windows file sharing is cleaned out of the server code;
-522ba: each show’s share of its channel is its episode count to the
-power 0.7, so The Walking Dead no longer runs alone, with a [SERVER
-PLAN] line per show; 522az: the server serves files whose path is over
-260 characters; 522ay: guide previews open ahead by the recent wait and
-a row gone back to keeps its stretch; 522ax: a repackaged AVI no longer
-restarts from its first second; 522aw: the visualizer comes back when
-the server answers again and reads its next song ahead; 522av: version
-2.4.5, which clears every song’s gain once more so the scans measure
-them again; 522au: visualizer music and shows use the same loudness
-rule; 522at: version 2.4.4; 522as: a repackaged AVI gets the relay’s
-buffer, a far seek asks for a new stream, and the server’s limit is 8
-different AVIs; 522ar: the server repackages AVIs as it sends them, and
-the stored MKV copies of 522ac are deleted; 522aq: send_logs113 and 114,
-five fixes toward channel changes under 1 s; on the Unfinished sheet,
-S346, why the share read slowly, is closed since the User no longer
-reads the share and S421 covers the speed over HTTP, and S371 is marked
-done and waiting for the test; 522ap: the Channel Buffer switch and the
-surf window are taken out; 522am: a channel left ahead of its rows never
-airs those seconds again, S373; 522an: Start Scan for cover art; 522ao:
-failure lines across the server code; then the length-estimate test
-fixed; 522ak: a new server channel avoids starting with an AVI). The
-newest zip holds every file changed since the owner’s last push to
-GitHub and the whole Readme folder. The owner pushes to GitHub himself
-after testing.</p>
+<p>Updated 2026-12-04, README notes V575 (app V2.6.4); newest item 522fe
+(522fe: the app writes VLC’s plugin cache again itself with
+vlc-cache-gen.exe when VLC says it is stale; 522fd: Download Cores gets
+Dolphin’s Sys folder and PPSSPP’s data, Kronos and Yabause find the
+Saturn BIOS, the Dreamcast needs no BIOS with a banner for a game that
+does, the hidden Tkinter window gone; 522fc: the tutorial lists every
+console’s BIOS and system files; 522fb: the audit: lines that repeated
+in the logs, a controller scan that stalled at every game start,
+bsnes-jg’s download name, leftovers removed; 522fa: the licences folder
+brought up to date; 522ez: the ROM covers in Carousel go round the list,
+and the console arrows sit on the right of the picture, bigger; 522ey:
+every console has Core Options; 522ex: version 2.6.4; 522ew: version
+2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a stick, and the
+PS2 pads start in analog mode; 522eu: the Master System has its own
+picture; 522et: the mapping page lights every button and stick as it is
+used; 522es: every pad’s buttons reach the button its core reads, and
+the triggers press what is mapped to them; 522er: every pad has its own
+buttons and dots on them, sticks shown; 522eq: the Saturn picture, and
+no logos or button letters on any picture; 522ep: the GameCube and
+Dreamcast get the PS2’s kind of Core Options picks for this PC; 522eo:
+OpenGL reads the picture one frame late through two pixel buffers,
+flushed; 522en: the GameCube, Dreamcast and PSP sticks and every
+console’s trigger travel reach their cores; 522em: the PS2 pad gets both
+sticks and the stick clicks L3 and R3; 522el: the DirectX 11 picture
+copy is sent to the card at once, so the read a frame later does not
+wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
+sideways while its row is highlighted; 522ei: a graphics-card game’s
+picture is read back once a shown frame, in one copy, one frame late so
+the app never waits for the card; 522eh: version 2.6.1; 522eg: DirectX
+11 for the PS2: the device stops at feature level 11.0, where the core
+builds shaders DirectX 11 takes, and a core written down on the old
+device tries DirectX 11 again; 522ef: a commercial added to a break to
+catch up with the server ends and the next one opens, instead of Static
+until the stall watchdog; 522ee: the PS2’s Internal Resolution is picked
+from the graphics card while the owner has picked none, and the Core
+Options rows keep the core’s own names; 522ed: the PS2 save states made
+while the PS2 drew no picture are deleted once; 522ec: a game’s picture
+gets the Video tab settings once, so the PS2 runs at full speed and its
+sound no longer breaks up; 522eb: the window’s X closes the app after an
+OpenGL game; 522ea: the controller reaches PS2 games (the core reads
+every button at once); 522dz: version 2.6.0; 522dy: S01E11M01 airs after
+S01E11, bare M01/M02 tie films together, in every ordered mode; 522dx:
+S04M02 reads as season 4, movie 2; 522dw: movie collections air one film
+at a time at random; 522dv: a second copy no longer moves the running
+copy’s logs, and each start and exit names its process; 522du: version
+2.5.9; 522dt: the once-a-minute freeze, the PS2 core loaded fresh for
+OpenGL and written down, Exit program timed and watched, the close
+named; 522ds: the start after an update keeps the logs, an app that will
+not close is ended after saying why, and a line after a game core ends;
+522dr: version 2.5.8; 522dq: the tray’s update check no longer blocks on
+a program that is not open; 522dp: version 2.5.7; 522do: OpenGL cores
+are given the newest OpenGL first, and the song player says when it
+cannot be heard; 522dn: version 2.5.6; 522dm: a core that draws nothing
+on DirectX 11 is started again on OpenGL, and a save waits for the
+core’s drawing; 522dl: updates no longer clear the logs, and each start
+by hand keeps the last boot’s logs in logs/last_boot; 522dk: the
+libretro host writes a core’s own log lines, its on-screen messages,
+every environment command it is not answered, and a graphics-card core
+running with no picture; 522dj: version 2.5.5 and Start no longer
+accepts on the Channel 03 pickers; 522di: Channel 03’s border line is
+left off when a background picture is set; 522dh: the Atari 2600, Jaguar
+and Saturn logos made see-through, and the 13 logos on wide sheets put
+on the picker’s 1024 x 1024 sheet; 522dg: the tutorial (README.txt)
+brought up to date; 522df: a profile’s Save Now and Load Now are greyed
+until a game of that console runs; 522de: F1’s last step, the ROM list
+as covers behind a Show ROM Images switch; 522dd: a Core Options page
+for Dreamcast, PS2 and GameCube: the Renderer and the cores’ play-right
+options; 522dc: DirectX 11 drawing for the graphics-card cores, first on
+every Windows PC, with OpenGL as the fallback; 522db: S461, Dreamcast,
+GameCube and PS2 cores draw with the graphics card through OpenGL;
+522da: S449, a .wav or .flac song tuned in the middle gets a read at its
+place; 522cz: S433, a holiday file that grows after it ended no longer
+airs its last minutes again; 522cy: version 2.5.4, the owner’s call for
+the Kiosk change; 522cx: Kiosk keeps its PIN when turned off, and
+main/Kiosk Password.txt holds it (delete it to clear the PIN and turn
+Kiosk off); 522cw: VLC’s repeated lines are written once with a count,
+and the server audit’s failure lines and leftover code; 522cv: [STREAM
+VERIFY] checks the bytes the player was handed against the file when the
+picture stops or VLC cannot read it; 522cu: the key frame table of an
+.mp4 with one samples-per-chunk entry per chunk is read in one walk
+instead of hanging the channel’s load; 522ct: version 2.5.3; 522cs: a
+late ask of the channel just left no longer takes the screen from the
+show tuned to; 522cr: version 2.5.2; 522cq: the server plans a channel
+again once a length it was waiting on is measured, so added songs join
+the day’s lineup; 522cp: [REGULAR CHANNELS] lines show the regular set
+at start and every write that changes it; 522co: the update trail is
+copied into update_helper.log when an install starts; 522cn: added media
+finds its place in every mode instead of going to the end; 522cm:
+version 2.5.1; 522cl: a press beside a slider’s knob jumps toward it and
+a dragged knob follows the pointer; 522ck: the mouse reaches every
+button of a console’s menu, Controller Mapping and Stick Deadzone;
+522cj: cover art from the Libretro Thumbnails repositories on GitHub;
+522ci: send_logs10, a live-repackaged show (AVI, FLV, TS) no longer
+falls to Static about 3 minutes in; 522ch: version 2.5.0, never a 10
+after the last dot; 522cg: the buffer wheel spins for a stop just after
+a channel’s first picture too, instead of PLAYBACK STALLED at once;
+522cf: version 2.4.9; 522ce: send_logs9, guide cells over the same time
+give way to the hub’s rows; 522cd: send_logs9, an MP4 keeps only its
+chapter titles, so Die Hard 3 opens; 522cc: each BIOS folder holds an
+empty text file named after each BIOS it needs, and Scan For BIOS knows
+every Saturn and PS2 file name; 522cb: the consoles that need a graphics
+card leave the Games tab in CPU only mode, and what each new console
+needs to work; 522ca: the Arcade, Lynx, MAME and Neo Geo logos are drawn
+the size of the other logos in controller mapping; 522bz: a tab lights
+when the mouse points at it and only a click takes you there; 522by: the
+Games tab’s console pages have a back and a next arrow; 522bx: version
+2.4.8; 522bw: send_logs8, an MP4’s chapter titles are kept with its
+header so it opens over Wi-Fi; 522bv: send_logs6, the guide preview
+starts the relay’s tune read like a channel change; 522bu: a kept copy
+is no longer thrown away for a file that did not change; 522bt: the
+double highlight is named in the log and only one cell is highlighted;
+522bs: .flv, .ts and .m2ts videos start from the server’s key frame like
+AVIs, and .aac and .ogg songs are moved to the clock once they play;
+522br: the Jaguar and Atari 7800 wireframes, cords and logos taken out,
+hooked up to button mapping; 522bq: the Atari 5200 is taken out; 522bp:
+the show on screen’s reads no longer wait for each other, channel
+changes on a slow Wi-Fi stand-in from 2.1 s to 0.7 s; 522bo: version
+2.4.7; 522bn: the arcade stick, GameCube and Dreamcast wireframes hooked
+up to button mapping; 522bm: the Arcade and Lynx logos; 522bl: every
+console shows in the Games tab in every mode; 522bk: the test suite
+removes its temporary folders; 522bf to 522bj: faster channel loading,
+no size or existence asks for files the server listed, the bytes after
+the kept head read with the tune, background asks held until the first
+picture, saved captions sent ten at a time, an AVI started with one ask;
+522be: a channel change opens ahead of the clock like a guide preview,
+and a slow name lookup no longer holds a read; 522bd: send_logs4 and 5,
+the show’s own buffer was freed by the player’s header read, a
+regression of 522ay, fixed; 522bc: version 2.4.6; 522bb: what was left
+of Windows file sharing is cleaned out of the server code; 522ba: each
+show’s share of its channel is its episode count to the power 0.7, so
+The Walking Dead no longer runs alone, with a [SERVER PLAN] line per
+show; 522az: the server serves files whose path is over 260 characters;
+522ay: guide previews open ahead by the recent wait and a row gone back
+to keeps its stretch; 522ax: a repackaged AVI no longer restarts from
+its first second; 522aw: the visualizer comes back when the server
+answers again and reads its next song ahead; 522av: version 2.4.5, which
+clears every song’s gain once more so the scans measure them again;
+522au: visualizer music and shows use the same loudness rule; 522at:
+version 2.4.4; 522as: a repackaged AVI gets the relay’s buffer, a far
+seek asks for a new stream, and the server’s limit is 8 different AVIs;
+522ar: the server repackages AVIs as it sends them, and the stored MKV
+copies of 522ac are deleted; 522aq: send_logs113 and 114, five fixes
+toward channel changes under 1 s; on the Unfinished sheet, S346, why the
+share read slowly, is closed since the User no longer reads the share
+and S421 covers the speed over HTTP, and S371 is marked done and waiting
+for the test; 522ap: the Channel Buffer switch and the surf window are
+taken out; 522am: a channel left ahead of its rows never airs those
+seconds again, S373; 522an: Start Scan for cover art; 522ao: failure
+lines across the server code; then the length-estimate test fixed;
+522ak: a new server channel avoids starting with an AVI). The newest zip
+holds every file changed since the owner’s last push to GitHub and the
+whole Readme folder. The owner pushes to GitHub himself after
+testing.</p>
 <p><strong>Done, waiting for the owner’s check of part C:</strong> B1 to
 B4 and C1 to C3 of plan A to D (README 518y to 518ae), and the
 follow-ups from that check (518af to 518ai). Since then: the Background
@@ -669,8 +708,9 @@ until they are right. The rules still forbid asking him to run a
 particular file, scan or wait-and-see test (R21, R23).</li>
 <li><strong>R3 and R20 (delivery and version numbers).</strong> Where
 the rules say “this list”, read “this README”. The README’s notes number
-(V489 in the title line) goes up with each delivery; the app version
-stays as the owner sets it (V2.3.7).</li>
+(V489 in the title line) goes up with each delivery; the app version is
+one past the one the owner is testing (V2.6.4; the owner tests
+2.6.3).</li>
 <li><strong>R5 and the clean-up rule (Part 1, rule 9).</strong> Dead
 code is removed only when it is confirmed unread, not needed in the way
 the app is set up now or replaced by something else, and the owner is
@@ -5735,9 +5775,11 @@ failure, a probe failure, a database lock timeout, an update failure, a
 job stuck for longer than a set time) plus a short startup summary. The
 tester report stays as it is.</p>
 <h2 id="test-status">Test status</h2>
-<p>The full test suite passes (2353 tests at the last full run on
-2026-11-29, README 521a; the loudness-scan stage 1 test can fail once in
-a long run and passes alone, which is a timing issue, not a code
+<p>The full test suite passes (2652 tests at the last full run on
+2026-12-04, V2.6.4; one share relay timing test,
+TestVersion237RollingBuffer tie case, failed once by a rounding hair in
+a full run and passes alone; the loudness-scan stage 1 test can fail
+once in a long run and passes alone, which is a timing issue, not a code
 fault).</p>
 <h2 id="adding-to-this-readme">Adding to this README</h2>
 <p>Add a dated entry in Part 3 for each new decision and change Part 1
@@ -12977,6 +13019,14 @@ version that added it:</p>
 </thead>
 <tbody>
 <tr class="odd">
+<td><code>remove_old_ps2_states_once</code> (update_helper.py; called at
+start, 522ed)</td>
+<td>deletes every PS2 save state made before 2.6.0 (made while the PS2
+drew no picture), once</td>
+<td>yes, PS2 <code>*.state</code> files only</td>
+<td>kept</td>
+</tr>
+<tr class="even">
 <td><code>remove_moved_folders_once</code> (update_helper.py; called at
 start and after each swap)</td>
 <td>removes the old GPU, assets, media, pipeline, profile, server and
@@ -12984,7 +13034,7 @@ updater folders the scripts move left</td>
 <td>yes, program files and <strong>pycache</strong> only</td>
 <td>kept (see below)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>move_saved_data_now</code> (update_helper.py; called at the
 very start, 508a)</td>
 <td>moves the scan folders (media_library, loudness, captions,
@@ -12993,7 +13043,7 @@ logs files into main/data, then removes the emptied old folders</td>
 <td>removes only emptied old folders</td>
 <td>kept</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>adopt_into_data_folder</code> uses in
 <code>resolve_scan_folder</code>, <code>server_data_dir</code>,
 <code>data_file_for_base</code>, <code>saved_captions_root</code>
@@ -13005,7 +13055,7 @@ into main/data</td>
 <td>no, moves only</td>
 <td>kept</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>From earlier builds: <code>_ROOT_FILES_INTO_LOGS</code> /
 <code>_ROOT_FOLDERS_INTO_LOGS</code> (root files into logs),
 <code>_adopt_old_server_folder</code> (server/.json/serverN), the legacy
@@ -15559,16 +15609,878 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522dy. A movie tag says where the movie airs, in every mode that
-airs in order (owner 2026-12-03: “make sure this extends to marathon
-mode and other modes so it can play after each season it belongs to when
-things should play in order”; “and add if its S01E11M01 that it tells it
-when it should play. instead of after season one, it would play after
-season one episode 11”; “and that we can use the same tag simplified for
-movies that are named completely different but belong together. in same
-folder but tagged M01 and M02. so it dont get confused like its just two
-things in a folder bc they dont share a name. like if you just found 2
-movies floating around in a series but its not named the series name or
+2.3.7. 522fe. The app writes VLC’s plugin cache again itself (owner
+2026-12-04: “ill put it in there for you but it needs to do that itself.
+for the vlc cache gen.exe”; the owner put vlc-cache-gen.exe in
+toolsbeside libvlc.dll). Copying the build or an update gives VLC’s
+plugin files new dates, so plugins.dat no longer matches them: VLC wrote
+<code>main error: stale plugins cache: modified ...</code> for each one
+at every start and read them one by one. Now the first such line VLC
+writes in a run (read by VlcLogReader) starts
+<code>_start_vlc_cache_rebuild</code> once: on its own thread, at
+below-normal priority and with no window, tools-cache-gen.exe writes
+plugins.dat again from the plugin files there, so the next start reads
+the cache; it is stopped after
+<code>VLC_CACHE_GEN_TIMEOUT_SECONDS</code> (180). A missing exe or
+plugins folder is named and nothing runs. Windows-only (labelled). The
+update helper already keeps an installed plugins.dat while the plugin
+files are unchanged (<code>_vlc_plugin_files_to_keep</code>); an update
+that changes them brings a stale cache once, which this writes again at
+that start. CREDITS.txt names vlc-cache-gen with VLC. New log lines:
+<code>[VLC CACHE] VLC's plugin cache is stale (the plugin files have newer dates); vlc-cache-gen.exe writes it again in the background</code>;
+<code>[VLC CACHE] the plugin cache was written again in N s (&lt;plugins.dat&gt;); VLC reads it from the next start</code>;
+<code>[VLC CACHE] vlc-cache-gen.exe ended with code N after N s: &lt;its output&gt;</code>;
+<code>[VLC CACHE] vlc-cache-gen.exe did not finish in 180 s and was stopped; the cache stays stale until the next start</code>;
+<code>[VLC CACHE] vlc-cache-gen.exe could not be started: &lt;why&gt;</code>;
+<code>[VLC CACHE] the plugin cache is stale and cannot be rewritten: vlc-cache-gen.exe is not at &lt;path&gt; (put it beside libvlc.dll in tools\vlc)</code>;
+<code>[VLC CACHE] the plugin cache is stale but the VLC plugins folder was not found (&lt;path&gt;); it is not rewritten</code>.
+Not tested on a PC. Tests:
+TestTheVlcPluginCacheIsWrittenAgainByTheApp.</p>
+<p>522fd. The owner’s answers to the audit’s questions (owner
+2026-12-04).</p>
+<ul>
+<li>Download Cores gets the system files GameCube and PSP need
+(“Download Cores could fetch these files and Dolphin’s Sys folder too …
+yes”). Right after the first cores, each console of the Games tab whose
+core needs system files that its folder does not hold gets them from
+libretro’s server, the same zips RetroArch’s Core System Files
+Downloader takes
+(<code>https://buildbot.libretro.com/assets/system/</code>, the address
+in RetroArch’s config.def.h,
+<code>DEFAULT_BUILDBOT_ASSETS_SERVER_URL</code>, joined with “system” in
+menu_cbs_ok.c): GameCube Dolphin.zip into
+main/cores/GAMECUBE/system/dolphin-emu/Sys, PSP PPSSPP.zip into
+main/cores/PSP/system/PPSSPP (<code>CORE_DOWNLOAD_SYSTEM_URL</code>,
+<code>CORE_DOWNLOAD_SYSTEM_FILES</code>;
+<code>core_download.download_system_files</code>,
+<code>missing_system_files</code>). The files are found in the zip by
+their marker (the Sys folder, the file ppge_atlas.zim) wherever they sit
+in it, a path that climbs out is never written, and the archive limits
+are the ROM archives’ (<code>GAME_ARCHIVE_MAX_ENTRIES</code>,
+<code>GAME_ARCHIVE_MAX_ENTRY_BYTES</code>). Download Cores is live while
+a console lacks them. The zip names were not checked against the server
+here (it refused this computer); a wrong name shows as a [CORE DOWNLOAD]
+line naming the address. The PSP folder gets its own hint file, “Add
+PPSSPP Data Here (ppge_atlas.zim and the rest).txt”, like
+GameCube’s.</li>
+<li>Kronos, Yabause and YabaSanshiro find the Saturn BIOS (“we would
+like it to actually find the file”). When a Saturn game starts on one of
+them, the BIOS picked for the console is copied to the name and folder
+that core reads (<code>GAME_CORE_BIOS_COPIES</code>: Kronos
+system/kronos/saturn_bios.bin, Yabause and YabaSanshiro
+system/saturn_bios.bin, from libretro’s core information files), unless
+the same bytes are already there; the copy is remembered for Clear BIOS
+(<code>_place_bios_where_the_core_reads_it</code>, libretro_core.py).
+Beetle Saturn reads the BIOS under its own name, as before.</li>
+<li>The Dreamcast needs no BIOS (“yes but for known games that need a
+bios should show a need bios banner, can we tell which or a way to know
+it needs it when its launched”; the banner’s words picked: “Short”). A
+Dreamcast game started with no BIOS set up no longer shows the no-BIOS
+banner (<code>GAME_BIOS_BUILT_IN_CONSOLES</code>); the console keeps its
+BIOS folder, its hints and Change Bios. Flycast keeps no list of the
+games its built-in BIOS cannot start, so the sign is read as the game
+runs: a [REIOS] error from the core, or a [REIOS] warning holding one of
+<code>GAME_HLE_BIOS_TROUBLE_WORDS</code> (unhandled, unknown, not
+handled), marks the game (<code>_is_hle_bios_trouble</code>), and the
+banner <code>DREAMCAST BIOS NEEDED FOR THIS GAME</code> shows once for
+that game.</li>
+<li>The hidden Tkinter window at every start is gone (“yes if nothing
+uses it”): nothing in the main app used it (only the update helper, its
+own program, draws with Tkinter); the start is about 0.7 s shorter.</li>
+<li>Credits (“all of these are made by me and then enhanced by chatgpt
+except static. i recorded static.wav”): CREDITS.txt names every picture
+in main/images and DVD_LoadVideo.mp4 as the author’s, enhanced or given
+a see-through background with ChatGPT, and static.wav as recorded by the
+author.</li>
+<li>VLC’s stale plugin cache: done by the app itself, 522fe.</li>
+</ul>
+<p>The tutorial says Download Cores gets Dolphin’s Sys folder and
+PPSSPP’s data, that the app copies the Saturn BIOS for Kronos, Yabause
+and YabaSanshiro, and when the Dreamcast banner shows. New log lines:
+<code>[CORE DOWNLOAD] &lt;console&gt;: &lt;zip&gt; from libretro, N file(s) put in &lt;folder&gt;</code>;
+<code>[CORE DOWNLOAD] &lt;console&gt;: &lt;zip&gt; could not be downloaded from &lt;address&gt;: &lt;why&gt;</code>;
+<code>[CORE DOWNLOAD] &lt;console&gt;: the system files could not be put in place: &lt;why&gt;</code>;
+<code>[CORE DOWNLOAD] system files done: ...; could not: ...</code>;
+<code>[LIBRETRO] SATURN: &lt;core&gt; reads its BIOS as &lt;path&gt;; &lt;bios&gt; copied there</code>;
+<code>[LIBRETRO] SATURN: the BIOS &lt;bios&gt; could not be copied to &lt;path&gt;, where &lt;core&gt; reads it: &lt;why&gt;</code>;
+<code>[LIBRETRO] &lt;core&gt;: the core's built-in BIOS cannot do what this game asks (&lt;line&gt;); the game needs the real BIOS</code>;
+<code>[LIBRETRO] DREAMCAST: banner shown: DREAMCAST BIOS NEEDED FOR THIS GAME</code>.
+The <code>[BOOT] Tkinter loaded</code> line is gone. Not tested on a PC.
+Not Windows-only. Tests: TestTheOwnersAnswersOfDecember4.</p>
+<p>522fc. The tutorial lists every console’s BIOS and system files
+(owner 2026-12-04: “add in the tutorial all the bios needed to run these
+systems and any setup needed for the dreamcast, gamecube or ps2 besides
+bios. or any other console”; “you said one need a folder of stuff
+instead of a bios … i wanna see if it will read it from our system
+folder for that console”). README.txt and Readme.txt (the same text)
+have a new section, BIOS and System Files, before Channel 03 Menus, from
+libretro’s own core information files
+(github.com/libretro/libretro-core-info: each core’s firmware list and
+whether it is optional): what each console needs, the file names, and
+the folder under main/cores. Needed: PlayStation
+(scph5500/5501/5502.bin, needed by Beetle PSX only), Sega CD
+(bios_CD_U/E/J.bin), Saturn (sega_101.bin and mpr-17933.bin for Beetle
+Saturn, saturn_bios.bin for Yabause and YabaSanshiro, saturn_bios.bin in
+system/kronos for Kronos, and the two cartridge files), PS2 (a dump in
+system/pcsx2/bios), Lynx (lynxboot.img, needed by Beetle Lynx only),
+Dreamcast (dc_boot.bin in system/dc; Flycast runs most games on its
+built-in BIOS). Setup besides a BIOS: GameCube needs Dolphin’s Sys
+folder in main/cores/GAMECUBE/system/dolphin-emu/Sys (the IPL BIOS is
+optional and skipped), and PSP needs PPSSPP’s data files (ppge_atlas.zim
+and the rest) in main/cores/PSP/system/PPSSPP. Only for some games:
+neogeo.zip, disksys.rom, the 64DD’s IPL.n64. The rest need none. Checked
+in the cores’ source that they read our folder: every core is given
+main/cores/<console>/system as its system folder
+(<code>build_core_for_console</code>, libretro_core.py); Dolphin’s
+libretro start (Source/Core/DolphinLibretro/Boot.cpp) reads
+<system>/dolphin-emu/Sys, PPSSPP (libretro/libretro.cpp)
+<system>/PPSSPP, the PS2 core (libretro/main.c) <system>/pcsx2/bios,
+Flycast (flyinghead/flycast, shell/libretro/libretro.cpp) <system>/dc.
+Brought up to date in the same pass (owner 2026-12-04: “if you didnt,
+update the button to download cores, the cover art options, stuff like
+that”): Core Options (every console, the Renderer on four), Download
+Cores (from libretro, main core first and set, the rest in the
+background), Scan For Cover Art (source, consoles, Start Scan, Search By
+Hand), Change Core (the file explorer in the console’s core folder) and
+L-Stick as D-Pad (not on the consoles whose sticks are sticks). Found
+and not changed (asked): the app makes no PPSSPP folder or hint for the
+PSP; Kronos looks for its BIOS in system/kronos, where Scan For BIOS
+does not put it; the Dreamcast is in BIOS_REQUIRED_CONSOLES though
+Flycast does not need one (the game starts anyway, with the banner). No
+code change. Tests: TestTheAuditOfDecember4.</p>
+<p>522fb. The audit (owner 2026-12-04: “while your already auditing for
+stuff to add credit for, look for duplicate, leftover code or missing
+debugging error lines at failure points or old debugging we can remove.
+for sure anything that repeats in the logs”). Read from send_logs28 (the
+2026-12-03 runs) and the code.</p>
+<ul>
+<li>A controller scan that stalled at every game start:
+<code>[HEALTH STUCK] a thread, HidIdentityScan, has not moved for 11s</code>
+and a whole-app stack dump (about 100 lines) at each game.
+<code>_scan_hid_identities</code> asked every HID device for its serial
+number, a request that goes to the device itself; a device that is not a
+controller held it 11 s and more. Now only a device Windows describes as
+a joystick, gamepad or multi-axis controller (usage page 1, usage 4, 5
+or 8, read with HidD_GetPreparsedData and HidP_GetCaps, which ask
+Windows, not the device) is asked (<code>_hid_is_game_controller</code>,
+game_deck.py; Windows-only, labelled).</li>
+<li><code>[GAME FRAME TIMING]</code> and <code>[GAME PAD TIMING]</code>:
+two long lines every 5 s through every game (every second for the first
+20 s). A window with no caught-up tick and no tick of
+<code>GAME_FRAME_TIMING_SLOW_TICK_MS</code> (40) or more is now written
+at most once per <code>GAME_FRAME_TIMING_QUIET_LOG_SECONDS</code> (60);
+a slow window is always written, so the PS2 tests still show every slow
+stretch.</li>
+<li><code>[SERVER ROWS] profile ...: the service's rows ... taken</code>:
+written every 30 s while a server profile is open, as the rows move on.
+The rows are still taken; the line is written when the profile or its
+channels change and otherwise once per
+<code>LOCAL_PROFILE_ROWS_LOG_SECONDS</code> (600).</li>
+<li><code>[CORE OPTIONS]</code>: a change wrote two lines (set to, then
+handed to the running game); now one, saying whether the running game
+took it, takes it at its next start, or no game runs.</li>
+<li><code>[FRAME GAP]</code>: the list of running threads (often 200
+characters) is written only when it differs from the last line’s (“as in
+the last line”).</li>
+<li>The update helper wrote
+<code>Server service not stopped ([Errno 2] No such file or directory: ...pid)</code>
+at every update when no server service ran (48 times in
+update_helper.log); it now says
+<code>No server service is running ... so none needs stopping</code>,
+and a process number it cannot read is named as such.</li>
+<li>Download Cores asked libretro’s server for <code>bsnes_jg</code>, a
+name it does not have (the core is bsnes-jg); it could never download.
+Now <code>bsnes-jg</code> (every other name checked against
+libretro-super’s list).</li>
+<li>Failure lines: the auto updater’s <code>_read_json</code> turned a
+damaged file into its default without a word, and the update folder
+listing the same; each now writes a [FAILURE] line, and a missing file
+stays quiet. The 136 other silent <code>except</code> blocks were each
+read: they are the normal ends already marked, or the crash and log
+writers themselves.</li>
+<li>Leftovers removed: <code>is_core_file</code> (game_deck.py; Scan For
+Cores, which used it, became Download Cores) and
+<code>performance_governor.activity</code> (the same as
+<code>background_activity</code>, called nowhere). The boot lines with
+raw clock numbers (<code>... at 1796352002.33</code>) and the Part
+1/Part 2/Part 2A/TELEMETRY PART 2 markers are named [BOOT] lines or gone
+(each line’s time is already in the log); the WM_APPCOMMAND “diagnostic
+subclass” line says what the hook does (media keys, minimize, what asked
+the window to close).</li>
+<li>Found and not changed (asked): VLC writes
+<code>stale plugins cache</code> errors at every start (plugins.dat does
+not match the plugin files’ dates in the build), and the app opens and
+closes a hidden Tkinter window at every start (0.7 s in send_logs28)
+though only the update helper uses Tkinter.</li>
+</ul>
+<p>New log lines:
+<code>[UPDATE DIAG] No server service is running (it leaves no .retro_tv_server_service.pid), so none needs stopping</code>;
+<code>[UPDATE DIAG] Server service not stopped: its process number could not be read (...)</code>;
+<code>[CORE OPTIONS] &lt;console&gt;: &lt;key&gt; set to &lt;value&gt; (no game running; used from the next start)</code>,
+<code>... (the running game takes it at its next start)</code>,
+<code>... and handed to the running game</code>;
+<code>[FAILURE] auto_updater: reading &lt;file&gt; (its default is used)</code>;
+<code>[FAILURE] auto_updater: listing the update folder to clear old downloads</code>;
+<code>[BOOT] display read; making the window</code>,
+<code>[BOOT] sound mixer ready</code>, <code>[BOOT] window made</code>,
+<code>[BOOT] loading picture shown</code>,
+<code>[BOOT] loading screen up</code>,
+<code>[BOOT] building the app state</code>,
+<code>[BOOT] Tkinter loaded</code>,
+<code>[BOOT] window message hook installed (media keys, minimize, what asked the window to close)</code>.
+Not tested on a PC. Not Windows-only except the controller scan. Tests:
+TestTheAuditOfDecember4,
+TestTheServersOwnProgramPlaysTheProfilesOneSchedule (its namespace).</p>
+<p>522fa. The licences folder brought up to date (owner 2026-12-04: “do
+an audit and update my licensing folder. add it to the next zip”).
+main/licenses held Python, pygame and its libraries, OpenCV, FFmpeg,
+VLC, 7-Zip, faster-whisper, the music and the app’s own GPL v3. Added,
+each from the package’s own files (the Windows wheels of the versions on
+PyPI) or the project’s source: CREDITS.txt (what each folder covers,
+what ships, what is downloaded on request, and a trademark line for the
+console names and logos); FFMPEG/COPYING.GPLv3 and BUILD.txt (the
+shipped ffmpeg.exe is gyan.dev’s essentials build
+2026-07-02-git-95a888b9ca, built with –enable-gpl –enable-version3, so
+GPL v3 as a whole); VLC/libdvdcss.txt; python-vlc (LGPL 2.1);
+PYGAME/LICENSE.pygame.txt (pygame’s own LGPL 2.1); NUMPY, PSUTIL (BSD
+3), CERTIFI (MPL 2.0); CV2: the OpenCV Apache 2.0 text with
+opencv-python’s list of bundled libraries, its packaging licence, and
+the old BSD text kept as “OpenCV 4.4 and older”; Faster Whisper:
+CTranslate2 (MIT), onnxruntime (MIT, with its third-party notices),
+tokenizers and huggingface_hub (Apache 2.0), PyAV (BSD 3), the Whisper
+models (MIT, OpenAI and SYSTRAN) and the public-domain speed test clip;
+YAMNET (Apache 2.0 model, CC BY 4.0 class names); LIBRETRO: the
+libretro.h licence (MIT), CORES.txt (all 59 cores Download Cores can
+fetch, with each one’s licence and authors from libretro’s core
+information files, and the note on the non-commercial ones) and COVER
+ART.txt (Libretro Thumbnails). The app’s own art (owner 2026-12-04: “i
+drew or designed every image, icon, button, bezel, etc. but i used
+ChatGPT to enhance the design or image or even just run it through to
+get a transparent background”): CREDITS.txt says the pictures, icons,
+buttons, controller drawings, bezels, backgrounds and loading art in
+main/images are the author’s, some enhanced or given a see-through
+background with ChatGPT (OpenAI), under the app’s own licence; the
+console names and logos stay under the trademark line. Still asked:
+where static.wav and DVD_LoadVideo.mp4 came from. Tests:
+TestTheAuditOfDecember4.</p>
+<p>522ez. The ROM covers in Carousel go round the list, and the ROM
+list’s console arrows sit on the right of the picture, bigger (owner
+2026-12-04: “roms list in carousel mode does not have a consistant 3
+images to show. sometimes its missing the top art before you scroll and
+it shows up or top of the list vs cycling through the list”; “the arrows
+to the right of the list that changes consoles up and down needs moved
+to the right side. it should adjust with the image for different screen
+sizes. stay in the same spot of the image and move with it vs getting
+left off screen”; “make the arrows for console change bigger then the
+ones for the rom change”). The Carousel covers stopped at the ends of
+the list, so the first game had nothing above it and the last nothing
+below. They now go round the list like the console carousel: the first
+game shows the last above it, and Up on the first game goes to the last
+(<code>_step_rom</code>, <code>_rom_list_cycles</code>, game_deck.py,
+the key press and the held key both); with two games the other one shows
+once, below the first and above the second. The text list and the Up /
+Down and Side To Side covers still stop at their ends. The Up / Down
+console arrows on the ROM list were placed a fixed number of pixels past
+the Back legend, so they moved against the background picture as the
+window changed size. They are now placed by their share of the page,
+which the background is stretched to: across
+<code>GAME_ROMLIST_CONSOLE_ARROW_X_SHARE</code> (0.90), down
+<code>GAME_ROMLIST_CONSOLE_ARROW_Y_SHARE</code> (0.55), each
+<code>GAME_ROMLIST_CONSOLE_ARROW_GAP_SHARE</code> (0.10 of the height)
+from that point, and <code>GAME_ROMLIST_CONSOLE_ARROW_SIZE_SHARE</code>
+(0.11 of the height) across, always bigger than the 46-pixel arrows that
+change games (performance_governor.py;
+<code>GAME_ROMLIST_ARROW_PAST_BACK_PX</code> and
+<code>GAME_ROMLIST_ARROW_GAP_PX</code> are gone). On the owner’s 1271 x
+713 window they are 78 pixels across, at x 1144. Not tested on a PC. No
+new log line. Not Windows-only. Tests:
+TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture.</p>
+<p>522ey. Every console has Core Options (owner 2026-12-04: “start on
+V2.6.4 i wanna add Core Options button to all consoles bc im sure all
+consoles have some kinda options for that core for weaker computers,
+openGL vs other options, etc”, then, on which options, “stick to the
+stuff we already picked to be there. no bezel options, no filters, and
+other useless options that dont matter for gameplay”; and, asked whether
+more consoles get choices made for the PC where a core has a setting
+that clearly helps weak PCs, “yes”: they get them where a choice clearly
+changes the speed, the resolution, as the PS2, GameCube and Dreamcast
+have). Every console but the DVD player now has the Core Options button
+and page (<code>GAME_CORE_OPTIONS</code>, performance_governor.py). Each
+console lists the options of every core it may run
+(<code>CORE_DOWNLOAD_CORES</code>), read from each core’s source, that
+change the speed (CPU recompilers, overclocks, frameskip, threads), the
+renderer, the resolution, the system run (region, model, BIOS,
+cartridge) or play itself (sprite limit, opposing directions, controller
+pak, analog mode); a core shows only the ones it declares, so a
+console’s page holds its installed core’s (the page reads a core’s
+options as before, 522dx). Not listed: bezels, filters, palettes,
+overscan, crosshairs, sound mixing and the like. NES: FCEUmm, Mesen,
+Nestopia; SNES: Snes9x; Genesis, Sega CD, 32X, Master System, Game Gear:
+Genesis Plus GX and PicoDrive (Sega CD adds CD access time and image
+cache); Game Boy and Game Boy Color: SameBoy, Gambatte, mGBA; GBA: mGBA,
+VBA Next; Neo Geo Pocket: its language; 2600: the console type; 7800:
+the dual stick option; Lynx: Handy and Beetle Lynx; Jaguar: Virtual
+Jaguar; arcade: FBNeo and MAME 2003-Plus; Saturn: Beetle Saturn and
+Yabause (Kronos and YabaSanshiro not read: their source was not
+reachable here); N64: Mupen64Plus-Next and ParaLLEl N64 (RDP and RSP
+plugins, CPU core, resolution, threaded renderer, framebuffer emulation,
+frame rate, controller paks); PSX: Beetle PSX (and its HW build), PCSX
+ReARMed, SwanStation (renderer, resolution, recompiler, overclock, PGXP,
+fast boot and CD, region, analog mode); PSP: PPSSPP, and a Renderer row
+(DirectX 11 or OpenGL, as the Dreamcast’s). Choices made for the PC
+while the owner has picked none (<code>GAME_CORE_AUTO_OPTIONS</code>):
+on a dedicated card of class C, N64
+<code>mupen64plus-43screensize</code> 1280x960 (640x480 elsewhere), PSX
+<code>beetle_psx_hw_internal_resolution</code> 2x and
+<code>swanstation_GPU_ResolutionScale</code> 2 (1x elsewhere), PSP
+<code>ppsspp_internal_resolution</code> 960x544 (480x272 elsewhere). A
+choice the app cannot show is left out of a row
+(<code>GAME_CORE_HIDDEN_VALUES</code>,
+<code>core_options.offered_values</code>): the Vulkan renderers (N64
+ParaLLEl RDP, Beetle PSX hardware_vk, SwanStation Vulkan) and
+SwanStation’s DirectX 12, since the app gives a core no Vulkan and no
+DirectX 12, so picking one would show no picture. A saved choice of
+another of the console’s cores is now passed over without the
+<code>[CORE OPTIONS] ... is not offered by this core</code> warning
+(that warning stays for a value the core declares but no longer offers).
+The page shows at most <code>CORE_OPTS_VISIBLE_ROWS</code> (12) rows and
+scrolls with the highlighted row, with an arrow above or below while
+rows are hidden that way; Reset To Defaults stays under the rows. Not
+tested on a PC. No new log line. Not Windows-only (the Renderer row’s
+DirectX 11 is Windows-only, as before). Tests:
+TestEveryConsoleHasCoreOptions,
+TestCoreOptionsForTheGraphicsCardConsoles (the console list),
+TestThePs2InternalResolutionIsPickedForThisPc.</p>
+<p>522ex. Version 2.6.4 (owner 2026-12-04: “im gonna grab that and test
+it. so start on V2.6.4”).</p>
+<p>522ew. Version 2.6.3 (owner 2026-12-04: “we are working on V2.6.3 …
+last tests were V2.6.2 i just didnt send logs”; the deliveries from
+522el to 522ev were labelled 2.6.2, the version the owner was testing,
+and are now one past it). Everything from 522el to 522ev is in it.</p>
+<p>522ev. No L-STICK AS D-PAD where the stick is a stick, and the PS2
+pads start in analog mode (owner 2026-12-04: “are you sure it doesnt
+just mimic the direction buttons bc i cant rotate my camera with the
+right joystick and it keeps setting off the directional buttons”, then
+“obviously remove the turn on joystick toggle from ps2 bc its always on
+and does its own thing”). Checked: both PS2 sticks go to the core as its
+left and right sticks (522em). Two causes found. (1) L-STICK AS D-PAD,
+when on, also pressed the D-pad from the left stick on top of the stick;
+it is no longer shown or used for the consoles whose sticks go to the
+core as sticks: PS2, GameCube, Dreamcast and PSP, as the N64 before
+(<code>STICK_SWITCH_LESS_CONSOLES</code>,
+<code>console_has_stick_switch</code>, game_deck.py; the page, the game,
+the page’s lights, the All Settings copy and the main script’s page
+navigation all ask it). The PSX keeps it: its games from before the
+DualShock read only the D-pad. (2) Read from the PS2 core: a pad starts
+in digital mode unless “Start in Analog Mode”
+(<code>pcsx2_analog_mode1</code>, <code>pcsx2_analog_mode2</code>) is
+on, and in digital mode the core sends the game no stick at all until
+the game, or the pad’s ANALOG button, turns analog on; both are now
+picked “enabled” on every PC while the owner has not picked them
+(<code>GAME_CORE_AUTO_OPTIONS</code>) and shown on the Core Options
+page; the core leaves a game that locks the pad’s mode as the game sets
+it. Not tested on a PC: the owner’s test version was not in a log; the
+<code>[CORE OPTIONS] PS2</code> line names
+<code>pcsx2_analog_mode1=enabled picked for this PC</code>. No new log
+line. Not Windows-only. Tests:
+TestThePs2PadIsAnalogAndHasNoStickSwitch.</p>
+<p>522eu. The Master System has its own picture (owner 2026-12-04: a
+Master System pad drawing, “remove the logo, cord, and leave the numbers
+bc if you remove the numbers they will look like buttons instead of
+stickers”).
+<code>main/images/Wireframes/MASTERSYSTEM_wireframe.png</code> is the
+owner’s drawing with the SEGA Master System logo and the cord taken out
+(the pad’s top edge is drawn on across where the cord met it), the 1 and
+2 labels kept, cropped to the pad (1516 x 572) so it fills its space as
+the NES picture does; the Master System no longer borrows the Genesis
+picture (<code>CONSOLE_LAYOUT_FROM</code>). Its dots are measured onto
+the D-pad and the 1 and 2 buttons; Pause is on the console, so it has no
+dot and its name lights (522er). No new log line. Not Windows-only.
+Tests: TestEveryPadHasItsButtonsAndPicture.</p>
+<p>522et. The mapping page lights every button and stick as it is used
+(owner 2026-12-04: “light up the dot when that button is used in mapping
+menu when mapping isnt happening”).
+<code>poll_controller_test_lights</code> read only the face, shoulder,
+D-pad, Start and Back bits and the triggers, so L3 and R3, a DirectInput
+pad’s raw buttons and the sticks never lit; it now lights every held bit
+(<code>_pad_pressed_bits</code>, the triggers past
+<code>TRIGGER_PRESS_THRESHOLD</code> included), each stick row while its
+stick is pushed past the stick threshold, and the D-pad from the left
+stick only while L-STICK AS D-PAD is on (as in a game; it lit the D-pad
+from the stick always). A row with no place on the picture (522er)
+lights its name. Nothing lights while a button is being mapped or a
+controller is being picked, as before; the lights are Windows-only, as
+before (the pad readers are). No new log line. Tests:
+TestTheMappingPageLightsEveryButtonAndStick.</p>
+<p>522es. Every pad’s buttons reach the button its core reads, and the
+triggers press what is mapped to them (owner 2026-12-04: “fix all
+controllers to work as they should”). Read from each core’s source,
+<code>CONSOLE_BTN_TO_LIBRETRO_OVERRIDES</code> (libretro_core.py) now
+sends: Genesis, Sega CD and 32X A, C, X, Y and Z on the RetroPad’s Y, A,
+L, X and R (Genesis Plus GX and PicoDrive; before only B and Start
+reached the right button, the others landed on other Genesis buttons);
+Saturn A, B, X, Y, L and R on B, A, Y, X, L2 and R2 (Beetle Saturn); Neo
+Geo Pocket A, B and Option on B, A and Start (Beetle NeoPop; Option was
+Select, which it does not read); 2600 fire on B and the new Reset on
+Start (Stella; fire was on A, which the plain joystick does not read);
+N64 A, B and Z on B, Y and L2 (Mupen64Plus-Next; they were A, B and X,
+which it reads as C-Down, nothing and C-Up), and the C buttons on the
+right analog stick, as Mupen64Plus-Next reads them: the N64’s right
+stick is now the C buttons (the page shows them as R-Joy) and no longer
+also moves the N64 stick, and a C button mapped to a pad button pushes
+the right stick fully its way (CUp, CDown, CLeft and CRight left the
+generic table, where they pressed Y, Select, L2 and R2); Master System
+Pause on Start. Unchanged, already matching their cores: NES, SNES, Game
+Boys, GBA, Game Gear, PSX/PS2, PSP, GameCube, Dreamcast, Lynx, Jaguar,
+7800, arcade. Found while checking: an XInput pad’s triggers were never
+in its button bits, so a button mapped to LT or RT (N64 Z, PSX and PS2
+L2 and R2, GameCube and Dreamcast L and R, Saturn L and R) was never
+pressed in a game; <code>_pad_pressed_bits(gp)</code> (game_deck.py) is
+now the one reading of a pad’s held buttons for the game and the page’s
+lights. The PSX cores get their DualShock pad type, which has both
+sticks and L3 and R3, in place of the plain pad when they offer it
+(<code>GAME_PORT_DEVICE_NAMES</code>, performance_governor.py;
+<code>_pick_plain_joypad_id</code>);
+<code>GAME_ANALOG_STICK_CONSOLES</code> adds the PSX. A saved button
+map’s name the console’s pad no longer has (the Master System’s old
+Genesis names) is left out, so it presses nothing. New log line:
+<code>[LIBRETRO] controller ports use the core's "&lt;name&gt;" pad</code>
+(info, once a game: the pad type the core was given). Not tested on a
+PC. Tests: TestEveryPadButtonReachesTheButtonItsCoreReads,
+TestATriggerPressesTheButtonMappedToIt,
+TestThePsxCoreGetsTheDualShock.</p>
+<p>522er. Every pad has its own buttons, a dot on each button, and its
+sticks shown (owner 2026-12-04: “fix all controllers to work as they
+should, with the buttons they should, with arrows pointing at the right
+button”, then, on the page’s look, “match what is already there”, and
+“jaguar is not sharing a controller … same with saturn. master system
+shares one and if it shouldnt, let me know”). Each picture was checked
+with its dots drawn on it, and the dots measured onto their buttons
+where they were off: the D-pads of the NES, SNES, Game Boy, Game Boy
+Color, Game Boy Advance, PSX (and the MENU pad, which uses its picture),
+N64 and Genesis family sat outside the cross; Select and Start below
+their buttons (NES, SNES, Game Boys, PSX); shoulders above the pad (PSX
+L1/L2/R1/R2, GBA L/R, N64 L/R, SNES L/R). The Saturn has its own pad
+(522eq’s picture) with L and R, which it lacked while it borrowed the
+Genesis pad. The Master System has its own pad, D-pad, 1, 2 and Pause
+(it had the Genesis A, B, C, X, Y, Z and Start); it borrowed the Genesis
+picture until it got its own (522eu). The PSX pad is the DualShock its
+picture draws, L3 and R3 on its sticks; the PS2 borrows it whole. Sticks
+show as rows like the buttons, a line to the stick and a fixed box,
+L-Joy or R-Joy, as the N64 rows show theirs (a <code>sticks</code> entry
+in a pad’s definition; they are not mapped, the stick goes to the core
+as itself): PSX and PS2 L Stick and R Stick, GameCube Stick and C-Stick,
+Dreamcast Stick, PSP Stick; the N64 keeps its own stick rows. The 2600
+gets the console’s Reset and Select switches (many games need Reset to
+start), and the 7800’s Select and Pause switches lose the dots that
+pointed at an empty part of the joypad picture: a button with no place
+on the picture has no line or dot, and its name lights instead. L3 and
+R3’s boxes read L-Stick and R-Stick (they read XI0040 and XI0080: the
+page had its own copy of the button names, without them; it now uses the
+shared one). Not done: the Jaguar’s number keypad (its picture has
+none); the Saturn 3D pad (its picture is the standard pad). No new log
+line. Tests: TestEveryPadHasItsButtonsAndPicture.</p>
+<p>522eq. The Saturn picture, and no logos or button letters on any
+picture (owner 2026-12-04: a Saturn and a Jaguar pad drawing, then “if
+you can remove any logos and A, B, C, X, Y, Z type letters so they all
+match. the ohter ones dont show the button letters”).
+<code>main/images/Wireframes/SATURN_wireframe.png</code> is the owner’s
+Saturn drawing with the SEGA SATURN logo and the A, B, C, X, Y and Z
+letters taken out, its lines kept as the other pictures keep theirs
+(dark lines on a see-through background, tinted by the page). The Jaguar
+drawing is the one already in use (522br, its cord and logo taken out
+then), so the picture in use was kept and its A, B and C letters and
+PAUSE and OPTION words taken out. Taken out the same way, so all
+pictures match: the Dreamcast’s X, Y, A, B letters and START word, the
+GameCube’s A, B, X, Y, the 7800’s A and B, the Lynx’s LYNX and ATARI
+logos, A and B, and OPTION 1, OPTION 2 and RESET words, and the PSP’s
+SONY and PSP logos, PlayStation logo, triangle, circle, square and cross
+marks and VOL, SELECT, START, POWER and HOLD words. D-pad arrows stay,
+as on the other pictures. Not Windows-only. Tests:
+TestEveryPadHasItsButtonsAndPicture (every pad’s picture is there).</p>
+<p>522ep. The GameCube and Dreamcast get Core Options picks for this PC,
+as the PS2 did (owner 2026-12-03: “knowing what we know about ps2 now,
+fix the other game consoles that need it. sticks, how graphics work,
+core options needed, etc”). <code>GAME_CORE_AUTO_OPTIONS</code>
+(performance_governor.py) now holds a list of picks per console, and a
+value may be written as several spellings, the first the core declares
+being used (Flycast builds name its resolution “2x” or “1280x960”). On a
+dedicated card of class C (the Arc A380) and while the owner has picked
+none: GameCube Internal Resolution <code>dolphin_efb_scale</code> = 2
+(1280x1056; 1 elsewhere) and Shader Compilation
+<code>dolphin_shader_compilation_mode</code> = 2, Async (UberShaders)
+(0, Synchronous, elsewhere: read from Dolphin’s options, Synchronous
+stops the game while each new shader is built, the hitch the PS2 showed
+on OpenGL, and the ubershaders draw meanwhile, which a weak card may not
+keep up with); Dreamcast Internal Resolution
+<code>reicast_internal_resolution</code> = 2x (1x elsewhere). The PS2
+pick is unchanged. <code>core_options.auto_choices</code> replaces
+<code>auto_choice</code> and is the one path for the page and the game
+start; each pick is written in the <code>[CORE OPTIONS]</code> line as
+<code>key=value picked for this PC (why)</code>, or warned about when
+the core does not offer it, as before. Checked against the cores’
+source, nothing else of the PS2’s needed doing for these three: Dolphin
+(GameCube), Flycast (Dreamcast) and PPSSPP (PSP) each hand a DirectX 11
+frame over the PS2’s way (bound to pixel shader slot 0 before
+video_refresh), so 522eg (feature level 11.0), 522ei (one read a shown
+frame, one copy, one frame late) and 522el (the flush) already apply to
+them; Flycast offers a newer hand-over (version 2) that the app does not
+take, and it then uses the slot 0 one. Not changed: Flycast’s Threaded
+Rendering stays the core’s default. No new log line. Not Windows-only.
+Tests: TestTheGameCubeAndDreamcastGetTheirPicksForThisPc,
+TestThePs2InternalResolutionIsPickedForThisPc (the list).</p>
+<p>522eo. OpenGL reads the picture one frame late through two pixel
+buffers, flushed (same request; checked on a real OpenGL core in the
+test suite, TestGameCoresDrawWithTheGraphicsCard, whose picture now
+changes size one frame after the core does). When a core draws with
+OpenGL (the Renderer row set to OpenGL, or the 3 s move after DirectX 11
+drew nothing, 522dm), each shown picture was read with glReadPixels into
+the processor’s memory, which waits for the card to finish the frame,
+the wait 522el removed for DirectX 11.
+<code>libretro_gl.GLContext</code> now copies each picture into the next
+of two pixel buffers on the card (<code>keep_frame</code>: glReadPixels
+into a GL_PIXEL_PACK_BUFFER, then glFlush), catch-up frames included,
+and reads the buffer filled the frame before (<code>read_frame</code>,
+<code>_map_slot</code>: glMapBufferRange), so it is finished when read;
+the core’s own pixel buffer binding is put back after each use. The
+switch is the same as DirectX 11’s, renamed
+<code>GAME_GPU_READ_ONE_FRAME_LATE</code> (was
+<code>GAME_GPU_D3D11_READ_ONE_FRAME_LATE</code>, 522ei). A driver
+without pixel buffers (an OpenGL older than 3.0) reads at once as
+before; a catch-up frame is then read from the framebuffer when the
+shown frame repeats it (<code>can_keep</code>). New log line:
+<code>[GAME GPU] OpenGL has no pixel buffers (&lt;names&gt; missing): each picture is read with the processor waiting for the card</code>
+(warning, once a context). Not Windows-only. Tests:
+TestOpenGlReadsThePictureOneFrameLateToo.</p>
+<p>522en. The GameCube, Dreamcast and PSP sticks and every console’s
+trigger travel reach their cores (same request). Read from each core’s
+source: Dolphin reads the main stick and the C-stick as the left and
+right analog sticks and the L and R triggers’ travel as the pressure of
+L2 and R2 (<code>Trigger0+</code>, <code>Trigger1+</code>), or L2 and R2
+on or off when it reads 0; Flycast reads its stick (left) and the
+triggers’ travel the same way (<code>get_analog_trigger</code>, falling
+back to on or off); PPSSPP reads its stick (left); none of them got a
+stick position (only the N64 and, since 522em, the PS2 did).
+<code>GAME_ANALOG_STICK_CONSOLES</code> is now PS2, GameCube, Dreamcast
+and PSP: both sticks go to the core unchanged. The triggers’ travel (0
+to 255) now goes to the core of every console as the pressure
+(<code>RETRO_DEVICE_INDEX_ANALOG_BUTTON</code>, 0 to 32767) of whatever
+button each trigger is mapped to (GameCube L and R, Dreamcast L and R,
+PS2 L2 and R2), above <code>GAME_ANALOG_TRIGGER_DEADZONE</code> (30,
+XInput’s own suggestion, performance_governor.py), so a half-pulled
+trigger is a half press where the game reads it
+(<code>LibretroInputManager.set_button_pressures</code>, which replaces
+the last frame’s so a released trigger reads 0); a core that never reads
+pressure is unaffected. No layout changed: these pads’ wireframes need
+no stick buttons (the GameCube and Dreamcast have no stick clicks). Not
+done, for the owner’s yes: the PSX DualShock (Beetle PSX gets the plain
+pad, so analog-only PSX games have no stick; it needs the DualShock type
+and its analog mode) and the Saturn 3D pad. No new log line. Not
+Windows-only. Tests:
+TestTheGameCubeDreamcastAndPspSticksAndTriggersReachTheirCores.</p>
+<p>522em. The PS2 pad gets both sticks and the stick clicks L3 and R3
+(owner 2026-12-03, send_logs28: “the game play looked like it might run
+ok but i couldnt test bc its setup like PSX and not PS2 so no way to use
+the joysticks for movement”). Found: the PS2 borrowed the PSX’s layout
+(<code>CONSOLE_LAYOUT_FROM</code>, 522-P1), which has no stick clicks,
+and the game loop sent stick positions to a core only for the N64; the
+PS2 core reads both sticks every frame (libretro/ps2 <code>PAD.c</code>:
+<code>input_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT/RIGHT, X/Y)</code>)
+and got 0. Now <code>CONSOLE_BUTTON_DEFS["PS2"]</code> is the PSX layout
+plus <code>L3</code> and <code>R3</code> (the controller’s stick clicks
+by default, keyboard F and G), their hotspots on the two sticks the PSX
+wireframe already draws (a DualShock; the PS2 still uses that
+wireframe), in the left and right lists and the mapping order before
+Start and Select; the PSX’s own layout is unchanged.
+<code>GAME_ANALOG_STICK_CONSOLES</code> (game_deck.py, PS2 only for now)
+names the consoles whose left and right sticks go to the core as its
+left and right analog sticks, unchanged in strength (the core applies
+its own deadzone and sensitivity); up is negative, as libretro reads it.
+<code>RETRO_DEVICE_INDEX_ANALOG_RIGHT</code> (1) is added to
+libretro_core.py. A saved PS2 button map keeps its buttons and gains L3
+and R3 from the defaults. The PS2 core’s pressure reads
+(<code>RETRO_DEVICE_INDEX_ANALOG_BUTTON</code>) still answer 0, which
+the core takes as a full press of a held button. Not done, waiting for
+the owner’s yes: the GameCube and Dreamcast sticks (also unread; both
+cores need them to play). No new log line (input only). Not
+Windows-only. Tests: TestThePs2PadHasBothSticksAndTheirClicks.</p>
+<p>522el. The DirectX 11 picture copy is sent to the graphics card at
+once (owner 2026-12-03, send_logs28: “video still plays with a constant
+skip”). The 2.6.1 log shows 522ei worked in part: the PS2 ran 58 of 60
+frames a second and showed 55 pictures a second (was 10), with
+<code>core_runs</code> 1 to 4 a tick; but <code>video_cb</code> was
+still about 12 ms a tick for one picture, so a tick took about 18 ms,
+longer than a 16.7 ms frame, and every few ticks a frame was run without
+being shown, the skip. Cause: the app never presents a DirectX picture,
+and DirectX holds drawing commands until something sends them; nothing
+did until the next tick’s read (Map) of the picture kept the frame
+before, which then sent the core’s whole frame of drawing plus the copy
+and waited for them, so reading one frame late (C) saved nothing.
+<code>D3D11Context.keep_frame</code> now calls the context’s Flush after
+its copy, so the card starts at once and the picture is finished when it
+is read a frame later. Not tested on a PC; the
+<code>[GAME FRAME TIMING] PS2 phase=play</code> lines show it:
+<code>video_cb</code> should fall to a few ms, the interval to about
+16.7 ms, and <code>core_runs</code> to 1 a tick with 0 ticks caught up.
+No new log line. Windows-only code (DirectX). Tests:
+TestTheDirectX11CopyIsSentToTheCardAtOnce.</p>
+<p>522ek. Version 2.6.2 (owner 2026-12-03: send_logs28 says 2.6.1, so
+the work is one past it).</p>
+<p>522ej. A long Core Options name scrolls sideways while its row is
+highlighted (owner 2026-12-03, with a picture of “HW HACKS &gt; ENABLE
+MANUAL HARDWARE RENDERER FIXES (NOT R…”: “i have no way of reading that.
+it either needs to scroll the text when hovered over or use multiple
+lines to display the text”). Scrolling was picked over more lines so
+every row keeps its height and the page holds the same number of rows.
+<code>game_deck._core_opts_label</code> draws a name that fits as
+before; a longer one, on the highlighted row (pointing the mouse at a
+row highlights it), rests, scrolls to its end, rests and starts again,
+through the same <code>ui._marquee_offset</code> and the same speed and
+rests as the Advanced Settings labels
+(<code>ADVANCED_MENU_SCROLL_SPEED_PX</code>,
+<code>ADVANCED_MENU_SCROLL_PAUSE_SECONDS</code>); it starts from its
+beginning each time the highlight moves to it. The other rows still end
+in “…”. The names stay the core’s own (522ee). No new log line (drawing
+only). Not Windows-only. Tests:
+TestLongCoreOptionNamesScrollWhenHighlighted.</p>
+<p>522ei. A graphics-card game’s picture is read back once a shown
+frame, in one copy, and one frame late so the app never waits for the
+card (owner 2026-12-03: “ps2 still sucks, tell me how we make it better.
+i feel like my computer should be able to handle ps2 core”; then “fine
+do recommended”). The 2.6.0 log
+(<code>[GAME FRAME TIMING] PS2 phase=play</code>) showed the PS2 itself
+was never the slow part: at Internal Resolution 2x a tick took about 95
+ms, of which <code>core_run</code> 88 ms, and 82 ms of that was
+<code>video_cb</code>, reading the picture back from the card; the
+game’s own work was about 6 ms for 4 frames. At 4x a tick took about 380
+ms, 375 ms of it reading back. So the game showed about 10 pictures a
+second at 2x and 3 at 4x, and ran 4 frames a tick (the catch-up cap) to
+keep up; the core option changes that night could not help, since they
+change the PS2’s work. Three causes, three fixes: (A) every catch-up
+frame’s picture was read back, though only the last is shown:
+<code>run_frame</code> takes <code>shown</code> (game_deck’s catch-up
+loop passes it), and a frame not shown is not read back; on DirectX 11
+it is still copied on the card (<code>D3D11Context.keep_frame</code>, no
+wait), and if the shown frame only repeats the last picture, the newest
+kept one is read (<code>_read_unread_hw_frame</code>,
+<code>read_kept</code>) so a new picture is never lost; (B) an XRGB8888
+picture (graphics-card and software cores alike) went through splitting
+and joining its colours, about five copies; it now goes into a surface
+whose bytes are blue, green, red, unused in one copy
+(<code>_XRGB8888_MASKS</code>, <code>pygame.surfarray.pixels2d</code>),
+0.4 ms against 11.6 ms for a 2x picture on this machine; (C) DirectX 11
+copied the picture and read it at once, so the app stood and waited for
+the card each frame: there are now two reading textures, each frame’s
+picture is copied into the next, and the one copied the frame before
+(already finished) is read, so the picture shows one game frame (about
+17 ms) late; <code>GAME_GPU_D3D11_READ_ONE_FRAME_LATE</code>
+(performance_governor.py, default True) set to False reads the newest
+picture and waits as before. OpenGL gets (A) and (B), not (C). Not
+tested on a PC: this machine has no Windows and no PS2 core; the
+<code>[GAME FRAME TIMING]</code> lines show it: <code>video_cb</code>
+should fall from about 82 ms to a few ms a tick at 2x, and
+<code>core_runs</code> toward 1 a tick. New log line:
+<code>[GAME GPU] a catch-up picture could not be kept on the graphics card: &lt;error&gt;</code>
+(warning, throttled: a catch-up frame’s copy on the card failed, and
+that frame is skipped).
+<code>[GAME GPU] the finished picture could not be read: &lt;error&gt;</code>
+is now also written when the kept picture of a repeated shown frame
+cannot be read. Windows-only code: (C) (DirectX). Tests:
+TestAPs2CatchUpPictureIsNotReadBack,
+TestTheGamePictureIsHandedOverInOneCopy,
+TestDirectX11ReadsThePictureOneFrameLate.</p>
+<p>522eh. Version 2.6.1 (owner 2026-12-03: the PS2 test logs say 2.6.0,
+so the work is one past it).</p>
+<p>522eg. DirectX 11 for the graphics-card cores: the device goes no
+higher than feature level 11.0 (owner 2026-12-03: “next step is fixing
+directX 11”). Every PS2 start on DirectX 11 ended with the core’s
+<code>GS: no device could be created on the frontend's context (type 7); there will be no picture.</code>
+and no other line, then the move to OpenGL (522dm), where the Intel
+OpenGL driver cannot build new shaders in the background
+(<code>OpenGL: no parallel shader compile</code>) and the game hitches
+100 to 180 ms at each new effect. Read from the core’s source
+(libretro/ps2: <code>GSEntry.c</code> GSopen, <code>GSDevice11.c</code>
+d11_dev_create, <code>D3D11ShaderCache.c</code>, <code>D3D.c</code>
+gs_d3d_compile_shader): the core builds its shaders for the feature
+level of the device it is handed, shader model 5.1 at 11.1 and 5.0 at
+11.0; DirectX 11 takes no shader model 5.1 (that is DirectX 12’s), and
+the first shader the core makes (the convert vertex shader,
+<code>gs_d3d11_shader_cache_vertex_shader_and_layout</code>) fails there
+without a line of its own, so only the general line was written. The
+app’s device (<code>libretro_d3d11.D3D11Context.create</code>) asked for
+11.1 first and got it on the Arc A380
+(<code>[GAME GPU] device made for Direct3D 11 11.0: Direct3D 11 feature level 11.1 ...</code>).
+<code>_FEATURE_LEVELS</code> is now 11.0, 10.1, 10.0, as RetroArch’s own
+DirectX 11 driver and standalone PCSX2 ask, with one call (the retry
+without 11.1 for Windows 7 and the <code>_E_INVALIDARG</code> it checked
+are gone, read by nothing else); the core still reaches the DirectX 11.1
+calls it needs (ID3D11Device1) through an 11.0 device. The frame
+hand-over was checked against the core’s: with the version 1 interface
+the core binds its finished picture to pixel shader slot 0 before
+video_refresh, which is where <code>_texture_bound_by_core</code> reads
+it. The list a core is written down in when it draws nothing on DirectX
+11 (522dt, <code>retro_tv_renderer.json</code> in its system folder) is
+kept under a new name, <code>d3d11_drew_nothing_at_11_0</code>
+(<code>GAME_GPU_GAVE_UP_KEY</code>), so a core written down on the old
+11.1 device (the PS2 on the owner’s PC) tries DirectX 11 again; the old
+entry stays in the file and is not read. If a core still draws nothing
+on DirectX 11, the 3 s move to OpenGL (522dm) is unchanged. The
+Dreamcast and GameCube cores get the same 11.0 device. Not tested on a
+PC: this machine has no Windows and no PS2 core; the first PS2 start
+writes
+<code>[GAME GPU] device made for Direct3D 11 11.0: Direct3D 11 feature level 11.0 on ...</code>,
+and a working start has no <code>no device could be created</code> line
+and no move to OpenGL. Windows-only code (DirectX). Tests:
+TestTheDirectX11DeviceGoesNoHigherThan110,
+TestACoreThatDrewNothingOnDirectX11IsWrittenDown (the list’s new
+name).</p>
+<p>522ef. A commercial added to a break ends and the break goes on
+(owner 2026-12-03, send_logs27 from the User PC on 2.5.9: “why did it go
+static between commercials”). At 18:07:08 on ch05 the break added 90s
+Commercials S02.E38 (11.0 s) to take back the 5.78 s the channel played
+ahead of its rows
+(<code>[PLAY AHEAD] break on ch05: ... added (11.0 s)</code>); it
+opened, played, and ended at about 18:07:19, and nothing opened the next
+commercial:
+<code>[STATIC FALLBACK] ch05: the screen fell to Static: no new picture for 2012 ms</code>
+at 18:07:21, then
+<code>[STALL WATCHDOG] Channel 05 produced no new frame for 10006ms</code>
+re-tuned the schedule at 18:07:29 (S01.E23 at 11 s). The cause: when the
+clip before it ended, the watchdog set <code>is_playing_video</code>
+off, and <code>_server_break_apply</code> opened the added commercial
+with no <code>on_confirmed</code>, so nothing set it on again; the end
+check runs only while <code>is_playing_video</code> is on, so the added
+commercial’s end was never seen, <code>_break_hold</code> stayed on and
+kept the next item from opening. <code>_server_break_apply</code> now
+opens it with <code>_make_live_playback_start_callback</code> like every
+other item (a commercial of the break: <code>is_playing_video</code>,
+the live channel and the anchor are written once VLC takes it), so its
+end is seen, the hold ends and the next item opens from the schedule. An
+added commercial that does not open lets the hold go at once and the
+break goes on with its next item. New log lines:
+<code>[SERVER TIME] chNN: the added commercial &lt;name&gt; did not open; the break goes on with its next item</code>
+(VLC refused it) and
+<code>[SERVER TIME] chNN: the added commercial &lt;name&gt; did not open: &lt;error&gt;; the break goes on with its next item</code>
+(the open raised; this line was there and now names what follows). This
+is the only added commercial in send_logs27 (04:46 to 18:07); the 13
+falls to Static on ch08 earlier that day are not this. Tests:
+TestAnAddedCommercialEndsAndTheBreakGoesOn.</p>
+<p>522ee. The PS2’s Internal Resolution is picked for the PC (owner
+2026-12-03: “is there a way to auto those settings for ppl based on
+their computer?”; asked whether to pick only Internal Resolution from
+the graphics card, “sure”; on plain names for the Core Options rows:
+“the idea was they match retroarch type stuff. if thats what they are
+named leave it”, so the rows keep the core’s own names). While the owner
+has not picked a value on the PS2’s Core Options page,
+<code>core_options.auto_choice</code> picks
+<code>pcsx2_upscale_multiplier</code> from the graphics card the games
+draw with (<code>graphics_card</code>: the card picked on the GPU/CPU
+button, else the one with the most memory of its own; “dedicated” when
+it has at least <code>GPU_DEDICATED_VRAM_FLOOR_BYTES</code> of its own
+memory, else “onboard”; its age class from <code>rate_gpu</code>):
+<code>GAME_CORE_AUTO_OPTIONS</code> (governor) gives 2x for a dedicated
+class C card (2018 or newer, such as the Arc A380), and 1x (Native) for
+any other card, for CPU Only and for the Software renderer. The page
+shows the picked value; a value the owner picks is saved and always
+wins, and the console’s reset brings the pick back. The other PS2
+options stay at the core’s own defaults (most trade speed against what
+works for each game, not for each PC), and the Dreamcast and GameCube
+have no pick. Changed log line: the
+<code>[CORE OPTIONS] PS2: renderer ...; ...</code> line at a game’s
+start names the pick,
+<code>pcsx2_upscale_multiplier=2x picked for this PC (&lt;card&gt;, dedicated card, class C)</code>;
+new log line
+<code>[CORE OPTIONS] PS2: pcsx2_upscale_multiplier = &lt;value&gt;, picked for this PC (&lt;why&gt;), is not offered by this core, so its default is used</code>
+(a core that does not offer the value). Tests:
+TestThePs2InternalResolutionIsPickedForThisPc.</p>
+<p>522ed. The PS2 save states made while the PS2 drew no picture are
+deleted once (owner 2026-12-03: “clear auto save and load bc its holding
+a bug for anyone that used it while it was broken, why i never got a
+picture. now i do”). The 17:14 run shows it: Kingdom Hearts’ auto-loaded
+slot 5 was rejected on DirectX 11 (“state_read: GS block rejected”), and
+loaded again after the move to OpenGL it left the game with no picture
+(<code>[GAME GPU] ... no picture in 10 s of running ... 1098 repeat(s) of the last one</code>);
+with Auto Load off the same game drew. A one-time step,
+<code>remove_old_ps2_states_once</code> (update_helper.py,
+<code>STEP_PS2_STATES</code>, called at the start beside
+<code>remove_moved_folders_once</code>), deletes every PS2 save state
+(<code>*.state</code> and an unfinished <code>*.state.tmp</code>, every
+slot, auto saves included, in every
+<code>main/roms/PS2/saves/profileN</code>); the game’s own saves (.srm)
+and the memory cards stay, and no other console is touched. It is
+written as done in main/data/upgrade_steps.json after its one pass, even
+if a file could not be deleted, so a save state made by 2.6.0 or later
+is never deleted. New log lines:
+<code>[PS2 SAVES] the PS2 save states made before 2.6.0 (made while the PS2 drew no picture) were deleted once: N deleted; &lt;names&gt;</code>
+(what the step did), and
+<code>[PS2 SAVES] a PS2 save state made before 2.6.0 could not be deleted and stays: &lt;path&gt; (&lt;error&gt;)</code>
+(a file Windows would not let go). Not Windows-only. Tests:
+TestThePs2SaveStatesMadeWhileItDrewNoPictureAreDeletedOnce.</p>
+<p>522ec. A game’s picture gets the Video tab settings once (owner
+2026-12-03: “audio sounded like shit”). The 17:15 run shows why: from
+17:15:35 to 17:16:18 each tick of Kingdom Hearts spent 60 to 92 ms in
+the game’s CPU picture pass
+(<code>[GAME FRAME TIMING] ... color=75.2</code>), so the screen ran
+about 10 ticks a second and, at 4 catch-up runs a tick at most, the game
+made about 40 of its 60 frames a second, slow enough to break up its
+sound; at 17:16:23 the Video tab sliders (Brightness 60, Contrast 55,
+Color 55, Sharpness 45) were moved, the pass stopped
+(<code>color=0.0</code>) and the game ran at full speed (55 ticks a
+second) to the end. Two faults: (1) while a game plays, its whole screen
+is broadcast picture (<code>_picture_layer_rect</code>, owner
+2026-11-03), so where the graphics card applies the Video tab settings
+(<code>_gpu_draws_picture_settings</code>) the game got them twice, from
+the card and from its own CPU pass (<code>CRTFilter</code>); the main
+script now hands the game deck the settings only when the card does not
+apply them; (2) the CPU pass (and the pixel scaler) ran on every
+catch-up run of a tick though only the last is shown;
+<code>_render_libretro_impl</code> now gives them to the last run only.
+A PC whose graphics card does not apply the settings keeps the CPU pass,
+once a tick. The [GAME FRAME TIMING] color= figure shows it. The core
+options changed in that run (MTVU, fast CD) did not cause the change:
+MTVU was already on by the core’s own default (<code>MTVU enabled</code>
+at each start). Tests: TestAGamePictureGetsThePictureSettingsOnce.</p>
+<p>522eb. The window’s X closes the app after an OpenGL game (owner
+2026-12-03: “still cant use the window X to close the app after opening
+it (exit program works now)”). In the 17:11 to 17:18 run no
+<code>[QUIT]</code> line was written for the X. The cause: SDL sends its
+quit only when its last window closes, and the hidden window the OpenGL
+game cores draw through (<code>libretro_gl._hidden_window</code>, made
+at the first OpenGL game and kept until the app quits) is a second SDL
+window, so after such a game the X brought only a window-close event,
+which nothing read. The main loop now takes
+<code>pygame.WINDOWCLOSE</code> as the app’s close, the same as
+<code>pygame.QUIT</code> (the same shutdown and
+<code>[QUIT] window close requested ...</code> line). Exit Program did
+not go through SDL, so it worked. Tests:
+TestTheWindowXClosesTheAppAfterAnOpenGLGame.</p>
+<p>522ea. The controller reaches PS2 games (owner 2026-12-03: “still no
+controller”). The PS2 core (ParaLLEl PS2, libretro/ps2
+<code>pcsx2/PAD/PAD.c</code> <code>pad_input_update</code>) reads each
+pad with one call for every button at once,
+<code>input_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK)</code>,
+without first asking whether the app offers it (GET_INPUT_BITMASKS,
+which the log shows it never asked); the app answered that call as if it
+asked for a single button numbered 256, so every button read as not
+pressed (the sticks were read). <code>_cb_input_state</code>
+(libretro_core.py) now answers <code>RETRO_DEVICE_ID_JOYPAD_MASK</code>
+(256) with the pad’s held buttons, bit n for libretro button n
+(<code>LibretroInputState.get_button_mask</code>), as the 16-bit value
+the core reads; every other call is answered as before, so the other
+consoles’ cores are not changed. Tests:
+TestThePs2CoreReadsEveryButtonAtOnce.</p>
+<p>522dz. Version 2.6.0 (owner 2026-12-03: the PS2 test logs say 2.5.9,
+so the work is one past it; one past X.5.9 is X.6.0).</p>
+<p>522dy. A movie tag says where the movie airs, in every mode that airs
+in order (owner 2026-12-03: “make sure this extends to marathon mode and
+other modes so it can play after each season it belongs to when things
+should play in order”; “and add if its S01E11M01 that it tells it when
+it should play. instead of after season one, it would play after season
+one episode 11”; “and that we can use the same tag simplified for movies
+that are named completely different but belong together. in same folder
+but tagged M01 and M02. so it dont get confused like its just two things
+in a folder bc they dont share a name. like if you just found 2 movies
+floating around in a series but its not named the series name or
 something as well”). Tags (media.py <code>movie_tag_parts</code>,
 <code>_MOVIE_TAG_RE</code>): S04M02 = season 4’s second movie, after the
 season’s episodes; S01E11M01 = the first movie after season 1 episode

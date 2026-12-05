@@ -1,0 +1,7 @@
+Cover art in Retro TV Emulator
+
+When the viewer runs the cover art scan, front box art is downloaded from the
+Libretro Thumbnails collection (https://github.com/libretro-thumbnails), put
+together by the libretro community for RetroArch. Nothing is shipped with the
+app. The box art itself belongs to each game's publisher; it is shown only to
+picture the viewer's own games.

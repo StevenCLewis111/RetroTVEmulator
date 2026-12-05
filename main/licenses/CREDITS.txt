@@ -1,0 +1,41 @@
+Retro TV Emulator - credits and licences
+
+Retro TV Emulator is free and open source under the GNU General Public License
+version 3 (RetroTVEmulator/license.txt). It is built on the work below; each
+folder here holds that work's licence.
+
+Shipped with the app
+- Python (Python Software Foundation): PYTHON
+- pygame, SDL 2 and the libraries pygame bundles: PYGAME
+- NumPy: NUMPY
+- OpenCV (opencv-python): CV2
+- psutil: PSUTIL
+- certifi: CERTIFI
+- VLC media player, libvlc, vlc-cache-gen and libdvdcss (VideoLAN): VLC
+- python-vlc: python-vlc
+- FFmpeg (ffmpeg.exe, gyan.dev essentials build, GPL v3): FFMPEG
+- 7-Zip (Igor Pavlov): 7zip
+- faster-whisper, CTranslate2, onnxruntime, tokenizers, huggingface_hub, PyAV
+  and the Whisper caption models: Faster Whisper
+- YAMNet sound model and the AudioSet class names (Google): YAMNET
+- The menu music (MondaMusic, Pixabay Content License): MUSIC
+- The libretro API (The RetroArch team, MIT): LIBRETRO
+
+The app's own art and sound
+Every picture in main/images (the console logos as drawn here, the controller
+pictures, the key and pad icons, the bezels, the chrome cursor and spinner,
+the buttons, backgrounds and loading art) and the DVD loading video
+(DVD_LoadVideo.mp4) were drawn and designed by Retro TV Emulator's author,
+then enhanced or given a see-through background with ChatGPT (OpenAI).
+static.wav, the TV static sound, was recorded by the author. All of them are
+part of Retro TV Emulator and under its licence.
+
+Downloaded only when the viewer asks
+- The libretro emulator cores, each with its own licence and authors:
+  LIBRETRO/CORES.txt
+- Box art from Libretro Thumbnails: LIBRETRO/COVER ART.txt
+
+Trademarks
+Console names and logos (Nintendo, Sega, Sony, Atari, SNK and others) are
+trademarks of their owners. They are used only to name the consoles a game runs
+on. Retro TV Emulator is not made, approved or supported by any of them.

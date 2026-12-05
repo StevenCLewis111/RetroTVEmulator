@@ -638,6 +638,31 @@ def remove_moved_folders_once(code_root):
     return run_one_time_step(code_root, STEP_SCRIPTS_MOVE, work), box["removed"], box["kept"]
 
 
+# WARNING: owner 2026-12-03: "clear auto save and load bc its holding a bug for anyone that used it while it was broken, why i never got a picture. now i do." A PS2 save state made before 2.6.0 was made while the PS2 drew no picture; loaded, it left the game with no picture (send_logs of 2026-12-03 17:14, "GS block rejected" then no frame). Every PS2 save state (all slots, auto saves included, every profile) is deleted once; the memory cards and the game's own saves stay.
+STEP_PS2_STATES = "2.6.0 PS2 save states made while the PS2 drew no picture removed"
+PS2_STATE_ENDINGS = (".state", ".state.tmp")
+
+
+def remove_old_ps2_states_once(code_root):
+    """The one-time step that deletes the PS2 save states made before 2.6.0: it runs once and is written as done after its one pass, so a state made later is never touched. Returns (state, removed, kept)."""
+    box = {"removed": [], "kept": []}
+
+    def work():
+        saves = os.path.join(_main_dir_of(code_root), "roms", "PS2", "saves")
+        if os.path.isdir(_long(saves)):
+            for profile in sorted(os.listdir(_long(saves))):
+                folder = os.path.join(saves, profile)
+                if not (profile.lower().startswith("profile") and os.path.isdir(_long(folder))):
+                    continue
+                for name in sorted(os.listdir(_long(folder))):
+                    if name.lower().endswith(PS2_STATE_ENDINGS):
+                        _remove_file(os.path.join(folder, name), box["removed"], box["kept"])
+        # WARNING: written as done after its one pass even when a file could not be deleted (it is named in "kept"), so a later start can never delete a save state made by this build.
+        return True
+
+    return run_one_time_step(code_root, STEP_PS2_STATES, work), box["removed"], box["kept"]
+
+
 def clean_start_for_version(install_root, version):
     """Owner 2026-11-26: "yes i want logs cleared between updates, logs from an old version will just throw us off. clean start for how that version is working. clear crash logs too so we dont mistake old crashes for new ones." The first time a version runs (or is installed), everything in the logs folder except CLEAN_START_KEEP is removed, and the version is written so it happens once per version. A source copy with no version does nothing. Returns (removed, kept_busy) lists; never raises."""
     removed, busy = [], []
@@ -1457,6 +1482,13 @@ def _stop_server_service(install_dir):
     try:
         with open(os.path.join(install_dir, "logs", SERVER_SERVICE_PID_NAME), "r", encoding="ascii") as fh:
             pid = int(fh.read().strip())
+    except FileNotFoundError:
+        log.info("[UPDATE DIAG] No server service is running (it leaves no %s), so none needs stopping", SERVER_SERVICE_PID_NAME)
+        return
+    except (OSError, ValueError) as exc:
+        log.info("[UPDATE DIAG] Server service not stopped: its process number could not be read (%s)", exc)
+        return
+    try:
         if pid == os.getpid() or not _pid_alive(pid):
             return
         subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15,
@@ -1901,7 +1933,7 @@ def main(argv=None):
 # ============================================================================
 # SECTION: Exports & entry point
 # ============================================================================
-__all__ = ["apply_update", "main", "remove_moved_folders", "move_saved_data_now", "remove_moved_folders_once", "clean_start_for_version", "run_one_time_step"]
+__all__ = ["apply_update", "main", "remove_moved_folders", "move_saved_data_now", "remove_moved_folders_once", "remove_old_ps2_states_once", "clean_start_for_version", "run_one_time_step"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

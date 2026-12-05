@@ -78,6 +78,7 @@ class GameFrameTimer:
         self._prev_phase = None
         self._pad_src = None
         self._pad_base = None
+        self._last_written = 0.0
         self._reset_window()
 
     def set_pad_stats_source(self, fn):
@@ -160,7 +161,11 @@ class GameFrameTimer:
             period = (_governor.GAME_FRAME_TIMING_EARLY_LOG_SECONDS if early
                       else _governor.GAME_FRAME_TIMING_LOG_SECONDS)
             if now - self._win_start >= period:
-                self._flush()
+                # WARNING: owner 2026-12-04 ("for sure anything that repeats in the logs"): a steady window (no caught-up tick, no tick past GAME_FRAME_TIMING_SLOW_TICK_MS) is written at most once per GAME_FRAME_TIMING_QUIET_LOG_SECONDS; a slow one is always written.
+                w = self._win
+                steady = w["catchup"] == 0 and w["worst"] < _governor.GAME_FRAME_TIMING_SLOW_TICK_MS
+                if not steady or now - self._last_written >= _governor.GAME_FRAME_TIMING_QUIET_LOG_SECONDS:
+                    self._flush()
                 self._reset_window()
         except Exception as _swallowed_error:
             _log_swallowed("GameFrameTimer.tick_end: end = time.perf_counter()", _swallowed_error)
@@ -173,6 +178,7 @@ class GameFrameTimer:
         n = float(w["ticks"])
         s = w["sum"]
         c = w["count"]
+        self._last_written = time.monotonic()
 
         def mean(key):
             return s.get(key, 0.0) / n
@@ -353,6 +359,7 @@ RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE = 43 | RETRO_ENVIR
 RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT     = 44 | RETRO_ENVIRONMENT_EXPERIMENTAL
 RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER   = 56
 RETRO_HW_FRAME_BUFFER_VALID = ctypes.c_void_p(-1).value
+_XRGB8888_MASKS = (0x00FF0000, 0x0000FF00, 0x000000FF, 0)
 RETRO_ENVIRONMENT_SET_MESSAGE               = 6
 RETRO_ENVIRONMENT_GET_LOG_INTERFACE         = 27
 RETRO_ENVIRONMENT_SET_MESSAGE_EXT           = 60
@@ -404,6 +411,7 @@ RETRO_DEVICE_ID_JOYPAD_L2     = 12
 RETRO_DEVICE_ID_JOYPAD_R2     = 13
 RETRO_DEVICE_ID_JOYPAD_L3     = 14
 RETRO_DEVICE_ID_JOYPAD_R3     = 15
+RETRO_DEVICE_ID_JOYPAD_MASK   = 256
 
 RETRO_DEVICE_JOYPAD = 1
 RETRO_DEVICE_ANALOG = 5
@@ -412,6 +420,8 @@ RETRO_DEVICE_TYPE_SHIFT = 8
 RETRO_DEVICE_MASK       = (1 << RETRO_DEVICE_TYPE_SHIFT) - 1
 
 RETRO_DEVICE_INDEX_ANALOG_LEFT  = 0
+RETRO_DEVICE_INDEX_ANALOG_RIGHT = 1
+RETRO_DEVICE_INDEX_ANALOG_BUTTON = 2
 
 RETRO_DEVICE_ID_ANALOG_X = 0
 RETRO_DEVICE_ID_ANALOG_Y = 1
@@ -453,14 +463,37 @@ CONSOLE_BTN_TO_LIBRETRO = {
     "Triangle": RETRO_DEVICE_ID_JOYPAD_X,
     "L1":       RETRO_DEVICE_ID_JOYPAD_L,
     "R1":       RETRO_DEVICE_ID_JOYPAD_R,
-    "CUp":    RETRO_DEVICE_ID_JOYPAD_Y,
-    "CDown":  RETRO_DEVICE_ID_JOYPAD_SELECT,
-    "CLeft":  RETRO_DEVICE_ID_JOYPAD_L2,
-    "CRight": RETRO_DEVICE_ID_JOYPAD_R2,
 }
 
 CONSOLE_BTN_TO_LIBRETRO_OVERRIDES = {
-    ("N64", "Z"): RETRO_DEVICE_ID_JOYPAD_X,
+    # WARNING: owner 2026-12-04 ("fix all controllers to work as they should"): read from each core's source. Mupen64Plus-Next reads the N64's A, B and Z on the RetroPad's B, Y and L2, and its C buttons on the right analog stick (game_deck sends CUp, CDown, CLeft and CRight there, they are no RetroPad button).
+    ("N64", "A"): RETRO_DEVICE_ID_JOYPAD_B,
+    ("N64", "B"): RETRO_DEVICE_ID_JOYPAD_Y,
+    ("N64", "Z"): RETRO_DEVICE_ID_JOYPAD_L2,
+    # WARNING: owner 2026-12-04: Genesis Plus GX and PicoDrive read the Genesis A, C, X, Y and Z on the RetroPad's Y, A, L, X and R (B on B, Mode on Select).
+    ("GENESIS", "A"): RETRO_DEVICE_ID_JOYPAD_Y, ("GENESIS", "C"): RETRO_DEVICE_ID_JOYPAD_A,
+    ("GENESIS", "X"): RETRO_DEVICE_ID_JOYPAD_L, ("GENESIS", "Y"): RETRO_DEVICE_ID_JOYPAD_X,
+    ("GENESIS", "Z"): RETRO_DEVICE_ID_JOYPAD_R,
+    ("SEGACD", "A"): RETRO_DEVICE_ID_JOYPAD_Y, ("SEGACD", "C"): RETRO_DEVICE_ID_JOYPAD_A,
+    ("SEGACD", "X"): RETRO_DEVICE_ID_JOYPAD_L, ("SEGACD", "Y"): RETRO_DEVICE_ID_JOYPAD_X,
+    ("SEGACD", "Z"): RETRO_DEVICE_ID_JOYPAD_R,
+    ("32X", "A"): RETRO_DEVICE_ID_JOYPAD_Y, ("32X", "C"): RETRO_DEVICE_ID_JOYPAD_A,
+    ("32X", "X"): RETRO_DEVICE_ID_JOYPAD_L, ("32X", "Y"): RETRO_DEVICE_ID_JOYPAD_X,
+    ("32X", "Z"): RETRO_DEVICE_ID_JOYPAD_R,
+    # WARNING: owner 2026-12-04: Genesis Plus GX reads the Master System's Pause on Start (1 and 2 on B and A, as the table).
+    ("MASTERSYSTEM", "Pause"): RETRO_DEVICE_ID_JOYPAD_START,
+    # WARNING: owner 2026-12-04: Beetle Saturn reads the Saturn's A, B, X, Y, L and R on the RetroPad's B, A, Y, X, L2 and R2 (C on R, Z on L).
+    ("SATURN", "A"): RETRO_DEVICE_ID_JOYPAD_B, ("SATURN", "B"): RETRO_DEVICE_ID_JOYPAD_A,
+    ("SATURN", "X"): RETRO_DEVICE_ID_JOYPAD_Y, ("SATURN", "Y"): RETRO_DEVICE_ID_JOYPAD_X,
+    ("SATURN", "L"): RETRO_DEVICE_ID_JOYPAD_L2, ("SATURN", "R"): RETRO_DEVICE_ID_JOYPAD_R2,
+    # WARNING: owner 2026-12-04: Beetle NeoPop reads the Neo Geo Pocket's A, B and Option on the RetroPad's B, A and Start.
+    ("NGP", "A"): RETRO_DEVICE_ID_JOYPAD_B, ("NGP", "B"): RETRO_DEVICE_ID_JOYPAD_A,
+    ("NGP", "Option"): RETRO_DEVICE_ID_JOYPAD_START,
+    ("NGPC", "A"): RETRO_DEVICE_ID_JOYPAD_B, ("NGPC", "B"): RETRO_DEVICE_ID_JOYPAD_A,
+    ("NGPC", "Option"): RETRO_DEVICE_ID_JOYPAD_START,
+    # WARNING: owner 2026-12-04: Stella reads the 2600 joystick's fire button on the RetroPad's B, and the console's Reset and Game Select switches on Start and Select.
+    ("A2600", "A"): RETRO_DEVICE_ID_JOYPAD_B,
+    ("A2600", "Reset"): RETRO_DEVICE_ID_JOYPAD_START,
     # WARNING: owner 2026-11-30: the Lynx's own buttons, as the libretro Handy core reads them (Option 1 = L, Option 2 = R, Pause = Start).
     ("LYNX", "Option 1"): RETRO_DEVICE_ID_JOYPAD_L,
     ("LYNX", "Option 2"): RETRO_DEVICE_ID_JOYPAD_R,
@@ -680,8 +713,23 @@ class LibretroInputState:
     def get_button(self, btn_id):
         return 1 if self._buttons.get(btn_id, False) else 0
 
+    def get_button_mask(self):
+        """Every held button of the pad as one number, bit n for libretro button n (0 to 15), as the 16-bit value the core reads (R3, bit 15, makes it negative)."""
+        mask = 0
+        for btn_id, held in self._buttons.items():
+            if held and isinstance(btn_id, int) and 0 <= btn_id <= RETRO_DEVICE_ID_JOYPAD_R3:
+                mask |= 1 << btn_id
+        return mask - 0x10000 if mask & 0x8000 else mask
+
     def get_analog(self, index, axis_id):
         return self._analog.get((index, axis_id), 0)
+
+    def set_button_pressures(self, pressures):
+        """Replace every button's pressure (RETRO_DEVICE_INDEX_ANALOG_BUTTON): pressures {libretro_id: 0..32767}; a button left out reads 0, which a core takes as "read the button as on or off"."""
+        for key in [k for k in self._analog if k[0] == RETRO_DEVICE_INDEX_ANALOG_BUTTON]:
+            del self._analog[key]
+        for btn_id, value in pressures.items():
+            self.set_analog(RETRO_DEVICE_INDEX_ANALOG_BUTTON, btn_id, value)
 
     def both_pressed(self, a, b):
         return bool(self._buttons.get(a, False) and self._buttons.get(b, False))
@@ -706,6 +754,9 @@ class LibretroInputManager:
     def get_button(self, port_num, btn_id):
         return self.port(port_num).get_button(btn_id)
 
+    def get_button_mask(self, port_num):
+        return self.port(port_num).get_button_mask()
+
     def get_analog(self, port_num, index, axis_id):
         return self.port(port_num).get_analog(index, axis_id)
 
@@ -714,6 +765,9 @@ class LibretroInputManager:
 
     def set_analog(self, port_num, index, axis_id, value):
         self.port(port_num).set_analog(index, axis_id, value)
+
+    def set_button_pressures(self, port_num, pressures):
+        self.port(port_num).set_button_pressures(pressures)
 
     def both_pressed(self, port_num, a, b):
         return self.port(port_num).both_pressed(a, b)
@@ -1123,6 +1177,8 @@ _D3D11_GAVE_UP = set()
 # WARNING: the fallback number below must match GAME_END_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
 # WARNING: the fallback name below must match GAME_GPU_GAVE_UP_FILE in performance_governor.py; it is used only when that module fails to import.
 GAME_GPU_GAVE_UP_FILE = str(getattr(_governor, "GAME_GPU_GAVE_UP_FILE", "retro_tv_renderer.json")) if _governor is not None else "retro_tv_renderer.json"
+# WARNING: owner 2026-12-03: the list a core is written down in when it draws nothing on DirectX 11; a list kept under the old name ("d3d11_drew_nothing") was written on the feature level 11.1 device, which the PS2 core could not draw on, so it is not read and those cores try DirectX 11 again.
+GAME_GPU_GAVE_UP_KEY = "d3d11_drew_nothing_at_11_0"
 GAME_END_CHECK_SECONDS = float(getattr(_governor, "GAME_END_CHECK_SECONDS", 5.0)) if _governor is not None else 5.0
 
 
@@ -1207,6 +1263,8 @@ class LibretroCore:
 
         self._vid_surface     = None
         self._raw_vid_surface = None
+        self._picture_wanted = True
+        self._hw_unread = None
 
         self._fps         = 60.0
         self._sample_rate = 32768.0
@@ -1245,6 +1303,7 @@ class LibretroCore:
         self._cb_log         = RETRO_LOG_CB(self._core_log)
         self._log_struct     = ctypes.c_void_p(ctypes.cast(self._cb_log, ctypes.c_void_p).value)
         self._log_state      = {"info": 0, "last": None, "repeats": 0}
+        self.hle_bios_trouble = None
         self._env_unanswered = set()
 
         self._controller_info = None
@@ -1591,6 +1650,9 @@ class LibretroCore:
             if state["repeats"]:
                 log.info("[CORE LOG] %s: (the line above repeated %d more time(s))", name, state["repeats"])
             state["last"], state["repeats"] = text, 0
+            if self.hle_bios_trouble is None and _is_hle_bios_trouble(level, text):
+                self.hle_bios_trouble = text
+                log.warning("[LIBRETRO] %s: the core's built-in BIOS cannot do what this game asks (%s); the game needs the real BIOS", name, text)
             if level >= 2:
                 log.warning("[CORE LOG] %s %s: %s", name, RETRO_LOG_LEVEL_NAMES.get(level, "error"), text)
                 return
@@ -1745,7 +1807,7 @@ class LibretroCore:
             return True
         try:
             with open(self._d3d11_gave_up_file(), "r", encoding="utf-8") as fh:
-                listed = json.load(fh).get("d3d11_drew_nothing", [])
+                listed = json.load(fh).get(GAME_GPU_GAVE_UP_KEY, [])
         except FileNotFoundError:
             # WARNING: the normal end: no core of this console has failed on DirectX 11.
             return False
@@ -1766,8 +1828,8 @@ class LibretroCore:
                     data = json.load(fh)
             except FileNotFoundError:
                 data = {}
-            listed = sorted(set(data.get("d3d11_drew_nothing", [])) | {name})
-            data["d3d11_drew_nothing"] = listed
+            listed = sorted(set(data.get(GAME_GPU_GAVE_UP_KEY, [])) | {name})
+            data[GAME_GPU_GAVE_UP_KEY] = listed
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump(data, fh, indent=1)
@@ -1843,6 +1905,7 @@ class LibretroCore:
             log.warning("[GAME GPU] freeing the context failed (%s): %s", why, e)
         log.info("[GAME GPU] %s: graphics-card drawing ended (%s)", os.path.basename(self.dll_path), why)
         self._hw_ctx = None
+        self._hw_unread = None
         self._hw_reset = None
         self._hw_destroy = None
         self._hw_ready = False
@@ -1854,6 +1917,16 @@ class LibretroCore:
             _log_warn_throttled("gpu_frame_larger", "[GAME GPU] the core drew %dx%d into a %dx%d picture; it is made larger for the next frame" % (width, height, ctx.size[0], ctx.size[1]))
             self._max_w, self._max_h = max(width, self._max_w), max(height, self._max_h)
         return ctx.read_frame(width, height)
+
+    def _read_unread_hw_frame(self):
+        """The newest picture a catch-up frame drew and nobody read, as XRGB8888 rows; None when there is none."""
+        size, self._hw_unread = self._hw_unread, None
+        if size is None:
+            return None
+        read_kept = getattr(self._hw_ctx, "read_kept", None)
+        if read_kept is not None and getattr(self._hw_ctx, "can_keep", True):
+            return read_kept()
+        return self._read_hw_frame(size[0], size[1])
 
     def _cb_video_refresh(self, data, width, height, pitch):
         _t0 = time.perf_counter()
@@ -1867,10 +1940,35 @@ class LibretroCore:
             self._hw_watch["calls"] += 1
             if data is None:
                 self._hw_watch["dupes"] += 1
-        if data is None:
-            return
         hw_rows = None
-        if self._hw_ctx is not None and data == RETRO_HW_FRAME_BUFFER_VALID:
+        if data is None:
+            if not (self._picture_wanted and self._hw_ctx is not None and self._hw_unread is not None):
+                return
+            # WARNING: the shown frame repeated the last picture, but a catch-up frame before it drew a new one that was not read; that one is read now so it is not lost.
+            try:
+                hw_rows = self._read_unread_hw_frame()
+            except Exception as e:
+                _log_warn_throttled("gpu_frame_read", "[GAME GPU] the finished picture could not be read: %s" % e)
+                return
+            if hw_rows is None:
+                return
+            height, width = hw_rows.shape[0], hw_rows.shape[1]
+            pitch = width * 4
+        elif self._hw_ctx is not None and data == RETRO_HW_FRAME_BUFFER_VALID and not self._picture_wanted:
+            # WARNING: owner 2026-12-03 (the PS2 ran at about 10 pictures a second): a catch-up frame's picture is never shown, so it is not read back to the CPU; DirectX 11, and OpenGL with pixel buffers, still keep it on the graphics card, where it is the picture shown one frame late.
+            try:
+                if (getattr(self._hw_ctx, "keep_frame", None) is not None and getattr(self._hw_ctx, "can_keep", True)
+                        and self._hw_ctx.keep_frame(int(width), int(height)) is None):
+                    self._hw_watch["unbound"] += 1
+                    return
+            except Exception as e:
+                _log_warn_throttled("gpu_frame_keep", "[GAME GPU] a catch-up picture could not be kept on the graphics card: %s" % e)
+                return
+            self._hw_watch["frames"] += 1
+            self._hw_unread = (int(width), int(height))
+            return
+        elif self._hw_ctx is not None and data == RETRO_HW_FRAME_BUFFER_VALID:
+            self._hw_unread = None
             try:
                 hw_rows = self._read_hw_frame(int(width), int(height))
             except Exception as e:
@@ -1907,10 +2005,22 @@ class LibretroCore:
                     raw   = (ctypes.c_uint8 * total).from_address(
                         ctypes.cast(data, ctypes.c_void_p).value)
                     arr   = np.frombuffer(raw, dtype=np.uint8).reshape((height, pitch))
-                r = arr[:height, 2:width*4:4].copy()
-                g = arr[:height, 1:width*4:4].copy()
-                b = arr[:height, 0:width*4:4].copy()
-                rgb = np.stack([r, g, b], axis=2)
+                # WARNING: owner 2026-12-03 (the PS2 ran at about 10 pictures a second): the XRGB8888 rows go into the picture in one copy (a surface whose bytes are blue, green, red, unused); splitting and joining the colours copied a 2x PS2 picture about five times.
+                rows = arr[:height, :width * 4].view(np.uint32)
+                if self._rom_load_ts is not None and self._first_nonblack_ts is None:
+                    if int(arr[:height, :width * 4].reshape((height, width, 4))[:, :, :3].max()) > 8:
+                        self._first_nonblack_ts = time.time()
+                surface = pygame.Surface((width, height), 0, 32, _XRGB8888_MASKS)
+                pixels = pygame.surfarray.pixels2d(surface)
+                try:
+                    pixels[...] = rows.T
+                finally:
+                    del pixels
+                self._base_w = width
+                self._base_h = height
+                self._raw_vid_surface = surface
+                self._vid_surface = self._raw_vid_surface
+                return
 
             elif self._pixel_fmt == RETRO_PIXEL_FORMAT_RGB565:
                 total  = height * pitch
@@ -1971,6 +2081,9 @@ class LibretroCore:
 
     def _cb_input_state(self, port, device, index, btn_id):
         if device == RETRO_DEVICE_JOYPAD:
+            # WARNING: owner 2026-12-03 (the PS2 took no button): a core may read every button at once with RETRO_DEVICE_ID_JOYPAD_MASK without asking GET_INPUT_BITMASKS first (the PS2 core does); answered as one button it read 0, so no button ever reached the game.
+            if btn_id == RETRO_DEVICE_ID_JOYPAD_MASK:
+                return self._input.get_button_mask(port)
             return self._input.get_button(port, btn_id)
         if device == RETRO_DEVICE_ANALOG:
             return self._input.get_analog(port, index, btn_id)
@@ -1983,6 +2096,8 @@ class LibretroCore:
     def load_rom(self, rom_path):
         """Load a ROM file. Returns True on success."""
         GAME_FRAME_TIMER.new_session()
+        self.hle_bios_trouble = None
+        self._hle_bios_banner_shown = False
         self._rom_load_ts       = time.time()
         self._first_nonblack_ts = None
         if not os.path.exists(rom_path):
@@ -2060,6 +2175,12 @@ class LibretroCore:
         return True
 
     def _pick_plain_joypad_id(self, types):
+        # WARNING: owner 2026-12-04 ("fix all controllers to work as they should"): a pad type named in GAME_PORT_DEVICE_NAMES (the PSX cores' DualShock, which has the two sticks and L3 and R3) is taken over the plain pad when the core offers it.
+        wanted = [n.lower() for n in getattr(_governor, "GAME_PORT_DEVICE_NAMES", ())] if _governor is not None else []
+        for want in wanted:
+            for name, tid in types:
+                if name.lower() == want:
+                    return tid
         for _, tid in types:
             if tid == RETRO_DEVICE_JOYPAD:
                 return tid
@@ -2084,6 +2205,8 @@ class LibretroCore:
                             or ("tap" in lname and "player" in lname)):
                         self._multitap_hub_candidates[_port] = (name, tid)
                 dev_id = self._pick_plain_joypad_id(types)
+                if _port == 0:
+                    log.info("[LIBRETRO] controller ports use the core's \"%s\" pad", next((n for n, t in types if t == dev_id), dev_id))
             else:
                 dev_id = RETRO_DEVICE_JOYPAD
             try:
@@ -2227,7 +2350,9 @@ class LibretroCore:
     # SECTION: Frame loop & playback state
     # ========================================================================
 
-    def run_frame(self, crt_cfg=None, pixel_cfg=None):
+    def run_frame(self, crt_cfg=None, pixel_cfg=None, shown=True):
+        """Runs one frame of the game; shown=False for a catch-up frame whose picture is not shown, so a graphics-card picture is not read back for it."""
+        self._picture_wanted = bool(shown)
         if not self._loaded or self._frozen or self._dll is None:
             return self._vid_surface
 
@@ -2617,6 +2742,66 @@ def _remembered_file(saved, old_copy_folder):
     return None
 
 
+def _is_hle_bios_trouble(level, text):
+    """True for a line of a core's built-in (HLE) BIOS saying it cannot do what the game asks: Flycast's [REIOS] errors, and its warnings of a call it does not handle (GAME_HLE_BIOS_TROUBLE_WORDS)."""
+    # WARNING: owner 2026-12-04 ("for known games that need a bios should show a need bios banner, can we tell which or a way to know it needs it when its launched"): Flycast keeps no list of the games its built-in BIOS cannot start; its [REIOS] lines are the only sign, so they are read as the game runs.
+    if not text.startswith("[REIOS]") or level < 2:
+        return False
+    if level >= 3:
+        return True
+    words = getattr(_governor, "GAME_HLE_BIOS_TROUBLE_WORDS", ("unhandled", "unknown", "not handled")) if _governor is not None else ("unhandled", "unknown", "not handled")
+    return any(w in text.lower() for w in words)
+
+
+def _same_bytes(first, second):
+    """True when both files hold the same bytes (sizes first, then the bytes in pieces)."""
+    try:
+        if os.path.getsize(first) != os.path.getsize(second):
+            return False
+        with open(first, "rb") as a, open(second, "rb") as b:
+            while True:
+                piece = a.read(1 << 20)
+                if piece != b.read(1 << 20):
+                    return False
+                if not piece:
+                    return True
+    except FileNotFoundError:
+        # WARNING: the normal end: the copy has not been made yet.
+        return False
+    except OSError as caught_error:
+        _log_swallowed("libretro_core: comparing two BIOS files", caught_error)
+        return False
+
+
+def _place_bios_where_the_core_reads_it(console, dll_path, bios_path, system_dir):
+    """A core that reads the console's BIOS under its own name and folder (GAME_CORE_BIOS_COPIES: Kronos system/kronos/saturn_bios.bin, Yabause and YabaSanshiro system/saturn_bios.bin) gets a copy of the BIOS picked for the console there, so it finds it; the copy is remembered for Clear BIOS. Never raises."""
+    # WARNING: owner 2026-12-04 ("we would like it to actually find the file"): Scan For BIOS and Change Bios keep the Saturn BIOS under its own name in the console's system folder, where Beetle Saturn reads it; the other Saturn cores read only saturn_bios.bin, Kronos in its own folder.
+    copies = getattr(_governor, "GAME_CORE_BIOS_COPIES", {}) if _governor is not None else {}
+    core_name = os.path.basename(str(dll_path)).lower().replace("_libretro.dll", "")
+    where = copies.get(console, {}).get(core_name)
+    if where is None or not bios_path:
+        return
+    target = os.path.join(system_dir, *where)
+    if os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(bios_path)) or _same_bytes(bios_path, target):
+        return
+    try:
+        import shutil
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(bios_path, target + ".part")
+        os.replace(target + ".part", target)
+    except OSError as caught_error:
+        log.warning("[LIBRETRO] %s: the BIOS %s could not be copied to %s, where %s reads it: %s",
+                    console, os.path.basename(bios_path), target, core_name, caught_error)
+        return
+    log.info("[LIBRETRO] %s: %s reads its BIOS as %s; %s copied there", console, core_name, os.path.relpath(target, system_dir), os.path.basename(bios_path))
+    main_module = sys.modules.get("__main__")
+    if main_module is not None and hasattr(main_module, "_record_tool_copies"):
+        try:
+            main_module._record_tool_copies([target])
+        except Exception as caught_error:
+            _log_swallowed("libretro_core: remembering the BIOS copy for Clear BIOS", caught_error)
+
+
 def build_core_for_console(console, base_dir, preferred_name=None, preferred_bios_name=None):
     emu_dir    = os.path.join(base_dir, "main", "cores", console)
     save_dir   = os.path.join(base_dir, "main", "roms", console, "saves")
@@ -2640,6 +2825,8 @@ def build_core_for_console(console, base_dir, preferred_name=None, preferred_bio
     elif needs_bios:
         log.warning(f"[LIBRETRO] {console}: BIOS {preferred_bios_name or '(none set)'} not found "
               f"-- the core starts without one where it can; pick one with Change Bios or Scan For BIOS")
+
+    _place_bios_where_the_core_reads_it(console, dll_path, bios_path, system_dir)
 
     core = LibretroCore(dll_path, system_dir, save_dir, create_system_dir=create_system_dir)
 
