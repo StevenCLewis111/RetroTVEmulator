@@ -5097,7 +5097,7 @@ def suite_new_channel_first_show():
     check(pause.index("_NEW_CHANNEL_SCAN_ACTIVE.is_set()") < pause.index("def _background_scan_pace_seconds"),
           "the duration, picture box, loudness and future guide scans all pause through the shared background pause")
     explorer = MAIN_SRC[MAIN_SRC.index("if _channel_was_empty_before_write and newly_added_paths:"):]
-    check("if newly_added_paths:\n                    _warm_new_file_lengths(newly_added_paths)\n                    _queue_new_channel_first_show(target_ch)" in explorer[:explorer.index("if str(app_state.get(\"current_channel\", \"\")).zfill(2) == str(target_ch).zfill(2):")],
+    check("if newly_added_paths:\n                    _queue_new_channel_first_show(target_ch)\n                    _settle_added_media_async(target_ch, newly_added_paths)" in explorer[:explorer.index("if str(app_state.get(\"current_channel\", \"\")).zfill(2) == str(target_ch).zfill(2):")],
           "saving a channel's files in the explorer starts its first-show scan at once, whichever channel is on screen")
 
 
@@ -5110,7 +5110,8 @@ def suite_one_scan_order_for_new_files():
           "a schedule save queues the first show and tells the ordered scans about the new files")
     for label in ('elif mode == "commercial" and ch_key and block:', 'elif mode == "holiday" and ch_key and hkey:'):
         part = MAIN_SRC[MAIN_SRC.index(label):]
-        check(part.index("_note_scan_work_added()") < part.index("if new_paths:"), "a commercial or holiday save tells the ordered scans too")
+        part = part[:part.index("_probe_and_patch_durations")]
+        check("_settle_added_media_async(ch_key, new_paths)" in part and "_note_scan_work_added()" in part, "a commercial or holiday save tells the ordered scans too (after the one look at the added files, owner 2026-12-05)")
     start = MAIN_SRC.index("_scan_files_added_generation = [0]")
     ns = {"time": time, "_app_shutting_down": threading.Event(), "_channel_ready_wake": threading.Event()}
     exec(MAIN_SRC[start:MAIN_SRC.index("def _background_scan_should_pause", start)], ns)
@@ -5684,30 +5685,22 @@ def suite_random_short_pairs():
 
 
 def suite_broken_pair_partner_redealt():
-    def make(groups, tracks):
-        channels = {"05": {"playback_log": {"sched_block_key": "2026_305_Morning", "sched_cached_tracks": list(tracks),
-                                            "sched_cached_durations": {t: 600 for t in tracks},
-                                            "sched_cached_groups": {"groups": groups}}}}
-        asked = []
-        ns = {"db": types.SimpleNamespace(channels_db=channels), "copy": copy, "os": os, "log": mock.MagicMock(),
-              "_request_schedule_rebuild": lambda ch, block: asked.append((ch, block))}
-
-        def _set_saved_lineup(log_dict, tracks_now, durations, record):
-            log_dict["sched_cached_tracks"], log_dict["sched_cached_durations"], log_dict["sched_cached_groups"] = tracks_now, durations, record
-        ns["_set_saved_lineup"] = _set_saved_lineup
-        exec(compile(get_function_source("_remove_confirmed_file_from_saved_lineups"), "<extracted>", "exec"), ns)
-        return ns, channels, asked
-
-    ns, channels, asked = make([{"kind": "pair", "paths": ["a", "b"]}, {"kind": "single", "paths": ["c"]}], ["a", "b", "c"])
-    check(ns["_remove_confirmed_file_from_saved_lineups"]("a") and asked == [("05", "2026_305_Morning")],
-          "a file found broken inside a pair asks for the entries still ahead to be dealt again, so its partner gets a new one")
-    check(channels["05"]["playback_log"]["sched_cached_tracks"] == ["b", "c"], "the broken file leaves the saved lineup")
-    ns, channels, asked = make([{"kind": "pair", "paths": ["a", "b"]}, {"kind": "single", "paths": ["c"]}], ["a", "b", "c"])
-    check(ns["_remove_confirmed_file_from_saved_lineups"]("c") and asked == [], "a broken single file does not ask for the rest to be dealt again")
+    """Owner 2026-12-05: "never remove a file from the line up, always fall back to static"; a file that fails on air never leaves a saved lineup, so a pair keeps both its episodes and nothing is dealt again."""
+    check("def _remove_confirmed_file_from_saved_lineups" not in MAIN_SRC, "nothing takes a file that failed on air out of a saved lineup")
+    tracks = ["a", "b", "c"]
+    ch = {"playback_log": {"sched_cached_tracks": list(tracks)}}
+    lines = []
+    ns = {"_MARK_BROKEN_CONFIRMED_REASONS": {"confirmed_missing", "file_corrupt"}, "_transient_failure_state": {}, "_files_failed_on_air": set(),
+          "log": types.SimpleNamespace(warning=lambda *a: lines.append(a)), "_path_status": lambda p: "x", "PATH_MISSING": "missing"}
+    exec(compile(get_function_source("_mark_file_broken"), "<extracted>", "exec"), ns)
+    ns["_mark_file_broken"](ch, "a", reason="file_corrupt")
+    ns["_mark_file_broken"](ch, "a", reason="file_corrupt")
+    check(ch["playback_log"]["sched_cached_tracks"] == tracks and "broken_files" not in ch, "the file stays in the lineup and in the channel")
+    check(len(lines) == 1 and "[FILE FAILED ON AIR]" in lines[0][0], "one line per file, not one per try")
 
 
 class TestBrokenPairPartnerRedealt(_SectionCase):
-    """A short episode whose partner is found broken gets a new partner instead of airing alone"""
+    """A file that fails on air stays in its saved lineup and its pair (owner 2026-12-05)"""
 
     def test_broken_pair_partner_redealt(self):
         self.run_section(suite_broken_pair_partner_redealt)
@@ -6604,8 +6597,9 @@ def suite_unscanned_not_placed():
              {"path": "/m/A/Season 1/A S01E02.mkv", "duration": 0},
              {"path": "/m/Movies/Big (1999).mkv", "duration": 0}]
     raw = media.build_raw_tracks(items, exists)
-    check([t["path"] for t in raw] == [items[0]["path"], items[2]["path"]] and raw[1]["duration"] == media.HUB_MOVIE_ESTIMATE_SECONDS,
-          "an episode with no known duration and fewer than two scanned in its series is left out of the raw tracks; an unscanned movie is placed at the movie estimate")
+    # WARNING: owner 2026-12-05: every unscanned episode is placed with a guess (its season, its show, else the standard length) and measured when it airs.
+    check([t["path"] for t in raw] == [it["path"] for it in items] and raw[1]["duration"] == 1800 and raw[2]["duration"] == media.HUB_MOVIE_ESTIMATE_SECONDS,
+          "an episode with one scanned episode in its season is placed at that episode's length; an unscanned movie is placed at the movie estimate")
     check(all(not t.get("_duration_estimated") for t in raw), "no placed track carries the estimated mark")
     check([t["path"] for t in media.build_pending_tracks(items, exists)] == [items[1]["path"], items[2]["path"]], "the files not scanned yet are listed, in schedule order")
     check(len(media.build_raw_tracks(items, exists, include_unknown=True)) == 3, "include_unknown puts every file back, marked estimated")
@@ -6721,10 +6715,9 @@ def suite_unscanned_not_placed():
     if os.path.exists(rec_path):
         import json as _json
         rec = _json.load(open(rec_path, encoding="utf-8"))
-        check(all((calls[0]["result"].get("mode") == "Static" and calls[0]["result"].get("reason") == "not_scanned")
-                  or (calls[0]["result"].get("mode") == "Video" and str(calls[0]["result"].get("file", "")).startswith("/m/Movies/"))
-                  for calls in rec.values()),
-              "in every scan scenario the first call, with nothing scanned, is Static or a movie placed at the movie estimate, never an unscanned episode")
+        # WARNING: owner 2026-12-05: every unscanned episode airs on a guess, so the first call, with nothing scanned, airs a show (or its break), never Static for want of a length.
+        check(all(calls[0]["result"].get("mode") in ("Video", "Commercial") for calls in rec.values()),
+              "in every scan scenario the first call, with nothing scanned, airs on a guess")
 
 
 class TestUnscannedNotPlaced(_SectionCase):
@@ -8676,7 +8669,7 @@ def suite_duration_hub():
             exists = lambda p: True
             hub.note_measured(shows[0], 1200.6)
             raw = media.build_raw_tracks(items, exists)
-            check(shows[1] not in [t["path"] for t in raw], "with one scanned episode the others stay unplaced")
+            check([t["duration"] for t in raw if t["path"] == shows[1]] == [1201], "with one scanned episode the others are placed at its length (owner 2026-12-05)")
             check([t["duration"] for t in raw if t["path"] == movie] == [5400], "an unscanned movie is placed at the movie estimate")
             hub.note_measured(shows[1], 1260)
             raw = {t["path"]: t["duration"] for t in media.build_raw_tracks(items, exists)}
@@ -10436,8 +10429,8 @@ def suite_guide_past_replay():
     check(len(tracks) == len(items) and tracks["/m/Alpha/S01E05.mkv"]["duration"] == 1320,
           "the shared track builder places the permitted series estimate without a replay-only fallback")
     expanded = {t["path"] for t in media.build_raw_tracks(items + [{"path": "/m/Gamma/S01E01.mkv"}], exists)}
-    check("/m/Gamma/S01E01.mkv" not in expanded,
-          "guide history and live scheduling both leave an unestimated episode out")
+    check("/m/Gamma/S01E01.mkv" in expanded,
+          "guide history and live scheduling both place an episode with nothing scanned at the standard length (owner 2026-12-05)")
     check(not hasattr(media, "build_guess_filled_tracks")
           and not hasattr(media, "GUIDE_REPLAY_EPISODE_GUESS_SECONDS")
           and not hasattr(gov, "GUIDE_REPLAY_EPISODE_GUESS_SECONDS")
@@ -13780,7 +13773,7 @@ class TestUnmeasuredEpisodeEstimates(unittest.TestCase):
             items = [self._ep(1, 1), self._ep(1, 2), self._ep(1, 3), self._ep(2, 1), "/m/Movies/Big.mkv"]
             guesses = media._series_duration_guesses(items, lambda p: True)
             self.assertEqual(guesses[self._ep(1, 3)], 1530, "the average of the two scanned episodes of season 1")
-            self.assertNotIn(self._ep(2, 1), guesses, "season 2 has no scanned episode, so no guess")
+            self.assertEqual(guesses[self._ep(2, 1)], 1530, "season 2 has no scanned episode, so it takes the middle of its show's (owner 2026-12-05)")
             self.assertEqual(guesses["/m/Movies/Big.mkv"], 5400, "a movie is 1.5 hours until it is measured")
             hub.measured[self._ep(1, 4)] = 1590
             items.append(self._ep(1, 4))
@@ -13952,10 +13945,10 @@ class TestLog1103ScanFixes(unittest.TestCase):
         self.assertEqual(gov.SHOW_NAME_MEMO_MAX, 60000)
 
     def test_saved_files_lengths_are_looked_up_off_the_screen_thread(self):
-        warm = get_function_source("_warm_new_file_lengths")
-        self.assertIn('name="LengthWarm"', warm)
-        self.assertIn("media.read_track_duration(os.path.normpath(_p), 0)", warm)
-        self.assertEqual(MAIN_SRC.count("_warm_new_file_lengths(new_paths)"), 2, "commercials and holidays too")
+        settle = get_function_source("_settle_added_media_async")
+        self.assertIn('name="MediaAdded"', settle)
+        self.assertIn("hub_lengths.read(real)", get_function_source("_settle_added_media"))
+        self.assertEqual(MAIN_SRC.count("_settle_added_media_async(ch_key, new_paths)"), 2, "commercials and holidays too")
 
     def test_backlog_lengths_are_stored_together(self):
         store = get_function_source("_store_pending_probe_results")
@@ -17035,7 +17028,7 @@ class TestFailurePointTextGameDeck(_SectionCase):
 
 
 def suite_failure_point_text_other_scripts():
-    for name, expected in (("media.py", 62), ("performance_governor.py", 13), ("ui.py", 17), ("libretro_core.py", 5), ("media_library.py", 33)):
+    for name, expected in (("media.py", 64), ("performance_governor.py", 13), ("ui.py", 17), ("libretro_core.py", 5), ("media_library.py", 33)):
         converted_handler_checks(name, expected)
     check(gov.log_swallowed.__doc__ and "[FAILURE]" in gov.log_swallowed.__doc__, "the shared helper lives in performance_governor.py")
 
@@ -18288,16 +18281,19 @@ class TestFailedLoadGoesStaticAndRetries(unittest.TestCase):
         self.assertEqual(removed, [])
         self.assertEqual(ns["_transient_failure_state"]["/m/show.mkv"]["count"], 8)
 
-    def test_a_confirmed_or_missing_file_is_still_removed(self):
+    def test_a_confirmed_or_missing_file_stays_in_the_lineup(self):
+        # WARNING: owner 2026-12-05: "never remove a file from the line up, always fall back to static".
         ns, removed = self._mark()
+        ns["_files_failed_on_air"] = set()
         info = {}
         ns["_mark_file_broken"](info, "/m/a.mkv", reason="confirmed_missing")
-        self.assertEqual(info["broken_files"], ["/m/a.mkv"])
+        self.assertNotIn("broken_files", info)
         ns2, removed2 = self._mark(status="missing")
+        ns2["_files_failed_on_air"] = set()
         info2 = {}
         ns2["_mark_file_broken"](info2, "/m/b.mkv", reason="opening_timeout")
-        self.assertEqual(info2["broken_files"], ["/m/b.mkv"])
-        self.assertEqual(removed2, ["/m/b.mkv"])
+        self.assertNotIn("broken_files", info2)
+        self.assertEqual(removed2, [])
 
     def test_a_dead_drive_is_not_counted_against_the_file(self):
         ns, removed = self._mark(unresponsive=["C:\\"])
@@ -19255,8 +19251,7 @@ class TestCaptionModelRunsInItsOwnProcess(unittest.TestCase):
         fake_package = types.ModuleType("faster_whisper")
         fake_package.audio = fake_audio
         model = FakeModel()
-        with mock.patch.dict(sys.modules, {"faster_whisper": fake_package, "faster_whisper.audio": fake_audio}), \
-                mock.patch.object(media, "_asr_vad_utils_load_failed", False):
+        with mock.patch.dict(sys.modules, {"faster_whisper": fake_package, "faster_whisper.audio": fake_audio}):
             segments = media._asr_transcribe_chunk(model, "x.wav", "en", 3, temperature=0.0)
         self.assertIn("no_speech_threshold", model.calls[0])
         self.assertIsNone(model.calls[0]["no_speech_threshold"])
@@ -21687,7 +21682,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.6.4", "build_info.py says 2.6.4 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.6.6", "build_info.py says 2.6.6 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -22487,7 +22482,7 @@ class TestSeasonGuesses(unittest.TestCase):
         self.assertAlmostEqual(media.season_values_agree([-3.0, -1.5], 2.0, 2), -2.25)
         self.assertIsNone(media.season_values_agree([-3.0, 0.0], 2.0, 2))
 
-    def test_length_guess_needs_two_close_scanned_episodes(self):
+    def test_length_guess_takes_the_season_then_the_show_then_the_standard_length(self):
         def run(lengths):
             items = [{"path": "/tv/Show/Season 1/Show S01E%02d.mkv" % i, "duration": d} for i, d in enumerate(lengths, 1)]
             items.append({"path": "/tv/Show/Season 1/Show S01E09.mkv", "duration": 0})
@@ -22501,8 +22496,9 @@ class TestSeasonGuesses(unittest.TestCase):
                 media.read_track_duration, media._save_estimate = orig_read, orig_save
         close = run([1320, 1380])
         self.assertEqual(list(close.values()), [1350])
-        self.assertEqual(run([1320, 1800]), {})
-        self.assertEqual(run([1320]), {})
+        # WARNING: owner 2026-12-05: scanned episodes that do not agree, or only one, still give the season's middle value.
+        self.assertEqual(list(run([1320, 1800]).values()), [1560])
+        self.assertEqual(list(run([1320]).values()), [1320])
 
     def test_gain_guess_follows_agreeing_scanned_episodes(self):
         for dbs, expect in (([-2.0, -3.0], True), ([-2.0, 1.0], False), ([-2.0], False)):
@@ -30798,7 +30794,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         held = media.get_duration_hub()
         self.addCleanup(media.set_duration_hub, held)
         media.set_duration_hub(None)
-        self.assertIsNone(server_planner.plan_channel(hub, "05", ch, {}, now, lambda p: True), "no lengths: nothing to plan, and it says so")
+        self.assertIsNotNone(server_planner.plan_channel(hub, "05", ch, {}, now, lambda p: True), "no lengths: every episode is placed at the standard length (owner 2026-12-05)")
         self.assertIn("length reader", server_planner.why_not_planned(ch))
         media.set_duration_hub(types.SimpleNamespace(read=lambda p: (2640, media.DURATION_MEASURED), read_ahead=lambda ps: None))
         got = server_planner.plan_channel(hub, "05", ch, {}, now, lambda p: True)
@@ -31520,10 +31516,16 @@ class TestPickedLocalProfileStartsThroughTheOneStartLoader(unittest.TestCase):
         self.assertEqual(picked.channels_path, picked.get_user_profile_path("Den"), "the User's own copy is what is open, never the server's file")
         self.assertIsNone(picked.config.get("active_server_slot"))
         self.assertIn("09", picked.channels_db)
-        editing = self._start(server_role="server")
+        editing = self._start(server_role="server", last_server_pick=None)
         # WARNING: owner 2026-11-15: a server left under construction is ended at the next start, so the start is the regular file.
         self.assertEqual(editing.channels_path, editing.config_path)
         self.assertIsNone(editing.config.get("active_server_slot"))
+        back = self._start(server_role="server")
+        # WARNING: owner 2026-12-05: with a profile picked to watch before the editing, the start goes back to it as a User.
+        self.assertEqual(back.channels_path, back.get_user_profile_path("Den"))
+        self.assertEqual(back.config.get("server_role"), "user")
+        self.assertTrue(getattr(back, "started_after_editing", False))
+        self.assertIsNone(back.config.get("active_server_slot"))
 
     def test_a_users_picked_profile_is_locked_like_a_streamed_server_and_never_written_back_with_the_lock_or_this_pcs_picks(self):
         picked = self._start(server_visualizer_overrides={"09": "Waves"}, server_watermark_overrides={"09": True})
@@ -31537,7 +31539,7 @@ class TestPickedLocalProfileStartsThroughTheOneStartLoader(unittest.TestCase):
         self.assertNotIn("server_locked", on_disk)
         self.assertNotEqual(on_disk.get("visualizer_style"), "Waves")
         self.assertNotEqual(on_disk.get("watermark_enabled"), True)
-        editing = self._start(server_role="server", active_server_slot="server1")
+        editing = self._start(server_role="server", active_server_slot="server1", last_server_pick=None)
         self.assertFalse(any(r.get("server_locked") for r in editing.channels_db.values() if isinstance(r, dict)))
 
     def test_helper_picks_only_a_users_local_profile_that_still_exists(self):
@@ -35476,6 +35478,8 @@ class TestMovedFileRecovery(unittest.TestCase):
             "_channel_playback_failures": {}, "MISSING_DIAG_GAP_SECONDS": 60.0,
             "_file_is_gone_but_its_folder_answers": lambda p: not os.path.exists(p),
             "_remove_confirmed_file_from_saved_lineups": lambda p: removed.append(p),
+            "_cached_path_exists": os.path.exists, "_log_swallowed": lambda where, error: None,
+            "_clear_channel_playback_failure": lambda ch: None,
             "media": types.SimpleNamespace(_on_server_share=lambda p: str(p).startswith("\\\\")),
         }
         exec(src[c:d], ns)
@@ -35512,24 +35516,22 @@ class TestMovedFileRecovery(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def test_not_found_leaves_pools_now_and_saved_lineup_after_the_show(self):
+    def test_not_found_stays_in_the_pools_and_the_saved_lineup(self):
+        # WARNING: owner 2026-12-05: "never remove a file from the line up, always fall back to static"; the slot is Static with the missing file banner.
         tmp = tempfile.mkdtemp()
         try:
             show = os.path.join(tmp, "Show"); os.makedirs(show)
             other = os.path.join(show, "b.mkv"); open(other, "w").close()
             old = os.path.join(show, "a.mkv")
             ns = self._ns(self._channel(old, other))
+            ns["_lost_files"] = {}
             self.assertIsNone(ns["_recover_moved_file"]("05", old))
             ch = ns["db"].channels_db["05"]
-            self.assertEqual([e["path"] for e in ch["schedules"]["Morning"]], [other])
-            self.assertEqual(ch["schedules"]["Evening"], [])
+            self.assertEqual([e["path"] for e in ch["schedules"]["Morning"]], [old, other])
+            self.assertEqual(ch["schedules"]["Evening"], [old])
             self.assertEqual(ch["playback_log"]["sched_cached_tracks"], [old, other])
-            ns["_channel_playback_failures"]["05"] = {"file_path": old}
-            ns["_moved_file_drops_tick"]()
             self.assertEqual(ns["_removed_log"], [])
-            ns["_channel_playback_failures"].clear()
-            ns["_moved_file_drops_tick"]()
-            self.assertEqual(ns["_removed_log"], [os.path.normpath(old)])
+            self.assertIn(os.path.normcase(os.path.normpath(old)), ns["_lost_files"], "it is not opened every 5 s while it is missing")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -35548,7 +35550,7 @@ class TestMovedFileRecovery(unittest.TestCase):
     def test_failure_registration_starts_the_search_and_tick_runs(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         self.assertIn("_recover_moved_file_async(ch_key, file_path)", src)
-        self.assertIn("    _moved_file_drops_tick()\n", src)
+        self.assertNotIn("_moved_file_drops_tick", src, "nothing takes a lost file out of a lineup when its show is over")
 
 
 
@@ -41592,7 +41594,6 @@ class _LanguageCheckFakes:
         fake_package.audio = fake_audio
         shown = []
         with mock.patch.dict(sys.modules, {"faster_whisper": fake_package, "faster_whisper.audio": fake_audio}), \
-                mock.patch.object(media, "_asr_vad_utils_load_failed", False), \
                 mock.patch.dict(media._language_model, {"model": FakeLanguage(), "failed": False, "loading": False}):
             out = media._asr_transcribe_chunk(FakeModel(), "x.wav", "en", 1, temperature=0.0, on_clip=lambda cues: shown.append([c.text for c in cues]), language_check=check)
         return [c.text for c in out], shown, calls
@@ -41628,7 +41629,7 @@ class TestSpeechThatIsNotEnglishIsMarked(_LanguageCheckFakes, unittest.TestCase)
         self.assertEqual(texts, [media.CAPTION_FOREIGN_TEXT])
         texts, _shown, calls = self._run("every", [(" hi", 0.9)], language=("en", 0.99))
         self.assertEqual(texts, ["hi"])
-        self.assertEqual(calls["transcribe"], 1)
+        self.assertEqual(calls["transcribe"], 2, "the clip's read and one read on (owner 2026-12-04: the fake hears 0.2 s of a 2 s stretch, the read on finds nothing new and stops); the language check adds none")
 
     def test_lite_never_asks_the_language_model(self):
         texts, _shown, calls = self._run("off", [(" el", 0.2), (" perro", 0.1)])
@@ -41668,7 +41669,7 @@ class TestUnsureWordsShowAsInaudible(unittest.TestCase):
                                      word_prob=sum(p for _w, p in words) / len(words), runaway=None, word_list=list(words), word_times=None)
 
     def test_a_mostly_unsure_line_is_inaudible_and_a_clear_one_is_kept(self):
-        kept, _drops = media._asr_filter_cues([self._cue([("they", 0.3), ("will", 0.2), ("kill", 0.35), ("you", 0.9)]),
+        kept, _drops = media._asr_filter_cues([self._cue([("they", 0.2), ("will", 0.1), ("kill", 0.25), ("you", 0.9)]),
                                                self._cue([("they", 0.9), ("will", 0.95), ("put", 0.8), ("you", 0.9)])], 0.0, 60.0, True)
         self.assertEqual([c[2] for c in kept], [media.CAPTION_INAUDIBLE_TEXT, "they will put you"])
         self.assertEqual(kept.words[0], None)
@@ -43902,12 +43903,12 @@ class TestVersion226Fixes(unittest.TestCase):
 
     def test_caption_audio_is_the_centre_channel_and_the_voice_band(self):
         with patch.object(media, "_asr_has_center", lambda path: True):
-            self.assertEqual(media._asr_audio_filter("x.mkv"), "pan=mono|c0=FC,highpass=f=80,lowpass=f=7500")
+            self.assertEqual(media._asr_audio_filter("x.mkv"), "pan=mono|c0=FC,highpass=f=80,lowpass=f=7500,dynaudnorm=f=250:g=31:p=0.9:m=8")
             self.assertTrue(media._asr_audio_filter("x.mkv", media._ASR_LIVE_AUDIO_FILTER).startswith("pan=mono|c0=FC,highpass"))
         with patch.object(media, "_asr_has_center", lambda path: False):
-            self.assertEqual(media._asr_audio_filter("x.mp4"), "highpass=f=80,lowpass=f=7500")
+            self.assertEqual(media._asr_audio_filter("x.mp4"), "highpass=f=80,lowpass=f=7500,dynaudnorm=f=250:g=31:p=0.9:m=8")
         import performance_governor as pg
-        self.assertEqual(pg.ASR_VAD_THRESHOLD, 0.5)
+        self.assertEqual(pg.ASR_VAD_THRESHOLD, 0.35, "owner 2026-12-04: quiet and whispered lines are heard")
 
     def test_a_caption_is_inaudible_only_when_a_second_read_is_unsure_too(self):
         import numpy as np
@@ -47836,6 +47837,184 @@ class TestTheVlcPluginCacheIsWrittenAgainByTheApp(unittest.TestCase):
         self.assertTrue(any("vlc-cache-gen.exe is not at" in line for line in lines))
 
 
+class TestTheArrowKeysAreOnlyVolumeAndChannels(unittest.TestCase):
+    """Owner 2026-12-04: "in the game i went to exit and the yes no pop up is controlled not only by A and D but by left and right arrow too ... left arrow is for volume down only. right arrow is for volume up only (except the shortcut for gain adjustments ...), up arrow is for channel changing up only and down arrow is for changing channel down only ... remove anything that dont belong for those 4 arrows"."""
+
+    ARROWS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT)
+
+    def test_no_arrow_key_moves_a_menu_or_a_popup(self):
+        for key in self.ARROWS:
+            self.assertIsNone(menu_nav.key_to_direction(key))
+            self.assertIsNone(menu_nav.key_to_action(key))
+            self.assertIsNone(menu_nav.key_to_action(key, parent=True))
+        for action in (menu_nav.UP, menu_nav.DOWN, menu_nav.LEFT, menu_nav.RIGHT):
+            self.assertFalse(set(menu_nav.action_keys(action)) & set(self.ARROWS))
+
+        class Pressed:
+            def __getitem__(self, key):
+                return key in (pygame.K_LEFT, pygame.K_RIGHT)
+        self.assertEqual(menu_nav.pressed_actions(Pressed()), set(), "the game's exit prompt reads no arrow")
+
+    def test_nothing_asks_for_the_arrows_any_more(self):
+        for path in (os.path.join(ROOT, "retro_tv_emulator.py"), os.path.join(ROOT, "scripts", "assets", "game_deck.py"), os.path.join(ROOT, "scripts", "media", "menu_nav.py")):
+            self.assertNotIn("arrows=True", open(path, encoding="utf-8").read(), path)
+
+    def test_the_arrows_keep_volume_and_channels(self):
+        self.assertEqual(menu_nav.volume_direction(pygame.K_RIGHT), 1)
+        self.assertEqual(menu_nav.volume_direction(pygame.K_LEFT), -1)
+        self.assertIn("elif event.key in [pygame.K_RIGHT, pygame.K_LEFT]:", MAIN_SRC)
+        self.assertIn("_gain_shortcut_armed(now_ticks) and _nudge_live_gain(menu_nav.volume_direction(event.key), now_ticks)", MAIN_SRC)
+        self.assertIn("elif event.key == pygame.K_UP:", MAIN_SRC)
+        self.assertIn("elif event.key == pygame.K_DOWN:", MAIN_SRC)
+
+
+class TestTheUpdatePopupOnlyComesFromBootOrTheButton(unittest.TestCase):
+    """Owner 2026-12-04, send_logs29: "updates pop up going off when it should not. should only go off if A. check for updates button is clicked on not hovered on or the menu it exists in is entered ... or if the box is not checked ignoring the update popup on boot ... not constantly checking for them"."""
+
+    def test_an_enter_sent_again_inside_150_ms_is_one_press(self):
+        self.assertTrue(menu_nav.press_is_duplicate(116, True, False, accept=True), "the second Enter 116 ms after the one that opened Advanced Settings")
+        self.assertTrue(menu_nav.press_is_duplicate(33, True, False, accept=True))
+        self.assertFalse(menu_nav.press_is_duplicate(gov.NAV_DUP_ACCEPT_MS, True, False, accept=True))
+        self.assertFalse(menu_nav.press_is_duplicate(116, True, False), "W, A, S and D keep their own rules")
+        self.assertIn("_NAV_DUP_CHECK_KEYS = _NAV_DUP_KEYS + (pygame.K_RETURN,)", MAIN_SRC)
+        self.assertIn("accept=event.key == pygame.K_RETURN):", MAIN_SRC)
+
+    def test_the_update_button_waits_after_its_menu_opens(self):
+        self.assertEqual(gov.UPDATE_BUTTON_ARM_MS, 500)
+        self.assertIn('app_state["_advanced_opened_at"] = now_ticks', MAIN_SRC)
+        self.assertIn('elif _as_row_id == "update_check" and now_ticks - app_state.get("_advanced_opened_at", -10**9) < UPDATE_BUTTON_ARM_MS:', MAIN_SRC)
+        self.assertLess(MAIN_SRC.index('and now_ticks - app_state.get("_advanced_opened_at", -10**9) < UPDATE_BUTTON_ARM_MS:'),
+                        MAIN_SRC.index('_update_trail_note("Advanced Settings update button pressed'))
+
+    def test_updates_are_looked_for_only_at_boot_and_from_the_button(self):
+        import auto_updater
+        self.assertFalse(hasattr(auto_updater, "background_check_loop"))
+        self.assertFalse(hasattr(gov, "UPDATE_CHECK_INTERVAL_SECONDS"))
+        self.assertEqual(MAIN_SRC.count("_start_update_check("), 3, "the definition, the boot check and the button")
+        self.assertIn("_start_update_check(boot=True)", MAIN_SRC)
+
+
+class TestTheControllerWakesTheScreenSaver(unittest.TestCase):
+    """Owner 2026-12-04: "you need to fix the screen saver. it should recognize the controller when being used as active and when its not as inactive. same for keyboard keys. right now its not letting the controller wake up the screen saver, i had to use the keyboard"."""
+
+    def test_a_controller_in_use_is_any_button_trigger_or_stick(self):
+        import game_deck as gd
+        pad = lambda **k: types.SimpleNamespace(**dict(dict(wButtons=0, bLT=0, bRT=0, sLX=0, sLY=0, sRX=0, sRY=0), **k))
+        self.assertFalse(gd._pad_in_use(pad()))
+        self.assertFalse(gd._pad_in_use(pad(sLX=gov.STICK_SS_ACTIVITY_DEADZONE - 1)), "a resting stick is not use")
+        for kw in ({"wButtons": 0x4000}, {"bRT": 200}, {"sRY": -20000}, {"sLX": 9000}):
+            self.assertTrue(gd._pad_in_use(pad(**kw)), kw)
+
+    def test_the_reader_runs_every_frame_on_channel_03_and_wakes_it(self):
+        import game_deck as gd
+        slots = {1: types.SimpleNamespace(wButtons=0x1000, bLT=0, bRT=0, sLX=0, sLY=0, sRX=0, sRY=0)}
+        poller = types.SimpleNamespace(fresh_slots=lambda: slots)
+        with patch.object(gd, "pad_poller_ensure", lambda: poller), patch.object(gd.pygame.time, "get_ticks", lambda: 12345):
+            self.assertEqual(gd.controller_activity_ticks(), 12345)
+        self.assertIn('_pad_used_at = game_deck.controller_activity_ticks()', MAIN_SRC)
+        self.assertIn('_ch03_screensaver_wake("the controller", at=_pad_used_at)', MAIN_SRC)
+
+    def test_one_wake_rule_for_every_source(self):
+        ns = {"app_state": {"ch03_screensaver_active": True, "ch03_ss_was_game_running": True}, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 500)),
+              "game_deck": types.SimpleNamespace(set_paused=lambda *a, **k: paused.append((a, k))), "log": types.SimpleNamespace(info=lambda *a: lines.append(a))}
+        paused, lines = [], []
+        exec(get_function_source("_ch03_screensaver_wake"), ns)
+        self.assertTrue(ns["_ch03_screensaver_wake"]("the controller"))
+        self.assertFalse(ns["app_state"]["ch03_screensaver_active"])
+        self.assertEqual(paused, [((False,), {"reason": "screensaver", "muted": False})], "the game it paused plays again")
+        self.assertFalse(ns["_ch03_screensaver_wake"]("a key"), "nothing to wake the second time")
+        self.assertEqual(MAIN_SRC.count('game_deck.set_paused(False, reason="screensaver", muted=False)'), 1, "the wake steps live in one place")
+        keydown = MAIN_SRC.index('if _ch03_screensaver_wake("the controller" if getattr(event, "controller", False) else "a key"):')
+        self.assertLess(keydown, MAIN_SRC.index("            if _nav_gated:\n                continue"), "a key counts before the speed limit throws it away")
+
+
+class TestCaptionImprovementsOfDecember4(unittest.TestCase):
+    """Owner 2026-12-04: "check its keeping the time stamp to play captions when they should start and end ... way to much (inaudible) ... why it misses for sections of text at a time ... why it guess and fills stuff in"; then "start the improvements"."""
+
+    def _fakes(self, reads, spans=((0, 160000),)):
+        import numpy
+        calls = []
+
+        class FakeModel:
+            def speech_spans(self, audio, threshold, min_silence_ms, min_speech_ms):
+                return [{"start": a, "end": b} for a, b in spans]
+
+            def transcribe(self, audio, **kwargs):
+                calls.append((audio.size, kwargs))
+                words = reads[min(len(calls), len(reads)) - 1]
+                ws = [types.SimpleNamespace(word=w, start=a, end=b, probability=0.9) for w, a, b in words]
+                seg = types.SimpleNamespace(start=words[0][1] if words else 0.0, end=words[-1][2] if words else 0.0, text="".join(w for w, _a, _b in words), words=ws, no_speech_prob=0.1, avg_logprob=-0.2)
+                return iter([seg] if words else []), None
+        fake_audio = types.ModuleType("faster_whisper.audio")
+        fake_audio.decode_audio = lambda path: numpy.zeros(max(b for _a, b in spans), dtype="float32")
+        fake_package = types.ModuleType("faster_whisper")
+        fake_package.audio = fake_audio
+        return FakeModel(), calls, {"faster_whisper": fake_package, "faster_whisper.audio": fake_audio}
+
+    def test_a_clip_the_model_stops_in_early_is_read_on_from_the_last_word(self):
+        model, calls, mods = self._fakes([[(" One.", 0.5, 1.5)], [(" Two.", 0.5, 1.5)], []])
+        with mock.patch.dict(sys.modules, mods):
+            out = media._asr_transcribe_chunk(model, "x.wav", "en", 1, temperature=0.0, language_check="off", sound_tags=False, thin_recheck=False)
+        self.assertEqual([c.text for c in out], ["One.", "Two."])
+        self.assertEqual(out.continued, 2, "read on twice: the second read found 'Two.', the third nothing")
+        self.assertEqual(calls[1][0], 160000 - int(1.3 * 16000), "the read on starts 0.2 s before the last word ended")
+        self.assertAlmostEqual(out[1].start, 1.8, places=2)
+
+    def test_the_read_retries_loops_and_the_scans_retry_unsure_reads(self):
+        model, calls, mods = self._fakes([[(" Hello.", 0.5, 1.5)]], spans=((0, 32000),))
+        with mock.patch.dict(sys.modules, mods):
+            media._asr_transcribe_chunk(model, "x.wav", "en", 5, language_check="off", sound_tags=False, thin_recheck=False)
+            media._asr_transcribe_chunk(model, "x.wav", "en", 3, logprob_fallback=False, language_check="off", sound_tags=False, thin_recheck=False)
+        self.assertEqual(calls[0][1]["temperature"], [0.0, 0.2, 0.4])
+        self.assertEqual(calls[0][1]["compression_ratio_threshold"], 2.4)
+        self.assertEqual(calls[0][1]["log_prob_threshold"], -1.0)
+        self.assertIsNone(calls[0][1]["no_speech_threshold"], "the library never throws a clip away")
+        self.assertIsNone(calls[-1][1]["log_prob_threshold"], "live captions retry loops only")
+        self.assertIn("temperature=0.0 if self._light else None, logprob_fallback=False", open(_script("media.py"), encoding="utf-8").read())
+
+    def test_a_looping_segment_keeps_its_first_line(self):
+        ws = [types.SimpleNamespace(word=w, start=i * 1.0, end=i * 1.0 + 0.8, probability=0.9) for i, w in enumerate([" Hey,", " Kagome!"] * 8)]
+        seg = types.SimpleNamespace(start=0.0, end=16.0, text="".join(w.word for w in ws), words=ws, no_speech_prob=0.1, avg_logprob=-0.2)
+        cues = media._asr_split_segment(seg)
+        kept = [c.text for c in cues if not c.runaway]
+        self.assertEqual(kept, ["Hey, Kagome!"])
+
+    def test_a_caption_moves_out_of_silence_onto_the_speech(self):
+        cue = types.SimpleNamespace(start=1.0, end=4.5, word_times=[1.0, 2.2, 3.0])
+        media._asr_snap_to_speech([cue], [(2.0, 3.6), (5.0, 6.0)])
+        self.assertEqual((cue.start, cue.end), (2.0, 3.6))
+        self.assertEqual(cue.word_times, [2.0, 2.2, 3.0])
+        inside = types.SimpleNamespace(start=2.1, end=3.0, word_times=None)
+        media._asr_snap_to_speech([inside], [(2.0, 3.6)])
+        self.assertEqual((inside.start, inside.end), (2.1, 3.0), "a caption already on the speech keeps its times")
+
+    def test_word_times_carry_the_clips_place(self):
+        w = types.SimpleNamespace(word=" Hi.", start=0.5, end=0.9, probability=0.9)
+        seg = types.SimpleNamespace(start=0.5, end=0.9, text=" Hi.", words=[w], no_speech_prob=0.1, avg_logprob=-0.2)
+        self.assertEqual(media._asr_split_segment(seg, 30.0)[0].word_times, [30.5])
+
+    def test_two_reads_that_agree_show_the_words(self):
+        import numpy
+        unsure = types.SimpleNamespace(start=1.0, end=2.0, text="come over here", word_list=[("come", 0.1), ("over", 0.2), ("here", 0.25)])
+        words = [types.SimpleNamespace(word=w, probability=0.2, start=1.0 + i * 0.3, end=1.2 + i * 0.3) for i, w in enumerate([" come", " over", " here"])]
+        seg = types.SimpleNamespace(start=1.0, end=1.9, text=" come over here", words=words, no_speech_prob=0.1, avg_logprob=-0.9)
+        model = types.SimpleNamespace(transcribe=lambda audio, **k: (iter([seg]), None))
+        out, tried, fixed = media._asr_inaudible_second_read(model, numpy.zeros(16000 * 4, dtype="float32"), 0.0, "en", [unsure])
+        self.assertEqual((tried, fixed), (1, 1))
+        self.assertTrue(out[0].agreed)
+        kept, _drops = media._asr_filter_cues(out, 0.0, 60.0, True)
+        self.assertEqual(kept[0][2], "come over here")
+        self.assertEqual(media._asr_word_agreement("come over here", "come over there"), 2 / 3.0)
+
+    def test_quiet_speech_is_heard_and_unsure_words_need_more_to_be_inaudible(self):
+        self.assertEqual((gov.ASR_VAD_THRESHOLD, gov.ASR_MAX_CLIP_SEC), (0.35, 25.0), "clips stay 25 s; an early stop is read on instead")
+        self.assertIn("dynaudnorm", gov.ASR_VOICE_BAND_FILTER)
+        self.assertEqual((gov.CAPTION_UNSURE_WORD_PROB, gov.CAPTION_INAUDIBLE_SHARE), (0.3, 0.75))
+        self.assertFalse(media._asr_cue_is_inaudible([("a", 0.35), ("b", 0.2), ("c", 0.9), ("d", 0.9)]))
+        self.assertEqual(gov.ASR_RECOVER_MIN_WORD_PROB, 0.4)
+        self.assertFalse(hasattr(media, "_asr_vad_utils_load_failed"), "the read that could never run is gone")
+
+
 class TestSaveAndLoadNowAreGreyedUntilAGameRuns(unittest.TestCase):
     """Owner 2026-12-03: "i guess its bc i was not running a game. so just grey them out unit a game is running"."""
 
@@ -48999,3 +49178,216 @@ class TestEveryConsoleHasCoreOptions(unittest.TestCase):
         self.assertEqual(gd._core_opts_scroll["first"], 20 - gov.CORE_OPTS_VISIBLE_ROWS)
         gd.render_core_options_ui(surface, (0, 0, 996, 525), (90, 200, 255), None, rows, 0)
         self.assertEqual(gd._core_opts_scroll["first"], 0)
+
+
+class TestAMovedFolderKeepsItsScansAndItsProfile(unittest.TestCase):
+    """Owner 2026-12-05 (send_logs32): "make sure its checking that new folder location but still recognizing the files have been scanned already and recongnize which ones have not been scanned yet"; then "make the changes" for the restart after editing, the files identified before a plan, the moved files followed and a missing file that is not a dead drive."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_the_catch_up_and_the_future_rows_hold_a_show_at_an_episode_still_waiting_for_its_length(self):
+        import media
+        src = inspect.getsource(media.replay_missed_blocks)
+        self.assertNotIn("pending_tracks=[]", src, "the future rows and the guide get the files waiting for a length")
+        self.assertIn("build_pending_tracks(items, path_exists)", src)
+        self.assertNotIn("pending_tracks=[]", inspect.getsource(media), "no lineup is built as if nothing were waiting")
+        paths = [os.path.join(self.tmp, "The Walking Dead", "Season 1", "The Walking Dead  - 01x%02d - T%d.mkv" % (e, e)) for e in range(1, 6)]
+        ch = {"scheduling_mode": "random_slots", "episode_order_mode": "sequential", "pair_threshold_minutes": 15}
+        lineup, pos, _order = media.build_block_rotation([{"path": paths[0], "duration": 4000}], ch, {}, 1, 86400, "09", None, 7,
+                                                         pending_tracks=[{"path": p} for p in paths[1:]])
+        again, _pos, _order = media.build_block_rotation([{"path": paths[0], "duration": 4000}], ch, pos, 1, 86400, "09", None, 7,
+                                                         pending_tracks=[{"path": p} for p in paths[1:]])
+        self.assertEqual([t["path"] for t in lineup], [paths[0]])
+        self.assertEqual(again, [], "Days Gone Bye is not aired again while 01x02 waits for its length")
+
+    def _library(self):
+        import media_library as ml
+        return ml.MediaLibrary(os.path.join(self.tmp, "lib.sqlite3"))
+
+    def test_a_moved_file_is_found_by_its_content_in_its_real_capital_letters(self):
+        import media_library as ml
+        lib = self._library()
+        new_dir = os.path.join(self.tmp, "New Place", "Season 2")
+        os.makedirs(new_dir)
+        new_path = os.path.join(new_dir, "World Beyond S02E02.mkv")
+        open(new_path, "wb").close()
+        old_path = os.path.join(self.tmp, "Old Place", "World Beyond S02E02.mkv")
+        lib.store_path_key(os.path.normpath(os.path.abspath(old_path)).lower(), 10, 1.0, "content-1")
+        lib.store_path_key(os.path.normpath(os.path.abspath(new_path)).lower(), 10, 2.0, "content-1")
+        self.assertEqual(lib.find_moved_copy(old_path), new_path)
+        self.assertIsNone(lib.find_moved_copy(os.path.join(self.tmp, "never seen.mkv")))
+        lib.store_path_key(os.path.normpath(os.path.abspath(os.path.join(self.tmp, "gone.mkv"))).lower(), 10, 1.0, "content-2")
+        self.assertIsNone(lib.find_moved_copy(os.path.join(self.tmp, "gone.mkv")), "content found nowhere else")
+        self.assertEqual(ml.real_case_path(new_path.lower()), new_path)
+
+    def test_the_rows_on_air_and_ahead_follow_the_move_and_aired_rows_keep_their_place(self):
+        import media_library as ml
+        lib = self._library()
+        hub = ml.ScheduleHub(lib)
+        old_path = os.path.join(self.tmp, "Old", "ep.mkv")
+        new_path = os.path.join(self.tmp, "New", "ep.mkv")
+        now = time.time()
+        rows = [{"position": i, "path": old_path, "kind": "episode", "planned_start": now + start, "used_length": 600.0,
+                 "length_source": "measured", "guide_entry": {"path": old_path}} for i, start in enumerate((-1200.0, -300.0, 600.0))]
+        hub.place_rows("09", "block@1", rows, now_epoch=now - 2000)
+        with lib._lock:
+            lib._conn.execute("UPDATE hub_schedule_row SET state = 'aired' WHERE position = 0")
+            lib._conn.commit()
+        self.assertEqual(hub.repoint_path(old_path, new_path, now), 2)
+        with lib._lock:
+            found = dict(lib._conn.execute("SELECT position, path FROM hub_schedule_row").fetchall())
+            entry = json.loads(lib._conn.execute("SELECT guide_entry FROM hub_schedule_row WHERE position = 2").fetchone()[0])
+        self.assertEqual(found, {0: old_path, 1: new_path, 2: new_path}, "the aired row is history; the one on air and the one ahead follow")
+        self.assertEqual(entry["path"], new_path)
+
+    def test_a_whole_folder_moved_is_a_missing_file_not_a_dead_drive(self):
+        answers = {}
+        ns = {"os": os, "MISSING_FILE_CHECK_WAIT_SECONDS": 1.0, "_bounded_exists_ms": lambda p, w: answers.get(os.path.normpath(p), (False, 0, True))}
+        exec(get_function_source("_file_is_gone_but_its_folder_answers"), ns)
+        f = ns["_file_is_gone_but_its_folder_answers"]
+        top = os.path.normpath(os.path.join(self.tmp, "Videos"))
+        path = os.path.join(top, "Adult Series", "The Walking Dead", "World Beyond", "S02E02.mkv")
+        answers[top] = (True, 0, True)
+        self.assertTrue(f(path), "the folder above the moved one answers, so the drive is fine")
+        answers[os.path.normpath(os.path.join(top, "Adult Series"))] = (False, 0, False)
+        self.assertFalse(f(path), "an unanswered check is never a yes")
+        self.assertFalse(f(""))
+
+    def test_a_lost_file_is_not_opened_again_every_5_seconds(self):
+        exists = {"v": False}
+        ns = {"os": os, "_lost_files": {}, "_cached_path_exists": lambda p: exists["v"], "log": types.SimpleNamespace(info=lambda *a: None)}
+        exec(get_function_source("_file_is_lost"), ns)
+        path = os.path.join(self.tmp, "x.mkv")
+        self.assertFalse(ns["_file_is_lost"](path))
+        ns["_lost_files"][os.path.normcase(os.path.normpath(path))] = "09"
+        self.assertTrue(ns["_file_is_lost"](path))
+        exists["v"] = True
+        self.assertFalse(ns["_file_is_lost"](path), "a file that is back is opened again")
+        self.assertEqual(ns["_lost_files"], {})
+        self.assertIn("_drive_confirmed_dead=_cc_station_drive_confirmed_dead or _cc_lost_file,", MAIN_SRC)
+        recover = get_function_source("_recover_moved_file")
+        self.assertLess(recover.index("find_moved_copy(missing_path"), recover.index("_find_moved_file_in("), "the content is looked for before the name")
+        self.assertIn(".repoint_path(missing_path, found)", recover)
+        self.assertIn("_lost_files[os.path.normcase(norm)] = str(ch_key)", recover)
+
+    def test_a_start_after_editing_goes_back_to_the_profile_last_watched_on_its_channel(self):
+        import media
+        start = inspect.getsource(media)
+        cut = start.index('a start that finds a server left being edited goes back to the profile last picked to watch')
+        block = start[cut - 600:cut + 600]
+        self.assertIn('self.config["server_role"] = "user"', block)
+        self.assertIn("self.started_after_editing = True", block)
+        self.assertLess(cut, start.index("_start_slot = self.saved_local_profile_slot()"), "the role is put back before the saved profile is looked up")
+        role = MAIN_SRC[MAIN_SRC.index('_leave_local_profile_for_role_change("Server")'):][:700]
+        self.assertNotIn("_forget_server_pick()", role, "going to Server to edit keeps the profile last watched")
+        boot = MAIN_SRC[MAIN_SRC.index('getattr(db, "started_after_editing", False)'):][:900]
+        self.assertIn('db.config.get("server_last_channels")', boot)
+        self.assertLess(MAIN_SRC.index('getattr(db, "started_after_editing", False)'), MAIN_SRC.index("_allowed_boot = _allowed_channel_keys()"),
+                        "a channel cleared since then still moves to the nearest one on air")
+
+
+class TestAShowStaysOnItsEpisodeWhenItsFolderMoves(unittest.TestCase):
+    """Owner 2026-12-05 (send_logs30): "stay on schedule no matter what" and "fix whatever is keeping the moved media from working. there is no excuse for it to jump to season 3 when its in order option is selected"."""
+
+    def test_the_saved_next_episode_at_an_old_place_resumes_on_the_same_episode(self):
+        import media
+        old_next = r"F:\Old\The Walking Dead\Season 3\The Walking Dead  - 03x12 - Clear.mkv"
+        new = [r"G:\New\The Walking Dead\Season 3\The Walking Dead  - 03x%02d - T.mkv" % e for e in (11,)] + \
+              [r"G:\New\The Walking Dead\Season 3\The Walking Dead  - 03x12 - Clear.mkv", r"G:\New\The Walking Dead\Season 3\The Walking Dead  - 03x13 - Arrow.mkv"]
+        eps = [{"path": p, "duration": 2600} for p in new]
+        k, _owed, _done = media._read_sequential_state_full(eps, {"next": old_next, "owed": []}, 0)
+        self.assertEqual(k, 1, "3x12 at its new place airs next, never 3x13")
+        renamed = r"F:\Old\The Walking Dead\The.Walking.Dead.S03E13.mkv"
+        self.assertEqual(media._same_episode_index(eps, renamed), 2, "the same season and episode under another name")
+        cleared = r"F:\Old\The Walking Dead\Season 3\The Walking Dead  - 03x12b - Gone.mkv"
+        self.assertIsNone(media._same_episode_index(eps[:1], cleared))
+        entries, state = media.take_sequential_entries(eps, {"next": old_next, "owed": []}, 2, 0)
+        self.assertEqual([e["path"] for e in entries], new[1:])
+
+    def test_an_owed_short_episode_that_moved_is_still_owed(self):
+        import media
+        new = [r"G:\New\Show\Show S01E%02d.mkv" % e for e in (1, 2, 3)]
+        eps = [{"path": p, "duration": 600} for p in new]
+        _k, owed, _done = media._read_sequential_state_full(eps, {"next": None, "owed": [r"F:\Old\Show\Show S01E02.mkv"]}, 0)
+        self.assertEqual(owed, [new[1]])
+
+    def test_files_added_back_take_the_place_of_their_missing_copies(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            new_dir = os.path.join(tmp, "New")
+            os.makedirs(new_dir)
+            new_a = os.path.join(new_dir, "Show S01E01.mkv")
+            new_b = os.path.join(new_dir, "Show S01E02.mkv")
+            brand_new = os.path.join(new_dir, "Show S01E03.mkv")
+            for p in (new_a, new_b, brand_new):
+                open(p, "w").close()
+            old_a = os.path.join(tmp, "Old", "Show S01E01.mkv")
+            old_b = os.path.join(tmp, "Old", "Show S01E02.mkv")
+            ch = {"schedules": {"Full Day": [{"path": old_a}, {"path": old_b}, {"path": new_a}, {"path": new_b}, {"path": brand_new}]}}
+            repointed, saved, lines = [], [], []
+
+            def _repoint(old, new):
+                for entry in ch["schedules"]["Full Day"]:
+                    if entry["path"] == old:
+                        entry["path"] = new
+                repointed.append((old, new))
+            ns = {"os": os, "media": types.SimpleNamespace(), "db": types.SimpleNamespace(channels_db={"09": ch}, save_settings_async=lambda: saved.append(1)),
+                  "_app_shutting_down": threading.Event(), "_cached_path_exists": os.path.exists, "_repoint_file_everywhere": _repoint,
+                  "_lost_files": {os.path.normcase(os.path.normpath(old_a)): "09"}, "_log_swallowed": lambda where, error: None,
+                  "log": types.SimpleNamespace(info=lambda *a: lines.append(a))}
+            ns["media"] = types.SimpleNamespace(DURATION_MEASURED="measured", _duration_hub=None)
+            ns["_note_scan_work_added"] = lambda: saved.append("scan")
+            exec(get_function_source("_settle_added_media"), ns)
+            with patch("media_library.shared_probe_library", side_effect=RuntimeError("no library in this test")):
+                scanned, taken, new_count = ns["_settle_added_media"]("09", [new_a, new_b, brand_new])
+            self.assertEqual((scanned, taken), (0, 2))
+            self.assertEqual(saved, [1, "scan"], "the channel is saved once, at the end, and the scans are told")
+            self.assertEqual([e["path"] for e in ch["schedules"]["Full Day"]], [os.path.normpath(new_a), os.path.normpath(new_b), brand_new],
+                             "each episode is listed once, at the old entry's place in the list")
+            self.assertEqual(ns["_lost_files"], {})
+            self.assertIn("[MEDIA ADDED]", lines[-1][0])
+            self.assertIn("_settle_added_media_async(target_ch, newly_added_paths)", MAIN_SRC)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestEveryEpisodeHasAGuessAndOneLookAtAddedMedia(unittest.TestCase):
+    """Owner 2026-12-05: "why was the unscanned ones not guessed and then scanned when they were live" and "make sure that when media is added. it does a check on what was added, what we already have, its rescheduled and scanned in order of what has not been scanned. that you didnt add 5 constant checks"."""
+
+    def test_the_guess_goes_season_agreed_then_season_then_show_then_the_standard_length(self):
+        import media
+        import performance_governor as gov
+        known = {"z nation|s1": [5280.0, 2580.0], "z nation|s3": [2600.0, 2620.0], "doug|f/tv/doug": [700.0]}
+        self.assertEqual(media._episode_guess("z nation|s3", known), (2610, media.ESTIMATE_BASIS_SERIES_AVERAGE))
+        self.assertEqual(media._episode_guess("z nation|s1", known), (3930, media.ESTIMATE_BASIS_SEASON_TYPICAL),
+                         "a long pilot no longer leaves its season without a guess")
+        self.assertEqual(media._episode_guess("z nation|s2", known), (2610, media.ESTIMATE_BASIS_SHOW_TYPICAL))
+        self.assertEqual(media._episode_guess("doug|f/tv/other", known), (gov.HUB_EPISODE_ESTIMATE_SECONDS, media.ESTIMATE_BASIS_EPISODE_DEFAULT),
+                         "a file with no season number is never guessed across its whole show (owner 2026-11-18)")
+        self.assertEqual(media._episode_guess("new show|s1", {}), (2640, media.ESTIMATE_BASIS_EPISODE_DEFAULT))
+        import media_library as ml
+        self.assertEqual(ml.ESTIMATE_BASES_A_GUESS_REPLACES, frozenset({"series_average", "season_typical", "show_typical", "episode_default"}))
+
+    def test_every_unscanned_episode_gets_a_guess_and_so_airs_in_its_place(self):
+        import media
+        saved = []
+        files = ["/tv/Z Nation/Season 1/Z Nation S01E%02d.mkv" % e for e in (1, 2, 3)]
+        lengths = {files[0]: (5280.0, media.DURATION_MEASURED), files[1]: (2580.0, media.DURATION_MEASURED)}
+        with patch.object(media, "read_track_duration", lambda p, stored: lengths.get(p, (0, None))), \
+                patch.object(media, "_save_estimate", lambda p, sec, basis, replace=False: saved.append((p, sec, basis)) or sec):
+            guesses = media._series_duration_guesses([{"path": p} for p in files], lambda p: True)
+        self.assertEqual(guesses, {files[2]: 3930})
+        self.assertEqual(saved, [(files[2], 3930, media.ESTIMATE_BASIS_SEASON_TYPICAL)])
+
+    def test_the_server_adds_no_check_of_its_own_for_added_media(self):
+        import server_planner as sp
+        import server_scanner as ss
+        for gone in ("identify_waiting_files", "follow_moved_files", "_rows_with_files"):
+            self.assertFalse(hasattr(sp, gone), gone)
+        self.assertFalse(hasattr(ss.FactsScanner, "scan_first"))
+        self.assertNotIn("_warm_new_file_lengths", MAIN_SRC, "the one look at added media reads each file's length; nothing reads it a second time")
+        self.assertEqual(MAIN_SRC.count("_settle_added_media_async("), 4, "the definition and the three ways to add media")

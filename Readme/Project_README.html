@@ -174,7 +174,7 @@ app works, what the rules are, and how to change it safely</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.6.4</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.6.6</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -223,159 +223,177 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-04, README notes V575 (app V2.6.4); newest item 522fe
-(522fe: the app writes VLC’s plugin cache again itself with
-vlc-cache-gen.exe when VLC says it is stale; 522fd: Download Cores gets
-Dolphin’s Sys folder and PPSSPP’s data, Kronos and Yabause find the
-Saturn BIOS, the Dreamcast needs no BIOS with a banner for a game that
-does, the hidden Tkinter window gone; 522fc: the tutorial lists every
-console’s BIOS and system files; 522fb: the audit: lines that repeated
-in the logs, a controller scan that stalled at every game start,
-bsnes-jg’s download name, leftovers removed; 522fa: the licences folder
-brought up to date; 522ez: the ROM covers in Carousel go round the list,
-and the console arrows sit on the right of the picture, bigger; 522ey:
-every console has Core Options; 522ex: version 2.6.4; 522ew: version
-2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a stick, and the
-PS2 pads start in analog mode; 522eu: the Master System has its own
-picture; 522et: the mapping page lights every button and stick as it is
-used; 522es: every pad’s buttons reach the button its core reads, and
-the triggers press what is mapped to them; 522er: every pad has its own
-buttons and dots on them, sticks shown; 522eq: the Saturn picture, and
-no logos or button letters on any picture; 522ep: the GameCube and
-Dreamcast get the PS2’s kind of Core Options picks for this PC; 522eo:
-OpenGL reads the picture one frame late through two pixel buffers,
-flushed; 522en: the GameCube, Dreamcast and PSP sticks and every
-console’s trigger travel reach their cores; 522em: the PS2 pad gets both
-sticks and the stick clicks L3 and R3; 522el: the DirectX 11 picture
-copy is sent to the card at once, so the read a frame later does not
-wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
-sideways while its row is highlighted; 522ei: a graphics-card game’s
-picture is read back once a shown frame, in one copy, one frame late so
-the app never waits for the card; 522eh: version 2.6.1; 522eg: DirectX
-11 for the PS2: the device stops at feature level 11.0, where the core
-builds shaders DirectX 11 takes, and a core written down on the old
-device tries DirectX 11 again; 522ef: a commercial added to a break to
-catch up with the server ends and the next one opens, instead of Static
-until the stall watchdog; 522ee: the PS2’s Internal Resolution is picked
-from the graphics card while the owner has picked none, and the Core
-Options rows keep the core’s own names; 522ed: the PS2 save states made
-while the PS2 drew no picture are deleted once; 522ec: a game’s picture
-gets the Video tab settings once, so the PS2 runs at full speed and its
-sound no longer breaks up; 522eb: the window’s X closes the app after an
-OpenGL game; 522ea: the controller reaches PS2 games (the core reads
-every button at once); 522dz: version 2.6.0; 522dy: S01E11M01 airs after
-S01E11, bare M01/M02 tie films together, in every ordered mode; 522dx:
-S04M02 reads as season 4, movie 2; 522dw: movie collections air one film
-at a time at random; 522dv: a second copy no longer moves the running
-copy’s logs, and each start and exit names its process; 522du: version
-2.5.9; 522dt: the once-a-minute freeze, the PS2 core loaded fresh for
-OpenGL and written down, Exit program timed and watched, the close
-named; 522ds: the start after an update keeps the logs, an app that will
-not close is ended after saying why, and a line after a game core ends;
-522dr: version 2.5.8; 522dq: the tray’s update check no longer blocks on
-a program that is not open; 522dp: version 2.5.7; 522do: OpenGL cores
-are given the newest OpenGL first, and the song player says when it
-cannot be heard; 522dn: version 2.5.6; 522dm: a core that draws nothing
-on DirectX 11 is started again on OpenGL, and a save waits for the
-core’s drawing; 522dl: updates no longer clear the logs, and each start
-by hand keeps the last boot’s logs in logs/last_boot; 522dk: the
-libretro host writes a core’s own log lines, its on-screen messages,
-every environment command it is not answered, and a graphics-card core
-running with no picture; 522dj: version 2.5.5 and Start no longer
-accepts on the Channel 03 pickers; 522di: Channel 03’s border line is
-left off when a background picture is set; 522dh: the Atari 2600, Jaguar
-and Saturn logos made see-through, and the 13 logos on wide sheets put
-on the picker’s 1024 x 1024 sheet; 522dg: the tutorial (README.txt)
-brought up to date; 522df: a profile’s Save Now and Load Now are greyed
-until a game of that console runs; 522de: F1’s last step, the ROM list
-as covers behind a Show ROM Images switch; 522dd: a Core Options page
-for Dreamcast, PS2 and GameCube: the Renderer and the cores’ play-right
-options; 522dc: DirectX 11 drawing for the graphics-card cores, first on
-every Windows PC, with OpenGL as the fallback; 522db: S461, Dreamcast,
-GameCube and PS2 cores draw with the graphics card through OpenGL;
-522da: S449, a .wav or .flac song tuned in the middle gets a read at its
-place; 522cz: S433, a holiday file that grows after it ended no longer
-airs its last minutes again; 522cy: version 2.5.4, the owner’s call for
-the Kiosk change; 522cx: Kiosk keeps its PIN when turned off, and
-main/Kiosk Password.txt holds it (delete it to clear the PIN and turn
-Kiosk off); 522cw: VLC’s repeated lines are written once with a count,
-and the server audit’s failure lines and leftover code; 522cv: [STREAM
-VERIFY] checks the bytes the player was handed against the file when the
-picture stops or VLC cannot read it; 522cu: the key frame table of an
-.mp4 with one samples-per-chunk entry per chunk is read in one walk
-instead of hanging the channel’s load; 522ct: version 2.5.3; 522cs: a
-late ask of the channel just left no longer takes the screen from the
-show tuned to; 522cr: version 2.5.2; 522cq: the server plans a channel
-again once a length it was waiting on is measured, so added songs join
-the day’s lineup; 522cp: [REGULAR CHANNELS] lines show the regular set
-at start and every write that changes it; 522co: the update trail is
-copied into update_helper.log when an install starts; 522cn: added media
-finds its place in every mode instead of going to the end; 522cm:
-version 2.5.1; 522cl: a press beside a slider’s knob jumps toward it and
-a dragged knob follows the pointer; 522ck: the mouse reaches every
-button of a console’s menu, Controller Mapping and Stick Deadzone;
-522cj: cover art from the Libretro Thumbnails repositories on GitHub;
-522ci: send_logs10, a live-repackaged show (AVI, FLV, TS) no longer
-falls to Static about 3 minutes in; 522ch: version 2.5.0, never a 10
-after the last dot; 522cg: the buffer wheel spins for a stop just after
-a channel’s first picture too, instead of PLAYBACK STALLED at once;
-522cf: version 2.4.9; 522ce: send_logs9, guide cells over the same time
-give way to the hub’s rows; 522cd: send_logs9, an MP4 keeps only its
-chapter titles, so Die Hard 3 opens; 522cc: each BIOS folder holds an
-empty text file named after each BIOS it needs, and Scan For BIOS knows
-every Saturn and PS2 file name; 522cb: the consoles that need a graphics
-card leave the Games tab in CPU only mode, and what each new console
-needs to work; 522ca: the Arcade, Lynx, MAME and Neo Geo logos are drawn
-the size of the other logos in controller mapping; 522bz: a tab lights
-when the mouse points at it and only a click takes you there; 522by: the
-Games tab’s console pages have a back and a next arrow; 522bx: version
-2.4.8; 522bw: send_logs8, an MP4’s chapter titles are kept with its
-header so it opens over Wi-Fi; 522bv: send_logs6, the guide preview
-starts the relay’s tune read like a channel change; 522bu: a kept copy
-is no longer thrown away for a file that did not change; 522bt: the
-double highlight is named in the log and only one cell is highlighted;
-522bs: .flv, .ts and .m2ts videos start from the server’s key frame like
-AVIs, and .aac and .ogg songs are moved to the clock once they play;
-522br: the Jaguar and Atari 7800 wireframes, cords and logos taken out,
-hooked up to button mapping; 522bq: the Atari 5200 is taken out; 522bp:
-the show on screen’s reads no longer wait for each other, channel
-changes on a slow Wi-Fi stand-in from 2.1 s to 0.7 s; 522bo: version
-2.4.7; 522bn: the arcade stick, GameCube and Dreamcast wireframes hooked
-up to button mapping; 522bm: the Arcade and Lynx logos; 522bl: every
-console shows in the Games tab in every mode; 522bk: the test suite
-removes its temporary folders; 522bf to 522bj: faster channel loading,
-no size or existence asks for files the server listed, the bytes after
-the kept head read with the tune, background asks held until the first
-picture, saved captions sent ten at a time, an AVI started with one ask;
-522be: a channel change opens ahead of the clock like a guide preview,
-and a slow name lookup no longer holds a read; 522bd: send_logs4 and 5,
-the show’s own buffer was freed by the player’s header read, a
-regression of 522ay, fixed; 522bc: version 2.4.6; 522bb: what was left
-of Windows file sharing is cleaned out of the server code; 522ba: each
-show’s share of its channel is its episode count to the power 0.7, so
-The Walking Dead no longer runs alone, with a [SERVER PLAN] line per
-show; 522az: the server serves files whose path is over 260 characters;
-522ay: guide previews open ahead by the recent wait and a row gone back
-to keeps its stretch; 522ax: a repackaged AVI no longer restarts from
-its first second; 522aw: the visualizer comes back when the server
-answers again and reads its next song ahead; 522av: version 2.4.5, which
-clears every song’s gain once more so the scans measure them again;
-522au: visualizer music and shows use the same loudness rule; 522at:
-version 2.4.4; 522as: a repackaged AVI gets the relay’s buffer, a far
-seek asks for a new stream, and the server’s limit is 8 different AVIs;
-522ar: the server repackages AVIs as it sends them, and the stored MKV
-copies of 522ac are deleted; 522aq: send_logs113 and 114, five fixes
-toward channel changes under 1 s; on the Unfinished sheet, S346, why the
-share read slowly, is closed since the User no longer reads the share
-and S421 covers the speed over HTTP, and S371 is marked done and waiting
-for the test; 522ap: the Channel Buffer switch and the surf window are
-taken out; 522am: a channel left ahead of its rows never airs those
-seconds again, S373; 522an: Start Scan for cover art; 522ao: failure
-lines across the server code; then the length-estimate test fixed;
-522ak: a new server channel avoids starting with an AVI). The newest zip
-holds every file changed since the owner’s last push to GitHub and the
-whole Readme folder. The owner pushes to GitHub himself after
-testing.</p>
+<p>Updated 2026-12-05, README notes V581 (app V2.6.6); newest item 522fr
+(522fr: a show stays on its episode when its folder moves, an added-back
+folder takes over its old entries; 522fq: a file is never taken out of a
+lineup because it failed on air, it falls back to Static with its
+banner; 522fp: a missing file whose whole folder moved is a missing
+file, not a dead drive, and a lost file is not opened every 5 s; 522fo:
+moved files followed by their content in the lists and the HUB rows, a
+file found nowhere goes to Static on the server; 522fn: added files
+identified before the server plans, new ones scanned first, no episode
+repeated while the next waits for its length; 522fm: a start after
+editing goes back to the profile last watched, on its channel; 522fl:
+version 2.6.6; 522fk: captions: speech no longer lost when the model
+stops early, loops retried, quiet speech heard, [inaudible] by two reads
+agreeing, times snapped to the speech, word times fixed; 522fj: the
+controller wakes Channel 03’s screen saver and every key press counts;
+522fi: caption models stay base.en and small.en, the caption fixes wait
+for a go; 522fh: version 2.6.5; 522fg: the update popup comes only from
+the boot check or a real press of the update button; an Enter sent twice
+is one press; 522ff: the arrow keys are volume and channels only, the
+game’s exit prompt and ten menus no longer move with them; 522fe: the
+app writes VLC’s plugin cache again itself with vlc-cache-gen.exe when
+VLC says it is stale; 522fd: Download Cores gets Dolphin’s Sys folder
+and PPSSPP’s data, Kronos and Yabause find the Saturn BIOS, the
+Dreamcast needs no BIOS with a banner for a game that does, the hidden
+Tkinter window gone; 522fc: the tutorial lists every console’s BIOS and
+system files; 522fb: the audit: lines that repeated in the logs, a
+controller scan that stalled at every game start, bsnes-jg’s download
+name, leftovers removed; 522fa: the licences folder brought up to date;
+522ez: the ROM covers in Carousel go round the list, and the console
+arrows sit on the right of the picture, bigger; 522ey: every console has
+Core Options; 522ex: version 2.6.4; 522ew: version 2.6.3; 522ev: no
+L-STICK AS D-PAD where the stick is a stick, and the PS2 pads start in
+analog mode; 522eu: the Master System has its own picture; 522et: the
+mapping page lights every button and stick as it is used; 522es: every
+pad’s buttons reach the button its core reads, and the triggers press
+what is mapped to them; 522er: every pad has its own buttons and dots on
+them, sticks shown; 522eq: the Saturn picture, and no logos or button
+letters on any picture; 522ep: the GameCube and Dreamcast get the PS2’s
+kind of Core Options picks for this PC; 522eo: OpenGL reads the picture
+one frame late through two pixel buffers, flushed; 522en: the GameCube,
+Dreamcast and PSP sticks and every console’s trigger travel reach their
+cores; 522em: the PS2 pad gets both sticks and the stick clicks L3 and
+R3; 522el: the DirectX 11 picture copy is sent to the card at once, so
+the read a frame later does not wait; 522ek: version 2.6.2; 522ej: a
+long Core Options name scrolls sideways while its row is highlighted;
+522ei: a graphics-card game’s picture is read back once a shown frame,
+in one copy, one frame late so the app never waits for the card; 522eh:
+version 2.6.1; 522eg: DirectX 11 for the PS2: the device stops at
+feature level 11.0, where the core builds shaders DirectX 11 takes, and
+a core written down on the old device tries DirectX 11 again; 522ef: a
+commercial added to a break to catch up with the server ends and the
+next one opens, instead of Static until the stall watchdog; 522ee: the
+PS2’s Internal Resolution is picked from the graphics card while the
+owner has picked none, and the Core Options rows keep the core’s own
+names; 522ed: the PS2 save states made while the PS2 drew no picture are
+deleted once; 522ec: a game’s picture gets the Video tab settings once,
+so the PS2 runs at full speed and its sound no longer breaks up; 522eb:
+the window’s X closes the app after an OpenGL game; 522ea: the
+controller reaches PS2 games (the core reads every button at once);
+522dz: version 2.6.0; 522dy: S01E11M01 airs after S01E11, bare M01/M02
+tie films together, in every ordered mode; 522dx: S04M02 reads as season
+4, movie 2; 522dw: movie collections air one film at a time at random;
+522dv: a second copy no longer moves the running copy’s logs, and each
+start and exit names its process; 522du: version 2.5.9; 522dt: the
+once-a-minute freeze, the PS2 core loaded fresh for OpenGL and written
+down, Exit program timed and watched, the close named; 522ds: the start
+after an update keeps the logs, an app that will not close is ended
+after saying why, and a line after a game core ends; 522dr: version
+2.5.8; 522dq: the tray’s update check no longer blocks on a program that
+is not open; 522dp: version 2.5.7; 522do: OpenGL cores are given the
+newest OpenGL first, and the song player says when it cannot be heard;
+522dn: version 2.5.6; 522dm: a core that draws nothing on DirectX 11 is
+started again on OpenGL, and a save waits for the core’s drawing; 522dl:
+updates no longer clear the logs, and each start by hand keeps the last
+boot’s logs in logs/last_boot; 522dk: the libretro host writes a core’s
+own log lines, its on-screen messages, every environment command it is
+not answered, and a graphics-card core running with no picture; 522dj:
+version 2.5.5 and Start no longer accepts on the Channel 03 pickers;
+522di: Channel 03’s border line is left off when a background picture is
+set; 522dh: the Atari 2600, Jaguar and Saturn logos made see-through,
+and the 13 logos on wide sheets put on the picker’s 1024 x 1024 sheet;
+522dg: the tutorial (README.txt) brought up to date; 522df: a profile’s
+Save Now and Load Now are greyed until a game of that console runs;
+522de: F1’s last step, the ROM list as covers behind a Show ROM Images
+switch; 522dd: a Core Options page for Dreamcast, PS2 and GameCube: the
+Renderer and the cores’ play-right options; 522dc: DirectX 11 drawing
+for the graphics-card cores, first on every Windows PC, with OpenGL as
+the fallback; 522db: S461, Dreamcast, GameCube and PS2 cores draw with
+the graphics card through OpenGL; 522da: S449, a .wav or .flac song
+tuned in the middle gets a read at its place; 522cz: S433, a holiday
+file that grows after it ended no longer airs its last minutes again;
+522cy: version 2.5.4, the owner’s call for the Kiosk change; 522cx:
+Kiosk keeps its PIN when turned off, and main/Kiosk Password.txt holds
+it (delete it to clear the PIN and turn Kiosk off); 522cw: VLC’s
+repeated lines are written once with a count, and the server audit’s
+failure lines and leftover code; 522cv: [STREAM VERIFY] checks the bytes
+the player was handed against the file when the picture stops or VLC
+cannot read it; 522cu: the key frame table of an .mp4 with one
+samples-per-chunk entry per chunk is read in one walk instead of hanging
+the channel’s load; 522ct: version 2.5.3; 522cs: a late ask of the
+channel just left no longer takes the screen from the show tuned to;
+522cr: version 2.5.2; 522cq: the server plans a channel again once a
+length it was waiting on is measured, so added songs join the day’s
+lineup; 522cp: [REGULAR CHANNELS] lines show the regular set at start
+and every write that changes it; 522co: the update trail is copied into
+update_helper.log when an install starts; 522cn: added media finds its
+place in every mode instead of going to the end; 522cm: version 2.5.1;
+522cl: a press beside a slider’s knob jumps toward it and a dragged knob
+follows the pointer; 522ck: the mouse reaches every button of a
+console’s menu, Controller Mapping and Stick Deadzone; 522cj: cover art
+from the Libretro Thumbnails repositories on GitHub; 522ci: send_logs10,
+a live-repackaged show (AVI, FLV, TS) no longer falls to Static about 3
+minutes in; 522ch: version 2.5.0, never a 10 after the last dot; 522cg:
+the buffer wheel spins for a stop just after a channel’s first picture
+too, instead of PLAYBACK STALLED at once; 522cf: version 2.4.9; 522ce:
+send_logs9, guide cells over the same time give way to the hub’s rows;
+522cd: send_logs9, an MP4 keeps only its chapter titles, so Die Hard 3
+opens; 522cc: each BIOS folder holds an empty text file named after each
+BIOS it needs, and Scan For BIOS knows every Saturn and PS2 file name;
+522cb: the consoles that need a graphics card leave the Games tab in CPU
+only mode, and what each new console needs to work; 522ca: the Arcade,
+Lynx, MAME and Neo Geo logos are drawn the size of the other logos in
+controller mapping; 522bz: a tab lights when the mouse points at it and
+only a click takes you there; 522by: the Games tab’s console pages have
+a back and a next arrow; 522bx: version 2.4.8; 522bw: send_logs8, an
+MP4’s chapter titles are kept with its header so it opens over Wi-Fi;
+522bv: send_logs6, the guide preview starts the relay’s tune read like a
+channel change; 522bu: a kept copy is no longer thrown away for a file
+that did not change; 522bt: the double highlight is named in the log and
+only one cell is highlighted; 522bs: .flv, .ts and .m2ts videos start
+from the server’s key frame like AVIs, and .aac and .ogg songs are moved
+to the clock once they play; 522br: the Jaguar and Atari 7800
+wireframes, cords and logos taken out, hooked up to button mapping;
+522bq: the Atari 5200 is taken out; 522bp: the show on screen’s reads no
+longer wait for each other, channel changes on a slow Wi-Fi stand-in
+from 2.1 s to 0.7 s; 522bo: version 2.4.7; 522bn: the arcade stick,
+GameCube and Dreamcast wireframes hooked up to button mapping; 522bm:
+the Arcade and Lynx logos; 522bl: every console shows in the Games tab
+in every mode; 522bk: the test suite removes its temporary folders;
+522bf to 522bj: faster channel loading, no size or existence asks for
+files the server listed, the bytes after the kept head read with the
+tune, background asks held until the first picture, saved captions sent
+ten at a time, an AVI started with one ask; 522be: a channel change
+opens ahead of the clock like a guide preview, and a slow name lookup no
+longer holds a read; 522bd: send_logs4 and 5, the show’s own buffer was
+freed by the player’s header read, a regression of 522ay, fixed; 522bc:
+version 2.4.6; 522bb: what was left of Windows file sharing is cleaned
+out of the server code; 522ba: each show’s share of its channel is its
+episode count to the power 0.7, so The Walking Dead no longer runs
+alone, with a [SERVER PLAN] line per show; 522az: the server serves
+files whose path is over 260 characters; 522ay: guide previews open
+ahead by the recent wait and a row gone back to keeps its stretch;
+522ax: a repackaged AVI no longer restarts from its first second; 522aw:
+the visualizer comes back when the server answers again and reads its
+next song ahead; 522av: version 2.4.5, which clears every song’s gain
+once more so the scans measure them again; 522au: visualizer music and
+shows use the same loudness rule; 522at: version 2.4.4; 522as: a
+repackaged AVI gets the relay’s buffer, a far seek asks for a new
+stream, and the server’s limit is 8 different AVIs; 522ar: the server
+repackages AVIs as it sends them, and the stored MKV copies of 522ac are
+deleted; 522aq: send_logs113 and 114, five fixes toward channel changes
+under 1 s; on the Unfinished sheet, S346, why the share read slowly, is
+closed since the User no longer reads the share and S421 covers the
+speed over HTTP, and S371 is marked done and waiting for the test;
+522ap: the Channel Buffer switch and the surf window are taken out;
+522am: a channel left ahead of its rows never airs those seconds again,
+S373; 522an: Start Scan for cover art; 522ao: failure lines across the
+server code; then the length-estimate test fixed; 522ak: a new server
+channel avoids starting with an AVI). The newest zip holds every file
+changed since the owner’s last push to GitHub and the whole Readme
+folder. The owner pushes to GitHub himself after testing.</p>
 <p><strong>Done, waiting for the owner’s check of part C:</strong> B1 to
 B4 and C1 to C3 of plan A to D (README 518y to 518ae), and the
 follow-ups from that check (518af to 518ai). Since then: the Background
@@ -709,8 +727,8 @@ particular file, scan or wait-and-see test (R21, R23).</li>
 <li><strong>R3 and R20 (delivery and version numbers).</strong> Where
 the rules say “this list”, read “this README”. The README’s notes number
 (V489 in the title line) goes up with each delivery; the app version is
-one past the one the owner is testing (V2.6.4; the owner tests
-2.6.3).</li>
+one past the one the owner is testing (V2.6.5; the owner tests
+2.6.4).</li>
 <li><strong>R5 and the clean-up rule (Part 1, rule 9).</strong> Dead
 code is removed only when it is confirmed unread, not needed in the way
 the app is set up now or replaced by something else, and the owner is
@@ -5775,8 +5793,8 @@ failure, a probe failure, a database lock timeout, an update failure, a
 job stuck for longer than a set time) plus a short startup summary. The
 tester report stays as it is.</p>
 <h2 id="test-status">Test status</h2>
-<p>The full test suite passes (2652 tests at the last full run on
-2026-12-04, V2.6.4; one share relay timing test,
+<p>The full test suite passes (2680 tests at the last full run on
+2026-12-05, V2.6.6, after 522fr; one share relay timing test,
 TestVersion237RollingBuffer tie case, failed once by a rounding hair in
 a full run and passes alone; the loudness-scan stage 1 test can fail
 once in a long run and passes alone, which is a timing issue, not a code
@@ -15609,7 +15627,354 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522fe. The app writes VLC’s plugin cache again itself (owner
+2.3.7. 522fr. A show stays on its episode when its folder moves, and an
+added-back folder takes over its old entries (owner 2026-12-05,
+send_logs30: “how many times do i have to say stay on schedule no matter
+what. how do i know that episode had issues if you never fucking tell me
+and just skip it. it goes static with an error banner explaining” and
+“fix whatever is keeping the moved media from working. there is no
+excuse for it to jump to season 3 when its in order option is
+selected”). send_logs30, channel 09 on the User PC (V2.6.5): in order
+and nothing skipped from 06:18 to 15:47 (The Walking Dead 3x03 to 3x11,
+the spin-offs in order between them); the jump after 16:07 is 522fn. Two
+more causes are fixed here. (1) A show’s saved place names its next
+episode by its file; when that file was no longer in the list,
+<code>_first_index_after</code> went on with the episode after it, so a
+moved 3x12 would have aired 3x13. <code>_same_episode_index</code> now
+finds the same episode at its new place (the same file name, else the
+same season and episode number) and the show goes on with it; owed short
+episodes follow the same way. Only an episode cleared from the channel
+by the owner is passed. (2) Since missing files stay in the lineups
+(522fq), adding the moved folder back would have listed each episode
+twice; in the one look at added media (522fn), each added file that is a
+missing entry of the channel at a new place (the same content, else the
+only added file with the same name) takes over that entry: the lineups,
+the saved lineup and the schedule rows follow, the added copy is not
+listed twice, and the file is no longer held as lost. Tests:
+TestAShowStaysOnItsEpisodeWhenItsFolderMoves. 522fq. A file is never
+taken out of a lineup because it failed on air (owner 2026-12-05: “if
+the video has been cleared, when added back it registers the new
+location if there is one, if you come back and the video is missing and
+its not found in any drive attached to the computer. you get an error
+and it falls back to static saying its missing in a banner. its up to
+them to find out why its missing. bc if the drive it was on is missing,
+the error messages says check drive not missing file. so each banner
+will direct the user to fix what is wrong. never remove a file from the
+line up, always fall back to static. the only time files are removed is
+if they were run for tests and found bad before they are ever added to
+the schedule (accept guessing placement which is updated after
+testing)”). <code>_mark_file_broken</code> no longer puts a file on the
+channel’s broken list or takes it out of the saved lineups
+(<code>_remove_confirmed_file_from_saved_lineups</code> is removed); a
+missing or unplayable file stays, the channel falls back to Static, and
+the banner names the cause as before (missing file, or the drive not
+responding). The moved-file search no longer takes a file found nowhere
+out of the pools or the saved lineup
+(<code>_drop_missing_file_from_pools</code>,
+<code>_moved_file_pending_drops</code> and
+<code>_moved_file_drops_tick</code> are removed); it is only not opened
+again every 5 s while it is still missing, and each visit to the channel
+brings its banner back. Files added back are identified at their new
+place (522fn) and followed (522fo). The scan’s own removal of a file it
+read and found broken (<code>[SCAN DEAD FILE]</code>, never a missing
+file) is the test the owner keeps. Changed log lines:
+<code>[FILE FAILED ON AIR] &lt;file&gt; (reason=&lt;why&gt;): it stays in the lineup; the channel falls back to Static and its banner says why</code>
+(once per file a run, in place of
+<code>Marking file unplayable, removing from future scheduling</code>),
+<code>[MOVED FILE] ch&lt;NN&gt;: &lt;file&gt; is missing and its content was found nowhere this computer knows; it stays in the lineup and the channel falls back to Static with the missing file banner until it is back</code>.
+Tests: TestAMovedFolderKeepsItsScansAndItsProfile,
+TestMovedFileRecovery, TestFailedLoadGoesStaticAndRetries,
+TestBrokenPairPartnerRedealt. 522fp. A missing file whose whole folder
+moved is a missing file, not a dead drive (send_logs32: “The Walking
+Dead” folder on F: was moved; F: answered at once, but the file’s own
+folder was gone too, so
+<code>_file_is_gone_but_its_folder_answers</code> said no, the drive
+latch took F: for dead and channel 09 tried the file again every 5 s for
+its whole slot, 14 tries with the same lines each time). The check now
+walks up to the nearest folder that still exists (the drive’s top folder
+included): when it answers, the drive is fine and the moved-file search
+runs (522fo). A file that search confirms gone, with no copy of its
+content found, is not opened again (<code>_file_is_lost</code>,
+<code>_lost_files</code>): the channel goes straight to Static until the
+schedule names another file, or until the file is back. New log line:
+<code>[MOVED FILE] &lt;file&gt; is back where it was; it is opened again</code>.
+Tests: TestAMovedFolderKeepsItsScansAndItsProfile. 522fo. Moved files
+are followed by their content (owner 2026-12-05: “When a scheduled file
+is missing, the app checks what content that old location held. If the
+same content is now at a new location, the schedule switches to the new
+one and the show keeps airing”). Every scan result is kept by the file’s
+content, and the library remembers which content each place held, so
+<code>MediaLibrary.find_moved_copy</code> finds where that content is
+now, under any folder or name, once the app has identified it there
+(522fn); <code>real_case_path</code> gives the path in its real capital
+letters. This is looked up only when something happens: when media is
+added (522fr), and when a file fails to open (the program’s moved-file
+search looks for the content first and the same name in the channel’s
+folders second). A find re-points the channel lists, the saved lineup,
+the anchor and the HUB’s rows on air and ahead
+(<code>ScheduleHub.repoint_path</code>: aired and static rows are
+history and keep their place; the HUB is the one file the server plans
+from), and the failed channel is cleared so the next try plays the new
+place. A file found nowhere stays everywhere and its slot is Static with
+the missing file banner (522fq). Changed log line:
+<code>[MOVED FILE] ch&lt;NN&gt;: &lt;file&gt; was not where it was; found it by its content|by its name in the channel's folders at &lt;path&gt; and re-pointed &lt;n&gt; place(s)</code>.
+Tests: TestAMovedFolderKeepsItsScansAndItsProfile. 522fn. Added media
+gets one look when it is added, every unscanned episode is placed on a
+guess, and a show never runs past an episode waiting for its length
+(owner 2026-12-05: “make sure its checking that new folder location but
+still recognizing the files have been scanned already and recongnize
+which ones have not been scanned yet”; “why was the unscanned ones not
+guessed and then scanned when they were live to get an accurate read”;
+“make sure that when media is added. it does a check on what was added,
+what we already have, its rescheduled and scanned in order of what has
+not been scanned. that you didnt add 5 constant checks that slow
+everything down”; “if the station was cleared it should start with a
+fresh look at the file locations and whats added”). send_logs32 and
+send_logs30: the folder was moved, channel 09 was cleared and filled
+again at 16:07; the server planned it at 16:08 with one file identified
+and filled 8 days with “Days Gone Bye”, then planned again every 5
+minutes as lengths came in, each plan using only the episodes measured
+by then, so Z Nation went S01E03, S01E04, S03E01. Three causes, fixed in
+the code the program’s regular channels and the server’s profiles both
+use (the server plans from the same library and HUB file, with the same
+<code>media</code> functions). (1) The one look at added media:
+<code>_settle_added_media</code> runs once per add on a background
+thread (for a channel’s lists, its breaks and its holiday lists); it
+identifies each added file by its content (about 200 KB read), so a file
+scanned before at any place gets its length, loudness, captions and
+picture box back; it lets an added file take over a missing entry of the
+channel (522fr); and it saves the channel once at the end, so the
+schedule is worked out again once with all of that known. Files whose
+content was never scanned are left to the scans, which take them in
+airing order. It replaces the separate length warm step
+(<code>_warm_new_file_lengths</code>, removed); the server adds no check
+of its own (its planner and scan are as in 2.6.5). A cleared channel has
+no missing entry, so its files are only identified. (2) Every unscanned
+episode is placed on a guess (<code>media._episode_guess</code>): the
+average of its season’s scanned episodes when they agree (as before);
+else the middle value of its season’s scanned episodes; else, for a file
+with a season number, the middle value of its show’s scanned episodes;
+else the standard episode length,
+<code>HUB_EPISODE_ESTIMATE_SECONDS</code> (44 minutes). Z Nation’s first
+season, with its long pilot, never had two scanned episodes within the
+spread, so before this none of its episodes had a guess. A guess moves
+as more of the season and show is scanned
+(<code>ESTIMATE_BASES_A_GUESS_REPLACES</code>), and the episode is
+measured when it airs or when the scan reaches it. A file with no season
+number is still never guessed across its whole show (owner 2026-11-18).
+(3) The catch-up and the future rows (<code>replay_missed_blocks</code>,
+used by the server’s plan and the guide) were built as if no file were
+waiting for a length, so a show went round to the episodes it had; they
+now hold a show at an episode still waiting, as the live scheduler
+always did. With (2) that only happens for a file that cannot be
+guessed. The stored scheduler record (tests/scheduler_scan_record.json)
+was written again: with nothing scanned, the channels now air their
+shows on guesses where they were Static. New log line:
+<code>[MEDIA ADDED] ch&lt;NN&gt;: &lt;n&gt; file(s) added: &lt;n&gt; already scanned (their results kept, wherever they are now), &lt;n&gt; took the place of a missing copy (each show stays on its episode), &lt;n&gt; new, left to the scans in airing order</code>.
+Tests: TestEveryEpisodeHasAGuessAndOneLookAtAddedMedia,
+TestAMovedFolderKeepsItsScansAndItsProfile, TestUnscannedNotPlaced,
+TestDurationHub, TestGuidePastReplay, TestUnmeasuredEpisodeEstimates,
+TestSeasonGuesses, TestOneScanOrderForNewFiles. 522fm. A start after
+editing goes back to the profile last watched, on its channel (owner
+2026-12-05: “when i reboot, i should have gone from editing mode back to
+the last pofile and channel i was on unless that profile channel was
+cleared”). send_logs32: pressing Server to edit server1 forgot the
+profile last picked, and the start only goes back to a pick as a User,
+so it opened the Regular channels on channel 09, which is on and empty.
+Pressing Server now keeps the pick (pressing User, or picking another
+server, still replaces it); a start that finds a server left being
+edited puts the role back to User and opens the pick, and a profile on
+this computer opens on the channel last watched on it
+(<code>server_last_channels</code>), or the nearest one on air when that
+channel was cleared. New log lines:
+<code>[SERVER SLOT] &lt;slot&gt; was being edited when the app stopped; the start goes back to the profile last watched, &lt;name&gt;, as a User</code>,
+<code>[BOOT CHANNEL] back from editing: profile &lt;name&gt; opens on channel &lt;NN&gt;, the one last watched on it</code>.
+Tests: TestAMovedFolderKeepsItsScansAndItsProfile. 522fl. Version 2.6.6
+(owner 2026-12-05: “It would be V2.6.6”).
+<code>updater/build_info.py</code> says 2.6.6; the build carries 522fm
+to 522fr and everything of 2.6.5. 522fk. Caption improvements (owner
+2026-12-04: “next thing i know needs work, captions. check its keeping
+the time stamp to play captions when they should start and end, delete
+duplicate or leftover code. double check best practices … way to much
+(inaudible) for stuff i can hear clearly that is whispered, said quieter
+or repeated in the background. why it misses for sections of text at a
+time, why it gets so much wrong, why it guess and fills stuff in”; then,
+after the study, “start the improvements”; the models stay as they are:
+Lite base.en (“if my lite can barely keep up … leave it like that”), the
+server small.en (“leave it alone and lets focus on improving what we
+have”), 522fi). From send_logs29 (the 4-core PC, base.en, Lite) and what
+others do (Whisper’s own retry, stable-ts’s silence suppression, the
+Silero VAD study on whispered speech). - Speech lost when the model
+stops early: the model wrote a line or two of a clip and stopped, 331
+times in send_logs29 (929 s of speech), and the gap recovery, stricter
+than the first read, kept 126 lines and dropped 677. Now a clip the
+model stops in while the speech finder still hears
+<code>ASR_CONTINUE_MIN_SPEECH_SEC</code> (1.0) of speech after the last
+word is read on from 0.2 s before that word, up to
+<code>ASR_CONTINUE_MAX_TIMES</code> (3) times, by the same rules as the
+first read; a cue the read on hears again is left out ([ASR CONTINUE]
+line). Clips stay at most 25 s (each clip costs the model a whole 30 s
+window, so shorter clips would add work the Lite PC cannot spare). The
+recovery’s word confidence is 0.4 (was 0.55), the line between sure and
+unsure of the first read. - Loops: every read now uses Whisper’s
+standard retry (<code>_asr_read</code>, one function for every read, in
+place of four copies): a read whose text repeats itself (gzip ratio over
+<code>ASR_COMPRESSION_RATIO_MAX</code>, 2.4) is read again at the next
+of <code>ASR_TEMPERATURES</code> (0.0, 0.2, 0.4), and for the scans also
+one whose average log chance is under <code>ASR_FALLBACK_LOGPROB</code>
+(-1.0); live captions retry loops only, and not at all while they catch
+up, so the Lite PC does no more than it must. The library’s own silence
+gate stays off. A segment whose text still loops keeps the first cue of
+each wording (‘Hey, Kagome!’ was lost with its repeats). - Quiet and
+whispered speech: the speech finder’s threshold is 0.35 (was 0.5), and
+the scans even out the loudness like live captions already did
+(dynaudnorm in <code>ASR_VOICE_BAND_FILTER</code>). - [inaudible]: a
+word counts as unsure under 0.3 (was 0.4) and a caption is [inaudible]
+when three quarters of its words are (was 60%). Where a caption is read
+a second time (Standard, Performance, the server’s scan), it is read
+with <code>ASR_INAUDIBLE_CONTEXT_SEC</code> (1.0) of sound on each side
+instead of alone, and when the two reads agree on
+<code>ASR_AGREE_MIN_SHARE</code> (60%) of its words
+(<code>_asr_word_agreement</code>) its words show; a confident second
+read’s words are used; [inaudible] only when both are unsure and
+disagree. Lite reads nothing again, as before. - Timing: the model’s
+word times often started in the pause before the words; each caption’s
+start now moves out of a pause onto where the speech finder hears the
+speech begin, and its end onto where it stops
+(<code>_asr_snap_to_speech</code>). A caption’s word times, which page a
+long caption as its words are said, were saved without the clip’s place
+in the chunk (up to 60 s off); they now carry it. The [CAPTION LATE]
+line now says whether the same words were already on screen or which
+caption held the screen (half the late lines of send_logs29 sat on a
+saved-caption piece’s first second), so the next logs tell a real late
+caption from one that only took another’s place. - Clean-up: the
+fallback read with the library’s own speech finder, which could only run
+without faster-whisper (when no caption can be made at all), is gone; a
+missing audio reader now writes one line and gives the chunk no
+captions. New log lines:
+<code>[ASR CONTINUE] the model stopped Ns into a Ns clip (Ns into the chunk) with Ns of speech left; reading on from there</code>;
+<code>[ASR] faster-whisper's audio reader could not be loaded, so this chunk gets no captions: &lt;why&gt;</code>;
+the [CAPTION LATE] line’s new part
+(<code>the same words were already on screen</code> /
+<code>the screen held '&lt;text&gt;' (s-s) until then</code> /
+<code>nothing else was on screen</code>). The [ASR INAUDIBLE] line now
+counts captions that agree as showing their words. Not tested on a PC;
+the Lite PC does a little more only where speech was being lost (reads
+on) and where the speech finder now hears quiet speech. Tests:
+TestCaptionImprovementsOfDecember4, and the language and [inaudible]
+tests brought to the new values.</p>
+<p>522fj. The controller wakes Channel 03’s screen saver, and every key
+press counts (owner 2026-12-04: “you need to fix the screen saver. it
+should recognize the controller when being used as active and when its
+not as inactive. same for keyboard keys. right now its not letting the
+controller wake up the screen saver, i had to use the keyboard”). The
+screen saver woke only on pygame’s own joystick events and on keys. A
+controller is read by the game deck through XInput instead: in a game by
+the game’s own read, which stops while the screen saver has the game
+paused, and in the menus by the menu reader, which is off while a game
+is loaded and turns only the menu buttons into keys. So nothing saw the
+controller while the screen saver was up over a game, and the triggers,
+sticks and other buttons never counted in the menus. Now, every frame
+Channel 03 shows (a game, a menu or the screen saver itself), the game
+deck’s background controller reader (<code>pad_poller_ensure</code>, the
+one a game uses) is kept running and read
+(<code>controller_activity_ticks</code>), and any controller with a
+button held, a trigger past <code>GAME_ANALOG_TRIGGER_DEADZONE</code> or
+a stick past <code>STICK_SS_ACTIVITY_DEADZONE</code>
+(<code>_pad_in_use</code>, the rule a running game already used) is
+activity: the idle time starts again and a screen saver that is up goes
+away, giving back the game it paused. A controller at rest is not
+activity, so the screen saver still comes on. Every key press counts, a
+menu key the highlight speed limit throws away too (it was let off
+before the check). The wake steps, copied in five places, are one
+function (<code>_ch03_screensaver_wake</code>); the key that wakes the
+screen saver still does nothing else, and the controller’s menu presses
+inside <code>SCREENSAVER_WAKE_SWALLOW_MS</code> (400) of a controller
+wake do nothing either, so the press that woke it never picks a game.
+New log line:
+<code>[SCREENSAVER] woken by &lt;a key | the controller | a controller button | a controller stick | a menu, the DVD player or the screen saver switch&gt;</code>.
+Not tested on a PC. Windows-only reading (XInput, labelled where it is
+read). Tests: TestTheControllerWakesTheScreenSaver.</p>
+<p>522fi. Caption models, the owner’s answers (owner 2026-12-04, after
+the caption study): “if a slimmed down small is better and runs the same
+as base the make the switch”: distil-small.en keeps small.en’s whole
+encoder, the costly half on a CPU, and costs about two to three times
+base.en’s work, so it does not run the same as base and the Lite model
+stays base.en. “are you saying my computer (server computer) could
+handle the large turbo model … will it struggle”: large-v3-turbo keeps
+large-v3’s 32-layer encoder; on the i5-12400’s CPU (CTranslate2 runs on
+NVIDIA cards only, so the Arc A380 cannot help) it is about two to five
+times slower than small.en, whose scan already takes 16 to 25 s a minute
+of show (send_logs28), and the server had 4.4 to 5 GB free while
+scanning; it would fall behind the scan’s 48 hours, so the server keeps
+small.en. The caption study’s five changes (speech lost when the model
+stops early, quiet and whispered speech, [inaudible] by agreement of two
+reads, timing snapped to the speech, clean-up) wait for the owner’s go.
+No code change.</p>
+<p>522fh. Version 2.6.5 (owner 2026-12-04: “that will be V2.6.5”).
+<code>updater/build_info.py</code> says 2.6.5. The owner tests 2.6.4
+(everything up to 522ff); 522fg, the update popup, is the first change
+of 2.6.5. The zip is RetroTV_V2.6.5.zip.</p>
+<p>522fg. The update popup comes only from the boot check or a real
+press of the update button (owner 2026-12-04, send_logs29: “updates pop
+up going off when it should not. should only go off if A. check for
+updates button is clicked on not hovered on or the menu it exists in is
+entered. only if it has clicked that button, or if the box is not
+checked ignoring the update popup on boot … not constantly checking for
+them and then popping up when it sees one”). In send_logs29 (19:27:42),
+and in the earlier runs of 2026-12-03 04:40 and 2026-12-04 15:04, the
+Enter that opened Advanced Settings was followed 66 to 116 ms later by a
+second Enter (three inside 140 ms at 15:04) that nobody pressed again;
+Advanced Settings opens with its first row, the update button,
+highlighted, so that second Enter pressed it and the check opened the
+popup. The app’s double-press filter covered only W, A, S and D. Now an
+Enter that comes inside <code>NAV_DUP_ACCEPT_MS</code> (150) of the last
+Enter taken, while a menu, the guide or the file explorer is open, is
+the same press sent again and is dropped
+(<code>menu_nav.press_is_duplicate(..., accept=True)</code>,
+<code>_NAV_DUP_CHECK_KEYS</code>), in every menu; and the update button
+does nothing for an Enter inside <code>UPDATE_BUTTON_ARM_MS</code> (500)
+of Advanced Settings opening (<code>_advanced_opened_at</code>), written
+to the update trail. A pointer over the button only moves the highlight,
+as before; a click presses it. The boot check is unchanged: it looks
+once at the start and opens the popup only while Don’t show this again
+is not ticked. The old timed check,
+<code>auto_updater.background_check_loop</code> (every
+<code>UPDATE_CHECK_INTERVAL_SECONDS</code>, 6 hours), was called nowhere
+and is removed with its value, so nothing can look for updates on a
+timer. New log lines:
+<code>[MENU KEY] an Enter N ms after the one before was dropped as the same press sent again (on &lt;menu&gt;)</code>
+(once a minute at most);
+<code>[UPDATE TRAIL] an Enter N ms after Advanced Settings opened was not taken as a press of the update button</code>.
+Not tested on a PC. Tests:
+TestTheUpdatePopupOnlyComesFromBootOrTheButton.</p>
+<p>522ff. The four arrow keys are volume and channels only (owner
+2026-12-04, found in V2.6.3: “in the game i went to exit and the yes no
+pop up is controlled not only by A and D but by left and right arrow
+too. audit the script. left arrow is for volume down only. right arrow
+is for volume up only (except the shortcut for gain adjustments but that
+takes over the volume slider so it the only acception), up arrow is for
+channel changing up only and down arrow is for changing channel down
+only”). The game’s exit prompt read its keys with the arrows counted
+(<code>_poll_game_exit_confirm_input</code>,
+<code>pressed_actions(..., arrows=True)</code>), so Left and Right moved
+its highlight as well as the volume. The audit of every arrow key in the
+scripts found the same in ten more places, each now W, A, S and D only:
+Core Options, Stick Deadzone, Controller Mapping, the Controls splash
+pages, the TV guide’s idle timer, DVD Button Mapping (the main script);
+the ROM list’s held-key repeat, the DVD disc menu and the exit prompt
+(game_deck.py). The <code>arrows</code> choice itself is gone from
+menu_nav.py (<code>_key_actions</code>, <code>key_to_direction</code>,
+<code>key_to_action</code>, <code>action_keys</code>,
+<code>pressed_actions</code>), so no menu can take the arrows again.
+Left as they were: Left and Right for the volume, with the gain shortcut
+(Enter held on a live station) taking them over; Up and Down for the
+channels; the volume hold and the keyboard hook’s volume repeat; the
+remote’s own Up, Down, Left and Right bindings, which stand for these
+same keys (its menu buttons are W, A, S and D). The Send Logs note box
+still leaves Up and Down out of its typing. No new log line. Not tested
+on a PC. Tests: TestTheArrowKeysAreOnlyVolumeAndChannels.</p>
+<p>522fe. The app writes VLC’s plugin cache again itself (owner
 2026-12-04: “ill put it in there for you but it needs to do that itself.
 for the vlc cache gen.exe”; the owner put vlc-cache-gen.exe in
 toolsbeside libvlc.dll). Copying the build or an update gives VLC’s
@@ -15691,7 +16056,16 @@ own program, draws with Tkinter); the start is about 0.7 s shorter.</li>
 except static. i recorded static.wav”): CREDITS.txt names every picture
 in main/images and DVD_LoadVideo.mp4 as the author’s, enhanced or given
 a see-through background with ChatGPT, and static.wav as recorded by the
-author.</li>
+author. Then (owner 2026-12-04: “add to licences that chatgpt was more
+responsable for the game console logos i just directed edits”):
+CREDITS.txt says the console logos in main/images/logos were made mostly
+by ChatGPT, with the author directing the edits. The website’s credits
+(credits-dialog.tsx, owner 2026-12-04: “update these credits too”) were
+brought in line with CREDITS.txt (the libraries the app ships, what it
+downloads on request, the art and sound, the licences and the trademark
+line); its Special Thanks note that Eyek0pz420/EYECLOPS helped with the
+Christmas bezel and the GBA splash screen is now in CREDITS.txt’s art
+line too.</li>
 <li>VLC’s stale plugin cache: done by the app itself, 522fe.</li>
 </ul>
 <p>The tutorial says Download Cores gets Dolphin’s Sys folder and

@@ -4,6 +4,7 @@ WARNING: this module must import cleanly with dummy SDL drivers; the tests rely 
 """
 import os
 import re
+import statistics
 import base64
 import sys
 import json
@@ -2956,6 +2957,8 @@ SIX_HOUR_BLOCK_NAMES = [b[0] for b in SIX_HOUR_BLOCKS]
 # WARNING: the fallback numbers must match HUB_* in performance_governor.py; they are used only when that module fails to import.
 HUB_SERIES_ESTIMATE_MIN_SCANNED = _perf_governor.HUB_SERIES_ESTIMATE_MIN_SCANNED if _perf_governor is not None else 2
 HUB_MOVIE_ESTIMATE_SECONDS = _perf_governor.HUB_MOVIE_ESTIMATE_SECONDS if _perf_governor is not None else 5400
+# WARNING: the fallback number below must match HUB_EPISODE_ESTIMATE_SECONDS in performance_governor.py; it is used only when that module fails to import.
+HUB_EPISODE_ESTIMATE_SECONDS = _perf_governor.HUB_EPISODE_ESTIMATE_SECONDS if _perf_governor is not None else 2640
 # WARNING: the fallback numbers must match SEASON_GUESS_* in performance_governor.py; they are used only when that module fails to import.
 SEASON_GUESS_MIN_SCANNED = _perf_governor.SEASON_GUESS_MIN_SCANNED if _perf_governor is not None else 2
 SEASON_GUESS_DURATION_SPREAD_SECONDS = _perf_governor.SEASON_GUESS_DURATION_SPREAD_SECONDS if _perf_governor is not None else 90.0
@@ -2977,6 +2980,9 @@ DURATION_MEASURED = "measured"
 DURATION_ESTIMATED = "estimated"
 ESTIMATE_BASIS_SERIES_AVERAGE = "series_average"
 ESTIMATE_BASIS_MOVIE_DEFAULT = "movie_default"
+ESTIMATE_BASIS_SEASON_TYPICAL = "season_typical"
+ESTIMATE_BASIS_SHOW_TYPICAL = "show_typical"
+ESTIMATE_BASIS_EPISODE_DEFAULT = "episode_default"
 
 _duration_hub = None
 
@@ -3102,8 +3108,26 @@ def _save_estimate(path, seconds, basis, replace=False):
     return saved if saved else int(seconds)
 
 
+def _episode_guess(series_key, known_by_series):
+    """(seconds, basis) for an unscanned episode: the average of its season's scanned episodes when they agree; else the middle value of its season's scanned episodes; else, for a file with a season number, the middle value of its show's scanned episodes; else the standard episode length."""
+    # WARNING: owner 2026-12-05 (send_logs30): "why was the unscanned ones not guessed and then scanned when they were live to get an accurate read"; Z Nation's first season (a long pilot) never had two scanned episodes within the spread, so none of its episodes had a guess and the plan went on without them. Every episode now has a guess, in this order, and is measured when it airs or when the scan reaches it.
+    durations = known_by_series.get(series_key, [])
+    agreed = season_values_agree(durations, SEASON_GUESS_DURATION_SPREAD_SECONDS, HUB_SERIES_ESTIMATE_MIN_SCANNED)
+    if agreed is not None:
+        return int(round(agreed)), ESTIMATE_BASIS_SERIES_AVERAGE
+    if durations:
+        return int(round(statistics.median(durations))), ESTIMATE_BASIS_SEASON_TYPICAL
+    show_key, _sep, place = str(series_key).partition("|")
+    # WARNING: owner 2026-11-18: a file with no season number is never guessed across a whole series; it goes from its own folder to the standard length.
+    if place.startswith("s"):
+        show_values = [v for key, values in known_by_series.items() if str(key).partition("|")[0] == show_key and str(key).partition("|")[2].startswith("s") for v in values]
+        if show_values:
+            return int(round(statistics.median(show_values))), ESTIMATE_BASIS_SHOW_TYPICAL
+    return int(HUB_EPISODE_ESTIMATE_SECONDS), ESTIMATE_BASIS_EPISODE_DEFAULT
+
+
 def _series_duration_guesses(items, path_exists):
-    """The saved estimate for every unscanned file that may have one: an episode of a series with enough scanned episodes gets their average, a file in a Movies folder gets the movie estimate; an estimate already saved is kept as it is."""
+    """The saved estimate for every unscanned file that may have one: an episode gets the best guess its season and show give (_episode_guess), moved as more episodes are scanned; a file in a Movies folder gets the movie estimate; a movie estimate already saved is kept as it is."""
     known_by_series = {}
     pending = []
     for item in items or []:
@@ -3120,17 +3144,11 @@ def _series_duration_guesses(items, path_exists):
             pending.append((p, guess_class, series_key, seconds))
     guesses = {}
     for path, guess_class, series_key, saved in pending:
-        durations = known_by_series.get(series_key, []) if guess_class == "episode" else []
-        enough = season_values_agree(durations, SEASON_GUESS_DURATION_SPREAD_SECONDS, HUB_SERIES_ESTIMATE_MIN_SCANNED) is not None
-        if saved and not (guess_class == "episode" and enough):
-            guesses[path] = saved
-        elif guess_class == "movie":
-            guesses[path] = _save_estimate(path, HUB_MOVIE_ESTIMATE_SECONDS, ESTIMATE_BASIS_MOVIE_DEFAULT)
-        elif enough:
-            guesses[path] = _save_estimate(path, int(round(sum(durations) / float(len(durations)))),
-                                           ESTIMATE_BASIS_SERIES_AVERAGE, replace=bool(saved))
-        elif saved:
-            guesses[path] = saved
+        if guess_class == "movie":
+            guesses[path] = saved if saved else _save_estimate(path, HUB_MOVIE_ESTIMATE_SECONDS, ESTIMATE_BASIS_MOVIE_DEFAULT)
+            continue
+        seconds, basis = _episode_guess(series_key, known_by_series)
+        guesses[path] = _save_estimate(path, seconds, basis, replace=bool(saved))
     return guesses
 
 
@@ -3512,7 +3530,9 @@ def _catch_up_walk(channel_key, ch_info, show_pos, prev_block_key, block_key, pa
             return False, None
         if name not in blocks:
             items = ch_info.get("schedules", {}).get(name, [])
-            blocks[name] = ([t for t in build_raw_tracks(items, path_exists) if _admitted(t)], [])
+            # WARNING: owner logs 2026-12-05 (send_logs32): with no waiting files given, a show whose other episodes had no length yet wrapped back to its one measured episode, and The Walking Dead's "Days Gone Bye" filled 8 days; the waiting files hold the show at its next episode, as the live scheduler does.
+            blocks[name] = ([t for t in build_raw_tracks(items, path_exists) if _admitted(t)],
+                            [t for t in build_pending_tracks(items, path_exists) if _admitted(t)])
         raw_tracks, pending_tracks = blocks[name]
         if not raw_tracks:
             return False, None
@@ -3603,8 +3623,10 @@ def replay_missed_blocks(channel_key, ch_info, show_pos, prev_block_key, block_k
             return None
         if name not in tracks_by_block:
             items = ch_info.get("schedules", {}).get(name, [])
-            tracks_by_block[name] = [t for t in build_raw_tracks(items, path_exists) if _admitted(t)]
-        raw_tracks = tracks_by_block[name]
+            # WARNING: owner logs 2026-12-05 (send_logs32): the files waiting for a length hold their show at its next episode here too, so the future rows and the guide never repeat the one measured episode to fill the hours.
+            tracks_by_block[name] = ([t for t in build_raw_tracks(items, path_exists) if _admitted(t)],
+                                     [t for t in build_pending_tracks(items, path_exists) if _admitted(t)])
+        raw_tracks, pending_tracks = tracks_by_block[name]
         if not raw_tracks:
             return None
         overrun_end = None
@@ -3617,7 +3639,7 @@ def replay_missed_blocks(channel_key, ch_info, show_pos, prev_block_key, block_k
             start_pos = copy.deepcopy(sim_pos)
             lineup, sim_pos, used_order = build_block_rotation(
                 raw_tracks, ch_info, sim_pos, day_seed, block_secs, channel_key,
-                show_orders.get(name), order_seed, pending_tracks=[])
+                show_orders.get(name), order_seed, pending_tracks=pending_tracks)
             if show_orders.get(name) is None:
                 show_orders[name] = used_order
             if not lineup:
@@ -3630,7 +3652,7 @@ def replay_missed_blocks(channel_key, ch_info, show_pos, prev_block_key, block_k
             sim_pos, _how = cycle_positions_at_block_end(
                 raw_tracks, ch_info, start_pos, day_seed, block_secs, channel_key,
                 show_orders.get(name), order_seed, lineup, timeline, total,
-                block_span - counted, sim_pos, pending_tracks=[])
+                block_span - counted, sim_pos, pending_tracks=pending_tracks)
             record_timeline, record_total = timeline_through_block_end(timeline, total, block_span - counted)
             if record_total > block_span - counted + 0.5:
                 overrun_end = int(math.ceil(int(round(cursor_abs)) + record_total - 1e-6))
@@ -4405,8 +4427,33 @@ def _order_key_for_path(path):
         return None
 
 
+def _same_episode_index(episodes, path):
+    """The index of the episode that is the same one as a path no longer in the list (moved to another folder): the same file name first, then the same season and episode number; None when the show has no such episode (it was cleared)."""
+    # WARNING: owner 2026-12-05: "stay on schedule no matter what"; a show whose next episode moved goes on with that episode at its new place, never with the one after it.
+    name = os.path.basename(str(path)).lower()
+    for index, ep in enumerate(episodes):
+        if os.path.basename(str(_episode_path(ep))).lower() == name:
+            return index
+    try:
+        _title, season, episode = _flex_series_and_season({"path": path})
+    except Exception as _swallowed_error:
+        _log_swallowed("_same_episode_index: reading the season and episode of a moved file", _swallowed_error)
+        return None
+    if season is None or episode is None:
+        return None
+    for index, ep in enumerate(episodes):
+        try:
+            _t, ep_season, ep_episode = _flex_series_and_season({"path": _episode_path(ep)})
+        except Exception as _swallowed_error:
+            _log_swallowed("_same_episode_index: reading the season and episode of an episode", _swallowed_error)
+            continue
+        if ep_season == season and ep_episode == episode:
+            return index
+    return None
+
+
 def _first_index_after(episodes, path):
-    """The index of the first episode that sorts after a path no longer in the list; len(episodes) when none does."""
+    """The index of the first episode that sorts after a path no longer in the list because it was cleared from the channel (a moved one is found by _same_episode_index first); len(episodes) when none does."""
     missing_key = _order_key_for_path(path)
     if missing_key is None:
         return len(episodes)
@@ -4470,6 +4517,18 @@ def _read_sequential_state_full(episodes, stored, threshold_seconds):
             _log_swallowed("_read_sequential_state_full: raw_done = max(0, int(stored.get('done', 0) or 0))", _swallowed_error)
             raw_done = 0
         aired_at_end = set(raw_owed[:raw_done])
+        # WARNING: owner 2026-12-05: an owed episode that moved to another folder is still owed, at its new place.
+        moved_owed = []
+        for p in raw_owed:
+            if p in paths:
+                moved_owed.append(p)
+                continue
+            same = _same_episode_index(episodes, p)
+            if same is not None:
+                moved_owed.append(paths[same])
+                if p in aired_at_end:
+                    aired_at_end.add(paths[same])
+        raw_owed = moved_owed
         owed = [p for p in raw_owed if p in paths]
         done = sum(1 for p in owed if p in aired_at_end)
         nxt = stored.get("next")
@@ -4479,6 +4538,9 @@ def _read_sequential_state_full(episodes, stored, threshold_seconds):
             return 0, owed, 0
         if nxt in paths:
             return paths.index(nxt), owed, 0
+        same = _same_episode_index(episodes, nxt)
+        if same is not None:
+            return same, owed, 0
         k = _first_index_after(episodes, nxt)
         return k, (owed if k >= n else [p for p in owed if paths.index(p) < k]), 0
     if isinstance(stored, int) and not isinstance(stored, bool):
@@ -8715,8 +8777,8 @@ _CAPTION_LANGUAGE_MODEL_THREADS = _perf_governor.CAPTION_LANGUAGE_MODEL_THREADS 
 _CAPTION_LANGUAGE_NAMED_MIN_PROB = _perf_governor.CAPTION_LANGUAGE_NAMED_MIN_PROB if _perf_governor is not None else 0.75
 _CAPTION_LANGUAGE_FOREIGN_MIN_PROB = _perf_governor.CAPTION_LANGUAGE_FOREIGN_MIN_PROB if _perf_governor is not None else 0.5
 # WARNING: the fallback values below must match CAPTION_UNSURE_WORD_PROB and CAPTION_INAUDIBLE_SHARE in performance_governor.py; they are used only when that module fails to import.
-_CAPTION_UNSURE_WORD_PROB = _perf_governor.CAPTION_UNSURE_WORD_PROB if _perf_governor is not None else 0.4
-_CAPTION_INAUDIBLE_SHARE = _perf_governor.CAPTION_INAUDIBLE_SHARE if _perf_governor is not None else 0.6
+_CAPTION_UNSURE_WORD_PROB = _perf_governor.CAPTION_UNSURE_WORD_PROB if _perf_governor is not None else 0.3
+_CAPTION_INAUDIBLE_SHARE = _perf_governor.CAPTION_INAUDIBLE_SHARE if _perf_governor is not None else 0.75
 _language_model = {"model": None, "failed": False, "loading": False}
 _language_model_lock = threading.Lock()
 _LANGUAGE_NAMES = {
@@ -8893,16 +8955,15 @@ def release_whisper_model(reason):
 # SECTION: Speech-to-text core
 # ============================================================================
 # WARNING: shared by the DVD player's disk-cached captions and the TV overlay's live captions; a change here affects both.
-_asr_vad_utils_load_failed = False
 
 # WARNING: the fallback numbers below must match ASR_VAD_THRESHOLD, ASR_VAD_MIN_SPEECH_MS, ASR_MERGE_GAP_SEC, ASR_LIVE_AUDIO_FILTER, ASR_MAX_CLIP_SEC in performance_governor.py; they are used only when that module fails to import.
-_ASR_VAD_THRESHOLD = _perf_governor.ASR_VAD_THRESHOLD if _perf_governor is not None else 0.5
+_ASR_VAD_THRESHOLD = _perf_governor.ASR_VAD_THRESHOLD if _perf_governor is not None else 0.35
 _ASR_VAD_MIN_SPEECH_MS = _perf_governor.ASR_VAD_MIN_SPEECH_MS if _perf_governor is not None else 150
 _ASR_MERGE_GAP_SEC = _perf_governor.ASR_MERGE_GAP_SEC if _perf_governor is not None else 1.5
 _ASR_LIVE_AUDIO_FILTER = _perf_governor.ASR_LIVE_AUDIO_FILTER if _perf_governor is not None else "highpass=f=80,lowpass=f=7500,dynaudnorm=f=250:g=31:p=0.9:m=8"
 # WARNING: the fallback values below must match ASR_CENTER_CHANNEL_FILTER and ASR_VOICE_BAND_FILTER in performance_governor.py; they are used only when that module fails to import.
 _ASR_CENTER_CHANNEL_FILTER = _perf_governor.ASR_CENTER_CHANNEL_FILTER if _perf_governor is not None else "pan=mono|c0=FC"
-_ASR_VOICE_BAND_FILTER = _perf_governor.ASR_VOICE_BAND_FILTER if _perf_governor is not None else "highpass=f=80,lowpass=f=7500"
+_ASR_VOICE_BAND_FILTER = _perf_governor.ASR_VOICE_BAND_FILTER if _perf_governor is not None else "highpass=f=80,lowpass=f=7500,dynaudnorm=f=250:g=31:p=0.9:m=8"
 _asr_center_cache = {}
 
 
@@ -8929,6 +8990,14 @@ def _asr_audio_filter(file_path, rest=None):
     parts.append(rest or _ASR_VOICE_BAND_FILTER)
     return ",".join(p for p in parts if p)
 _ASR_MAX_CLIP_SEC = _perf_governor.ASR_MAX_CLIP_SEC if _perf_governor is not None else 25.0
+# WARNING: the fallback values below must match ASR_TEMPERATURES, ASR_COMPRESSION_RATIO_MAX, ASR_FALLBACK_LOGPROB, ASR_CONTINUE_MIN_SPEECH_SEC, ASR_CONTINUE_MAX_TIMES, ASR_INAUDIBLE_CONTEXT_SEC and ASR_AGREE_MIN_SHARE in performance_governor.py; they are used only when that module fails to import.
+_ASR_TEMPERATURES = tuple(_perf_governor.ASR_TEMPERATURES) if _perf_governor is not None else (0.0, 0.2, 0.4)
+_ASR_COMPRESSION_RATIO_MAX = _perf_governor.ASR_COMPRESSION_RATIO_MAX if _perf_governor is not None else 2.4
+_ASR_FALLBACK_LOGPROB = _perf_governor.ASR_FALLBACK_LOGPROB if _perf_governor is not None else -1.0
+_ASR_CONTINUE_MIN_SPEECH_SEC = _perf_governor.ASR_CONTINUE_MIN_SPEECH_SEC if _perf_governor is not None else 1.0
+_ASR_CONTINUE_MAX_TIMES = _perf_governor.ASR_CONTINUE_MAX_TIMES if _perf_governor is not None else 3
+_ASR_INAUDIBLE_CONTEXT_SEC = _perf_governor.ASR_INAUDIBLE_CONTEXT_SEC if _perf_governor is not None else 1.0
+_ASR_AGREE_MIN_SHARE = _perf_governor.ASR_AGREE_MIN_SHARE if _perf_governor is not None else 0.6
 
 # WARNING: the fallback numbers below must match ASR_CUE_MAX_SEC, ASR_CUE_MAX_CHARS, ASR_CUE_GAP_BREAK_SEC in performance_governor.py; they are used only when that module fails to import.
 _ASR_CUE_MAX_SEC = _perf_governor.ASR_CUE_MAX_SEC if _perf_governor is not None else 6.0
@@ -8967,7 +9036,7 @@ _ASR_RECOVER_BEAM = _perf_governor.ASR_RECOVER_BEAM if _perf_governor is not Non
 _ASR_RECOVER_MAX_SEC = _perf_governor.ASR_RECOVER_MAX_SEC if _perf_governor is not None else 6.0
 _ASR_RECOVER_MAX_FRAC_OF_CHUNK = _perf_governor.ASR_RECOVER_MAX_FRAC_OF_CHUNK if _perf_governor is not None else 0.5
 _ASR_RECOVER_KEEP_LEAD_SEC = _perf_governor.ASR_RECOVER_KEEP_LEAD_SEC if _perf_governor is not None else 8.0
-_ASR_RECOVER_MIN_WORD_PROB = _perf_governor.ASR_RECOVER_MIN_WORD_PROB if _perf_governor is not None else 0.55
+_ASR_RECOVER_MIN_WORD_PROB = _perf_governor.ASR_RECOVER_MIN_WORD_PROB if _perf_governor is not None else 0.4
 _ASR_RECOVER_MIN_AVG_LOGPROB = _perf_governor.ASR_RECOVER_MIN_AVG_LOGPROB if _perf_governor is not None else -0.95
 _ASR_RECOVER_MAX_NO_SPEECH = _perf_governor.ASR_RECOVER_MAX_NO_SPEECH if _perf_governor is not None else 0.5
 _ASR_RECOVER_MAX_WORDS_PER_SEC = _perf_governor.ASR_RECOVER_MAX_WORDS_PER_SEC if _perf_governor is not None else 5.0
@@ -9179,7 +9248,7 @@ def _asr_split_segment(seg, offset=0.0):
                                      no_speech_prob=nsp, avg_logprob=alp,
                                      word_prob=_mean_prob(ws), recovered=False, runaway=loop,
                                      word_list=[(w.word, getattr(w, "probability", None)) for w in ws],
-                                     word_times=[float(w.start) for w in ws] if ws and all(getattr(w, "start", None) is not None for w in ws) else None)
+                                     word_times=[offset + float(w.start) for w in ws] if ws and all(getattr(w, "start", None) is not None for w in ws) else None)
 
     words = getattr(seg, "words", None) or []
     whole = [mk(offset + float(seg.start), offset + float(seg.end), (seg.text or "").strip(), words)]
@@ -9211,6 +9280,14 @@ def _asr_split_segment(seg, offset=0.0):
         elif tail.endswith((",", ";", ":")) and chars_now > 55:
             flush()
     flush()
+    if loop and cues:
+        # WARNING: owner 2026-12-04, send_logs29: a segment whose text loops ('Hey, Kagome!' over and over) lost every cue, the real first line too; the first cue of each wording, when its own text is not a loop, is kept.
+        seen = set()
+        for c in cues:
+            words = " ".join(_asr_words(c.text))
+            if words and words not in seen and not _asr_loop_reason(c.text):
+                seen.add(words)
+                c.runaway = None
     return cues or whole
 
 
@@ -9249,6 +9326,7 @@ class _SegList(list):
     vad_speech_sec = 0.0
     recover_tried = 0
     recover_ok = 0
+    continued = 0
     recover_sec = 0.0
     music_secs = ()
     sync_stats = None
@@ -9325,11 +9403,7 @@ def _asr_recover_gaps(model, audio, sampling_rate, raw_spans, out, own_len, lang
             if clip.size == 0:
                 continue
             out.recover_tried += 1
-            segs, _info = model.transcribe(
-                clip, language=language, beam_size=_ASR_RECOVER_BEAM, vad_filter=False,
-                condition_on_previous_text=False, initial_prompt=None, word_timestamps=True,
-                temperature=0.0, no_speech_threshold=None, log_prob_threshold=None,
-                compression_ratio_threshold=None)
+            segs = _asr_read(model, clip, language, _ASR_RECOVER_BEAM, logprob_fallback=False)
             for seg in segs:
                 for c in _asr_split_segment(seg, s0):
                     text = (c.text or "").strip()
@@ -9394,11 +9468,7 @@ def _asr_thin_second_read(model, clip, offset_sec, language):
     """(the second read's cues, their text): reads a thin clip again with the gap recovery's beam and keeps only the cues that pass its strict confidence gate (_asr_recovery_reject_reason); no cues when the second read is sure of nothing."""
     clip_sec = clip.size / 16000.0
     kept = []
-    segs, _info = model.transcribe(
-        clip, language=language, beam_size=_ASR_RECOVER_BEAM, vad_filter=False,
-        condition_on_previous_text=False, initial_prompt=None, word_timestamps=True,
-        temperature=0.0, no_speech_threshold=None, log_prob_threshold=None,
-        compression_ratio_threshold=None)
+    segs = _asr_read(model, clip, language, _ASR_RECOVER_BEAM, logprob_fallback=False)
     for seg in segs:
         for c in _asr_split_segment(seg, offset_sec):
             text = (c.text or "").strip()
@@ -9529,39 +9599,60 @@ def _foreign_clip_cue(start, end, text):
                                  word_prob=None, recovered=False, runaway=None, word_list=None, word_times=None)
 
 
+def _asr_read(model, audio, language, beam_size, initial_prompt=None, temperature=None, logprob_fallback=True):
+    """One read of a piece of sound by the caption model, the same way for every read: no speech finder inside, no carried text, word times on, and the library's own silence gate off (_asr_filter_cues decides what is speech). temperature None tries ASR_TEMPERATURES in turn when the text repeats itself (over ASR_COMPRESSION_RATIO_MAX) or, with logprob_fallback, when its average log chance is under ASR_FALLBACK_LOGPROB (the standard Whisper retry); a number reads once at that temperature. Returns the model's segments."""
+    # WARNING: owner 2026-12-04, send_logs29: with the retry switched off a repetition loop ("oh, oh, oh, ...") came back as the clip's only text and was thrown away with the speech under it, 135 times; the retry reads the clip again a little more freely instead.
+    if temperature is None:
+        kw = {"temperature": list(_ASR_TEMPERATURES), "compression_ratio_threshold": _ASR_COMPRESSION_RATIO_MAX,
+              "log_prob_threshold": _ASR_FALLBACK_LOGPROB if logprob_fallback else None}
+    else:
+        kw = {"temperature": float(temperature), "compression_ratio_threshold": None, "log_prob_threshold": None}
+    segments, _info = model.transcribe(
+        audio, language=language, beam_size=beam_size, vad_filter=False, condition_on_previous_text=False,
+        initial_prompt=initial_prompt, word_timestamps=True, no_speech_threshold=None, **kw)
+    return segments
+
+
+def _asr_snap_to_speech(cues, speech):
+    """Moves each cue's start and end out of silence onto the speech the speech finder heard (speech: [(start, end)] in the same seconds as the cues): a start in a pause moves to where the next speech begins, an end in a pause to where the speech before it ends, never past the cue's other end; its word times move with its start."""
+    # WARNING: owner 2026-12-04 ("put in text in quiet moments to add to text coming up"): the model's word times often start in the pause before the words, so a caption showed in the quiet; stable-ts calls this silence suppression.
+    for c in cues:
+        s0, e0 = float(c.start), float(c.end)
+        if not any(a <= s0 < b for a, b in speech):
+            nxt = min((a for a, _b in speech if a > s0), default=None)
+            if nxt is not None and nxt < e0:
+                c.start = nxt
+        if not any(a < e0 <= b for a, b in speech):
+            prev = max((b for _a, b in speech if b < e0), default=None)
+            if prev is not None and prev > float(c.start):
+                c.end = prev
+        times = getattr(c, "word_times", None)
+        if times and float(c.start) > s0:
+            c.word_times = [max(float(c.start), t) for t in times]
+    return cues
+
+
+def _asr_speech_after(raw_spans, start_sample, end_sample):
+    """Seconds of detected speech (raw_spans, in samples at 16 kHz) between two sample positions."""
+    return sum(max(0, min(sp["end"], end_sample) - max(sp["start"], start_sample)) for sp in raw_spans) / 16000.0
+
+
 def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=None,
                           temperature=None, should_stop=None, own_len=None, recover_budget_sec=0.0, on_clip=None,
-                          language_check=None, sound_tags=None, thin_recheck=None):
+                          language_check=None, sound_tags=None, thin_recheck=None, logprob_fallback=True):
     """Transcribe one extracted chunk WAV; when `own_len` and a positive `recover_budget_sec` are given, re-read missed speech afterwards; on_clip(cues) is called with each speech clip's cues the moment that clip is read, so a caller can show them before the whole chunk is done. language_check ("off", "unsure", "every"; default this PC's mode, caption_language_check) says when the language model checks a clip for speech that is not English; sound_tags (default this PC's mode, caption_sound_tags) adds sound tags between the speech; thin_recheck (default this PC's mode, caption_thin_recheck) reads a thin clip a second time and keeps its words only when both reads agree."""
-    global _asr_vad_utils_load_failed
     check = language_check or caption_language_check()
     recheck = caption_thin_recheck() if thin_recheck is None else bool(thin_recheck)
     # WARNING: the language model is started only beside a real caption model process (the program's or the server scan's), never for a stand-in model.
     if check != "off" and isinstance(model, _RemoteWhisperModel):
         start_language_model(check)
 
-    temp_kw = {} if temperature is None else {"temperature": temperature}
-    if not _asr_vad_utils_load_failed:
-        try:
-            from faster_whisper.audio import decode_audio
-        except ImportError:
-            _asr_vad_utils_load_failed = True
-            log.warning("[ASR] faster-whisper VAD utilities unavailable -- falling back to "
-                        "the built-in vad_filter (caption sync may drift after long silences).")
-
-    if _asr_vad_utils_load_failed:
-        segments_iter, _info = model.transcribe(
-            wav_path, language=language, beam_size=beam_size, vad_filter=True,
-            vad_parameters=_ASR_VAD_PARAMETERS, condition_on_previous_text=False,
-            initial_prompt=initial_prompt, word_timestamps=True, **temp_kw,
-        )
+    try:
+        from faster_whisper.audio import decode_audio
+    except ImportError as _decode_import_error:
+        log.warning("[ASR] faster-whisper's audio reader could not be loaded, so this chunk gets no captions: %s", _decode_import_error)
         out = _SegList()
         out.language_check = "off"
-        for seg in segments_iter:
-            if _asked_to_stop(should_stop):
-                break
-            out.extend(_asr_split_segment(seg, 0.0))
-        _asr_finalize_cue_timing(out)
         return out
 
     audio = decode_audio(wav_path)
@@ -9571,6 +9662,7 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
     # WARNING: the check this chunk really had, which grades its saved stretch (saved_captions.GRADES): "off" when the language model was not ready as the chunk began.
     out.language_check = check if check == "off" or _language_model_now() is not None else "off"
     out.vad_islands = len(raw_spans)
+    _speech_secs = [(sp["start"] / float(sampling_rate), sp["end"] / float(sampling_rate)) for sp in raw_spans]
     out.vad_speech_sec = sum((sp["end"] - sp["start"]) for sp in raw_spans) / sampling_rate
     _merged_spans = _asr_merge_spans(raw_spans, sampling_rate)
     out.audio_secs = len(audio) / float(sampling_rate)
@@ -9601,32 +9693,54 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
         _hold_clip = check == "unsure" or recheck
         _clip_cues = []
         t_clip = time.monotonic()
-        # WARNING: the library's own silence gate (no_speech_threshold, log_prob_threshold) is switched off because it throws away a whole clip of up to 25 seconds of detected speech when the opening is unsure; _asr_filter_cues decides what to drop.
-        segments_iter, _info = model.transcribe(
-            clip, language=language, beam_size=beam_size, vad_filter=False,
-            condition_on_previous_text=False, initial_prompt=initial_prompt,
-            word_timestamps=True, no_speech_threshold=None, log_prob_threshold=None, **temp_kw,
-        )
+        # WARNING: the library's own silence gate (no_speech_threshold) is switched off in _asr_read because it throws away a whole clip of detected speech when the opening is unsure; _asr_filter_cues decides what to drop.
         _n_raw = 0
         _n_words = 0
         _thin_text = ""
-        for seg in segments_iter:
-            if _asked_to_stop(should_stop):
+        _read_from = 0
+        for _read_round in range(1 + max(0, int(_ASR_CONTINUE_MAX_TIMES))):
+            _piece_offset = span_start_sec + _read_from / float(sampling_rate)
+            _before = len(_clip_cues)
+            _prev_end = max((float(c.end) for c in _clip_cues), default=None)
+            for seg in _asr_read(model, clip[_read_from:], language, beam_size, initial_prompt, temperature, logprob_fallback):
+                if _asked_to_stop(should_stop):
+                    break
+                _seg_cues = _asr_snap_to_speech(_asr_split_segment(seg, _piece_offset), _speech_secs)
+                if _prev_end is not None:
+                    # WARNING: a read on starts a moment before the last word read, so a cue it hears again there (starting before that word ended, or only that cue's words again just after it) is left out.
+                    _last_words = set(_asr_words(_clip_cues[-1].text)) if _clip_cues else set()
+                    _seg_cues = [c for c in _seg_cues if float(c.start) >= _prev_end - 0.1
+                                 and not (float(c.start) < _prev_end + 0.5 and set(_asr_words(c.text)) <= _last_words)]
+                    if not _seg_cues:
+                        continue
+                _n_raw += 1
+                _n_words += sum(len((c.text or "").split()) for c in _seg_cues)
+                _thin_text = (_thin_text + " " + " ".join((c.text or "").strip() for c in _seg_cues)).strip()
+                out.said_sec += sum(max(0.0, float(c.end) - float(c.start)) for c in _seg_cues)
+                _clip_cues.extend(_seg_cues)
+                if _hold_clip:
+                    continue
+                out.extend(_seg_cues)
+                if on_clip is not None and _seg_cues:
+                    try:
+                        on_clip(_seg_cues)
+                    except Exception as _swallowed_error:
+                        _log_swallowed("_asr_transcribe_chunk: on_clip(_seg_cues)", _swallowed_error)
+            if _asked_to_stop(should_stop) or len(_clip_cues) == _before or _read_round >= _ASR_CONTINUE_MAX_TIMES:
                 break
-            _n_raw += 1
-            _n_words += len((seg.text or "").split())
-            _thin_text = (_thin_text + " " + (seg.text or "").strip()).strip()
-            out.said_sec += max(0.0, float(seg.end) - float(seg.start))
-            _seg_cues = _asr_split_segment(seg, span_start_sec)
-            _clip_cues.extend(_seg_cues)
-            if _hold_clip:
-                continue
-            out.extend(_seg_cues)
-            if on_clip is not None and _seg_cues:
-                try:
-                    on_clip(_seg_cues)
-                except Exception as _swallowed_error:
-                    _log_swallowed("_asr_transcribe_chunk: on_clip(_seg_cues)", _swallowed_error)
+            # WARNING: owner 2026-12-04, send_logs29 ("why it misses for sections of text at a time"): the model often writes a line or two of a clip and stops, and the speech after it was lost (331 times, 929 s); like Whisper's own reading on to the next window, the rest of the clip is read again from the last word while the speech finder still hears ASR_CONTINUE_MIN_SPEECH_SEC of speech after it.
+            _last_end = max(float(c.end) for c in _clip_cues)
+            _last_sample = int((_last_end - span_start_sec) * sampling_rate)
+            _left = _asr_speech_after(raw_spans, span["start"] + _last_sample + int(0.3 * sampling_rate), span["end"])
+            if _left < _ASR_CONTINUE_MIN_SPEECH_SEC:
+                break
+            _next_from = max(_read_from + int(0.5 * sampling_rate), _last_sample - int(0.2 * sampling_rate))
+            if _next_from >= clip.size - int(0.5 * sampling_rate):
+                break
+            log.info("[ASR CONTINUE] the model stopped %.1fs into a %.1fs clip (%.1fs into the chunk) with %.1fs of speech left; reading on from there",
+                     _last_end - span_start_sec, clip.size / float(sampling_rate), span_start_sec, _left)
+            out.continued += 1
+            _read_from = _next_from
         if _hold_clip and not _asked_to_stop(should_stop):
             _foreign = _foreign_speech_text(clip, check, _clip_cues) if check == "unsure" else None
             if _foreign:
@@ -9849,32 +9963,51 @@ def _asr_carry_is_covered(cue, new_cues):
     return False
 
 
+def _asr_word_agreement(first_text, second_text):
+    """The share of the first read's words that the second read has too (each word counted as often as it is said), 0.0 when the first has none."""
+    first = _asr_words(first_text)
+    if not first:
+        return 0.0
+    pool = {}
+    for w in _asr_words(second_text):
+        pool[w] = pool.get(w, 0) + 1
+    hits = 0
+    for w in first:
+        if pool.get(w, 0) > 0:
+            pool[w] -= 1
+            hits += 1
+    return hits / float(len(first))
+
+
 def _asr_inaudible_second_read(model, clip, clip_start_sec, language, cues, initial_prompt=None):
-    """Reads the sound of every cue that would show as [inaudible] once more at the full beam (ASR_BEAM_SIZE) with nothing else around it; a cue whose second read has its words heard surely enough takes those words. Returns (cues, how many were read again, how many now have their words)."""
-    # WARNING: owner 2026-11-25: "inaudible for stuff thats pretty clear"; a cue is called [inaudible] only once a second, stricter read is unsure of it too.
+    """Reads the sound of every cue that would show as [inaudible] once more, at the full beam (ASR_BEAM_SIZE) with ASR_INAUDIBLE_CONTEXT_SEC of sound on each side. When the two reads agree (ASR_AGREE_MIN_SHARE of the words), the words are shown; when they do not and the second read is sure of its words, those are used; otherwise the cue stays [inaudible]. Returns (cues, how many were read again, how many now show words)."""
+    # WARNING: owner 2026-11-25: "inaudible for stuff thats pretty clear"; owner 2026-12-04: "way to much (inaudible) for stuff i can hear clearly that is whispered, said quieter or repeated in the background": the model's word confidence runs low on quiet words it gets right, and a word read alone with no sound around it is harder to hear, so two reads agreeing is what decides.
     rate = 16000
     out, tried, fixed = [], 0, 0
     for cue in cues:
         if not _asr_cue_is_inaudible(getattr(cue, "word_list", None)):
             out.append(cue)
             continue
-        a = max(0, int((float(cue.start) - clip_start_sec - _ASR_RECOVER_PAD_SEC) * rate))
-        b = min(clip.size, int((float(cue.end) - clip_start_sec + _ASR_RECOVER_PAD_SEC) * rate))
+        a = max(0, int((float(cue.start) - clip_start_sec - _ASR_INAUDIBLE_CONTEXT_SEC) * rate))
+        b = min(clip.size, int((float(cue.end) - clip_start_sec + _ASR_INAUDIBLE_CONTEXT_SEC) * rate))
         piece = clip[a:b]
         if piece.size < int(0.3 * rate):
             out.append(cue)
             continue
         tried += 1
-        segs, _info = model.transcribe(
-            piece, language=language, beam_size=_ASR_BEAM_SIZE, vad_filter=False,
-            condition_on_previous_text=False, initial_prompt=initial_prompt, word_timestamps=True,
-            temperature=0.0, no_speech_threshold=None, log_prob_threshold=None,
-            compression_ratio_threshold=None)
+        piece_start = clip_start_sec + a / float(rate)
         heard = []
-        for seg in segs:
-            heard.extend(c for c in _asr_split_segment(seg, clip_start_sec + a / float(rate))
-                         if (c.text or "").strip() and not getattr(c, "runaway", None))
-        if heard and not any(_asr_cue_is_inaudible(getattr(c, "word_list", None)) for c in heard):
+        for seg in _asr_read(model, piece, language, _ASR_BEAM_SIZE, initial_prompt, logprob_fallback=False):
+            for c in _asr_split_segment(seg, piece_start):
+                mid = (float(c.start) + float(c.end)) / 2.0
+                if (c.text or "").strip() and not getattr(c, "runaway", None) and float(cue.start) - 0.3 <= mid <= float(cue.end) + 0.3:
+                    heard.append(c)
+        second_text = " ".join((c.text or "").strip() for c in heard)
+        if heard and _asr_word_agreement(cue.text, second_text) >= _ASR_AGREE_MIN_SHARE:
+            cue.agreed = True
+            out.append(cue)
+            fixed += 1
+        elif heard and not any(_asr_cue_is_inaudible(getattr(c, "word_list", None)) for c in heard):
             out.extend(heard)
             fixed += 1
         else:
@@ -9935,7 +10068,7 @@ def _asr_filter_cues(cues, chunk_start, chunk_end, at_file_end, prompt=None, mus
                 and _asr_music_fraction(music_secs, s_abs - chunk_start, e_abs - chunk_start) >= _ASR_MUSIC_REPLACE_FRAC):
             text = _ASR_MUSIC_CAPTION_TEXT
             kept.words.append(None)
-        elif _asr_cue_is_inaudible(getattr(c, "word_list", None)):
+        elif _asr_cue_is_inaudible(getattr(c, "word_list", None)) and not getattr(c, "agreed", False):
             text = CAPTION_INAUDIBLE_TEXT
             kept.words.append(None)
         else:
@@ -11304,10 +11437,11 @@ class LiveCaptionSession:
                         try:
                             segments = _asr_transcribe_chunk(
                                 model, wav_path, self.language, _chunk_beam,
-                                initial_prompt=hint, temperature=0.0, should_stop=self._stopped,
+                                initial_prompt=hint, temperature=0.0 if self._light else None, logprob_fallback=False, should_stop=self._stopped,
                                 own_len=length, recover_budget_sec=_recover_budget, on_clip=_show_clip,
                                 language_check="off" if self._light else None, sound_tags=False if self._light else None,
                                 thin_recheck=False if self._light else None)
+                            # WARNING: owner 2026-12-04 ("my lite can barely keep up"): live captions retry a read only when its text repeats itself, never for low confidence, and not at all while they are catching up (light).
                             self._window_check = getattr(segments, "language_check", "off")
                             if _chunk_beam <= 1:
                                 self._window_check = "fast"
@@ -14307,6 +14441,13 @@ class RetroDatabase:
                 _start_raw_channels = raw_channels
                 _start_overlay = None
                 _starting = self.channels_path == self.config_path
+                if _starting and self.config.get("active_server_slot") is not None and isinstance(self.config.get("last_server_pick"), dict) \
+                        and self.config.get("last_server_pick", {}).get("name") and self.config.get("server_mode_enabled", False):
+                    # WARNING: owner 2026-12-05 (send_logs32): "when i reboot, i should have gone from editing mode back to the last profile and channel i was on unless that profile channel was cleared"; a start that finds a server left being edited goes back to the profile last picked to watch, as a User.
+                    log.info("[SERVER SLOT] %s was being edited when the app stopped; the start goes back to the profile last watched, %s, as a User",
+                             self.config.get("active_server_slot"), self.config["last_server_pick"].get("name"))
+                    self.config["server_role"] = "user"
+                    self.started_after_editing = True
                 if _starting:
                     _start_slot = self.saved_local_profile_slot()
                     if _start_slot is not None:

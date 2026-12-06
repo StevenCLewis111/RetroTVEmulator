@@ -549,6 +549,8 @@ GUIDE_REPLAY_MAX_BLOCKS = 60
 # VALUES CHANGE HERE (schedule hub saved estimates: scanned episodes of one series needed before its unscanned episodes get the average as their saved estimate; length in seconds saved as the estimate of a movie that is not scanned yet)
 HUB_SERIES_ESTIMATE_MIN_SCANNED = 2
 HUB_MOVIE_ESTIMATE_SECONDS = 5400
+# VALUES CHANGE HERE (media._episode_guess, owner 2026-12-05: the length an unscanned episode is placed with when neither its season nor its show has a scanned episode yet; it is measured when it airs or when the scan reaches it)
+HUB_EPISODE_ESTIMATE_SECONDS = 2640
 
 # VALUES CHANGE HERE (season guesses for loudness, picture box and length: scanned episodes of one season needed before its unscanned episodes borrow their values; the scanned episodes must agree within these limits (length in seconds, loudness in dB, picture rectangle and picture shape as shares of the frame) or nothing is guessed; seconds a worked-out guess is kept before it is worked out again)
 SEASON_GUESS_MIN_SCANNED = 2
@@ -1164,14 +1166,14 @@ SELECTION_BORDER_WIDTH = 5
 # VALUES CHANGE HERE (media.py, generated captions, speech finding and cues: beam size, speech-finder settings, threshold and shortest speech in ms; join gap and longest clip in seconds; live audio filter; longest cue in seconds and characters, gap that breaks a cue, shortest time a cue shows, hold after the last word)
 ASR_BEAM_SIZE = 5
 ASR_VAD_PARAMETERS = {"min_silence_duration_ms": 500}
-ASR_VAD_THRESHOLD = 0.5
+ASR_VAD_THRESHOLD = 0.35
 ASR_VAD_MIN_SPEECH_MS = 150
 ASR_MERGE_GAP_SEC = 1.5
 ASR_LIVE_AUDIO_FILTER = "highpass=f=80,lowpass=f=7500,dynaudnorm=f=250:g=31:p=0.9:m=8"
 ASR_MAX_CLIP_SEC = 25.0
-# VALUES CHANGE HERE (media.py, the sound the caption model hears, owner 2026-11-25 "too many wrong captions and inaudible for stuff thats pretty clear": a 5.1 or 7.1 file gives only its centre channel, where films and TV keep the dialogue, instead of every channel mixed together; every read keeps only the voice band (this filter, also for the scans); the speech finder's threshold is 0.5, its usual value, so music and noise are not taken for speech)
+# VALUES CHANGE HERE (media.py, the sound the caption model hears, owner 2026-11-25 "too many wrong captions and inaudible for stuff thats pretty clear": a 5.1 or 7.1 file gives only its centre channel, where films and TV keep the dialogue, instead of every channel mixed together; every read keeps only the voice band (this filter, also for the scans); the speech finder's threshold is 0.5, its usual value, so music and noise are not taken for speech; owner 2026-12-04 ("way to much (inaudible) for stuff i can hear clearly that is whispered, said quieter"): the threshold is now 0.35 so quiet and whispered lines are heard, the scans even out the loudness like live captions (dynaudnorm in ASR_VOICE_BAND_FILTER); a clip stays at most 25 s (ASR_MAX_CLIP_SEC): every clip costs the model a whole 30 s window, so shorter clips would add work the Lite PC cannot spare, and a clip the model stops early in is read on from its last word instead (ASR_CONTINUE_*))
 ASR_CENTER_CHANNEL_FILTER = "pan=mono|c0=FC"
-ASR_VOICE_BAND_FILTER = "highpass=f=80,lowpass=f=7500"
+ASR_VOICE_BAND_FILTER = "highpass=f=80,lowpass=f=7500,dynaudnorm=f=250:g=31:p=0.9:m=8"
 ASR_CUE_MAX_SEC = 6.0
 ASR_CUE_MAX_CHARS = 84
 ASR_CUE_GAP_BREAK_SEC = 0.8
@@ -1208,7 +1210,7 @@ CAPTION_SOURCE_SLOW_LOG_MS = 1000
 CUE_WORD_STARTS_MAX = 4000
 CAPTION_SAME_SPEECH_FRAC = 0.6
 
-# VALUES CHANGE HERE (media.py, generated captions, guards: hallucination guard (highest no-speech chance, lowest average log chance); prompt-echo guard (word chance, repeats); gap recovery (on or off, gap, padding, windows, join, window length, beam, most seconds, share of a chunk, lead kept, word chance, log chance, no-speech chance, words per second, overlap share); runaway character and word runs; repetition-loop guard (fewest characters, highest compression))
+# VALUES CHANGE HERE (media.py, generated captions, guards: hallucination guard (highest no-speech chance, lowest average log chance); prompt-echo guard (word chance, repeats); gap recovery (on or off, gap, padding, windows, join, window length, beam, most seconds, share of a chunk, lead kept, word chance, log chance, no-speech chance, words per second, overlap share); runaway character and word runs; repetition-loop guard (fewest characters, highest compression); owner 2026-12-04, send_logs29: the gap recovery dropped 319 real lines ("Good day!", "Fire!", "You too.") under its word confidence of 0.55, now 0.4, the main read's own line between sure and unsure)
 ASR_NO_SPEECH_PROB_MAX = 0.75
 ASR_AVG_LOGPROB_MIN = -1.5
 ASR_ECHO_MAX_WORD_PROB = 0.5
@@ -1216,6 +1218,14 @@ ASR_ECHO_REPEAT_MIN = 3
 ASR_ECHO_REPEAT_MAX_WORD_PROB = 0.75
 # VALUES CHANGE HERE (media.py, generated captions: a short stock line Whisper invents over quiet or music, such as I love you, Thank you or Bye, is dropped when the model's word confidence is below this; clear spoken lines are above it; raise it to drop more, lower it to keep more)
 ASR_SHORT_PHRASE_MAX_WORD_PROB = 0.8
+# VALUES CHANGE HERE (media.py, owner 2026-12-04 "start the improvements", from send_logs29: the model stopped early inside a clip 331 times (929 s of speech lost) and its repetition loops were thrown away: the temperatures a read tries in turn when its text repeats itself (gzip ratio over ASR_COMPRESSION_RATIO_MAX) or, for the scans, when its average log chance is under ASR_FALLBACK_LOGPROB (the standard Whisper retry; live captions retry on loops only); the least seconds of detected speech left in a clip after the last word read for the rest of the clip to be read on from there, and how many times one clip is read on; the seconds of sound on each side an unsure caption is read again with, and the share of the same words two reads must have to count as agreeing (then the words show, not [inaudible]))
+ASR_TEMPERATURES = (0.0, 0.2, 0.4)
+ASR_COMPRESSION_RATIO_MAX = 2.4
+ASR_FALLBACK_LOGPROB = -1.0
+ASR_CONTINUE_MIN_SPEECH_SEC = 1.0
+ASR_CONTINUE_MAX_TIMES = 3
+ASR_INAUDIBLE_CONTEXT_SEC = 1.0
+ASR_AGREE_MIN_SHARE = 0.6
 ASR_RECOVER_ENABLED = True
 ASR_RECOVER_MIN_GAP_SEC = 0.9
 ASR_RECOVER_PAD_SEC = 0.3
@@ -1226,7 +1236,7 @@ ASR_RECOVER_BEAM = 3
 ASR_RECOVER_MAX_SEC = 6.0
 ASR_RECOVER_MAX_FRAC_OF_CHUNK = 0.5
 ASR_RECOVER_KEEP_LEAD_SEC = 8.0
-ASR_RECOVER_MIN_WORD_PROB = 0.55
+ASR_RECOVER_MIN_WORD_PROB = 0.4
 ASR_RECOVER_MIN_AVG_LOGPROB = -0.95
 ASR_RECOVER_MAX_NO_SPEECH = 0.5
 ASR_RECOVER_MAX_WORDS_PER_SEC = 5.0
@@ -1310,9 +1320,9 @@ CAPTION_SOUND_TAGS = {"lite": False, "standard": True, "performance": True}
 CAPTION_SCAN_SOUND_TAGS = True
 CAPTION_SOUND_MIN_SCORE = 0.5
 CAPTION_SOUND_MIN_FRAMES = 2
-# VALUES CHANGE HERE (media.py, [inaudible], owner 2026-11-24: "i need a captions creator not a captions translator"; a word under this confidence is one the caption model is unsure of, and a caption where at least this share of the words are unsure shows as [inaudible] instead of guessed words)
-CAPTION_UNSURE_WORD_PROB = 0.4
-CAPTION_INAUDIBLE_SHARE = 0.6
+# VALUES CHANGE HERE (media.py, [inaudible], owner 2026-11-24: "i need a captions creator not a captions translator"; a word under this confidence is one the caption model is unsure of, and a caption where at least this share of the words are unsure shows as [inaudible] instead of guessed words; owner 2026-12-04 ("way to much (inaudible) for stuff i can hear clearly"): the model's word confidence runs low on quiet words it gets right, so a word counts as unsure under 0.3 and a caption is [inaudible] at three quarters, and where a second read runs (Standard, Performance, the server's scan) two reads that agree show their words (ASR_AGREE_MIN_SHARE))
+CAPTION_UNSURE_WORD_PROB = 0.3
+CAPTION_INAUDIBLE_SHARE = 0.75
 LIVE_CAPTION_MAX_FAILURES = 3
 # VALUES CHANGE HERE (live captions: after that many failed windows in a row the session waits this long and goes on from where the picture is, this many times, before it gives up)
 LIVE_CAPTION_FAILURE_PAUSE_SECONDS = 60.0
@@ -1374,11 +1384,10 @@ CONFIG_BACKUPS_KEPT = 5
 UPDATE_LEFTOVER_MIN_AGE_S = 1800.0
 UPDATE_PENDING_MAX_AGE_S = 600.0
 UPDATE_HELPER_ALIVE_CHECK_S = 3.0
-# VALUES CHANGE HERE (updater/auto_updater.py, the download: the largest update package the app will download (4 GiB; the build is close to 1 GiB, so a 1 GiB ceiling would reject it as it grows), the seconds the download and an update check wait on the connection before giving up, the seconds between background update checks (6 hours) and how many of the newest GitHub releases one check reads)
+# VALUES CHANGE HERE (updater/auto_updater.py, the download: the largest update package the app will download (4 GiB; the build is close to 1 GiB, so a 1 GiB ceiling would reject it as it grows), the seconds the download and an update check wait on the connection before giving up, and how many of the newest GitHub releases one check reads; there is no check on a timer, owner 2026-12-04: only at boot and from the update button)
 UPDATE_MAX_DOWNLOAD_BYTES = 4294967296
 UPDATE_DOWNLOAD_TIMEOUT_SECONDS = 60
 UPDATE_CHECK_TIMEOUT_SECONDS = 15
-UPDATE_CHECK_INTERVAL_SECONDS = 21600
 UPDATE_GITHUB_RELEASES_PER_PAGE = 30
 # VALUES CHANGE HERE (updater/update_helper.py, the update helper exe: it runs on its own and never loads this file, so it keeps the same numbers as its fallbacks and these are the record of them; seconds it waits for the app to close and for the new build to start, the install box's size, padding, theme brightness, refresh and bar stops, the server tray's Yes/No and OK boxes, the shortcut repair limit, the shell-mode restart hold and wait, and the server tray's update bar stops and timings)
 UPDATE_HELPER_WAIT_FOR_PARENT_SECONDS = 120
@@ -1784,6 +1793,9 @@ THEME_SLIDER_FIRST_GAP_TRIM_PX = 18
 # VALUES CHANGE HERE (menu_nav.py, double presses in milliseconds: a second press of one key with no release between counts as the same press inside the first window; the same press arriving by a different key code counts as one inside the second)
 NAV_DUP_HELD_MS = 250
 NAV_DUP_PATH_MS = 50
+# VALUES CHANGE HERE (menu_nav.py and the main script, owner 2026-12-04, send_logs29: "updates pop up going off when it should not": an Enter arriving this many ms after the last one taken is the same press sent again (the logs show a second Enter 66 to 116 ms after the one that opened Advanced Settings, and three in 140 ms); and the ms after Advanced Settings opens during which an Enter does not press its update button)
+NAV_DUP_ACCEPT_MS = 150
+UPDATE_BUTTON_ARM_MS = 500
 
 # VALUES CHANGE HERE (menu_nav.py, highlight speed limit: the fewest milliseconds between two W/A/S/D highlight moves made by separate presses in the menu, the TV guide and the file explorer; a press that comes sooner, or a second press in the same frame, is thrown away rather than saved; a held key keeps its own repeat pace from HOLD_RULES)
 NAV_MOVE_MIN_MS = 150
@@ -3095,6 +3107,8 @@ STICK_SS_ACTIVITY_DEADZONE = 6000
 STICK_MULTITAP_ACTIVITY_DEADZONE = 6000
 STICK_CH03_AXIS_ACTIVITY_DEADZONE = 8000 / 32767.0
 STICK_MENU_AXIS_THRESHOLD = 0.6
+# VALUES CHANGE HERE (the main script, owner 2026-12-04 "its not letting the controller wake up the screen saver": milliseconds after the controller wakes Channel 03's screen saver during which its menu presses do nothing, so the press that woke it does not also move or pick in the menu)
+SCREENSAVER_WAKE_SWALLOW_MS = 400
 
 
 # ============================================================================

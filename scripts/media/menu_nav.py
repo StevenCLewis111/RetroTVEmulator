@@ -96,32 +96,31 @@ class NavTable:
         return target
 
 
-def _key_actions(arrows=False, parent=False):
-    """Returns the table of raw keys and the action each means: W, S, A, D (and the four arrow keys when arrows is True), Enter and Escape (and Backspace as PARENT when parent is True)."""
+def _key_actions(parent=False):
+    """Returns the table of raw keys and the action each means: W, S, A, D, Enter and Escape (and Backspace as PARENT when parent is True)."""
+    # WARNING: owner 2026-12-04 ("left arrow is for volume down only. right arrow is for volume up only ... up arrow is for channel changing up only and down arrow is for changing channel down only ... remove anything that dont belong for those 4 arrows"): the four arrow keys never move a menu, a popup or a picker; volume_direction and the channel keys are their only meaning (and the gain shortcut, which takes over the volume keys).
     import pygame
-    keys = {pygame.K_w: UP, pygame.K_s: DOWN, pygame.K_a: LEFT, pygame.K_d: RIGHT}
-    if arrows:
-        keys.update({pygame.K_UP: UP, pygame.K_DOWN: DOWN, pygame.K_LEFT: LEFT, pygame.K_RIGHT: RIGHT})
-    keys.update({pygame.K_RETURN: ACCEPT, pygame.K_ESCAPE: BACK})
+    keys = {pygame.K_w: UP, pygame.K_s: DOWN, pygame.K_a: LEFT, pygame.K_d: RIGHT,
+            pygame.K_RETURN: ACCEPT, pygame.K_ESCAPE: BACK}
     if parent:
         keys[pygame.K_BACKSPACE] = PARENT
     return keys
 
 
-def key_to_direction(key, arrows=False):
-    """Returns the direction for a (remote-translated) key: W, S, A or D, else None; with arrows=True the four arrow keys count too."""
-    action = _key_actions(arrows).get(key)
+def key_to_direction(key):
+    """Returns the direction for a (remote-translated) key: W, S, A or D, else None."""
+    action = _key_actions().get(key)
     return action if action in DIRECTIONS else None
 
 
-def key_to_action(key, arrows=False, parent=False):
+def key_to_action(key, parent=False):
     """Returns the action for a (remote-translated) key: a direction, ACCEPT for Enter, BACK for Escape, else None; with parent=True Backspace is PARENT."""
-    return _key_actions(arrows, parent).get(key)
+    return _key_actions(parent).get(key)
 
 
-def action_keys(action, arrows=False):
-    """Returns the keys that mean an action, W, S, A, D, Enter or Escape first and then the arrow key when arrows is True."""
-    return tuple(key for key, meant in _key_actions(arrows).items() if meant == action)
+def action_keys(action):
+    """Returns the keys that mean an action: W, S, A, D, Enter or Escape."""
+    return tuple(key for key, meant in _key_actions().items() if meant == action)
 
 
 def action_key(action):
@@ -129,9 +128,9 @@ def action_key(action):
     return action_keys(action)[0]
 
 
-def pressed_actions(keys, arrows=False):
+def pressed_actions(keys):
     """Returns the set of actions whose key is down in a pygame key-state matrix (pygame.key.get_pressed())."""
-    return {action for key, action in _key_actions(arrows).items() if keys[key]}
+    return {action for key, action in _key_actions().items() if keys[key]}
 
 
 def is_accept(key):
@@ -150,6 +149,7 @@ NO_REPEAT_LAYERS = ("GAMES_CTRL_MAP", "DVD_BTN_MAP", "REMOTE_REMAP_CAPTURE", "NU
 # WARNING: the fallback numbers below must match NAV_DUP_HELD_MS, NAV_DUP_PATH_MS in performance_governor.py; they are used only when that module fails to import.
 NAV_DUP_HELD_MS = _governor.NAV_DUP_HELD_MS if _governor is not None else 250
 NAV_DUP_PATH_MS = _governor.NAV_DUP_PATH_MS if _governor is not None else 50
+NAV_DUP_ACCEPT_MS = _governor.NAV_DUP_ACCEPT_MS if _governor is not None else 150
 # WARNING: the fallback number below must match NAV_MOVE_MIN_MS in performance_governor.py; it is used only when that module fails to import.
 NAV_MOVE_MIN_MS = _governor.NAV_MOVE_MIN_MS if _governor is not None else 150
 
@@ -162,9 +162,12 @@ def repeat_allowed(layer, key, suppressed=False):
     return key in (pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d)
 
 
-def press_is_duplicate(since_ms, same_key_code, still_down):
-    """Returns True when a key press arriving since_ms after the last accepted press of the same action is a second delivery of it: the key never came up (still_down) inside NAV_DUP_HELD_MS, or it came by a different key code inside NAV_DUP_PATH_MS."""
+def press_is_duplicate(since_ms, same_key_code, still_down, accept=False):
+    """Returns True when a key press arriving since_ms after the last accepted press of the same action is a second delivery of it: the key never came up (still_down) inside NAV_DUP_HELD_MS, it came by a different key code inside NAV_DUP_PATH_MS, or, for Enter (accept), it came at all inside NAV_DUP_ACCEPT_MS."""
     if still_down and since_ms < NAV_DUP_HELD_MS:
+        return True
+    if accept and since_ms < NAV_DUP_ACCEPT_MS:
+        # WARNING: owner 2026-12-04, send_logs29: one press of Enter (the remote's OK) reached the app two or three times inside 140 ms, with the key let go between, so the Enter that opened Advanced Settings also pressed its first row, the update button.
         return True
     return bool(not same_key_code and since_ms < NAV_DUP_PATH_MS)
 

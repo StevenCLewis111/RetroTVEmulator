@@ -84,11 +84,10 @@ PENDING_RECORD_NAME = "pending_update.json"
 UPDATE_LEFTOVER_MIN_AGE_S = _perf_governor.UPDATE_LEFTOVER_MIN_AGE_S if _perf_governor is not None else 1800.0
 UPDATE_PENDING_MAX_AGE_S = _perf_governor.UPDATE_PENDING_MAX_AGE_S if _perf_governor is not None else 600.0
 UPDATE_HELPER_ALIVE_CHECK_S = _perf_governor.UPDATE_HELPER_ALIVE_CHECK_S if _perf_governor is not None else 3.0
-# WARNING: the fallback numbers below must match UPDATE_MAX_DOWNLOAD_BYTES, UPDATE_DOWNLOAD_TIMEOUT_SECONDS, UPDATE_CHECK_TIMEOUT_SECONDS, UPDATE_CHECK_INTERVAL_SECONDS and UPDATE_GITHUB_RELEASES_PER_PAGE in performance_governor.py; they are used only when that module fails to import.
+# WARNING: the fallback numbers below must match UPDATE_MAX_DOWNLOAD_BYTES, UPDATE_DOWNLOAD_TIMEOUT_SECONDS, UPDATE_CHECK_TIMEOUT_SECONDS and UPDATE_GITHUB_RELEASES_PER_PAGE in performance_governor.py; they are used only when that module fails to import.
 MAX_DOWNLOAD_BYTES = _perf_governor.UPDATE_MAX_DOWNLOAD_BYTES if _perf_governor is not None else 4294967296
 DOWNLOAD_TIMEOUT_SECONDS = _perf_governor.UPDATE_DOWNLOAD_TIMEOUT_SECONDS if _perf_governor is not None else 60
 DEFAULT_TIMEOUT_SECONDS = _perf_governor.UPDATE_CHECK_TIMEOUT_SECONDS if _perf_governor is not None else 15
-DEFAULT_CHECK_INTERVAL_SECONDS = _perf_governor.UPDATE_CHECK_INTERVAL_SECONDS if _perf_governor is not None else 21600
 # WARNING: the fallback numbers below must match UPDATE_SPACE_PER_PACKAGE_BYTE and UPDATE_HELPER_SPACE_MARGIN_BYTES in performance_governor.py; they are used only when that module fails to import.
 SPACE_PER_PACKAGE_BYTE = getattr(_perf_governor, "UPDATE_SPACE_PER_PACKAGE_BYTE", 3.5) if _perf_governor is not None else 3.5
 SPACE_MARGIN_BYTES = getattr(_perf_governor, "UPDATE_HELPER_SPACE_MARGIN_BYTES", 536870912) if _perf_governor is not None else 536870912
@@ -802,48 +801,6 @@ def stage_update(base_dir, manifest, timeout=DEFAULT_TIMEOUT_SECONDS, progress_c
 
 
 # ============================================================================
-# SECTION: Background check
-# ============================================================================
-
-
-def background_check_loop(base_dir, config_provider, result_callback, stop_event,
-                          initial_delay=120, interval=DEFAULT_CHECK_INTERVAL_SECONDS):
-    """Check the update source quietly; never download or install in the background.
-
-    The first check waits until normal boot work has settled.  Subsequent
-    checks are deliberately infrequent, and each check reads configuration
-    again so changing the repository takes effect without a
-    restart.  A manual button press is still required to download and stage
-    anything.
-    """
-    if stop_event.wait(initial_delay):
-        return
-    while not stop_event.is_set():
-        try:
-            config = config_provider() or {}
-            if update_source_configured(config):
-                result = check_for_update(base_dir, config=config)
-                if result_callback is not None:
-                    result_callback(result)
-        except Exception as exc:
-            # WARNING: this loop ticks hours apart, so a failure here cannot spam the log; interval=0.0 writes every one.
-            _server_breadcrumb(
-                log, logging.WARNING, "background-update-check",
-                "[UPDATE DIAG] Background update check failed: %s", exc,
-                interval=0.0,
-            )
-            if result_callback is not None:
-                result_callback({
-                    "available": False,
-                    "configured": True,
-                    "error": str(exc),
-                    "message": f"Background update check failed: {exc}",
-                })
-        if stop_event.wait(interval):
-            return
-
-
-# ============================================================================
 # SECTION: Hand-off to update_helper
 # ============================================================================
 
@@ -990,5 +947,5 @@ __all__ = [
     "UpdateError", "parse_version", "version_is_newer", "current_version",
     "github_settings", "update_source_configured", "version_from_zip_name",
     "validate_manifest", "check_github_for_update", "check_for_update",
-    "stage_update", "background_check_loop", "launch_staged_update", "prune_update_folder",
+    "stage_update", "launch_staged_update", "prune_update_folder",
 ]

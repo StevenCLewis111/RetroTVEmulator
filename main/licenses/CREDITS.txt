@@ -22,11 +22,13 @@ Shipped with the app
 - The libretro API (The RetroArch team, MIT): LIBRETRO
 
 The app's own art and sound
-Every picture in main/images (the console logos as drawn here, the controller
-pictures, the key and pad icons, the bezels, the chrome cursor and spinner,
-the buttons, backgrounds and loading art) and the DVD loading video
-(DVD_LoadVideo.mp4) were drawn and designed by Retro TV Emulator's author,
-then enhanced or given a see-through background with ChatGPT (OpenAI).
+The pictures in main/images (the controller pictures, the key and pad
+icons, the bezels, the chrome cursor and spinner, the buttons, backgrounds
+and loading art) and the DVD loading video (DVD_LoadVideo.mp4) were drawn and
+designed by Retro TV Emulator's author, then enhanced or given a see-through
+background with ChatGPT (OpenAI); Eyek0pz420/EYECLOPS helped with the
+Christmas bezel and the GBA splash screen. The console logos in main/images/logos were
+made mostly by ChatGPT (OpenAI), with the author directing the edits.
 static.wav, the TV static sound, was recorded by the author. All of them are
 part of Retro TV Emulator and under its licence.
 

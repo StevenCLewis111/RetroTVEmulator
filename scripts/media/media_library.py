@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS library (
 
     estimated_duration  REAL,       -- saved estimate while the real length is unscanned; cleared when the real length arrives
     estimated_at        REAL,       -- when the estimate was saved
-    estimate_basis      TEXT,       -- "series_average" | "movie_default"
+    estimate_basis      TEXT,       -- "series_average" | "season_typical" | "show_typical" | "episode_default" | "movie_default"
 
     gain                REAL,       -- measured loudness gain only; never holds the owner's manual correction
     gain_target_lufs    REAL,
@@ -732,6 +732,25 @@ class MediaLibrary:
         with self._lock:
             rows = self._conn.execute("SELECT norm_path FROM path_keys WHERE content_key = ? ORDER BY rowid DESC", (str(content_key),)).fetchall()
         return [str(r[0]) for r in rows if r[0]]
+
+    def find_moved_copy(self, old_path, exists=os.path.exists):
+        """The path, in its real capital letters, where the content a missing file held is now (a file this library identified at another place, even under another name), or None when no other place holding it is known or none of them exists."""
+        # WARNING: owner 2026-12-05 (send_logs32): "Moved files are followed. When a scheduled file is missing, the app checks what content that old location held. If the same content is now at a new location, the schedule switches to the new one."
+        norm = os.path.normpath(os.path.abspath(str(old_path))).lower()
+        with self._lock:
+            row = self._conn.execute("SELECT content_key FROM path_keys WHERE norm_path = ?", (norm,)).fetchone()
+        if row is None or not row[0]:
+            return None
+        for candidate in self.paths_for_key(row[0]):
+            if candidate == norm:
+                continue
+            try:
+                real = real_case_path(candidate)
+                if exists(real):
+                    return real
+            except OSError as exists_error:
+                _log_swallowed("MediaLibrary.find_moved_copy: checking a place that holds the same content", exists_error)
+        return None
 
     def clear_scan_facts(self, chosen):
         """Forgets what the scans found for every file whose path chosen(norm_path) picks (Clear HUB Data / Clear Server HUB Data): lengths, headers, picture boxes, loudness, caption answers and the unplayable and no-audio marks. The owner's own choices and the saved captions stay. Returns how many records were cleared."""
@@ -2457,9 +2476,28 @@ DURATION_KIND_MEASURED = "measured"
 DURATION_KIND_ESTIMATED = "estimated"
 ESTIMATE_BASIS_SERIES_AVERAGE = "series_average"
 ESTIMATE_BASIS_MOVIE_DEFAULT = "movie_default"
+# WARNING: owner 2026-12-05: every episode estimate moves as more of its season and show is scanned; these are the bases a newer guess may replace (a movie estimate is kept as saved).
+ESTIMATE_BASES_A_GUESS_REPLACES = frozenset({ESTIMATE_BASIS_SERIES_AVERAGE, "season_typical", "show_typical", "episode_default"})
 
 
 _hub_key_cache = {}
+
+
+def real_case_path(path):
+    """The path with each folder and file name in the capital letters it has on disk (the library keeps paths in small letters); the path as given when a part cannot be listed."""
+    path = os.path.normpath(str(path))
+    drive, rest = os.path.splitdrive(path)
+    parts = [p for p in rest.split(os.sep) if p]
+    built = drive.upper() + os.sep if drive else (os.sep if rest.startswith(os.sep) else "")
+    for part in parts:
+        try:
+            with os.scandir(built or ".") as listing:
+                match = next((entry.name for entry in listing if entry.name.lower() == part.lower()), part)
+        except OSError as list_error:
+            _log_swallowed("real_case_path: listing a folder to read a name's capital letters", list_error)
+            return path
+        built = os.path.join(built, match) if built else match
+    return built
 
 
 def _hub_key(path) -> str:
@@ -2791,7 +2829,7 @@ class DurationHub(_PathMemoHub):
                 self._set_memo(key, [float(entry["duration"]), entry.get("estimated_duration"), time.monotonic()])
             return
         if (entry.get("estimated_duration") and entry["estimated_duration"] > 0
-                and not (replace and entry.get("estimate_basis") == ESTIMATE_BASIS_SERIES_AVERAGE)):
+                and not (replace and entry.get("estimate_basis") in ESTIMATE_BASES_A_GUESS_REPLACES)):
             with self._lock:
                 held = self._memo.get(key)
                 self._set_memo(key, [held[0] if held else None, float(entry["estimated_duration"]), time.monotonic()])
@@ -3698,6 +3736,62 @@ class ScheduleHub:
         with self.library._lock:
             found = self.library._conn.execute(sql, [float(after_epoch)] + wanted + [float(after_epoch)] + wanted).fetchall()
         return {path: float(start) for path, start in found if start is not None}
+
+    def repoint_path(self, old_path, new_path, now_epoch=None):
+        """Puts a moved file's new place in every row on air or still to come that names its old place, on every channel and profile this HUB holds (the guide facts too); returns how many rows changed. Rows already aired or static keep the place they aired from."""
+        # WARNING: owner 2026-12-05 (send_logs32): the schedule follows a moved file; only rows that are planned or airing change, because aired and static rows are history (R26).
+        old_key = _hub_key(old_path)
+        new_key = _hub_key(new_path)
+        moment = time.time() if now_epoch is None else float(now_epoch)
+        old_norm = os.path.normpath(str(old_path)).lower()
+
+        def _swap(value):
+            if isinstance(value, str) and os.path.normpath(value).lower() == old_norm:
+                return str(new_path)
+            if isinstance(value, dict):
+                return {k: _swap(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [_swap(v) for v in value]
+            return value
+
+        changed = 0
+        stamp = time.time()
+        with self.library._lock:
+            conn = self.library._conn
+            with conn:
+                found = conn.execute(
+                    "SELECT channel, slot_key, position, row_files, guide_entry, path_key FROM hub_schedule_row WHERE state IN ('planned', 'airing') "
+                    "AND (path_key = ? OR row_files LIKE ?) AND (planned_start IS NULL OR planned_start + COALESCE(used_length, 0) > ?)",
+                    (old_key, "%" + os.path.basename(str(old_path)).replace("%", "") + "%", moment)).fetchall()
+                for channel, slot_key, position, row_files, guide_entry, path_key in found:
+                    files = None
+                    if row_files:
+                        try:
+                            files = json.dumps(_swap(json.loads(row_files)))
+                        except (ValueError, TypeError) as files_error:
+                            _log_swallowed("ScheduleHub.repoint_path: reading a row's list of files", files_error)
+                    entry = None
+                    if guide_entry:
+                        try:
+                            entry = json.dumps(_swap(json.loads(guide_entry)))
+                        except (ValueError, TypeError) as entry_error:
+                            _log_swallowed("ScheduleHub.repoint_path: reading a row's guide facts", entry_error)
+                    if path_key != old_key and (files is None or files == row_files) and (entry is None or entry == guide_entry):
+                        continue
+                    cur = conn.execute(
+                        "UPDATE hub_schedule_row SET path = CASE WHEN path_key = ? THEN ? ELSE path END, "
+                        "path_key = CASE WHEN path_key = ? THEN ? ELSE path_key END, row_files = COALESCE(?, row_files), "
+                        "guide_entry = COALESCE(?, guide_entry), updated_at = ? WHERE channel = ? AND slot_key = ? AND position = ?",
+                        (old_key, str(new_path), old_key, new_key, files, entry, stamp, channel, slot_key, position))
+                    changed += cur.rowcount
+                cur = conn.execute("UPDATE hub_future_row SET path = ?, updated_at = ? WHERE path = ? AND planned_start + used_length > ?",
+                                   (str(new_path), stamp, str(old_path), moment))
+                changed += cur.rowcount
+        if changed:
+            self._show_facts.clear()
+            self._upcoming.clear()
+            note_schedule_change(SCHEDULE_CHANGE_ALL, "plan")
+        return changed
 
     def planned_rows_between(self, channel, start_epoch, end_epoch):
         """The channel's planned rows (episodes, movies and commercials) that overlap a time span, from sets that were not put aside, in start order; each carries guide_entry like rows_between with full."""

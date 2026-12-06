@@ -6084,6 +6084,9 @@ def _active_bezel_stem():
 
 
 _NAV_DUP_KEYS = (pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d)
+_NAV_DUP_CHECK_KEYS = _NAV_DUP_KEYS + (pygame.K_RETURN,)
+# WARNING: the fallback number below must match UPDATE_BUTTON_ARM_MS in performance_governor.py; it is used only when that module fails to import.
+UPDATE_BUTTON_ARM_MS = int(getattr(performance_governor, "UPDATE_BUTTON_ARM_MS", 500)) if performance_governor is not None else 500
 
 
 # ============================================================================
@@ -8765,14 +8768,22 @@ def _draw_caption_overlay(screen, content_rect=None):
             _caption_screen["items"] = []
             _caption_screen["shown"] = {}
         _was_on = {it["key"] for it in _caption_screen["items"]}
+        _was_items = list(_caption_screen["items"])
         _items = _caption_update_items(_caption_screen["items"], cues, now_ms, shown_keys=_caption_screen["shown"])
         _caption_screen["items"] = _items
         for _it in _items:
             if _it["key"] not in _was_on and now_ms - _it["start"] > _CAPTION_LATE_LOG_MS:
-                log.info("[CAPTION LATE] ch%s file=%s picture=%.1fs cue=%.1f-%.1fs first drawn %d ms after its start (pass gap=%d ms, VLC clock unchanged for %d ms, screen=%dx%d), %s: %r",
+                # WARNING: owner 2026-12-04 ("check its keeping the time stamp to play captions when they should start and end"): half the late lines of send_logs29 sat on a saved-caption piece's first second; the line says whether another caption on screen already held these words (the late one only took over its place) or which caption held the screen.
+                _held_by = next((o for o in _was_items if o["key"] != _it["key"]), None)
+                _same_shown = any(_caption_same_words(_it["text"], o["text"]) for o in _was_items)
+                log.info("[CAPTION LATE] ch%s file=%s picture=%.1fs cue=%.1f-%.1fs first drawn %d ms after its start (pass gap=%d ms, VLC clock unchanged for %d ms, screen=%dx%d), %s; %s: %r",
                          ch, os.path.basename(str(path)), now_ms / 1000.0, _it["start"] / 1000.0, _it["end"] / 1000.0, now_ms - _it["start"],
                          _caption_pass_gap_ms, now_ticks - _caption_clock_seen["at"], screen.get_width(), screen.get_height(),
-                         _caption_cue_arrival_text(_it["start"]), _it["text"])
+                         _caption_cue_arrival_text(_it["start"]),
+                         "the same words were already on screen" if _same_shown
+                         else ("the screen held %r (%.1f-%.1fs) until then" % (_held_by["text"][:40], _held_by["start"] / 1000.0, _held_by["end"] / 1000.0) if _held_by
+                               else "nothing else was on screen"),
+                         _it["text"])
         if not _items:
             return
 
@@ -9122,8 +9133,7 @@ def _clear_channel_playback_failure(ch_key):
 
 
 def _hub_static_marks_tick(now_ms):
-    """Marks the hub's slot of a failed show as Static only once the channel has really gone to Static (_first_load_static_ms after the failure), not at the first failed open (owner 2026-11-15); also lets a lost file leave its saved lineup once its show is over."""
-    _moved_file_drops_tick()
+    """Marks the hub's slot of a failed show as Static only once the channel has really gone to Static (_first_load_static_ms after the failure), not at the first failed open (owner 2026-11-15)."""
     for _key, _entry in list(_channel_playback_failures.items()):
         if not _entry.get("hub_marked") and now_ms - _entry.get("shown_at", now_ms) >= _first_load_static_ms(_key):
             _entry["hub_marked"] = True
@@ -17254,10 +17264,12 @@ def _fe_close(commit):
                 ch_data["schedules"][block] = entries
                 if new_paths or removed_n:
                     _ask_scheduler_after_break_change(ch_key)
-                db.save_settings_async()
-                _note_scan_work_added()
                 if new_paths:
-                    _warm_new_file_lengths(new_paths)
+                    _settle_added_media_async(ch_key, new_paths)
+                else:
+                    db.save_settings_async()
+                    _note_scan_work_added()
+                if new_paths:
                     threading.Thread(
                         target=_probe_and_patch_durations,
                         args=(ch_key, "schedules", block, list(new_paths)),
@@ -17272,10 +17284,12 @@ def _fe_close(commit):
                 existing = ch_data.setdefault("holiday_schedules", {}).get(hkey, [])
                 entries, new_paths, removed_n, dupe_n = _reconcile_schedule_entries(existing, _final_checked)
                 ch_data["holiday_schedules"][hkey] = entries
-                db.save_settings_async()
-                _note_scan_work_added()
                 if new_paths:
-                    _warm_new_file_lengths(new_paths)
+                    _settle_added_media_async(ch_key, new_paths)
+                else:
+                    db.save_settings_async()
+                    _note_scan_work_added()
+                if new_paths:
                     threading.Thread(
                         target=_probe_and_patch_durations,
                         args=(ch_key, "holiday_schedules", hkey, list(new_paths)),
@@ -29375,27 +29389,6 @@ def _new_channel_airing_paths(ch):
     return ([os.path.normpath(_file)] if _file else []), (_state.get("block") or "Full Day")
 
 
-def _warm_new_file_lengths(paths):
-    """Asks the library for every just-saved file's length on a background thread, so the screen thread finds each answer already held and never waits on the library file by file."""
-    # WARNING: owner log 2026-11-03: the first lineup build of a 2651-file channel asked the library once per file on the screen thread.
-    _paths = [str(p) for p in (paths or []) if p]
-    if not _paths:
-        return
-
-    def _worker():
-        for _i, _p in enumerate(_paths):
-            if _app_shutting_down.is_set():
-                return
-            try:
-                media.read_track_duration(os.path.normpath(_p), 0)
-            except Exception as e:
-                _log_warn_throttled("warm_lengths", "[LENGTH WARM] could not read the length of %s: %s" % (os.path.basename(_p), e))
-            if _i % 50 == 49:
-                time.sleep(0)
-
-    threading.Thread(target=_worker, daemon=True, name="LengthWarm").start()
-
-
 def _new_channel_first_pending(ch):
     """The channel's first file that has no length yet, in its airing block (a Visualizer: its first song), and that block; ("", block) when there is none."""
     ch_info = db.channels_db.get(ch, {}) if db is not None else {}
@@ -33259,43 +33252,6 @@ def _note_playback_succeeded(file_path):
             _log_swallowed("_note_playback_succeeded: _play_fail_streak_by_root.pop", _swallowed_error)
 
 
-def _remove_confirmed_file_from_saved_lineups(file_path):
-    """Remove one confirmed-broken path from saved lineups without changing clock state."""
-    if db is None or not file_path:
-        return False
-    changed = False
-    for _ch_key, _ch_info in db.channels_db.items():
-        _log = _ch_info.get("playback_log") or {}
-        _tracks = _log.get("sched_cached_tracks")
-        if not isinstance(_tracks, list) or file_path not in _tracks:
-            continue
-        _new_tracks = [p for p in _tracks if p != file_path]
-        _durations = dict(_log.get("sched_cached_durations") or {})
-        _durations.pop(file_path, None)
-        _record = copy.deepcopy(_log.get("sched_cached_groups"))
-        _pair_broken = False
-        if isinstance(_record, dict) and isinstance(_record.get("groups"), list):
-            _groups = []
-            for _group in _record["groups"]:
-                _paths = [p for p in (_group.get("paths") or []) if p != file_path]
-                if not _paths:
-                    continue
-                _kind = _group.get("kind", "single")
-                if _kind == "pair" and len(_paths) != 2:
-                    _kind = "single"
-                    _pair_broken = True
-                _groups.append({"kind": _kind, "paths": _paths})
-            _record["groups"] = _groups
-        _set_saved_lineup(_log, _new_tracks, _durations, _record)
-        changed = True
-        if _pair_broken:
-            # WARNING: a short episode must not air alone because its partner was found broken; the entries still ahead are dealt again so it gets a new partner, and nothing that aired or is on air changes.
-            log.warning("[SCHEDULER] ch%s: %s was removed from a pair; the entries still ahead are dealt again so its partner gets a new one",
-                        _ch_key, os.path.basename(str(file_path)))
-            _request_schedule_rebuild(_ch_key, _log.get("sched_block_key"))
-    return changed
-
-
 def _mark_file_broken(ch_info, file_path, reason=None):
     """Record a playback failure for file_path."""
     _reason = reason or "unspecified"
@@ -33331,16 +33287,13 @@ def _mark_file_broken(ch_info, file_path, reason=None):
         return
 
     _transient_failure_state.pop(file_path, None)
-    broken = ch_info.setdefault("broken_files", [])
-    if file_path not in broken:
-        broken.append(file_path)
-        log.warning("Marking file unplayable, removing from future scheduling: %s (reason=%s)", file_path, _reason)
-    _remove_confirmed_file_from_saved_lineups(file_path)
-    try:
-        if db is not None:
-            db.save_settings()
-    except Exception as e:
-        log.warning("_mark_file_broken: failed to persist broken_files for %s: %s", file_path, e)
+    # WARNING: owner 2026-12-05: "never remove a file from the line up, always fall back to static. the only time files are removed is if they were run for tests and found bad before they are ever added to the schedule"; a file that is missing or will not play here stays in every lineup, the channel falls back to Static and its banner says why (a missing file, or a drive to check).
+    if file_path not in _files_failed_on_air:
+        _files_failed_on_air.add(file_path)
+        log.warning("[FILE FAILED ON AIR] %s (reason=%s): it stays in the lineup; the channel falls back to Static and its banner says why", file_path, _reason)
+
+
+_files_failed_on_air = set()
 
 
 def _clear_broken_files_for_root(root):
@@ -34118,8 +34071,19 @@ def _file_is_gone_but_its_folder_answers(path):
     found, _ms, answered = _bounded_exists_ms(path, MISSING_FILE_CHECK_WAIT_SECONDS)
     if found or not answered:
         return False
-    folder_found, _ms, folder_answered = _bounded_exists_ms(os.path.dirname(str(path)), MISSING_FILE_CHECK_WAIT_SECONDS)
-    return bool(folder_found and folder_answered)
+    # WARNING: owner logs 2026-12-05 (send_logs32): the whole "The Walking Dead" folder was moved, so the file's own folder was gone too while F: answered at once; the nearest folder above that still exists answering (the drive's own top folder included) makes it a missing file, never a dead drive.
+    folder = os.path.dirname(os.path.normpath(str(path)))
+    while folder:
+        folder_found, _ms, folder_answered = _bounded_exists_ms(folder, MISSING_FILE_CHECK_WAIT_SECONDS)
+        if not folder_answered:
+            return False
+        if folder_found:
+            return True
+        above = os.path.dirname(folder)
+        if above == folder:
+            return False
+        folder = above
+    return False
 
 
 def _diagnose_missing_file(path, ch_key=""):
@@ -34139,7 +34103,6 @@ MOVED_FILE_SEARCH_SECONDS = performance_governor.MOVED_FILE_SEARCH_SECONDS if pe
 MOVED_FILE_SEARCH_MAX_FOLDERS = performance_governor.MOVED_FILE_SEARCH_MAX_FOLDERS if performance_governor is not None else 4000
 MOVED_FILE_SEARCH_MAX_ROOTS = performance_governor.MOVED_FILE_SEARCH_MAX_ROOTS if performance_governor is not None else 200
 _moved_file_started = cache_manager.memo("moved files started")
-_moved_file_pending_drops = {}
 
 
 def _entry_file_paths(entry):
@@ -34267,61 +34230,154 @@ def _repoint_file_everywhere(old_path, new_path):
     return changed
 
 
-def _drop_missing_file_from_pools(norm_path):
-    """Takes a file nobody could find out of every channel's pools so it is never dealt again (the saved lineup keeps its slot until the show on air is over); returns the channels it was in."""
-    removed = []
-    if db is None:
-        return removed
-    for ch_key, ch_info in list(db.channels_db.items()):
-        if not isinstance(ch_info, dict):
-            continue
-        touched = False
-        for container in ("schedules", "holiday_schedules"):
-            pools = ch_info.get(container)
-            if not isinstance(pools, dict):
-                continue
-            for sub_key, entries in list(pools.items()):
-                if not isinstance(entries, list):
-                    continue
-                kept = [e for e in entries if not _scan_entry_is_file(e, norm_path)]
-                if len(kept) != len(entries):
-                    pools[sub_key] = kept
-                    touched = True
-        if touched:
-            broken = ch_info.setdefault("broken_files", [])
-            if norm_path not in broken:
-                broken.append(norm_path)
-            removed.append(ch_key)
-    return removed
-
-
 def _recover_moved_file(ch_key, missing_path):
-    """Looks for a missing file under the same name in the channel's folders. Found: every lineup is re-pointed and the show plays from the new place. Not found: the file leaves the pools now and the saved lineup once its show is over, and the show on air keeps its slot as Static (owner 2026-11-15: a TV station does not skip a show, it either had the signal or it did not)."""
+    """Looks for a missing file's content where the app has identified it since (any folder, any name), then under the same name in the channel's folders. Found: every lineup and the schedule rows on air or ahead are re-pointed and the show plays from the new place. Not found: the file stays in every lineup (owner 2026-12-05: "never remove a file from the line up, always fall back to static"), its slot is Static with the missing file banner (owner 2026-11-15: a TV station does not skip a show, it either had the signal or it did not), and it is not opened again until it comes back."""
     if db is None or not missing_path or is_dvd_disc_source(missing_path):
         return None
     if not _file_is_gone_but_its_folder_answers(missing_path):
         return None
     name = os.path.basename(str(missing_path))
-    found = _find_moved_file_in(_channel_search_roots(ch_key, missing_path), name)
+    found = None
+    how = "by its name in the channel's folders"
+    try:
+        import media_library as _ml_moved
+        # WARNING: owner 2026-12-05 (send_logs32): the content the old place held is looked for first, so a file moved to any folder, or renamed, is found once the app has identified it at its new place.
+        found = _ml_moved.shared_probe_library().library.find_moved_copy(missing_path, exists=_cached_path_exists)
+        if found:
+            how = "by its content"
+    except Exception as caught_error:
+        _log_swallowed("_recover_moved_file: looking up where the missing file's content is now", caught_error)
+    if not found:
+        found = _find_moved_file_in(_channel_search_roots(ch_key, missing_path), name)
     norm = os.path.normpath(str(missing_path))
     if found:
         changed = _repoint_file_everywhere(missing_path, found)
-        log.warning("[MOVED FILE] ch%s: %s was not where it was; found it at %s and re-pointed %d place(s)", ch_key, name, found, changed)
+        _clear_channel_playback_failure(str(ch_key))
+        try:
+            import media_library as _ml_moved_hub
+            changed += _ml_moved_hub.ScheduleHub(_ml_moved_hub.shared_probe_library().library).repoint_path(missing_path, found)
+        except Exception as caught_error:
+            _log_swallowed("_recover_moved_file: putting the new place in the schedule rows", caught_error)
+        log.warning("[MOVED FILE] ch%s: %s was not where it was; found it %s at %s and re-pointed %d place(s)", ch_key, name, how, found, changed)
         try:
             app_state["guide_refresh_token"] = app_state.get("guide_refresh_token", 0) + 1
             db.save_settings_async()
         except Exception as e:
             log.warning("[MOVED FILE] could not persist the new path of %s: %s", name, e)
         return found
-    removed = _drop_missing_file_from_pools(norm)
-    _moved_file_pending_drops[norm] = str(ch_key)
-    log.warning("[MOVED FILE] ch%s: %s is gone and was not found in the channel's folders; out of the pools of %s now, out of the saved lineup when its show is over (the show on air stays Static)",
-                ch_key, name, ", ".join(removed) or "no channel")
-    try:
-        db.save_settings_async()
-    except Exception as e:
-        log.warning("[MOVED FILE] could not persist the removal of %s: %s", name, e)
+    # WARNING: owner 2026-12-05: "never remove a file from the line up, always fall back to static"; a file found nowhere stays in every lineup and the channel shows Static with the missing file banner; when it is added back, or seen again, its place is taken up.
+    _lost_files[os.path.normcase(norm)] = str(ch_key)
+    log.warning("[MOVED FILE] ch%s: %s is missing and its content was found nowhere this computer knows; it stays in the lineup and the channel falls back to Static with the missing file banner until it is back",
+                ch_key, name)
     return None
+
+
+def _settle_added_media(ch_key, added_paths):
+    """The one look at files just added to a channel, on a background thread: each is identified by its content (about 200 KB read), so a file scanned before at any place gets its length, loudness, captions and picture box back; an added file that is a missing entry of the channel at a new place (the same content, else the only added file of that name) takes over that entry, so the lineups, the show's saved place and the schedule rows follow and nothing is listed twice; the files whose content was never scanned are left to the scans, which reach them in airing order. The channel is saved once at the end, so the schedule is worked out again once, with all of this known. Returns (already scanned, took over, new)."""
+    # WARNING: owner 2026-12-05: "make sure that when media is added. it does a check on what was added, what we already have, its rescheduled and scanned in order of what has not been scanned. that you didnt add 5 constant checks that slow everything down"; this is the only check, it runs once per add, and the server plans from the same library and HUB file.
+    # WARNING: owner 2026-12-05: "if the station was cleared it should start with a fresh look at the file locations and whats added. start scans for stuff that did not match a HUB scan item regardless of its location"; a cleared channel has no missing entry to take over, so its files are only identified.
+    if db is None:
+        return 0, 0, len(added_paths or [])
+    added = {os.path.normcase(os.path.normpath(str(p))): os.path.normpath(str(p)) for p in (added_paths or []) if p}
+    by_name = {}
+    for norm, real in added.items():
+        by_name.setdefault(os.path.basename(norm), []).append(real)
+    scanned = 0
+    hub_lengths = getattr(media, "_duration_hub", None)
+    for real in added.values():
+        if _app_shutting_down.is_set():
+            return scanned, 0, len(added) - scanned
+        if hub_lengths is None:
+            break
+        try:
+            _seconds, kind = hub_lengths.read(real)
+            if kind != media.DURATION_MEASURED:
+                hub_lengths.forget(real)
+                _seconds, kind = hub_lengths.read(real)
+            if kind == media.DURATION_MEASURED:
+                scanned += 1
+        except Exception as caught_error:
+            _log_swallowed("_settle_added_media: identifying an added file by its content", caught_error)
+    try:
+        import media_library as _ml_settle
+        library = _ml_settle.shared_probe_library().library
+    except Exception as caught_error:
+        _log_swallowed("_settle_added_media: opening the media library", caught_error)
+        library = None
+    ch_info = db.channels_db.get(str(ch_key).zfill(2), {})
+    missing = []
+    for container in ("schedules", "holiday_schedules"):
+        for entries in (ch_info.get(container) or {}).values():
+            for entry in entries if isinstance(entries, list) else []:
+                path = entry.get("path") if isinstance(entry, dict) else entry
+                if path and os.path.normcase(os.path.normpath(str(path))) not in added and not _cached_path_exists(path):
+                    missing.append(os.path.normpath(str(path)))
+    taken = 0
+    for old in dict.fromkeys(missing):
+        found = None
+        if library is not None:
+            try:
+                copy_at = library.find_moved_copy(old, exists=_cached_path_exists)
+                if copy_at and os.path.normcase(os.path.normpath(copy_at)) in added:
+                    found = added[os.path.normcase(os.path.normpath(copy_at))]
+            except Exception as caught_error:
+                _log_swallowed("_settle_added_media: looking up where a missing entry's content is now", caught_error)
+        if found is None:
+            same_name = by_name.get(os.path.basename(os.path.normcase(old)), [])
+            if len(same_name) == 1:
+                found = same_name[0]
+        if found is None:
+            continue
+        found_key = os.path.normcase(found)
+        for container in ("schedules", "holiday_schedules"):
+            for block, entries in list((ch_info.get(container) or {}).items()):
+                if isinstance(entries, list):
+                    ch_info[container][block] = [e for e in entries
+                                                 if os.path.normcase(os.path.normpath(str(e.get("path") if isinstance(e, dict) else e))) != found_key]
+        _repoint_file_everywhere(old, found)
+        if library is not None:
+            try:
+                import media_library as _ml_settle_hub
+                _ml_settle_hub.ScheduleHub(library).repoint_path(old, found)
+            except Exception as caught_error:
+                _log_swallowed("_settle_added_media: putting the new place in the schedule rows", caught_error)
+        _lost_files.pop(os.path.normcase(old), None)
+        taken += 1
+    db.save_settings_async()
+    _note_scan_work_added()
+    new_count = max(0, len(added) - scanned)
+    log.info("[MEDIA ADDED] ch%s: %d file(s) added: %d already scanned (their results kept, wherever they are now), %d took the place of a missing copy (each show stays on its episode), %d new, left to the scans in airing order",
+             str(ch_key).zfill(2), len(added), scanned, taken, new_count)
+    return scanned, taken, new_count
+
+
+def _settle_added_media_async(ch_key, added_paths):
+    """Runs _settle_added_media on a background thread."""
+    def _worker():
+        try:
+            _settle_added_media(ch_key, list(added_paths))
+        except Exception as caught_error:
+            _log_swallowed("_settle_added_media_async", caught_error)
+            if db is not None:
+                db.save_settings_async()
+    threading.Thread(target=_worker, daemon=True, name="MediaAdded").start()
+
+
+_lost_files = {}
+
+
+def _file_is_lost(path):
+    """True for a file the moved-file search confirmed gone (its drive answered, no copy of its content was found) that is still missing; a file that is back is let go."""
+    if not path or not _lost_files:
+        return False
+    key = os.path.normcase(os.path.normpath(str(path)))
+    if key not in _lost_files:
+        return False
+    if _cached_path_exists(path):
+        _lost_files.pop(key, None)
+        log.info("[MOVED FILE] %s is back where it was; it is opened again", os.path.basename(str(path)))
+        return False
+    return True
 
 
 def _recover_moved_file_async(ch_key, missing_path):
@@ -34334,16 +34390,6 @@ def _recover_moved_file_async(ch_key, missing_path):
         return
     _moved_file_started[key] = now
     threading.Thread(target=_recover_moved_file, args=(ch_key, missing_path), daemon=True, name="MovedFileSearch").start()
-
-
-def _moved_file_drops_tick():
-    """Takes a lost file out of its saved lineup once the show on air has ended (its channel no longer holds the failure for that file)."""
-    for norm, ch_key in list(_moved_file_pending_drops.items()):
-        entry = _channel_playback_failures.get(ch_key)
-        if entry is not None and os.path.normpath(str(entry.get("file_path") or "")) == norm:
-            continue
-        _moved_file_pending_drops.pop(norm, None)
-        _remove_confirmed_file_from_saved_lineups(norm)
 
 
 def _tune_stage(name):
@@ -35503,6 +35549,8 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                 _station_confirmed_dead_drive.pop(_cc_station_ch_key, None)
                 _cc_station_dead_root = None
             _cc_station_drive_confirmed_dead = _cc_station_dead_root is not None
+            # WARNING: owner logs 2026-12-05 (send_logs32): a file confirmed gone, with its drive answering and no copy of its content found, was opened again every 5 s for its whole slot (14 tries, the same lines each time); it now goes straight to Static until the schedule names another file or the file comes back.
+            _cc_lost_file = _file_is_lost(t_state.get("file"))
             if _cc_station_drive_confirmed_dead:
                 # WARNING: a dead root latched here never appears in _unresponsive_drive_roots(), so recovery never fires and the channel stays stuck until restart.
                 log.warning(
@@ -35518,11 +35566,11 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                     _cc_station_dead_root,
                 )
 
-            if t_state.get("file") and not _cc_station_drive_confirmed_dead and share_relay is not None and _share_relay_on():
+            if t_state.get("file") and not _cc_station_drive_confirmed_dead and not _cc_lost_file and share_relay is not None and _share_relay_on():
                 # WARNING: owner 2026-11-27: "run the grab location first so the rest of the .09 sec the app took is already processing the video throughout that .09 secs instead of after it"; the bytes at the place the tune opens start coming from the share now, on their own thread, while the old channel stops and the player opens the file.
                 share_relay.tune_read(os.path.normpath(str(t_state["file"])), float(t_state.get("seek", 0) or 0), t_state.get("duration"))
             def _content_activate(new_ch=new_ch, t_state=dict(t_state), force_reload=force_reload,
-                                   _drive_confirmed_dead=_cc_station_drive_confirmed_dead,
+                                   _drive_confirmed_dead=_cc_station_drive_confirmed_dead or _cc_lost_file,
                                    _ch_key=_cc_station_ch_key, _seek_worked_out_at=_t_state_at):
                 _tune_stage("activation starts")
                 if _drive_confirmed_dead:
@@ -38336,6 +38384,25 @@ def _screensaver_visible_rect(surf):
     return r
 
 
+# WARNING: the fallback number below must match SCREENSAVER_WAKE_SWALLOW_MS in performance_governor.py; it is used only when that module fails to import.
+SCREENSAVER_WAKE_SWALLOW_MS = int(getattr(performance_governor, "SCREENSAVER_WAKE_SWALLOW_MS", 400)) if performance_governor is not None else 400
+
+
+def _ch03_screensaver_wake(source, at=None):
+    """Channel 03 activity: the idle time starts again from now (or `at`, in pygame ticks), and a screen saver that is up goes away, giving back a game it paused; `source` names what woke it for the log. True when it woke the screen saver."""
+    app_state["ch03_screensaver_last_input"] = pygame.time.get_ticks() if at is None else at
+    if not app_state.get("ch03_screensaver_active", False):
+        return False
+    app_state["ch03_screensaver_active"] = False
+    globals()["_ch03_ss_surf_cache"] = None
+    if app_state.get("ch03_ss_was_game_running", False) and game_deck is not None:
+        game_deck.set_paused(False, reason="screensaver", muted=False)
+    app_state["ch03_ss_was_game_running"] = False
+    app_state["_ch03_ss_woke_at"] = pygame.time.get_ticks()
+    log.info("[SCREENSAVER] woken by %s", source)
+    return True
+
+
 def _screensaver_bounds(scr_w, scr_h, vis):
     """(min_x, max_x, min_y, max_y) for the surface's blit origin so its visible pixels touch all four edges."""
     min_x, max_x = -vis.x, scr_w - vis.right
@@ -38379,7 +38446,7 @@ _HEALTH_TIMED_MAIN = (
     "calculate_slotted_playback_state", "change_channel", "_patch_probed_gain", "_save_file_probe_facts", "_read_file_probe_facts",
     "_request_schedule_rebuild", "_sync_hub_rows_for_block", "_write_missed_blocks_to_hub", "_hub_future_for_channel",
     "_probe_pending_schedule_one", "_store_pending_probe_results", "_picture_box_scan_one", "_decide_picture_box_before_show",
-    "_probe_loudness_guarded", "_probe_music_loudness_guarded", "_probe_and_persist_duration", "_warm_new_file_lengths",
+    "_probe_loudness_guarded", "_probe_music_loudness_guarded", "_probe_and_persist_duration", "_settle_added_media",
     "_confirm_playback_started", "_confirm_playback_failed", "_register_channel_playback_failure", "_mark_file_broken",
     "_drop_media_from_pool", "_start_guide_preview_load", "_replace_wedged_vlc_engine", "render_tv_guide_async",
     "guide_preload_tick", "_apply_static_noise_effect", "_draw_video_picture", "_store_last_video_frame",
@@ -38773,10 +38840,11 @@ while True:
                     db.config["guide_onair_since"] = _onair_since
                     _mark_first_show_lead(db.channels_db[target_ch])
 
-                db.save_settings_async()
                 if newly_added_paths:
-                    _warm_new_file_lengths(newly_added_paths)
                     _queue_new_channel_first_show(target_ch)
+                    _settle_added_media_async(target_ch, newly_added_paths)
+                else:
+                    db.save_settings_async()
                 
 
                 if str(app_state.get("current_channel", "")).zfill(2) == str(target_ch).zfill(2):
@@ -38961,22 +39029,12 @@ while True:
                 _past_deadzone = abs(event.value) > _AXIS_ACTIVITY_DEADZONE
                 if _past_deadzone and _axis_key not in _axis_active_set:
                     _axis_active_set.add(_axis_key)
-                    app_state["ch03_screensaver_last_input"] = pygame.time.get_ticks()
-                    if app_state.get("ch03_screensaver_active", False):
-                        app_state["ch03_screensaver_active"] = False
-                        if app_state.get("ch03_ss_was_game_running", False) and game_deck is not None:
-                            game_deck.set_paused(False, reason="screensaver", muted=False)
-                        app_state["ch03_ss_was_game_running"] = False
+                    _ch03_screensaver_wake("a controller stick")
                 elif not _past_deadzone and _axis_key in _axis_active_set:
                     _axis_active_set.discard(_axis_key)
                 continue
             if event.type in (pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION):
-                app_state["ch03_screensaver_last_input"] = pygame.time.get_ticks()
-                if app_state.get("ch03_screensaver_active", False):
-                    app_state["ch03_screensaver_active"] = False
-                    if app_state.get("ch03_ss_was_game_running", False) and game_deck is not None:
-                        game_deck.set_paused(False, reason="screensaver", muted=False)
-                    app_state["ch03_ss_was_game_running"] = False
+                _ch03_screensaver_wake("a controller button")
                 continue
 
         if event.type == pygame.VIDEORESIZE:
@@ -39075,7 +39133,7 @@ while True:
                 event.key = translate_remote_key(db, event.key)
 
             if (not getattr(event, "synthetic", False)
-                    and event.key in _NAV_DUP_KEYS
+                    and event.key in _NAV_DUP_CHECK_KEYS
                     and (app_state.get("show_menu", False)
                          or app_state.get("current_channel") == "04"
                          or app_state.get("file_explorer_active", False))):
@@ -39083,7 +39141,11 @@ while True:
                 if _dup_last is not None and menu_nav.press_is_duplicate(
                         now_ticks - _dup_last[0],
                         _raw_key_before_translate == _dup_last[1],
-                        event.key in app_state["_held_keys"]):
+                        event.key in app_state["_held_keys"],
+                        accept=event.key == pygame.K_RETURN):
+                    if event.key == pygame.K_RETURN:
+                        _log_info_throttled("menu_enter_twice", "[MENU KEY] an Enter %d ms after the one before was dropped as the same press sent again (on %s)",
+                                            now_ticks - _dup_last[0], app_state.get("menu_layer"))
                     continue
                 app_state["_nav_last_down"][event.key] = (now_ticks, _raw_key_before_translate)
 
@@ -39108,25 +39170,21 @@ while True:
                 app_state.setdefault("_held_key_down_layer", {})[event.key] = app_state.get("menu_layer")
             if not getattr(event, "synthetic", False):
                 app_state["_held_keys_source"][_raw_key_before_translate] = event.key
+            if app_state.get("current_channel") == "03":
+                # WARNING: owner 2026-12-04 ("same for keyboard keys"): every key press counts as activity, a menu key thrown away by the highlight speed limit too; the key that wakes the screen saver does nothing else, nor does the controller's press that woke it (the controller reader may see it a moment before the menu does).
+                if _ch03_screensaver_wake("the controller" if getattr(event, "controller", False) else "a key"):
+                    continue
+                if getattr(event, "controller", False) and now_ticks - app_state.get("_ch03_ss_woke_at", -10**9) < SCREENSAVER_WAKE_SWALLOW_MS:
+                    continue
             if _nav_gated:
                 continue
-
-            if app_state.get("current_channel") == "03":
-                app_state["ch03_screensaver_last_input"] = now_ticks
-                if app_state.get("ch03_screensaver_active", False):
-                    app_state["ch03_screensaver_active"] = False
-                    globals()["_ch03_ss_surf_cache"] = None
-                    if app_state.get("ch03_ss_was_game_running", False) and game_deck is not None:
-                        game_deck.set_paused(False, reason="screensaver", muted=False)
-                    app_state["ch03_ss_was_game_running"] = False
-                    continue
 
             if app_state.get("show_menu") and app_state.get("menu_layer") == "GAMES_CORE_OPTS":
                 _co_console = app_state.get("core_opts_console", "")
                 _co_rows = _core_opts_page(_co_console)
                 _co_count = len(_co_rows) + 2
                 _co_cur = min(max(0, int(app_state.get("core_opts_cursor", 0))), _co_count - 1)
-                _co_dir = menu_nav.key_to_direction(event.key, arrows=True)
+                _co_dir = menu_nav.key_to_direction(event.key)
                 if _co_dir in (menu_nav.UP, menu_nav.DOWN):
                     app_state["core_opts_cursor"] = (_co_cur + (1 if _co_dir == menu_nav.DOWN else -1)) % _co_count
                     continue
@@ -39160,7 +39218,7 @@ while True:
                 _sz_on = _sz_mod.stick_switch_on(db.config, _sz_player)
                 _sz_rows = menu_nav.stick_dz_rows(_sz_on)
                 _sz_from = menu_nav.stick_dz_cell(_sz_rows, app_state.get("stick_dz_cursor", 0))
-                _sz_dir = menu_nav.key_to_direction(event.key, arrows=True)
+                _sz_dir = menu_nav.key_to_direction(event.key)
                 if _sz_dir in (menu_nav.UP, menu_nav.DOWN):
                     _sz_to = menu_nav.navigate(app_state, "GAMES_STICK_DZ", menu_nav.stick_dz_table(_sz_on), _sz_from, _sz_dir)
                     if _sz_to is not None:
@@ -39242,7 +39300,7 @@ while True:
 
                 _cm_active_player = getattr(game_deck, "_active_mapping_player", 1)
 
-                _cm_dir = menu_nav.key_to_direction(event.key, arrows=True)
+                _cm_dir = menu_nav.key_to_direction(event.key)
                 if _cm_dir is not None:
                     _cm_rows = menu_nav.ctrl_map_rows(not _cm_no_stick_switch)
                     _cm_from = menu_nav.ctrl_map_cell(_cm_rows, _ci)
@@ -39412,7 +39470,7 @@ while True:
                 _cc_focus = app_state.get("clear_confirm_focus", "buttons")
                 if (app_state.get("clear_confirm_target") == "send_logs" and _cc_focus == "checkbox"
                         and event.key not in (pygame.K_ESCAPE, pygame.K_UP, pygame.K_DOWN)):
-                    # WARNING: in the Send Logs note box every key types (w, a, s and d included); Enter moves on to Yes, the arrows and Escape work as in any popup.
+                    # WARNING: in the Send Logs note box every key types (w, a, s and d included); Enter moves on to Yes and Escape works as in any popup; Up and Down are left out so they never type (the arrows move no popup, owner 2026-12-04).
                     if menu_nav.is_accept(event.key):
                         app_state["clear_confirm_focus"] = "buttons"
                         app_state["clear_confirm_selection"] = "Yes"
@@ -39704,9 +39762,9 @@ while True:
                     app_state["controls_splash_page"]  = 0
                     app_state["controls_splash_focus"] = 1
                     print("[TELEMETRY] Control splash menu dismissed.")
-                elif menu_nav.key_to_direction(event.key, arrows=True) is not None:
+                elif menu_nav.key_to_direction(event.key) is not None:
                     if page != 0:
-                        _sp_to = menu_nav.navigate(app_state, "CONTROLS_SPLASH", menu_nav.splash_table(), menu_nav.splash_cell(focus), menu_nav.key_to_direction(event.key, arrows=True))
+                        _sp_to = menu_nav.navigate(app_state, "CONTROLS_SPLASH", menu_nav.splash_table(), menu_nav.splash_cell(focus), menu_nav.key_to_direction(event.key))
                         if _sp_to is not None:
                             app_state["controls_splash_focus"] = menu_nav.splash_focus(_sp_to)
                 elif menu_nav.is_accept(event.key):
@@ -39939,7 +39997,7 @@ while True:
             if app_state["current_channel"] == "04" and not app_state["show_menu"] and not app_state["show_quit_confirm"] and not app_state["show_splash"]:
                 now_ticks = pygame.time.get_ticks()
                 
-                if menu_nav.key_to_direction(event.key, arrows=True) is not None or menu_nav.is_accept(event.key):
+                if menu_nav.key_to_direction(event.key) is not None or menu_nav.is_accept(event.key):
                     app_state["guide_inactivity_timer"] = now_ticks + MENU_IDLE_CLOSE_MS
 
                 if menu_nav.is_accept(event.key):
@@ -40279,6 +40337,9 @@ while True:
                                 db.save_settings()
                         elif _as_row_id == "update_check" and not UPDATER_AND_SERVER_FEATURES_ENABLED:
                             pass
+                        elif _as_row_id == "update_check" and now_ticks - app_state.get("_advanced_opened_at", -10**9) < UPDATE_BUTTON_ARM_MS:
+                            # WARNING: owner 2026-12-04, send_logs29: "should only go off if A. check for updates button is clicked on not hovered on or the menu it exists in is entered"; the menu opens on this row, so an Enter right after the one that opened it is not a press of it.
+                            _update_trail_note("an Enter %d ms after Advanced Settings opened was not taken as a press of the update button" % (now_ticks - app_state.get("_advanced_opened_at", 0)))
                         elif _as_row_id == "update_check":
                             _update_trail_note("Advanced Settings update button pressed%s (update known: %s, check running: %s)" % (
                                 " (from the mouse)" if getattr(event, "mouse", False) else "", bool(app_state.get("_update_available")), bool(app_state.get("_update_check_inflight"))))
@@ -40378,6 +40439,7 @@ while True:
                         elif row_id == "advanced_settings":
                             app_state["menu_layer"] = "SYSTEM_ADVANCED_SUB_MENU"
                             app_state["menu_selection_index"] = 0
+                            app_state["_advanced_opened_at"] = now_ticks
                         elif row_id == "kiosk_mode":
                             _kiosk_pin_file_check("the Kiosk row was pressed")
                             # WARNING: owner 2026-11-11: turning Kiosk on the first time asks for a 4 digit PIN (twice); turning it off asks for that PIN. A Kiosk saved before the PIN existed has none and turns off at once. The PIN is kept as plain text in retro_config.json (kiosk_pin) so an owner who forgot it can read it there.
@@ -40509,7 +40571,7 @@ while True:
                             if app_state.get("active_remote_server") is not None:
                                 _disconnect_remote_server("role changed to Server")
                             _leave_local_profile_for_role_change("Server")
-                            _forget_server_pick()
+                            # WARNING: owner 2026-12-05 (send_logs32): the pick is kept when the role goes to Server to edit, so a start after editing goes back to the profile last watched; picking User, or another server, still replaces it.
                             if _srv_role_now != "server":
                                 # WARNING: owner 2026-11-10: coming back to Server from User must not land on a profile that looks still open for editing; a profile viewed as a User on this computer is left, and the viewer picks a profile and presses Manage Server again.
                                 if db.config.get("active_server_slot") is not None:
@@ -41489,7 +41551,7 @@ while True:
                         continue
 
                     _cursor = app_state.get("dvd_map_cursor", 0)
-                    _dm_dir = menu_nav.key_to_direction(event.key, arrows=True)
+                    _dm_dir = menu_nav.key_to_direction(event.key)
                     if _dm_dir is not None:
                         _dm_to = menu_nav.navigate(app_state, "DVD_BTN_MAP", menu_nav.dvd_map_table(), menu_nav.dvd_map_cell(_cursor), _dm_dir)
                         if _dm_to is not None:
@@ -41844,6 +41906,13 @@ while True:
                 _last_ch = "05"
             app_state["current_channel"] = _last_ch
             _adopt_profile_the_start_opened()
+            if app_state.get("active_local_profile") is not None and getattr(db, "started_after_editing", False):
+                # WARNING: owner 2026-12-05 (send_logs32): back from editing, the start opens the profile on the channel last watched on it (the saved channel was the one being edited), unless that channel is cleared now.
+                _profile_ch = str((db.config.get("server_last_channels") or {}).get(str(app_state.get("user_selected_server_name", "")).lower()) or "").zfill(2)
+                if _profile_ch.isdigit() and 5 <= int(_profile_ch) <= 44:
+                    log.info("[BOOT CHANNEL] back from editing: profile %s opens on channel %s, the one last watched on it", app_state.get("user_selected_server_name"), _profile_ch)
+                    _last_ch = _profile_ch
+                    app_state["current_channel"] = _last_ch
             _hold_for_saved_server_pick()
             _restore_scanned_servers_at_start()
             if app_state.get("active_local_profile") is not None:
@@ -44369,6 +44438,14 @@ while True:
                 _gp_last_input = getattr(game_deck, "last_gameplay_input_ticks", 0)
                 if _gp_last_input > app_state["ch03_screensaver_last_input"]:
                     app_state["ch03_screensaver_last_input"] = _gp_last_input
+            if game_deck is not None and hasattr(game_deck, "controller_activity_ticks"):
+                try:
+                    _pad_used_at = game_deck.controller_activity_ticks()
+                except Exception as _pad_activity_error:
+                    _log_swallowed("screen saver: reading the controllers", _pad_activity_error)
+                    _pad_used_at = 0
+                if _pad_used_at > app_state["ch03_screensaver_last_input"]:
+                    _ch03_screensaver_wake("the controller", at=_pad_used_at)
 
             _ss_idle_ms = _ss_now - app_state["ch03_screensaver_last_input"]
             _ss_timeout_min = db.config.get("ch03_screensaver_timeout_min", 5) if db is not None else 5
@@ -44435,12 +44512,7 @@ while True:
                 screen.blit(_ss_surf, (content_rect.x + int(round(_new_x)), content_rect.y + int(round(_new_y))))
 
         else:
-            app_state["ch03_screensaver_last_input"] = pygame.time.get_ticks()
-            if app_state.get("ch03_screensaver_active", False):
-                app_state["ch03_screensaver_active"] = False
-                if app_state.get("ch03_ss_was_game_running", False) and game_deck is not None:
-                    game_deck.set_paused(False, reason="screensaver", muted=False)
-                app_state["ch03_ss_was_game_running"] = False
+            _ch03_screensaver_wake("a menu, the DVD player or the screen saver switch")
 
     elif app_state.get("current_channel") != "03":
         if app_state.get("ch03_screensaver_active", False):

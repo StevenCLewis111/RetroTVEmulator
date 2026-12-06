@@ -1821,6 +1821,30 @@ def pad_warmup_done(elapsed_ms):
     return False
 
 
+_pad_activity = {"at": 0}
+
+
+def _pad_in_use(gp):
+    """True while a controller is being used: a button held, a trigger pressed, or a stick pushed past STICK_SS_ACTIVITY_DEADZONE (the same rule a running game uses for the screen saver)."""
+    dz = _gov.STICK_SS_ACTIVITY_DEADZONE
+    return bool(getattr(gp, "wButtons", 0) or getattr(gp, "bLT", 0) > _gov.GAME_ANALOG_TRIGGER_DEADZONE or getattr(gp, "bRT", 0) > _gov.GAME_ANALOG_TRIGGER_DEADZONE
+                or abs(getattr(gp, "sLX", 0)) > dz or abs(getattr(gp, "sLY", 0)) > dz
+                or abs(getattr(gp, "sRX", 0)) > dz or abs(getattr(gp, "sRY", 0)) > dz)
+
+
+def controller_activity_ticks():
+    """The pygame ticks when any connected controller was last in use (any button, trigger or stick), read from the background controller reader, which this keeps running; 0 when none has been. Called every frame while Channel 03 shows, in a game, a menu or the screen saver alike."""
+    # WARNING: owner 2026-12-04 ("it should recognize the controller when being used as active and when its not as inactive ... right now its not letting the controller wake up the screen saver, i had to use the keyboard"): the screen saver pauses a game, and a paused game and the menu reader (off while a game is loaded) read no controller, so only this reader sees a controller then.
+    p = pad_poller_ensure()
+    slots = p.fresh_slots() if p is not None else None
+    if slots:
+        for gp in slots.values():
+            if gp is not None and _pad_in_use(gp):
+                _pad_activity["at"] = pygame.time.get_ticks()
+                break
+    return _pad_activity["at"]
+
+
 def pad_poller_stats():
     p = _pad_poller
     return p.stats() if p is not None else None
@@ -5168,8 +5192,8 @@ class ExternalGameDeck:
         _held = getattr(_main_mod, "app_state", {}).get("_held_keys", set()) if _main_mod else set()
 
         _side = self._romlist_shows_covers() and self.scroll_style == "side"
-        _up_keys   = _nav.action_keys(_nav.LEFT if _side else _nav.UP, arrows=True)
-        _down_keys = _nav.action_keys(_nav.RIGHT if _side else _nav.DOWN, arrows=True)
+        _up_keys   = _nav.action_keys(_nav.LEFT if _side else _nav.UP)
+        _down_keys = _nav.action_keys(_nav.RIGHT if _side else _nav.DOWN)
         held_up   = any(k in _held for k in _up_keys)
         held_down = any(k in _held for k in _down_keys)
 
@@ -5333,7 +5357,7 @@ class ExternalGameDeck:
         if vlc is None:
             return True
 
-        _dir = _nav.key_to_direction(key, arrows=True)
+        _dir = _nav.key_to_direction(key)
         if _dir is None and _nav.is_accept(key):
             _dir = "activate"
 
@@ -10145,7 +10169,7 @@ class ExternalGameDeck:
         self.set_paused(False, reason="exit_confirm", muted=False)
 
     def _poll_game_exit_confirm_input(self):
-        _down = _nav.pressed_actions(pygame.key.get_pressed(), arrows=True)
+        _down = _nav.pressed_actions(pygame.key.get_pressed())
         left  = _nav.LEFT in _down
         right = _nav.RIGHT in _down
         a_btn = _nav.ACCEPT in _down
@@ -10529,6 +10553,7 @@ __all__ = [
     "console_bezel_currently_active",
     "copy_tool_into",
     "ensure_console_folders",
+    "controller_activity_ticks",
     "games_list_consoles", "GPU_REQUIRED_CONSOLES", "cpu_only_now", "render_core_options_ui",
     "warp_bezel_available",
     "find_psx_disc_siblings",
