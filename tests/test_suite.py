@@ -21682,7 +21682,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.6.6", "build_info.py says 2.6.6 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.6.8", "build_info.py says 2.6.8 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -24069,7 +24069,7 @@ class TestServerFilesStayApartAndTheServerKeepsServing(unittest.TestCase):
     def test_the_server_keeps_serving_whatever_the_role(self):
         match = re.search(r"^def _server_service_should_run\(.*?(?=^\S)", MAIN_SRC, re.S | re.M)
         for role in (None, "server", "user"):
-            for mode, slots, want in ((True, {"server1": "Den"}, True), (False, {"server1": "Den"}, False), (True, {}, False)):
+            for mode, slots, want in ((True, {"server1": "Den"}, True), (False, {"server1": "Den"}, False), (True, {}, True), (False, {}, False)):
                 db = types.SimpleNamespace(config={"server_role": role, "server_mode_enabled": mode}, list_server_slots=lambda s=slots: list(s.items()))
                 ns = {"db": db, "log": logging.getLogger("t"), "_server_breadcrumb": lambda *a, **k: None, "logging": logging}
                 exec(compile(match.group(0), "x", "exec"), ns)
@@ -49391,3 +49391,227 @@ class TestEveryEpisodeHasAGuessAndOneLookAtAddedMedia(unittest.TestCase):
         self.assertFalse(hasattr(ss.FactsScanner, "scan_first"))
         self.assertNotIn("_warm_new_file_lengths", MAIN_SRC, "the one look at added media reads each file's length; nothing reads it a second time")
         self.assertEqual(MAIN_SRC.count("_settle_added_media_async("), 4, "the definition and the three ways to add media")
+
+
+class TestRemovingTheWatchedProfileGoesBackToTheRegularChannels(unittest.TestCase):
+    """Owner 2026-12-05: Reset of the profile being watched leaves it before it is deleted, and the Regular channels open on their own channel (05 when they hold no media), never on the profile's."""
+
+    def _reset_ns(self, rdb, state, calls):
+        ns = {"db": rdb, "app_state": state, "log": logging.getLogger("t_reset_watched"), "os": os,
+              "server_schedule_client": None, "broadcast_clock": types.SimpleNamespace(set_server_utc_offset=lambda v: None),
+              "_server_time_reset": lambda: None, "_server_files_waited_for": set(), "_forget_server_rows": lambda: calls.append("rows"),
+              "_local_server_entries": lambda: [], "request_server_scan": lambda why: calls.append("scan"),
+              "_log_swallowed": lambda *a, **k: None, "_remove_server_sharing": lambda *a, **k: None,
+              "_forget_server_pick": lambda: calls.append("forget"), "_reconcile_server_service": lambda *a, **k: None,
+              "_restart_playback_after_source_change": lambda reason, restore_channel=False, target_channel=None: calls.append(("restart", restore_channel))}
+        for name in ("_disconnect_remote_server", "_execute_server_reset"):
+            body = re.search(r"^def %s\(.*?(?=^\S)" % name, MAIN_SRC, re.S | re.M).group(0)
+            exec(compile(body, name, "exec"), ns)
+        return ns
+
+    def test_reset_while_watching_the_profile_loads_the_regular_channels_and_the_copy_stays_gone(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            rdb, restore = _settings_writer_db(tmp, 0.05)
+            rdb.create_server_slot("Den", "server1")
+            with open(rdb.get_server_slot_path("server1"), "w") as f:
+                json.dump({"channels": {"09": {"active": True, "schedules": {"Full Day": [{"path": "C:\\twd.mkv"}]}}}}, f)
+            self.assertTrue(rdb.open_local_profile_as_user("server1"))
+            copy_dir = os.path.dirname(rdb.get_user_profile_path("Den"))
+            self.assertTrue(rdb.channels_db["09"].get("server_locked"))
+            rdb.config["server_menu_pick"] = "server1"
+            rdb.config["server_last_channels"] = {"den": "09", "other": "07"}
+            calls = []
+            state = {"active_local_profile": "server1", "user_selected_server_name": "Den"}
+            ns = self._reset_ns(rdb, state, calls)
+            ns["_execute_server_reset"]()
+            self.assertEqual(rdb.channels_path, rdb.config_path, "the Regular channels are loaded")
+            self.assertIsNone(rdb.user_profile_path)
+            self.assertFalse(rdb._remote_schedule_active, "nothing of the removed profile is still laid over the channels")
+            self.assertFalse(rdb.channels_db.get("09", {}).get("server_locked", False))
+            self.assertFalse(rdb.channels_db.get("09", {}).get("active", False), "the removed profile's channel is not on in the Regular channels")
+            self.assertIsNone(state["active_local_profile"])
+            self.assertEqual(rdb.config["server_last_channels"], {"other": "07"}, "the removed profile's channel is forgotten")
+            self.assertIn(("restart", True), calls)
+            rdb.save_settings()
+            rdb.flush_settings()
+            time.sleep(0.2)
+            self.assertFalse(os.path.exists(copy_dir), "no save writes the deleted copy back")
+            with open(rdb.config_path) as f:
+                regular = json.load(f)["channels"]
+            self.assertFalse(regular.get("09", {}).get("active", False))
+            restore()
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _return_channel(self, config, channels):
+        ns = {"db": types.SimpleNamespace(config=config, channels_db=channels, _remote_channel_has_content=media.RetroDatabase._remote_channel_has_content)}
+        exec(get_function_source("_regular_return_channel"), ns)
+        return ns["_regular_return_channel"]()
+
+    def test_the_regular_channel_to_go_back_to(self):
+        empty = {"05": {"active": True}, "09": {"active": True}}
+        media_on_07 = dict(empty, **{"07": {"active": True, "schedules": {"Full Day": [{"path": "C:\\a.mp4"}]}}})
+        self.assertEqual(self._return_channel({"last_channel": "09"}, empty), "05", "the owner's case: no Regular media, the profile's 09 saved")
+        self.assertEqual(self._return_channel({"last_channel": "09"}, media_on_07), "07", "the Regular channel that holds media")
+        self.assertEqual(self._return_channel({"last_channel": "07"}, media_on_07), "07")
+        self.assertEqual(self._return_channel({"last_channel": "09", "regular_last_channel": "09"}, empty), "09", "a Regular channel the viewer watched last is kept")
+        self.assertEqual(self._return_channel({"regular_last_channel": "12"}, media_on_07), "12")
+
+    def test_the_regular_file_is_open_only_without_a_profile_server_edit_or_wait(self):
+        cfg = "C:\\retro_config.json"
+        def _open(path=cfg, remote=False, **state):
+            ns = {"db": types.SimpleNamespace(channels_path=path, config_path=cfg, _remote_schedule_active=remote), "app_state": dict(state)}
+            exec(get_function_source("_regular_file_open"), ns)
+            return ns["_regular_file_open"]()
+        self.assertTrue(_open())
+        self.assertFalse(_open(path="C:\\server\\Den\\retro.config.json"), "a server being edited")
+        self.assertFalse(_open(remote=True), "a server's channels laid over")
+        self.assertFalse(_open(active_local_profile="server1"))
+        self.assertFalse(_open(active_remote_server={"host": "PC"}))
+        self.assertFalse(_open(_server_pick_hold=True), "the start waits for a saved server")
+
+    def test_the_start_the_channel_change_and_the_leave_use_it(self):
+        boot = MAIN_SRC[MAIN_SRC.index("_hold_for_saved_server_pick()\n            _restore_scanned_servers_at_start()"):MAIN_SRC.index("change_channel(_last_ch, is_boot=True)")]
+        self.assertIn("if _regular_file_open():", boot)
+        self.assertIn("_regular_ch = _regular_return_channel()", boot)
+        self.assertIn('db.config["regular_last_channel"] = str(new_ch).zfill(2)', get_function_source("change_channel"))
+        self.assertNotIn("channel_before_server", get_function_source("_adopt_profile_the_start_opened"), "a profile's channel is never remembered as the Regular one")
+        self.assertIn('app_state.get("channel_before_server") is None and _regular_file_open()', get_function_source("_use_server_entry"))
+        reset = get_function_source("_execute_server_reset")
+        self.assertLess(reset.index("_disconnect_remote_server("), reset.index("db.delete_server_slot(slot_id)"))
+        self.assertLess(reset.index("_disconnect_remote_server("), reset.index("rmtree(_user_dir"))
+
+    def test_leaving_with_nothing_remembered_opens_the_regular_channel(self):
+        body = "def _restart_playback_after_source_change" + MAIN_SRC.split("def _restart_playback_after_source_change", 1)[1].split("\ndef _execute_manage_server", 1)[0]
+        tuned = []
+        allowed = ["03", "04", "05", "09"]
+        ns = {"_clear_last_video_frame": lambda: None, "SERVER_PICK_BLANK_MAX_SECONDS": 10.0, "pygame": pygame,
+              "app_state": {"current_channel": "09"}, "log": logging.getLogger("t_leave_regular"), "vlc_engine": None,
+              "db": types.SimpleNamespace(channels_db={"05": {"active": True}, "09": {"active": True}}),
+              "_guide_dirty_event": threading.Event(), "_prime_channel_block_durations": lambda ch: None,
+              "_allowed_channel_keys": lambda: allowed, "_nearest_allowed_channel": lambda off, keys: None,
+              "_regular_file_open": lambda: True, "_regular_return_channel": lambda: "05",
+              "change_channel": lambda ch, **kw: tuned.append(ch)}
+        exec(body, ns)
+        ns["_restart_playback_after_source_change"]("server server1 removed", restore_channel=True)
+        self.assertEqual(tuned, ["05"], "not the profile's 09, which is on in the Regular channels with nothing on it")
+        tuned.clear()
+        ns["app_state"]["channel_before_server"] = "09"
+        ns["_restart_playback_after_source_change"]("Clear User Choice", restore_channel=True)
+        self.assertEqual(tuned, ["09"], "a Regular channel remembered before the server still wins")
+
+
+class TestSearchByHandFindsPartsOfWordsSaysNoMatchesAndTakesAnOwnImage(unittest.TestCase):
+    """Owner 2026-12-06: "trying to search new names, nothing ever comes up like its not working, and there is no way to manually add one if that fails"."""
+
+    def test_parts_of_words_and_accents_are_found_whole_words_first(self):
+        import cover_art
+        names = ["Legend of Zelda, The - A Link to the Past (USA)", "Pokémon - Red Version (USA, Europe)", "Zeldas Adventure (Europe)", "Super Mario World (USA)"]
+        self.assertEqual(cover_art.best_matches(names, "zeld")[:2], ["Zeldas Adventure (Europe)", "Legend of Zelda, The - A Link to the Past (USA)"])
+        self.assertEqual(cover_art.best_matches(names, "pokemon red"), ["Pokémon - Red Version (USA, Europe)"])
+        self.assertEqual(cover_art.best_matches(names, "zelda past")[0], "Legend of Zelda, The - A Link to the Past (USA)", "whole words first")
+        self.assertEqual(cover_art.best_matches(names, "xyzzy"), [])
+        self.assertEqual(cover_art.sure_match(names, "Zeld"), (None, ["Zeldas Adventure (Europe)", "Legend of Zelda, The - A Link to the Past (USA)"]), "a part of a word is never sure")
+        self.assertEqual(gov.COVER_ART_PART_WORD_MIN, 2)
+
+    def test_a_list_that_cannot_be_read_now_uses_the_one_kept_however_old(self):
+        import cover_art
+        tmp = tempfile.mkdtemp()
+        try:
+            path = cover_art._list_file(tmp, "SNES")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"at": 0, "names": ["Contra III (USA)"]}, fh)
+            cover_art._lists.clear()
+
+            def refuse(url, timeout):
+                raise OSError("HTTP Error 403: rate limit exceeded")
+            self.assertEqual(cover_art.box_art_names(tmp, "SNES", fetch=refuse, now=10 ** 9), ["Contra III (USA)"])
+            cover_art._lists.clear()
+            self.assertEqual(cover_art.box_art_names(os.path.join(tmp, "none"), "SNES", fetch=refuse, now=10 ** 9), [])
+        finally:
+            cover_art._lists.clear()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_add_image_sits_left_of_close_and_the_arrows_reach_it(self):
+        rects, preview, _x = ui.cover_search_page_rects(20, 140, 1076, 560)
+        add, close = rects["search_add"], rects[menu_nav.CLOSE]
+        self.assertEqual((add.y, add.h), (close.y, close.h))
+        self.assertEqual(add.right + gov.COVER_SEARCH_ADD_GAP, close.x)
+        self.assertTrue(pygame.Rect(20, 140, 1076, 560).contains(add))
+        t = menu_nav.cover_search_table()
+        self.assertEqual((t.cells["search_add"][menu_nav.RIGHT], t.cells[menu_nav.CLOSE][menu_nav.LEFT]), (menu_nav.CLOSE, "search_add"))
+        self.assertEqual(t.cells["search_result"][menu_nav.DOWN], "search_add")
+        self.assertEqual(t.cells["search_add"][menu_nav.UP], "search_result")
+        src = read(_script("ui.py"))
+        self.assertIn('"ADD IMAGE", focus == "search_add"', src)
+        self.assertIn('"NO MATCHES" if app_state.get("cover_search_no_match")', src)
+
+    def test_search_says_no_matches_and_add_image_opens_the_picker(self):
+        state = {"cover_search_games": [("SNES", "Zelda", "b")], "cover_search_game_i": 0, "cover_search_text": "zzz",
+                 "cover_search_results": [], "cover_search_result_i": 0, "menu_layer": "GAMES_COVER_SEARCH"}
+        opened = []
+
+        class _T:
+            def __init__(self, target, **k):
+                self.target = target
+
+            def start(self):
+                self.target()
+        fake_art = types.SimpleNamespace(best_matches=lambda names, words: [], box_art_names=lambda d, c: ["A"])
+        ns = {"app_state": state, "menu_nav": menu_nav, "threading": types.SimpleNamespace(Thread=_T), "log": logging.getLogger("cover_test2"),
+              "_cover_search_load_preview": lambda: None, "_refresh_cover_art_missing": lambda: None, "cover_art": fake_art,
+              "resolve_main_dir": lambda: "", "_open_picker": lambda *a, **k: opened.append(a)}
+        exec(get_function_source("_cover_search_press"), ns)
+        ns["_cover_search_press"]("search_go")
+        self.assertTrue(state["cover_search_no_match"])
+        self.assertFalse(state["cover_search_busy"])
+        ns["_cover_search_press"]("search_add")
+        self.assertEqual(opened[0][2], {"mode": "cover_own_image", "console": "SNES", "game": "Zelda", "index": 0})
+        self.assertIn('"cover_own_image"', MAIN_SRC[MAIN_SRC.index("_FE_SINGLE_PICK_MODES = "):][:200])
+
+    def test_the_picked_picture_becomes_the_cover_as_a_png(self):
+        import cover_art
+        tmp = tempfile.mkdtemp()
+        try:
+            pic = os.path.join(tmp, "box.jpg")
+            pygame.image.save(pygame.Surface((12, 16)), pic)
+            state = {"cover_search_games": [("SNES", "Zelda", "b"), ("SNES", "Mario", "a")], "cover_search_game_i": 0}
+
+            class _T:
+                def __init__(self, target, **k):
+                    self.target = target
+
+                def start(self):
+                    self.target()
+            ns = {"app_state": state, "threading": types.SimpleNamespace(Thread=_T), "log": logging.getLogger("cover_test3"), "pygame": pygame, "io": io, "os": os,
+                  "cover_art": cover_art, "resolve_main_dir": lambda: tmp, "_cover_search_load_preview": lambda: None, "_log_swallowed": lambda *a, **k: None}
+            for name in ("_cover_search_pick_game", "_cover_search_game_done", "_cover_from_own_image"):
+                exec(get_function_source(name), ns)
+            ns["_cover_from_own_image"]("SNES", "Zelda", pic, 0)
+            with open(cover_art.cover_path(tmp, "SNES", "Zelda"), "rb") as fh:
+                self.assertTrue(fh.read().startswith(b"\x89PNG"), "kept as a PNG whatever the picked file was")
+            self.assertEqual(state["cover_search_games"], [("SNES", "Mario", "a")], "the game leaves the list and the next one comes up")
+            self.assertEqual(state["cover_search_text"], "Mario")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestServerModeOnIsTheTrayOnWithOrWithoutAProfile(unittest.TestCase):
+    """Owner 2026-12-06: "server switch on, equals tray on ... so the tray can double as a background scanner for regular mode when the app is turned off ... i shouldnt have to setup a profile to trip the tray to turn on"."""
+
+    def test_the_service_runs_and_keeps_its_autostart_while_server_mode_is_on(self):
+        import server_service
+        run = inspect.getsource(server_service.run_service)
+        self.assertIn('if not config.get("server_mode_enabled", False):\n                log.info("[SERVER SERVICE] stopping: Server Mode is off")', run)
+        self.assertNotIn("and bool(slots)", run)
+        self.assertNotIn("or not slots", run)
+        self.assertIn('if not config.get("server_mode_enabled", False):\n                set_autostart(base_dir, False)', run)
+        self.assertIn('return bool(db.config.get("server_mode_enabled", False))', get_function_source("_server_service_should_run"))
+
+    def test_with_no_profile_nothing_is_announced_and_the_regular_channels_are_scanned(self):
+        import server_discovery
+        self.assertIsNone(server_discovery.ServerAnnouncer(lambda: [], device_id="x")._packet(), "no empty server is offered to other PCs")
+        run = inspect.getsource(sys.modules["server_service"].run_service)
+        self.assertIn("regular_fn=lambda: _config_path(base_dir)", run)

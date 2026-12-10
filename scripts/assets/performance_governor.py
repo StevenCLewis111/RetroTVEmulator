@@ -1946,6 +1946,8 @@ COVER_ART_LIBRETRO_SYSTEMS = {
 COVER_ART_LIST_KEEP_SECONDS = 604800.0
 COVER_ART_FETCH_TIMEOUT_SECONDS = 20.0
 COVER_ART_SEARCH_RESULTS = 20
+# VALUES CHANGE HERE (cover_art.py, owner 2026-12-06: the fewest letters a search word needs to be found as part of a longer word, zeld in zelda)
+COVER_ART_PART_WORD_MIN = 2
 # VALUES CHANGE HERE (ui.py, F1 owner 2026-11-29 "yes it looks right", then "maybe we should make these sub menus and not pop ups for more room": the Scan For Cover Art sub menu (its three rows are spread evenly between its title and Close): the width of the SOURCE: and CONSOLES: words' column, and each button's width (the one-console button is its two arrow buttons and the button between them))
 COVER_ART_LABEL_W = 190
 COVER_ART_BUTTON_W = {"cover_libretro": 320, "cover_screenscraper": 260, "cover_all": 260, "cover_one": 320,
@@ -1954,6 +1956,9 @@ COVER_ART_BUTTON_W = {"cover_libretro": 320, "cover_screenscraper": 260, "cover_
 COVER_SEARCH_ROW_TOPS = (90, 170, 250)
 COVER_SEARCH_GO_W = 150
 COVER_SEARCH_PREVIEW_W = 300
+# VALUES CHANGE HERE (ui.py, owner 2026-12-06: the width of ADD IMAGE, on the bottom row of Search By Hand beside Close, and the gap between them)
+COVER_SEARCH_ADD_W = 200
+COVER_SEARCH_ADD_GAP = 16
 # VALUES CHANGE HERE (main script, F1: the most characters the Search By Hand words may be)
 COVER_SEARCH_TEXT_MAX = 48
 # VALUES CHANGE HERE (main script, F6 owner 2026-11-29: "for the mouse cursor", the owner's picture main/images/controls/Glossy_Chrome_Cursor_Arrow.png: its height on screen in pixels; the pointer's tip is the picture's top left point)

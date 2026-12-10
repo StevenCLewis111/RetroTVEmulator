@@ -1067,14 +1067,14 @@ def cover_art_table():
 COVER_SEARCH_ROWS = (("search_game_left", "search_game", "search_game_right"),
                      ("search_name", "search_go"),
                      ("search_result_left", "search_result", "search_result_right"),
-                     (CLOSE,))
+                     ("search_add", CLOSE))
 COVER_SEARCH_CELLS = tuple(c for row in COVER_SEARCH_ROWS for c in row)
 _COVER_SEARCH_DOWN = {"search_game_left": "search_name", "search_game": "search_name", "search_game_right": "search_go",
                       "search_name": "search_result", "search_go": "search_result_right",
-                      "search_result_left": CLOSE, "search_result": CLOSE, "search_result_right": CLOSE}
+                      "search_result_left": "search_add", "search_result": "search_add", "search_result_right": CLOSE}
 _COVER_SEARCH_UP = {"search_name": "search_game", "search_go": "search_game_right",
                     "search_result_left": "search_name", "search_result": "search_name", "search_result_right": "search_go",
-                    CLOSE: "search_result_right"}
+                    "search_add": "search_result", CLOSE: "search_result_right"}
 _cover_search_table = None
 
 

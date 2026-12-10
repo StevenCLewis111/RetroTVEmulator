@@ -977,7 +977,7 @@ _disk_warning = [None]
 
 
 def run_service(base_dir):
-    """Run until Server Mode is explicitly disabled or all slots disappear."""
+    """Run until Server Mode is turned off; with no server profile it runs as the background scanner of the Regular channels."""
     base_dir = os.path.abspath(base_dir)
     _configure_logging(base_dir)
     # WARNING: owner 2026-11-26: the service runs for weeks; the cache manager sweeps its old memo entries and left-behind temp files the same as the program does.
@@ -1074,13 +1074,9 @@ def run_service(base_dir):
                 stop_event.wait(SERVICE_POLL_INTERVAL)
                 continue
 
-            enabled = (
-                config.get("server_mode_enabled", False)
-                and bool(slots)
-            )
-            if not enabled:
-                log.info("[SERVER SERVICE] stopping: Server Mode is off, "
-                         "or no named slot files remain")
+            # WARNING: owner 2026-12-06: "server switch on, equals tray on"; the service runs with no server profile too, scanning the Regular channels so they are done when the program opens.
+            if not config.get("server_mode_enabled", False):
+                log.info("[SERVER SERVICE] stopping: Server Mode is off")
                 break
 
             if announcer is None:
@@ -1333,8 +1329,7 @@ def run_service(base_dir):
         # WARNING: explicit disable removes the Run value; an exit from a transient error leaves it so the next app launch can reinstall it.
         try:
             config, slots = _read_runtime_config(base_dir)
-            if (not config.get("server_mode_enabled", False)
-                    or not slots):
+            if not config.get("server_mode_enabled", False):
                 set_autostart(base_dir, False)
         except Exception as caught_error:
             _log_swallowed("server_service: turning the autostart off at exit", caught_error)

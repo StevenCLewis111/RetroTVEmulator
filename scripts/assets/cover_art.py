@@ -16,6 +16,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 
@@ -43,6 +44,8 @@ LIBRETRO_SYSTEMS = _gov.COVER_ART_LIBRETRO_SYSTEMS if _gov is not None else {}
 LIST_KEEP_SECONDS = _gov.COVER_ART_LIST_KEEP_SECONDS if _gov is not None else 604800.0
 FETCH_TIMEOUT_SECONDS = _gov.COVER_ART_FETCH_TIMEOUT_SECONDS if _gov is not None else 20.0
 SEARCH_RESULTS = _gov.COVER_ART_SEARCH_RESULTS if _gov is not None else 20
+# WARNING: the fallback must match COVER_ART_PART_WORD_MIN in performance_governor.py; it is used only when that module fails to import.
+PART_WORD_MIN = _gov.COVER_ART_PART_WORD_MIN if _gov is not None else 2
 
 BOXART_FOLDER = ("images", "boxart")
 LIST_FOLDER = ("data", "cover art")
@@ -119,6 +122,7 @@ def box_art_names(main_dir, console, fetch=None, now=None):
     if held is not None and now - held[0] < LIST_KEEP_SECONDS:
         return held[1]
     path = _list_file(main_dir, console)
+    saved = None
     try:
         with open(path, "r", encoding="utf-8") as fh:
             saved = json.load(fh)
@@ -140,8 +144,11 @@ def box_art_names(main_dir, console, fetch=None, now=None):
         listing = json.loads((fetch or _read_url)(url, FETCH_TIMEOUT_SECONDS).decode("utf-8", "replace"))
         entries = listing["tree"]
     except Exception as exc:
-        log.warning("[COVER ART] the Libretro Thumbnails list for %s could not be read (%s): %s", console, url, exc)
-        return []
+        # WARNING: owner 2026-12-06: "trying to search new names, nothing ever comes up"; a list that cannot be read now (GitHub refusing it, no network) falls back to the one kept on this PC however old it is, so the search still has names.
+        _kept = saved.get("names") if isinstance(saved, dict) and isinstance(saved.get("names"), list) else None
+        log.warning("[COVER ART] the Libretro Thumbnails list for %s could not be read (%s): %s; %s", console, url, exc,
+                    "the list kept on this PC (%d name(s)) is used" % len(_kept) if _kept else "no list is kept on this PC, so nothing can be searched")
+        return list(_kept) if _kept else []
     names = sorted({str(e.get("path", ""))[:-4] for e in entries
                     if isinstance(e, dict) and e.get("type") == "blob" and str(e.get("path", "")).lower().endswith(".png") and "/" not in str(e.get("path", ""))})
     log.info("[COVER ART] read the Libretro Thumbnails list for %s: %d box art name(s) in %.1fs", console, len(names), time.monotonic() - started)
@@ -156,12 +163,17 @@ def box_art_names(main_dir, console, fetch=None, now=None):
     return names
 
 
+def _fold(text):
+    """The text in small letters with its accents taken off (Pok\u00e9mon reads as pokemon)."""
+    return "".join(c for c in unicodedata.normalize("NFKD", str(text)) if not unicodedata.combining(c)).lower()
+
+
 def _words(text):
-    return _WORD_RE.findall(str(text).lower())
+    return _WORD_RE.findall(_fold(text))
 
 
 def best_matches(names, search, limit=None):
-    """The names that best match the search words, best first: the most search words found, then the fewest words left over, then the shortest; [] for an empty search."""
+    """The names that best match the search words, best first: the most search words found whole, then the most found as part of a word (zeld in zelda), then the fewest words left over, then the shortest; accents do not count; [] for an empty search."""
     limit = SEARCH_RESULTS if limit is None else limit
     wanted = _words(search)
     if not wanted:
@@ -172,11 +184,12 @@ def best_matches(names, search, limit=None):
         if not have:
             continue
         hit = sum(1 for w in wanted if w in have)
-        if hit == 0:
+        part = sum(1 for w in wanted if w not in have and len(w) >= PART_WORD_MIN and any(w in h for h in have))
+        if hit + part == 0:
             continue
-        scored.append((-hit, len([w for w in have if w not in wanted]), len(name), name))
+        scored.append((-hit, -part, len([w for w in have if w not in wanted]), len(name), name))
     scored.sort()
-    return [s[3] for s in scored[:limit]]
+    return [s[4] for s in scored[:limit]]
 
 
 def sure_match(names, game):

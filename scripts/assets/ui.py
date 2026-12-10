@@ -1593,6 +1593,9 @@ COVER_ART_BUTTON_W = performance_governor.COVER_ART_BUTTON_W if performance_gove
 COVER_SEARCH_ROW_TOPS = performance_governor.COVER_SEARCH_ROW_TOPS if performance_governor is not None else (90, 170, 250)
 COVER_SEARCH_GO_W = performance_governor.COVER_SEARCH_GO_W if performance_governor is not None else 150
 COVER_SEARCH_PREVIEW_W = performance_governor.COVER_SEARCH_PREVIEW_W if performance_governor is not None else 300
+# WARNING: the fallback values below must match COVER_SEARCH_ADD_W and COVER_SEARCH_ADD_GAP in performance_governor.py; they are used only when that module fails to import.
+COVER_SEARCH_ADD_W = performance_governor.COVER_SEARCH_ADD_W if performance_governor is not None else 200
+COVER_SEARCH_ADD_GAP = performance_governor.COVER_SEARCH_ADD_GAP if performance_governor is not None else 16
 
 
 def cover_art_page_rects(cx, content_y, content_w, content_h):
@@ -1675,7 +1678,7 @@ def _draw_cover_art_page(canvas, app_state, db, cx, content_y, content_w, conten
 
 
 def cover_search_page_rects(cx, content_y, content_w, content_h):
-    """({cell: rect}, the match picture's rect, the label column's x) of the Search By Hand sub menu: the game, the search words and Search, the match, and the match's picture at the right (owner 2026-11-29: "room for an image so we can see the ones it shows up and pick one"); Close in its one place."""
+    """({cell: rect}, the match picture's rect, the label column's x) of the Search By Hand sub menu: the game, the search words and Search, the match, and the match's picture at the right (owner 2026-11-29: "room for an image so we can see the ones it shows up and pick one"); Close in its one place with ADD IMAGE at its left (owner 2026-12-06)."""
     close = _menu_close_rect(cx, content_w, content_y, content_h)
     preview = pygame.Rect(cx + content_w - 30 - COVER_SEARCH_PREVIEW_W, content_y + COVER_SEARCH_ROW_TOPS[0],
                           COVER_SEARCH_PREVIEW_W, close.y - 16 - (content_y + COVER_SEARCH_ROW_TOPS[0]))
@@ -1691,6 +1694,7 @@ def cover_search_page_rects(cx, content_y, content_w, content_h):
     rects["search_go"] = pygame.Rect(right_end - COVER_SEARCH_GO_W, tops[1], COVER_SEARCH_GO_W, bh)
     rects["search_name"] = pygame.Rect(x, tops[1], rects["search_go"].x - 12 - x, bh)
     rects[menu_nav.CLOSE] = close
+    rects["search_add"] = pygame.Rect(close.x - COVER_SEARCH_ADD_GAP - COVER_SEARCH_ADD_W, close.y, COVER_SEARCH_ADD_W, close.h)
     return rects, preview, x_label
 
 
@@ -1727,7 +1731,7 @@ def _fit_text(font, text, width):
 
 
 def _draw_cover_search_page(canvas, app_state, cx, content_y, content_w, content_h, focus_color, f_label, f_btn):
-    """The Search By Hand sub menu (F1): the game (arrow buttons step through the games with no cover), the words to search for (Enter to type them, Enter again to finish) and Search, the match found (arrow buttons step through the matches; Enter on it gives the game that cover) with its picture at the right, Close."""
+    """The Search By Hand sub menu (F1): the game (arrow buttons step through the games with no cover), the words to search for (Enter to type them, Enter again to finish) and Search, the match found (arrow buttons step through the matches; Enter on it gives the game that cover; NO MATCHES after a search that found none) with its picture at the right, ADD IMAGE (a picture of the viewer's own as the game's cover) and Close."""
     rects, preview_box, x_label = cover_search_page_rects(cx, content_y, content_w, content_h)
     focus = menu_nav.cover_search_cell(app_state.get("cover_search_cell"))
     games = list(app_state.get("cover_search_games") or [])
@@ -1765,12 +1769,16 @@ def _draw_cover_search_page(canvas, app_state, cx, content_y, content_w, content
     _draw_shared_button(canvas, rects["search_go"], COLOR_MENU_BUTTON_BLUE if games and not busy else COLOR_MENU_BUTTON_GREYED,
                         "SEARCHING..." if busy else "SEARCH", focus == "search_go", f_btn, focus_color,
                         text_color=None if games and not busy else COLOR_MENU_TEXT_GREYED)
-    _arrow_row("search_result", results[ri] if results else "", bool(results) and not busy)
+    # WARNING: owner 2026-12-06: a search that found nothing says NO MATCHES in the match row, so it never looks as if Search did nothing.
+    _arrow_row("search_result", results[ri] if results else ("NO MATCHES" if app_state.get("cover_search_no_match") and not busy else ""), bool(results) and not busy)
     pygame.draw.rect(canvas, COLOR_SCREEN_BLACK, preview_box, border_radius=4)
     pygame.draw.rect(canvas, COLOR_MENU_CARD_EDGE, preview_box, 1, border_radius=4)
     pic = _cover_preview_surface(app_state.get("cover_search_preview"), results[ri] if results else None, preview_box.w - 8, preview_box.h - 8)
     if pic is not None:
         canvas.blit(pic, (preview_box.centerx - pic.get_width() // 2, preview_box.centery - pic.get_height() // 2))
+    _draw_shared_button(canvas, rects["search_add"], COLOR_MENU_BUTTON_BLUE if games and not busy else COLOR_MENU_BUTTON_GREYED,
+                        "ADD IMAGE", focus == "search_add", f_btn, focus_color,
+                        text_color=None if games and not busy else COLOR_MENU_TEXT_GREYED)
     _draw_shared_button(canvas, rects[menu_nav.CLOSE], COLOR_BUTTON_CLOSE, "Close", focus == menu_nav.CLOSE, f_btn, focus_color)
     if not editing:
         for cell, rect in rects.items():
@@ -4478,6 +4486,7 @@ def _compute_settings_menu_cache_key(app_state, db, real_w, real_h):
         app_state.get("cover_search_result_i"),
         app_state.get("cover_search_text"),
         app_state.get("cover_search_busy"),
+        app_state.get("cover_search_no_match"),
         app_state.get("core_download_progress"),
         app_state.get("cover_art_progress"),
         app_state.get("cover_art_result"),
