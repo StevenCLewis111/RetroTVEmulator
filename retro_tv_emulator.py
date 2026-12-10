@@ -9,6 +9,7 @@ together with their tests.
 # SECTION: Imports & path setup
 # ============================================================================
 
+import io
 import ntpath
 import os
 import sys
@@ -12592,6 +12593,10 @@ def _execute_server_reset():
         return
     name = db.config.get("server_slots", {}).get(slot_id)
     was_open = db.config.get("active_server_slot") == slot_id or app_state.get("active_local_profile") == slot_id
+    if app_state.get("active_local_profile") == slot_id and getattr(db, "user_profile_path", None):
+        # WARNING: owner 2026-12-05: the profile watched as a User is left (the Regular channels loaded) before its folder and this PC's copy are deleted, or the screen keeps airing the removed profile and every save writes the deleted copy back.
+        _disconnect_remote_server("server %s removed" % slot_id)
+        log.info("[SERVER MENU] %s (%s) was being watched as a profile; it is left before it is removed and the Regular channels are loaded", slot_id, name)
     if not db.delete_server_slot(slot_id):
         log.warning("[SERVER MENU] the folder of %s could not be fully deleted", slot_id)
     # WARNING: owner 2026-11-13: this PC's own copy of a same-named server is removed with it, or the next server made under that name starts from the old one's leftovers.
@@ -12608,6 +12613,9 @@ def _execute_server_reset():
     if app_state.get("active_local_profile") == slot_id:
         app_state["active_local_profile"] = None
         app_state["user_selected_server_name"] = ""
+    _last_on_servers = dict(db.config.get("server_last_channels") or {})
+    if _last_on_servers.pop(str(name or "").lower(), None) is not None:
+        db.config["server_last_channels"] = _last_on_servers
     db.config["server_menu_pick"] = slot_id
     db.save_settings()
     # WARNING: owner 2026-11-17: the sharing belongs to the computer, not to one server; it goes away with the last server.
@@ -12649,6 +12657,10 @@ def _restart_playback_after_source_change(reason, restore_channel=False, target_
         # WARNING: the new channel file may have the channel on screen turned off; the viewer is moved to the closest channel number that is on, as when a channel is turned off by hand. 03 and 04 follow their own switches and stay put.
         # WARNING: owner 2026-11-10: the channel the viewer was on before a server's channel file was loaded is remembered (app_state["channel_before_server"]) and they are put back on it when they leave the server (restore_channel); the move to the closest channel that is on is only for the channel file loading.
         _saved = app_state.pop("channel_before_server", None) if restore_channel else None
+        if restore_channel and not _saved and not target_channel and _regular_file_open():
+            # WARNING: owner 2026-12-05: a profile opened by the start (or left after a restart) has no channel remembered from before it; the Regular channels open on their own last channel, never on the profile's.
+            _saved = _regular_return_channel()
+            log.info("[SERVER MENU] the Regular channels are back with no channel remembered from before the server; opening on %s, the Regular channels' own", _saved)
         if target_channel:
             # WARNING: owner 2026-11-12: a picked server opens on the channel the viewer last watched on it, or on 05 the first time, or on the closest channel of its own when that one is not there.
             _allowed_pick = _allowed_channel_keys()
@@ -12783,6 +12795,31 @@ def _remember_channel_on_server():
         db.save_settings()
 
 
+def _regular_file_open():
+    """True while the screen airs the Regular channels (retro_config.json's own channels): no profile, no streamed server, no server being edited, no saved server pick being waited for."""
+    if db is None:
+        return False
+    return (getattr(db, "channels_path", None) == getattr(db, "config_path", None) and not getattr(db, "_remote_schedule_active", False)
+            and app_state.get("active_local_profile") is None and app_state.get("active_remote_server") is None
+            and not app_state.get("_server_pick_hold"))
+
+
+def _regular_return_channel():
+    """The Regular channel to open when the Regular channels come back after a profile, a server or a server edit: the one last watched on them; else (never saved yet) the saved channel when it holds Regular media, the first Regular channel that holds media, or 05."""
+    # WARNING: owner 2026-12-05: "i should be on regular mode. either on static channel 05 (default on) if no media has been added to the regular mode ... or showing the media that was added to the regular mode"; the channel last watched on a profile is never a Regular channel to go back to.
+    if db is None:
+        return "05"
+    _saved = str(db.config.get("regular_last_channel") or "").zfill(2)
+    if _saved.isdigit() and 5 <= int(_saved) <= 44:
+        return _saved
+    _with_media = [str(n).zfill(2) for n in range(5, 45)
+                   if db.channels_db.get(str(n).zfill(2), {}).get("active", False) and db._remote_channel_has_content(db.channels_db.get(str(n).zfill(2)))]
+    _last = str(db.config.get("last_channel") or "").zfill(2)
+    if _last in _with_media:
+        return _last
+    return _with_media[0] if _with_media else "05"
+
+
 # WARNING: the fallback number below must match SERVER_SYNC_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
 SERVER_SYNC_CHECK_SECONDS = performance_governor.SERVER_SYNC_CHECK_SECONDS if performance_governor is not None else 60.0
 
@@ -12880,8 +12917,6 @@ def _adopt_profile_the_start_opened():
         return
     app_state["user_selected_server_name"] = str(pick.get("name", ""))
     app_state["active_local_profile"] = str(pick.get("slot_id", "")) or None
-    if app_state.get("channel_before_server") is None:
-        app_state["channel_before_server"] = str(app_state.get("current_channel", "05")).zfill(2)
 
 
 _server_boot_cache_settled = threading.Event()
@@ -13143,8 +13178,8 @@ def _use_server_entry(entry):
     app_state.pop("_server_pick_hold", None)
     # WARNING: owner 2026-11-12: moving from one server to another remembers the channel left on the first, so picking it again opens there.
     _remember_channel_on_server()
-    # WARNING: owner 2026-11-10: only the first pick remembers the channel, so moving from one server to another still returns to the channel the viewer started on.
-    if app_state.get("channel_before_server") is None:
+    # WARNING: owner 2026-11-10: only the first pick remembers the channel, so moving from one server to another still returns to the channel the viewer started on; only a channel of the Regular channels is remembered (owner 2026-12-05).
+    if app_state.get("channel_before_server") is None and _regular_file_open():
         app_state["channel_before_server"] = str(app_state.get("current_channel", "05")).zfill(2)
     # WARNING: owner 2026-11-12: a pick shows a black screen while it loads, never Static.
     app_state["_server_pick_blank_until_ms"] = pygame.time.get_ticks() + int(1000 * SERVER_PICK_BLANK_SECONDS)
@@ -13304,14 +13339,12 @@ def _execute_clear_user_choice():
 
 
 def _server_service_should_run():
-    """Whether the detached server owner should be present right now: Server Mode is on and a named server exists. The role does not matter, so the owner can watch as a User (on their own file or a server's file) while the server keeps serving."""
+    """Whether the detached server owner (the tray) should be present right now: Server Mode is on, with or without a server profile. The role does not matter, so the owner can watch as a User (on their own file or a server's file) while the server keeps serving."""
     if db is None:
         return False
+    # WARNING: owner 2026-12-06: "server switch on, equals tray on ... i shouldnt have to setup a profile to trip the tray to turn on"; the tray is also the background scanner of the Regular channels while the program is closed.
     try:
-        return (
-            db.config.get("server_mode_enabled", False)
-            and bool(db.list_server_slots())
-        )
+        return bool(db.config.get("server_mode_enabled", False))
     except Exception:
         _server_breadcrumb(
             log, logging.WARNING, "server-service-state",
@@ -13405,7 +13438,7 @@ _FE_ADDLOC_HDR_H = performance_governor.FE_ADDLOC_HDR_H if performance_governor 
 _FE_ADDLOC_W = performance_governor.FE_ADDLOC_W if performance_governor is not None else 150
 
 # WARNING: _fe_add_selected_to_queue() must replace, not append, when one of these is the active context.
-_FE_SINGLE_PICK_MODES = {"libretro_core", "change_bios", "console_splash", "menu_bg", "watermark_select"}
+_FE_SINGLE_PICK_MODES = {"libretro_core", "change_bios", "console_splash", "menu_bg", "watermark_select", "cover_own_image"}
 
 
 # WARNING: the fallback numbers below must match FILE_EXPLORER_LEFT_ITEMS_TTL_MS in performance_governor.py; they are used only when that module fails to import.
@@ -13667,6 +13700,8 @@ def _fe_list_key(context):
         return "scan_for_bios"
     if mode == "add_roms":
         return f"add_roms:{context.get('console_key', '')}"
+    if mode == "cover_own_image":
+        return "cover_own_image"
     return None
 
 
@@ -16632,6 +16667,7 @@ def _open_cover_search():
     app_state["cover_search_result_i"] = 0
     app_state["cover_search_editing"] = False
     app_state["cover_search_preview"] = None
+    app_state["cover_search_no_match"] = False
     consoles = _cover_art_scope_consoles()
 
     def _read():
@@ -16658,8 +16694,38 @@ def _cover_search_pick_game(index):
     app_state["cover_search_results"] = list((app_state.get("cover_search_prefill") or {}).get((games[index][0], games[index][1])) or [])
     app_state["cover_search_result_i"] = 0
     app_state["cover_search_preview"] = None
+    app_state["cover_search_no_match"] = False
     if app_state["cover_search_results"]:
         _cover_search_load_preview()
+
+
+def _cover_search_game_done(console, game, index):
+    """A game of Search By Hand got its cover: it leaves the list and the next game comes up."""
+    left = [g for g in list(app_state.get("cover_search_games") or []) if (g[0], g[1]) != (console, game)]
+    app_state["cover_search_games"] = left
+    if left:
+        _cover_search_pick_game(min(index, len(left) - 1))
+    else:
+        app_state["cover_search_text"] = ""
+        app_state["cover_search_results"] = []
+        app_state["cover_search_no_match"] = False
+
+
+def _cover_from_own_image(console, game, path, index):
+    """ADD IMAGE's pick (owner 2026-12-06: "there is no way to manually add one if that fails"): the picture file is kept, as a PNG, as the game's cover, on a background thread."""
+    app_state["cover_search_busy"] = True
+
+    def _keep():
+        try:
+            _png = io.BytesIO()
+            pygame.image.save(pygame.image.load(path), _png, "cover.png")
+            if cover_art.save_cover(resolve_main_dir(), console, game, _png.getvalue(), "own image %s" % os.path.basename(path)):
+                _cover_search_game_done(console, game, index)
+        except Exception as own_err:
+            log.warning("[COVER ART] ADD IMAGE: %s could not be kept as the cover of %s (%s): %s", path, game, console, own_err)
+        finally:
+            app_state["cover_search_busy"] = False
+    threading.Thread(target=_keep, daemon=True, name="CoverArtOwnImage").start()
 
 
 def _cover_search_load_preview():
@@ -16707,12 +16773,14 @@ def _cover_search_press(cell):
         console, _game, _path = games[min(gi, len(games) - 1)]
         words = str(app_state.get("cover_search_text", "") or "")
         app_state["cover_search_busy"] = True
+        app_state["cover_search_no_match"] = False
 
         def _search():
             try:
                 found = cover_art.best_matches(cover_art.box_art_names(resolve_main_dir(), console), words)
                 app_state["cover_search_results"] = found
                 app_state["cover_search_result_i"] = 0
+                app_state["cover_search_no_match"] = not found
                 _cover_search_load_preview()
                 log.info("[COVER ART] Search By Hand: '%s' on %s found %d match(es)", words, console, len(found))
             finally:
@@ -16729,16 +16797,15 @@ def _cover_search_press(cell):
                 _data = _held.get("data") if (_held.get("name"), _held.get("console")) == (name, console) else None
                 if (cover_art.save_cover(resolve_main_dir(), console, game, _data, name) if _data
                         else cover_art.fetch_cover(resolve_main_dir(), console, game, name)):
-                    left = [g for g in list(app_state.get("cover_search_games") or []) if (g[0], g[1]) != (console, game)]
-                    app_state["cover_search_games"] = left
-                    if left:
-                        _cover_search_pick_game(min(gi, len(left) - 1))
-                    else:
-                        app_state["cover_search_text"] = ""
-                        app_state["cover_search_results"] = []
+                    _cover_search_game_done(console, game, gi)
             finally:
                 app_state["cover_search_busy"] = False
         threading.Thread(target=_give, daemon=True, name="CoverArtFetch").start()
+    elif cell == "search_add" and games and not busy:
+        console, game, _path = games[min(gi, len(games) - 1)]
+        from game_deck import DVD_SPLASH_IMAGE_EXTS
+        _open_picker("Cover for %s (%s)" % (game, console), DVD_SPLASH_IMAGE_EXTS,
+                     {"mode": "cover_own_image", "console": console, "game": game, "index": gi})
 
 
 def _cover_art_press(cell):
@@ -17419,6 +17486,9 @@ def _fe_close(commit):
                     db.save_settings_async()
                     if game_deck is not None:
                         game_deck.refresh_from_config(db.config)
+            elif mode == "cover_own_image":
+                if checked[0]:
+                    _cover_from_own_image(context.get("console", ""), context.get("game", ""), checked[0], int(context.get("index", 0) or 0))
             elif mode == "watermark_select":
                 chosen = checked[0] if checked else ""
                 if chosen:
@@ -35002,6 +35072,8 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
 
     if db is not None and new_ch not in ("03", "04"):
         db.config["last_channel"] = new_ch
+        if _regular_file_open():
+            db.config["regular_last_channel"] = str(new_ch).zfill(2)
         _now_ms = pygame.time.get_ticks()
         if _now_ms - app_state.get("_last_channel_save_ms", -10_000) >= 1000:
             app_state["_last_channel_save_ms"] = _now_ms
@@ -41915,6 +41987,13 @@ while True:
                     app_state["current_channel"] = _last_ch
             _hold_for_saved_server_pick()
             _restore_scanned_servers_at_start()
+            if _regular_file_open():
+                # WARNING: owner 2026-12-05: a start that opens the Regular channels opens on their own last channel; the saved channel may be the one last watched on a profile, a server or a server being edited, which is not a Regular channel to go back to.
+                _regular_ch = _regular_return_channel()
+                if _regular_ch != _last_ch:
+                    log.info("[BOOT CHANNEL] the start opens the Regular channels on channel %s, their own last channel, not the saved %s (last watched on a profile or server)", _regular_ch, _last_ch)
+                    _last_ch = _regular_ch
+                    app_state["current_channel"] = _last_ch
             if app_state.get("active_local_profile") is not None:
                 _allowed_boot = _allowed_channel_keys()
                 if _last_ch not in _allowed_boot:
