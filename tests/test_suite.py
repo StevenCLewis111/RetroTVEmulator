@@ -21553,7 +21553,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.6.8", "build_info.py says 2.6.8 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.7.0", "build_info.py says 2.7.0 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -49599,7 +49599,10 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "main"))
             started = []
-            with patch.object(server_service.subprocess, "Popen", lambda cmd, cwd=None, close_fds=None, env=None: started.append((cmd, env))), \
+            class _Proc:
+                pid = 4242
+                def wait(self, timeout=None): raise server_service.subprocess.TimeoutExpired("organizer", timeout)
+            with patch.object(server_service.subprocess, "Popen", lambda cmd, cwd=None, close_fds=None, env=None: started.append((cmd, env)) or _Proc()), \
                     patch.object(sys.modules["media"], "_resolve_ffmpeg_path", lambda: "/x/ffmpeg.exe"):
                 server_service._open_media_organizer(tmp)
             cmd, env = started[0]
@@ -49629,17 +49632,18 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
                 return json.loads(out.stdout.strip().splitlines()[-1])
             with open(os.path.join(home, "launch.key"), "w", encoding="ascii") as fh:
                 fh.write("abc123")
-            self.assertEqual(run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "wrong"})[3], False)
+            self.assertIn("does not match", run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "wrong"})[3], "the reason is told (owner 2026-12-10)")
             with open(os.path.join(home, "launch.key"), "w", encoding="ascii") as fh:
                 fh.write("abc123")
             embedded, app, bundle, ok = run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})
-            self.assertTrue(embedded and ok)
+            self.assertTrue(embedded and ok is True)
             self.assertEqual((app, bundle), (home, folder), "settings in main/data/organizer, its pictures beside its code")
             self.assertFalse(os.path.exists(os.path.join(home, "launch.key")), "the key is used up")
-            self.assertEqual(run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})[3], False, "the same key does not open it twice")
+            self.assertIn("could not be read", run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})[3], "the same key does not open it twice")
             self.assertEqual(run({})[0], False)
+            self.assertIn("not started inside the Retro TV Emulator", run({})[3])
         main_src = open(os.path.join(folder, "main.py"), encoding="utf-8").read()
-        self.assertLess(main_src.index("if not launched_by_tray():"), main_src.index("import instance"))
+        self.assertLess(main_src.index("why = launched_by_tray()"), main_src.index("import instance"))
         self.assertIn("if not C.EMBEDDED:\n            import shortcut", open(os.path.join(folder, "ui", "app_window.py"), encoding="utf-8").read(), "no desktop shortcut")
         self.assertIn('os.environ.get("RTVE_FFMPEG")', open(os.path.join(folder, "tools", "convert.py"), encoding="utf-8").read(), "the program's own ffmpeg")
 
@@ -50248,3 +50252,73 @@ class TestTheConsoleLogosStayInsideTheTileBorder(unittest.TestCase):
         src = read(_script("ui.py"))
         self.assertIn("_logo_box           = menu_skin.face_rect((cell_x, cell_y, cell_w, cell_h))", src)
         self.assertIn("logo_raw, _logo_box.w, _logo_box.h", src)
+
+
+class TestTheMediaOrganizersStartIsWrittenInTheLogs(unittest.TestCase):
+    """Owner 2026-12-10: "when i clicked on it, it would not launch, i only know it needed the other fix bc i opened the stand alone version first before trying the one in the app"; "if its not posting to the logs yet, make it do that so we can see whats wrong"."""
+
+    def test_a_refused_start_writes_its_reason_to_logs_media_organizer_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(tmp, "organizer")
+            os.makedirs(home)
+            log_path = os.path.join(tmp, "logs", "media_organizer.log")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("RTVE_")}
+            env.update({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "nope", "RTVE_ORGANIZER_APP_LOG": log_path})
+            out = subprocess.run([sys.executable, MAIN_SCRIPT, "--media-organizer"], capture_output=True, text=True, env=env, timeout=120, cwd=tmp)
+            self.assertEqual(out.returncode, 2, out.stderr[-2000:])
+            text = open(log_path, encoding="utf-8").read()
+            self.assertIn("[START] pid", text)
+            self.assertIn("tray key given", text)
+            self.assertIn("not opened: the Media Organizer opens only from the Retro TV Emulator's tray (Media Organizer): the key file", text, "the Organizer's own line, with its reason")
+            self.assertIn("stopped with exit code 2", text)
+
+    def test_the_in_app_copy_has_its_own_port_and_the_tray_watches_it(self):
+        info = read(os.path.join(SCRIPTS, "organizer", "core", "app_info.py"))
+        self.assertIn('if _os.environ.get("RTVE_ORGANIZER_HOME"):\n', info)
+        self.assertIn("    PORT = 47824\n", info, "a standalone Organizer left open (47822) no longer takes the tray's start")
+        service = read(os.path.join(SCRIPTS, "server", "server_service.py"))
+        self.assertIn('threading.Thread(target=_watch, name="MediaOrganizerWatch", daemon=True).start()', service)
+        self.assertIn("closed again %.0f s or less after it was started (exit code %s: %s)", service)
+        self.assertEqual(gov.MEDIA_ORGANIZER_WATCH_SECONDS, 20.0)
+
+
+class TestThreadsStartedWhileTheScriptLoadsUseOnlyWhatIsDefined(unittest.TestCase):
+    """Owner 2026-12-10: "retro tv emulator now also does not load past 9% in the boot load page": the boot thread called _organizer_moves_worker, defined 7000 lines further down, while the script was still being read; its NameError stopped the boot. A thread the script starts at its top level may use only the script's names already defined above that line, or names it reaches after waiting for _MODULE_DEFINED."""
+
+    def test_every_top_level_thread_uses_names_defined_above_its_start(self):
+        import ast
+        tree = ast.parse(MAIN_SRC)
+        defined_at = {}
+        for node in tree.body:
+            names = []
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names = [node.name]
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                for t in (node.targets if isinstance(node, ast.Assign) else [node.target]):
+                    names += [n.id for n in ast.walk(t) if isinstance(n, ast.Name)]
+            for n in names:
+                defined_at.setdefault(n, node.lineno)
+        funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        problems = []
+        for node in tree.body:
+            for call in ast.walk(node):
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                    break
+                if not (isinstance(call, ast.Call) and getattr(call.func, "attr", "") == "Thread"):
+                    continue
+                target = next((k.value.id for k in call.keywords if k.arg == "target" and isinstance(k.value, ast.Name)), None)
+                if target not in funcs:
+                    continue
+                started = call.lineno
+                if defined_at.get(target, 10 ** 9) > started:
+                    problems.append("%s started at line %d before it is defined" % (target, started))
+                    continue
+                body = funcs[target]
+                waits = [n.lineno for n in ast.walk(body) if isinstance(n, ast.Attribute) and n.attr == "wait" and isinstance(n.value, ast.Name) and n.value.id == "_MODULE_DEFINED"]
+                safe_after = min(waits) if waits else 10 ** 9
+                inner = {n.name for n in ast.walk(body) if isinstance(n, (ast.FunctionDef, ast.Lambda)) and n is not body and hasattr(n, "name")}
+                for n in ast.walk(body):
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in defined_at and n.id not in inner and n.lineno <= safe_after:
+                        if defined_at[n.id] > started and n.id in funcs:
+                            problems.append("%s (thread started at line %d) calls %s, defined at line %d" % (target, started, n.id, defined_at[n.id]))
+        self.assertEqual(problems, [], "\n".join(problems))

@@ -781,10 +781,23 @@ def _open_media_organizer(base_dir):
     except Exception as exc:
         log.warning("[MEDIA ORGANIZER] the program's ffmpeg could not be found, the Organizer looks for its own: %s", exc)
     try:
-        subprocess.Popen(command, cwd=base_dir, close_fds=True, env=env)
-        log.info("[MEDIA ORGANIZER] opened from the tray (settings in %s)", home)
+        proc = subprocess.Popen(command, cwd=base_dir, close_fds=True, env=env)
+        log.info("[MEDIA ORGANIZER] opened from the tray (pid %s, settings in %s); its start is written in logs/media_organizer.log", proc.pid, home)
     except OSError as exc:
         log.warning("[MEDIA ORGANIZER] could not be opened: %s", exc)
+        return
+    # WARNING: owner 2026-12-10: "when i clicked on it, it would not launch ... if its not posting to the logs yet, make it do that so we can see whats wrong"; a Media Organizer that closes again soon after it was started is written down here with its exit code.
+    def _watch():
+        waited = float(_gov.MEDIA_ORGANIZER_WATCH_SECONDS if _gov is not None else 20.0)
+        try:
+            code = proc.wait(timeout=waited)
+        except subprocess.TimeoutExpired:
+            log.info("[MEDIA ORGANIZER] pid %s is still running after %.0f s (its window is open)", proc.pid, waited)
+            return
+        log.warning("[MEDIA ORGANIZER] pid %s closed again %.0f s or less after it was started (exit code %s: %s); see logs/media_organizer.log",
+                    proc.pid, waited, code, {0: "it ended by itself, or handed over to a copy already open", 1: "it stopped on an error",
+                                              2: "it refused: not started by the tray's key"}.get(code, "it stopped on an error"))
+    threading.Thread(target=_watch, name="MediaOrganizerWatch", daemon=True).start()
 
 
 # ============================================================================

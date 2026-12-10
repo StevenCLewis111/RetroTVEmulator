@@ -227,7 +227,6 @@ def test_convert_to_from_the_menu(page):
     assert pg.tree.set(f, "type") == "AVI video" and pg.tree.set(f, "type2") == "MP4 video"
     assert pg.tree.set(f, "will").startswith("aarm_101_the_switch.mp4")
     assert pg.build()["items"][0]["convert"] == "mp4"
-    from ui import popup_menu
     import sheet
     for sh in list(sheet._stack): sh.close()          # (the 'convert the others too?' question)
 
@@ -768,3 +767,30 @@ def test_tab_learns_quietly_and_the_ask_comes_when_you_stop(page):
     pg._set_typed(b, "Show S01E02")                                    # stop: it asks, having learned from both
     s = list(sheet._stack)[-1]
     assert "2 renames" in " ".join(str(c.cget("text")) for c in s.body.winfo_children() if hasattr(c, "cget") and "text" in c.keys())
+
+
+def test_dragging_a_file_onto_a_folder_with_the_mouse_posts_the_change_and_lets_start_run(page):
+    """owner 2026-12-10: "i should be able to drag a file to a new folder, it get highlighted, post the change in name change (for name of location
+    and name of file) and make start no longer greyed out". Real mouse events through every binding (the column-edge ones run first): letting go
+    of a dragged file was taken for the end of a column resize, so its move never reached the Changes column and Start stayed greyed out."""
+    pg, folder, _ = page
+    show = str(folder / "Real Monsters")
+    target = folder / "TV Shows"; target.mkdir()
+    pg.reload(); pg.tree.update()
+    pg.tree.item(show, open=True); pg._fill_node(show); pg.tree.update()
+    f = str(folder / "Real Monsters" / "aarm_102_x.avi")
+    pg.tree.see(f); pg.tree.see(str(target)); pg.tree.update()
+    fx, fy, fw, fh = pg.tree.bbox(f, "#0"); tx, ty, tw, th = pg.tree.bbox(str(target), "#0")
+    x0, y0, x1, y1 = fx + 40, fy + fh // 2, tx + 40, ty + th // 2
+    assert not pg.do_btn.enabled, "nothing to start yet: greyed out"
+    pg.tree.event_generate("<ButtonPress-1>", x=x0, y=y0); pg.tree.update()
+    for k in range(1, 9):
+        pg.tree.event_generate("<B1-Motion>", x=x0, y=y0 + (y1 - y0) * k // 8, state=0x100); pg.tree.update()
+    assert "drop" in pg.tree.item(str(target), "tags"), "the folder under the mouse is highlighted"
+    assert set(pg.tree.selection()) == {f}, "dragging over other rows does not select them"
+    pg.tree.event_generate("<ButtonRelease-1>", x=x1, y=y1, state=0x100); pg.tree.update()
+    assert pg.changes.get(os.path.normcase(f)) == os.path.join(str(target), "aarm_102_x.avi")
+    assert pg.tree.set(f, "will") == os.path.join("TV Shows", "aarm_102_x.avi"), "the Changes column says where it goes and its name"
+    assert "drop" not in pg.tree.item(str(target), "tags")
+    assert f in pg.tree.selection(), "the moved file stays highlighted"
+    assert pg.do_btn.enabled, "Start can be pressed"

@@ -293,17 +293,43 @@ threading.excepthook = _early_thread_crash_hook
 MEDIA_ORGANIZER_FLAG = "--media-organizer"
 if MEDIA_ORGANIZER_FLAG in sys.argv:
     _organizer_code_root = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
-    _organizer_dir = os.path.join(_organizer_code_root, "scripts", "organizer")
-    # WARNING: the Organizer's own folders come first; the program's script folders it shares (project_move, media_library, server_service) come after, so no name of the Organizer is shadowed.
-    sys.path.insert(0, _organizer_dir)
-    for _organizer_shared in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media"):
-        sys.path.append(os.path.join(_organizer_code_root, "scripts", _organizer_shared))
-    sys.path.append(os.path.join(_organizer_code_root, "tests"))
-    import importlib.util as _organizer_importlib
-    _organizer_spec = _organizer_importlib.spec_from_file_location("rtve_media_organizer", os.path.join(_organizer_dir, "main.py"))
-    _organizer_main = _organizer_importlib.module_from_spec(_organizer_spec)
-    _organizer_spec.loader.exec_module(_organizer_main)
-    raise SystemExit(_organizer_main.main([]))
+    # WARNING: owner 2026-12-10: "when i clicked on it, it would not launch ... if its not posting to the logs yet, make it do that so we can see whats wrong"; every start of the Media Organizer writes logs/media_organizer.log beside app_log.txt: each step, a refusal's reason, any error before its window is up, and (through RTVE_ORGANIZER_APP_LOG) everything the Organizer logs while it runs. A windowed exe has nowhere else to put an error, so without this a failed start closed without a word.
+    _organizer_app_root = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    _organizer_log_path = os.environ.get("RTVE_ORGANIZER_APP_LOG") or os.path.join(_organizer_app_root, "logs", "media_organizer.log")
+    os.environ["RTVE_ORGANIZER_APP_LOG"] = _organizer_log_path
+
+    def _organizer_note(text):
+        try:
+            os.makedirs(os.path.dirname(_organizer_log_path), exist_ok=True)
+            with open(_organizer_log_path, "a", encoding="utf-8") as _fh:
+                _fh.write(time.strftime("%Y-%m-%d %H:%M:%S") + " [START] " + text + "\n")
+        except OSError as _note_error:
+            print("[MEDIA ORGANIZER] logs/media_organizer.log could not be written (%s): %s" % (_note_error, text), file=sys.stderr)
+
+    _organizer_note("pid %d: started from %s (code in %s; tray key %s; settings %s)" % (
+        os.getpid(), sys.executable, _organizer_code_root, "given" if os.environ.get("RTVE_ORGANIZER_KEY") else "MISSING",
+        os.environ.get("RTVE_ORGANIZER_HOME") or "MISSING"))
+    _organizer_exit = 1
+    try:
+        _organizer_dir = os.path.join(_organizer_code_root, "scripts", "organizer")
+        # WARNING: the Organizer's own folders come first; the program's script folders it shares (project_move, media_library, server_service) come after, so no name of the Organizer is shadowed.
+        sys.path.insert(0, _organizer_dir)
+        for _organizer_shared in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media"):
+            sys.path.append(os.path.join(_organizer_code_root, "scripts", _organizer_shared))
+        sys.path.append(os.path.join(_organizer_code_root, "tests"))
+        import importlib.util as _organizer_importlib
+        _organizer_spec = _organizer_importlib.spec_from_file_location("rtve_media_organizer", os.path.join(_organizer_dir, "main.py"))
+        _organizer_main = _organizer_importlib.module_from_spec(_organizer_spec)
+        _organizer_spec.loader.exec_module(_organizer_main)
+        _organizer_exit = _organizer_main.main([])
+        _organizer_note("pid %d: the window closed (exit code %s)" % (os.getpid(), _organizer_exit))
+    except SystemExit as _organizer_stop:
+        _organizer_exit = _organizer_stop.code
+        _organizer_note("pid %d: stopped with exit code %s (0: handed over to a copy already open, or ended; 1: an error; 2: refused, not the tray's key); the lines above say why" % (os.getpid(), _organizer_exit))
+    except BaseException:
+        _organizer_note("pid %d: FAILED before or while its window opened:\n%s" % (os.getpid(), traceback.format_exc()))
+        _organizer_exit = 1
+    raise SystemExit(_organizer_exit)
 
 import numpy as np
 
@@ -27434,8 +27460,6 @@ def _background_subsystem_worker():
         cover_art.move_old_covers(resolve_main_dir())
     except Exception as _cover_move_error:
         log.warning("[COVER ART] the old covers could not be moved: %s", _cover_move_error)
-    # WARNING: owner 2026-12-09: the Media Organizer's renames, moves and conversions reach the open program through its inbox.
-    threading.Thread(target=_organizer_moves_worker, daemon=True, name="OrganizerMovesWatch").start()
     threading.Thread(target=_boot_prewarm_watchdog, daemon=True, name="BootPrewarmWatchdog").start()
     threading.Thread(target=_prewarm_boot_channel_paths, daemon=True).start()
     threading.Thread(target=_preload_all_bezel_styles, daemon=True).start()
@@ -27547,6 +27571,9 @@ def _background_subsystem_worker():
     _guide_preload_thread_obj = threading.Thread(target=_guide_preload_worker, daemon=True, name="GuidePreloader")
     _guide_preload_thread_obj.start()
     threading.Thread(target=_background_watchdog_scheduler, daemon=True, name="BackgroundWatchdogScheduler").start()
+
+    # WARNING: owner 2026-12-10 ("retro tv emulator now also does not load past 9% in the boot load page"): the Media Organizer's renames, moves and conversions reach the open program through its inbox; this watch is defined far below, so it starts here, after the _MODULE_DEFINED wait. Started above that wait it was called before its definition was read (NameError) and the boot stopped.
+    threading.Thread(target=_organizer_moves_worker, daemon=True, name="OrganizerMovesWatch").start()
 
     print("[TELEMETRY - PART 2A] All background systems loaded.")
 

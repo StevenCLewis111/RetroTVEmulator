@@ -4469,6 +4469,8 @@ CD_END_CHECK_AFTER_MS = 800
 CD_ANALYZE_AHEAD_SONGS = 4
 # VALUES CHANGE HERE (game_deck.py, owner 2026-12-09 the CD player's title "same as visualizer channel does": how long the title card shows at the start of each song, the music stations' 15 seconds)
 CD_TITLE_SHOWN_MS = 15000
+# VALUES CHANGE HERE (server_service.py, owner 2026-12-10 "make it do that so we can see whats wrong": seconds the tray watches a Media Organizer it started, and writes down if it closes again within them)
+MEDIA_ORGANIZER_WATCH_SECONDS = 20.0
 # VALUES CHANGE HERE (the Media Organizer's tools/scrapers.py: how many SubDL caption files are tried, and checked, for one video before it waits for Search By Hand)
 CAPTION_CHECK_TRIES = 3
 # VALUES CHANGE HERE (owner 2026-11-29: "the captions toggle in the system tabs, and both captions scan toggles in the advanced settings/scans/ are both default off"; owner 2026-11-29 later: "captions scans are only off by default on lite mode"): the Background Scans switches that start off, and the performance modes they start off in (in the other modes they start on like every other switch; every switch starts off on a PC under the WEAK_PC_SCANS_* floor)

@@ -6,6 +6,7 @@ SCRIPT = textwrap.dedent('''
     import sys, os, tempfile, tkinter as tk
     os.environ["RTVE_HOME"] = tempfile.mkdtemp()
     for p in ("ui", "core", "tools", "."): sys.path.insert(0, p)
+    for p in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media"): sys.path.append(os.path.join("..", p))
     import app_window as W
     root = tk.Tk(); w = W.AppWindow(root); w.show_page("Settings"); root.update(); root.update()
     def walk(x):

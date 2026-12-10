@@ -5,7 +5,7 @@
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <meta name="dcterms.date" content="2026-12-10" />
-  <title>Retro TV Emulator — How the Project Works (App V2.6.9, notes V593)</title>
+  <title>Retro TV Emulator - Project README</title>
   <style>
     html {
       color: #1a1a1a;
@@ -167,15 +167,15 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator — How the Project Works (App V2.6.9,
-notes V593)</h1>
+<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.0,
+notes V595)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
-<p class="date">2026-12-10</p>
+<p class="date">December 10, 2026</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.6.9</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.7.0</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -224,69 +224,73 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-09, README notes V593 (app V2.6.9); newest item 522gm
-(522gm: the console logos fit inside their tile’s border; 522gl: the CD
-player’s TITLE row and title card, discs listed by their own names, the
-folder pick’s footer emptied; 522gk: the console tiles’ highlight is
-rounder; 522gj: CD covers in the Media Organizer (MusicBrainz); 522gi:
-the DVD and CD cover lists from one folder; 522gh: the CD player on
-Channel 03; 522gg: the consoles’ on/off dot is the green and red light
-too; 522gf: the program follows the Media Organizer’s moves again, and a
-test for names a file never made; 522ge: the Scrapers tab in the Media
-Organizer (Games, Videos, Captions), the program’s own cover menus taken
-out; 522gd: every downloaded caption file checked against its video,
-turned away or its times put right; 522gc: the page arrows inside a blue
-button; 522gb: the channel buttons’ on/off dot is the owner’s green and
-red light; 522ga: the menus drawn from the glowing pictures; 522fz:
-covers kept by name; 522fy: one throttle with the Media Organizer;
-522fx: the open program follows the Media Organizer’s moves through its
-inbox; 522fw: one path rewriter (project_move); 522fv: the Media
-Organizer is part of the program, opened only from the tray’s Media
-Organizer item; 522fu: the Tray switch; 522ft: the DVD player lists only
-videos; 522fs: the new DVD and CD logos; 522fr: a show stays on its
-episode when its folder moves, an added-back folder takes over its old
-entries; 522fq: a file is never taken out of a lineup because it failed
-on air, it falls back to Static with its banner; 522fp: a missing file
-whose whole folder moved is a missing file, not a dead drive, and a lost
-file is not opened every 5 s; 522fo: moved files followed by their
-content in the lists and the HUB rows, a file found nowhere goes to
-Static on the server; 522fn: added files identified before the server
-plans, new ones scanned first, no episode repeated while the next waits
-for its length; 522fm: a start after editing goes back to the profile
-last watched, on its channel; 522fl: version 2.6.6; 522fk: captions:
-speech no longer lost when the model stops early, loops retried, quiet
-speech heard, [inaudible] by two reads agreeing, times snapped to the
-speech, word times fixed; 522fj: the controller wakes Channel 03’s
-screen saver and every key press counts; 522fi: caption models stay
-base.en and small.en, the caption fixes wait for a go; 522fh: version
-2.6.5; 522fg: the update popup comes only from the boot check or a real
-press of the update button; an Enter sent twice is one press; 522ff: the
-arrow keys are volume and channels only, the game’s exit prompt and ten
-menus no longer move with them; 522fe: the app writes VLC’s plugin cache
-again itself with vlc-cache-gen.exe when VLC says it is stale; 522fd:
-Download Cores gets Dolphin’s Sys folder and PPSSPP’s data, Kronos and
-Yabause find the Saturn BIOS, the Dreamcast needs no BIOS with a banner
-for a game that does, the hidden Tkinter window gone; 522fc: the
-tutorial lists every console’s BIOS and system files; 522fb: the audit:
-lines that repeated in the logs, a controller scan that stalled at every
-game start, bsnes-jg’s download name, leftovers removed; 522fa: the
-licences folder brought up to date; 522ez: the ROM covers in Carousel go
-round the list, and the console arrows sit on the right of the picture,
-bigger; 522ey: every console has Core Options; 522ex: version 2.6.4;
-522ew: version 2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a
-stick, and the PS2 pads start in analog mode; 522eu: the Master System
-has its own picture; 522et: the mapping page lights every button and
-stick as it is used; 522es: every pad’s buttons reach the button its
-core reads, and the triggers press what is mapped to them; 522er: every
-pad has its own buttons and dots on them, sticks shown; 522eq: the
-Saturn picture, and no logos or button letters on any picture; 522ep:
-the GameCube and Dreamcast get the PS2’s kind of Core Options picks for
-this PC; 522eo: OpenGL reads the picture one frame late through two
-pixel buffers, flushed; 522en: the GameCube, Dreamcast and PSP sticks
-and every console’s trigger travel reach their cores; 522em: the PS2 pad
-gets both sticks and the stick clicks L3 and R3; 522el: the DirectX 11
-picture copy is sent to the card at once, so the read a frame later does
-not wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
+<p>Updated 2026-12-10, README notes V595 (app V2.7.0); newest item 522gq
+(522gq: version 2.7.0; 522gp: the boot no longer stops at 9%; 522go: the
+Media Organizer’s start written to the logs, and its own port inside the
+program; 522gn: dragging a file onto a folder in the Organizer posts the
+change; 522gm: the console logos fit inside their tile’s border; 522gl:
+the CD player’s TITLE row and title card, discs listed by their own
+names, the folder pick’s footer emptied; 522gk: the console tiles’
+highlight is rounder; 522gj: CD covers in the Media Organizer
+(MusicBrainz); 522gi: the DVD and CD cover lists from one folder; 522gh:
+the CD player on Channel 03; 522gg: the consoles’ on/off dot is the
+green and red light too; 522gf: the program follows the Media
+Organizer’s moves again, and a test for names a file never made; 522ge:
+the Scrapers tab in the Media Organizer (Games, Videos, Captions), the
+program’s own cover menus taken out; 522gd: every downloaded caption
+file checked against its video, turned away or its times put right;
+522gc: the page arrows inside a blue button; 522gb: the channel buttons’
+on/off dot is the owner’s green and red light; 522ga: the menus drawn
+from the glowing pictures; 522fz: covers kept by name; 522fy: one
+throttle with the Media Organizer; 522fx: the open program follows the
+Media Organizer’s moves through its inbox; 522fw: one path rewriter
+(project_move); 522fv: the Media Organizer is part of the program,
+opened only from the tray’s Media Organizer item; 522fu: the Tray
+switch; 522ft: the DVD player lists only videos; 522fs: the new DVD and
+CD logos; 522fr: a show stays on its episode when its folder moves, an
+added-back folder takes over its old entries; 522fq: a file is never
+taken out of a lineup because it failed on air, it falls back to Static
+with its banner; 522fp: a missing file whose whole folder moved is a
+missing file, not a dead drive, and a lost file is not opened every 5 s;
+522fo: moved files followed by their content in the lists and the HUB
+rows, a file found nowhere goes to Static on the server; 522fn: added
+files identified before the server plans, new ones scanned first, no
+episode repeated while the next waits for its length; 522fm: a start
+after editing goes back to the profile last watched, on its channel;
+522fl: version 2.6.6; 522fk: captions: speech no longer lost when the
+model stops early, loops retried, quiet speech heard, [inaudible] by two
+reads agreeing, times snapped to the speech, word times fixed; 522fj:
+the controller wakes Channel 03’s screen saver and every key press
+counts; 522fi: caption models stay base.en and small.en, the caption
+fixes wait for a go; 522fh: version 2.6.5; 522fg: the update popup comes
+only from the boot check or a real press of the update button; an Enter
+sent twice is one press; 522ff: the arrow keys are volume and channels
+only, the game’s exit prompt and ten menus no longer move with them;
+522fe: the app writes VLC’s plugin cache again itself with
+vlc-cache-gen.exe when VLC says it is stale; 522fd: Download Cores gets
+Dolphin’s Sys folder and PPSSPP’s data, Kronos and Yabause find the
+Saturn BIOS, the Dreamcast needs no BIOS with a banner for a game that
+does, the hidden Tkinter window gone; 522fc: the tutorial lists every
+console’s BIOS and system files; 522fb: the audit: lines that repeated
+in the logs, a controller scan that stalled at every game start,
+bsnes-jg’s download name, leftovers removed; 522fa: the licences folder
+brought up to date; 522ez: the ROM covers in Carousel go round the list,
+and the console arrows sit on the right of the picture, bigger; 522ey:
+every console has Core Options; 522ex: version 2.6.4; 522ew: version
+2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a stick, and the
+PS2 pads start in analog mode; 522eu: the Master System has its own
+picture; 522et: the mapping page lights every button and stick as it is
+used; 522es: every pad’s buttons reach the button its core reads, and
+the triggers press what is mapped to them; 522er: every pad has its own
+buttons and dots on them, sticks shown; 522eq: the Saturn picture, and
+no logos or button letters on any picture; 522ep: the GameCube and
+Dreamcast get the PS2’s kind of Core Options picks for this PC; 522eo:
+OpenGL reads the picture one frame late through two pixel buffers,
+flushed; 522en: the GameCube, Dreamcast and PSP sticks and every
+console’s trigger travel reach their cores; 522em: the PS2 pad gets both
+sticks and the stick clicks L3 and R3; 522el: the DirectX 11 picture
+copy is sent to the card at once, so the read a frame later does not
+wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
 sideways while its row is highlighted; 522ei: a graphics-card game’s
 picture is read back once a shown frame, in one copy, one frame late so
 the app never waits for the card; 522eh: version 2.6.1; 522eg: DirectX
@@ -15690,10 +15694,56 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522gm. The Games tab’s console logos fit inside their tile’s
-glowing border (owner 2026-12-10: “the game icons, some are too big for
-the new buttons. they extend onto the buttons built it border, bc of the
-border there is less space for the logos”). New
+2.3.7. 522gq. Version 2.7.0 (owner 2026-12-10: “make it version 2.7.0”).
+<code>scripts/updater/build_info.py</code>, written by
+<code>write_build_info.py 2.7.0 Alpha</code>, says 2.7.0, so the exe
+built from it reports 2.7.0 and the updater offers it to copies on 2.6.8
+and 2.6.9; until now the file still said 2.6.8, which is why the 2.6.9
+exe called itself 2.6.8. The zip is RetroTV_V2.7.0.zip and carries
+everything of the 2.6.9 zips (522fs to 522gp). 522gp. The program boots
+again past 9% (owner 2026-12-10: “retro tv emulator now also does not
+load past 9% in the boot load page”; crash log:
+<code>NameError: name '_organizer_moves_worker' is not defined</code> in
+<code>_background_subsystem_worker</code>). The boot worker runs while
+the script is still being read, and 522fx started the Media Organizer’s
+moves watch (OrganizerMovesWatch) above the worker’s
+<code>_MODULE_DEFINED</code> wait, 7000 lines before the watch’s own
+definition. It now starts after that wait, with the other threads
+defined further down. A new test,
+<code>TestThreadsStartedWhileTheScriptLoadsUseOnlyWhatIsDefined</code>,
+reads the script and fails when a thread the script starts at its top
+level calls one of the script’s functions defined below that start,
+before waiting for <code>_MODULE_DEFINED</code>; it fails on the old
+line. 522go. The Media Organizer opened from the tray writes its start
+to <code>logs/media_organizer.log</code> (owner 2026-12-10: “when i
+clicked on it, it would not launch”, then “if its not posting to the
+logs yet, make it do that so we can see whats wrong”). The program’s
+<code>--media-organizer</code> start writes [START] lines: the process,
+the code folder, whether the tray’s key and the settings folder came,
+then how it ended (window closed, exit code 0 handed over to a copy
+already open, 1 error, 2 refused, or the error’s traceback); the
+Organizer’s own log lines go to the same file (RTVE_ORGANIZER_APP_LOG),
+including why a start was refused. The tray logs the start’s process
+number and, 20 s later (MEDIA_ORGANIZER_WATCH_SECONDS), whether it
+closed again with its exit code. The copy inside the program uses its
+own one-copy port, 47824 (the standalone Organizer keeps 47822): with
+the standalone one open, the program’s copy found the same port, asked
+it to come forward and closed without a word, so it never opened. 522gn.
+In the Media Organizer’s Organize tab, dragging a file onto a folder
+works with the mouse (owner 2026-12-10: “i should be able to drag a file
+to a new folder, it get highlighted, post the change in name change (for
+name of location and name of file) and make start no longer greyed
+out”). Column resizing and row dragging shared one drag setting, so
+letting go of a row ended the column resize instead of the move and
+nothing was posted, and the tree selected every row the mouse crossed.
+Column resizing has its own now; while a file is dragged the folder
+under the mouse is highlighted, only the dragged file stays selected,
+and on letting go the change is posted (the Will column shows the new
+folder and file name) and START turns on. A new test drives it with real
+mouse events. 522gm. The Games tab’s console logos fit inside their
+tile’s glowing border (owner 2026-12-10: “the game icons, some are too
+big for the new buttons. they extend onto the buttons built it border,
+bc of the border there is less space for the logos”). New
 <code>menu_skin.face_rect(rect)</code>: the part of a glowing button
 inside its visible border, <code>MENU_SKIN_BORDER_SHARE</code> (0.14) of
 its height on each side, measured on the picture (12 of 84, 9 of 60, 6

@@ -15,6 +15,10 @@ TAG = "organizer-v"
 ZIP = "R.TV.E Media Organizer"                       # the download's name from now on
 OLD_ZIPS = ("Retro TV Emulator Organizer",)       # (zips with the old name still update it)
 PORT = 47822
+import os as _os
+if _os.environ.get("RTVE_ORGANIZER_HOME"):
+    # WARNING: owner 2026-12-10: the Media Organizer inside the Retro TV Emulator listens on a port of its own, so a standalone Organizer left open no longer takes its start (both said "already running" to each other and the tray's copy closed without a window).
+    PORT = 47824
 APP_ID = "StevenCLewis.RetroTVOrganizer"
 OLD_TAGS = False                    # the plain v0.x.y tags are Scarlett's
 

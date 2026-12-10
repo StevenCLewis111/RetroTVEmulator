@@ -195,6 +195,7 @@ class OrganizePage:
         self.tree.bind_class(tag, "<B1-Motion>", self._edge_move)
         self.tree.bind_class(tag, "<ButtonRelease-1>", self._edge_release)
         self.tree.bind("<ButtonRelease-1>", lambda e: self._drag_end() if getattr(self, "_widths_dirty", False) else None, add="+")
+        # WARNING: owner 2026-12-10 ("i should be able to drag a file to a new folder ... make start no longer greyed out"): a column being resized is self._col_drag, a row being dragged onto a folder is self._drag; when they shared one name, letting go of a dragged file was taken for the end of a column resize and the move was never written into the Changes column.
         for ev in ("<Configure>", "<B1-Motion>", "<ButtonRelease-1>", "<<TreeviewOpen>>", "<<TreeviewClose>>"):
             self.tree.bind(ev, lambda e: self._lines_soon(), add="+")
         self.layout = "sorted" if self.steps["sort"] else "in_place"
@@ -338,7 +339,7 @@ class OrganizePage:
         return None if best is None else best[1]
 
     def _edge_hover(self, e):
-        if getattr(self, "_drag", None): return
+        if getattr(self, "_drag", None) or getattr(self, "_col_drag", None): return
         import cursor as _cur
         try: self.tree.configure(cursor=_cur.resize() if self._edge_at(e.x) is not None else "")
         except tk.TclError: self.tree.configure(cursor="sb_h_double_arrow" if self._edge_at(e.x) is not None else "")
@@ -349,11 +350,11 @@ class OrganizePage:
         self._drag_start(k, e); return "break"                                     # (not a click on a row)
 
     def _edge_move(self, e):
-        d = getattr(self, "_drag", None)
+        d = getattr(self, "_col_drag", None)
         if d: self._drag_to(d[0], e); return "break"
 
     def _edge_release(self, e):
-        if getattr(self, "_drag", None): self._drag_end(); self.tree.configure(cursor=""); return "break"
+        if getattr(self, "_col_drag", None): self._drag_end(); self.tree.configure(cursor=""); return "break"
 
     def _separator_grab(self, e):
         """grabbing a heading's own edge (close to the line) to resize: that column may now be any width, and stays where it's put
@@ -368,10 +369,10 @@ class OrganizePage:
 
     def _drag_start(self, k, e):
         c = (["#0"] + [c[0] for c in COLS])[k]
-        self._drag = (k, c, e.x_root, int(self.tree.column(c, "width")))
+        self._col_drag = (k, c, e.x_root, int(self.tree.column(c, "width")))
 
     def _drag_to(self, k, e):
-        d = getattr(self, "_drag", None)
+        d = getattr(self, "_col_drag", None)
         if not d or d[0] != k: return
         _, c, x0, w0 = d
         w = max(40, w0 + e.x_root - x0)
@@ -379,7 +380,7 @@ class OrganizePage:
         self._lines()
 
     def _drag_end(self):
-        self._drag = None; self._widths_dirty = False
+        self._col_drag = None; self._widths_dirty = False
         try: C.set("organize.col_widths", {c: int(self.tree.column(c, "width")) for c in ["#0"] + [x[0] for x in COLS]})
         except Exception: log.debug("couldn't save the column widths", exc_info=True)
 
@@ -1177,7 +1178,7 @@ class OrganizePage:
         d["on"] = over if over and not over.endswith("|dummy") and os.path.isdir(over) else None
         if d["on"]: self.tree.item(d["on"], tags=("drop",))
         self.tree.configure(cursor="")
-        return "break" if d["kept"] else None
+        return "break"                                         # (the list's own dragging would select every row passed over)
 
     def _release(self, e):
         d, self._drag = self._drag, None

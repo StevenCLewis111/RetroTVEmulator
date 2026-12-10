@@ -17,6 +17,12 @@ def setup(debug=False):
     fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S")
     fh = logging.handlers.RotatingFileHandler(C.path("logs", "assistant.log"), maxBytes=2_000_000, backupCount=3, encoding="utf-8")
     fh.setFormatter(fmt); root.addHandler(fh)
+    app_log = os.environ.get("RTVE_ORGANIZER_APP_LOG", "")
+    if app_log:                                          # inside the Retro TV Emulator: the same lines also go to its logs/media_organizer.log (owner 2026-12-10: "make it do that so we can see whats wrong")
+        try:
+            ah = logging.FileHandler(app_log, encoding="utf-8"); ah.setFormatter(fmt); root.addHandler(ah)
+            logging.getLogger("scarlett").addHandler(ah); logging.getLogger("scarlett").setLevel(logging.INFO)
+        except OSError as e: root.warning("the program's logs/media_organizer.log could not be opened: %s", e)
     if debug:
         sh = logging.StreamHandler(); sh.setFormatter(fmt); root.addHandler(sh)
     _done = True

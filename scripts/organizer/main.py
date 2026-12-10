@@ -38,15 +38,19 @@ def main(argv=None):
     if args.selftest: sys.exit(selftest())
     if args.check: sys.exit(0 if check() else 1)
     # WARNING: owner 2026-12-09: "it wont launch if removed from its app folder so ppl cant download my app just to steal my organizer, it has to launch from the tray"; the window opens only when the Retro TV Emulator's tray started it with a one-time key.
-    if not launched_by_tray():
-        log.warning("not opened: the Media Organizer opens only from the Retro TV Emulator's tray (Media Organizer)")
+    why = launched_by_tray()
+    if why is not True:
+        log.warning("not opened: the Media Organizer opens only from the Retro TV Emulator's tray (Media Organizer): %s", why)
         sys.exit(2)
+    log.info("started by the tray's key; settings in %s", C.APP)
     project = os.environ.get("RTVE_PROJECT", "")
     if project and os.path.normcase(os.path.normpath(C.get("retro_tv.project") or "")) != os.path.normcase(os.path.normpath(project)):
         C.set("retro_tv.project", project); C.set("retro_tv.ignore", False)
         log.info("the Retro TV Emulator it belongs to: %s", project)
     import instance
+    log.info("claiming the one-copy port %s", __import__("app_info").PORT)
     instance.claim(wait=bool(os.environ.pop("SCARLETT_RESTART", "")))       # after an update, wait for the old copy to close
+    log.info("opening the window")
     instance.crash_log()
     if os.name == "nt":                                   # her own taskbar button and icon (not Python's)
         try: import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(__import__("app_info").APP_ID)
@@ -59,16 +63,17 @@ def main(argv=None):
 def launched_by_tray():
     """True when the Retro TV Emulator's tray started this copy: the key it passed matches the one-time key file it wrote, which is used up here."""
     key = os.environ.pop("RTVE_ORGANIZER_KEY", "")
-    if not C.EMBEDDED or not key:
-        return False
+    if not C.EMBEDDED: return "it was not started inside the Retro TV Emulator (no RTVE_ORGANIZER_HOME)"
+    if not key: return "no key was passed (RTVE_ORGANIZER_KEY)"
     key_file = C.path("launch.key")
     try:
         with open(key_file, encoding="ascii") as f: wanted = f.read().strip()
-    except OSError:
-        return False
+    except OSError as e:
+        return "the key file %s could not be read: %s" % (key_file, e)
     try: os.remove(key_file)
     except OSError as e: logs.get("main").warning("the one-time launch key could not be removed (%s): %s", key_file, e)
-    return bool(wanted) and wanted == key
+    if not wanted or wanted != key: return "the key does not match %s (a second start used it already?)" % key_file
+    return True
 
 def start_failed():
     """the window couldn't start: keep the reason in logs/crash.log and say so"""
