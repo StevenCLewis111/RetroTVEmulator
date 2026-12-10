@@ -6820,6 +6820,7 @@ SCHED_RECORD_FUNCS = [
 
 SCHED_RECORD_ENGINE_STUBS = {
     "_time_critical_thread": lambda: False,
+    "_recover_moved_channel_async": lambda *a, **k: None,
     "_publish_prepared_items": lambda *a, **k: None,
     "_keep_next_blocks": lambda *a, **k: None,
     "_scheduler_prepared": {},
@@ -18960,7 +18961,9 @@ class TestBootDriveWake(unittest.TestCase):
             ns = self._env({"05": {"schedules": {"Full Day": [os.path.join(tmp, "gone.mp4"), good]}}})
             paths = list(ns["_boot_wake_candidates_by_drive"]().values())[0]
             self.assertTrue(ns["_wake_drive_with_read"]("/", paths, time.monotonic() + 5))
-            self.assertFalse(ns["_wake_drive_with_read"]("/", [os.path.join(tmp, "nope.mp4")], time.monotonic() + 5))
+            # WARNING: owner logs 2026-12-10: a drive whose picked files were all moved still answered; its top folder is read instead, and only a drive whose top folder cannot be read is one that did not answer.
+            self.assertTrue(ns["_wake_drive_with_read"]("/", [os.path.join(tmp, "nope.mp4")], time.monotonic() + 5))
+            self.assertFalse(ns["_wake_drive_with_read"](os.path.join(tmp, "no drive"), [os.path.join(tmp, "no drive", "nope.mp4")], time.monotonic() + 5))
             ns["_wake_media_drives"]()
             self.assertTrue(ns["_boot_drive_wake_done"].is_set())
 
@@ -21553,7 +21556,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.7.0", "build_info.py says 2.7.0 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.7.1", "build_info.py says 2.7.1 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -35423,6 +35426,94 @@ class TestMovedFileRecovery(unittest.TestCase):
             self.assertIsNone(ns["_find_moved_file_in"]([tmp], "x.mkv", wait_s=1.0, clock=lambda: next(ticks)))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def _channel_ns(self, channels, sizes_and_keys, known_elsewhere=None):
+        """the namespace with a fake library: sizes_and_keys maps an old path to (size, content key); a file's key is its text."""
+        ns = self._ns(channels)
+        ns.update({"collections": collections, "_app_shutting_down": threading.Event(), "MISSING_FILE_CHECK_WAIT_SECONDS": 2.0,
+                   "_bounded_exists_ms": lambda p, w: (os.path.exists(p), 0, True), "_lost_files": {}})
+        repointed = []
+
+        class _Lib:
+            def find_moved_copy(self, old, exists=os.path.exists):
+                return (known_elsewhere or {}).get(old)
+
+            def known_size_and_key(self, path):
+                return sizes_and_keys.get(path)
+
+        class _Hub:
+            def __init__(self, lib):
+                pass
+
+            def repoint_path(self, old, new):
+                repointed.append((old, new))
+                return 1
+
+        def _key(path):
+            with open(path, encoding="utf-8") as fh:
+                return fh.read()
+
+        fake = types.SimpleNamespace(shared_probe_library=lambda: types.SimpleNamespace(library=_Lib()),
+                                     compute_identity_key=lambda path, growing_check_delay=0: _key(path), ScheduleHub=_Hub)
+        return ns, fake, repointed
+
+    def test_a_channel_whose_folder_was_moved_and_renamed_finds_every_file_again(self):
+        # WARNING: owner 2026-12-10: "the retro tv emulator was suppose to keep track of file name, location, and format change ... so that it does not lose track of the media if its reorganized".
+        tmp = tempfile.mkdtemp()
+        try:
+            old_dir = os.path.join(tmp, "Videos", "Family", "Monsters 1994", "Season 1")
+            new_dir = os.path.join(tmp, "Videos", "Cartoons", "Monsters (1994)", "Season 01")
+            os.makedirs(new_dir)
+            kept = os.path.join(new_dir, "Monsters - S01E03.mp4"); open(kept, "w", encoding="utf-8").write("three")
+            renamed = os.path.join(new_dir, "Monsters (1994) - S01E04 - Curse.mp4"); open(renamed, "w", encoding="utf-8").write("four!")
+            decoy = os.path.join(new_dir, "Other - S09E09.mp4"); open(decoy, "w", encoding="utf-8").write("nope!")
+            old3 = os.path.join(old_dir, "Monsters - S01E03.mp4")
+            old4 = os.path.join(old_dir, "Monsters - S01E04.mp4")
+            gone = os.path.join(old_dir, "Monsters - S01E05.mp4")
+            chans = {"05": {"schedules": {"Full Day": [{"path": old3}, {"path": old4}, {"path": gone}]}, "holiday_schedules": {},
+                            "playback_log": {"sched_cached_tracks": [old3, old4, gone]}}}
+            ns, fake, repointed = self._channel_ns(chans, {old4: (5, "four!"), gone: (5, "five!")})
+            saved = sys.modules.get("media_library")
+            sys.modules["media_library"] = fake
+            try:
+                missing, found = ns["_recover_moved_channel"]("05", [old3, old4, gone])
+            finally:
+                if saved is None:
+                    sys.modules.pop("media_library", None)
+                else:
+                    sys.modules["media_library"] = saved
+            self.assertEqual((missing, found), (3, 2))
+            ch = ns["db"].channels_db["05"]
+            self.assertEqual([e["path"] for e in ch["schedules"]["Full Day"]], [kept, renamed, gone], "the decoy of the same size is not taken")
+            self.assertEqual(ch["playback_log"]["sched_cached_tracks"], [kept, renamed, gone])
+            self.assertEqual(sorted(repointed), sorted([(old3, kept), (old4, renamed)]))
+            self.assertEqual(ns["db"].saved, 1, "the channel is saved once")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_drive_that_does_not_answer_is_never_searched_and_the_search_is_spaced_out(self):
+        ns, fake, repointed = self._channel_ns({"05": {"schedules": {}}}, {})
+        ns["_bounded_exists_ms"] = lambda p, w: (False, 0, False)
+        saved = sys.modules.get("media_library")
+        sys.modules["media_library"] = fake
+        try:
+            self.assertEqual(ns["_recover_moved_channel"]("05", [os.path.join("Z:" + os.sep, "x", "a.mkv")]), (0, 0))
+        finally:
+            if saved is None:
+                sys.modules.pop("media_library", None)
+            else:
+                sys.modules["media_library"] = saved
+        started = []
+        ns["threading"] = types.SimpleNamespace(Thread=lambda **kw: types.SimpleNamespace(start=lambda: started.append(kw["name"])))
+        ns["_recover_moved_channel_async"]("05", [{"path": "a"}])
+        ns["_recover_moved_channel_async"]("05", [{"path": "a"}])
+        self.assertEqual(started, ["MovedChannelSearch"], "one search per channel every MOVED_CHANNEL_SEARCH_GAP_SECONDS")
+
+    def test_the_schedule_starts_the_channel_search(self):
+        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
+        self.assertIn("      _recover_moved_channel_async(target_clean_key, folder_items)\n", src)
+        import performance_governor as _g
+        self.assertEqual((_g.MOVED_CHANNEL_SEARCH_GAP_SECONDS, _g.MOVED_CHANNEL_SEARCH_SECONDS, _g.MOVED_CHANNEL_SEARCH_MAX_FOLDERS), (600.0, 120.0, 50000))
 
     def test_failure_registration_starts_the_search_and_tick_runs(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
@@ -49884,7 +49975,21 @@ class TestTheMenusAreDrawnFromTheGlowingPictures(unittest.TestCase):
         red = canvas.get_at((30, 30))
         self.assertGreater(green.g, green.r)
         self.assertGreater(red.r, red.g)
-        self.assertIn("if not menu_skin.draw_light(menu_canvas, (cell_x + cell_w - cell_dot_x_offset, cell_y + (cell_h // 2)), dot_radius, ch_active):", read(_script("ui.py")))
+        self.assertIn("if not menu_skin.draw_light(menu_canvas, _light_xy, CHANNEL_TILE_LIGHT_RADIUS, ch_active):", read(_script("ui.py")))
+
+    def test_the_channel_buttons_are_tiles_like_the_consoles_and_the_one_on_air_is_grey(self):
+        # WARNING: owner 2026-12-10: "update my channel buttons to resemble the games tab buttons", then "yes make the change i like that, just make sure it still changes color for the channel your on. make it grey", then "no keep the border blue, i want the black center to go grey".
+        import ui
+        src = read(_script("ui.py"))
+        self.assertIn("menu_skin.mark_tile(menu_canvas, (cell_x, cell_y, cell_w, cell_h))\n            _mouse_menu((cell_x, cell_y, cell_w, cell_h), \"CHANNEL_LIST\", idx)", src)
+        self.assertIn("_light_xy = (cell_x + cell_w - CHANNEL_TILE_LIGHT_INSET, cell_y + CHANNEL_TILE_LIGHT_INSET)", src)
+        self.assertIn("            cell_bg = COLOR_MENU_BUTTON\n            cell_face = _on_air_color if _on_air_key == current_lookup_key else (0, 0, 0)\n", src)
+        self.assertIn("menu_skin.rect(menu_canvas, cell_face, (cell_x + CHANNEL_TILE_FACE_INSET", src)
+        r, g, b = gov.COLOR_CHANNEL_ON_AIR
+        self.assertTrue(abs(r - g) <= 10 and abs(b - r) <= 10, "grey: no colour of its own")
+        import menu_skin
+        self.assertIn(tuple(gov.COLOR_CHANNEL_ON_AIR), menu_skin._state["palette"], "the on-air tile is the glowing picture too, in grey")
+        self.assertEqual((gov.CHANNEL_TILE_RADIUS, gov.CHANNEL_TILE_FACE_INSET, gov.CHANNEL_TILE_LIGHT_INSET, gov.CHANNEL_TILE_LIGHT_RADIUS), (6, 6, 18, 5))
 
 
 class TestDownloadedCaptionsAreCheckedAgainstTheirVideo(unittest.TestCase):
@@ -50322,3 +50427,48 @@ class TestThreadsStartedWhileTheScriptLoadsUseOnlyWhatIsDefined(unittest.TestCas
                         if defined_at[n.id] > started and n.id in funcs:
                             problems.append("%s (thread started at line %d) calls %s, defined at line %d" % (target, started, n.id, defined_at[n.id]))
         self.assertEqual(problems, [], "\n".join(problems))
+
+
+class TestTheExeBuildPacksWhatTheMediaOrganizerImports(unittest.TestCase):
+    """Owner 2026-12-10: "the tray button for the media organizer still does nothing"; logs/media_organizer.log said No module named 'tkinter.font'. The Organizer's files are read at run time, so the exe build sees only the imports in retro_tv_emulator.py's --media-organizer start: every outside module the Organizer imports must be named there."""
+
+    def _named_in_the_start(self):
+        import ast
+        tree = ast.parse(MAIN_SRC)
+        block = next(n for n in tree.body if isinstance(n, ast.If) and "MEDIA_ORGANIZER_FLAG" in ast.unparse(n.test))
+        return {a.name for n in ast.walk(block) if isinstance(n, ast.Import) for a in n.names}
+
+    def test_every_outside_module_the_organizer_imports_is_named_in_its_start(self):
+        import ast
+        root = os.path.join(ROOT, "scripts", "organizer")
+        own = set()
+        for d, _dirs, files in os.walk(root):
+            own |= {f[:-3] for f in files if f.endswith(".py")}
+            own.add(os.path.basename(d))
+        for sub in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media"):
+            for d, _dirs, files in os.walk(os.path.join(ROOT, "scripts", sub)):
+                own |= {f[:-3] for f in files if f.endswith(".py")}
+        for d, _dirs, files in os.walk(os.path.join(ROOT, "tests")):
+            own |= {f[:-3] for f in files if f.endswith(".py")}
+        named = self._named_in_the_start()
+        missing = set()
+        for d, _dirs, files in os.walk(root):
+            if "__pycache__" in d:
+                continue
+            for f in files:
+                if not f.endswith(".py"):
+                    continue
+                with open(os.path.join(d, f), encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read())
+                for n in ast.walk(tree):
+                    names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module else []
+                    for m in names:
+                        if m.split(".")[0] not in own and m not in named:
+                            missing.add("%s (%s)" % (m, os.path.relpath(os.path.join(d, f), root)))
+        self.assertEqual(sorted(missing), [])
+
+    def test_tk_parts_and_the_outside_libraries_are_named(self):
+        named = self._named_in_the_start()
+        for m in ("tkinter", "tkinter.font", "tkinter.ttk", "tkinter.messagebox", "PIL.ImageTk", "PIL._tkinter_finder", "guessit", "mutagen", "send2trash"):
+            self.assertIn(m, named)
+        self.assertIn('_organizer_note("pid %d: not in this build: %s"', MAIN_SRC)

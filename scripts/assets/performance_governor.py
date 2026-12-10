@@ -1737,6 +1737,10 @@ MISSING_FILE_CHECK_WAIT_SECONDS = 2.0
 MOVED_FILE_SEARCH_SECONDS = 8.0
 MOVED_FILE_SEARCH_MAX_FOLDERS = 4000
 MOVED_FILE_SEARCH_MAX_ROOTS = 200
+# VALUES CHANGE HERE (moved channel files: how often one channel's missing files are looked for again, and how long and how many folders one look may take)
+MOVED_CHANNEL_SEARCH_GAP_SECONDS = 600.0
+MOVED_CHANNEL_SEARCH_SECONDS = 120.0
+MOVED_CHANNEL_SEARCH_MAX_FOLDERS = 50000
 GUIDE_NUM_COLS_16_9 = 5
 GUIDE_NUM_COLS_4_3 = 4
 GUIDE_HDR_FONT_PX = 17
@@ -3838,8 +3842,8 @@ COLOR_MENU_BUTTON_BLUE = (40, 78, 145)
 COLOR_MENU_BUTTON_BLUE_DIM = (32, 58, 105)
 COLOR_MENU_ON_BLUE = (40, 100, 180)
 COLOR_MENU_ON_BLUE_EDGE = (60, 140, 220)
-# VALUES CHANGE HERE (owner 2026-11-29, Channels tab: the button of the channel on air, an off shade of the channel button colour, so the green highlight border and the green scan bar still show on it; it turns with the theme like the other blue buttons)
-COLOR_CHANNEL_ON_AIR = (80, 115, 170)
+# VALUES CHANGE HERE (owner 2026-12-10, Channels tab: the face of the channel on air's tile is grey, its rim stays blue, "no keep the border blue, i want the black center to go grey"; the green highlight border and the green scan bar still show on it)
+COLOR_CHANNEL_ON_AIR = (70, 70, 76)
 COLOR_MENU_OFF_BUTTON = (35, 45, 60)
 COLOR_MENU_OFF_RED = (220, 53, 69)
 COLOR_MENU_ON_GREEN = (40, 167, 69)
@@ -3936,6 +3940,11 @@ COLOR_MENU_RADIO_SELECTED_EDGE = (90, 160, 230)
 COLOR_MENU_NO_SERVER_TEXT = (200, 160, 60)
 # VALUES CHANGE HERE: how bright a server channel's button is in the channel list compared with a normal channel button (1.0 = the same, lower = duller); the same colour, just dimmer, with SERVER stamped on it.
 CHANNEL_SERVER_CELL_BRIGHTNESS = 0.6
+# VALUES CHANGE HERE (owner 2026-12-10, Channels tab tiles like the Games tab's: the tile's corner round, the black face's gap inside the rim, the light's distance from the top right corner and its size, in pixels)
+CHANNEL_TILE_RADIUS = 6
+CHANNEL_TILE_FACE_INSET = 6
+CHANNEL_TILE_LIGHT_INSET = 18
+CHANNEL_TILE_LIGHT_RADIUS = 5
 
 # VALUES CHANGE HERE: when the show or song under an open Loudness Gain row changes, the row blinks for this many milliseconds and cannot be changed, then shows the new file's gain; and how long each blink on or off lasts.
 GAIN_CHANGE_BLINK_MS = 3000

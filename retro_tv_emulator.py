@@ -309,6 +309,230 @@ if MEDIA_ORGANIZER_FLAG in sys.argv:
     _organizer_note("pid %d: started from %s (code in %s; tray key %s; settings %s)" % (
         os.getpid(), sys.executable, _organizer_code_root, "given" if os.environ.get("RTVE_ORGANIZER_KEY") else "MISSING",
         os.environ.get("RTVE_ORGANIZER_HOME") or "MISSING"))
+    # WARNING: owner 2026-12-10 ("the tray button for the media organizer still does nothing"; logs/media_organizer.log: No module named 'tkinter.font'): the Organizer's files are read at run time, so the exe build never sees what they import and leaves it out. Every outside module the Organizer imports is named here, so the build packs it; a test fails when the Organizer imports one not on this list. A module missing from the build is written to logs/media_organizer.log; the optional ones (imageio_ffmpeg, pillow_heif) may be missing.
+    _organizer_missing = []
+    try:
+        import PIL
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL (%s)" % _organizer_import_error)
+    try:
+        import PIL.Image
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL.Image (%s)" % _organizer_import_error)
+    try:
+        import PIL.ImageEnhance
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL.ImageEnhance (%s)" % _organizer_import_error)
+    try:
+        import PIL.ImageOps
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL.ImageOps (%s)" % _organizer_import_error)
+    try:
+        import PIL.ImageSequence
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL.ImageSequence (%s)" % _organizer_import_error)
+    try:
+        import PIL.ImageTk
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL.ImageTk (%s)" % _organizer_import_error)
+    try:
+        import PIL._tkinter_finder
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL._tkinter_finder (%s)" % _organizer_import_error)
+    try:
+        import argparse
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("argparse (%s)" % _organizer_import_error)
+    try:
+        import ast
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("ast (%s)" % _organizer_import_error)
+    try:
+        import atexit
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("atexit (%s)" % _organizer_import_error)
+    try:
+        import collections
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("collections (%s)" % _organizer_import_error)
+    try:
+        import colorsys
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("colorsys (%s)" % _organizer_import_error)
+    try:
+        import concurrent.futures
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("concurrent.futures (%s)" % _organizer_import_error)
+    try:
+        import copy
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("copy (%s)" % _organizer_import_error)
+    try:
+        import ctypes
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("ctypes (%s)" % _organizer_import_error)
+    try:
+        import ctypes.wintypes
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("ctypes.wintypes (%s)" % _organizer_import_error)
+    try:
+        import difflib
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("difflib (%s)" % _organizer_import_error)
+    try:
+        import faulthandler
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("faulthandler (%s)" % _organizer_import_error)
+    try:
+        import fnmatch
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("fnmatch (%s)" % _organizer_import_error)
+    try:
+        import guessit
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("guessit (%s)" % _organizer_import_error)
+    try:
+        import gzip
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("gzip (%s)" % _organizer_import_error)
+    try:
+        import hashlib
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("hashlib (%s)" % _organizer_import_error)
+    try:
+        import imageio_ffmpeg
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("imageio_ffmpeg (%s)" % _organizer_import_error)
+    try:
+        import importlib
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("importlib (%s)" % _organizer_import_error)
+    try:
+        import io
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("io (%s)" % _organizer_import_error)
+    try:
+        import itertools
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("itertools (%s)" % _organizer_import_error)
+    try:
+        import json
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("json (%s)" % _organizer_import_error)
+    try:
+        import logging
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("logging (%s)" % _organizer_import_error)
+    try:
+        import logging.handlers
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("logging.handlers (%s)" % _organizer_import_error)
+    try:
+        import mutagen
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("mutagen (%s)" % _organizer_import_error)
+    try:
+        import os
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("os (%s)" % _organizer_import_error)
+    try:
+        import pillow_heif
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("pillow_heif (%s)" % _organizer_import_error)
+    try:
+        import queue
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("queue (%s)" % _organizer_import_error)
+    try:
+        import re
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("re (%s)" % _organizer_import_error)
+    try:
+        import send2trash
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("send2trash (%s)" % _organizer_import_error)
+    try:
+        import shutil
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("shutil (%s)" % _organizer_import_error)
+    try:
+        import socket
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("socket (%s)" % _organizer_import_error)
+    try:
+        import sqlite3
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("sqlite3 (%s)" % _organizer_import_error)
+    try:
+        import string
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("string (%s)" % _organizer_import_error)
+    try:
+        import subprocess
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("subprocess (%s)" % _organizer_import_error)
+    try:
+        import sys
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("sys (%s)" % _organizer_import_error)
+    try:
+        import tempfile
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("tempfile (%s)" % _organizer_import_error)
+    try:
+        import threading
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("threading (%s)" % _organizer_import_error)
+    try:
+        import time
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("time (%s)" % _organizer_import_error)
+    try:
+        import tkinter
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("tkinter (%s)" % _organizer_import_error)
+    try:
+        import tkinter.font
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("tkinter.font (%s)" % _organizer_import_error)
+    try:
+        import tkinter.messagebox
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("tkinter.messagebox (%s)" % _organizer_import_error)
+    try:
+        import tkinter.ttk
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("tkinter.ttk (%s)" % _organizer_import_error)
+    try:
+        import traceback
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("traceback (%s)" % _organizer_import_error)
+    try:
+        import unicodedata
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("unicodedata (%s)" % _organizer_import_error)
+    try:
+        import urllib.error
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("urllib.error (%s)" % _organizer_import_error)
+    try:
+        import urllib.parse
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("urllib.parse (%s)" % _organizer_import_error)
+    try:
+        import urllib.request
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("urllib.request (%s)" % _organizer_import_error)
+    try:
+        import winreg
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("winreg (%s)" % _organizer_import_error)
+    try:
+        import zipfile
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("zipfile (%s)" % _organizer_import_error)
+    if _organizer_missing:
+        _organizer_note("pid %d: not in this build: %s" % (os.getpid(), "; ".join(_organizer_missing)))
     _organizer_exit = 1
     try:
         _organizer_dir = os.path.join(_organizer_code_root, "scripts", "organizer")
@@ -24887,6 +25111,7 @@ def _wake_drive_with_read(root, candidates, deadline, deep=False):
         # WARNING: owner 2026-11-30 ("audit anything still using the share"): a server's drive is never read over the share to wake it; the server keeps its own drives awake, and here it is only asked over HTTP whether it answers.
         return media._server_answers(root)
     order = list(candidates)
+    moved_away = [0]
     if deep and len(order) > 1:
         shift = _keep_awake_round[0] % len(order)
         order = order[shift:] + order[:shift]
@@ -24922,8 +25147,18 @@ def _wake_drive_with_read(root, candidates, deadline, deep=False):
                             and not _warm_loops_should_rest()):
                         _measure_drive_speed(root, path)
             return True
+        except FileNotFoundError:
+            # WARNING: owner logs 2026-12-10: the channel's files had been moved, so every candidate was missing and the drive that had answered at once was written down as "did not answer within 15s"; a missing file is an answer, and the drive's top folder is read instead below.
+            moved_away[0] += 1
         except Exception as _swallowed_error:
             _log_swallowed("_wake_drive_with_read: reading the start of a candidate file", _swallowed_error)
+    if moved_away[0] and time.monotonic() < deadline:
+        try:
+            os.listdir(root)
+            log.info("[DRIVE WAKE] %s answered; %d of the files picked to wake it are not where the channels have them (moved or renamed), so its top folder was read instead", root, moved_away[0])
+            return True
+        except OSError as _root_error:
+            _log_swallowed("_wake_drive_with_read: reading the drive's top folder", _root_error)
     return False
 
 
@@ -32435,6 +32670,8 @@ def _scheduler_playback_state(channel_id, snap_internal_advance=False, trust_rec
 
       raw_tracks = build_raw_tracks(folder_items, _cached_path_exists)
       _pending_tracks = build_pending_tracks(folder_items, _cached_path_exists)
+      # WARNING: owner 2026-12-10 ("so that it does not lose track of the media if its reorganized"): the channel's scheduled files are checked on a background thread at most once every MOVED_CHANNEL_SEARCH_GAP_SECONDS, and the missing ones are looked for at their new places; the files that are there keep airing meanwhile.
+      _recover_moved_channel_async(target_clean_key, folder_items)
       if not raw_tracks and _pending_tracks:
           return {
               "mode": "Static", "file": "", "seek": 0,
@@ -34107,6 +34344,10 @@ def _diagnose_missing_file(path, ch_key=""):
 MOVED_FILE_SEARCH_SECONDS = performance_governor.MOVED_FILE_SEARCH_SECONDS if performance_governor is not None else 8.0
 MOVED_FILE_SEARCH_MAX_FOLDERS = performance_governor.MOVED_FILE_SEARCH_MAX_FOLDERS if performance_governor is not None else 4000
 MOVED_FILE_SEARCH_MAX_ROOTS = performance_governor.MOVED_FILE_SEARCH_MAX_ROOTS if performance_governor is not None else 200
+# WARNING: the fallback numbers below must match MOVED_CHANNEL_SEARCH_GAP_SECONDS, MOVED_CHANNEL_SEARCH_SECONDS and MOVED_CHANNEL_SEARCH_MAX_FOLDERS in performance_governor.py; they are used only when that module fails to import.
+MOVED_CHANNEL_SEARCH_GAP_SECONDS = performance_governor.MOVED_CHANNEL_SEARCH_GAP_SECONDS if performance_governor is not None else 600.0
+MOVED_CHANNEL_SEARCH_SECONDS = performance_governor.MOVED_CHANNEL_SEARCH_SECONDS if performance_governor is not None else 120.0
+MOVED_CHANNEL_SEARCH_MAX_FOLDERS = performance_governor.MOVED_CHANNEL_SEARCH_MAX_FOLDERS if performance_governor is not None else 50000
 _moved_file_started = cache_manager.memo("moved files started")
 
 
@@ -34275,6 +34516,202 @@ def _recover_moved_file(ch_key, missing_path):
     log.warning("[MOVED FILE] ch%s: %s is missing and its content was found nowhere this computer knows; it stays in the lineup and the channel falls back to Static with the missing file banner until it is back",
                 ch_key, name)
     return None
+
+
+def _nearest_folder_that_answers(path, answers):
+    """The nearest folder above path that exists (answers caches each folder's answer), or None when a check went unanswered or nothing above it exists."""
+    folder = os.path.dirname(os.path.normpath(str(path)))
+    while folder:
+        key = os.path.normcase(folder)
+        if key not in answers:
+            found, _ms, answered = _bounded_exists_ms(folder, MISSING_FILE_CHECK_WAIT_SECONDS)
+            answers[key] = found if answered else None
+        if answers[key] is None:
+            return None
+        if answers[key]:
+            return folder
+        above = os.path.dirname(folder)
+        if above == folder:
+            return None
+        folder = above
+    return None
+
+
+def _index_files_under(roots, wanted_names, wanted_sizes, wait_s=MOVED_CHANNEL_SEARCH_SECONDS, max_folders=MOVED_CHANNEL_SEARCH_MAX_FOLDERS, clock=time.monotonic):
+    """One walk of the roots: (files by lower-case name, files by size), keeping only the names and sizes asked for; stops at the time or folder limit so a large or slow drive cannot hold it."""
+    by_name, by_size = {}, {}
+    deadline = clock() + wait_s
+    seen = 0
+    done = set()
+    for root in roots:
+        if media._on_server_share(root):
+            # WARNING: owner 2026-11-30 ("audit anything still using the share"): a server's folders are never walked over the share.
+            continue
+        stack = [root]
+        while stack:
+            if clock() > deadline or seen >= max_folders:
+                return by_name, by_size
+            folder = stack.pop()
+            key = os.path.normcase(folder)
+            if key in done:
+                continue
+            done.add(key)
+            seen += 1
+            try:
+                with os.scandir(folder) as it:
+                    for item in it:
+                        try:
+                            if item.is_dir(follow_symlinks=False):
+                                stack.append(item.path)
+                                continue
+                            low = item.name.lower()
+                            if low in wanted_names:
+                                by_name.setdefault(low, []).append(item.path)
+                            if wanted_sizes:
+                                size = item.stat(follow_symlinks=False).st_size
+                                if size in wanted_sizes:
+                                    by_size.setdefault(size, []).append(item.path)
+                        except OSError as caught_error:
+                            _log_swallowed("looking through a folder for moved channel files", caught_error)
+            except OSError as caught_error:
+                _log_swallowed("listing a folder while looking for moved channel files", caught_error)
+    return by_name, by_size
+
+
+def _recover_moved_channel(ch_key, scheduled_paths):
+    """Finds a channel's missing files at their new places in one pass: a file is missing only when its drive answered; its content is looked up where the app has identified it since, else one walk of the nearest folders that still exist finds it by its name, or, renamed, by its size and content. Every file found is re-pointed in every lineup and the schedule rows, the channel is saved once and the guide worked out again. Returns (missing, found)."""
+    # WARNING: owner 2026-12-10 ("the retro tv emulator was suppose to keep track of file name, location, and format change ... so that it does not lose track of the media if its reorganized"): CH05's 238 files were moved by the standalone Media Organizer and the whole day fell to Static; the one-file search starts only when a file fails to play, which never happens when nothing is left to schedule, and it looks only in the old folders, which had moved too.
+    if db is None:
+        return 0, 0
+    import media_library as _ml_channel
+    lib = _ml_channel.shared_probe_library().library
+    answers = {}
+    missing = []
+    for path in dict.fromkeys(str(p) for p in scheduled_paths if p):
+        if _app_shutting_down.is_set():
+            return len(missing), 0
+        if is_dvd_disc_source(path) or media._on_server_share(path) or _cached_path_exists(path):
+            continue
+        found, _ms, answered = _bounded_exists_ms(path, MISSING_FILE_CHECK_WAIT_SECONDS)
+        if found or not answered:
+            continue
+        root = _nearest_folder_that_answers(path, answers)
+        if root is not None:
+            missing.append((path, root))
+    if not missing:
+        return 0, 0
+    found_at = {}
+    used = set()
+    for path, _root in missing:
+        try:
+            copy = lib.find_moved_copy(path, exists=_cached_path_exists)
+        except Exception as caught_error:
+            _log_swallowed("_recover_moved_channel: looking up where a missing file's content is now", caught_error)
+            copy = None
+        if copy and os.path.normcase(copy) not in used:
+            found_at[path] = (copy, "its content")
+            used.add(os.path.normcase(copy))
+    facts = {}
+    keys_of = {}
+
+    def _key_of(candidate):
+        if candidate not in keys_of:
+            try:
+                keys_of[candidate] = _ml_channel.compute_identity_key(candidate, growing_check_delay=0)
+            except Exception as caught_error:
+                _log_swallowed("_recover_moved_channel: identifying a file that may be a moved one", caught_error)
+                keys_of[candidate] = None
+        return keys_of[candidate]
+
+    def _match_under(roots, rest):
+        kept = []
+        for root in sorted({os.path.normcase(r): r for r in roots}.values(), key=len):
+            low = os.path.normcase(root).rstrip(os.sep) + os.sep
+            if not any(low.startswith(os.path.normcase(k).rstrip(os.sep) + os.sep) for k in kept):
+                kept.append(root)
+        names = {os.path.basename(p).lower() for p in rest}
+        sizes = {facts[p][0] for p in rest if facts.get(p)}
+        by_name, by_size = _index_files_under(kept, names, sizes)
+        for path in rest:
+            if _app_shutting_down.is_set():
+                return
+            fact = facts.get(path)
+            same_name = [c for c in by_name.get(os.path.basename(path).lower(), []) if os.path.normcase(c) not in used]
+            pick, how = None, ""
+            if fact:
+                for candidate in same_name + [c for c in by_size.get(fact[0], []) if c not in same_name]:
+                    if os.path.normcase(candidate) not in used and _key_of(candidate) == fact[1]:
+                        pick, how = candidate, "its content"
+                        break
+            if pick is None and len(same_name) == 1:
+                pick, how = same_name[0], "its name"
+            if pick:
+                found_at[path] = (pick, how)
+                used.add(os.path.normcase(pick))
+
+    rest = [p for p, _r in missing if p not in found_at]
+    for path in rest:
+        try:
+            facts[path] = lib.known_size_and_key(path)
+        except Exception as caught_error:
+            _log_swallowed("_recover_moved_channel: reading what the library knew of a missing file", caught_error)
+            facts[path] = None
+    if rest:
+        _match_under([r for p, r in missing if p in rest], rest)
+    rest = [p for p in rest if p not in found_at]
+    if rest and not _app_shutting_down.is_set():
+        # WARNING: a folder moved far from where it was (another branch of the drive, or another drive) is not under the nearest folder that still exists, so the rest are looked for from the top of their own drive and of every drive the channels' files are on.
+        tops = {os.path.splitdrive(os.path.normpath(p))[0] + os.sep for p in rest if os.path.splitdrive(os.path.normpath(p))[0]}
+        everything = set()
+        _path_strings_in(dict(db.channels_db), everything)
+        for other in everything:
+            drive = os.path.splitdrive(os.path.normpath(other))[0]
+            if drive and not media._on_server_share(other):
+                tops.add(drive + os.sep)
+        wide = []
+        for top in sorted(tops):
+            found, _ms, answered = _bounded_exists_ms(top, MISSING_FILE_CHECK_WAIT_SECONDS)
+            if found and answered:
+                wide.append(top)
+        if wide:
+            _match_under(wide, rest)
+    changed = 0
+    for path, (new_path, _how) in found_at.items():
+        changed += _repoint_file_everywhere(path, new_path)
+        try:
+            changed += _ml_channel.ScheduleHub(lib).repoint_path(path, new_path)
+        except Exception as caught_error:
+            _log_swallowed("_recover_moved_channel: putting the new place in the schedule rows", caught_error)
+        _lost_files.pop(os.path.normcase(os.path.normpath(path)), None)
+    by_how = collections.Counter(how for _new, how in found_at.values())
+    log.warning("[MOVED FILES] ch%s: %d scheduled file(s) were not where they were (their drive answered); %d found at their new place (%d by their content, %d by their name), %d place(s) re-pointed; %d still missing%s",
+                ch_key, len(missing), len(found_at), by_how.get("its content", 0), by_how.get("its name", 0), changed, len(missing) - len(found_at),
+                (" (for example %s)" % next(p for p, _r in missing if p not in found_at)) if len(found_at) < len(missing) else "")
+    if found_at:
+        _clear_channel_playback_failure(str(ch_key))
+        app_state["guide_refresh_token"] = app_state.get("guide_refresh_token", 0) + 1
+        db.save_settings_async()
+    return len(missing), len(found_at)
+
+
+_moved_channel_started = {}
+
+
+def _recover_moved_channel_async(ch_key, scheduled_paths):
+    """Starts _recover_moved_channel on a background thread, at most once every MOVED_CHANNEL_SEARCH_GAP_SECONDS for one channel (the schedule asks about 50 times a second)."""
+    key = str(ch_key)
+    now = time.monotonic()
+    if now - _moved_channel_started.get(key, -1e9) < MOVED_CHANNEL_SEARCH_GAP_SECONDS:
+        return
+    _moved_channel_started[key] = now
+    paths = [item.get("path", item.get("file", "")) if isinstance(item, dict) else str(item) for item in list(scheduled_paths or [])]
+
+    def _worker():
+        try:
+            _recover_moved_channel(key, paths)
+        except Exception as caught_error:
+            log.warning("[MOVED FILES] ch%s: looking for the channel's moved files failed, it is tried again in %.0f s: %s", key, MOVED_CHANNEL_SEARCH_GAP_SECONDS, caught_error)
+    threading.Thread(target=_worker, daemon=True, name="MovedChannelSearch").start()
 
 
 def _settle_added_media(ch_key, added_paths):

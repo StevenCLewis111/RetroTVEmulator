@@ -733,6 +733,15 @@ class MediaLibrary:
             rows = self._conn.execute("SELECT norm_path FROM path_keys WHERE content_key = ? ORDER BY rowid DESC", (str(content_key),)).fetchall()
         return [str(r[0]) for r in rows if r[0]]
 
+    def known_size_and_key(self, path):
+        """(size, content key) this library last saw at path, or None when it never identified a file there; a moved or renamed file keeps both, so a missing file is matched by them at its new place."""
+        norm = os.path.normpath(os.path.abspath(str(path))).lower()
+        with self._lock:
+            row = self._conn.execute("SELECT size, content_key FROM path_keys WHERE norm_path = ?", (norm,)).fetchone()
+        if row is None or not row[1]:
+            return None
+        return int(row[0]), str(row[1])
+
     def find_moved_copy(self, old_path, exists=os.path.exists):
         """The path, in its real capital letters, where the content a missing file held is now (a file this library identified at another place, even under another name), or None when no other place holding it is known or none of them exists."""
         # WARNING: owner 2026-12-05 (send_logs32): "Moved files are followed. When a scheduled file is missing, the app checks what content that old location held. If the same content is now at a new location, the schedule switches to the new one."

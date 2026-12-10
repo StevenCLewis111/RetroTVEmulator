@@ -167,15 +167,15 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.0,
-notes V595)</h1>
+<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.1,
+notes V599)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
 <p class="date">December 10, 2026</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.7.0</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.7.1</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -224,17 +224,22 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-10, README notes V595 (app V2.7.0); newest item 522gq
-(522gq: version 2.7.0; 522gp: the boot no longer stops at 9%; 522go: the
-Media Organizer’s start written to the logs, and its own port inside the
-program; 522gn: dragging a file onto a folder in the Organizer posts the
-change; 522gm: the console logos fit inside their tile’s border; 522gl:
-the CD player’s TITLE row and title card, discs listed by their own
-names, the folder pick’s footer emptied; 522gk: the console tiles’
-highlight is rounder; 522gj: CD covers in the Media Organizer
-(MusicBrainz); 522gi: the DVD and CD cover lists from one folder; 522gh:
-the CD player on Channel 03; 522gg: the consoles’ on/off dot is the
-green and red light too; 522gf: the program follows the Media
+<p>Updated 2026-12-10, README notes V599 (app V2.7.1); newest item 522gw
+(522gw: version 2.7.1; 522gv: the channel buttons are tiles like the
+consoles, the one on air with a grey face; 522gu: the switch and empty
+dot pictures cut clean; 522gt: a drive whose picked files were moved
+counts as answering; 522gs: a channel finds its moved files again by
+itself; 522gr: the tray’s Media Organizer opens (Tk’s parts packed in
+the exe); 522gq: version 2.7.0; 522gp: the boot no longer stops at 9%;
+522go: the Media Organizer’s start written to the logs, and its own port
+inside the program; 522gn: dragging a file onto a folder in the
+Organizer posts the change; 522gm: the console logos fit inside their
+tile’s border; 522gl: the CD player’s TITLE row and title card, discs
+listed by their own names, the folder pick’s footer emptied; 522gk: the
+console tiles’ highlight is rounder; 522gj: CD covers in the Media
+Organizer (MusicBrainz); 522gi: the DVD and CD cover lists from one
+folder; 522gh: the CD player on Channel 03; 522gg: the consoles’ on/off
+dot is the green and red light too; 522gf: the program follows the Media
 Organizer’s moves again, and a test for names a file never made; 522ge:
 the Scrapers tab in the Media Organizer (Games, Videos, Captions), the
 program’s own cover menus taken out; 522gd: every downloaded caption
@@ -15694,8 +15699,91 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522gq. Version 2.7.0 (owner 2026-12-10: “make it version 2.7.0”).
-<code>scripts/updater/build_info.py</code>, written by
+2.3.7. 522gw. Version 2.7.1 (owner 2026-12-10: “its V2.7.1 … just make
+it V2.7.1”). <code>scripts/updater/build_info.py</code>, written by
+<code>write_build_info.py 2.7.1 Alpha</code>, says 2.7.1, so the updater
+offers it to copies on 2.7.0. The zip is RetroTV_V2.7.1.zip and carries
+everything since 2.6.8 (522fs to 522gw): the tray Media Organizer that
+opens (522gr), channels that find their moved files (522gs), the drive
+check (522gt), the clean switch and dot pictures (522gu) and the channel
+tiles with the grey face for the channel on air (522gv). 522gv. The
+Channels tab’s buttons are tiles like the Games tab’s consoles (owner
+2026-12-10: “update my channel buttons to resemble the games tab buttons
+and let me see how that looks. image only for now”, then, after the
+picture, “yes make the change i like that, just make sure it still
+changes color for the channel your on. make it grey”, then “no keep the
+border blue, i want the black center to go grey”). Each channel is the
+glowing rim in the button colour with a black face inside
+(CHANNEL_TILE_FACE_INSET 6 px), the name centred, the green or red light
+in the top right corner (CHANNEL_TILE_LIGHT_INSET 18 px in,
+CHANNEL_TILE_LIGHT_RADIUS 5), and the tile’s rounder highlight
+(menu_skin.mark_tile, CHANNEL_TILE_RADIUS 6), as the consoles are drawn.
+The channel on air keeps the blue rim and its face is grey,
+COLOR_CHANNEL_ON_AIR (70, 70, 76) (the whole button was the off blue
+(80, 115, 170)); the grey and the dimmed server channels’ colours are in
+the menus’ button colours, so they are the glowing picture too, not a
+plain shape. The grid, sizes, scan bar and SERVER label are unchanged;
+no new words. Tests:
+TestTheMenusAreDrawnFromTheGlowingPictures.test_the_channel_buttons_are_tiles_like_the_consoles_and_the_one_on_air_is_grey.
+522gu. The switch pictures and the empty choice dot are cut clean (owner
+2026-12-10: “the new toggles you cut out need to be done better, there
+is extra stuff around it that should not be there. same with the empty
+dot on the video tab area”). toggle_on.png and toggle_off.png
+(main/images/controls) are cut to a pill fitted to the outside of their
+bright blue rim, its top taken from the middle of the switch so the glow
+streak above the off switch’s left end stays out, with a soft 1 px edge:
+the dark band, the corner bits and the painted see-through squares of
+the owner’s sheet are gone. dot_ring.png keeps only its blue ring (the
+black inside and outside it is see-through), drawn a little thicker and
+brighter so it reads at menu size, at the same place and size as before.
+No code changed. 522gt. A drive whose files were moved is not written
+down as one that did not answer (owner logs 2026-12-10: “[BOOT] drive
+F: did not answer within 15s” one millisecond after the check began,
+because every file picked to wake F: had been moved).
+<code>_wake_drive_with_read</code> counts a file that is not there as an
+answer and reads the drive’s top folder instead; only a drive whose top
+folder cannot be read did not answer. The [DRIVE WAKE] line says how
+many of the picked files were not where the channels have them. 522gs. A
+channel finds its moved files again by itself (owner 2026-12-10: “the
+retro tv emulator was suppose to keep track of file name, location, and
+format change … so that it does not lose track of the media if its
+reorganized”; CH05’s 238 files were moved with the standalone Media
+Organizer 1.1.65 and the whole day fell to Static). The one-file search
+of 522 started only when a show failed to play, which never happens when
+nothing is left to schedule, and it looked only in the old folders,
+which had moved too. Now the schedule starts
+<code>_recover_moved_channel</code> on a background thread, at most once
+every 10 minutes per channel (MOVED_CHANNEL_SEARCH_GAP_SECONDS): every
+scheduled file missing on a drive that answers is looked for where the
+HUB has seen its content since, else in one walk of the nearest folders
+that still exist, then of the top of every drive the channels use (at
+most 120 s and 50,000 folders a look, MOVED_CHANNEL_SEARCH_SECONDS and
+MOVED_CHANNEL_SEARCH_MAX_FOLDERS). A file is matched by its content (the
+size and key the HUB knew for its old place, so a renamed file is
+found), else by its name when only one file has it. Every file found is
+re-pointed in every lineup and the schedule rows, the channel is saved
+once and the guide worked out again; a file found nowhere stays in the
+lineup (Static with the missing file banner, as before). One [MOVED
+FILES] line says how many were missing, found by content, found by name
+and still missing. Why the standalone’s moves were lost: Organizer
+1.1.65 rewrites the program’s saved files but has no inbox to tell an
+open program, so a program open during the moves saves its old places
+back when it closes; the tray’s Media Organizer (522fx) tells the open
+program through its inbox. 522gr. The tray’s Media Organizer opens
+(owner 2026-12-10: “the tray button for the media organizer still does
+nothing”; logs/media_organizer.log:
+<code>No module named 'tkinter.font'</code>). The Organizer’s files are
+read at run time, so the exe build never saw what they import and left
+Tk’s parts out. The <code>--media-organizer</code> start in
+retro_tv_emulator.py now imports every outside module the Organizer uses
+(tkinter and its font, ttk and messagebox parts, PIL and its Tk parts,
+guessit, mutagen, send2trash and the standard ones), so the build packs
+them; a module missing from a build is written to
+logs/media_organizer.log (imageio_ffmpeg and pillow_heif are optional).
+<code>TestTheExeBuildPacksWhatTheMediaOrganizerImports</code> reads
+every Organizer file and fails when it imports an outside module not
+named there. 522gq. Version 2.7.0 (owner 2026-12-10: “make it version
+2.7.0”). <code>scripts/updater/build_info.py</code>, written by
 <code>write_build_info.py 2.7.0 Alpha</code>, says 2.7.0, so the exe
 built from it reports 2.7.0 and the updater offers it to copies on 2.6.8
 and 2.6.9; until now the file still said 2.6.8, which is why the 2.6.9

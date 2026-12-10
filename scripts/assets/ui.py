@@ -52,7 +52,7 @@ COLOR_MENU_TEXT_GREYED = performance_governor.COLOR_MENU_TEXT_GREYED if performa
 COLOR_MENU_BUTTON_BLUE = performance_governor.COLOR_MENU_BUTTON_BLUE if performance_governor is not None else (40, 78, 145)
 COLOR_MENU_BUTTON_BLUE_DIM = performance_governor.COLOR_MENU_BUTTON_BLUE_DIM if performance_governor is not None else (32, 58, 105)
 COLOR_MENU_ON_BLUE = performance_governor.COLOR_MENU_ON_BLUE if performance_governor is not None else (40, 100, 180)
-COLOR_CHANNEL_ON_AIR = performance_governor.COLOR_CHANNEL_ON_AIR if performance_governor is not None else (80, 115, 170)
+COLOR_CHANNEL_ON_AIR = performance_governor.COLOR_CHANNEL_ON_AIR if performance_governor is not None else (70, 70, 76)
 COLOR_MENU_ON_BLUE_EDGE = performance_governor.COLOR_MENU_ON_BLUE_EDGE if performance_governor is not None else (60, 140, 220)
 COLOR_MENU_OFF_BUTTON = performance_governor.COLOR_MENU_OFF_BUTTON if performance_governor is not None else (35, 45, 60)
 COLOR_MENU_OFF_RED = performance_governor.COLOR_MENU_OFF_RED if performance_governor is not None else (220, 53, 69)
@@ -134,6 +134,11 @@ COLOR_MENU_RADIO_SELECTED_EDGE = performance_governor.COLOR_MENU_RADIO_SELECTED_
 COLOR_MENU_NO_SERVER_TEXT = performance_governor.COLOR_MENU_NO_SERVER_TEXT if performance_governor is not None else (200, 160, 60)
 # WARNING: the fallback number below must match CHANNEL_SERVER_CELL_BRIGHTNESS in assets/performance_governor.py.
 CHANNEL_SERVER_CELL_BRIGHTNESS = performance_governor.CHANNEL_SERVER_CELL_BRIGHTNESS if performance_governor is not None else 0.6
+# WARNING: the fallback numbers below must match CHANNEL_TILE_RADIUS, CHANNEL_TILE_FACE_INSET, CHANNEL_TILE_LIGHT_INSET and CHANNEL_TILE_LIGHT_RADIUS in performance_governor.py; they are used only when that module fails to import.
+CHANNEL_TILE_RADIUS = performance_governor.CHANNEL_TILE_RADIUS if performance_governor is not None else 6
+CHANNEL_TILE_FACE_INSET = performance_governor.CHANNEL_TILE_FACE_INSET if performance_governor is not None else 6
+CHANNEL_TILE_LIGHT_INSET = performance_governor.CHANNEL_TILE_LIGHT_INSET if performance_governor is not None else 18
+CHANNEL_TILE_LIGHT_RADIUS = performance_governor.CHANNEL_TILE_LIGHT_RADIUS if performance_governor is not None else 5
 COLOR_MENU_LOCKED_CELL = performance_governor.COLOR_MENU_LOCKED_CELL if performance_governor is not None else (48, 48, 55)
 COLOR_MENU_LOCKED_TEXT = performance_governor.COLOR_MENU_LOCKED_TEXT if performance_governor is not None else (150, 150, 160)
 COLOR_MENU_EDGE_LOCKED = performance_governor.COLOR_MENU_EDGE_LOCKED if performance_governor is not None else (145, 145, 155)
@@ -195,7 +200,9 @@ _HIGHLIGHT = {"color": None}
 # WARNING: owner 2026-12-09: "replace my menu buttons ... all of them, even the black ones" and the switch pictures; a filled rounded shape of one of these colours in a menu is a button (drawn as the glowing bar in its colour), a switch track of these colours is the switch picture.
 menu_skin.set_palette(
     buttons=(COLOR_MENU_BUTTON, COLOR_MENU_BUTTON_BLUE, COLOR_MENU_BUTTON_BLUE_DIM, COLOR_MENU_BUTTON_GREYED, COLOR_MENU_ON_BLUE, COLOR_MENU_ON_BLUE_EDGE,
-             COLOR_BUTTON_CLOSE, COLOR_BUTTON_CLEAR, COLOR_BUTTON_ADD, COLOR_BUTTON_TOGGLE_ADD, COLOR_MENU_OFF_RED, (0, 0, 0), COLOR_SCREEN_BLACK),
+             COLOR_BUTTON_CLOSE, COLOR_BUTTON_CLEAR, COLOR_BUTTON_ADD, COLOR_BUTTON_TOGGLE_ADD, COLOR_MENU_OFF_RED, (0, 0, 0), COLOR_SCREEN_BLACK,
+             COLOR_CHANNEL_ON_AIR, tuple(int(_c * CHANNEL_SERVER_CELL_BRIGHTNESS) for _c in COLOR_MENU_BUTTON[:3]),
+             tuple(int(_c * CHANNEL_SERVER_CELL_BRIGHTNESS) for _c in COLOR_CHANNEL_ON_AIR[:3])),
     switches_on=(COLOR_MENU_ON_GREEN,),
     switches_off=(COLOR_MENU_SWITCH_OFF, COLOR_MENU_TRACK_OFF),
     switches_greyed=(COLOR_MENU_SWITCH_GREYED, COLOR_MENU_BUTTON_GREYED))
@@ -5461,7 +5468,6 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         cell_w, cell_h = 225, 62
         x_pad, y_pad = 14, 13
         cell_radius = 8
-        dot_radius = 7
 
         filtered_channels_list = [i for i in range(5, 45)]
         total_channels = len(filtered_channels_list)
@@ -5481,8 +5487,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         grid_start_y = content_y + 20
 
         cell_text_y_offset = (cell_h // 2) - (f_ch_label.get_height() // 2)
-        cell_text_x_offset = 18
-        cell_dot_x_offset = 26
+        cell_text_x_offset = (cell_w - f_ch_label.size("Channel 00")[0]) // 2
 
         _on_air_key = str(app_state.get("current_channel", "")).zfill(2)
         # WARNING: owner 2026-11-29: the channel on air is an off shade of the button colour, never the highlight colour, or the highlight border and the scan bar vanish on it.
@@ -5509,17 +5514,20 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             dot_color = OFF_GREEN if ch_active else OFF_RED
             # WARNING: owner 2026-11-11: a server channel is not greyed; its button is the same colour a normal channel would have (on-air or plain) only duller, with SERVER stamped on it.
-            cell_bg = _on_air_color if _on_air_key == current_lookup_key else COLOR_MENU_BUTTON
+            cell_bg = COLOR_MENU_BUTTON
+            cell_face = _on_air_color if _on_air_key == current_lookup_key else (0, 0, 0)
             if ch_server_locked:
                 cell_bg = tuple(int(_c * CHANNEL_SERVER_CELL_BRIGHTNESS) for _c in cell_bg[:3])
+                cell_face = tuple(int(_c * CHANNEL_SERVER_CELL_BRIGHTNESS) for _c in cell_face[:3])
 
-            menu_skin.rect(menu_canvas, cell_bg, (cell_x, cell_y, cell_w, cell_h), border_radius=cell_radius)
+            # WARNING: owner 2026-12-10 ("update my channel buttons to resemble the games tab buttons", then "yes make the change i like that", then "no keep the border blue, i want the black center to go grey"): each channel is a tile like a console's: the glowing blue rim, a black face (grey for the channel on air), the light in the top right corner and the tile's rounder highlight.
+            menu_skin.rect(menu_canvas, cell_bg, (cell_x, cell_y, cell_w, cell_h), border_radius=CHANNEL_TILE_RADIUS)
+            menu_skin.mark_tile(menu_canvas, (cell_x, cell_y, cell_w, cell_h))
             _mouse_menu((cell_x, cell_y, cell_w, cell_h), "CHANNEL_LIST", idx)
             if is_ch_highlighted:
-                menu_skin.rect(menu_canvas,
-                                 NEON_GREEN,
-                                 (cell_x, cell_y, cell_w, cell_h),
-                                 focus_thickness, border_radius=cell_radius)
+                _aa_rounded_rect(menu_canvas, NEON_GREEN, (cell_x, cell_y, cell_w, cell_h), focus_thickness, border_radius=CHANNEL_TILE_RADIUS)
+            menu_skin.rect(menu_canvas, cell_face, (cell_x + CHANNEL_TILE_FACE_INSET, cell_y + CHANNEL_TILE_FACE_INSET,
+                                                    cell_w - 2 * CHANNEL_TILE_FACE_INSET, cell_h - 2 * CHANNEL_TILE_FACE_INSET), border_radius=4)
 
             lbl_ch_name = f_ch_label.render(f"Channel {str(ch_num).zfill(2)}", True, TEXT_WHITE)
             if ch_server_locked:
@@ -5532,11 +5540,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                                   cell_y + cell_h - lbl_server.get_height() - 5))
             else:
                 menu_canvas.blit(lbl_ch_name,
-                                 (cell_x + cell_text_x_offset, cell_y + cell_text_y_offset))
+                                 (cell_x + (cell_w - lbl_ch_name.get_width()) // 2, cell_y + cell_text_y_offset))
 
-            # WARNING: owner 2026-12-09: "green and red dot for the channel dot for on and off" (menu_skin.draw_light); the plain dot only when a picture is missing.
-            if not menu_skin.draw_light(menu_canvas, (cell_x + cell_w - cell_dot_x_offset, cell_y + (cell_h // 2)), dot_radius, ch_active):
-                menu_skin.circle(menu_canvas, dot_color, (cell_x + cell_w - cell_dot_x_offset, cell_y + (cell_h // 2)), dot_radius)
+            # WARNING: owner 2026-12-09: "green and red dot for the channel dot for on and off" (menu_skin.draw_light), in the tile's top right corner like a console's since 2026-12-10; the plain dot only when a picture is missing.
+            _light_xy = (cell_x + cell_w - CHANNEL_TILE_LIGHT_INSET, cell_y + CHANNEL_TILE_LIGHT_INSET)
+            if not menu_skin.draw_light(menu_canvas, _light_xy, CHANNEL_TILE_LIGHT_RADIUS, ch_active):
+                menu_skin.circle(menu_canvas, dot_color, _light_xy, CHANNEL_TILE_LIGHT_RADIUS)
 
             _scan_progress = app_state.get("_channel_scan_progress", {}).get(current_lookup_key)
             # WARNING: the scan snapshot is built slowly in the background, so for a while after start (or after a different channel file is loaded) no channel has a count yet; each active channel shows the shortest bar until the first count is published, so a channel never looks like it is not loading. A channel with nothing to scan loses the bar at that first count.
