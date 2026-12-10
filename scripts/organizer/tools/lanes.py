@@ -1,0 +1,351 @@
+"""lanes.py: converting several films at once, as many as this computer can really handle.
+
+A "lane" is one place a conversion can run: a graphics card (or each of two Intel adapters, say the Arc card and the processor's
+own graphics), or the processor for the easy ones (small pictures that cost it little). Nothing here is guessed from a
+spec sheet. Each lane starts with one film, and the scheduler then tries one more at a time: if the lane's total speed (the
+"×" real time of every film it is running, added up) goes up by at least 12%, that stays; if not, the extra film is stopped (it is
+put back in line, nothing is lost) and the lane is left at what it can do. What each lane learned is kept for next time, per
+computer. A lane that fails on a real film is put aside for the rest of the run and its film goes to the main lane.
+
+It also backs off. When the Organizer's speed manager (core/speed.py) says the computer is busy (a game, a full-screen video,
+other programs using the processor) only one film runs, and a film that has barely started is stopped and put back in line; the
+ones near their end are allowed to finish. A closing or updating Organizer stops starting new films and lets the running ones
+finish (an update) or stops them all (a close).
+
+The Organizer's own "Start" uses run_phase(); the rest of this file is plain logic that tests drive with a fake clock.
+"""
+import collections, logging, threading, time
+
+import config as C
+import jobs
+
+log = logging.getLogger("assistant.lanes")
+
+TRY_AFTER = 20.0          # seconds a lane must run steadily before one more film is tried
+JUDGE_AFTER = 25.0        # seconds after adding one before its total speed is compared
+MAX_LOAD = 0.87           # share of the whole processor converting may keep busy (always on)
+LOAD_TOO_LONG = 20.0      # seconds above the processor cap before one film fewer runs
+LOAD_STEP = 15.0          # seconds between each film fewer while it stays over the cap
+CALM_FOR = 20.0           # seconds the computer must stay calm before more than one film runs again (stops start/stop flapping)
+RATE_WINDOW = 12.0        # seconds of real progress a film's speed is measured over
+MIN_AGE = 12.0            # seconds a film must have been running before its speed is trusted
+GAIN = 1.12               # the extra film has to add at least this much to the lane's total speed
+DEEP_QUEUE = 8           # with this many films still waiting, the processor lane helps with any film (the smallest first)
+EASY_HEIGHT = 480         # the processor only takes pictures this small (or smaller)
+
+
+class Lane:
+    def __init__(self, name, gpu=None, device=None, cap=1, only_card=False, easy_only=False, threads=None):
+        self.name, self.gpu, self.device, self.cap = name, gpu, device, max(1, cap)
+        self.only_card, self.easy_only, self.threads = only_card, easy_only, threads
+        self.target, self.locked, self.trial, self.changed = 1, cap <= 1, None, 0.0
+        self.fails = self.ok = 0
+        self.disabled = False
+        self.paused = False                          # eased off to keep the computer from running flat out: no new films here (the running ones finish)
+        self.subs = []
+
+    @property
+    def spec(self):                                  # what convert.replace_one(lane=…) wants
+        return {"gpu": self.gpu, "device": self.device, "only_card": self.only_card}
+
+    def __repr__(self): return f"<Lane {self.name} target={self.target}/{self.cap}{' locked' if self.locked else ''}>"
+
+
+class _Procs:
+    """job.proc stand-in: jobs.cancel / jobs.shutdown kill the parent's process; here that means every film's FFmpeg"""
+    def __init__(self, subs): self.subs = subs
+    def kill(self):
+        for s in list(self.subs):
+            try:
+                if s.proc: s.proc.kill()
+            except Exception: pass
+    def poll(self): return None
+
+
+class Sub:
+    """stands in for the job while one film converts (convert.py reads and writes a job's progress, process and speed)"""
+    resume = None
+
+    def __init__(self, parent, lane, item, src, dest, started):
+        self.parent, self.lane, self.item, self.src0, self.dest0, self.started = parent, lane, item, src, dest, started
+        self.proc, self.speed, self.how, self.percent, self.file_pct, self.message = None, None, "", 0.0, 0.0, ""
+        self._stop = False                           # this film only (backing off / a lane that didn't pay off)
+        self.lane_threads = lane.threads
+        self.thread = None
+        self.result = None
+        self.duration = None
+        self.samples = collections.deque(maxlen=60)    # (time, percent): the real progress, to measure how fast it truly goes
+
+    @property
+    def cancelled(self): return self._stop or bool(self.parent.cancelled)
+    @cancelled.setter
+    def cancelled(self, v): self._stop = bool(v)
+
+    def check(self):
+        if self.cancelled: raise jobs.Cancelled()
+
+    def stop(self):
+        self._stop = True
+        try:
+            if self.proc: self.proc.kill()
+        except Exception: pass
+
+    def age(self, now): return now - self.started
+
+    def rate(self, now, window=12.0):
+        """seconds of film made per second of waiting over the last few seconds, from the real progress (not FFmpeg's own 'speed',
+        which is an average since it started and can flatter a film that has only just begun). None until it can tell."""
+        dur = getattr(self, "duration", None)
+        old = next((p for p in self.samples if now - p[0] <= window), None)
+        if not dur or old is None or now - old[0] < window * 0.6: return None
+        return max(0.0, (self.file_pct - old[1]) / 100.0 * dur / (now - old[0]))
+
+
+# ---------------------------------------------------------------- which lanes this computer has
+def _learned(): return dict(C.get("convert.lane_caps") or {})
+
+def _remember(lane):
+    try:
+        d = _learned(); d[lane.name] = lane.target; C.set("convert.lane_caps", d)
+    except Exception: log.debug("couldn't keep what the lane learned", exc_info=True)
+
+def discover():
+    """the lanes for this computer, main lane first. 'convert.parallel': auto (default) or off (one film at a time, as before)"""
+    from tools import gpu as G
+    import speed
+    mode = str(C.get("convert.parallel", "auto")).lower()
+    try: fam = G.best()
+    except Exception: fam = None
+    if mode == "off" or not fam:
+        return [Lane("main", cap=1)]                 # the processor alone gains nothing from two films at once (each uses it all)
+    lanes = []
+    devs = []
+    try: devs = G.devices() if fam == "qsv" else []
+    except Exception: log.exception("listing graphics adapters")
+    if len(devs) >= 2:                               # e.g. an Arc card and the processor's own graphics: each is a lane
+        for d in devs:
+            lanes.append(Lane(d["name"], gpu="qsv", device=d["index"], cap=4, only_card=bool(lanes), threads=max(2, speed.cores() // 4)))
+    else:
+        lanes.append(Lane(((G.caps().get("families") or {}).get(fam) or {}).get("card") or "graphics card", cap=4, threads=max(2, speed.cores() // 4)))
+    if speed.cores() >= 8:                           # the processor lane is always offered; the scheduler keeps it only while it pays off
+        lanes.append(Lane("processor", gpu="cpu", cap=1, easy_only=True, threads=max(2, speed.cores() // 3)))
+    learned = _learned()
+    for l in lanes:
+        if l.name in learned:
+            l.target = max(1, min(l.cap, int(learned[l.name]))); l.locked = True
+    return lanes
+
+
+# ---------------------------------------------------------------- the scheduler
+def _fmt(s):
+    return f"{s / 3600:.0f} h" if s >= 5400 else f"{s / 60:.0f} min" if s >= 60 else "under a minute"
+
+
+def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=None, clock=time.time, sleep=time.sleep,
+              tick=1.0, to="mp4", load=None, max_load=None):
+    """convert every item in todo, several at a time.
+    todo     list of (item, src, dest)
+    work     work(sub, item, dest, lane) -> result; raises convert.ConvertError (a problem with this film) or jobs.Cancelled
+    on_ok    on_ok(item, src, dest, result)       on_fail(item, src, dest, error)    (both called from the worker; one at a time)
+    heights  heights(path) -> the picture's height (for the processor lane's "easy ones"); cached here
+    Returns when everything is done. Raises jobs.Cancelled when the job is cancelled (all films stopped) or when an update is waiting
+    (parent.stop_after: the running films finish, no new one starts)."""
+    import speed
+    level = level or speed.level
+    load = load or speed.load
+    cap = max(0.4, min(2.0, max_load if max_load is not None else MAX_LOAD))
+    queue = collections.deque(todo)
+    total, finished = len(todo), 0
+    subs = []
+    parent.proc = _Procs(subs)
+    parent.done_srcs = []
+    lock = threading.RLock()
+    wake = threading.Event()                          # a film finished: look at the line again at once (not after the next tick)
+    seen_h = {}
+    t0 = clock()
+
+    def height_of(path):
+        if path not in seen_h:
+            try: seen_h[path] = (heights(path) if heights else 0) or 0
+            except Exception: seen_h[path] = 0
+        return seen_h[path]
+
+    def runner(sub):
+        nonlocal finished
+        item, dest, lane = sub.item, sub.dest0, sub.lane
+        try:
+            res = work(sub, item, dest, lane.spec if lane else None)
+        except jobs.Cancelled:
+            sub.result = "stopped"
+        except Exception as e:                       # ConvertError and anything unexpected
+            with lock:
+                if lane.only_card or lane.easy_only:           # a helper lane failed: the main lane gets this film, and the lane is doubted
+                    lane.fails += 1
+                    if lane.fails >= 2 and lane.ok == 0:
+                        lane.disabled = True; log.warning("%s didn't work for two films in a row: not used again this run", lane.name)
+                    if not item.get("_retried"):
+                        item["_retried"] = True; item["_main_only"] = True
+                        sub.result = "retry"; return
+                finished += 1
+                try: on_fail(item, sub.src0, dest, e)
+                except Exception: log.exception("recording a failed conversion")
+            sub.result = "failed"
+        else:
+            with lock:
+                lane.ok += 1; finished += 1; parent.done_srcs.append(sub.src0)
+                try: on_ok(item, sub.src0, dest, res)
+                except Exception: log.exception("recording a finished conversion")
+            sub.result = "ok"
+        finally:
+            wake.set()
+
+    last_bad = [float("-inf")]                        # when the computer was last busy: films only multiply again after it's been calm a while
+    def allowed():
+        lv = level()
+        if lv != "full": last_bad[0] = clock(); return 1
+        if clock() - last_bad[0] < CALM_FOR: return 1
+        return sum(l.target for l in lanes if not l.disabled and not l.paused)
+
+    def lane_agg(lane, now):
+        live = [s for s in lane.subs]
+        if not live or any(s.age(now) < MIN_AGE for s in live): return None
+        rates = [s.rate(now, RATE_WINDOW) for s in live]
+        if any(r is None for r in rates): return None
+        return sum(rates)
+
+    def pick(lane):
+        """the next film this lane may take (None if there isn't one)"""
+        if lane.easy_only:
+            near = range(min(len(queue), 12))                                       # the first few in line: it works right beside the cards' films, so they sit together in the list
+            for k in near:
+                it, src, dest = queue[k]
+                if it.get("_main_only"): continue
+                h = height_of(dest)
+                if 0 < h <= EASY_HEIGHT: del queue[k]; return (it, src, dest)
+            if len(queue) >= DEEP_QUEUE:                                           # a long line: the processor takes the next one that isn't tied to a card, even a big one
+                for k in near:
+                    if not queue[k][0].get("_main_only"):
+                        entry = queue[k]; del queue[k]; return entry
+            return None
+        for k, (it, src, dest) in enumerate(queue):
+            if it.get("_main_only") and lane is not lanes[0]: continue
+            del queue[k]; return (it, src, dest)
+        return None
+
+    def start(lane, entry, now):
+        it, src, dest = entry
+        sub = Sub(parent, lane, it, src, dest, now)
+        sub.thread = threading.Thread(target=runner, args=(sub,), name=f"convert {lane.name}", daemon=True)
+        lane.subs.append(sub); subs.append(sub); sub.thread.start()
+
+    def reap(now):
+        for sub in [s for s in subs if s.result is not None]:
+            subs.remove(sub); sub.lane.subs.remove(sub)
+            if sub.result in ("stopped", "retry") and not parent.cancelled:
+                queue.appendleft((sub.item, sub.src0, sub.dest0))                 # back in line, first
+
+    over_since, last_shed = [None], [float("-inf")]
+    def keep_cool(now):
+        """the whole processor flat out for a while: take one film fewer (the processor lane first, then the lane doing the most), never below one"""
+        ld = load()
+        if ld <= cap: over_since[0] = None; return
+        if over_since[0] is None: over_since[0] = now
+        if now - over_since[0] < LOAD_TOO_LONG or now - last_shed[0] < LOAD_STEP: return
+        helper = next((l for l in lanes if l.easy_only and not l.paused and not l.disabled), None)
+        if helper is not None: helper.paused = True; what = helper.name
+        else:
+            big = max((l for l in lanes if not l.disabled and l.target > 1), key=lambda l: l.target, default=None)
+            if big is None: return
+            big.target -= 1; big.locked = True; what = big.name
+        last_shed[0] = now
+        log.info("%s: the computer was %.0f%% busy for %.0fs (limit %.0f%%): one film fewer there", what, ld * 100, now - over_since[0], cap * 100)
+
+    def adapt(now):
+        """try one more film in a lane; keep it only if the lane's total speed really goes up"""
+        for lane in lanes:
+            if lane.disabled or lane.locked or lane.easy_only or lane.cap <= 1 or load() > cap - 0.1: continue
+            tr = lane.trial
+            if tr is None:
+                if (len(queue) >= 2 and level() == "full" and now - lane.changed >= TRY_AFTER and len(lane.subs) >= lane.target):
+                    base = lane_agg(lane, now)
+                    if base and lane.target < lane.cap:
+                        lane.trial = {"base": base, "at": now, "n": lane.target + 1}; lane.target += 1
+                        log.info("%s: trying %d films at once (now %.1f× real time in all)", lane.name, lane.target, base)
+                continue
+            if now - tr["at"] < JUDGE_AFTER: continue
+            agg = lane_agg(lane, now)
+            if agg is None:
+                if now - tr["at"] > 90: lane.trial = None; lane.target = max(1, lane.target - 1); lane.locked = True; _remember(lane)
+                continue
+            if agg >= tr["base"] * GAIN:
+                log.info("%s: %d films at once is faster (%.1f× → %.1f×): kept", lane.name, tr["n"], tr["base"], agg)
+                lane.trial, lane.changed = None, now
+                if lane.target >= lane.cap: lane.locked = True; _remember(lane)
+            else:
+                log.info("%s: %d films at once is no faster (%.1f× → %.1f×): back to %d", lane.name, tr["n"], tr["base"], agg, tr["n"] - 1)
+                lane.target = max(1, tr["n"] - 1); lane.trial = None; lane.locked = True; _remember(lane)
+                extra = sorted([s for s in lane.subs if s.result is None], key=lambda s: -s.started)
+                if len(extra) > lane.target and extra[0].file_pct < 20: extra[0].stop()
+
+    def back_off(now):
+        """busy computer: no new films start, and the ones running carry on (stopping and restarting a film wastes what it had done).
+        Only a really busy computer (a full-screen game: level "gentle") pauses the newest, and only a film that has barely begun."""
+        if level() != "gentle": return
+        live = [s for s in subs if s.result is None]
+        over = len(live) - 1
+        for s in sorted(live, key=lambda s: -s.started):
+            if over <= 0: break
+            if s.file_pct < 5 and s.age(now) > 5 and not s._stop: s.stop(); over -= 1
+
+    def show(now):
+        live = [s for s in subs if s.result is None]
+        for s in live: s.samples.append((now, s.file_pct))
+        if not live: return
+        live.sort(key=lambda s: s.started)
+        parent.active = [{"src": s.src0, "dest": s.dest0, "pct": s.file_pct, "lane": s.lane.name} for s in live]
+        parent.now_src, parent.file_pct = live[0].src0, live[0].file_pct
+        sp = [s.speed for s in live if s.speed]
+        parent.speed = sum(sp) if sp else None
+        parent.file_started = live[0].started
+        import os
+        names = ", ".join(os.path.basename(s.dest0) for s in live[:3]) + (f" and {len(live) - 3} more" if len(live) > 3 else "")
+        part = finished + sum(s.file_pct for s in live) / 100.0
+        parent.overall = part / max(1, total) * 100
+        parent.percent = parent.overall
+        per = {}
+        for s in live: per.setdefault(s.lane.name, []).append(s)
+        parent.how = " + ".join(f"{n}: {len(v)} at once" + (" (testing)" if next(l for l in lanes if l.name == n).trial else "") for n, v in sorted(per.items()))
+        eta = ""
+        if part >= 0.03 and now - t0 > 5:
+            each = (now - t0) / part
+            eta = f" · about {_fmt(each)} each, about {_fmt(each * (total - part))} left" + (" (a first guess)" if finished == 0 else "")
+        many = f"{len(live)} at once: " if len(live) > 1 else ""
+        parent.message = f"converting {many}{names} → {to.upper()} · {finished + 1} of {total}{eta}"
+
+    try:
+        while True:
+            now = clock()
+            if parent.cancelled:
+                for s in list(subs): s.stop()
+                for s in list(subs): s.thread.join(30)
+                raise jobs.Cancelled()
+            reap(now)
+            soft_stop = bool(getattr(parent, "stop_after", False))
+            if not queue and not subs: break
+            if soft_stop and not subs: parent.cancelled = True; parent.check()
+            if not soft_stop:
+                back_off(now); keep_cool(now); adapt(now)
+                room = allowed() - len([s for s in subs if s.result is None])
+                for lane in lanes:
+                    while room > 0 and queue and not lane.disabled and not lane.paused and len([s for s in lane.subs if s.result is None]) < lane.target:
+                        if lane.easy_only and level() != "full": break
+                        e = pick(lane)
+                        if e is None: break
+                        start(lane, e, now); room -= 1
+                    if not queue: break
+            show(now)
+            if sleep is time.sleep: wake.wait(tick); wake.clear()
+            else: sleep(tick)
+        for s in list(subs): s.thread.join(5)
+    finally:
+        parent.proc = None

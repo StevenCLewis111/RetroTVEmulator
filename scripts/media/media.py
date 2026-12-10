@@ -2334,9 +2334,24 @@ def _has_video_ts_raw(drive_root):
 def _disc_info_probe_worker(drive_root):
     label        = _get_volume_label_raw(drive_root)
     has_video_ts = _has_video_ts_raw(drive_root)
+    # WARNING: owner 2026-12-09 (the CD player): an audio CD shows its songs to Windows as Track01.cda and on; read here, off the screen thread, like the DVD check.
+    has_audio = False
+    if not has_video_ts:
+        try:
+            has_audio = any(name.lower().endswith(".cda") for name in os.listdir(drive_root))
+        except OSError as _cd_read_error:
+            log.debug("[CD] %s: no audio CD read: %s", drive_root, _cd_read_error)
+    cd_name = ""
+    if has_audio:
+        # WARNING: owner 2026-12-09: a CD with no label of its own is listed by the album the Media Organizer looked up for its disc.
+        try:
+            import cd_audio
+            cd_name = cd_audio.disc_entry(resolve_main_dir(), drive_root).get("name", "")
+        except Exception as _cd_name_error:
+            log.debug("[CD] %s: no looked-up name: %s", drive_root, _cd_name_error)
     with _disc_info_lock:
         _disc_info_cache[drive_root] = {
-            "label": label, "has_video_ts": has_video_ts,
+            "label": label, "has_video_ts": has_video_ts, "has_audio": has_audio, "cd_name": cd_name,
             "checked_at": _now_ms(), "checking": False,
         }
 
@@ -2347,7 +2362,7 @@ def get_disc_info(drive_root):
     with _disc_info_lock:
         entry = _disc_info_cache.get(drive_root)
         if entry is None:
-            entry = {"label": None, "has_video_ts": False, "checked_at": 0, "checking": True}
+            entry = {"label": None, "has_video_ts": False, "has_audio": False, "checked_at": 0, "checking": True}
             _disc_info_cache[drive_root] = entry
             need_probe = True
         elif not entry.get("checking") and now - entry.get("checked_at", 0) >= _DISC_INFO_RECHECK_MS:

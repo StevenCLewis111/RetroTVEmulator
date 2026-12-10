@@ -393,7 +393,8 @@ def _build_advanced_table(rows):
 # ============================================================================
 
 # WARNING: owner 2026-11-28: these two columns must match the Background Scans drawing in ui.py (it reads them from here).
-BACKGROUND_SCANS_COLUMNS = (("scan_loudness",),
+# WARNING: owner 2026-12-09: the Tray switch sits under Loudness; it is not a scan but decides whether the tray keeps scanning with the program closed.
+BACKGROUND_SCANS_COLUMNS = (("scan_loudness", "tray_on"),
                             ("scan_server_captions", "scan_live_captions"))
 # WARNING: owner 2026-11-29: the three Clear buttons sit in one row under the switches and over Close, in this order; each opens the Are you sure? Yes/No.
 BACKGROUND_SCANS_BUTTONS = ("clear_hub_data", "clear_server_hub_data", "clear_saved_captions")
@@ -989,8 +990,8 @@ GAMES_SUB_MENU_LEFT = ("controller_map", "menu_bg_select_image", "game_screen_mo
 GAMES_SUB_MENU_RIGHT = ("stick_deadzone", "multitap_toggle", "scroll_style", "rom_images_toggle")
 # WARNING: owner 2026-11-28: the Games MENU page's Scans sub menu, each scan beside its clear button; the drawing in ui.py reads these two columns from here.
 # WARNING: owner 2026-11-29: "it should replace scan cores, download cores instead ... we dont need scan for cores on the PC".
-GAMES_SCANS_LEFT = ("scan_for_roms", "download_cores", "scan_for_bios", "scan_for_cover_art")
-GAMES_SCANS_RIGHT = ("clear_roms", "clear_cores", "clear_bios", "clear_cover_art")
+GAMES_SCANS_LEFT = ("scan_for_roms", "download_cores", "scan_for_bios")
+GAMES_SCANS_RIGHT = ("clear_roms", "clear_cores", "clear_bios")
 _games_scans_table = None
 
 
@@ -1031,78 +1032,6 @@ def games_scans_table():
     return _games_scans_table
 
 
-# ============================================================================
-# SECTION: The Scan For Cover Art popup (F1, owner 2026-11-29: "yes it looks right")
-# ============================================================================
-# WARNING: owner 2026-11-29: "put the left right arrows on either side of one console choice so it can be changed and enter on the button selects that mode, but enter on the arrows changes the console"; the rows as drawn: the two sources; All Consoles, the left arrow, the one-console button, the right arrow; Start Scan, Search By Hand, Close.
-COVER_ART_ROWS = (("cover_libretro", "cover_screenscraper"),
-                  ("cover_all", "cover_left", "cover_one", "cover_right"),
-                  ("cover_start", "cover_search", CLOSE))
-COVER_ART_CELLS = tuple(c for row in COVER_ART_ROWS for c in row)
-_COVER_ART_DOWN = {"cover_libretro": "cover_all", "cover_screenscraper": "cover_one",
-                   "cover_all": "cover_start", "cover_left": "cover_search", "cover_one": "cover_search", "cover_right": CLOSE}
-_COVER_ART_UP = {"cover_all": "cover_libretro", "cover_left": "cover_screenscraper", "cover_one": "cover_screenscraper", "cover_right": "cover_screenscraper",
-                 "cover_start": "cover_all", "cover_search": "cover_one", CLOSE: "cover_right"}
-_cover_art_table = None
-
-
-def cover_art_table():
-    """The NavTable of the Scan For Cover Art popup: across a row, and up or down to the button drawn above or below."""
-    global _cover_art_table
-    if _cover_art_table is None:
-        t = NavTable()
-        t.known(*COVER_ART_CELLS)
-        for row in COVER_ART_ROWS:
-            for i, cell in enumerate(row):
-                t.link(cell, LEFT, row[i - 1] if i else None)
-                t.link(cell, RIGHT, row[i + 1] if i + 1 < len(row) else None)
-        for cell in COVER_ART_CELLS:
-            t.link(cell, DOWN, _COVER_ART_DOWN.get(cell))
-            t.link(cell, UP, _COVER_ART_UP.get(cell))
-        _cover_art_table = t
-    return _cover_art_table
-
-
-# WARNING: owner 2026-11-29: "add the by hand search were you can rename the search for that game"; "should replace the pop up with a new pop up same size and close goes back to the first pop up"; the rows as drawn: the game (an arrow button on each side steps through the games with no cover), the search words and Search, the match (an arrow button on each side steps through the matches; Enter on it gives the game that cover), Close.
-COVER_SEARCH_ROWS = (("search_game_left", "search_game", "search_game_right"),
-                     ("search_name", "search_go"),
-                     ("search_result_left", "search_result", "search_result_right"),
-                     ("search_add", CLOSE))
-COVER_SEARCH_CELLS = tuple(c for row in COVER_SEARCH_ROWS for c in row)
-_COVER_SEARCH_DOWN = {"search_game_left": "search_name", "search_game": "search_name", "search_game_right": "search_go",
-                      "search_name": "search_result", "search_go": "search_result_right",
-                      "search_result_left": "search_add", "search_result": "search_add", "search_result_right": CLOSE}
-_COVER_SEARCH_UP = {"search_name": "search_game", "search_go": "search_game_right",
-                    "search_result_left": "search_name", "search_result": "search_name", "search_result_right": "search_go",
-                    "search_add": "search_result", CLOSE: "search_result_right"}
-_cover_search_table = None
-
-
-def cover_search_table():
-    """The NavTable of the Search By Hand popup: across a row, and up or down to the button drawn above or below."""
-    global _cover_search_table
-    if _cover_search_table is None:
-        t = NavTable()
-        t.known(*COVER_SEARCH_CELLS)
-        for row in COVER_SEARCH_ROWS:
-            for i, cell in enumerate(row):
-                t.link(cell, LEFT, row[i - 1] if i else None)
-                t.link(cell, RIGHT, row[i + 1] if i + 1 < len(row) else None)
-        for cell in COVER_SEARCH_CELLS:
-            t.link(cell, DOWN, _COVER_SEARCH_DOWN.get(cell))
-            t.link(cell, UP, _COVER_SEARCH_UP.get(cell))
-        _cover_search_table = t
-    return _cover_search_table
-
-
-def cover_search_cell(name):
-    """The Search By Hand cell the highlight is on (the game when none is kept or it is unknown)."""
-    return name if name in COVER_SEARCH_CELLS else "search_game"
-
-
-def cover_art_cell(name):
-    """The popup cell the highlight is on (the first source when none is kept or it is unknown)."""
-    return name if name in COVER_ART_CELLS else COVER_ART_CELLS[0]
 GAMES_SUB_RIGHT_COLUMN = ("dvd_captions_toggle", "dvd_resume_toggle", "splash_toggle", "splash_select_image", "splash_select_video",
                           "change_bios", "relocate_roms_folder", "clear_console_roms")
 GAMES_SUB_CONSOLE_LEFT = ("core_select", "controller_map", "core_options")
@@ -1116,6 +1045,10 @@ GAMES_SUB_SPLASH_TOGGLE = "splash_toggle"
 GAMES_SUB_SPLASH_IMAGE = "splash_select_image"
 GAMES_SUB_SPLASH_VIDEO = "splash_select_video"
 GAMES_SUB_DISC = "disc"
+GAMES_SUB_COVER_ART = "disc_cover_art"
+GAMES_SUB_CD_LEFT = (GAMES_SUB_COVER_ART, "cd_screen", "cd_song_end", "cd_title")
+GAMES_SUB_CD_SHUFFLE = "cd_shuffle"
+DISC_COVER_CELLS = ("cover_art_switch", "cover_folder")
 
 _games_sub_tables = {}
 
@@ -1149,6 +1082,8 @@ def _build_games_sub_table(rows, last_console):
         _build_games_menu_page(t, rows)
     elif GAMES_SUB_DVD_LEFT[0] in rows:
         _build_games_dvd(t, rows, last_console)
+    elif GAMES_SUB_CD_SHUFFLE in rows:
+        _build_games_cd(t, rows, last_console)
     elif len(rows) <= 2:
         t.link(GAMES_SUB_STATUS, DOWN, CLOSE)
         t.link(CLOSE, UP, GAMES_SUB_STATUS)
@@ -1223,13 +1158,52 @@ def _build_games_dvd(t, rows, last_console):
     t.link(resume, DOWN, CLOSE)
     t.link(captions, LEFT, mode)
     t.link(resume, LEFT, audio)
-    _chain(t, [mapping, mode, audio], above, CLOSE)
+    # WARNING: owner 2026-12-09: COVER ART sits under CHANGE AUDIO SELECTION and opens the Cover Art sub menu.
+    left = [mapping, mode, audio] + ([GAMES_SUB_COVER_ART] if GAMES_SUB_COVER_ART in rows else [])
+    _chain(t, left, above, CLOSE)
     t.link(mapping, RIGHT, video)
     t.link(video, LEFT, mapping)
     t.link(mode, RIGHT, captions)
     t.link(audio, RIGHT, resume)
+    if GAMES_SUB_COVER_ART in rows:
+        t.link(GAMES_SUB_COVER_ART, RIGHT, resume)
     t.link(CLOSE, UP, Remember(resume))
-    t.remember[CLOSE] = (resume, audio)
+    t.remember[CLOSE] = (resume, left[-1])
+
+
+def _build_games_cd(t, rows, last_console):
+    """The CD sub menu (owner 2026-12-09): On/Off, then COVER ART, SCREEN, SONG END and TITLE down the left, Shuffle: right of SCREEN, Close."""
+    status, shuffle = GAMES_SUB_STATUS, GAMES_SUB_CD_SHUFFLE
+    cover, screen, song_end, title = GAMES_SUB_CD_LEFT
+    above = None if last_console else status
+    t.link(status, DOWN, cover)
+    _chain(t, [cover, screen, song_end, title], above, CLOSE)
+    t.link(screen, RIGHT, shuffle)
+    t.link(cover, RIGHT, shuffle)
+    t.link(shuffle, LEFT, Remember(screen))
+    t.remember[shuffle] = (screen, cover)
+    t.link(shuffle, UP, above)
+    t.link(shuffle, DOWN, CLOSE)
+    t.link(CLOSE, UP, Remember(title))
+    t.remember[CLOSE] = (title, shuffle)
+
+
+_disc_cover_table = None
+
+
+def disc_cover_table():
+    """The Cover Art sub menu: COVER ART:, SELECT FOLDER and Close, one under the other."""
+    global _disc_cover_table
+    if _disc_cover_table is None:
+        t = NavTable()
+        t.known(*DISC_COVER_CELLS, CLOSE)
+        _chain(t, list(DISC_COVER_CELLS) + [CLOSE], None, None)
+        _disc_cover_table = t
+    return _disc_cover_table
+
+
+def disc_cover_cell(name):
+    return name if name in DISC_COVER_CELLS or name == CLOSE else DISC_COVER_CELLS[0]
 
 
 def _build_games_console(t, rows, last_console):
@@ -2678,14 +2652,13 @@ def dvd_hold_due(held_ms, now, cooldown):
 # ============================================================================
 
 __all__ = [
-    "COVER_ART_ROWS", "COVER_ART_CELLS", "cover_art_table", "cover_art_cell",
-    "COVER_SEARCH_ROWS", "COVER_SEARCH_CELLS", "cover_search_table", "cover_search_cell",
     "UP", "DOWN", "LEFT", "RIGHT", "DIRECTIONS", "TAB_BAR", "PANEL", "CLOSE",
     "ACCEPT", "BACK", "Remember", "NavTable", "key_to_direction", "key_to_action", "action_keys", "action_key", "pressed_actions", "is_accept", "is_back", "navigate",
     "SLIDER_STEP", "SLIDER_SPECS", "REACTIVE_STRENGTH_SPEC", "slider_adjust", "reactive_strength_adjust", "VALUE_STEP_MIN_MS", "step_ready",
     "system_cell", "system_index", "system_table",
     "advanced_cell", "advanced_index", "advanced_table",
     "GAMES_SUB_MENU_LEFT", "GAMES_SUB_MENU_RIGHT", "GAMES_SUB_RIGHT_COLUMN", "games_sub_cell", "games_sub_index", "games_sub_table",
+    "GAMES_SUB_COVER_ART", "GAMES_SUB_CD_LEFT", "GAMES_SUB_CD_SHUFFLE", "DISC_COVER_CELLS", "disc_cover_table", "disc_cover_cell",
     "DVD_MAP_BUTTONS", "dvd_map_cell", "dvd_map_index", "dvd_map_table",
     "SAVE_PROFILE_ACTIVE", "SAVE_PROFILE_LEFT", "SAVE_PROFILE_RIGHT", "save_profile_rows", "save_profile_cell", "save_profile_index", "save_profile_table",
     "STICK_DZ_SWITCH", "STICK_DZ_DEADZONE", "STICK_DZ_SENSITIVITY", "STICK_DZ_AXIS", "STICK_DZ_RESET", "STICK_DZ_PLAYERS", "STICK_DZ_PLAYER_COUNT", "stick_dz_player_step", "STICK_DZ_SETTINGS", "stick_dz_rows", "stick_dz_cell", "stick_dz_index", "stick_dz_table",

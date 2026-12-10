@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-12-03" />
-  <title>Retro TV Emulator - Project README</title>
+  <meta name="dcterms.date" content="2026-12-10" />
+  <title>Retro TV Emulator — How the Project Works (App V2.6.9, notes V593)</title>
   <style>
     html {
       color: #1a1a1a;
@@ -167,14 +167,15 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator - Project README</h1>
+<h1 class="title">Retro TV Emulator — How the Project Works (App V2.6.9,
+notes V593)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
-<p class="date">December 3, 2026</p>
+<p class="date">2026-12-10</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.6.6</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.6.9</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -223,177 +224,239 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-05, README notes V581 (app V2.6.6); newest item 522fr
-(522fr: a show stays on its episode when its folder moves, an added-back
-folder takes over its old entries; 522fq: a file is never taken out of a
-lineup because it failed on air, it falls back to Static with its
-banner; 522fp: a missing file whose whole folder moved is a missing
-file, not a dead drive, and a lost file is not opened every 5 s; 522fo:
-moved files followed by their content in the lists and the HUB rows, a
-file found nowhere goes to Static on the server; 522fn: added files
-identified before the server plans, new ones scanned first, no episode
-repeated while the next waits for its length; 522fm: a start after
-editing goes back to the profile last watched, on its channel; 522fl:
-version 2.6.6; 522fk: captions: speech no longer lost when the model
-stops early, loops retried, quiet speech heard, [inaudible] by two reads
-agreeing, times snapped to the speech, word times fixed; 522fj: the
-controller wakes Channel 03’s screen saver and every key press counts;
-522fi: caption models stay base.en and small.en, the caption fixes wait
-for a go; 522fh: version 2.6.5; 522fg: the update popup comes only from
-the boot check or a real press of the update button; an Enter sent twice
-is one press; 522ff: the arrow keys are volume and channels only, the
-game’s exit prompt and ten menus no longer move with them; 522fe: the
-app writes VLC’s plugin cache again itself with vlc-cache-gen.exe when
-VLC says it is stale; 522fd: Download Cores gets Dolphin’s Sys folder
-and PPSSPP’s data, Kronos and Yabause find the Saturn BIOS, the
-Dreamcast needs no BIOS with a banner for a game that does, the hidden
-Tkinter window gone; 522fc: the tutorial lists every console’s BIOS and
-system files; 522fb: the audit: lines that repeated in the logs, a
-controller scan that stalled at every game start, bsnes-jg’s download
-name, leftovers removed; 522fa: the licences folder brought up to date;
-522ez: the ROM covers in Carousel go round the list, and the console
-arrows sit on the right of the picture, bigger; 522ey: every console has
-Core Options; 522ex: version 2.6.4; 522ew: version 2.6.3; 522ev: no
-L-STICK AS D-PAD where the stick is a stick, and the PS2 pads start in
-analog mode; 522eu: the Master System has its own picture; 522et: the
-mapping page lights every button and stick as it is used; 522es: every
-pad’s buttons reach the button its core reads, and the triggers press
-what is mapped to them; 522er: every pad has its own buttons and dots on
-them, sticks shown; 522eq: the Saturn picture, and no logos or button
-letters on any picture; 522ep: the GameCube and Dreamcast get the PS2’s
-kind of Core Options picks for this PC; 522eo: OpenGL reads the picture
-one frame late through two pixel buffers, flushed; 522en: the GameCube,
-Dreamcast and PSP sticks and every console’s trigger travel reach their
-cores; 522em: the PS2 pad gets both sticks and the stick clicks L3 and
-R3; 522el: the DirectX 11 picture copy is sent to the card at once, so
-the read a frame later does not wait; 522ek: version 2.6.2; 522ej: a
-long Core Options name scrolls sideways while its row is highlighted;
-522ei: a graphics-card game’s picture is read back once a shown frame,
-in one copy, one frame late so the app never waits for the card; 522eh:
-version 2.6.1; 522eg: DirectX 11 for the PS2: the device stops at
-feature level 11.0, where the core builds shaders DirectX 11 takes, and
-a core written down on the old device tries DirectX 11 again; 522ef: a
-commercial added to a break to catch up with the server ends and the
-next one opens, instead of Static until the stall watchdog; 522ee: the
-PS2’s Internal Resolution is picked from the graphics card while the
-owner has picked none, and the Core Options rows keep the core’s own
-names; 522ed: the PS2 save states made while the PS2 drew no picture are
-deleted once; 522ec: a game’s picture gets the Video tab settings once,
-so the PS2 runs at full speed and its sound no longer breaks up; 522eb:
-the window’s X closes the app after an OpenGL game; 522ea: the
-controller reaches PS2 games (the core reads every button at once);
-522dz: version 2.6.0; 522dy: S01E11M01 airs after S01E11, bare M01/M02
-tie films together, in every ordered mode; 522dx: S04M02 reads as season
-4, movie 2; 522dw: movie collections air one film at a time at random;
-522dv: a second copy no longer moves the running copy’s logs, and each
-start and exit names its process; 522du: version 2.5.9; 522dt: the
-once-a-minute freeze, the PS2 core loaded fresh for OpenGL and written
-down, Exit program timed and watched, the close named; 522ds: the start
-after an update keeps the logs, an app that will not close is ended
-after saying why, and a line after a game core ends; 522dr: version
-2.5.8; 522dq: the tray’s update check no longer blocks on a program that
-is not open; 522dp: version 2.5.7; 522do: OpenGL cores are given the
-newest OpenGL first, and the song player says when it cannot be heard;
-522dn: version 2.5.6; 522dm: a core that draws nothing on DirectX 11 is
-started again on OpenGL, and a save waits for the core’s drawing; 522dl:
-updates no longer clear the logs, and each start by hand keeps the last
-boot’s logs in logs/last_boot; 522dk: the libretro host writes a core’s
-own log lines, its on-screen messages, every environment command it is
-not answered, and a graphics-card core running with no picture; 522dj:
-version 2.5.5 and Start no longer accepts on the Channel 03 pickers;
-522di: Channel 03’s border line is left off when a background picture is
-set; 522dh: the Atari 2600, Jaguar and Saturn logos made see-through,
-and the 13 logos on wide sheets put on the picker’s 1024 x 1024 sheet;
-522dg: the tutorial (README.txt) brought up to date; 522df: a profile’s
-Save Now and Load Now are greyed until a game of that console runs;
-522de: F1’s last step, the ROM list as covers behind a Show ROM Images
-switch; 522dd: a Core Options page for Dreamcast, PS2 and GameCube: the
-Renderer and the cores’ play-right options; 522dc: DirectX 11 drawing
-for the graphics-card cores, first on every Windows PC, with OpenGL as
-the fallback; 522db: S461, Dreamcast, GameCube and PS2 cores draw with
-the graphics card through OpenGL; 522da: S449, a .wav or .flac song
-tuned in the middle gets a read at its place; 522cz: S433, a holiday
-file that grows after it ended no longer airs its last minutes again;
-522cy: version 2.5.4, the owner’s call for the Kiosk change; 522cx:
-Kiosk keeps its PIN when turned off, and main/Kiosk Password.txt holds
-it (delete it to clear the PIN and turn Kiosk off); 522cw: VLC’s
-repeated lines are written once with a count, and the server audit’s
-failure lines and leftover code; 522cv: [STREAM VERIFY] checks the bytes
-the player was handed against the file when the picture stops or VLC
-cannot read it; 522cu: the key frame table of an .mp4 with one
-samples-per-chunk entry per chunk is read in one walk instead of hanging
-the channel’s load; 522ct: version 2.5.3; 522cs: a late ask of the
-channel just left no longer takes the screen from the show tuned to;
-522cr: version 2.5.2; 522cq: the server plans a channel again once a
-length it was waiting on is measured, so added songs join the day’s
-lineup; 522cp: [REGULAR CHANNELS] lines show the regular set at start
-and every write that changes it; 522co: the update trail is copied into
-update_helper.log when an install starts; 522cn: added media finds its
-place in every mode instead of going to the end; 522cm: version 2.5.1;
-522cl: a press beside a slider’s knob jumps toward it and a dragged knob
-follows the pointer; 522ck: the mouse reaches every button of a
-console’s menu, Controller Mapping and Stick Deadzone; 522cj: cover art
-from the Libretro Thumbnails repositories on GitHub; 522ci: send_logs10,
-a live-repackaged show (AVI, FLV, TS) no longer falls to Static about 3
-minutes in; 522ch: version 2.5.0, never a 10 after the last dot; 522cg:
-the buffer wheel spins for a stop just after a channel’s first picture
-too, instead of PLAYBACK STALLED at once; 522cf: version 2.4.9; 522ce:
-send_logs9, guide cells over the same time give way to the hub’s rows;
-522cd: send_logs9, an MP4 keeps only its chapter titles, so Die Hard 3
-opens; 522cc: each BIOS folder holds an empty text file named after each
-BIOS it needs, and Scan For BIOS knows every Saturn and PS2 file name;
-522cb: the consoles that need a graphics card leave the Games tab in CPU
-only mode, and what each new console needs to work; 522ca: the Arcade,
-Lynx, MAME and Neo Geo logos are drawn the size of the other logos in
-controller mapping; 522bz: a tab lights when the mouse points at it and
-only a click takes you there; 522by: the Games tab’s console pages have
-a back and a next arrow; 522bx: version 2.4.8; 522bw: send_logs8, an
-MP4’s chapter titles are kept with its header so it opens over Wi-Fi;
-522bv: send_logs6, the guide preview starts the relay’s tune read like a
-channel change; 522bu: a kept copy is no longer thrown away for a file
-that did not change; 522bt: the double highlight is named in the log and
-only one cell is highlighted; 522bs: .flv, .ts and .m2ts videos start
-from the server’s key frame like AVIs, and .aac and .ogg songs are moved
-to the clock once they play; 522br: the Jaguar and Atari 7800
-wireframes, cords and logos taken out, hooked up to button mapping;
-522bq: the Atari 5200 is taken out; 522bp: the show on screen’s reads no
-longer wait for each other, channel changes on a slow Wi-Fi stand-in
-from 2.1 s to 0.7 s; 522bo: version 2.4.7; 522bn: the arcade stick,
-GameCube and Dreamcast wireframes hooked up to button mapping; 522bm:
-the Arcade and Lynx logos; 522bl: every console shows in the Games tab
-in every mode; 522bk: the test suite removes its temporary folders;
-522bf to 522bj: faster channel loading, no size or existence asks for
-files the server listed, the bytes after the kept head read with the
-tune, background asks held until the first picture, saved captions sent
-ten at a time, an AVI started with one ask; 522be: a channel change
-opens ahead of the clock like a guide preview, and a slow name lookup no
-longer holds a read; 522bd: send_logs4 and 5, the show’s own buffer was
-freed by the player’s header read, a regression of 522ay, fixed; 522bc:
-version 2.4.6; 522bb: what was left of Windows file sharing is cleaned
-out of the server code; 522ba: each show’s share of its channel is its
-episode count to the power 0.7, so The Walking Dead no longer runs
-alone, with a [SERVER PLAN] line per show; 522az: the server serves
-files whose path is over 260 characters; 522ay: guide previews open
-ahead by the recent wait and a row gone back to keeps its stretch;
-522ax: a repackaged AVI no longer restarts from its first second; 522aw:
-the visualizer comes back when the server answers again and reads its
-next song ahead; 522av: version 2.4.5, which clears every song’s gain
-once more so the scans measure them again; 522au: visualizer music and
-shows use the same loudness rule; 522at: version 2.4.4; 522as: a
-repackaged AVI gets the relay’s buffer, a far seek asks for a new
-stream, and the server’s limit is 8 different AVIs; 522ar: the server
-repackages AVIs as it sends them, and the stored MKV copies of 522ac are
-deleted; 522aq: send_logs113 and 114, five fixes toward channel changes
-under 1 s; on the Unfinished sheet, S346, why the share read slowly, is
-closed since the User no longer reads the share and S421 covers the
-speed over HTTP, and S371 is marked done and waiting for the test;
-522ap: the Channel Buffer switch and the surf window are taken out;
-522am: a channel left ahead of its rows never airs those seconds again,
-S373; 522an: Start Scan for cover art; 522ao: failure lines across the
-server code; then the length-estimate test fixed; 522ak: a new server
-channel avoids starting with an AVI). The newest zip holds every file
-changed since the owner’s last push to GitHub and the whole Readme
-folder. The owner pushes to GitHub himself after testing.</p>
+<p>Updated 2026-12-09, README notes V593 (app V2.6.9); newest item 522gm
+(522gm: the console logos fit inside their tile’s border; 522gl: the CD
+player’s TITLE row and title card, discs listed by their own names, the
+folder pick’s footer emptied; 522gk: the console tiles’ highlight is
+rounder; 522gj: CD covers in the Media Organizer (MusicBrainz); 522gi:
+the DVD and CD cover lists from one folder; 522gh: the CD player on
+Channel 03; 522gg: the consoles’ on/off dot is the green and red light
+too; 522gf: the program follows the Media Organizer’s moves again, and a
+test for names a file never made; 522ge: the Scrapers tab in the Media
+Organizer (Games, Videos, Captions), the program’s own cover menus taken
+out; 522gd: every downloaded caption file checked against its video,
+turned away or its times put right; 522gc: the page arrows inside a blue
+button; 522gb: the channel buttons’ on/off dot is the owner’s green and
+red light; 522ga: the menus drawn from the glowing pictures; 522fz:
+covers kept by name; 522fy: one throttle with the Media Organizer;
+522fx: the open program follows the Media Organizer’s moves through its
+inbox; 522fw: one path rewriter (project_move); 522fv: the Media
+Organizer is part of the program, opened only from the tray’s Media
+Organizer item; 522fu: the Tray switch; 522ft: the DVD player lists only
+videos; 522fs: the new DVD and CD logos; 522fr: a show stays on its
+episode when its folder moves, an added-back folder takes over its old
+entries; 522fq: a file is never taken out of a lineup because it failed
+on air, it falls back to Static with its banner; 522fp: a missing file
+whose whole folder moved is a missing file, not a dead drive, and a lost
+file is not opened every 5 s; 522fo: moved files followed by their
+content in the lists and the HUB rows, a file found nowhere goes to
+Static on the server; 522fn: added files identified before the server
+plans, new ones scanned first, no episode repeated while the next waits
+for its length; 522fm: a start after editing goes back to the profile
+last watched, on its channel; 522fl: version 2.6.6; 522fk: captions:
+speech no longer lost when the model stops early, loops retried, quiet
+speech heard, [inaudible] by two reads agreeing, times snapped to the
+speech, word times fixed; 522fj: the controller wakes Channel 03’s
+screen saver and every key press counts; 522fi: caption models stay
+base.en and small.en, the caption fixes wait for a go; 522fh: version
+2.6.5; 522fg: the update popup comes only from the boot check or a real
+press of the update button; an Enter sent twice is one press; 522ff: the
+arrow keys are volume and channels only, the game’s exit prompt and ten
+menus no longer move with them; 522fe: the app writes VLC’s plugin cache
+again itself with vlc-cache-gen.exe when VLC says it is stale; 522fd:
+Download Cores gets Dolphin’s Sys folder and PPSSPP’s data, Kronos and
+Yabause find the Saturn BIOS, the Dreamcast needs no BIOS with a banner
+for a game that does, the hidden Tkinter window gone; 522fc: the
+tutorial lists every console’s BIOS and system files; 522fb: the audit:
+lines that repeated in the logs, a controller scan that stalled at every
+game start, bsnes-jg’s download name, leftovers removed; 522fa: the
+licences folder brought up to date; 522ez: the ROM covers in Carousel go
+round the list, and the console arrows sit on the right of the picture,
+bigger; 522ey: every console has Core Options; 522ex: version 2.6.4;
+522ew: version 2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a
+stick, and the PS2 pads start in analog mode; 522eu: the Master System
+has its own picture; 522et: the mapping page lights every button and
+stick as it is used; 522es: every pad’s buttons reach the button its
+core reads, and the triggers press what is mapped to them; 522er: every
+pad has its own buttons and dots on them, sticks shown; 522eq: the
+Saturn picture, and no logos or button letters on any picture; 522ep:
+the GameCube and Dreamcast get the PS2’s kind of Core Options picks for
+this PC; 522eo: OpenGL reads the picture one frame late through two
+pixel buffers, flushed; 522en: the GameCube, Dreamcast and PSP sticks
+and every console’s trigger travel reach their cores; 522em: the PS2 pad
+gets both sticks and the stick clicks L3 and R3; 522el: the DirectX 11
+picture copy is sent to the card at once, so the read a frame later does
+not wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
+sideways while its row is highlighted; 522ei: a graphics-card game’s
+picture is read back once a shown frame, in one copy, one frame late so
+the app never waits for the card; 522eh: version 2.6.1; 522eg: DirectX
+11 for the PS2: the device stops at feature level 11.0, where the core
+builds shaders DirectX 11 takes, and a core written down on the old
+device tries DirectX 11 again; 522ef: a commercial added to a break to
+catch up with the server ends and the next one opens, instead of Static
+until the stall watchdog; 522ee: the PS2’s Internal Resolution is picked
+from the graphics card while the owner has picked none, and the Core
+Options rows keep the core’s own names; 522ed: the PS2 save states made
+while the PS2 drew no picture are deleted once; 522ec: a game’s picture
+gets the Video tab settings once, so the PS2 runs at full speed and its
+sound no longer breaks up; 522eb: the window’s X closes the app after an
+OpenGL game; 522ea: the controller reaches PS2 games (the core reads
+every button at once); 522dz: version 2.6.0; 522dy: S01E11M01 airs after
+S01E11, bare M01/M02 tie films together, in every ordered mode; 522dx:
+S04M02 reads as season 4, movie 2; 522dw: movie collections air one film
+at a time at random; 522dv: a second copy no longer moves the running
+copy’s logs, and each start and exit names its process; 522du: version
+2.5.9; 522dt: the once-a-minute freeze, the PS2 core loaded fresh for
+OpenGL and written down, Exit program timed and watched, the close
+named; 522ds: the start after an update keeps the logs, an app that will
+not close is ended after saying why, and a line after a game core ends;
+522dr: version 2.5.8; 522dq: the tray’s update check no longer blocks on
+a program that is not open; 522dp: version 2.5.7; 522do: OpenGL cores
+are given the newest OpenGL first, and the song player says when it
+cannot be heard; 522dn: version 2.5.6; 522dm: a core that draws nothing
+on DirectX 11 is started again on OpenGL, and a save waits for the
+core’s drawing; 522dl: updates no longer clear the logs, and each start
+by hand keeps the last boot’s logs in logs/last_boot; 522dk: the
+libretro host writes a core’s own log lines, its on-screen messages,
+every environment command it is not answered, and a graphics-card core
+running with no picture; 522dj: version 2.5.5 and Start no longer
+accepts on the Channel 03 pickers; 522di: Channel 03’s border line is
+left off when a background picture is set; 522dh: the Atari 2600, Jaguar
+and Saturn logos made see-through, and the 13 logos on wide sheets put
+on the picker’s 1024 x 1024 sheet; 522dg: the tutorial (README.txt)
+brought up to date; 522df: a profile’s Save Now and Load Now are greyed
+until a game of that console runs; 522de: F1’s last step, the ROM list
+as covers behind a Show ROM Images switch; 522dd: a Core Options page
+for Dreamcast, PS2 and GameCube: the Renderer and the cores’ play-right
+options; 522dc: DirectX 11 drawing for the graphics-card cores, first on
+every Windows PC, with OpenGL as the fallback; 522db: S461, Dreamcast,
+GameCube and PS2 cores draw with the graphics card through OpenGL;
+522da: S449, a .wav or .flac song tuned in the middle gets a read at its
+place; 522cz: S433, a holiday file that grows after it ended no longer
+airs its last minutes again; 522cy: version 2.5.4, the owner’s call for
+the Kiosk change; 522cx: Kiosk keeps its PIN when turned off, and
+main/Kiosk Password.txt holds it (delete it to clear the PIN and turn
+Kiosk off); 522cw: VLC’s repeated lines are written once with a count,
+and the server audit’s failure lines and leftover code; 522cv: [STREAM
+VERIFY] checks the bytes the player was handed against the file when the
+picture stops or VLC cannot read it; 522cu: the key frame table of an
+.mp4 with one samples-per-chunk entry per chunk is read in one walk
+instead of hanging the channel’s load; 522ct: version 2.5.3; 522cs: a
+late ask of the channel just left no longer takes the screen from the
+show tuned to; 522cr: version 2.5.2; 522cq: the server plans a channel
+again once a length it was waiting on is measured, so added songs join
+the day’s lineup; 522cp: [REGULAR CHANNELS] lines show the regular set
+at start and every write that changes it; 522co: the update trail is
+copied into update_helper.log when an install starts; 522cn: added media
+finds its place in every mode instead of going to the end; 522cm:
+version 2.5.1; 522cl: a press beside a slider’s knob jumps toward it and
+a dragged knob follows the pointer; 522ck: the mouse reaches every
+button of a console’s menu, Controller Mapping and Stick Deadzone;
+522cj: cover art from the Libretro Thumbnails repositories on GitHub;
+522ci: send_logs10, a live-repackaged show (AVI, FLV, TS) no longer
+falls to Static about 3 minutes in; 522ch: version 2.5.0, never a 10
+after the last dot; 522cg: the buffer wheel spins for a stop just after
+a channel’s first picture too, instead of PLAYBACK STALLED at once;
+522cf: version 2.4.9; 522ce: send_logs9, guide cells over the same time
+give way to the hub’s rows; 522cd: send_logs9, an MP4 keeps only its
+chapter titles, so Die Hard 3 opens; 522cc: each BIOS folder holds an
+empty text file named after each BIOS it needs, and Scan For BIOS knows
+every Saturn and PS2 file name; 522cb: the consoles that need a graphics
+card leave the Games tab in CPU only mode, and what each new console
+needs to work; 522ca: the Arcade, Lynx, MAME and Neo Geo logos are drawn
+the size of the other logos in controller mapping; 522bz: a tab lights
+when the mouse points at it and only a click takes you there; 522by: the
+Games tab’s console pages have a back and a next arrow; 522bx: version
+2.4.8; 522bw: send_logs8, an MP4’s chapter titles are kept with its
+header so it opens over Wi-Fi; 522bv: send_logs6, the guide preview
+starts the relay’s tune read like a channel change; 522bu: a kept copy
+is no longer thrown away for a file that did not change; 522bt: the
+double highlight is named in the log and only one cell is highlighted;
+522bs: .flv, .ts and .m2ts videos start from the server’s key frame like
+AVIs, and .aac and .ogg songs are moved to the clock once they play;
+522br: the Jaguar and Atari 7800 wireframes, cords and logos taken out,
+hooked up to button mapping; 522bq: the Atari 5200 is taken out; 522bp:
+the show on screen’s reads no longer wait for each other, channel
+changes on a slow Wi-Fi stand-in from 2.1 s to 0.7 s; 522bo: version
+2.4.7; 522bn: the arcade stick, GameCube and Dreamcast wireframes hooked
+up to button mapping; 522bm: the Arcade and Lynx logos; 522bl: every
+console shows in the Games tab in every mode; 522bk: the test suite
+removes its temporary folders; 522bf to 522bj: faster channel loading,
+no size or existence asks for files the server listed, the bytes after
+the kept head read with the tune, background asks held until the first
+picture, saved captions sent ten at a time, an AVI started with one ask;
+522be: a channel change opens ahead of the clock like a guide preview,
+and a slow name lookup no longer holds a read; 522bd: send_logs4 and 5,
+the show’s own buffer was freed by the player’s header read, a
+regression of 522ay, fixed; 522bc: version 2.4.6; 522bb: what was left
+of Windows file sharing is cleaned out of the server code; 522ba: each
+show’s share of its channel is its episode count to the power 0.7, so
+The Walking Dead no longer runs alone, with a [SERVER PLAN] line per
+show; 522az: the server serves files whose path is over 260 characters;
+522ay: guide previews open ahead by the recent wait and a row gone back
+to keeps its stretch; 522ax: a repackaged AVI no longer restarts from
+its first second; 522aw: the visualizer comes back when the server
+answers again and reads its next song ahead; 522av: version 2.4.5, which
+clears every song’s gain once more so the scans measure them again;
+522au: visualizer music and shows use the same loudness rule; 522at:
+version 2.4.4; 522as: a repackaged AVI gets the relay’s buffer, a far
+seek asks for a new stream, and the server’s limit is 8 different AVIs;
+522ar: the server repackages AVIs as it sends them, and the stored MKV
+copies of 522ac are deleted; 522aq: send_logs113 and 114, five fixes
+toward channel changes under 1 s; on the Unfinished sheet, S346, why the
+share read slowly, is closed since the User no longer reads the share
+and S421 covers the speed over HTTP, and S371 is marked done and waiting
+for the test; 522ap: the Channel Buffer switch and the surf window are
+taken out; 522am: a channel left ahead of its rows never airs those
+seconds again, S373; 522an: Start Scan for cover art; 522ao: failure
+lines across the server code; then the length-estimate test fixed;
+522ak: a new server channel avoids starting with an AVI). The newest zip
+holds every file changed since the owner’s last push to GitHub and the
+whole Readme folder. The owner pushes to GitHub himself after
+testing.</p>
+<p><strong>Owner 2026-12-09, the Media Organizer plan (stages 1 to 5,
+one zip each, every zip V2.6.9):</strong> the owner’s GitHub is on
+2.6.8, so every zip of this plan is RetroTV_V2.6.9.zip, opens straight
+onto the project’s own folders (no folder around them) and carries every
+file changed since the owner’s last push. Only the new and changed tests
+run for each stage; the full test suite runs once at the end (owner
+2026-12-09). The 2026-12-06 changes the owner pushed (the cover art
+search’s ADD IMAGE and NO MATCHES, accent-free matching, the kept
+Libretro list when GitHub refuses, and the tray running whenever Server
+Mode is on) came with their tests but without README items.</p>
+<ol type="1">
+<li>Stage 1, done (522fs, 522ft): the new DVD logo and the CD logo; the
+DVD player lists only videos.</li>
+<li>Stage 2, done (522fu): a Tray switch of its own, on by default;
+Server Mode forces it on; its scans run with the app closed.</li>
+<li>Stage 3, done (522fv to 522fx): the Media Organizer joins the
+program (scripts/organizer, started by the program’s own exe with
+<code>--media-organizer</code>, the one new tray item <strong>Media
+Organizer</strong>, a one-time key so it opens only from the tray); one
+path rewriter for both (project_move, R27); the open program follows the
+Organizer’s moves through its inbox.</li>
+<li>Stage 4, done (522fy): one throttle for both: playback first, the
+Organizer’s jobs as many as the PC can take, the program’s scans slowed
+but kept ahead of what airs next.</li>
+<li>Stage 5, first part done (522fz: the cover folders, the old covers
+moved once, the Organizer renaming a video’s cover); waiting on the
+owner for the rest (the Scrapers tab’s words, the video and caption
+sources, taking the program’s own cover menus out, the DVD cover
+switch): the scrapers move to the Organizer (a Scrapers tab with Games,
+Videos and Captions); covers kept in
+<code>main/images/boxart/&lt;CONSOLE&gt;/&lt;game name&gt;.png</code>
+and <code>boxart/DVDs/&lt;video name&gt;.png</code>, renamed by the
+Organizer with their file; the covers already kept are moved once; the
+program’s own scraper menus come out, the DVD menu keeps a switch to
+show covers.</li>
+</ol>
+<p><strong>On hold (owner 2026-12-09: “take the stuff i said about
+music. the new music menu, cd player on channel 03, even the scrapper,
+put on hold … im second guessing it. bc if you want a playlist you can
+just as easy turn on a channel and make one that way”):</strong> the CD
+music player on Channel 03, its music menu in the Games tab, and the
+music (CD cover) scraper. The CD logo of 522fs stays in the logos folder
+unused.</p>
 <p><strong>Done, waiting for the owner’s check of part C:</strong> B1 to
 B4 and C1 to C3 of plan A to D (README 518y to 518ae), and the
 follow-ups from that check (518af to 518ai). Since then: the Background
@@ -15627,7 +15690,554 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522fr. A show stays on its episode when its folder moves, and an
+2.3.7. 522gm. The Games tab’s console logos fit inside their tile’s
+glowing border (owner 2026-12-10: “the game icons, some are too big for
+the new buttons. they extend onto the buttons built it border, bc of the
+border there is less space for the logos”). New
+<code>menu_skin.face_rect(rect)</code>: the part of a glowing button
+inside its visible border, <code>MENU_SKIN_BORDER_SHARE</code> (0.14) of
+its height on each side, measured on the picture (12 of 84, 9 of 60, 6
+of 40 pixels), plus <code>MENU_SKIN_BORDER_GAP_PX</code> (1). Each
+console logo (and the console’s name where it has no logo) is fitted and
+centred in that box instead of 6 pixels in from the tile’s edge: 212 x
+58 on the 84 pixel tiles (was 226 x 72), so the wide logos lose a little
+width and the tall ones (DVD, CD, NES, Genesis, 32X) a little height. No
+new text on screen. Tests: TestTheConsoleLogosStayInsideTheTileBorder.
+522gl. The CD player’s title, the disc names and the folder pick’s
+footer (owner 2026-12-09, answering what was added without asking): the
+CD menu gets TITLE: ARTIST, ALBUM &amp; SONG / TITLE: ARTIST &amp; SONG
+/ TITLE: SONG under SONG END (Enter steps it on; setting cd_title; the
+owner’s words), and on every SCREEN choice the title shows “same as
+visualizer channel does”: the music stations’ card top-left, its first
+line the title in capitals (“Queen - A Night at the Opera - Bohemian
+Rhapsody”, dashes between), its second line VISUALIZER: <design> on
+SCREEN Visualizer only, for the first CD_TITLE_SHOWN_MS (15000, the
+stations’ 15 seconds) of each song. The artist, album and song come from
+a file’s tags (mutagen), a real CD’s from what the Media Organizer
+looked up for its disc (its song names now saved in
+boxart/CDs/discs.json with its artist and album); a song with no title
+is its file’s name cleaned as the stations clean theirs, and an artist
+or album not known is left out. A real CD is listed by its own name: the
+disc’s label, else the album the Organizer looked up, else only the
+drive letter ([CD] (D:)); the made-up “Audio CD” is gone. The Cover Art
+folder pick’s footer shows no words of the program’s own (the two lines
+added there without asking are gone). The Yes/No box the CD player asks
+EXIT CD PLAYER? in is the DVD player’s quit box, shared by both; No
+songs found and Could not play this CD go through the error banner bar.
+Tests: TestTheCdTitleShowsLikeAMusicStations;
+tests/organizer/unit/test_cd_covers.py. 522gk. The Games tab’s console
+tiles get a rounder highlight (owner 2026-12-09: “the highlight is
+fitting other buttons ok but not the game console menus buttons. they
+are bigger and need more of a corner curve”, then, from four drawn
+sizes, “22 looks good”). Each console tile is marked as a tile when
+drawn (<code>menu_skin.mark_tile</code>), and a highlight round a tile
+takes <code>MENU_SKIN_TILE_CORNER_SHARE</code> (0.26, new in
+performance_governor.py) of its height as its corner: 22 pixels on the
+84 pixel tiles, the same shape at any window size. Every other button
+keeps the corner read from the picture (522ga). No new text on screen.
+Tests: TestTheConsoleTileHighlightHasTheBiggerCorner. 522gj. The Media
+Organizer’s Scrapers tab gets a Music part for the CD player’s covers
+(owner 2026-12-09: “a scrap for cd cover art for those albums”): SOURCE:
+MUSICBRAINZ, FOLDER:, START SCAN, SEARCH BY HAND (CD: with arrow
+buttons, SEARCH:, MATCH:, the picture, ADD IMAGE). A backed-up CD is
+named from its first song’s album artist and album tags, else its
+folder’s name (“Artist - Album”, or the folder above as the artist), and
+looked up on MusicBrainz (release groups); its cover comes from the
+Cover Art Archive (front-500) and is kept as
+main/images/boxart/CDs/&lt;its folder’s name&gt;.png. A real CD in a
+drive is looked up by its MusicBrainz disc ID, worked out from the track
+places in its Track01.cda and on (cd_audio.disc_id_for, checked against
+MusicBrainz’s own example); its cover is kept as boxart/CDs/&lt;Artist -
+Album&gt;.png and its disc ID written down in boxart/CDs/discs.json.
+Start Scan takes only an album that surely is the CD (the same name and
+artist, only one such), or the one album MusicBrainz knows the disc
+from. MusicBrainz is asked at most once a second, with the program’s
+name and the project’s page (its rules); no key is needed. A CD whose
+songs the Organizer moves to a folder of another name takes its cover
+along (retro_tv_link.follow_covers). Not yet tried against MusicBrainz
+itself: this workspace could not reach it, so the tests answer for it.
+Tests: tests/organizer/unit/test_cd_covers.py. 522gi. The DVD and CD
+players’ cover lists (owner 2026-12-09: “when the use coverart toggle is
+off, it uses a file explorer list in the rom picker page just like dvd
+does, you have to hunt down your music. but in the cover art sub menu we
+are going to move the cover art toggle to, it will require you to select
+a folder that will grab the music from (or for the dvd player video
+files) and display the art for the defined videos or music”). A COVER
+ART button on the DVD sub menu (under CHANGE AUDIO SELECTION) and on the
+CD sub menu opens the Cover Art sub menu: COVER ART: (a switch), SELECT
+FOLDER (the file explorer, a folder picked with ADD SELECTED, then DONE)
+with the folder picked written under it, Close. Switching COVER ART: on
+with no folder picked opens the folder pick first and comes on once one
+is picked. With Cover Art on, the list is the discs in the drives first,
+then every video under the folder (DVD; its cover
+boxart/DVDs/<video name>.png) or every CD under it (a folder that holds
+songs; its cover boxart/CDs/<folder name>.png), drawn as covers in the
+Scroll Style picked, the name on a plain card where there is no cover;
+Enter plays it. With it off, the list is the file explorer as before.
+Settings: dvd_cover_art, dvd_cover_folder, cd_cover_art,
+cd_cover_folder. Tests:
+TestTheCdPlayerOnChannel03.test_the_cover_list_shows_a_folders_cds_and_the_discs_in_the_drives,
+test_the_menus_and_their_keys. 522gh. The CD player on Channel 03 (owner
+2026-12-09: “setup the music but for now. only as a way to play backed
+up cd’s and real cds off an optical drive … with a menu that does things
+like let you choose what you see on screen”; on hold still: single
+songs, your own playlists or profiles, and how a single song’s cover
+would look). CD sits beside DVD in the carousel and on the Games tab
+(the CD logo; on from the start like the DVD player; left alone by All
+Consoles and Download Cores). Its list is the file explorer (music files
+and the folders with music in them; an audio CD shows as [CD] <label>
+(D:)), or the cover list (522gi). Enter on a real CD, a CD folder or a
+song plays the CD from its first song (from the song picked). New
+scripts/media/cd_audio.py owns what a CD is (songs in track order, 2
+before 10; a real CD’s Track01.cda and on; the play order; the cover
+names) and scripts/media/cd_player.py the sound: a VLC player of its own
+on the DVD engine’s VLC, a real CD’s song opened as cdda:///D:/ with its
+track. While a CD plays: A and D (and a keyboard’s next and previous
+track keys) step to the next and the last song (in a song’s first 3
+seconds; later, the last-song key starts the song over); Enter pauses;
+the DVD player’s mapped keys work (play/pause, fast forward and rewind
+by 30 s); Back asks EXIT CD PLAYER? (the DVD player’s prompt); the arrow
+keys stay the TV’s (channels and volume). The CD sub menu: On/Off, COVER
+ART, SCREEN: Cover Art / Visualizer / Screen Saver / Black, SONG END:
+Next Song / Repeat CD / Repeat Song / Back To List (Enter steps each
+on), Shuffle: (every song once, the song picked first); no Button
+Mapping (owner: “the dvd player will handle both”). SCREEN Cover Art
+shows the CD’s cover (the CD logo when it has none), Visualizer a design
+picked from each song’s name, moving with the music for a song file
+already read (the CD’s first CD_ANALYZE_AHEAD_SONGS songs are read when
+it starts; Standard or Performance), Screen Saver the Channel 03 screen
+saver picture bouncing, Black nothing. A still cover lets the Channel 03
+screen saver come after its idle time; the others keep it away. Song
+End: Next Song stops at the end and goes back to the list, Repeat CD
+starts it over, Repeat Song plays the song again, Back To List goes back
+after each song; a CD whose every song fails stops and says Could not
+play this CD. The CD follows the volume and mute (a song file’s scanned
+loudness as the DVD player’s files), goes on silently while other
+channels are watched and is heard again on 03; the menu music stops
+while it plays. New settings: cd_screen, cd_song_end, cd_shuffle. New
+governor values: CD_ALBUM_LOOK_MAX_FOLDERS,
+CD_PREVIOUS_RESTARTS_AFTER_MS, CD_END_CHECK_AFTER_MS,
+CD_ANALYZE_AHEAD_SONGS. New log lines: [CD] playing <song> (track N of
+the CD in cdda:///D:/), [CD] <source>: N song(s), from song N, [CD]
+stopped, back to the list, [CD] SCREEN / SONG END is now <choice>, [CD]
+<song> could not be played. New words on screen, as the owner chose
+them: COVER ART, SCREEN:, SONG END:, Shuffle:, COVER ART:, SELECT
+FOLDER, Cover Art (the sub menu’s title); and, following the DVD
+player’s own: EXIT CD PLAYER?, No songs found, Could not play this CD
+(522gl removed “Audio CD”). Not yet heard on a real PC: this workspace
+has no sound and no drive. Tests: TestTheCdPlayerOnChannel03 (9). 522gg.
+The Games tab’s console on/off dots are the owner’s green and red light
+too (owner 2026-12-09: “yes they should use the new ones”). Each console
+button draws <code>menu_skin.draw_light</code> (green on, red off), as
+the channel buttons do (522gb), moved in from the corner (18 px from the
+right and top edges, was 10) so the light sits inside the button’s
+glowing rim; the plain dot only when a picture is missing. No new text
+on screen. Tests: TestTheConsolesShowTheGreenAndRedLight. 522gf. The
+program follows the Media Organizer’s moves again:
+<code>_follow_organizer_moves</code> (522fx) read and wrote its lists
+with <code>json</code>, which the program does not import at the top (it
+imports it inside each function as <code>_json</code>), so every check
+stopped at that line and the open program never took the Organizer’s
+renames; its test had handed <code>json</code> in and hid it. It now
+imports <code>_json</code> itself, the test no longer hands it in, and a
+new test reads every file of the program (not the Organizer’s) with
+pyflakes and fails on any name a file uses but never made
+(TestTheProgramsModulesNameNothingTheyDoNotHave; skipped where pyflakes
+is not installed). No new text on screen. 522ge. The scrapers live in
+the Media Organizer (owner 2026-12-09: the scrapers move to the
+Organizer; “base it off of what we already had build in the retro tv
+emulator. start there by moving that over, then add in whatever was
+missing”; the app’s own buttons: “Take them out”). The Organizer gets a
+Scrapers tab between Organize and Settings
+(<code>scripts/organizer/ui/scrapers_page.py</code>, on
+<code>tools/scrapers.py</code>), with Games, Videos and Captions. Games:
+SOURCE: LIBRETRO THUMBNAILS (SCREENSCRAPER greyed for later), CONSOLES:
+ALL CONSOLES or one console stepped with the arrow buttons, START SCAN,
+SEARCH BY HAND, CLEAR COVER ART (asks first). Videos: SOURCE: TMDB and
+TVMAZE (each on or off, one stays on), FOLDER:, START SCAN, SEARCH BY
+HAND. Captions: SOURCE: SUBDL, FOLDER:, START SCAN, SEARCH BY HAND. A
+scan says “%d DONE, %d NOT” with the load bar; the folder chooser opens
+when no folder is set. SEARCH BY HAND opens under them: GAME: or VIDEO:
+with arrow buttons, SEARCH: and SEARCH, MATCH: with arrow buttons (click
+the match to use it; NO MATCHES after a search with none), the match’s
+picture at the right, ADD IMAGE (a picture of your own) and RENAME (the
+file on disk; its cover and the program’s saved places follow). The keys
+go in main/data/organizer/config/.env: TMDB_API_KEY and SUBDL_API_KEY.
+Taken out of the program: Scan For Cover Art and Clear Cover Art on the
+Games tab’s Scans page (Scans is now three rows), the Scan For Cover Art
+and Search By Hand sub menus, their keys, mouse targets, typing, the
+own-image picker mode and their governor values (COVER_ART_LABEL_W,
+COVER_ART_BUTTON_W, COVER_SEARCH_<em>). Kept: Show ROM Images and the
+covers it reads from boxart. Not yet tried on Windows: the Tk page could
+not be opened where it was written. Tests:
+TestTheScrapersLiveInTheMediaOrganizer; the old F1 menu tests were
+removed with the menus, and the cover_art.py tests stay. 522gd. Every
+downloaded caption file is checked against its video (owner 2026-12-09:
+“is there a test we can create that tests the captions, make sure they
+are the right ones, and line up with the words bc of differences in
+length of files”). New <code>scripts/media/caption_check.py</code>:
+<code>CAPTION_CHECK_CLIPS</code> (4) clips of
+<code>CAPTION_CHECK_CLIP_SECONDS</code> (30 s) spread through the video,
+away from its opening and closing minutes, are heard by the program’s
+own caption model (media.py’s <code>_asr_extract_chunk</code>,
+<code>_asr_transcribe_chunk</code>, <code>_asr_filter_cues</code>). For
+each usual frame-rate change (none, 23.976 or 24 against 25, and back)
+the caption lines are slid up to
+<code>CAPTION_CHECK_SEARCH_SECONDS</code> (90 s) each way at each clip
+until their words best match the words heard at the same moment; the
+change whose words match best is kept. Few matching words at most clips
+(<code>CAPTION_CHECK_MATCH_MIN</code> 0.35 of the words, half the
+clips): the captions are for something else and are deleted. Matching
+words: the time each clip needed is fitted as one straight line (a fixed
+delay for a different cut, a steady stretch for another frame rate);
+when every clip sits within
+<code>CAPTION_CHECK_FIT_LEEWAY_SECONDS</code> (0.6 s) of it and it moves
+a line by at least <code>CAPTION_CHECK_FIX_FROM_SECONDS</code> (0.25 s),
+the file’s times are put right in place (.srt; a .vtt is read too). A
+file cut in a way one line does not fit (a scene added in the middle) is
+kept as it was. The Organizer’s caption downloads
+(<code>give_captions</code>) check each file; Start Scan tries up to
+<code>CAPTION_CHECK_TRIES</code> (3) files for a video, the surest
+first. New log line:
+<code>[CAPTION CHECK] &lt;file&gt;: right captions | not these captions | nothing heard (words matched N% over N clip(s)); timing +N.NN s and +N.NNN%, put right</code>.
+Not yet heard on real speech: the caption model could not be downloaded
+where it was written, so the tests give the words heard themselves.
+Tests: TestDownloadedCaptionsAreCheckedAgainstTheirVideo (lined up and
+kept; a 4.2 s late cut at 25 against 23.976 found and put right; another
+video’s captions turned away; read, write and put right in place; the
+Organizer checks every download). 522gc. The more-channels and
+more-games arrows sit inside one of the blue buttons (owner 2026-12-09:
+“that arrow to reveal more games and channels should be inside one of
+the blue buttons ui we are adding in”). <code>ui.draw_page_arrow</code>
+draws the glowing blue button (<code>menu_skin.draw_button</code>, the
+lighter blue while highlighted) with the Channel 03 chrome arrow centred
+inside it, <code>MENU_PAGE_ARROW_SHARE</code> now 0.6 of the button’s
+height (was 0.9, the arrow alone); the highlight follows the button’s
+round ends. No new text on screen. Tests:
+TestTheMenusAreDrawnFromTheGlowingPictures.test_sliders_dots_and_page_arrows.
+522gb. The channel buttons’ on/off dot is the owner’s light (owner
+2026-12-09: “green and red dot for the channel dot for on and off”). The
+two lights were cut from the owner’s sheet (RGB on black: the black made
+see-through with a soft edge, as for the logos) into
+main/images/controls/dot_green.png and dot_red.png (128 x 128). In the
+Channels list, each channel button’s dot is drawn with
+<code>menu_skin.draw_light</code> (green on, red off),
+<code>MENU_SKIN_LIGHT_SHARE</code> (1.6, new in performance_governor.py)
+times the old dot across so its glowing ring shows; the plain dot only
+when a picture is missing. The consoles’ small on/off dots on the Games
+tab are unchanged. No new text on screen. Tests:
+TestTheMenusAreDrawnFromTheGlowingPictures.test_a_channel_shows_the_green_light_when_on_and_the_red_when_off.
+522ga. The menus are drawn from the glowing pictures (owner 2026-12-09:
+“use the button UI from the organizer and replace my menu buttons in the
+retro tv emulator app with them”, after a preview: “yes make the change
+for the buttons. all of them, even the black ones”, “use the attached ui
+for toggle replacement too. slinder replacement, and the arrow that
+reveals more channels and more games, should be using our arrow ui that
+we use for the channel picker and roms picker pages. slider has a
+highlighted and not highlighted circle. highlight color would match
+theme”, “for the dots that need filled in”, “i want the grey game
+channel and grey buttons, all of which use to be black, to be more
+black”, “make sure the old highlights fit the new buttons. your going
+from square corners to round corners” and “for brightness and other
+sliders on that page. we dont need it to fill up as it moves”). New
+<code>scripts/assets/menu_skin.py</code> owns it in one place. Every
+pygame.draw.rect and pygame.draw.circle of ui.py goes through
+<code>menu_skin.rect</code> and <code>menu_skin.circle</code>, which
+draw as always except while a menu is being built
+(<code>menu_skin.building()</code>: the settings menu and the popups:
+the DVD button mapping, the controls menu, the quit prompt, the
+controller pick popups and the Yes/No popup). There, a filled rounded
+shape of one of the menus’ button colours
+(<code>menu_skin.set_palette</code> in ui.py: the menu blues, greyed,
+red, green, Add, black) is the Organizer’s glowing bar picture turned to
+that colour (<code>menu_skin.recolour</code>: the colour’s hue, its
+saturation and brightness against the picture’s own; black and greyed
+keep only <code>MENU_SKIN_DARKEST_SHARE</code> 0.1 of the glow, so they
+stay near-black), and a switch track of the switch colours (on, off,
+greyed) is the owner’s switch picture, its knob part of the picture. The
+tabs are the bar picture too, see-through like the menu. The Video
+sliders, Menu Opacity and Reactive Strength are the glowing track with
+the white knob, the owner’s blue ball in the theme’s highlight colour
+while picked (<code>menu_skin.draw_slider</code>); the Video sliders
+stay empty on both sides of the knob, the others light up to it; the two
+rainbow bars keep their rainbow with the same knob. The choice dots (the
+screen modes, the cover source) are the owner’s ring, filled with the
+ball in the theme’s colour when picked
+(<code>menu_skin.draw_dot</code>). The arrows that show the next or last
+page of channels and of games are the Channel 03 chrome arrow
+(<code>ui.draw_page_arrow</code>, the same
+<code>_menu_arrow_picture</code> as the Loudness Gain arrows). A
+highlight drawn round a button, tab or switch takes its round ends
+(<code>menu_skin.corner_for</code>: the bar picture’s own corner read
+from its outline, about a fifth of its height; a switch’s highlight is a
+pill). Buttons smaller than <code>MENU_SKIN_BUTTON_MIN_H</code>, bars,
+swatches, panels, the TV guide and the loading screen are drawn as
+before; any missing picture falls back to the old plain shape. Pictures
+(main/images/controls, an updatable folder): menu_button.png,
+menu_slider_track.png, menu_slider_fill.png, menu_slider_knob.png (the
+Organizer’s own), toggle_off.png and toggle_on.png (cut from the owner’s
+switch sheet, its drawn checkerboard made see-through), ball_blue.png
+and dot_ring.png (the owner’s). Not changed: the Channel 03 screens
+drawn by game_deck.py (the game and DVD lists, the in-game menus). New
+governor values: MENU_SKIN_</em> (button end share, darkest share,
+smallest and largest button, switch shape, greyed brightness, knob size,
+dot fill, kept pictures) and MENU_PAGE_ARROW_SHARE. New log lines:
+<code>[MENU SKIN] &lt;picture&gt; is missing; the menus draw that part plain</code>
+and <code>... could not be loaded ...</code>. No new text on screen.
+Tests: TestTheMenusAreDrawnFromTheGlowingPictures; the menu tests pass
+(284). 522fz. Covers kept by name, and the Media Organizer keeps a
+video’s cover with its video (owner 2026-12-09: “cover art holds games
+folder, dvd folder and cd folder and inside those we will build a way to
+store images to link to each video, music file, and game. im fine with
+game name.png video name.png … but the organizer app will need to be
+responsible for updating those names if they are changed in the
+organizer” and “for games it would be
+main/images/boxart/gba/<game name>.png”).
+<code>cover_art.cover_path</code> is now
+<code>main/images/boxart/&lt;CONSOLE&gt;/&lt;game name&gt;.png</code>
+(was <code>&lt;console&gt;/&lt;game&gt;/cover.png</code>);
+<code>cover_art.video_cover_path</code> is
+<code>main/images/boxart/DVDs/&lt;video file name&gt;.png</code>
+(<code>VIDEO_COVER_FOLDER</code>; <code>MUSIC_COVER_FOLDER</code> CDs is
+named and on hold). At every start
+<code>cover_art.move_old_covers</code> moves each cover kept the old way
+to its new name, never over one already there, and removes the emptied
+game folder (nothing to do once none is left). Clear Cover Art deletes
+only game covers, never the DVDs and CDs folders. When the Organizer
+renames or moves a video, <code>retro_tv_link.follow_covers</code>
+renames its cover in boxart/DVDs to the video’s new name (never over a
+cover already there; a folder move keeps its files’ names). Nothing
+draws video covers yet. No new text on screen. New log lines:
+<code>[COVER ART] N cover(s) moved to &lt;console&gt;/&lt;game name&gt;.png</code>,
+<code>[COVER ART] the cover of &lt;game&gt; (&lt;console&gt;) stays where it was: &lt;error&gt;</code>,
+and in the Organizer’s log
+<code>Retro TV Emulator: N cover(s) renamed with their video</code>.
+Tests: TestCoversAreKeptByNameAndFollowTheirFile, and the F1 test
+brought to the new place. 522fy. The program and the Media Organizer
+share one throttle (owner 2026-12-09: “we need it to be pipelined into
+the smart throttle system. video playback is still most important and
+should not get bogged down by that app converting stuff in the back
+ground but should run as many scans as it can at a time as it can. and
+that will tell our retro tv emulator loudness, picturebox, duration, etc
+scans slow down to allow it to do so but say enough to keep up with
+whats going to play next”). Both sides use the reports that already
+exist (R27). (1) The program to the Organizer: the program’s report for
+the tray, <code>logs/temp/program_scan_state.json</code> (its smart
+throttle’s load level, written every <code>WATCHING_REPORT_S</code>), is
+now written while the Organizer’s window is open too (LocalProfileWatch
+runs when the tray should run or the Organizer is open). The Organizer’s
+speed manager (scripts/organizer/core/speed.py) reads it with
+<code>server_scanner.read_program_scan_state</code> every 4 s: while the
+program is open every ffmpeg the Organizer starts runs at below-normal
+priority (a running one changes at once), so the picture always comes
+first; the program’s own processor use and its full-screen picture no
+longer count as other programs; and the program’s level caps the
+Organizer: level 0 or 1, as many films at once as each lane has measured
+it handles (lanes.py); from
+<code>ORGANIZER_BALANCED_FROM_PROGRAM_LEVEL</code> (2) one at a time;
+from <code>ORGANIZER_GENTLE_FROM_PROGRAM_LEVEL</code> (3) gently (half
+the cores, the newest barely-started film put back in line). Both
+numbers are new in performance_governor.py. (2) The Organizer to the
+program: every 4 s it writes <code>logs/temp/organizer_state.json</code>
+({“working”: true or false},
+<code>server_scanner.write_organizer_state</code>, read with
+<code>read_organizer_state</code>, stale after
+<code>PROGRAM_STATE_FRESH_S</code>). While it says working, the program
+leaves its future scans (the deep backlog: loudness, picture box, length
+and caption source of everything later) for later, the same way it
+already gives way to the server profiles
+(<code>_regular_deep_backlog</code>); the quick scans (what airs now,
+its breaks and the next shows) always run, so what plays next is always
+ready. With the program closed the tray’s scans pace by the whole PC’s
+load as before, which the Organizer’s conversions raise. No new text on
+screen: the Organizer’s Settings line keeps its own reasons. New log
+lines:
+<code>[SCAN PIPELINE] the Media Organizer is working: this program keeps to what airs now and next until it is done</code>
+and
+<code>[SCAN PIPELINE] the Media Organizer is done: this program's future scans go on</code>
+(once each time it changes). Tests:
+TestTheProgramAndTheMediaOrganizerShareOneThrottle, the server worker
+tests, the Organizer’s speed and lanes tests. 522fx. The open program
+follows the Media Organizer’s moves (owner 2026-12-09: “it should also
+update the HUB for regular mode and server profiles when names,
+locations or file types are changed”). The Organizer rewrites the
+program’s saved files at once, but the open program held the old places
+in memory, saved them back over the new ones and met missing files until
+it was closed. Now, while the program is open, the Organizer also writes
+its moves into the program’s inbox
+(<code>main/data/organizer_moves.json</code>,
+<code>retro_tv_link.tell_open_emulator</code>), and the program looks at
+it every <code>ORGANIZER_MOVES_CHECK_SECONDS</code> (5, new in
+performance_governor.py; one look at one file when nothing changed) on
+its own thread (OrganizerMovesWatch). When it changed,
+<code>_follow_organizer_moves</code> switches every file of the loaded
+channels to its new place the way a moved file is followed
+(<code>_repoint_file_everywhere</code>: lineups, saved lineup, playing
+anchor; <code>ScheduleHub.repoint_path</code>: the schedule rows on air
+and ahead), moves the Regular channels held aside while a profile is
+open and the settings, saves, and lists the old places it let go of in
+<code>main/data/organizer_moves_done.json</code> for the Organizer. Only
+moves whose new place exists are followed. The file on air keeps
+playing; the next item opens from the new place. New log line:
+<code>[ORGANIZER MOVES] N move(s) from the Media Organizer: N loaded file(s) switched to their new place, N place(s) changed, in N s</code>
+(once per change of the inbox). Tests:
+TestTheMediaOrganizerIsPartOfTheProgram.test_the_open_program_switches_its_loaded_channels_to_the_organizers_new_places.
+522fw. One path rewriter for a moved project folder and the Media
+Organizer (R27, owner 2026-11-14: one pipeline, never copies). The
+Organizer carried its own copies of the program’s path rules (its Moves,
+rebase, JSON and library rewrites, lock, the HUB’s content key, and a
+process-list look for whether the program is open, which would always
+find the Organizer itself now that it runs as the same exe).
+<code>project_move.py</code> now holds them all: <code>MoveIndex</code>
+(the Organizer’s quick look-up, so hundreds of moves and thousands of
+saved paths take a moment; a path written with / keeps /),
+<code>_rewrite_library(..., skip_tables)</code> reading each text column
+once when there are more than <code>PROJECT_MOVE_LIKE_MAX_MOVES</code>
+(8, new in performance_governor.py) moves,
+<code>rewrite_saved_paths(base_dir, moves, library_skip_tables)</code>
+and <code>take_lock</code>/<code>give_lock</code>. The Organizer’s
+<code>retro_tv_link</code> calls them, uses
+<code>media_library.compute_identity_key</code> for a converted file’s
+key and <code>server_service._app_is_open</code> (the running marker and
+process number) for whether the program is open. The project folder move
+at start is unchanged. Tests:
+TestTheMediaOrganizerIsPartOfTheProgram.test_one_path_rewriter_for_a_moved_project_and_the_organizers_moves,
+the project move tests and the Organizer’s link tests. 522fv. The Media
+Organizer is part of the program (owner 2026-12-09: “we need to add the
+new .exe i created as a tray option to launch it. its the new media
+organizer to help you quick rename, sort, or convert the media for the
+app … find out best place in the project to store it, i wanna add a
+safety that it wont launch if removed from its app folder so ppl cant
+download my app just to steal my organizer, it has to launch from the
+tray”, “there is only one new tray item. Media Organizer is its name”,
+and “we might decide to just store it as files vs exe”). The Organizer
+(R.TV.E Media Organizer 1.1.65, from its own GitHub repo) is kept as
+files in <code>scripts/organizer</code> (main.py, core, tools, ui with
+its pictures and fonts, VERSION, README.md, CHANGELOG.md) and its tests
+in <code>tests/organizer</code> (pointed at its new place; tests that
+put its tools folder on the import path no longer do). It is not one of
+the program’s script folders (<code>SCRIPT_FOLDERS</code>); it has no
+.exe of its own: the tray starts the program’s own exe with
+<code>--media-organizer</code>, which the main script checks first thing
+(<code>MEDIA_ORGANIZER_FLAG</code>, before numpy and the TV load), then
+puts the Organizer’s folder first on the import path and the program’s
+script folders after it and runs its main. Tray (Windows-only, R28): one
+new item, Media Organizer, under Open Retro TV Emulator
+(<code>server_tray.ServerTray(on_media_organizer=...)</code>,
+<code>MENU_MEDIA_ORGANIZER</code>);
+<code>server_service._open_media_organizer</code> writes a one-time key
+to <code>main/data/organizer/launch.key</code> and starts the Organizer
+with RTVE_ORGANIZER_HOME (main/data/organizer, where its settings, logs,
+title list and undo history now live), RTVE_PROJECT (this program’s
+folder, so it never asks where the emulator is), RTVE_FFMPEG (the
+program’s own ffmpeg, so it needs no imageio-ffmpeg) and the key. The
+Organizer opens only when the key matches the file, which it then
+deletes (<code>main.launched_by_tray</code>); started any other way it
+closes with nothing on screen (owner 2026-12-09: “I ASKED FOR IT TO NOT
+WORK UNLESS LAUNCHED FROM THE TRAY”; the popup line of the first zip is
+taken out). Inside the program it makes no desktop shortcut and has no
+updater of its own: it updates with the program. Changed in the
+Organizer: core/config.py (<code>EMBEDDED</code>, its settings home and
+its own pictures’ place), main.py (<code>launched_by_tray</code>, the
+program’s folder set as its emulator), ui/app_window.py (no shortcut),
+tools/convert.py (the program’s ffmpeg first), README.md. Changed
+(Section 6.2, R6): server/server_service.py, server/server_tray.py.
+Building the exe: scripts already ships as files, so the Organizer comes
+with it, but the add-ons it imports must be in the build: in
+auto-py-to-exe add Collect All for guessit, babelfish, rebulk and
+mutagen, and Hidden Imports send2trash, PIL and PIL._tkinter_finder (the
+program itself never used Pillow). Its old settings are not carried
+over: to keep them, copy the old Organizer folder’s config
+(settings.json and .env, the TMDB key) and logs into main/data/organizer
+before its first start. On-screen words: only the tray item Media
+Organizer (the owner’s name for it). The Organizer’s own code keeps its
+own comment style (R4 applies to the lines changed here). New log lines:
+<code>[MEDIA ORGANIZER] opened from the tray (settings in &lt;folder&gt;)</code>,
+<code>[MEDIA ORGANIZER] not opened: ...</code>,
+<code>[MEDIA ORGANIZER] could not be opened: ...</code>, and in the
+Organizer’s own log
+<code>not opened: the Media Organizer opens only from the Retro TV Emulator's tray</code>.
+Tests: TestTheMediaOrganizerIsPartOfTheProgram, the Organizer’s own
+tests (306 pass; the two that need a Tk window cannot run in the
+sandbox), and the health monitor’s script list now leaves the Organizer
+out (it runs in its own process). 522fu. A Tray switch of its own, on
+from the start (owner 2026-12-09: “we need to add in a tray toggle, and
+default it on instead of using the server toggle. even though turning on
+the server will force on the tray toggle. so that it from the start also
+uses the tray for background scans when you shut down the app even with
+server off”; replaces the 2026-12-06 rule that the tray ran only while
+Server Mode was on). The tray (the server service) now runs while its
+Tray switch is on or Server Mode is on: one function,
+<code>server_service.tray_wanted(config)</code>, decides for the program
+(<code>_server_service_should_run</code>) and the service (its loop and
+its start-at-login entry). The switch is the setting
+<code>tray_on</code> (on when never saved, so a first start and Reset
+All Settings start the tray and give it its start-at-login entry). It is
+a row under Loudness in the Background Scans menu
+(<code>menu_nav.BACKGROUND_SCANS_COLUMNS</code>), drawn like the scan
+switches. Turning Server Mode on also sets <code>tray_on</code> on, and
+while Server Mode is on the Tray row is greyed but shown on and Enter on
+it does nothing (<code>ui.tray_switch_held_on</code>,
+<code>_toggle_tray</code>); turning Server Mode off leaves the tray
+running when its switch is on. With Server Mode off the tray serves
+nothing: <code>_read_runtime_config</code> gives it no server profile
+(none announced, broadcast or scanned by it), it starts the HTTP file
+server only when it reads Server Mode on and stops it when it reads it
+off, and it keeps scanning the Regular channels as before; the program’s
+own scan of the server profiles (IdleServerScan) and its stand-in
+broadcaster follow Server Mode, not the tray
+(<code>_supervise_server_workers(want_server, serving_now)</code>).
+Changed (Section 6.2, R6): <code>server/server_service.py</code>
+(<code>tray_wanted</code>, <code>_read_runtime_config</code>,
+<code>run_service</code>). Not Windows-only code. On-screen word added:
+the row’s label “Tray” (the owner’s word for it; to be confirmed).
+Unchanged and worth a look: the tray menu still says Retro TV Server and
+Stop Server when it runs with Server Mode off. New log lines:
+<code>[TRAY] the Tray switch turned on/off</code>,
+<code>[TRAY] the Tray switch stays on: Server Mode is on and needs the tray</code>,
+<code>[SERVER SERVICE] stopping: the Tray switch and Server Mode are both off</code>
+(was <code>stopping: Server Mode is off</code>),
+<code>[SERVER SERVICE] Server Mode is on: serving files to Users started</code>
+and
+<code>Server Mode is off: serving files to Users stopped; the tray keeps scanning the Regular channels</code>.
+Tests: TestTheTraySwitchIsOnByDefaultAndServerModeHoldsItOn, and the
+Background Scans, server worker and Server Mode tray tests brought to
+the new rule. 522ft. The DVD player lists only videos (owner 2026-12-09:
+“maybe find a way to where it only shows your video files in DVD player.
+ignores all other files and folders without video files in them”). Two
+things let other things in. (1) The DVD’s types
+(<code>ROM_EXTENSIONS["DVD"]</code> in game_deck.py) held .zip, .7z and
+.rar and missed most video types the app plays; they are now every video
+type of <code>media.VIDEO_DISPLAY_EXTS</code> (MP4, MKV, AVI, MOV, WEBM,
+M4V, WMV, FLV, MPG, MPEG, TS, M2TS) plus the DVD backups .iso and .vob,
+and nothing else (archives, songs, pictures, captions and text files are
+left off). (2) A folder was listed when it held a video or any
+sub-folder at all; <code>_dvd_folder_has_content_live</code> now lists a
+folder only when a video sits in it or in any folder inside it, however
+deep (a VIDEO_TS folder of .vob files counts). It skips hidden and $
+folders and the folders the ROM scans skip, and stops at the first video
+it finds. A folder with no video in its first
+<code>LISTING_DVD_LOOK_MAX_ENTRIES</code> (20000, new in
+performance_governor.py) files and folders is left off, so a huge folder
+such as Windows does not hold the list up. The answer is still
+remembered for <code>LISTING_DVD_HAS_CONTENT_SECONDS</code> as before.
+New log line:
+<code>[DVD LIST] &lt;folder&gt;: no video in its first N entries, so it is left off the DVD list</code>
+(says why a big folder is missing from the list). No new text on screen.
+Tests: TestTheDvdListShowsOnlyVideos. 522fs. The new DVD Video logo and
+the CD (Compact Disc) logo (owner 2026-12-09: “attached is the new DVD
+logo to match the new CD logo”). Both came as RGB pictures on black
+(1536 x 1024). As in 522dh, their black is now clear with a soft edge (a
+pixel whose brightest colour is under 14 is clear, over 48 solid,
+between them partly see-through, its colour brightened back), and each
+is its artwork trimmed, fitted inside 950 x 640 and centred at 560 of a
+clear 1024 x 1024 sheet like the other logos.
+<code>main/images/logos/DVD.png</code> is replaced;
+<code>main/images/logos/CD.png</code> is new and waits for the CD player
+(stage 6), nothing draws it yet. The artwork is the owner’s as sent. No
+code changed. Tests:
+TestTheDvdListShowsOnlyVideos.test_the_new_dvd_and_cd_logos_are_clear_sheets_like_the_others.
+522fr. A show stays on its episode when its folder moves, and an
 added-back folder takes over its old entries (owner 2026-12-05,
 send_logs30: “how many times do i have to say stay on schedule no matter
 what. how do i know that episode had issues if you never fucking tell me

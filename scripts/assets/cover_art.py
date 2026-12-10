@@ -50,6 +50,11 @@ PART_WORD_MIN = _gov.COVER_ART_PART_WORD_MIN if _gov is not None else 2
 BOXART_FOLDER = ("images", "boxart")
 LIST_FOLDER = ("data", "cover art")
 COVER_FILE = "cover.png"
+# WARNING: owner 2026-12-09: "cover art holds games folder, dvd folder and cd folder ... im fine with game name.png video name.png"; a game's cover is main/images/boxart/<CONSOLE>/<game name>.png, a video's main/images/boxart/DVDs/<video name>.png.
+COVER_EXT = ".png"
+VIDEO_COVER_FOLDER = "DVDs"
+MUSIC_COVER_FOLDER = "CDs"
+NOT_CONSOLE_FOLDERS = (VIDEO_COVER_FOLDER, MUSIC_COVER_FOLDER)
 # WARNING: Libretro Thumbnails writes these characters of a game's name as _ in its file names.
 _LIBRETRO_BAD_CHARS = '&*/:`<>?\\|"'
 # WARNING: a git link (mode 120000) in a Libretro Thumbnails repository holds the name of the picture it stands for, not the picture; a reply this short that names a .png is followed once.
@@ -66,8 +71,47 @@ def _safe_folder_name(name):
 
 
 def cover_path(main_dir, console, game):
-    """Where a game's cover is kept: main/images/boxart/<console>/<game>/cover.png."""
-    return os.path.join(main_dir, *BOXART_FOLDER, _safe_folder_name(console), _safe_folder_name(game), COVER_FILE)
+    """Where a game's cover is kept: main/images/boxart/<console>/<game name>.png."""
+    return os.path.join(main_dir, *BOXART_FOLDER, _safe_folder_name(console), _safe_folder_name(game) + COVER_EXT)
+
+
+def video_cover_path(main_dir, video_path):
+    """Where a video's cover is kept: main/images/boxart/DVDs/<the video's file name without its type>.png."""
+    return os.path.join(main_dir, *BOXART_FOLDER, VIDEO_COVER_FOLDER, _safe_folder_name(os.path.splitext(os.path.basename(str(video_path)))[0]) + COVER_EXT)
+
+
+def move_old_covers(main_dir):
+    """Moves each cover kept the old way (boxart/<console>/<game>/cover.png) to boxart/<console>/<game>.png, never over a cover already there, and removes the emptied game folder; returns how many moved. Nothing to do once no old folder is left."""
+    root = os.path.join(main_dir, *BOXART_FOLDER)
+    moved = 0
+    try:
+        consoles = [c for c in os.listdir(root) if c not in NOT_CONSOLE_FOLDERS and os.path.isdir(os.path.join(root, c))]
+    except FileNotFoundError:
+        # WARNING: the normal end: no cover has been kept yet.
+        return 0
+    except OSError as exc:
+        log.warning("[COVER ART] the covers folder %s could not be read to move the old covers: %s", root, exc)
+        return 0
+    for console in consoles:
+        console_dir = os.path.join(root, console)
+        for game in os.listdir(console_dir):
+            old = os.path.join(console_dir, game, COVER_FILE)
+            if not os.path.isfile(old):
+                continue
+            new = os.path.join(console_dir, game + COVER_EXT)
+            try:
+                if not os.path.exists(new):
+                    os.replace(old, new)
+                    moved += 1
+                else:
+                    os.remove(old)
+                if not os.listdir(os.path.join(console_dir, game)):
+                    os.rmdir(os.path.join(console_dir, game))
+            except OSError as exc:
+                log.warning("[COVER ART] the cover of %s (%s) stays where it was: %s", game, console, exc)
+    if moved:
+        log.info("[COVER ART] %d cover(s) moved to <console>/<game name>.png", moved)
+    return moved
 
 
 def has_cover(main_dir, console, game):
@@ -253,10 +297,12 @@ def fetch_cover(main_dir, console, game, name, fetch=None):
 
 
 def clear_all(main_dir):
-    """Deletes every cover kept (Clear Cover Art); returns how many were deleted."""
+    """Deletes every game cover kept (Clear Cover Art), never the videos' and songs' covers; returns how many were deleted."""
     root = os.path.join(main_dir, *BOXART_FOLDER)
     count = 0
     for folder, _dirs, files in os.walk(root, topdown=False):
+        if os.path.relpath(folder, root).split(os.sep)[0] in NOT_CONSOLE_FOLDERS:
+            continue
         for f in files:
             try:
                 os.remove(os.path.join(folder, f))
@@ -271,5 +317,5 @@ def clear_all(main_dir):
     return count
 
 
-__all__ = ["cover_path", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
+__all__ = ["cover_path", "video_cover_path", "move_old_covers", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
            "LIBRETRO_SYSTEMS", "COVER_FILE"]

@@ -1,0 +1,25 @@
+"""
+logs.py: one log file for everything, logs/assistant.log (rotates at 2 MB, keeps 3 old ones).
+
+    import logs; log = logs.get(__name__)
+    log.info("ready"); log.debug("full prompt: %s", prompt)   (DEBUG lines only with --debug or "debug": true)
+"""
+import os, logging, logging.handlers
+import config as C
+
+_done = False
+
+def setup(debug=False):
+    global _done
+    if _done: return
+    os.makedirs(C.path("logs"), exist_ok=True)
+    root = logging.getLogger("assistant"); root.setLevel(logging.DEBUG if debug else logging.INFO)
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S")
+    fh = logging.handlers.RotatingFileHandler(C.path("logs", "assistant.log"), maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    fh.setFormatter(fmt); root.addHandler(fh)
+    if debug:
+        sh = logging.StreamHandler(); sh.setFormatter(fmt); root.addHandler(sh)
+    _done = True
+
+def get(name):
+    return logging.getLogger("assistant." + name.split(".")[-1])

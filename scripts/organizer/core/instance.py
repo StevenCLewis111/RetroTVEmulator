@@ -1,0 +1,142 @@
+"""
+instance.py: one Organizer at a time, and what to do when it's stuck.
+
+- The running copy listens on 127.0.0.1:47821. Starting it again asks it to bring its window to the front.
+- The window beats every second. If a second start finds the first copy not beating (frozen), it offers to close it
+  and start fresh, instead of silently doing nothing.
+- A watchdog writes where every part of the program is (a stack trace) into logs/assistant.log if the window freezes,
+  so the cause can be found.
+"""
+import os, sys, time, socket, threading, logging, faulthandler
+import config as C
+
+import app_info; PORT = app_info.PORT
+log = logging.getLogger("scarlett.instance")
+beat = [time.time()]                 # the window's last heartbeat
+show_wanted = threading.Event()      # a second start asked for the window
+quit_wanted = threading.Event()      # a newer version started and asked this one to close
+_sock = None
+
+def alive(): return time.time() - beat[0] < 6
+
+def version():
+    try:
+        with open(C.bundled("VERSION"), encoding="utf-8") as f: return f.read().strip() or "?"
+    except OSError: return "?"
+VERSION = version()                  # the version this copy started as (the files may be newer by now)
+
+def _serve(s):
+    while True:
+        try: conn, _ = s.accept()
+        except OSError: return
+        try:
+            conn.settimeout(2); req = conn.recv(64)
+            if req.startswith(b"show"): show_wanted.set()
+            if req.startswith(b"quit"):
+                quit_wanted.set()
+                if not alive(): threading.Timer(0.5, lambda: os._exit(0)).start()          # frozen: just stop
+            conn.sendall(f"ok {os.getpid()} {1 if alive() else 0} {VERSION}\n".encode())
+        except OSError: pass
+        finally: conn.close()
+
+def _ask_running(what=b"show"):
+    """ask the copy that's running to show itself (or to quit): (pid, alive, its version) or (None, False, None)"""
+    try:
+        with socket.create_connection(("127.0.0.1", PORT), timeout=3) as c:
+            c.sendall(what + b"\n"); parts = c.recv(64).decode().split()
+            return int(parts[1]), parts[2] == "1", (parts[3] if len(parts) > 3 else "older")
+    except (OSError, ValueError, IndexError): return None, False, None
+
+def pid_on_port():
+    """which program holds the port (for copies too old to answer): Windows' netstat says"""
+    if os.name != "nt": return None
+    try:
+        import subprocess
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=10, creationflags=0x08000000).stdout
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[1].endswith(f":{PORT}") and parts[3].upper() == "LISTENING": return int(parts[4])
+    except (OSError, ValueError): pass
+    return None
+
+def _kill(pid):
+    log.warning("closing the other copy (pid %s)", pid)
+    try:
+        if os.name == "nt":
+            import subprocess; subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, creationflags=0x08000000)
+        else: os.kill(pid, 9)
+    except OSError as e: log.error("couldn't close it: %s", e)
+
+def _ask_user(question):
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        r = tk.Tk(); r.withdraw(); ans = messagebox.askyesno("R.TV.E Media Organizer", question); r.destroy(); return ans
+    except Exception: print(question); return False
+
+def _tell_user(text):
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        r = tk.Tk(); r.withdraw(); messagebox.showinfo("R.TV.E Media Organizer", text); r.destroy()
+    except Exception: print(text)
+
+def claim(wait=False):
+    """become the one running copy, or hand over to the one that's already running (and exit).
+    An older version that's still running (say, you unzipped a new one) is closed, and this one takes over."""
+    global _sock
+    name = "R.TV.E Media Organizer"
+    tries = 40 if wait else 1
+    for attempt in range(3):
+        for _ in range(tries):
+            s = socket.socket()
+            if os.name != "nt": s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # Linux/Mac: don't wait out old connections
+            try:
+                s.bind(("127.0.0.1", PORT)); s.listen(4); _sock = s
+                threading.Thread(target=_serve, args=(s,), name="single copy", daemon=True).start()
+                return
+            except OSError: s.close(); time.sleep(0.5) if tries > 1 else None
+        if attempt == 2: break
+        pid, ok, ver = _ask_running(b"hello")
+        if pid is not None and ver == VERSION:
+            if ok:
+                _ask_running(b"show"); log.info("already running (pid %s): asked it to show its window", pid); sys.exit(0)
+            if not _ask_user(f"{name} is already open but seems stuck (her window isn't responding).\n\nClose it and start again?"): sys.exit(0)
+            _kill(pid)
+        elif pid is not None:                                     # an older (or different) version: ask it to close, then make sure
+            log.info("version %s is still running (pid %s); closing it so %s can start", ver, pid, VERSION)
+            _ask_running(b"quit"); time.sleep(2.5); _kill(pid)
+        else:                                                     # too old to answer: find it by the port it holds
+            pid = pid_on_port()
+            if pid is None or pid == os.getpid():
+                _tell_user(f"{name} is already open but isn't answering. Close pythonw.exe in Task Manager, then start {name} again.")
+                sys.exit(1)
+            log.info("an older copy (pid %s) holds the port; closing it", pid); _kill(pid)
+        tries = 20                                                # wait for it to let go
+    _tell_user(f"{name} couldn't start because another copy is still open. Close pythonw.exe in Task Manager and try again.")
+    sys.exit(1)
+
+def watchdog():
+    """if the window stops beating for 15 s, write every thread's stack to the log once (to find what froze it)"""
+    def run():
+        told = False
+        while True:
+            time.sleep(3)
+            stale = time.time() - beat[0]
+            if stale > 15 and not told:
+                told = True
+                try:
+                    with open(C.path("logs", "assistant.log"), "a", encoding="utf-8") as f:
+                        f.write(f"\n{time.strftime('%Y-%m-%d %H:%M:%S')} ERROR   the window has been frozen for {stale:.0f} s. Where everything was:\n")
+                        f.flush(); faulthandler.dump_traceback(file=f, all_threads=True); f.write("\n")
+                except OSError: pass
+            elif stale < 3: told = False
+    threading.Thread(target=run, name="watchdog", daemon=True).start()
+
+def crash_log():
+    """hard crashes (inside add-ons written in C) go to logs/crash.log instead of vanishing"""
+    try:
+        os.makedirs(C.path("logs"), exist_ok=True)
+        f = open(C.path("logs", "crash.log"), "a", encoding="utf-8"); faulthandler.enable(file=f, all_threads=True)
+        globals()["_crash_file"] = f
+    except OSError: pass

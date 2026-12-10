@@ -33,6 +33,8 @@ LOCK_WAIT_SECONDS = _governor.PROJECT_MOVE_LOCK_WAIT_SECONDS if _governor is not
 LOCK_STALE_SECONDS = _governor.PROJECT_MOVE_LOCK_STALE_SECONDS if _governor is not None else 600.0
 LOCK_POLL_SECONDS = _governor.PROJECT_MOVE_LOCK_POLL_SECONDS if _governor is not None else 0.25
 LIBRARY_TIMEOUT_SECONDS = _governor.PROJECT_MOVE_LIBRARY_TIMEOUT_SECONDS if _governor is not None else 30.0
+# WARNING: the fallback number below must match PROJECT_MOVE_LIKE_MAX_MOVES in performance_governor.py; it is used only when that module fails to import.
+LIKE_MAX_MOVES = _governor.PROJECT_MOVE_LIKE_MAX_MOVES if _governor is not None else 8
 LIBRARY_FILE_NAMES = ("library.sqlite3",)
 _PATH_ENDS = ("\\", "/", ":")
 
@@ -51,10 +53,64 @@ def _same_start(text, old):
     return len(text) == len(old) or old[-1] in _PATH_ENDS or text[len(old)] in _PATH_ENDS
 
 
+class MoveIndex:
+    """The (old, new) pairs ready for quick look-ups: a saved string is checked against its own folders, longest first, so thousands of saved paths and hundreds of moves (a Media Organizer batch) take a moment; iterating gives the pairs longest old first, like ordered_moves."""
+    # WARNING: owner 2026-12-09 (R27): the Media Organizer's quick look-up (its Moves) and the project folder move are one pipeline; both rewrite saved paths through this module.
+
+    def __init__(self, moves):
+        self.pairs = ordered_moves(moves)
+        self.by = {}
+        self.hit = set()
+        for old, new in self.pairs:
+            key = old.replace("/", "\\").rstrip("\\").lower()
+            if key and key not in self.by:
+                self.by[key] = (old.rstrip("\\/") or old, new.rstrip("\\/") or new)
+
+    def __iter__(self):
+        return iter(self.pairs)
+
+    def __len__(self):
+        return len(self.pairs)
+
+    def __bool__(self):
+        return bool(self.by)
+
+    def find(self, text):
+        """The (old, new) whose old is the longest start of text ending on a path boundary, or None."""
+        lowered = text.replace("/", "\\").lower()
+        whole = lowered.rstrip("\\")
+        if whole in self.by:
+            self.hit.add(whole)
+            return self.by[whole]
+        for i in range(len(lowered) - 1, 0, -1):
+            mark = lowered[i]
+            if mark == "\\":
+                start = lowered[:i].rstrip("\\")
+            elif mark == ":":
+                start = lowered[:i + 1]
+            else:
+                continue
+            if start in self.by:
+                self.hit.add(start)
+                return self.by[start]
+        return None
+
+
 def rebase_text(text, moves):
-    """text with its start moved by the first matching (old, new) in moves (longest old first), or text itself; a lower-case start (a HUB key) gets the new start in lower case."""
+    """text with its start moved by the first matching (old, new) in moves (longest old first; a MoveIndex looks it up), or text itself; a lower-case start (a HUB key) gets the new start in lower case."""
     if not isinstance(text, str) or not text:
         return text
+    if isinstance(moves, MoveIndex):
+        pair = moves.find(text)
+        if pair is None:
+            return text
+        old, new = pair
+        start = text[:len(old)]
+        if start == start.lower() and old != old.lower():
+            new = new.lower()
+        if "/" in start and "\\" not in start:
+            new = new.replace("\\", "/")
+        return new + text[len(old):]
     for old, new in moves:
         if _same_start(text, old):
             start = text[:len(old)]
@@ -163,8 +219,8 @@ def _escape_like(text):
     return text.replace("^", "^^").replace("%", "^%").replace("_", "^_")
 
 
-def _rewrite_library(path, moves):
-    """Rewrites the paths in every text column of every table of one SQLite library (file facts, the HUB's played record and planned rows); how many values changed."""
+def _rewrite_library(path, moves, skip_tables=()):
+    """Rewrites the paths in every text column of every table of one SQLite library (file facts, the HUB's played record and planned rows), leaving the tables in skip_tables alone; how many values changed. A few moves look each up with LIKE; more (a MoveIndex past LIKE_MAX_MOVES, a Media Organizer batch) read each text column once."""
     changed = 0
     try:
         conn = sqlite3.connect(path, timeout=LIBRARY_TIMEOUT_SECONDS)
@@ -175,9 +231,22 @@ def _rewrite_library(path, moves):
         tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite^_%' ESCAPE '^'")]
         with conn:
             for table in tables:
+                if table in skip_tables:
+                    continue
                 columns = [row[1] for row in conn.execute('PRAGMA table_info("%s")' % table.replace('"', '""'))
                            if "TEXT" in str(row[2] or "").upper() or not row[2]]
                 for column in columns:
+                    if isinstance(moves, MoveIndex) and len(moves) > LIKE_MAX_MOVES:
+                        updates = []
+                        for rowid, value in conn.execute('SELECT rowid, "%s" FROM "%s" WHERE typeof("%s") = \'text\'' % (column, table, column)):
+                            moved = rebase_text(value, moves)
+                            if moved != value:
+                                updates.append((moved, rowid))
+                        if updates:
+                            # WARNING: OR REPLACE: a row already written under the new path gives way to the moved row, which carries the history.
+                            conn.executemany('UPDATE OR REPLACE "%s" SET "%s" = ? WHERE rowid = ?' % (table, column), updates)
+                            changed += len(updates)
+                        continue
                     for old, _new in moves:
                         rows = {}
                         for form in {old.replace("/", "\\"), old.replace("\\", "/")}:
@@ -251,6 +320,28 @@ def _write_record(base_dir, record):
         os.replace(tmp_path, path)
     except OSError as write_error:
         log.warning("[PROJECT MOVED] could not save where the project folder is (%s): %s", path, write_error)
+
+
+def rewrite_saved_paths(base_dir, moves, library_skip_tables=()):
+    """Rewrites every saved path of the program at base_dir (settings, channel files, saved data files, the media library and its HUB) by moves (a list of (old, new) or a MoveIndex), with the lock already held by the caller; how many strings changed."""
+    if not isinstance(moves, MoveIndex):
+        moves = MoveIndex(moves)
+    if not moves:
+        return 0
+    json_files, library_files = _saved_files(base_dir)
+    changed = sum(_rewrite_json_file(path, moves) for path in json_files)
+    changed += sum(_rewrite_library(path, moves, library_skip_tables) for path in library_files)
+    return changed
+
+
+def take_lock(base_dir):
+    """The shared lock (logs/project_move.lock) for anyone rewriting the program's saved paths: the program, the server service and the Media Organizer; its path, or None when it could not be had."""
+    return _take_lock(base_dir)
+
+
+def give_lock(path):
+    """Lets go of the lock take_lock gave."""
+    _give_lock(path)
 
 
 def _take_lock(base_dir):

@@ -15,3 +15,7 @@ __pycache__/
 /logs/
 /retro_config.json
 *.tmp
+
+# The Media Organizer keeps its settings and logs in main/data/organizer; a source run of it on its own writes them here.
+scripts/organizer/config/
+scripts/organizer/logs/

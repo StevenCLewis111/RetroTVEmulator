@@ -285,6 +285,26 @@ def _early_thread_crash_hook(args):
 sys.excepthook = _early_crash_hook
 threading.excepthook = _early_thread_crash_hook
 
+
+# ============================================================================
+# SECTION: The Media Organizer start (the tray's Media Organizer item)
+# ============================================================================
+# WARNING: owner 2026-12-09: the Media Organizer is part of the program, kept as files in scripts/organizer and started only by the tray as this same exe with --media-organizer; it runs as its own window and process and never loads the TV, so this check comes before anything else is imported.
+MEDIA_ORGANIZER_FLAG = "--media-organizer"
+if MEDIA_ORGANIZER_FLAG in sys.argv:
+    _organizer_code_root = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    _organizer_dir = os.path.join(_organizer_code_root, "scripts", "organizer")
+    # WARNING: the Organizer's own folders come first; the program's script folders it shares (project_move, media_library, server_service) come after, so no name of the Organizer is shadowed.
+    sys.path.insert(0, _organizer_dir)
+    for _organizer_shared in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media"):
+        sys.path.append(os.path.join(_organizer_code_root, "scripts", _organizer_shared))
+    sys.path.append(os.path.join(_organizer_code_root, "tests"))
+    import importlib.util as _organizer_importlib
+    _organizer_spec = _organizer_importlib.spec_from_file_location("rtve_media_organizer", os.path.join(_organizer_dir, "main.py"))
+    _organizer_main = _organizer_importlib.module_from_spec(_organizer_spec)
+    _organizer_spec.loader.exec_module(_organizer_main)
+    raise SystemExit(_organizer_main.main([]))
+
 import numpy as np
 
 if getattr(sys, "frozen", False):
@@ -5453,8 +5473,6 @@ def _buffer_wheel_ends(ch_key, why):
         log.info("[BUFFER WHEEL] ch%s: %s after %.1f s", _held["ch"], why, time.monotonic() - _held.get("since", time.monotonic()))
     app_state["_buffer_wheel"] = None
 MOUSE_CURSOR_FILE = "Glossy_Chrome_Cursor_Arrow.png"
-# WARNING: the fallback below must match COVER_SEARCH_TEXT_MAX in performance_governor.py; it is used only when that module fails to import.
-COVER_SEARCH_TEXT_MAX = performance_governor.COVER_SEARCH_TEXT_MAX if performance_governor is not None else 48
 
 
 def _mouse_cursor_apply():
@@ -5827,7 +5845,7 @@ def _picture_layer_rect(win_w, win_h):
         px, py, pw, ph = app_state.get("guide_preview_bounds", (0, 0, 0, 0))
         return (px, py, px + pw, py + ph) if pw > 0 and ph > 0 else None
     if ch == "03":
-        if game_deck is not None and (getattr(game_deck, "mode", "") == "GAME" or getattr(game_deck, "dvd_playback_active", False)):
+        if game_deck is not None and (getattr(game_deck, "mode", "") in ("GAME", "CD_PLAYER") or getattr(game_deck, "dvd_playback_active", False)):
             return (0, 0, win_w, win_h)
         return None
     return (0, 0, win_w, win_h)
@@ -11970,9 +11988,37 @@ def _server_profiles_first():
     return first
 
 
+_organizer_state_cache = {"checked": -1e9, "state": None, "said": None}
+
+
+def _organizer_state():
+    """The Media Organizer's last word ({"working": bool}, server_scanner.read_organizer_state), looked at every 5 s; None while its window is closed."""
+    cache = _organizer_state_cache
+    if time.monotonic() - cache["checked"] < 5.0 or db is None:
+        return cache["state"]
+    cache["checked"] = time.monotonic()
+    try:
+        import server_scanner
+        cache["state"] = server_scanner.read_organizer_state(db.base_dir)
+    except Exception as _swallowed_error:
+        _log_swallowed("_organizer_state: reading the Media Organizer's word", _swallowed_error)
+        cache["state"] = None
+    working = bool(cache["state"] and cache["state"].get("working"))
+    if working != cache["said"]:
+        if working or cache["said"] is not None:
+            log.info("[SCAN PIPELINE] %s", "the Media Organizer is working: this program keeps to what airs now and next until it is done"
+                     if working else "the Media Organizer is done: this program's future scans go on")
+        cache["said"] = working
+    return cache["state"]
+
+
 def _regular_deep_backlog():
-    """The regular channels' future scans (the deep backlog), or none while the server profiles come first (_server_profiles_first)."""
+    """The regular channels' future scans (the deep backlog), or none while the server profiles come first (_server_profiles_first) or the Media Organizer is working (_organizer_state)."""
+    # WARNING: owner 2026-12-09: "video playback is still most important ... that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next"; the quick scans (what airs now, its breaks and the next shows) always run.
     if _server_profiles_first():
+        return []
+    _organizer_now = _organizer_state()
+    if _organizer_now and _organizer_now.get("working"):
         return []
     return _gather_deep_backlog_queue()
 
@@ -12059,10 +12105,12 @@ def _server_worker_set(name, target, on):
         log.info("[SERVER WORKERS] %s stopped", name)
 
 
-def _supervise_server_workers(want_server):
-    """The tray reports run while the server service should run, the program's own scan of the server profiles while profiles exist and the server is off, and the streamed-channel warming while this PC streams a server."""
-    _server_worker_set("LocalProfileWatch", _local_profile_watch_worker, bool(want_server))
-    _server_worker_set("IdleServerScan", _idle_server_scan_worker, (not want_server) and bool(db.list_server_slots()))
+def _supervise_server_workers(want_server, serving=None):
+    """The tray reports run while the server service should run, the program's own scan of the server profiles while profiles exist and Server Mode is off (the tray serves no profile then), and the streamed-channel warming while this PC streams a server."""
+    serving = want_server if serving is None else serving
+    # WARNING: owner 2026-12-09: the Media Organizer paces itself by the program's report (program_scan_state.json), so the report is written while its window is open too.
+    _server_worker_set("LocalProfileWatch", _local_profile_watch_worker, bool(want_server) or _organizer_state() is not None)
+    _server_worker_set("IdleServerScan", _idle_server_scan_worker, (not serving) and bool(db.list_server_slots()))
     _server_worker_set("ServerChannelWarm", _server_channel_warm_worker, app_state.get("active_remote_server") is not None)
 
 
@@ -13339,12 +13387,12 @@ def _execute_clear_user_choice():
 
 
 def _server_service_should_run():
-    """Whether the detached server owner (the tray) should be present right now: Server Mode is on, with or without a server profile. The role does not matter, so the owner can watch as a User (on their own file or a server's file) while the server keeps serving."""
+    """Whether the detached tray (the server service) should be present right now: its Tray switch is on, or Server Mode is on (server_service.tray_wanted). The role does not matter, so the owner can watch as a User (on their own file or a server's file) while the server keeps serving."""
     if db is None:
         return False
-    # WARNING: owner 2026-12-06: "server switch on, equals tray on ... i shouldnt have to setup a profile to trip the tray to turn on"; the tray is also the background scanner of the Regular channels while the program is closed.
+    # WARNING: owner 2026-12-09: "add in a tray toggle, and default it on instead of using the server toggle. even though turning on the server will force on the tray toggle"; the tray is the background scanner of the Regular channels while the program is closed, with Server Mode on or off.
     try:
-        return bool(db.config.get("server_mode_enabled", False))
+        return server_service.tray_wanted(db.config)
     except Exception:
         _server_breadcrumb(
             log, logging.WARNING, "server-service-state",
@@ -13438,7 +13486,7 @@ _FE_ADDLOC_HDR_H = performance_governor.FE_ADDLOC_HDR_H if performance_governor 
 _FE_ADDLOC_W = performance_governor.FE_ADDLOC_W if performance_governor is not None else 150
 
 # WARNING: _fe_add_selected_to_queue() must replace, not append, when one of these is the active context.
-_FE_SINGLE_PICK_MODES = {"libretro_core", "change_bios", "console_splash", "menu_bg", "watermark_select", "cover_own_image"}
+_FE_SINGLE_PICK_MODES = {"libretro_core", "change_bios", "console_splash", "menu_bg", "watermark_select"}
 
 
 # WARNING: the fallback numbers below must match FILE_EXPLORER_LEFT_ITEMS_TTL_MS in performance_governor.py; they are used only when that module fails to import.
@@ -13700,8 +13748,6 @@ def _fe_list_key(context):
         return "scan_for_bios"
     if mode == "add_roms":
         return f"add_roms:{context.get('console_key', '')}"
-    if mode == "cover_own_image":
-        return "cover_own_image"
     return None
 
 
@@ -14083,7 +14129,81 @@ def _set_ch03_menu_music_volume(raw_vol, muted=False):
         log.warning("_set_ch03_menu_music_volume: set_volume failed: %s", e)
 
 
+def _set_cd_volume(raw_vol, muted=False):
+    """The CD player's volume from the app's volume and the playing song's loudness (a song file's scanned gain, like the DVD player's files; a real CD's songs play at their own level); kept silent while Channel 03 is left."""
+    try:
+        if game_deck is None or not getattr(game_deck, "cd_playback_active", False):
+            return
+        _player = getattr(game_deck, "cd_player", None)
+        _order = getattr(game_deck, "cd_order", None)
+        if _player is None:
+            return
+        _song = _order.song if _order is not None else None
+        _gain = 1.0
+        _lookup = getattr(game_deck, "dvd_gain_lookup", None)
+        if _song and not str(_song).lower().endswith(".cda") and callable(_lookup):
+            _gain = _lookup(_song) or 1.0
+        _quiet = bool(muted) or getattr(game_deck, "cd_backgrounded", False)
+        _player.set_volume(0 if _quiet else _vlc_volume_for(_loudness_amplitude(int(raw_vol), _gain * _mono_makeup_gain())), _quiet)
+    except Exception as e:
+        log.warning("_set_cd_volume: the CD's volume could not be set: %s", e)
+
+
+def _set_cd_volume_now():
+    """The CD player's volume as the app's volume and mute stand now (called by game_deck as each song opens)."""
+    if db is not None:
+        _set_cd_volume(int(db.config.get("global_volume", 70)), bool(db.config.get("is_muted", False)))
+
+
+def _cd_started(songs):
+    """A CD starts on Channel 03: the menu music stops, and its song files are read ahead for the reactive visualizer (a real CD's songs are not files and are not read)."""
+    _stop_ch03_menu_music()
+    try:
+        _files = [p for p in songs if not str(p).lower().endswith(".cda")]
+        if _files:
+            _get_visualizer_track_analyzer().analyze_ahead([(p, MUSIC_PRECACHE_BETWEEN_TRACKS_SECONDS) for p in _files[:int(performance_governor.CD_ANALYZE_AHEAD_SONGS if performance_governor is not None else 4)]])
+    except Exception as _ahead_err:
+        log.warning("[CD] the songs could not be read ahead for the visualizer: %s", _ahead_err)
+
+
+def _cd_visualizer_frame(surface, song, position, paused):
+    """One visualizer frame for the CD player (SCREEN: Visualizer): a design picked from the song's name, so each song gets its own as on a Random music station; it follows the music when the song is a file already read (Standard or Performance), else the Lite motion."""
+    _key = "cd|" + os.path.splitext(os.path.basename(str(song or "")))[0].lower()
+    _style = visualizer_deck.style_for_key(_key)
+    _reactive = None
+    try:
+        _mode = performance_governor.get_mode() if performance_governor is not None else "lite"
+        if song and not paused and _mode in ("standard", "performance") and not str(song).lower().endswith(".cda"):
+            import audio_analysis
+            _analysis = _get_visualizer_track_analyzer().get(song)
+            if _analysis is not None:
+                _state = app_state.setdefault("_cd_react_state", {})
+                if _state.get("song") != song:
+                    _state.clear()
+                    _state["song"] = song
+                _reactive = audio_analysis.reactive_frame(_analysis, position, _state, _mode == "performance")
+    except Exception as _react_err:
+        log.debug("[CD] the visualizer's reactive frame is not there: %s", _react_err)
+    if paused:
+        _amp = 10
+    else:
+        _amp = 45 + int(math.sin(pygame.time.get_ticks() * 0.045) * 45) + random.randint(0, 5)
+    _theme = app_state.get("_active_theme_snapshot") or dict(DEFAULT_THEME)
+    _render_visualizer_frame(surface, _theme, _amp, style_override=_style, reactive=_reactive)
+
+
+def _show_cd_title(text, visualizer, song):
+    """The CD player's title card (owner 2026-12-09: "same as visualizer channel does"): the music stations' card, the title on its first line and, on SCREEN Visualizer, the design's name on its second as a station shows it."""
+    _line2 = ""
+    if visualizer:
+        _key = "cd|" + os.path.splitext(os.path.basename(str(song or "")))[0].lower()
+        _line2 = "VISUALIZER: " + str(visualizer_deck.style_for_key(_key)).upper()
+    app_state["_vis_card_text"] = (str(text), _line2)
+
+
 def _set_dvd_volume(raw_vol, muted=False):
+    # WARNING: owner 2026-12-09: every place that sets the DVD player's volume sets the CD player's too.
+    _set_cd_volume(raw_vol, muted)
     try:
         if dvd_engine is None or game_deck is None:
             return
@@ -14442,7 +14562,7 @@ def _toggle_menu_music():
 def _toggle_all_consoles():
     from game_deck import CONSOLE_ORDER
     enabled_map = db.config.setdefault("consoles_enabled", {})
-    others = [c for c in CONSOLE_ORDER if c != "DVD"]
+    others = [c for c in CONSOLE_ORDER if c not in ("DVD", "CD")]
     all_on = bool(others) and all(enabled_map.get(c, False) for c in others)
     new_state = not all_on
     for c in others:
@@ -16533,311 +16653,58 @@ def _save_slots_press(console_key, profile_num):
         app_state.update(games_slots_confirm=None, menu_layer="GAMES_SAVE_PROFILE")
 
 
-def _cover_art_consoles():
-    """The consoles the Scan For Cover Art popup steps through: the Games tab's consoles for this mode, less the MENU page and the DVD player."""
-    try:
-        from game_deck import games_list_consoles
-        return [c for c in games_list_consoles() if c not in ("MENU", "DVD")]
-    except Exception as _swallowed_error:
-        _log_swallowed("_cover_art_consoles: reading the Games tab's consoles", _swallowed_error)
-        return []
+def _leave_disc_cover_menu():
+    """Back from the Cover Art sub menu to the DVD or CD sub menu, with the highlight on its COVER ART button."""
+    _console = app_state.get("disc_cover_console", "DVD")
+    app_state["menu_layer"] = "GAMES_SUB_MENU"
+    app_state["games_selected_console"] = _console
+    _rows = ["status"] + get_games_sub_menu_rows(db, app_state, _console, True) + ["close"]
+    app_state["games_sub_row"] = _rows.index("disc_cover_art") if "disc_cover_art" in _rows else 0
 
 
-def _open_cover_art_popup():
-    """Opens the Scan For Cover Art sub menu from the Scans page (F1), with the highlight on Libretro Thumbnails."""
-    app_state["cover_art_consoles"] = _cover_art_consoles()
-    app_state["cover_art_cell"] = menu_nav.COVER_ART_CELLS[0]
-    app_state["menu_layer"] = "GAMES_COVER_ART"
-    _refresh_cover_art_missing()
+def _pick_disc_cover_folder(turn_on):
+    """Opens the file explorer to pick the folder the DVD or CD player's cover list shows (owner 2026-12-09: "it will require you to select a folder"); with turn_on, Cover Art is switched on once a folder is picked."""
+    _console = app_state.get("disc_cover_console", "DVD")
+    _key = _console.lower()
+    _open_picker("Select Folder — " + ("DVD" if _console == "DVD" else "CD"), set(),
+                 {"mode": "disc_cover_folder", "console_key": _console, "turn_on": bool(turn_on)},
+                 start=db.config.get(_key + "_cover_folder") or None)
 
 
-def _cover_art_scope_consoles():
-    """The consoles picked on the Scan For Cover Art page: every console, or the one console between the arrows."""
-    consoles = list(app_state.get("cover_art_consoles") or [])
-    if db is not None and db.config.get("cover_art_scope", "all") == "one":
-        chosen = db.config.get("cover_art_console")
-        consoles = [chosen if chosen in consoles else consoles[0]] if consoles else []
-    return consoles
-
-
-def _refresh_cover_art_missing():
-    """Counts, in the background, the games of the picked consoles with no cover (cover_art_missing), so Start Scan is greyed only when every one has a cover."""
-    consoles = _cover_art_scope_consoles()
-
-    def _count():
-        try:
-            app_state["cover_art_missing"] = len(cover_art.games_without_cover(resolve_main_dir(), _cover_art_games(consoles)))
-        except Exception as _swallowed_error:
-            _log_swallowed("_refresh_cover_art_missing: counting the games with no cover", _swallowed_error)
-    threading.Thread(target=_count, daemon=True, name="CoverArtCount").start()
-
-
-_cover_art_scan_running = threading.Event()
-
-
-def _cover_art_start_available():
-    """Start Scan can be pressed: no cover scan is running and a game of the picked consoles has no cover."""
-    return not _cover_art_scan_running.is_set() and int(app_state.get("cover_art_missing") or 0) > 0
-
-
-def _start_cover_art_scan():
-    """Start Scan (F1): on its own thread, under the ROM scan's load bar, every game of the picked consoles with no cover gets the Libretro box art that surely is its own (cover_art.sure_match); the count of covers given and not given is shown after, and the games with more than one close box art wait in Search By Hand with those box arts as its matches."""
-    # WARNING: owner 2026-11-30: "after the scan ends, it says this many done, this many not and if there is a question about which image, it asks you to pick the image and shows them to you"; "this should not pop up when ever. this should be a sub menu".
-    if not _cover_art_start_available():
-        return
-    _cover_art_scan_running.set()
-    consoles = _cover_art_scope_consoles()
-    app_state["cover_art_result"] = None
-
-    def _run():
-        done = missed = 0
-        unsure = {}
-        try:
-            main_dir = resolve_main_dir()
-            games = cover_art.games_without_cover(main_dir, _cover_art_games(consoles))
-            log.info("[COVER ART] Start Scan: %d game(s) with no cover on %s", len(games), ", ".join(consoles) or "no console")
-            app_state["cover_art_progress"] = (0, len(games))
-            names = {}
-            for i, (console, game, _path) in enumerate(games):
-                if console not in names:
-                    names[console] = cover_art.box_art_names(main_dir, console)
-                pick, close = cover_art.sure_match(names[console], game)
-                if pick and cover_art.fetch_cover(main_dir, console, game, pick):
-                    done += 1
-                else:
-                    missed += 1
-                    if not pick and close:
-                        unsure[(console, game)] = close
-                app_state["cover_art_progress"] = (i + 1, len(games))
-            log.info("[COVER ART] Start Scan done: %d cover(s) given, %d not (%d of them with more than one close box art, waiting in Search By Hand)",
-                     done, missed, len(unsure))
-        except Exception as _swallowed_error:
-            _log_swallowed("_start_cover_art_scan: the scan", _swallowed_error)
-        finally:
-            app_state["cover_search_prefill"] = unsure
-            app_state["cover_art_result"] = (done, missed)
-            app_state["cover_art_progress"] = None
-            _cover_art_scan_running.clear()
-            _refresh_cover_art_missing()
-    threading.Thread(target=_run, daemon=True, name="CoverArtScan").start()
-
-
-def _cover_art_games(consoles):
-    """(console, game name, ROM path) of every ROM of the consoles, read from each console's ROM folder (and its sub folders, a few deep) and the ROMs added by hand; never raises."""
-    found = []
-    if game_deck is None:
-        return found
-    try:
-        from game_deck import ROM_EXTENSIONS
-    except Exception as _swallowed_error:
-        _log_swallowed("_cover_art_games: reading the ROM file types", _swallowed_error)
-        return found
-    for console in consoles:
-        exts = tuple(e.lower() for e in ROM_EXTENSIONS.get(console, []))
-        seen = set()
-        paths = []
-        try:
-            root = game_deck._get_console_rom_dir(console)
-            if os.path.isdir(root):
-                base_depth = root.rstrip("\\/").count(os.sep)
-                for folder, dirs, files in os.walk(root):
-                    if folder.count(os.sep) - base_depth >= 4:
-                        dirs[:] = []
-                    dirs[:] = [d for d in dirs if d.lower() not in ("bezel", "border")]
-                    paths.extend(os.path.join(folder, f) for f in sorted(files) if f.lower().endswith(exts))
-        except Exception as _swallowed_error:
-            _log_swallowed("_cover_art_games: reading a console's ROM folder", _swallowed_error)
-        paths.extend(getattr(game_deck, "console_roms_manual", {}).get(console, []) or [])
-        for path in paths:
-            name = game_deck._clean_rom_display_name(os.path.splitext(os.path.basename(path))[0])
-            if name.lower() not in seen:
-                seen.add(name.lower())
-                found.append((console, name, path))
-    return found
-
-
-def _open_cover_search():
-    """Opens the Search By Hand sub menu from the Scan For Cover Art sub menu (owner 2026-11-29: "close goes back to the first pop up"; "maybe we should make these sub menus and not pop ups for more room"), and reads the games with no cover for the consoles picked there in the background."""
-    app_state["menu_layer"] = "GAMES_COVER_SEARCH"
-    app_state["cover_search_cell"] = "search_game"
-    app_state["cover_search_games"] = []
-    app_state["cover_search_game_i"] = 0
-    app_state["cover_search_text"] = ""
-    app_state["cover_search_results"] = []
-    app_state["cover_search_result_i"] = 0
-    app_state["cover_search_editing"] = False
-    app_state["cover_search_preview"] = None
-    app_state["cover_search_no_match"] = False
-    consoles = _cover_art_scope_consoles()
-
-    def _read():
-        games = cover_art.games_without_cover(resolve_main_dir(), _cover_art_games(consoles))
-        prefill = app_state.get("cover_search_prefill") or {}
-        # WARNING: owner 2026-11-30: the games Start Scan was not sure about come first, with their close box arts already as the matches.
-        games.sort(key=lambda g: (g[0], g[1]) not in prefill)
-        if app_state.get("menu_layer") == "GAMES_COVER_SEARCH" and not app_state.get("cover_search_games"):
-            app_state["cover_search_games"] = games
-            if games:
-                _cover_search_pick_game(0)
-        log.info("[COVER ART] Search By Hand: %d game(s) with no cover on %s", len(games), ", ".join(consoles) or "no console")
-    threading.Thread(target=_read, daemon=True, name="CoverArtGames").start()
-
-
-def _cover_search_pick_game(index):
-    """Puts the Search By Hand popup on one game: its name as the search words, and no matches until Search is pressed."""
-    games = list(app_state.get("cover_search_games") or [])
-    if not games:
-        return
-    index %= len(games)
-    app_state["cover_search_game_i"] = index
-    app_state["cover_search_text"] = games[index][1]
-    app_state["cover_search_results"] = list((app_state.get("cover_search_prefill") or {}).get((games[index][0], games[index][1])) or [])
-    app_state["cover_search_result_i"] = 0
-    app_state["cover_search_preview"] = None
-    app_state["cover_search_no_match"] = False
-    if app_state["cover_search_results"]:
-        _cover_search_load_preview()
-
-
-def _cover_search_game_done(console, game, index):
-    """A game of Search By Hand got its cover: it leaves the list and the next game comes up."""
-    left = [g for g in list(app_state.get("cover_search_games") or []) if (g[0], g[1]) != (console, game)]
-    app_state["cover_search_games"] = left
-    if left:
-        _cover_search_pick_game(min(index, len(left) - 1))
-    else:
-        app_state["cover_search_text"] = ""
-        app_state["cover_search_results"] = []
-        app_state["cover_search_no_match"] = False
-
-
-def _cover_from_own_image(console, game, path, index):
-    """ADD IMAGE's pick (owner 2026-12-06: "there is no way to manually add one if that fails"): the picture file is kept, as a PNG, as the game's cover, on a background thread."""
-    app_state["cover_search_busy"] = True
-
-    def _keep():
-        try:
-            _png = io.BytesIO()
-            pygame.image.save(pygame.image.load(path), _png, "cover.png")
-            if cover_art.save_cover(resolve_main_dir(), console, game, _png.getvalue(), "own image %s" % os.path.basename(path)):
-                _cover_search_game_done(console, game, index)
-        except Exception as own_err:
-            log.warning("[COVER ART] ADD IMAGE: %s could not be kept as the cover of %s (%s): %s", path, game, console, own_err)
-        finally:
-            app_state["cover_search_busy"] = False
-    threading.Thread(target=_keep, daemon=True, name="CoverArtOwnImage").start()
-
-
-def _cover_search_load_preview():
-    """Fetches, in the background, the picture of the match shown, so the viewer sees it before giving it to the game (owner 2026-11-29: "room for an image so we can see the ones it shows up and pick one")."""
-    games = list(app_state.get("cover_search_games") or [])
-    results = list(app_state.get("cover_search_results") or [])
-    if not games or not results:
-        app_state["cover_search_preview"] = None
-        return
-    console = games[min(int(app_state.get("cover_search_game_i", 0) or 0), len(games) - 1)][0]
-    name = results[min(int(app_state.get("cover_search_result_i", 0) or 0), len(results) - 1)]
-    held = app_state.get("cover_search_preview") or {}
-    if held.get("name") == name and held.get("console") == console:
-        return
-    app_state["cover_search_preview"] = {"name": name, "console": console, "data": None}
-
-    def _load():
-        data = cover_art.box_art_bytes(console, name)
-        current = app_state.get("cover_search_preview") or {}
-        if current.get("name") == name and current.get("console") == console:
-            app_state["cover_search_preview"] = {"name": name, "console": console, "data": data}
-    threading.Thread(target=_load, daemon=True, name="CoverArtPreview").start()
-
-
-def _cover_search_press(cell):
-    """Enter on a button of the Search By Hand popup: the arrows step the game or the match, the search words are typed (Enter again to finish), Search looks the words up in Libretro Thumbnails, the match gives the game that cover, Close goes back to the Scan For Cover Art popup."""
-    games = list(app_state.get("cover_search_games") or [])
-    gi = int(app_state.get("cover_search_game_i", 0) or 0)
-    results = list(app_state.get("cover_search_results") or [])
-    ri = int(app_state.get("cover_search_result_i", 0) or 0)
-    busy = bool(app_state.get("cover_search_busy"))
+def _disc_cover_press(cell):
+    """Enter on the Cover Art sub menu: COVER ART: switches the cover list on or off (on with no folder picked opens the folder pick first), SELECT FOLDER picks the folder, Close goes back."""
+    _console = app_state.get("disc_cover_console", "DVD")
+    _key = _console.lower()
     if cell == menu_nav.CLOSE:
-        app_state["menu_layer"] = "GAMES_COVER_ART"
-        app_state["cover_art_cell"] = "cover_search"
-        _refresh_cover_art_missing()
-    elif cell in ("search_game_left", "search_game_right") and games:
-        _cover_search_pick_game(gi + (-1 if cell == "search_game_left" else 1))
-    elif cell == "search_name" and games:
-        app_state["cover_search_editing"] = True
-        app_state["cover_search_all_selected"] = True
-    elif cell in ("search_result_left", "search_result_right") and results and not busy:
-        app_state["cover_search_result_i"] = (ri + (-1 if cell == "search_result_left" else 1)) % len(results)
-        _cover_search_load_preview()
-    elif cell == "search_go" and games and not busy:
-        console, _game, _path = games[min(gi, len(games) - 1)]
-        words = str(app_state.get("cover_search_text", "") or "")
-        app_state["cover_search_busy"] = True
-        app_state["cover_search_no_match"] = False
-
-        def _search():
-            try:
-                found = cover_art.best_matches(cover_art.box_art_names(resolve_main_dir(), console), words)
-                app_state["cover_search_results"] = found
-                app_state["cover_search_result_i"] = 0
-                app_state["cover_search_no_match"] = not found
-                _cover_search_load_preview()
-                log.info("[COVER ART] Search By Hand: '%s' on %s found %d match(es)", words, console, len(found))
-            finally:
-                app_state["cover_search_busy"] = False
-        threading.Thread(target=_search, daemon=True, name="CoverArtSearch").start()
-    elif cell == "search_result" and results and games and not busy:
-        console, game, _path = games[min(gi, len(games) - 1)]
-        name = results[min(ri, len(results) - 1)]
-        app_state["cover_search_busy"] = True
-
-        def _give():
-            try:
-                _held = app_state.get("cover_search_preview") or {}
-                _data = _held.get("data") if (_held.get("name"), _held.get("console")) == (name, console) else None
-                if (cover_art.save_cover(resolve_main_dir(), console, game, _data, name) if _data
-                        else cover_art.fetch_cover(resolve_main_dir(), console, game, name)):
-                    _cover_search_game_done(console, game, gi)
-            finally:
-                app_state["cover_search_busy"] = False
-        threading.Thread(target=_give, daemon=True, name="CoverArtFetch").start()
-    elif cell == "search_add" and games and not busy:
-        console, game, _path = games[min(gi, len(games) - 1)]
-        from game_deck import DVD_SPLASH_IMAGE_EXTS
-        _open_picker("Cover for %s (%s)" % (game, console), DVD_SPLASH_IMAGE_EXTS,
-                     {"mode": "cover_own_image", "console": console, "game": game, "index": gi})
-
-
-def _cover_art_press(cell):
-    """Enter on a button of the Scan For Cover Art popup (owner 2026-11-29: "enter on the button selects that mode, but enter on the arrows changes the console"): All Consoles or the one-console button picks that mode, an arrow steps the console, Close goes back to Scans; the greyed buttons do nothing."""
-    # WARNING: owner 2026-11-29: ScreenScraper is greyed for later; Start Scan is greyed while a cover scan runs or every game of the picked consoles has a cover.
-    if cell == menu_nav.CLOSE:
-        app_state["menu_layer"] = "GAMES_SCANS_SUB_MENU"
-        app_state["games_scans_row"] = menu_nav.games_scans_index("scan_for_cover_art")
-        app_state["cover_art_result"] = None
+        _leave_disc_cover_menu()
         return
-    if cell == "cover_search":
-        _open_cover_search()
+    if cell == "cover_folder":
+        _pick_disc_cover_folder(turn_on=False)
         return
-    if cell == "cover_start":
-        _start_cover_art_scan()
-        return
-    if cell == "cover_libretro":
-        db.config["cover_art_source"] = "libretro"
-    elif cell in ("cover_all", "cover_one"):
-        db.config["cover_art_scope"] = "all" if cell == "cover_all" else "one"
-    elif cell in ("cover_left", "cover_right"):
-        consoles = list(app_state.get("cover_art_consoles") or [])
-        if not consoles:
+    if cell == "cover_art_switch":
+        _on = not db.config.get(_key + "_cover_art", False)
+        if _on and not db.config.get(_key + "_cover_folder"):
+            _pick_disc_cover_folder(turn_on=True)
             return
-        current = db.config.get("cover_art_console")
-        i = consoles.index(current) if current in consoles else 0
-        db.config["cover_art_console"] = consoles[(i + (-1 if cell == "cover_left" else 1)) % len(consoles)]
-    else:
+        db.config[_key + "_cover_art"] = _on
+        db.save_settings()
+        log.info("[%s] Cover Art turned %s", _console, "on" if _on else "off")
+        if game_deck is not None:
+            game_deck.refresh_from_config(db.config)
+
+
+def _fe_add_selected_disc_cover_folder():
+    """The Cover Art folder pick: the selected folder (or, with none selected, the folder open) is the one picked."""
+    items = app_state.get("file_explorer_items", [])
+    sel = app_state.get("file_explorer_selection", set())
+    context = app_state.get("file_explorer_context", {})
+    picked = next((items[i]["path"] for i in sorted(sel) if 0 <= i < len(items) and items[i]["type"] == "dir"), None)
+    picked = picked or app_state.get("file_explorer_cwd", "")
+    if not picked:
         return
-    _mark_settings_dirty()
-    if cell != "cover_libretro":
-        _refresh_cover_art_missing()
+    context["picked_rom_folder"] = picked
+    app_state["file_explorer_checked"] = ["x"]
+    app_state["file_explorer_selection"] = set()
 
 
 def _leave_games_scans_menu():
@@ -17302,7 +17169,19 @@ def _fe_close(commit):
         ch_key  = context.get("ch", "")
         block   = context.get("block", "")
         hkey    = context.get("hkey", "")
-        if mode == "rom_folder_relocate":
+        if mode == "disc_cover_folder":
+            # WARNING: owner 2026-12-09: the folder whose videos (DVD) or CDs (CD) the cover list shows; picked from COVER ART: with none set, Cover Art comes on with it.
+            _dc_key = str(context.get("console_key", "DVD")).lower()
+            picked = context.get("picked_rom_folder", "")
+            if picked and os.path.isdir(picked):
+                db.config[_dc_key + "_cover_folder"] = picked
+                if context.get("turn_on"):
+                    db.config[_dc_key + "_cover_art"] = True
+                db.save_settings_async()
+                log.info("[%s] Cover Art folder: %s", _dc_key.upper(), picked)
+                if game_deck is not None:
+                    game_deck.refresh_from_config(db.config)
+        elif mode == "rom_folder_relocate":
             ck = context.get("console_key", "")
             picked = context.get("picked_rom_folder", "") or app_state.get("file_explorer_cwd", "")
             if ck and picked and os.path.isdir(picked):
@@ -17486,9 +17365,6 @@ def _fe_close(commit):
                     db.save_settings_async()
                     if game_deck is not None:
                         game_deck.refresh_from_config(db.config)
-            elif mode == "cover_own_image":
-                if checked[0]:
-                    _cover_from_own_image(context.get("console", ""), context.get("game", ""), checked[0], int(context.get("index", 0) or 0))
             elif mode == "watermark_select":
                 chosen = checked[0] if checked else ""
                 if chosen:
@@ -17744,7 +17620,7 @@ def _fe_handle_event(event):
                     _fe_close(False)
                 elif key == "remove_sel":
                     _ctx = app_state.get("file_explorer_context", {})
-                    if _ctx.get("mode") in ("rom_folder_relocate", "scan_for_roms", "scan_for_bios"):
+                    if _ctx.get("mode") in ("rom_folder_relocate", "scan_for_roms", "scan_for_bios", "disc_cover_folder"):
                         _ctx.pop("picked_rom_folder", None)
                         _ctx.pop("picked_rom_count", None)
                         app_state["file_explorer_checked"] = []
@@ -17756,6 +17632,8 @@ def _fe_handle_event(event):
                         _fe_add_selected_rom_folder()
                     elif _ctx.get("mode") == "scan_for_roms":
                         _fe_add_selected_scan_folder()
+                    elif _ctx.get("mode") == "disc_cover_folder":
+                        _fe_add_selected_disc_cover_folder()
                     elif _ctx.get("mode") == "scan_for_bios":
                         _fe_add_selected_scan_tool_folder()
                     else:
@@ -18166,7 +18044,10 @@ def _fe_render(screen, active_theme, fe_rect):
     f_cnt = _cached_sys_font("Courier New", 17, bold=True)
     c_clr = ADDED_C if n_chk > 0 else GREY
     _fe_ctx_mode = _fe_ctx.get("mode", "")
-    if _fe_ctx_mode == "rom_folder_relocate":
+    if _fe_ctx_mode == "disc_cover_folder":
+        # WARNING: owner 2026-12-09: no words of the program's own here ("stop adding shit where ever"); the Cover Art folder pick's footer shows no count line.
+        cnt_txt = ""
+    elif _fe_ctx_mode == "rom_folder_relocate":
         if n_chk > 0:
             cnt_txt = f"{n_chk} ROM(s) found — folder selected"
         else:
@@ -27461,7 +27342,9 @@ def _background_subsystem_worker():
         was_wanted = False
         while not _app_shutting_down.is_set():
             want_server = _server_service_should_run()
-            _supervise_server_workers(want_server)
+            # WARNING: owner 2026-12-09: the tray can run with Server Mode off; only Server Mode serves profiles, so the program's own broadcaster stand-in and the idle profile scan follow Server Mode, not the tray.
+            serving_now = bool(db.config.get("server_mode_enabled", False))
+            _supervise_server_workers(want_server, serving_now)
             service_managed = False
             if want_server:
                 service_managed = _reconcile_server_service(force=first_pass)
@@ -27486,7 +27369,7 @@ def _background_subsystem_worker():
                             e,
                         )
                     running = server_broadcaster = None
-            elif want_server and running is None:
+            elif want_server and serving_now and running is None:
                 try:
                     device_id = server_discovery.get_or_create_device_id(db.base_dir)
                     slots = lambda: {slot_id: db.get_server_slot_path(slot_id)
@@ -27505,7 +27388,7 @@ def _background_subsystem_worker():
                         e,
                     )
                     running = None
-            elif not want_server:
+            elif not (want_server and serving_now):
                 if running is not None:
                     try: running.stop()
                     except Exception as e:
@@ -27546,6 +27429,13 @@ def _background_subsystem_worker():
     _ensure_splash_folder_structure()
 
     _purge_removed_scan_data()
+    # WARNING: owner 2026-12-09: "for games it would be main/images/boxart/gba/<game name>.png"; covers kept the old way (<console>/<game>/cover.png) move there once.
+    try:
+        cover_art.move_old_covers(resolve_main_dir())
+    except Exception as _cover_move_error:
+        log.warning("[COVER ART] the old covers could not be moved: %s", _cover_move_error)
+    # WARNING: owner 2026-12-09: the Media Organizer's renames, moves and conversions reach the open program through its inbox.
+    threading.Thread(target=_organizer_moves_worker, daemon=True, name="OrganizerMovesWatch").start()
     threading.Thread(target=_boot_prewarm_watchdog, daemon=True, name="BootPrewarmWatchdog").start()
     threading.Thread(target=_prewarm_boot_channel_paths, daemon=True).start()
     threading.Thread(target=_preload_all_bezel_styles, daemon=True).start()
@@ -28954,6 +28844,24 @@ def _toggle_background_scan(kind):
         _scan_done_sticky.clear()
         _scan_files_added_generation[0] += 1
         log.info("[BACKGROUND SCANS] %s is on again: every file is counted again on the Channels-tab bar and files without its result go back in line", kind)
+    return True
+
+
+def _toggle_tray():
+    """Flips the Tray switch of the Background Scans menu and saves it, then starts or ends the tray; while Server Mode is on the switch is held on and Enter does nothing. True when it flipped."""
+    # WARNING: owner 2026-12-09: "add in a tray toggle, and default it on ... turning on the server will force on the tray toggle ... so that it from the start also uses the tray for background scans when you shut down the app even with server off".
+    if db is None:
+        return False
+    if db.config.get("server_mode_enabled", False):
+        log.info("[TRAY] the Tray switch stays on: Server Mode is on and needs the tray")
+        return False
+    db.config["tray_on"] = not db.config.get("tray_on", True)
+    db.save_settings()
+    log.info("[TRAY] the Tray switch turned %s", "on" if db.config["tray_on"] else "off")
+    if db.config["tray_on"]:
+        threading.Thread(target=lambda: _reconcile_server_service(force=True), daemon=True, name="StartServerService").start()
+    else:
+        _stop_server_service_now()
     return True
 
 
@@ -34450,6 +34358,120 @@ def _file_is_lost(path):
     return True
 
 
+# ============================================================================
+# SECTION: The Media Organizer's moves while the program is open
+# ============================================================================
+# WARNING: the fallback number below must match ORGANIZER_MOVES_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+ORGANIZER_MOVES_CHECK_SECONDS = performance_governor.ORGANIZER_MOVES_CHECK_SECONDS if performance_governor is not None else 5.0
+ORGANIZER_MOVES_FILE = "organizer_moves.json"
+ORGANIZER_MOVES_DONE_FILE = "organizer_moves_done.json"
+_organizer_moves_seen = {"stamp": None}
+
+
+def _path_strings_in(value, found):
+    """Adds every string that looks like a path (it holds a slash or a drive colon) anywhere in value, dictionary keys too, to found."""
+    if isinstance(value, str):
+        if "\\" in value or "/" in value or ":" in value:
+            found.add(value)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _path_strings_in(key, found)
+            _path_strings_in(item, found)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _path_strings_in(item, found)
+
+
+def _follow_organizer_moves():
+    """Reads the Media Organizer's inbox (main/data/organizer_moves.json) when it changed and switches what the program has loaded to the new places: every file of the loaded channels (lineups, saved lineups, the playing anchor) and its schedule rows the way a moved file is followed (_repoint_file_everywhere, ScheduleHub.repoint_path), the Regular channels held aside while a profile is open, and the settings; then lists the old places it let go of in organizer_moves_done.json. Returns how many places changed."""
+    # WARNING: owner 2026-12-09: "it should also update the HUB for regular mode and server profiles when names, locations or file types are changed"; the Organizer has already rewritten the saved files on disk, and this keeps the program from saving its old places back over them.
+    if db is None or not getattr(db, "ready_flag", False):
+        return 0
+    import json as _json
+    import project_move
+    inbox = os.path.join(media.resolve_data_dir(), ORGANIZER_MOVES_FILE)
+    try:
+        stat = os.stat(inbox)
+    except FileNotFoundError:
+        # WARNING: the normal end: the Organizer has moved nothing while the program was open.
+        return 0
+    except OSError as stat_error:
+        _log_warn_throttled("organizer_moves_stat", "[ORGANIZER MOVES] the inbox %s could not be read: %s", inbox, stat_error)
+        return 0
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    if stamp == _organizer_moves_seen["stamp"]:
+        return 0
+    try:
+        with open(inbox, "r", encoding="utf-8") as fh:
+            moves = (_json.load(fh) or {}).get("moves") or []
+    except (OSError, ValueError) as read_error:
+        log.warning("[ORGANIZER MOVES] the inbox %s could not be read, it is read again when it changes: %s", inbox, read_error)
+        _organizer_moves_seen["stamp"] = stamp
+        return 0
+    _organizer_moves_seen["stamp"] = stamp
+    index = project_move.MoveIndex([tuple(m[:2]) for m in moves if isinstance(m, (list, tuple)) and len(m) >= 2])
+    if not index:
+        return 0
+    started = time.monotonic()
+    loaded = set()
+    _path_strings_in(dict(db.channels_db), loaded)
+    changed = 0
+    repointed = 0
+    for old_path in sorted(loaded):
+        new_path = project_move.rebase_text(old_path, index)
+        if new_path == old_path or not os.path.exists(new_path):
+            continue
+        changed += _repoint_file_everywhere(old_path, new_path)
+        repointed += 1
+        try:
+            import media_library as _ml_organizer
+            changed += _ml_organizer.ScheduleHub(_ml_organizer.shared_probe_library().library).repoint_path(old_path, new_path)
+        except Exception as caught_error:
+            _log_swallowed("_follow_organizer_moves: putting the new place in the schedule rows", caught_error)
+    held = getattr(db, "_main_channels_cache", None)
+    if isinstance(held, dict) and held and db.channels_path != db.config_path:
+        moved_held, held_changed = project_move.rebase_tree(held, index)
+        if held_changed:
+            db._main_channels_cache = moved_held
+            changed += held_changed
+    for key in list(db.config.keys()):
+        moved_value, value_changed = project_move.rebase_tree(db.config[key], index)
+        if value_changed:
+            db.config[key] = moved_value
+            changed += value_changed
+    released = sorted({old for old, new in index if os.path.exists(new)})
+    done_path = os.path.join(media.resolve_data_dir(), ORGANIZER_MOVES_DONE_FILE)
+    try:
+        try:
+            with open(done_path, "r", encoding="utf-8") as fh:
+                earlier = (_json.load(fh) or {}).get("released") or []
+        except FileNotFoundError:
+            # WARNING: the normal end: the Organizer has taken the last list already.
+            earlier = []
+        tmp_path = done_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            _json.dump({"released": sorted(set(earlier) | set(released))}, fh)
+        os.replace(tmp_path, done_path)
+    except (OSError, ValueError) as write_error:
+        log.warning("[ORGANIZER MOVES] the list of old places let go could not be written to %s: %s", done_path, write_error)
+    if changed:
+        app_state["guide_refresh_token"] = app_state.get("guide_refresh_token", 0) + 1
+        db.save_settings_async()
+    log.info("[ORGANIZER MOVES] %d move(s) from the Media Organizer: %d loaded file(s) switched to their new place, %d place(s) changed, in %.1f s",
+             len(index), repointed, changed, time.monotonic() - started)
+    return changed
+
+
+def _organizer_moves_worker():
+    """Looks at the Media Organizer's inbox every ORGANIZER_MOVES_CHECK_SECONDS while the program runs (one stat of one file when nothing changed)."""
+    while not _app_shutting_down.is_set():
+        try:
+            _follow_organizer_moves()
+        except Exception as caught_error:
+            log.warning("[ORGANIZER MOVES] following the Media Organizer's moves failed, it is tried again when its inbox changes: %s", caught_error)
+        _app_shutting_down.wait(ORGANIZER_MOVES_CHECK_SECONDS)
+
+
 def _recover_moved_file_async(ch_key, missing_path):
     """Starts the moved-file search once a minute at most for one file, in the background."""
     if not missing_path:
@@ -34665,6 +34687,10 @@ def _quiet_game_channel():
             game_deck.dvd_iso_backgrounded = True
         except Exception as _me:
             log.warning(f"[DVD] Failed to mute backgrounded DVD on channel leave: {_me}")
+    if game_deck is not None and getattr(game_deck, "cd_playback_active", False) and getattr(game_deck, "cd_player", None) is not None:
+        # WARNING: owner 2026-12-09: a CD left playing goes on silently while other channels are watched, as a DVD does, and is heard again on 03.
+        game_deck.cd_backgrounded = True
+        game_deck.cd_player.mute(True)
 
 
 def _run_pending_channel_activation():
@@ -35955,6 +35981,9 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         app_state["is_playing_video"] = False
         
     _dvd_resume_activate = None
+    if new_ch == "03" and game_deck is not None and getattr(game_deck, "cd_backgrounded", False):
+        game_deck.cd_backgrounded = False
+        _set_cd_volume_now()
     if new_ch == "03" and game_deck is not None and getattr(game_deck, 'dvd_playback_active', False) and getattr(game_deck, 'dvd_file_path', ''):
         initialize_vlc_on_demand()
 
@@ -36315,7 +36344,7 @@ def _count_active_consoles(db):
     for c in CONSOLE_ORDER:
         if c == "MENU":
             continue
-        default_on = (c == "DVD")
+        default_on = (c in ("DVD", "CD"))
         if enabled_map.get(c, default_on):
             count += 1
     return count
@@ -37696,7 +37725,7 @@ def _download_cores_consoles():
     if game_deck is None:
         return []
     from game_deck import games_list_consoles
-    return [c for c in games_list_consoles() if c not in ("MENU", "DVD")]
+    return [c for c in games_list_consoles() if c not in ("MENU", "DVD", "CD")]
 
 
 def _download_cores_available():
@@ -38709,7 +38738,6 @@ while True:
                 _mnav_repeat_ok = menu_nav.repeat_allowed(
                     app_state.get("menu_layer"), _mnav_key,
                     suppressed=bool(app_state.get("editing_channel_name", False)
-                                    or app_state.get("cover_search_editing", False)
                                     or app_state.get("editing_server_slot_name", False)
                                     or app_state.get("show_clear_confirm", False)
                                     or app_state.get("show_splash", False)
@@ -39230,7 +39258,6 @@ while True:
                     and app_state.get("menu_layer") not in menu_nav.NO_REPEAT_LAYERS
                     and not (app_state.get("menu_layer") == "DVD_BTN_MAP" and app_state.get("dvd_map_capturing", False))
                     and not app_state.get("editing_channel_name", False)
-                    and not app_state.get("cover_search_editing", False)
                     and not app_state.get("editing_server_slot_name", False)):
                 # WARNING: the highlight speed limit (owner 2026-11-01): a press too soon after the last move, or a second one in the same frame (a pile-up after a freeze), is thrown away, not saved; the key still counts as held so a hold repeats as before.
                 _nav_gated = not menu_nav.move_allowed(
@@ -39703,7 +39730,7 @@ while True:
 
             if (app_state.get("current_channel") == "03"
                     and 'game_deck' in globals() and game_deck is not None
-                    and getattr(game_deck, "mode", "BROWSE") == "DVD_PLAYER"
+                    and getattr(game_deck, "mode", "BROWSE") in ("DVD_PLAYER", "CD_PLAYER")
                     and (getattr(game_deck, "dvd_exit_confirm", False)
                          or getattr(game_deck, "dvd_return_menu_confirm", False))):
                 if (menu_nav.deck_confirm_choice(menu_nav.key_to_direction(event.key)) is not None
@@ -39729,9 +39756,9 @@ while True:
                             pass
                         else:
                             continue
-                    elif deck_mode == "DVD_PLAYER" and is_global_tv_key:
+                    elif deck_mode in ("DVD_PLAYER", "CD_PLAYER") and is_global_tv_key:
                         pass
-                    elif deck_mode == "DVD_PLAYER" and (
+                    elif deck_mode in ("DVD_PLAYER", "CD_PLAYER") and (
                             menu_nav.key_to_direction(event.key) is not None
                             or menu_nav.key_to_action(event.key) in (menu_nav.BACK, menu_nav.ACCEPT)):
                         game_deck.handle_event(event)
@@ -39764,19 +39791,6 @@ while True:
                     ch_info["name"] = _name_text
                     app_state["channel_name_all_selected"] = _name_selected
                 continue 
-
-            if app_state.get("cover_search_editing", False):
-                # WARNING: owner 2026-11-29: "add the by hand search were you can rename the search for that game"; Enter ends the typing, Escape ends it too (the words typed stay).
-                _cs_result, _cs_text, _cs_selected = menu_nav.name_entry_step(
-                    event.key, event.unicode, str(app_state.get("cover_search_text", "") or ""), app_state.get("cover_search_all_selected", False),
-                    COVER_SEARCH_TEXT_MAX, cancel_on_back=True)
-                if _cs_result in (menu_nav.NAME_SAVE, menu_nav.NAME_CANCEL):
-                    app_state["cover_search_editing"] = False
-                    app_state["cover_search_all_selected"] = False
-                elif _cs_result == menu_nav.NAME_EDIT:
-                    app_state["cover_search_text"] = _cs_text
-                    app_state["cover_search_all_selected"] = _cs_selected
-                continue
 
             if app_state.get("editing_server_slot_name", False):
                 buf = app_state.get("server_slot_name_buffer", "")
@@ -39951,8 +39965,7 @@ while True:
                     "GAMES_STICK_DZ":       "GAMES_SUB_MENU",
                     "GAMES_CORE_OPTS":      "GAMES_SUB_MENU",
                     "GAMES_SCANS_SUB_MENU": "GAMES_SUB_MENU",
-                    "GAMES_COVER_ART":      "GAMES_SCANS_SUB_MENU",
-                    "GAMES_COVER_SEARCH":   "GAMES_COVER_ART",
+                    "DISC_COVER_ART":       "GAMES_SUB_MENU",
                     "GAMES_SAVE_SLOTS":     "GAMES_SAVE_PROFILE",
                     "GAMES_SAVE_PROFILE":   "GAMES_SUB_MENU",
                     "REMOTE_REMAP_LIST":    "SYSTEM_ADVANCED_SUB_MENU",
@@ -40005,10 +40018,8 @@ while True:
                         app_state["menu_selection_index"] = 43
                     elif _layer == "GAMES_SCANS_SUB_MENU":
                         _leave_games_scans_menu()
-                    elif _layer == "GAMES_COVER_ART":
-                        app_state["games_scans_row"] = menu_nav.games_scans_index("scan_for_cover_art")
-                    elif _layer == "GAMES_COVER_SEARCH":
-                        app_state["cover_art_cell"] = "cover_search"
+                    elif _layer == "DISC_COVER_ART":
+                        _leave_disc_cover_menu()
                     elif _layer == "COMMERCIALS_SUB_MENU":
                         app_state["sub_menu_row_index"] = 3
                         app_state["sub_menu_col_index"] = 1
@@ -40328,6 +40339,8 @@ while True:
                         _bs_cell = menu_nav.background_scans_cell(cur_row)
                         if _bs_cell in CLEAR_DATA_TARGETS:
                             _open_confirm(_bs_cell, shown_at=now_ticks)
+                        elif _bs_cell == "tray_on":
+                            _toggle_tray()
                         elif _bs_cell != menu_nav.CLOSE:
                             _toggle_background_scan(_bs_cell)
                         else:
@@ -40361,6 +40374,9 @@ while True:
                             pass
                         elif _as_row_id == "server_option":
                             db.config["server_mode_enabled"] = not db.config.get("server_mode_enabled", False)
+                            if db.config["server_mode_enabled"]:
+                                # WARNING: owner 2026-12-09: "turning on the server will force on the tray toggle"; the Tray switch stays on after Server Mode goes off again.
+                                db.config["tray_on"] = True
                             server_service.clear_quit_marker(db.base_dir)
                             if not db.config["server_mode_enabled"]:
                                 _forget_server_pick()
@@ -40380,8 +40396,11 @@ while True:
                                 app_state["active_local_profile"] = None
                                 app_state["user_selected_server_name"] = ""
                             db.save_settings()
-                            if not db.config["server_mode_enabled"]:
+                            if not _server_service_should_run():
                                 _stop_server_service_now()
+                            elif not db.config["server_mode_enabled"]:
+                                # WARNING: owner 2026-12-09: with the Tray switch on the tray stays; it reads Server Mode off from the saved settings and stops serving on its own.
+                                db.flush_settings()
                             else:
                                 threading.Thread(target=lambda: _reconcile_server_service(force=True), daemon=True, name="StartServerService").start()
                             if _srv_off_was_using:
@@ -41203,7 +41222,7 @@ while True:
                                 app_state["games_sub_row"] = 0
                             else:
                                 _con_enabled_map_entry = db.config.get("consoles_enabled", {})
-                                _con_default_on_entry = (_con_key_entry == "DVD")
+                                _con_default_on_entry = (_con_key_entry in ("DVD", "CD"))
                                 _con_is_on_entry = _con_enabled_map_entry.get(_con_key_entry, _con_default_on_entry)
                                 _con_is_last_entry = _con_is_on_entry and (_count_active_consoles(db) <= 1)
                                 app_state["games_sub_row"] = 1 if _con_is_last_entry else 0
@@ -41251,8 +41270,6 @@ while True:
                         elif not ui.games_scan_buttons_live().get(_sc_id, False):
                             # WARNING: a greyed Scans button (nothing to clear, or cover art before F1 is built) does nothing when pressed.
                             pass
-                        elif _sc_id == "scan_for_cover_art":
-                            _open_cover_art_popup()
                         elif _sc_id == "download_cores":
                             _start_download_cores()
                         elif _sc_id in ("scan_for_roms", "scan_for_bios"):
@@ -41262,37 +41279,11 @@ while True:
                         pygame.event.clear(pygame.KEYDOWN)
                         continue
 
-                elif app_state["menu_layer"] == "GAMES_COVER_SEARCH":
-                    _cs_cell = menu_nav.cover_search_cell(app_state.get("cover_search_cell"))
-                    _cs_dir = menu_nav.key_to_direction(event.key)
-                    if _cs_dir is not None:
-                        _cs_to = menu_nav.navigate(app_state, "GAMES_COVER_SEARCH", menu_nav.cover_search_table(), _cs_cell, _cs_dir)
-                        if _cs_to is not None:
-                            app_state["cover_search_cell"] = _cs_to
-                        continue
-                    if menu_nav.is_accept(event.key):
-                        _cover_search_press(_cs_cell)
-                        pygame.event.clear(pygame.KEYDOWN)
-                        continue
-
-                elif app_state["menu_layer"] == "GAMES_COVER_ART":
-                    _ca_cell = menu_nav.cover_art_cell(app_state.get("cover_art_cell"))
-                    _ca_dir = menu_nav.key_to_direction(event.key)
-                    if _ca_dir is not None:
-                        _ca_to = menu_nav.navigate(app_state, "GAMES_COVER_ART", menu_nav.cover_art_table(), _ca_cell, _ca_dir)
-                        if _ca_to is not None:
-                            app_state["cover_art_cell"] = _ca_to
-                        continue
-                    if menu_nav.is_accept(event.key):
-                        _cover_art_press(_ca_cell)
-                        pygame.event.clear(pygame.KEYDOWN)
-                        continue
-
                 elif app_state["menu_layer"] == "GAMES_SUB_MENU":
                     console_key = app_state.get("games_selected_console", "DVD")
                     sub_row = app_state.get("games_sub_row", 0)
                     _g_enabled_map = db.config.get("consoles_enabled", {})
-                    _g_default_on  = (console_key == "DVD")
+                    _g_default_on  = (console_key in ("DVD", "CD"))
                     _g_is_on       = True if console_key == "MENU" else _g_enabled_map.get(console_key, _g_default_on)
 
                     if console_key == "MENU":
@@ -41334,7 +41325,7 @@ while True:
                                 print(f"[GAMES] {console_key} is the last active console - blocked.")
                             else:
                                 enabled_map = db.config.setdefault("consoles_enabled", {})
-                                default_on = (console_key == "DVD")
+                                default_on = (console_key in ("DVD", "CD"))
                                 enabled_map[console_key] = not enabled_map.get(console_key, default_on)
                                 db.save_settings()
                                 if game_deck is not None: game_deck.refresh_from_config(db.config)
@@ -41556,9 +41547,40 @@ while True:
                             except Exception as e:
                                 log.warning("DVD Screen Mode cycle: refresh_screen_mode_geometry failed: %s", e)
                             pygame.event.clear(pygame.KEYDOWN)
+                        elif row_id == "disc_cover_art":
+                            # WARNING: owner 2026-12-09: the DVD and CD players' Cover Art switch and folder are in their own sub menu.
+                            app_state["menu_layer"] = "DISC_COVER_ART"
+                            app_state["disc_cover_console"] = console_key
+                            app_state["disc_cover_cell"] = menu_nav.DISC_COVER_CELLS[0]
+                        elif row_id in ("cd_screen", "cd_song_end", "cd_title"):
+                            import cd_audio as _cd
+                            _choices = {"cd_screen": _cd.SCREEN_CHOICES, "cd_song_end": _cd.SONG_END_CHOICES, "cd_title": _cd.TITLE_CHOICES}[row_id]
+                            db.config[row_id] = _cd.next_choice(_choices, db.config.get(row_id, _choices[0]))
+                            db.save_settings()
+                            log.info("[CD] %s is now %s", {"cd_screen": "SCREEN", "cd_song_end": "SONG END", "cd_title": "TITLE"}[row_id], db.config[row_id])
+                            if game_deck is not None:
+                                game_deck.refresh_from_config(db.config)
+                        elif row_id == "cd_shuffle":
+                            db.config["cd_shuffle"] = not db.config.get("cd_shuffle", False)
+                            db.save_settings()
+                            if game_deck is not None:
+                                game_deck.refresh_from_config(db.config)
                         elif row_id == "close":
                             # WARNING: Close must do what Esc does: back to the games list with the console you came from still highlighted, never the first one.
                             app_state["menu_layer"] = "GAMES_LIST"
+                        pygame.event.clear(pygame.KEYDOWN)
+                        continue
+
+                elif app_state["menu_layer"] == "DISC_COVER_ART":
+                    _dc_cell = menu_nav.disc_cover_cell(app_state.get("disc_cover_cell"))
+                    _dc_dir = menu_nav.key_to_direction(event.key)
+                    if _dc_dir is not None:
+                        _dc_to = menu_nav.navigate(app_state, "DISC_COVER_ART", menu_nav.disc_cover_table(), _dc_cell, _dc_dir)
+                        if _dc_to is not None:
+                            app_state["disc_cover_cell"] = _dc_to
+                        continue
+                    if menu_nav.is_accept(event.key):
+                        _disc_cover_press(_dc_cell)
                         pygame.event.clear(pygame.KEYDOWN)
                         continue
 
@@ -43944,7 +43966,6 @@ while True:
 
     elif app_state.get("show_menu", False) and elapsed_ms >= MENU_IDLE_CLOSE_MS:
         app_state["loaded_preview_path_cache"] = ""
-        app_state["cover_search_editing"] = False
         app_state["show_menu"] = False
         app_state["games_tab_page"] = 0
         app_state["menu_shown_at"] = 0
@@ -44184,7 +44205,7 @@ while True:
         _dvd_popup_open = (
             app_state.get("current_channel") == "03"
             and 'game_deck' in globals() and game_deck is not None
-            and getattr(game_deck, "mode", "BROWSE") == "DVD_PLAYER"
+            and getattr(game_deck, "mode", "BROWSE") in ("DVD_PLAYER", "CD_PLAYER")
             and (getattr(game_deck, "dvd_exit_confirm", False)
                  or getattr(game_deck, "dvd_return_menu_confirm", False))
         )
@@ -44476,7 +44497,7 @@ while True:
         _mm_browsing      = _mm_mode in ("BROWSE", "ROMLIST")
         _mm_prev_browsing = _mm_prev in ("BROWSE", "ROMLIST")
         _mm_shield_active = pygame.time.get_ticks() < app_state.get("channel_switch_static_until", 0)
-        if (_mm_mode in ("GAME", "DVD_PLAYER") or _mm_dvd) and _mm_prev_browsing:
+        if (_mm_mode in ("GAME", "DVD_PLAYER", "CD_PLAYER") or _mm_dvd) and _mm_prev_browsing:
             _stop_ch03_menu_music()
         elif _mm_browsing and not _mm_dvd and not _mm_prev_browsing and not _mm_shield_active:
             _start_ch03_menu_music()
@@ -44492,6 +44513,12 @@ while True:
             and getattr(game_deck, "dvd_playback_active", False)
             and not getattr(game_deck, "dvd_paused", True)
             and not getattr(game_deck, "dvd_in_menu", False)
+        ) or (
+            # WARNING: owner 2026-12-09: a CD playing with the visualizer, the screen saver or black keeps the Channel 03 screen saver away; a still cover lets it come after the idle time, against burn-in.
+            game_deck is not None
+            and getattr(game_deck, "cd_playback_active", False)
+            and not getattr(game_deck, "cd_paused", False)
+            and getattr(game_deck, "cd_screen", "cover") != "cover"
         )
         _menu_overlay_active = (
             app_state.get("show_menu", False)

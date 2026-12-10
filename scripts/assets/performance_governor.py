@@ -1948,19 +1948,6 @@ COVER_ART_FETCH_TIMEOUT_SECONDS = 20.0
 COVER_ART_SEARCH_RESULTS = 20
 # VALUES CHANGE HERE (cover_art.py, owner 2026-12-06: the fewest letters a search word needs to be found as part of a longer word, zeld in zelda)
 COVER_ART_PART_WORD_MIN = 2
-# VALUES CHANGE HERE (ui.py, F1 owner 2026-11-29 "yes it looks right", then "maybe we should make these sub menus and not pop ups for more room": the Scan For Cover Art sub menu (its three rows are spread evenly between its title and Close): the width of the SOURCE: and CONSOLES: words' column, and each button's width (the one-console button is its two arrow buttons and the button between them))
-COVER_ART_LABEL_W = 190
-COVER_ART_BUTTON_W = {"cover_libretro": 320, "cover_screenscraper": 260, "cover_all": 260, "cover_one": 320,
-                      "cover_start": 280, "cover_search": 280}
-# VALUES CHANGE HERE (ui.py, F1 owner 2026-11-29: the Search By Hand sub menu: its three rows' places from the top of the panel, the Search button's width, and the width of the match's picture at its right ("room for an image so we can see the ones it shows up and pick one"))
-COVER_SEARCH_ROW_TOPS = (90, 170, 250)
-COVER_SEARCH_GO_W = 150
-COVER_SEARCH_PREVIEW_W = 300
-# VALUES CHANGE HERE (ui.py, owner 2026-12-06: the width of ADD IMAGE, on the bottom row of Search By Hand beside Close, and the gap between them)
-COVER_SEARCH_ADD_W = 200
-COVER_SEARCH_ADD_GAP = 16
-# VALUES CHANGE HERE (main script, F1: the most characters the Search By Hand words may be)
-COVER_SEARCH_TEXT_MAX = 48
 # VALUES CHANGE HERE (main script, F6 owner 2026-11-29: "for the mouse cursor", the owner's picture main/images/controls/Glossy_Chrome_Cursor_Arrow.png: its height on screen in pixels; the pointer's tip is the picture's top left point)
 MOUSE_CURSOR_HEIGHT_PX = 40
 # VALUES CHANGE HERE (owner 2026-11-29: "sliders must work with the mouse: click and drag side to side, or hover and use the scroll wheel (scroll up = right, scroll down = left)": pixels the pointer moves side to side while the button is held for the slider under it to take one step, as one press of D or A)
@@ -3218,6 +3205,8 @@ LISTING_CONSOLE_READ_AHEAD_MAX = 24
 LISTING_CONSOLE_READ_AHEAD_SECONDS = 30.0
 # VALUES CHANGE HERE (seconds a "this folder has something in it" answer is remembered for the DVD list)
 LISTING_DVD_HAS_CONTENT_SECONDS = 30.0
+# VALUES CHANGE HERE (owner 2026-12-09: the most files and folders the DVD list reads inside one folder looking for a video before it leaves that folder off the list, so a huge folder with no videos, such as Windows, does not hold the list up)
+LISTING_DVD_LOOK_MAX_ENTRIES = 20000
 # VALUES CHANGE HERE (seconds a list can stay on the rocking wait bar before you are pushed out of the drive)
 LISTING_DRIVE_PUSH_OUT_SECONDS = 6.0
 # VALUES CHANGE HERE (seconds between retests of a drive that pushed you out; it is shown again once it answers)
@@ -4431,6 +4420,57 @@ PROJECT_MOVE_LOCK_WAIT_SECONDS = 120.0
 PROJECT_MOVE_LOCK_STALE_SECONDS = 600.0
 PROJECT_MOVE_LOCK_POLL_SECONDS = 0.25
 PROJECT_MOVE_LIBRARY_TIMEOUT_SECONDS = 30.0
+# VALUES CHANGE HERE (project_move.py, owner 2026-12-09: up to this many moves the library is searched with one LIKE per move; more moves, a Media Organizer batch, read each text column once and look every value up)
+PROJECT_MOVE_LIKE_MAX_MOVES = 8
+# VALUES CHANGE HERE (main script, owner 2026-12-09: seconds between looks at the Media Organizer's inbox of moves while the program is open)
+ORGANIZER_MOVES_CHECK_SECONDS = 5.0
+# VALUES CHANGE HERE (the Media Organizer's core/speed.py, owner 2026-12-09: "video playback is still most important and should not get bogged down by that app converting stuff in the back ground but should run as many scans as it can"; the program's own load level (0 calm to 4 at its limit, its smart throttle) from which the Organizer runs one conversion at a time, and from which it runs gently: half the cores at low priority)
+ORGANIZER_BALANCED_FROM_PROGRAM_LEVEL = 2
+ORGANIZER_GENTLE_FROM_PROGRAM_LEVEL = 3
+# VALUES CHANGE HERE (menu_skin.py, owner 2026-12-09: "use the button UI from the organizer and replace my menu buttons ... all of them, even the black ones", the toggle and slider pictures: the share of the button picture's height its round ends keep; the least of the picture's glow a black button keeps; the smallest and largest button height and the smallest width the picture is drawn for; the width-to-height range of an on/off switch; how bright a greyed switch is; the knob's size against the slider bar's height; how many sized pictures are kept)
+MENU_SKIN_BUTTON_CAP_SHARE = 0.42
+MENU_SKIN_DARKEST_SHARE = 0.1
+MENU_SKIN_BUTTON_MIN_H = 14
+MENU_SKIN_BUTTON_MAX_H = 120
+MENU_SKIN_BUTTON_MIN_W = 18
+MENU_SKIN_TOGGLE_ASPECT_MIN = 1.5
+MENU_SKIN_TOGGLE_ASPECT_MAX = 2.8
+MENU_SKIN_GREYED_BRIGHTNESS = 0.55
+MENU_SKIN_KNOB_SHARE = 2.6
+MENU_SKIN_CACHE_ENTRIES = 256
+# VALUES CHANGE HERE (menu_skin.py, owner 2026-12-09 "for the dots that need filled in": the filled ball's size inside the dot ring, as a share of the ring)
+MENU_SKIN_DOT_FILL_SHARE = 0.62
+# VALUES CHANGE HERE (menu_skin.py, owner 2026-12-09 "green and red dot for the channel dot for on and off": the light's size against the old dot, its glowing ring included)
+MENU_SKIN_LIGHT_SHARE = 1.6
+# VALUES CHANGE HERE (ui.py, owner 2026-12-09: the chrome arrow that shows the next or last page of channels or games, as a share of its button's height)
+MENU_PAGE_ARROW_SHARE = 0.6
+# VALUES CHANGE HERE (menu_skin.py, owner 2026-12-09 "the game console menus buttons. they are bigger and need more of a corner curve", then "22 looks good" on the 84 pixel tiles: the highlight corner of a Games tab console tile as a share of its height)
+MENU_SKIN_TILE_CORNER_SHARE = 0.26
+# VALUES CHANGE HERE (menu_skin.py, owner 2026-12-10 "the game icons, some are too big for the new buttons. they extend onto the buttons built it border": how thick a glowing button's visible border (the glow and the bright rim) is as a share of its height (measured on the picture: 12 of 84, 9 of 60, 6 of 40 pixels), and the gap left between a logo and that border)
+MENU_SKIN_BORDER_SHARE = 0.14
+MENU_SKIN_BORDER_GAP_PX = 1
+# VALUES CHANGE HERE (caption_check.py, owner 2026-12-09: "a test ... that tests the captions, make sure they are the right ones, and line up with the words bc of differences in length of files": how many clips of the video are heard and how long each is; how far a caption file may be off and the steps it is slid in; the share of heard words a clip needs for a match and the share of clips that must match; how far a clip may sit off the fitted line; the least correction worth writing; the slack round each heard line)
+CAPTION_CHECK_CLIPS = 4
+CAPTION_CHECK_CLIP_SECONDS = 30.0
+CAPTION_CHECK_SEARCH_SECONDS = 90.0
+CAPTION_CHECK_COARSE_STEP_SECONDS = 0.5
+CAPTION_CHECK_FINE_STEP_SECONDS = 0.05
+CAPTION_CHECK_MATCH_MIN = 0.35
+CAPTION_CHECK_CLIPS_MATCHING_SHARE = 0.5
+CAPTION_CHECK_FIT_LEEWAY_SECONDS = 0.6
+CAPTION_CHECK_FIX_FROM_SECONDS = 0.25
+CAPTION_CHECK_WORD_SLACK_SECONDS = 1.0
+# VALUES CHANGE HERE (cd_audio.py, owner 2026-12-09 "a way to play backed up cd's and real cds off an optical drive": the most folders the CD cover list looks through under its folder; Previous goes back to the song before only in a song's first this-many milliseconds, after that it starts the song over)
+CD_ALBUM_LOOK_MAX_FOLDERS = 5000
+CD_PREVIOUS_RESTARTS_AFTER_MS = 3000
+# VALUES CHANGE HERE (game_deck.py, the CD player: milliseconds after a song is opened before its end is looked for, so VLC's state from the song before is never taken for this one's end)
+CD_END_CHECK_AFTER_MS = 800
+# VALUES CHANGE HERE (main script, the CD player: how many of a backed-up CD's songs are read ahead for the reactive visualizer when it starts)
+CD_ANALYZE_AHEAD_SONGS = 4
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-09 the CD player's title "same as visualizer channel does": how long the title card shows at the start of each song, the music stations' 15 seconds)
+CD_TITLE_SHOWN_MS = 15000
+# VALUES CHANGE HERE (the Media Organizer's tools/scrapers.py: how many SubDL caption files are tried, and checked, for one video before it waits for Search By Hand)
+CAPTION_CHECK_TRIES = 3
 # VALUES CHANGE HERE (owner 2026-11-29: "the captions toggle in the system tabs, and both captions scan toggles in the advanced settings/scans/ are both default off"; owner 2026-11-29 later: "captions scans are only off by default on lite mode"): the Background Scans switches that start off, and the performance modes they start off in (in the other modes they start on like every other switch; every switch starts off on a PC under the WEAK_PC_SCANS_* floor)
 BACKGROUND_SCANS_START_OFF = ("scan_server_captions", "scan_live_captions")
 BACKGROUND_SCANS_START_OFF_MODES = ("lite",)

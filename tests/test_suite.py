@@ -15119,64 +15119,6 @@ class TestF6TheMouseOnEveryMenuPage(unittest.TestCase):
         self.assertIn('app_state.get("show_splash", False)', get_function_source("_mouse_menu_open"))
 
 
-class TestF1TheScanForCoverArtPopup(unittest.TestCase):
-    """Owner 2026-11-29 (F1): "at least setup the menu the way i asked so i can confirm and guide you from there"; "put the left right arrows on either side of one console choice so it can be changed and enter on the button selects that mode, but enter on the arrows changes the console"; "yes it looks right"."""
-
-    def test_the_rows_and_the_arrows(self):
-        self.assertEqual(menu_nav.COVER_ART_ROWS[1], ("cover_all", "cover_left", "cover_one", "cover_right"))
-        t = menu_nav.cover_art_table()
-        self.assertEqual((t.cells["cover_one"][menu_nav.LEFT], t.cells["cover_one"][menu_nav.RIGHT]), ("cover_left", "cover_right"))
-        self.assertEqual(t.cells["cover_libretro"][menu_nav.DOWN], "cover_all")
-        self.assertEqual(t.cells["cover_right"][menu_nav.DOWN], menu_nav.CLOSE)
-        self.assertEqual(menu_nav.cover_art_cell(None), "cover_libretro")
-        self.assertTrue(ui.games_scan_buttons_live()["scan_for_cover_art"])
-        self.assertFalse(ui.games_scan_buttons_live()["clear_cover_art"])
-
-    def test_enter_picks_the_mode_on_the_button_and_steps_the_console_on_the_arrows(self):
-        state = {"cover_art_consoles": ["NES", "SNES", "GENESIS"], "menu_layer": "GAMES_COVER_ART"}
-        db = types.SimpleNamespace(config={})
-        marks = []
-        opened = []
-        started = []
-        ns = {"app_state": state, "db": db, "menu_nav": menu_nav, "_mark_settings_dirty": lambda: marks.append(1), "_open_cover_search": lambda: opened.append(1),
-              "_refresh_cover_art_missing": lambda: None, "_start_cover_art_scan": lambda: started.append(1)}
-        exec(get_function_source("_cover_art_press"), ns)
-        press = ns["_cover_art_press"]
-        press("cover_one")
-        self.assertEqual(db.config["cover_art_scope"], "one")
-        press("cover_right")
-        self.assertEqual(db.config["cover_art_console"], "SNES")
-        press("cover_left"); press("cover_left")
-        self.assertEqual(db.config["cover_art_console"], "GENESIS", "the arrows come round at the ends")
-        self.assertEqual(db.config["cover_art_scope"], "one", "an arrow changes the console, not the mode")
-        press("cover_all")
-        self.assertEqual(db.config["cover_art_scope"], "all")
-        before = dict(db.config)
-        press("cover_screenscraper")
-        self.assertEqual(db.config, before, "the greyed button does nothing")
-        press("cover_start")
-        self.assertEqual(started, [1], "Start Scan starts the scan (it is greyed and does nothing only when _cover_art_start_available says so)")
-        press("cover_search")
-        self.assertEqual(opened, [1], "Search By Hand opens its popup")
-        press(menu_nav.CLOSE)
-        self.assertEqual((state["menu_layer"], state["games_scans_row"]), ("GAMES_SCANS_SUB_MENU", menu_nav.games_scans_index("scan_for_cover_art")))
-
-    def test_it_is_a_sub_menu_and_its_buttons_answer_the_mouse(self):
-        class _Db:
-            _detected_aspect_ratio = "16:9"
-            config = {"menu_opacity": 85}
-            channels_db = {}
-        ui._settings_menu_frame_cache.update(key=None, stamp=None)
-        ui.mouse_frame_begin()
-        ui.render_settings_overlay_menu(pygame.Surface((1152, 864)), ui._DEFAULT_THEME,
-                                        {"active_menu_tab": "Games", "menu_layer": "GAMES_COVER_ART", "games_scans_row": 6, "cover_art_consoles": ["NES", "SNES"]}, _Db())
-        mine = [tg for tg in ui._MOUSE["frame"] if tg["state"].get("menu_layer") == "GAMES_COVER_ART"]
-        self.assertEqual({tg["state"]["cover_art_cell"] for tg in mine}, set(menu_nav.COVER_ART_CELLS))
-        self.assertFalse([tg for tg in ui._MOUSE["frame"] if tg["state"].get("menu_layer") == "GAMES_SCANS_SUB_MENU"], "the Scans page is not drawn under it")
-        self.assertIn('"GAMES_COVER_ART":      "GAMES_SCANS_SUB_MENU",', MAIN_SRC, "Escape goes back to Scans")
-        self.assertIn("_open_cover_art_popup()", MAIN_SRC)
-
-
 class TestF1StartScan(unittest.TestCase):
     """Owner 2026-11-30 (F1): "after the scan ends, it says this many done, this many not and if there is a question about which image, it asks you to pick the image and shows them to you"; "this should not pop up when ever. this should be a sub menu"."""
 
@@ -15190,47 +15132,13 @@ class TestF1StartScan(unittest.TestCase):
         self.assertEqual(set(close[:2]), {"Super Mario World (USA)", "Super Mario World (Europe)"})
         self.assertEqual(cover_art.sure_match(names, "Zelda"), (None, []))
 
-    def test_the_scan_counts_and_leaves_the_unsure_ones_for_search_by_hand(self):
-        import cover_art
-        state = {"cover_art_consoles": ["SNES"]}
-        given = []
-        fake = types.SimpleNamespace(
-            games_without_cover=lambda d, games: list(games),
-            box_art_names=lambda d, c: ["Super Mario World (USA)", "Super Mario World (Europe)", "Contra (USA)"],
-            sure_match=cover_art.sure_match, fetch_cover=lambda d, c, g, n: given.append((g, n)) or True)
-        runs = []
-        ns = {"app_state": state, "db": types.SimpleNamespace(config={}), "cover_art": fake, "resolve_main_dir": lambda: "m",
-              "_cover_art_games": lambda cs: [("SNES", "Contra", "c.sfc"), ("SNES", "Super Mario World", "m.sfc"), ("SNES", "Zelda", "z.sfc")],
-              "_cover_art_scan_running": threading.Event(), "_refresh_cover_art_missing": lambda: None,
-              "log": types.SimpleNamespace(info=lambda *a: None), "_log_swallowed": lambda *a: None,
-              "threading": types.SimpleNamespace(Thread=lambda target, **k: types.SimpleNamespace(start=lambda: runs.append(target)))}
-        for name in ("_cover_art_scope_consoles", "_cover_art_start_available", "_start_cover_art_scan"):
-            exec(get_function_source(name), ns)
-        self.assertFalse(ns["_cover_art_start_available"](), "greyed while no game is counted as missing")
-        state["cover_art_missing"] = 3
-        ns["_start_cover_art_scan"]()
-        runs[0]()
-        self.assertEqual(given, [("Contra", "Contra (USA)")])
-        self.assertEqual(state["cover_art_result"], (1, 2), "this many done, this many not")
-        self.assertEqual(list(state["cover_search_prefill"]), [("SNES", "Super Mario World")])
-        self.assertIsNone(state["cover_art_progress"])
-        self.assertNotIn("menu_layer", state, "nothing pops up")
-
-    def test_the_page_shows_the_count_and_the_bar(self):
-        src = inspect.getsource(ui._draw_cover_art_page)
-        self.assertIn('"%d DONE, %d NOT" % _result', src)
-        self.assertIn('"DOWNLOADING COVER ART....."', src)
-        self.assertIn("games.sort(key=lambda g: (g[0], g[1]) not in prefill)", get_function_source("_open_cover_search"))
-        self.assertIn('(app_state.get("cover_search_prefill") or {}).get((games[index][0], games[index][1]))', get_function_source("_cover_search_pick_game"))
-
-
 class TestF1SearchByHand(unittest.TestCase):
     """Owner 2026-11-29 (F1): "add the by hand search were you can rename the search for that game"; "should replace the pop up with a new pop up same size and close goes back to the first pop up"; "dont forget the time outs for menus for burn in protection as we build new ones"."""
 
     def test_covers_are_kept_per_game_and_a_game_with_one_leaves_the_list(self):
         import cover_art
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(cover_art.cover_path(tmp, "SNES", "Super Mario World"), os.path.join(tmp, "images", "boxart", "SNES", "Super Mario World", "cover.png"))
+            self.assertEqual(cover_art.cover_path(tmp, "SNES", "Super Mario World"), os.path.join(tmp, "images", "boxart", "SNES", "Super Mario World.png"), "owner 2026-12-09: <console>/<game name>.png")
             games = [("SNES", "Super Mario World", "a.sfc"), ("SNES", "Zelda", "b.sfc")]
             png = b"\x89PNG\r\n\x1a\nrest"
             asked = []
@@ -15275,43 +15183,6 @@ class TestF1SearchByHand(unittest.TestCase):
         self.assertEqual(got, png, "a git link names the picture it stands for and is followed once")
         self.assertFalse(hasattr(gov, "COVER_ART_LIBRETRO_URL"))
         self.assertNotIn('"https://thumbnails.libretro.com', read(_script("cover_art.py")))
-
-    def test_the_sub_menu_has_room_for_the_matchs_picture_and_its_rows(self):
-        rects, preview, _x = ui.cover_search_page_rects(20, 140, 1076, 560)
-        panel = pygame.Rect(20, 140, 1076, 560)
-        self.assertTrue(all(panel.contains(r) for r in list(rects.values()) + [preview]))
-        self.assertTrue(all(not preview.colliderect(r) for r in rects.values()), "the picture has its own room")
-        self.assertGreaterEqual(preview.w, 300)
-        self.assertEqual(rects[menu_nav.CLOSE], ui._menu_close_rect(20, 1076, 140, 560), "Close in its one place, as on every sub menu")
-        t = menu_nav.cover_search_table()
-        self.assertEqual((t.cells["search_game"][menu_nav.LEFT], t.cells["search_game"][menu_nav.RIGHT]), ("search_game_left", "search_game_right"))
-        self.assertEqual(t.cells["search_name"][menu_nav.RIGHT], "search_go")
-
-    def test_the_buttons_do_what_the_owner_set(self):
-        state = {"cover_search_games": [("SNES", "Zelda", "b"), ("SNES", "Mario", "a")], "cover_search_game_i": 0, "cover_search_text": "Zelda",
-                 "cover_search_results": ["A", "B"], "cover_search_result_i": 0, "menu_layer": "GAMES_COVER_SEARCH"}
-        ns = {"app_state": state, "menu_nav": menu_nav, "threading": threading, "log": logging.getLogger("cover_test"), "_cover_search_load_preview": lambda: None,
-              "_refresh_cover_art_missing": lambda: None}
-        exec(get_function_source("_cover_search_pick_game"), ns)
-        exec(get_function_source("_cover_search_press"), ns)
-        press = ns["_cover_search_press"]
-        press("search_result_right")
-        self.assertEqual(state["cover_search_result_i"], 1)
-        press("search_game_right")
-        self.assertEqual((state["cover_search_game_i"], state["cover_search_text"], state["cover_search_results"]), (1, "Mario", []), "a new game searches its own name")
-        press("search_name")
-        self.assertTrue(state["cover_search_editing"], "Enter on the words starts typing them")
-        press(menu_nav.CLOSE)
-        self.assertEqual((state["menu_layer"], state["cover_art_cell"]), ("GAMES_COVER_ART", "cover_search"), "Close goes back to the first popup")
-        self.assertIn('"GAMES_COVER_SEARCH":   "GAMES_COVER_ART",', MAIN_SRC)
-        self.assertIn('if cell == "cover_search":\n        _open_cover_search()', MAIN_SRC)
-
-    def test_typing_and_the_burn_in_close(self):
-        self.assertIn('if app_state.get("cover_search_editing", False):', MAIN_SRC)
-        idle = MAIN_SRC[MAIN_SRC.index('    elif app_state.get("show_menu", False) and elapsed_ms >= MENU_IDLE_CLOSE_MS:'):][:400]
-        self.assertIn('app_state["cover_search_editing"] = False', idle, "the menu's own idle close (60 s) closes these popups too and ends any typing")
-        self.assertEqual(gov.MENU_IDLE_CLOSE_SECONDS, 60.0)
-
 
 class TestF11TheLoudnessGainRowsHaveArrowButtons(unittest.TestCase):
     """Owner 2026-11-28/29 (F11): "options that require you to highlight them and then use A and D to adjust them should be updated to just have the new left and right arrows from the game station icons used next to the button and make them buttons. when you navigate to that option, it highlights one of the arrows, enter selects and navigate to the other arrow to use it"; "do not include sliders, just buttons that show the A and D icons for instruction"."""
@@ -16992,7 +16863,7 @@ class TestFailurePointText(_SectionCase):
 
 
 def suite_failure_point_text_game_deck():
-    converted_handler_checks("game_deck.py", 53)
+    converted_handler_checks("game_deck.py", 54)
     path = _script("game_deck.py")
     module = load_deck_module(path, "game_deck_failure_text")
     check(module._log_swallowed is gov.log_swallowed, "game_deck uses the one shared helper from performance_governor.py")
@@ -17028,7 +16899,7 @@ class TestFailurePointTextGameDeck(_SectionCase):
 
 
 def suite_failure_point_text_other_scripts():
-    for name, expected in (("media.py", 64), ("performance_governor.py", 13), ("ui.py", 17), ("libretro_core.py", 5), ("media_library.py", 33)):
+    for name, expected in (("media.py", 64), ("performance_governor.py", 13), ("ui.py", 16), ("libretro_core.py", 5), ("media_library.py", 33)):
         converted_handler_checks(name, expected)
     check(gov.log_swallowed.__doc__ and "[FAILURE]" in gov.log_swallowed.__doc__, "the shared helper lives in performance_governor.py")
 
@@ -18970,7 +18841,7 @@ class TestFolderListingCacheAndPushOut(unittest.TestCase):
         module, _deck = self._deck()
         src = inspect.getsource(module.ExternalGameDeck._scan_roms)
         self.assertNotIn("self.dvd_last_dir = target_folder", src)
-        self.assertIn("self.dvd_last_dir = self.current_browse_dir", inspect.getsource(module.ExternalGameDeck._poll_scan_pending))
+        self.assertIn("self._set_disc_last_dir(self.active_console, self.current_browse_dir)", inspect.getsource(module.ExternalGameDeck._poll_scan_pending))
 
     def test_held_drives_are_not_listed(self):
         module, deck = self._deck()
@@ -24069,11 +23940,15 @@ class TestServerFilesStayApartAndTheServerKeepsServing(unittest.TestCase):
     def test_the_server_keeps_serving_whatever_the_role(self):
         match = re.search(r"^def _server_service_should_run\(.*?(?=^\S)", MAIN_SRC, re.S | re.M)
         for role in (None, "server", "user"):
-            for mode, slots, want in ((True, {"server1": "Den"}, True), (False, {"server1": "Den"}, False), (True, {}, True), (False, {}, False)):
-                db = types.SimpleNamespace(config={"server_role": role, "server_mode_enabled": mode}, list_server_slots=lambda s=slots: list(s.items()))
-                ns = {"db": db, "log": logging.getLogger("t"), "_server_breadcrumb": lambda *a, **k: None, "logging": logging}
+            for mode, tray, slots, want in ((True, False, {"server1": "Den"}, True), (False, False, {"server1": "Den"}, False), (True, False, {}, True), (False, False, {}, False),
+                                            (False, True, {}, True), (False, None, {}, True)):
+                config = {"server_role": role, "server_mode_enabled": mode}
+                if tray is not None:
+                    config["tray_on"] = tray
+                db = types.SimpleNamespace(config=config, list_server_slots=lambda s=slots: list(s.items()))
+                ns = {"db": db, "log": logging.getLogger("t"), "_server_breadcrumb": lambda *a, **k: None, "logging": logging, "server_service": sys.modules["server_service"]}
                 exec(compile(match.group(0), "x", "exec"), ns)
-                self.assertEqual(ns["_server_service_should_run"](), want, (role, mode, slots))
+                self.assertEqual(ns["_server_service_should_run"](), want, (role, mode, tray, slots))
         service = open(os.path.join(SCRIPTS, "server", "server_service.py"), encoding="utf-8").read()
         self.assertNotIn('"server_role"', service)
 
@@ -25706,7 +25581,7 @@ class TestVersion237AdvancedSettingsInTwoColumns(unittest.TestCase):
         self.assertEqual(menu_nav.BACKGROUND_SCANS_COLUMNS[1], ("scan_server_captions", "scan_live_captions"))
         t = menu_nav.background_scans_table()
         self.assertEqual(t.cells["scan_loudness"][menu_nav.RIGHT], "scan_server_captions")
-        self.assertEqual(t.cells["scan_live_captions"][menu_nav.LEFT], "scan_loudness", "the shorter column takes its last row")
+        self.assertEqual(t.cells["scan_live_captions"][menu_nav.LEFT], "tray_on", "owner 2026-12-09: the Tray switch sits under Loudness")
         self.assertEqual(t.cells["scan_live_captions"][menu_nav.DOWN], "clear_saved_captions", "owner 2026-11-29: the Clear buttons sit between the switches and Close")
         self.assertEqual(t.cells[menu_nav.CLOSE][menu_nav.UP], "clear_server_hub_data")
         src = open(ui.__file__, encoding="utf-8").read()
@@ -25726,14 +25601,13 @@ class TestVersion237GamesScansSubMenu(unittest.TestCase):
         self.assertIn("scans", rows)
         for gone in ("scan_for_roms", "scan_for_cores", "clear_roms", "clear_cores", "clear_bios"):
             self.assertNotIn(gone, rows)
-        self.assertEqual(mn.GAMES_SCANS_LEFT, ("scan_for_roms", "download_cores", "scan_for_bios", "scan_for_cover_art"))
-        self.assertEqual(mn.GAMES_SCANS_RIGHT, ("clear_roms", "clear_cores", "clear_bios", "clear_cover_art"))
+        self.assertEqual(mn.GAMES_SCANS_LEFT, ("scan_for_roms", "download_cores", "scan_for_bios"))
+        self.assertEqual(mn.GAMES_SCANS_RIGHT, ("clear_roms", "clear_cores", "clear_bios"))
         t = mn.games_scans_table()
         self.assertEqual(t.cells["scan_for_bios"][mn.RIGHT], "clear_bios")
-        self.assertEqual(t.cells["clear_cover_art"][mn.DOWN], mn.CLOSE)
+        self.assertEqual(t.cells["clear_bios"][mn.DOWN], mn.CLOSE)
         live = ui.games_scan_buttons_live()
-        self.assertTrue(live["scan_for_cover_art"], "owner 2026-11-29: Scan For Cover Art opens its popup (F1)")
-        self.assertFalse(live["clear_cover_art"], "nothing to clear until covers can be fetched")
+        self.assertNotIn("scan_for_cover_art", live, "owner 2026-12-09: cover art is the Media Organizer's")
         self.assertIn('"GAMES_SCANS_SUB_MENU": "GAMES_SUB_MENU",', MAIN_SRC)
 
     def test_a_bios_is_known_by_its_whole_name(self):
@@ -25795,7 +25669,8 @@ class TestVersion237ConsolesFromTheList(unittest.TestCase):
 
     def test_the_consoles_are_in_the_lists_order_and_only_the_gpu_ones_leave_in_cpu_only_mode(self):
         import game_deck as gd
-        self.assertEqual(gd.CONSOLE_ORDER[2:], ["A2600", "A7800", "NES", "MASTERSYSTEM", "GENESIS", "SEGACD", "SNES", "JAGUAR", "32X", "PSX", "N64",
+        self.assertEqual(gd.CONSOLE_ORDER[:3], ["MENU", "DVD", "CD"], "owner 2026-12-09: the CD player sits beside the DVD player")
+        self.assertEqual(gd.CONSOLE_ORDER[3:], ["A2600", "A7800", "NES", "MASTERSYSTEM", "GENESIS", "SEGACD", "SNES", "JAGUAR", "32X", "PSX", "N64",
                                                 "GB", "LYNX", "GG", "GBC", "NGP", "NGPC", "GBA", "ARCADE",
                                                 "SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"])
         with mock.patch.object(gd, "cpu_only_now", lambda: False):
@@ -25814,7 +25689,8 @@ class TestVersion237ConsolesFromTheList(unittest.TestCase):
             self.assertFalse(gd.cpu_only_now())
         self.assertFalse(hasattr(gd, "PERFORMANCE_ONLY_CONSOLES"))
         self.assertFalse(hasattr(gd, "console_shown_in_mode"))
-        for c in gd.CONSOLE_ORDER[2:]:
+        self.assertEqual((gd.CONSOLE_LABELS["CD"], gd.ROM_EXTENSIONS["CD"]), ("COMPACT DISC", sorted(gd._cd_audio.AUDIO_EXTS)))
+        for c in gd.CONSOLE_ORDER[3:]:
             self.assertIn(c, gd.CONSOLE_LABELS)
             self.assertIn(c, gd.ROM_EXTENSIONS)
             self.assertIn(c, gd.PREFERRED_CORE_ORDER)
@@ -27060,7 +26936,8 @@ class TestVersion237ClearScanData(unittest.TestCase):
         self.assertEqual(cells[-3:], list(menu_nav.BACKGROUND_SCANS_BUTTONS))
         self.assertEqual(menu_nav.background_scans_cell(len(cells)), menu_nav.CLOSE)
         t = menu_nav.background_scans_table().cells
-        self.assertEqual(t["scan_loudness"][menu_nav.DOWN], "clear_hub_data")
+        self.assertEqual(t["scan_loudness"][menu_nav.DOWN], "tray_on", "owner 2026-12-09: the Tray switch sits under Loudness")
+        self.assertEqual(t["tray_on"][menu_nav.DOWN], "clear_hub_data")
         self.assertEqual(t["scan_live_captions"][menu_nav.DOWN], "clear_saved_captions")
         self.assertEqual(t["clear_hub_data"][menu_nav.RIGHT], "clear_server_hub_data")
         self.assertEqual(t["clear_server_hub_data"][menu_nav.DOWN], menu_nav.CLOSE)
@@ -27634,7 +27511,7 @@ class TestVersion237BackgroundScansUngreyedAndCaptionDefaults(unittest.TestCase)
         self.assertTrue(gov.background_scan_switch_on(None, "scan_music_loudness"))
         self.assertNotIn("scan_music_loudness", menu_nav.background_scans_rows())
         self.assertNotIn("scan_music_loudness", ui.BACKGROUND_SCAN_LABELS)
-        self.assertEqual(menu_nav.BACKGROUND_SCANS_COLUMNS[0], ("scan_loudness",))
+        self.assertEqual(menu_nav.BACKGROUND_SCANS_COLUMNS[0], ("scan_loudness", "tray_on"))
         self.assertNotIn("scan_music_analysis", menu_nav.background_scans_rows(), "owner: it already has its on off in the visualizer settings")
         self.assertNotIn("scan_music_analysis", ui.BACKGROUND_SCAN_LABELS)
         self.assertTrue(gov.background_scan_switch_on({"scan_music_analysis": False}, "scan_music_analysis"))
@@ -28861,9 +28738,9 @@ class TestRingAndBannerStayOnTheOpenServer(unittest.TestCase):
         src = open(_script("ui.py"), encoding="utf-8").read()
         block = src[src.index('layer == "SERVER_MENU":'):src.index('active_tab == "Channels" and layer in ("CHANNEL_LIST"')]
         self.assertNotIn("_moved_not_applied", block)
-        self.assertIn("if _is_open_slot:\n                        pygame.draw.circle(menu_canvas, NEON_GREEN, _dot_c, 11, 2)", block)
-        self.assertIn("if _chosen:\n                        pygame.draw.circle(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else NEON_GREEN, _dot_c, 7)", block)
-        self.assertLess(block.index("menu_canvas.blit(_banner"), block.index("if _is_open_slot:\n                        pygame.draw.circle"))
+        self.assertIn("if _is_open_slot:\n                        menu_skin.circle(menu_canvas, NEON_GREEN, _dot_c, 11, 2)", block)
+        self.assertIn("if _chosen:\n                        menu_skin.circle(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else NEON_GREEN, _dot_c, 7)", block)
+        self.assertLess(block.index("menu_canvas.blit(_banner"), block.index("if _is_open_slot:\n                        menu_skin.circle"))
 
 
 
@@ -32764,7 +32641,7 @@ class TestCacheManager(unittest.TestCase):
 
     def test_the_visualizer_analysis_imports_from_the_scripts_folder(self):
         self.assertNotIn("from assets import audio_analysis", MAIN_SRC)
-        self.assertEqual(MAIN_SRC.count("        import audio_analysis\n"), 2)
+        self.assertEqual(MAIN_SRC.count("        import audio_analysis\n"), 3, "the music stations' two and the CD player's visualizer (owner 2026-12-09)")
 
 
 class TestOneTimeStepsAndCleanStart(unittest.TestCase):
@@ -38400,7 +38277,8 @@ class TestNothingOfTheServerRunsWhileServersAreOff(unittest.TestCase):
               "threading": types.SimpleNamespace(Thread=_T, Event=threading.Event, Lock=threading.Lock),
               "_prime_wake": threading.Event(), "performance_governor": None,
               "_NEW_CHANNEL_SCAN_ACTIVE": threading.Event(), "_FILE_WALK_ACTIVE": threading.Event(), "playback_busy": lambda: False,
-              "_local_profile_watch_worker": None, "_idle_server_scan_worker": None, "_server_channel_warm_worker": None}
+              "_local_profile_watch_worker": None, "_idle_server_scan_worker": None, "_server_channel_warm_worker": None,
+              "_organizer_state": lambda: None}
         start = MAIN_SRC.index("# SECTION: Server workers, running only while servers need them")
         code = MAIN_SRC[MAIN_SRC.rindex("# ====", 0, start):MAIN_SRC.index("def _local_profile_watch_worker(stop):")]
         exec(code, ns)
@@ -38445,7 +38323,7 @@ class TestNothingOfTheServerRunsWhileServersAreOff(unittest.TestCase):
         self.assertNotIn("db.server_listener.start()", MAIN_SRC)
         for name in ("ServerChannelWarm", "LocalProfileWatch", "IdleServerScan"):
             self.assertNotIn('name="%s"' % name, MAIN_SRC)
-        self.assertIn("_supervise_server_workers(want_server)", MAIN_SRC)
+        self.assertIn("_supervise_server_workers(want_server, serving_now)", MAIN_SRC)
         self.assertIn('request_server_scan("Server menu opened")', MAIN_SRC)
         self.assertIn('request_server_scan("Server Scan pressed")', MAIN_SRC)
         self.assertIn("_server_finder_tick()", MAIN_SRC)
@@ -42414,6 +42292,9 @@ class TestHelpersFolderAudit(unittest.TestCase):
         for folder, _dirs, files in os.walk(ROOT):
             if "__pycache__" in folder or os.sep + "." in folder:
                 continue
+            # WARNING: owner 2026-12-09: the Media Organizer (scripts/organizer, its tests in tests/organizer) runs in its own process, so the program's health monitor never sees its scripts.
+            if os.sep + "organizer" in folder:
+                continue
             for name in files:
                 if name.endswith(".py") and name not in ("test_suite.py", "__init__.py", "write_build_info.py"):
                     stems.add(name[:-3])
@@ -43121,7 +43002,7 @@ class TestF10DownloadCores(unittest.TestCase):
     def test_every_console_of_the_games_tab_has_its_cores_and_each_file_is_seen_as_its_consoles(self):
         import core_download as cd
         import game_deck as gd
-        consoles = [c for c in gd.CONSOLE_ORDER if c not in ("MENU", "DVD")]
+        consoles = [c for c in gd.CONSOLE_ORDER if c not in ("MENU", "DVD", "CD")]
         self.assertEqual(sorted(c for c in consoles if c not in cd.PICKS), [])
         for console, names in cd.CORES.items():
             self.assertEqual(cd.PICKS[console], names[0], "the first core is the one fetched first")
@@ -49046,7 +48927,7 @@ class TestEveryPadHasItsButtonsAndPicture(unittest.TestCase):
         self.assertTrue({"L3", "R3"} <= set(gd.CONSOLE_BUTTON_DEFS["PSX"]["buttons"]))
         self.assertEqual(gd.CONSOLE_BUTTON_DEFS["PS2"]["buttons"], gd.CONSOLE_BUTTON_DEFS["PSX"]["buttons"])
         for console, cdef in gd.CONSOLE_BUTTON_DEFS.items():
-            if console == "DVD":
+            if console in ("DVD", "CD"):
                 continue
             self.assertEqual(set(cdef["left_btns"]) | set(cdef["right_btns"]), set(cdef["buttons"]) | set(cdef.get("sticks", {})), console)
             for name, spot in list(cdef["hotspots"].items()) + [(n, v[1]) for n, v in cdef.get("sticks", {}).items()]:
@@ -49125,7 +49006,7 @@ class TestEveryConsoleHasCoreOptions(unittest.TestCase):
         import core_options as co
         import game_deck as gd
         for console in gd.CONSOLE_ORDER:
-            if console in ("DVD", "MENU"):
+            if console in ("DVD", "CD", "MENU"):
                 self.assertFalse(co.has_page(console), "%s runs no core" % console)
                 continue
             self.assertTrue(co.has_page(console), console)
@@ -49534,84 +49415,836 @@ class TestSearchByHandFindsPartsOfWordsSaysNoMatchesAndTakesAnOwnImage(unittest.
             cover_art._lists.clear()
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def test_add_image_sits_left_of_close_and_the_arrows_reach_it(self):
-        rects, preview, _x = ui.cover_search_page_rects(20, 140, 1076, 560)
-        add, close = rects["search_add"], rects[menu_nav.CLOSE]
-        self.assertEqual((add.y, add.h), (close.y, close.h))
-        self.assertEqual(add.right + gov.COVER_SEARCH_ADD_GAP, close.x)
-        self.assertTrue(pygame.Rect(20, 140, 1076, 560).contains(add))
-        t = menu_nav.cover_search_table()
-        self.assertEqual((t.cells["search_add"][menu_nav.RIGHT], t.cells[menu_nav.CLOSE][menu_nav.LEFT]), (menu_nav.CLOSE, "search_add"))
-        self.assertEqual(t.cells["search_result"][menu_nav.DOWN], "search_add")
-        self.assertEqual(t.cells["search_add"][menu_nav.UP], "search_result")
-        src = read(_script("ui.py"))
-        self.assertIn('"ADD IMAGE", focus == "search_add"', src)
-        self.assertIn('"NO MATCHES" if app_state.get("cover_search_no_match")', src)
-
-    def test_search_says_no_matches_and_add_image_opens_the_picker(self):
-        state = {"cover_search_games": [("SNES", "Zelda", "b")], "cover_search_game_i": 0, "cover_search_text": "zzz",
-                 "cover_search_results": [], "cover_search_result_i": 0, "menu_layer": "GAMES_COVER_SEARCH"}
-        opened = []
-
-        class _T:
-            def __init__(self, target, **k):
-                self.target = target
-
-            def start(self):
-                self.target()
-        fake_art = types.SimpleNamespace(best_matches=lambda names, words: [], box_art_names=lambda d, c: ["A"])
-        ns = {"app_state": state, "menu_nav": menu_nav, "threading": types.SimpleNamespace(Thread=_T), "log": logging.getLogger("cover_test2"),
-              "_cover_search_load_preview": lambda: None, "_refresh_cover_art_missing": lambda: None, "cover_art": fake_art,
-              "resolve_main_dir": lambda: "", "_open_picker": lambda *a, **k: opened.append(a)}
-        exec(get_function_source("_cover_search_press"), ns)
-        ns["_cover_search_press"]("search_go")
-        self.assertTrue(state["cover_search_no_match"])
-        self.assertFalse(state["cover_search_busy"])
-        ns["_cover_search_press"]("search_add")
-        self.assertEqual(opened[0][2], {"mode": "cover_own_image", "console": "SNES", "game": "Zelda", "index": 0})
-        self.assertIn('"cover_own_image"', MAIN_SRC[MAIN_SRC.index("_FE_SINGLE_PICK_MODES = "):][:200])
-
-    def test_the_picked_picture_becomes_the_cover_as_a_png(self):
-        import cover_art
-        tmp = tempfile.mkdtemp()
-        try:
-            pic = os.path.join(tmp, "box.jpg")
-            pygame.image.save(pygame.Surface((12, 16)), pic)
-            state = {"cover_search_games": [("SNES", "Zelda", "b"), ("SNES", "Mario", "a")], "cover_search_game_i": 0}
-
-            class _T:
-                def __init__(self, target, **k):
-                    self.target = target
-
-                def start(self):
-                    self.target()
-            ns = {"app_state": state, "threading": types.SimpleNamespace(Thread=_T), "log": logging.getLogger("cover_test3"), "pygame": pygame, "io": io, "os": os,
-                  "cover_art": cover_art, "resolve_main_dir": lambda: tmp, "_cover_search_load_preview": lambda: None, "_log_swallowed": lambda *a, **k: None}
-            for name in ("_cover_search_pick_game", "_cover_search_game_done", "_cover_from_own_image"):
-                exec(get_function_source(name), ns)
-            ns["_cover_from_own_image"]("SNES", "Zelda", pic, 0)
-            with open(cover_art.cover_path(tmp, "SNES", "Zelda"), "rb") as fh:
-                self.assertTrue(fh.read().startswith(b"\x89PNG"), "kept as a PNG whatever the picked file was")
-            self.assertEqual(state["cover_search_games"], [("SNES", "Mario", "a")], "the game leaves the list and the next one comes up")
-            self.assertEqual(state["cover_search_text"], "Mario")
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-
-
 class TestServerModeOnIsTheTrayOnWithOrWithoutAProfile(unittest.TestCase):
     """Owner 2026-12-06: "server switch on, equals tray on ... so the tray can double as a background scanner for regular mode when the app is turned off ... i shouldnt have to setup a profile to trip the tray to turn on"."""
 
     def test_the_service_runs_and_keeps_its_autostart_while_server_mode_is_on(self):
         import server_service
         run = inspect.getsource(server_service.run_service)
-        self.assertIn('if not config.get("server_mode_enabled", False):\n                log.info("[SERVER SERVICE] stopping: Server Mode is off")', run)
+        self.assertIn('if not tray_wanted(config):\n                log.info("[SERVER SERVICE] stopping: the Tray switch and Server Mode are both off")', run)
         self.assertNotIn("and bool(slots)", run)
         self.assertNotIn("or not slots", run)
-        self.assertIn('if not config.get("server_mode_enabled", False):\n                set_autostart(base_dir, False)', run)
-        self.assertIn('return bool(db.config.get("server_mode_enabled", False))', get_function_source("_server_service_should_run"))
+        self.assertIn('if not tray_wanted(config):\n                set_autostart(base_dir, False)', run)
+        self.assertTrue(server_service.tray_wanted({"server_mode_enabled": True, "tray_on": False}), "owner 2026-12-09: Server Mode holds the tray on")
+        self.assertIn("return server_service.tray_wanted(db.config)", get_function_source("_server_service_should_run"))
 
     def test_with_no_profile_nothing_is_announced_and_the_regular_channels_are_scanned(self):
         import server_discovery
         self.assertIsNone(server_discovery.ServerAnnouncer(lambda: [], device_id="x")._packet(), "no empty server is offered to other PCs")
         run = inspect.getsource(sys.modules["server_service"].run_service)
         self.assertIn("regular_fn=lambda: _config_path(base_dir)", run)
+
+
+class TestTheDvdListShowsOnlyVideos(unittest.TestCase):
+    """Owner 2026-12-09: "maybe find a way to where it only shows your video files in DVD player. ignores all other files and folders without video files in them"."""
+
+    def test_the_dvd_list_takes_every_video_type_and_dvd_backups_only(self):
+        import game_deck as gd
+        exts = set(gd.ROM_EXTENSIONS["DVD"])
+        self.assertEqual(exts, set(media.VIDEO_DISPLAY_EXTS) | {".iso", ".vob"})
+        for other in (".zip", ".7z", ".rar", ".mp3", ".jpg", ".srt", ".txt", ".nfo"):
+            self.assertNotIn(other, exts)
+        self.assertTrue(hasattr(gov, "LISTING_DVD_LOOK_MAX_ENTRIES"))
+
+    def test_a_folder_is_listed_only_with_a_video_somewhere_inside_it(self):
+        import game_deck as gd
+        media.listing_cache_invalidate()
+        tmp = tempfile.mkdtemp()
+        try:
+            def touch(*parts):
+                path = os.path.join(tmp, *parts)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, "wb").close()
+            touch("Movies", "Comedy", "Deep", "Film.mkv")
+            touch("Music", "Album", "song.mp3")
+            touch("Pictures", "cover.jpg")
+            os.makedirs(os.path.join(tmp, "Empty", "Inside"))
+            touch("Backups", "VIDEO_TS", "VTS_01_1.VOB")
+            touch("Captions only", "Show.srt")
+            touch("Show.mp4")
+            touch("notes.txt")
+            touch("song.mp3")
+            d = object.__new__(gd.ExternalGameDeck)
+            d.console_roms_manual = {}
+            entries, status = d._scan_folder_entries("DVD", tmp, gd.ROM_EXTENSIONS["DVD"])
+            self.assertEqual(status, "ok")
+            shown = [n for n, _p in entries]
+            self.assertIn("[DIR] Movies", shown, "a video three folders down still counts")
+            self.assertIn("[DIR] Backups", shown, "a DVD backup's VIDEO_TS folder counts")
+            for hidden in ("[DIR] Music", "[DIR] Pictures", "[DIR] Empty", "[DIR] Captions only"):
+                self.assertNotIn(hidden, shown)
+            self.assertIn("Show", shown)
+            self.assertNotIn("notes", shown)
+            self.assertNotIn("song", shown)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_huge_folder_with_no_video_is_left_off_without_reading_all_of_it(self):
+        import game_deck as gd
+        tmp = tempfile.mkdtemp()
+        try:
+            for i in range(30):
+                open(os.path.join(tmp, "f%02d.txt" % i), "wb").close()
+            open(os.path.join(tmp, "zz.mp4"), "wb").close()
+            d = object.__new__(gd.ExternalGameDeck)
+            with patch.object(gov, "LISTING_DVD_LOOK_MAX_ENTRIES", 10):
+                self.assertFalse(d._dvd_folder_has_content_live(tmp, {".mp4"}))
+            with patch.object(gov, "LISTING_DVD_LOOK_MAX_ENTRIES", 1000):
+                self.assertTrue(d._dvd_folder_has_content_live(tmp, {".mp4"}))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_the_new_dvd_and_cd_logos_are_clear_sheets_like_the_others(self):
+        for key in ("DVD", "CD"):
+            pic = pygame.image.load(os.path.join(ROOT, "main", "images", "logos", key + ".png"))
+            self.assertEqual(pic.get_size(), (1024, 1024), key)
+            self.assertEqual(pic.get_at((0, 0)).a, 0, key)
+            box = pic.get_bounding_rect()
+            self.assertLessEqual(box.w, 950, key)
+            self.assertAlmostEqual(box.centery, 560, delta=2)
+
+
+class TestTheTraySwitchIsOnByDefaultAndServerModeHoldsItOn(unittest.TestCase):
+    """Owner 2026-12-09: "we need to add in a tray toggle, and default it on instead of using the server toggle. even though turning on the server will force on the tray toggle. so that it from the start also uses the tray for background scans when you shut down the app even with server off"."""
+
+    def test_the_tray_runs_unless_both_switches_are_off(self):
+        import server_service
+        self.assertTrue(server_service.tray_wanted({}), "on from the start")
+        self.assertTrue(server_service.tray_wanted({"tray_on": True, "server_mode_enabled": False}))
+        self.assertFalse(server_service.tray_wanted({"tray_on": False, "server_mode_enabled": False}))
+        self.assertTrue(server_service.tray_wanted({"tray_on": False, "server_mode_enabled": True}))
+        self.assertTrue(server_service.tray_wanted(None))
+
+    def test_with_server_mode_off_the_tray_serves_no_profile(self):
+        import server_service
+        with tempfile.TemporaryDirectory() as tmp:
+            slot_dir = os.path.join(tmp, "server", ".json", "server", "Den")
+            os.makedirs(slot_dir)
+            open(os.path.join(slot_dir, "retro.config.json"), "w").close()
+            for mode, want in ((False, {}), (True, None)):
+                server_service._runtime_config_cache.clear()
+                with open(os.path.join(tmp, "retro_config.json"), "w", encoding="utf-8") as fh:
+                    json.dump({"config": {"server_mode_enabled": mode, "server_slots": {"server1": "Den"}}}, fh)
+                _config, slots = server_service._read_runtime_config(tmp)
+                if want is not None:
+                    self.assertEqual(slots, want, "nothing announced, broadcast or scanned as a profile with Server Mode off")
+        run = inspect.getsource(server_service.run_service)
+        self.assertIn('_serving = bool(config.get("server_mode_enabled", False))', run)
+        self.assertLess(run.index("if not tray_wanted(config):"), run.index("server_http_files.FileServer(base_dir)"), "files are served only once Server Mode is read on")
+
+    def test_the_switch_sits_under_loudness_and_server_mode_holds_it_on(self):
+        self.assertIn("tray_on", menu_nav.background_scans_rows())
+        self.assertEqual(ui.BACKGROUND_SCAN_LABELS["tray_on"], "Tray")
+        db = types.SimpleNamespace(config={})
+        self.assertTrue(ui.background_scan_switch_shown_on(db, "tray_on"))
+        db.config["tray_on"] = False
+        self.assertFalse(ui.background_scan_switch_shown_on(db, "tray_on"))
+        db.config["server_mode_enabled"] = True
+        self.assertTrue(ui.background_scan_switch_shown_on(db, "tray_on"))
+        self.assertTrue(ui.tray_switch_held_on(db))
+
+    def test_enter_flips_the_tray_and_server_mode_turns_it_on(self):
+        calls = []
+        class _Db:
+            config = {}
+            base_dir = "x"
+            def save_settings(self_inner): calls.append("save")
+        class _Thread:
+            def __init__(self_inner, target=None, daemon=None, name=None): self_inner.t = target
+            def start(self_inner): self_inner.t()
+        ns = {"db": _Db(), "log": logging.getLogger("tray_test"), "threading": types.SimpleNamespace(Thread=_Thread),
+              "_reconcile_server_service": lambda force=False: calls.append(("start", force)),
+              "_stop_server_service_now": lambda: calls.append("stop")}
+        exec(get_function_source("_toggle_tray"), ns)
+        self.assertTrue(ns["_toggle_tray"]())
+        self.assertIs(ns["db"].config["tray_on"], False)
+        self.assertEqual(calls, ["save", "stop"])
+        calls.clear()
+        self.assertTrue(ns["_toggle_tray"]())
+        self.assertEqual(calls, ["save", ("start", True)])
+        ns["db"].config["server_mode_enabled"] = True
+        calls.clear()
+        self.assertFalse(ns["_toggle_tray"](), "held on while Server Mode is on")
+        self.assertEqual(calls, [])
+        toggle = MAIN_SRC[MAIN_SRC.index('db.config["server_mode_enabled"] = not db.config.get("server_mode_enabled", False)'):]
+        toggle = toggle[:toggle.index('elif _as_row_id == "server_menu_open"')]
+        self.assertIn('db.config["tray_on"] = True', toggle)
+        self.assertIn("if not _server_service_should_run():\n                                _stop_server_service_now()", toggle)
+        self.assertIn('elif _bs_cell == "tray_on":\n                            _toggle_tray()', MAIN_SRC)
+
+
+import sqlite3
+import subprocess
+
+
+class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
+    """Owner 2026-12-09: "we need to add the new .exe i created as a tray option to launch it ... find out best place in the project to store it, i wanna add a safety that it wont launch if removed from its app folder ... it has to launch from the tray", "there is only one new tray item. Media Organizer is its name", and "it should also update the HUB for regular mode and server profiles when names, locations or file types are changed"."""
+
+    def test_its_files_live_in_scripts_organizer_and_the_program_starts_it_first_thing(self):
+        folder = os.path.join(SCRIPTS, "organizer")
+        for rel in ("main.py", "VERSION", os.path.join("core", "config.py"), os.path.join("tools", "retro_tv_link.py"), os.path.join("ui", "assets", "organizer.ico")):
+            self.assertTrue(os.path.isfile(os.path.join(folder, rel)), rel)
+        self.assertNotIn("organizer", 'SCRIPT_FOLDERS = ("server", "updater", "assets", "GPU", "pipeline", "profile", "media")')
+        self.assertIn('MEDIA_ORGANIZER_FLAG = "--media-organizer"', MAIN_SRC)
+        self.assertLess(MAIN_SRC.index("if MEDIA_ORGANIZER_FLAG in sys.argv:"), MAIN_SRC.index("import numpy as np"), "before the TV is loaded")
+        self.assertIn('os.path.join(_organizer_code_root, "scripts", "organizer")', MAIN_SRC)
+        ignored = open(os.path.join(ROOT, ".gitignore"), encoding="utf-8").read()
+        self.assertIn("scripts/organizer/config/", ignored, "no one's own settings ship")
+        self.assertIn("scripts/organizer/logs/", ignored)
+
+    def test_the_tray_has_one_new_item_and_it_starts_the_organizer_with_a_one_time_key(self):
+        import server_tray, server_service
+        self.assertIn('8: ("Media Organizer", "item")', inspect.getsource(server_tray.ServerTray._loop))
+        self.assertIn("on_media_organizer=lambda: _open_media_organizer(base_dir)", inspect.getsource(server_service.run_service))
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "main"))
+            started = []
+            with patch.object(server_service.subprocess, "Popen", lambda cmd, cwd=None, close_fds=None, env=None: started.append((cmd, env))), \
+                    patch.object(sys.modules["media"], "_resolve_ffmpeg_path", lambda: "/x/ffmpeg.exe"):
+                server_service._open_media_organizer(tmp)
+            cmd, env = started[0]
+            self.assertEqual(cmd[-1], "--media-organizer")
+            home = os.path.join(tmp, "main", "data", "organizer")
+            self.assertEqual(env["RTVE_ORGANIZER_HOME"], home)
+            self.assertEqual(env["RTVE_PROJECT"], tmp)
+            self.assertEqual(env["RTVE_FFMPEG"], "/x/ffmpeg.exe")
+            with open(os.path.join(home, "launch.key"), encoding="ascii") as fh:
+                self.assertEqual(fh.read(), env["RTVE_ORGANIZER_KEY"])
+
+    def test_the_organizer_opens_only_with_the_trays_key(self):
+        import importlib.util
+        folder = os.path.join(SCRIPTS, "organizer")
+        with tempfile.TemporaryDirectory() as home:
+            code = ("import os, sys, json\n"
+                    "sys.path[:0] = [%r, %r, %r]\n" % (folder, os.path.join(folder, "core"), os.path.join(folder, "ui")) +
+                    "import config as C\n"
+                    "spec = __import__('importlib.util').util.spec_from_file_location('m', %r)\n" % os.path.join(folder, "main.py") +
+                    "m = __import__('importlib.util').util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+                    "C.load()\n"
+                    "print(json.dumps([C.EMBEDDED, C.APP, C.BUNDLE, m.launched_by_tray()]))\n")
+            def run(env_extra):
+                env = {k: v for k, v in os.environ.items() if not k.startswith("RTVE_")}
+                env.update(env_extra)
+                out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, env=env, timeout=60)
+                return json.loads(out.stdout.strip().splitlines()[-1])
+            with open(os.path.join(home, "launch.key"), "w", encoding="ascii") as fh:
+                fh.write("abc123")
+            self.assertEqual(run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "wrong"})[3], False)
+            with open(os.path.join(home, "launch.key"), "w", encoding="ascii") as fh:
+                fh.write("abc123")
+            embedded, app, bundle, ok = run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})
+            self.assertTrue(embedded and ok)
+            self.assertEqual((app, bundle), (home, folder), "settings in main/data/organizer, its pictures beside its code")
+            self.assertFalse(os.path.exists(os.path.join(home, "launch.key")), "the key is used up")
+            self.assertEqual(run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})[3], False, "the same key does not open it twice")
+            self.assertEqual(run({})[0], False)
+        main_src = open(os.path.join(folder, "main.py"), encoding="utf-8").read()
+        self.assertLess(main_src.index("if not launched_by_tray():"), main_src.index("import instance"))
+        self.assertIn("if not C.EMBEDDED:\n            import shortcut", open(os.path.join(folder, "ui", "app_window.py"), encoding="utf-8").read(), "no desktop shortcut")
+        self.assertIn('os.environ.get("RTVE_FFMPEG")', open(os.path.join(folder, "tools", "convert.py"), encoding="utf-8").read(), "the program's own ffmpeg")
+
+    def test_one_path_rewriter_for_a_moved_project_and_the_organizers_moves(self):
+        import project_move
+        moves = [("F:\\Videos\\Cartoons\\Real Monsters", "F:\\Videos\\TV Shows\\RM"), ("E:", "G:"),
+                 ("F:\\Videos\\Cartoons\\Real Monsters\\a.avi", "F:\\Videos\\TV Shows\\RM\\RM S01E01.mp4")]
+        index = project_move.MoveIndex(moves)
+        self.assertEqual(project_move.rebase_text("F:/Videos/Cartoons/Real Monsters/b.avi", index), "F:/Videos/TV Shows/RM/b.avi", "a path written with / keeps /")
+        for text in ("F:\\Videos\\Cartoons\\Real Monsters\\b.avi", "f:\\videos\\cartoons\\real monsters\\b.avi",
+                     "F:\\Videos\\Cartoons\\Real Monsters2\\b.avi", "E:\\x\\y.mkv", "F:\\Videos\\Cartoons\\Real Monsters\\a.avi", "plain words", "E:"):
+            self.assertEqual(project_move.rebase_text(text, index), project_move.rebase_text(text, project_move.ordered_moves(moves)), text)
+        self.assertEqual(project_move.rebase_text("F:\\Videos\\Cartoons\\Real Monsters\\a.avi", index), "F:\\Videos\\TV Shows\\RM\\RM S01E01.mp4", "a file's own move wins")
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = os.path.join(tmp, "library.sqlite3")
+            with sqlite3.connect(lib) as conn:
+                conn.execute("CREATE TABLE path_keys (norm_path TEXT PRIMARY KEY, content_key TEXT)")
+                conn.execute("CREATE TABLE rows (path TEXT)")
+                conn.execute("INSERT INTO path_keys VALUES (?, 'k')", ("f:\\videos\\cartoons\\real monsters\\b.avi",))
+                conn.execute("INSERT INTO rows VALUES (?)", ("F:\\Videos\\Cartoons\\Real Monsters\\b.avi",))
+            many = project_move.MoveIndex(moves + [("C:\\x%d" % i, "C:\\y%d" % i) for i in range(20)])
+            self.assertGreater(len(many), project_move.LIKE_MAX_MOVES)
+            self.assertEqual(project_move._rewrite_library(lib, many, skip_tables=("path_keys",)), 1)
+            with sqlite3.connect(lib) as conn:
+                self.assertEqual(conn.execute("SELECT path FROM rows").fetchone()[0], "F:\\Videos\\TV Shows\\RM\\b.avi")
+                self.assertEqual(conn.execute("SELECT norm_path FROM path_keys").fetchone()[0], "f:\\videos\\cartoons\\real monsters\\b.avi", "a skipped table is left alone")
+        link = open(os.path.join(SCRIPTS, "organizer", "tools", "retro_tv_link.py"), encoding="utf-8").read()
+        for own_copy in ("def _rewrite_library", "def _rewrite_json", "PROCESS_NAMES", "hashlib.sha1"):
+            self.assertNotIn(own_copy, link, "R27: the Organizer uses the program's own code")
+        self.assertIn("project_move.rewrite_saved_paths(base, fast)", link)
+        self.assertIn("return server_service._app_is_open(base)", link)
+        self.assertIn("media_library.compute_identity_key(path, growing_check_delay=0)", link)
+        self.assertTrue(hasattr(gov, "PROJECT_MOVE_LIKE_MAX_MOVES") and hasattr(gov, "ORGANIZER_MOVES_CHECK_SECONDS"))
+
+    def test_the_open_program_switches_its_loaded_channels_to_the_organizers_new_places(self):
+        import project_move
+        with tempfile.TemporaryDirectory() as tmp:
+            old_dir, new_dir = os.path.join(tmp, "Cartoons", "RM"), os.path.join(tmp, "TV Shows", "RM")
+            os.makedirs(new_dir)
+            for name in ("RM S01E01.mp4", "RM S01E02.mp4"):
+                open(os.path.join(new_dir, name), "wb").close()
+            old1, old2 = os.path.join(old_dir, "aarm_101.avi"), os.path.join(old_dir, "aarm_102.avi")
+            data = os.path.join(tmp, "data")
+            os.makedirs(data)
+            with open(os.path.join(data, "organizer_moves.json"), "w", encoding="utf-8") as fh:
+                json.dump({"moves": [[old1, os.path.join(new_dir, "RM S01E01.mp4")], [old2, os.path.join(new_dir, "RM S01E02.mp4")]], "written": 1}, fh)
+            saved = []
+            db = types.SimpleNamespace(ready_flag=True, config={"dvd_last_dir": old_dir}, channels_path="c", config_path="c",
+                                       channels_db={"05": {"schedules": {"Full Day": [old1, {"path": old2}]}, "playback_anchor": {"file": old1}}},
+                                       save_settings_async=lambda: saved.append(1))
+            ns = {"db": db, "os": os, "time": time, "copy": copy, "log": logging.getLogger("organizer_moves_test"), "app_state": {},
+                  "media": types.SimpleNamespace(resolve_data_dir=lambda: data), "_log_swallowed": lambda *a, **k: None,
+                  "_log_warn_throttled": lambda *a, **k: None, "_set_saved_lineup": lambda *a, **k: None, "_organizer_moves_seen": {"stamp": None},
+                  "ORGANIZER_MOVES_FILE": "organizer_moves.json", "ORGANIZER_MOVES_DONE_FILE": "organizer_moves_done.json"}
+            for name in ("_path_strings_in", "_repoint_file_everywhere", "_follow_organizer_moves"):
+                exec(get_function_source(name), ns)
+            with patch.object(sys.modules.get("media_library") or __import__("media_library"), "shared_probe_library", side_effect=RuntimeError("no hub here")):
+                changed = ns["_follow_organizer_moves"]()
+            self.assertGreaterEqual(changed, 3)
+            ch = db.channels_db["05"]
+            self.assertEqual(ch["schedules"]["Full Day"][0], os.path.join(new_dir, "RM S01E01.mp4"))
+            self.assertEqual(ch["schedules"]["Full Day"][1]["path"], os.path.join(new_dir, "RM S01E02.mp4"))
+            self.assertEqual(ch["playback_anchor"]["file"], os.path.join(new_dir, "RM S01E01.mp4"))
+            self.assertEqual(saved, [1])
+            with open(os.path.join(data, "organizer_moves_done.json"), encoding="utf-8") as fh:
+                self.assertEqual(sorted(json.load(fh)["released"]), sorted([old1, old2]), "the Organizer may put the old files away")
+            self.assertEqual(ns["_follow_organizer_moves"](), 0, "an inbox already read is not read again")
+        self.assertIn('threading.Thread(target=_organizer_moves_worker, daemon=True, name="OrganizerMovesWatch").start()', MAIN_SRC)
+        self.assertIn("tell_open_emulator(keep)", open(os.path.join(SCRIPTS, "organizer", "tools", "retro_tv_link.py"), encoding="utf-8").read())
+
+
+class TestTheProgramAndTheMediaOrganizerShareOneThrottle(unittest.TestCase):
+    """Owner 2026-12-09: "we need it to be pipelined into the smart throttle system. video playback is still most important and should not get bogged down by that app converting stuff in the back ground but should run as many scans as it can at a time as it can. and that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next"."""
+
+    def test_the_organizers_word_is_written_and_read_through_one_module(self):
+        import server_scanner
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(server_scanner.read_organizer_state(tmp), "closed: no word")
+            self.assertTrue(server_scanner.write_organizer_state(tmp, True))
+            self.assertEqual(server_scanner.read_organizer_state(tmp), {"working": True})
+            self.assertIsNone(server_scanner.read_organizer_state(tmp, now=time.time() + server_scanner.PROGRAM_STATE_FRESH_S + 1), "an old word does not count")
+
+    def test_the_programs_future_scans_wait_while_the_organizer_works_and_the_quick_scans_never_do(self):
+        ns = {"_server_profiles_first": lambda: False, "_gather_deep_backlog_queue": lambda: ["future.mkv"], "time": time, "db": types.SimpleNamespace(base_dir="x"),
+              "log": logging.getLogger("throttle_test"), "_log_swallowed": lambda *a, **k: None, "_organizer_state_cache": {"checked": -1e9, "state": None, "said": None}}
+        for name in ("_organizer_state", "_regular_deep_backlog"):
+            exec(get_function_source(name), ns)
+        import server_scanner
+        with patch.object(server_scanner, "read_organizer_state", lambda base: {"working": True}):
+            self.assertEqual(ns["_regular_deep_backlog"](), [])
+        ns["_organizer_state_cache"]["checked"] = -1e9
+        with patch.object(server_scanner, "read_organizer_state", lambda base: {"working": False}):
+            self.assertEqual(ns["_regular_deep_backlog"](), ["future.mkv"])
+        self.assertNotIn("_organizer_state", get_function_source("_gather_probe_priority_queue"), "what airs now and next is always scanned")
+        self.assertIn('_server_worker_set("LocalProfileWatch", _local_profile_watch_worker, bool(want_server) or _organizer_state() is not None)', MAIN_SRC, "the program's report is written while the Organizer is open")
+
+    def test_the_organizer_works_as_hard_as_the_programs_level_allows_and_below_its_picture(self):
+        folder = os.path.join(SCRIPTS, "organizer")
+        code = ("import sys, json\nsys.path[:0] = [%r, %r]\nsys.path += [%r]\nimport speed\n" % (os.path.join(folder, "core"), folder, os.path.join(SCRIPTS, "assets")) +
+                "out = [speed.with_program('full', 'r', {'level': l})[0] for l in range(5)]\n"
+                "out.append(speed.with_program('gentle', 'r', {'level': 0})[0])\n"
+                "out.append(speed.with_program('full', 'r', None)[0])\n"
+                "print(json.dumps(out))\n")
+        out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(json.loads(out.stdout.strip().splitlines()[-1]),
+                         ["full", "full", "balanced", "gentle", "gentle", "gentle", "full"])
+        self.assertEqual((gov.ORGANIZER_BALANCED_FROM_PROGRAM_LEVEL, gov.ORGANIZER_GENTLE_FROM_PROGRAM_LEVEL), (2, 3))
+        src = open(os.path.join(folder, "core", "speed.py"), encoding="utf-8").read()
+        self.assertIn('if _auto.get("guard"): return 0x00004000', src, "below normal priority while the program is open")
+        self.assertIn("w.fullscreen_other() and state is None", src, "the program's own full-screen picture is not something else in front")
+        self.assertIn("tell_program()", src)
+
+
+class TestCoversAreKeptByNameAndFollowTheirFile(unittest.TestCase):
+    """Owner 2026-12-09: "cover art holds games folder, dvd folder and cd folder and inside those we will build a way to store images to link to each video, music file, and game. im fine with game name.png video name.png ... but the organizer app will need to be responsible for updating those names if they are changed in the organizer" and "for games it would be main/images/boxart/gba/<game name>.png"."""
+
+    def test_a_game_cover_is_its_console_folder_and_its_name_and_a_video_cover_is_in_dvds(self):
+        import cover_art
+        self.assertEqual(cover_art.cover_path("M", "GBA", "Golden Sun"), os.path.join("M", "images", "boxart", "GBA", "Golden Sun.png"))
+        self.assertEqual(cover_art.video_cover_path("M", "F:\\Movies\\Arrival (2016).mkv" if os.name == "nt" else "/m/Arrival (2016).mkv"),
+                         os.path.join("M", "images", "boxart", "DVDs", "Arrival (2016).png"))
+
+    def test_the_old_covers_move_once_and_clear_cover_art_leaves_the_videos_alone(self):
+        import cover_art
+        with tempfile.TemporaryDirectory() as main:
+            root = os.path.join(main, "images", "boxart")
+            for rel in (("GBA", "Golden Sun", "cover.png"), ("SNES", "Zelda", "cover.png"), ("DVDs", "Arrival.png")):
+                os.makedirs(os.path.join(root, *rel[:-1]), exist_ok=True)
+                with open(os.path.join(root, *rel), "wb") as fh:
+                    fh.write(b"\\x89PNG" + rel[-2].encode())
+            self.assertEqual(cover_art.move_old_covers(main), 2)
+            self.assertTrue(os.path.isfile(os.path.join(root, "GBA", "Golden Sun.png")))
+            self.assertFalse(os.path.exists(os.path.join(root, "GBA", "Golden Sun")), "the emptied game folder goes")
+            self.assertTrue(cover_art.has_cover(main, "SNES", "Zelda"))
+            self.assertEqual(cover_art.move_old_covers(main), 0, "nothing left to move")
+            self.assertEqual(cover_art.clear_all(main), 2)
+            self.assertTrue(os.path.isfile(os.path.join(root, "DVDs", "Arrival.png")), "a video's cover is not a game cover")
+        self.assertIn("cover_art.move_old_covers(resolve_main_dir())", MAIN_SRC)
+
+    def test_the_organizer_renames_a_videos_cover_with_the_video(self):
+        link = open(os.path.join(SCRIPTS, "organizer", "tools", "retro_tv_link.py"), encoding="utf-8").read()
+        self.assertIn("follow_covers([m[:2] for m in moves", link)
+        folder = os.path.join(SCRIPTS, "organizer")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.join(tmp, "RetroTV")
+            dvds = os.path.join(base, "main", "images", "boxart", "DVDs")
+            os.makedirs(dvds)
+            open(os.path.join(dvds, "aarm_101.png"), "wb").close()
+            open(os.path.join(dvds, "kept.png"), "wb").close()
+            open(os.path.join(dvds, "taken.png"), "wb").close()
+            moves = [[os.path.join(tmp, "a", "aarm_101.avi"), os.path.join(tmp, "b", "RM S01E01.mp4")],
+                     [os.path.join(tmp, "a", "kept.mkv"), os.path.join(tmp, "a", "taken.mkv")],
+                     [os.path.join(tmp, "a"), os.path.join(tmp, "b")]]
+            code = ("import sys, json\nsys.path[:0] = [%r, %r, %r]\n" % (folder, os.path.join(folder, "core"), os.path.join(folder, "ui")) +
+                    "sys.path += [%s]\n" % ", ".join(repr(os.path.join(SCRIPTS, f)) for f in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media")) +
+                    "import config as C\nC.SETTINGS_FILE = %r\nC.load()\nfrom tools import retro_tv_link as L\n" % os.path.join(tmp, "settings.json") +
+                    "print(L.follow_covers(json.loads(%r), %r))\n" % (json.dumps(moves), base))
+            out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.stdout.strip().splitlines()[-1], "1", out.stderr[-800:])
+            self.assertEqual(sorted(os.listdir(dvds)), ["RM S01E01.png", "kept.png", "taken.png"], "never over a cover already there")
+
+
+class TestTheMenusAreDrawnFromTheGlowingPictures(unittest.TestCase):
+    """Owner 2026-12-09: "use the button UI from the organizer and replace my menu buttons in the retro tv emulator app with them ... all of them, even the black ones", "use the attached ui for toggle replacement too. slinder replacement, and the arrow that reveals more channels and more games, should be using our arrow ui", "for the dots that need filled in", "i want the grey game channel and grey buttons, all of which use to be black, to be more black", "make sure the old highlights fit the new buttons" and "for brightness and other sliders on that page. we dont need it to fill up as it moves"."""
+
+    def setUp(self):
+        import menu_skin
+        self.skin = menu_skin
+        self.patch = patch.object(sys.modules["media"], "resolve_main_dir", lambda: os.path.join(ROOT, "main"))
+        self.patch.start()
+        menu_skin._raw.clear()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.skin._raw.clear()
+
+    def test_every_picture_is_in_the_controls_folder(self):
+        for name in self.skin.PICTURES:
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "controls", name + ".png")), name)
+        for name in ("toggle_off", "toggle_on"):
+            pic = pygame.image.load(os.path.join(ROOT, "main", "images", "controls", name + ".png"))
+            self.assertEqual(pic.get_at((0, 0)).a, 0, "the drawn checkerboard of the sent sheet is cut away")
+
+    def test_a_button_shape_is_the_picture_in_its_own_colour_and_anything_else_is_drawn_as_before(self):
+        canvas = pygame.Surface((300, 120), pygame.SRCALPHA)
+        with self.skin.building():
+            self.skin.rect(canvas, ui.COLOR_BUTTON_CLOSE, (10, 10, 120, 36), border_radius=4)
+            red = canvas.get_at((70, 28))
+            self.skin.rect(canvas, (0, 0, 0), (150, 10, 120, 36), border_radius=4)
+            black = canvas.get_at((210, 28))
+            self.skin.rect(canvas, (12, 200, 90), (10, 60, 120, 36), border_radius=4)
+            self.assertEqual(tuple(canvas.get_at((70, 78)))[:3], (12, 200, 90), "a colour that is no button colour is drawn as before")
+            self.skin.rect(canvas, ui.COLOR_MENU_BUTTON, (150, 60, 120, 6), border_radius=3)
+            self.assertEqual(tuple(canvas.get_at((210, 62)))[:3], tuple(ui.COLOR_MENU_BUTTON)[:3], "a thin bar is no button")
+        self.assertGreater(red.r, red.b, "a red button stays red")
+        self.assertLess(max(black.r, black.g, black.b), 60, "owner: the black ones more black")
+        outside = pygame.Surface((100, 50), pygame.SRCALPHA)
+        self.skin.rect(outside, ui.COLOR_BUTTON_CLOSE, (0, 0, 100, 50), border_radius=4)
+        self.assertEqual(tuple(outside.get_at((50, 25)))[:3], tuple(ui.COLOR_BUTTON_CLOSE)[:3], "outside a menu build nothing changes (the TV guide, the loading screen)")
+
+    def test_a_switch_is_the_switch_picture_its_knob_is_not_drawn_again_and_highlights_take_the_round_ends(self):
+        canvas = pygame.Surface((300, 120), pygame.SRCALPHA)
+        with self.skin.building():
+            self.skin.rect(canvas, ui.COLOR_MENU_ON_GREEN, (10, 10, 50, 24), border_radius=12)
+            before = canvas.copy()
+            self.skin.circle(canvas, (255, 255, 255), (48, 22), 9)
+            self.assertEqual(pygame.image.tostring(before, "RGBA"), pygame.image.tostring(canvas, "RGBA"), "the switch picture has its own knob")
+            self.assertEqual(self.skin.corner_for(canvas, (6, 6, 58, 32), 4), 16, "a switch's highlight is a pill")
+            self.skin.rect(canvas, ui.COLOR_MENU_BUTTON, (100, 10, 150, 40), border_radius=4)
+            self.assertEqual(self.skin.corner_for(canvas, (100, 10, 150, 40), 4), self.skin.button_corner(40))
+            self.assertEqual(self.skin.corner_for(canvas, (0, 80, 30, 30), 4), 4, "a highlight round anything else keeps its corners")
+        self.assertAlmostEqual(self.skin._picture_corner_share(), 0.2, delta=0.05, msg="read from the picture's own outline")
+
+    def test_sliders_dots_and_page_arrows(self):
+        canvas = pygame.Surface((400, 80), pygame.SRCALPHA)
+        self.assertTrue(self.skin.draw_slider(canvas, (20, 30, 300, 6), 0.5, False, (0, 255, 0), knob_size=20, lit=False))
+        self.assertTrue(self.skin.draw_slider(canvas, (20, 30, 300, 6), 0.5, True, (0, 255, 0), track=False, knob_size=20))
+        self.assertTrue(self.skin.draw_dot(canvas, (200, 60), 12, True, (0, 255, 0)))
+        src = read(_script("ui.py"))
+        self.assertEqual(src.count("menu_skin.draw_slider("), 5, "the reactive strength, the Video sliders, the opacity and the two rainbow knobs")
+        self.assertIn("knob_size=2 * focus_handle_rad, knob_y=sy + 33, lit=False", src, "owner: the Video sliders do not fill up")
+        self.assertEqual(src.count("draw_page_arrow(menu_canvas"), 2, "more channels and more games use the Channel 03 arrow")
+        self.assertEqual(src.count("TEXT_WHITE, button_color=arrow_bg)"), 2, "owner 2026-12-09: the arrow sits inside one of the blue buttons")
+        self.assertIn("if button_color is None or not menu_skin.draw_button(canvas, button_color, rect):", src)
+        self.assertEqual(src.count("menu_skin.draw_dot("), 1, "the cover page's source dots left with it (owner 2026-12-09)")
+        self.assertNotIn("pygame.draw.rect(", src, "every rectangle of the menus goes through menu_skin")
+        self.assertIn("with menu_skin.building():\n            stamp, pos = _build_settings_overlay_menu(", src)
+        for name in ("MENU_SKIN_DARKEST_SHARE", "MENU_SKIN_DOT_FILL_SHARE", "MENU_PAGE_ARROW_SHARE"):
+            self.assertTrue(hasattr(gov, name), name)
+
+    def test_a_channel_shows_the_green_light_when_on_and_the_red_when_off(self):
+        import menu_skin
+        canvas = pygame.Surface((60, 60), pygame.SRCALPHA)
+        self.assertTrue(menu_skin.draw_light(canvas, (30, 30), 6, True))
+        green = canvas.get_at((30, 30))
+        canvas.fill((0, 0, 0, 0))
+        self.assertTrue(menu_skin.draw_light(canvas, (30, 30), 6, False))
+        red = canvas.get_at((30, 30))
+        self.assertGreater(green.g, green.r)
+        self.assertGreater(red.r, red.g)
+        self.assertIn("if not menu_skin.draw_light(menu_canvas, (cell_x + cell_w - cell_dot_x_offset, cell_y + (cell_h // 2)), dot_radius, ch_active):", read(_script("ui.py")))
+
+
+class TestDownloadedCaptionsAreCheckedAgainstTheirVideo(unittest.TestCase):
+    """Owner 2026-12-09: "is there a test we can create that tests the captions, make sure they are the right ones, and line up with the words bc of differences in length of files"."""
+
+    LINES = ["the fox ran over the hill", "where is the lighthouse keeper", "nobody saw the ship arrive", "bring the lantern down here",
+             "we leave before the storm", "the radio has been dead for days", "tell me what you found", "the tide is turning fast",
+             "keep the door shut tonight", "he never came back from the cliffs", "listen to the bells ringing", "my brother knew the way"]
+
+    def _captions(self, seconds=3600, gap=7.0):
+        cues, t, i = [], 5.0, 0
+        while t < seconds:
+            line = self.LINES[i % len(self.LINES)] + " " + str(i)
+            cues.append((t, t + 3.0, line))
+            t += gap
+            i += 1
+        return cues
+
+    def _heard(self, captions, starts, delay, stretch, clip=30.0, words=None):
+        out = []
+        for a in starts:
+            heard = [(s + delay + stretch * s, e + delay + stretch * e, words or t) for s, e, t in captions if a <= s + delay + stretch * s <= a + clip - 3]
+            out.append((a, heard))
+        return out
+
+    def test_right_captions_that_line_up_are_kept_as_they_are(self):
+        import caption_check as cc
+        caps = self._captions()
+        verdict = cc.judge(self._heard(caps, cc.clip_starts(3600), 0.0, 0.0), caps)
+        self.assertTrue(verdict["right"])
+        self.assertFalse(verdict["fix"], "nothing to put right")
+
+    def test_a_late_cut_and_another_frame_rate_are_found_and_put_right(self):
+        import caption_check as cc
+        caps = self._captions()
+        delay, stretch = 4.2, 25.0 / 23.976 - 1.0
+        verdict = cc.judge(self._heard(caps, cc.clip_starts(3600), delay, stretch), caps)
+        self.assertTrue(verdict["right"])
+        self.assertTrue(verdict["fits"])
+        self.assertAlmostEqual(verdict["delay"], delay, delta=0.15)
+        self.assertAlmostEqual(verdict["stretch"], stretch, delta=0.0005)
+        self.assertTrue(verdict["fix"])
+        fixed = cc.corrected(caps, verdict["delay"], verdict["stretch"])
+        self.assertEqual(cc.judge(self._heard(caps, cc.clip_starts(3600), delay, stretch), fixed)["fix"], False, "after the fix the lines sit on the words")
+
+    def test_captions_of_another_video_are_turned_away(self):
+        import caption_check as cc
+        caps = self._captions()
+        other = [(s, e, "completely different dialogue about cooking pasta %d" % i) for i, (s, e, _t) in enumerate(caps)]
+        verdict = cc.judge(self._heard(caps, cc.clip_starts(3600), 0.0, 0.0), other)
+        self.assertIs(verdict["right"], False)
+        self.assertIs(cc.judge([(100.0, [])], caps)["right"], None, "nothing heard: no verdict")
+
+    def test_the_file_is_read_written_and_put_right_in_place(self):
+        import caption_check as cc
+        caps = self._captions(1200)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "Show S01E01.srt")
+            cc.write_srt(path, caps)
+            back = cc.read_captions(path)
+            self.assertEqual(len(back), len(caps))
+            self.assertAlmostEqual(back[3][0], caps[3][0], places=2)
+            verdict = cc.check("video.mkv", path, 1200, hear_fn=lambda v, starts: self._heard(caps, starts, -2.5, 0.0))
+            self.assertTrue(verdict["fixed"])
+            self.assertAlmostEqual(cc.read_captions(path)[3][0], caps[3][0] - 2.5, delta=0.1)
+            vtt = os.path.join(tmp, "Show.vtt")
+            with open(vtt, "w", encoding="utf-8") as fh:
+                fh.write("WEBVTT\n\n01:02.500 --> 01:04.000\n<i>Hello</i> there\n\n00:01:05.000 --> 00:01:07.250\nGeneral Kenobi\n")
+            self.assertEqual(cc.read_captions(vtt), [(62.5, 64.0, "Hello there"), (65.0, 67.25, "General Kenobi")])
+
+    def test_the_organizer_checks_every_caption_file_it_downloads(self):
+        src = open(os.path.join(SCRIPTS, "organizer", "tools", "scrapers.py"), encoding="utf-8").read()
+        self.assertIn("verdict = check_captions(path, dest)", src)
+        self.assertIn('if verdict.get("right") is False:', src)
+        self.assertIn("caption_check.check(path, captions_path, duration)", src)
+        self.assertTrue(hasattr(gov, "CAPTION_CHECK_CLIPS") and hasattr(gov, "CAPTION_CHECK_TRIES"))
+
+
+class TestTheScrapersLiveInTheMediaOrganizer(unittest.TestCase):
+    """Owner 2026-12-09: the scrapers move to the Media Organizer (a Scrapers tab with Games, Videos and Captions); the app's own Scan For Cover Art, Search By Hand and Clear Cover Art: "Take them out"."""
+
+    def test_the_app_has_no_cover_menus_left(self):
+        for gone in ("GAMES_COVER_ART", "GAMES_COVER_SEARCH", "_open_cover_art_popup", "_cover_search_press", "cover_own_image", "cover_search_editing"):
+            self.assertNotIn(gone, MAIN_SRC)
+        ui_src = read(_script("ui.py"))
+        for gone in ("SCAN FOR COVER ART", "CLEAR COVER ART", "_draw_cover_art_page", "_draw_cover_search_page", "COVER_SEARCH_"):
+            self.assertNotIn(gone, ui_src)
+        self.assertFalse(hasattr(menu_nav, "cover_art_table") or hasattr(menu_nav, "cover_search_table"))
+        self.assertFalse(hasattr(gov, "COVER_SEARCH_TEXT_MAX") or hasattr(gov, "COVER_ART_BUTTON_W"))
+        self.assertIn("cover_art.move_old_covers(", MAIN_SRC, "the covers the app shows are still read from boxart")
+
+    def test_the_organizer_has_a_scrapers_tab_with_the_three_parts(self):
+        page = read(os.path.join(SCRIPTS, "organizer", "ui", "scrapers_page.py"))
+        win = read(os.path.join(SCRIPTS, "organizer", "ui", "app_window.py"))
+        self.assertIn('("Scrapers", self._scrapers_page)', win)
+        self.assertIn('for name, build in (("Games", self._games), ("Videos", self._videos), ("Music", self._music), ("Captions", self._captions)):', page)
+        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"START SCAN"', '"SEARCH BY HAND"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
+                      '"GAME:"', '"VIDEO:"', '"SEARCH:"', '"MATCH:"', '"SEARCH"', '"NO MATCHES"', '"ADD IMAGE"', '"RENAME"', '"TMDB"', '"TVMAZE"', '"SUBDL"'):
+            self.assertIn(words, page)
+        self.assertIn('self.win.q.put(("call", (fn,)))', page, "the work's answers come back through the window's queue")
+
+
+class TestTheProgramsModulesNameNothingTheyDoNotHave(unittest.TestCase):
+    """Owner 2026-12-09: the Organizer's renames were never followed by the program: _follow_organizer_moves used json, which the program never imports at the top (its test handed it in). Every name each of the program's files uses must be one it has."""
+
+    def test_no_file_uses_a_name_it_never_made(self):
+        try:
+            from pyflakes import api, reporter
+        except ImportError:
+            self.skipTest("pyflakes is not installed")
+        import io as _io
+        files = [MAIN_SCRIPT] + [os.path.join(r, f) for r, _d, fs in os.walk(SCRIPTS) for f in fs if f.endswith(".py") and "organizer" not in r]
+        out = _io.StringIO()
+        for path in files:
+            api.check(read(path), path, reporter.Reporter(out, out))
+        undefined = [line for line in out.getvalue().splitlines() if "undefined name" in line]
+        self.assertEqual(undefined, [])
+
+
+class TestTheConsolesShowTheGreenAndRedLight(unittest.TestCase):
+    """Owner 2026-12-09: the Games tab's console on/off dots use the green and red lights too ("yes they should use the new ones")."""
+
+    def test_the_console_buttons_draw_the_light(self):
+        src = read(_script("ui.py"))
+        self.assertIn("if not menu_skin.draw_light(menu_canvas, (cell_x + cell_w - 18, cell_y + 18), 5, is_on):", src)
+        self.assertEqual(src.count("menu_skin.draw_light("), 2, "the channels and the consoles")
+
+
+class TestTheCdPlayerOnChannel03(unittest.TestCase):
+    """Owner 2026-12-09: "setup the music but for now. only as a way to play backed up cd's and real cds off an optical drive with a scrap for cd cover art for those albums. with a menu that does things like let you choose what you see on screen"; SCREEN and SONG END "an option that lets you switch between them"; Cover Art: "when the use coverart toggle is off, it uses a file explorer list ... just like dvd does ... in the cover art sub menu ... select a folder ... and display the art"; "no button mapping on that menu. the dvd player will handle both"."""
+
+    def _cda(self, folder, track, start, length):
+        import struct as _st
+        data = b"RIFF" + _st.pack("<I", 36) + b"CDDAfmt " + _st.pack("<I", 24) + _st.pack("<HH", 1, track) + _st.pack("<I", 0x1234) + _st.pack("<II", start, length) + b"\0" * 8
+        with open(os.path.join(folder, "Track%02d.cda" % track), "wb") as fh:
+            fh.write(data)
+
+    def test_a_real_cd_is_known_by_its_musicbrainz_disc_id(self):
+        import cd_audio
+        self.assertEqual(cd_audio.disc_id(1, 4, 0xD84A, [0x96, 0x2D2B, 0x6256, 0xB327]), "nljDXdC8B_pDwbdY1vZJvdrAZI4-", "MusicBrainz's own example")
+        with tempfile.TemporaryDirectory() as tmp:
+            for n, (start, length) in enumerate(((0, 0x2D2B - 0x96), (0x2D2B - 150, 0x6256 - 0x2D2B), (0x6256 - 150, 0xB327 - 0x6256), (0xB327 - 150, 0xD84A - 0xB327)), 1):
+                self._cda(tmp, n, start, length)
+            self.assertEqual(cd_audio.read_cda(os.path.join(tmp, "Track02.cda")), (2, 0x2D2B - 150, 0x6256 - 0x2D2B))
+            self.assertEqual(cd_audio.disc_id_for(tmp), "nljDXdC8B_pDwbdY1vZJvdrAZI4-", "worked out from the track places Windows gives")
+            self.assertEqual([os.path.basename(p) for p in cd_audio.disc_tracks(tmp)], ["Track01.cda", "Track02.cda", "Track03.cda", "Track04.cda"])
+            cd_audio.remember_disc(tmp, "nljDXdC8B_pDwbdY1vZJvdrAZI4-", "Artist - Album")
+            with mock.patch.object(cd_audio, "disc_id_for", lambda root: "nljDXdC8B_pDwbdY1vZJvdrAZI4-"):
+                self.assertEqual(cd_audio.cover_path_for(tmp, "D:"), os.path.join(tmp, "images", "boxart", "CDs", "Artist - Album.png"))
+
+    def test_a_backed_up_cd_is_a_folder_of_songs_in_track_order(self):
+        import cd_audio
+        with tempfile.TemporaryDirectory() as tmp:
+            album = os.path.join(tmp, "Music", "Band", "Greatest Hits")
+            os.makedirs(album)
+            os.makedirs(os.path.join(tmp, "Music", "Empty"))
+            for name in ("10 Ten.mp3", "2 Two.flac", "1 One.mp3", "cover.jpg", "notes.txt"):
+                open(os.path.join(album, name), "w").close()
+            songs, first = cd_audio.songs_for(album)
+            self.assertEqual([os.path.basename(p) for p in songs], ["1 One.mp3", "2 Two.flac", "10 Ten.mp3"])
+            self.assertEqual(first, 0)
+            self.assertEqual(cd_audio.songs_for(os.path.join(album, "2 Two.flac"))[1], 1, "a song picked plays its CD from that song")
+            self.assertEqual(cd_audio.albums_under(os.path.join(tmp, "Music")), [album])
+            self.assertEqual(cd_audio.album_cover_path(tmp, album), os.path.join(tmp, "images", "boxart", "CDs", "Greatest Hits.png"))
+
+    def test_song_end_and_shuffle(self):
+        import cd_audio
+        songs = ["a", "b", "c"]
+        order = cd_audio.PlayOrder(songs, 0, song_end=cd_audio.SONG_END_NEXT)
+        self.assertEqual([order.after_song_end(), order.after_song_end(), order.after_song_end()], ["b", "c", None], "Next Song stops at the end of the CD")
+        order = cd_audio.PlayOrder(songs, 2, song_end=cd_audio.SONG_END_REPEAT_CD)
+        self.assertEqual(order.after_song_end(), "a", "Repeat CD starts it over")
+        order = cd_audio.PlayOrder(songs, 1, song_end=cd_audio.SONG_END_REPEAT_SONG)
+        self.assertEqual(order.after_song_end(), "b")
+        self.assertIsNone(cd_audio.PlayOrder(songs, 0, song_end=cd_audio.SONG_END_LIST).after_song_end(), "Back To List after every song")
+        shuffled = cd_audio.PlayOrder(list(range(20)), 5, shuffle=True, rng=random.Random(3))
+        played = [shuffled.song] + [shuffled.next(wrap=False) for _ in range(19)]
+        self.assertEqual(played[0], 5, "the song picked plays first")
+        self.assertEqual(sorted(played), list(range(20)), "every song once before any again")
+        self.assertEqual(cd_audio.next_choice(cd_audio.SCREEN_CHOICES, cd_audio.SCREEN_BLACK), cd_audio.SCREEN_COVER)
+        self.assertEqual([cd_audio.SCREEN_WORDS[c] for c in cd_audio.SCREEN_CHOICES], ["Cover Art", "Visualizer", "Screen Saver", "Black"])
+        self.assertEqual([cd_audio.SONG_END_WORDS[c] for c in cd_audio.SONG_END_CHOICES], ["Next Song", "Repeat CD", "Repeat Song", "Back To List"])
+
+    def test_a_real_cds_song_opens_as_cdda(self):
+        import cd_player
+        self.assertEqual(cd_player.cdda_source("D:\\Track03.cda"), ("cdda:///D:/", 3))
+        self.assertEqual(cd_player.cdda_source("E:\\Music\\a.mp3"), (None, None))
+
+    def _deck(self):
+        import game_deck as gd
+        d = object.__new__(gd.ExternalGameDeck)
+        d.mode, d.active_console, d.cd_playback_active, d.cd_paused, d.cd_backgrounded = "CD_PLAYER", "CD", True, False, False
+        d.dvd_exit_confirm, d.dvd_exit_selection, d.dvd_osd_msg, d.dvd_osd_until, d.dvd_bindings = False, "No", "", 0, None
+        d.cd_screen, d.cd_song_end, d.cd_shuffle, d.cd_source, d._cd_failed_in_a_row, d._cd_song_started_at = "cover", "next", False, "/m/A", 0, -100000
+        d.disc_cover = {"DVD": {"on": False, "folder": ""}, "CD": {"on": False, "folder": ""}}
+        d._cover_cache, d._dvd_skip_cooldown = {}, 0
+
+        class Player:
+            def __init__(self):
+                self.opened, self.state, self.t, self.paused = [], "playing", 0, None
+
+            def play(self, p): self.opened.append(p); self.state = "playing"
+            def ended(self): return self.state in ("ended", "error")
+            def failed(self): return self.state == "error"
+            def time_ms(self): return self.t
+            def length_ms(self): return 200000
+            def seek_ms(self, ms): self.t = ms
+            def pause(self, p): self.paused = p
+            def stop(self): self.state = "stopped"
+        d.cd_player = Player()
+        import cd_audio
+        d.cd_order = cd_audio.PlayOrder(["/m/A/1.mp3", "/m/A/2.mp3"], 0, song_end="next")
+        scanned = []
+        d._scan_roms = lambda console: scanned.append(console)
+        return d, scanned
+
+    def test_songs_follow_on_and_the_cd_stops_at_its_end(self):
+        d, scanned = self._deck()
+        d.cd_player.state = "ended"
+        d._cd_tick()
+        self.assertEqual(d.cd_player.opened, ["/m/A/2.mp3"])
+        d._cd_song_started_at = -100000
+        d.cd_player.state = "ended"
+        d._cd_tick()
+        self.assertEqual((d.mode, d.cd_playback_active, scanned), ("ROMLIST", False, ["CD"]), "Next Song: back to the list after the last song")
+
+    def test_the_keys_a_and_d_step_songs_and_back_asks_to_quit(self):
+        import game_deck as gd
+        d, scanned = self._deck()
+        with patch.object(gd._nav, "dvd_translate", lambda b, k: k):
+            d._handle_cd_input(pygame.K_d)
+            self.assertEqual(d.cd_player.opened, ["/m/A/2.mp3"])
+            d.cd_player.t = 9000
+            d._handle_cd_input(pygame.K_a)
+            self.assertEqual((d.cd_player.t, len(d.cd_player.opened)), (0, 1), "a few seconds in, Previous starts the song over")
+            d._handle_cd_input(pygame.K_a)
+            self.assertEqual(d.cd_player.opened[-1], "/m/A/1.mp3")
+            d._handle_cd_input(pygame.K_RETURN)
+            self.assertTrue(d.cd_paused)
+            d._handle_cd_input(pygame.K_ESCAPE)
+            self.assertTrue(d.dvd_exit_confirm, "the DVD player's Quit prompt")
+            d.dvd_exit_selection = "Yes"
+            d._handle_cd_input(pygame.K_RETURN)
+            self.assertEqual((d.mode, scanned), ("ROMLIST", ["CD"]))
+
+    def test_the_cover_list_shows_a_folders_cds_and_the_discs_in_the_drives(self):
+        import game_deck as gd
+        d, _s = self._deck()
+        with tempfile.TemporaryDirectory() as tmp:
+            album = os.path.join(tmp, "Band - Album")
+            os.makedirs(album)
+            open(os.path.join(album, "01.mp3"), "w").close()
+            d.disc_cover["CD"] = {"on": True, "folder": tmp}
+            with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: ["C:\\", "D:\\"]), \
+                    patch.object(gd, "is_optical_drive_root", lambda p: p == "D:\\"), \
+                    patch.object(gd, "get_disc_info", lambda p: {"label": "Audio CD", "has_audio": True}):
+                entries = d._disc_cover_entries("CD", tmp)
+                self.assertEqual(entries, [("[CD] Audio CD (D:)", "D:\\"), ("Band - Album", album)])
+                self.assertEqual(d._disc_drive_entries("CD"), [("[DRIVE] C:\\", "C:\\"), ("[CD] Audio CD (D:)", "D:\\")], "This PC on the file explorer list")
+            self.assertTrue(d._disc_cover_mode("CD"))
+            self.assertEqual(d._disc_start_folder("CD"), tmp)
+            self.assertEqual(d._listing_kind("CD"), "deck:CD:covers")
+            d.roms = entries
+            self.assertTrue(d._romlist_shows_covers())
+            d.disc_cover["CD"]["on"] = False
+            self.assertFalse(d._romlist_shows_covers(), "Cover Art off: the file explorer list")
+
+    def test_the_menus_and_their_keys(self):
+        rows = ui.get_games_sub_menu_rows(None, {}, "CD", True)
+        self.assertEqual(rows, ["disc_cover_art", "cd_screen", "cd_song_end", "cd_title", "cd_shuffle"])
+        self.assertNotIn("dvd_button_mapping", rows, "the DVD player's keys work both")
+        self.assertIn("disc_cover_art", ui.get_games_sub_menu_rows(None, {}, "DVD", True))
+        t = menu_nav.games_sub_table(["status"] + rows + ["close"], False)
+        self.assertEqual((t.cells["disc_cover_art"][menu_nav.DOWN], t.cells["cd_screen"][menu_nav.RIGHT], t.cells["cd_song_end"][menu_nav.DOWN], t.cells["cd_title"][menu_nav.DOWN]),
+                         ("cd_screen", "cd_shuffle", "cd_title", menu_nav.CLOSE))
+        dvd = ["status"] + ui.get_games_sub_menu_rows(None, {}, "DVD", True) + ["close"]
+        self.assertEqual(menu_nav.games_sub_table(dvd, False).cells["dvd_audio_track"][menu_nav.DOWN], "disc_cover_art")
+        cover = menu_nav.disc_cover_table()
+        self.assertEqual((cover.cells["cover_art_switch"][menu_nav.DOWN], cover.cells["cover_folder"][menu_nav.DOWN]), ("cover_folder", menu_nav.CLOSE))
+        for words in ('"SCREEN: "', '"SONG END: "', '"TITLE: "', '"Shuffle:"', '"COVER ART"', '"COVER ART:"', '"SELECT FOLDER"', '_menu_title_surface("Cover Art")'):
+            self.assertIn(words, read(_script("ui.py")))
+        for handler in ('elif row_id == "disc_cover_art":', 'elif row_id in ("cd_screen", "cd_song_end", "cd_title"):', 'elif row_id == "cd_shuffle":',
+                        'elif app_state["menu_layer"] == "DISC_COVER_ART":', '"DISC_COVER_ART":       "GAMES_SUB_MENU",', 'if mode == "disc_cover_folder":'):
+            self.assertIn(handler, MAIN_SRC)
+
+    def test_the_cd_follows_the_volume_and_goes_quiet_off_channel_03(self):
+        self.assertIn("    _set_cd_volume(raw_vol, muted)\n    try:", get_function_source("_set_dvd_volume"), "every DVD volume change reaches the CD")
+        self.assertIn("game_deck.cd_player.mute(True)", MAIN_SRC)
+        self.assertIn('if new_ch == "03" and game_deck is not None and getattr(game_deck, "cd_backgrounded", False):', MAIN_SRC)
+        self.assertIn('if (_mm_mode in ("GAME", "DVD_PLAYER", "CD_PLAYER") or _mm_dvd) and _mm_prev_browsing:', MAIN_SRC, "the menu music stops")
+        self.assertIn('getattr(game_deck, "cd_screen", "cover") != "cover"', MAIN_SRC, "a still cover lets the screen saver come")
+        import game_deck as gd
+        self.assertEqual(gd.CONSOLE_ORDER[:3], ["MENU", "DVD", "CD"])
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "logos", "CD.png")))
+
+
+class TestTheConsoleTileHighlightHasTheBiggerCorner(unittest.TestCase):
+    """Owner 2026-12-09: "the highlight is fitting other buttons ok but not the game console menus buttons. they are bigger and need more of a corner curve", then "22 looks good" (on the 84 pixel tiles)."""
+
+    def test_a_console_tile_takes_its_own_corner_and_other_buttons_keep_theirs(self):
+        import menu_skin
+        canvas = pygame.Surface((600, 300), pygame.SRCALPHA)
+        with menu_skin.building():
+            menu_skin.rect(canvas, ui.COLOR_MENU_BUTTON, (10, 10, 238, 84), border_radius=6)
+            menu_skin.mark_tile(canvas, (10, 10, 238, 84))
+            menu_skin.rect(canvas, ui.COLOR_MENU_BUTTON, (10, 150, 238, 40), border_radius=6)
+            self.assertEqual(menu_skin.corner_for(canvas, (10, 10, 238, 84), 6), 22)
+            self.assertEqual(menu_skin.corner_for(canvas, (10, 150, 238, 40), 6), menu_skin.button_corner(40), "other buttons are unchanged")
+        self.assertEqual(gov.MENU_SKIN_TILE_CORNER_SHARE, 0.26)
+        self.assertIn("menu_skin.mark_tile(menu_canvas, (cell_x, cell_y, cell_w, cell_h))", read(_script("ui.py")))
+
+
+class TestTheCdTitleShowsLikeAMusicStations(unittest.TestCase):
+    """Owner 2026-12-09: "if you have the info, artist and album and title of song. make and options what to show. those 3, or just artist and song, or just song"; where: "Like music stations"; how: "same as visualizer channel does"; what is not known: "Leave it out"; a disc's list name: "when you put something in a optical drive it has a saved name of some kind ... use those names"."""
+
+    def test_the_three_titles_and_what_is_not_known_is_left_out(self):
+        import cd_audio
+        info = {"artist": "Queen", "album": "A Night at the Opera", "title": "Bohemian Rhapsody"}
+        self.assertEqual(cd_audio.title_text(info, cd_audio.TITLE_ALL), "Queen - A Night at the Opera - Bohemian Rhapsody")
+        self.assertEqual(cd_audio.title_text(info, cd_audio.TITLE_ARTIST_SONG), "Queen - Bohemian Rhapsody")
+        self.assertEqual(cd_audio.title_text(info, cd_audio.TITLE_SONG), "Bohemian Rhapsody")
+        self.assertEqual(cd_audio.title_text({"artist": "", "album": "", "title": "Song"}, cd_audio.TITLE_ALL), "Song")
+        self.assertEqual([cd_audio.TITLE_WORDS[c] for c in cd_audio.TITLE_CHOICES], ["ARTIST, ALBUM & SONG", "ARTIST & SONG", "SONG"])
+        with tempfile.TemporaryDirectory() as tmp:
+            song = os.path.join(tmp, "03 - My Song.mp3")
+            open(song, "w").close()
+            self.assertEqual(cd_audio.song_info(song), {"artist": "", "album": "", "title": "My Song"}, "no tags: the file's name, track number off")
+        disc = {"name": "Artist - Album", "artist": "Artist", "album": "Album", "tracks": ["First", "Second"]}
+        self.assertEqual(cd_audio.song_info("D:\\Track02.cda", disc), {"artist": "Artist", "album": "Album", "title": "Second"})
+        self.assertEqual(cd_audio.song_info("D:\\Track03.cda", {})["title"], "Track03", "a CD not looked up: the song's own file name")
+
+    def test_each_song_puts_its_title_on_the_music_stations_card(self):
+        import game_deck as gd
+        d, _s = TestTheCdPlayerOnChannel03._deck(TestTheCdPlayerOnChannel03())
+        d.cd_title, d._cd_disc = "song", {}
+        with patch.object(gd._cd_audio, "song_info", lambda path, disc=None: {"artist": "A", "album": "B", "title": os.path.basename(path)}):
+            d._cd_play_current()
+        self.assertEqual(d.cd_title_text, "1.MP3")
+        self.assertEqual(d._cd_title_until - d._cd_song_started_at, gov.CD_TITLE_SHOWN_MS)
+        self.assertEqual(gov.CD_TITLE_SHOWN_MS, 15000, "the music stations' card time")
+        src = inspect.getsource(gd.ExternalGameDeck._render_cd_player)
+        self.assertIn("main_module._show_cd_title(", src, "on every SCREEN choice")
+        self.assertIn('app_state["_vis_card_text"] = (str(text), _line2)', get_function_source("_show_cd_title"))
+
+    def test_a_disc_is_listed_by_its_own_name(self):
+        import game_deck as gd
+        d, _s = TestTheCdPlayerOnChannel03._deck(TestTheCdPlayerOnChannel03())
+        for info, shown in (({"label": "GREATEST_HITS", "has_audio": True}, "[CD] GREATEST_HITS (D:)"),
+                            ({"label": "", "cd_name": "Queen - Jazz", "has_audio": True}, "[CD] Queen - Jazz (D:)"),
+                            ({"label": "", "has_audio": True}, "[CD] (D:)")):
+            with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: ["D:\\"]), \
+                    patch.object(gd, "is_optical_drive_root", lambda p: True), patch.object(gd, "get_disc_info", lambda p, i=info: i):
+                self.assertEqual(d._disc_drive_entries("CD")[0][0], shown)
+        self.assertNotIn("'Audio CD'", read(_script("game_deck.py")))
+
+
+class TestTheConsoleLogosStayInsideTheTileBorder(unittest.TestCase):
+    """Owner 2026-12-10: "the game icons, some are too big for the new buttons. they extend onto the buttons built it border, bc of the border there is less space for the logos"."""
+
+    def test_the_logo_box_is_inside_the_glowing_border(self):
+        import menu_skin
+        box = menu_skin.face_rect((100, 50, 238, 84))
+        self.assertEqual(box, pygame.Rect(113, 63, 212, 58), "12 pixels of border on an 84 pixel tile, then a 1 pixel gap, on every side")
+        self.assertEqual((gov.MENU_SKIN_BORDER_SHARE, gov.MENU_SKIN_BORDER_GAP_PX), (0.14, 1))
+        src = read(_script("ui.py"))
+        self.assertIn("_logo_box           = menu_skin.face_rect((cell_x, cell_y, cell_w, cell_h))", src)
+        self.assertIn("logo_raw, _logo_box.w, _logo_box.h", src)

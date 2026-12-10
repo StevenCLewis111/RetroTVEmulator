@@ -23,6 +23,8 @@ import menu_nav as _nav
 import performance_governor as _gov
 import ui as _ui
 import media as _media_listing
+import game_library as _game_library
+import cd_audio as _cd_audio
 
 from media import (SELECTION_BORDER_WIDTH, resolve_main_dir, is_optical_drive_root, get_disc_info, console_splash_file,
                     is_dvd_disc_source,
@@ -304,11 +306,9 @@ def _gd_drive_root_of(path):
 
 
 # WARNING: owner 2026-11-28: the Games tab lists the consoles in the order of the README's console list (P1): home consoles, handhelds, arcade, then the heavier consoles. Owner 2026-12-01: every console shows in every mode (each has its own on/off switch, consoles_enabled, for a PC that cannot run it), but the ones that need a graphics card are left out while the PC draws on the CPU only (GPU_REQUIRED_CONSOLES).
-CONSOLE_ORDER = ["MENU", "DVD",
-                  "A2600", "A7800", "NES", "MASTERSYSTEM", "GENESIS", "SEGACD", "SNES", "JAGUAR", "32X", "PSX", "N64",
-                  "GB", "LYNX", "GG", "GBC", "NGP", "NGPC", "GBA",
-                  "ARCADE",
-                  "SATURN", "DREAMCAST", "PS2", "GAMECUBE", "PSP"]
+# WARNING: owner 2026-12-09: the CD player sits beside the DVD player (backed-up CDs and real CDs off an optical drive); both are "disc" consoles: no core, no ROM folder, a file explorer list.
+CONSOLE_ORDER = ["MENU", "DVD", "CD"] + list(_game_library.GAME_CONSOLES)
+DISC_CONSOLES = ("DVD", "CD")
 
 
 # WARNING: owner 2026-12-01 ("make any game consoles that require a GPU not show up in cpu only mode"): these consoles' cores draw only through a graphics card (Flycast refuses to start without one, LRPS2 falls back to a CPU renderer far too slow to play, Dolphin shows nothing or crawls on its software renderer; with one they draw through libretro_gl.py, S461); the PSP's PPSSPP and the Saturn's Mednafen draw on the CPU and stay.
@@ -331,63 +331,14 @@ def games_list_consoles():
     return list(CONSOLE_ORDER)
 
 
-CONSOLE_LABELS = {
-    "GB":      "GAME BOY",
-    "GBC":     "GAME BOY COLOR",
-    "GBA":     "GAME BOY ADVANCE",
-    "NES":     "NINTENDO ENTERTAINMENT SYSTEM",
-    "SNES":    "SUPER NINTENDO",
-    "GENESIS": "SEGA GENESIS",
-    "N64":     "NINTENDO 64",
-    "PSX":     "PLAYSTATION",
-    "GG":      "GAME GEAR",
-    "NGP":     "NEO GEO POCKET",
-    "DVD":     "DVD VIDEO INTERACTIVE",
-    "MENU":    "MENU OPTIONS",
-    "A2600":        "ATARI 2600",
-    "NGPC":         "NEO GEO POCKET COLOR",
-    "32X":          "SEGA 32X",
-    "MASTERSYSTEM": "SEGA MASTER SYSTEM",
-    "A7800":        "ATARI 7800",
-    "SEGACD":       "SEGA CD",
-    "JAGUAR":       "ATARI JAGUAR",
-    "LYNX":         "ATARI LYNX",
-    "ARCADE":       "ARCADE",
-    "SATURN":       "SEGA SATURN",
-    "DREAMCAST":    "SEGA DREAMCAST",
-    "PS2":          "PLAYSTATION 2",
-    "GAMECUBE":     "NINTENDO GAMECUBE",
-    "PSP":          "PLAYSTATION PORTABLE",
-}
+# WARNING: owner 2026-12-09 (R27): the consoles' names and file types live in game_library.py, shared with the Media Organizer; the DVD player's types are added here.
+CONSOLE_LABELS = dict(_game_library.CONSOLE_LABELS)
 
-ROM_EXTENSIONS = {
-    "GB":      [".gb", ".zip", ".7z", ".rar"],
-    "GBC":     [".gbc", ".gb", ".zip", ".7z", ".rar"],
-    "GBA":     [".gba", ".zip", ".7z", ".rar"],
-    "NES":     [".nes", ".zip", ".7z", ".rar"],
-    "SNES":    [".smc", ".sfc", ".zip", ".7z", ".rar"],
-    "GENESIS": [".md", ".gen", ".bin", ".smd", ".zip", ".7z", ".rar"],
-    "N64":     [".n64", ".z64", ".v64", ".zip", ".7z", ".rar"],
-    "PSX":     [".cue", ".bin", ".iso", ".chd", ".pbp", ".img", ".zip", ".7z", ".rar"],
-    "GG":      [".gg", ".zip", ".7z", ".rar"],
-    "NGP":     [".ngp", ".zip", ".7z", ".rar"],
-    "DVD":     [".mp4", ".mkv", ".iso", ".vob", ".mpg", ".mpeg", ".avi", ".zip", ".7z", ".rar"],
-    "A2600":        [".a26", ".bin", ".zip", ".7z", ".rar"],
-    "NGPC":         [".ngc", ".zip", ".7z", ".rar"],
-    "32X":          [".32x", ".bin", ".smd", ".md", ".zip", ".7z", ".rar"],
-    "MASTERSYSTEM": [".sms", ".zip", ".7z", ".rar"],
-    "A7800":        [".a78", ".bin", ".zip", ".7z", ".rar"],
-    "SEGACD":       [".cue", ".chd", ".iso", ".m3u", ".zip", ".7z", ".rar"],
-    "JAGUAR":       [".j64", ".jag", ".rom", ".abs", ".cof", ".zip", ".7z", ".rar"],
-    "LYNX":         [".lnx", ".o", ".zip", ".7z", ".rar"],
-    # WARNING: an arcade game is its whole romset zip; with no other ending listed here the zip is handed to the core as it is, never unpacked.
-    "ARCADE":       [".zip", ".7z"],
-    "SATURN":       [".cue", ".chd", ".iso", ".ccd", ".mds", ".m3u"],
-    "DREAMCAST":    [".gdi", ".chd", ".cdi", ".cue", ".m3u"],
-    "PS2":          [".iso", ".chd", ".cso", ".bin", ".cue"],
-    "GAMECUBE":     [".iso", ".gcm", ".rvz", ".ciso", ".gcz"],
-    "PSP":          [".iso", ".cso", ".pbp", ".chd"],
-}
+ROM_EXTENSIONS = dict(_game_library.ROM_EXTENSIONS)
+# WARNING: owner 2026-12-09: "only shows your video files in DVD player. ignores all other files"; every video type the app plays, plus DVD backups (.iso, .vob), and nothing else.
+ROM_EXTENSIONS["DVD"] = sorted(set(_media_listing.VIDEO_DISPLAY_EXTS) | {".iso", ".vob"})
+# WARNING: owner 2026-12-09: the CD player lists music files only (cd_audio.AUDIO_EXTS); a real CD is listed by its drive.
+ROM_EXTENSIONS["CD"] = sorted(_cd_audio.AUDIO_EXTS)
 
 CONSOLE_FOLDER_ALIASES = {
     "GB":           ["gb", "gameboy", "game boy"],
@@ -734,7 +685,7 @@ def ensure_console_folders(base_dir):
     # WARNING: owner 2026-11-28: an update cannot write inside main, so the program makes the folders of new consoles itself at start, and the owner only adds what goes in them.
     made = []
     for console in CONSOLE_ORDER:
-        if console in ("MENU", "DVD"):
+        if console == "MENU" or console in DISC_CONSOLES:
             continue
         wanted = [(os.path.join(base_dir, "main", "cores", console), "Add Core Here.txt"),
                   (os.path.join(base_dir, "main", "roms", console), "Add Roms Here.txt")]
@@ -803,7 +754,7 @@ def resolve_active_bios_path(console, saved, base_dir):
 
 def is_console_core_key(key):
     """Whether an emulator_config.json key holds a console's core (the file also keeps controller maps under other keys)."""
-    return key in CONSOLE_ORDER and key not in ("MENU", "DVD")
+    return key in CONSOLE_ORDER and key != "MENU" and key not in DISC_CONSOLES
 
 
 # ============================================================================
@@ -3596,6 +3547,8 @@ CONSOLE_BUTTON_DEFS["DVD"] = {
     "default_map": {"stick_as_dpad": False},
     "xinput_map":  {},
 }
+# WARNING: the CD player runs no core either; it shares the DVD player's keys (owner 2026-12-09: "the dvd player will handle both").
+CONSOLE_BUTTON_DEFS["CD"] = CONSOLE_BUTTON_DEFS["DVD"]
 
 
 # WARNING: owner 2026-11-28: the consoles added from the README's console list (P1) borrow the controller layout and wireframe picture of the console whose pad is most like theirs, until each gets its own; a borrowed layout's hotspots belong to that console's wireframe, so the two always come from the same console.
@@ -3680,7 +3633,7 @@ GAME_ANALOG_STICK_CONSOLES = ("PS2", "PSX", "GAMECUBE", "DREAMCAST", "PSP")
 
 def console_has_stick_switch(console):
     """True when the console's mapping page shows L-STICK AS D-PAD: not for a console whose stick goes to the core as a stick (STICK_SWITCH_LESS_CONSOLES)."""
-    return console not in STICK_SWITCH_LESS_CONSOLES and console != "DVD"
+    return console not in STICK_SWITCH_LESS_CONSOLES and console not in DISC_CONSOLES
 
 
 # WARNING: owner 2026-12-04 ("obviously remove the turn on joystick toggle from ps2 bc its always on and does its own thing"): these consoles' sticks go to the core as sticks (GAME_ANALOG_STICK_CONSOLES, the N64's own rule), so L-STICK AS D-PAD only made the left stick press the D-pad too; the switch is not shown and a saved one is not used. The PSX keeps it: its games from before the DualShock read only the D-pad.
@@ -4115,6 +4068,27 @@ class ExternalGameDeck:
         self.dvd_return_menu_confirm_shown_at = 0
         self.dvd_osd_msg = ""
         self.dvd_osd_until = 0
+        # WARNING: owner 2026-12-09: the CD player (backed-up CDs and real CDs); it shares the DVD player's Quit prompt (dvd_exit_confirm) and keys, and keeps its own songs and sound (cd_player.CdPlayer).
+        self.cd_playback_active = False
+        self.cd_backgrounded = False
+        self.cd_player = None
+        self.cd_order = None
+        self.cd_source = ""
+        self.cd_paused = False
+        self.cd_screen = _cd_audio.SCREEN_COVER
+        self.cd_song_end = _cd_audio.SONG_END_NEXT
+        self.cd_shuffle = False
+        self.cd_title = _cd_audio.TITLE_ALL
+        self.cd_title_text = ""
+        self._cd_title_until = 0
+        self._cd_disc = {}
+        self.cd_last_dir = ""
+        self.disc_cover = {"DVD": {"on": False, "folder": ""}, "CD": {"on": False, "folder": ""}}
+        self._cd_cover_surface = None
+        self._cd_cover_key = None
+        self._cd_song_started_at = 0
+        self._cd_failed_in_a_row = 0
+        self._cd_saver = None
 
         self.dvd_is_disc_image = False
         self.dvd_in_menu = False
@@ -4253,10 +4227,10 @@ class ExternalGameDeck:
         for c in games_list_consoles():
             if c == "MENU":
                 continue
-            default_on = (c == "DVD")
+            default_on = (c in DISC_CONSOLES)
             if not consoles_enabled.get(c, default_on):
                 continue
-            if c == "DVD":
+            if c in DISC_CONSOLES:
                 found.append(c)
                 continue
             emu_folder = os.path.join(self.cores_dir, c)
@@ -5077,6 +5051,28 @@ class ExternalGameDeck:
         self.dvd_captions_enabled = db_config.get("dvd_captions_enabled", False)
 
         self.dvd_resume_enabled = db_config.get("dvd_resume_enabled", False)
+        # WARNING: owner 2026-12-09: the CD menu's SCREEN, SONG END and SHUFFLE, and each disc console's Cover Art switch and folder.
+        self.cd_screen = db_config.get("cd_screen", _cd_audio.SCREEN_COVER)
+        if self.cd_screen not in _cd_audio.SCREEN_CHOICES:
+            self.cd_screen = _cd_audio.SCREEN_COVER
+        self.cd_song_end = db_config.get("cd_song_end", _cd_audio.SONG_END_NEXT)
+        if self.cd_song_end not in _cd_audio.SONG_END_CHOICES:
+            self.cd_song_end = _cd_audio.SONG_END_NEXT
+        self.cd_shuffle = bool(db_config.get("cd_shuffle", False))
+        self.cd_title = db_config.get("cd_title", _cd_audio.TITLE_ALL)
+        if self.cd_title not in _cd_audio.TITLE_CHOICES:
+            self.cd_title = _cd_audio.TITLE_ALL
+        if self.cd_order is not None:
+            self.cd_order.song_end = self.cd_song_end
+        _cover_before = {k: dict(v) for k, v in self.disc_cover.items()}
+        for _disc in DISC_CONSOLES:
+            _key = _disc.lower()
+            self.disc_cover[_disc] = {"on": bool(db_config.get(_key + "_cover_art", False)), "folder": str(db_config.get(_key + "_cover_folder", "") or "")}
+        if _cover_before != self.disc_cover and hasattr(self, "_cover_cache"):
+            self._cover_cache.clear()
+            if getattr(self, "mode", "") == "ROMLIST" and getattr(self, "active_console", None) in DISC_CONSOLES:
+                self.current_browse_dir = self._disc_start_folder(self.active_console)
+                self._scan_roms(self.active_console)
         self.dvd_resume_positions = dict(db_config.get("dvd_resume_positions", {}) or {})
 
         _scroll_style = db_config.get("console_scroll_style", "carousel")
@@ -5104,6 +5100,12 @@ class ExternalGameDeck:
     def handle_event(self, event):
         if self.mode == "GAME":
             return False
+
+        if getattr(self, "cd_playback_active", False) or self.mode == "CD_PLAYER":
+            if event.type != pygame.KEYDOWN:
+                return False
+            self.mode = "CD_PLAYER"
+            return self._handle_cd_input(event.key)
 
         if self.dvd_playback_active or self.mode == "DVD_PLAYER":
             if event.type != pygame.KEYDOWN:
@@ -5311,6 +5313,8 @@ class ExternalGameDeck:
         ">>":        "FF_FAST",
         "<< -30s":   "RW",
         ">> +30s":   "FF",
+        "NEXT SONG": "NEXT",
+        "PREVIOUS SONG": "PREV",
     }
 
     def _draw_dvd_osd_icon(self, screen, cx, cy, icon_key, ui_col, radius=46):
@@ -5351,6 +5355,15 @@ class ExternalGameDeck:
             for i in range(n):
                 tx = start_x + i * spacing
                 _tri([(tx - tri_w / 2, cy - tri_h / 2), (tx - tri_w / 2, cy + tri_h / 2), (tx + tri_w / 2, cy)])
+
+        elif icon_key in ("NEXT", "PREV"):
+            # WARNING: the CD player's next and previous song: an arrow and a bar, the usual skip mark.
+            sign = 1 if icon_key == "NEXT" else -1
+            tri_w, tri_h, bar_w = radius * 0.5, radius * 0.7, radius * 0.14
+            tip = cx + sign * tri_w * 0.45
+            _tri([(cx - sign * tri_w * 0.55, cy - tri_h / 2), (cx - sign * tri_w * 0.55, cy + tri_h / 2), (tip, cy)])
+            bx = tip if sign > 0 else tip - bar_w
+            pygame.draw.rect(screen, white, (round(bx), round(cy - tri_h / 2), round(bar_w), round(tri_h)))
 
     def _handle_dvd_menu_nav(self, key):
         vlc = self.vlc_engine
@@ -5543,8 +5556,8 @@ class ExternalGameDeck:
         if not self.consoles: return
         console = self.consoles[self.console_index]
         self.active_console = console
-        if console == "DVD":
-            self.current_browse_dir = getattr(self, "dvd_last_dir", "")
+        if console in DISC_CONSOLES:
+            self.current_browse_dir = self._disc_start_folder(console)
         else:
             self.current_browse_dir = self._get_console_rom_dir(console)
         self._scan_roms(console)
@@ -5560,6 +5573,71 @@ class ExternalGameDeck:
             return 1 if len(self.roms) > 1 else 0
         return 0
 
+    # ========================================================================
+    # SECTION: DVD and CD lists (file explorer, or covers from one folder)
+    # ========================================================================
+
+    def _disc_cover_mode(self, console):
+        """True when the DVD or CD console's Cover Art switch is on with its folder picked (owner 2026-12-09: "in the cover art sub menu ... it will require you to select a folder ... and display the art for the defined videos or music"): its list is then that folder's videos or CDs, as covers."""
+        if console not in DISC_CONSOLES:
+            return False
+        picked = (getattr(self, "disc_cover", None) or {}).get(console) or {}
+        return bool(picked.get("on") and picked.get("folder"))
+
+    def _disc_start_folder(self, console):
+        """Where a disc console's list opens: its cover folder in cover mode, else the folder it was left in (\"\" is This PC)."""
+        if self._disc_cover_mode(console):
+            return self.disc_cover[console]["folder"]
+        return getattr(self, "dvd_last_dir" if console == "DVD" else "cd_last_dir", "")
+
+    def _set_disc_last_dir(self, console, folder):
+        setattr(self, "dvd_last_dir" if console == "DVD" else "cd_last_dir", folder)
+
+    def _disc_drive_entries(self, console, discs_only=False):
+        """This PC for a disc console: each drive, an optical drive by its disc ([DVD] for a video DVD on the DVD player, [CD] for an audio CD on the CD player); with discs_only just the discs."""
+        out = []
+        for drive in self._get_windows_drives():
+            if is_optical_drive_root(drive):
+                info = get_disc_info(drive)
+                letter = drive.rstrip("\\")
+                if console == "DVD" and info.get("has_video_ts"):
+                    out.append((f"[DVD] {info.get('label') or 'DVD Drive'} ({letter})", drive))
+                elif console == "CD" and info.get("has_audio"):
+                    # WARNING: owner 2026-12-09: "when you put something in a optical drive it has a saved name of some kind ... use those names": the disc's own label, else the album the Media Organizer looked up, else only the drive letter.
+                    _name = info.get("label") or info.get("cd_name") or ""
+                    out.append((f"[CD] {_name} ({letter})" if _name else f"[CD] ({letter})", drive))
+                elif not discs_only:
+                    out.append((f"[DRIVE] {info.get('label') or 'Optical Drive'} ({letter})", drive))
+            elif not discs_only:
+                out.append((f"[DRIVE] {drive}", drive))
+        return out
+
+    def _disc_cover_entries(self, console, folder):
+        """The cover list: the discs in the drives first, then every CD (a folder of music files) under the folder for the CD player, or every video under it for the DVD player, by name."""
+        entries = self._disc_drive_entries(console, discs_only=True)
+        if console == "CD":
+            return entries + [(_cd_audio.album_name(p), p) for p in _cd_audio.albums_under(folder)]
+        exts = set(ROM_EXTENSIONS["DVD"])
+        limit = int(getattr(_gov, "LISTING_DVD_LOOK_MAX_ENTRIES", 20000))
+        videos, waiting, looked = [], [folder], 0
+        while waiting and looked < limit:
+            current = waiting.pop()
+            try:
+                with os.scandir(current) as it:
+                    for entry in it:
+                        looked += 1
+                        if entry.name.startswith((".", "$")):
+                            continue
+                        if entry.is_dir():
+                            waiting.append(entry.path)
+                        elif os.path.splitext(entry.name)[1].lower() in exts:
+                            videos.append((os.path.splitext(entry.name)[0], entry.path))
+            except OSError as read_error:
+                log.info("[DVD LIST] %s could not be read for the cover list: %s", current, read_error)
+        if waiting:
+            log.info("[DVD LIST] %s: only its first %d entries were looked through for the cover list", folder, limit)
+        return entries + sorted(videos, key=lambda v: v[0].lower())
+
     def _dvd_folder_has_content(self, folder_path, exts):
         _memo = _media_listing.listing_dvd_has_content_get(folder_path)
         if _memo is not None:
@@ -5569,22 +5647,35 @@ class ExternalGameDeck:
         return _answer
 
     def _dvd_folder_has_content_live(self, folder_path, exts):
-        try:
-            with os.scandir(folder_path) as it:
-                for entry in it:
-                    try:
-                        if entry.is_dir():
-                            return True
-                        if entry.is_file():
-                            ext = os.path.splitext(entry.name.lower())[1]
-                            if ext in exts:
-                                return True
-                    except OSError as _swallowed_error:
-                        _log_swallowed("ExternalGameDeck._dvd_folder_has_content_live: if entry.is_dir():", _swallowed_error)
-                        continue
-        except OSError as _swallowed_error:
-            _log_swallowed("ExternalGameDeck._dvd_folder_has_content_live: with os.scandir(folder_path) as it:", _swallowed_error)
-            pass
+        """True when a video the DVD player plays sits in the folder or any folder inside it; a folder with no video anywhere in it is left off the list."""
+        # WARNING: owner 2026-12-09: "ignores all other files and folders without video files in them"; a sub-folder alone no longer counts, only a video somewhere inside it.
+        limit = int(getattr(_gov, "LISTING_DVD_LOOK_MAX_ENTRIES", 20000))
+        looked = 0
+        waiting = [folder_path]
+        while waiting:
+            folder = waiting.pop()
+            try:
+                with os.scandir(folder) as it:
+                    for entry in it:
+                        looked += 1
+                        if looked > limit:
+                            log.info("[DVD LIST] %s: no video in its first %d entries, so it is left off the DVD list", folder_path, limit)
+                            return False
+                        name = entry.name
+                        if name.startswith(("$", ".")):
+                            continue
+                        try:
+                            if entry.is_file():
+                                if os.path.splitext(name.lower())[1] in exts:
+                                    return True
+                            elif entry.is_dir() and not scan_skips_folder(name):
+                                waiting.append(entry.path)
+                        except OSError as _swallowed_error:
+                            _log_swallowed("ExternalGameDeck._dvd_folder_has_content_live: reading an entry of %s" % folder, _swallowed_error)
+                            continue
+            except OSError as _swallowed_error:
+                _log_swallowed("ExternalGameDeck._dvd_folder_has_content_live: os.scandir(%s)" % folder, _swallowed_error)
+                continue
         return False
 
     # ========================================================================
@@ -5815,27 +5906,13 @@ class ExternalGameDeck:
         is_background = self._scan_is_background
         self._scan_is_background = False
 
-        if console == "DVD" and target_folder == "":
-            self.dvd_last_dir = ""
+        if console in DISC_CONSOLES and target_folder == "" and not self._disc_cover_mode(console):
+            self._set_disc_last_dir(console, "")
 
         exts = ROM_EXTENSIONS.get(console, [])
 
-        if console == "DVD" and target_folder == "":
-            self.roms = []
-            drives_pool = self._get_windows_drives()
-            for drive in drives_pool:
-                if is_optical_drive_root(drive):
-                    info = get_disc_info(drive)
-                    letter = drive.rstrip("\\")
-                    if info.get("has_video_ts"):
-                        shown = info.get("label") or "DVD Drive"
-                        self.roms.append((f"[DVD] {shown} ({letter})", drive))
-                    else:
-                        shown = info.get("label") or "Optical Drive"
-                        self.roms.append((f"[DRIVE] {shown} ({letter})", drive))
-                else:
-                    self.roms.append((f"[DRIVE] {drive}", drive))
-            self.roms = self._without_failed_drives(self.roms)
+        if console in DISC_CONSOLES and target_folder == "" and not self._disc_cover_mode(console):
+            self.roms = self._without_failed_drives(self._disc_drive_entries(console))
             self.status_msg = ""
             self._scan_pending = False
             if self.roms:
@@ -5871,27 +5948,22 @@ class ExternalGameDeck:
         )
         self._scan_thread.start()
 
-    _ROM_TAG_RE = re.compile(
-        r"\s*[\(\[](?!\s*(?:disc|disk|cd)\s*\d)[^\(\)\[\]]*[\)\]]",
-        re.IGNORECASE,
-    )
+    _ROM_TAG_RE = _game_library.ROM_TAG_RE
 
     _LIVE_RESCAN_INTERVAL_MS = _gov.GAME_LIVE_RESCAN_INTERVAL_MS
 
     @classmethod
     def _clean_rom_display_name(cls, name):
-        cleaned = cls._ROM_TAG_RE.sub("", name).strip(" -_")
-        cleaned = re.sub(r"\s{2,}", " ", cleaned)
-        return cleaned if cleaned else name
+        return _game_library.clean_rom_name(name)
 
-    @staticmethod
-    def _listing_kind(console):
-        return "deck:" + str(console)
+    def _listing_kind(self, console):
+        """The listing cache's name for a console's lists; a disc console's cover list is kept apart from its file explorer list of the same folder."""
+        return "deck:" + str(console) + (":covers" if self._disc_cover_mode(console) else "")
 
     def _back_entries_for(self, console, target_folder):
         """Returns the way-back line for a folder list (none at the top); it needs no disk access, so a dead folder still has a way out."""
-        if console == "DVD":
-            if not target_folder:
+        if console in DISC_CONSOLES:
+            if not target_folder or self._disc_cover_mode(console):
                 return []
             if len(os.path.abspath(target_folder).strip("\\")) == 2:
                 return [("[.. BACK TO THIS PC]", "")]
@@ -5907,7 +5979,7 @@ class ExternalGameDeck:
     def _manual_entries_for(self, console, target_folder):
         """Returns the manually added ROM entries shown at the top of a console's own ROM folder."""
         manual_entries = []
-        if console != "DVD":
+        if console not in DISC_CONSOLES:
             manual_paths = self.console_roms_manual.get(console, [])
             if manual_paths:
                 fallback_root_chk = self._get_console_rom_dir(console)
@@ -5932,6 +6004,27 @@ class ExternalGameDeck:
         status_msg = ""
         status = "ok"
 
+        if self._disc_cover_mode(console):
+            # WARNING: owner 2026-12-09: with Cover Art on, the DVD and CD lists are the picked folder's videos or CDs (and the discs in the drives), not a file explorer.
+            try:
+                if _gd_is_drive_responsive(target_folder) and os.path.isdir(target_folder):
+                    roms = self._disc_cover_entries(console, target_folder)
+                    status_msg = "" if roms else f"No files found in: {console}"
+                else:
+                    status = "unresponsive" if not _gd_is_drive_responsive(target_folder) else "missing"
+                    roms = self._disc_drive_entries(console, discs_only=True)
+                    status_msg = {"unresponsive": "Folder not responding", "missing": "Folder not found"}[status]
+                    status = "ok"
+            except Exception as cover_list_error:
+                log.warning("[%s LIST] the cover list of %s could not be made: %s", console, target_folder, cover_list_error)
+                roms, status_msg = [], "Access Error"
+            if roms:
+                _media_listing.listing_cache_put(self._listing_kind(console), target_folder, roms)
+            with self._scan_lock:
+                if req_id == self._scan_request_id:
+                    self._scan_result = (roms, status_msg, "ok")
+            return
+
         manual_entries = self._manual_entries_for(console, target_folder)
 
         try:
@@ -5939,7 +6032,7 @@ class ExternalGameDeck:
                 dir_entries = []
                 file_entries = []
 
-                if console == "DVD":
+                if console in DISC_CONSOLES:
                     if len(os.path.abspath(target_folder).strip("\\")) == 2:
                         dir_entries.append(("[.. BACK TO THIS PC]", ""))
                     else:
@@ -5965,18 +6058,18 @@ class ExternalGameDeck:
                         _log_swallowed("ExternalGameDeck._scan_roms_worker: is_dir = entry.is_dir()", _swallowed_error)
                         continue
                     if is_dir:
-                        if console == "DVD":
+                        if console in DISC_CONSOLES:
                             if self._dvd_folder_has_content(full_path, set(exts)):
                                 dir_entries.append((f"[DIR] {name}", full_path))
                         continue
                     base_name_only, ext_only = os.path.splitext(name)
                     ext_str = str(ext_only).lower()
                     if not exts or ext_str in exts:
-                        if (console != "DVD" and ext_str in (".zip", ".7z", ".rar")
+                        if (console not in DISC_CONSOLES and ext_str in (".zip", ".7z", ".rar")
                                 and not _archive_matches_console(full_path, console)):
                             continue
                         _shown_name = (self._clean_rom_display_name(str(base_name_only))
-                                       if console != "DVD" else str(base_name_only))
+                                       if console not in DISC_CONSOLES else str(base_name_only))
                         file_entries.append((_shown_name, full_path))
 
                 if console == "PSX" and file_entries:
@@ -6016,16 +6109,19 @@ class ExternalGameDeck:
                 self._scan_result = (roms, status_msg, status)
 
     def _refresh_dvd_root_labels(self):
-        if self.active_console != "DVD" or self.current_browse_dir != "":
+        if self.active_console not in DISC_CONSOLES or self.current_browse_dir != "" or self._disc_cover_mode(self.active_console):
             return
         for i, (display_name, full_path) in enumerate(self.roms):
             if display_name.startswith("[DRIVE] ") and is_optical_drive_root(full_path):
                 drive_root = str(full_path)[0] + ":\\"
                 info = get_disc_info(drive_root)
-                if info.get("has_video_ts"):
-                    letter = drive_root.rstrip("\\")
+                letter = drive_root.rstrip("\\")
+                if self.active_console == "DVD" and info.get("has_video_ts"):
                     shown = info.get("label") or "DVD Drive"
                     self.roms[i] = (f"[DVD] {shown} ({letter})", drive_root)
+                elif self.active_console == "CD" and info.get("has_audio"):
+                    shown = info.get("label") or info.get("cd_name") or ""
+                    self.roms[i] = (f"[CD] {shown} ({letter})" if shown else f"[CD] ({letter})", drive_root)
 
     def _poll_scan_pending(self):
         if not self._scan_pending:
@@ -6044,8 +6140,8 @@ class ExternalGameDeck:
                 return
             roms = self._without_failed_drives(roms)
             is_background = getattr(self, "_pending_scan_is_background", False)
-            if self.active_console == "DVD":
-                self.dvd_last_dir = self.current_browse_dir
+            if self.active_console in DISC_CONSOLES and not self._disc_cover_mode(self.active_console):
+                self._set_disc_last_dir(self.active_console, self.current_browse_dir)
             if self._scan_revalidating:
                 self._scan_revalidating = False
                 self._read_ahead_after_list(roms)
@@ -6117,15 +6213,15 @@ class ExternalGameDeck:
                     _log_swallowed("ExternalGameDeck._scan_folder_entries: is_dir = entry.is_dir()", _swallowed_error)
                     continue
                 if is_dir:
-                    if console == "DVD" and self._dvd_folder_has_content(entry.path, set(exts)):
+                    if console in DISC_CONSOLES and self._dvd_folder_has_content(entry.path, set(exts)):
                         entries.append((f"[DIR] {entry.name}", entry.path))
                     continue
                 base_name_only, ext_only = os.path.splitext(entry.name)
                 if not exts or str(ext_only).lower() in exts:
-                    if (console != "DVD" and str(ext_only).lower() in (".zip", ".7z", ".rar")
+                    if (console not in DISC_CONSOLES and str(ext_only).lower() in (".zip", ".7z", ".rar")
                             and not _archive_matches_console(entry.path, console)):
                         continue
-                    shown = (self._clean_rom_display_name(str(base_name_only)) if console != "DVD" else str(base_name_only))
+                    shown = (self._clean_rom_display_name(str(base_name_only)) if console not in DISC_CONSOLES else str(base_name_only))
                     file_entries.append((shown, entry.path))
         except OSError as e:
             log.warning("[LISTING] _scan_folder_entries(%s): reading %r failed: %s", console, target_folder, e)
@@ -6149,7 +6245,7 @@ class ExternalGameDeck:
         else:
             self._romlist_error_msg = "Folder not found" if status == "missing" else "Access Error"
         self._romlist_error_until = pygame.time.get_ticks() + int(float(getattr(_gov, "LISTING_PUSH_OUT_BANNER_SECONDS", 4.0)) * 1000)
-        root_dir = "" if console == "DVD" else self._get_console_rom_dir(console)
+        root_dir = "" if console in DISC_CONSOLES else self._get_console_rom_dir(console)
         if status == "unresponsive" or not folder:
             target = root_dir
         else:
@@ -6163,7 +6259,7 @@ class ExternalGameDeck:
         log.warning("[LISTING] %s list pushed out of %r (%s)", console, folder, status)
         if target == folder:
             _usable_manual = [p for (n, p) in (roms or []) if p and not str(n).startswith(("[..", "[OFFLINE]", "[MISSING]")) and _gd_is_drive_responsive(p)]
-            if console != "DVD" and not _usable_manual:
+            if console not in DISC_CONSOLES and not _usable_manual:
                 self.mode = "BROWSE"
                 self.roms = []
                 self.rom_index = 0
@@ -6197,7 +6293,7 @@ class ExternalGameDeck:
             self._cycle_console(delta)
             console = self.consoles[self.console_index]
             self.active_console = console
-            self.current_browse_dir = "" if console == "DVD" else self._get_console_rom_dir(console)
+            self.current_browse_dir = self._disc_start_folder(console) if console in DISC_CONSOLES else self._get_console_rom_dir(console)
             self._scan_roms(console)
             self._snap_rom_cursor_if_scan_landed()
 
@@ -6232,6 +6328,12 @@ class ExternalGameDeck:
             pygame.event.clear(pygame.KEYDOWN)
             return
 
+        if display_name.startswith("[CD] "):
+            if not self._dvd_launch_blocked_by_drive(full_path):
+                self._start_cd_playback(full_path)
+            pygame.event.clear(pygame.KEYDOWN)
+            return
+
         if display_name.startswith("[DRIVE] ") or display_name.startswith("[DIR] "):
             self.current_browse_dir = full_path
             self._scan_roms(self.active_console)
@@ -6239,6 +6341,11 @@ class ExternalGameDeck:
             return
 
         console = self.active_console
+        if console == "CD":
+            if not self._dvd_launch_blocked_by_drive(full_path):
+                self._start_cd_playback(full_path)
+            pygame.event.clear(pygame.KEYDOWN)
+            return
         if console == "DVD":
             if not self._dvd_launch_blocked_by_drive(full_path):
                 self._start_dvd_playback(full_path)
@@ -6696,6 +6803,292 @@ class ExternalGameDeck:
         except Exception as e:
             log.warning(f"[DVD] Failed to play {self.dvd_file_path}: {e}")
 
+    def _draw_exit_prompt(self, screen, cx, y, h, title):
+        """The Yes / No box over the DVD or CD player (EXIT DVD PLAYER? / EXIT CD PLAYER?), in the theme's colours, always fully opaque."""
+        import colorsys
+        main_module2  = sys.modules.get("__main__")
+        theme_bg_hue  = 220
+        theme_ui_hue  = 140
+        if main_module2 and hasattr(main_module2, "db"):
+            theme_bg_hue  = main_module2.db.config.get("theme_bg_hue", 220)
+            theme_ui_hue  = main_module2.db.config.get("theme_ui_hue", 140)
+
+        box_w, box_h = 500, 200
+        box_x = cx - box_w // 2
+        box_y = y + h // 2 - box_h // 2
+
+        r_bg, g_bg, b_bg = colorsys.hsv_to_rgb(theme_bg_hue / 360.0, 0.85, 0.18)
+        r_ui, g_ui, b_ui = colorsys.hsv_to_rgb(theme_ui_hue / 360.0, 0.90, 1.00)
+        rgb_bg     = (int(r_bg * 255), int(g_bg * 255), int(b_bg * 255))
+        accent_col = (int(r_ui * 255), int(g_ui * 255), int(b_ui * 255))
+
+        # WARNING: "Are You Sure" boxes always render fully opaque, regardless of the menu transparency slider.
+        overlay   = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        overlay.fill((rgb_bg[0], rgb_bg[1], rgb_bg[2], 255))
+        screen.blit(overlay, (box_x, box_y))
+        pygame.draw.rect(screen, accent_col, (box_x, box_y, box_w, box_h), 2, border_radius=4)
+
+        f_title = _cached_font("Courier New", 22, bold=True)
+        f_btn   = _cached_font("Courier New", 17, bold=True)
+        f_hint2 = _cached_font("Courier New", 17, bold=True)
+
+        lbl_q = f_title.render(title, True, _gov.COLOR_ARCADE_GOLD)
+        screen.blit(lbl_q, (cx - lbl_q.get_width() // 2, box_y + 25))
+
+        btn_y = box_y + 85
+        _ui.draw_popup_yes_no(screen, cx, btn_y, self.dvd_exit_selection, True, f_btn, accent_col)
+        _ui.draw_key_hint_fitted(screen, [("a", "d"), "SELECT", ("enter",), "CONFIRM"], cx,
+                                 box_y + box_h - 35 + f_hint2.get_height() // 2, "Courier New", 17,
+                                 _gov.COLOR_GAME_POPUP_HINT, box_w - 20)
+
+    # ========================================================================
+    # SECTION: The CD player (owner 2026-12-09)
+    # ========================================================================
+
+    def _start_cd_playback(self, source):
+        """Plays what was picked on the CD player: a real CD (its drive), a backed-up CD (a folder of music files, from its first song) or one song (its folder, from that song)."""
+        songs, first = _cd_audio.songs_for(source)
+        if not songs:
+            self._romlist_error_msg   = "No songs found"
+            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            log.info("[CD] nothing to play in %s", source)
+            return
+        main_module = sys.modules.get("__main__")
+        if main_module and hasattr(main_module, "initialize_vlc_on_demand"):
+            main_module.initialize_vlc_on_demand()
+        dvd = getattr(main_module, "dvd_engine", None)
+        vlc_module = sys.modules.get("vlc")
+        if dvd is None or vlc_module is None:
+            log.warning("[CD] no player: the DVD engine is not made yet")
+            self._romlist_error_msg   = "The video player is not ready yet -- try again in a moment"
+            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            return
+        if self.cd_player is None or self.cd_player.instance is not dvd.instance:
+            if self.cd_player is not None:
+                self.cd_player.release()
+            import cd_player
+            self.cd_player = cd_player.CdPlayer(dvd.instance, vlc_module)
+        self.cd_source = source
+        _root = _cd_audio.drive_root(source)
+        self._cd_disc = _cd_audio.disc_entry(resolve_main_dir(), _root) if _root else {}
+        self.cd_order = _cd_audio.PlayOrder(songs, first, self.cd_shuffle, self.cd_song_end)
+        self.cd_paused = False
+        self._cd_failed_in_a_row = 0
+        self._cd_cover_surface = None
+        self._cd_cover_key = None
+        self._cd_saver = None
+        self.dvd_exit_confirm = False
+        self.dvd_exit_selection = "No"
+        self.dvd_osd_msg = ""
+        self.mode = "CD_PLAYER"
+        self.cd_playback_active = True
+        log.info("[CD] %s: %d song(s), from song %d%s", source, len(songs), first + 1, ", shuffled" if self.cd_shuffle else "")
+        if main_module and hasattr(main_module, "_cd_started"):
+            try:
+                main_module._cd_started(songs)
+            except Exception as hook_error:
+                log.warning("[CD] the main script's start step failed: %s", hook_error)
+        self._cd_play_current()
+
+    def _cd_play_current(self):
+        song = self.cd_order.song if self.cd_order else None
+        if not song or self.cd_player is None:
+            return
+        self._cd_song_started_at = pygame.time.get_ticks()
+        self.cd_player.play(song)
+        # WARNING: owner 2026-12-09: the song's title shows on every SCREEN choice, "same as visualizer channel does" (top-left, the card's two lines, for the first CD_TITLE_SHOWN_MS of each song).
+        self.cd_title_text = _cd_audio.title_text(_cd_audio.song_info(song, getattr(self, "_cd_disc", {})), getattr(self, "cd_title", _cd_audio.TITLE_ALL)).upper()
+        self._cd_title_until = self._cd_song_started_at + int(_gov.CD_TITLE_SHOWN_MS)
+        main_module = sys.modules.get("__main__")
+        if main_module and hasattr(main_module, "_set_cd_volume_now"):
+            main_module._set_cd_volume_now()
+
+    def _cd_stop(self):
+        """Stops the CD and goes back to the list it was picked from."""
+        if self.cd_player is not None:
+            self.cd_player.stop()
+        self.cd_playback_active = False
+        self.cd_backgrounded = False
+        self.cd_paused = False
+        self.dvd_exit_confirm = False
+        self.mode = "ROMLIST"
+        self._scan_is_background = True
+        self._scan_roms("CD")
+        log.info("[CD] stopped, back to the list")
+
+    def _cd_tick(self):
+        """Each frame while a CD plays: a song that has ended is followed by what Song End says; a CD whose every song fails stops."""
+        if not self.cd_playback_active or self.cd_paused or self.cd_player is None or self.cd_order is None:
+            return
+        if pygame.time.get_ticks() - self._cd_song_started_at < int(_gov.CD_END_CHECK_AFTER_MS):
+            return
+        if not self.cd_player.ended():
+            self._cd_failed_in_a_row = 0
+            return
+        if self.cd_player.failed():
+            self._cd_failed_in_a_row += 1
+            log.warning("[CD] %s could not be played", self.cd_order.song)
+            if self._cd_failed_in_a_row >= len(self.cd_order.songs):
+                self._romlist_error_msg   = "Could not play this CD"
+                self._romlist_error_until = pygame.time.get_ticks() + 4000
+                self._cd_stop()
+                return
+        nxt = self.cd_order.after_song_end()
+        if nxt is None:
+            self._cd_stop()
+        else:
+            self._cd_play_current()
+
+    def _handle_cd_input(self, key):
+        key = self._dvd_translate_key(key)
+        _confirm_choice = _nav.deck_confirm_choice(_nav.key_to_direction(key))
+        if self.dvd_exit_confirm:
+            if _confirm_choice is not None:
+                self.dvd_exit_selection = _confirm_choice
+                self.dvd_exit_confirm_shown_at = pygame.time.get_ticks()
+            elif _nav.is_accept(key):
+                if self.dvd_exit_selection == "Yes":
+                    self._cd_stop()
+                else:
+                    self.dvd_exit_confirm = False
+            elif _nav.is_back(key):
+                self.dvd_exit_confirm = False
+            return True
+        if _nav.is_back(key):
+            self.dvd_exit_confirm = True
+            self.dvd_exit_selection = "No"
+            self.dvd_exit_confirm_shown_at = pygame.time.get_ticks()
+            return True
+        if self.cd_player is None or self.cd_order is None:
+            return True
+        _direction = _nav.key_to_direction(key)
+        if _direction == _nav.RIGHT or key == _nav.DVD_KEYBOARD_NEXT_TRACK:
+            # WARNING: the arrow keys stay the TV's (channels and volume); A and D, and a keyboard's next / previous track keys, step through the songs.
+            self.cd_order.next(wrap=True)
+            self.cd_paused = False
+            self._cd_play_current()
+            self._set_dvd_osd("NEXT SONG")
+            return True
+        if _direction == _nav.LEFT or key == _nav.DVD_KEYBOARD_PREV_TRACK:
+            if self.cd_player.time_ms() > _cd_audio.PREVIOUS_RESTARTS_AFTER_MS:
+                self.cd_player.seek_ms(0)
+            else:
+                self.cd_order.previous()
+                self._cd_play_current()
+            self.cd_paused = False
+            self._set_dvd_osd("PREVIOUS SONG")
+            return True
+        _transport = _nav.dvd_action(key, remote=True)
+        if _transport == _nav.DVD_PLAY_PAUSE or _nav.is_accept(key):
+            self.cd_paused = not self.cd_paused
+            self.cd_player.pause(self.cd_paused)
+            self._set_dvd_osd("PAUSED" if self.cd_paused else "PLAYING")
+            return True
+        if _transport in (_nav.DVD_FAST_FORWARD, _nav.DVD_REWIND):
+            _now = pygame.time.get_ticks()
+            if _nav.dvd_skip_blocked(_now, getattr(self, "_dvd_skip_cooldown", 0)):
+                return True
+            step = 1 if _transport == _nav.DVD_FAST_FORWARD else -1
+            self.cd_player.seek_ms(_nav.dvd_tap_seek(step, self.cd_player.time_ms(), self.cd_player.length_ms() if step > 0 else 0))
+            self._set_dvd_osd(f">> +{_nav.DVD_SKIP_TAP_MS // 1000}s" if step > 0 else f"<< -{_nav.DVD_SKIP_TAP_MS // 1000}s")
+            self._dvd_skip_cooldown = _now + _nav.DVD_SKIP_COOLDOWN_MS
+            return True
+        return True
+
+    def _cd_theme_colour(self):
+        try:
+            import colorsys as _cs
+            _main = sys.modules.get("__main__")
+            _hue = _main.db.config.get("theme_ui_hue", 140) if (_main and getattr(_main, "db", None)) else 140
+            r, g, b = _cs.hsv_to_rgb(_hue / 360.0, 0.90, 1.00)
+            return int(r * 255), int(g * 255), int(b * 255)
+        except Exception as _swallowed_error:
+            _log_swallowed("ExternalGameDeck._cd_theme_colour", _swallowed_error)
+            return getattr(self, "ui_color", _gov.DEFAULT_THEME["ui"])
+
+    def _cd_cover(self, w, h):
+        """The CD's cover fitted inside w x h, or the CD logo when it has none; made once per CD and size."""
+        key = (self.cd_source, int(w), int(h))
+        if self._cd_cover_key == key:
+            return self._cd_cover_surface
+        picture = None
+        path = _cd_audio.cover_path_for(resolve_main_dir(), self.cd_source)
+        if path and os.path.isfile(path):
+            try:
+                raw = pygame.image.load(path)
+                raw = raw.convert_alpha() if pygame.display.get_surface() is not None else raw
+                scale = min(w / float(raw.get_width()), h / float(raw.get_height()))
+                picture = pygame.transform.smoothscale(raw, (max(1, int(raw.get_width() * scale)), max(1, int(raw.get_height() * scale))))
+            except (pygame.error, OSError, ZeroDivisionError) as load_error:
+                _log_warn_throttled("cd_cover_load", "[CD] the cover %s could not be loaded, the CD logo is shown: %s", path, load_error)
+        if picture is None:
+            picture = self._get_logo("CD", int(h * 0.6))
+        self._cd_cover_key, self._cd_cover_surface = key, picture
+        return picture
+
+    def _cd_draw_saver(self, screen, rect):
+        """Screen Saver: the Channel 03 screen saver picture bouncing round the screen (the main script's own steps)."""
+        main_module = sys.modules.get("__main__")
+        x, y, w, h = rect
+        saver = self._cd_saver
+        if saver is None or saver["size"] != (w, h):
+            path = os.path.join(self.base_dir, "main", "images", "screensaver", "ScreenSaver.png")
+            try:
+                raw = pygame.image.load(path)
+                raw = raw.convert_alpha() if pygame.display.get_surface() is not None else raw
+            except (pygame.error, OSError) as load_error:
+                _log_warn_throttled("cd_saver_load", "[CD] ScreenSaver.png could not be loaded: %s", load_error)
+                return
+            tw = max(80, int(w * 0.40))
+            surf = pygame.transform.smoothscale(raw, (tw, max(1, int(tw * raw.get_height() / max(1, raw.get_width())))))
+            vis = main_module._screensaver_visible_rect(surf) if main_module and hasattr(main_module, "_screensaver_visible_rect") else surf.get_rect()
+            saver = self._cd_saver = {"size": (w, h), "surf": surf, "vis": vis, "x": (w - surf.get_width()) / 2.0, "y": (h - surf.get_height()) / 2.0,
+                                      "vx": 0.8, "vy": 0.6, "at": pygame.time.get_ticks()}
+        now = pygame.time.get_ticks()
+        dt = min(0.1, max(0.0, (now - saver["at"]) / 1000.0))
+        saver["at"] = now
+        if main_module and hasattr(main_module, "_screensaver_step") and not self.cd_paused:
+            saver["x"], saver["y"], saver["vx"], saver["vy"] = main_module._screensaver_step(saver["x"], saver["y"], saver["vx"], saver["vy"], dt, w, h, saver["vis"])
+        screen.blit(saver["surf"], (x + int(saver["x"]), y + int(saver["y"])))
+
+    def _render_cd_player(self, screen, rect):
+        """The CD player's screen, as SCREEN says: the cover (the CD logo when it has none), the visualizer, the screen saver or black; then the play marks and the Quit prompt."""
+        self._cd_tick()
+        x, y, w, h = rect
+        screen.fill(_gov.COLOR_SCREEN_BLACK, rect)
+        if self.mode != "CD_PLAYER":
+            return
+        cx = x + w // 2
+        if self.cd_screen == _cd_audio.SCREEN_COVER:
+            cover = self._cd_cover(w * 0.8, h * 0.8)
+            if cover is not None:
+                screen.blit(cover, (cx - cover.get_width() // 2, y + h // 2 - cover.get_height() // 2))
+        elif self.cd_screen == _cd_audio.SCREEN_VISUALIZER:
+            main_module = sys.modules.get("__main__")
+            if main_module and hasattr(main_module, "_cd_visualizer_frame"):
+                try:
+                    main_module._cd_visualizer_frame(screen.subsurface(pygame.Rect(rect).clip(screen.get_rect())), self.cd_order.song if self.cd_order else None,
+                                                     (self.cd_player.time_ms() / 1000.0) if self.cd_player else 0.0, self.cd_paused)
+                except Exception as vis_error:
+                    _log_warn_throttled("cd_visualizer", "[CD] the visualizer could not be drawn: %s", vis_error)
+        elif self.cd_screen == _cd_audio.SCREEN_SAVER:
+            self._cd_draw_saver(screen, rect)
+        now = pygame.time.get_ticks()
+        if self.dvd_osd_msg and now < self.dvd_osd_until:
+            icon_key = self._DVD_OSD_ICON_MAP.get(self.dvd_osd_msg)
+            if icon_key:
+                self._draw_dvd_osd_icon(screen, cx, y + h - 94, icon_key, self._cd_theme_colour(), radius=46)
+            else:
+                f_osd   = _cached_font("Courier New", 44, bold=True)
+                osd_lbl = f_osd.render(self.dvd_osd_msg, True, self._cd_theme_colour())
+                screen.blit(osd_lbl, (cx - osd_lbl.get_width() // 2, y + h - 120))
+        if self.cd_title_text and now < getattr(self, "_cd_title_until", 0):
+            main_module = sys.modules.get("__main__")
+            if main_module and hasattr(main_module, "_show_cd_title"):
+                main_module._show_cd_title(self.cd_title_text, self.cd_screen == _cd_audio.SCREEN_VISUALIZER, self.cd_order.song if self.cd_order else None)
+        if self.dvd_exit_confirm:
+            self._draw_exit_prompt(screen, cx, y, h, "EXIT CD PLAYER?")
+
     # ========================================================================
     # SECTION: Core settings & running state
     # ========================================================================
@@ -6716,6 +7109,9 @@ class ExternalGameDeck:
         return True
 
     def shutdown_deck(self):
+        if getattr(self, "cd_player", None) is not None:
+            self.cd_player.stop()
+        self.cd_playback_active = False
         self.active_console = None
         self.mode = "BROWSE"
         self.ready_flag = False
@@ -7912,6 +8308,10 @@ class ExternalGameDeck:
 
             return
 
+        if self.mode == "CD_PLAYER":
+            self._render_cd_player(screen, rect)
+            return
+
         if self.mode == "DVD_PLAYER":
             self._render_dvd_player(screen, rect)
             return
@@ -7935,7 +8335,7 @@ class ExternalGameDeck:
             self._console_read_ahead_at = now
             limit = int(getattr(_gov, "LISTING_CONSOLE_READ_AHEAD_MAX", 24))
             for console in list(self.consoles)[:limit]:
-                if console == "DVD":
+                if console in DISC_CONSOLES:
                     continue
                 folder = self._get_console_rom_dir(console)
                 _exts = ROM_EXTENSIONS.get(console, [])
@@ -8251,18 +8651,29 @@ class ExternalGameDeck:
 
     def _romlist_shows_covers(self):
         """True when the ROM list shows the games as covers: Show ROM Images is on and the console is a game console (not the media player)."""
-        return bool(self.show_rom_images and self.roms and self.active_console not in ("DVD", "MENU", None, ""))
+        if self.active_console in DISC_CONSOLES:
+            return bool(self.roms) and self._disc_cover_mode(self.active_console)
+        return bool(self.show_rom_images and self.roms and self.active_console not in ("MENU", None, ""))
 
     def _rom_cover(self, full_path, card_w, card_h):
         """The game's cover fitted inside card_w x card_h (its shape kept), or None when it has none; kept until the ROM list is entered again."""
         import cover_art
-        game = self._clean_rom_display_name(os.path.splitext(os.path.basename(str(full_path)))[0])
-        key = (self.active_console, game, int(card_w), int(card_h))
+        if self.active_console in DISC_CONSOLES:
+            key = (self.active_console, str(full_path), int(card_w), int(card_h))
+        else:
+            game = self._clean_rom_display_name(os.path.splitext(os.path.basename(str(full_path)))[0])
+            key = (self.active_console, game, int(card_w), int(card_h))
         if key in self._cover_cache:
             return self._cover_cache[key]
         picture = None
-        path = cover_art.cover_path(resolve_main_dir(), self.active_console, game)
-        if os.path.isfile(path):
+        if self.active_console == "CD":
+            # WARNING: owner 2026-12-09: a CD's cover is boxart/CDs/<its folder's name>.png; a real CD's is the one the Media Organizer wrote down for its disc ID.
+            path = _cd_audio.cover_path_for(resolve_main_dir(), full_path) or ""
+        elif self.active_console == "DVD":
+            path = "" if _cd_audio.drive_root(full_path) else cover_art.video_cover_path(resolve_main_dir(), full_path)
+        else:
+            path = cover_art.cover_path(resolve_main_dir(), self.active_console, game)
+        if path and os.path.isfile(path):
             try:
                 raw = pygame.image.load(path)
                 raw = raw.convert_alpha() if pygame.display.get_surface() is not None else raw
@@ -9032,42 +9443,7 @@ class ExternalGameDeck:
                 screen.blit(osd_lbl, (cx - osd_lbl.get_width() // 2, y + h - 120))
 
         if self.dvd_exit_confirm:
-            import colorsys
-            main_module2  = sys.modules.get("__main__")
-            theme_bg_hue  = 220
-            theme_ui_hue  = 140
-            if main_module2 and hasattr(main_module2, "db"):
-                theme_bg_hue  = main_module2.db.config.get("theme_bg_hue", 220)
-                theme_ui_hue  = main_module2.db.config.get("theme_ui_hue", 140)
-
-            box_w, box_h = 500, 200
-            box_x = cx - box_w // 2
-            box_y = y + h // 2 - box_h // 2
-
-            r_bg, g_bg, b_bg = colorsys.hsv_to_rgb(theme_bg_hue / 360.0, 0.85, 0.18)
-            r_ui, g_ui, b_ui = colorsys.hsv_to_rgb(theme_ui_hue / 360.0, 0.90, 1.00)
-            rgb_bg     = (int(r_bg * 255), int(g_bg * 255), int(b_bg * 255))
-            accent_col = (int(r_ui * 255), int(g_ui * 255), int(b_ui * 255))
-
-            # WARNING: "Are You Sure" boxes always render fully opaque, regardless of the menu transparency slider.
-            alpha_val = 255
-            overlay   = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
-            overlay.fill((rgb_bg[0], rgb_bg[1], rgb_bg[2], alpha_val))
-            screen.blit(overlay, (box_x, box_y))
-            pygame.draw.rect(screen, accent_col, (box_x, box_y, box_w, box_h), 2, border_radius=4)
-
-            f_title = _cached_font("Courier New", 22, bold=True)
-            f_btn   = _cached_font("Courier New", 17, bold=True)
-            f_hint2 = _cached_font("Courier New", 17, bold=True)
-
-            lbl_q = f_title.render("EXIT DVD PLAYER?", True, _gov.COLOR_ARCADE_GOLD)
-            screen.blit(lbl_q, (cx - lbl_q.get_width() // 2, box_y + 25))
-
-            btn_y = box_y + 85
-            _ui.draw_popup_yes_no(screen, cx, btn_y, self.dvd_exit_selection, True, f_btn, accent_col)
-            _ui.draw_key_hint_fitted(screen, [("a", "d"), "SELECT", ("enter",), "CONFIRM"], cx,
-                                     box_y + box_h - 35 + f_hint2.get_height() // 2, "Courier New", 17,
-                                     _gov.COLOR_GAME_POPUP_HINT, box_w - 20)
+            self._draw_exit_prompt(screen, cx, y, h, "EXIT DVD PLAYER?")
 
         if self.dvd_return_menu_confirm:
             import colorsys
@@ -10336,7 +10712,7 @@ class ExternalGameDeck:
             return False
         _console = self.active_console
         _browse = self.current_browse_dir
-        if not _browse and _console != "DVD":
+        if not _browse and _console not in DISC_CONSOLES:
             _browse = self._get_console_rom_dir(_console)
         _bad = None
         if _browse:
@@ -10354,7 +10730,7 @@ class ExternalGameDeck:
             return False
         self.note_drive_launch_failure(_bad[1])
         if _browse:
-            self.current_browse_dir = "" if _console == "DVD" else self._get_console_rom_dir(_console)
+            self.current_browse_dir = "" if _console in DISC_CONSOLES else self._get_console_rom_dir(_console)
         self._romlist_error_msg   = "Drive not responding"
         self._romlist_error_until = pygame.time.get_ticks() + 4000
         log.warning("[DRIVE HEALTH] %s list left: drive %s failed, hidden until it returns", _console, _bad[0])

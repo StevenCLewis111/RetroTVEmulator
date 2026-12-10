@@ -20,6 +20,8 @@ except Exception as _governor_import_error:
 
 # WARNING: owner 2026-11-26: every memo that grows with the library or with time is made by the cache manager, so none can grow without a limit.
 import cache_manager
+# WARNING: owner 2026-12-09: the menus draw their buttons, switches and sliders from the glowing pictures (menu_skin); every pygame.draw.rect and pygame.draw.circle of this file goes through it and is drawn as always outside a menu build.
+import menu_skin
 
 log = logging.getLogger(__name__)
 
@@ -190,6 +192,14 @@ COLOR_GAME_PLAYER_BOX_ARMED = performance_governor.COLOR_GAME_PLAYER_BOX_ARMED i
 COLOR_GAME_VALUE_BOX_ACTIVE = performance_governor.COLOR_GAME_VALUE_BOX_ACTIVE if performance_governor is not None else (90, 30, 30)
 _HIGHLIGHT = {"color": None}
 
+# WARNING: owner 2026-12-09: "replace my menu buttons ... all of them, even the black ones" and the switch pictures; a filled rounded shape of one of these colours in a menu is a button (drawn as the glowing bar in its colour), a switch track of these colours is the switch picture.
+menu_skin.set_palette(
+    buttons=(COLOR_MENU_BUTTON, COLOR_MENU_BUTTON_BLUE, COLOR_MENU_BUTTON_BLUE_DIM, COLOR_MENU_BUTTON_GREYED, COLOR_MENU_ON_BLUE, COLOR_MENU_ON_BLUE_EDGE,
+             COLOR_BUTTON_CLOSE, COLOR_BUTTON_CLEAR, COLOR_BUTTON_ADD, COLOR_BUTTON_TOGGLE_ADD, COLOR_MENU_OFF_RED, (0, 0, 0), COLOR_SCREEN_BLACK),
+    switches_on=(COLOR_MENU_ON_GREEN,),
+    switches_off=(COLOR_MENU_SWITCH_OFF, COLOR_MENU_TRACK_OFF),
+    switches_greyed=(COLOR_MENU_SWITCH_GREYED, COLOR_MENU_BUTTON_GREYED))
+
 
 def sync_button_colors(ui_hue):
     """Notes the highlight colour of the border/text hue (degrees), so a highlight drawn on a button of nearly that colour turns lighter (highlight_color_on); the buttons themselves never change colour (owner 2026-11-29, V2.3.8)."""
@@ -236,7 +246,7 @@ def _highlight_border_color(surface, color, rect, width):
 
 def _draw_highlight_rect(surface, color, rect, width, border_radius=0):
     """pygame.draw.rect for a highlight border, in the colour _highlight_border_color picks."""
-    pygame.draw.rect(surface, _highlight_border_color(surface, color, rect, width), rect, width, border_radius=border_radius)
+    menu_skin.rect(surface, _highlight_border_color(surface, color, rect, width), rect, width, border_radius=border_radius)
 
 
 # ============================================================================
@@ -279,7 +289,7 @@ def _menu_send_logs_rect(cx, content_y, content_h, font):
 
 def _draw_shared_button(canvas, rect, color, label, focused, font, focus_color, text_color=None):
     """Draws one shared button (Close, Clear Media, Yes, No): the filled shape, the focus border and the centred label."""
-    pygame.draw.rect(canvas, color, rect, border_radius=4)
+    menu_skin.rect(canvas, color, rect, border_radius=4)
     if focused:
         _aa_rounded_rect(canvas, focus_color, rect, SELECTION_BORDER_WIDTH, border_radius=4)
     lbl = font.render(label, True, text_color or COLOR_TEXT_WHITE)
@@ -295,7 +305,7 @@ def _blit_menu_title(canvas, surf, x, y):
     """Draws a title surface with its gold underline, the same in every menu."""
     canvas.blit(surf, (x, y))
     line_y = y + surf.get_height() + MENU_TITLE_UNDERLINE_GAP_PX
-    pygame.draw.rect(canvas, COLOR_ARCADE_GOLD, (x, line_y, surf.get_width(), MENU_TITLE_UNDERLINE_THICKNESS_PX))
+    menu_skin.rect(canvas, COLOR_ARCADE_GOLD, (x, line_y, surf.get_width(), MENU_TITLE_UNDERLINE_THICKNESS_PX))
 
 
 _installed_version_cache = {}
@@ -471,7 +481,7 @@ def _lock_add(rect, radius):
 
 def _lock_rect(surface, color, rect, *args, **kwargs):
     """pygame.draw.rect that also remembers a filled button-sized rounded rect while recording."""
-    pygame.draw.rect(surface, color, rect, *args, **kwargs)
+    menu_skin.rect(surface, color, rect, *args, **kwargs)
     _width = args[0] if args else kwargs.get("width", 0)
     _radius = kwargs.get("border_radius", 0)
     if not _width and _radius and 20 <= rect[3] <= 60 and rect[2] >= 20:
@@ -491,7 +501,7 @@ def _grey_rects(canvas, rects):
             _piece = _gray(_piece)
         _piece.fill(LOCK_GREY_MULTIPLY, special_flags=pygame.BLEND_RGB_MULT)
         _mask = pygame.Surface(_clip.size, pygame.SRCALPHA)
-        pygame.draw.rect(_mask, pygame.Color("white"), (_x - _clip.x, _y - _clip.y, _w, _h), border_radius=_radius)
+        menu_skin.rect(_mask, pygame.Color("white"), (_x - _clip.x, _y - _clip.y, _w, _h), border_radius=_radius)
         _piece = _piece.convert_alpha()
         _piece.blit(_mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         canvas.blit(_piece, _clip.topleft)
@@ -508,13 +518,16 @@ def _lock_end(canvas):
         return
     _grey_rects(canvas, _rec)
     for _rect, _width, _radius, _ring in _rings:
-        pygame.draw.rect(canvas, _ring, _rect, _width, border_radius=_radius)
+        menu_skin.rect(canvas, _ring, _rect, _width, border_radius=_radius)
 
 
 def _aa_rounded_rect(surface, color, rect, width=0, border_radius=0, supersample=4):
     """Anti-aliased replacement for pygame.draw.rect with border_radius."""
     x, y, w, h = rect
     _asked = color
+    # WARNING: owner 2026-12-09: "make sure the old highlights fit the new buttons"; a highlight around a button, tab or switch drawn from the menu pictures takes their round ends (menu_skin.corner_for).
+    if width:
+        border_radius = menu_skin.corner_for(surface, rect, border_radius)
     if w > 0 and h > 0:
         color = _highlight_border_color(surface, color, rect, width)
     if _LOCK_STATE["rec"] is not None and not _LOCK_STATE["paused"] and width and tuple(_asked[:3]) == _LOCK_STATE["ring"]:
@@ -522,14 +535,14 @@ def _aa_rounded_rect(surface, color, rect, width=0, border_radius=0, supersample
     if w <= 0 or h <= 0:
         return
     if not media.CRT_WARP_ACTIVE:
-        pygame.draw.rect(surface, color, rect, width, border_radius=border_radius)
+        menu_skin.rect(surface, color, rect, width, border_radius=border_radius)
         return
     ss = max(1, int(supersample))
     big_w, big_h = max(1, round(w * ss)), max(1, round(h * ss))
     big_surf = pygame.Surface((big_w, big_h), pygame.SRCALPHA)
     big_width = int(width) * ss if width else 0
     big_radius = int(border_radius) * ss if border_radius else 0
-    pygame.draw.rect(big_surf, color, (0, 0, big_w, big_h), big_width, border_radius=big_radius)
+    menu_skin.rect(big_surf, color, (0, 0, big_w, big_h), big_width, border_radius=big_radius)
     small_surf = pygame.transform.smoothscale(big_surf, (max(1, round(w)), max(1, round(h))))
     surface.blit(small_surf, (x, y))
 
@@ -735,6 +748,12 @@ def get_dvd_binding(db, action):
 
 
 def render_dvd_button_mapping_popup(surface, app_state, db):
+    """Render dvd button mapping popup, its buttons and switches drawn from the menu pictures (menu_skin)."""
+    with menu_skin.building():
+        return _render_dvd_button_mapping_popup_unskinned(surface, app_state, db)
+
+
+def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
     import colorsys
 
     cursor      = app_state.get("dvd_map_cursor", 0)
@@ -755,7 +774,7 @@ def render_dvd_button_mapping_popup(surface, app_state, db):
     win_x = (sw - win_w) // 2
     win_y = (sh - win_h) // 2
 
-    pygame.draw.rect(surface, PANEL_BG, (win_x, win_y, win_w, win_h), border_radius=10)
+    menu_skin.rect(surface, PANEL_BG, (win_x, win_y, win_w, win_h), border_radius=10)
     _aa_rounded_rect(surface, NEON_GREEN, (win_x, win_y, win_w, win_h), 2, border_radius=10)
 
     f_body  = _get_font("Courier New", 22, bold=True)
@@ -782,7 +801,7 @@ def render_dvd_button_mapping_popup(surface, app_state, db):
     for idx, (action, label) in enumerate(DVD_MAP_ACTIONS):
         ry = row_y + idx * (row_h + 8)
         is_cap_row = capturing and idx == capture_idx
-        pygame.draw.rect(surface, ROW_BG, (list_x, ry, list_w, row_h), border_radius=6)
+        menu_skin.rect(surface, ROW_BG, (list_x, ry, list_w, row_h), border_radius=6)
         if is_cap_row:
             _aa_rounded_rect(surface, NEON_GREEN, (list_x, ry, list_w, row_h), SELECTION_BORDER_WIDTH, border_radius=6)
         lbl = f_body.render(label, True, NEON_GREEN if is_cap_row else TEXT_WHITE)
@@ -792,7 +811,7 @@ def render_dvd_button_mapping_popup(surface, app_state, db):
         kb_w, kb_h = 110, 30
         kb_x = list_x + list_w - kb_w - 12
         kb_y = ry + row_h // 2 - kb_h // 2
-        pygame.draw.rect(surface, KEY_BG, (kb_x, kb_y, kb_w, kb_h), border_radius=4)
+        menu_skin.rect(surface, KEY_BG, (kb_x, kb_y, kb_w, kb_h), border_radius=4)
         _aa_rounded_rect(surface, NEON_GREEN if is_cap_row else DIM, (kb_x, kb_y, kb_w, kb_h), SELECTION_BORDER_WIDTH, border_radius=4)
         ks = f_key.render(key_txt, True, NEON_GREEN if is_cap_row else TEXT_WHITE)
         surface.blit(ks, (kb_x + kb_w // 2 - ks.get_width() // 2, kb_y + kb_h // 2 - ks.get_height() // 2))
@@ -804,7 +823,7 @@ def render_dvd_button_mapping_popup(surface, app_state, db):
     mb_lbl = f_btn.render("Map Buttons", True, NEON_GREEN if map_focused else TEXT_WHITE)
     mb_w = mb_lbl.get_width() + (btn_pad_x * 2)
     mb_x = win_x + 30
-    pygame.draw.rect(surface, ROW_BG, (mb_x, btn_y, mb_w, btn_h), border_radius=5)
+    menu_skin.rect(surface, ROW_BG, (mb_x, btn_y, mb_w, btn_h), border_radius=5)
     if map_focused:
         _aa_rounded_rect(surface, NEON_GREEN, (mb_x, btn_y, mb_w, btn_h), SELECTION_BORDER_WIDTH, border_radius=5)
     surface.blit(mb_lbl, (mb_x + mb_w // 2 - mb_lbl.get_width() // 2, btn_y + btn_h // 2 - mb_lbl.get_height() // 2))
@@ -1416,6 +1435,7 @@ BACKGROUND_SCAN_LABELS = {
     "scan_loudness": "Loudness",
     "scan_server_captions": "Server Captions",
     "scan_live_captions": "Live Captions",
+    "tray_on": "Tray",
 }
 # WARNING: owner 2026-11-29: the Clear buttons' words are the owner's ("HUB Data", "Server HUB data", "clear saved captions"); each asks ARE YOU SURE? (the popup's own title for a target with none of its own).
 BACKGROUND_SCAN_CLEAR_LABELS = {
@@ -1425,8 +1445,15 @@ BACKGROUND_SCAN_CLEAR_LABELS = {
 }
 
 
+def tray_switch_held_on(db):
+    """True while Server Mode is on: the Tray switch shows on and greyed, and cannot be turned off."""
+    return bool(db is not None and db.config.get("server_mode_enabled", False))
+
+
 def background_scan_switch_shown_on(db, kind):
-    """Whether the Background Scans switch `kind` is on in the saved settings (performance_governor.background_scan_switch_on)."""
+    """Whether the Background Scans switch `kind` is on in the saved settings (performance_governor.background_scan_switch_on); the Tray switch is its own setting, on unless turned off and held on by Server Mode."""
+    if kind == "tray_on":
+        return tray_switch_held_on(db) or bool(db is None or db.config.get("tray_on", True))
     saved = db.config.get("background_scans") if db is not None else None
     if performance_governor is None:
         return bool((saved or {}).get(kind, False))
@@ -1578,211 +1605,81 @@ GAMES_SCAN_LABELS = {
     "scan_for_roms": "SCAN FOR ROMS",
     "download_cores": "DOWNLOAD CORES",
     "scan_for_bios": "SCAN FOR BIOS",
-    "scan_for_cover_art": "SCAN FOR COVER ART",
     "clear_roms": "CLEAR ROMS",
     "clear_cores": "CLEAR CORES",
     "clear_bios": "CLEAR BIOS",
-    "clear_cover_art": "CLEAR COVER ART",
 }
 
 
-# WARNING: the fallback values below must match COVER_ART_LABEL_W, COVER_ART_BUTTON_W, COVER_SEARCH_ROW_TOPS, COVER_SEARCH_GO_W and COVER_SEARCH_PREVIEW_W in performance_governor.py; they are used only when that module fails to import.
-COVER_ART_LABEL_W = performance_governor.COVER_ART_LABEL_W if performance_governor is not None else 190
-COVER_ART_BUTTON_W = performance_governor.COVER_ART_BUTTON_W if performance_governor is not None else {
-    "cover_libretro": 320, "cover_screenscraper": 260, "cover_all": 260, "cover_one": 320, "cover_start": 280, "cover_search": 280}
-COVER_SEARCH_ROW_TOPS = performance_governor.COVER_SEARCH_ROW_TOPS if performance_governor is not None else (90, 170, 250)
-COVER_SEARCH_GO_W = performance_governor.COVER_SEARCH_GO_W if performance_governor is not None else 150
-COVER_SEARCH_PREVIEW_W = performance_governor.COVER_SEARCH_PREVIEW_W if performance_governor is not None else 300
-# WARNING: the fallback values below must match COVER_SEARCH_ADD_W and COVER_SEARCH_ADD_GAP in performance_governor.py; they are used only when that module fails to import.
-COVER_SEARCH_ADD_W = performance_governor.COVER_SEARCH_ADD_W if performance_governor is not None else 200
-COVER_SEARCH_ADD_GAP = performance_governor.COVER_SEARCH_ADD_GAP if performance_governor is not None else 16
+def _draw_menu_switch(menu_canvas, label, label_x, y, switch_x, on, focused, mouse_rect_fn=None, greyed=False, focus_color=None):
+    """One labelled on/off switch as the Games sub menus draw them (Captions:, Resume:, Shuffle:, COVER ART:); focus_color is the theme's highlight."""
+    NEON_GREEN = focus_color or COLOR_MENU_ON_GREEN
+    f_label = _get_font("Courier New", MENU_LABEL_FONT_PX, bold=True)
+    txt = f_label.render(label, True, COLOR_MENU_TEXT_GREYED if greyed else (NEON_GREEN if focused else COLOR_TEXT_WHITE))
+    menu_canvas.blit(txt, (label_x, y + 4))
+    menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if greyed else (COLOR_MENU_ON_GREEN if on else COLOR_MENU_SWITCH_OFF), (switch_x, y, 55, 24), border_radius=12)
+    if mouse_rect_fn is not None:
+        mouse_rect_fn((label_x, y - 4, switch_x + 55 - label_x, 32))
+    if focused:
+        _aa_rounded_rect(menu_canvas, NEON_GREEN, (switch_x, y, 55, 24), SELECTION_BORDER_WIDTH, border_radius=12)
+    handle_x = switch_x + 42 if on else switch_x + 12
+    menu_skin.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if greyed else COLOR_TEXT_WHITE, (handle_x, y + 12), 9)
+    if focused:
+        menu_skin.circle(menu_canvas, NEON_GREEN, (handle_x, y + 12), 11, SELECTION_BORDER_WIDTH)
 
 
-def cover_art_page_rects(cx, content_y, content_w, content_h):
-    """{cell: rect} of the Scan For Cover Art sub menu (owner 2026-11-29: "maybe we should make these sub menus and not pop ups for more room"), laid out as the owner confirmed: the sources, then All Consoles and the one-console button with an arrow button on each side, then Start Scan and Search By Hand; Close in its one place."""
-    bw = COVER_ART_BUTTON_W
-    bh = 40
-    gap = 24
-    row_w = COVER_ART_LABEL_W + bw["cover_all"] + gap + bw["cover_one"]
-    x_label = cx + (content_w - row_w) // 2
-    x = x_label + COVER_ART_LABEL_W
-    # WARNING: owner 2026-11-29: "space out the buttons better on the scan for cover art page"; the three rows are spread evenly between the title and Close (the same space above, between and below them), as Advanced Settings does.
-    close = _menu_close_rect(cx, content_w, content_y, content_h)
-    area_top = content_y + MENU_TITLE_TOP_PX + _menu_title_surface("Scan For Cover Art").get_height()
-    even = max(12, (close.y - area_top - 3 * bh) // 4)
-    tops = [area_top + even + i * (bh + even) for i in range(3)]
-    rects = {"cover_libretro": pygame.Rect(x, tops[0], bw["cover_libretro"], bh),
-             "cover_screenscraper": pygame.Rect(x + row_w - COVER_ART_LABEL_W - bw["cover_screenscraper"], tops[0], bw["cover_screenscraper"], bh),
-             "cover_all": pygame.Rect(x, tops[1], bw["cover_all"], bh)}
-    left, middle, right = gain_arrow_rects((x + bw["cover_all"] + gap, tops[1], bw["cover_one"], bh))
-    rects["cover_left"], rects["cover_one"], rects["cover_right"] = pygame.Rect(left), pygame.Rect(middle), pygame.Rect(right)
-    start_x = cx + (content_w - bw["cover_start"] - gap - bw["cover_search"]) // 2
-    rects["cover_start"] = pygame.Rect(start_x, tops[2], bw["cover_start"], bh)
-    rects["cover_search"] = pygame.Rect(start_x + bw["cover_start"] + gap, tops[2], bw["cover_search"], bh)
-    rects[menu_nav.CLOSE] = close
-    return rects, x_label
+def _draw_menu_row_button(menu_canvas, rect, label, focused, mouse_fn=None, focus_color=None):
+    """One left-column button of the Games sub menus (BUTTON MAPPING, SCREEN MODE, COVER ART ...): the label at its left; focus_color is the theme's highlight."""
+    NEON_GREEN = focus_color or COLOR_MENU_ON_GREEN
+    f_label = _get_font("Courier New", MENU_LABEL_FONT_PX, bold=True)
+    menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, rect, border_radius=6)
+    if mouse_fn is not None:
+        mouse_fn(rect)
+    if focused:
+        _aa_rounded_rect(menu_canvas, NEON_GREEN, rect, SELECTION_BORDER_WIDTH, border_radius=6)
+    lbl = f_label.render(label, True, NEON_GREEN if focused else COLOR_TEXT_WHITE)
+    menu_canvas.blit(lbl, (rect[0] + 20, rect[1] + rect[3] // 2 - lbl.get_height() // 2))
 
 
-def _draw_cover_art_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_label, f_btn):
-    """The Scan For Cover Art sub menu (F1): Libretro Thumbnails (ScreenScraper greyed for later), All Consoles or one console stepped with the arrow buttons on each side, Start Scan (greyed until the scan of every game is built) and Search By Hand, Close."""
-    rects, x_label = cover_art_page_rects(cx, content_y, content_w, content_h)
-    focus = menu_nav.cover_art_cell(app_state.get("cover_art_cell"))
-    config = db.config if db is not None else {}
-    scope_one = config.get("cover_art_scope", "all") == "one"
-    consoles = list(app_state.get("cover_art_consoles") or [])
-    console = config.get("cover_art_console") if config.get("cover_art_console") in consoles else (consoles[0] if consoles else "")
-    title = _menu_title_surface("Scan For Cover Art")
-    _blit_menu_title(canvas, title, cx + content_w // 2 - title.get_width() // 2, content_y + MENU_TITLE_TOP_PX)
-    for label, cell in (("SOURCE:", "cover_libretro"), ("CONSOLES:", "cover_all")):
-        lbl = f_label.render(label, True, COLOR_TEXT_WHITE)
-        canvas.blit(lbl, (x_label, rects[cell].centery - lbl.get_height() // 2))
-
-    def _radio(cell, text, live, picked):
-        r = rects[cell]
-        pygame.draw.rect(canvas, COLOR_MENU_BUTTON_BLUE if live else COLOR_MENU_BUTTON_GREYED, r, border_radius=4)
-        if focus == cell:
-            _aa_rounded_rect(canvas, focus_color, r, SELECTION_BORDER_WIDTH, border_radius=4)
-        pygame.draw.circle(canvas, focus_color if picked else COLOR_MENU_CARD_EDGE, (r.x + 18, r.centery), 7, 0 if picked else 2)
-        lbl = f_btn.render(text, True, COLOR_TEXT_WHITE if live else COLOR_MENU_TEXT_GREYED)
-        canvas.blit(lbl, (r.centerx - lbl.get_width() // 2 + 8, r.centery - lbl.get_height() // 2))
-
-    _radio("cover_libretro", "LIBRETRO THUMBNAILS", True, True)
-    _radio("cover_screenscraper", "SCREENSCRAPER", False, False)
-    _radio("cover_all", "ALL CONSOLES", True, not scope_one)
-    draw_gain_arrow_buttons(canvas, rects["cover_left"].union(rects["cover_right"]), bool(consoles), focus in ("cover_left", "cover_right"),
-                            "left" if focus == "cover_left" else "right", pygame.draw.rect, COLOR_MENU_BUTTON, COLOR_MENU_BUTTON_GREYED, focus_color)
-    r = rects["cover_one"]
-    if focus == "cover_one":
-        _aa_rounded_rect(canvas, focus_color, r, SELECTION_BORDER_WIDTH, border_radius=6)
-    pygame.draw.circle(canvas, focus_color if scope_one else COLOR_MENU_CARD_EDGE, (r.x + 16, r.centery), 7, 0 if scope_one else 2)
-    lbl = f_btn.render(console, True, COLOR_TEXT_WHITE)
-    canvas.blit(lbl, (r.centerx - lbl.get_width() // 2 + 8, r.centery - lbl.get_height() // 2))
-    # WARNING: Start Scan is greyed (and does nothing) while a cover scan runs or every game of the picked consoles has a cover; the highlight still reaches it.
-    import sys as _sys
-    _avail = getattr(_sys.modules.get("__main__"), "_cover_art_start_available", None)
-    _start_live = bool(_avail()) if _avail else False
-    _draw_shared_button(canvas, rects["cover_start"], COLOR_MENU_BUTTON_BLUE if _start_live else COLOR_MENU_BUTTON_GREYED, "START SCAN", focus == "cover_start", f_btn, focus_color,
-                        text_color=COLOR_TEXT_WHITE if _start_live else COLOR_MENU_TEXT_GREYED)
-    _draw_shared_button(canvas, rects["cover_search"], COLOR_MENU_BUTTON_BLUE, "SEARCH BY HAND", focus == "cover_search", f_btn, focus_color)
-    _draw_shared_button(canvas, rects[menu_nav.CLOSE], COLOR_BUTTON_CLOSE, "Close", focus == menu_nav.CLOSE, f_btn, focus_color)
-    for cell, rect in rects.items():
-        mouse_target(canvas, rect, {"menu_layer": "GAMES_COVER_ART", "cover_art_cell": cell})
-    _result = app_state.get("cover_art_result")
-    if _result:
-        # WARNING: owner 2026-11-30: "after the scan ends, it says this many done, this many not".
-        lbl = f_label.render("%d DONE, %d NOT" % _result, True, COLOR_TEXT_WHITE)
-        canvas.blit(lbl, (cx + content_w // 2 - lbl.get_width() // 2, (rects["cover_start"].bottom + rects[menu_nav.CLOSE].y) // 2 - lbl.get_height() // 2))
-    _prog = app_state.get("cover_art_progress")
-    if _prog:
-        _draw_scan_load_bar(canvas, db, cx, content_y, content_w, content_h, "DOWNLOADING COVER ART.....", _prog[0] / float(max(1, _prog[1])))
+DISC_COVER_CELLS = menu_nav.DISC_COVER_CELLS
 
 
-def cover_search_page_rects(cx, content_y, content_w, content_h):
-    """({cell: rect}, the match picture's rect, the label column's x) of the Search By Hand sub menu: the game, the search words and Search, the match, and the match's picture at the right (owner 2026-11-29: "room for an image so we can see the ones it shows up and pick one"); Close in its one place with ADD IMAGE at its left (owner 2026-12-06)."""
-    close = _menu_close_rect(cx, content_w, content_y, content_h)
-    preview = pygame.Rect(cx + content_w - 30 - COVER_SEARCH_PREVIEW_W, content_y + COVER_SEARCH_ROW_TOPS[0],
-                          COVER_SEARCH_PREVIEW_W, close.y - 16 - (content_y + COVER_SEARCH_ROW_TOPS[0]))
-    x_label = cx + 30
-    x = x_label + COVER_ART_LABEL_W
-    right_end = preview.x - 24
-    bh = 40
-    tops = [content_y + t for t in COVER_SEARCH_ROW_TOPS]
-    rects = {}
-    for prefix, top in (("search_game", tops[0]), ("search_result", tops[2])):
-        left, middle, right = gain_arrow_rects((x, top, right_end - x, bh))
-        rects[prefix + "_left"], rects[prefix], rects[prefix + "_right"] = pygame.Rect(left), pygame.Rect(middle), pygame.Rect(right)
-    rects["search_go"] = pygame.Rect(right_end - COVER_SEARCH_GO_W, tops[1], COVER_SEARCH_GO_W, bh)
-    rects["search_name"] = pygame.Rect(x, tops[1], rects["search_go"].x - 12 - x, bh)
-    rects[menu_nav.CLOSE] = close
-    rects["search_add"] = pygame.Rect(close.x - COVER_SEARCH_ADD_GAP - COVER_SEARCH_ADD_W, close.y, COVER_SEARCH_ADD_W, close.h)
-    return rects, preview, x_label
+def disc_cover_page_rects(cx, content_y, content_w, content_h):
+    """{cell: rect} of the Cover Art sub menu (owner 2026-12-09: "the cover art sub menu we are going to move the cover art toggle to"): the COVER ART: switch row and SELECT FOLDER under it; Close in its one place."""
+    top = content_y + MENU_TITLE_TOP_PX + _menu_title_surface("Cover Art").get_height() + 40
+    left = cx + 60
+    return {"cover_art_switch": pygame.Rect(left, top, 400, 32),
+            "cover_folder": pygame.Rect(left, top + 70, 360, 56),
+            menu_nav.CLOSE: _menu_close_rect(cx, content_w, content_y, content_h)}
 
 
-_cover_preview_memo = cache_manager.small_memo("cover art previews", 8)
+def _draw_disc_cover_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_label, f_btn):
+    """The Cover Art sub menu of the DVD or CD player: COVER ART: on or off, SELECT FOLDER (the folder whose videos or CDs the list shows as covers) with the folder picked written under it, Close."""
+    console = app_state.get("disc_cover_console", "DVD")
+    key = str(console).lower()
+    on = bool(db.config.get(key + "_cover_art", False)) if db is not None else False
+    folder = str(db.config.get(key + "_cover_folder", "") or "") if db is not None else ""
+    focus = app_state.get("disc_cover_cell", DISC_COVER_CELLS[0])
+    title = _menu_title_surface("Cover Art")
+    _blit_menu_title(canvas, title, cx + (content_w - title.get_width()) // 2, content_y + MENU_TITLE_TOP_PX)
+    rects = disc_cover_page_rects(cx, content_y, content_w, content_h)
 
+    def _mouse(cell):
+        return lambda rect: mouse_target(canvas, rect, {"menu_layer": "DISC_COVER_ART", "disc_cover_cell": cell})
 
-def _cover_preview_surface(preview, name, max_w, max_h):
-    """The match's picture scaled to fit the picture box, or None while it loads, when it has none, or when it is not the match shown."""
-    if not preview or not name or preview.get("name") != name or not preview.get("data"):
-        return None
-    key = (name, len(preview["data"]), max_w, max_h)
-    if key in _cover_preview_memo:
-        return _cover_preview_memo[key]
-    try:
-        import io
-        raw = pygame.image.load(io.BytesIO(preview["data"]))
-        scale = min(max_w / float(raw.get_width()), max_h / float(raw.get_height()))
-        pic = pygame.transform.smoothscale(raw, (max(1, int(raw.get_width() * scale)), max(1, int(raw.get_height() * scale))))
-    except Exception as _swallowed_error:
-        _log_swallowed("_cover_preview_surface: reading the match's picture", _swallowed_error)
-        pic = None
-    _cover_preview_memo[key] = pic
-    return pic
-
-
-def _fit_text(font, text, width):
-    """The text cut short with two dots so it fits `width` pixels."""
-    text = str(text)
-    if font.size(text)[0] <= width:
-        return text
-    while text and font.size(text + "..")[0] > width:
-        text = text[:-1]
-    return text + ".."
-
-
-def _draw_cover_search_page(canvas, app_state, cx, content_y, content_w, content_h, focus_color, f_label, f_btn):
-    """The Search By Hand sub menu (F1): the game (arrow buttons step through the games with no cover), the words to search for (Enter to type them, Enter again to finish) and Search, the match found (arrow buttons step through the matches; Enter on it gives the game that cover; NO MATCHES after a search that found none) with its picture at the right, ADD IMAGE (a picture of the viewer's own as the game's cover) and Close."""
-    rects, preview_box, x_label = cover_search_page_rects(cx, content_y, content_w, content_h)
-    focus = menu_nav.cover_search_cell(app_state.get("cover_search_cell"))
-    games = list(app_state.get("cover_search_games") or [])
-    gi = min(max(0, int(app_state.get("cover_search_game_i", 0) or 0)), max(0, len(games) - 1))
-    results = list(app_state.get("cover_search_results") or [])
-    ri = min(max(0, int(app_state.get("cover_search_result_i", 0) or 0)), max(0, len(results) - 1))
-    busy = bool(app_state.get("cover_search_busy"))
-    editing = bool(app_state.get("cover_search_editing"))
-    title = _menu_title_surface("Search By Hand")
-    _blit_menu_title(canvas, title, cx + content_w // 2 - title.get_width() // 2, content_y + MENU_TITLE_TOP_PX)
-    for label, top in (("GAME:", COVER_SEARCH_ROW_TOPS[0]), ("SEARCH:", COVER_SEARCH_ROW_TOPS[1]), ("MATCH:", COVER_SEARCH_ROW_TOPS[2])):
-        lbl = f_label.render(label, True, COLOR_TEXT_WHITE)
-        canvas.blit(lbl, (x_label, content_y + top + 20 - lbl.get_height() // 2))
-
-    def _arrow_row(prefix, text, live):
-        whole = rects[prefix + "_left"].union(rects[prefix + "_right"])
-        draw_gain_arrow_buttons(canvas, whole, live, focus in (prefix + "_left", prefix + "_right"),
-                                "left" if focus == prefix + "_left" else "right", pygame.draw.rect, COLOR_MENU_BUTTON, COLOR_MENU_BUTTON_GREYED, focus_color)
-        r = rects[prefix]
-        if focus == prefix:
-            _aa_rounded_rect(canvas, focus_color, r, SELECTION_BORDER_WIDTH, border_radius=6)
-        lbl = f_btn.render(_fit_text(f_btn, text, r.w - 20), True, COLOR_TEXT_WHITE if live else COLOR_MENU_TEXT_GREYED)
-        canvas.blit(lbl, (r.centerx - lbl.get_width() // 2, r.centery - lbl.get_height() // 2))
-
-    _arrow_row("search_game", ("%s  %s" % (games[gi][0], games[gi][1])) if games else "", bool(games))
-    r = rects["search_name"]
-    pygame.draw.rect(canvas, focus_color if editing else COLOR_MENU_BUTTON_GREYED, r, border_radius=4)
-    if focus == "search_name" and not editing:
-        _aa_rounded_rect(canvas, focus_color, r, SELECTION_BORDER_WIDTH, border_radius=4)
-    shown = str(app_state.get("cover_search_text", "") or "") + ("_" if editing and (pygame.time.get_ticks() // 500) % 2 == 0 else "")
-    while shown and f_btn.size(shown)[0] > r.w - 16:
-        shown = shown[1:]
-    lbl = f_btn.render(shown, True, COLOR_MENU_TEXT_ON_LIT if editing else COLOR_TEXT_WHITE)
-    canvas.blit(lbl, (r.x + 8, r.centery - lbl.get_height() // 2))
-    _draw_shared_button(canvas, rects["search_go"], COLOR_MENU_BUTTON_BLUE if games and not busy else COLOR_MENU_BUTTON_GREYED,
-                        "SEARCHING..." if busy else "SEARCH", focus == "search_go", f_btn, focus_color,
-                        text_color=None if games and not busy else COLOR_MENU_TEXT_GREYED)
-    # WARNING: owner 2026-12-06: a search that found nothing says NO MATCHES in the match row, so it never looks as if Search did nothing.
-    _arrow_row("search_result", results[ri] if results else ("NO MATCHES" if app_state.get("cover_search_no_match") and not busy else ""), bool(results) and not busy)
-    pygame.draw.rect(canvas, COLOR_SCREEN_BLACK, preview_box, border_radius=4)
-    pygame.draw.rect(canvas, COLOR_MENU_CARD_EDGE, preview_box, 1, border_radius=4)
-    pic = _cover_preview_surface(app_state.get("cover_search_preview"), results[ri] if results else None, preview_box.w - 8, preview_box.h - 8)
-    if pic is not None:
-        canvas.blit(pic, (preview_box.centerx - pic.get_width() // 2, preview_box.centery - pic.get_height() // 2))
-    _draw_shared_button(canvas, rects["search_add"], COLOR_MENU_BUTTON_BLUE if games and not busy else COLOR_MENU_BUTTON_GREYED,
-                        "ADD IMAGE", focus == "search_add", f_btn, focus_color,
-                        text_color=None if games and not busy else COLOR_MENU_TEXT_GREYED)
-    _draw_shared_button(canvas, rects[menu_nav.CLOSE], COLOR_BUTTON_CLOSE, "Close", focus == menu_nav.CLOSE, f_btn, focus_color)
-    if not editing:
-        for cell, rect in rects.items():
-            mouse_target(canvas, rect, {"menu_layer": "GAMES_COVER_SEARCH", "cover_search_cell": cell})
+    sw = rects["cover_art_switch"]
+    _draw_menu_switch(canvas, "COVER ART:", sw.x, sw.y, sw.x + 230, on, focus == "cover_art_switch", _mouse("cover_art_switch"), focus_color=focus_color)
+    _draw_menu_row_button(canvas, rects["cover_folder"], "SELECT FOLDER", focus == "cover_folder", _mouse("cover_folder"), focus_color=focus_color)
+    if folder:
+        f_path = _get_font("Courier New", MENU_BUTTON_FONT_PX)
+        shown = folder
+        room = content_w - 120
+        while len(shown) > 4 and f_path.size(shown)[0] > room:
+            shown = ".." + shown[3:]
+        lbl = f_path.render(shown, True, COLOR_TEXT_WHITE)
+        canvas.blit(lbl, (rects["cover_folder"].x, rects["cover_folder"].bottom + 14))
+    _draw_menu_close(canvas, cx, content_w, content_y, content_h, focus == menu_nav.CLOSE, f_btn, focus_color,
+                     mouse_state={"menu_layer": "DISC_COVER_ART", "disc_cover_cell": menu_nav.CLOSE})
 
 
 def _draw_scan_load_bar(canvas, db, cx, content_y, content_w, content_h, label, fraction):
@@ -1802,7 +1699,7 @@ def _draw_scan_load_bar(canvas, db, cx, content_y, content_w, content_h, label, 
 
 
 def games_scan_buttons_live():
-    """Which Scans buttons can be pressed: every scan (Scan For Cover Art opens its popup, F1; Download Cores while a console has no core and no download is running), and a clear button only when there is something to clear (Clear Cover Art stays greyed until covers can be fetched)."""
+    """Which Scans buttons can be pressed: every scan (Download Cores while a console has no core and no download is running), and a clear button only when there is something to clear. Cover art is the Media Organizer's (its Scrapers tab, owner 2026-12-09)."""
     import sys as _sys
     _main = _sys.modules.get("__main__")
 
@@ -1810,9 +1707,9 @@ def games_scan_buttons_live():
         fn = getattr(_main, name, None) if _main else None
         return bool(fn()) if fn else True
 
-    return {"scan_for_roms": True, "download_cores": _has("_download_cores_available"), "scan_for_bios": True, "scan_for_cover_art": True,
+    return {"scan_for_roms": True, "download_cores": _has("_download_cores_available"), "scan_for_bios": True,
             "clear_roms": _has("_any_manual_roms_exist"), "clear_cores": _has("_any_cores_exist"),
-            "clear_bios": _has("_any_bios_exist"), "clear_cover_art": False}
+            "clear_bios": _has("_any_bios_exist")}
 
 
 def kiosk_greys_games_row(db, row_id):
@@ -1868,7 +1765,11 @@ def get_games_sub_menu_rows(db, app_state, console_key, is_on):
     if console_key == "DVD":
         splash_rows = ["splash_toggle", "splash_select_image", "splash_select_video"]
         return (splash_rows + ["dvd_captions_toggle", "dvd_resume_toggle"]
-                + ["dvd_button_mapping", "dvd_screen_mode", "dvd_audio_track"])
+                + ["dvd_button_mapping", "dvd_screen_mode", "dvd_audio_track", "disc_cover_art"])
+
+    if console_key == "CD":
+        # WARNING: owner 2026-12-09: the CD menu: COVER ART (its sub menu), SCREEN, SONG END and Shuffle; no Button Mapping, the DVD player's keys work both.
+        return ["disc_cover_art", "cd_screen", "cd_song_end", "cd_title", "cd_shuffle"]
 
     rows = ["core_select"]
     rows.append("controller_map")
@@ -1922,14 +1823,14 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
 
     sw_x = right_col_x + 210
     sw_bg = off_green if splash_on else COLOR_MENU_SWITCH_OFF
-    pygame.draw.rect(menu_canvas, sw_bg, (sw_x, splash_row_y, 55, 24), border_radius=12)
+    menu_skin.rect(menu_canvas, sw_bg, (sw_x, splash_row_y, 55, 24), border_radius=12)
     _mouse_row((right_col_x, splash_row_y - 4, sw_x + 55 - right_col_x, 32), "splash_toggle")
     if is_splash_focused:
-        pygame.draw.rect(menu_canvas, neon_green, (sw_x, splash_row_y, 55, 24), 2, border_radius=12)
+        menu_skin.rect(menu_canvas, neon_green, (sw_x, splash_row_y, 55, 24), 2, border_radius=12)
     sw_handle_x = sw_x + 42 if splash_on else sw_x + 12
-    pygame.draw.circle(menu_canvas, text_white, (sw_handle_x, splash_row_y + 12), 9)
+    menu_skin.circle(menu_canvas, text_white, (sw_handle_x, splash_row_y + 12), 9)
     if is_splash_focused:
-        pygame.draw.circle(menu_canvas, neon_green, (sw_handle_x, splash_row_y + 12), 11, 2)
+        menu_skin.circle(menu_canvas, neon_green, (sw_handle_x, splash_row_y + 12), 11, 2)
 
     has_pickers = ("splash_select_image" in full_rows or "splash_select_video" in full_rows)
 
@@ -1946,10 +1847,10 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
     if has_pickers:
         is_vid_focused = (sub_row == full_rows.index("splash_select_video"))
         _vid_bg = COLOR_MENU_BUTTON if splash_on else _dim_bg
-        pygame.draw.rect(menu_canvas, _vid_bg, (vid_x, btn_row_y, btn_w, cell_h), border_radius=6)
+        menu_skin.rect(menu_canvas, _vid_bg, (vid_x, btn_row_y, btn_w, cell_h), border_radius=6)
         _mouse_row((vid_x, btn_row_y, btn_w, cell_h), "splash_select_video")
         if is_vid_focused:
-            pygame.draw.rect(menu_canvas, neon_green, (vid_x, btn_row_y, btn_w, cell_h), 2, border_radius=6)
+            menu_skin.rect(menu_canvas, neon_green, (vid_x, btn_row_y, btn_w, cell_h), 2, border_radius=6)
         _vid_txt_col = neon_green if (is_vid_focused and splash_on) else (text_white if splash_on else _dim_txt)
         lbl_vid = f_body.render("Video", True, _vid_txt_col)
         menu_canvas.blit(lbl_vid, (vid_x + btn_w // 2 - lbl_vid.get_width() // 2,
@@ -1957,10 +1858,10 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
 
         is_img_focused = (sub_row == full_rows.index("splash_select_image"))
         _img_bg = COLOR_MENU_BUTTON if splash_on else _dim_bg
-        pygame.draw.rect(menu_canvas, _img_bg, (img_x, btn_row_y, btn_w, cell_h), border_radius=6)
+        menu_skin.rect(menu_canvas, _img_bg, (img_x, btn_row_y, btn_w, cell_h), border_radius=6)
         _mouse_row((img_x, btn_row_y, btn_w, cell_h), "splash_select_image")
         if is_img_focused:
-            pygame.draw.rect(menu_canvas, neon_green, (img_x, btn_row_y, btn_w, cell_h), 2, border_radius=6)
+            menu_skin.rect(menu_canvas, neon_green, (img_x, btn_row_y, btn_w, cell_h), 2, border_radius=6)
         _img_txt_col = neon_green if (is_img_focused and splash_on) else (text_white if splash_on else _dim_txt)
         lbl_img = f_body.render("Image", True, _img_txt_col)
         menu_canvas.blit(lbl_img, (img_x + btn_w // 2 - lbl_img.get_width() // 2,
@@ -1970,10 +1871,10 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
     if "change_bios" in full_rows:
         is_bios_focused = (sub_row == full_rows.index("change_bios"))
         _bios_grey = kiosk_greys_games_row(db, "change_bios")
-        pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bios_grey else COLOR_MENU_BUTTON_BLUE, (right_col_x, bios_row_y, right_col_w, cell_h), border_radius=6)
+        menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bios_grey else COLOR_MENU_BUTTON_BLUE, (right_col_x, bios_row_y, right_col_w, cell_h), border_radius=6)
         _mouse_row((right_col_x, bios_row_y, right_col_w, cell_h), "change_bios")
         if is_bios_focused:
-            pygame.draw.rect(menu_canvas, neon_green, (right_col_x, bios_row_y, right_col_w, cell_h), 2, border_radius=6)
+            menu_skin.rect(menu_canvas, neon_green, (right_col_x, bios_row_y, right_col_w, cell_h), 2, border_radius=6)
         lbl_bios = f_body.render("Change Bios", True, COLOR_MENU_TEXT_GREYED if _bios_grey else (neon_green if is_bios_focused else text_white))
         menu_canvas.blit(lbl_bios, (right_col_x + right_col_w // 2 - lbl_bios.get_width() // 2,
                                      bios_row_y + cell_h // 2 - lbl_bios.get_height() // 2))
@@ -1983,10 +1884,10 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
         reloc_row_y = bios_row_y
         is_reloc_focused = (sub_row == full_rows.index("relocate_roms_folder"))
         _reloc_grey = kiosk_greys_games_row(db, "relocate_roms_folder")
-        pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _reloc_grey else COLOR_BUTTON_ADD, (right_col_x, reloc_row_y, right_col_w, cell_h), border_radius=6)
+        menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _reloc_grey else COLOR_BUTTON_ADD, (right_col_x, reloc_row_y, right_col_w, cell_h), border_radius=6)
         _mouse_row((right_col_x, reloc_row_y, right_col_w, cell_h), "relocate_roms_folder")
         if is_reloc_focused:
-            pygame.draw.rect(menu_canvas, neon_green, (right_col_x, reloc_row_y, right_col_w, cell_h), 2, border_radius=6)
+            menu_skin.rect(menu_canvas, neon_green, (right_col_x, reloc_row_y, right_col_w, cell_h), 2, border_radius=6)
         lbl_reloc = f_body.render("Add/Remove Roms", True, COLOR_MENU_TEXT_GREYED if _reloc_grey else (neon_green if is_reloc_focused else text_white))
         menu_canvas.blit(lbl_reloc, (right_col_x + right_col_w // 2 - lbl_reloc.get_width() // 2,
                                       reloc_row_y + cell_h // 2 - lbl_reloc.get_height() // 2))
@@ -2005,10 +1906,10 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
             else:
                 _clear_bg  = COLOR_MENU_BUTTON_GREYED
                 _clear_txt = COLOR_MENU_TEXT_GREYED
-            pygame.draw.rect(menu_canvas, _clear_bg, (right_col_x, clear_row_y, right_col_w, cell_h), border_radius=6)
+            menu_skin.rect(menu_canvas, _clear_bg, (right_col_x, clear_row_y, right_col_w, cell_h), border_radius=6)
             _mouse_row((right_col_x, clear_row_y, right_col_w, cell_h), "clear_console_roms")
             if is_clear_focused:
-                pygame.draw.rect(menu_canvas, neon_green, (right_col_x, clear_row_y, right_col_w, cell_h), 2, border_radius=6)
+                menu_skin.rect(menu_canvas, neon_green, (right_col_x, clear_row_y, right_col_w, cell_h), 2, border_radius=6)
             lbl_clear = f_body.render("Clear Roms", True, _clear_txt)
             menu_canvas.blit(lbl_clear, (right_col_x + right_col_w // 2 - lbl_clear.get_width() // 2,
                                           clear_row_y + cell_h // 2 - lbl_clear.get_height() // 2))
@@ -2282,6 +2183,12 @@ NUM_CONTROL_PAGES = len(CONTROLS_SPLASH_TITLES)
 
 
 def render_controls_splash(surface, theme, db=None, app_state=None):
+    """Render controls splash, its buttons and switches drawn from the menu pictures (menu_skin)."""
+    with menu_skin.building():
+        return _render_controls_splash_unskinned(surface, theme, db, app_state)
+
+
+def _render_controls_splash_unskinned(surface, theme, db=None, app_state=None):
     import colorsys
 
     CANVAS_W, CANVAS_H = 1036, 680
@@ -2309,7 +2216,7 @@ def render_controls_splash(surface, theme, db=None, app_state=None):
     bg_surf = pygame.Surface((CANVAS_W, CANVAS_H), pygame.SRCALPHA)
     bg_surf.fill(MIDNIGHT_NAVY + (menu_opacity,))
     canvas.blit(bg_surf, (0, 0))
-    pygame.draw.rect(canvas, NEON_GREEN, (0, 0, CANVAS_W, CANVAS_H), 3)
+    menu_skin.rect(canvas, NEON_GREEN, (0, 0, CANVAS_W, CANVAS_H), 3)
 
     f_title  = _get_font("Courier New", 44, bold=True)
     f_sect   = _get_font("Courier New", 32, bold=True)
@@ -2498,7 +2405,7 @@ def render_controls_splash(surface, theme, db=None, app_state=None):
             ch  = cl.get_height() + 4
             cx_ = CANVAS_W - margin - cw
             cy_ = footer_y + 4
-            pygame.draw.rect(canvas, NEON_GREEN if not left_focused else DIM_GREY,
+            menu_skin.rect(canvas, NEON_GREEN if not left_focused else DIM_GREY,
                              (cx_ - 4, cy_, cw + 4, ch), border_radius=4)
             _splash_target((cx_ - 4, cy_, cw + 4, ch), 1)
             canvas.blit(cl, (cx_, cy_ + 2))
@@ -2507,7 +2414,7 @@ def render_controls_splash(surface, theme, db=None, app_state=None):
             lh  = ll.get_height() + 4
             lx_ = cx_ - lw - 12
             ly_ = footer_y + 4
-            pygame.draw.rect(canvas, NEON_GREEN if left_focused else DIM_GREY,
+            menu_skin.rect(canvas, NEON_GREEN if left_focused else DIM_GREY,
                              (lx_ - 4, ly_, lw + 4, lh), border_radius=4)
             _splash_target((lx_ - 4, ly_, lw + 4, lh), 0)
             canvas.blit(ll, (lx_, ly_ + 2))
@@ -2519,7 +2426,7 @@ def render_controls_splash(surface, theme, db=None, app_state=None):
             rh  = rl.get_height() + 4
             rx_ = CANVAS_W - margin - rw
             ry_ = footer_y + 4
-            pygame.draw.rect(canvas, NEON_GREEN if right_focused else DIM_GREY,
+            menu_skin.rect(canvas, NEON_GREEN if right_focused else DIM_GREY,
                              (rx_ - 4, ry_, rw + 4, rh), border_radius=4)
             _splash_target((rx_ - 4, ry_, rw + 4, rh), 1)
             canvas.blit(rl, (rx_, ry_ + 2))
@@ -2528,7 +2435,7 @@ def render_controls_splash(surface, theme, db=None, app_state=None):
             lh  = ll.get_height() + 4
             lx_ = rx_ - lw - 12
             ly_ = footer_y + 4
-            pygame.draw.rect(canvas, NEON_GREEN if left_focused else DIM_GREY,
+            menu_skin.rect(canvas, NEON_GREEN if left_focused else DIM_GREY,
                              (lx_ - 4, ly_, lw + 4, lh), border_radius=4)
             _splash_target((lx_ - 4, ly_, lw + 4, lh), 0)
             canvas.blit(ll, (lx_, ly_ + 2))
@@ -2835,8 +2742,8 @@ def _draw_guide_clock_overlay(canvas, clock_box, texts=None):
     lbl_date = font.render(date_txt, True, clock_box["text_color"])
 
     bx, by, bw, bh = clock_box["rect"]
-    pygame.draw.rect(canvas, clock_box["bg_color"], (bx, by, bw, bh))
-    pygame.draw.rect(canvas, clock_box["border_color"], (bx, by, bw, bh), 1)
+    menu_skin.rect(canvas, clock_box["bg_color"], (bx, by, bw, bh))
+    menu_skin.rect(canvas, clock_box["border_color"], (bx, by, bw, bh), 1)
 
     pair_gap = 8
     pair_total_w = lbl_date.get_width() + pair_gap + lbl_clock.get_width()
@@ -2875,7 +2782,7 @@ def _draw_guide_title_scroll(canvas, title_scroll, offset_x):
     if canvas is None or not title_scroll or offset_x is None:
         return
     bx, by, bw, bh = title_scroll["rect"]
-    pygame.draw.rect(canvas, title_scroll["bg_color"], (bx, by + 1, bw, bh - 2))
+    menu_skin.rect(canvas, title_scroll["bg_color"], (bx, by + 1, bw, bh - 2))
     text_sub = pygame.Surface((bw, bh), pygame.SRCALPHA)
     text_sub.blit(title_scroll["label"], (-offset_x, title_scroll["v_off"]))
     canvas.blit(text_sub, (bx, by))
@@ -3038,7 +2945,7 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
 
     grid_top_y = py + ph + 10
 
-    pygame.draw.rect(surface, UNSELECTED_BLUE, (0, grid_top_y, w, h - grid_top_y))
+    menu_skin.rect(surface, UNSELECTED_BLUE, (0, grid_top_y, w, h - grid_top_y))
     
     now_dt = broadcast_clock.now().replace(tzinfo=None)
     clock_txt = now_dt.strftime("%I:%M:%S %p")
@@ -3049,8 +2956,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
     lbl_clock = font_clock.render(clock_txt, True, MINT_GREEN)
     lbl_date = font_clock.render(date_txt, True, MINT_GREEN)
 
-    pygame.draw.rect(surface, DARKER_TIME_BLUE, (0, grid_top_y, col_width, header_height))
-    pygame.draw.rect(surface, CYAN_GRID, (0, grid_top_y, col_width, header_height), 1)
+    menu_skin.rect(surface, DARKER_TIME_BLUE, (0, grid_top_y, col_width, header_height))
+    menu_skin.rect(surface, CYAN_GRID, (0, grid_top_y, col_width, header_height), 1)
 
     pair_gap = 8
     pair_total_w = lbl_date.get_width() + pair_gap + lbl_clock.get_width()
@@ -3099,17 +3006,17 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
         if _is_now_col:
             h_lbl = font_hdr.render(hdr_txt, True, _hdr_txt_col)
 
-        pygame.draw.rect(surface, _hdr_bg, (cell_x, grid_top_y, current_block_w, header_height))
-        pygame.draw.rect(surface, CYAN_GRID, (cell_x, grid_top_y, current_block_w, header_height), 1)
+        menu_skin.rect(surface, _hdr_bg, (cell_x, grid_top_y, current_block_w, header_height))
+        menu_skin.rect(surface, CYAN_GRID, (cell_x, grid_top_y, current_block_w, header_height), 1)
         
         hdr_lbl_x = cell_x + (current_block_w // 2 - h_lbl.get_width() // 2)
         hdr_lbl_y = grid_top_y + (header_height // 2 - h_lbl.get_height() // 2)
         surface.blit(h_lbl, (hdr_lbl_x, hdr_lbl_y))
         
         if _is_now_col:
-            pygame.draw.rect(surface, MINT_GREEN, (cell_x, grid_top_y, current_block_w, header_height), 2)
+            menu_skin.rect(surface, MINT_GREEN, (cell_x, grid_top_y, current_block_w, header_height), 2)
         
-    pygame.draw.rect(surface, CYAN_GRID, (0, grid_top_y, col_width, header_height), 1)
+    menu_skin.rect(surface, CYAN_GRID, (0, grid_top_y, col_width, header_height), 1)
 
     # ========================================================================
     # SECTION: Visible channel selection
@@ -3211,8 +3118,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                                 % (_row_cache_now - _row_hit["ts"], _row_hit.get("table_version")))
                 continue
         
-        pygame.draw.rect(surface, UNSELECTED_BLUE, (0, start_y, col_width, row_height))
-        pygame.draw.rect(surface, CYAN_GRID, (0, start_y, col_width, row_height), 1)
+        menu_skin.rect(surface, UNSELECTED_BLUE, (0, start_y, col_width, row_height))
+        menu_skin.rect(surface, CYAN_GRID, (0, start_y, col_width, row_height), 1)
         
         display_station_name = str(ch_info.get("name", f"STATION {ch_str}")).upper()
         
@@ -3254,8 +3161,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                     
                 current_cell_w = (w - cell_x) if col == last_col else col_width
                 
-                pygame.draw.rect(surface, cell_bg, (cell_x, start_y, current_cell_w, row_height))
-                pygame.draw.rect(surface, CYAN_GRID, (cell_x, start_y, current_cell_w, row_height), 1)
+                menu_skin.rect(surface, cell_bg, (cell_x, start_y, current_cell_w, row_height))
+                menu_skin.rect(surface, CYAN_GRID, (cell_x, start_y, current_cell_w, row_height), 1)
                 
                 txt_label = "PLAYING MUSIC" if s_list else "OFF-AIR"
                 
@@ -4155,8 +4062,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                                    _oa_seg_abs <= _guide_target_abs < _oa_seg_end)
                         _oa_bg  = HIGHLIGHT_BG if _oa_sel else UNSELECTED_BLUE
                         _oa_tc  = (0, 0, 0) if _oa_sel else TEXT_WHITE
-                        pygame.draw.rect(surface, _oa_bg, (_oa_x, start_y, _oa_bw, row_height))
-                        pygame.draw.rect(surface, CYAN_GRID, (_oa_x, start_y, _oa_bw, row_height), 1)
+                        menu_skin.rect(surface, _oa_bg, (_oa_x, start_y, _oa_bw, row_height))
+                        menu_skin.rect(surface, CYAN_GRID, (_oa_x, start_y, _oa_bw, row_height), 1)
                         if _oa_x + 8 < w and _oa_bw > 30:
                             _lbl_oa = font_row_lg.render("OFF-AIR", True, _oa_tc)
                             surface.blit(_lbl_oa, (_oa_x + 8, start_y + (row_height // 2 - _lbl_oa.get_height() // 2)))
@@ -4172,8 +4079,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                 cell_bg = HIGHLIGHT_BG if is_selected_cell else UNSELECTED_BLUE
                 cell_txt_col = (0, 0, 0) if is_selected_cell else TEXT_WHITE
                 
-                pygame.draw.rect(surface, cell_bg, (cell_x, start_y, current_draw_w, row_height))
-                pygame.draw.rect(surface, CYAN_GRID, (cell_x, start_y, current_draw_w, row_height), 1)
+                menu_skin.rect(surface, cell_bg, (cell_x, start_y, current_draw_w, row_height))
+                menu_skin.rect(surface, CYAN_GRID, (cell_x, start_y, current_draw_w, row_height), 1)
                 
                 if isinstance(show, dict) and show.get("is_commercial"):
                     cleaned_title = "COMMERCIAL BREAK"
@@ -4239,8 +4146,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                                _tr_seg_abs <= _guide_target_abs < _tr_seg_end)
                     _tr_bg  = HIGHLIGHT_BG if _tr_sel else UNSELECTED_BLUE
                     _tr_tc  = (0, 0, 0) if _tr_sel else TEXT_WHITE
-                    pygame.draw.rect(surface, _tr_bg, (_tr_x, start_y, _tr_bw, row_height))
-                    pygame.draw.rect(surface, CYAN_GRID, (_tr_x, start_y, _tr_bw, row_height), 1)
+                    menu_skin.rect(surface, _tr_bg, (_tr_x, start_y, _tr_bw, row_height))
+                    menu_skin.rect(surface, CYAN_GRID, (_tr_x, start_y, _tr_bw, row_height), 1)
                     if _tr_x + 8 < w and _tr_bw > 30:
                         _lbl_tr = font_row_lg.render("OFF-AIR", True, _tr_tc)
                         surface.blit(_lbl_tr, (_tr_x + 8, start_y + (row_height // 2 - _lbl_tr.get_height() // 2)))
@@ -4264,8 +4171,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                     
                     if cell_x < w:
                         current_cell_w = min(col_width, w - cell_x)
-                        pygame.draw.rect(surface, cell_bg, (cell_x, start_y, current_cell_w, row_height))
-                        pygame.draw.rect(surface, CYAN_GRID, (cell_x, start_y, current_cell_w, row_height), 1)
+                        menu_skin.rect(surface, cell_bg, (cell_x, start_y, current_cell_w, row_height))
+                        menu_skin.rect(surface, CYAN_GRID, (cell_x, start_y, current_cell_w, row_height), 1)
                         if cell_x + 15 < w:
                             lbl_cell = font_row_lg.render("OFF-AIR", True, cell_txt_col)
                             surface.blit(lbl_cell, (cell_x + 15, start_y + (row_height // 2 - lbl_cell.get_height() // 2)))
@@ -4480,22 +4387,7 @@ def _compute_settings_menu_cache_key(app_state, db, real_w, real_h):
         app_state.get("games_selected_console"),
         app_state.get("games_sub_row"),
         app_state.get("games_tab_page"),
-        app_state.get("cover_art_cell"),
-        app_state.get("cover_search_cell"),
-        app_state.get("cover_search_game_i"),
-        app_state.get("cover_search_result_i"),
-        app_state.get("cover_search_text"),
-        app_state.get("cover_search_busy"),
-        app_state.get("cover_search_no_match"),
         app_state.get("core_download_progress"),
-        app_state.get("cover_art_progress"),
-        app_state.get("cover_art_result"),
-        app_state.get("cover_art_missing"),
-        (pygame.time.get_ticks() // 500) if app_state.get("cover_search_editing") else app_state.get("cover_search_editing"),
-        _safe_state_hash(app_state.get("cover_search_games")),
-        _safe_state_hash(app_state.get("cover_search_results")),
-        ((app_state.get("cover_search_preview") or {}).get("name"), bool((app_state.get("cover_search_preview") or {}).get("data"))),
-        _safe_state_hash(app_state.get("cover_art_consoles")),
         app_state.get("remote_remap_index"),
         app_state.get("_remap_reject_flash"),
         app_state.get("_remap_reject_key"),
@@ -4550,7 +4442,8 @@ def render_settings_overlay_menu(surface, theme, app_state, db):
     _MOUSE["building"] = []
     _build_started = time.perf_counter()
     try:
-        stamp, pos = _build_settings_overlay_menu(surface, theme, app_state, db)
+        with menu_skin.building():
+            stamp, pos = _build_settings_overlay_menu(surface, theme, app_state, db)
         _settings_menu_frame_cache["targets"] = _MOUSE["building"]
     finally:
         _MOUSE["building"] = None
@@ -4629,7 +4522,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
     menu_overlay.fill(MIDNIGHT_NAVY + (menu_opacity,))
     menu_canvas.blit(menu_overlay, (box_x, box_y))
     
-    pygame.draw.rect(menu_canvas, NEON_GREEN, (box_x, box_y, box_w, box_h), 3)
+    menu_skin.rect(menu_canvas, NEON_GREEN, (box_x, box_y, box_w, box_h), 3)
     
     f_header = _get_font("Courier New", 44, bold=True)
     lbl_title = f_header.render("MENU", True, COLOR_ARCADE_GOLD)
@@ -4664,9 +4557,11 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         # WARNING: owner 2026-12-01: "you can highlight the tabs when hovering but they should require a mouse click to actually take you there"; the tab under the pointer is lit, and only a click shows its page.
         t_bg = DARK_BLUE if is_focused_tab else (COLOR_MENU_ON_BLUE_EDGE if app_state.get("menu_tab_hover") == tab_name else COLOR_MENU_BUTTON)
         
-        tab_surface = pygame.Surface((tab_w, tab_h), pygame.SRCALPHA)
-        tab_surface.fill(t_bg + (menu_opacity,))
-        menu_canvas.blit(tab_surface, (tx, tab_y))
+        # WARNING: owner 2026-12-09: the tabs are the glowing button picture too (menu_skin), see-through like the menu; the plain see-through fill only when the picture is missing.
+        if not menu_skin.draw_button(menu_canvas, t_bg, (tx, tab_y, tab_w, tab_h), alpha=menu_opacity):
+            tab_surface = pygame.Surface((tab_w, tab_h), pygame.SRCALPHA)
+            tab_surface.fill(t_bg + (menu_opacity,))
+            menu_canvas.blit(tab_surface, (tx, tab_y))
         
         # WARNING: owner 2026-11-15: the active tab keeps its border inside the sub menus and when the menu is opened with S, so the viewer always sees which tab they are in.
         if is_focused_tab:
@@ -4689,7 +4584,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
     inner_panel_surface.fill(DARK_BLUE + (menu_opacity,))
     menu_canvas.blit(inner_panel_surface, (cx, content_y))
     
-    pygame.draw.rect(menu_canvas, NEON_GREEN, (cx, content_y, content_w, content_h), 1)
+    menu_skin.rect(menu_canvas, NEON_GREEN, (cx, content_y, content_w, content_h), 1)
 
     box_h_43 = 32
     pill_w, pill_h = 60, 24
@@ -4700,14 +4595,17 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         dot_r = _radio_dot_r
         dot_x = x + dot_r
         dot_y = y + box_h_43 // 2
-        if selected:
-            pygame.draw.circle(menu_canvas, OFF_GREEN, (dot_x, dot_y), dot_r)
-            pygame.draw.circle(menu_canvas, COLOR_MENU_DOT_RING, (dot_x, dot_y), dot_r, 1)
+        # WARNING: owner 2026-12-09: "for the dots that need filled in"; the dot ring picture, filled with the ball in the theme's colour when picked (menu_skin.draw_dot); the plain dot only when a picture is missing.
+        if menu_skin.draw_dot(menu_canvas, (dot_x, dot_y), dot_r + 3, selected, NEON_GREEN):
+            pass
+        elif selected:
+            menu_skin.circle(menu_canvas, OFF_GREEN, (dot_x, dot_y), dot_r)
+            menu_skin.circle(menu_canvas, COLOR_MENU_DOT_RING, (dot_x, dot_y), dot_r, 1)
         else:
-            pygame.draw.circle(menu_canvas, COLOR_MENU_VALUE_BOX, (dot_x, dot_y), dot_r)
-            pygame.draw.circle(menu_canvas, COLOR_MENU_DOT_EDGE, (dot_x, dot_y), dot_r, 2)
+            menu_skin.circle(menu_canvas, COLOR_MENU_VALUE_BOX, (dot_x, dot_y), dot_r)
+            menu_skin.circle(menu_canvas, COLOR_MENU_DOT_EDGE, (dot_x, dot_y), dot_r, 2)
         if focused:
-            pygame.draw.circle(menu_canvas, NEON_GREEN, (dot_x, dot_y), dot_r + 3, SELECTION_BORDER_WIDTH)
+            menu_skin.circle(menu_canvas, NEON_GREEN, (dot_x, dot_y), dot_r + 6, SELECTION_BORDER_WIDTH)
         lbl_surf = f_ch_label.render(label, True, TEXT_WHITE)
         lbl_x = dot_x + dot_r + 10
         lbl_y = y + (box_h_43 - lbl_surf.get_height()) // 2
@@ -4812,7 +4710,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _srv_btn_x = _opt_box_center_x - _srv_btn_w // 2
                 _srv_btn_y = toggle_y - (_srv_btn_h - toggle_h) // 2
                 _srv_btn_col = COLOR_MENU_BUTTON_BLUE if _srv_mode_on else COLOR_MENU_BUTTON_GREYED
-                pygame.draw.rect(menu_canvas, _srv_btn_col,
+                menu_skin.rect(menu_canvas, _srv_btn_col,
                                  (_srv_btn_x, _srv_btn_y, _srv_btn_w, _srv_btn_h), border_radius=5)
                 _mouse_menu((_srv_btn_x, _srv_btn_y, _srv_btn_w, _srv_btn_h), "SYSTEM_ROWS", SERVER_MENU_BTN_SEL)
                 if _srv_btn_focused:
@@ -4823,15 +4721,15 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                                   _srv_btn_y + (_srv_btn_h - _srv_btn_lbl.get_height()) // 2))
 
             sw_bg = COLOR_MENU_BUTTON_GREYED if (_mode_locked_row or _kiosk_grey) else (OFF_GREEN if row_enabled else COLOR_MENU_SWITCH_OFF)
-            pygame.draw.rect(menu_canvas, sw_bg, (toggle_x, toggle_y, toggle_w, toggle_h), border_radius=pill_radius)
+            menu_skin.rect(menu_canvas, sw_bg, (toggle_x, toggle_y, toggle_w, toggle_h), border_radius=pill_radius)
             _mouse_menu((col_x + label_padding_x, toggle_y - 6, toggle_x + toggle_w - col_x - label_padding_x, toggle_h + 12), "SYSTEM_ROWS", row_idx)
             if is_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (toggle_x, toggle_y, toggle_w, toggle_h), focus_thickness, border_radius=pill_radius)
             handle_x = toggle_x + toggle_w - 13 if row_enabled else toggle_x + 12
-            pygame.draw.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if (_mode_locked_row or _kiosk_grey) else TEXT_WHITE,
+            menu_skin.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if (_mode_locked_row or _kiosk_grey) else TEXT_WHITE,
                                (handle_x, toggle_y + toggle_h // 2), handle_rad)
             if is_focused:
-                pygame.draw.circle(menu_canvas, NEON_GREEN, (handle_x, toggle_y + toggle_h // 2), handle_rad + 2, SELECTION_BORDER_WIDTH)
+                menu_skin.circle(menu_canvas, NEON_GREEN, (handle_x, toggle_y + toggle_h // 2), handle_rad + 2, SELECTION_BORDER_WIDTH)
 
             if row_id == "bezel_toggle" and "bezel_style_select" in sys_rows:
                 _bs_idx = sys_rows.index("bezel_style_select")
@@ -4844,7 +4742,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _bs_lbl = f_ch_btn.render("Option %d" % _bs_val, True, TEXT_WHITE if _bs_on else COLOR_MENU_TEXT_GREYED)
                 _bs_w = 18 + max(f_ch_btn.size("Option %d" % _n)[0] for _n in range(1, max(media.bezel_style_count(), 1) + 1))
                 _bs_x = toggle_x + toggle_w + 20
-                pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_BLUE if _bs_on else COLOR_MENU_BUTTON_GREYED,
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_BLUE if _bs_on else COLOR_MENU_BUTTON_GREYED,
                                  (_bs_x, toggle_y, _bs_w, box_h_43), border_radius=5)
                 _mouse_menu((_bs_x, toggle_y, _bs_w, box_h_43), "SYSTEM_ROWS", _bs_idx)
                 if layer == "SYSTEM_ROWS" and cur_sel == _bs_idx:
@@ -4864,7 +4762,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _ccolor_lbl = f_ch_btn.render("Color", True, TEXT_WHITE if (_captions_on and not _kiosk_grey) else COLOR_MENU_TEXT_GREYED)
                 _ccolor_w = 12 + _ccolor_lbl.get_width() + 10 + _ccolor_swatch_size + 12
                 _ccolor_x = _opt_box_x + _opt_box_w - _ccolor_w
-                pygame.draw.rect(menu_canvas, _ccolor_bg,
+                menu_skin.rect(menu_canvas, _ccolor_bg,
                                  (_ccolor_x, toggle_y, _ccolor_w, box_h_43), border_radius=5)
                 _mouse_menu((_ccolor_x, toggle_y, _ccolor_w, box_h_43), "SYSTEM_ROWS", CAPTIONS_COLOR_BOX_SEL)
                 if _ccolor_focused:
@@ -4875,9 +4773,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _ccolor_swatch_y = toggle_y + (box_h_43 - _ccolor_swatch_size) // 2
                 _ccolor_swatch_rgb = LIST_TEXT_COLOR_RGB.get(_captions_color_val, COLOR_TEXT_WHITE) \
                     if _captions_on else COLOR_MENU_SWATCH_EDGE
-                pygame.draw.rect(menu_canvas, _ccolor_swatch_rgb,
+                menu_skin.rect(menu_canvas, _ccolor_swatch_rgb,
                                  (_ccolor_swatch_x, _ccolor_swatch_y, _ccolor_swatch_size, _ccolor_swatch_size), border_radius=4)
-                pygame.draw.rect(menu_canvas, COLOR_MENU_SWATCH_EDGE,
+                menu_skin.rect(menu_canvas, COLOR_MENU_SWATCH_EDGE,
                                  (_ccolor_swatch_x, _ccolor_swatch_y, _ccolor_swatch_size, _ccolor_swatch_size), 1, border_radius=4)
 
         for t_idx, row_id in enumerate(left_toggle_rows):
@@ -4930,7 +4828,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             lbl_b = f_ch_btn.render(btn_txt, True, btn_txt_col)
             btn_w = lbl_b.get_width() + (btn_pad_x * 2)
 
-            pygame.draw.rect(menu_canvas, b_color, (_bx, bottom_row_y, btn_w, btn_h), border_radius=box_radius)
+            menu_skin.rect(menu_canvas, b_color, (_bx, bottom_row_y, btn_w, btn_h), border_radius=box_radius)
             _mouse_menu((_bx, bottom_row_y, btn_w, btn_h), "SYSTEM_ROWS", row_idx)
             if is_btn_highlighted:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (_bx, bottom_row_y, btn_w, btn_h), focus_thickness, border_radius=box_radius)
@@ -4957,7 +4855,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _lbl = f_ch_btn.render(_lbl_txt, True, _txt_col)
                 _w = _lbl.get_width() + (btn_pad_x * 2)
                 _color = COLOR_MENU_BUTTON_GREYED if _row_disabled else _system_row_color(_row_id, OFF_RED)
-                pygame.draw.rect(menu_canvas, _color, (_x, _y, _w, _h), border_radius=box_radius)
+                menu_skin.rect(menu_canvas, _color, (_x, _y, _w, _h), border_radius=box_radius)
                 _mouse_menu((_x, _y, _w, _h), "SYSTEM_ROWS", _row_idx)
                 if _focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_x, _y, _w, _h), focus_thickness, border_radius=box_radius)
@@ -4978,7 +4876,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             if _po_x < _close_rect.right + btn_gap and _po_x + _po_w > _close_rect.left - btn_gap:
                 _po_x = _close_rect.left - btn_gap - _po_w
             _po_color = _system_row_color("poweroff", OFF_RED)
-            pygame.draw.rect(menu_canvas, _po_color, (_po_x, _po_y, _po_w, _po_h), border_radius=box_radius)
+            menu_skin.rect(menu_canvas, _po_color, (_po_x, _po_y, _po_w, _po_h), border_radius=box_radius)
             _mouse_menu((_po_x, _po_y, _po_w, _po_h), "SYSTEM_ROWS", _po_row_idx)
             if _po_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (_po_x, _po_y, _po_w, _po_h), focus_thickness, border_radius=box_radius)
@@ -5121,7 +5019,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             if _as_row_id in _as_toggle_labels:
                 _as_kiosk_grey = kiosk_greys_advanced_row(db, _as_row_id)
-                pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _as_kiosk_grey else COLOR_MENU_BUTTON, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), border_radius=6)
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _as_kiosk_grey else COLOR_MENU_BUTTON, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), border_radius=6)
                 if _as_focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), SELECTION_BORDER_WIDTH, border_radius=6)
                 _as_disabled_row = _as_kiosk_grey or (_as_row_id == "server_option" and not (UPDATER_AND_SERVER_FEATURES_ENABLED and SERVER_TOGGLE_ENABLED))
@@ -5132,9 +5030,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _as_on = _as_server_on if _as_row_id == "server_option" else (_as_mouse_on if _as_row_id == "mouse_enabled" else _as_shell_on)
                 _as_pill_col = COLOR_MENU_BUTTON_GREYED if _as_disabled_row else (OFF_GREEN if _as_on else COLOR_MENU_SWITCH_OFF)
                 _as_pill_y = _as_bar_y + (btn_h - pill_h) // 2
-                pygame.draw.rect(menu_canvas, _as_pill_col, (_as_pill_x, _as_pill_y, pill_w, pill_h), border_radius=12)
+                menu_skin.rect(menu_canvas, _as_pill_col, (_as_pill_x, _as_pill_y, pill_w, pill_h), border_radius=12)
                 _as_handle_x = _as_pill_x + pill_w - 12 if _as_on else _as_pill_x + 12
-                pygame.draw.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _as_disabled_row else TEXT_WHITE,
+                menu_skin.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _as_disabled_row else TEXT_WHITE,
                                    (_as_handle_x, _as_pill_y + pill_h // 2), 9)
 
                 if _as_row_id == "server_option":
@@ -5145,7 +5043,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _as_menu_w = _as_menu_lbl.get_width() + 28
                     _as_menu_x = _as_pill_x + pill_w + _as_side_gap
                     _as_menu_bg = COLOR_MENU_BUTTON_BLUE if _as_menu_on else COLOR_MENU_BUTTON_GREYED
-                    pygame.draw.rect(menu_canvas, _as_menu_bg, (_as_menu_x, _as_bar_y, _as_menu_w, btn_h), border_radius=5)
+                    menu_skin.rect(menu_canvas, _as_menu_bg, (_as_menu_x, _as_bar_y, _as_menu_w, btn_h), border_radius=5)
                     if _as_wm_sel_idx is not None:
                         mouse_target(menu_canvas, (_as_menu_x, _as_bar_y, _as_menu_w, btn_h), {"menu_layer": "SYSTEM_ADVANCED_SUB_MENU", "menu_selection_index": _as_wm_sel_idx})
                     if _as_menu_focused:
@@ -5160,7 +5058,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _as_btn_disabled = _as_gpu_disabled or _as_upd_disabled or kiosk_greys_advanced_row(db, _as_row_id)
                 _as_txt_col = COLOR_MENU_TEXT_GREYED if _as_btn_disabled else TEXT_WHITE
                 _as_btn_color = COLOR_MENU_BUTTON_GREYED if _as_btn_disabled else _system_row_color(_as_row_id, COLOR_MENU_BUTTON_BLUE)
-                pygame.draw.rect(menu_canvas, _as_btn_color, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), border_radius=5)
+                menu_skin.rect(menu_canvas, _as_btn_color, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), border_radius=5)
                 if _as_focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), SELECTION_BORDER_WIDTH, border_radius=5)
                 _as_draw_text(f_ch_btn, _as_lbl_txt, _as_txt_col, _as_bar_y, _as_focused, _as_bar_x)
@@ -5204,16 +5102,18 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 # WARNING: owner 2026-11-28 (plan step C3): a scan this PC cannot run safely shows off and greyed, whatever its saved switch says, with no reason written (the grey says it).
                 _bs_grey = bool((app_state.get("background_scan_greyed") or {}).get(_rid))
                 _bs_on = background_scan_switch_shown_on(db, _rid) and not _bs_grey
-                pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bs_grey else COLOR_MENU_BUTTON, (_bx, _by, _bs_bar_w, box_h_43), border_radius=6)
+                # WARNING: owner 2026-12-09: "turning on the server will force on the tray toggle"; while Server Mode is on the Tray switch is greyed but shown on.
+                _bs_held = _rid == "tray_on" and tray_switch_held_on(db)
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if (_bs_grey or _bs_held) else COLOR_MENU_BUTTON, (_bx, _by, _bs_bar_w, box_h_43), border_radius=6)
                 _mouse_menu((_bx, _by, _bs_bar_w + 20 + pill_w, box_h_43), "BACKGROUND_SCANS_SUB_MENU", _bs_rows.index(_rid))
                 if _bs_cur == _bs_rows.index(_rid):
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_bx, _by, _bs_bar_w, box_h_43), SELECTION_BORDER_WIDTH, border_radius=6)
-                _bs_lbl = f_ch_label.render(BACKGROUND_SCAN_LABELS[_rid], True, COLOR_MENU_TEXT_GREYED if _bs_grey else TEXT_WHITE)
+                _bs_lbl = f_ch_label.render(BACKGROUND_SCAN_LABELS[_rid], True, COLOR_MENU_TEXT_GREYED if (_bs_grey or _bs_held) else TEXT_WHITE)
                 menu_canvas.blit(_bs_lbl, (_bx + (_bs_bar_w - _bs_lbl.get_width()) // 2, _by + (box_h_43 - _bs_lbl.get_height()) // 2))
                 _px = _bx + _bs_bar_w + 20
                 _py = _by + (box_h_43 - pill_h) // 2
-                pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bs_grey else (OFF_GREEN if _bs_on else COLOR_MENU_SWITCH_OFF), (_px, _py, pill_w, pill_h), border_radius=12)
-                pygame.draw.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _bs_grey else TEXT_WHITE, (_px + pill_w - 12 if _bs_on else _px + 12, _py + pill_h // 2), 9)
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bs_grey else (OFF_GREEN if _bs_on else COLOR_MENU_SWITCH_OFF), (_px, _py, pill_w, pill_h), border_radius=12)
+                menu_skin.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _bs_grey else TEXT_WHITE, (_px + pill_w - 12 if _bs_on else _px + 12, _py + pill_h // 2), 9)
         # WARNING: owner 2026-11-29: the three Clear buttons, one row under the switches (the last row of the area), in the Clear Media red.
         _bs_buttons = menu_nav.BACKGROUND_SCANS_BUTTONS
         _bs_btn_w = max(f_ch_btn.size(BACKGROUND_SCAN_CLEAR_LABELS[_b])[0] for _b in _bs_buttons) + 36
@@ -5290,8 +5190,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 else:
                     box_bg     = COLOR_MENU_DIM_GREY
                     box_border = COLOR_MENU_HINT_TEXT
-                pygame.draw.rect(menu_canvas, box_bg, (key_x, ry, key_box_w, key_box_h), border_radius=box_radius)
-                pygame.draw.rect(menu_canvas, box_border, (key_x, ry, key_box_w, key_box_h), 2, border_radius=box_radius)
+                menu_skin.rect(menu_canvas, box_bg, (key_x, ry, key_box_w, key_box_h), border_radius=box_radius)
+                menu_skin.rect(menu_canvas, box_border, (key_x, ry, key_box_w, key_box_h), 2, border_radius=box_radius)
 
                 if row_is_rejected:
                     key_text = "!DUP"
@@ -5351,7 +5251,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         remote_bg = COLOR_MENU_BUTTON_BLUE if layer != "NUMBER_REMAP_CAPTURE" else COLOR_MENU_BUTTON_BLUE_DIM
         remote_lbl = f_ch_btn.render("Remapping..." if layer == "REMOTE_REMAP_CAPTURE" else "Remap Remote", True, TEXT_WHITE)
         remote_btn_w = remote_lbl.get_width() + (btn_pad_x * 2)
-        pygame.draw.rect(menu_canvas, remote_bg, (bx_remote, btn_y, remote_btn_w, btn_h), border_radius=box_radius)
+        menu_skin.rect(menu_canvas, remote_bg, (bx_remote, btn_y, remote_btn_w, btn_h), border_radius=box_radius)
         if not is_capturing:
             _mouse_menu((bx_remote, btn_y, remote_btn_w, btn_h), "REMOTE_REMAP_LIST", 0)
         if is_remote_focused or layer == "REMOTE_REMAP_CAPTURE":
@@ -5363,7 +5263,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         numbers_lbl = f_ch_btn.render("Remapping..." if layer == "NUMBER_REMAP_CAPTURE" else "Remap Numbers", True, TEXT_WHITE)
         numbers_btn_w = numbers_lbl.get_width() + (btn_pad_x * 2)
         bx_numbers = cx + (content_w // 2) - (numbers_btn_w // 2)
-        pygame.draw.rect(menu_canvas, numbers_bg, (bx_numbers, btn_y, numbers_btn_w, btn_h), border_radius=box_radius)
+        menu_skin.rect(menu_canvas, numbers_bg, (bx_numbers, btn_y, numbers_btn_w, btn_h), border_radius=box_radius)
         if not is_capturing:
             _mouse_menu((bx_numbers, btn_y, numbers_btn_w, btn_h), "REMOTE_REMAP_LIST", 1)
         if is_numbers_focused or layer == "NUMBER_REMAP_CAPTURE":
@@ -5412,14 +5312,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             is_selected = server_role == role_id
             _role_grey = _kiosk_srv and role_id == "server"
             bg = COLOR_MENU_CARD_GREYED if _role_grey else (COLOR_MENU_BUTTON_BLUE if is_selected else COLOR_MENU_CARD)
-            pygame.draw.rect(menu_canvas, bg, (role_btn_x, y, role_btn_w, role_btn_h), border_radius=8)
+            menu_skin.rect(menu_canvas, bg, (role_btn_x, y, role_btn_w, role_btn_h), border_radius=8)
             border_col = NEON_GREEN if is_focused else (COLOR_MENU_CARD_EDGE_GREYED if _role_grey else (COLOR_MENU_RADIO_SELECTED_EDGE if is_selected else COLOR_MENU_CARD_EDGE))
-            pygame.draw.rect(menu_canvas, border_col, (role_btn_x, y, role_btn_w, role_btn_h), focus_thickness if is_focused else 2, border_radius=8)
+            menu_skin.rect(menu_canvas, border_col, (role_btn_x, y, role_btn_w, role_btn_h), focus_thickness if is_focused else 2, border_radius=8)
             _dot_c = (role_btn_x + 24, y + role_btn_h // 2)
             if is_selected:
-                pygame.draw.circle(menu_canvas, NEON_GREEN, _dot_c, 8)
+                menu_skin.circle(menu_canvas, NEON_GREEN, _dot_c, 8)
             else:
-                pygame.draw.circle(menu_canvas, COLOR_MENU_CARD_EDGE, _dot_c, 8, 2)
+                menu_skin.circle(menu_canvas, COLOR_MENU_CARD_EDGE, _dot_c, 8, 2)
             label = f_card_title.render(title + (" (ACTIVE)" if is_selected else ""), True, COLOR_MENU_CARD_TEXT_GREYED if _role_grey else (NEON_GREEN if is_selected else TEXT_WHITE))
             menu_canvas.blit(label, (role_btn_x + 44, y + (role_btn_h - label.get_height()) // 2))
 
@@ -5446,8 +5346,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         def _draw_side_button(x, y, label, live, focused, fill=None, lit=False, sel=None):
             if sel is not None and _srv_mouse:
                 _mouse_menu((x, y, _side_w, _slot_h), "SERVER_MENU", sel)
-            pygame.draw.rect(menu_canvas, NEON_GREEN if lit else (fill or COLOR_MENU_CARD) if live else COLOR_MENU_CARD_GREYED, (x, y, _side_w, _slot_h), border_radius=box_radius)
-            pygame.draw.rect(menu_canvas, NEON_GREEN if focused else (COLOR_MENU_CARD_EDGE if live else COLOR_MENU_CARD_EDGE_GREYED), (x, y, _side_w, _slot_h), focus_thickness, border_radius=box_radius)
+            menu_skin.rect(menu_canvas, NEON_GREEN if lit else (fill or COLOR_MENU_CARD) if live else COLOR_MENU_CARD_GREYED, (x, y, _side_w, _slot_h), border_radius=box_radius)
+            menu_skin.rect(menu_canvas, NEON_GREEN if focused else (COLOR_MENU_CARD_EDGE if live else COLOR_MENU_CARD_EDGE_GREYED), (x, y, _side_w, _slot_h), focus_thickness, border_radius=box_radius)
             lbl = f_ch_btn.render(label, True, COLOR_MENU_TEXT_ON_LIT if lit else TEXT_WHITE if live else COLOR_MENU_CARD_TEXT_GREYED)
             menu_canvas.blit(lbl, (x + (_side_w - lbl.get_width()) // 2, y + (_slot_h - lbl.get_height()) // 2))
 
@@ -5474,10 +5374,10 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _text = _scan_entries[_i]["name"] if _i < len(_scan_entries) else ""
                     _chosen = bool(_scan_entries) and _i == _scan_pick
                     _is_focus = srv_sel == menu_nav.SERVER_MENU_USER_BASE + _i
-                pygame.draw.rect(menu_canvas, COLOR_MENU_CARD_GREYED if _greyed else COLOR_MENU_CARD, (_sx, _sy, _slot_w, _slot_h), border_radius=6)
+                menu_skin.rect(menu_canvas, COLOR_MENU_CARD_GREYED if _greyed else COLOR_MENU_CARD, (_sx, _sy, _slot_w, _slot_h), border_radius=6)
                 if _srv_mouse:
                     _mouse_menu((_sx, _sy, _slot_w, _slot_h), "SERVER_MENU", (menu_nav.SERVER_MENU_BOX_BASE if _is_server else menu_nav.SERVER_MENU_USER_BASE) + _i)
-                pygame.draw.rect(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else COLOR_MENU_CARD_EDGE, (_sx, _sy, _slot_w, _slot_h), 1, border_radius=6)
+                menu_skin.rect(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else COLOR_MENU_CARD_EDGE, (_sx, _sy, _slot_w, _slot_h), 1, border_radius=6)
                 # WARNING: owner 2026-11-10: the server Manage Server opened (the active one) shows the banner picture over its whole box in place of its name and the old (EDIT) mark; its dot and dot ring are drawn on top of the banner where they always are, and Rename is greyed while it is open.
                 _banner = None
                 _is_open_slot = (_is_server and not _greyed and _i < len(_slot_ids) and db is not None
@@ -5494,18 +5394,18 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _text = app_state.get("server_slot_name_buffer", "")
                     _all_picked = app_state.get("server_slot_name_all_selected", False)
                     if _all_picked:
-                        pygame.draw.rect(menu_canvas, NEON_GREEN, (_sx + 34, _sy + 6, f_slot.size(_text)[0] + 8, _slot_h - 12), border_radius=3)
+                        menu_skin.rect(menu_canvas, NEON_GREEN, (_sx + 34, _sy + 6, f_slot.size(_text)[0] + 8, _slot_h - 12), border_radius=3)
                     else:
                         _text += "_" if (pygame.time.get_ticks() // 500) % 2 == 0 else ""
                 if _text or _renaming_this:
                     _dot_c = (_sx + 20, _sy + _slot_h // 2)
                     if _chosen:
-                        pygame.draw.circle(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else NEON_GREEN, _dot_c, 7)
+                        menu_skin.circle(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else NEON_GREEN, _dot_c, 7)
                     else:
-                        pygame.draw.circle(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else COLOR_MENU_CARD_EDGE, _dot_c, 7, 2)
+                        menu_skin.circle(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else COLOR_MENU_CARD_EDGE, _dot_c, 7, 2)
                     # WARNING: owner 2026-11-11: the round border and the banner belong to the server Manage Server opened and stay on it while another name is clicked (only the centre dot follows the click); they move to the clicked server once Manage Server is pressed for it.
                     if _is_open_slot:
-                        pygame.draw.circle(menu_canvas, NEON_GREEN, _dot_c, 11, 2)
+                        menu_skin.circle(menu_canvas, NEON_GREEN, _dot_c, 11, 2)
                 if _text and _banner is None:
                     while len(_text) > 1 and f_slot.size(_text)[0] > _slot_text_w:
                         _text = _text[:-3] + ".." if len(_text) > 3 else _text[:-1]
@@ -5518,10 +5418,10 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                         if _lbl.get_width() + 10 + _edit.get_width() <= _slot_text_w:
                             menu_canvas.blit(_edit, (_sx + _slot_w - 8 - _edit.get_width(), _sy + (_slot_h - _edit.get_height()) // 2))
             _bar_x = _slots_right - _bar_w
-            pygame.draw.rect(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED, (_bar_x, _view_y, _bar_w, _slot_view_h), border_radius=4)
+            menu_skin.rect(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED, (_bar_x, _view_y, _bar_w, _slot_view_h), border_radius=4)
             _thumb_h = max(20, _slot_view_h * _slot_visible_rows // max(_rows, _slot_visible_rows))
             _thumb_y = _view_y + ((_slot_view_h - _thumb_h) * _first_row // (_rows - _slot_visible_rows) if _scrolls else 0)
-            pygame.draw.rect(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else NEON_GREEN, (_bar_x, _thumb_y, _bar_w, _thumb_h), border_radius=4)
+            menu_skin.rect(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else NEON_GREEN, (_bar_x, _thumb_y, _bar_w, _thumb_h), border_radius=4)
 
             _side_x = _slots_right + 18
             _row_two_y = _view_y + _slot_h + _slot_gap
@@ -5613,10 +5513,10 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             if ch_server_locked:
                 cell_bg = tuple(int(_c * CHANNEL_SERVER_CELL_BRIGHTNESS) for _c in cell_bg[:3])
 
-            pygame.draw.rect(menu_canvas, cell_bg, (cell_x, cell_y, cell_w, cell_h), border_radius=cell_radius)
+            menu_skin.rect(menu_canvas, cell_bg, (cell_x, cell_y, cell_w, cell_h), border_radius=cell_radius)
             _mouse_menu((cell_x, cell_y, cell_w, cell_h), "CHANNEL_LIST", idx)
             if is_ch_highlighted:
-                pygame.draw.rect(menu_canvas,
+                menu_skin.rect(menu_canvas,
                                  NEON_GREEN,
                                  (cell_x, cell_y, cell_w, cell_h),
                                  focus_thickness, border_radius=cell_radius)
@@ -5634,7 +5534,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 menu_canvas.blit(lbl_ch_name,
                                  (cell_x + cell_text_x_offset, cell_y + cell_text_y_offset))
 
-            pygame.draw.circle(menu_canvas, dot_color, (cell_x + cell_w - cell_dot_x_offset, cell_y + (cell_h // 2)), dot_radius)
+            # WARNING: owner 2026-12-09: "green and red dot for the channel dot for on and off" (menu_skin.draw_light); the plain dot only when a picture is missing.
+            if not menu_skin.draw_light(menu_canvas, (cell_x + cell_w - cell_dot_x_offset, cell_y + (cell_h // 2)), dot_radius, ch_active):
+                menu_skin.circle(menu_canvas, dot_color, (cell_x + cell_w - cell_dot_x_offset, cell_y + (cell_h // 2)), dot_radius)
 
             _scan_progress = app_state.get("_channel_scan_progress", {}).get(current_lookup_key)
             # WARNING: the scan snapshot is built slowly in the background, so for a while after start (or after a different channel file is loaded) no channel has a count yet; each active channel shows the shortest bar until the first count is published, so a channel never looks like it is not loading. A channel with nothing to scan loses the bar at that first count.
@@ -5651,10 +5553,10 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _halo_color = tuple(int(cell_bg[_c] + (NEON_GREEN[_c] - cell_bg[_c]) * CHANNEL_SCAN_BAR_HALO_MIX)
                                         for _c in range(3))
                     _head_color = tuple(int(NEON_GREEN[_c] + (255 - NEON_GREEN[_c]) * 0.5) for _c in range(3))
-                    pygame.draw.rect(menu_canvas, _halo_color, (_bar_x, _bar_y - 1, _bar_w, 1))
-                    pygame.draw.rect(menu_canvas, NEON_GREEN, (_bar_x, _bar_y, _bar_w, CHANNEL_SCAN_BAR_HEIGHT_PX))
+                    menu_skin.rect(menu_canvas, _halo_color, (_bar_x, _bar_y - 1, _bar_w, 1))
+                    menu_skin.rect(menu_canvas, NEON_GREEN, (_bar_x, _bar_y, _bar_w, CHANNEL_SCAN_BAR_HEIGHT_PX))
                     _head_w = min(CHANNEL_SCAN_BAR_HEAD_PX, _bar_w)
-                    pygame.draw.rect(menu_canvas, _head_color,
+                    menu_skin.rect(menu_canvas, _head_color,
                                      (_bar_x + _bar_w - _head_w, _bar_y, _head_w, CHANNEL_SCAN_BAR_HEIGHT_PX))
 
         grid_bottom_y = grid_start_y + (rows_per_page * (cell_h + y_pad)) - y_pad
@@ -5664,16 +5566,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         arrow_btn_y = grid_bottom_y + 14
         is_arrow_focused = (layer == "CHANNEL_LIST" and cur_sel == 42)
         arrow_bg = COLOR_MENU_ON_BLUE_EDGE if is_arrow_focused else COLOR_MENU_ON_BLUE
-        pygame.draw.rect(menu_canvas, arrow_bg,
-                         (arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), border_radius=6)
         _mouse_menu((arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), "CHANNEL_LIST", 42)
+        arrow_char = "\u25ba" if channels_page == 0 else "\u25c4"
+        draw_page_arrow(menu_canvas, (arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), "right" if channels_page == 0 else "left",
+                        lambda: menu_skin.rect(menu_canvas, arrow_bg, (arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), border_radius=6),
+                        arrow_char, f_ch_btn, TEXT_WHITE, button_color=arrow_bg)
         if is_arrow_focused:
             _draw_highlight_rect(menu_canvas, NEON_GREEN,
                              (arrow_btn_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), SELECTION_BORDER_WIDTH, border_radius=6)
-        arrow_char = "\u25ba" if channels_page == 0 else "\u25c4"
-        arrow_lbl  = f_ch_btn.render(arrow_char, True, TEXT_WHITE)
-        menu_canvas.blit(arrow_lbl, (arrow_btn_x + (arrow_btn_w - arrow_lbl.get_width())  // 2,
-                                      arrow_btn_y + (arrow_btn_h - arrow_lbl.get_height()) // 2))
 
         page_lbl = f_ch_btn.render(f"{channels_page + 1}/{num_pages}", True, TEXT_WHITE)
         menu_canvas.blit(page_lbl, (arrow_btn_x - page_lbl.get_width() - 14,
@@ -5691,7 +5591,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _settings_btn_y = arrow_btn_y + arrow_btn_h - _settings_btn_h
         _settings_focused = layer == "CHANNEL_LIST" and cur_sel == 43
         _settings_bg = COLOR_MENU_ON_BLUE_EDGE if _settings_focused else COLOR_MENU_ON_BLUE
-        pygame.draw.rect(menu_canvas, _settings_bg,
+        menu_skin.rect(menu_canvas, _settings_bg,
                          (_settings_btn_x, _settings_btn_y, _settings_btn_w, _settings_btn_h), border_radius=5)
         _mouse_menu((_settings_btn_x, _settings_btn_y, _settings_btn_w, _settings_btn_h), "CHANNEL_LIST", 43)
         if _settings_focused:
@@ -5769,7 +5669,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _cs_focused = _cs_cur_row == _cs_idx
                 _cs_bar_y = _cs_top_y + _cs_pos * (box_h_43 + _cs_gap)
 
-                pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON, (_cs_col_x, _cs_bar_y, _cs_bar_w, box_h_43), border_radius=6)
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, (_cs_col_x, _cs_bar_y, _cs_bar_w, box_h_43), border_radius=6)
                 _mouse_menu((_cs_col_x, _cs_bar_y, _cs_bar_w + 20 + pill_w, box_h_43), "CHANNEL_SETTINGS_SUB_MENU", _cs_idx)
                 if _cs_focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_cs_col_x, _cs_bar_y, _cs_bar_w, box_h_43), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -5796,9 +5696,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _pill_col = COLOR_MENU_BUTTON_GREYED
                 else:
                     _pill_col = OFF_GREEN if _cs_on else COLOR_MENU_SWITCH_OFF
-                pygame.draw.rect(menu_canvas, _pill_col, (_cs_pill_x, _pill_y, pill_w, pill_h), border_radius=12)
+                menu_skin.rect(menu_canvas, _pill_col, (_cs_pill_x, _pill_y, pill_w, pill_h), border_radius=12)
                 _handle_x = _cs_pill_x + pill_w - 12 if _cs_on else _cs_pill_x + 12
-                pygame.draw.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _cs_disabled else TEXT_WHITE,
+                menu_skin.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _cs_disabled else TEXT_WHITE,
                                    (_handle_x, _pill_y + pill_h // 2), 9)
 
                 if _cs_row_id == "bezel_toggle" and _cs_bezel_style_select_idx is not None:
@@ -5814,7 +5714,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _cs_bstyle_lbl = f_ch_btn.render("Option %d" % _bezel_style_val, True, _cs_bstyle_txt_col)
                     _cs_bstyle_x = _cs_pill_x + pill_w + 20
                     _cs_bstyle_bg = COLOR_MENU_BUTTON_BLUE if _bezel_on else COLOR_MENU_BUTTON_GREYED
-                    pygame.draw.rect(menu_canvas, _cs_bstyle_bg,
+                    menu_skin.rect(menu_canvas, _cs_bstyle_bg,
                                      (_cs_bstyle_x, _cs_bar_y, _cs_bstyle_box_w, box_h_43), border_radius=5)
                     _mouse_menu((_cs_bstyle_x, _cs_bar_y, _cs_bstyle_box_w, box_h_43), "CHANNEL_SETTINGS_SUB_MENU", _cs_bezel_style_select_idx)
                     if _cs_bstyle_focused:
@@ -5883,7 +5783,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             sw_bg = COLOR_MENU_LOCKED_SWITCH_ON
             sw_handle_col = COLOR_MENU_LOCKED_SWITCH_KNOB
             _lock_rect(menu_canvas, COLOR_MENU_PADLOCK, (_status_pill_x + 63, top_y + 4, 10, 8), border_radius=2)
-            pygame.draw.circle(menu_canvas, COLOR_MENU_PADLOCK, (_status_pill_x + 68, top_y + 4), 4, 2)
+            menu_skin.circle(menu_canvas, COLOR_MENU_PADLOCK, (_status_pill_x + 68, top_y + 4), 4, 2)
         else:
             sw_bg = OFF_GREEN if t_active else COLOR_MENU_SWITCH_OFF
             sw_handle_col = TEXT_WHITE
@@ -5894,9 +5794,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         if is_toggle_focused:
             _aa_rounded_rect(menu_canvas, NEON_GREEN, (_status_pill_x, top_y, 55, 24), SELECTION_BORDER_WIDTH, border_radius=12)
         sw_handle_x = _status_pill_x + 42 if t_active else _status_pill_x + 12
-        pygame.draw.circle(menu_canvas, sw_handle_col, (sw_handle_x, top_y + 12), 9)
+        menu_skin.circle(menu_canvas, sw_handle_col, (sw_handle_x, top_y + 12), 9)
         if is_toggle_focused:
-            pygame.draw.circle(menu_canvas, NEON_GREEN, (sw_handle_x, top_y + 12), 11, SELECTION_BORDER_WIDTH)
+            menu_skin.circle(menu_canvas, NEON_GREEN, (sw_handle_x, top_y + 12), 11, SELECTION_BORDER_WIDTH)
 
         t_vis = ch_info.get("is_visualizer", False)
         if t_active:
@@ -5911,8 +5811,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _mouse_sub((_mode_lbl_x, top_y - 4, _mode_pill_x + 55 - _mode_lbl_x, 32), 0, 1)
             if is_vis_mode_focused: _aa_rounded_rect(menu_canvas, NEON_GREEN, (_mode_pill_x, top_y, 55, 24), SELECTION_BORDER_WIDTH, border_radius=12)
             v_sw_handle_x = _mode_pill_x + 42 if t_vis else _mode_pill_x + 12
-            pygame.draw.circle(menu_canvas, TEXT_WHITE, (v_sw_handle_x, top_y + 12), 9)
-            if is_vis_mode_focused: pygame.draw.circle(menu_canvas, NEON_GREEN, (v_sw_handle_x, top_y + 12), 11, SELECTION_BORDER_WIDTH)
+            menu_skin.circle(menu_canvas, TEXT_WHITE, (v_sw_handle_x, top_y + 12), 9)
+            if is_vis_mode_focused: menu_skin.circle(menu_canvas, NEON_GREEN, (v_sw_handle_x, top_y + 12), 11, SELECTION_BORDER_WIDTH)
 
             is_name_focused = (sub_r == 0 and _effective_col == 2)
             is_editing_name = app_state.get("editing_channel_name", False) and is_name_focused
@@ -6018,7 +5918,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _toggle_knob_col = COLOR_MENU_TEXT_GREYED
                 _toggle_text_col = COLOR_MENU_TEXT_GREYED
             _lock_rect(menu_canvas, _toggle_track_col, (toggle_x, toggle_y, toggle_w, toggle_h), border_radius=12)
-            pygame.draw.circle(menu_canvas, _toggle_knob_col, (toggle_x + toggle_w - 12 if reactive_enabled else toggle_x + 12, toggle_y + toggle_h // 2), 9)
+            menu_skin.circle(menu_canvas, _toggle_knob_col, (toggle_x + toggle_w - 12 if reactive_enabled else toggle_x + 12, toggle_y + toggle_h // 2), 9)
             toggle_text = f_ch_btn.render("ON" if reactive_enabled else "OFF", True, _toggle_text_col)
             menu_canvas.blit(toggle_text, (toggle_x + toggle_w // 2 - toggle_text.get_width() // 2, toggle_y + toggle_h // 2 - toggle_text.get_height() // 2))
 
@@ -6041,11 +5941,13 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 mouse_target(menu_canvas, (row_x, strength_y, row_w, vis_row_h), {"menu_layer": "CHANNEL_SUB_MENU", "sub_menu_row_index": _reactive_strength_row_idx, "sub_menu_col_index": 0}, enter=False, slider=True,
                              track=slider_track(track_x, slider_y - 3, track_w, 6, strength, 0, 100))
             track_color = COLOR_MENU_BUTTON if reactive_enabled else COLOR_MENU_TRACK_OFF
-            _lock_rect(menu_canvas, track_color, (track_x, slider_y - 3, track_w, 6), border_radius=3)
-            handle_x = track_x + int(track_w * (strength / 100.0))
-            pygame.draw.circle(menu_canvas, TEXT_WHITE if reactive_enabled else COLOR_MENU_TEXT_GREYED, (handle_x, slider_y), 8)
-            if is_strength_focused:
-                pygame.draw.circle(menu_canvas, NEON_GREEN if reactive_enabled else COLOR_MENU_TEXT_GREYED, (handle_x, slider_y), 10, SELECTION_BORDER_WIDTH)
+            # WARNING: owner 2026-12-09: the slider pictures (menu_skin.draw_slider); the plain bar and circle only when a picture is missing. A greyed slider keeps the plain look.
+            if not (reactive_enabled and menu_skin.draw_slider(menu_canvas, (track_x, slider_y - 3, track_w, 6), strength / 100.0, is_strength_focused, NEON_GREEN, knob_size=20)):
+                _lock_rect(menu_canvas, track_color, (track_x, slider_y - 3, track_w, 6), border_radius=3)
+                handle_x = track_x + int(track_w * (strength / 100.0))
+                menu_skin.circle(menu_canvas, TEXT_WHITE if reactive_enabled else COLOR_MENU_TEXT_GREYED, (handle_x, slider_y), 8)
+                if is_strength_focused:
+                    menu_skin.circle(menu_canvas, NEON_GREEN if reactive_enabled else COLOR_MENU_TEXT_GREYED, (handle_x, slider_y), 10, SELECTION_BORDER_WIDTH)
 
 
 
@@ -6194,9 +6096,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             if is_com_toggle_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (_com_pill_x, _com_pill_y, 55, 24), SELECTION_BORDER_WIDTH, border_radius=12)
             com_sw_handle_x = _com_pill_x + 42 if com_on else _com_pill_x + 12
-            pygame.draw.circle(menu_canvas, TEXT_WHITE, (com_sw_handle_x, _com_pill_y + 12), 9)
+            menu_skin.circle(menu_canvas, TEXT_WHITE, (com_sw_handle_x, _com_pill_y + 12), 9)
             if is_com_toggle_focused:
-                pygame.draw.circle(menu_canvas, NEON_GREEN, (com_sw_handle_x, _com_pill_y + 12), 11, SELECTION_BORDER_WIDTH)
+                menu_skin.circle(menu_canvas, NEON_GREEN, (com_sw_handle_x, _com_pill_y + 12), 11, SELECTION_BORDER_WIDTH)
 
             if com_on:
                 btn_x2 = _com_pill_x + 55 + 24
@@ -6284,7 +6186,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     if is_wm_focused:
                         _aa_rounded_rect(menu_canvas, NEON_GREEN, (_wm_pill_x, _wm_pill_y, _wm_pill_w, _wm_pill_h), SELECTION_BORDER_WIDTH, border_radius=12)
                     _wm_handle_x = _wm_pill_x + 42 if _wm_enabled else _wm_pill_x + 12
-                    pygame.draw.circle(menu_canvas, TEXT_WHITE, (_wm_handle_x, _wm_pill_y + _wm_pill_h // 2), 9)
+                    menu_skin.circle(menu_canvas, TEXT_WHITE, (_wm_handle_x, _wm_pill_y + _wm_pill_h // 2), 9)
 
                 _lock_pause(True)
                 _draw_wm_toggle()
@@ -6471,7 +6373,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 ty = list_top + t_idx * (row_h + row_gap)
                 is_focused = (sub_r == t_idx)
                 is_active  = (track_id == active_id)
-                pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON, (row_x, ty, row_w, row_h), border_radius=6)
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, (row_x, ty, row_w, row_h), border_radius=6)
                 mouse_target(menu_canvas, (row_x, ty, row_w, row_h), {"menu_layer": "AUDIO_TRACK_PICKER", "sub_menu_row_index": t_idx})
                 if is_focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (row_x, ty, row_w, row_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -6480,9 +6382,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 box_y = ty + row_h // 2 - box_size // 2
                 box_color = NEON_GREEN if is_focused else TEXT_WHITE
                 if is_active:
-                    pygame.draw.rect(menu_canvas, box_color, (box_x, box_y, box_size, box_size), border_radius=3)
+                    menu_skin.rect(menu_canvas, box_color, (box_x, box_y, box_size, box_size), border_radius=3)
                 else:
-                    pygame.draw.rect(menu_canvas, box_color, (box_x, box_y, box_size, box_size), 2, border_radius=3)
+                    menu_skin.rect(menu_canvas, box_color, (box_x, box_y, box_size, box_size), 2, border_radius=3)
 
                 lbl_track = f_ch_label.render(
                     track_label,
@@ -6542,7 +6444,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             y = row_top + idx * (row_h + row_gap)
             focused = sub_r == idx
             count = len(ch_info.get("schedules", {}).get(key, []))
-            pygame.draw.rect(menu_canvas, COLOR_BUTTON_ADD, (row_x, y, row_w, row_h), border_radius=6)
+            menu_skin.rect(menu_canvas, COLOR_BUTTON_ADD, (row_x, y, row_w, row_h), border_radius=6)
             mouse_target(menu_canvas, (row_x, y, row_w, row_h), {"menu_layer": "COMMERCIALS_SUB_MENU", "sub_menu_row_index": idx})
             if focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (row_x, y, row_w, row_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -6594,7 +6496,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             is_focused = (sub_r == h_idx and sub_c == 0)
             entries    = ch_info.get("holiday_schedules", {}).get(h_key, [])
             fc = len(entries)
-            pygame.draw.rect(menu_canvas, COLOR_BUTTON_ADD, (_pair_x, hy, _pick_w, cell_h_hol), border_radius=6)
+            menu_skin.rect(menu_canvas, COLOR_BUTTON_ADD, (_pair_x, hy, _pick_w, cell_h_hol), border_radius=6)
             mouse_target(menu_canvas, (_pair_x, hy, _pick_w, cell_h_hol), {"menu_layer": "HOLIDAY_SUB_MENU", "sub_menu_row_index": h_idx, "sub_menu_col_index": 0})
             if is_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (_pair_x, hy, _pick_w, cell_h_hol), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -6609,22 +6511,22 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _tog_focused = (sub_r == h_idx and sub_c == 1)
             _tog_x = _pair_x + _pick_w + _tog_gap
             _tog_bg = COLOR_MENU_TOGGLE_GREYED if _tog_greyed else COLOR_MENU_BUTTON
-            pygame.draw.rect(menu_canvas, _tog_bg, (_tog_x, hy, _tog_w, cell_h_hol), border_radius=6)
+            menu_skin.rect(menu_canvas, _tog_bg, (_tog_x, hy, _tog_w, cell_h_hol), border_radius=6)
             mouse_target(menu_canvas, (_tog_x, hy, _tog_w, cell_h_hol), {"menu_layer": "HOLIDAY_SUB_MENU", "sub_menu_row_index": h_idx, "sub_menu_col_index": 1})
             if _tog_focused:
                 _aa_rounded_rect(menu_canvas, COLOR_MENU_TOGGLE_GREYED_EDGE if _tog_greyed else NEON_GREEN, (_tog_x, hy, _tog_w, cell_h_hol), SELECTION_BORDER_WIDTH, border_radius=6)
             elif _tog_greyed:
-                pygame.draw.rect(menu_canvas, COLOR_MENU_EDGE_GREYED, (_tog_x, hy, _tog_w, cell_h_hol), 2, border_radius=6)
+                menu_skin.rect(menu_canvas, COLOR_MENU_EDGE_GREYED, (_tog_x, hy, _tog_w, cell_h_hol), 2, border_radius=6)
             _tog_txt = (NEON_GREEN if _tog_focused else TEXT_WHITE) if not _tog_greyed else COLOR_MENU_TEXT_GREYED_LILAC
             lbl_force = f_ch_label.render("FORCE", True, _tog_txt)
             menu_canvas.blit(lbl_force, (_tog_x + 14, hy + cell_h_hol // 2 - lbl_force.get_height() // 2))
             _sw_w, _sw_h = 55, 24
             _sw_x = _tog_x + _tog_w - _sw_w - 14
             _sw_y = hy + cell_h_hol // 2 - _sw_h // 2
-            pygame.draw.rect(menu_canvas, COLOR_MENU_SWITCH_GREYED if _tog_greyed else (OFF_GREEN if _tog_on else COLOR_MENU_SWITCH_OFF),
+            menu_skin.rect(menu_canvas, COLOR_MENU_SWITCH_GREYED if _tog_greyed else (OFF_GREEN if _tog_on else COLOR_MENU_SWITCH_OFF),
                              (_sw_x, _sw_y, _sw_w, _sw_h), border_radius=12)
             _knob_x = _sw_x + _sw_w - 12 if _tog_on else _sw_x + 12
-            pygame.draw.circle(menu_canvas, COLOR_MENU_KNOB_GREYED if _tog_greyed else TEXT_WHITE, (_knob_x, _sw_y + _sw_h // 2), 9)
+            menu_skin.circle(menu_canvas, COLOR_MENU_KNOB_GREYED if _tog_greyed else TEXT_WHITE, (_knob_x, _sw_y + _sw_h // 2), 9)
 
         is_clear_focused = (sub_r == menu_nav.HOLIDAY_CLEAR_ROW)
         _hol_has_media = any(len(v or []) > 0 for v in (ch_info.get("holiday_schedules") or {}).values())
@@ -6714,11 +6616,13 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             mouse_target(menu_canvas, (cx + slider_padding_x, sy, slider_w_total, 44), {"menu_layer": "VIDEO_ROWS", "menu_selection_index": s_idx}, enter=False, slider=True,
                          track=slider_track(cx + slider_padding_x, sy + 30, slider_w_total, slider_bar_h, s_val, 0, 100))
             
-            pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON, (cx + slider_padding_x, sy + 30, slider_w_total, slider_bar_h), border_radius=inner_radius)
-            handle_x = cx + slider_padding_x + int((slider_w_total * (s_val / 100.0)))
-            
-            pygame.draw.circle(menu_canvas, TEXT_WHITE, (handle_x, sy + 33), handle_rad)
-            if is_sl_focused: pygame.draw.circle(menu_canvas, NEON_GREEN, (handle_x, sy + 33), focus_handle_rad, SELECTION_BORDER_WIDTH)
+            # WARNING: owner 2026-12-09: the slider pictures (menu_skin.draw_slider); the plain bar and circle only when a picture is missing. "for brightness and other sliders on that page. we dont need it to fill up as it moves"; the track stays empty on both sides.
+            if not menu_skin.draw_slider(menu_canvas, (cx + slider_padding_x, sy + 30, slider_w_total, slider_bar_h), s_val / 100.0, is_sl_focused, NEON_GREEN,
+                                         knob_size=2 * focus_handle_rad, knob_y=sy + 33, lit=False):
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, (cx + slider_padding_x, sy + 30, slider_w_total, slider_bar_h), border_radius=inner_radius)
+                handle_x = cx + slider_padding_x + int((slider_w_total * (s_val / 100.0)))
+                menu_skin.circle(menu_canvas, TEXT_WHITE, (handle_x, sy + 33), handle_rad)
+                if is_sl_focused: menu_skin.circle(menu_canvas, NEON_GREEN, (handle_x, sy + 33), focus_handle_rad, SELECTION_BORDER_WIDTH)
 
         is_cl_focused = (layer == "VIDEO_ROWS" and cur_sel == 9)
 
@@ -6833,7 +6737,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _pair_right_x = _pair_start_x + _pair_btn_w + _pair_gap
 
         def _theme_pair_button(btn_x, btn_y, label_text, focused):
-            pygame.draw.rect(menu_canvas, BUTTON_BLUE, (btn_x, btn_y, _pair_btn_w, trans_btn_h), border_radius=box_radius)
+            menu_skin.rect(menu_canvas, BUTTON_BLUE, (btn_x, btn_y, _pair_btn_w, trans_btn_h), border_radius=box_radius)
             if focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (btn_x, btn_y, _pair_btn_w, trans_btn_h), focus_thickness, border_radius=box_radius)
             _lbl = f_menu_lg.render(label_text, True, TEXT_WHITE)
@@ -6860,12 +6764,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         mouse_target(menu_canvas, (cx + slider_padding_x, trans_title_y, slider_w_total, trans_slider_y + 16 - trans_title_y), {"menu_layer": "THEME_ROWS", "menu_selection_index": 3}, enter=False, slider=True,
                      track=slider_track(cx + slider_padding_x, trans_slider_y + 5, slider_w_total, slider_bar_h, trans_val, 0, 100))
         
-        pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON, (cx + slider_padding_x, trans_slider_y + 5, slider_w_total, slider_bar_h), border_radius=inner_radius)
-        handle_x = cx + slider_padding_x + int((slider_w_total * (trans_val / 100.0)))
-        
-        pygame.draw.circle(menu_canvas, TEXT_WHITE, (handle_x, trans_slider_y + 8), handle_rad)
-        if is_trans_focused:
-            pygame.draw.circle(menu_canvas, NEON_GREEN, (handle_x, trans_slider_y + 8), focus_handle_rad, SELECTION_BORDER_WIDTH)
+        # WARNING: owner 2026-12-09: the slider pictures (menu_skin.draw_slider); the plain bar and circle only when a picture is missing.
+        if not menu_skin.draw_slider(menu_canvas, (cx + slider_padding_x, trans_slider_y + 5, slider_w_total, slider_bar_h), trans_val / 100.0, is_trans_focused, NEON_GREEN,
+                                     knob_size=2 * focus_handle_rad, knob_y=trans_slider_y + 8):
+            menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, (cx + slider_padding_x, trans_slider_y + 5, slider_w_total, slider_bar_h), border_radius=inner_radius)
+            handle_x = cx + slider_padding_x + int((slider_w_total * (trans_val / 100.0)))
+            menu_skin.circle(menu_canvas, TEXT_WHITE, (handle_x, trans_slider_y + 8), handle_rad)
+            if is_trans_focused:
+                menu_skin.circle(menu_canvas, NEON_GREEN, (handle_x, trans_slider_y + 8), focus_handle_rad, SELECTION_BORDER_WIDTH)
 
         if _cached_bg_gradient_surf is None or _cached_gradient_width != slider_width:
             _cached_gradient_width = slider_width
@@ -6889,9 +6795,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         menu_canvas.blit(_cached_bg_gradient_surf, (slider_x, bg_slider_y))
         
         bg_knob_x = slider_x + int((bg_hue / 360.0) * slider_width)
-        pygame.draw.circle(menu_canvas, TEXT_WHITE, (bg_knob_x, bg_slider_y - 5), knob_rad)
-        if is_bg_focused:
-            pygame.draw.circle(menu_canvas, NEON_GREEN, (bg_knob_x, bg_slider_y - 5), focus_knob_rad, SELECTION_BORDER_WIDTH)
+        # WARNING: owner 2026-12-09: the rainbow bar stays; its knob is the slider knob picture (menu_skin.draw_slider with track=False).
+        if not menu_skin.draw_slider(menu_canvas, (slider_x, bg_slider_y, slider_width, gradient_height), bg_hue / 360.0, is_bg_focused, NEON_GREEN,
+                                     track=False, knob_size=2 * focus_knob_rad, knob_y=bg_slider_y - 5):
+            menu_skin.circle(menu_canvas, TEXT_WHITE, (bg_knob_x, bg_slider_y - 5), knob_rad)
+            if is_bg_focused:
+                menu_skin.circle(menu_canvas, NEON_GREEN, (bg_knob_x, bg_slider_y - 5), focus_knob_rad, SELECTION_BORDER_WIDTH)
         
         is_ui_focused = (layer == "THEME_ROWS" and cur_sel == 5)
         title_color = NEON_GREEN if is_ui_focused else TEXT_WHITE
@@ -6905,9 +6814,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         menu_canvas.blit(_cached_bg_gradient_surf, (slider_x, ui_slider_y))
         
         ui_knob_x = slider_x + int((ui_hue / 360.0) * slider_width)
-        pygame.draw.circle(menu_canvas, TEXT_WHITE, (ui_knob_x, ui_slider_y - 5), knob_rad)
-        if is_ui_focused:
-            pygame.draw.circle(menu_canvas, NEON_GREEN, (ui_knob_x, ui_slider_y - 5), focus_knob_rad, SELECTION_BORDER_WIDTH)
+        # WARNING: owner 2026-12-09: the rainbow bar stays; its knob is the slider knob picture (menu_skin.draw_slider with track=False).
+        if not menu_skin.draw_slider(menu_canvas, (slider_x, ui_slider_y, slider_width, gradient_height), ui_hue / 360.0, is_ui_focused, NEON_GREEN,
+                                     track=False, knob_size=2 * focus_knob_rad, knob_y=ui_slider_y - 5):
+            menu_skin.circle(menu_canvas, TEXT_WHITE, (ui_knob_x, ui_slider_y - 5), knob_rad)
+            if is_ui_focused:
+                menu_skin.circle(menu_canvas, NEON_GREEN, (ui_knob_x, ui_slider_y - 5), focus_knob_rad, SELECTION_BORDER_WIDTH)
 
         is_cl_focused = (layer == "THEME_ROWS" and cur_sel == 6)
 
@@ -6958,11 +6870,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             cell_y = grid_start_y + r_pos * (cell_h + y_pad)
 
             is_focused = (layer == "GAMES_LIST" and cur_sel_g == idx)
-            default_on = (console_key in ("DVD", "MENU"))
+            default_on = (console_key in ("DVD", "CD", "MENU"))
             is_on      = enabled_map.get(console_key, default_on)
             dot_color  = OFF_GREEN if is_on else OFF_RED
 
-            pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON, (cell_x, cell_y, cell_w, cell_h), border_radius=6)
+            menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, (cell_x, cell_y, cell_w, cell_h), border_radius=6)
+            menu_skin.mark_tile(menu_canvas, (cell_x, cell_y, cell_w, cell_h))
             _mouse_menu((cell_x, cell_y, cell_w, cell_h), "GAMES_LIST", idx)
             if is_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (cell_x, cell_y, cell_w, cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -6972,13 +6885,15 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             inset_y   = cell_y + inset_pad
             inset_w   = cell_w - inset_pad * 2
             inset_h   = cell_h - inset_pad * 2
-            pygame.draw.rect(menu_canvas, (0, 0, 0), (inset_x, inset_y, inset_w, inset_h), border_radius=4)
+            menu_skin.rect(menu_canvas, (0, 0, 0), (inset_x, inset_y, inset_w, inset_h), border_radius=4)
 
             logo_path           = os.path.join(logos_dir, f"{console_key}.png")
             logo_drawn          = False
             _menu_logo_cache    = app_state.setdefault("_menu_logo_cache", {})
             _menu_logo_raw_cache = app_state.setdefault("_menu_logo_raw_cache", {})
-            _cache_key          = (console_key, inset_w, inset_h)
+            # WARNING: owner 2026-12-10: the logo fits inside the tile's glowing border (menu_skin.face_rect of the tile), not onto it.
+            _logo_box           = menu_skin.face_rect((cell_x, cell_y, cell_w, cell_h))
+            _cache_key          = (console_key, _logo_box.w, _logo_box.h)
             if _cache_key not in _menu_logo_cache:
                 logo_raw = _menu_logo_raw_cache.get(console_key, "MISS")
                 if logo_raw == "MISS":
@@ -6993,21 +6908,23 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _menu_logo_raw_cache[console_key] = logo_raw
                 if logo_raw is not None:
                     _menu_logo_cache[_cache_key] = _fit_logo_to_box(
-                        logo_raw, inset_w, inset_h
+                        logo_raw, _logo_box.w, _logo_box.h
                     )
                 else:
                     _menu_logo_cache[_cache_key] = None
             logo_surf = _menu_logo_cache.get(_cache_key)
             if logo_surf is not None:
-                lx = inset_x + (inset_w // 2) - (logo_surf.get_width()  // 2)
-                ly = inset_y + (inset_h // 2) - (logo_surf.get_height() // 2)
+                lx = _logo_box.centerx - (logo_surf.get_width()  // 2)
+                ly = _logo_box.centery - (logo_surf.get_height() // 2)
                 menu_canvas.blit(logo_surf, (lx, ly))
                 logo_drawn = True
             if not logo_drawn:
                 lbl_name = f_body.render(CONSOLE_LABELS.get(console_key, console_key), True, TEXT_WHITE)
-                menu_canvas.blit(lbl_name, (inset_x + 8, inset_y + inset_h // 2 - lbl_name.get_height() // 2))
+                menu_canvas.blit(lbl_name, (_logo_box.x, _logo_box.centery - lbl_name.get_height() // 2))
 
-            pygame.draw.circle(menu_canvas, dot_color, (cell_x + cell_w - 10, cell_y + 10), 5)
+            # WARNING: owner 2026-12-09: the consoles' on/off dot is the same green and red light as the channels' (menu_skin.draw_light); the plain dot only when a picture is missing.
+            if not menu_skin.draw_light(menu_canvas, (cell_x + cell_w - 18, cell_y + 18), 5, is_on):
+                menu_skin.circle(menu_canvas, dot_color, (cell_x + cell_w - 18, cell_y + 18), 5)
 
         arrow_btn_y = grid_start_y + 3 * (cell_h + y_pad) - y_pad + 10
         arrow_btn_w = 44
@@ -7021,15 +6938,13 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 continue
             is_arrow_focused = (layer == "GAMES_LIST" and cur_sel_g == _arrow_sel)
             arrow_bg = COLOR_MENU_ON_BLUE_EDGE if is_arrow_focused else COLOR_MENU_ON_BLUE
-            pygame.draw.rect(menu_canvas, arrow_bg,
-                             (_arrow_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), border_radius=6)
             _mouse_menu((_arrow_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), "GAMES_LIST", _arrow_sel)
+            draw_page_arrow(menu_canvas, (_arrow_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), "left" if _arrow_sel == 104 else "right",
+                            lambda _x=_arrow_x, _bg=arrow_bg: menu_skin.rect(menu_canvas, _bg, (_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), border_radius=6),
+                            _arrow_char, f_body, TEXT_WHITE, button_color=arrow_bg)
             if is_arrow_focused:
                 _draw_highlight_rect(menu_canvas, NEON_GREEN,
                                  (_arrow_x, arrow_btn_y, arrow_btn_w, arrow_btn_h), SELECTION_BORDER_WIDTH, border_radius=6)
-            arrow_lbl  = f_body.render(_arrow_char, True, TEXT_WHITE)
-            menu_canvas.blit(arrow_lbl, (_arrow_x + (arrow_btn_w - arrow_lbl.get_width())  // 2,
-                                          arrow_btn_y + (arrow_btn_h - arrow_lbl.get_height()) // 2))
 
         kiosk_on_gl       = db.config.get("kiosk_mode_enabled",          False) if db else False
         mm_enabled        = db.config.get("ch03_menu_music_enabled",     True)  if db else True
@@ -7093,25 +7008,25 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             if sel is not None:
                 _mouse_menu((x, y, bw + 10 + pill_w, row_h), "GAMES_LIST", sel)
             bcol  = COLOR_MENU_ON_BLUE_EDGE if focused else COLOR_MENU_ON_BLUE
-            pygame.draw.rect(surf, bcol, (x, y, bw, row_h), border_radius=5)
+            menu_skin.rect(surf, bcol, (x, y, bw, row_h), border_radius=5)
             if focused:
                 _aa_rounded_rect(surf, NEON_GREEN, (x, y, bw, row_h), SELECTION_BORDER_WIDTH, border_radius=5)
             surf.blit(lbl_s, (x + (bw - lbl_s.get_width()) // 2, y + (row_h - lbl_s.get_height()) // 2))
             px  = x + bw + 10
             py  = y + (row_h - pill_h) // 2
             pbg = OFF_GREEN if is_on else COLOR_MENU_SWITCH_OFF
-            pygame.draw.rect(surf, pbg, (px, py, pill_w, pill_h), border_radius=12)
+            menu_skin.rect(surf, pbg, (px, py, pill_w, pill_h), border_radius=12)
             if focused:
                 _aa_rounded_rect(surf, NEON_GREEN, (px, py, pill_w, pill_h), SELECTION_BORDER_WIDTH, border_radius=12)
             hx = px + pill_w - 12 if is_on else px + 12
-            pygame.draw.circle(surf, TEXT_WHITE, (hx, py + pill_h // 2), 9)
+            menu_skin.circle(surf, TEXT_WHITE, (hx, py + pill_h // 2), 9)
             if focused:
-                pygame.draw.circle(surf, NEON_GREEN, (hx, py + pill_h // 2), 11, SELECTION_BORDER_WIDTH)
+                menu_skin.circle(surf, NEON_GREEN, (hx, py + pill_h // 2), 11, SELECTION_BORDER_WIDTH)
 
         left_box_w = max(f_ch_btn.size("All Consoles")[0], f_ch_btn.size("Screen Saver:")[0],
                           f_ch_btn.size("Game Music:")[0]) + 24
 
-        allcon_others = [c for c in console_list if c != "DVD"]
+        allcon_others = [c for c in console_list if c not in ("DVD", "CD")]
         allcon_all_on = bool(allcon_others) and all(enabled_map.get(c, False) for c in allcon_others)
         _draw_toggle(menu_canvas, col_left_x, row1_y, "All Consoles", allcon_all_on, cur_sel_g == 95, box_w=left_box_w, sel=95)
 
@@ -7129,7 +7044,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             sync_val_col = COLOR_MENU_OFF_LABEL_GREY
         lbl_sv           = f_ch_btn.render(sync_val_str, True, sync_val_col)
         sync_badge_w     = BADGE_W
-        pygame.draw.rect(menu_canvas, (0, 0, 0),
+        menu_skin.rect(menu_canvas, (0, 0, 0),
                          (sync_badge_x, row1_y, sync_badge_w, row_h), border_radius=4)
         _mouse_menu((sync_badge_x, row1_y, sync_badge_w, row_h), "GAMES_LIST", 103)
         if is_sync_focused:
@@ -7142,7 +7057,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         timer_lbl_surf   = f_ch_btn.render("Screen Saver Timer", True, timer_lbl_col)
         timer_btn_w      = max(all_settings_w, timer_lbl_surf.get_width() + 24)
         timer_btn_col    = COLOR_MENU_ON_BLUE if ss_on else COLOR_MENU_OFF_BUTTON
-        pygame.draw.rect(menu_canvas, timer_btn_col,
+        menu_skin.rect(menu_canvas, timer_btn_col,
                          (col_right_x, row2_y, timer_btn_w, row_h), border_radius=5)
         _mouse_menu((col_right_x, row2_y, timer_btn_w + 10 + BADGE_W, row_h), "GAMES_LIST", 100)
         if is_timer_focused:
@@ -7158,7 +7073,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         lbl_tv      = f_ch_btn.render(timer_val_str, True, val_col)
         val_badge_x = col_right_x + timer_btn_w + 10
         val_badge_w = BADGE_W
-        pygame.draw.rect(menu_canvas, (0, 0, 0),
+        menu_skin.rect(menu_canvas, (0, 0, 0),
                          (val_badge_x, row2_y, val_badge_w, row_h), border_radius=4)
         if is_timer_focused:
             _draw_highlight_rect(menu_canvas, NEON_GREEN,
@@ -7171,7 +7086,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             btn_lbl_col    = TEXT_WHITE if mm_enabled else COLOR_MENU_OFF_LABEL_GREY
             btn_lbl        = f_ch_btn.render("Set Music", True, btn_lbl_col)
             set_btn_w      = max(all_settings_w, btn_lbl.get_width() + 24)
-            pygame.draw.rect(menu_canvas, btn_col,    (col_right_x, row3_y, set_btn_w, row_h), border_radius=5)
+            menu_skin.rect(menu_canvas, btn_col,    (col_right_x, row3_y, set_btn_w, row_h), border_radius=5)
             _mouse_menu((col_right_x, row3_y, set_btn_w + 10 + BADGE_W, row_h), "GAMES_LIST", 96)
             if is_set_focused:
                 _draw_highlight_rect(menu_canvas, NEON_GREEN,
@@ -7186,7 +7101,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             badge_surf = f_ch_btn.render(mm_badge_txt, True, badge_txt_col)
             badge_x    = col_right_x + set_btn_w + 10
             badge_w    = BADGE_W
-            pygame.draw.rect(menu_canvas, badge_col,
+            menu_skin.rect(menu_canvas, badge_col,
                              (badge_x, row3_y, badge_w, row_h), border_radius=4)
             if is_set_focused:
                 _draw_highlight_rect(menu_canvas, NEON_GREEN,
@@ -7212,7 +7127,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         def _mouse_gs(rect, row):
             mouse_target(menu_canvas, rect, {"menu_layer": "GAMES_SUB_MENU", "games_sub_row": row})
         enabled_map = db.config.get("consoles_enabled", {}) if db else {}
-        default_on  = (console_key in ("DVD", "MENU"))
+        default_on  = (console_key in ("DVD", "CD", "MENU"))
         is_on       = True if console_key == "MENU" else enabled_map.get(console_key, default_on)
 
         logos_dir = os.path.join(media.resolve_main_dir(), "images", "logos")
@@ -7267,7 +7182,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             for _c in _CON_ORDER:
                 if _c == "MENU":
                     continue
-                if _con_enabled_map.get(_c, _c == "DVD"):
+                if _con_enabled_map.get(_c, _c in ("DVD", "CD")):
                     _active_console_count += 1
         _is_last_console = is_on and (_active_console_count <= 1)
 
@@ -7280,21 +7195,21 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             if _is_last_console:
                 sw_bg = COLOR_MENU_LOCKED_SWITCH_ON
                 sw_handle_col = COLOR_MENU_LOCKED_SWITCH_KNOB
-                pygame.draw.rect(menu_canvas, COLOR_MENU_PADLOCK, (cx + 208, top_y + 4, 10, 8), border_radius=2)
-                pygame.draw.circle(menu_canvas, COLOR_MENU_PADLOCK, (cx + 213, top_y + 4), 4, 2)
+                menu_skin.rect(menu_canvas, COLOR_MENU_PADLOCK, (cx + 208, top_y + 4, 10, 8), border_radius=2)
+                menu_skin.circle(menu_canvas, COLOR_MENU_PADLOCK, (cx + 213, top_y + 4), 4, 2)
             else:
                 sw_bg = OFF_GREEN if is_on else COLOR_MENU_SWITCH_OFF
                 sw_handle_col = TEXT_WHITE
 
-            pygame.draw.rect(menu_canvas, sw_bg, (cx + 145, top_y, 55, 24), border_radius=12)
+            menu_skin.rect(menu_canvas, sw_bg, (cx + 145, top_y, 55, 24), border_radius=12)
             if not _is_last_console:
                 _mouse_gs((cx + 25, top_y - 4, 175, 32), 0)
             if is_toggle_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (cx + 145, top_y, 55, 24), SELECTION_BORDER_WIDTH, border_radius=12)
             sw_handle_x = cx + 187 if is_on else cx + 157
-            pygame.draw.circle(menu_canvas, sw_handle_col, (sw_handle_x, top_y + 12), 9)
+            menu_skin.circle(menu_canvas, sw_handle_col, (sw_handle_x, top_y + 12), 9)
             if is_toggle_focused:
-                pygame.draw.circle(menu_canvas, NEON_GREEN, (sw_handle_x, top_y + 12), 11, SELECTION_BORDER_WIDTH)
+                menu_skin.circle(menu_canvas, NEON_GREEN, (sw_handle_x, top_y + 12), 11, SELECTION_BORDER_WIDTH)
 
         if not is_on:
             f_msg = _get_font("Courier New", 18, bold=True)
@@ -7307,13 +7222,32 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             is_close_focused = (sub_row == 1)
             _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, is_close_focused, f_ch_btn, NEON_GREEN)
             _mouse_gs(_menu_close_rect(cx, content_w, content_y, content_h), 1)
+        elif console_key == "CD":
+            # WARNING: owner 2026-12-09: SCREEN: Cover Art / Visualizer / Screen Saver / Black and SONG END: Next Song / Repeat CD / Repeat Song / Back To List step on with Enter; Shuffle: is a switch.
+            import cd_audio as _cd
+            cd_full_rows = ["status"] + get_games_sub_menu_rows(db, app_state, console_key, is_on) + ["close"]
+            _cfg = db.config if db is not None else {}
+            for _row_id, _n, _label in (("disc_cover_art", 1, "COVER ART"),
+                                        ("cd_screen", 2, "SCREEN: " + _cd.SCREEN_WORDS.get(_cfg.get("cd_screen", _cd.SCREEN_COVER), "Cover Art").upper()),
+                                        ("cd_song_end", 3, "SONG END: " + _cd.SONG_END_WORDS.get(_cfg.get("cd_song_end", _cd.SONG_END_NEXT), "Next Song").upper()),
+                                        ("cd_title", 4, "TITLE: " + _cd.TITLE_WORDS.get(_cfg.get("cd_title", _cd.TITLE_ALL), _cd.TITLE_WORDS[_cd.TITLE_ALL]))):
+                _i = cd_full_rows.index(_row_id)
+                _draw_menu_row_button(menu_canvas, (row_x, top_y + (cell_h + y_gap) * _n, short_row_w, cell_h), _label, sub_row == _i,
+                                      lambda r, _i=_i: _mouse_gs(r, _i), focus_color=NEON_GREEN)
+            _cd_right_x = cx + content_w - content_w // 3 - 40
+            _i = cd_full_rows.index("cd_shuffle")
+            _draw_menu_switch(menu_canvas, "Shuffle:", _cd_right_x, top_y + (cell_h + y_gap) * 2, _cd_right_x + 210,
+                              bool(_cfg.get("cd_shuffle", False)), sub_row == _i, lambda r, _i=_i: _mouse_gs(r, _i), focus_color=NEON_GREEN)
+            is_close_focused = (sub_row == cd_full_rows.index("close"))
+            _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, is_close_focused, f_ch_btn, NEON_GREEN)
+            _mouse_gs(_menu_close_rect(cx, content_w, content_y, content_h), cd_full_rows.index("close"))
         elif console_key == "DVD":
             dvd_sub_rows  = get_games_sub_menu_rows(db, app_state, console_key, is_on)
             dvd_full_rows = ["status"] + dvd_sub_rows + ["close"]
 
             is_map_focused = (sub_row == dvd_full_rows.index("dvd_button_mapping"))
             _map_grey = kiosk_greys_games_row(db, "dvd_button_mapping")
-            pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _map_grey else COLOR_MENU_BUTTON, (row_x, top_y + cell_h + y_gap, short_row_w, cell_h), border_radius=6)
+            menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _map_grey else COLOR_MENU_BUTTON, (row_x, top_y + cell_h + y_gap, short_row_w, cell_h), border_radius=6)
             _mouse_gs((row_x, top_y + cell_h + y_gap, short_row_w, cell_h), dvd_full_rows.index("dvd_button_mapping"))
             if is_map_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (row_x, top_y + cell_h + y_gap, short_row_w, cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -7326,7 +7260,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             mode_row_y = top_y + (cell_h + y_gap) * 2
             is_mode_focused = (sub_row == dvd_full_rows.index("dvd_screen_mode"))
-            pygame.draw.rect(menu_canvas, COLOR_MENU_BUTTON, (row_x, mode_row_y, short_row_w, cell_h), border_radius=6)
+            menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, (row_x, mode_row_y, short_row_w, cell_h), border_radius=6)
             _mouse_gs((row_x, mode_row_y, short_row_w, cell_h), dvd_full_rows.index("dvd_screen_mode"))
             if is_mode_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (row_x, mode_row_y, short_row_w, cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -7342,7 +7276,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             is_audio_focused = (sub_row == dvd_full_rows.index("dvd_audio_track"))
             _audio_bg = COLOR_BUTTON_AUDIO_TRACK if _dvd_audio_enabled else COLOR_MENU_BUTTON_GREYED
             _audio_txt_color = COLOR_BUTTON_AUDIO_TRACK_TEXT if _dvd_audio_enabled else COLOR_MENU_TEXT_GREYED
-            pygame.draw.rect(menu_canvas, _audio_bg, (row_x, audio_row_y, short_row_w, cell_h), border_radius=6)
+            menu_skin.rect(menu_canvas, _audio_bg, (row_x, audio_row_y, short_row_w, cell_h), border_radius=6)
             _mouse_gs((row_x, audio_row_y, short_row_w, cell_h), dvd_full_rows.index("dvd_audio_track"))
             if is_audio_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (row_x, audio_row_y, short_row_w, cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -7350,6 +7284,11 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 "CHANGE AUDIO SELECTION", True, _audio_txt_color
             )
             menu_canvas.blit(lbl_audio, (row_x + 20, audio_row_y + cell_h // 2 - lbl_audio.get_height() // 2))
+
+            # WARNING: owner 2026-12-09: the DVD player's Cover Art switch and folder live in their own sub menu, opened from COVER ART.
+            _dvd_cover_idx = dvd_full_rows.index("disc_cover_art")
+            _draw_menu_row_button(menu_canvas, (row_x, top_y + (cell_h + y_gap) * 4, short_row_w, cell_h), "COVER ART",
+                                  sub_row == _dvd_cover_idx, lambda r, _i=_dvd_cover_idx: _mouse_gs(r, _i), focus_color=NEON_GREEN)
 
             _cap_right_col_w = content_w // 3
             _cap_right_margin = 40
@@ -7368,14 +7307,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             _cap_sw_x = _cap_right_col_x + 210
             _cap_sw_bg = COLOR_MENU_BUTTON_GREYED if _cap_mode_locked else (OFF_GREEN if captions_on else COLOR_MENU_SWITCH_OFF)
-            pygame.draw.rect(menu_canvas, _cap_sw_bg, (_cap_sw_x, _captions_row_y, 55, 24), border_radius=12)
+            menu_skin.rect(menu_canvas, _cap_sw_bg, (_cap_sw_x, _captions_row_y, 55, 24), border_radius=12)
             _mouse_gs((_cap_right_col_x, _captions_row_y - 4, _cap_sw_x + 55 - _cap_right_col_x, 32), dvd_full_rows.index("dvd_captions_toggle"))
             if is_captions_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (_cap_sw_x, _captions_row_y, 55, 24), SELECTION_BORDER_WIDTH, border_radius=12)
             _cap_handle_x = _cap_sw_x + 42 if captions_on else _cap_sw_x + 12
-            pygame.draw.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _cap_mode_locked else TEXT_WHITE, (_cap_handle_x, _captions_row_y + 12), 9)
+            menu_skin.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _cap_mode_locked else TEXT_WHITE, (_cap_handle_x, _captions_row_y + 12), 9)
             if is_captions_focused:
-                pygame.draw.circle(menu_canvas, NEON_GREEN, (_cap_handle_x, _captions_row_y + 12), 11, SELECTION_BORDER_WIDTH)
+                menu_skin.circle(menu_canvas, NEON_GREEN, (_cap_handle_x, _captions_row_y + 12), 11, SELECTION_BORDER_WIDTH)
 
             _resume_row_y = top_y + (cell_h + y_gap) * 3
             resume_on = db.config.get("dvd_resume_enabled", False) if db is not None else False
@@ -7385,14 +7324,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             _res_sw_x = _cap_sw_x
             _res_sw_bg = OFF_GREEN if resume_on else COLOR_MENU_SWITCH_OFF
-            pygame.draw.rect(menu_canvas, _res_sw_bg, (_res_sw_x, _resume_row_y, 55, 24), border_radius=12)
+            menu_skin.rect(menu_canvas, _res_sw_bg, (_res_sw_x, _resume_row_y, 55, 24), border_radius=12)
             _mouse_gs((_cap_right_col_x, _resume_row_y - 4, _res_sw_x + 55 - _cap_right_col_x, 32), dvd_full_rows.index("dvd_resume_toggle"))
             if is_resume_focused:
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (_res_sw_x, _resume_row_y, 55, 24), SELECTION_BORDER_WIDTH, border_radius=12)
             _res_handle_x = _res_sw_x + 42 if resume_on else _res_sw_x + 12
-            pygame.draw.circle(menu_canvas, TEXT_WHITE, (_res_handle_x, _resume_row_y + 12), 9)
+            menu_skin.circle(menu_canvas, TEXT_WHITE, (_res_handle_x, _resume_row_y + 12), 9)
             if is_resume_focused:
-                pygame.draw.circle(menu_canvas, NEON_GREEN, (_res_handle_x, _resume_row_y + 12), 11, SELECTION_BORDER_WIDTH)
+                menu_skin.circle(menu_canvas, NEON_GREEN, (_res_handle_x, _resume_row_y + 12), 11, SELECTION_BORDER_WIDTH)
 
             is_close_focused = (sub_row == dvd_full_rows.index("close"))
             _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, is_close_focused, f_ch_btn, NEON_GREEN)
@@ -7479,7 +7418,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 if kiosk_greys_games_row(db, row_id):
                     _row_bg = COLOR_MENU_BUTTON_GREYED
                     _row_txt_col = COLOR_MENU_TEXT_GREYED
-                pygame.draw.rect(menu_canvas, _row_bg, (rx, ry, rw, cell_h), border_radius=6)
+                menu_skin.rect(menu_canvas, _row_bg, (rx, ry, rw, cell_h), border_radius=6)
                 _mouse_gs((rx, ry, rw, cell_h), row_idx)
                 if is_focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (rx, ry, rw, cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -7491,7 +7430,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _is_tc_focused = (sub_row == full_rows.index("text_color"))
                     _tc_x = rx + rw + _ss_gap
                     _tc_bg = COLOR_MENU_BUTTON
-                    pygame.draw.rect(menu_canvas, _tc_bg, (_tc_x, ry, _ss_swatch_w, cell_h), border_radius=6)
+                    menu_skin.rect(menu_canvas, _tc_bg, (_tc_x, ry, _ss_swatch_w, cell_h), border_radius=6)
                     _mouse_gs((_tc_x, ry, _ss_swatch_w, cell_h), full_rows.index("text_color"))
                     if _is_tc_focused:
                         _aa_rounded_rect(menu_canvas, NEON_GREEN, (_tc_x, ry, _ss_swatch_w, cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -7499,8 +7438,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _sw_size = 20
                     _sw_x = _tc_x + _ss_swatch_w // 2 - _sw_size // 2
                     _sw_y = ry + cell_h // 2 - _sw_size // 2
-                    pygame.draw.rect(menu_canvas, _swatch_col, (_sw_x, _sw_y, _sw_size, _sw_size), border_radius=4)
-                    pygame.draw.rect(menu_canvas, COLOR_MENU_SWATCH_EDGE, (_sw_x, _sw_y, _sw_size, _sw_size), 1, border_radius=4)
+                    menu_skin.rect(menu_canvas, _swatch_col, (_sw_x, _sw_y, _sw_size, _sw_size), border_radius=4)
+                    menu_skin.rect(menu_canvas, COLOR_MENU_SWATCH_EDGE, (_sw_x, _sw_y, _sw_size, _sw_size), 1, border_radius=4)
 
                 if row_id in _switch_rows:
                     _switch_on = _switch_rows[row_id]
@@ -7508,11 +7447,11 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _mt_sw_w, _mt_sw_h = 55, 24
                     _mt_sw_x = rx + rw - _mt_sw_w - 16
                     _mt_sw_y = ry + cell_h // 2 - _mt_sw_h // 2
-                    pygame.draw.rect(menu_canvas, _mt_sw_bg, (_mt_sw_x, _mt_sw_y, _mt_sw_w, _mt_sw_h), border_radius=12)
+                    menu_skin.rect(menu_canvas, _mt_sw_bg, (_mt_sw_x, _mt_sw_y, _mt_sw_w, _mt_sw_h), border_radius=12)
                     if is_focused:
                         _aa_rounded_rect(menu_canvas, NEON_GREEN, (_mt_sw_x, _mt_sw_y, _mt_sw_w, _mt_sw_h), SELECTION_BORDER_WIDTH, border_radius=12)
                     _mt_hx = _mt_sw_x + _mt_sw_w - 14 if _switch_on else _mt_sw_x + 14
-                    pygame.draw.circle(menu_canvas, TEXT_WHITE, (_mt_hx, _mt_sw_y + _mt_sw_h // 2), 9)
+                    menu_skin.circle(menu_canvas, TEXT_WHITE, (_mt_hx, _mt_sw_y + _mt_sw_h // 2), 9)
                     _mt_on_lbl = _get_font("Courier New", 14, bold=True).render(
                         "ON" if _switch_on else "OFF", True,
                         COLOR_MENU_VALUE_MINT if _switch_on else COLOR_MENU_HINT_TEXT)
@@ -7541,9 +7480,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
                     bg_col  = COLOR_MENU_PLAYER_ROW
                     bdr_col = NEON_GREEN if is_foc else COLOR_MENU_DISC_EDGE
-                    pygame.draw.rect(menu_canvas, bg_col,  (row_x, ry, short_row_w, prof_cell_h), border_radius=5)
+                    menu_skin.rect(menu_canvas, bg_col,  (row_x, ry, short_row_w, prof_cell_h), border_radius=5)
                     _mouse_gs((row_x, ry, short_row_w, prof_cell_h), row_idx)
-                    pygame.draw.rect(menu_canvas, bdr_col, (row_x, ry, short_row_w, prof_cell_h), 2, border_radius=5)
+                    menu_skin.rect(menu_canvas, bdr_col, (row_x, ry, short_row_w, prof_cell_h), 2, border_radius=5)
 
                     txt_col = NEON_GREEN if is_foc else TEXT_WHITE
                     lbl_p   = f_ch_label.render(f"PROFILE  {p_num}", True, txt_col)
@@ -7555,9 +7494,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     sq_x = lbl_x + lbl_p.get_width() + 14
                     sq_y = ry + prof_cell_h // 2 - sq_size // 2
                     if is_act:
-                        pygame.draw.rect(menu_canvas, COLOR_MENU_PLAYER_SQUARE, (sq_x, sq_y, sq_size, sq_size), border_radius=3)
+                        menu_skin.rect(menu_canvas, COLOR_MENU_PLAYER_SQUARE, (sq_x, sq_y, sq_size, sq_size), border_radius=3)
                     else:
-                        pygame.draw.rect(menu_canvas, COLOR_MENU_CARD_EDGE, (sq_x, sq_y, sq_size, sq_size), 2, border_radius=3)
+                        menu_skin.rect(menu_canvas, COLOR_MENU_CARD_EDGE, (sq_x, sq_y, sq_size, sq_size), 2, border_radius=3)
 
                     if is_act:
                         lbl_active = f_ch_label.render("ACTIVE", True, txt_col)
@@ -7577,9 +7516,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 bg_col  = COLOR_MENU_BUTTON if has_next_disc else COLOR_MENU_DISC_GREYED
                 bdr_col = NEON_GREEN if is_disc_focused else (COLOR_MENU_DISC_EDGE if has_next_disc else COLOR_MENU_EDGE_GREYED)
                 disc_row_w = 620
-                pygame.draw.rect(menu_canvas, bg_col, (row_x, disc_row_y, disc_row_w, cell_h), border_radius=6)
+                menu_skin.rect(menu_canvas, bg_col, (row_x, disc_row_y, disc_row_w, cell_h), border_radius=6)
                 _mouse_gs((row_x, disc_row_y, disc_row_w, cell_h), disc_row_idx)
-                pygame.draw.rect(menu_canvas, bdr_col, (row_x, disc_row_y, disc_row_w, cell_h), 2, border_radius=6)
+                menu_skin.rect(menu_canvas, bdr_col, (row_x, disc_row_y, disc_row_w, cell_h), 2, border_radius=6)
                 txt_col = NEON_GREEN if (is_disc_focused and has_next_disc) else (TEXT_WHITE if has_next_disc else COLOR_MENU_DISC_TEXT_OFF)
                 lbl_disc = f_ch_label.render("CHANGE DISC", True, txt_col)
                 menu_canvas.blit(lbl_disc, (row_x + 20, disc_row_y + cell_h // 2 - lbl_disc.get_height() // 2))
@@ -7628,14 +7567,11 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
     # SECTION: Games tab: scans
     # ========================================================================
 
-    elif active_tab == "Games" and layer == "GAMES_COVER_ART":
-        _draw_cover_art_page(menu_canvas, app_state, db, cx, content_y, content_w, content_h, NEON_GREEN, f_ch_label, f_ch_btn)
-
-    elif active_tab == "Games" and layer == "GAMES_COVER_SEARCH":
-        _draw_cover_search_page(menu_canvas, app_state, cx, content_y, content_w, content_h, NEON_GREEN, f_ch_label, f_ch_btn)
+    elif active_tab == "Games" and layer == "DISC_COVER_ART":
+        _draw_disc_cover_page(menu_canvas, app_state, db, cx, content_y, content_w, content_h, NEON_GREEN, f_ch_label, f_ch_btn)
 
     elif active_tab == "Games" and layer == "GAMES_SCANS_SUB_MENU":
-        # WARNING: owner 2026-11-28: each scan sits beside its clear button (menu_nav.GAMES_SCANS_LEFT / _RIGHT); a clear button with nothing to clear is greyed; Clear Cover Art stays greyed until covers can be fetched.
+        # WARNING: owner 2026-11-28: each scan sits beside its clear button (menu_nav.GAMES_SCANS_LEFT / _RIGHT); a clear button with nothing to clear is greyed. Cover art moved to the Media Organizer's Scrapers tab (owner 2026-12-09: "Take them out").
         lbl_hdr = _menu_title_surface("Scans")
         _sc_title_y = content_y + MENU_TITLE_TOP_PX
         _blit_menu_title(menu_canvas, lbl_hdr, cx + content_w // 2 - lbl_hdr.get_width() // 2, _sc_title_y)
@@ -7656,7 +7592,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _live = _sc_live.get(_rid, False)
                 _bg = (COLOR_BUTTON_ADD if _ci == 0 else COLOR_BUTTON_CLEAR) if _live else COLOR_MENU_BUTTON_GREYED
                 _txt = (NEON_GREEN if _focused else TEXT_WHITE) if _live else COLOR_MENU_TEXT_GREYED
-                pygame.draw.rect(menu_canvas, _bg, (_sx, _sy, _sc_col_w, _sc_cell_h), border_radius=6)
+                menu_skin.rect(menu_canvas, _bg, (_sx, _sy, _sc_col_w, _sc_cell_h), border_radius=6)
                 mouse_target(menu_canvas, (_sx, _sy, _sc_col_w, _sc_cell_h), {"menu_layer": "GAMES_SCANS_SUB_MENU", "games_scans_row": _sc_rows.index(_rid)})
                 if _focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_sx, _sy, _sc_col_w, _sc_cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
@@ -7709,9 +7645,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _rx = cx + 35 + _col * (_ss_col_w + _ss_col_gap)
             _ry = _ss_top + _ss_gap + _pos * (_ss_cell_h + _ss_gap)
             _focused = _ss_sel == _i
-            pygame.draw.rect(menu_canvas, COLOR_MENU_PLAYER_ROW, (_rx, _ry, _ss_col_w, _ss_cell_h), border_radius=5)
+            menu_skin.rect(menu_canvas, COLOR_MENU_PLAYER_ROW, (_rx, _ry, _ss_col_w, _ss_cell_h), border_radius=5)
             mouse_target(menu_canvas, (_rx, _ry, _ss_col_w, _ss_cell_h), {"menu_layer": "GAMES_SAVE_SLOTS", "games_slots_row": _i})
-            pygame.draw.rect(menu_canvas, NEON_GREEN if _focused else COLOR_MENU_DISC_EDGE, (_rx, _ry, _ss_col_w, _ss_cell_h), 2, border_radius=5)
+            menu_skin.rect(menu_canvas, NEON_GREEN if _focused else COLOR_MENU_DISC_EDGE, (_rx, _ry, _ss_col_w, _ss_cell_h), 2, border_radius=5)
             _txt_col = NEON_GREEN if _focused else TEXT_WHITE
             _lbl_slot = f_ch_label.render("SLOT %d" % _slot, True, _txt_col)
             menu_canvas.blit(_lbl_slot, (_rx + 16, _ry + _ss_cell_h // 2 - _lbl_slot.get_height() // 2))
@@ -7724,8 +7660,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         if _ss_confirm is not None:
             _cw, _ch = 420, 150
             _cxp, _cyp = cx + content_w // 2 - _cw // 2, content_y + content_h // 2 - _ch // 2
-            pygame.draw.rect(menu_canvas, MIDNIGHT_NAVY, (_cxp, _cyp, _cw, _ch), border_radius=6)
-            pygame.draw.rect(menu_canvas, NEON_GREEN, (_cxp, _cyp, _cw, _ch), 2, border_radius=6)
+            menu_skin.rect(menu_canvas, MIDNIGHT_NAVY, (_cxp, _cyp, _cw, _ch), border_radius=6)
+            menu_skin.rect(menu_canvas, NEON_GREEN, (_cxp, _cyp, _cw, _ch), 2, border_radius=6)
             _lbl_q = f_ch_label.render("SAVE OVER SLOT %d?" % _ss_confirm, True, COLOR_ARCADE_GOLD)
             menu_canvas.blit(_lbl_q, (_cxp + _cw // 2 - _lbl_q.get_width() // 2, _cyp + 24))
             draw_popup_yes_no(menu_canvas, _cxp + _cw // 2, _cyp + 75, app_state.get("games_slots_confirm_sel", "No"), True, f_ch_btn, NEON_GREEN,
@@ -7817,7 +7753,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         if is_active:
             cur_x += title_gap
             sq_y = title_y + lbl_prefix.get_height() // 2 - title_sq_size // 2
-            pygame.draw.rect(menu_canvas, COLOR_MENU_PLAYER_SQUARE, (cur_x, sq_y, title_sq_size, title_sq_size), border_radius=3)
+            menu_skin.rect(menu_canvas, COLOR_MENU_PLAYER_SQUARE, (cur_x, sq_y, title_sq_size, title_sq_size), border_radius=3)
             cur_x += title_sq_size + title_gap
             menu_canvas.blit(lbl_active_word, (cur_x, title_y))
             cur_x += lbl_active_word.get_width()
@@ -7857,8 +7793,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             if greyed:
                 bg  = COLOR_MENU_STEP_FOCUS if is_foc else COLOR_MENU_TOGGLE_GREYED
                 bdr = COLOR_MENU_STEP_FOCUS_EDGE if is_foc else COLOR_MENU_EDGE_GREYED
-            pygame.draw.rect(menu_canvas, bg,  (x_pos, y_pos, width, cell_h2), border_radius=5)
-            pygame.draw.rect(menu_canvas, bdr, (x_pos, y_pos, width, cell_h2), 2, border_radius=5)
+            menu_skin.rect(menu_canvas, bg,  (x_pos, y_pos, width, cell_h2), border_radius=5)
+            menu_skin.rect(menu_canvas, bdr, (x_pos, y_pos, width, cell_h2), 2, border_radius=5)
             txt_col = NEON_GREEN if is_foc and not greyed else (
                 (COLOR_MENU_TEXT_GREYED_FOCUS if is_foc else COLOR_MENU_TEXT_GREYED_LILAC) if greyed else TEXT_WHITE)
             label_x = x_pos + 20
@@ -7866,9 +7802,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 sq_size = 14
                 sq_y = y_pos + cell_h2 // 2 - sq_size // 2
                 if active_square:
-                    pygame.draw.rect(menu_canvas, COLOR_MENU_PLAYER_SQUARE, (label_x, sq_y, sq_size, sq_size), border_radius=3)
+                    menu_skin.rect(menu_canvas, COLOR_MENU_PLAYER_SQUARE, (label_x, sq_y, sq_size, sq_size), border_radius=3)
                 else:
-                    pygame.draw.rect(menu_canvas, COLOR_MENU_CARD_EDGE, (label_x, sq_y, sq_size, sq_size), 2, border_radius=3)
+                    menu_skin.rect(menu_canvas, COLOR_MENU_CARD_EDGE, (label_x, sq_y, sq_size, sq_size), 2, border_radius=3)
                 label_x += sq_size + 10
             lbl_row = f_ch_label.render(label, True, txt_col)
             menu_canvas.blit(lbl_row, (label_x, y_pos + cell_h2 // 2 - lbl_row.get_height() // 2))
@@ -7890,9 +7826,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     sw_w, sw_h = 55, 24
                 sw_x = x_pos + width - sw_w - 16 - _step_reserve
                 sw_y = y_pos + cell_h2 // 2 - sw_h // 2
-                pygame.draw.rect(menu_canvas, sw_bg, (sw_x, sw_y, sw_w, sw_h), border_radius=12)
+                menu_skin.rect(menu_canvas, sw_bg, (sw_x, sw_y, sw_w, sw_h), border_radius=12)
                 hx = sw_x + sw_w - (sw_h // 2 + 2) if toggle_val else sw_x + (sw_h // 2 + 2)
-                pygame.draw.circle(menu_canvas, TEXT_WHITE if not greyed else COLOR_MENU_KNOB_GREYED,
+                menu_skin.circle(menu_canvas, TEXT_WHITE if not greyed else COLOR_MENU_KNOB_GREYED,
                                    (hx, sw_y + sw_h // 2), sw_h // 2 - 3)
                 on_lbl = _get_font("Courier New", 14, bold=True).render(
                     "ON" if toggle_val else "OFF", True,
@@ -7904,7 +7840,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _step_box_y = y_pos + cell_h2 // 2 - (sw_h // 2 + 2)
                     _step_box_h = sw_h + 4
                     _step_bg = COLOR_MENU_VALUE_BOX
-                    pygame.draw.rect(menu_canvas, _step_bg,
+                    menu_skin.rect(menu_canvas, _step_bg,
                                      (_step_box_x, _step_box_y, _step_box_w, _step_box_h), border_radius=5)
                     if stepper_focused and not greyed:
                         _draw_highlight_rect(menu_canvas, NEON_GREEN,
@@ -7985,6 +7921,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
 
 def render_quit_prompt(surface, theme, db=None):
+    """Render quit prompt, its buttons and switches drawn from the menu pictures (menu_skin)."""
+    with menu_skin.building():
+        return _render_quit_prompt_unskinned(surface, theme, db)
+
+
+def _render_quit_prompt_unskinned(surface, theme, db=None):
     import colorsys
 
     CANVAS_W, CANVAS_H = 650, 220
@@ -8007,7 +7949,7 @@ def render_quit_prompt(surface, theme, db=None):
     bg_surf = pygame.Surface((CANVAS_W, CANVAS_H), pygame.SRCALPHA)
     bg_surf.fill(MIDNIGHT_NAVY + (menu_opacity,))
     canvas.blit(bg_surf, (0, 0))
-    pygame.draw.rect(canvas, NEON_GREEN, (0, 0, CANVAS_W, CANVAS_H), 2)
+    menu_skin.rect(canvas, NEON_GREEN, (0, 0, CANVAS_W, CANVAS_H), 2)
 
     f_title = _get_font("Courier New", 22, bold=True)
     f_body  = _get_font("Courier New", 19, bold=True)
@@ -8028,6 +7970,12 @@ def render_quit_prompt(surface, theme, db=None):
 
 
 def render_pick_layout_popup(surface, theme, db, game_deck, player_num):
+    """Render pick layout popup, its buttons and switches drawn from the menu pictures (menu_skin)."""
+    with menu_skin.building():
+        return _render_pick_layout_popup_unskinned(surface, theme, db, game_deck, player_num)
+
+
+def _render_pick_layout_popup_unskinned(surface, theme, db, game_deck, player_num):
     import colorsys
 
     real_w, real_h = surface.get_size()
@@ -8063,7 +8011,7 @@ def render_pick_layout_popup(surface, theme, db, game_deck, player_num):
     overlay = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
     overlay.fill((int(bg_color[0]), int(bg_color[1]), int(bg_color[2]), alpha_val))
     surface.blit(overlay, (box_x, box_y))
-    pygame.draw.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
+    menu_skin.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
 
     f_title = _get_font("Courier New", 20, bold=True)
     f_sub   = _get_font("Courier New", 15, bold=True)
@@ -8080,8 +8028,8 @@ def render_pick_layout_popup(surface, theme, db, game_deck, player_num):
     btn_x = real_w // 2 - btn_w // 2
     btn_y = box_y + 100
     remap_rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
-    pygame.draw.rect(surface, COLOR_MENU_BUTTON_BLUE, remap_rect, border_radius=4)
-    pygame.draw.rect(surface, ui_color, remap_rect, 2, border_radius=4)
+    menu_skin.rect(surface, COLOR_MENU_BUTTON_BLUE, remap_rect, border_radius=4)
+    menu_skin.rect(surface, ui_color, remap_rect, 2, border_radius=4)
     remap_lbl = f_btn.render("REMAP CONTROLLER", True, COLOR_TEXT_WHITE)
     surface.blit(remap_lbl, (remap_rect.centerx - remap_lbl.get_width() // 2,
                               remap_rect.centery - remap_lbl.get_height() // 2))
@@ -8091,6 +8039,12 @@ def render_pick_layout_popup(surface, theme, db, game_deck, player_num):
 
 
 def render_controller_pick_wait_popup(surface, theme, db, game_deck, player_num):
+    """Render controller pick wait popup, its buttons and switches drawn from the menu pictures (menu_skin)."""
+    with menu_skin.building():
+        return _render_controller_pick_wait_popup_unskinned(surface, theme, db, game_deck, player_num)
+
+
+def _render_controller_pick_wait_popup_unskinned(surface, theme, db, game_deck, player_num):
     import colorsys
 
     real_w, real_h = surface.get_size()
@@ -8126,7 +8080,7 @@ def render_controller_pick_wait_popup(surface, theme, db, game_deck, player_num)
     overlay = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
     overlay.fill((int(bg_color[0]), int(bg_color[1]), int(bg_color[2]), alpha_val))
     surface.blit(overlay, (box_x, box_y))
-    pygame.draw.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
+    menu_skin.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
 
     f_title = _get_font("Courier New", 20, bold=True)
     f_sub   = _get_font("Courier New", 15, bold=True)
@@ -8157,6 +8111,8 @@ GAIN_BLINK_HALF_PERIOD_MS = performance_governor.GAIN_BLINK_HALF_PERIOD_MS if pe
 MENU_ARROW_BUTTON_GAP_PX = performance_governor.MENU_ARROW_BUTTON_GAP_PX if performance_governor is not None else 8
 MENU_ARROW_PICTURE_SHARE = performance_governor.MENU_ARROW_PICTURE_SHARE if performance_governor is not None else 0.6
 MENU_ARROW_OFF_ALPHA = performance_governor.GAME_NAV_ARROW_DISABLED_ALPHA if performance_governor is not None else 90
+# WARNING: the fallback number below must match MENU_PAGE_ARROW_SHARE in performance_governor.py; it is used only when that module fails to import.
+MENU_PAGE_ARROW_SHARE = performance_governor.MENU_PAGE_ARROW_SHARE if performance_governor is not None else 0.6
 _menu_arrow_raw = []
 _menu_arrow_scaled = cache_manager.small_memo("scaled menu arrows", 16)
 
@@ -8190,6 +8146,19 @@ def _menu_arrow_picture(direction, height, off):
             pic.fill((255, 255, 255, MENU_ARROW_OFF_ALPHA), special_flags=pygame.BLEND_RGBA_MULT)
         _menu_arrow_scaled[key] = pic
     return pic
+
+
+def draw_page_arrow(canvas, rect, direction, fallback_fill, fallback_char, font, text_color, button_color=None):
+    """Draws the button that shows the next or the last page of channels or games (owner 2026-12-09: "that arrow to reveal more games and channels should be inside one of the blue buttons ui we are adding in"): the glowing blue button (menu_skin) in button_color with the chrome arrow picture turned to `direction` centred inside it; fallback_fill draws the button when the picture is missing, and the arrow character stands in for a missing arrow picture."""
+    bx, by, bw, bh = rect
+    if button_color is None or not menu_skin.draw_button(canvas, button_color, rect):
+        fallback_fill()
+    pic = _menu_arrow_picture(direction, int(bh * MENU_PAGE_ARROW_SHARE), False)
+    if pic is not None:
+        canvas.blit(pic, (bx + bw // 2 - pic.get_width() // 2, by + bh // 2 - pic.get_height() // 2))
+        return
+    lbl = font.render(fallback_char, True, text_color)
+    canvas.blit(lbl, (bx + (bw - lbl.get_width()) // 2, by + (bh - lbl.get_height()) // 2))
 
 
 def gain_arrow_rects(rect):
@@ -8256,7 +8225,7 @@ def _render_kiosk_pin_popup(surface, theme, db, state):
     overlay = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
     overlay.fill((int(bg_color[0]), int(bg_color[1]), int(bg_color[2]), 255))
     surface.blit(overlay, (box_x, box_y))
-    pygame.draw.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
+    menu_skin.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
 
     titles = {"kiosk_pin_new": "CHOOSE A KIOSK PIN",
               "kiosk_pin_confirm": "TYPE THE PIN AGAIN",
@@ -8281,9 +8250,9 @@ def _render_kiosk_pin_popup(surface, theme, db, state):
     cell_y = box_y + 108
     for i in range(KIOSK_PIN_LENGTH):
         rect = pygame.Rect(cell_x0 + i * (cell_w + gap), cell_y, cell_w, cell_h)
-        pygame.draw.rect(surface, COLOR_MENU_BUTTON_GREYED, rect, border_radius=6)
+        menu_skin.rect(surface, COLOR_MENU_BUTTON_GREYED, rect, border_radius=6)
         if i == len(typed) and len(typed) < KIOSK_PIN_LENGTH:
-            pygame.draw.rect(surface, ui_color, rect, SELECTION_BORDER_WIDTH, border_radius=6)
+            menu_skin.rect(surface, ui_color, rect, SELECTION_BORDER_WIDTH, border_radius=6)
         if i < len(typed):
             dot = f_digit.render("*", True, COLOR_TEXT_WHITE)
             surface.blit(dot, (rect.centerx - dot.get_width() // 2, rect.centery - dot.get_height() // 2 + 8))
@@ -8336,7 +8305,7 @@ def _draw_server_edit_help_popup(surface, state, ui_color, bg_color):
     overlay = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
     overlay.fill((int(bg_color[0]), int(bg_color[1]), int(bg_color[2]), 255))
     surface.blit(overlay, (box_x, box_y))
-    pygame.draw.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
+    menu_skin.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
     title = f_title.render("YOUR SERVER PROFILE", True, COLOR_ARCADE_GOLD)
     surface.blit(title, (real_w // 2 - title.get_width() // 2, box_y + 25))
     y = box_y + 25 + title.get_height() + 16
@@ -8346,7 +8315,7 @@ def _draw_server_edit_help_popup(surface, state, ui_color, bg_color):
         y += line_h
     focus = state.get("clear_confirm_focus", "buttons")
     btn = pygame.Rect(real_w // 2 - btn_w // 2, y + 18, btn_w, btn_h)
-    pygame.draw.rect(surface, COLOR_MENU_BUTTON_BLUE, btn, border_radius=5)
+    menu_skin.rect(surface, COLOR_MENU_BUTTON_BLUE, btn, border_radius=5)
     if focus == "buttons":
         _aa_rounded_rect(surface, ui_color, btn, SELECTION_BORDER_WIDTH, border_radius=5)
     lbl = f_btn.render("CLOSE", True, COLOR_TEXT_WHITE)
@@ -8355,11 +8324,11 @@ def _draw_server_edit_help_popup(surface, state, ui_color, bg_color):
     cb_label = f_btn.render("DON'T SHOW THIS MESSAGE AGAIN", True, COLOR_MENU_CHECKBOX)
     row_w = cb_size + 8 + cb_label.get_width()
     cb_x, cb_y = real_w // 2 - row_w // 2, btn.bottom + 16
-    pygame.draw.rect(surface, COLOR_MENU_CHECKBOX, (cb_x, cb_y, cb_size, cb_size), 2, border_radius=2)
+    menu_skin.rect(surface, COLOR_MENU_CHECKBOX, (cb_x, cb_y, cb_size, cb_size), 2, border_radius=2)
     if state.get("clear_confirm_dont_show_again", False):
-        pygame.draw.rect(surface, ui_color, (cb_x + 3, cb_y + 3, cb_size - 6, cb_size - 6), border_radius=1)
+        menu_skin.rect(surface, ui_color, (cb_x + 3, cb_y + 3, cb_size - 6, cb_size - 6), border_radius=1)
     if focus == "checkbox":
-        pygame.draw.rect(surface, ui_color, (cb_x - 6, cb_y - 5, row_w + 12, cb_size + 10), SELECTION_BORDER_WIDTH, border_radius=4)
+        menu_skin.rect(surface, ui_color, (cb_x - 6, cb_y - 5, row_w + 12, cb_size + 10), SELECTION_BORDER_WIDTH, border_radius=4)
     surface.blit(cb_label, (cb_x + cb_size + 8, cb_y + cb_size // 2 - cb_label.get_height() // 2))
     hint_font = _get_font("Courier New", 17, bold=True)
     draw_key_hint_fitted(surface, [("w", "s"), "NAVIGATE", ("enter",), "SELECT", ("esc",), "CLOSE"], real_w // 2,
@@ -8367,6 +8336,12 @@ def _draw_server_edit_help_popup(surface, state, ui_color, bg_color):
 
 
 def render_clear_confirm_popup(surface, theme, db=None, app_state=None):
+    """Render clear confirm popup, its buttons and switches drawn from the menu pictures (menu_skin)."""
+    with menu_skin.building():
+        return _render_clear_confirm_popup_unskinned(surface, theme, db, app_state)
+
+
+def _render_clear_confirm_popup_unskinned(surface, theme, db=None, app_state=None):
     import colorsys
     if (app_state or {}).get("clear_confirm_target") in KIOSK_PIN_TARGETS:
         return _render_kiosk_pin_popup(surface, theme, db, app_state)
@@ -8505,7 +8480,7 @@ def render_clear_confirm_popup(surface, theme, db=None, app_state=None):
     overlay = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
     overlay.fill((int(bg_color[0]), int(bg_color[1]), int(bg_color[2]), alpha_val))
     surface.blit(overlay, (box_x, box_y))
-    pygame.draw.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
+    menu_skin.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
 
     f_title = _get_font("Courier New", 22, bold=True)
     f_btn = _get_font("Courier New", 17, bold=True)
@@ -8538,7 +8513,7 @@ def render_clear_confirm_popup(surface, theme, db=None, app_state=None):
     _buttons_focused = (not (_has_checkbox or _is_send_logs)) or _cc_focus == "buttons"
     if _is_send_logs:
         _note_rect = pygame.Rect(box_x + 20, box_y + 150, box_w - 40, 38)
-        pygame.draw.rect(surface, COLOR_MENU_BUTTON_GREYED, _note_rect, border_radius=4)
+        menu_skin.rect(surface, COLOR_MENU_BUTTON_GREYED, _note_rect, border_radius=4)
         _note_txt = str(state.get("send_logs_note", "") or "")
         _note_focused = _cc_focus == "checkbox"
         _shown = _note_txt + ("_" if _note_focused else "")
@@ -8563,11 +8538,11 @@ def render_clear_confirm_popup(surface, theme, db=None, app_state=None):
         _cb_row_w = _cb_size + 8 + _cb_label.get_width()
         _cb_x = real_w // 2 - _cb_row_w // 2
         _cb_y = btn_y + btn_h + 16
-        pygame.draw.rect(surface, COLOR_MENU_CHECKBOX, (_cb_x, _cb_y, _cb_size, _cb_size), 2, border_radius=2)
+        menu_skin.rect(surface, COLOR_MENU_CHECKBOX, (_cb_x, _cb_y, _cb_size, _cb_size), 2, border_radius=2)
         if _dont_show:
-            pygame.draw.rect(surface, ui_color, (_cb_x + 3, _cb_y + 3, _cb_size - 6, _cb_size - 6), border_radius=1)
+            menu_skin.rect(surface, ui_color, (_cb_x + 3, _cb_y + 3, _cb_size - 6, _cb_size - 6), border_radius=1)
         if _checkbox_focused:
-            pygame.draw.rect(surface, ui_color, (_cb_x - 6, _cb_y - 5, _cb_row_w + 12, _cb_size + 10), SELECTION_BORDER_WIDTH, border_radius=4)
+            menu_skin.rect(surface, ui_color, (_cb_x - 6, _cb_y - 5, _cb_row_w + 12, _cb_size + 10), SELECTION_BORDER_WIDTH, border_radius=4)
         surface.blit(_cb_label, (_cb_x + _cb_size + 8, _cb_y + (_cb_size // 2) - (_cb_label.get_height() // 2)))
         mouse_target(surface, (_cb_x - 6, _cb_y - 5, _cb_row_w + 12, _cb_size + 10), {"clear_confirm_focus": "checkbox"}, modal=True)
 

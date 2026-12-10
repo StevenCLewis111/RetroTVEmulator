@@ -369,6 +369,13 @@ def _slot_folder_name(names, slot_id):
 _runtime_config_cache = {}
 
 
+def tray_wanted(config):
+    """Whether the tray (this service) should run for these saved settings: its own Tray switch is on (on unless turned off), or Server Mode is on, which holds the Tray switch on."""
+    # WARNING: owner 2026-12-09: "add in a tray toggle, and default it on instead of using the server toggle. even though turning on the server will force on the tray toggle"; the program and the service both decide by this one function.
+    config = config if isinstance(config, dict) else {}
+    return bool(config.get("server_mode_enabled", False) or config.get("tray_on", True))
+
+
 def _read_runtime_config(base_dir):
     """Return ``(config, slots)`` from the stable main config snapshot.
 
@@ -393,6 +400,9 @@ def _read_runtime_config(base_dir):
     config = data.get("config", {})
     if not isinstance(config, dict):
         raise ValueError("config tree is not an object")
+    # WARNING: owner 2026-12-09: the tray runs with Server Mode off too (tray_wanted); it then serves no profile, so no profile is announced, broadcast or scanned by it.
+    if not config.get("server_mode_enabled", False):
+        return config, {}
     names = config.get("server_slots", {})
     if not isinstance(names, dict):
         names = {}
@@ -741,6 +751,42 @@ def _open_app(base_dir):
         log.warning("[SERVER TRAY] could not open the program: %s", exc)
 
 
+def _open_media_organizer(base_dir):
+    """Start the Media Organizer from the tray menu: this same exe (or the source copy's retro_tv_emulator.py) with --media-organizer, told where its settings live (main/data/organizer), which program it belongs to, the program's own ffmpeg and a one-time key it checks, so it opens from the tray only."""
+    # WARNING: owner 2026-12-09: "it has to launch from the tray"; the key file is written here and used up by the Organizer, so starting the exe with the flag by hand opens nothing.
+    import secrets
+    import media
+    if getattr(sys, "frozen", False):
+        command = [sys.executable, "--media-organizer"]
+    else:
+        script = os.path.join(_project_root(), "retro_tv_emulator.py")
+        if not os.path.isfile(script):
+            log.warning("[MEDIA ORGANIZER] not opened: the program script is not at %s", script)
+            return
+        command = [sys.executable, script, "--media-organizer"]
+    home = os.path.join(media.main_dir_for_base(base_dir), media.SCAN_DATA_FOLDER_NAME, "organizer")
+    key = secrets.token_hex(16)
+    try:
+        os.makedirs(home, exist_ok=True)
+        with open(os.path.join(home, "launch.key"), "w", encoding="ascii") as fh:
+            fh.write(key)
+    except OSError as exc:
+        log.warning("[MEDIA ORGANIZER] not opened: its launch key could not be written in %s: %s", home, exc)
+        return
+    env = dict(os.environ, RTVE_ORGANIZER_HOME=home, RTVE_PROJECT=base_dir, RTVE_ORGANIZER_KEY=key)
+    try:
+        ffmpeg = media._resolve_ffmpeg_path()
+        if ffmpeg:
+            env["RTVE_FFMPEG"] = ffmpeg
+    except Exception as exc:
+        log.warning("[MEDIA ORGANIZER] the program's ffmpeg could not be found, the Organizer looks for its own: %s", exc)
+    try:
+        subprocess.Popen(command, cwd=base_dir, close_fds=True, env=env)
+        log.info("[MEDIA ORGANIZER] opened from the tray (settings in %s)", home)
+    except OSError as exc:
+        log.warning("[MEDIA ORGANIZER] could not be opened: %s", exc)
+
+
 # ============================================================================
 # SECTION: Send logs (tray)
 # ============================================================================
@@ -977,7 +1023,7 @@ _disk_warning = [None]
 
 
 def run_service(base_dir):
-    """Run until Server Mode is turned off; with no server profile it runs as the background scanner of the Regular channels."""
+    """Run until the Tray switch and Server Mode are both off; with Server Mode off, or no server profile, it runs as the background scanner of the Regular channels and serves nothing."""
     base_dir = os.path.abspath(base_dir)
     _configure_logging(base_dir)
     # WARNING: owner 2026-11-26: the service runs for weeks; the cache manager sweeps its old memo entries and left-behind temp files the same as the program does.
@@ -1026,6 +1072,7 @@ def run_service(base_dir):
         title="Retro TV Server",
         on_stop=_stop_from_tray,
         on_open_app=lambda: _open_app(base_dir),
+        on_media_organizer=lambda: _open_media_organizer(base_dir),
         on_check_updates=lambda: threading.Thread(
             target=check_for_updates_from_tray, args=(base_dir, stop_event), daemon=True, name="TrayUpdateCheck").start(),
         on_send_logs=lambda: threading.Thread(
@@ -1047,11 +1094,6 @@ def run_service(base_dir):
     try:
         tray.start()
         log.info("[SERVER SERVICE] started (pid=%s)", os.getpid())
-        # WARNING: owner 2026-11-29 (playback plan step 4): the Users read the shared videos over HTTP from this service; a User that cannot reach it cannot read them until it answers (there is no share to fall back on).
-        http_files = server_http_files.FileServer(base_dir)
-        if not http_files.start():
-            http_files = None
-        _http_holder["files"] = http_files
         bad_reads = 0
         _beat_at = -1e9
         while not stop_event.is_set():
@@ -1074,10 +1116,25 @@ def run_service(base_dir):
                 stop_event.wait(SERVICE_POLL_INTERVAL)
                 continue
 
-            # WARNING: owner 2026-12-06: "server switch on, equals tray on"; the service runs with no server profile too, scanning the Regular channels so they are done when the program opens.
-            if not config.get("server_mode_enabled", False):
-                log.info("[SERVER SERVICE] stopping: Server Mode is off")
+            # WARNING: owner 2026-12-09: the tray runs while its Tray switch is on or Server Mode is on (tray_wanted), scanning the Regular channels so they are done when the program opens.
+            if not tray_wanted(config):
+                log.info("[SERVER SERVICE] stopping: the Tray switch and Server Mode are both off")
                 break
+            # WARNING: owner 2026-11-29 (playback plan step 4): the Users read the shared videos over HTTP from this service while Server Mode is on; a User that cannot reach it cannot read them until it answers (there is no share to fall back on). With Server Mode off nothing is served.
+            _serving = bool(config.get("server_mode_enabled", False))
+            if _serving and _http_holder["files"] is None and not _http_holder.get("tried"):
+                _http_holder["tried"] = True
+                http_files = server_http_files.FileServer(base_dir)
+                if not http_files.start():
+                    http_files = None
+                _http_holder["files"] = http_files
+                log.info("[SERVER SERVICE] Server Mode is on: serving files to Users %s", "started" if http_files is not None else "could not start")
+            elif not _serving and _http_holder.get("tried"):
+                _http_holder["tried"] = False
+                if _http_holder["files"] is not None:
+                    _http_holder["files"].stop()
+                _http_holder["files"] = http_files = None
+                log.info("[SERVER SERVICE] Server Mode is off: serving files to Users stopped; the tray keeps scanning the Regular channels")
 
             if announcer is None:
                 def _current_slots():
@@ -1329,7 +1386,7 @@ def run_service(base_dir):
         # WARNING: explicit disable removes the Run value; an exit from a transient error leaves it so the next app launch can reinstall it.
         try:
             config, slots = _read_runtime_config(base_dir)
-            if not config.get("server_mode_enabled", False):
+            if not tray_wanted(config):
                 set_autostart(base_dir, False)
         except Exception as caught_error:
             _log_swallowed("server_service: turning the autostart off at exit", caught_error)

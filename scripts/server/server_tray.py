@@ -40,7 +40,7 @@ DT_LEFT, DT_VCENTER, DT_SINGLELINE, DT_NOPREFIX = 0x0, 0x4, 0x20, 0x800
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
 SM_CXSMICON, SM_CYSMICON = 49, 50
 IDI_APPLICATION = 32512
-MENU_OPEN_APP, MENU_STOP, MENU_CHECK_UPDATES, MENU_SEND_LOGS, MENU_LAUNCH_ON_BOOT = 1, 3, 4, 5, 6
+MENU_OPEN_APP, MENU_STOP, MENU_CHECK_UPDATES, MENU_SEND_LOGS, MENU_LAUNCH_ON_BOOT, MENU_MEDIA_ORGANIZER = 1, 3, 4, 5, 6, 8
 TIP_TEXT = "Retro TV Server - running"
 
 # ============================================================================
@@ -145,7 +145,7 @@ class ServerTray:
 
     def __init__(self, *, title="Retro TV Server", on_stop=None,
                  on_open_app=None, on_check_updates=None, on_send_logs=None, launch_on_boot=None, on_toggle_launch_on_boot=None, icon_paths=(),
-                 menu_colors=None):
+                 menu_colors=None, on_media_organizer=None):
         # WARNING: launch_on_boot() -> True when the Launch on boot row is ticked; on_toggle_launch_on_boot() flips it. menu_colors() -> (Background Color hue, Border/Text Color hue) from the program's saved theme, read each time the menu opens.
         self.menu_colors = menu_colors
         # WARNING: owner 2026-11-30: "remove scans text on tray"; scan_status() -> a disk warning the menu shows under its title, or None; no scan progress is shown as text.
@@ -159,6 +159,8 @@ class ServerTray:
         self.on_check_updates = on_check_updates
         self.on_stop = on_stop
         self.on_open_app = on_open_app
+        # WARNING: owner 2026-12-09: "there is only one new tray item. Media Organizer is its name"; on_media_organizer() opens the Organizer's window.
+        self.on_media_organizer = on_media_organizer
         self.icon_paths = tuple(icon_paths)
         self._thread = None
         self._hwnd = None
@@ -342,7 +344,8 @@ class ServerTray:
         gdi32.GetTextExtentPoint32W.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(SIZE)]
 
         # WARNING: Every row is drawn by this program (owner-drawn) so the menu can use the program's own theme colours and be only as big as its text. Each row's itemData is its key in this table; the Launch on boot row is a checkbox kind with its tick third.
-        rows = {1: (TIP_TEXT, "title"), 2: ("Open Retro TV Emulator", "item"), 3: ("Stop Server", "item"), 4: ("Check for updates", "item"), 5: ("Send logs", "item")}
+        rows = {1: (TIP_TEXT, "title"), 2: ("Open Retro TV Emulator", "item"), 3: ("Stop Server", "item"), 4: ("Check for updates", "item"), 5: ("Send logs", "item"),
+                8: ("Media Organizer", "item")}
         draw = {"font": None, "brushes": {}}
         colors = dict(menu_theme_colors(None, None))
         checkbox_span = TRAY_MENU_CHECKBOX_PX + 2 * TRAY_MENU_PAD_X_PX
@@ -443,6 +446,8 @@ class ServerTray:
                 user32.AppendMenuW(menu, MF_GRAYED | MF_OWNERDRAW, 0, 7)
             if self.on_open_app:
                 user32.AppendMenuW(menu, MF_OWNERDRAW, MENU_OPEN_APP, 2)
+            if self.on_media_organizer:
+                user32.AppendMenuW(menu, MF_OWNERDRAW, MENU_MEDIA_ORGANIZER, 8)
             # WARNING: owner 2026-11-18: Launch on boot sits above Check for updates; its tick is a square on the right of the row so every label starts at the same left edge.
             if self.on_toggle_launch_on_boot:
                 ticked = bool(self.launch_on_boot()) if self.launch_on_boot else False
@@ -466,7 +471,7 @@ class ServerTray:
                     gdi32.DeleteObject(handle)
             draw["brushes"].clear()
             draw["font"] = None
-            callback = {MENU_OPEN_APP: self.on_open_app, MENU_STOP: self.on_stop, MENU_CHECK_UPDATES: self.on_check_updates, MENU_SEND_LOGS: self.on_send_logs, MENU_LAUNCH_ON_BOOT: self.on_toggle_launch_on_boot}.get(choice)
+            callback = {MENU_OPEN_APP: self.on_open_app, MENU_MEDIA_ORGANIZER: self.on_media_organizer, MENU_STOP: self.on_stop, MENU_CHECK_UPDATES: self.on_check_updates, MENU_SEND_LOGS: self.on_send_logs, MENU_LAUNCH_ON_BOOT: self.on_toggle_launch_on_boot}.get(choice)
             if callback:
                 callback()
 

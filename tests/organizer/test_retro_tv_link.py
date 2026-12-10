@@ -1,0 +1,161 @@
+"""Moves the Organizer makes are written into the Retro TV Emulator's saved files, so channels and schedules keep playing."""
+import os, json, sqlite3
+import config as C
+from tools import retro_tv_link as L
+
+def _emulator(tmp_path):
+    base = tmp_path / "RetroTVEmulator"; data = base / "main" / "data"; (data / ".json" / "Steve").mkdir(parents=True); (data / "media_library").mkdir()
+    (base / "retro_config.json").write_text(json.dumps({"folders": ["F:\\Videos\\Cartoons\\Real Monsters"], "other": "F:\\Videos\\Cartoons\\Real Monsters2"}))
+    (data / ".json" / "Steve" / "channel 3.json").write_text(json.dumps({"slots": [{"file": "F:\\Videos\\Cartoons\\Real Monsters\\aarm_101.avi"},
+                                                                                     {"file": "f:\\videos\\cartoons\\real monsters\\aarm_102.avi"}]}))
+    db = sqlite3.connect(data / "media_library" / "library.sqlite3")
+    db.execute("CREATE TABLE files (path TEXT PRIMARY KEY, seconds REAL)"); db.execute("CREATE TABLE hub (key TEXT, played INTEGER)")
+    db.execute("INSERT INTO files VALUES ('F:\\Videos\\Cartoons\\Real Monsters\\aarm_101.avi', 660)")
+    db.execute("INSERT INTO hub VALUES ('f:\\videos\\cartoons\\real monsters\\aarm_101.avi', 3)"); db.commit(); db.close()
+    return base
+
+def test_channels_schedules_and_hub_follow_the_moves(isolated, tmp_path):
+    base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+    moves = [("F:\\Videos\\Cartoons\\Real Monsters\\aarm_101.avi", "F:\\Videos\\TV Shows\\RM\\RM Season 1\\RM S01E01.mp4"),
+             ("F:\\Videos\\Cartoons\\Real Monsters\\aarm_102.avi", "F:\\Videos\\TV Shows\\RM\\RM Season 1\\RM S01E02.avi"),
+             ("F:\\Videos\\Cartoons\\Real Monsters", "F:\\Videos\\TV Shows\\RM")]
+    msg = L.follow(moves)
+    assert "Updated" in msg
+    cfg = json.loads((base / "retro_config.json").read_text())
+    assert cfg["folders"] == ["F:\\Videos\\TV Shows\\RM"] and cfg["other"] == "F:\\Videos\\Cartoons\\Real Monsters2"   # only whole names
+    ch = json.loads((base / "main" / "data" / ".json" / "Steve" / "channel 3.json").read_text())
+    assert ch["slots"][0]["file"] == "F:\\Videos\\TV Shows\\RM\\RM Season 1\\RM S01E01.mp4"
+    assert ch["slots"][1]["file"] == "f:\\videos\\tv shows\\rm\\rm season 1\\rm s01e02.avi"                    # a lower-case HUB key stays lower-case
+    db = sqlite3.connect(base / "main" / "data" / "media_library" / "library.sqlite3")
+    assert db.execute("SELECT path FROM files").fetchone()[0] == "F:\\Videos\\TV Shows\\RM\\RM Season 1\\RM S01E01.mp4"
+    assert db.execute("SELECT key FROM hub").fetchone()[0] == "f:\\videos\\tv shows\\rm\\rm season 1\\rm s01e01.mp4"
+
+def test_while_it_is_open_paths_are_updated_now_and_again_after(isolated, tmp_path, monkeypatch):
+    base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+    monkeypatch.setattr(L, "running", lambda: True)
+    assert "Updated" in L.follow([("F:\\Videos\\Cartoons\\Real Monsters", "F:\\Videos\\TV Shows\\RM")])
+    assert "TV Shows" in (base / "retro_config.json").read_text() and L._load_pending()      # kept to check again after
+    (base / "retro_config.json").write_text(json.dumps({"folders": ["F:\\Videos\\Cartoons\\Real Monsters"]}))   # it saved its old paths
+    monkeypatch.setattr(L, "running", lambda: False)
+    assert L.apply(L._load_pending()) >= 1 and "TV Shows" in (base / "retro_config.json").read_text()
+
+def test_no_emulator_folder_set_means_nothing_happens(isolated):
+    C.set("retro_tv.project", "")
+    assert L.follow([("a", "b")]) == ""
+
+def test_folders_that_moved_whole_are_found(isolated):
+    from tools import tidy
+    j = os.path.join
+    went = {j("C", "RM", "S1", "a.avi"): j("TV", "RM", "RM Season 1", "a.avi"), j("C", "RM", "S1", "b.avi"): j("TV", "RM", "RM Season 1", "b.avi")}
+    fm = dict(tidy._folder_moves(went, [j("C", "RM", "S1"), j("C", "RM")]))
+    assert fm[j("C", "RM", "S1")] == j("TV", "RM", "RM Season 1") and fm[j("C", "RM")] == j("TV", "RM")
+
+def test_it_asks_at_start_until_found_unless_you_tick_dont_ask(isolated, tmp_path, tk_root):
+    import tkinter as tk, queue, theme as T, sheet, organize_page
+    root = tk_root
+    class Win:
+        def __init__(self): self.root, self.q, self.visible = root, queue.Queue(), True
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+        def say(self, *a): pass
+        def show(self): pass
+    try:
+        f = tk.Frame(root); pg = organize_page.OrganizePage(f, Win())
+        C.set("retro_tv.project", str(tmp_path / "gone"))
+        pg.ask_for_emulator(); s = list(sheet._stack)[-1]
+        assert "Retro TV Emulator" in s.title.cget("text")
+        s.close(); C.set("retro_tv.ignore", True); n = len(list(sheet._stack))
+        pg.ask_for_emulator(); assert len(list(sheet._stack)) == n                 # ticked: not asked
+        C.set("retro_tv.ignore", False); base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+        pg.ask_for_emulator(); assert len(list(sheet._stack)) == n                 # found: not asked
+    finally:
+        for x in list(sheet._stack): x.close()
+        f.destroy()
+
+def test_found_by_its_name_in_the_usual_places(isolated, tmp_path):
+    desk, dl = tmp_path / "Desktop", tmp_path / "Downloads"; desk.mkdir(); dl.mkdir()
+    (desk / "Retro TV Emulator stuff").mkdir()                                            # named right but not it
+    (dl / "RetroTVEmulator-main" / "RetroTVEmulator").mkdir(parents=True)
+    (dl / "RetroTVEmulator-main" / "RetroTVEmulator" / "retro_tv_emulator.py").write_text("")
+    assert L.find_project([str(desk), str(dl)]) == str(dl / "RetroTVEmulator-main" / "RetroTVEmulator")
+    (desk / "retro_tv_emulator").mkdir(); (desk / "retro_tv_emulator" / "retro_config.json").write_text("{}")
+    assert L.find_project([str(desk), str(dl)]) == str(desk / "retro_tv_emulator")
+    assert L.find_project([str(tmp_path / "nowhere")]) is None
+
+def test_files_are_moved_never_copied_even_while_it_is_open(isolated, tmp_path, monkeypatch):
+    base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+    monkeypatch.setattr(L, "running", lambda: True)
+    from tools import tidy
+    root = isolated / "Videos" / "Cartoons"; root.mkdir(parents=True); C.set("tools.allowed_folders", [str(isolated / "Videos")])
+    old = root / "aarm_101.avi"; old.write_bytes(b"x" * 10)
+    new = root / "RM" / "RM S01E01.avi"
+    p = {"id": "t", "root": str(root), "library": str(root), "opts": dict(tidy.OPTIONS, recycle=True, delete_to=str(isolated / "Videos" / "Delete")),
+         "items": [{"src": str(old), "dest": str(new), "kind": "other", "label": "x"}], "unknown": [], "notes": [], "report": []}
+    import jobs
+    j = jobs.submit("t", lambda job: tidy.run(p, job), kind="tidy"); jobs.wait(j, 30)
+    assert not old.exists() and new.exists() and not (isolated / "Videos" / "Delete").exists()      # renamed, no copy anywhere
+
+def test_old_copies_from_earlier_versions_go_to_the_delete_folder(isolated, tmp_path):
+    vids = tmp_path / "Videos"; (vids / "Cartoons").mkdir(parents=True)
+    old = vids / "Cartoons" / "aarm_101.avi"; old.write_bytes(b"x")
+    L.hold([str(old)], str(vids / "Delete"), str(vids / "Cartoons"))
+    said = []; L._old_copies_out(said.append)
+    assert not old.exists() and (vids / "Delete" / "Cartoons" / "aarm_101.avi").exists() and "Moved 1 old file" in said[0]
+
+def _hub(base):
+    db = sqlite3.connect(base / "main" / "data" / "media_library" / "library.sqlite3")
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS path_keys (norm_path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL, content_key TEXT NOT NULL, updated_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS library (content_key TEXT PRIMARY KEY, size INTEGER, duration REAL, width INTEGER, height INTEGER,
+        picture_box TEXT, gain REAL, manual_gain_db REAL, audio_track_index INTEGER, header_probed_at REAL, created_at REAL, updated_at REAL);
+    CREATE TABLE IF NOT EXISTS context_gain (content_key TEXT NOT NULL, context TEXT NOT NULL, total_db REAL NOT NULL, updated_at REAL NOT NULL,
+        PRIMARY KEY (content_key, context));
+    CREATE TABLE IF NOT EXISTS hub_schedule_row (channel TEXT, slot_key TEXT, position INTEGER, path_key TEXT, path TEXT, kind TEXT);""")
+    return db
+
+def test_a_converted_file_keeps_its_hub_results_in_every_profile(isolated, tmp_path):
+    base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+    vids = tmp_path / "Videos"; vids.mkdir()
+    old, new = vids / "Show S01E01.avi", vids / "Show S01E01.mp4"
+    old.write_bytes(b"a" * 300000)
+    db = _hub(base)
+    k = L.identity_key(str(old)); st = os.stat(old)
+    db.execute("INSERT INTO path_keys VALUES (?,?,?,?,0)", (L._hub_path(str(old)), st.st_size, st.st_mtime, k))
+    db.execute("INSERT INTO library VALUES (?,?,1320.5,640,480,'[1,2]',-3.5,2.0,1,99,0,0)", (k, st.st_size))
+    db.execute("INSERT INTO context_gain VALUES (?, 'profile:2', -1.0, 0)", (k,))
+    db.execute("INSERT INTO hub_schedule_row VALUES ('05','4-8pm',1,?,?,'episode')", (L._hub_path(str(old)), str(old)))
+    db.commit(); db.close()
+    srv = base / "main" / "data" / ".json" / "server" / "Kids"; srv.mkdir(parents=True)      # a server profile's channels
+    (srv / "retro.config.json").write_text(json.dumps({"channels": {"05": {"files": [str(old)]}}}))
+    new.write_bytes(b"b" * 200000); old.unlink()                                             # converted, original gone
+    assert "Updated" in L.follow([(str(old), str(new))])
+    db = sqlite3.connect(base / "main" / "data" / "media_library" / "library.sqlite3")
+    nk = L.identity_key(str(new))
+    assert db.execute("SELECT content_key, size FROM path_keys WHERE norm_path=?", (L._hub_path(str(new)),)).fetchone() == (nk, 200000)
+    dur, gain, mine, box, probed = db.execute("SELECT duration, gain, manual_gain_db, picture_box, header_probed_at FROM library WHERE content_key=?", (nk,)).fetchone()
+    assert (dur, gain, mine) == (1320.5, -3.5, 2.0) and box is None and probed is None              # kept / scanned again
+    assert db.execute("SELECT total_db FROM context_gain WHERE content_key=? AND context='profile:2'", (nk,)).fetchone() == (-1.0,)
+    assert db.execute("SELECT path FROM hub_schedule_row").fetchone()[0] == str(new)
+    assert json.loads((srv / "retro.config.json").read_text())["channels"]["05"]["files"] == [str(new)]
+
+def test_a_file_converted_in_place_points_to_the_new_type_everywhere(isolated, tmp_path):
+    import shutil, subprocess, pytest, jobs
+    from tools import tidy, convert as V
+    ff = shutil.which("ffmpeg")
+    if not ff: pytest.skip("needs ffmpeg")
+    base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+    root = isolated / "Videos" / "Cartoons"; root.mkdir(parents=True); C.set("tools.allowed_folders", [str(isolated / "Videos")])
+    old = root / "Show S01E01.mkv"
+    subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=5", "-f", "lavfi", "-i", "sine", "-t", "3",
+                    "-pix_fmt", "yuv420p", "-shortest", str(old)], check=True)
+    (base / "retro_config.json").write_text(json.dumps({"channels": {"05": {"files": [str(old)]}}}))
+    srv = base / "main" / "data" / ".json" / "server" / "Kids"; srv.mkdir(parents=True)
+    (srv / "retro.config.json").write_text(json.dumps({"channels": {"07": {"files": [str(old).lower()]}}}))
+    p = {"id": "t", "root": str(root), "library": str(root),
+         "opts": dict(tidy.OPTIONS, recycle=True, delete_to=str(isolated / "Videos" / "Delete"), height=720),
+         "items": [{"src": str(old), "dest": str(old), "kind": "episode", "label": "x", "convert": "mp4", "height": 720}],
+         "unknown": [], "notes": [], "report": []}
+    j = jobs.submit("t", lambda job: tidy.run(p, job), kind="tidy"); jobs.wait(j, 120)
+    new = root / "Show S01E01.mp4"
+    assert new.exists() and not old.exists() and V.probe(str(new))["height"] == 720, j.message
+    assert json.loads((base / "retro_config.json").read_text())["channels"]["05"]["files"] == [str(new)]
+    assert json.loads((srv / "retro.config.json").read_text())["channels"]["07"]["files"] == [str(new).lower()]

@@ -279,6 +279,42 @@ def read_program_scan_state(base_dir, now=None):
             "live_captions": bool(data.get("live_captions")), "regular_done": bool(data.get("regular_done"))}
 
 
+ORGANIZER_STATE_FILE = "organizer_state.json"
+
+
+def write_organizer_state(base_dir, working):
+    """The Media Organizer's word to the program (logs/temp/organizer_state.json): whether it is converting, renaming or looking things up now; written every few seconds while its window is open."""
+    # WARNING: owner 2026-12-09: "that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next".
+    path = os.path.join(base_dir, "logs", "temp", ORGANIZER_STATE_FILE)
+    tmp = path + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"working": bool(working), "at": time.time()}, fh)
+        os.replace(tmp, path)
+    except OSError as state_error:
+        _log_swallowed("server_scanner: writing the Media Organizer's state", state_error)
+        return False
+    return True
+
+
+def read_organizer_state(base_dir, now=None):
+    """{"working": bool} the Media Organizer last wrote, or None when its window is closed (no report, or one older than PROGRAM_STATE_FRESH_S)."""
+    try:
+        with open(os.path.join(base_dir, "logs", "temp", ORGANIZER_STATE_FILE), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        working, at = bool(data.get("working")), float(data.get("at") or 0.0)
+    except FileNotFoundError:
+        # WARNING: the normal end: the Media Organizer is not open.
+        return None
+    except (OSError, ValueError, TypeError, AttributeError) as state_error:
+        _log_swallowed("server_scanner: reading the Media Organizer's state", state_error)
+        return None
+    if (time.time() if now is None else now) - at > PROGRAM_STATE_FRESH_S:
+        return None
+    return {"working": working}
+
+
 SERVICE_STATE_FILE = "server_scan_state.json"
 
 
