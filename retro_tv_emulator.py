@@ -43630,7 +43630,7 @@ while True:
         if hl_state["mode"] in ("Video", "Commercial") and vlc_engine is not None:
             try:
                 if _ch04_preview_static_visual_active and _guide_transition_style == "static":
-                    _render_transition_static(screen, pygame.Rect(px, py, pw, ph), target_aspect=16.0 / 9.0)
+                    _render_transition_static(screen, pygame.Rect(px, py, pw, ph))
 
                 if not _ch04_shield_active:
                     if music_player.get_busy(): music_player.stop()
@@ -43716,7 +43716,7 @@ while True:
                             _hl_failure_phase = _guide_failure_phase(hl_ch) if _hl_ch_confirmed_failed else None
                             _preview_fell = app_state.get("guide_preview_fell_to_static") == (hl_ch, hl_state["file"])
                             if _hl_failure_phase != "wait" and (_hl_ch_confirmed_failed or _preview_fell or _guide_transition_style == "static"):
-                                _render_transition_static(screen, pygame.Rect(px, py, pw, ph), target_aspect=16.0 / 9.0)
+                                _render_transition_static(screen, pygame.Rect(px, py, pw, ph))
                             else:
                                 _stop_transition_static()
 
@@ -43817,7 +43817,7 @@ while True:
                     if _gp_failure_phase == "wait":
                         _stop_transition_static()
                     else:
-                        _render_transition_static(screen, pygame.Rect(px, py, pw, ph), target_aspect=16.0 / 9.0)
+                        _render_transition_static(screen, pygame.Rect(px, py, pw, ph))
                     if _gp_failure_phase == "show":
                         _draw_channel_failure_message(
                             screen, pygame.Rect(px, py, pw, ph), hl_ch, scale=0.5, own_clock=False)
@@ -43921,6 +43921,7 @@ while True:
                 log.warning(f"[SYNC ENGINE ERROR] {preview_err}")
                 screen.fill(COLOR_GUIDE_PREVIEW_ERROR_FILL, (px, py, pw, ph))
                 
+        # WARNING: owner 2026-12-11: "a channel with no media, in the tv guide, its static in the preview is showing up with picture boxing instead of being 16:9 like it should be. static should not have picture boxing": the preview box on screen is not always 16:9 (the guide is stretched to the window), and the snow was fitted to 16:9 inside it with bars; every Static in the preview fills the whole box.
         elif hl_state["mode"] == "Visualizer_Empty" and not _ch04_shield_active:
             if vlc_engine is not None: vlc_engine.stop(block=False)
             _static_sound_stop("guide preview: an empty visualizer channel")
@@ -43929,7 +43930,7 @@ while True:
             app_state["guide_preview_music_track"] = ""
             app_state["loaded_preview_path_cache"] = ""
             # WARNING: owner 2026-11-26: this drew a pure (0, 0, 0) black box; the preview shows what the channel shows full screen (owner 2026-11-02, N8: one look from the same source), and a Visualizer channel with no music is on Static.
-            _render_transition_static(screen, pygame.Rect(px, py, pw, ph), target_aspect=16.0 / 9.0)
+            _render_transition_static(screen, pygame.Rect(px, py, pw, ph))
         else:
             if music_player.get_busy():
                 music_player.stop()
@@ -43942,9 +43943,9 @@ while True:
                     or (_guide_transition_style == "static" and _ch04_preview_static_visual_active)):
                 if hl_state["mode"] == "Static":
                     # WARNING: one look for a channel on Static, the station's and the guide's (owner 2026-11-02, N8: "dont fix one, remove one and have the call from the same source").
-                    _draw_static_channel(screen, pygame.Rect(px, py, pw, ph), ("guide", str(hl_ch)), target_aspect=16.0 / 9.0, reason=hl_state.get("reason"))
+                    _draw_static_channel(screen, pygame.Rect(px, py, pw, ph), ("guide", str(hl_ch)), reason=hl_state.get("reason"))
                 else:
-                    _render_transition_static(screen, pygame.Rect(px, py, pw, ph), target_aspect=16.0 / 9.0)
+                    _render_transition_static(screen, pygame.Rect(px, py, pw, ph))
 
                 if hl_state["mode"] == "Static":
                     _draw_static_reason_banner(

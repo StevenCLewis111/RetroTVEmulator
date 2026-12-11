@@ -797,7 +797,15 @@ class OrganizePage:
         log.info("suggest names: %s", self.root_dir)
         self._say("Looking at every video and song in the folder… (a big folder takes a few minutes; you can keep working)")
         root = self.root_dir
-        def progress(text, pct): self.win.q.put(("call", (lambda: self._say(f"Looking… {pct:.0f}%  {text}", pct),)))
+        # WARNING: owner 2026-12-11: "organizer scan buffer bar is laggy": every file's step (13114 videos, several threads) put its own line on the window's queue, so the bar showed steps long gone. Only the newest step is kept and the window shows it at most every ORGANIZER_PROGRESS_SHOW_MS.
+        latest, every_ms = {}, _progress_show_ms()
+        def show_latest():
+            text, pct = latest.pop("step", (None, None))
+            if text is not None: self._say(f"Looking… {pct:.0f}%  {text}", pct)
+        def progress(text, pct):
+            waiting = "step" in latest
+            latest["step"] = (text, pct)
+            if not waiting: self.win.q.put(("call", (lambda: self.page.after(every_ms, show_latest),)))
         def work():
             try: p = tidy.plan(root, o, progress); err = None
             except Exception as e: log.exception("suggest"); p, err = None, e
@@ -1037,13 +1045,11 @@ class OrganizePage:
             return [(p, n) for p, n in out if _n(self.changes.get(_n(p)) or "") != _n(n)]      # only what would change from what's planned now
         a, b = plan_for(near), plan_for(whole)
         if not a and not b: return
-        s = sheet.Sheet(self.win, "Rename the others the same way?", width=760)
+        # WARNING: owner 2026-12-11: "make the pop up that suggests names be a sub menu not a pop up. a lot of long names get cut off and you never see the fixed names when its in that pop up"
+        s = sheet.Sheet(self.win, "Rename the others the same way?", width=760, inline=True)
         seen = learner.count()
-        T.Label(s.body, f"You named it:  {os.path.basename(new)}\n" + (f"Learned from your {seen} renames of this show. " if seen > 1 else "") +
-                        "The others can follow the same pattern, each with its own season and episode number (and its own title when it's known):", kind="small", justify="left", wraplength=700).pack(anchor="w")
-        lst = tk.Text(s.body, height=12, wrap="none", bd=0); T.style_text(lst); lst.pack(fill="both", expand=True, pady=(8, 0))
-        for p, n in (b or a)[:200]: lst.insert("end", f"{os.path.basename(p)}  →  {os.path.basename(n)}\n")
-        lst.configure(state="disabled")
+        self._same_way_list(s, f"You named it:  {os.path.basename(new)}\n" + (f"Learned from your {seen} renames of this show. " if seen > 1 else "") +
+                            "The others can follow the same pattern, each with its own season and episode number (and its own title when it's known):", b or a)
         def go(items):
             s.close()
             for p, n in items: self.set_change(p, n)
@@ -1051,6 +1057,21 @@ class OrganizePage:
         if b and len(b) > len(a): s.add_button(f"Whole show ({len(b)})", lambda: go(b), kind="go")
         if a: s.add_button(f"This folder ({len(a)})", lambda: go(a), kind="go" if not (b and len(b) > len(a)) else "button")
         s.add_button("Just this one", s.close)
+
+    def _same_way_list(self, s, intro, pairs):
+        """the sub-menu's list: each name, and under it the name it gets, whole (long names wrap, never cut off); it scrolls"""
+        lab = T.Label(s.body, intro, kind="small", justify="left", wraplength=700); lab.pack(anchor="w", fill="x")
+        s.body.bind("<Configure>", lambda e: lab.configure(wraplength=max(300, e.width - 20)), add="+")
+        box = tk.Frame(s.body, bg=T.PALETTE["panel"]); box.pack(fill="both", expand=True, pady=(8, 0))
+        lst = tk.Text(box, wrap="word", bd=0, height=8); T.style_text(lst)
+        sb = skin.scrollbar(box, lst.yview); lst.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y"); lst.pack(side="left", fill="both", expand=True)
+        lst.tag_configure("new", foreground=T.PALETTE["border"], lmargin1=24, lmargin2=24, spacing3=8)
+        for p, n in pairs:
+            lst.insert("end", os.path.basename(p) + "\n")
+            lst.insert("end", "→  " + os.path.basename(n) + "\n", "new")
+        lst.configure(state="disabled")
+        return lst
 
     def _offer_folders_same_way(self, src, new):
         """you renamed one folder of a row (Season 1, Disc 1, dragon.ball.s01…): the others can follow, each with its own number"""
@@ -1065,12 +1086,8 @@ class OrganizePage:
             nn = R.folder_rename_like(pat, os.path.basename(p))
             if nn and nn != os.path.basename(p) and _n(p) not in self.changes: todo.append((p, os.path.join(os.path.dirname(new), nn)))
         if not todo: return
-        s = sheet.Sheet(self.win, "Rename the other folders the same way?", width=720)
-        T.Label(s.body, f"You named it:  {os.path.basename(new)}\nThe other folders here can follow the same pattern, each keeping its own number:",
-                kind="small", justify="left", wraplength=660).pack(anchor="w")
-        lst = tk.Text(s.body, height=10, wrap="none", bd=0); T.style_text(lst); lst.pack(fill="both", expand=True, pady=(8, 0))
-        for p, n in todo[:200]: lst.insert("end", f"{os.path.basename(p)}  →  {os.path.basename(n)}\n")
-        lst.configure(state="disabled")
+        s = sheet.Sheet(self.win, "Rename the other folders the same way?", width=720, inline=True)     # (a sub-menu, like the files' one)
+        self._same_way_list(s, f"You named it:  {os.path.basename(new)}\nThe other folders here can follow the same pattern, each keeping its own number:", todo)
         def go():
             s.close()
             for p, n in todo: self.set_change(p, n)
@@ -1523,6 +1540,17 @@ class OrganizePage:
         s.add_button("Open the folder", lambda: (s.close(), _open_folder(where)))
         if ok: s.add_button("Undo all of it", lambda: (s.close(), sheet.confirm(self.win, "Undo", "Put every file back where it was "
                                                                                "before Start?", self._undo, yes="Undo")))
+
+def _progress_show_ms():
+    """how often the Scan's bar and line show its newest step (performance_governor ORGANIZER_PROGRESS_SHOW_MS)"""
+    try:
+        import performance_governor as G
+        return int(G.ORGANIZER_PROGRESS_SHOW_MS)
+    except (ImportError, AttributeError) as e:
+        # WARNING: the fallback must match ORGANIZER_PROGRESS_SHOW_MS in performance_governor.py; it is used only when that cannot be read.
+        log.warning("the program's settings file could not be read for how often the Scan's bar moves, 150 ms is used: %s", e)
+        return 150
+
 
 def load_bar_style():
     """the load bars: a green fill in a dark track, like the rest of the window"""

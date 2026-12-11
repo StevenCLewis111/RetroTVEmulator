@@ -6340,6 +6340,8 @@ CORE_OPTS_VISIBLE_ROWS = 12
 ORGANIZER_PROBE_TIMEOUT_S = 60
 ORGANIZER_PROBE_WORKERS = 4
 ORGANIZER_SCAN_LOG_EVERY = 100
+# VALUES CHANGE HERE (owner 2026-12-11 "organizer scan buffer bar is laggy": the Scan's bar and line show its newest step at most this often, in ms)
+ORGANIZER_PROGRESS_SHOW_MS = 150
 
 # VALUES CHANGE HERE (game_deck.py, the Grid Scroll Style, owner 2026-12-10 "we are going to need a grid choice", asked: 5 across): how many across; the space between cells as a share of the page width; the ROM, DVD and CD covers' grid from and to these shares of the page width (left of the console arrows at GAME_ROMLIST_CONSOLE_ARROW_X_SHARE); the console grid's right edge (the left edge mirrors it), how wide a console's cell is to its height, and the space kept above it for the warning banner; the fewest rows shown)
 GAME_GRID_COLUMNS = 5

@@ -2323,6 +2323,79 @@ def _get_volume_label_raw(drive_root):
         return None
 
 
+# WARNING: owner 2026-12-11: "why is the dvd player registering a ps2 game as a video": a PS2 (or PS1, or any data) disc image is an .iso like a video DVD's. The DVD player lists an .iso only when it holds a video DVD (its VIDEO_TS folder); a game's has SYSTEM.CNF instead.
+ISO_SECTOR = 0x800                                                     # 2048 bytes: the ISO 9660 sector size, a fixed fact of the disc format
+ISO_LOOK_BYTES = 8 * 1024 * 1024
+_iso_kinds = {}
+_iso_kinds_lock = threading.Lock()
+
+
+def _iso_root_names(fh):
+    """The names in an ISO 9660 image's top folder (upper case, ;1 left off), or None when it is not ISO 9660."""
+    fh.seek(16 * ISO_SECTOR)
+    pvd = fh.read(ISO_SECTOR)
+    if len(pvd) < 190 or pvd[1:6] != b"CD001":
+        return None
+    root = pvd[156:190]
+    lba, size = int.from_bytes(root[2:6], "little"), int.from_bytes(root[10:14], "little")
+    fh.seek(lba * ISO_SECTOR)
+    data = fh.read(min(size, 64 * ISO_SECTOR))
+    names, at = set(), 0
+    while at < len(data):
+        length = data[at]
+        if length == 0:
+            at = (at // ISO_SECTOR + 1) * ISO_SECTOR
+            continue
+        name_len = data[at + 32] if at + 32 < len(data) else 0
+        name = data[at + 33:at + 33 + name_len].decode("ascii", "replace").upper().split(";")[0]
+        if name and name not in ("\x00", "\x01"):
+            names.add(name)
+        at += length
+    return names
+
+
+def iso_holds_video_dvd(path):
+    """True when the .iso holds a video DVD (a VIDEO_TS folder), False when it surely does not (a game's SYSTEM.CNF, or an ISO 9660 top folder with no VIDEO_TS), None when it could not be read (it is then listed: the player tries it). Answers are kept for the file's size and time."""
+    try:
+        st = os.stat(path)
+    except OSError as stat_error:
+        _log_swallowed("iso_holds_video_dvd: reading the size of %s" % path, stat_error)
+        return None
+    key = (os.path.normcase(os.path.abspath(path)), st.st_size, int(st.st_mtime))
+    with _iso_kinds_lock:
+        if key in _iso_kinds:
+            return _iso_kinds[key]
+    answer = None
+    try:
+        with open(path, "rb") as fh:
+            names = _iso_root_names(fh)
+            if names is not None:
+                answer = "VIDEO_TS" in names
+                if not answer and "SYSTEM.CNF" in names:
+                    log.info("[DVD LIST] %s is a game disc (SYSTEM.CNF), not a video DVD: left off the DVD player's list", os.path.basename(path))
+            else:
+                fh.seek(0)
+                head = fh.read(ISO_LOOK_BYTES)
+                if b"VIDEO_TS" in head:
+                    answer = True
+                elif b"SYSTEM.CNF" in head:
+                    answer = False
+                    log.info("[DVD LIST] %s is a game disc (SYSTEM.CNF), not a video DVD: left off the DVD player's list", os.path.basename(path))
+    except OSError as read_error:
+        log.info("[DVD LIST] %s could not be read to tell a video DVD from a game; it stays on the list: %s", os.path.basename(path), read_error)
+        return None
+    with _iso_kinds_lock:
+        _iso_kinds[key] = answer
+    return answer
+
+
+def dvd_player_plays(path):
+    """True for a file the DVD player plays: any video, or an .iso that is not surely something else (iso_holds_video_dvd)."""
+    if os.path.splitext(str(path))[1].lower() != ".iso":
+        return True
+    return iso_holds_video_dvd(path) is not False
+
+
 def _has_video_ts_raw(drive_root):
     if _on_server_share(drive_root):
         return False

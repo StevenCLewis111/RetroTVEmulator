@@ -5690,7 +5690,7 @@ class ExternalGameDeck:
                             continue
                         if entry.is_dir():
                             waiting.append(entry.path)
-                        elif os.path.splitext(entry.name)[1].lower() in exts:
+                        elif os.path.splitext(entry.name)[1].lower() in exts and _media_listing.dvd_player_plays(entry.path):
                             videos.append((os.path.splitext(entry.name)[0], entry.path))
             except OSError as read_error:
                 log.info("[DVD LIST] %s could not be read for the cover list: %s", current, read_error)
@@ -5726,7 +5726,7 @@ class ExternalGameDeck:
                             continue
                         try:
                             if entry.is_file():
-                                if os.path.splitext(name.lower())[1] in exts:
+                                if os.path.splitext(name.lower())[1] in exts and _media_listing.dvd_player_plays(entry.path):
                                     return True
                             elif entry.is_dir() and not scan_skips_folder(name) and not _media_folders.walk_skips(name):
                                 # WARNING: owner's logs 2026-12-10: "Access is denied: 'D:\\System Volume Information'", "'C:\\Windows\\WUModels'": the folders that never hold a viewer's videos are not looked in (media_folders.walk_skips, as the Organizer's START SCAN).
@@ -5734,6 +5734,10 @@ class ExternalGameDeck:
                         except OSError as _swallowed_error:
                             _log_swallowed("ExternalGameDeck._dvd_folder_has_content_live: reading an entry of %s" % folder, _swallowed_error)
                             continue
+            except PermissionError as denied:
+                # WARNING: owner's log 2026-12-11: 60 "Access is denied" lines in one second (C:\Windows.old\Users\..., Templates, Start Menu): a folder Windows keeps to itself holds no viewer's videos; it is passed over with a quiet line.
+                log.debug("[DVD LIST] %s is Windows' own (access denied), passed over: %s", folder, denied)
+                continue
             except OSError as _swallowed_error:
                 _log_swallowed("ExternalGameDeck._dvd_folder_has_content_live: os.scandir(%s)" % folder, _swallowed_error)
                 continue
@@ -5960,7 +5964,8 @@ class ExternalGameDeck:
             if not target_folder or self._disc_cover_mode(console):
                 return []
             if self._disc_folder(console) and os.path.normcase(os.path.normpath(target_folder)) == os.path.normcase(os.path.normpath(self._disc_folder(console))):
-                return []                                              # (the DVD FOLDER or CD FOLDER is the top: nothing above it is looked in)
+                # WARNING: owner 2026-12-11: "my dvd in the optical drive no longer shows up": the DVD FOLDER or CD FOLDER is the top of the list (nothing above it is looked in), but a disc in a drive is not looked for, it is there: it shows first, as on This PC and in the cover list.
+                return self._disc_drive_entries(console, discs_only=True)
             if len(os.path.abspath(target_folder).strip("\\")) == 2:
                 return [("[.. BACK TO THIS PC]", "")]
             parent_path = os.path.dirname(target_folder.rstrip("\\"))
@@ -6110,10 +6115,22 @@ class ExternalGameDeck:
                 self._scan_result = (roms, status_msg, status)
 
     def _refresh_dvd_root_labels(self):
-        """This PC on a disc console: a disc put in or taken out joins or leaves the list (an optical drive is listed only with its disc)."""
-        if self.active_console not in DISC_CONSOLES or self.current_browse_dir != "" or self._disc_cover_mode(self.active_console):
+        """This PC on a disc console: a disc put in or taken out joins or leaves the list (an optical drive is listed only with its disc). The cover list and the DVD FOLDER's or CD FOLDER's top show the discs first too: they follow the same way."""
+        if self.active_console not in DISC_CONSOLES:
             return
         console = self.active_console
+        at_folder_top = bool(self._disc_folder(console)) and os.path.normcase(os.path.normpath(str(self.current_browse_dir or "."))) == os.path.normcase(os.path.normpath(self._disc_folder(console)))
+        if self._disc_cover_mode(console) or at_folder_top:
+            # WARNING: owner 2026-12-11: "my dvd in the optical drive no longer shows up"; his log: the drive took over 11 s to answer (GetVolumeInformationW), so the list was made before the disc was known and never took it in.
+            discs = self._disc_drive_entries(console, discs_only=True)
+            shown = [(n, p) for n, p in self.roms if str(n).startswith(("[DVD] ", "[CD] "))]
+            if shown != discs:
+                rest = [(n, p) for n, p in self.roms if not str(n).startswith(("[DVD] ", "[CD] "))]
+                self.roms = discs + rest
+                self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
+            return
+        if self.current_browse_dir != "":
+            return
         discs = self._disc_drive_entries(console, discs_only=True)
         shown = {str(p).upper() for n, p in self.roms if n.startswith(("[DVD] ", "[CD] "))}
         if {str(p).upper() for _n, p in discs} != shown or any((n, p) not in self.roms for n, p in discs):
@@ -6216,6 +6233,8 @@ class ExternalGameDeck:
                     _log_swallowed("ExternalGameDeck._scan_folder_entries: is_dir = entry.is_dir()", _swallowed_error)
                     continue
                 if is_dir:
+                    if console in DISC_CONSOLES and _media_folders.walk_skips(entry.name):
+                        continue
                     if console in DISC_CONSOLES and self._dvd_folder_has_content(entry.path, set(exts), console):
                         entries.append((f"[DIR] {entry.name}", entry.path))
                     continue
@@ -6223,6 +6242,9 @@ class ExternalGameDeck:
                 if not exts or str(ext_only).lower() in exts:
                     if (console not in DISC_CONSOLES and str(ext_only).lower() in (".zip", ".7z", ".rar")
                             and not _archive_matches_console(entry.path, console)):
+                        continue
+                    if console == "DVD" and not _media_listing.dvd_player_plays(entry.path):
+                        # WARNING: owner 2026-12-11: "why is the dvd player registering a ps2 game as a video": an .iso that is a game disc is left off.
                         continue
                     shown = (self._clean_rom_display_name(str(base_name_only)) if console not in DISC_CONSOLES else str(base_name_only))
                     file_entries.append((shown, entry.path))

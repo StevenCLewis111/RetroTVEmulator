@@ -68,9 +68,19 @@ def _tidy_season(folder, show):
     rest = folder[len(pre) + 1:]                                       # exactly one space, no dots, no dash before Season
     return bool(re.fullmatch(r"(?:Season|Book|Series) (?:\d{1,2}|[A-Z][a-z]+)(?: - [A-Z][A-Za-z ]*)?", rest))
 
+_seasons = {}                                                          # folder -> has season folders, read once per Scan (forget)
+
 def _has_seasons(folder):
-    try: return any(e.is_dir() and season_of(e.name) for e in os.scandir(folder))
-    except OSError: return False
+    # WARNING: owner 2026-12-11 ("it never finishes", 13114 videos): every file read every folder above it again; each folder is read once per Scan.
+    if folder in _seasons: return _seasons[folder]
+    try: out = any(e.is_dir() and season_of(e.name) for e in os.scandir(folder))
+    except OSError: out = False
+    _seasons[folder] = out
+    return out
+
+def forget():
+    """a new Scan reads the folders again (they may have changed since)"""
+    _cat.clear(); _seasons.clear()
 
 
 def _title(n):

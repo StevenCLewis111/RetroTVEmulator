@@ -21,7 +21,7 @@ PLAYERS = ("DVD", "CD")
 _lock = threading.Lock()
 
 # WARNING: owner 2026-12-10 ("it went not responding and never recovered"): a look through every drive leaves out the folders that never hold a viewer's videos or CDs (Windows and the programs' folders), with the folders whose name starts with . or $; the Organizer's START SCAN and the program's Cover Art list use the same list.
-DRIVE_WALK_SKIP = {"windows", "program files", "program files (x86)", "programdata", "appdata", "system volume information", "recovery",
+DRIVE_WALK_SKIP = {"windows", "windows.old", "program files", "program files (x86)", "programdata", "appdata", "system volume information", "recovery",
                    "msocache", "perflogs", "intel", "amd", "nvidia", "drivers", "_internal", "node_modules", "site-packages", "__pycache__"}
 
 

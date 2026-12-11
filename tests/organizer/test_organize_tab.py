@@ -88,6 +88,24 @@ def test_rename_one_then_the_rest_and_do_it_without_asking(page):
     assert not pg.changes                                                                 # done: the list is clear again
     assert os.path.exists(folder.parent / "Delete" / "Cartoons" / "Real Monsters" / "notes.txt")     # in the delete folder, in its place
 
+def test_the_rename_the_same_way_list_is_a_sub_menu_with_whole_names(page):
+    import tkinter as tk
+    # owner 2026-12-11: "make the pop up that suggests names be a sub menu not a pop up. a lot of long names get cut off"
+    pg, folder, w = page
+    import sheet
+    w.body = tk.Frame(pg.win.root if hasattr(pg.win, "root") else w.root); w.body.pack(fill="both", expand=True)
+    show = folder / "Real Monsters"; first = str(show / "aarm_101_the_switch.avi")
+    pg.tree.item(str(show), open=True); pg._fill_node(str(show))
+    long = "Aaahh!!! Real Monsters S01E01 - The Switch And A Very Long Title That Runs Well Past The Edge Of Any Pop Up"
+    pg._set_typed(first, long)
+    s = list(sheet._stack)[-1]
+    assert s.inline, "a sub-menu inside the window, not a pop up"
+    lst = next(c for c in s.body.winfo_children()[1].winfo_children() if isinstance(c, tk.Text))
+    assert lst.cget("wrap") == "word"
+    text = lst.get("1.0", "end")
+    assert "aarm_103_y.avi\n→  Aaahh!!! Real Monsters S01E03" in text, "each fixed name whole, on its own line under its file"
+    s.close(); w.body.destroy(); del w.body
+
 def test_a_folder_rename_carries_its_files(page):
     pg, folder, _ = page
     show = str(folder / "Real Monsters")
@@ -1386,7 +1404,10 @@ def test_the_dvd_and_cd_folders_are_the_programs_own_and_this_pc_is_every_drive(
         pg._pick_player_folder("DVD", pg.dvd_folder_e)
         assert media_folders.folder(str(main), "DVD") == os.path.normpath(str(tmp_path / "Movies")), "the program reads the same file"
         assert pg.dvd_folder_e.get() == os.path.normpath(str(tmp_path / "Movies")) and found == ["Videos"], "START SCAN looks again there"
-        assert SC.find_videos() == [str(movies / "Film.mkv")], "only the folder picked, never Windows"
+        monkeypatch.setattr(SC, "drives", lambda: (["C:\\"], ["E:\\"]))
+        import media as app_media
+        monkeypatch.setattr(app_media, "get_disc_info", lambda root: {"has_video_ts": True})
+        assert sorted(SC.find_videos()) == sorted([str(movies / "Film.mkv"), "E:\\"]), "only the folder picked (never Windows), and the disc in the drive"
         monkeypatch.setattr(sheet, "choose_folder", lambda win, title, got, start=None, this_pc=False: got(""))
         pg._pick_player_folder("DVD", pg.dvd_folder_e)
         assert media_folders.folder(str(main), "DVD") == "" and pg.dvd_folder_e.get() == "", "This PC: every drive"
@@ -1413,3 +1434,30 @@ def test_the_folder_chooser_has_this_pc_above_the_drives(isolated, tk_root):
     finally:
         try: b.s.close()
         except Exception: pass
+
+
+def test_the_scan_bar_shows_only_its_newest_step(page, tk_root, monkeypatch):
+    # owner 2026-12-11: "organizer scan buffer bar is laggy" (13114 videos: one queued line per file)
+    pg, folder, w = page
+    from tools import tidy
+    import organize_page as OP
+    said = []
+    monkeypatch.setattr(pg, "_say", lambda text, pct=None: said.append(pct))
+    monkeypatch.setattr(pg, "_got_plan", lambda p, err: said.append("done"))
+    def plan(root, o, progress):
+        for i in range(1, 5001): progress("file %d" % i, i / 50.0)
+        return None
+    monkeypatch.setattr(tidy, "plan", plan)
+    with pg.win.q.mutex: pg.win.q.queue.clear()
+    pg.steps["rename"] = True
+    pg.suggest()
+    end = time.time() + 10
+    while "done" not in said and time.time() < end:
+        while not pg.win.q.empty():
+            kind, (fn,) = pg.win.q.get(); fn()
+        tk_root.update(); time.sleep(0.01)
+    tk_root.after(OP._progress_show_ms() + 50, lambda: None); end = time.time() + 1
+    while time.time() < end: tk_root.update(); time.sleep(0.01)
+    shown = [p for p in said if isinstance(p, float)]
+    assert len(shown) < 100, "a handful of updates, not one per file (%d)" % len(shown)
+    assert shown and shown[-1] == 100.0, "the newest step is the one shown"

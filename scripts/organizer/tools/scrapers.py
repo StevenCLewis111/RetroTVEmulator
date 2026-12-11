@@ -664,12 +664,13 @@ def set_player_folder(player, chosen):
     return media_folders.set_folder(main_dir(), player, chosen)
 
 def _search_roots(player):
-    """(folders to look through, optical drives to read) for START SCAN: the player's folder alone, else every drive"""
+    """(folders to look through, optical drives to read) for START SCAN: the player's folder alone, else every drive; the discs in the drives always (owner 2026-12-11: "my dvd in the optical drive no longer shows up")"""
     picked = player_folder(player)
-    if not picked: return drives()
-    if os.path.isdir(picked): return [picked], []
+    fixed, optical = drives()
+    if not picked: return fixed, optical
+    if os.path.isdir(picked): return [picked], optical
     log.warning("the %s FOLDER %s is not there; nothing is looked through until it is back or another is picked", player, picked)
-    return [], []
+    return [], optical
 
 def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=None):
     """START SCAN for Videos: every video the DVD player plays in its DVD FOLDER, or on every drive with none picked (a DVD backup's VIDEO_TS folder is one video: the folder it is in), and the video DVDs in the drives; kept for the list (scrapers.found_videos)"""
@@ -686,7 +687,9 @@ def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=Non
                 found.append(os.path.dirname(folder)); dirs[:] = []; continue
             dirs[:] = [d for d in dirs if not _walk_skips(d)]
             if any(d.upper() == "VIDEO_TS" for d in dirs): continue
-            found += [os.path.join(folder, f) for f in files if os.path.splitext(f)[1].lower() in exts and not f.startswith((".", "$"))]
+            # WARNING: owner 2026-12-11: "why is the dvd player registering a ps2 game as a video": an .iso that is a game disc is left off (media.dvd_player_plays).
+            found += [os.path.join(folder, f) for f in files if os.path.splitext(f)[1].lower() in exts and not f.startswith((".", "$"))
+                      and app_media.dvd_player_plays(os.path.join(folder, f))]
     for root in optical:
         try:
             if app_media.get_disc_info(root).get("has_video_ts"): found.append(root)
@@ -706,7 +709,7 @@ def find_cds(progress=lambda done, total: None, stop=lambda: False, roots=None):
         progress(n, len(fixed))
         try: found += list(cd_audio.albums_under(root, skip=_walk_skips))
         except Exception as e: log.info("the CDs on %s could not be listed: %s", root, e)
-    if roots is None and not player_folder("CD"): found += disc_drives()
+    if roots is None: found += disc_drives()
     progress(len(fixed), len(fixed))
     found = sorted(set(found), key=lambda p: cd_label(p).lower())
     if not stop(): C.set("scrapers.found_cds", found); _bring_back_paths(found)

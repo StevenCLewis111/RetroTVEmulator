@@ -5,7 +5,7 @@
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <meta name="dcterms.date" content="2026-12-10" />
-  <title>Retro TV Emulator - Project README</title>
+  <title>Retro TV Emulator — How the Project Works (App V2.7.5, notes V619)</title>
   <style>
     html {
       color: #1a1a1a;
@@ -167,15 +167,15 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.4,
-notes V614)</h1>
+<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.5,
+notes V619)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
 <p class="date">December 10, 2026</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.7.4</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.7.5</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -224,20 +224,27 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-11, README notes V614 (app V2.7.4); newest item 522ig
-(522ig: version 2.7.4; 522if: the Organizer’s Scan no longer waits for
-ever on one file and shows how far it is; 522ie: DVD FOLDER and CD
-FOLDER, shared with the Organizer, none picked is every drive; 522id:
-the Customize sub menus, CONSOLE MENU STYLE and FILE MENU STYLE; 522ic:
-the Grid Scroll Style; 522ib: the file explorer and the DVD and CD
-pickers show the Media Organizer’s blue folders; 522ia: a file converted
-outside the program keeps what the HUB knew; 522hz: a moved file is
-found by its show, season, episode and length when its name, place and
-format all changed; 522hy: a server with no profiles says so, and a User
-leaves a profile its server no longer has; 522hx: Kiosk greys OPEN
-SCRAPER; 522hw: the DVD and CD pickers follow the Scroll Style; 522hv:
-the Scrapers page’s unreachable folder scans and Search By Hand taken
-out; 522hu: a moved file keeps its aired length and holiday place, kept
+<p>Updated 2026-12-11, README notes V619 (app V2.7.5); newest item 522io
+(522io: version 2.7.5; 522in: the Organizer’s Rename the others the same
+way is a sub menu with whole names; 522im: the Organizer’s Scan finishes
+on a big folder with Rename and Sort off; 522il: Static in the guide
+preview fills its box; 522ik: a disc that answers late joins the DVD and
+CD lists, Windows’ own folders passed over quietly; 522ij: a disc in a
+drive shows with a DVD or CD FOLDER picked; 522ii: the DVD player leaves
+game disc images off; 522ih: the Organizer’s Scan bar keeps up; 522ig:
+version 2.7.4; 522if: the Organizer’s Scan no longer waits for ever on
+one file and shows how far it is; 522ie: DVD FOLDER and CD FOLDER,
+shared with the Organizer, none picked is every drive; 522id: the
+Customize sub menus, CONSOLE MENU STYLE and FILE MENU STYLE; 522ic: the
+Grid Scroll Style; 522ib: the file explorer and the DVD and CD pickers
+show the Media Organizer’s blue folders; 522ia: a file converted outside
+the program keeps what the HUB knew; 522hz: a moved file is found by its
+show, season, episode and length when its name, place and format all
+changed; 522hy: a server with no profiles says so, and a User leaves a
+profile its server no longer has; 522hx: Kiosk greys OPEN SCRAPER;
+522hw: the DVD and CD pickers follow the Scroll Style; 522hv: the
+Scrapers page’s unreachable folder scans and Search By Hand taken out;
+522hu: a moved file keeps its aired length and holiday place, kept
 entries keep the lengths they aired with; 522ht: version 2.7.3; 522hs:
 OPEN SCRAPER opens the Media Organizer on the tab asked for; 522hr:
 Games: ALL CONSOLES / ONE CONSOLE, the arrows only browse, the covers of
@@ -15738,7 +15745,101 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522ig. Version 2.7.4 (owner 2026-12-11: “need V2.7.4”).
+2.3.7. 522io. Version 2.7.5 (owner 2026-12-11: “We are on V2.7.5 bc the
+logs you got are from the update from V2.7.4”). His copies are on 2.7.4,
+so <code>scripts/updater/build_info.py</code> says 2.7.5 and the updater
+offers it to them. The zip is RetroTV_V2.7.5.zip and carries the same
+files as RetroTV_V2.7.4.zip plus 522ih to 522in.</p>
+<p>522in. Rename the others the same way is a sub menu (owner
+2026-12-11: “make the pop up that suggests names be a sub menu not a pop
+up. a lot of long names get cut off and you never see the fixed names
+when its in that pop up”). After you type a name on the Organize tab,
+“Rename the others the same way?” and “Rename the other folders the same
+way?” open as a sub menu that fills the page, like “Pick up where it
+left off?”. Each file’s name is on its own line with the name it gets
+under it in green, whole: long names wrap instead of being cut off, and
+the list scrolls. The buttons are the same.</p>
+<p>522im. The Organizer’s Scan finishes on a big folder (owner
+2026-12-11: “did your fix for the organizer cover that its still
+buffering/scanning to get ready for me to hit start for converting, it
+never finishes” and “naming and sorting was off”). 522if did not cover
+this. With Rename and Sort off nothing is looked up, and each video
+keeps its name; but with a size picked in Convert, each kept video’s
+size was then read one at a time (13114 in his
+<code>F:\Videos\Series</code>), with nothing shown or written, so the
+Scan looked stuck. Now the kept videos’ sizes are read several at once
+with the others, with the bar and the log showing how far it is. Also:
+each folder’s shape is read once per Scan instead of once per file below
+it; the duplicate check reads every copy’s length and size several at
+once first; and the naming shows its progress. The bar says “naming
+<file name>” while each video is named and “checking for duplicates:
+<file name>” during the duplicate check (the owner’s words, 2026-12-11).
+New log lines: “Scan: Rename and Sort are off, so no video is looked up;
+each keeps its name and place (N s)”, “Scan: N of N videos named (N s)”,
+“Scan: N videos look like the same episode or film as another; their
+lengths and sizes are read”.</p>
+<p>522il. Static in the guide preview fills its box (owner 2026-12-11:
+“a channel with no media, in the tv guide, its static in the preview is
+showing up with picture boxing instead of being 16:9 like it should be.
+static should not have picture boxing”). The preview box on screen is
+not always 16:9 (the guide is drawn at its own size and stretched to the
+window), and every Static in the preview (a channel on Static, an empty
+Visualizer channel, the change-over snow, a preview that fell to Static)
+was fitted to 16:9 inside it with bars. Now each fills the whole box; a
+show’s picture in the preview is unchanged. 522ik. A disc that answers
+late joins the DVD and CD lists; Windows’ own folders are passed over
+quietly (owner 2026-12-11: “my dvd in the optical drive no longer shows
+up”; his send_logs, the PC on Windows 10:
+<code>[HEALTH STUCK] a thread, Thread-123 (_disc_info_probe_worker), has not moved for 11s</code>
+in GetVolumeInformationW, and 60 <code>Access is denied</code> lines in
+one second from C:.old... and Templates, Start Menu). The drive took
+over 11 s to answer, so the list was made before the disc was known;
+This PC took a late disc in, but the cover list (Cover Art on) and the
+DVD FOLDER’s top did not. Now all three put the discs first as they come
+and go (game_deck._refresh_dvd_root_labels). Windows.old joins the
+folders never looked in (media_folders.DRIVE_WALK_SKIP), those folders
+are no longer listed as folders in the DVD and CD lists (C:was looked
+through for 20000 entries each time C: was opened), and a folder Windows
+keeps to itself (access denied) is passed over with a quiet line instead
+of a failure line each. 522ij. A disc in a drive shows with a DVD FOLDER
+or CD FOLDER picked (owner 2026-12-11: “and my dvd in the optical drive
+no longer shows up”). With a folder picked, the list’s top was that
+folder and nothing else, so the DVD in the drive was gone; a Cover Art
+folder picked before 2.7.3 became the DVD FOLDER by itself (522ie), so
+this came with the update. A disc in a drive is not looked for, it is
+there: it shows first at the folder’s top, as on This PC and in the
+cover list (game_deck._back_entries_for). The Organizer’s START SCAN
+keeps the discs in the drives too with a folder picked (Videos and
+Music). If it still does not show, the log says whether the folder was
+carried over:
+<code>[DVD] the Cover Art folder saved before is the DVD FOLDER now: &lt;folder&gt;</code>;
+picking This PC under DVD FOLDER goes back to every drive. 522ii. The
+DVD player leaves game disc images off (owner 2026-12-11: “why is the
+dvd player registering a ps2 game as a video”). A PS2 (or PS1, or any
+data) disc image is an .iso like a video DVD’s, and the DVD player took
+every .iso. Now an .iso is listed only when it holds a video DVD: its
+top folder (ISO 9660, read from the image’s first sectors) has VIDEO_TS;
+a game’s has SYSTEM.CNF; an image with no ISO 9660 top folder (UDF only)
+is looked through for VIDEO_TS or SYSTEM.CNF in its first 8 MB; one that
+cannot be read stays listed (the player tries it). Each answer is kept
+for the file’s size and time (media.iso_holds_video_dvd,
+media.dvd_player_plays). Used by the DVD player’s list, its “has a video
+inside” folder check and its cover list, and by the Organizer’s START
+SCAN for Videos. New log lines:
+<code>[DVD LIST] &lt;file&gt; is a game disc (SYSTEM.CNF), not a video DVD: left off the DVD player's list</code>,
+<code>[DVD LIST] &lt;file&gt; could not be read to tell a video DVD from a game; it stays on the list: &lt;error&gt;</code>.
+522ih. The Organizer’s Scan bar keeps up (owner 2026-12-11: “organizer
+scan buffer bar is laggy”; his log:
+<code>Scan: 13114 videos and 0 songs in F:\Videos\Series</code>, and
+guessit, mutagen and send2trash are in this build now). Every file’s
+step (from several lookup and size-reading threads at once) put its own
+line on the window’s queue, so with 13114 videos the bar and its line
+showed steps long gone. Now only the newest step is kept and the window
+shows it at most every ORGANIZER_PROGRESS_SHOW_MS (150,
+performance_governor.py) (organize_page.suggest). New log line only when
+the settings file cannot be read:
+<code>the program's settings file could not be read for how often the Scan's bar moves, 150 ms is used: &lt;error&gt;</code>.
+522ig. Version 2.7.4 (owner 2026-12-11: “need V2.7.4”).
 <code>scripts/updater/build_info.py</code> says 2.7.4, so the updater
 offers it to copies on 2.7.2 and 2.7.3. The zip is RetroTV_V2.7.4.zip
 and carries everything since 2.6.8 (522fs to 522ig), the same files as
@@ -15789,13 +15890,13 @@ folder once
 (<code>[DVD] the Cover Art folder saved before is the DVD FOLDER now: &lt;folder&gt;</code>).
 The Organizer: Videos and Music have a FOLDER: row with DVD FOLDER / CD
 FOLDER; its chooser has This PC above the drives (picked: every drive);
-START SCAN looks in the folder alone, or on every drive with none (and
-leaves the drives’ CDs out while a CD FOLDER is picked); a folder no
-longer there is logged and nothing is looked through. Both leave out the
-folders that never hold a viewer’s videos
-(media_folders.DRIVE_WALK_SKIP: Windows, Program Files, System Volume
-Information…), also in the DVD list’s “has a video inside” check (his
-log: “Access is denied: ‘D:Volume Information’”). New log lines:
+START SCAN looks in the folder alone, or on every drive with none (the
+discs in the drives always, 522ij); a folder no longer there is logged
+and nothing is looked through. Both leave out the folders that never
+hold a viewer’s videos (media_folders.DRIVE_WALK_SKIP: Windows, Program
+Files, System Volume Information…), also in the DVD list’s “has a video
+inside” check (his log: “Access is denied: ‘D:Volume Information’”). New
+log lines:
 <code>[MEDIA FOLDERS] the DVD player now looks in &lt;folder or every drive&gt;</code>,
 <code>[MEDIA FOLDERS] &lt;file&gt; could not be read, every drive is looked in meanwhile: &lt;error&gt;</code>,
 <code>[MEDIA FOLDERS] the DVD folder could not be saved in &lt;file&gt;: &lt;error&gt;</code>,

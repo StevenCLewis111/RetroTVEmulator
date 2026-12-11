@@ -21557,7 +21557,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.7.4", "build_info.py says 2.7.4 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.7.5", "build_info.py says 2.7.5 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -44126,7 +44126,7 @@ class TestOneGreyTransition(unittest.TestCase):
     def test_an_empty_visualizer_preview_is_the_channels_static_and_keeps_its_noise(self):
         preview = self._guide_preview()
         empty = preview[preview.index('elif hl_state["mode"] == "Visualizer_Empty"'):preview.index("        else:", preview.index('elif hl_state["mode"] == "Visualizer_Empty"'))]
-        self.assertIn("_render_transition_static(screen, pygame.Rect(px, py, pw, ph), target_aspect=16.0 / 9.0)", empty)
+        self.assertIn("_render_transition_static(screen, pygame.Rect(px, py, pw, ph))", empty)
         self.assertIn('if p_state.get("mode") in ("Static", "Visualizer_Empty"):', self._src())
 
     def test_the_cover_is_painted_after_both_video_passes(self):
@@ -50944,6 +50944,104 @@ class TestTheGridScrollStyle(unittest.TestCase):
             self.assertEqual(c.console_index, 7)
 
 
+def _fake_iso(path, names, iso9660=True):
+    """A small disc image: an ISO 9660 top folder holding names, or (iso9660 False) the names somewhere in its first sectors only."""
+    data = bytearray(24 * 2048)
+    if iso9660:
+        data[16 * 2048 + 1:16 * 2048 + 6] = b"CD001"
+        root = 20
+        data[16 * 2048 + 156 + 2:16 * 2048 + 156 + 6] = root.to_bytes(4, "little")
+        data[16 * 2048 + 156 + 10:16 * 2048 + 156 + 14] = (2048).to_bytes(4, "little")
+        at = root * 2048
+        for name in [b"\x00", b"\x01"] + [n.encode("ascii") for n in names]:
+            rec = bytearray(33 + len(name) + (len(name) + 1) % 2)
+            rec[0], rec[32] = len(rec), len(name)
+            rec[33:33 + len(name)] = name
+            data[at:at + len(rec)] = rec
+            at += len(rec)
+    else:
+        blob = b" ".join(n.encode("ascii") for n in names)
+        data[18 * 2048:18 * 2048 + len(blob)] = blob
+    with open(path, "wb") as fh:
+        fh.write(bytes(data))
+
+
+class TestADiscThatAnswersLateJoinsTheList(unittest.TestCase):
+    """Owner 2026-12-11: "my dvd in the optical drive no longer shows up"; his log: the drive took over 11 s to answer, so the list was made before the disc was known."""
+
+    def test_the_cover_list_and_the_folder_top_take_the_disc_in(self):
+        import game_deck as gd
+        for cover, browse in ((True, ""), (False, "/m/Movies")):
+            d = object.__new__(gd.ExternalGameDeck)
+            d.active_console, d.current_browse_dir, d.rom_index = "DVD", browse, 0
+            d.disc_cover = {"DVD": {"on": cover, "folder": "/m/Movies"}, "CD": {"on": False, "folder": ""}}
+            d.roms = [("Film", "/m/Movies/Film.mkv")]
+            discs = []
+            with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda self, c, discs_only=False: list(discs)):
+                d._refresh_dvd_root_labels()
+                self.assertEqual(d.roms, [("Film", "/m/Movies/Film.mkv")])
+                discs.append(("[DVD] STAR WARS (E:)", "E:\\"))
+                d._refresh_dvd_root_labels()
+                self.assertEqual(d.roms, [("[DVD] STAR WARS (E:)", "E:\\"), ("Film", "/m/Movies/Film.mkv")], "the disc joins first once the drive answers")
+                discs.clear()
+                d._refresh_dvd_root_labels()
+                self.assertEqual(d.roms, [("Film", "/m/Movies/Film.mkv")], "and leaves when it is taken out")
+
+    def test_windows_own_folders_are_passed_over_quietly(self):
+        import media_folders, game_deck as gd
+        self.assertTrue(media_folders.walk_skips("Windows.old"))
+        src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+        self.assertIn('log.debug("[DVD LIST] %s is Windows\' own (access denied), passed over: %s", folder, denied)', src)
+        self.assertIn("if console in DISC_CONSOLES and _media_folders.walk_skips(entry.name):\n                        continue", src)
+
+
+class TestTheGuidePreviewStaticFillsItsBox(unittest.TestCase):
+    """Owner 2026-12-11: "a channel with no media, in the tv guide, its static in the preview is showing up with picture boxing instead of being 16:9 like it should be. static should not have picture boxing"."""
+
+    def test_no_static_in_the_preview_is_fitted_inside_its_box(self):
+        start = MAIN_SRC.index('px, py, pw, ph = app_state.get("guide_preview_bounds", (w_w // 2 - 400, 15, 800, 450))')
+        end = MAIN_SRC.index("# SECTION: Game deck render (CH 03)", start)
+        section = MAIN_SRC[start:end]
+        for line in section.splitlines():
+            if "_render_transition_static(" in line or "_draw_static_channel(" in line:
+                self.assertNotIn("target_aspect", line, line.strip())
+        self.assertGreaterEqual(section.count("_render_transition_static(screen, pygame.Rect(px, py, pw, ph))"), 4)
+
+
+class TestTheDvdPlayerLeavesGameDiscsOff(unittest.TestCase):
+    """Owner 2026-12-11: "why is the dvd player registering a ps2 game as a video"."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        import media
+        self.m = media
+        self.film = os.path.join(self.tmp, "Film.iso"); _fake_iso(self.film, ["AUDIO_TS", "VIDEO_TS"])
+        self.ps2 = os.path.join(self.tmp, "Ratchet & Clank.iso"); _fake_iso(self.ps2, ["SYSTEM.CNF;1", "SLUS_206.13;1", "IOP"])
+        self.udf = os.path.join(self.tmp, "UDF Film.iso"); _fake_iso(self.udf, ["VIDEO_TS"], iso9660=False)
+        self.junk = os.path.join(self.tmp, "Backup.iso"); _fake_iso(self.junk, ["DATA", "README.TXT;1"])
+
+    def test_the_disc_image_says_what_it_holds(self):
+        self.assertEqual([self.m.iso_holds_video_dvd(p) for p in (self.film, self.ps2, self.udf, self.junk)], [True, False, True, False])
+        self.assertTrue(self.m.dvd_player_plays(os.path.join(self.tmp, "Show.mkv")))
+        self.assertFalse(self.m.dvd_player_plays(self.ps2))
+        self.assertIsNone(self.m.iso_holds_video_dvd(os.path.join(self.tmp, "gone.iso")))
+
+    def test_the_dvd_lists_leave_the_game_off(self):
+        import game_deck as gd
+        d = object.__new__(gd.ExternalGameDeck)
+        d.disc_cover = {"DVD": {"on": False, "folder": ""}, "CD": {"on": False, "folder": ""}}
+        d.dvd_last_dir = ""
+        with patch.object(gd, "_gd_is_drive_responsive", lambda p: True), patch.object(gd.ExternalGameDeck, "_back_entries_for", lambda *a: []), \
+                patch.object(gd.ExternalGameDeck, "_manual_entries_for", lambda *a: []), patch.object(gd.ExternalGameDeck, "_without_ignored", lambda self, c, e: e):
+            entries, status = d._scan_folder_entries("DVD", self.tmp, gd.ROM_EXTENSIONS["DVD"])
+        self.assertEqual(sorted(n for n, _p in entries), ["Film", "UDF Film"])
+        games = os.path.join(self.tmp, "Games"); os.makedirs(games); shutil.copy(self.ps2, games)
+        self.assertFalse(d._dvd_folder_has_content_live(games, set(gd.ROM_EXTENSIONS["DVD"])), "a folder of game discs is left off too")
+        with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda *a, **k: []):
+            self.assertEqual(sorted(n for n, _p in d._disc_cover_entries("DVD", self.tmp)), ["Film", "UDF Film"])
+
+
 class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
     """Owner 2026-12-10: "make the console page and the roms picker page to have different styles"; "move those settings to the cover art sub menu, change cover art sub menu to Customize sub menu. then use Console Menu Style and File Menu Style"; "we are going to need select folder for dvd, cd, in the same sub menu and in the organzier"; "if the folder is not selected it looks everywhere for files ... if selected in either menu thats where it pulls from"; This PC picked is every drive again."""
 
@@ -50983,7 +51081,9 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         self.assertEqual(d._disc_start_folder("DVD"), inner, "left inside it: opens there")
         d.dvd_last_dir = self.tmp
         self.assertEqual(d._disc_start_folder("DVD"), movies, "left outside it: back to the folder")
-        self.assertEqual(d._back_entries_for("DVD", movies), [], "nothing above the folder")
+        import game_deck as gd
+        with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda self, c, discs_only=False: [("[DVD] FILM (E:)", "E:\\")] if discs_only else []):
+            self.assertEqual(d._back_entries_for("DVD", movies), [("[DVD] FILM (E:)", "E:\\")], "nothing above the folder, but the disc in the drive shows first")
         self.assertTrue(d._back_entries_for("DVD", inner))
 
     def test_the_cover_list_looks_in_the_folder_or_on_every_drive(self):

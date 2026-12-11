@@ -55,3 +55,24 @@ def test_the_page_relights_start_scan_after_ignore_and_runs_the_bring_back():
     assert "self.sc.bring_back_games()" in scan
     ignore = page[page.index("    def _ignore(self):"):page.index("    def _centred_buttons(")]
     assert "self._grey_game_scan()" in ignore
+
+
+def test_start_scan_leaves_game_disc_images_off(tmp_path):
+    # owner 2026-12-11: "why is the dvd player registering a ps2 game as a video"
+    import os
+    from tools import scrapers as SC
+    def _fake_iso(path, names):
+        data = bytearray(24 * 2048)
+        data[16 * 2048 + 1:16 * 2048 + 6] = b"CD001"
+        data[16 * 2048 + 158:16 * 2048 + 162] = (20).to_bytes(4, "little")
+        data[16 * 2048 + 166:16 * 2048 + 170] = (2048).to_bytes(4, "little")
+        at = 20 * 2048
+        for name in [n.encode("ascii") for n in names]:
+            rec = bytearray(34 + len(name)); rec[0], rec[32] = len(rec), len(name); rec[33:33 + len(name)] = name
+            data[at:at + len(rec)] = rec; at += len(rec)
+        open(path, "wb").write(bytes(data))
+    _fake_iso(str(tmp_path / "Film.iso"), ["VIDEO_TS"])
+    _fake_iso(str(tmp_path / "Game.iso"), ["SYSTEM.CNF;1"])
+    (tmp_path / "Show.mkv").write_text("x")
+    found = SC.find_videos(roots=[str(tmp_path)])
+    assert sorted(os.path.basename(p) for p in found) == ["Film.iso", "Show.mkv"]

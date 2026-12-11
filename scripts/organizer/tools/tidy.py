@@ -308,12 +308,17 @@ def _track_no(tag, path):
 SERIES_WORDS = re.compile(r"\s*(?:\((?:film\s+series|franchise|series|films)\)|film\s+series|franchise|trilogy|tetralogy|"
                           r"saga|collection|series|films|cinematic\s+universe)\s*$", re.I)
 
-def mark_duplicates(items):
+def mark_duplicates(items, progress=lambda text, pct: None):
     """the same episode or film more than once: the best copy (most lines, then the biggest file) keeps the name; the others,
     and their captions, go to the delete folder. Returns notes."""
     groups, notes = {}, []
     for it in items:
         if it.get("_key") and it["kind"] in ("episode", "movie", "seriesmovie"): groups.setdefault(it["_key"], []).append(it)
+    twice = [it["src"] for its in groups.values() if len(its) > 1 for it in its]
+    if twice:
+        # WARNING: owner 2026-12-11 ("it never finishes"): every copy's length and size were read one at a time with nothing shown; they are read several at once first, with how far it is.
+        log.info("Scan: %d videos look like the same episode or film as another; their lengths and sizes are read", len(twice))
+        _read_sizes(twice, progress, says="checking for duplicates: ")       # (the owner's words, 2026-12-11)
     real = {}                                                        # never copies of each other: another part, half, disc
     for key, its in groups.items():                                  # or episode by the file's own name; two files in one
         if len(its) < 2: continue                                    # folder whose names carry other numbers; or another
@@ -433,7 +438,7 @@ def _gov(name, fallback):
         log.warning("the program's settings file could not be read for %s, %s is used: %s", name, fallback, e)
         return fallback
 
-def _read_sizes(vids, progress):
+def _read_sizes(vids, progress, says="reading the size of "):
     """the Scan's size check: every video's lines read, several at once (ORGANIZER_PROBE_WORKERS), with how far it is shown and written to the log"""
     # WARNING: owner 2026-12-11: "tried to convert files but it stalled out trying to scan the files": the sizes were read one file at a time after the lookups, with nothing shown or written while it went on, so a big folder looked stuck.
     from concurrent.futures import ThreadPoolExecutor
@@ -443,7 +448,7 @@ def _read_sizes(vids, progress):
         _probe_once(path)
         with lock:
             done[0] += 1; n = done[0]
-        progress(f"reading the size of {os.path.basename(path)}", 100 * n / max(1, len(vids)))
+        progress(says + os.path.basename(path), 100 * n / max(1, len(vids)))
         if n % every == 0 or n == len(vids):
             log.info("Scan: %d of %d videos' sizes read (%.0f s)", n, len(vids), time.time() - started)
     with ThreadPoolExecutor(max_workers=max(1, int(_gov("ORGANIZER_PROBE_WORKERS", 4))), thread_name_prefix="sizes") as ex:
@@ -570,6 +575,7 @@ def _companions(path, d, base, taken, claimed, root, lib, is_movie):
 def plan(folder, opts=None, progress=lambda text, pct: None):
     M.forget_parsed()                                                    # names read fresh each time you ask
     with _probed_lock: _probed.clear()                                   # (and the files' sizes and lengths)
+    IP.forget()                                                          # (and the folders' shapes)
     started = time.time()
     o = opts_of(opts)
     folder = resolve(folder)
@@ -626,10 +632,16 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         for path, r in ex.map(look, firsts): infos[path] = r
         for path, r in ex.map(look, rest): infos[path] = r
     done = len(vids)
-    log.info("Scan: every video looked up (%.0f s)", time.time() - started)
-    if o.get("height") and convert_which(o) != "off":                   # the size picked in Convert: every video's own size is read first
-        _read_sizes([v for v in vids if isinstance(infos.get(v), dict)], progress)
-    for path in vids:
+    if renaming or sorting: log.info("Scan: every video looked up (%.0f s)", time.time() - started)
+    else: log.info("Scan: Rename and Sort are off, so no video is looked up; each keeps its name and place (%.0f s)", time.time() - started)
+    if o.get("height") and convert_which(o) not in ("off", "unplayable"):      # the size picked in Convert: every video's own size is read first
+        # WARNING: owner 2026-12-11 ("naming and sorting was off"): the videos that keep their names were left out here, so with Rename and Sort off all 13114 sizes were read one at a time, with nothing shown.
+        _read_sizes([v for v in vids if isinstance(infos.get(v), dict) or infos.get(v) == "kept"], progress)
+    for n_named, path in enumerate(vids, 1):
+        # WARNING: owner 2026-12-11: "its still buffering/scanning to get ready for me to hit start for converting, it never finishes": after "every video looked up" nothing was shown or written while every video was named and placed; it is now.
+        if n_named % every == 0 or n_named == len(vids):
+            progress(f"naming {os.path.basename(path)}", 100 * n_named / max(1, len(vids)))
+            log.info("Scan: %d of %d videos named (%.0f s)", n_named, len(vids), time.time() - started)
         info = infos.get(path)
         if info == "sample":
             items.append({"src": path, "kind": "junk", "label": "sample clip"}); continue
@@ -720,7 +732,7 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         items += gone
     if o.get("duplicates", True):
         progress("looking for the same video twice", 100)
-        notes += mark_duplicates(items)
+        notes += mark_duplicates(items, progress)
     log.info("Scan: done in %.0f s", time.time() - started)
     _halves([i for i in items if i.get("kind") != "junk"])
     vto = (o.get("video_to") or "mp4").lower().lstrip(".")

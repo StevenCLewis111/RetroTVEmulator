@@ -1,3 +1,4 @@
+import time
 """Tidy media, end to end with real (generated) files: names and tags read, looked up (faked here), short clean names,
 Show > Season folders (S01M01 at the end of season 1), genre folders, converted to mp4/mp3, checked, originals recycled,
 missing episodes and related movies reported, nothing done until run()."""
@@ -147,3 +148,41 @@ def test_the_sizes_are_read_once_several_at_once_with_how_far_it_is(monkeypatch)
     assert sorted(seen) == sorted(vids) and at_once[1] > 1, "every file once, several at a time"
     assert shown and max(shown) == 100
     assert T._height("v3.mkv") == 1080 and len(seen) == 8, "a second ask is not read again"
+
+
+def test_the_scan_shows_and_logs_its_naming_and_reads_each_folder_once(tmp_path, monkeypatch):
+    # owner 2026-12-11: "its still buffering/scanning to get ready for me to hit start for converting, it never finishes"
+    from tools import in_place as IP
+    (tmp_path / "Show" / "Show Season 1").mkdir(parents=True)
+    reads = []
+    real = os.scandir
+    monkeypatch.setattr(IP.os, "scandir", lambda p: reads.append(p) or real(p))
+    IP.forget()
+    for _ in range(3): IP._has_seasons(str(tmp_path / "Show"))
+    assert len(reads) == 1, "a folder is read once per Scan"
+    IP.forget(); IP._has_seasons(str(tmp_path / "Show"))
+    assert len(reads) == 2, "a new Scan reads it again"
+    src = open(T.__file__, encoding="utf-8").read()
+    assert 'log.info("Scan: %d of %d videos named (%.0f s)"' in src and "_read_sizes(twice," in src
+
+
+def test_with_rename_and_sort_off_the_sizes_are_still_read_several_at_once(tmp_path, monkeypatch):
+    # owner 2026-12-11: "tell me if only clean up and convert were running just the scan ... bc naming and sorting was off"
+    tmp_path = tmp_path / "home" / "Documents"; tmp_path.mkdir(parents=True, exist_ok=True)
+    for n in ("Show S01E01.avi", "Show S01E02.avi", "Show S01E03.avi"): (tmp_path / n).write_bytes(b"x" * 2048); os.utime(tmp_path / n, (time.time() - 9999,) * 2)
+    read = []
+    monkeypatch.setattr(T, "_read_sizes", lambda vids, progress: read.extend(vids))
+    monkeypatch.setattr(T, "_height", lambda p: 480)
+    p = T.plan(str(tmp_path), {"rename": False, "sort": False, "height": 720, "convert_which": "bigger"})
+    assert all(i.get("kept") for i in p["items"] if i["kind"] != "junk")
+    assert len(read) == 3, "every kept video's size is read together, before the naming loop"
+
+
+def test_the_duplicate_check_says_the_owners_words():
+    # owner 2026-12-11: "checking for duplicates: Monk S04E11.avi"
+    said = []
+    import unittest.mock as um
+    with um.patch.object(T, "_probe_once", lambda p: None):
+        T._read_sizes(["/x/Monk S04E11.avi"], lambda text, pct: said.append(text), says="checking for duplicates: ")
+    assert said == ["checking for duplicates: Monk S04E11.avi"]
+    assert 'says="checking for duplicates: "' in open(T.__file__, encoding="utf-8").read()
