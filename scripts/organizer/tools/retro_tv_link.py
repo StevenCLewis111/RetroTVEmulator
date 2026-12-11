@@ -164,6 +164,68 @@ def carry_hub(lib, moves):
     finally: conn.close()
     return n
 
+# ---------------------------------------------------------------- the HUB: what a Scan read about a file, kept for the program
+# WARNING: owner 2026-12-11: "just add in what we learn the hub already is looking for and save it where it is needed so we dont have to do it again later": a Scan's file reads go into the HUB's own columns (length, size, picture size and shape, audio and caption tracks), and a file the HUB already read is not read again.
+_hub_lock, _hub_open = __import__("threading").Lock(), {}
+
+def hub_db(base=None):
+    """the HUB's file of the linked program ('' when no program is linked)"""
+    base = base or project()
+    if not base: return ""
+    import media_library
+    return media_library.default_db_path(lambda: _main_dir(base))
+
+def _hub():
+    """the HUB, opened once for this Organizer (None when there is none)"""
+    db = hub_db()
+    if not db: return None
+    with _hub_lock:
+        if db not in _hub_open:
+            try:
+                import media_library
+                _hub_open[db] = media_library.MediaLibrary(db)
+            except Exception as e:
+                log.warning("the HUB (%s) could not be opened: %s", db, e); _hub_open[db] = None
+        return _hub_open[db]
+
+def hub_known(path):
+    """what the HUB already read of this file, while its size and time still match: {duration, width, height}, or None"""
+    lib = _hub()
+    if lib is None: return None
+    try:
+        st = os.stat(path)
+        key = lib.lookup_path_key(_hub_path(path), st.st_size, st.st_mtime)
+        e = lib.get_entry(key) if key else None
+    except Exception as e2:
+        log.debug("HUB look for %s: %s", path, e2); return None
+    if not e or not e.get("header_probed_at"): return None
+    return {"duration": e.get("duration") or 0.0, "width": e.get("width") or 0, "height": e.get("height") or 0, "from_hub": True}
+
+def save_scan_facts(facts):
+    """facts: {path: the HUB's own reading of its header (media_library.parse_header)}. Each file gets its HUB key (the
+    program's own way) and the HUB's header columns, unless the HUB read it already. Returns how many were saved."""
+    lib = _hub()
+    if lib is None or not facts: return 0
+    import media_library
+    started, saved = time.time(), 0
+    for path, result in facts.items():
+        try:
+            if not result or not result.ok: continue
+            st = os.stat(path)
+            norm = _hub_path(path)
+            key = lib.lookup_path_key(norm, st.st_size, st.st_mtime)
+            if not key:
+                key = identity_key(path)
+                if not key: continue
+                lib.store_path_key(norm, st.st_size, st.st_mtime, key)
+            known = lib.get_entry(key)
+            if known and known.get("header_probed_at"): continue                     # (the program read it already)
+            lib.upsert_fields(key, size=st.st_size, **media_library.header_fields(path, result))
+            saved += 1
+        except Exception as e: log.warning("HUB save for %s: %s", path, e)
+    log.info("Scan: %d of %d videos' lengths and sizes saved to the HUB (%.0f s)", saved, len(facts), time.time() - started)
+    return saved
+
 # ---------------------------------------------------------------- is it running?
 def running():
     """the emulator is open: its running marker and process number (the tray's own check, server_service._app_is_open); the

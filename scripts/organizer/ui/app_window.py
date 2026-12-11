@@ -168,8 +168,18 @@ class AppWindow:
         self._geo_job = self.root.after(600, self._remember_window)
 
     def close(self):
-        """✕ closes the Organizer (conversions that aren't finished carry on next time)"""
-        self.quit()
+        """✕ hides the window: the Organizer keeps working in the background (a Scan or a Start carries on), and the tray's
+        Media Organizer (or the program's OPEN SCRAPER) brings it back. The tray's Stop closes it for good (quit)."""
+        # WARNING: owner 2026-12-11: "make it to where if i close the organizer it will run in the background using the tray."
+        log.info("window closed: the Media Organizer keeps working in the background; the tray's Media Organizer opens it again")
+        self._remember_window()
+        try: self.organize._drag_end()                             # the column widths as they are now
+        except Exception: log.debug("couldn't keep the column widths", exc_info=True)
+        try: self.organize.flush_draft()                           # what's in the Changes column, not started: kept as it is
+        except Exception: log.exception("keeping the changes")
+        try: self.root.withdraw()
+        except tk.TclError: pass
+        self.visible = False
 
     def quit(self):
         """close everything; then make sure nothing is left running"""

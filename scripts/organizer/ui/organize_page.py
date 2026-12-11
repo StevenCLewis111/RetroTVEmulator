@@ -228,6 +228,7 @@ class OrganizePage:
     def _lines(self):
         """a line down the file list between each pair of columns, in the frame color (it follows the theme), starting under the headings"""
         self._lines_pending = False
+        self._fit_last()
         try:
             ids = ["#0"] + [c[0] for c in COLS]
             widths = [int(self.tree.column(c, "width")) for c in ids]
@@ -265,15 +266,21 @@ class OrganizePage:
             H = self.tree.winfo_height()
             under = self._dividers[len(xs)]
             if self.tree.winfo_width() > 1: under.place(x=2, y=max(2, head), width=max(1, self.tree.winfo_width() - 4), height=1); under.lift()
-            fill = getattr(self, "_head_fill", None)                       # the heading color carried on past the last column (the list only paints the headings over its columns)
-            if fill is None: fill = self._head_fill = tk.Frame(self.tree, bd=0, highlightthickness=0)
-            P = T.PALETTE; fill.configure(bg=_mix(P["panel"], P["border"], 0.22))
-            end = int(total - x0) + getattr(self, "_edge_pad", 0); W = self.tree.winfo_width()
-            if W > 4 and end < W - 2: fill.place(x=max(0, end), y=2, width=W - 2 - max(0, end), height=max(1, head - 3)); fill.lift(); under.lift()
-            else: fill.place_forget()
             for d, x in zip(self._dividers[:len(xs)], xs):
                 if 0 < x < self.tree.winfo_width() and H > 4: d.place(x=x - 1, y=2, width=1, height=H - 4)         # (through the headings too)
                 else: d.place_forget()
+        except tk.TclError: pass
+
+    def _fit_last(self):
+        """the last column (Note) reaches the list's right edge, so the space past it is its own background and its words run on into it"""
+        # WARNING: owner 2026-12-11: "the blue to the right of that text should just be background the text goes on top of not another column": the space past Note was a heading of its own that could be dragged once and then not again.
+        try:
+            last, least = COLS[-1][0], COLS[-1][2]
+            others = sum(int(self.tree.column(c, "width")) for c in ["#0"] + [x[0] for x in COLS[:-1]])
+            W = self.tree.winfo_width()
+            if W <= 4: return
+            want = max(least, W - 4 - getattr(self, "_edge_pad", 0) - others)
+            if abs(int(self.tree.column(last, "width")) - want) > 1: self.tree.column(last, width=want, minwidth=min(want, 40), stretch=False)
         except tk.TclError: pass
 
     GRAB = 7                                                                       # pixels either side of a line that count as "on" it
@@ -307,11 +314,12 @@ class OrganizePage:
 
     def _separator_grab(self, e):
         """grabbing a heading's own edge (close to the line) to resize: that column may now be any width, and stays where it's put
-        (before, a column couldn't be made narrower than it started, so it sprang back)"""
+        (before, a column couldn't be made narrower than it started, so it sprang back). The last column's end is the list's edge: not dragged."""
         try:
             if self.tree.identify_region(e.x, e.y) != "separator": return
             col = self.tree.identify_column(e.x)
             cid = "#0" if col == "#0" else self.tree.cget("columns")[int(col[1:]) - 1]
+            if cid == COLS[-1][0]: return "break"
             self.tree.column(cid, minwidth=40, stretch=False)
             self._widths_dirty = True
         except (tk.TclError, ValueError, IndexError): pass
@@ -352,7 +360,8 @@ class OrganizePage:
         if key == "organize.size": return self.size_v
         if key == "organize.duplicates": return self.dups_v.get()
         if key == "organize.only_changes": return self.only_v.get()
-        if key.startswith("cleanup."): return C.get(key, True)                  # (every kind is on until you switch it off)
+        # WARNING: owner 2026-12-11: "clean up is default off and all its settings are default leave it".
+        if key.startswith("cleanup."): return C.get(key, False)
         return C.get(key)
 
     def _set_choice(self, key, v, quiet=False):
@@ -790,7 +799,7 @@ class OrganizePage:
                  layout="sorted" if self.steps["sort"] else "in_place", rename=self.steps["rename"], sort=self.steps["sort"],
                  sort_movies=C.get("media.sort_movies"), sort_tv=C.get("media.sort_tv"), sort_music_genre=C.get("media.sort_music_genre"),
                  movie_folders=C.get("media.movie_folders"), video_to=C.get("media.video_to") or "mp4", music_to=C.get("media.music_to") or "mp3",
-                 cleanup=({k: bool(C.get("cleanup." + k, True)) for k in ("images", "captions", "metadata", "text")} if self.steps["cleanup"] else None),
+                 cleanup=({k: bool(C.get("cleanup." + k, False)) for k in ("images", "captions", "metadata", "text", "duplicates")} if self.steps["cleanup"] else None),
                  recycle=True, library=self.lib_e.get().strip() or self.root_dir,
                  height=V.height_of(self.size_v) if (self.size_v and conv) else None, delete_to=self.del_e.get().strip())
         self._busy = True; self.suggest_btn.set_enabled(False)
@@ -829,8 +838,10 @@ class OrganizePage:
             elif not (self._cv(it) or it.get("height")): same += 1         # (converted in place: not "already right")
         for k, v in manual.items(): self.plan[k] = dict(self.plan[k], convert=v["convert"], manual=True) if k in self.plan else v
         self.reload()
-        n = len(self.changes)
         cleaned = sum(1 for it in p["items"] if it.get("cleanup"))
+        # WARNING: owner 2026-12-11: "renaming is off. its still counting deleting clean up files as rename or move files. sorting and renaming is off. that should say 0. it already says next to it clean up and the same number."
+        clean_keys = {_n(it["src"]) for it in p["items"] if it.get("cleanup")}
+        n = sum(1 for k in self.changes if k not in clean_keys or k in mine)
         from tools import tidy
         self._convert_note = tidy.convert_note(p.get("convert_info")) if self._converting() else ""
         if self._convert_note: self.win.note(self._convert_note)
@@ -1341,7 +1352,9 @@ class OrganizePage:
         tidy.save_pending(p); tidy.clear_draft()                                  # (so a shut-down part way can carry on)
         self._busy = True; self.do_btn.set_enabled(False); self.suggest_btn.set_enabled(False)
         n = len(p["items"]); conv = sum(1 for i in p["items"] if i.get("convert"))
-        self._say(f"Doing it: {n} item{'s' * (n != 1)}" + (f", {conv} converted (each copy checked before its original is deleted)" if conv else "") + "…", 1.5)
+        # WARNING: owner 2026-12-11: "when i hit start. it started the load bar at 14% and then dropped to 2% before anything started. it should just start on 1% so it shows a little bit of the green load bar started, as it works on the first %": the bar starts at 1% and never goes back; with conversions to do, it shows the conversions (the renames and clean up before them are quick, and hold it at 1%).
+        self._start_conv, self._start_bar = conv, 1.0
+        self._say(f"Doing it: {n} item{'s' * (n != 1)}" + (f", {conv} converted (each copy checked before its original is deleted)" if conv else "") + "…", 1)
         self.win.note(f"Organizing {root}: {n} items" + (f", {conv} to convert" if conv else "") + ". Progress shows here.")
         self._job = jobs.submit(f"Organize {os.path.basename(root) or root}", lambda job: tidy.run(p, job), kind="tidy",
                                 now=not conv)                                     # just moving: starts at once
@@ -1413,12 +1426,14 @@ class OrganizePage:
                     from tools import tidy as _t
                     rest += _t._time_left([each], 1).replace("about", "about", 1).rsplit(", about", 1)[0] + f", about {self._span(left)} left (a first guess)"
                 if getattr(j, "overall", None) is not None: overall = j.overall          # (several at once: counted by the lane scheduler)
-                overall = max(overall, 1.5)                                  # (a sliver the moment it starts, so you can see it's working)
+                overall = self._start_bar = max(overall, getattr(self, "_start_bar", 1.0), 1.0)      # (1% the moment it starts, and never back)
                 self._say(f"Renames done. Converting: {overall:.0f}% of all the conversions · {rest}"
                           + (f" · {len(j.active)} at once" if len(getattr(j, "active", None) or []) > 1 else "")
                           + (f" · {sp:.0f}× real time" if sp and sp >= 1 else ""), overall)
             else:
-                self._say(f"Doing it… {j.percent:.0f}% of {n} item{'s' * (n != 1)}   now: {msg}", max(j.percent, 1.5))
+                bar = 1.0 if getattr(self, "_start_conv", 0) else max(j.percent, getattr(self, "_start_bar", 1.0), 1.0)
+                self._start_bar = bar
+                self._say(f"Doing it… {j.percent:.0f}% of {n} item{'s' * (n != 1)}   now: {msg}", bar)
         self.page.after(1000, self._progress)                               # (every time: the bar and the rows keep moving the whole way)
 
     @staticmethod

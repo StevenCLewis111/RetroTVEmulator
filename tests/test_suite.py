@@ -665,6 +665,34 @@ SAMPLE_FFMPEG_STDERR_NO_INPUT = "ffmpeg version 6.0\nUnrecognized option 'bogus'
 # ============================================================================
 
 
+class TestTheOrganizersScanReadsGoIntoTheHub(unittest.TestCase):
+    """owner 2026-12-11: "just add in what we learn the hub already is looking for and save it where it is needed so we dont have to do it again later" """
+
+    def test_one_header_text_reads_the_same_both_ways(self):
+        import media_library as ml
+        text = SAMPLE_FFMPEG_STDERR_FULL if "SAMPLE_FFMPEG_STDERR_FULL" in globals() else (
+            "Input #0, avi, from 'x.avi':\n  Duration: 00:22:05.10, start: 0.000000, bitrate: 1200 kb/s\n"
+            "  Stream #0:0: Video: mpeg4, yuv420p, 640x480 [SAR 1:1 DAR 4:3], 29.97 fps\n  Stream #0:1(eng): Audio: mp3, 48000 Hz, stereo\n")
+        fake = mock.Mock(stderr=text, stdout="", returncode=0)
+        with mock.patch("media._heavy_run", return_value=fake), mock.patch("media._cached_path_exists", return_value=True):
+            ran = ml.combined_header_probe("x.avi", ffmpeg_path="ffmpeg")
+        read = ml.parse_header(text)
+        self.assertEqual((ran.duration, ran.width, ran.height, ran.dar, ran.audio_streams), (read.duration, read.width, read.height, read.dar, read.audio_streams))
+        self.assertFalse(ml.parse_header("ffmpeg version 6.0\n").ok)
+
+    def test_the_hub_saves_one_set_of_header_columns(self):
+        import media_library as ml
+        src = inspect.getsource(ml.ProbeLibrary._probe_header_into)
+        self.assertIn("**header_fields(file_path, result, duration, source)", src)
+        with mock.patch("media._duration_looks_implausible", return_value=False):
+            f = ml.header_fields("x.avi", ml.HeaderProbeResult(ok=True, duration=60.0, width=640, height=480, dar=(4, 3)))
+        self.assertEqual((f["duration"], f["duration_source"], f["dar_num"], f["dar_den"]), (60.0, "ffmpeg", 4, 3))
+        self.assertTrue(f["header_probed_at"])
+        with mock.patch("media._duration_looks_implausible", return_value=True):
+            f = ml.header_fields("x.avi", ml.HeaderProbeResult(ok=True, duration=1.0))
+        self.assertIsNone(f["duration"], "a length that cannot be right is left for the program to measure")
+
+
 class TestCombinedHeaderProbe(unittest.TestCase):
     """Item 4: one parse standing in for the four originals."""
 
@@ -21557,7 +21585,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.7.5", "build_info.py says 2.7.5 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.7.6", "build_info.py says 2.7.6 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -49784,6 +49812,32 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         ignored = open(os.path.join(ROOT, ".gitignore"), encoding="utf-8").read()
         self.assertIn("scripts/organizer/config/", ignored, "no one's own settings ship")
         self.assertIn("scripts/organizer/logs/", ignored)
+
+    def test_the_trays_stop_closes_an_organizer_left_in_the_background(self):
+        """owner 2026-12-11: "make it to where if i close the organizer it will run in the background using the tray." """
+        import server_service, socket, threading
+        self.assertIn("close_media_organizer()", inspect.getsource(server_service.run_service))
+        organizer_app_info = open(os.path.join(ROOT, "scripts", "organizer", "core", "app_info.py"), encoding="utf-8").read()
+        self.assertIn("PORT = %d" % gov.MEDIA_ORGANIZER_PORT, organizer_app_info, "the tray asks the port the Organizer listens on")
+        listener = socket.socket(); listener.bind(("127.0.0.1", 0)); listener.listen(1)
+        heard = []
+        def answer():
+            conn, _ = listener.accept(); heard.append(conn.recv(64)); conn.sendall(b"ok 1 1 x\n"); conn.close()
+        threading.Thread(target=answer, daemon=True).start()
+        with patch.object(server_service, "MEDIA_ORGANIZER_PORT", listener.getsockname()[1]):
+            self.assertTrue(server_service.close_media_organizer())
+        listener.close()
+        self.assertEqual(heard, [b"quit\n"])
+        free = socket.socket(); free.bind(("127.0.0.1", 0)); port = free.getsockname()[1]; free.close()
+        with patch.object(server_service, "MEDIA_ORGANIZER_PORT", port):
+            self.assertFalse(server_service.close_media_organizer(), "none open: nothing to close")
+
+    def test_closing_the_organizers_window_only_hides_it(self):
+        src = open(os.path.join(ROOT, "scripts", "organizer", "ui", "app_window.py"), encoding="utf-8").read()
+        close = src[src.index("    def close(self):"):src.index("    def quit(self):")]
+        self.assertIn("self.root.withdraw()", close)
+        self.assertNotIn("self.quit()", close)
+        self.assertNotIn("jobs.shutdown()", close)
 
     def test_the_tray_has_one_new_item_and_it_starts_the_organizer_with_a_one_time_key(self):
         import server_tray, server_service

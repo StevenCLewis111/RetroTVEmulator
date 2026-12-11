@@ -1316,9 +1316,13 @@ def combined_header_probe(file_path: str, ffmpeg_path: Optional[str] = None,
     except Exception as e:
         return HeaderProbeResult(ok=False, error=str(e))
 
-    err = result.stderr or ""
-    if "Input #0" not in err:
-        return HeaderProbeResult(ok=False, error="no_input_stream", stderr=err[-2000:])
+    return parse_header(result.stderr or "")
+
+
+def parse_header(err: str) -> HeaderProbeResult:
+    """What one `ffmpeg -i` header text says, read the HUB's way; the Media Organizer reads the same text in its Scan and saves it with header_fields."""
+    if "Input #0" not in (err or ""):
+        return HeaderProbeResult(ok=False, error="no_input_stream", stderr=(err or "")[-2000:])
 
     out = HeaderProbeResult(ok=True)
 
@@ -1366,6 +1370,29 @@ def combined_header_probe(file_path: str, ffmpeg_path: Optional[str] = None,
         # WARNING: the stored audio_streams list is what says "this file has audio"; keep it non-empty whenever the header shows an audio stream, even one the strict pattern missed.
         out.audio_streams = [{"index": -1, "lang": None, "codec": "unknown"}]
     return out
+
+
+def header_fields(file_path: str, result: HeaderProbeResult, duration=None, source=None) -> dict:
+    """The HUB record's header columns from one header read; duration and source come from probe_duration_with_fallback, or (None, None) to take the header's own length when it is believable."""
+    if duration is None and source is None and result.duration:
+        import media as _media
+        if not _media._duration_looks_implausible(file_path, result.duration):
+            duration, source = result.duration, "ffmpeg"
+    if result.picture_ends_early and source == "ffmpeg":
+        source = "ffmpeg_picture"
+        log.warning("[PICTURE ENDS EARLY] %s: the picture is %.0fs long and the sound runs on, so %.0fs is the length the schedule uses",
+                    os.path.basename(file_path), result.picture_seconds or 0.0, duration or 0.0)
+    return dict(
+        duration=duration,
+        duration_source=source,
+        width=result.width,
+        height=result.height,
+        dar_num=(result.dar[0] if result.dar else None),
+        dar_den=(result.dar[1] if result.dar else None),
+        audio_streams=result.audio_streams,
+        subtitle_streams=result.subtitle_streams,
+        header_probed_at=time.time(),
+    )
 
 
 def probe_duration_with_fallback(file_path: str, header_result: HeaderProbeResult) -> tuple:
@@ -2203,23 +2230,7 @@ class ProbeLibrary:
             duration, source = probe_duration_with_fallback(file_path, result)
         else:
             duration, source = result.duration, "ffmpeg"
-        if result.picture_ends_early and source == "ffmpeg":
-            source = "ffmpeg_picture"
-            log.warning("[PICTURE ENDS EARLY] %s: the picture is %.0fs long and the sound runs on, so %.0fs is the length the schedule uses",
-                        os.path.basename(file_path), result.picture_seconds or 0.0, duration or 0.0)
-        self.library.upsert_fields(
-            content_key,
-            size=size,
-            duration=duration,
-            duration_source=source,
-            width=result.width,
-            height=result.height,
-            dar_num=(result.dar[0] if result.dar else None),
-            dar_den=(result.dar[1] if result.dar else None),
-            audio_streams=result.audio_streams,
-            subtitle_streams=result.subtitle_streams,
-            header_probed_at=time.time(),
-        )
+        self.library.upsert_fields(content_key, size=size, **header_fields(file_path, result, duration, source))
 
     def detect_picture_box_if_needed(self, file_path: str, diag: Optional[dict] = None, parallel: int = 1) -> Optional[dict]:
         """The picture-box hook for any caller that wants the answer now; diag, if given, receives why there was no answer."""

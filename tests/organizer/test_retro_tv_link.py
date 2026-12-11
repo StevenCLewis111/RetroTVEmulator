@@ -163,3 +163,48 @@ def test_a_file_converted_in_place_points_to_the_new_type_everywhere(isolated, t
     assert new.exists() and not old.exists() and V.probe(str(new))["height"] == 720, j.message
     assert json.loads((base / "retro_config.json").read_text())["channels"]["05"]["files"] == [str(new)]
     assert json.loads((srv / "retro.config.json").read_text())["channels"]["07"]["files"] == [str(new).lower()]
+
+
+_HEADER = """Input #0, avi, from 'x.avi':
+  Duration: 00:22:05.10, start: 0.000000, bitrate: 1200 kb/s
+  Stream #0:0: Video: mpeg4 (Advanced Simple Profile) (XVID / 0x44495658), yuv420p, 640x480 [SAR 1:1 DAR 4:3], 1100 kb/s, 29.97 fps
+  Stream #0:1(eng): Audio: mp3 (U[0][0][0] / 0x0055), 48000 Hz, stereo, fltp, 128 kb/s
+"""
+
+def _hub_base(tmp_path, monkeypatch):
+    base = tmp_path / "RetroTVEmulator"; (base / "main" / "data" / "media_library").mkdir(parents=True)
+    monkeypatch.setattr(L, "project", lambda: str(base)); L._hub_open.clear()
+    return base
+
+def test_what_a_scan_reads_goes_into_the_hubs_own_columns_and_is_not_read_again(isolated, tmp_path, monkeypatch):
+    # owner 2026-12-11: "just add in what we learn the hub already is looking for and save it where it is needed so we dont have to do it again later"
+    import media_library
+    from tools import tidy, convert as V
+    _hub_base(tmp_path, monkeypatch)
+    f = tmp_path / "Show S01E01.avi"; f.write_bytes(os.urandom(300000))
+    reads = []
+    monkeypatch.setattr(V, "probe", lambda p: reads.append(p) or {"duration": 1325.1, "height": 480, "width": 640, "header_text": _HEADER})
+    tidy._probed.clear(); tidy._hub_facts.clear()
+    assert tidy._height(str(f)) == 480 and len(reads) == 1
+    t = tidy._save_hub_facts(); t.join(30)
+    lib = L._hub()
+    e = lib.get_entry(lib.lookup_path_key(L._hub_path(str(f)), f.stat().st_size, f.stat().st_mtime))
+    assert e["duration"] == 1325.1 and e["duration_source"] == "ffmpeg" and e["height"] == 480 and e["width"] == 640
+    assert (e["dar_num"], e["dar_den"]) == (4, 3) and e["audio_streams"][0]["codec"] == "mp3" and e["header_probed_at"] and e["size"] == 300000
+    assert e["content_key"] == media_library.compute_identity_key(str(f), growing_check_delay=0), "the program's own key"
+    tidy._probed.clear()
+    assert tidy._height(str(f)) == 480 and tidy._length(str(f)) == 1325.1 and len(reads) == 1, "the next Scan takes it from the HUB"
+
+def test_a_file_the_program_read_itself_keeps_its_own_record(isolated, tmp_path, monkeypatch):
+    import media_library
+    _hub_base(tmp_path, monkeypatch)
+    f = tmp_path / "Movie.avi"; f.write_bytes(os.urandom(300000))
+    lib = L._hub(); key = media_library.compute_identity_key(str(f), growing_check_delay=0)
+    lib.store_path_key(L._hub_path(str(f)), f.stat().st_size, f.stat().st_mtime, key)
+    lib.upsert_fields(key, size=300000, duration=999.0, duration_source="vlc", header_probed_at=1.0)
+    assert L.save_scan_facts({str(f): media_library.parse_header(_HEADER)}) == 0
+    assert lib.get_entry(key)["duration"] == 999.0
+
+def test_no_linked_program_means_no_hub(isolated, monkeypatch):
+    monkeypatch.setattr(L, "project", lambda: ""); L._hub_open.clear()
+    assert L.hub_known(__file__) is None and L.save_scan_facts({__file__: object()}) == 0

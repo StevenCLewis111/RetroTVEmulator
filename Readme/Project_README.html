@@ -5,7 +5,7 @@
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <meta name="dcterms.date" content="2026-12-10" />
-  <title>Retro TV Emulator — How the Project Works (App V2.7.5, notes V619)</title>
+  <title>Retro TV Emulator — How the Project Works (App V2.7.6, notes V620)</title>
   <style>
     html {
       color: #1a1a1a;
@@ -167,15 +167,15 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.5,
-notes V619)</h1>
+<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.6,
+notes V620)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
 <p class="date">December 10, 2026</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.7.5</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.7.6</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -224,12 +224,19 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-11, README notes V619 (app V2.7.5); newest item 522io
-(522io: version 2.7.5; 522in: the Organizer’s Rename the others the same
-way is a sub menu with whole names; 522im: the Organizer’s Scan finishes
-on a big folder with Rename and Sort off; 522il: Static in the guide
-preview fills its box; 522ik: a disc that answers late joins the DVD and
-CD lists, Windows’ own folders passed over quietly; 522ij: a disc in a
+<p>Updated 2026-12-11, README notes V620 (app V2.7.6); newest item 522iw
+(522iw: closing the Media Organizer’s window leaves it working in the
+background, the tray’s Stop closes it; 522iv: Clean Up and all its
+settings start off; 522iu: Duplicates in Clean Up; 522it: version 2.7.6;
+522is: Start’s bar starts at 1% and never goes back; 522ir: the
+Organizer’s Note column reaches the list’s edge; 522iq: clean up files
+are not counted as rename or move suggestions; 522ip: the Organizer’s
+Scan saves what it reads to the HUB, and reads the HUB first; 522io:
+version 2.7.5; 522in: the Organizer’s Rename the others the same way is
+a sub menu with whole names; 522im: the Organizer’s Scan finishes on a
+big folder with Rename and Sort off; 522il: Static in the guide preview
+fills its box; 522ik: a disc that answers late joins the DVD and CD
+lists, Windows’ own folders passed over quietly; 522ij: a disc in a
 drive shows with a DVD or CD FOLDER picked; 522ii: the DVD player leaves
 game disc images off; 522ih: the Organizer’s Scan bar keeps up; 522ig:
 version 2.7.4; 522if: the Organizer’s Scan no longer waits for ever on
@@ -15745,9 +15752,93 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522io. Version 2.7.5 (owner 2026-12-11: “We are on V2.7.5 bc the
-logs you got are from the update from V2.7.4”). His copies are on 2.7.4,
-so <code>scripts/updater/build_info.py</code> says 2.7.5 and the updater
+2.3.7. 522iw. Closing the Media Organizer’s window leaves it working in
+the background (owner 2026-12-11: “make it to where if i close the
+organizer it will run in the background using the tray.”). The window’s
+X hides the window: a Scan or a Start carries on, the column widths and
+the Changes column are kept, and the tray’s Media Organizer (or the
+program’s OPEN SCRAPER) brings the window back as it was. The tray’s
+Stop closes the Organizer for good (unfinished conversions carry on next
+time, as before), so it never runs on with no window and no tray. New
+values in performance_governor.py: MEDIA_ORGANIZER_PORT (47824, the same
+as the Organizer’s own app_info.PORT) and
+MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS (3). New log lines: “window closed:
+the Media Organizer keeps working in the background; the tray’s Media
+Organizer opens it again” (the Organizer’s log) and “[MEDIA ORGANIZER]
+asked to close with the tray (…)” (the program’s log).</p>
+<p>522iv. Clean Up starts off, and each of its settings starts on Leave
+them (owner 2026-12-11: “clean up is default off and all its settings
+are default leave it”). Pictures, Captions, Metadata, Text files and
+Duplicates are each “Leave them” until you switch them on; the Clean Up
+step itself was already off until switched on. A setting you already
+picked keeps what you picked.</p>
+<p>522iu. Duplicates in Clean Up (owner 2026-12-11: “add a remove
+duplicate option to clean up so if its not on or ran, it works for
+rename or move but if the clean up option is turned on, it doesnt and
+gets cleaned up”). The Clean Up window has a new row, Duplicates: “Clean
+up: the extra copies (the best one stays)” / “Leave them” (the owner’s
+words). It starts on Leave them, like every Clean Up setting (522iv).
+With Clean Up and Duplicates on, an extra copy of a movie or episode
+(and its captions) is a Clean Up file: it counts under “to clean up”,
+not “rename or move”, and is deleted the Clean Up way (for good, unless
+“keep deleted files” is on; the owner’s pick). The best copy stays (most
+lines, then the biggest file). With Rename and Sort off, copies are
+found from their file names (show, season and episode, or movie title
+and year; the owner’s pick). Channels that played a copy deleted for
+good play the kept copy. With Duplicates off, Sort’s Extra copies works
+as before and counts as rename or move.</p>
+<p>522it. Version 2.7.6 (owner 2026-12-11: “we are on V2.7.6”). His
+copies are on 2.7.5, so <code>scripts/updater/build_info.py</code> says
+2.7.6 and the updater offers it to them. The zip is RetroTV_V2.7.6.zip
+and carries the same files as RetroTV_V2.7.5.zip plus 522ip to
+522is.</p>
+<p>522is. Start’s bar starts at 1% and never goes back (owner
+2026-12-11: “when i hit start. it started the load bar at 14% and then
+dropped to 2% before anything started. it should just start on 1% so it
+shows a little bit of the green load bar started, as it works on the
+first %”). The bar showed the quick renames and clean up as a share of
+all the items (14% for his 1477 clean up files), then started over for
+the conversions. Now it fills 1% the moment Start is pressed. With
+conversions to do, it stays at 1% through the renames and clean up (the
+words still count the items), then follows the conversions. It never
+goes back.</p>
+<p>522ir. The Note column reaches the list’s edge (owner 2026-12-11:
+“the blue to the right of that text should just be background the text
+goes on top of not another column”). The space past the last column on
+the Organize tab was drawn as a heading of its own, which could be
+dragged once and then not again (the heading-colored strip laid over it
+took the clicks). Now the Note column always reaches the list’s right
+edge, so its words run on into that space, and its end can’t be dragged.
+Dragging the other columns works as before; Note takes up what’s left,
+never narrower than it starts. Dead code removed: the heading-colored
+strip drawn past the last column (_head_fill in organize_page._lines)
+and its test, since nothing is past the last column now.</p>
+<p>522iq. Clean up files are not counted as rename or move suggestions
+(owner 2026-12-11: “renaming is off. its still counting deleting clean
+up files as rename or move files. sorting and renaming is off. that
+should say 0. it already says next to it clean up and the same
+number.”). After a Scan, the Organize tab’s line counted every change,
+so each Clean Up file showed twice: once in “rename or move suggestions”
+and again in “to clean up”. Now the first number leaves the Clean Up
+files out (a change you typed yourself still counts). Sample clips and
+extra copies still count there; whether they belong under “to clean up”
+is waiting on the owner.</p>
+<p>522ip. The Organizer’s Scan saves what it reads to the HUB (owner
+2026-12-11: “just add in what we learn the hub already is looking for
+and save it where it is needed so we dont have to do it again later”).
+The Scan already reads a video’s header for its length and size; that
+same text is now read the HUB’s own way (media_library.parse_header,
+split out of combined_header_probe) and saved after the Scan, away from
+it, into the HUB’s own columns only: size, length, width, height,
+picture shape, audio and caption tracks, and when it was read, under the
+program’s own key for the file (compute_identity_key), with the file’s
+path key. Nothing new is added to the HUB. A file the program already
+read keeps its own record. The next Scan takes a file the HUB already
+knows from the HUB instead of reading it again. New log line: “Scan: N
+of N videos’ lengths and sizes saved to the HUB (N s)”.</p>
+<p>522io. Version 2.7.5 (owner 2026-12-11: “We are on V2.7.5 bc the logs
+you got are from the update from V2.7.4”). His copies are on 2.7.4, so
+<code>scripts/updater/build_info.py</code> says 2.7.5 and the updater
 offers it to them. The zip is RetroTV_V2.7.5.zip and carries the same
 files as RetroTV_V2.7.4.zip plus 522ih to 522in.</p>
 <p>522in. Rename the others the same way is a sub menu (owner

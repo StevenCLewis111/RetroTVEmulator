@@ -757,6 +757,25 @@ def open_media_organizer(base_dir, tab):
     _open_media_organizer(base_dir, tab=tab, asked_by="the program's OPEN SCRAPER")
 
 
+MEDIA_ORGANIZER_PORT = _gov.MEDIA_ORGANIZER_PORT if _gov is not None else 47824
+MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS = _gov.MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS if _gov is not None else 3.0
+
+
+def close_media_organizer():
+    """The tray's Stop: a Media Organizer left working in the background (its window closed) is asked to close; unfinished conversions carry on next time. True when one answered."""
+    # WARNING: owner 2026-12-11: "if i close the organizer it will run in the background using the tray": closing its window only hides it, so the tray's Stop closes it, or it would run on with no window and no tray to bring it back.
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", MEDIA_ORGANIZER_PORT), timeout=MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS) as conn:
+            conn.sendall(b"quit\n")
+            answer = conn.recv(64).decode("utf-8", "replace").strip()
+        log.info("[MEDIA ORGANIZER] asked to close with the tray (%s)", answer or "no answer")
+        return True
+    except OSError as exc:
+        log.debug("[MEDIA ORGANIZER] none open to close with the tray: %s", exc)
+        return False
+
+
 def _open_media_organizer(base_dir, tab="", asked_by="the tray"):
     """Start the Media Organizer from the tray menu (or the program's OPEN SCRAPER, on the tab asked for): this same exe (or the source copy's retro_tv_emulator.py) with --media-organizer, told where its settings live (main/data/organizer), which program it belongs to, the program's own ffmpeg and a one-time key it checks, so it opens only from Retro TV's own buttons."""
     # WARNING: owner 2026-12-09: "it has to launch from the tray"; the key file is written here and used up by the Organizer, so starting the exe with the flag by hand opens nothing.
@@ -1084,6 +1103,7 @@ def run_service(base_dir):
     def _stop_from_tray():
         try:
             note_quit_from_tray(base_dir)
+            close_media_organizer()
             if _http_holder["files"] is not None:
                 _http_holder["files"].stop()
                 _http_holder["files"] = None

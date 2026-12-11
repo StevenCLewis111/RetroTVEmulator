@@ -72,6 +72,7 @@ QUESTIONS["cleanup"] = [
     ("", "cleanup.captions", "Captions", YES_NO("Clean up: srt, ass, sub, vtt…", "Leave them"), "These also stop following their video."),
     ("", "cleanup.metadata", "Metadata", YES_NO("Clean up: metadata folders and .nfo files", "Leave them"), "Folders like metadata, extrafanart and .actors."),
     ("", "cleanup.text", "Text files", YES_NO("Clean up: .txt", "Leave them"), ""),
+    ("", "cleanup.duplicates", "Duplicates", YES_NO("Clean up: the extra copies (the best one stays)", "Leave them"), ""),     # (the owner's words, 2026-12-11)
 ]
 DEFAULTS = {"media.music_name": "song"}                     # shown as chosen when the setting says "auto"
 
@@ -92,7 +93,7 @@ def describe(step, get):
         size = get("organize.size")
         return f"everything → {get('media.video_to')}/{get('media.music_to')}" + (f", bigger ones shrunk to {size}" if size else "")
     if step == "cleanup":
-        on = [name for key, name in (("images", "pictures"), ("captions", "captions"), ("metadata", "metadata"), ("text", "text files")) if get("cleanup." + key)]
+        on = [name for key, name in (("images", "pictures"), ("captions", "captions"), ("metadata", "metadata"), ("text", "text files"), ("duplicates", "duplicates")) if get("cleanup." + key)]
         return "removes " + (", ".join(on) if on else "nothing")
     mv, tv = get("media.sort_movies"), get("media.sort_tv")
     return "movies " + {"flat": "all together", "genre": "by genre", "rating": "by rating", "year": "by year"}.get(mv, mv) + \

@@ -186,3 +186,31 @@ def test_the_duplicate_check_says_the_owners_words():
         T._read_sizes(["/x/Monk S04E11.avi"], lambda text, pct: said.append(text), says="checking for duplicates: ")
     assert said == ["checking for duplicates: Monk S04E11.avi"]
     assert 'says="checking for duplicates: "' in open(T.__file__, encoding="utf-8").read()
+
+
+def test_clean_ups_duplicates_finds_copies_by_name_and_makes_them_clean_up_files(tmp_path, monkeypatch):
+    # owner 2026-12-11: "add a remove duplicate option to clean up so if its not on or ran, it works for rename or move but if the clean up option is turned on, it doesnt and gets cleaned up"
+    tmp_path = tmp_path / "home" / "Documents"; tmp_path.mkdir(parents=True, exist_ok=True)
+    for n, size in (("Monk S04E11.avi", 3000), ("Monk S04E11 720p.mkv", 9000), ("Monk S04E12.avi", 3000)):
+        (tmp_path / n).write_bytes(b"x" * size); os.utime(tmp_path / n, (time.time() - 9999,) * 2)
+    monkeypatch.setattr(T, "_read_sizes", lambda vids, progress, says="": None)
+    monkeypatch.setattr(T, "_height", lambda p: 720 if p.endswith(".mkv") else 480)
+    monkeypatch.setattr(T, "_length", lambda p: 2600)
+    base = {"rename": False, "sort": False, "convert_which": "off", "duplicates": False}
+    off = T.plan(str(tmp_path), dict(base, cleanup={"images": True, "duplicates": False}))
+    assert not [i for i in off["items"] if i["kind"] == "junk"], "Duplicates off: nothing is a copy"
+    on = T.plan(str(tmp_path), dict(base, cleanup={"images": True, "duplicates": True}))
+    junk = [i for i in on["items"] if i["kind"] == "junk"]
+    assert len(junk) == 1 and junk[0]["src"].endswith("Monk S04E11.avi") and junk[0]["cleanup"] and junk[0]["copy_of"].endswith(".mkv")
+    src = open(T.__file__, encoding="utf-8").read()
+    assert 'cleaned += 1\n                if i.get("copy_of"): copies.append((src, i["copy_of"]))' in src, "a copy deleted for good still sends its channels to the kept one"
+
+
+def test_clean_up_and_every_one_of_its_settings_start_off():
+    # owner 2026-12-11: "clean up is default off and all its settings are default leave it"
+    import steps_panel as SP
+    assert any(k == "cleanup.duplicates" and label == "Duplicates" for _, k, label, _, _ in SP.QUESTIONS["cleanup"])
+    assert dict(next(c for _, k, _, c, _ in SP.QUESTIONS["cleanup"] if k == "cleanup.duplicates"))[True] == "Clean up: the extra copies (the best one stays)"
+    page = open(os.path.join(os.path.dirname(SP.__file__), "organize_page.py"), encoding="utf-8").read()
+    assert 'if key.startswith("cleanup."): return C.get(key, False)' in page and 'C.get("cleanup." + k, False)' in page
+    assert '"cleanup": bool(st.get("cleanup", False))' in page

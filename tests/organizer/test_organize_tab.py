@@ -106,6 +106,48 @@ def test_the_rename_the_same_way_list_is_a_sub_menu_with_whole_names(page):
     assert "aarm_103_y.avi\n→  Aaahh!!! Real Monsters S01E03" in text, "each fixed name whole, on its own line under its file"
     s.close(); w.body.destroy(); del w.body
 
+def test_clean_up_files_are_not_counted_as_rename_or_move(page):
+    # owner 2026-12-11: "renaming is off. its still counting deleting clean up files as rename or move files ... that should say 0"
+    pg, folder, w = page
+    notes = str(folder / "Real Monsters" / "notes.txt")
+    pg._got_plan({"items": [{"src": notes, "kind": "junk", "label": "text file", "cleanup": True}], "unknown": []}, None)
+    said = pg.status.cget("text")
+    assert said.startswith("0 rename or move suggestions, 1 to clean up"), said
+
+def test_the_note_column_reaches_the_lists_edge_and_its_end_is_not_dragged(page, monkeypatch):
+    # owner 2026-12-11: "the blue to the right of that text should just be background the text goes on top of not another column"
+    import organize_page as OP
+    pg, folder, w = page
+    top = pg.tree.winfo_toplevel(); top.geometry("1500x700"); top.deiconify()
+    for _ in range(8): pg.tree.update(); time.sleep(0.03)
+    pg._lines(); pg.tree.update()
+    ids = ["#0"] + [c[0] for c in OP.COLS]
+    total = sum(int(pg.tree.column(c, "width")) for c in ids)
+    assert abs(pg.tree.winfo_width() - 4 - getattr(pg, "_edge_pad", 0) - total) <= 2, "no space left past Note"
+    assert int(pg.tree.column("note", "width")) > OP.COLS[-1][2]
+    monkeypatch.setattr(pg.tree, "identify_region", lambda x, y: "separator")
+    monkeypatch.setattr(pg.tree, "identify_column", lambda x: "#%d" % len(OP.COLS))
+    class E: x, y = 5, 5
+    assert pg._separator_grab(E()) == "break"
+
+def test_starts_bar_begins_at_one_percent_and_never_goes_back(page, monkeypatch):
+    # owner 2026-12-11: "it started the load bar at 14% and then dropped to 2% before anything started. it should just start on 1%"
+    pg, folder, w = page
+    seen = []
+    real = pg._say
+    monkeypatch.setattr(pg, "_say", lambda text, pct=None: (seen.append(pct), real(text, pct)))
+    monkeypatch.setattr(pg.page, "after", lambda *a, **k: None)
+    pg._start_conv, pg._start_bar, pg._n_items = 3, 1.0, 100
+    class J: status, message, percent, overall, active = "running", "moving a.avi", 14.0, None, []
+    pg._job = J(); pg._progress()
+    J.message = "converting b.avi · 1 of 3"; J.percent = 14.0; pg._progress()
+    J.overall = 40.0; pg._progress()
+    J.overall = 30.0; pg._progress()
+    pg._job = None
+    assert seen == [1.0, 1.0, 40.0, 40.0], seen
+    src = open(__import__("organize_page").__file__, encoding="utf-8").read()
+    assert "+ \"…\", 1)" in src, "Start's first line fills 1%"
+
 def test_a_folder_rename_carries_its_files(page):
     pg, folder, _ = page
     show = str(folder / "Real Monsters")
@@ -607,16 +649,6 @@ def test_folders_opened_for_a_film_close_again_when_it_is_done(page):
     pg._job = None
 
 
-def test_the_heading_color_carries_on_past_the_last_column(page):
-    pg, folder, w = page
-    pg.page.master.geometry("1600x500"); pg.tree.update()
-    for c in ["#0"] + [c[0] for c in __import__("organize_page").COLS]: pg.tree.column(c, width=60)       # columns far narrower than the list
-    pg.tree.update(); pg._lines(); pg.tree.update()
-    f = pg._head_fill
-    assert f.winfo_ismapped() and f.winfo_x() > 0 and f.winfo_width() > 100                      # a heading-colored strip fills the rest of the heading row
-    assert f.cget("bg") == __import__("organize_page")._mix(__import__("theme").PALETTE["panel"], __import__("theme").PALETTE["border"], 0.22)
-
-
 def test_the_line_under_the_headings_sits_right_under_them_even_with_an_empty_list(page):
     pg, folder, w = page
     pg.page.master.geometry("1270x760"); pg.tree.update()
@@ -739,9 +771,9 @@ def test_resizing_one_column_never_moves_the_others_and_the_total_can_grow(page)
     pg._drag_start(2, E); pg._drag_to(2, E2); pg._drag_end()                       # the Resolution column, 200 wider
     for _ in range(10): pg.tree.update(); time.sleep(0.03)
     after = {c: int(pg.tree.column(c, "width")) for c in ids}
-    assert after["res"] == before["res"] + 200 and all(after[c] == before[c] for c in ids if c != "res")
+    assert after["res"] == before["res"] + 200 and all(after[c] == before[c] for c in ids if c not in ("res", "note"))
     top.geometry("900x700"); top.update(); time.sleep(0.1); pg.tree.update()      # a narrower window doesn't squeeze them either
-    assert {c: int(pg.tree.column(c, "width")) for c in ids} == after
+    assert {c: int(pg.tree.column(c, "width")) for c in ids if c != "note"} == {c: w for c, w in after.items() if c != "note"}
 
 
 def test_a_line_can_be_grabbed_from_a_few_pixels_away(page):

@@ -308,12 +308,26 @@ def _track_no(tag, path):
 SERIES_WORDS = re.compile(r"\s*(?:\((?:film\s+series|franchise|series|films)\)|film\s+series|franchise|trilogy|tetralogy|"
                           r"saga|collection|series|films|cinematic\s+universe)\s*$", re.I)
 
-def mark_duplicates(items, progress=lambda text, pct: None):
+def _name_key(it):
+    """a video that keeps its name (Rename and Sort off): what its own file name says it is, so two copies are found anyway"""
+    if not it.get("kept") or it.get("kind") not in ("episode", "movie", "seriesmovie"): return None
+    try: g = M.parse(it["src"])
+    except Exception: return None
+    if not g or not g.get("title"): return None
+    t = re.sub(r"[^a-z0-9]+", "", g["title"].lower())
+    if g["kind"] == "episode" and g.get("season") is not None and g.get("episodes"):
+        return ("episode", t, int(g["season"]), tuple(int(e) for e in g["episodes"]))
+    if g["kind"] == "movie": return ("movie", t, g.get("year"))
+    return None
+
+def mark_duplicates(items, progress=lambda text, pct: None, cleanup=False):
     """the same episode or film more than once: the best copy (most lines, then the biggest file) keeps the name; the others,
-    and their captions, go to the delete folder. Returns notes."""
+    and their captions, go to the delete folder. With Clean Up's Duplicates on (cleanup=True) they are Clean Up files, and
+    copies that keep their names are found by their file names too. Returns notes."""
     groups, notes = {}, []
     for it in items:
-        if it.get("_key") and it["kind"] in ("episode", "movie", "seriesmovie"): groups.setdefault(it["_key"], []).append(it)
+        key = it.get("_key") or (_name_key(it) if cleanup else None)
+        if key and it["kind"] in ("episode", "movie", "seriesmovie"): groups.setdefault(key, []).append(it)
     twice = [it["src"] for its in groups.values() if len(its) > 1 for it in its]
     if twice:
         # WARNING: owner 2026-12-11 ("it never finishes"): every copy's length and size were read one at a time with nothing shown; they are read several at once first, with how far it is.
@@ -337,8 +351,8 @@ def mark_duplicates(items, progress=lambda text, pct: None):
             return (_height(it["src"]), size)
         its.sort(key=score, reverse=True)
         keep = its[0]
-        keep["dest"] = next((i["dest"] for i in its if os.path.normcase(os.path.splitext(i["dest"])[0]) == key), keep["dest"])
-        if os.path.normcase(os.path.splitext(keep["dest"])[0]) == key and os.path.splitext(keep["dest"])[1].lower() != os.path.splitext(keep["src"])[1].lower():
+        keep["dest"] = next((i["dest"] for i in its if isinstance(key, str) and os.path.normcase(os.path.splitext(i["dest"])[0]) == key), keep["dest"])
+        if isinstance(key, str) and os.path.normcase(os.path.splitext(keep["dest"])[0]) == key and os.path.splitext(keep["dest"])[1].lower() != os.path.splitext(keep["src"])[1].lower():
             keep["dest"] = os.path.splitext(keep["dest"])[0] + os.path.splitext(keep["src"])[1]          # (its own type)
         keep["final"] = os.path.splitext(keep["dest"])[0] + "." + keep["convert"] if keep.get("convert") else keep["dest"]
         for extra in its[1:]:
@@ -347,6 +361,7 @@ def mark_duplicates(items, progress=lambda text, pct: None):
                 if it is extra or (it["kind"] == "subtitle" and it["src"].lower().startswith(stem)):
                     it.update(kind="junk", label=f"extra copy of {os.path.basename(keep['src'])}", dest=None, convert=None, height=None,
                               copy_of=keep["src"] if it is extra else None)
+                    if cleanup: it["cleanup"] = True                 # (Clean Up's Duplicates: counted and deleted as Clean Up files)
             notes.append(f"duplicate: kept {os.path.basename(keep['src'])}, {os.path.basename(extra['src'])} goes to the delete folder")
     return notes
 
@@ -412,16 +427,40 @@ def _other_number(a, b):
 
 _probed, _probed_lock = {}, __import__("threading").Lock()        # one read per file per Scan (plan clears it)
 
+_hub_facts = {}                                                         # path -> the HUB's reading of what this Scan read (saved after it)
+
 def _probe_once(path):
-    """what convert.probe found in the file, read once per Scan; {} when it could not be read"""
+    """what convert.probe found in the file, read once per Scan; {} when it could not be read. A file the HUB already read is
+    not read again, and what is read is kept for the HUB (retro_tv_link.save_scan_facts)."""
     with _probed_lock:
         if path in _probed: return _probed[path]
-    try:
-        from tools import convert as V
-        info = V.probe(path)
-    except Exception as e: log.warning("reading %s: %s", path, e); info = {}
+    from tools import retro_tv_link as RTL
+    info = RTL.hub_known(path)
+    if info is None:
+        try:
+            from tools import convert as V
+            info = V.probe(path)
+        except Exception as e: log.warning("reading %s: %s", path, e); info = {}
+        text = info.pop("header_text", "")
+        if text:
+            try:
+                import media_library
+                r = media_library.parse_header(text)
+                if r.ok:
+                    with _probed_lock: _hub_facts[path] = r
+            except Exception as e: log.debug("HUB reading of %s: %s", path, e)
     with _probed_lock: _probed[path] = info
     return info
+
+def _save_hub_facts():
+    """what this Scan read goes to the HUB, away from the Scan so it is not slower"""
+    with _probed_lock:
+        facts = dict(_hub_facts); _hub_facts.clear()
+    if not facts: return None
+    from tools import retro_tv_link as RTL
+    t = __import__("threading").Thread(target=RTL.save_scan_facts, args=(facts,), name="hub-save", daemon=True)
+    t.start()
+    return t
 
 def _length(path):
     return _probe_once(path).get("duration") or 0
@@ -574,7 +613,7 @@ def _companions(path, d, base, taken, claimed, root, lib, is_movie):
 
 def plan(folder, opts=None, progress=lambda text, pct: None):
     M.forget_parsed()                                                    # names read fresh each time you ask
-    with _probed_lock: _probed.clear()                                   # (and the files' sizes and lengths)
+    with _probed_lock: _probed.clear(); _hub_facts.clear()              # (and the files' sizes and lengths)
     IP.forget()                                                          # (and the folders' shapes)
     started = time.time()
     o = opts_of(opts)
@@ -730,10 +769,13 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         gone_src = {_np(g["src"]) for g in gone}
         items[:] = [i for i in items if _np(i["src"]) not in gone_src]           # (a caption that was going along with its video goes to the delete folder instead)
         items += gone
-    if o.get("duplicates", True):
+    # WARNING: owner 2026-12-11: "add a remove duplicate option to clean up so if its not on or ran, it works for rename or move but if the clean up option is turned on, it doesnt and gets cleaned up"; asked, he picked: deleted the Clean Up way, and found by file names when Rename and Sort are off.
+    clean_dups = bool((o.get("cleanup") or {}).get("duplicates"))
+    if o.get("duplicates", True) or clean_dups:
         progress("looking for the same video twice", 100)
-        notes += mark_duplicates(items, progress)
+        notes += mark_duplicates(items, progress, cleanup=clean_dups)
     log.info("Scan: done in %.0f s", time.time() - started)
+    _save_hub_facts()
     _halves([i for i in items if i.get("kind") != "junk"])
     vto = (o.get("video_to") or "mp4").lower().lstrip(".")
     cinfo = {"which": convert_which(o), "videos": len(vids), "to": vto, "height": o.get("height"),
@@ -1045,6 +1087,7 @@ def run(p, job):
                     except OSError: pass
                     os.remove(src)
                 cleaned += 1
+                if i.get("copy_of"): copies.append((src, i["copy_of"]))          # (an extra copy: the emulator plays the kept one)
             except NotAllowed: problems.append(f"{os.path.basename(src)} (outside the folders I may use)")
             except OSError as e: problems.append(f"{os.path.basename(src)} ({e.strerror or e})")
             continue

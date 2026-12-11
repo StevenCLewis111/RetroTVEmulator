@@ -94,6 +94,7 @@ def probe(path):
             info["channels"].append(1 if ch and ch.group(1) == "mono" else 2 if not ch or ch.group(1) == "stereo" else
                                     int(ch.group(2)) if ch.group(2) else sum(int(x) for x in re.findall(r"\d", ch.group(1).split("(")[0])))
         else: info["subs"].append(codec)
+    info["header_text"] = t                                              # (the Scan reads it the HUB's way too: tidy._probe_once)
     if info["video"] is None and not info["audio"] and "Invalid data" in t: raise ConvertError(f"{os.path.basename(path)} isn't a video or music file I can read.")
     return info
 

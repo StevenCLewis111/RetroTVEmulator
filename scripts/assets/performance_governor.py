@@ -4491,6 +4491,10 @@ CD_ANALYZE_AHEAD_SONGS = 4
 CD_TITLE_SHOWN_MS = 15000
 # VALUES CHANGE HERE (server_service.py, owner 2026-12-10 "make it do that so we can see whats wrong": seconds the tray watches a Media Organizer it started, and writes down if it closes again within them)
 MEDIA_ORGANIZER_WATCH_SECONDS = 20.0
+# VALUES CHANGE HERE (server_service.py, owner 2026-12-11 "if i close the organizer it will run in the background using the tray": the port the Media Organizer inside the program listens on, so the tray's Stop can close it too; it must match PORT in scripts/organizer/core/app_info.py)
+MEDIA_ORGANIZER_PORT = 47824
+# VALUES CHANGE HERE (server_service.py: seconds the tray's Stop waits for the Media Organizer to answer its close)
+MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS = 3.0
 # VALUES CHANGE HERE (the Media Organizer's tools/scrapers.py: how many SubDL caption files are tried, and checked, for one video before it waits for Search By Hand)
 CAPTION_CHECK_TRIES = 3
 # VALUES CHANGE HERE (owner 2026-11-29: "the captions toggle in the system tabs, and both captions scan toggles in the advanced settings/scans/ are both default off"; owner 2026-11-29 later: "captions scans are only off by default on lite mode"): the Background Scans switches that start off, and the performance modes they start off in (in the other modes they start on like every other switch; every switch starts off on a PC under the WEAK_PC_SCANS_* floor)
