@@ -1018,8 +1018,21 @@ def load_pending(check=True):
             left.append(i)
         elif i.get("convert") and i.get("dest") and os.path.exists(i["dest"]) and os.path.splitext(i["dest"])[1].lower() != "." + i["convert"].lower():
             left.append(dict(i, src=i["dest"], dest=i["dest"]))                       # it was already moved; only the conversion is left
-    if not left: clear_pending(); return None, len(items)
-    return dict(p, items=left), len(items)
+    finished = []                                                        # conversions done before the shut-down: passed on when it carries on
+    for i in items:
+        src, dest, to = i.get("src"), i.get("dest") or i.get("src"), i.get("convert")
+        if src and to and not os.path.exists(src):
+            final = os.path.splitext(dest)[0] + "." + str(to)
+            if os.path.exists(final) and os.path.normcase(final) != os.path.normcase(src): finished.append([src, final])
+    if not left:
+        if finished:
+            try:
+                from tools import retro_tv_link
+                retro_tv_link.follow(finished)
+                log.info("Start: %d conversion(s) finished before the shut-down passed on to the Retro TV Emulator and its HUB", len(finished))
+            except Exception: log.exception("retro tv link")
+        clear_pending(); return None, len(items)
+    return dict(p, items=left, finished_before=finished), len(items)
 
 def skip_finished(p):
     """the plan without the files whose conversion already finished (this looks inside each file, so it takes a while:
@@ -1061,6 +1074,22 @@ def run(p, job):
     try:
         from tools import retro_tv_link; live = retro_tv_link.live()
     except Exception: live = False
+    # WARNING: owner 2026-12-11 ("make sure the file currently being change to mp4 files, are being updated in the hub as they go along"): the program, its profiles and the HUB were told of a Start's moves and conversions only when the whole Start ended; his 9213-item Start converted 432 files (each original deleted) and told nobody, so channels and the server kept the deleted .mkv files (404, Static). Every few seconds (ORGANIZER_FOLLOW_EVERY_S) what was done since is passed on now, and a Start closed in the middle loses nothing (finished conversions are passed on when it carries on).
+    followed, follow_lock, follow_at = set(), __import__("threading").Lock(), [0.0]
+    def follow_now(force=False):
+        with follow_lock:
+            new = [[a, b] for a, b in list(went.items()) if a not in followed]
+            if not new or (not force and time.time() - follow_at[0] < _gov("ORGANIZER_FOLLOW_EVERY_S", 30.0)): return
+            follow_at[0] = time.time()
+            try:
+                from tools import retro_tv_link
+                said = retro_tv_link.follow(new)
+                followed.update(a for a, _b in new)
+                log.info("Start: %d file(s) done so far passed on to the Retro TV Emulator and its HUB%s", len(new), said and (":" + said))
+            except Exception: log.exception("retro tv link")
+    if p.get("finished_before"):                                         # (conversions a closed Start finished: passed on first)
+        went.update({a: b for a, b in p["finished_before"]})
+        follow_now(force=True)
     work = ([i for i in p["items"] if not i.get("convert")]           # every rename and move first (seconds), then the
             + [i for i in p["items"] if i.get("convert")])            # conversions (minutes each): the folders are tidy at once
     n = max(1, len(work)); binned = binned_moved = cleaned = 0; copies = []; binned_srcs = []
@@ -1142,6 +1171,7 @@ def run(p, job):
         except PermissionError: problems.append(f"{os.path.basename(src)} (in use: close the app playing it and try again)")
         except Exception as e:
             log.exception("tidy %s", src); problems.append(f"{os.path.basename(src)} ({e})")
+    follow_now(force=True)                                                  # (the renames and moves, before the conversions start)
     if todo:                                                                # the conversions: as many at once as this computer handles
         from tools import lanes as L
         def work_one(sub, i, dest, lane):
@@ -1152,6 +1182,7 @@ def run(p, job):
             out, how = res
             if i["kind"] == "song": _write_tags(out, i.get("tags") or {})
             converted += 1; recycled += 1; went[src] = out
+            follow_now()
         def bad(i, src, dest, e):
             if isinstance(e, V.ConvertError): problems.append(f"{os.path.basename(dest)} (kept as it was: {e})")
             else: log.error("convert %s", dest, exc_info=e); problems.append(f"{os.path.basename(dest)} ({e})")

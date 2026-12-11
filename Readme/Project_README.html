@@ -5,7 +5,7 @@
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <meta name="dcterms.date" content="2026-12-10" />
-  <title>Retro TV Emulator — How the Project Works (App V2.7.6, notes V620)</title>
+  <title>Retro TV Emulator</title>
   <style>
     html {
       color: #1a1a1a;
@@ -167,8 +167,7 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.6,
-notes V620)</h1>
+<h1 class="title">Retro TV Emulator</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
 <p class="date">December 10, 2026</p>
@@ -224,141 +223,144 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-11, README notes V620 (app V2.7.6); newest item 522je
-(522je: an added file the HUB knew under another name or place is not
-scanned again; 522jb now unlinks a removed profile’s schedule instead of
-deleting it; 522jd: the HUB no longer fails to save a file’s facts
-another program wrote first; 522jc: moved files are found in the HUB by
-name and length and put at their new places everywhere; 522jb: Reset
-Server removes the profile’s schedule from the HUB; 522ja: a show on air
-from a channel’s old media is no longer sent or played; 522iz: the
-program puts its icon on the desktop; 522iy: the server stops playing an
-old plan of a channel its profile no longer plans; 522ix: a new channel
-in a server profile being edited gets planned; 522iw: closing the Media
-Organizer’s window leaves it working in the background, the tray’s Stop
-closes it; 522iv: Clean Up and all its settings start off; 522iu:
-Duplicates in Clean Up; 522it: version 2.7.6; 522is: Start’s bar starts
-at 1% and never goes back; 522ir: the Organizer’s Note column reaches
-the list’s edge; 522iq: clean up files are not counted as rename or move
-suggestions; 522ip: the Organizer’s Scan saves what it reads to the HUB,
-and reads the HUB first; 522io: version 2.7.5; 522in: the Organizer’s
-Rename the others the same way is a sub menu with whole names; 522im:
-the Organizer’s Scan finishes on a big folder with Rename and Sort off;
-522il: Static in the guide preview fills its box; 522ik: a disc that
-answers late joins the DVD and CD lists, Windows’ own folders passed
-over quietly; 522ij: a disc in a drive shows with a DVD or CD FOLDER
-picked; 522ii: the DVD player leaves game disc images off; 522ih: the
-Organizer’s Scan bar keeps up; 522ig: version 2.7.4; 522if: the
-Organizer’s Scan no longer waits for ever on one file and shows how far
-it is; 522ie: DVD FOLDER and CD FOLDER, shared with the Organizer, none
-picked is every drive; 522id: the Customize sub menus, CONSOLE MENU
-STYLE and FILE MENU STYLE; 522ic: the Grid Scroll Style; 522ib: the file
-explorer and the DVD and CD pickers show the Media Organizer’s blue
-folders; 522ia: a file converted outside the program keeps what the HUB
-knew; 522hz: a moved file is found by its show, season, episode and
-length when its name, place and format all changed; 522hy: a server with
-no profiles says so, and a User leaves a profile its server no longer
-has; 522hx: Kiosk greys OPEN SCRAPER; 522hw: the DVD and CD pickers
-follow the Scroll Style; 522hv: the Scrapers page’s unreachable folder
-scans and Search By Hand taken out; 522hu: a moved file keeps its aired
-length and holiday place, kept entries keep the lengths they aired with;
-522ht: version 2.7.3; 522hs: OPEN SCRAPER opens the Media Organizer on
-the tab asked for; 522hr: Games: ALL CONSOLES / ONE CONSOLE, the arrows
-only browse, the covers of the console shown, CLEAR COVER ART on the
-right with the YES / NO popup; 522hq: a red CHANGE on every item with no
-cover, the Not Found box, the buffer wheel, several found picked with
-the arrows and SELECT; 522hp: Videos and Captions one list, a series
-folded like the file explorer; 522ho: the Scrapers list worked out away
-from the window, only the rows in sight drawn, the drive walk leaves
-Windows’ and the programs’ folders out; 522hn: Scroll Style is Carousel
-or One Cover; 522hm: a moved file keeps what the library knew of it
-(ch05’s 44-minute guess); 522hl: the boot channel’s check waits for
-every function (_recover_moved_channel_async); 522hk: an update closes
-every program running the install folder’s exe (the Media Organizer);
-522hj: IGNORE lights START SCAN, which lists the ignored ones it finds
-again; 522hi: version 2.7.2; 522hh: the DVD and CD pickers list only
-what they play; 522hg: Videos and Music list what they find on every
-drive; 522hf: the Scrapers list: name box and SCRAPE, CHANGE and NOT
-FOUND, IGNORE; 522he: the Organizer’s left and right buttons are the
-program’s page arrow; 522hd: Games: START SCAN finds the ROMs, SCRAPE
-fetches the covers, SOURCE and CONSOLES on one row, the four buttons
-centred; 522hc: Games scrapes the consoles its ROMs are found for, ADD
-FOLDER first, sorted as Scan For Roms sorts; 522hb: the Scrapers tab
-spaced out, with a viewing window for the covers; 522ha: the Organizer’s
-buttons in the program’s colours, no Settings tab; 522gz: no Retro TV
-folder spot; 522gy: the Organizer wears the program’s theme and pointer;
-522gx: the Server Mode Menu button in Advanced Settings is black; 522gw:
-version 2.7.1; 522gv: the channel buttons are tiles like the consoles,
-the one on air with a grey face; 522gu: the switch and empty dot
-pictures cut clean; 522gt: a drive whose picked files were moved counts
-as answering; 522gs: a channel finds its moved files again by itself;
-522gr: the tray’s Media Organizer opens (Tk’s parts packed in the exe);
-522gq: version 2.7.0; 522gp: the boot no longer stops at 9%; 522go: the
-Media Organizer’s start written to the logs, and its own port inside the
-program; 522gn: dragging a file onto a folder in the Organizer posts the
-change; 522gm: the console logos fit inside their tile’s border; 522gl:
-the CD player’s TITLE row and title card, discs listed by their own
-names, the folder pick’s footer emptied; 522gk: the console tiles’
-highlight is rounder; 522gj: CD covers in the Media Organizer
-(MusicBrainz); 522gi: the DVD and CD cover lists from one folder; 522gh:
-the CD player on Channel 03; 522gg: the consoles’ on/off dot is the
-green and red light too; 522gf: the program follows the Media
-Organizer’s moves again, and a test for names a file never made; 522ge:
-the Scrapers tab in the Media Organizer (Games, Videos, Captions), the
-program’s own cover menus taken out; 522gd: every downloaded caption
-file checked against its video, turned away or its times put right;
-522gc: the page arrows inside a blue button; 522gb: the channel buttons’
-on/off dot is the owner’s green and red light; 522ga: the menus drawn
-from the glowing pictures; 522fz: covers kept by name; 522fy: one
-throttle with the Media Organizer; 522fx: the open program follows the
-Media Organizer’s moves through its inbox; 522fw: one path rewriter
-(project_move); 522fv: the Media Organizer is part of the program,
-opened only from the tray’s Media Organizer item; 522fu: the Tray
-switch; 522ft: the DVD player lists only videos; 522fs: the new DVD and
-CD logos; 522fr: a show stays on its episode when its folder moves, an
-added-back folder takes over its old entries; 522fq: a file is never
-taken out of a lineup because it failed on air, it falls back to Static
-with its banner; 522fp: a missing file whose whole folder moved is a
-missing file, not a dead drive, and a lost file is not opened every 5 s;
-522fo: moved files followed by their content in the lists and the HUB
-rows, a file found nowhere goes to Static on the server; 522fn: added
-files identified before the server plans, new ones scanned first, no
-episode repeated while the next waits for its length; 522fm: a start
-after editing goes back to the profile last watched, on its channel;
-522fl: version 2.6.6; 522fk: captions: speech no longer lost when the
-model stops early, loops retried, quiet speech heard, [inaudible] by two
-reads agreeing, times snapped to the speech, word times fixed; 522fj:
-the controller wakes Channel 03’s screen saver and every key press
-counts; 522fi: caption models stay base.en and small.en, the caption
-fixes wait for a go; 522fh: version 2.6.5; 522fg: the update popup comes
-only from the boot check or a real press of the update button; an Enter
-sent twice is one press; 522ff: the arrow keys are volume and channels
-only, the game’s exit prompt and ten menus no longer move with them;
-522fe: the app writes VLC’s plugin cache again itself with
-vlc-cache-gen.exe when VLC says it is stale; 522fd: Download Cores gets
-Dolphin’s Sys folder and PPSSPP’s data, Kronos and Yabause find the
-Saturn BIOS, the Dreamcast needs no BIOS with a banner for a game that
-does, the hidden Tkinter window gone; 522fc: the tutorial lists every
-console’s BIOS and system files; 522fb: the audit: lines that repeated
-in the logs, a controller scan that stalled at every game start,
-bsnes-jg’s download name, leftovers removed; 522fa: the licences folder
-brought up to date; 522ez: the ROM covers in Carousel go round the list,
-and the console arrows sit on the right of the picture, bigger; 522ey:
-every console has Core Options; 522ex: version 2.6.4; 522ew: version
-2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a stick, and the
-PS2 pads start in analog mode; 522eu: the Master System has its own
-picture; 522et: the mapping page lights every button and stick as it is
-used; 522es: every pad’s buttons reach the button its core reads, and
-the triggers press what is mapped to them; 522er: every pad has its own
-buttons and dots on them, sticks shown; 522eq: the Saturn picture, and
-no logos or button letters on any picture; 522ep: the GameCube and
-Dreamcast get the PS2’s kind of Core Options picks for this PC; 522eo:
-OpenGL reads the picture one frame late through two pixel buffers,
-flushed; 522en: the GameCube, Dreamcast and PSP sticks and every
-console’s trigger travel reach their cores; 522em: the PS2 pad gets both
-sticks and the stick clicks L3 and R3; 522el: the DirectX 11 picture
-copy is sent to the card at once, so the read a frame later does not
-wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
+<p>Updated 2026-12-11, README notes V620 (app V2.7.6); newest item 522jh
+(522jh: the menus’ double-Enter filter is shorter; 522jg: the Media
+Organizer carries on its unfinished work by itself after a restart or
+the tray’s Stop; 522jf: the Media Organizer passes each converted or
+moved file to the program and the HUB as it goes; 522je: an added file
+the HUB knew under another name or place is not scanned again; 522jb now
+unlinks a removed profile’s schedule instead of deleting it; 522jd: the
+HUB no longer fails to save a file’s facts another program wrote first;
+522jc: moved files are found in the HUB by name and length and put at
+their new places everywhere; 522jb: Reset Server removes the profile’s
+schedule from the HUB; 522ja: a show on air from a channel’s old media
+is no longer sent or played; 522iz: the program puts its icon on the
+desktop; 522iy: the server stops playing an old plan of a channel its
+profile no longer plans; 522ix: a new channel in a server profile being
+edited gets planned; 522iw: closing the Media Organizer’s window leaves
+it working in the background, the tray’s Stop closes it; 522iv: Clean Up
+and all its settings start off; 522iu: Duplicates in Clean Up; 522it:
+version 2.7.6; 522is: Start’s bar starts at 1% and never goes back;
+522ir: the Organizer’s Note column reaches the list’s edge; 522iq: clean
+up files are not counted as rename or move suggestions; 522ip: the
+Organizer’s Scan saves what it reads to the HUB, and reads the HUB
+first; 522io: version 2.7.5; 522in: the Organizer’s Rename the others
+the same way is a sub menu with whole names; 522im: the Organizer’s Scan
+finishes on a big folder with Rename and Sort off; 522il: Static in the
+guide preview fills its box; 522ik: a disc that answers late joins the
+DVD and CD lists, Windows’ own folders passed over quietly; 522ij: a
+disc in a drive shows with a DVD or CD FOLDER picked; 522ii: the DVD
+player leaves game disc images off; 522ih: the Organizer’s Scan bar
+keeps up; 522ig: version 2.7.4; 522if: the Organizer’s Scan no longer
+waits for ever on one file and shows how far it is; 522ie: DVD FOLDER
+and CD FOLDER, shared with the Organizer, none picked is every drive;
+522id: the Customize sub menus, CONSOLE MENU STYLE and FILE MENU STYLE;
+522ic: the Grid Scroll Style; 522ib: the file explorer and the DVD and
+CD pickers show the Media Organizer’s blue folders; 522ia: a file
+converted outside the program keeps what the HUB knew; 522hz: a moved
+file is found by its show, season, episode and length when its name,
+place and format all changed; 522hy: a server with no profiles says so,
+and a User leaves a profile its server no longer has; 522hx: Kiosk greys
+OPEN SCRAPER; 522hw: the DVD and CD pickers follow the Scroll Style;
+522hv: the Scrapers page’s unreachable folder scans and Search By Hand
+taken out; 522hu: a moved file keeps its aired length and holiday place,
+kept entries keep the lengths they aired with; 522ht: version 2.7.3;
+522hs: OPEN SCRAPER opens the Media Organizer on the tab asked for;
+522hr: Games: ALL CONSOLES / ONE CONSOLE, the arrows only browse, the
+covers of the console shown, CLEAR COVER ART on the right with the YES /
+NO popup; 522hq: a red CHANGE on every item with no cover, the Not Found
+box, the buffer wheel, several found picked with the arrows and SELECT;
+522hp: Videos and Captions one list, a series folded like the file
+explorer; 522ho: the Scrapers list worked out away from the window, only
+the rows in sight drawn, the drive walk leaves Windows’ and the
+programs’ folders out; 522hn: Scroll Style is Carousel or One Cover;
+522hm: a moved file keeps what the library knew of it (ch05’s 44-minute
+guess); 522hl: the boot channel’s check waits for every function
+(_recover_moved_channel_async); 522hk: an update closes every program
+running the install folder’s exe (the Media Organizer); 522hj: IGNORE
+lights START SCAN, which lists the ignored ones it finds again; 522hi:
+version 2.7.2; 522hh: the DVD and CD pickers list only what they play;
+522hg: Videos and Music list what they find on every drive; 522hf: the
+Scrapers list: name box and SCRAPE, CHANGE and NOT FOUND, IGNORE; 522he:
+the Organizer’s left and right buttons are the program’s page arrow;
+522hd: Games: START SCAN finds the ROMs, SCRAPE fetches the covers,
+SOURCE and CONSOLES on one row, the four buttons centred; 522hc: Games
+scrapes the consoles its ROMs are found for, ADD FOLDER first, sorted as
+Scan For Roms sorts; 522hb: the Scrapers tab spaced out, with a viewing
+window for the covers; 522ha: the Organizer’s buttons in the program’s
+colours, no Settings tab; 522gz: no Retro TV folder spot; 522gy: the
+Organizer wears the program’s theme and pointer; 522gx: the Server Mode
+Menu button in Advanced Settings is black; 522gw: version 2.7.1; 522gv:
+the channel buttons are tiles like the consoles, the one on air with a
+grey face; 522gu: the switch and empty dot pictures cut clean; 522gt: a
+drive whose picked files were moved counts as answering; 522gs: a
+channel finds its moved files again by itself; 522gr: the tray’s Media
+Organizer opens (Tk’s parts packed in the exe); 522gq: version 2.7.0;
+522gp: the boot no longer stops at 9%; 522go: the Media Organizer’s
+start written to the logs, and its own port inside the program; 522gn:
+dragging a file onto a folder in the Organizer posts the change; 522gm:
+the console logos fit inside their tile’s border; 522gl: the CD player’s
+TITLE row and title card, discs listed by their own names, the folder
+pick’s footer emptied; 522gk: the console tiles’ highlight is rounder;
+522gj: CD covers in the Media Organizer (MusicBrainz); 522gi: the DVD
+and CD cover lists from one folder; 522gh: the CD player on Channel 03;
+522gg: the consoles’ on/off dot is the green and red light too; 522gf:
+the program follows the Media Organizer’s moves again, and a test for
+names a file never made; 522ge: the Scrapers tab in the Media Organizer
+(Games, Videos, Captions), the program’s own cover menus taken out;
+522gd: every downloaded caption file checked against its video, turned
+away or its times put right; 522gc: the page arrows inside a blue
+button; 522gb: the channel buttons’ on/off dot is the owner’s green and
+red light; 522ga: the menus drawn from the glowing pictures; 522fz:
+covers kept by name; 522fy: one throttle with the Media Organizer;
+522fx: the open program follows the Media Organizer’s moves through its
+inbox; 522fw: one path rewriter (project_move); 522fv: the Media
+Organizer is part of the program, opened only from the tray’s Media
+Organizer item; 522fu: the Tray switch; 522ft: the DVD player lists only
+videos; 522fs: the new DVD and CD logos; 522fr: a show stays on its
+episode when its folder moves, an added-back folder takes over its old
+entries; 522fq: a file is never taken out of a lineup because it failed
+on air, it falls back to Static with its banner; 522fp: a missing file
+whose whole folder moved is a missing file, not a dead drive, and a lost
+file is not opened every 5 s; 522fo: moved files followed by their
+content in the lists and the HUB rows, a file found nowhere goes to
+Static on the server; 522fn: added files identified before the server
+plans, new ones scanned first, no episode repeated while the next waits
+for its length; 522fm: a start after editing goes back to the profile
+last watched, on its channel; 522fl: version 2.6.6; 522fk: captions:
+speech no longer lost when the model stops early, loops retried, quiet
+speech heard, [inaudible] by two reads agreeing, times snapped to the
+speech, word times fixed; 522fj: the controller wakes Channel 03’s
+screen saver and every key press counts; 522fi: caption models stay
+base.en and small.en, the caption fixes wait for a go; 522fh: version
+2.6.5; 522fg: the update popup comes only from the boot check or a real
+press of the update button; an Enter sent twice is one press; 522ff: the
+arrow keys are volume and channels only, the game’s exit prompt and ten
+menus no longer move with them; 522fe: the app writes VLC’s plugin cache
+again itself with vlc-cache-gen.exe when VLC says it is stale; 522fd:
+Download Cores gets Dolphin’s Sys folder and PPSSPP’s data, Kronos and
+Yabause find the Saturn BIOS, the Dreamcast needs no BIOS with a banner
+for a game that does, the hidden Tkinter window gone; 522fc: the
+tutorial lists every console’s BIOS and system files; 522fb: the audit:
+lines that repeated in the logs, a controller scan that stalled at every
+game start, bsnes-jg’s download name, leftovers removed; 522fa: the
+licences folder brought up to date; 522ez: the ROM covers in Carousel go
+round the list, and the console arrows sit on the right of the picture,
+bigger; 522ey: every console has Core Options; 522ex: version 2.6.4;
+522ew: version 2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a
+stick, and the PS2 pads start in analog mode; 522eu: the Master System
+has its own picture; 522et: the mapping page lights every button and
+stick as it is used; 522es: every pad’s buttons reach the button its
+core reads, and the triggers press what is mapped to them; 522er: every
+pad has its own buttons and dots on them, sticks shown; 522eq: the
+Saturn picture, and no logos or button letters on any picture; 522ep:
+the GameCube and Dreamcast get the PS2’s kind of Core Options picks for
+this PC; 522eo: OpenGL reads the picture one frame late through two
+pixel buffers, flushed; 522en: the GameCube, Dreamcast and PSP sticks
+and every console’s trigger travel reach their cores; 522em: the PS2 pad
+gets both sticks and the stick clicks L3 and R3; 522el: the DirectX 11
+picture copy is sent to the card at once, so the read a frame later does
+not wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
 sideways while its row is highlighted; 522ei: a graphics-card game’s
 picture is read back once a shown frame, in one copy, one frame late so
 the app never waits for the card; 522eh: version 2.6.1; 522eg: DirectX
@@ -13228,7 +13230,7 @@ at any time; the steps stay in the program. Each still runs only until
 it has nothing left to do on a copy and is then written in
 main/data/upgrade_steps.json, so on an updated copy it never runs
 again.</p>
-<p>The clean start of 507g is not one-time: it runs once per version on
+The clean start of 507g is not one-time: it runs once per version on
 purpose. 507i. Saved data lives in main/data (owner 2026-11-26: “Move
 all folders that hold scans to a folder called data
 root/main/data/media_library and loudness and .json/server and user,
@@ -15762,9 +15764,76 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522je. An added file the HUB knew under another name or place is
-not scanned again (owner 2026-12-11: “the data waits to be used again if
-the same folder/file is selected elsewhere. if same file is selected
+2.3.7. 522jh. The menus’ double-Enter filter is shorter (owner
+2026-12-11: “what you added so it does not double press enter when going
+into a sub menu. is just a little to long. cause to have to double press
+enter to make it work”). 522fg dropped any Enter inside
+<code>NAV_DUP_ACCEPT_MS</code> (150) of the last Enter taken, and the
+update button ignored Enter for <code>UPDATE_BUTTON_ARM_MS</code> (500)
+after Advanced Settings opened. The doubled Enters in send_logs29 came
+66 to 116 ms after the real one. Now an Enter is dropped only inside 120
+ms, and it is timed from the Enter just before it, taken or dropped, so
+three sent in 140 ms are still one press. The update button now waits
+200 ms. Changed values in performance_governor.py: NAV_DUP_ACCEPT_MS 150
+to 120, UPDATE_BUTTON_ARM_MS 500 to 200. No new log line; each dropped
+Enter is still written as “[MENU KEY] an Enter N ms after the one before
+was dropped as the same press sent again (on
+<menu>
+<p>)“, so if an Enter still needs pressing twice, that line shows how
+far apart the presses were.</p>
+<p>522jg. The Media Organizer carries on its unfinished work by itself
+(owner 2026-12-11: “if the media organizer i set to a task and the
+computer restarts or the tray is closed, it auto picks back up its tasks
+when it comes back up vs asking you to confirm. we no longer need to ask
+to confirm bc we are automating it”). When the tray starts (after a
+restart, or after its Stop), it looks in main/data/organizer/logs for an
+unfinished Start (organize_pending.json) or unfinished conversions
+(pending_jobs.json). If it finds either, it starts the Media Organizer
+in the background with its window hidden; the tray’s Media Organizer
+shows the window as before. The Organizer no longer asks “Pick up where
+it left off?”: it opens the Start’s folder and carries on, finished
+files are not done again, and a film that was half converted starts
+over. The “No” choice is gone with the question; Stop on the running
+Start, or Refresh, still ends it (Refresh also deletes the half-made
+copy). All of this happens in the background (owner 2026-12-11: “this
+happens in the background. bc it now runs in the background with it
+hidden”): when the Start ends with the window hidden, the Finished or
+Stopped part way box does not bring the window up; the result waits on
+the Organize tab’s status line and is in the log. Standalone conversions
+already carried on by themselves. No new on-screen text. New log lines:
+“Carrying on with the Start from last time: N of M items still to do, K
+of them conversions, in <folder>.” (logs/media_organizer.log), “[MEDIA
+ORGANIZER] unfinished work from before the last close (<files>): started
+in the background to carry on” (the tray’s log), “[MEDIA ORGANIZER] the
+check for unfinished Media Organizer work failed: <error>” (the tray’s
+log), “started in the background to carry on unfinished work (the tray’s
+Media Organizer shows the window)” and “an unfinished Start (saved
+<time>) carried on by itself: N of M items left, K conversions, in
+<folder>” and “the Start ended with the window hidden: its result stays
+on the Organize tab” (logs/media_organizer.log).</p>
+<p>522jf. The Media Organizer passes each converted or moved file to the
+program and the HUB as it goes (owner 2026-12-11: “did you use those
+logs and make sure the file currently being change to mp4 files, are
+being updated in the hub as they go along?”). His server log showed 432
+files converted (“converted … original deleted”) with no line telling
+the program or the HUB: a Start passed its moves and conversions on only
+when the whole Start ended, and his Start had 9213 items. So until the
+end, channels, server profiles and the HUB still named the deleted .mkv
+files, which gave the 404s and Static. Now a Start passes on what it has
+done since the last time: once after the renames and moves, then every
+ORGANIZER_FOLLOW_EVERY_S (30 s) while conversions run, and the rest at
+the end. Each hand-off rewrites the saved paths and carries the HUB
+entries to the new files (retro_tv_link.follow, the same step as at the
+end), or tells the open program. A Start cut off part way loses nothing:
+conversions that finished before the close are passed on when it carries
+on. New value in performance_governor.py: ORGANIZER_FOLLOW_EVERY_S
+(30.0). New log lines (logs/media_organizer.log): “Start: N file(s) done
+so far passed on to the Retro TV Emulator and its HUB” and “Start: N
+conversion(s) finished before the shut-down passed on to the Retro TV
+Emulator and its HUB”.</p>
+<p>522je. An added file the HUB knew under another name or place is not
+scanned again (owner 2026-12-11: “the data waits to be used again if the
+same folder/file is selected elsewhere. if same file is selected
 elsewhere with a new name or folder location, but shares the length,
 duration, name (even if not exactly the same) it is compared and updated
 vs rescanned. if it does not match or pass enough to be confirmed the

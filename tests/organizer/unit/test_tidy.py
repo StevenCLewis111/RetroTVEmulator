@@ -214,3 +214,25 @@ def test_clean_up_and_every_one_of_its_settings_start_off():
     page = open(os.path.join(os.path.dirname(SP.__file__), "organize_page.py"), encoding="utf-8").read()
     assert 'if key.startswith("cleanup."): return C.get(key, False)' in page and 'C.get("cleanup." + k, False)' in page
     assert '"cleanup": bool(st.get("cleanup", False))' in page
+
+
+def test_a_starts_conversions_are_passed_on_as_they_finish_and_after_a_shut_down(tmp_path, monkeypatch):
+    # owner 2026-12-11: "make sure the file currently being change to mp4 files, are being updated in the hub as they go along"
+    import json
+    from tools import retro_tv_link as RTL
+    told = []
+    monkeypatch.setattr(RTL, "follow", lambda moves: told.append([list(m) for m in moves]) or "")
+    src = tmp_path / "Show S01E01.mkv"; done = tmp_path / "Show S01E01.mp4"; done.write_bytes(b"x")
+    left = tmp_path / "Show S01E02.mkv"; left.write_bytes(b"x")
+    plan = {"id": "b", "root": str(tmp_path), "opts": {}, "items": [
+        {"src": str(src), "dest": str(src), "kind": "episode", "convert": "mp4"},
+        {"src": str(left), "dest": str(left), "kind": "episode", "convert": "mp4"}]}
+    with open(T.pending_path(), "w", encoding="utf-8") as f: json.dump(plan, f)
+    p, total = T.load_pending(check=False)
+    assert total == 2 and [i["src"] for i in p["items"]] == [str(left)]
+    assert p["finished_before"] == [[str(src), str(done)]], "the conversion finished before the shut-down is kept to be passed on"
+    src_text = open(T.__file__, encoding="utf-8").read()
+    assert 'converted += 1; recycled += 1; went[src] = out\n            follow_now()' in src_text, "each finished conversion is passed on (every ORGANIZER_FOLLOW_EVERY_S)"
+    assert 'if p.get("finished_before"):' in src_text and "follow_now(force=True)                                                  # (the renames and moves" in src_text
+    import performance_governor as G
+    assert G.ORGANIZER_FOLLOW_EVERY_S == 30.0

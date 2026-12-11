@@ -199,7 +199,7 @@ class OrganizePage:
         self._scanned = False; self._update_scan(); self._update_start()
         self._restoring = True                                                    # (nothing is written down until last time's changes are back)
         page.after(1500, self._restore_draft)
-        page.after(2200, self.offer_unfinished)
+        page.after(2200, self.carry_on_unfinished)
 
     # ---------------------------------------------------------------- look
     def _style(self):
@@ -1361,8 +1361,8 @@ class OrganizePage:
         self.do_btn.set_enabled(False); self._n_items = n
         self.page.after(800, self._progress)
 
-    def offer_unfinished(self):
-        """a Start that was cut off by a shut-down: say what's left, and carry on if you want"""
+    def carry_on_unfinished(self):
+        """a Start that was cut off by a shut-down or the tray's Stop: it carries on by itself"""
         from tools import tidy
         p, total = tidy.load_pending(check=False)                   # (quick: looking inside every file would freeze the window)
         if not p or getattr(self, "_job", None) or self._busy: return
@@ -1378,32 +1378,22 @@ class OrganizePage:
             def poll():
                 if "p" not in box: return self.page.after(300, poll)
                 self._checking_pending = False
-                self._ask_unfinished(box["p"], total)
+                self._carry_on_unfinished(box["p"], total)
             self.page.after(300, poll)
             return
-        self._ask_unfinished(p, total)
+        self._carry_on_unfinished(p, total)
 
-    def _ask_unfinished(self, p, total):
+    def _carry_on_unfinished(self, p, total):
+        # WARNING: owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm. we no longer need to ask to confirm bc we are automating it": no "Pick up where it left off?" question any more; Stop on the running Start still ends it.
         from tools import tidy
         if not p["items"]: tidy.clear_pending(); return
         left = len(p["items"]); conv = sum(1 for i in p["items"] if i.get("convert"))
-        when = p.get("saved", "last time")
-        msg = (f"Start didn't finish last time ({when}): {left} of {total} items still to do"
-               + (f", {conv} of them conversions" if conv else "") + f", in {p.get('root')}. Carry on?")
+        msg = (f"Carrying on with the Start from last time: {left} of {total} items still to do"
+               + (f", {conv} of them conversions" if conv else "") + f", in {p.get('root')}.")
+        log.info("an unfinished Start (saved %s) carried on by itself: %d of %d items left, %d conversions, in %s", p.get("saved", "?"), left, total, conv, p.get("root"))
         self.win.note(msg)
-        s = sheet.Sheet(self.win, "Pick up where it left off?", width=700, inline=True)                   # (a sub-menu, like the other windows)
-        T.Label(s.body, msg + "\n\nEverything already done stays done, and no original is touched until its copy has been checked. "
-                "Yes: carry on (a film that was half-converted starts over). No: stop here, and the half-made copy is deleted.",
-                kind="text", justify="center", wraplength=700).pack(pady=(30, 0))
-        def go():
-            s.close()
-            if os.path.isdir(p.get("root") or ""): self.open_folder(p["root"])
-            self._launch(p, resumed=True)
-        def drop():
-            s.close(); gone = tidy.discard_partials(p); tidy.clear_pending()
-            self.win.note("OK, the unfinished Start was dropped." + (f" The half-made copy was deleted ({os.path.basename(gone[0])})." if gone else ""))
-            self._say("Dropped. Everything already done stays done; press Scan to see what's left.")
-        s.add_button(f"Yes, carry on ({left})", go, kind="go"); s.add_button("No", drop)
+        if os.path.isdir(p.get("root") or ""): self.open_folder(p["root"])
+        self._launch(p, resumed=True)
 
     def _progress(self):
         """while it's being done: how far, and which file, on this tab"""
@@ -1549,6 +1539,8 @@ class OrganizePage:
         nxt = (f"\n\nYour files are in {where}. If anything looks wrong, Undo puts every file back where it was."
                if ok else "\n\nWhat was done stays done. Press Scan on the Organize tab to see what's left.")
         self.win.note(("Finished:\n" if ok else "Stopped:\n") + text + nxt)
+        # WARNING: owner 2026-12-11: "this happens in the background. bc it now runs in the background with it hidden": a Start finished with the window hidden (carried on by itself after a restart, or its window closed) does not bring the window up; the result stays on the Organize tab's status line and in the log.
+        if not getattr(self.win, "visible", True): log.info("the Start ended with the window hidden: its result stays on the Organize tab"); return
         s = sheet.Sheet(self.win, "Finished" if ok else "Stopped part way", width=720)
         T.Label(s.body, text + nxt, kind="small", anchor="w", justify="left", wraplength=680).pack(fill="x")
         s.add_button("OK", s.close, kind="go")

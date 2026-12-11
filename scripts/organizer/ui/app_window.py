@@ -202,6 +202,9 @@ def _open(path):
 def run():
     import instance
     root = tk.Tk(); w = AppWindow(root)
+    if os.environ.pop("RTVE_ORGANIZER_HIDDEN", ""):                 # started by the tray to carry on unfinished work: no window until asked
+        root.withdraw(); w.visible = False
+        log.info("started in the background to carry on unfinished work (the tray's Media Organizer shows the window)")
     root.report_callback_exception = lambda *exc: log.error("window error", exc_info=exc)   # errors go to the log, not nowhere
     def heartbeat():
         instance.beat[0] = time.time()

@@ -459,24 +459,24 @@ def test_the_three_places_line_up_and_the_buttons_stay_on_screen(page):
         assert b.winfo_rootx() + b.winfo_width() <= right + 30, b.cget("text")    # nothing runs off the right edge
 
 
-def test_closed_mid_conversion_asks_to_carry_on_and_no_removes_the_half_made_copy(page):
+def test_closed_mid_conversion_carries_on_by_itself_without_asking(page, monkeypatch):
+    # owner 2026-12-11: "it auto picks back up its tasks when it comes back up vs asking you to confirm"
     pg, folder, w = page
-    import sheet, json
+    import sheet
     from tools import tidy
     show = folder / "Real Monsters"; a = show / "aarm_101_the_switch.avi"
-    half = show / "aarm_101_the_switch.converting.mp4"; half.write_bytes(b"half")
     p = {"id": "x", "root": str(folder), "library": str(folder), "opts": {}, "unknown": [], "notes": [], "report": [],
          "items": [{"src": str(a), "dest": str(a), "kind": "episode", "convert": "mp4", "label": "x"}]}
     tidy.save_pending(p)
-    pg.offer_unfinished()
-    for _ in range(60):                                          # (it checks what's already finished off to the side first)
+    launched = []
+    monkeypatch.setattr(pg, "_launch", lambda plan, resumed=False: launched.append((len(plan["items"]), resumed)))
+    before = len(sheet._stack)
+    pg.carry_on_unfinished()
+    for _ in range(60):
         pg.page.update(); time.sleep(0.05)
-        if list(sheet._stack): break
-    s = list(sheet._stack)[-1]
-    assert s.title.cget("text") == "Pick up where it left off?"
-    next(b for b in s.buttons.winfo_children() if str(b.cget("text")) == "No").command()
-    assert not half.exists() and a.exists()                       # the half-made copy is gone, the original untouched
-    assert tidy.load_pending()[0] is None                          # and it doesn't ask again
+        if launched: break
+    assert launched == [(1, True)]
+    assert len(sheet._stack) == before
 
 
 def test_a_file_closed_mid_move_still_gets_its_conversion_and_a_mid_rename_is_put_back(page):
@@ -1493,3 +1493,15 @@ def test_the_scan_bar_shows_only_its_newest_step(page, tk_root, monkeypatch):
     shown = [p for p in said if isinstance(p, float)]
     assert len(shown) < 100, "a handful of updates, not one per file (%d)" % len(shown)
     assert shown and shown[-1] == 100.0, "the newest step is the one shown"
+
+
+def test_a_start_that_ends_with_the_window_hidden_does_not_bring_it_up(page, monkeypatch):
+    # owner 2026-12-11: "this happens in the background. bc it now runs in the background with it hidden"
+    pg, folder, w = page
+    import sheet
+    shown = []
+    monkeypatch.setattr(w, "show", lambda: shown.append(1))
+    monkeypatch.setattr(w, "visible", False)
+    before = len(sheet._stack)
+    pg.show_done(True, "Done: 3 converted.")
+    assert len(sheet._stack) == before and not shown

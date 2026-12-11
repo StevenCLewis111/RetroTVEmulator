@@ -48242,8 +48242,12 @@ class TestTheArrowKeysAreOnlyVolumeAndChannels(unittest.TestCase):
 class TestTheUpdatePopupOnlyComesFromBootOrTheButton(unittest.TestCase):
     """Owner 2026-12-04, send_logs29: "updates pop up going off when it should not. should only go off if A. check for updates button is clicked on not hovered on or the menu it exists in is entered ... or if the box is not checked ignoring the update popup on boot ... not constantly checking for them"."""
 
-    def test_an_enter_sent_again_inside_150_ms_is_one_press(self):
+    def test_an_enter_sent_again_inside_120_ms_is_one_press(self):
+        """owner 2026-12-11: "what you added so it does not double press enter when going into a sub menu. is just a little to long" """
+        self.assertEqual(gov.NAV_DUP_ACCEPT_MS, 120)
         self.assertTrue(menu_nav.press_is_duplicate(116, True, False, accept=True), "the second Enter 116 ms after the one that opened Advanced Settings")
+        self.assertFalse(menu_nav.press_is_duplicate(130, True, False, accept=True), "a quick real second press is taken")
+        self.assertIn('app_state["_nav_last_down"][event.key] = (now_ticks, _dup_last[1])', MAIN_SRC)
         self.assertTrue(menu_nav.press_is_duplicate(33, True, False, accept=True))
         self.assertFalse(menu_nav.press_is_duplicate(gov.NAV_DUP_ACCEPT_MS, True, False, accept=True))
         self.assertFalse(menu_nav.press_is_duplicate(116, True, False), "W, A, S and D keep their own rules")
@@ -48251,7 +48255,7 @@ class TestTheUpdatePopupOnlyComesFromBootOrTheButton(unittest.TestCase):
         self.assertIn("accept=event.key == pygame.K_RETURN):", MAIN_SRC)
 
     def test_the_update_button_waits_after_its_menu_opens(self):
-        self.assertEqual(gov.UPDATE_BUTTON_ARM_MS, 500)
+        self.assertEqual(gov.UPDATE_BUTTON_ARM_MS, 200)
         self.assertIn('app_state["_advanced_opened_at"] = now_ticks', MAIN_SRC)
         self.assertIn('elif _as_row_id == "update_check" and now_ticks - app_state.get("_advanced_opened_at", -10**9) < UPDATE_BUTTON_ARM_MS:', MAIN_SRC)
         self.assertLess(MAIN_SRC.index('and now_ticks - app_state.get("_advanced_opened_at", -10**9) < UPDATE_BUTTON_ARM_MS:'),
@@ -50102,6 +50106,24 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         free = socket.socket(); free.bind(("127.0.0.1", 0)); port = free.getsockname()[1]; free.close()
         with patch.object(server_service, "MEDIA_ORGANIZER_PORT", port):
             self.assertFalse(server_service.close_media_organizer(), "none open: nothing to close")
+
+    def test_the_trays_start_carries_on_the_organizers_unfinished_work_in_the_background(self):
+        """owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm" """
+        import server_service, media
+        self.assertIn("carry_on_media_organizer(base_dir)", inspect.getsource(server_service.run_service))
+        with tempfile.TemporaryDirectory() as base:
+            opened = []
+            with patch.object(server_service, "_open_media_organizer", lambda b, tab="", asked_by="", hidden=False: opened.append(hidden)):
+                self.assertFalse(server_service.carry_on_media_organizer(base), "nothing left: not started")
+                logs_dir = os.path.join(media.main_dir_for_base(base), media.SCAN_DATA_FOLDER_NAME, "organizer", "logs")
+                os.makedirs(logs_dir)
+                open(os.path.join(logs_dir, "organize_pending.json"), "w").close()
+                self.assertTrue(server_service.carry_on_media_organizer(base))
+            self.assertEqual(opened, [True], "started with its window hidden")
+        window = open(os.path.join(ROOT, "scripts", "organizer", "ui", "app_window.py"), encoding="utf-8").read()
+        self.assertIn('if os.environ.pop("RTVE_ORGANIZER_HIDDEN", ""):', window)
+        page = open(os.path.join(ROOT, "scripts", "organizer", "ui", "organize_page.py"), encoding="utf-8").read()
+        self.assertNotIn("Pick up where it left off?", page.replace('no "Pick up where it left off?" question', ""))
 
     def test_closing_the_organizers_window_only_hides_it(self):
         src = open(os.path.join(ROOT, "scripts", "organizer", "ui", "app_window.py"), encoding="utf-8").read()

@@ -6432,7 +6432,7 @@ def _active_bezel_stem():
 _NAV_DUP_KEYS = (pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d)
 _NAV_DUP_CHECK_KEYS = _NAV_DUP_KEYS + (pygame.K_RETURN,)
 # WARNING: the fallback number below must match UPDATE_BUTTON_ARM_MS in performance_governor.py; it is used only when that module fails to import.
-UPDATE_BUTTON_ARM_MS = int(getattr(performance_governor, "UPDATE_BUTTON_ARM_MS", 500)) if performance_governor is not None else 500
+UPDATE_BUTTON_ARM_MS = int(getattr(performance_governor, "UPDATE_BUTTON_ARM_MS", 200)) if performance_governor is not None else 200
 
 
 # ============================================================================
@@ -40169,6 +40169,8 @@ while True:
                     if event.key == pygame.K_RETURN:
                         _log_info_throttled("menu_enter_twice", "[MENU KEY] an Enter %d ms after the one before was dropped as the same press sent again (on %s)",
                                             now_ticks - _dup_last[0], app_state.get("menu_layer"))
+                        # WARNING: owner 2026-12-11: "is just a little to long. cause to have to double press enter": the window is shorter (NAV_DUP_ACCEPT_MS), so the next Enter is timed from this dropped one; three sent in 140 ms stay one press.
+                        app_state["_nav_last_down"][event.key] = (now_ticks, _dup_last[1])
                     continue
                 app_state["_nav_last_down"][event.key] = (now_ticks, _raw_key_before_translate)
 

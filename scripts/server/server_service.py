@@ -776,7 +776,20 @@ def close_media_organizer():
         return False
 
 
-def _open_media_organizer(base_dir, tab="", asked_by="the tray"):
+def carry_on_media_organizer(base_dir):
+    """At the tray's start: a Media Organizer Start or conversion that a restart or the tray's Stop cut off is picked up again, the Organizer started in the background (its window stays hidden until the tray's Media Organizer shows it)."""
+    # WARNING: owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm. we no longer need to ask to confirm bc we are automating it".
+    import media
+    logs_dir = os.path.join(media.main_dir_for_base(base_dir), media.SCAN_DATA_FOLDER_NAME, "organizer", "logs")
+    left = [name for name in ("organize_pending.json", "pending_jobs.json") if os.path.isfile(os.path.join(logs_dir, name))]
+    if not left:
+        return False
+    log.info("[MEDIA ORGANIZER] unfinished work from before the last close (%s): started in the background to carry on", ", ".join(left))
+    _open_media_organizer(base_dir, asked_by="the tray's start, to carry on its unfinished work", hidden=True)
+    return True
+
+
+def _open_media_organizer(base_dir, tab="", asked_by="the tray", hidden=False):
     """Start the Media Organizer from the tray menu (or the program's OPEN SCRAPER, on the tab asked for): this same exe (or the source copy's retro_tv_emulator.py) with --media-organizer, told where its settings live (main/data/organizer), which program it belongs to, the program's own ffmpeg and a one-time key it checks, so it opens only from Retro TV's own buttons."""
     # WARNING: owner 2026-12-09: "it has to launch from the tray"; the key file is written here and used up by the Organizer, so starting the exe with the flag by hand opens nothing.
     import secrets
@@ -800,6 +813,9 @@ def _open_media_organizer(base_dir, tab="", asked_by="the tray"):
         return
     env = dict(os.environ, RTVE_ORGANIZER_HOME=home, RTVE_PROJECT=base_dir, RTVE_ORGANIZER_KEY=key)
     env.pop("RTVE_ORGANIZER_TAB", None)
+    env.pop("RTVE_ORGANIZER_HIDDEN", None)
+    if hidden:
+        env["RTVE_ORGANIZER_HIDDEN"] = "1"
     if tab:
         env["RTVE_ORGANIZER_TAB"] = str(tab)
     try:
@@ -1124,6 +1140,10 @@ def run_service(base_dir):
         icon_paths=icon_candidates(base_dir),
         menu_colors=lambda: _tray_menu_colors(base_dir),
     )
+    try:
+        carry_on_media_organizer(base_dir)
+    except Exception as _carry_on_error:
+        log.warning("[MEDIA ORGANIZER] the check for unfinished Media Organizer work failed: %s", _carry_on_error)
     announcer = None
     broadcaster = None
     scanner = None

@@ -1751,6 +1751,8 @@ MOVED_CHANNEL_SEARCH_MAX_FOLDERS = 50000
 MOVED_FILE_LENGTH_MATCH_SECONDS = 3.0
 # VALUES CHANGE HERE (main script, owner 2026-12-11 "shares the length, duration, name (even if not exactly the same)": how alike two file names must be (0 to 1, spaces, marks, capitals and type aside) for an added file of the same length to be the same file the HUB knew)
 ADDED_FILE_NAME_MATCH_RATIO = 0.8
+# VALUES CHANGE HERE (the Media Organizer's tools/tidy.py, owner 2026-12-11 "make sure the file currently being change to mp4 files, are being updated in the hub as they go along": seconds between passing a Start's finished files on to the Retro TV Emulator and its HUB)
+ORGANIZER_FOLLOW_EVERY_S = 30.0
 # VALUES CHANGE HERE (server_planner.py, owner 2026-12-11 "grab the new location ... if it matches by name another HUB entry, same length ... then update that info": seconds before a lineup file still missing is looked for in the HUB again)
 SERVER_MOVED_FILE_RETRY_SECONDS = 600.0
 GUIDE_NUM_COLS_16_9 = 5
@@ -1810,8 +1812,9 @@ THEME_SLIDER_FIRST_GAP_TRIM_PX = 18
 NAV_DUP_HELD_MS = 250
 NAV_DUP_PATH_MS = 50
 # VALUES CHANGE HERE (menu_nav.py and the main script, owner 2026-12-04, send_logs29: "updates pop up going off when it should not": an Enter arriving this many ms after the last one taken is the same press sent again (the logs show a second Enter 66 to 116 ms after the one that opened Advanced Settings, and three in 140 ms); and the ms after Advanced Settings opens during which an Enter does not press its update button)
-NAV_DUP_ACCEPT_MS = 150
-UPDATE_BUTTON_ARM_MS = 500
+# (owner 2026-12-11: "what you added so it does not double press enter when going into a sub menu. is just a little to long. cause to have to double press enter to make it work": 150 and 500 were cut to 120 and 200; an Enter is now timed from the Enter just before it, taken or dropped, so three sent in 140 ms are still one press)
+NAV_DUP_ACCEPT_MS = 120
+UPDATE_BUTTON_ARM_MS = 200
 
 # VALUES CHANGE HERE (menu_nav.py, highlight speed limit: the fewest milliseconds between two W/A/S/D highlight moves made by separate presses in the menu, the TV guide and the file explorer; a press that comes sooner, or a second press in the same frame, is thrown away rather than saved; a held key keeps its own repeat pace from HOLD_RULES)
 NAV_MOVE_MIN_MS = 150

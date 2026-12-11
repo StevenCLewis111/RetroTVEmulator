@@ -149,7 +149,7 @@ NO_REPEAT_LAYERS = ("GAMES_CTRL_MAP", "DVD_BTN_MAP", "REMOTE_REMAP_CAPTURE", "NU
 # WARNING: the fallback numbers below must match NAV_DUP_HELD_MS, NAV_DUP_PATH_MS in performance_governor.py; they are used only when that module fails to import.
 NAV_DUP_HELD_MS = _governor.NAV_DUP_HELD_MS if _governor is not None else 250
 NAV_DUP_PATH_MS = _governor.NAV_DUP_PATH_MS if _governor is not None else 50
-NAV_DUP_ACCEPT_MS = _governor.NAV_DUP_ACCEPT_MS if _governor is not None else 150
+NAV_DUP_ACCEPT_MS = _governor.NAV_DUP_ACCEPT_MS if _governor is not None else 120
 # WARNING: the fallback number below must match NAV_MOVE_MIN_MS in performance_governor.py; it is used only when that module fails to import.
 NAV_MOVE_MIN_MS = _governor.NAV_MOVE_MIN_MS if _governor is not None else 150
 
