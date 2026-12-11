@@ -16864,7 +16864,8 @@ class TestFailurePointText(_SectionCase):
 
 
 def suite_failure_point_text_game_deck():
-    converted_handler_checks("game_deck.py", 54)
+    # WARNING: owner 2026-12-10: the ROM sorting (and its one handler) moved to game_library.find_roms_by_console, shared with the Media Organizer.
+    converted_handler_checks("game_deck.py", 53)
     path = _script("game_deck.py")
     module = load_deck_module(path, "game_deck_failure_text")
     check(module._log_swallowed is gov.log_swallowed, "game_deck uses the one shared helper from performance_governor.py")
@@ -21556,7 +21557,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.7.1", "build_info.py says 2.7.1 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.7.2", "build_info.py says 2.7.2 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -25852,9 +25853,18 @@ class TestVersion237ScansTakeOnlyWhatTheyShould(unittest.TestCase):
         for name in ("Thumbnails", "system", "bezel", ".extracted_cache", "saves"):
             self.assertTrue(gd.scan_skips_folder(name), name)
         self.assertFalse(gd.scan_skips_folder("SNES"))
-        src = inspect.getsource(gd.ExternalGameDeck.bulk_scan_for_roms)
+        # WARNING: owner 2026-12-10: the sorting moved to game_library.find_roms_by_console, shared with the Media Organizer's ADD FOLDER; Scan For Roms calls it.
+        import game_library as gl
+        self.assertIn("_game_library.find_roms_by_console(", inspect.getsource(gd.ExternalGameDeck.bulk_scan_for_roms))
+        src = inspect.getsource(gl.find_roms_by_console)
         self.assertIn("dirs[:] = [d for d in dirs if not scan_skips_folder(d)]", src)
         self.assertIn("not scan_skips_folder(entry.name)", src)
+        with tempfile.TemporaryDirectory() as tmp:
+            for sub, name in (("SNES", "Mario.sfc"), ("SNES/saves", "Old.sfc"), ("Stuff/Sega Genesis", "Sonic.md"), ("Thumbnails/NES", "Duck.nes")):
+                os.makedirs(os.path.join(tmp, sub), exist_ok=True); open(os.path.join(tmp, sub, name), "w").close()
+            found, silent = gl.find_roms_by_console(tmp)
+            self.assertEqual({c: sorted(os.path.basename(p) for p in v) for c, v in found.items()}, {"SNES": ["Mario.sfc"], "GENESIS": ["Sonic.md"]})
+            self.assertEqual(silent, [])
 
     def test_the_core_scan_says_what_it_did(self):
         self.assertEqual(MAIN_SRC.count('log.info("[GAMES] %s", summary)'), 1, "BIOS (owner 2026-11-29: the core scan was replaced by Download Cores, whose lines are [CORE DOWNLOAD])")
@@ -28281,7 +28291,9 @@ class TestStreamedChannelOnAirStaysLitInTheList(unittest.TestCase):
     def test_the_lit_rule_and_the_green_highlight_are_in_the_list_drawing(self):
         src = open(_script("ui.py"), encoding="utf-8").read()
         # WARNING: owner 2026-11-11: a server channel is a duller copy of the normal button, lit the same way (on air colour) when it is on the air.
-        self.assertIn("cell_bg = _on_air_color if _on_air_key == current_lookup_key else COLOR_MENU_BUTTON", src)
+        # WARNING: owner 2026-12-10: "no keep the border blue, i want the black center to go grey": the channel on air is lit in its tile's face; a server channel's face and rim are duller the same way.
+        self.assertIn("cell_face = _on_air_color if _on_air_key == current_lookup_key else (0, 0, 0)", src)
+        self.assertIn("cell_face = tuple(int(_c * CHANNEL_SERVER_CELL_BRIGHTNESS) for _c in cell_face[:3])", src)
         self.assertNotIn("COLOR_MENU_EDGE_LOCKED if ch_server_locked else NEON_GREEN", src)
 
 
@@ -49977,6 +49989,12 @@ class TestTheMenusAreDrawnFromTheGlowingPictures(unittest.TestCase):
         self.assertGreater(red.r, red.g)
         self.assertIn("if not menu_skin.draw_light(menu_canvas, _light_xy, CHANNEL_TILE_LIGHT_RADIUS, ch_active):", read(_script("ui.py")))
 
+    def test_the_server_menu_button_in_advanced_settings_is_black(self):
+        # WARNING: owner 2026-12-10: "the menu button in the advanced settings for the server sub menu should be black".
+        src = read(_script("ui.py"))
+        self.assertIn("                    _as_menu_bg = (0, 0, 0)\n", src)
+        self.assertNotIn("_as_menu_bg = COLOR_MENU_BUTTON_BLUE if _as_menu_on else COLOR_MENU_BUTTON_GREYED", src)
+
     def test_the_channel_buttons_are_tiles_like_the_consoles_and_the_one_on_air_is_grey(self):
         # WARNING: owner 2026-12-10: "update my channel buttons to resemble the games tab buttons", then "yes make the change i like that, just make sure it still changes color for the channel your on. make it grey", then "no keep the border blue, i want the black center to go grey".
         import ui
@@ -50472,3 +50490,51 @@ class TestTheExeBuildPacksWhatTheMediaOrganizerImports(unittest.TestCase):
         for m in ("tkinter", "tkinter.font", "tkinter.ttk", "tkinter.messagebox", "PIL.ImageTk", "PIL._tkinter_finder", "guessit", "mutagen", "send2trash"):
             self.assertIn(m, named)
         self.assertIn('_organizer_note("pid %d: not in this build: %s"', MAIN_SRC)
+
+
+class TestTheDiscPickersShowOnlyWhatTheyPlayAndNothingIgnored(unittest.TestCase):
+    """Owner 2026-12-10: "the dvd player picker and music picker page only pick up video files and ignore locations without any", and the Media Organizer's IGNORE: "the hide is to hide it from this list and the retro tv emulator list"."""
+
+    def test_the_folder_memo_is_kept_per_player(self):
+        media.listing_dvd_has_content_put("/m/shared", True, "CD")
+        self.assertIs(media.listing_dvd_has_content_get("/m/shared", "CD"), True)
+        self.assertIsNone(media.listing_dvd_has_content_get("/m/shared", "DVD"), "a folder of songs is no answer for the DVD player")
+
+    def test_a_drive_with_nothing_the_player_plays_leaves_this_pc(self):
+        import game_deck as gd
+        deck = types.SimpleNamespace(_dvd_folder_has_content_live=lambda drive, exts, limit=None: drive == "E:\\")
+        threads = []
+        real_thread = gd.threading.Thread
+
+        class _Now:
+            def __init__(self, target=None, **k): self.target = target
+            def start(self): threads.append(1); self.target()
+        gd.threading.Thread = _Now
+        try:
+            look = lambda d: gd.ExternalGameDeck._drive_has_playable(deck, "DVD", d)
+            self.assertTrue(look("D:\\"), "listed until its first look ends")
+            self.assertFalse(look("D:\\"), "then it leaves the list: nothing the DVD player plays on it")
+            self.assertTrue(look("E:\\"))
+            self.assertTrue(deck._disc_drives_stale, "This PC is listed again once an answer changes it")
+        finally:
+            gd.threading.Thread = real_thread
+
+    def test_retro_tvs_lists_leave_out_what_was_ignored(self):
+        import game_deck as gd, ignored_media
+        with tempfile.TemporaryDirectory() as main:
+            ignored_media.ignore_game(main, "A2600", "Pitfall")
+            ignored_media.ignore_path(main, os.path.join(main, "v", "Flubber.mkv"))
+            real = gd.resolve_main_dir
+            gd.resolve_main_dir = lambda: main
+            try:
+                deck = types.SimpleNamespace()
+                games = [("[.. BACK TO PREVIOUS FOLDER]", main), ("Pitfall", os.path.join(main, "Pitfall (USA).a26")), ("Adventure", os.path.join(main, "Adventure.a26")), ("[DIR] More", os.path.join(main, "More"))]
+                kept = gd.ExternalGameDeck._without_ignored(deck, "A2600", games)
+                self.assertEqual([n for n, _p in kept], ["[.. BACK TO PREVIOUS FOLDER]", "Adventure", "[DIR] More"])
+                dvds = [("[DRIVE] F:\\", "F:\\"), ("Flubber", os.path.join(main, "v", "Flubber.mkv")), ("Hook", os.path.join(main, "v", "Hook.mkv"))]
+                self.assertEqual([n for n, _p in gd.ExternalGameDeck._without_ignored(deck, "DVD", dvds)], ["[DRIVE] F:\\", "Hook"])
+            finally:
+                gd.resolve_main_dir = real
+        src = inspect.getsource(gd.ExternalGameDeck._scan_roms_worker)
+        self.assertEqual(src.count("self._without_ignored(console, roms)"), 2, "the browse list and the cover list")
+        self.assertIn("self._without_ignored(console, entries + self._manual_entries_for(console, target_folder) + file_entries)", inspect.getsource(gd.ExternalGameDeck._scan_folder_entries))

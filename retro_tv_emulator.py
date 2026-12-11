@@ -320,6 +320,18 @@ if MEDIA_ORGANIZER_FLAG in sys.argv:
     except ImportError as _organizer_import_error:
         _organizer_missing.append("PIL.Image (%s)" % _organizer_import_error)
     try:
+        import PIL.ImageDraw
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL.ImageDraw (%s)" % _organizer_import_error)
+    try:
+        import struct
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("struct (%s)" % _organizer_import_error)
+    try:
+        import numpy
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("numpy (%s)" % _organizer_import_error)
+    try:
         import PIL.ImageEnhance
     except ImportError as _organizer_import_error:
         _organizer_missing.append("PIL.ImageEnhance (%s)" % _organizer_import_error)

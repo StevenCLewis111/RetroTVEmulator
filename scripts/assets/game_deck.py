@@ -25,6 +25,7 @@ import ui as _ui
 import media as _media_listing
 import game_library as _game_library
 import cd_audio as _cd_audio
+import ignored_media as _ignored_media
 
 from media import (SELECTION_BORDER_WIDTH, resolve_main_dir, is_optical_drive_root, get_disc_info, console_splash_file,
                     is_dvd_disc_source,
@@ -340,67 +341,8 @@ ROM_EXTENSIONS["DVD"] = sorted(set(_media_listing.VIDEO_DISPLAY_EXTS) | {".iso",
 # WARNING: owner 2026-12-09: the CD player lists music files only (cd_audio.AUDIO_EXTS); a real CD is listed by its drive.
 ROM_EXTENSIONS["CD"] = sorted(_cd_audio.AUDIO_EXTS)
 
-CONSOLE_FOLDER_ALIASES = {
-    "GB":           ["gb", "gameboy", "game boy"],
-    "GBC":          ["gbc", "gameboy color", "game boy color", "gb color"],
-    "GBA":          ["gba", "gameboy advance", "game boy advance"],
-    "NES":          ["nes", "nintendo", "nintendo entertainment system", "famicom"],
-    "SNES":         ["snes", "super nintendo", "super nes", "super famicom", "sfc"],
-    "GENESIS":      ["genesis", "sega genesis", "megadrive", "mega drive", "sega md", "md"],
-    "N64":          ["n64", "nintendo64", "nintendo 64"],
-    "PSX":          ["psx", "playstation", "playstation1", "playstation 1",
-                      "ps1", "psone", "ps one", "sony playstation"],
-    "GG":           ["gg", "gamegear", "game gear", "sega game gear"],
-    "NGP":          ["ngp", "neogeopocket", "neo geo pocket"],
-    "NGPC":         ["ngpc", "neogeopocketcolor", "neo geo pocket color"],
-    "DVD":          ["dvd", "dvds", "dvd video", "movies", "movie"],
-    "A2600":        ["a2600", "atari2600", "atari 2600", "2600"],
-    "32X":          ["32x", "sega32x", "sega 32x"],
-    "MASTERSYSTEM": ["mastersystem", "master system", "sega master system", "sms"],
-    "A7800":        ["a7800", "atari7800", "atari 7800", "7800"],
-    "SEGACD":       ["segacd", "sega cd", "megacd", "mega cd", "sega mega cd"],
-    "JAGUAR":       ["jaguar", "atari jaguar"],
-    "LYNX":         ["lynx", "atari lynx"],
-    "ARCADE":       ["arcade", "mame", "fbneo", "finalburn neo"],
-    "SATURN":       ["saturn", "sega saturn"],
-    "DREAMCAST":    ["dreamcast", "sega dreamcast"],
-    "PS2":          ["ps2", "playstation2", "playstation 2", "sony playstation 2"],
-    "GAMECUBE":     ["gamecube", "game cube", "nintendo gamecube"],
-    "PSP":          ["psp", "playstation portable"],
-}
-
-
-def _normalize_folder_name(name):
-    """Lowercase and collapse every run of non-alphanumeric characters into a single space, e.g."""
-    return re.sub(r"[^a-z0-9]+", " ", str(name).lower()).strip()
-
-
-_CONSOLE_ALIAS_PAIRS = sorted(
-    (
-        (_normalize_folder_name(alias), _normalize_folder_name(alias).replace(" ", ""), console)
-        for console, aliases in CONSOLE_FOLDER_ALIASES.items()
-        for alias in aliases
-    ),
-    key=lambda pair: len(pair[1]),
-    reverse=True,
-)
-
-
-def match_console_for_folder_name(name):
-    """Return the console key whose folder-name aliases best match `name`, or None."""
-    norm = _normalize_folder_name(name)
-    if not norm:
-        return None
-    joined = norm.replace(" ", "")
-    padded_norm = f" {norm} "
-    for alias_norm, alias_joined, console in _CONSOLE_ALIAS_PAIRS:
-        if not alias_joined:
-            continue
-        if f" {alias_norm} " in padded_norm:
-            return console
-        if " " in alias_norm and alias_joined in joined:
-            return console
-    return None
+# WARNING: owner 2026-12-10 ("adding a folder would scrap roms for each console ... should use the same as when add roms sorts the roms"): the console folder names live in game_library.py, shared with the Media Organizer.
+from game_library import CONSOLE_FOLDER_ALIASES, _normalize_folder_name, _CONSOLE_ALIAS_PAIRS, match_console_for_folder_name
 
 
 # ============================================================================
@@ -573,15 +515,8 @@ def match_consoles_for_core_filename(filename):
     return []
 
 
-# WARNING: owner 2026-11-28 ("the cores grabbed random other folders and files"): the folder scans never walk into these folders, which hold RetroArch's own files or the app's saves, caches and bezels, never cores or games; matched by name, any case.
-SCAN_SKIP_FOLDERS = {"assets", "autoconfig", "cheats", "config", "database", "downloads", "filters", "info", "layouts", "logs",
-                     "overlays", "playlists", "recordings", "screenshots", "shaders", "thumbnails", "saves", "states",
-                     "system", "bezel", "border", ".extracted_cache"}
-
-
-def scan_skips_folder(name):
-    """True for a folder the Scan For ROMs, Cores and BIOS walks never go into (SCAN_SKIP_FOLDERS)."""
-    return str(name).lower() in SCAN_SKIP_FOLDERS
+# WARNING: owner 2026-12-10: SCAN_SKIP_FOLDERS and scan_skips_folder live in game_library.py, so the Media Organizer's ADD FOLDER sorts ROMs exactly as Scan For Roms does.
+from game_library import SCAN_SKIP_FOLDERS, scan_skips_folder
 
 
 def match_consoles_for_bios_filename(filename):
@@ -5593,6 +5528,27 @@ class ExternalGameDeck:
     def _set_disc_last_dir(self, console, folder):
         setattr(self, "dvd_last_dir" if console == "DVD" else "cd_last_dir", folder)
 
+    def _without_ignored(self, console, entries):
+        """The list without what the Media Organizer was told to IGNORE: a console's games by name, the DVD player's videos and backup folders and the CD player's CD folders by place; the back and drive rows always stay."""
+        # WARNING: owner 2026-12-10: "the hide is to hide it from this list and the retro tv emulator list" (the Organizer's IGNORE, main/data/ignored_media.json).
+        try:
+            main = resolve_main_dir()
+            kept = []
+            for shown, path in entries:
+                if not path or str(shown).startswith(("[..", "[DRIVE]", "[DVD]", "[CD]")):
+                    kept.append((shown, path))
+                elif console in DISC_CONSOLES:
+                    if not _ignored_media.path_ignored(main, path):
+                        kept.append((shown, path))
+                elif str(shown).startswith("[DIR]"):
+                    kept.append((shown, path))
+                elif not _ignored_media.game_ignored(main, console, _game_library.clean_rom_name(os.path.splitext(os.path.basename(str(path)))[0])):
+                    kept.append((shown, path))
+            return kept
+        except Exception as ignore_error:
+            _log_swallowed("ExternalGameDeck._without_ignored: reading the ignored list", ignore_error)
+            return entries
+
     def _disc_drive_entries(self, console, discs_only=False):
         """This PC for a disc console: each drive, an optical drive by its disc ([DVD] for a video DVD on the DVD player, [CD] for an audio CD on the CD player); with discs_only just the discs."""
         out = []
@@ -5606,11 +5562,36 @@ class ExternalGameDeck:
                     # WARNING: owner 2026-12-09: "when you put something in a optical drive it has a saved name of some kind ... use those names": the disc's own label, else the album the Media Organizer looked up, else only the drive letter.
                     _name = info.get("label") or info.get("cd_name") or ""
                     out.append((f"[CD] {_name} ({letter})" if _name else f"[CD] ({letter})", drive))
-                elif not discs_only:
-                    out.append((f"[DRIVE] {info.get('label') or 'Optical Drive'} ({letter})", drive))
-            elif not discs_only:
+            elif not discs_only and self._drive_has_playable(console, drive):
+                # WARNING: owner 2026-12-10: "video only needs to find videos, dvd backups, and dvd in optical drive and music only needs to find cd backups or cd in optical drive": an optical drive shows only with its disc ([DVD] or [CD] above), and a drive only when something the player plays was found on it.
                 out.append((f"[DRIVE] {drive}", drive))
         return out
+
+    def _drive_has_playable(self, console, drive):
+        """True while a drive may hold something the DVD or CD player plays: its last answer (kept DISC_DRIVE_CONTENT_SECONDS), else True while the first look runs in the background; a drive found to hold nothing leaves This PC at once."""
+        if not hasattr(self, "_disc_drive_content"):
+            self._disc_drive_content, self._disc_drive_looking, self._disc_drives_stale = {}, set(), False
+        key = (console, str(drive).upper())
+        hit = self._disc_drive_content.get(key)
+        if hit is not None and time.monotonic() - hit[1] < float(getattr(_gov, "DISC_DRIVE_CONTENT_SECONDS", 600.0)):
+            return hit[0]
+        if key not in self._disc_drive_looking:
+            self._disc_drive_looking.add(key)
+            exts = set(ROM_EXTENSIONS.get(console, []))
+
+            def _look():
+                try:
+                    found = self._dvd_folder_has_content_live(drive, exts, limit=getattr(_gov, "DISC_DRIVE_LOOK_MAX_ENTRIES", 200000))
+                except Exception as look_error:
+                    log.info("[%s LIST] %s could not be looked through: %s", console, drive, look_error)
+                    found = True
+                was = self._disc_drive_content.get(key)
+                self._disc_drive_content[key] = (found, time.monotonic())
+                self._disc_drive_looking.discard(key)
+                if (was is None or was[0]) != found:
+                    self._disc_drives_stale = True
+            threading.Thread(target=_look, daemon=True, name="DiscDriveLook").start()
+        return True if hit is None else hit[0]
 
     def _disc_cover_entries(self, console, folder):
         """The cover list: the discs in the drives first, then every CD (a folder of music files) under the folder for the CD player, or every video under it for the DVD player, by name."""
@@ -5638,18 +5619,18 @@ class ExternalGameDeck:
             log.info("[DVD LIST] %s: only its first %d entries were looked through for the cover list", folder, limit)
         return entries + sorted(videos, key=lambda v: v[0].lower())
 
-    def _dvd_folder_has_content(self, folder_path, exts):
-        _memo = _media_listing.listing_dvd_has_content_get(folder_path)
+    def _dvd_folder_has_content(self, folder_path, exts, kind=""):
+        _memo = _media_listing.listing_dvd_has_content_get(folder_path, kind)
         if _memo is not None:
             return _memo
         _answer = self._dvd_folder_has_content_live(folder_path, exts)
-        _media_listing.listing_dvd_has_content_put(folder_path, _answer)
+        _media_listing.listing_dvd_has_content_put(folder_path, _answer, kind)
         return _answer
 
-    def _dvd_folder_has_content_live(self, folder_path, exts):
-        """True when a video the DVD player plays sits in the folder or any folder inside it; a folder with no video anywhere in it is left off the list."""
+    def _dvd_folder_has_content_live(self, folder_path, exts, limit=None):
+        """True when a file the DVD (or CD) player plays sits in the folder or any folder inside it; a folder with none anywhere in it is left off the list."""
         # WARNING: owner 2026-12-09: "ignores all other files and folders without video files in them"; a sub-folder alone no longer counts, only a video somewhere inside it.
-        limit = int(getattr(_gov, "LISTING_DVD_LOOK_MAX_ENTRIES", 20000))
+        limit = int(limit or getattr(_gov, "LISTING_DVD_LOOK_MAX_ENTRIES", 20000))
         looked = 0
         waiting = [folder_path]
         while waiting:
@@ -5738,83 +5719,12 @@ class ExternalGameDeck:
 
     def bulk_scan_for_roms(self, parent_folder, max_depth=4, progress_cb=None, cancel_cb=None, commit_cb=None):
         """"Scan For Roms": walk `parent_folder` for console-named subfolders and collect their ROMs."""
-        matches = {}
-        unresponsive_roots = set()
-
-        def _candidate_files(folder, console):
-            """Return every file under `folder` whose extension belongs to `console`; no archive-content check."""
-            exts = set(ROM_EXTENSIONS.get(console, []))
-            found = []
-            if not _gd_is_drive_responsive(folder):
-                unresponsive_roots.add(_gd_drive_root_of(folder))
-                return found
-            for root, dirs, files in os.walk(folder):
-                if not _gd_is_drive_responsive(root):
-                    unresponsive_roots.add(_gd_drive_root_of(root))
-                    dirs[:] = []
-                    continue
-                dirs[:] = [d for d in dirs if not scan_skips_folder(d)]
-                for fn in files:
-                    if fn.startswith(".") or fn.startswith("$"):
-                        continue
-                    ext = os.path.splitext(fn)[1].lower()
-                    if not exts or ext in exts:
-                        found.append(os.path.join(root, fn))
-            return found
-
-        def _iter_matched_folders(folder, depth):
-            """Yield (folder, console) for each folder under `folder` matching a console name; name matching only, no file access."""
-            if depth > max_depth:
-                return
-            if not _gd_is_drive_responsive(folder):
-                unresponsive_roots.add(_gd_drive_root_of(folder))
-                return
-            base_name = os.path.basename(folder.rstrip("\\/"))
-            console = match_console_for_folder_name(base_name)
-            if console:
-                yield (folder, console)
-                return
-            try:
-                entries = list(os.scandir(folder))
-            except Exception as _swallowed_error:
-                _log_swallowed("_iter_matched_folders: entries = list(os.scandir(folder))", _swallowed_error)
-                return
-            for entry in entries:
-                try:
-                    if entry.is_dir() and not entry.name.startswith((".", "$")) and not scan_skips_folder(entry.name):
-                        yield from _iter_matched_folders(entry.path, depth + 1)
-                except OSError as _swallowed_error:
-                    _log_swallowed("ExternalGameDeck.bulk_scan_for_roms._iter_matched_folders: if entry.is_dir() and (not entry.name.startswith(('.', '$'))):", _swallowed_error)
-                    continue
-
-        candidates_by_folder = []
-        total = 0
-        for folder, console in _iter_matched_folders(parent_folder, 0):
-            if cancel_cb is not None and cancel_cb():
-                return {}, []
-            files = _candidate_files(folder, console)
-            if files:
-                candidates_by_folder.append((console, files))
-                total += len(files)
-
-        if progress_cb:
-            progress_cb(0, total)
-
-        done = 0
-        for console, files in candidates_by_folder:
-            kept = []
-            for full_path in files:
-                if cancel_cb is not None and cancel_cb():
-                    return {}, []
-                ext = os.path.splitext(full_path)[1].lower()
-                if ext not in (".zip", ".7z", ".rar") or _archive_matches_console(full_path, console):
-                    kept.append(full_path)
-                done += 1
-                if progress_cb:
-                    progress_cb(done, total)
-            if kept:
-                matches.setdefault(console, []).extend(kept)
-
+        # WARNING: owner 2026-12-10 ("adding a folder would scrap roms for each console ... should use the same as when add roms sorts the roms"): the sorting is game_library.find_roms_by_console, the same the Media Organizer's ADD FOLDER uses; only adding them to the consoles' lists is here.
+        matches, unresponsive = _game_library.find_roms_by_console(
+            parent_folder, max_depth=max_depth, progress_cb=progress_cb, cancel_cb=cancel_cb,
+            responsive=_gd_is_drive_responsive, archive_ok=_archive_matches_console, drive_root_of=_gd_drive_root_of)
+        if cancel_cb is not None and cancel_cb():
+            return {}, []
         if commit_cb is not None and not commit_cb():
             return {}, []
         results = {}
@@ -5822,7 +5732,7 @@ class ExternalGameDeck:
             n_added, n_skipped = self.add_manual_roms(console, paths)
             if n_added or n_skipped:
                 results[console] = (n_added, n_skipped)
-        return results, sorted(r for r in unresponsive_roots if r)
+        return results, unresponsive
 
     def bulk_scan_for_bios(self, parent_folder, max_depth=6):
         """"Scan For BIOS": walk `parent_folder` for BIOS files (BIOS_FILE_NAMES) and copy each into its console's BIOS folder (main/cores/<console>/system); returns ({console: files placed}, unreadable drive roots), and the copies made are left in self.last_scan_copies for the caller to remember."""
@@ -6018,6 +5928,7 @@ class ExternalGameDeck:
             except Exception as cover_list_error:
                 log.warning("[%s LIST] the cover list of %s could not be made: %s", console, target_folder, cover_list_error)
                 roms, status_msg = [], "Access Error"
+            roms = self._without_ignored(console, roms)
             if roms:
                 _media_listing.listing_cache_put(self._listing_kind(console), target_folder, roms)
             with self._scan_lock:
@@ -6059,7 +5970,7 @@ class ExternalGameDeck:
                         continue
                     if is_dir:
                         if console in DISC_CONSOLES:
-                            if self._dvd_folder_has_content(full_path, set(exts)):
+                            if self._dvd_folder_has_content(full_path, set(exts), console):
                                 dir_entries.append((f"[DIR] {name}", full_path))
                         continue
                     base_name_only, ext_only = os.path.splitext(name)
@@ -6102,6 +6013,7 @@ class ExternalGameDeck:
                       f"{target_folder!r} -- nothing to scan (check the console's ROM folder "
                       f"was actually created / spelled correctly under main/roms/{console})")
 
+        roms = self._without_ignored(console, roms)
         if status == "ok":
             _media_listing.listing_cache_put(self._listing_kind(console), target_folder, roms)
         with self._scan_lock:
@@ -6109,21 +6021,23 @@ class ExternalGameDeck:
                 self._scan_result = (roms, status_msg, status)
 
     def _refresh_dvd_root_labels(self):
+        """This PC on a disc console: a disc put in or taken out joins or leaves the list (an optical drive is listed only with its disc)."""
         if self.active_console not in DISC_CONSOLES or self.current_browse_dir != "" or self._disc_cover_mode(self.active_console):
             return
-        for i, (display_name, full_path) in enumerate(self.roms):
-            if display_name.startswith("[DRIVE] ") and is_optical_drive_root(full_path):
-                drive_root = str(full_path)[0] + ":\\"
-                info = get_disc_info(drive_root)
-                letter = drive_root.rstrip("\\")
-                if self.active_console == "DVD" and info.get("has_video_ts"):
-                    shown = info.get("label") or "DVD Drive"
-                    self.roms[i] = (f"[DVD] {shown} ({letter})", drive_root)
-                elif self.active_console == "CD" and info.get("has_audio"):
-                    shown = info.get("label") or info.get("cd_name") or ""
-                    self.roms[i] = (f"[CD] {shown} ({letter})" if shown else f"[CD] ({letter})", drive_root)
+        console = self.active_console
+        discs = self._disc_drive_entries(console, discs_only=True)
+        shown = {str(p).upper() for n, p in self.roms if n.startswith(("[DVD] ", "[CD] "))}
+        if {str(p).upper() for _n, p in discs} != shown or any((n, p) not in self.roms for n, p in discs):
+            self.roms = self._without_failed_drives(self._disc_drive_entries(console))
+            self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
 
     def _poll_scan_pending(self):
+        if getattr(self, "_disc_drives_stale", False):
+            self._disc_drives_stale = False
+            if (self.active_console in DISC_CONSOLES and getattr(self, "current_browse_dir", "") == ""
+                    and not self._disc_cover_mode(self.active_console)):
+                self.roms = self._without_failed_drives(self._disc_drive_entries(self.active_console))
+                self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
         if not self._scan_pending:
             return
 
@@ -6213,7 +6127,7 @@ class ExternalGameDeck:
                     _log_swallowed("ExternalGameDeck._scan_folder_entries: is_dir = entry.is_dir()", _swallowed_error)
                     continue
                 if is_dir:
-                    if console in DISC_CONSOLES and self._dvd_folder_has_content(entry.path, set(exts)):
+                    if console in DISC_CONSOLES and self._dvd_folder_has_content(entry.path, set(exts), console):
                         entries.append((f"[DIR] {entry.name}", entry.path))
                     continue
                 base_name_only, ext_only = os.path.splitext(entry.name)
@@ -6231,7 +6145,7 @@ class ExternalGameDeck:
             if cue_stems:
                 file_entries = [(n, p) for n, p in file_entries
                                 if not (os.path.splitext(p)[1].lower() == ".bin" and os.path.splitext(os.path.basename(p))[0].lower() in cue_stems)]
-        return entries + self._manual_entries_for(console, target_folder) + file_entries, "ok"
+        return self._without_ignored(console, entries + self._manual_entries_for(console, target_folder) + file_entries), "ok"
 
     def _push_out_of_list(self, status, roms=None):
         """A list that did not load: a drive that does not answer is hidden and retested and you are moved out of it; a missing or unreadable folder moves you up one folder; a banner says why."""

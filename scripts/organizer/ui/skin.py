@@ -133,21 +133,102 @@ def scrollbar(master, command, orient="vertical"):
 
 
 # ---------------------------------------------------------------- buttons
+# WARNING: owner 2026-12-10: "update the buttons to match the retro tv emulator": every button is the glowing bar picture turned to the program's own button colours (performance_governor: the menu blue, its green, its red, its greyed), the same way the program's menu does it (menu_skin.recolour: the colour's hue, its saturation and brightness against the picture's own); the picked tab is the near-black button inside a ring of the theme's border colour, as the program's picked tab.
+_FALLBACK_COLOURS = {"button": (40, 78, 145), "tab": (40, 78, 145), "nav": (40, 78, 145), "go": (40, 167, 69), "danger": (220, 53, 69),
+                     "off": (32, 32, 40), "picked": (0, 0, 0)}
+DARKEST_SHARE = 0.1
+HOVER_BRIGHTER = 1.25
+RING_PX = 3
+
+def emulator_colours():
+    """the program's button colours (its performance_governor.py), else the same numbers kept here"""
+    out = dict(_FALLBACK_COLOURS)
+    try:
+        import performance_governor as G
+        out.update(button=tuple(G.COLOR_MENU_BUTTON), tab=tuple(G.COLOR_MENU_BUTTON), nav=tuple(G.COLOR_MENU_BUTTON),
+                   go=tuple(G.COLOR_MENU_ON_GREEN), danger=tuple(G.COLOR_BUTTON_CLOSE), off=tuple(G.COLOR_MENU_BUTTON_GREYED))
+        global DARKEST_SHARE
+        DARKEST_SHARE = float(getattr(G, "MENU_SKIN_DARKEST_SHARE", DARKEST_SHARE))
+    except Exception:
+        pass
+    return out
+
+def recolour(im, colour):
+    """the picture turned to colour, as the program's menu_skin.recolour does it"""
+    import colorsys, numpy as np
+    rgba = np.asarray(im.convert("RGBA")).astype("float32") / 255.0
+    rgb, alpha = rgba[..., :3], rgba[..., 3]
+    weight = alpha.sum() or 1.0
+    br, bg, bb = ((rgb[..., i] * alpha).sum() / weight for i in range(3))
+    _bh, bs, bv = colorsys.rgb_to_hsv(br, bg, bb)
+    th, ts, tv = colorsys.rgb_to_hsv(*(c / 255.0 for c in colour[:3]))
+    s_scale = ts / bs if bs > 0.01 else 0.0
+    v_scale = max(DARKEST_SHARE, tv / bv if bv > 0.01 else 1.0)
+    mx, mn = rgb.max(axis=2), rgb.min(axis=2)
+    sat = np.clip(np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0.0) * s_scale, 0.0, 1.0)
+    val = np.clip(mx * v_scale, 0.0, 1.0)
+    i = int(np.floor(th * 6.0)) % 6; f = th * 6.0 - np.floor(th * 6.0)
+    p, q, t = val * (1 - sat), val * (1 - sat * f), val * (1 - sat * (1 - f))
+    r, g, b = [(val, t, p), (q, val, p), (p, val, t), (p, q, val), (t, p, val), (val, p, q)][i]
+    out = np.dstack([r, g, b, alpha]) * 255.0
+    return Image.fromarray(np.clip(out + 0.5, 0, 255).astype("uint8"), "RGBA")
+
+def _picked(look):
+    return look[0] in ("tab", "nav") and "dim" not in look and "off" not in look
+
 def _tint(im, look):
-    """the button picture in another color or mood: go (green), danger (red), hover (brighter), off (greyed out)"""
-    from PIL import ImageEnhance
-    rgb, alpha = im.convert("RGB"), im.getchannel("A")
-    shift = {"go": -52, "danger": 115}.get(look[0], 0)
-    if shift:
-        h, s, v = rgb.convert("HSV").split()
-        rgb = Image.merge("HSV", (h.point(lambda x: (x + shift) % 256), s, v)).convert("RGB")
-    if "hover" in look: rgb = ImageEnhance.Brightness(rgb).enhance(1.3)
-    if "dim" in look: rgb = ImageEnhance.Brightness(rgb).enhance(0.55 if look[0] == "nav" else 0.72)
-    if "off" in look: rgb = ImageEnhance.Brightness(ImageEnhance.Color(rgb).enhance(0.15)).enhance(0.6)
-    out = rgb.convert("RGBA"); out.putalpha(alpha); return out
+    """the button picture in the program's colour for its kind and mood: button, go, danger; hover (brighter), off (greyed out); a tab that is not picked ("dim") is a button, the picked one is near-black in a ring of the theme's border colour"""
+    from PIL import ImageEnhance, ImageDraw
+    cols = emulator_colours()
+    if "off" in look: colour = cols["off"]
+    elif _picked(look): colour = cols["picked"]
+    else: colour = cols.get(look[0], cols["button"])
+    out = recolour(im, colour)
+    if "hover" in look:
+        a = out.getchannel("A"); out = ImageEnhance.Brightness(out.convert("RGB")).enhance(HOVER_BRIGHTER).convert("RGBA"); out.putalpha(a)
+    if _picked(look) and len(look) > 1 and str(look[-1]).startswith("#"):
+        d = ImageDraw.Draw(out); w, h = out.size
+        d.rounded_rectangle((1, 1, w - 2, h - 2), radius=max(2, int(h * 0.22)), outline=look[-1], width=RING_PX)
+    return out
+
+# WARNING: owner 2026-12-10: "those left and right arrows should be our arrows from the retro tv emulator. see the channels tab, the button that reveals more channels": the program's own page arrow (ui.draw_page_arrow): its Channel 03 chrome arrow (main/images/controls/console_arrow.png) turned left or right, MENU_PAGE_ARROW_SHARE of the button's height, in the middle of the glowing button.
+ARROW_SHARE = 0.6
+_arrow_raw = []
+
+def arrow_picture():
+    """the program's chrome arrow picture, or None when the Organizer was not opened from a program that has it"""
+    if not _arrow_raw:
+        pic = None
+        try:
+            import cursor
+            path = cursor.emulator_control_picture("console_arrow.png")
+            if path: pic = Image.open(path).convert("RGBA")
+        except Exception: pic = None
+        _arrow_raw.append(pic)
+    return _arrow_raw[0]
+
+def arrow_button_image(look, w, h, direction):
+    """the button picture with the program's chrome arrow turned to direction ("left" or "right") in its middle; greyed out the arrow is see-through as the program's"""
+    raw = arrow_picture()
+    def make():
+        btn = _tint(stretch(src("button"), w, h, False, 0.42), look)
+        if raw is None: return btn
+        turned = raw.rotate(90 if direction == "left" else -90, expand=True)
+        ah = max(4, int(h * ARROW_SHARE)); aw = max(1, round(turned.width * ah / max(1, turned.height)))
+        arrow = turned.resize((aw, ah), Image.LANCZOS)
+        if "off" in look:
+            a = arrow.getchannel("A").point(lambda v: v * 90 // 255); arrow.putalpha(a)
+        btn.alpha_composite(arrow, ((w - aw) // 2, (h - ah) // 2)); return btn
+    return photo(("arrow", look, w, h, direction, raw is not None), make)
 
 def button_image(look, w, h):
-    """look: (color, mood…) e.g. ("button",), ("go", "hover"), ("tab", "dim"), ("danger", "off")"""
+    """look: (color, mood…) e.g. ("button",), ("go", "hover"), ("tab", "dim"), ("danger", "off"); the picked tab also carries the ring's colour"""
+    if _picked(look):
+        try:
+            import theme
+            look = tuple(look) + (theme.PALETTE["border"],)
+        except Exception:
+            pass
     return photo(("btn", look, w, h), lambda: _tint(stretch(src("button"), w, h, False, 0.42), look))
 
 # ---------------------------------------------------------------- the mouse wheel

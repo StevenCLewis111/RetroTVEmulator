@@ -21,7 +21,7 @@ class AppWindow:
     def __init__(self, root):
         self.root, self.q, self.visible = root, queue.Queue(), False
         self.visible = True
-        T.load_saved(); T.init_fonts(root, C.get("ui.text_scale", 1.0))
+        T.apply_emulator_theme(notify=False); T.init_fonts(root, C.get("ui.text_scale", 1.0))
         speed.start()                                              # it watches the PC to decide how hard to work
         try: clip.keep(root); clip.durable(root)                     # your copied text stays put
         except Exception: log.exception("clipboard")
@@ -34,6 +34,7 @@ class AppWindow:
         root.bind("<Configure>", self._window_moved, add="+")
         self._icon()
         import cursor; cursor.install(root)                      # the chrome arrow is the pointer everywhere that doesn't pick its own
+        T.follow_emulator_theme(root)                            # the Retro TV Emulator's colours, taken again when it saves them
         skin.install_wheel(root)                               # the mouse wheel scrolls whatever it's over
 
         outer = T.Panel(root, pad=14); outer.pack(fill="both", expand=True, padx=12, pady=12)
@@ -46,7 +47,8 @@ class AppWindow:
         self.refresh_btn = T.Button(tabs, "Refresh", lambda: self.organize.refresh_all())                    # (lined up with the tabs, on the right; Organize only)
         self.refresh_btn.pack(side="right")
         body = tk.Frame(outer); body.pack(fill="both", expand=True); self._bg(body); self.body = body
-        for name, build in (("Organize", self._organize_page), ("Scrapers", self._scrapers_page), ("Settings", self._settings_area)):
+        # WARNING: owner 2026-12-10: "remove settings tab all together and the several at once, it will be smart throttled by the retro tv app": how many films convert at once is the lanes' (tools/lanes.py) and the program's load level's choice, never a setting.
+        for name, build in (("Organize", self._organize_page), ("Scrapers", self._scrapers_page)):
             b = T.Button(tabs, name, lambda n=name: self.show_page(n), kind="nav")
             b.pack(side="left", padx=(0, 8))
             self.tab_buttons[name] = b
@@ -103,42 +105,8 @@ class AppWindow:
             else: self.refresh_btn.pack_forget()
         except (tk.TclError, AttributeError): pass
 
-    def _settings_area(self, page):
-        self._settings_page(page)
-
     def show(self):
         self.root.deiconify(); self.root.lift(); self.root.focus_force(); self.visible = True
-
-    def _settings_page(self, page):
-        holder = T.Panel(page, pad=0, inner=True); holder.pack(fill="both", expand=True)   # scrolls: it's a long page
-        self._settings_holder = holder
-        cv = tk.Canvas(holder, highlightthickness=0, bd=0); self._bg(cv, inner=True)
-        sb = skin.scrollbar(holder, cv.yview); cv.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y"); cv.pack(side="left", fill="both", expand=True)
-        box = tk.Frame(cv); self._bg(box, inner=True); win = cv.create_window(0, 0, window=box, anchor="nw")
-        box.bind("<Configure>", lambda e: (cv.configure(scrollregion=cv.bbox("all")), cv.yview_moveto(cv.yview()[0])))   # (never left scrolled past the end)
-        cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width)); skin.scroll_area(cv)
-        def row(label):
-            r = tk.Frame(box); r.pack(fill="x", pady=5, padx=12); self._bg(r, inner=True)
-            T.Label(r, label, inner=True, width=20, anchor="w").pack(side="left"); return r
-        r = row("Several at once")                         # tools/lanes.py: tried and measured on this computer, never guessed
-        col = tk.Frame(r); col.pack(side="left", fill="x", expand=True); self._bg(col, inner=True)
-        T.Label(col, "Converts more than one film at a time when this computer is faster for it: it tries one more, keeps it only "
-                     "if the total speed really goes up, uses a second graphics card and the processor when they help, keeps the "
-                     "computer from running flat out, and goes back to one when something else gets busy.", kind="muted", inner=True,
-                wraplength=640, justify="left", anchor="w").pack(fill="x")
-        btns = tk.Frame(col); btns.pack(fill="x", pady=(4, 0)); self._bg(btns, inner=True)
-        self._par_btns = {}
-        def pick_par(key):
-            C.set("convert.parallel", key)
-            for k, b in self._par_btns.items(): b.set_active(k == key)
-        for key, text in (("auto", "Decide for this computer"), ("off", "One at a time")):
-            b = T.Button(btns, text, lambda k=key: pick_par(k), kind="tab"); b.pack(side="left", padx=(0, 6)); self._par_btns[key] = b
-        pick_par(C.get("convert.parallel", "auto") if C.get("convert.parallel", "auto") in ("auto", "off") else "auto")
-        r = row("Theme")                                   # the colors: saved as you move a slider
-        col = tk.Frame(r); col.pack(side="left", fill="x", expand=True); self._bg(col, inner=True)
-        self._theme_page(col)
-
 
     def set_tabs(self, visible):
         """the tabs aren't shown while a sub-menu covers the page (they couldn't be clicked anyway)"""
@@ -158,24 +126,6 @@ class AppWindow:
             img = tk.PhotoImage(file=os.path.join(assets, "icon.png"))
             self.root.iconphoto(True, img); self._icon_img = img
         except tk.TclError as e: log.info("window icon: %s", e)
-
-    def _theme_page(self, page):
-        saved = T.load_saved()
-        self.hue_b = tk.DoubleVar(value=saved.get("border_hue", 0.38)); self.hue_bg = tk.DoubleVar(value=saved.get("bg_hue", 0.62))
-        self.opac = tk.DoubleVar(value=saved.get("opacity", 1.0))                      # (no slider any more: it stays as it was saved)
-        for i, (label, var) in enumerate((("Frame color", self.hue_b), ("Background color", self.hue_bg))):       # a grid: the label (in the row) sits centered beside both sliders
-            T.Label(page, label, inner=True, width=18, anchor="w").grid(row=i, column=0, sticky="w", pady=4)
-            T.HueSlider(page, var, command=self._apply_theme, rainbow=True, inner=True).grid(row=i, column=1, sticky="w", pady=4)
-
-    def _apply_theme(self):
-        T.set_border_hue(self.hue_b.get(), notify=False); T.set_background_hue(self.hue_bg.get(), self.opac.get())
-        try: self.root.after_cancel(self._theme_save)
-        except Exception: pass
-        self._theme_save = self.root.after(500, self._save_theme)                  # remembered as soon as you stop moving a slider
-
-    def _save_theme(self):
-        try: T.save(border_hue=self.hue_b.get(), bg_hue=self.hue_bg.get(), opacity=self.opac.get())
-        except Exception: log.exception("couldn't save the colors")
 
     START_SIZE = "1270x760"
 

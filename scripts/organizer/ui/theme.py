@@ -1,7 +1,7 @@
 """
 theme.py: the assistant's look. Navy panels framed in green, yellow underlined monospace titles, blue buttons,
 green go / red danger buttons, toggle switches and status dots, all in bold Courier Prime (the same palette as Steve's
-Instant Easel app). Colors change live with set_border_hue / set_background_hue (the Theme page).
+Instant Easel app). The colours are the Retro TV Emulator's own theme (apply_emulator_theme), followed live.
 """
 import os, sys, json, colorsys, tkinter as tk
 
@@ -13,7 +13,6 @@ FAMILY = "Courier New"
 SCALE = 1.0
 import config as _C
 HERE = _C.bundled("ui")                                          # the pictures and fonts (inside the .exe when built)
-THEME_FILE = _C.path("config", "theme.json")
 
 def f(size, *extra): return (FAMILY, max(6, int(round(size * SCALE))), "bold", *extra)    # every font is bold
 
@@ -73,33 +72,48 @@ def hue_hex(h, s=0.85, v=0.9):
 
 def _hsv(h, s, v): return "#%02x%02x%02x" % tuple(int(c * 255) for c in colorsys.hsv_to_rgb(h % 1.0, s, v))
 
-def set_border_hue(h, notify=True):
-    PALETTE["border"] = hue_hex(h, 0.85, 0.9)
-    if notify: _notify()
+# WARNING: owner 2026-12-10: "remove the theme from the media organizer. it should just match the retro tv emulators theme": the colours come from the program's own saved theme (retro_config.json: Background Color hue theme_bg_hue, Border/Text Color hue theme_ui_hue), worked out as its menu does (ui.py: the border at saturation 0.9 and full brightness, the background at saturation 0.6 and brightness 0.15), and are read again whenever the program saves its settings.
+EMULATOR_BG_HUE, EMULATOR_UI_HUE = 220, 140
+FOLLOW_EVERY_MS = 2000
+_followed = {"stamp": None}
 
-def set_background_hue(h, opacity=1.0, notify=True):
-    PALETTE["panel"] = _hsv(h, 0.45, 0.16 + 0.06 * opacity); PALETTE["panel2"] = _hsv(h, 0.45, 0.12 + 0.05 * opacity)
-    PALETTE["field"] = _hsv(h, 0.5, 0.09)
-    if notify: _notify()
+def emulator_settings_file():
+    """the program's settings file (retro_config.json in the folder the tray named), or "" when there is none"""
+    project = os.environ.get("RTVE_PROJECT", "") or (_C.get("retro_tv.project") or "")
+    return os.path.join(project, "retro_config.json") if project else ""
 
-def load_saved():
-    """the colors you picked last time (config/theme.json: border hue, background hue, opacity)"""
+def emulator_hues():
+    """(background hue, border hue) in degrees from the program's saved theme; its own defaults when it has none"""
+    path = emulator_settings_file()
     try:
-        with open(THEME_FILE, encoding="utf-8") as fh: t = json.load(fh)
-        if "border_hue" in t: set_border_hue(t["border_hue"], notify=False)
-        if "bg_hue" in t: set_background_hue(t["bg_hue"], t.get("opacity", 1.0), notify=False)
-        return t
-    except (OSError, ValueError): return {}
+        with open(path, encoding="utf-8") as fh: config = json.load(fh).get("config", {})
+    except (OSError, ValueError, AttributeError): config = {}
+    if not isinstance(config, dict): config = {}
+    def hue(key, default):
+        v = config.get(key, default)
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else float(default)
+    return hue("theme_bg_hue", EMULATOR_BG_HUE), hue("theme_ui_hue", EMULATOR_UI_HUE)
 
-def save(**values):
-    t = load_saved() if os.path.exists(THEME_FILE) else {}
-    t.update(values); os.makedirs(os.path.dirname(THEME_FILE), exist_ok=True)
-    with open(THEME_FILE, "w", encoding="utf-8") as fh: json.dump(t, fh, indent=2)
+def apply_emulator_theme(notify=True):
+    """the program's colours on every panel, frame and field"""
+    bg, ui = emulator_hues()
+    b, u = (bg % 360.0) / 360.0, (ui % 360.0) / 360.0
+    PALETTE.update(border=_hsv(u, 0.9, 1.0), panel=_hsv(b, 0.6, 0.15), panel2=_hsv(b, 0.6, 0.12), field=_hsv(b, 0.6, 0.08),
+                   bg=_hsv(b, 0.6, 0.10), tab_active=_hsv(b, 0.6, 0.15))
+    if notify: _notify()
+    return bg, ui
 
-def reset():
-    try: os.remove(THEME_FILE)
-    except OSError: pass
-    PALETTE.update(border="#22e05a", panel="#1a2033", panel2="#141a2a", field="#0d1220"); _notify()
+def follow_emulator_theme(root):
+    """looks at the program's settings file every FOLLOW_EVERY_MS and takes its colours again when it changed"""
+    def look():
+        path = emulator_settings_file()
+        try: st = os.stat(path); stamp = (st.st_mtime_ns, st.st_size)
+        except OSError: stamp = None
+        if stamp != _followed["stamp"]:
+            _followed["stamp"] = stamp; apply_emulator_theme()
+        try: root.after(FOLLOW_EVERY_MS, look)
+        except tk.TclError: pass
+    look()
 
 # ---------------------------------------------------------------- widgets
 class Panel(tk.Frame):
@@ -125,9 +139,10 @@ class Label(tk.Label):
 class Button(tk.Label):
     """button. kind: button (blue) | go (green) | danger (red) | tab. Drawn from the glowing bar picture (ui/assets/button.png,
     see skin.py) when Pillow is there, otherwise a flat colored one. Green outline when it has focus."""
-    def __init__(self, master, text, command=None, kind="button", width=None, **kw):
+    def __init__(self, master, text, command=None, kind="button", width=None, arrow=None, **kw):
         import skin
         self.skinned = skin.ok()
+        self.arrow = arrow                                     # "left" / "right": the program's page arrow (skin.arrow_button_image)
         self.chars = width                                     # width in letters (the picture version works it out in pixels)
         super().__init__(master, text=text, font=f(13 if kind == "nav" else 11), padx=14, pady=6, cursor="", bd=0, highlightthickness=0 if self.skinned else 2,
                          takefocus=1, **({"width": width} if width and not self.skinned else {}), **kw)
@@ -161,12 +176,13 @@ class Button(tk.Label):
         font = tkfont.Font(font=self.cget("font")); text = self.cget("text")
         w = max(font.measure(text), font.measure("0") * (self.chars or 0)) + (26 if self.kind in ("tab", "nav") else 32)
         h = font.metrics("linespace") + 18
-        color = {"go": "go", "danger": "danger", "nav": "nav"}.get(self.kind, "button")
+        color = {"go": "go", "danger": "danger", "nav": "nav", "tab": "tab"}.get(self.kind, "button")
         mood = ["off"] if not self.enabled else (["hover"] if self.hover else []) + (["dim"] if self.kind in ("tab", "nav") and not self.active else [])
-        img = skin.button_image(tuple([color] + mood), w, h)
+        if self.arrow and text == "": w = h + 22
+        img = skin.arrow_button_image(tuple([color] + mood), w, h, self.arrow) if self.arrow else skin.button_image(tuple([color] + mood), w, h)
         try: bg = self.master.cget("bg")
         except tk.TclError: bg = PALETTE["panel"]
-        fg = "#8b90a0" if not self.enabled else ("#ffffff" if self.kind == "nav" else PALETTE["title"] if self.kind == "tab" and self.active else "#ffffff")
+        fg = "#8b90a0" if not self.enabled else "#ffffff"                       # (white on every button, as the program's)
         super().configure(image=img, compound="center", width=w, height=h, padx=0, pady=0, bg=bg, fg=fg,
                           activebackground=bg); self._img = img
 
@@ -186,26 +202,6 @@ class Toggle(tk.Canvas):
         self.create_oval(2, 2, 20, 20, fill=col, outline=col); self.create_oval(26, 2, 44, 20, fill=col, outline=col)
         self.create_rectangle(11, 2, 35, 20, fill=col, outline=col)
         x = 27 if on else 3; self.create_oval(x, 3, x + 16, 19, fill="#ffffff", outline="")
-
-class HueSlider(tk.Canvas):
-    """rainbow slider: drag along a rainbow (or a dark-to-light strip) to pick 0..1"""
-    def __init__(self, master, variable, command=None, rainbow=True, length=420, inner=False):
-        super().__init__(master, width=length, height=22, highlightthickness=0, bd=0, cursor="")
-        self.var, self.command, self.rainbow, self.length, self.inner = variable, command, rainbow, length, inner
-        for ev in ("<Button-1>", "<B1-Motion>"): self.bind(ev, self._drag)
-        self._style(); on_change(self._style)
-    def _drag(self, e):
-        self.var.set(round(min(1.0, max(0.0, (e.x - 6) / (self.length - 12))), 3)); self._style()
-        if self.command: self.command()
-    def _style(self):
-        self.configure(bg=PALETTE["panel2" if self.inner else "panel"]); self.delete("all"); w = self.length - 12
-        for i in range(0, w, 2):
-            t = i / w
-            col = hue_hex(t, 0.85, 0.9) if self.rainbow else _hsv(0.62, 0.45, 0.08 + 0.3 * t)
-            self.create_rectangle(6 + i, 6, 8 + i, 16, fill=col, outline="")
-        self.create_rectangle(6, 6, 6 + w, 16, outline="#05070d")
-        x = 6 + float(self.var.get()) * w
-        self.create_oval(x - 7, 3, x + 7, 19, fill="#ffffff", outline="#05070d", width=2)
 
 def style_text(widget, inner=True):
     """color a tk.Text / tk.Entry the theme's way (dark field, light bold text, green focus ring)"""

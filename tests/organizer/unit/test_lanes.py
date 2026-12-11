@@ -128,10 +128,10 @@ def test_cancelling_stops_every_film():
     assert time.time() - t < 3
 
 
-def test_lanes_off_means_one_at_a_time(monkeypatch):
-    C.set("convert.parallel", "off")
-    lanes = L.discover()
-    assert len(lanes) == 1 and lanes[0].cap == 1
+def test_there_is_no_one_at_a_time_setting_any_more(monkeypatch):
+    # owner 2026-12-10: "remove ... the several at once, it will be smart throttled by the retro tv app"
+    import inspect
+    assert "convert.parallel" not in inspect.getsource(L.discover)
 
 
 def test_films_converting_at_once_sit_next_to_each_other_in_line(monkeypatch):

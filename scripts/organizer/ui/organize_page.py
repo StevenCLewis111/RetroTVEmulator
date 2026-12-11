@@ -147,18 +147,8 @@ class OrganizePage:
         self._del_auto = ""                                                       # the Delete folder follows the folder you open, until you type another place
         if saved and _n(saved) != _n("F:\\Videos\\Delete"): self.del_e.insert(0, saved)     # (the old built-in default doesn't count as your choice)
         self.lib_e = tk.Entry(self._hidden, width=30); self.lib_e.insert(0, o.get("library", ""))      # (where Sort puts things: the folder you opened)
-        T.Label(places, "Retro TV folder:", kind="small", width=17, anchor="w").grid(row=2, column=0, sticky="w", pady=(6, 0))
-        row2 = tk.Frame(places); row2._noflow = True; win._bg(row2); row2.grid(row=2, column=1, sticky="ew", pady=(6, 0))
-        opts3 = tk.Frame(row2); opts3._noflow = True; win._bg(opts3); opts3.pack(side="right")
-        self.rtv_e = tk.Entry(row2, width=10); T.style_text(self.rtv_e); self.rtv_e.pack(side="left", fill="x", expand=True, padx=(6, 6))
-        self.rtv_e.insert(0, C.get("retro_tv.project") or "")
-        def pick_rtv():
-            def got(d):
-                if d: self.rtv_e.delete(0, "end"); self.rtv_e.insert(0, d); self._save_opts()
-            sheet.choose_folder(self.win, "Where is your Retro TV Emulator? (the folder with retro_config.json)", got, start=self.rtv_e.get() or None)
-        T.Button(opts3, "Open…", pick_rtv).pack(side="right")                                      # (lines up with the other Open… buttons)
-        self.rtv_note = T.Label(opts3, "", kind="small"); self.rtv_note.pack(side="right", padx=(10, 10))
-        for e in (self.lib_e, self.del_e, self.rtv_e): e.bind("<FocusOut>", lambda ev: self._save_opts())
+        # WARNING: owner 2026-12-10: "remove the retro tv folder spot bc its linked to the project now": the Organizer opens only from the program's tray, which names the program's folder (RTVE_PROJECT, kept in retro_tv.project by main.py), so there is no folder to pick or to ask for.
+        for e in (self.lib_e, self.del_e): e.bind("<FocusOut>", lambda ev: self._save_opts())
         self.status = T.Label(page, "", kind="small", anchor="w", justify="left", wraplength=1100)   # (only there while it has something to say)
         page.bind("<Configure>", lambda e: self.status.configure(wraplength=max(200, e.width - 20)), add="+")   # (the message wraps to whatever width there is)
         self.bar = ttk.Progressbar(page, style="Load.Horizontal.TProgressbar", mode="determinate", maximum=100)
@@ -206,51 +196,10 @@ class OrganizePage:
         jobs.listeners.append(lambda j: win.q.put(("call", (lambda: self._job_ended(j),))))
         threading.Thread(target=self._prober, name="file info", daemon=True).start()
         if o.get("folder"): page.after(600, lambda: self.open_folder(o["folder"]))
-        page.after(900, self.ask_for_emulator)
         self._scanned = False; self._update_scan(); self._update_start()
         self._restoring = True                                                    # (nothing is written down until last time's changes are back)
         page.after(1500, self._restore_draft)
         page.after(2200, self.offer_unfinished)
-
-    def ask_for_emulator(self):
-        """at every start, until it's found: where is the Retro TV Emulator? (a tick stops the question, e.g. no channels yet)"""
-        from tools import retro_tv_link
-        if retro_tv_link.looks_right(C.get("retro_tv.project")): return
-        found = retro_tv_link.find_project()                              # named right, in Desktop / Downloads / Documents …
-        if found:
-            C.set("retro_tv.project", found)
-            self.rtv_e.delete(0, "end"); self.rtv_e.insert(0, found); self._save_opts()
-            self.win.note(f"Found your Retro TV Emulator in {found}: its channels and schedules will follow every move "
-                                   "(change it on the Organize tab).")
-            return
-        if C.get("retro_tv.ignore"): return
-        had = C.get("retro_tv.project") or ""
-        s = sheet.Sheet(self.win, "Where is your Retro TV Emulator?", width=680)
-        T.Label(s.body, ("I can't find your Retro TV Emulator folder" + (f" (it was {had})" if had else "") + ". Point me at it, the folder "
-                         "with retro_config.json in it, and every file the Organizer renames, moves or converts is updated in its channels, "
-                         "schedules and HUB too, so you don't have to set them up again."),
-                kind="small", wraplength=630, justify="left").pack(anchor="w", pady=(0, 8))
-        row = tk.Frame(s.body, bg=T.PALETTE["panel"]); row.pack(fill="x")
-        e = tk.Entry(row, width=50); T.style_text(e); e.pack(side="left", fill="x", expand=True); e.insert(0, had)
-        msg = T.Label(s.body, "", kind="small"); msg.pack(anchor="w", pady=(6, 0))
-        def browse():
-            def got(d):
-                if d: e.delete(0, "end"); e.insert(0, d)
-            sheet.choose_folder(self.win, "The Retro TV Emulator folder (with retro_config.json)", got, start=e.get() or None)
-        T.Button(row, "Browse…", browse).pack(side="left", padx=(6, 0))
-        skip = tk.BooleanVar(value=False)
-        r2 = tk.Frame(s.body, bg=T.PALETTE["panel"]); r2.pack(fill="x", pady=(10, 0))
-        T.Toggle(r2, skip).pack(side="left")
-        T.Label(r2, "  Don't ask again (I haven't set up channels yet). You can set it later on the Organize tab.", kind="small", wraplength=560, justify="left").pack(side="left")
-        def use():
-            d = e.get().strip().strip('"')
-            if not retro_tv_link.looks_right(d):
-                msg.configure(text="That folder has no retro_config.json or Retro TV Emulator program in it. Pick the emulator's own folder."); return
-            C.set("retro_tv.project", d); C.set("retro_tv.ignore", False)
-            self.rtv_e.delete(0, "end"); self.rtv_e.insert(0, d); self._save_opts(); s.close()
-        def later():
-            C.set("retro_tv.ignore", bool(skip.get())); s.close()
-        s.add_button("Use this folder", use, kind="go"); s.add_button("Not now", later)
 
     # ---------------------------------------------------------------- look
     def _style(self):
@@ -437,7 +386,6 @@ class OrganizePage:
         bits = []
         for k in SP.STEPS:
             bits.append(f"{SP.TITLES[k]}: " + (SP.describe(k, self._get_choice) if self.steps[k] else "off"))
-        bits.append("Retro TV follows moves" if getattr(self, "rtv_note", None) is not None and self.rtv_note.cget("text").startswith("✓") else "Retro TV folder not set")
         self.summary.configure(text=" · ".join(bits))
 
     def _pick_layout(self, v, save=True):
@@ -473,12 +421,6 @@ class OrganizePage:
             if self.plan: self._say("Size changed: press Scan again so the plan uses it.")
 
     def _save_opts(self):
-        rtv = self.rtv_e.get().strip().strip('"') if hasattr(self, "rtv_e") else C.get("retro_tv.project")
-        C.set("retro_tv.project", rtv)
-        if hasattr(self, "rtv_note"):
-            from tools import retro_tv_link
-            ok = retro_tv_link.looks_right(rtv)
-            self.rtv_note.configure(text="✓ found" if ok else ("not found" if rtv else "not set"))
         self._summarize()
         C.set("organize", {"folder": self.root_dir, "convert_which": self.conv_which, "keep_originals": self.keep_v.get() if hasattr(self, "keep_v") else False,
                            "duplicates": self.dups_v.get() if hasattr(self, "dups_v") else True,
@@ -519,11 +461,10 @@ class OrganizePage:
         self._save_opts(); self.reload()
 
     def refresh_all(self):
-        """Refresh: a clean start. Everything running stops, what you'd prepared goes, and the places are empty again; only the
-        Retro TV folder stays. (Files already done stay done: nothing is undone and no original is touched.)"""
+        """Refresh: a clean start. Everything running stops, what you'd prepared goes, and the places are empty again. (Files already done stay done: nothing is undone and no original is touched.)"""
         busy = bool(getattr(self, "_job", None)) or self._busy
         text = ("Start again from nothing? " + ("The running task stops and its half-made copy is deleted (the original stays). " if busy else "")
-                + "The changes you prepared, the Folder and Delete folder, and the Step switches are cleared. Your Retro TV folder stays. "
+                + "The changes you prepared, the Folder and Delete folder, and the Step switches are cleared. "
                 "Files already moved or converted stay as they are.")
         sheet.confirm(self.win, "Refresh everything?", text, self._refresh_now, yes="Yes, refresh", no="No", danger=True, inline=True)
 

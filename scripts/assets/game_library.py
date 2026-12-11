@@ -105,6 +105,15 @@ def rom_dir(main_dir, console, folder_overrides=None):
     return os.path.join(main_dir, "roms", console)
 
 
+def _game_ignored(main_dir, console, name):
+    try:
+        import ignored_media
+        return ignored_media.game_ignored(main_dir, console, name)
+    except Exception as ignore_error:
+        log.warning("[GAMES] the ignored games could not be read: %s", ignore_error)
+        return False
+
+
 def games(main_dir, consoles, folder_overrides=None, added_by_hand=None):
     """(console, game name, ROM path) of every game of the consoles: the files of each console's types in its ROM folder (and its folders a few deep, never its bezels), then the ROMs added by hand (the settings' console_roms_manual); one entry per game name a console. Never raises."""
     found = []
@@ -126,10 +135,166 @@ def games(main_dir, consoles, folder_overrides=None, added_by_hand=None):
         paths.extend((added_by_hand or {}).get(console, []) or [])
         for path in paths:
             name = clean_rom_name(os.path.splitext(os.path.basename(path))[0])
+            # WARNING: owner 2026-12-10: a game the Media Organizer was told to IGNORE is left out (ignored_media).
+            if _game_ignored(main_dir, console, name):
+                continue
             if name.lower() not in seen:
                 seen.add(name.lower())
                 found.append((console, name, path))
     return found
 
 
-__all__ = ["GAME_CONSOLES", "CONSOLE_LABELS", "ROM_EXTENSIONS", "ROM_TAG_RE", "clean_rom_name", "rom_dir", "games"]
+
+# ============================================================================
+# SECTION: Sorting a folder's ROMs to their consoles (Scan For Roms, the Media Organizer's ADD FOLDER)
+# ============================================================================
+
+CONSOLE_FOLDER_ALIASES = {
+    "GB":           ["gb", "gameboy", "game boy"],
+    "GBC":          ["gbc", "gameboy color", "game boy color", "gb color"],
+    "GBA":          ["gba", "gameboy advance", "game boy advance"],
+    "NES":          ["nes", "nintendo", "nintendo entertainment system", "famicom"],
+    "SNES":         ["snes", "super nintendo", "super nes", "super famicom", "sfc"],
+    "GENESIS":      ["genesis", "sega genesis", "megadrive", "mega drive", "sega md", "md"],
+    "N64":          ["n64", "nintendo64", "nintendo 64"],
+    "PSX":          ["psx", "playstation", "playstation1", "playstation 1",
+                      "ps1", "psone", "ps one", "sony playstation"],
+    "GG":           ["gg", "gamegear", "game gear", "sega game gear"],
+    "NGP":          ["ngp", "neogeopocket", "neo geo pocket"],
+    "NGPC":         ["ngpc", "neogeopocketcolor", "neo geo pocket color"],
+    "DVD":          ["dvd", "dvds", "dvd video", "movies", "movie"],
+    "A2600":        ["a2600", "atari2600", "atari 2600", "2600"],
+    "32X":          ["32x", "sega32x", "sega 32x"],
+    "MASTERSYSTEM": ["mastersystem", "master system", "sega master system", "sms"],
+    "A7800":        ["a7800", "atari7800", "atari 7800", "7800"],
+    "SEGACD":       ["segacd", "sega cd", "megacd", "mega cd", "sega mega cd"],
+    "JAGUAR":       ["jaguar", "atari jaguar"],
+    "LYNX":         ["lynx", "atari lynx"],
+    "ARCADE":       ["arcade", "mame", "fbneo", "finalburn neo"],
+    "SATURN":       ["saturn", "sega saturn"],
+    "DREAMCAST":    ["dreamcast", "sega dreamcast"],
+    "PS2":          ["ps2", "playstation2", "playstation 2", "sony playstation 2"],
+    "GAMECUBE":     ["gamecube", "game cube", "nintendo gamecube"],
+    "PSP":          ["psp", "playstation portable"],
+}
+
+
+def _normalize_folder_name(name):
+    """Lowercase and collapse every run of non-alphanumeric characters into a single space, e.g."""
+    return re.sub(r"[^a-z0-9]+", " ", str(name).lower()).strip()
+
+
+_CONSOLE_ALIAS_PAIRS = sorted(
+    (
+        (_normalize_folder_name(alias), _normalize_folder_name(alias).replace(" ", ""), console)
+        for console, aliases in CONSOLE_FOLDER_ALIASES.items()
+        for alias in aliases
+    ),
+    key=lambda pair: len(pair[1]),
+    reverse=True,
+)
+
+
+def match_console_for_folder_name(name):
+    """Return the console key whose folder-name aliases best match `name`, or None."""
+    norm = _normalize_folder_name(name)
+    if not norm:
+        return None
+    joined = norm.replace(" ", "")
+    padded_norm = f" {norm} "
+    for alias_norm, alias_joined, console in _CONSOLE_ALIAS_PAIRS:
+        if not alias_joined:
+            continue
+        if f" {alias_norm} " in padded_norm:
+            return console
+        if " " in alias_norm and alias_joined in joined:
+            return console
+    return None
+
+# WARNING: owner 2026-11-28 ("the cores grabbed random other folders and files"): the folder scans never walk into these folders, which hold RetroArch's own files or the app's saves, caches and bezels, never cores or games; matched by name, any case.
+SCAN_SKIP_FOLDERS = {"assets", "autoconfig", "cheats", "config", "database", "downloads", "filters", "info", "layouts", "logs",
+                     "overlays", "playlists", "recordings", "screenshots", "shaders", "thumbnails", "saves", "states",
+                     "system", "bezel", "border", ".extracted_cache"}
+
+
+def scan_skips_folder(name):
+    """True for a folder the Scan For ROMs, Cores and BIOS walks never go into (SCAN_SKIP_FOLDERS)."""
+    return str(name).lower() in SCAN_SKIP_FOLDERS
+
+
+def find_roms_by_console(parent_folder, max_depth=4, progress_cb=None, cancel_cb=None, responsive=None, archive_ok=None, drive_root_of=None):
+    """The ROMs under parent_folder sorted to their consoles, the Scan For Roms way: every folder named like a console (CONSOLE_FOLDER_ALIASES, up to max_depth deep) gives that console the files of its types (ROM_EXTENSIONS), never walking into SCAN_SKIP_FOLDERS; an archive is kept only when archive_ok(path, console) says it holds that console's files. Returns ({console: [paths]}, [drive roots that did not answer]); ({}, []) when cancelled."""
+    responsive = responsive or (lambda _p: True)
+    archive_ok = archive_ok or (lambda _p, _c: True)
+    drive_root_of = drive_root_of or (lambda p: (os.path.splitdrive(str(p))[0] + "\\") if os.path.splitdrive(str(p))[0] else "/")
+    matches, unresponsive = {}, set()
+
+    def _candidate_files(folder, console):
+        exts = set(ROM_EXTENSIONS.get(console, []))
+        found = []
+        if not responsive(folder):
+            unresponsive.add(drive_root_of(folder))
+            return found
+        for root, dirs, files in os.walk(folder):
+            if not responsive(root):
+                unresponsive.add(drive_root_of(root))
+                dirs[:] = []
+                continue
+            dirs[:] = [d for d in dirs if not scan_skips_folder(d)]
+            for fn in files:
+                if fn.startswith(".") or fn.startswith("$"):
+                    continue
+                ext = os.path.splitext(fn)[1].lower()
+                if not exts or ext in exts:
+                    found.append(os.path.join(root, fn))
+        return found
+
+    def _matched_folders(folder, depth):
+        if depth > max_depth:
+            return
+        if not responsive(folder):
+            unresponsive.add(drive_root_of(folder))
+            return
+        console = match_console_for_folder_name(os.path.basename(folder.rstrip("\\/")))
+        if console:
+            yield (folder, console)
+            return
+        try:
+            entries = list(os.scandir(folder))
+        except OSError as scan_error:
+            log.warning("[GAMES] %s could not be listed while sorting ROMs: %s", folder, scan_error)
+            return
+        for entry in entries:
+            try:
+                if entry.is_dir() and not entry.name.startswith((".", "$")) and not scan_skips_folder(entry.name):
+                    yield from _matched_folders(entry.path, depth + 1)
+            except OSError as entry_error:
+                log.warning("[GAMES] %s could not be read while sorting ROMs: %s", entry.path, entry_error)
+
+    by_folder, total = [], 0
+    for folder, console in _matched_folders(parent_folder, 0):
+        if cancel_cb is not None and cancel_cb():
+            return {}, []
+        files = _candidate_files(folder, console)
+        if files:
+            by_folder.append((console, files))
+            total += len(files)
+    if progress_cb:
+        progress_cb(0, total)
+    done = 0
+    for console, files in by_folder:
+        kept = []
+        for path in files:
+            if cancel_cb is not None and cancel_cb():
+                return {}, []
+            if os.path.splitext(path)[1].lower() not in (".zip", ".7z", ".rar") or archive_ok(path, console):
+                kept.append(path)
+            done += 1
+            if progress_cb:
+                progress_cb(done, total)
+        if kept:
+            matches.setdefault(console, []).extend(kept)
+    return matches, sorted(r for r in unresponsive if r)
+
+__all__ = ["GAME_CONSOLES", "CONSOLE_LABELS", "ROM_EXTENSIONS", "ROM_TAG_RE", "clean_rom_name", "rom_dir", "games", "CONSOLE_FOLDER_ALIASES",
+           "match_console_for_folder_name", "SCAN_SKIP_FOLDERS", "scan_skips_folder", "find_roms_by_console"]

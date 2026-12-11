@@ -1940,22 +1940,24 @@ def listing_cache_invalidate(path=None):
         parent = os.path.normcase(os.path.dirname(os.path.normpath(str(path))))
         for key in [k for k in _listing_cache if k[1] in (target, parent)]:
             _listing_cache.pop(key, None)
-        _listing_dvd_content.pop(target, None)
+        for key in [k for k in _listing_dvd_content if k[1] == target]:
+            _listing_dvd_content.pop(key, None)
 
 
-def listing_dvd_has_content_get(path):
-    """Returns True or False when a recent "folder has something in it" answer is remembered, else None."""
+def listing_dvd_has_content_get(path, kind=""):
+    """Returns True or False when a recent "folder has something in it" answer is remembered for kind (the DVD or the CD player), else None."""
+    # WARNING: owner 2026-12-10 ("the dvd player picker and music picker page only pick up video files and ignore locations without any"): the answer is kept per player, so a folder of songs is never shown in the DVD player because the CD player found something in it.
     with _listing_cache_lock:
-        entry = _listing_dvd_content.get(os.path.normcase(os.path.normpath(str(path))))
+        entry = _listing_dvd_content.get((str(kind), os.path.normcase(os.path.normpath(str(path)))))
     if entry is None or time.monotonic() - entry[1] > float(_listing_value("LISTING_DVD_HAS_CONTENT_SECONDS", 30.0)):
         return None
     return entry[0]
 
 
-def listing_dvd_has_content_put(path, value):
-    """Remembers a "folder has something in it" answer for the DVD list."""
+def listing_dvd_has_content_put(path, value, kind=""):
+    """Remembers a "folder has something in it" answer for the DVD or the CD list (kind)."""
     with _listing_cache_lock:
-        _listing_dvd_content[os.path.normcase(os.path.normpath(str(path)))] = (bool(value), time.monotonic())
+        _listing_dvd_content[(str(kind), os.path.normcase(os.path.normpath(str(path))))] = (bool(value), time.monotonic())
 
 
 def _is_optical_drive_path(path):

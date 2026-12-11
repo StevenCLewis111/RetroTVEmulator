@@ -1,5 +1,5 @@
 """Moves the Organizer makes are written into the Retro TV Emulator's saved files, so channels and schedules keep playing."""
-import os, json, sqlite3
+import os, time, json, sqlite3
 import config as C
 from tools import retro_tv_link as L
 
@@ -50,7 +50,8 @@ def test_folders_that_moved_whole_are_found(isolated):
     fm = dict(tidy._folder_moves(went, [j("C", "RM", "S1"), j("C", "RM")]))
     assert fm[j("C", "RM", "S1")] == j("TV", "RM", "RM Season 1") and fm[j("C", "RM")] == j("TV", "RM")
 
-def test_it_asks_at_start_until_found_unless_you_tick_dont_ask(isolated, tmp_path, tk_root):
+def test_there_is_no_retro_tv_folder_to_pick_or_ask_for(isolated, tmp_path, tk_root):
+    # owner 2026-12-10: "remove the retro tv folder spot bc its linked to the project now"
     import tkinter as tk, queue, theme as T, sheet, organize_page
     root = tk_root
     class Win:
@@ -59,14 +60,17 @@ def test_it_asks_at_start_until_found_unless_you_tick_dont_ask(isolated, tmp_pat
         def say(self, *a): pass
         def show(self): pass
     try:
+        n = len(list(sheet._stack))
         f = tk.Frame(root); pg = organize_page.OrganizePage(f, Win())
-        C.set("retro_tv.project", str(tmp_path / "gone"))
-        pg.ask_for_emulator(); s = list(sheet._stack)[-1]
-        assert "Retro TV Emulator" in s.title.cget("text")
-        s.close(); C.set("retro_tv.ignore", True); n = len(list(sheet._stack))
-        pg.ask_for_emulator(); assert len(list(sheet._stack)) == n                 # ticked: not asked
-        C.set("retro_tv.ignore", False); base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
-        pg.ask_for_emulator(); assert len(list(sheet._stack)) == n                 # found: not asked
+        for _ in range(30): root.update(); time.sleep(0.05)
+        assert not hasattr(pg, "rtv_e") and not hasattr(pg, "ask_for_emulator")
+        assert len(list(sheet._stack)) == n                                      # nothing asks where the emulator is
+        def texts(w):
+            for c in w.winfo_children():
+                try: yield str(c.cget("text"))
+                except tk.TclError: pass
+                yield from texts(c)
+        assert not any("Retro TV folder" in t for t in texts(f))
     finally:
         for x in list(sheet._stack): x.close()
         f.destroy()

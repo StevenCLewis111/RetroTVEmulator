@@ -5049,7 +5049,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _as_menu_lbl = f_ch_btn.render("Menu", True, _as_menu_txt_col)
                     _as_menu_w = _as_menu_lbl.get_width() + 28
                     _as_menu_x = _as_pill_x + pill_w + _as_side_gap
-                    _as_menu_bg = COLOR_MENU_BUTTON_BLUE if _as_menu_on else COLOR_MENU_BUTTON_GREYED
+                    # WARNING: owner 2026-12-10: "the menu button in the advanced settings for the server sub menu should be black"; black whether Server Mode is on (white text) or off (greyed text), like the black boxes on the Games tab.
+                    _as_menu_bg = (0, 0, 0)
                     menu_skin.rect(menu_canvas, _as_menu_bg, (_as_menu_x, _as_bar_y, _as_menu_w, btn_h), border_radius=5)
                     if _as_wm_sel_idx is not None:
                         mouse_target(menu_canvas, (_as_menu_x, _as_bar_y, _as_menu_w, btn_h), {"menu_layer": "SYSTEM_ADVANCED_SUB_MENU", "menu_selection_index": _as_wm_sel_idx})

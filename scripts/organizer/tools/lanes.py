@@ -110,13 +110,12 @@ def _remember(lane):
     except Exception: log.debug("couldn't keep what the lane learned", exc_info=True)
 
 def discover():
-    """the lanes for this computer, main lane first. 'convert.parallel': auto (default) or off (one film at a time, as before)"""
+    """the lanes for this computer, main lane first. Always as many as the computer can take: owner 2026-12-10, "it will be smart throttled by the retro tv app. if it has the room it scans one more, and if it still has room it scans one more, if it even comes close to the point that would effect playback it backs off" (the program's load level, core/speed.py with_program)"""
     from tools import gpu as G
     import speed
-    mode = str(C.get("convert.parallel", "auto")).lower()
     try: fam = G.best()
     except Exception: fam = None
-    if mode == "off" or not fam:
+    if not fam:
         return [Lane("main", cap=1)]                 # the processor alone gains nothing from two films at once (each uses it all)
     lanes = []
     devs = []

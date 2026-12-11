@@ -104,11 +104,63 @@ def console_label(console):
     import game_library
     return game_library.CONSOLE_LABELS.get(console, console)
 
+def _archive_ok(path, console):
+    """an archive is kept for a console when it holds that console's files (a .zip is looked inside; a .7z or .rar is kept, as the emulator does when it cannot look inside)"""
+    import zipfile, game_library
+    if not path.lower().endswith(".zip"): return True
+    real = [e for e in game_library.ROM_EXTENSIONS.get(console, []) if e not in (".zip", ".7z", ".rar")]
+    if not real: return True
+    try:
+        with zipfile.ZipFile(path) as z: return any(os.path.splitext(n)[1].lower() in real for n in z.namelist())
+    except (OSError, zipfile.BadZipFile): return True
+
+def sort_folder(folder, progress=lambda done, total: None, stop=lambda: False):
+    """START SCAN: the folder's ROMs sorted to their consoles exactly as the emulator's Scan For Roms sorts them (game_library.find_roms_by_console), kept for the Scrapers tab; returns {console: number of ROMs}"""
+    # WARNING: owner 2026-12-10: "adding a folder would scrap roms for each console to scrape for images. should use the same as when add roms sorts the roms"; the emulator's own lists are not changed (its Scan For Roms adds them there).
+    import game_library
+    found, _silent = game_library.find_roms_by_console(folder, progress_cb=progress, cancel_cb=stop, archive_ok=_archive_ok)
+    kept = dict(C.get("scrapers.found_roms") or {})
+    for console, paths in found.items():
+        kept[console] = sorted(set(kept.get(console, [])) | set(paths))
+    C.set("scrapers.found_roms", kept)
+    folders = [f for f in (C.get("scrapers.rom_folders") or []) if os.path.normcase(f) != os.path.normcase(folder)] + [folder]
+    C.set("scrapers.rom_folders", folders)
+    return {c: len(p) for c, p in found.items()}
+
+def folder_known(folder):
+    """True when the folder's ROMs are already known: START SCAN found them here, or it is the folder the emulator's Scan For Roms looked in (its ROMs are in the emulator's lists)"""
+    if not folder: return False
+    n = os.path.normcase(os.path.normpath(folder))
+    mine = [os.path.normcase(os.path.normpath(f)) for f in (C.get("scrapers.rom_folders") or [])]
+    theirs = str((app_settings().get("fe_last_cwd") or {}).get("scan_for_roms") or "")
+    return n in mine or bool(theirs) and n == os.path.normcase(os.path.normpath(theirs))
+
+def last_folder():
+    """the folder ADD FOLDER starts with: the last one added here, else the one the emulator's Scan For Roms last looked in, else "" """
+    mine = C.get("scrapers.rom_folders") or []
+    if mine: return mine[-1]
+    return str((app_settings().get("fe_last_cwd") or {}).get("scan_for_roms") or "")
+
 def games(scope):
-    """(console, game name, ROM path) of every game of the consoles in scope, the way the emulator lists them"""
+    """(console, game name, ROM path) of every game of the consoles in scope: the emulator's own list (its ROM folders and the ROMs added by hand) and the ROMs ADD FOLDER sorted, one entry per game name a console"""
     import game_library
     cfg = app_settings()
-    return game_library.games(main_dir(), scope, cfg.get("console_rom_dir") or {}, cfg.get("console_roms_manual") or {})
+    manual = {k: list(v or []) for k, v in (cfg.get("console_roms_manual") or {}).items()}
+    for console, paths in (C.get("scrapers.found_roms") or {}).items():
+        manual[console] = manual.get(console, []) + [p for p in paths if os.path.isfile(p)]
+    return game_library.games(main_dir(), scope, cfg.get("console_rom_dir") or {}, manual)
+
+def consoles_with_games():
+    """the consoles ROMs were found for (on or off in the emulator), in the emulator's order"""
+    # WARNING: owner 2026-12-10: "it only shows consoles for the roms it finds. that way if you add more roms for other consoles and scrap it will show up when needed. so if a console is off but it finds roms for it, they will show up".
+    have = {g[0] for g in games(consoles())}
+    return [c for c in consoles() if c in have]
+
+def game_cover(console, game):
+    """the cover a game has (main/images/boxart/<CONSOLE>/<game name>.png), or "" """
+    import cover_art
+    p = cover_art.cover_path(main_dir(), console, game)
+    return p if p and os.path.isfile(p) else ""
 
 def game_has_cover(console, game):
     import cover_art
@@ -119,19 +171,50 @@ def games_for_search(scope):
     found = games(scope)
     return [g for g in found if not game_has_cover(g[0], g[1])] + [g for g in found if game_has_cover(g[0], g[1])]
 
-def scan_games(scope, progress=lambda done, total: None, stop=lambda: False):
-    """Start Scan: every game of the scope with no cover gets the box art that surely is its own. (done, not, {(console, game): close names})"""
+# WARNING: owner 2026-12-10: "add a spot above the list where the name selected or being scrapped lives. with a tag next to it in the list below that says to the right of it in red text not found. you can click on it and rename it right above the list and hit a button to the right of that name that says scrape": the games a scrape could not find are kept (scrapers.not_found) until one gets its cover.
+def _nf_key(console, game): return "%s|%s" % (console, game)
+
+def not_found(console, game):
+    """True when a scrape looked for this game's cover and found none (and it still has none)"""
+    return _nf_key(console, game) in set(C.get("scrapers.not_found") or [])
+
+def _mark(console, game, missing):
+    keep = set(C.get("scrapers.not_found") or [])
+    (keep.add if missing else keep.discard)(_nf_key(console, game))
+    C.set("scrapers.not_found", sorted(keep))
+
+def scrape_one(console, game, words):
+    """SCRAPE beside the name box: the cover of one game looked up by the words typed (the game's own name, or one changed to find it); True when it got one"""
+    import cover_art
+    names = cover_art.box_art_names(main_dir(), console)
+    pick, _close = cover_art.sure_match(names, words)
+    if not pick:
+        best = cover_art.best_matches(names, words)
+        pick = best[0] if best else None
+    ok = bool(pick) and give_game_cover(console, game, name=pick)
+    _mark(console, game, not ok)
+    return ok
+
+def own_game_cover(console, game, image_path):
+    """CHANGE / NOT FOUND: a saved picture copied in as the game's cover; True when it was"""
+    ok = give_game_cover(console, game, image_path=image_path)
+    if ok: _mark(console, game, False)
+    return ok
+
+def scan_games(scope, progress=lambda done, total: None, stop=lambda: False, current=lambda console, game: None):
+    """SCRAPE: every game of the scope with no cover gets the box art that surely is its own; current(console, game) is told each game as it is looked for. (done, not, {(console, game): close names})"""
     import cover_art
     main = main_dir(); todo = cover_art.games_without_cover(main, games(scope))
     done = missed = 0; unsure = {}; names = {}
     progress(0, len(todo))
     for i, (console, game, _path) in enumerate(todo):
         if stop(): break
+        current(console, game)
         if console not in names: names[console] = cover_art.box_art_names(main, console)
         pick, close = cover_art.sure_match(names[console], game)
-        if pick and cover_art.fetch_cover(main, console, game, pick): done += 1
+        if pick and cover_art.fetch_cover(main, console, game, pick): done += 1; _mark(console, game, False)
         else:
-            missed += 1
+            missed += 1; _mark(console, game, True)
             if not pick and close: unsure[(console, game)] = close
         progress(i + 1, len(todo))
     log.info("Scrapers, Games: %d cover(s) given, %d not (%d waiting in Search By Hand)", done, missed, len(unsure))
@@ -534,3 +617,148 @@ def scan_captions(folder, progress=lambda done, total: None, stop=lambda: False)
         progress(i + 1, len(todo))
     log.info("Scrapers, Captions: %d caption file(s) kept, %d not", done, missed)
     return done, missed, unsure, limited
+
+
+# ---------------------------------------------------------------- the lists the Scrapers tab shows (Games, Videos, Music)
+# WARNING: owner 2026-12-10: "it should list all those videos it finds in the scrapper automaticly. you can then ignore the ones you dont want to show up in your dvd list. you can scrape them and then if you turn on cover art in the tv app, it will show those covers", "music will work the same way", and, asked where: "Every drive" (the places the DVD and CD players' This PC shows). An item is (kind, name, target): a game ("<CONSOLE>", game name, ROM path), a video ("DVD", name, file or DVD backup folder or disc drive), a CD ("CD", name, CD folder or disc drive).
+def drives():
+    """the drives of this computer that answer, optical ones apart: (fixed and other drives, optical drives)"""
+    import string, media as app_media
+    fixed, optical = [], []
+    for letter in string.ascii_uppercase[2:]:
+        root = letter + ":\\"
+        if not os.path.exists(root): continue
+        (optical if app_media.is_optical_drive_root(root) else fixed).append(root)
+    return fixed, optical
+
+def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=None):
+    """START SCAN for Videos: every video the DVD player plays on every drive (a DVD backup's VIDEO_TS folder is one video: the folder it is in), and the video DVDs in the drives; kept for the list (scrapers.found_videos)"""
+    import game_library, media as app_media
+    exts = set(app_media.VIDEO_DISPLAY_EXTS) | {".iso", ".vob"}              # (the DVD player's types, game_deck ROM_EXTENSIONS["DVD"])
+    fixed, optical = drives() if roots is None else (list(roots), [])
+    found = []
+    for n, root in enumerate(fixed):
+        if stop(): break
+        progress(n, len(fixed))
+        for folder, dirs, files in os.walk(root):
+            if stop(): break
+            if os.path.basename(folder).upper() == "VIDEO_TS":
+                found.append(os.path.dirname(folder)); dirs[:] = []; continue
+            dirs[:] = [d for d in dirs if not d.startswith((".", "$")) and not game_library.scan_skips_folder(d)]
+            if any(d.upper() == "VIDEO_TS" for d in dirs): continue
+            found += [os.path.join(folder, f) for f in files if os.path.splitext(f)[1].lower() in exts and not f.startswith((".", "$"))]
+    for root in optical:
+        try:
+            if app_media.get_disc_info(root).get("has_video_ts"): found.append(root)
+        except Exception as e: log.info("the disc in %s could not be read: %s", root, e)
+    progress(len(fixed), len(fixed))
+    found = sorted(set(found), key=lambda p: os.path.basename(p.rstrip("\\/")).lower())
+    if not stop(): C.set("scrapers.found_videos", found)
+    return found
+
+def find_cds(progress=lambda done, total: None, stop=lambda: False, roots=None):
+    """START SCAN for Music: every backed-up CD (a folder of songs) on every drive, and the audio CDs in the drives; kept for the list (scrapers.found_cds)"""
+    import cd_audio
+    fixed, _optical = drives() if roots is None else (list(roots), [])
+    found = []
+    for n, root in enumerate(fixed):
+        if stop(): break
+        progress(n, len(fixed))
+        try: found += list(cd_audio.albums_under(root))
+        except Exception as e: log.info("the CDs on %s could not be listed: %s", root, e)
+    if roots is None: found += disc_drives()
+    progress(len(fixed), len(fixed))
+    found = sorted(set(found), key=lambda p: cd_label(p).lower())
+    if not stop(): C.set("scrapers.found_cds", found)
+    return found
+
+def _ignored_path(path):
+    import ignored_media
+    return ignored_media.path_ignored(main_dir(), path)
+
+def video_items():
+    """the Videos list: what START SCAN found that is still there and was not ignored"""
+    out = []
+    for p in C.get("scrapers.found_videos") or []:
+        if os.path.exists(p) and not _ignored_path(p):
+            out.append(("DVD", os.path.splitext(os.path.basename(p.rstrip("\\/")))[0] or p, p))
+    return out
+
+def cd_items():
+    """the Music list: the CDs START SCAN found that are still there and were not ignored"""
+    return [("CD", cd_label(p), p) for p in C.get("scrapers.found_cds") or [] if os.path.exists(p) and not _ignored_path(p)]
+
+def item_cover(item):
+    """the cover an item has now, or "" """
+    kind, name, target = item
+    if kind == "DVD": p = video_cover(target)
+    elif kind == "CD": p = cd_cover(target) or ""
+    else: return game_cover(kind, name)
+    return p if p and os.path.isfile(p) else ""
+
+def item_not_found(item):
+    kind, name, target = item
+    return not_found(kind, name if kind not in ("DVD", "CD") else target)
+
+def _mark_item(item, missing):
+    kind, name, target = item
+    _mark(kind, name if kind not in ("DVD", "CD") else target, missing)
+
+def ignore_item(item):
+    """IGNORE: the item leaves the Scrapers list and the program's own list"""
+    import ignored_media
+    kind, name, target = item
+    if kind in ("DVD", "CD"): ignored_media.ignore_path(main_dir(), target)
+    else: ignored_media.ignore_game(main_dir(), kind, name)
+
+def own_item_cover(item, image_path):
+    """CHANGE / NOT FOUND: a saved picture copied in as the item's cover"""
+    kind, name, target = item
+    ok = (give_video_cover(target, image_path=image_path) if kind == "DVD" else give_cd_cover(target, image_path=image_path) if kind == "CD"
+          else give_game_cover(kind, name, image_path=image_path))
+    if ok: _mark_item(item, False)
+    return ok
+
+def scrape_one_item(item, words, sources=("tmdb", "tvmaze")):
+    """SCRAPE beside the name box: one item's cover looked up by the words typed"""
+    import cd_audio
+    kind, name, target = item
+    if kind == "DVD":
+        vkind, _t, year, _s, _e = what_video(target)
+        results = search_videos(words, vkind, None, sources)
+        pick = sure_video(results, words, year) or (results[0] if results else None)
+        ok = bool(pick) and give_video_cover(target, pick)
+    elif kind == "CD":
+        results = lookup_disc(target) if cd_audio.drive_root(target) and not words else search_cds(words)
+        ok = bool(results) and give_cd_cover(target, results[0])
+    else:
+        return scrape_one(kind, name, words)
+    _mark_item(item, not ok)
+    return ok
+
+def scrape_items(items, progress=lambda done, total: None, stop=lambda: False, current=lambda item: None, sources=("tmdb", "tvmaze")):
+    """SCRAPE for Videos and Music: every item with no cover gets the one that surely is its own. (done, not)"""
+    import cd_audio
+    todo = [it for it in items if not item_cover(it)]
+    done = missed = 0; asked = {}
+    progress(0, len(todo))
+    for i, it in enumerate(todo):
+        if stop(): break
+        current(it)
+        kind, name, target = it
+        if kind == "DVD":
+            vkind, title, year, _s, _e = what_video(target)
+            key = (vkind, _norm(title), year)
+            if key not in asked: asked[key] = search_videos(title, vkind, year, sources)
+            pick = sure_video(asked[key], title, year)
+            ok = bool(pick) and give_video_cover(target, pick)
+        else:
+            if cd_audio.drive_root(target):
+                results = lookup_disc(target); pick = results[0] if len(results) == 1 else None
+            else:
+                artist, album = what_cd(target); pick = sure_cd(search_cds(album, artist or None), artist, album)
+            ok = bool(pick) and give_cd_cover(target, pick)
+        done += ok; missed += not ok; _mark_item(it, not ok)
+        progress(i + 1, len(todo))
+    log.info("Scrapers, %s: %d cover(s) given, %d not", "Videos" if items and items[0][0] == "DVD" else "Music", done, missed)
+    return done, missed

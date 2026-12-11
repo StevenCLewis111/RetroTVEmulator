@@ -382,8 +382,8 @@ def test_the_three_places_line_up_and_the_buttons_stay_on_screen(page):
     pg, folder, w = page
     top = pg.tree.winfo_toplevel(); top.geometry("820x700"); top.deiconify()
     for _ in range(6): pg.tree.update()
-    xs = {pg.folder_e.winfo_rootx(), pg.del_e.winfo_rootx(), pg.rtv_e.winfo_rootx()}
-    assert len(xs) == 1                                                     # the three boxes start in the same place
+    xs = {pg.folder_e.winfo_rootx(), pg.del_e.winfo_rootx()}
+    assert len(xs) == 1                                                     # the two boxes start in the same place
     right = pg.tree.winfo_rootx() + pg.tree.winfo_width()
     for b in (pg.suggest_btn, pg.do_btn, *pg.step_btns.values()):
         assert b.winfo_rootx() + b.winfo_width() <= right + 30, b.cget("text")    # nothing runs off the right edge
@@ -438,14 +438,14 @@ def test_refresh_clears_everything_but_the_retro_tv_link(page):
     pg, folder, w = page
     import sheet, config as C
     show = folder / "Real Monsters"; a = str(show / "aarm_101_the_switch.avi")
-    pg.rtv_e.delete(0, "end"); pg.rtv_e.insert(0, "C:/Emu"); C.set("retro_tv.project", "C:/Emu")
+    C.set("retro_tv.project", "C:/Emu")
     pg._set_on("sort", True); pg._set_typed(a, "Typed Name", offer=False)
     pg.refresh_all()
     s = list(sheet._stack)[-1]; assert s.title.cget("text") == "Refresh everything?"
     next(b for b in s.buttons.winfo_children() if "refresh" in str(b.cget("text")).lower()).command()
     assert not pg.changes and not pg.plan and pg.folder_e.get() == "" and pg.del_e.get() == "" and not pg.root_dir
     assert not any(pg.steps.values()) and not pg.tree.get_children("")
-    assert pg.rtv_e.get() == "C:/Emu"                                     # the Retro TV folder stays
+    assert C.get("retro_tv.project") == "C:/Emu"                          # the program's folder stays
 
 
 def test_tabs_are_hidden_while_a_sub_menu_covers_the_page(page):
@@ -670,17 +670,24 @@ def test_dragging_a_line_resizes_its_column_and_it_is_remembered(page):
     assert C.get("organize.col_widths")["will"] == before + 60
 
 
-def test_theme_colors_are_remembered_without_pressing_save(isolated, tk_root, monkeypatch, tmp_path):
-    import app_window as W, theme as T, tkinter as tk, json
-    monkeypatch.setattr(T, "THEME_FILE", str(tmp_path / "theme.json"))
-    class Fake: pass
-    w = Fake(); w.root = tk_root
-    w._apply_theme = W.AppWindow._apply_theme.__get__(w); w._save_theme = W.AppWindow._save_theme.__get__(w)
-    w.hue_b, w.hue_bg, w.opac = tk.DoubleVar(value=0.1), tk.DoubleVar(value=0.7), tk.DoubleVar(value=0.5)
-    w._apply_theme()
-    for _ in range(40): tk_root.update(); time.sleep(0.02)
-    assert json.load(open(tmp_path / "theme.json"))["border_hue"] == 0.1
-    T.reset()
+def test_the_colours_are_the_retro_tv_emulators_theme_and_follow_it(isolated, tk_root, monkeypatch, tmp_path):
+    # owner 2026-12-10: "remove the theme from the media organizer. it should just match the retro tv emulators theme"
+    import theme as T, json, colorsys
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    cfg = tmp_path / "retro_config.json"
+    cfg.write_text(json.dumps({"config": {"theme_bg_hue": 0, "theme_ui_hue": 120}}), encoding="utf-8")
+    seen = []; T.on_change(lambda: seen.append(T.PALETTE["border"]))
+    T._followed["stamp"] = None
+    T.follow_emulator_theme(tk_root)
+    hexc = lambda h, s, v: "#%02x%02x%02x" % tuple(int(c * 255) for c in colorsys.hsv_to_rgb(h, s, v))
+    assert T.PALETTE["border"] == hexc(120 / 360, 0.9, 1.0) and T.PALETTE["panel"] == hexc(0.0, 0.6, 0.15)
+    cfg.write_text(json.dumps({"config": {"theme_bg_hue": 240, "theme_ui_hue": 300}}), encoding="utf-8")
+    end = time.time() + 5
+    while T.PALETTE["border"] != hexc(300 / 360, 0.9, 1.0) and time.time() < end:
+        tk_root.update(); time.sleep(0.05)
+    assert T.PALETTE["border"] == hexc(300 / 360, 0.9, 1.0) and T.PALETTE["panel"] == hexc(240 / 360, 0.6, 0.15)
+    assert seen, "the open window is told"
+    assert not hasattr(T, "THEME_FILE") and not hasattr(T, "HueSlider")
 
 
 def test_grabbing_a_heading_edge_lets_the_column_get_narrower(page):
@@ -794,3 +801,353 @@ def test_dragging_a_file_onto_a_folder_with_the_mouse_posts_the_change_and_lets_
     assert "drop" not in pg.tree.item(str(target), "tags")
     assert f in pg.tree.selection(), "the moved file stays highlighted"
     assert pg.do_btn.enabled, "Start can be pressed"
+
+
+def test_the_buttons_are_the_retro_tv_emulators_colours(isolated, tk_root):
+    # owner 2026-12-10: "update the buttons to match the retro tv emulator"
+    import skin, theme as T
+    import performance_governor as G
+    from PIL import Image
+    cols = skin.emulator_colours()
+    assert cols["button"] == tuple(G.COLOR_MENU_BUTTON) and cols["go"] == tuple(G.COLOR_MENU_ON_GREEN) and cols["danger"] == tuple(G.COLOR_BUTTON_CLOSE)
+    pic = skin.stretch(skin.src("button"), 200, 40, False, 0.42)
+    def mean(im):
+        px = [p for p in im.getdata() if p[3] > 200]
+        return tuple(sum(p[i] for p in px) / len(px) for i in range(3))
+    blue, red, picked = mean(skin._tint(pic, ("button",))), mean(skin._tint(pic, ("danger",))), mean(skin._tint(pic, ("tab", T.PALETTE["border"])))
+    assert blue[2] > blue[0] and red[0] > red[2], "blue buttons, red danger buttons"
+    assert sum(picked) < sum(blue) / 2, "the picked tab is the near-black button"
+    b = T.Button(tk_root, "X", kind="tab"); b.set_active(True)
+    assert b.cget("fg") == "#ffffff"
+
+
+def test_the_scrapers_tab_shows_the_covers_of_the_part_picked(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "space out the scraper buttons some and add a viewing window to see the images"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk
+    from PIL import Image
+    main = tmp_path / "main" / "images" / "boxart"
+    for d, n in (("DVDs", 3), ("CDs", 2)):
+        (main / d).mkdir(parents=True)
+        for i in range(n): Image.new("RGB", (60, 90), (40 * i, 80, 120)).save(main / d / ("c%d.png" % i))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    f = tk.Frame(tk_root); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        monkeypatch.setattr(pg.sc, "main_dir", lambda: str(tmp_path / "main"))
+        pg.show("Videos"); tk_root.update()
+        assert len(pg.viewer.paths) == 3 and pg.viewer.winfo_manager()
+        assert pg.viewer._sel in pg.viewer.paths and pg.viewer._big is not None
+        pg.show("Music"); tk_root.update()
+        assert len(pg.viewer.paths) == 2
+        pg.show("Captions"); tk_root.update()
+        assert not pg.viewer.winfo_manager(), "captions have no pictures"
+        texts = [w.cget("text") for w in pg.viewer.winfo_children() if "text" in w.keys()]
+        assert all(not t for t in texts), "the viewing window adds no words"
+        assert SP.BUTTON_GAP == 12 and SP.ROW_GAP == 8
+    finally:
+        f.destroy()
+
+
+def test_start_scan_sorts_the_folders_roms_and_scrape_fetches_the_covers(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "it only shows consoles for the roms it finds ... so if a console is off but it finds roms for it, they will show up", "add folder should be first option", "adding a folder would scrap roms for each console to scrape for images. should use the same as when add roms sorts the roms", then "if we have a start scan to scan the folder for roms, which should be greyed out if the folder is preselected bc it has that info, where is the scrap button"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk, json, sheet
+    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
+    (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
+    old = tmp_path / "old roms"; old.mkdir()
+    (tmp_path / "retro_config.json").write_text(json.dumps({"config": {"consoles_enabled": {"SNES": True}, "fe_last_cwd": {"scan_for_roms": str(old)}}}))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    drop = tmp_path / "drop"
+    for sub, name in (("Nintendo NES", "Zelda.nes"), ("Genesis", "Sonic.md"), ("Genesis/saves", "skip.md"), ("Junk", "readme.txt")):
+        (drop / sub).mkdir(parents=True, exist_ok=True); (drop / sub / name).write_text("x")
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    f = tk.Frame(tk_root); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        assert pg.consoles == ["A2600"], "only consoles with ROMs, on or off (SNES is on but has none)"
+        assert pg.game_folder_e.get() == str(old), "starts with the folder Scan For Roms last looked in"
+        assert not pg.game_scan_btn.enabled, "greyed: that folder's ROMs are already in the program's lists"
+        assert pg.scrape_btn.cget("text") == "SCRAPE" and pg.scrape_btn.enabled
+        monkeypatch.setattr(sheet, "choose_folder", lambda win, title, got, start=None: got(str(drop)))
+        pg._add_game_folder()
+        assert pg.game_folder_e.get() == str(drop) and pg.game_scan_btn.enabled, "a new folder: START SCAN can run"
+        assert pg.consoles == ["A2600"], "ADD FOLDER only picks the folder"
+        pg._scan_game_folder()
+        end = time.time() + 10
+        while pg.running and time.time() < end:
+            while not pg.win.q.empty():
+                kind, (fn,) = pg.win.q.get(); fn()
+            tk_root.update(); time.sleep(0.02)
+        while not pg.win.q.empty():
+            kind, (fn,) = pg.win.q.get(); fn()
+        assert pg.consoles == ["A2600", "NES", "GENESIS"], pg.consoles
+        assert not pg.game_scan_btn.enabled, "scanned: greyed until another folder is picked"
+        assert sorted(g[1] for g in pg.sc.games(["GENESIS"])) == ["Sonic"], "never a ROM inside a skipped folder"
+        scraped = []
+        monkeypatch.setattr(pg.sc, "scan_games", lambda scope, p, s, *a: scraped.append(sorted(scope)) or (0, 0, {}))
+        pg._pick_console(1); pg.scrape_btn._click()
+        end = time.time() + 5
+        while not scraped and time.time() < end:
+            tk_root.update(); time.sleep(0.02)
+        assert scraped == [["NES"]], "SCRAPE fetches the covers of the console picked"
+    finally:
+        f.destroy()
+
+
+def test_add_folder_and_scan_for_roms_sort_with_the_same_code():
+    import game_library, inspect
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+    assert "_game_library.find_roms_by_console(" in src and "def _iter_matched_folders" not in src
+    from tools import scrapers as SC
+    assert "game_library.find_roms_by_console(" in inspect.getsource(SC.sort_folder)
+
+
+def test_games_source_and_consoles_share_a_row_and_the_four_buttons_are_centred(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "put the first two options, console and source side by side, console to the right. then center the 4 buttons below it (this include the new scrape button) centered"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    top = tk.Toplevel(tk_root); top.geometry("1200x600")
+    f = tk.Frame(top); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        for _ in range(10): top.update(); time.sleep(0.02)
+        src, con = pg.r_libretro, pg.all_btn
+        assert abs(src.winfo_rooty() - con.winfo_rooty()) < 4 and con.winfo_rootx() > src.winfo_rootx() + 300, "one row, CONSOLES on the right"
+        # owner 2026-12-10: "i want each option source and console to be centered on its half of the screen", then "bring the consoles option to the left until the gap on its right matches the source options gap"
+        a, b = src.master, con.master; row = a.master
+        left_gap = a.winfo_rootx() - row.winfo_rootx()
+        right_gap = row.winfo_rootx() + row.winfo_width() - (b.winfo_rootx() + b.winfo_width())
+        assert abs(left_gap - right_gap) <= 3, (left_gap, right_gap)
+        assert abs((left_gap + a.winfo_width() / 2) - row.winfo_width() / 4) <= 3, "SOURCE centred in the left half"
+        btns = [pg.game_scan_btn, pg.scrape_btn]
+        mid = pg.game_scan_btn.master
+        left, right = mid.winfo_rootx(), mid.winfo_rootx() + mid.winfo_width()
+        row = mid.master
+        assert abs((left - row.winfo_rootx()) - (row.winfo_rootx() + row.winfo_width() - right)) <= 4, "centred"
+        assert [b.cget("text") for b in mid.winfo_children()] == ["START SCAN", "SCRAPE", "CLEAR COVER ART", "IGNORE"], "owner 2026-12-10: no SEARCH BY HAND, an IGNORE"
+    finally:
+        top.destroy()
+
+
+def test_the_left_and_right_buttons_are_the_retro_tv_emulators_page_arrow(isolated, tk_root, monkeypatch):
+    # owner 2026-12-10: "those left and right arrows should be our arrows from the retro tv emulator. see the channels tab, the button that reveals more channels"
+    import skin, theme as T, glob
+    app = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    monkeypatch.setenv("RTVE_PROJECT", app); skin._arrow_raw.clear()
+    assert skin.arrow_picture() is not None, "main/images/controls/console_arrow.png"
+    b = T.Button(tk_root, "", arrow="right"); assert b.arrow == "right" and b.cget("image")
+    plain = skin.button_image(("button",), 60, 38); arrowed = skin.arrow_button_image(("button",), 60, 38, "right")
+    assert plain is not arrowed
+    src = open(os.path.join(app, "scripts", "organizer", "ui", "scrapers_page.py"), encoding="utf-8").read()
+    assert '"◄"' not in src and '"►"' not in src and src.count('arrow="left"') == 3 and src.count('arrow="right"') == 3
+    skin._arrow_raw.clear()
+
+
+
+def test_a_game_not_found_is_tagged_and_can_be_scraped_again_by_a_name_typed_above_the_list(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "add a spot above the list where the name selected or being scrapped lives. with a tag next to it in the list below that says to the right of it in red text not found. you can click on it and rename it right above the list and hit a button to the right of that name that says scrape"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk, json
+    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
+    for n in ("Pitfall", "Adventure"): (tmp_path / "main" / "roms" / "A2600" / (n + ".a26")).write_text("x")
+    (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    top = tk.Toplevel(tk_root); top.geometry("1200x700")
+    f = tk.Frame(top); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        import cover_art
+        monkeypatch.setattr(cover_art, "box_art_names", lambda main, console: ["Pitfall! (USA)"])
+        monkeypatch.setattr(cover_art, "fetch_cover", lambda main, console, game, pick: False)
+        r = pg.sc.scan_games(["A2600"], current=lambda c, g: None)
+        assert pg.sc.not_found("A2600", "Adventure") and pg.sc.not_found("A2600", "Pitfall")
+        pg._show_covers(); top.update()
+        cv = pg.viewer.games_cv
+        texts = [cv.itemcget(i, "text") for i in cv.find_all() if cv.type(i) == "text"]
+        assert texts.count("NOT FOUND") == 2 and "CHANGE" not in texts, "a red NOT FOUND button on each game not found"
+        i = [g[1] for g in pg.viewer._games].index("Pitfall"); pg.viewer._select(i)
+        assert pg.viewer.name_e.get() == "Pitfall", "the game picked is in the box above the list"
+        got = []; real_give = pg.sc.give_game_cover
+        monkeypatch.setattr(pg.sc, "give_game_cover", lambda console, game, name=None, **k: got.append((game, name)) or True)
+        pg.viewer.name_e.delete(0, "end"); pg.viewer.name_e.insert(0, "Pitfall!")
+        pg.viewer._scrape_named()
+        end = time.time() + 5
+        while pg.running and time.time() < end:
+            while not pg.win.q.empty():
+                kind, (fn,) = pg.win.q.get(); fn()
+            top.update(); time.sleep(0.02)
+        while not pg.win.q.empty():
+            kind, (fn,) = pg.win.q.get(); fn()
+        assert got == [("Pitfall", "Pitfall! (USA)")], "the cover is looked up by the name typed and kept as the game's own"
+        assert not pg.sc.not_found("A2600", "Pitfall") and pg.sc.not_found("A2600", "Adventure")
+        # owner 2026-12-10: "for successful ones should be a change button that is green and the not found is a red button. they can be clicked on to open a shared file explorer ... and selected a saved image that gets copied over to the right folder"
+        from PIL import Image
+        pic = tmp_path / "mine.png"; Image.new("RGB", (40, 60), (200, 30, 30)).save(pic)
+        import sheet
+        monkeypatch.setattr(sheet, "choose_files", lambda win, title, got, patterns=(), **k: got(str(pic)))
+        monkeypatch.setattr(pg.sc, "give_game_cover", real_give)
+        i = [g[1] for g in pg.viewer._games].index("Adventure")
+        x0, y0, x1, y1, j = next(b for b in pg.viewer._buttons_at if b[4] == i)
+        class E: pass
+        e = E(); e.x, e.y = (x0 + x1) // 2, (y0 + y1) // 2 - int(pg.viewer.games_cv.canvasy(0))
+        pg.viewer._click_game(e)
+        end = time.time() + 5
+        while pg.running and time.time() < end:
+            while not pg.win.q.empty():
+                kind, (fn,) = pg.win.q.get(); fn()
+            top.update(); time.sleep(0.02)
+        while not pg.win.q.empty():
+            kind, (fn,) = pg.win.q.get(); fn()
+        cover = pg.sc.game_cover("A2600", "Adventure")
+        assert cover and os.path.dirname(cover).endswith(os.path.join("boxart", "A2600")), "copied into the game's cover folder"
+        assert not pg.sc.not_found("A2600", "Adventure")
+        texts = [cv.itemcget(k, "text") for k in cv.find_all() if cv.type(k) == "text"]
+        assert "CHANGE" in texts, "a green CHANGE button once it has a cover"
+    finally:
+        top.destroy()
+
+
+
+def test_videos_and_music_list_what_they_find_and_ignore_hides_it_here_and_in_retro_tv(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "it should list all those videos it finds in the scrapper automaticly. you can then ignore the ones you dont want to show up in your dvd list", "music will work the same way", "the hide is to hide it from this list and the retro tv emulator list", found on "Every drive"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk, json, ignored_media
+    (tmp_path / "main").mkdir(); (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    vids = tmp_path / "vids"
+    for rel in ("Show/Season 1/Show S01E01.mp4", "Flubber (1997).mkv", "Old Movie/VIDEO_TS/VTS_01_1.VOB", "Old Movie/VIDEO_TS/VTS_01_2.VOB", "notes.txt", "Music/Album/01 Song.mp3", "Music/Album/02 Song.mp3"):
+        (vids / rel).parent.mkdir(parents=True, exist_ok=True); (vids / rel).write_text("x")
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    top = tk.Toplevel(tk_root); top.geometry("1200x700")
+    f = tk.Frame(top); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        pg.sc.find_videos(roots=[str(vids)]); pg.sc.find_cds(roots=[str(vids)])
+        names = sorted(i[1] for i in pg.sc.video_items())
+        assert names == ["Flubber (1997)", "Old Movie", "Show S01E01"], "videos and a DVD backup as one, nothing else"
+        assert [i[1] for i in pg.sc.cd_items()] == ["Album"]
+        pg.show("Videos"); top.update()
+        assert sorted(g[1] for g in pg.viewer._games) == names and pg.viewer.list_box.winfo_manager()
+        texts = [b.cget("text") for b in pg.parts["Videos"].winfo_children()[-1].winfo_children()[0].winfo_children()]
+        assert texts == ["START SCAN", "SCRAPE", "IGNORE"]
+        pg.viewer.pick_named("DVD", "Flubber (1997)"); pg._ignore(); top.update()
+        assert "Flubber (1997)" not in [g[1] for g in pg.viewer._games], "IGNORE hides it from this list"
+        assert ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Flubber (1997).mkv")), "and Retro TV's DVD list reads the same list"
+        pg.show("Music"); top.update()
+        pg.viewer.pick_named("CD", "Album"); pg._ignore(); top.update()
+        assert pg.viewer._games == [] and ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Music" / "Album"))
+    finally:
+        top.destroy()
+
+
+def test_ignore_in_games_hides_the_game_here_and_from_retro_tvs_game_list(isolated, tk_root, tmp_path, monkeypatch):
+    import scrapers_page as SP, queue, theme as T, tkinter as tk, json, game_library
+    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
+    for n in ("Pitfall", "Adventure"): (tmp_path / "main" / "roms" / "A2600" / (n + ".a26")).write_text("x")
+    (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    top = tk.Toplevel(tk_root); top.geometry("1200x700")
+    f = tk.Frame(top); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win()); top.update()
+        pg.viewer.pick_named("A2600", "Pitfall"); pg.game_ignore_btn._click(); top.update()
+        assert [g[1] for g in pg.viewer._games] == ["Adventure"]
+        assert [g[1] for g in game_library.games(str(tmp_path / "main"), ["A2600"])] == ["Adventure"], "Retro TV's list leaves it out too"
+    finally:
+        top.destroy()
+
+
+def test_the_sliders_and_the_name_box_have_borders_and_the_covers_slider_lines_up_with_the_lists(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "did you add the border lines from my image to border he sliders, so you can adjust the second slider not to go so low or so high going outside its border", "and border in where you type in the name and its button"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk, json
+    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True); (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
+    (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    top = tk.Toplevel(tk_root); top.geometry("1270x700")
+    f = tk.Frame(top); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        for _ in range(15): top.update(); time.sleep(0.02)
+        v = pg.viewer
+        name_box = v.name_e.master
+        assert int(name_box.cget("highlightthickness")) == 1 and name_box.cget("highlightbackground") == T.PALETTE["border"], "the name box and its SCRAPE in a border"
+        # owner 2026-12-10, then: "the top of the slicer border is the top and bottom of the border it already sits on. you moved the left slider under scrape button, should be beside it. then they should stretch to the top and bottom with border on each side"
+        for place in (v.list_slider, v.covers_slider):
+            assert abs(place.winfo_rooty() - v.winfo_rooty()) <= 2 and abs(place.winfo_height() - v.winfo_height()) <= 3, "the window's whole height"
+            lines = [w for w in place.winfo_children() if w.cget("bg") == T.PALETTE["border"]] + [w for g in place.winfo_children() for w in g.winfo_children() if w.cget("bg") == T.PALETTE["border"]]
+            assert len(lines) == 2, "a line down each side"
+        assert v.list_slider.winfo_rootx() > name_box.winfo_rootx() + name_box.winfo_width() - 2, "beside the name box, not under it"
+    finally:
+        top.destroy()
+
+
+def test_each_area_is_dragged_wider_or_narrower_by_the_line_right_of_its_slider(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "then they should stretch to the top and bottom with border on each side", "then add dragging it open and closed more for each area"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk, json, config as C
+    from PIL import Image
+    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True); (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
+    box = tmp_path / "main" / "images" / "boxart" / "A2600"; box.mkdir(parents=True)
+    for i in range(9): Image.new("RGB", (60, 90), (20 * i, 80, 120)).save(box / ("c%d.png" % i))
+    (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    top = tk.Toplevel(tk_root); top.geometry("1270x700")
+    f = tk.Frame(top); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        for _ in range(15): top.update(); time.sleep(0.02)
+        v = pg.viewer
+        for slider_area in (v.list_box, v.holder):
+            assert slider_area.winfo_height() >= v.winfo_height() - 4, "the slider's place is the window's whole height"
+        class E: pass
+        def drag(area, dx):
+            e = E(); e.x_root = 500; v._drag_start(area, e); e2 = E(); e2.x_root = 500 + dx; v._drag_to(area, e2); v._drag_end(area)
+            for _ in range(5): top.update()
+        before = v.list_box.winfo_width(); drag(v.list_box, 120)
+        assert v.list_box.winfo_width() == before + 120 and C.get("scrapers.view_widths")["list"] == before + 120
+        cols = lambda: len({round(x0) for x0, *_r in v._spots})
+        n = cols(); drag(v.holder, -(SP.THUMB_PX + 8))
+        assert cols() == n - 1, "one cover fewer across"
+        drag(v.list_box, -5000)
+        assert v.list_box.winfo_width() == SP.AREA_LIMITS["list"][0], "never narrower than its least"
+    finally:
+        top.destroy()
+
+
+def test_the_games_videos_music_and_captions_tabs_are_centred(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "center the game, videos, music, and captions tabs"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk, json
+    (tmp_path / "main").mkdir(); (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    top = tk.Toplevel(tk_root); top.geometry("1200x600")
+    f = tk.Frame(top); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        for _ in range(10): top.update(); time.sleep(0.02)
+        tabs = pg.part_btns["Games"].master; row = tabs.master
+        assert [b.cget("text") for b in tabs.winfo_children()] == ["Games", "Videos", "Music", "Captions"]
+        left = tabs.winfo_rootx() - row.winfo_rootx(); right = row.winfo_rootx() + row.winfo_width() - (tabs.winfo_rootx() + tabs.winfo_width())
+        assert abs(left - right) <= 3, (left, right)
+    finally:
+        top.destroy()

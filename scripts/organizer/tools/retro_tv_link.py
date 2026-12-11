@@ -33,7 +33,8 @@ log = logs.get(__name__)
 _PATH_ENDS = ("\\", "/", ":")
 
 def project():
-    p = (C.get("retro_tv.project") or "").strip().strip('"')
+    # WARNING: owner 2026-12-10: "remove the retro tv folder spot bc its linked to the project now": the program's folder is the one the tray named (RTVE_PROJECT); the saved one only when there is none.
+    p = (os.environ.get("RTVE_PROJECT", "") or C.get("retro_tv.project") or "").strip().strip('"')
     return p if p and os.path.isdir(p) else ""
 
 def looks_right(p):

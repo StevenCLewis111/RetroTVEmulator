@@ -3211,6 +3211,9 @@ LISTING_CONSOLE_READ_AHEAD_SECONDS = 30.0
 LISTING_DVD_HAS_CONTENT_SECONDS = 30.0
 # VALUES CHANGE HERE (owner 2026-12-09: the most files and folders the DVD list reads inside one folder looking for a video before it leaves that folder off the list, so a huge folder with no videos, such as Windows, does not hold the list up)
 LISTING_DVD_LOOK_MAX_ENTRIES = 20000
+# VALUES CHANGE HERE (owner 2026-12-10: "the dvd player picker and music picker page only pick up video files and ignore locations without any": seconds a drive's "it has something the DVD or CD player plays" answer is kept for This PC, and the most files and folders one drive is read through in the background before it is left off)
+DISC_DRIVE_CONTENT_SECONDS = 600.0
+DISC_DRIVE_LOOK_MAX_ENTRIES = 200000
 # VALUES CHANGE HERE (seconds a list can stay on the rocking wait bar before you are pushed out of the drive)
 LISTING_DRIVE_PUSH_OUT_SECONDS = 6.0
 # VALUES CHANGE HERE (seconds between retests of a drive that pushed you out; it is shown again once it answers)
