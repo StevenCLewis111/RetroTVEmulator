@@ -1749,6 +1749,10 @@ MOVED_CHANNEL_SEARCH_SECONDS = 120.0
 MOVED_CHANNEL_SEARCH_MAX_FOLDERS = 50000
 # VALUES CHANGE HERE (moved channel files found by their show, season and episode when the name, place and format all changed: how far apart, in seconds, the old file's length and the new one's may be and still be the same episode)
 MOVED_FILE_LENGTH_MATCH_SECONDS = 3.0
+# VALUES CHANGE HERE (main script, owner 2026-12-11 "shares the length, duration, name (even if not exactly the same)": how alike two file names must be (0 to 1, spaces, marks, capitals and type aside) for an added file of the same length to be the same file the HUB knew)
+ADDED_FILE_NAME_MATCH_RATIO = 0.8
+# VALUES CHANGE HERE (server_planner.py, owner 2026-12-11 "grab the new location ... if it matches by name another HUB entry, same length ... then update that info": seconds before a lineup file still missing is looked for in the HUB again)
+SERVER_MOVED_FILE_RETRY_SECONDS = 600.0
 GUIDE_NUM_COLS_16_9 = 5
 GUIDE_NUM_COLS_4_3 = 4
 GUIDE_HDR_FONT_PX = 17
@@ -4491,6 +4495,8 @@ CD_ANALYZE_AHEAD_SONGS = 4
 CD_TITLE_SHOWN_MS = 15000
 # VALUES CHANGE HERE (server_service.py, owner 2026-12-10 "make it do that so we can see whats wrong": seconds the tray watches a Media Organizer it started, and writes down if it closes again within them)
 MEDIA_ORGANIZER_WATCH_SECONDS = 20.0
+# VALUES CHANGE HERE (main script, owner 2026-12-11 "do that to retro tv emulator" (the Media Organizer's desktop icon): seconds the desktop icon's PowerShell call may take)
+DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS = 30.0
 # VALUES CHANGE HERE (server_service.py, owner 2026-12-11 "if i close the organizer it will run in the background using the tray": the port the Media Organizer inside the program listens on, so the tray's Stop can close it too; it must match PORT in scripts/organizer/core/app_info.py)
 MEDIA_ORGANIZER_PORT = 47824
 # VALUES CHANGE HERE (server_service.py: seconds the tray's Stop waits for the Media Organizer to answer its close)

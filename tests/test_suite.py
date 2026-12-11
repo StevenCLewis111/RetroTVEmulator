@@ -30550,11 +30550,18 @@ class _PlanHub:
     """A hub that keeps what the server's planner writes."""
 
     def __init__(self):
-        self.calls, self.state = [], {}
+        self.calls, self.state, self.put_aside = [], {}, []
 
     def place_rows(self, channel, key, rows, now_epoch=None):
         self.calls.append((channel, key, rows))
         return key, len(rows), 0, False
+
+    def set_aside_other_sets(self, channel, keep, now_epoch):
+        self.put_aside.append(channel)
+        return 0
+
+    def end_planned_airing(self, channel, now_epoch):
+        return 0
 
     def plan_state(self, channel, name):
         return copy.deepcopy(self.state.get((channel, name)))
@@ -30683,6 +30690,120 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
             done = planner.plan_all()
         return done, lines, armed
 
+    def test_an_old_plan_is_put_aside_for_a_channel_the_profile_no_longer_plans(self):
+        """Owner 2026-12-11: "make sure what you did is fixing the playback failure bc its not updating the HUB information as new media is added most likely" """
+        import server_planner
+        hub = _PlanHub()
+        hub.planned_rows_between = lambda key, a, b: []
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "slot.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"channels": {"05": {"active": True, "schedules": {"Full Day": [{"path": "x.mkv"}]}}, "06": {"active": False}, "07": {"playback_log": {"intro_seed": 3}}}, "config": {}}, fh)
+        planner = server_planner.ProfilePlanner(lambda: {"server1": path}, lambda: types.SimpleNamespace(library=None))
+        with patch("media_library.ScheduleHub", lambda library: hub), \
+                patch.object(server_planner.server_clock, "_slot_scope", lambda slot: contextlib.nullcontext()), \
+                patch.object(server_planner.station_clock, "arm_in", lambda *a: None), \
+                patch.object(server_planner, "plan_channel", lambda hub_, key, ch, cfg, now, exists: 7 if ch.get("playback_log", {}).get("intro_seed") else None):
+            planner.plan_all()
+        self.assertIn("05", hub.put_aside, "its media changed and it has no start number: the old plan is not played")
+        self.assertIn("06", hub.put_aside, "off")
+        self.assertIn("08", hub.put_aside, "a channel the profile does not have")
+        self.assertNotIn("07", hub.put_aside, "a channel it plans keeps its plan")
+
+    def test_a_moved_lineup_file_is_found_in_the_hub_by_name_and_length(self):
+        """Owner 2026-12-11: "grab the new location and start scanning the new media. if it matches by name another HUB entry, same length, proved to be the same file. then update that info. if not create it a new HUB entry. that easy" """
+        import server_planner
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
+        try:
+            old = os.path.join(tmp, "Family Series", "Bones S04E01 The Yanks.mp4")
+            new = os.path.join(tmp, "Series", "Bones", "Season 4", "Bones S04E01 The Yanks.mkv")
+            wrong = os.path.join(tmp, "Other", "Bones S04E01 The Yanks.mp4")
+            for path in (new, wrong):
+                os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "wb").close()
+            for path, key, length in ((old, "k-old", 2600.0), (new, "k-new", 2601.5), (wrong, "k-wrong", 1200.0)):
+                lib.store_path_key(os.path.normpath(os.path.abspath(path)).lower(), 1, 1.0, key)
+                lib.upsert_fields(key, duration=length)
+            there = {new.lower(), wrong.lower()}
+            found = server_planner.find_moved_files(lib, [old, os.path.join(tmp, "gone", "Unknown.mp4")], lambda p: str(p).lower() in there)
+            self.assertEqual(list(found), [old])
+            self.assertEqual(found[old].lower(), new.lower(), "same name, same length (1.5 s apart), there now; the other copy is a different length")
+        finally:
+            lib.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_the_planner_puts_found_files_at_their_new_places_everywhere(self):
+        import server_planner, project_move
+        planner = server_planner.ProfilePlanner(lambda: {}, lambda: types.SimpleNamespace(library=None), base_dir="C:/RTV")
+        slots = [("server1", {"05": {"schedules": {"Full Day": [{"path": "F:/old/a.mp4"}, {"path": "F:/here/b.mp4"}]}}}, {})]
+        rewrites = []
+        with patch.object(server_planner, "find_moved_files", lambda lib, missing, exists: {"F:/old/a.mp4": "F:/new/a.mkv"} if missing == ["F:/old/a.mp4"] else {}), \
+                patch.object(project_move, "take_lock", lambda base: "lock"), patch.object(project_move, "give_lock", lambda lk: None), \
+                patch.object(project_move, "rewrite_saved_paths", lambda base, moves, library_skip_tables=(): rewrites.append((base, moves, library_skip_tables)) or 3):
+            self.assertTrue(planner._heal_moved(slots, lambda p: "here" in p))
+            self.assertFalse(planner._heal_moved(slots, lambda p: "here" in p), "a file looked for is not looked for again until MOVED_RETRY_S")
+        self.assertEqual(rewrites, [("C:/RTV", [("F:/old/a.mp4", "F:/new/a.mkv")], ("path_keys",))])
+        self.assertIn("base_dir=base_dir", open(os.path.join(SCRIPTS, "server", "server_service.py"), encoding="utf-8").read())
+        self.assertEqual(gov.SERVER_MOVED_FILE_RETRY_SECONDS, 600.0)
+
+    def test_the_programs_moved_file_search_updates_every_profile_and_the_hub(self):
+        src = get_function_source("_recover_moved_channel")
+        self.assertIn('rewrite_saved_paths(_update_base_dir(), [(p, n) for p, (n, _h) in found_at.items()], library_skip_tables=("path_keys",))', src)
+        self.assertLess(src.index("rewrite_saved_paths("), src.index('log.warning("[MOVED FILES] ch%s:'), "the count it logs includes them")
+
+    def test_reset_server_unlinks_the_profiles_schedule_but_the_hub_keeps_it(self):
+        """Owner 2026-12-11: "with all old severs cleared ... why is my server still expecting to see bones from an non existant server profile"; then: "hub information stays untouched. but they are unlinked from what was cleared" """
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
+        try:
+            hub = ml.ScheduleHub(lib)
+            base = 1_800_000_000.0
+            with ml.schedule_scope_for(ml.schedule_scope_of_slot("server1")):
+                hub.place_rows("05", "b@1", [_gt_row("/m/Bones S04E01.mp4", base - 60, 600.0), _gt_row("/m/Monk.mp4", base + 600, 600.0, position=1)], now_epoch=base - 100)
+                hub.mark("05", "b@1", 0, "airing")
+            with ml.schedule_scope_for(ml.schedule_scope_of_slot("server10")):
+                hub.place_rows("05", "b@1", [_gt_row("/m/other.mp4", base, 600.0)], now_epoch=base - 10)
+            hub.place_rows("05", "r@1", [_gt_row("/m/regular.mp4", base, 600.0)], now_epoch=base - 10)
+            moved = hub.unlink_scope(ml.schedule_scope_of_slot("server1"), "removed:profile:server1@1:")
+            self.assertEqual(moved["hub_schedule_row"], 2)
+            with ml.schedule_scope_for(ml.schedule_scope_of_slot("server1")):
+                self.assertEqual(hub.planned_rows_between("05", base - 100, base + 2000), [], "a new profile in the slot finds none")
+                self.assertEqual(hub.rows_between("05", base, base + 1, base, full=True), [], "nothing of it is on air")
+            with ml.schedule_scope_for("removed:profile:server1@1:"):
+                self.assertEqual([r["path"] for r in hub.planned_rows_between("05", base - 100, base + 2000)], ["/m/Monk.mp4"], "the HUB keeps it")
+                self.assertEqual([r["state"] for r in hub.rows_between("05", base - 100, base + 2000, base, full=True)][:1], ["aired"])
+            with ml.schedule_scope_for(ml.schedule_scope_of_slot("server10")):
+                self.assertEqual(len(hub.planned_rows_between("05", base - 100, base + 1000)), 1, "server10 is not server1")
+            self.assertEqual(len(hub.planned_rows_between("05", base - 100, base + 1000)), 1, "Regular keeps its rows")
+            self.assertEqual(hub.unlink_scope("", "x:"), {})
+        finally:
+            lib.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+        reset = get_function_source("_execute_server_reset")
+        self.assertIn("unlink_scope(_ml_reset.schedule_scope_of_slot(slot_id), _kept_as)", reset)
+        self.assertLess(reset.index("db.delete_server_slot(slot_id)"), reset.index("unlink_scope("))
+        self.assertIn('unlink_scope(_slot_scope, _kept_as)', MAIN_SRC, "a User unlinks its copy when the slot's profile ID changes")
+        self.assertNotIn("def clear_scope", open(ml.__file__, encoding="utf-8").read())
+
+    def test_a_show_on_air_from_a_put_aside_plan_ends(self):
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
+        try:
+            hub = ml.ScheduleHub(lib)
+            base = 1_800_000_000.0
+            hub.place_rows("05", "2026_345_Full Day@100", [_gt_row("/m/old.mkv", base - 100, 600.0), _gt_row("/m/next.mkv", base + 500, 600.0, position=1)], now_epoch=base - 200)
+            hub.mark("05", "2026_345_Full Day@100", 0, "airing")
+            self.assertEqual([r["path"] for r in hub.rows_between("05", base, base + 1, base, full=True)], ["/m/old.mkv"])
+            self.assertEqual(hub.set_aside_other_sets("05", (), base), 1)
+            self.assertEqual(hub.end_planned_airing("05", base), 1)
+            self.assertEqual(hub.rows_between("05", base, base + 1, base, full=True), [], "nothing of the old plan is on air")
+            self.assertEqual(hub.planned_rows_between("05", base, base + 5000), [], "nor planned")
+            self.assertEqual(hub.end_planned_airing("05", base), 0)
+        finally:
+            lib.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_a_channel_without_the_active_mark_is_planned(self):
         import server_planner
         self.assertTrue(server_planner.channel_is_active({}))
@@ -30731,7 +30852,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
     def test_the_rows_sent_to_users_use_the_same_active_rule(self):
         src = open(_script("server_planner.py"), encoding="utf-8").read()
         self.assertNotIn('get("active", False)', src)
-        self.assertEqual(src.count("if not channel_is_active(ch_info):"), 2)
+        self.assertEqual(src.count("if not channel_is_active(ch_info):"), 3)
 
 
 class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
@@ -30773,7 +30894,7 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
         self.assertIn('station_clock.arm_in("server_plan:midnight", station_clock.seconds_to_midnight() + 5.0, self.wake)', planner)
         self.assertIn("schedule_planner.project_station(_channel, _snap, now, _cached_path_exists,", get_function_source("_hub_future_for_channel"))
         service = open(_script("server_service.py"), encoding="utf-8").read()
-        self.assertIn("profile_planner = server_planner.ProfilePlanner(_current_slots, _probe_library)", service)
+        self.assertIn("profile_planner = server_planner.ProfilePlanner(_current_slots, _probe_library, base_dir=base_dir)", service)
         self.assertIn("on_slot_changed=profile_planner.wake", service)
         self.assertIn("profile_planner.start()", service)
         self.assertIn("self.on_slot_changed(slot_id)", open(_script("server_sync.py"), encoding="utf-8").read())
@@ -30820,11 +30941,147 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
         self.assertTrue(all("_Marathon@" in k for _c, k, _r in hub.calls))
 
 
+class TestAnAddedFileTheHubKnewUnderAnotherNameIsNotScannedAgain(unittest.TestCase):
+    """Owner 2026-12-11: "if same file is selected elsewhere with a new name or folder location, but shares the length, duration, name (even if not exactly the same) it is compared and updated vs rescanned. if it does not match or pass enough to be confirmed the same file that got moved or renamed, then a new hub data point is made for it" """
+
+    def test_names_alike(self):
+        ns = {"os": os, "ADDED_FILE_NAME_MATCH_RATIO": 0.8}
+        exec(get_function_source("_episode_tag"), ns)
+        exec(get_function_source("_names_alike"), ns)
+        alike = ns["_names_alike"]
+        self.assertTrue(alike("F:/a/Bones S04E01 The Yanks in the U.K. Parts 1 and 2.mp4", "F:/b/Bones - S04E01 - The Yanks In The UK Parts 1 And 2.mkv"))
+        self.assertFalse(alike("F:/a/Bones S04E01 The Yanks.mp4", "F:/a/Bones S04E02 The Yanks.mp4"), "another episode never matches")
+        self.assertFalse(alike("F:/a/Shrek.mp4", "F:/a/Hall Pass.mp4"))
+
+    def test_one_sure_match_is_carried_and_any_other_file_is_left_to_the_scans(self):
+        carried = []
+        known = [("f:/old/bones s04e01 the yanks.mp4", "k-old", 4971.0), ("f:/old/monk s01e01.mp4", "k-monk", 2600.0)]
+        lib = types.SimpleNamespace(_lock=threading.Lock(), _conn=types.SimpleNamespace(execute=lambda *a: types.SimpleNamespace(fetchall=lambda: known)),
+                                    carry_converted=lambda path, old, new: carried.append((path, old, new)) or True)
+        lengths = {"F:/new/Bones - S04E01 - The Yanks.mkv": 4972.0, "F:/new/Unknown Movie.mp4": 4971.0}
+        fake_ml = types.ModuleType("media_library")
+        fake_ml.combined_header_probe = lambda p, ffmpeg_path=None: types.SimpleNamespace(duration=lengths.get(p))
+        fake_ml.compute_identity_key = lambda p: "k-new:" + p
+        fake_ml.drop_remembered_results = lambda p: None
+        ns = {"os": os, "ADDED_FILE_NAME_MATCH_RATIO": 0.8, "MOVED_FILE_LENGTH_MATCH_SECONDS": 3.0, "_app_shutting_down": threading.Event(),
+              "media": types.SimpleNamespace(_resolve_ffmpeg_path=lambda: "ffmpeg", _duration_hub=None), "log": logging.getLogger("t"), "_log_swallowed": lambda *a: None}
+        for name in ("_episode_tag", "_names_alike", "_carry_added_by_name_and_length"):
+            exec(get_function_source(name), ns)
+        with patch.dict(sys.modules, {"media_library": fake_ml}):
+            self.assertEqual(ns["_carry_added_by_name_and_length"](lib, list(lengths)), 1)
+        self.assertEqual(carried, [("F:/new/Bones - S04E01 - The Yanks.mkv", "k-old", "k-new:F:/new/Bones - S04E01 - The Yanks.mkv")])
+        self.assertIn("scanned += _carry_added_by_name_and_length(library, unknown)", get_function_source("_settle_added_media"))
+        self.assertEqual(gov.ADDED_FILE_NAME_MATCH_RATIO, 0.8)
+
+
+class TestTheHubSavesARowAnotherProgramWroteFirst(unittest.TestCase):
+    """Owner 2026-12-11: "why is the hub failed to save a files length" (log: DurationHub._estimate_writer: IntegrityError: UNIQUE constraint failed: library.content_key)."""
+
+    def test_a_row_written_in_between_by_another_program_is_merged_not_failed(self):
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "library.sqlite3")
+        a = ml.MediaLibrary(path)
+        b = ml.MediaLibrary(path)
+        try:
+            real = a._conn
+            class _Between:
+                def __init__(self, conn): self.conn, self.done = conn, False
+                def execute(self, sql, *args):
+                    if not self.done and sql.lstrip().startswith("INSERT INTO library"):
+                        self.done = True
+                        b.upsert_fields("k1", size=10, duration=600.0, duration_source="ffmpeg")
+                    return self.conn.execute(sql, *args)
+                def __getattr__(self, name): return getattr(self.conn, name)
+            a._conn = _Between(real)
+            a.upsert_fields("k1", estimated_duration=590.0, estimated_at=1.0, estimate_basis="series")
+            a._conn = real
+            row = a.get_entry("k1")
+            self.assertEqual((row["duration"], row["estimated_duration"], row["size"]), (600.0, 590.0, 10), "both programs' facts are kept")
+            a.upsert_fields("k1", duration=601.0)
+            row = a.get_entry("k1")
+            self.assertEqual((row["duration"], row["estimated_duration"]), (601.0, None), "a measured length still replaces the guess")
+        finally:
+            a.close(); b.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
+    """owner 2026-12-11: "look at how the media organizer use to auto add a desktop shortcut. do that to retro tv emulator. just make sure it dont say shortcut in the name" """
+
+    def _ns(self, desk, target):
+        ns = {"os": os, "sys": sys, "DESKTOP_ICON_NAME": "Retro TV Emulator", "_desktop_icon_target": lambda: target}
+        exec(get_function_source("_make_desktop_icon"), ns)
+        return ns
+
+    def test_it_is_made_once_for_this_folder_and_named_without_shortcut(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        desk = os.path.join(tmp, "Desktop"); os.makedirs(desk)
+        record = os.path.join(tmp, "data", "desktop_icon.json")
+        asked = []
+        def ps(cmd):
+            asked.append(cmd)
+            if cmd.startswith("[Environment]"):
+                return desk
+            open(os.path.join(desk, "Retro TV Emulator.lnk"), "w").close()
+            return ""
+        ns = self._ns(desk, ("C:/RTV/Retro TV Emulator.exe", "", "C:/RTV", "C:/RTV/_internal/main/images/loading/icon.ico"))
+        self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps))
+        made = asked[-1]
+        self.assertIn("Retro TV Emulator.lnk", made)
+        self.assertNotIn("shortcut", os.path.basename(made.split("CreateShortcut('")[1].split("')")[0]).lower())
+        self.assertIn("$s.IconLocation='C:/RTV/_internal/main/images/loading/icon.ico'", made)
+        os.remove(os.path.join(desk, "Retro TV Emulator.lnk"))
+        asked.clear()
+        self.assertIn("left as it is", ns["_make_desktop_icon"](record, ps), "one you deleted stays deleted")
+        self.assertEqual(asked, [])
+        ns = self._ns(desk, ("D:/Moved/Retro TV Emulator.exe", "", "D:/Moved", "x.ico"))
+        self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "a moved app folder gets it again")
+
+    def test_it_starts_with_the_program_on_its_own_thread(self):
+        self.assertIn('threading.Thread(target=_desktop_icon_job, daemon=True, name="DesktopIcon").start()', MAIN_SRC)
+        self.assertEqual(gov.DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS, 30.0)
+
+
+class TestAnEditedProfilesNewChannelGetsAStartNumber(unittest.TestCase):
+    """owner 2026-12-11: "i just set up channel 05 to the server with media. im edit mode so im viewing what is happening in the background ... nothing showed up, it just stayed static" """
+
+    def _ns(self, channels, slot="server1"):
+        drawn, logged = [], []
+        ns = {"db": types.SimpleNamespace(channels_db=channels), "_editing_slot": lambda: slot,
+              "_channel_intro_seed": lambda ch: (drawn.append(ch), ch.setdefault("playback_log", {}).__setitem__("intro_seed", 7))[0],
+              "_log_swallowed": lambda *a: None, "log": types.SimpleNamespace(info=lambda f, *a: logged.append(f % a))}
+        exec(get_function_source("_edited_channel_start_number"), ns)
+        return ns, drawn, logged
+
+    def test_a_channel_with_media_and_no_start_number_gets_one_so_the_server_plans_it(self):
+        ch = {"active": True, "schedules": {"Full Day": [{"path": "F:/v/Monk S01E01.mkv"}]}, "playback_log": {}}
+        ns, drawn, logged = self._ns({"05": ch})
+        self.assertTrue(ns["_edited_channel_start_number"]("05"))
+        self.assertEqual(ch["playback_log"]["intro_seed"], 7)
+        self.assertTrue(any("so the server plans it" in line for line in logged))
+        self.assertFalse(ns["_edited_channel_start_number"]("05"), "drawn once")
+
+    def test_nothing_is_drawn_outside_editing_or_without_media(self):
+        empty = {"active": True, "schedules": {"Full Day": []}}
+        off = {"active": False, "schedules": {"Full Day": [{"path": "x.mkv"}]}}
+        ns, drawn, _ = self._ns({"05": empty, "06": off})
+        self.assertFalse(ns["_edited_channel_start_number"]("05"))
+        self.assertFalse(ns["_edited_channel_start_number"]("06"))
+        ns, drawn2, _ = self._ns({"05": {"active": True, "schedules": {"Full Day": [{"path": "x.mkv"}]}}}, slot=None)
+        self.assertFalse(ns["_edited_channel_start_number"]("05"))
+        self.assertEqual(drawn + drawn2, [])
+
+    def test_the_edited_channel_is_asked_before_it_looks_for_the_servers_rows(self):
+        body = main_function_source("_station_playback_state")
+        self.assertIn("_edited_channel_start_number(_key)\n        _server_rows_from_hub(_key)", body)
+
+
 class TestUsersPlayTheServersHubRows(unittest.TestCase):
     """Owner 2026-11-24: "when it updates and restarts, it starts downloading the servers schedule, when its done, after the channel changes or next show plays, its ready to switch over and the old schedule is removed. one time removal of the old style of user schedule"."""
 
     NAMES = ("_server_row", "_block_name_of_slot", "_take_server_rows", "_editing_slot", "_is_server_channel", "_server_rows_from_hub", "_hub_server_raw_rows", "_switch_to_server_rows", "_station_playback_state",
-             "_server_rows_state", "_place_server_rows", "_mark_server_rows_progress", "_entry_parts", "_schedule_pending_state", "_forget_server_rows",
+             "_edited_channel_start_number", "_server_rows_state", "_place_server_rows", "_mark_server_rows_progress", "_entry_parts", "_schedule_pending_state", "_forget_server_rows",
              "_scheduler_rows_wait_note", "_scheduler_rows_none_note")
 
     def _ns(self, now, watched="05", hub=None):
@@ -32301,7 +32558,7 @@ class TestResetServerLeavesNothingBehind(unittest.TestCase):
 
     def test_reset_removes_this_pcs_user_copy(self):
         src = MAIN_SRC
-        body = src[src.index("def _execute_server_reset():"):][:2600]
+        body = src[src.index("def _execute_server_reset():"):][:4200]
         self.assertIn("db.get_user_profile_path(name)", body)
         self.assertIn("rmtree(_user_dir", body)
 
@@ -32334,7 +32591,7 @@ class TestAServerMadeAgainUnderAnOldNameIsANewServer(unittest.TestCase):
     def test_a_new_id_for_a_known_name_drops_the_old_servers_memory_but_a_first_id_does_not(self):
         src = MAIN_SRC
         i = src.index("def _forget_a_replaced_server(message):")
-        body = src[i:i + 2200]
+        body = src[i:i + 4400]
         self.assertIn("if not _old_id:\n            return", body)
         for needle in ("RemoteFileMap(_server_host", "_station_confirmed_dead_drive.clear()", "media.forget_share_state(_server_host)"):
             self.assertIn(needle, body)
@@ -43518,6 +43775,19 @@ class TestTheServerSendsTheRowOnAir(unittest.TestCase):
             lib.close()
             shutil.rmtree(tmp, True)
 
+    def test_a_show_on_air_from_media_the_channel_no_longer_has_is_not_sent(self):
+        """owner 2026-12-11 (send_logs2): "the server profile is setup but the streaming side is not picking up the media" """
+        import server_planner
+        on_air = {"path": "F:/Videos/Family Series/Bones S04E01.mp4", "planned_start": 90.0, "used_length": 100.0, "state": "airing", "slot_key": "b@1", "position": 0}
+        hub = types.SimpleNamespace(rows_between=lambda *a, **k: [on_air])
+        later = [{"path": "F:/Videos/Movies/Shrek.mp4", "planned_start": 150.0, "used_length": 100.0, "state": "planned", "slot_key": "b@2", "position": 0}]
+        media = server_planner.channel_media_keys({"schedules": {"Full Day": [{"path": "F:/Videos/Movies/Shrek.mp4"}], "Commercials": ["F:/c/ad.mp4"]}})
+        self.assertIn(os.path.normcase(os.path.normpath("F:/c/ad.mp4")), media)
+        self.assertEqual([r["path"] for r in server_planner.with_row_on_air(hub, "05", 100.0, later, media=media)], ["F:/Videos/Movies/Shrek.mp4"])
+        self.assertEqual(len(server_planner.with_row_on_air(hub, "05", 100.0, later)), 2, "without the lineups it is sent as before")
+        self.assertIn("media=channel_media_keys(ch_info)", inspect.getsource(server_planner.ProfilePlanner.rows_for))
+        self.assertIn("_sp.channel_media_keys(", get_function_source("_hub_server_raw_rows"))
+
     def test_the_rows_sent_to_the_users_go_through_it(self):
         import server_planner
         self.assertIn("rows = with_row_on_air(hub, key, now, planners_rows(hub.planned_rows_between(", inspect.getsource(server_planner.ProfilePlanner.rows_for))
@@ -49442,6 +49712,7 @@ class TestAShowStaysOnItsEpisodeWhenItsFolderMoves(unittest.TestCase):
                   "log": types.SimpleNamespace(info=lambda *a: lines.append(a))}
             ns["media"] = types.SimpleNamespace(DURATION_MEASURED="measured", _duration_hub=None)
             ns["_note_scan_work_added"] = lambda: saved.append("scan")
+            ns["_carry_added_by_name_and_length"] = lambda library, paths: 0
             exec(get_function_source("_settle_added_media"), ns)
             with patch("media_library.shared_probe_library", side_effect=RuntimeError("no library in this test")):
                 scanned, taken, new_count = ns["_settle_added_media"]("09", [new_a, new_b, brand_new])

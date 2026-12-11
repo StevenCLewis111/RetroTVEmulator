@@ -1273,7 +1273,7 @@ def run_service(base_dir):
                 except Exception as caught_error:
                     log.warning("[SERVER PLAN] the library's length reader could not be installed, so no channel can be planned: %s", caught_error)
                 # WARNING: owner 2026-11-24: the service keeps every served profile's schedule in this server's HUB itself, with the program open or closed (server_planner).
-                profile_planner = server_planner.ProfilePlanner(_current_slots, _probe_library)
+                profile_planner = server_planner.ProfilePlanner(_current_slots, _probe_library, base_dir=base_dir)
                 _index_allowed = server_files.make_shared_video_check(base_dir)
                 _index_store = {"ready": False}
 

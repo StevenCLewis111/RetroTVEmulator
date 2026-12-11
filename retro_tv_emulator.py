@@ -1187,6 +1187,63 @@ def _folder_icon_job():
 
 threading.Thread(target=_folder_icon_job, daemon=True, name="FolderIcon").start()
 
+# WARNING: owner 2026-12-11: "look at how the media organizer use to auto add a desktop shortcut. do that to retro tv emulator. just make sure it dont say shortcut in the name": the desktop gets "Retro TV Emulator" (never "... - Shortcut") once; one the owner deleted stays deleted until the app folder moves.
+DESKTOP_ICON_NAME = "Retro TV Emulator"
+# WARNING: the fallback number below must match DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS in performance_governor.py; it is used only when that module fails to import.
+DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS = performance_governor.DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS if performance_governor is not None else 30.0
+
+
+def _desktop_icon_target():
+    """(program, arguments, start folder, icon) the desktop icon starts: the exe itself, or pythonw with the main script when run from source."""
+    root = _app_root_dir()
+    icon = os.path.join(resolve_main_dir(), "images", "loading", "icon.ico")
+    if getattr(sys, "frozen", False):
+        return sys.executable, "", root, icon if os.path.isfile(icon) else sys.executable
+    pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    return (pythonw if os.path.isfile(pythonw) else sys.executable), '"%s"' % os.path.abspath(sys.argv[0]), root, icon
+
+
+def _make_desktop_icon(record_path, run_powershell):
+    """Puts "Retro TV Emulator" on the desktop the first time the app runs from this folder (and again when the folder moved); returns a line for the log."""
+    import json
+    program, args, start_in, icon = _desktop_icon_target()
+    try:
+        with open(record_path, "r", encoding="utf-8") as fh:
+            made_for = json.load(fh).get("target")
+    except (OSError, ValueError, AttributeError):
+        made_for = None
+    if made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args):
+        return "desktop icon made before for this folder; left as it is"
+    desk = run_powershell("[Environment]::GetFolderPath('Desktop')")
+    if not desk or not os.path.isdir(desk):
+        return "no desktop folder found; no desktop icon made"
+    link = os.path.join(desk, DESKTOP_ICON_NAME + ".lnk")
+    q = lambda text: str(text).replace("'", "''")
+    run_powershell("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s'); $s.TargetPath='%s'; $s.Arguments='%s'; $s.WorkingDirectory='%s'; "
+                   "$s.IconLocation='%s'; $s.Description='%s'; $s.Save()" % (q(link), q(program), q(args), q(start_in), q(icon), q(DESKTOP_ICON_NAME)))
+    if not os.path.isfile(link):
+        return "the desktop icon could not be made at %s" % link
+    os.makedirs(os.path.dirname(record_path), exist_ok=True)
+    with open(record_path, "w", encoding="utf-8") as fh:
+        json.dump({"target": program + " " + args, "link": link}, fh)
+    return "desktop icon made: %s (starts %s)" % (link, program)
+
+
+def _desktop_icon_job():
+    """Makes the desktop icon on its own thread (PowerShell takes a moment); Windows only."""
+    if os.name != "nt":
+        return
+    def _ps(cmd):
+        return subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
+                              timeout=DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    try:
+        log.info("[DESKTOP ICON] %s", _make_desktop_icon(os.path.join(resolve_main_dir(), "data", "desktop_icon.json"), _ps))
+    except Exception as _desktop_icon_error:
+        log.warning("[DESKTOP ICON] could not make the desktop icon: %s", _desktop_icon_error)
+
+
+threading.Thread(target=_desktop_icon_job, daemon=True, name="DesktopIcon").start()
+
 
 # ============================================================================
 # SECTION: Colours
@@ -12672,12 +12729,30 @@ def _connect_remote_server(_picked, cached=None):
             return _unmapped
         return 0
     def _forget_a_replaced_server(message):
-        """A server made again under a known name arrives with a new ID: what this PC remembered of the old one (file facts, dead-drive marks, path checks) is dropped before its schedule is applied."""
+        """A server made again under a known name arrives with a new ID: what this PC remembered of the old one (file facts, dead-drive marks, path checks) is dropped before its schedule is applied. A new profile in a slot this PC kept another profile's schedule for unlinks that schedule (it stays in the HUB, read by nothing)."""
         nonlocal _file_map
         _new_id = str(message.get("server_id", "") or "")
         _name_key = str(_picked.get("name", "")).strip().lower()
         if not _new_id or not _name_key:
             return
+        # WARNING: owner 2026-12-11 (send_logs2: the User played the removed profile's Bones from its own HUB copy for 12 s before the new profile's rows came): this PC files a server's rows by host and slot, so a new profile in the same slot found the old one's rows; they are unlinked when the slot's profile ID changes, whatever its name.
+        _slot_scope = "user:%s:%s:" % (_server_host, message.get("slot_id") or _picked.get("slot_id", ""))
+        _slot_ids = db.config.setdefault("server_ids_by_slot", {})
+        _slot_old = _slot_ids.get(_slot_scope)
+        if _slot_old != _new_id:
+            _slot_ids[_slot_scope] = _new_id
+            if _slot_old:
+                try:
+                    import media_library as _ml_unlink
+                    _kept_as = "removed:%s@%s:" % (_slot_scope.rstrip(":"), _slot_old)
+                    _unlinked = _ml_unlink.shared_schedule_hub().unlink_scope(_slot_scope, _kept_as)
+                    (db.config.get("server_rows_switched") or {}).pop(_slot_scope, None)
+                    _forget_server_rows()
+                    log.info("[SERVER SYNC] %s: slot %s holds a new profile (new server ID); this PC's copy of the old profile's schedule stays in the HUB but is unlinked (%s)",
+                             _picked.get("name"), message.get("slot_id") or _picked.get("slot_id", ""), ", ".join("%s %d" % (k, v) for k, v in _unlinked.items()))
+                except Exception as _unlink_error:
+                    log.warning("[SERVER SYNC] the old profile's schedule in slot %s could not be unlinked: %s", message.get("slot_id") or _picked.get("slot_id", ""), _unlink_error)
+            db.save_settings()
         _ids = db.config.setdefault("server_ids", {})
         _old_id = _ids.get(_name_key)
         if _old_id == _new_id:
@@ -12917,6 +12992,14 @@ def _execute_server_reset():
         log.info("[SERVER MENU] %s (%s) was being watched as a profile; it is left before it is removed and the Regular channels are loaded", slot_id, name)
     if not db.delete_server_slot(slot_id):
         log.warning("[SERVER MENU] the folder of %s could not be fully deleted", slot_id)
+    try:
+        import media_library as _ml_reset
+        _kept_as = "removed:%s@%d:" % (_ml_reset.schedule_scope_of_slot(slot_id).rstrip(":"), int(time.time()))
+        _unlinked = _ml_reset.shared_schedule_hub().unlink_scope(_ml_reset.schedule_scope_of_slot(slot_id), _kept_as)
+        log.info("[SERVER MENU] %s (%s): its schedule stays in the HUB but is unlinked from the slot (%s, kept as %s), so a profile made in this slot starts with none",
+                 slot_id, name, ", ".join("%s %d" % (k, v) for k, v in _unlinked.items()), _kept_as)
+    except Exception as _hub_reset_error:
+        log.warning("[SERVER MENU] the schedule of %s could not be unlinked in the HUB: %s", slot_id, _hub_reset_error)
     # WARNING: owner 2026-11-13: this PC's own copy of a same-named server is removed with it, or the next server made under that name starts from the old one's leftovers.
     try:
         _user_dir = os.path.dirname(db.get_user_profile_path(name))
@@ -31532,6 +31615,15 @@ def _hub_server_raw_rows(hub, channel_keys, now_epoch):
     _end = now_epoch + 3600.0 * LOCAL_PROFILE_ROWS_HOURS_AHEAD
     for _ch in channel_keys:
         _held = hub.rows_between(_ch, now_epoch - SERVER_ROWS_BEHIND_S, _end, now_epoch, full=True) + hub.planned_rows_between(_ch, now_epoch - SERVER_ROWS_BEHIND_S, _end)
+        try:
+            import server_planner as _sp
+            _media = _sp.channel_media_keys((db.channels_db.get(str(_ch).zfill(2)) if db is not None else None) or {})
+        except Exception as _swallowed_error:
+            _log_swallowed("_hub_server_raw_rows: the channel's lineups", _swallowed_error)
+            _media = set()
+        if _media:
+            # WARNING: owner 2026-12-11 (send_logs2): a show left on air from the channel's old media (moved since) was played again here; a row on air counts only while its file is in the channel's lineups.
+            _held = [_r for _r in _held if _r.get("state") != "airing" or os.path.normcase(os.path.normpath(str(_r.get("path") or ""))) in _media]
         _seen, _rows = set(), []
         for _r in _held:
             _mark = (str(_r.get("slot_key")), int(_r.get("position") or 0))
@@ -31667,6 +31759,29 @@ def _server_rows_from_hub(channel_key):
     return True
 
 
+def _edited_channel_start_number(channel_key):
+    """A channel of the server profile being edited that has media but no start number yet gets one here, saved in the profile's file, so the server plans it; True when one was drawn. Never raises."""
+    # WARNING: owner 2026-12-11 ("i just set up channel 05 to the server with media. im edit mode ... it just stayed static"): the server plans a channel only once it has a start number, which the program draws when it airs the channel; while the profile is edited the program airs only the server's rows, so a new channel waited on both sides and stayed Static.
+    if db is None or _editing_slot() is None:
+        return False
+    _ch = db.channels_db.get(str(channel_key).zfill(2))
+    if not isinstance(_ch, dict):
+        return False
+    _seed = (_ch.get("playback_log") or {}).get("intro_seed")
+    if isinstance(_seed, int) and not isinstance(_seed, bool):
+        return False
+    try:
+        import server_planner
+        if not server_planner.channel_is_active(_ch) or not any(_items for _items in (_ch.get("schedules") or {}).values()):
+            return False
+        _channel_intro_seed(_ch)
+    except Exception as _swallowed_error:
+        _log_swallowed("_edited_channel_start_number", _swallowed_error)
+        return False
+    log.info("[SERVER ROWS] ch%s: the profile being edited (%s) had no start number for this channel; one was drawn here and saved in its file, so the server plans it", str(channel_key).zfill(2), _editing_slot())
+    return True
+
+
 def _switch_to_server_rows(channel_key):
     import media_library as _ml
     _server_rows_ready.discard(channel_key)
@@ -31686,6 +31801,7 @@ def _station_playback_state(channel_key, epoch=None, snap_internal_advance=False
         _switch_to_server_rows(_key)
     _server_rows_watched_at_last_ask[_key] = str(app_state.get("current_channel", "")).zfill(2) == _key
     if _key not in _server_rows_live and _is_server_channel(_key):
+        _edited_channel_start_number(_key)
         _server_rows_from_hub(_key)
     if _key in _server_rows_live or _is_server_channel(_key):
         # WARNING: owner 2026-11-27: a server's channel is never worked out by this computer's scheduler, not even for a moment while the rows load.
@@ -34946,6 +35062,20 @@ def _recover_moved_channel(ch_key, scheduled_paths):
         except Exception as caught_error:
             _log_swallowed("_recover_moved_channel: putting the new place in the schedule rows", caught_error)
         _lost_files.pop(os.path.normcase(os.path.normpath(path)), None)
+    if found_at:
+        # WARNING: owner 2026-12-11 ("grab the new location ... then update that info"): a file found at its new place was put there only in the channels loaded here (log: "0 place(s) re-pointed"), so every server profile, its plan and the HUB's other setups kept the old place; it goes through the Media Organizer's own rewrite of every saved file and the HUB now (project_move).
+        try:
+            import project_move as _pm_moved
+            _lock = _pm_moved.take_lock(_update_base_dir())
+            if _lock is not None:
+                try:
+                    changed += _pm_moved.rewrite_saved_paths(_update_base_dir(), [(p, n) for p, (n, _h) in found_at.items()], library_skip_tables=("path_keys",))
+                finally:
+                    _pm_moved.give_lock(_lock)
+            else:
+                log.info("[MOVED FILES] ch%s: the saved paths are being rewritten elsewhere just now; the profiles follow the next time this search runs", ch_key)
+        except Exception as caught_error:
+            _log_swallowed("_recover_moved_channel: putting the new places in every saved file and the HUB", caught_error)
     by_how = collections.Counter(how for _new, how in found_at.values())
     log.warning("[MOVED FILES] ch%s: %d scheduled file(s) were not where they were (their drive answered); %d found at their new place (%d by their content, %d by their name, %d by their show, season, episode and length, %d by their show, season, episode and season count), %d converted file(s) kept what the HUB knew, %d place(s) re-pointed; %d still missing%s",
                 ch_key, len(missing), len(found_at), by_how.get("its content", 0), by_how.get("its name", 0),
@@ -34978,6 +35108,67 @@ def _recover_moved_channel_async(ch_key, scheduled_paths):
     threading.Thread(target=_worker, daemon=True, name="MovedChannelSearch").start()
 
 
+# WARNING: the fallback number below must match ADDED_FILE_NAME_MATCH_RATIO in performance_governor.py; it is used only when that module fails to import.
+ADDED_FILE_NAME_MATCH_RATIO = performance_governor.ADDED_FILE_NAME_MATCH_RATIO if performance_governor is not None else 0.8
+
+
+def _episode_tag(name):
+    """(season, episode) a file name carries (S04E01, 4x01), or None."""
+    import re as _re_tag
+    low = os.path.basename(str(name)).lower()
+    m = _re_tag.search(r"s(\d{1,2})\s*[ ._-]?\s*e(\d{1,3})", low) or _re_tag.search(r"(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)", low)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _names_alike(a, b):
+    """True when two file names name the same thing: their episode tags agree (when either has one) and their names, without type, spaces, marks or capitals, are alike (ADDED_FILE_NAME_MATCH_RATIO)."""
+    import difflib
+    if _episode_tag(a) != _episode_tag(b):
+        return False
+    sa = "".join(c for c in os.path.splitext(os.path.basename(str(a)))[0].lower() if c.isalnum())
+    sb = "".join(c for c in os.path.splitext(os.path.basename(str(b)))[0].lower() if c.isalnum())
+    if not sa or not sb:
+        return False
+    return sa == sb or difflib.SequenceMatcher(None, sa, sb).ratio() >= ADDED_FILE_NAME_MATCH_RATIO
+
+
+def _carry_added_by_name_and_length(library, paths):
+    """Added files the HUB does not know by their content: each is compared with the HUB's entries by its length (its header, read once) and its name; one sure match (a name alike, a length within MOVED_FILE_LENGTH_MATCH_SECONDS, one HUB entry) is the same file moved, renamed or converted, and its HUB entry is carried to the new file instead of scanning it again. Any other file gets a new HUB entry from the scans. Returns how many were carried."""
+    # WARNING: owner 2026-12-11: "if same file is selected elsewhere with a new name or folder location, but shares the length, duration, name (even if not exactly the same) it is compared and updated vs rescanned. if it does not match or pass enough to be confirmed the same file that got moved or renamed, then a new hub data point is made for it".
+    if library is None or not paths:
+        return 0
+    import media_library as _ml_carry
+    with library._lock:
+        known = library._conn.execute("SELECT p.norm_path, p.content_key, l.duration FROM path_keys p JOIN library l ON l.content_key = p.content_key "
+                                      "WHERE l.duration > 0").fetchall()
+    carried = 0
+    ffmpeg = media._resolve_ffmpeg_path()
+    for path in paths:
+        if _app_shutting_down.is_set():
+            break
+        try:
+            seconds = _ml_carry.combined_header_probe(path, ffmpeg_path=ffmpeg).duration
+            if not seconds:
+                continue
+            own = os.path.normpath(os.path.abspath(str(path))).lower()
+            keys = {key for norm, key, length in known if norm != own and abs(float(length) - float(seconds)) <= MOVED_FILE_LENGTH_MATCH_SECONDS
+                    and _names_alike(norm, path)}
+            if len(keys) != 1:
+                continue
+            new_key = _ml_carry.compute_identity_key(path)
+            old_key = next(iter(keys))
+            if new_key and new_key != old_key and library.carry_converted(path, old_key, new_key):
+                _ml_carry.drop_remembered_results(path)
+                _lengths = getattr(media, "_duration_hub", None)
+                if _lengths is not None:
+                    _lengths.forget(path)
+                carried += 1
+                log.info("[MEDIA ADDED] %s is a file the HUB knew under another name or place (same length %.0f s, a name alike); its HUB entry is carried, not scanned again", os.path.basename(str(path)), seconds)
+        except Exception as caught_error:
+            _log_swallowed("_carry_added_by_name_and_length: " + os.path.basename(str(path)), caught_error)
+    return carried
+
+
 def _settle_added_media(ch_key, added_paths):
     """The one look at files just added to a channel, on a background thread: each is identified by its content (about 200 KB read), so a file scanned before at any place gets its length, loudness, captions and picture box back; an added file that is a missing entry of the channel at a new place (the same content, else the only added file of that name) takes over that entry, so the lineups, the show's saved place and the schedule rows follow and nothing is listed twice; the files whose content was never scanned are left to the scans, which reach them in airing order. The channel is saved once at the end, so the schedule is worked out again once, with all of this known. Returns (already scanned, took over, new)."""
     # WARNING: owner 2026-12-05: "make sure that when media is added. it does a check on what was added, what we already have, its rescheduled and scanned in order of what has not been scanned. that you didnt add 5 constant checks that slow everything down"; this is the only check, it runs once per add, and the server plans from the same library and HUB file.
@@ -34989,6 +35180,7 @@ def _settle_added_media(ch_key, added_paths):
     for norm, real in added.items():
         by_name.setdefault(os.path.basename(norm), []).append(real)
     scanned = 0
+    unknown = []
     hub_lengths = getattr(media, "_duration_hub", None)
     for real in added.values():
         if _app_shutting_down.is_set():
@@ -35002,6 +35194,8 @@ def _settle_added_media(ch_key, added_paths):
                 _seconds, kind = hub_lengths.read(real)
             if kind == media.DURATION_MEASURED:
                 scanned += 1
+            else:
+                unknown.append(real)
         except Exception as caught_error:
             _log_swallowed("_settle_added_media: identifying an added file by its content", caught_error)
     try:
@@ -35010,6 +35204,7 @@ def _settle_added_media(ch_key, added_paths):
     except Exception as caught_error:
         _log_swallowed("_settle_added_media: opening the media library", caught_error)
         library = None
+    scanned += _carry_added_by_name_and_length(library, unknown)
     ch_info = db.channels_db.get(str(ch_key).zfill(2), {})
     missing = []
     for container in ("schedules", "holiday_schedules"):

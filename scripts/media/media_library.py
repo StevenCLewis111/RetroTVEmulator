@@ -905,30 +905,21 @@ class MediaLibrary:
         for k in json_cols & cols.keys():
             if cols[k] is not None and not isinstance(cols[k], str):
                 cols[k] = json.dumps(cols[k])
+        # WARNING: owner 2026-12-11 ("why is the hub failed to save a files length"): the row was looked for, then written, in two steps; the program, the server service and the Media Organizer share this file, so another of them could write the same file's row in between and this one failed ("UNIQUE constraint failed: library.content_key", a queued length estimate lost). One statement now makes the row or merges into it, whoever wrote it first.
+        changed = dict(cols)
+        if size is not None:
+            changed["size"] = size
+        changed["updated_at"] = now
+        made = dict(changed)
+        made.update(content_key=content_key, size=size, created_at=now)
+        col_names = ", ".join(made.keys())
+        placeholders = ", ".join("?" for _ in made)
+        set_clause = ", ".join(f"{k}=excluded.{k}" for k in changed)
         with self._lock:
-            existing = self._conn.execute(
-                "SELECT 1 FROM library WHERE content_key=?", (content_key,)
-            ).fetchone()
-            if existing is None:
-                cols["content_key"] = content_key
-                cols["size"] = size
-                cols["created_at"] = now
-                cols["updated_at"] = now
-                placeholders = ", ".join("?" for _ in cols)
-                col_names = ", ".join(cols.keys())
-                self._conn.execute(
-                    f"INSERT INTO library ({col_names}) VALUES ({placeholders})",
-                    tuple(cols.values()),
-                )
-            else:
-                cols["updated_at"] = now
-                if size is not None:
-                    cols["size"] = size
-                set_clause = ", ".join(f"{k}=?" for k in cols)
-                self._conn.execute(
-                    f"UPDATE library SET {set_clause} WHERE content_key=?",
-                    tuple(cols.values()) + (content_key,),
-                )
+            self._conn.execute(
+                f"INSERT INTO library ({col_names}) VALUES ({placeholders}) ON CONFLICT(content_key) DO UPDATE SET {set_clause}",
+                tuple(made.values()),
+            )
             self._conn.commit()
         _tell_record_listeners(content_key)
 
@@ -3945,6 +3936,27 @@ class ScheduleHub:
         self._upcoming.pop(channel, None)
         return removed
 
+    def unlink_scope(self, prefix, kept_as):
+        """Unlinks every schedule row filed under one setup's prefix (a removed server profile's "profile:<slot>:", or a User's copy "user:<host>:<slot>:") by filing it under kept_as instead: the rows stay in the HUB (planned, on air, aired, Static, future rows, set labels, the planner's kept values), but no setup reads them, so a profile made later in the same slot starts with none. Returns {table: rows moved}."""
+        # WARNING: owner 2026-12-11: "hub information stays untouched. but they are unlinked from what was cleared"; "the hub retains the data even if it never gets used again". A row on air is ended as aired, so nothing counts it as on air.
+        prefix, kept_as = str(prefix or ""), str(kept_as or "")
+        if not prefix or not kept_as or kept_as.startswith(prefix):
+            return {}
+        moved = {}
+        with self.library._lock:
+            with self.library._conn as conn:
+                conn.execute("UPDATE hub_schedule_row SET state = 'aired', updated_at = ? WHERE state = 'airing' AND substr(channel, 1, ?) = ?",
+                             (time.time(), len(prefix), prefix))
+                for table in ("hub_schedule_row", "hub_future_row", "hub_schedule_set", "hub_plan_state"):
+                    moved[table] = conn.execute("UPDATE OR REPLACE %s SET channel = ? || substr(channel, ?) WHERE substr(channel, 1, ?) = ?" % table,
+                                                (kept_as, len(prefix) + 1, len(prefix), prefix)).rowcount
+        for channel in [c for c in list(self._show_facts) if str(c).startswith(prefix)]:
+            self._show_facts.pop(channel, None)
+        for channel in [c for c in list(self._upcoming) if str(c).startswith(prefix)]:
+            self._upcoming.pop(channel, None)
+        note_schedule_change(SCHEDULE_CHANGE_ALL, "all")
+        return moved
+
     def replace_future_rows(self, channel, rows):
         """Saves the channel's projected future rows, replacing the ones saved before; only rows that differ are written, a few at a time with the database let go between turns; each row is a dictionary with slot_key, position, path, kind, planned_start, used_length and guide_entry. Returns how many rows were written."""
         # WARNING: these rows are a plan worked out from the prebuilt order, never history: they live in their own table, so no airing, aired, static or planned row of the schedule is read, changed or removed here (R26), and nothing that asks "what is on air" can pick one up.
@@ -4170,6 +4182,18 @@ class ScheduleHub:
             return True
 
 
+    def end_planned_airing(self, channel, now_epoch):
+        """Ends the rows still marked airing in the planner's sets ("<block>@<start>") of a channel its profile no longer plans: each is marked aired, its length cut to the moment it ended (history keeps what really aired). Returns how many rows changed."""
+        # WARNING: owner 2026-12-11 ("its not updating the HUB information as new media is added"): a show on air in the old plan of a channel its profile no longer plans stayed "airing", and the program kept opening it (its file had been moved) and fell to Static.
+        moment = float(now_epoch)
+        with self.library._lock:
+            with self.library._conn:
+                cur = self.library._conn.execute(
+                    "UPDATE hub_schedule_row SET state = 'aired', used_length = MAX(0, ? - planned_start), updated_at = ? WHERE channel = ? AND state = 'airing' "
+                    "AND planned_start IS NOT NULL AND instr(slot_key, '@') > 0",
+                    (moment, time.time(), channel))
+            return cur.rowcount
+
     def mark_airing_static(self, channel, path):
         """Marks the channel's newest airing row for this file as static, the slot that went to Static because the file would not play. Returns how many rows changed."""
         # WARNING: only the newest airing row of the file changes; an older row of the same file that was left airing by an earlier block is history and must not become Static.
@@ -4292,7 +4316,7 @@ _schedule_changes_lock = threading.Lock()
 schedule_changed = threading.Event()
 SCHEDULE_CHANGE_ALL = "*"
 _SCHEDULE_CHANGE_KINDS = {"place_rows": "plan", "set_aside_other_sets": "plan", "put_aired_rows": "history", "replace_future_rows": "future",
-                          "mark": "progress", "mark_airing_static": "progress", "restore_static_to_airing": "progress",
+                          "mark": "progress", "mark_airing_static": "progress", "end_planned_airing": "progress", "restore_static_to_airing": "progress",
                           "close_passed_rows": "progress", "clear_all_schedule_data": "all", "clear_channel": "history"}
 
 
@@ -4341,7 +4365,8 @@ for _noted_name, _noted_kind in _SCHEDULE_CHANGE_KINDS.items():
 
 for _scoped_name in ("buffer_rows", "place_rows", "set_aside_other_sets", "put_aired_rows", "rows", "rows_between", "planned_rows_between", "replace_future_rows", "future_rows_between",
                      "future_signature", "past_signature", "remember_show_facts", "forget_show_facts", "show_facts", "upcoming", "at", "mark",
-                     "mark_airing_static", "restore_static_to_airing", "close_passed_rows", "counts", "clear_channel", "plan_state", "set_plan_state"):
+                     "mark_airing_static", "restore_static_to_airing", "close_passed_rows", "counts", "clear_channel", "plan_state", "set_plan_state",
+                     "end_planned_airing"):
     setattr(ScheduleHub, _scoped_name, _scoped_to_setup(getattr(ScheduleHub, _scoped_name)))
 
 
