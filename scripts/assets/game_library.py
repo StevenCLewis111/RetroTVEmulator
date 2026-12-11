@@ -114,8 +114,8 @@ def _game_ignored(main_dir, console, name):
         return False
 
 
-def games(main_dir, consoles, folder_overrides=None, added_by_hand=None):
-    """(console, game name, ROM path) of every game of the consoles: the files of each console's types in its ROM folder (and its folders a few deep, never its bezels), then the ROMs added by hand (the settings' console_roms_manual); one entry per game name a console. Never raises."""
+def games(main_dir, consoles, folder_overrides=None, added_by_hand=None, with_ignored=False):
+    """(console, game name, ROM path) of every game of the consoles: the files of each console's types in its ROM folder (and its folders a few deep, never its bezels), then the ROMs added by hand (the settings' console_roms_manual); one entry per game name a console; the ignored ones only with with_ignored. Never raises."""
     found = []
     for console in consoles:
         exts = tuple(e.lower() for e in ROM_EXTENSIONS.get(console, []))
@@ -136,7 +136,7 @@ def games(main_dir, consoles, folder_overrides=None, added_by_hand=None):
         for path in paths:
             name = clean_rom_name(os.path.splitext(os.path.basename(path))[0])
             # WARNING: owner 2026-12-10: a game the Media Organizer was told to IGNORE is left out (ignored_media).
-            if _game_ignored(main_dir, console, name):
+            if not with_ignored and _game_ignored(main_dir, console, name):
                 continue
             if name.lower() not in seen:
                 seen.add(name.lower())

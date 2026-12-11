@@ -987,7 +987,9 @@ def save_slots_table(count):
 
 # WARNING: these lists must match the column split in the Games sub-menu drawing in ui.py (_menu_left_order, _menu_right_order, and the splash panel that fills the right column), or the table and the picture disagree about which cell is where.
 GAMES_SUB_MENU_LEFT = ("controller_map", "menu_bg_select_image", "game_screen_mode", "scans")
-GAMES_SUB_MENU_RIGHT = ("stick_deadzone", "multitap_toggle", "scroll_style", "rom_images_toggle")
+# WARNING: owner 2026-12-10: "add a second button to open the organizer to each menu, games, videos, and music to the cover art sub menu to open scraper button": OPEN SCRAPER under SHOW ROM IMAGES (the games' cover switch), and under SELECT FOLDER in the DVD and CD players' Cover Art sub menu.
+# WARNING: owner 2026-12-10: "move those settings to the cover art sub menu, change cover art sub menu to Customize sub menu. then use Console Menu Style and File Menu Style", and "the file picker in the game tab/MENU where we just created the Customize sub menu ... that is the main menu for games and how channel 03 looks and behaves": SHOW ROM IMAGES, the styles, TEXT COLOR and OPEN SCRAPER moved into the MENU's Customize sub menu (MENU_CUSTOMIZE_CELLS), opened with CUSTOMIZE.
+GAMES_SUB_MENU_RIGHT = ("stick_deadzone", "multitap_toggle", "customize")
 # WARNING: owner 2026-11-28: the Games MENU page's Scans sub menu, each scan beside its clear button; the drawing in ui.py reads these two columns from here.
 # WARNING: owner 2026-11-29: "it should replace scan cores, download cores instead ... we dont need scan for cores on the PC".
 GAMES_SCANS_LEFT = ("scan_for_roms", "download_cores", "scan_for_bios")
@@ -1040,7 +1042,6 @@ GAMES_SUB_PROFILES = ("profile1", "profile2", "profile3")
 
 GAMES_SUB_STATUS = "status"
 GAMES_SUB_TEXT_COLOR = "text_color"
-GAMES_SUB_SCROLL_STYLE = "scroll_style"
 GAMES_SUB_SPLASH_TOGGLE = "splash_toggle"
 GAMES_SUB_SPLASH_IMAGE = "splash_select_image"
 GAMES_SUB_SPLASH_VIDEO = "splash_select_video"
@@ -1048,7 +1049,10 @@ GAMES_SUB_DISC = "disc"
 GAMES_SUB_COVER_ART = "disc_cover_art"
 GAMES_SUB_CD_LEFT = (GAMES_SUB_COVER_ART, "cd_screen", "cd_song_end", "cd_title")
 GAMES_SUB_CD_SHUFFLE = "cd_shuffle"
-DISC_COVER_CELLS = ("cover_art_switch", "cover_folder")
+DISC_COVER_CELLS = ("cover_art_switch", "cover_folder", "open_scraper")
+# WARNING: owner 2026-12-10: the MENU's Customize sub menu, one under the other; TEXT COLOR's swatch sits right of CONSOLE MENU STYLE, as it sat beside Scroll Style.
+MENU_CUSTOMIZE_CELLS = ("rom_images_toggle", "console_menu_style", "file_menu_style", "open_scraper")
+MENU_CUSTOMIZE_SWATCH = "text_color"
 
 _games_sub_tables = {}
 
@@ -1110,12 +1114,6 @@ def _build_games_menu_page(t, rows):
     for i, cell in enumerate(right):
         if left:
             t.link(cell, LEFT, left[min(i, len(left) - 1)])
-    if GAMES_SUB_TEXT_COLOR in rows and GAMES_SUB_SCROLL_STYLE in rows:
-        swatch, main = GAMES_SUB_TEXT_COLOR, GAMES_SUB_SCROLL_STYLE
-        t.link(main, RIGHT, swatch)
-        t.link(swatch, LEFT, main)
-        t.link(swatch, UP, t.cells[main].get(UP))
-        t.link(swatch, DOWN, t.cells[main].get(DOWN))
     column = left or right
     if column:
         ends = tuple(c[-1] for c in (left, right) if c)
@@ -1191,9 +1189,29 @@ def _build_games_cd(t, rows, last_console):
 _disc_cover_table = None
 
 
-def disc_cover_table():
-    """The Cover Art sub menu: COVER ART:, SELECT FOLDER and Close, one under the other."""
-    global _disc_cover_table
+_menu_customize_table = None
+
+
+def customize_cells(console=None):
+    """The cells of a Customize sub menu: the MENU's (SHOW ROM IMAGES, the two styles, OPEN SCRAPER) or the DVD and CD players' (COVER ART:, DVD FOLDER or CD FOLDER, OPEN SCRAPER)."""
+    return MENU_CUSTOMIZE_CELLS if console == "MENU" else DISC_COVER_CELLS
+
+
+def disc_cover_table(console=None):
+    """A Customize sub menu: its cells and Close, one under the other (the MENU's TEXT COLOR swatch beside CONSOLE MENU STYLE)."""
+    global _disc_cover_table, _menu_customize_table
+    if console == "MENU":
+        if _menu_customize_table is None:
+            t = NavTable()
+            t.known(*MENU_CUSTOMIZE_CELLS, MENU_CUSTOMIZE_SWATCH, CLOSE)
+            _chain(t, list(MENU_CUSTOMIZE_CELLS) + [CLOSE], None, None)
+            main = "console_menu_style"
+            t.link(main, RIGHT, MENU_CUSTOMIZE_SWATCH)
+            t.link(MENU_CUSTOMIZE_SWATCH, LEFT, main)
+            t.link(MENU_CUSTOMIZE_SWATCH, UP, t.cells[main].get(UP))
+            t.link(MENU_CUSTOMIZE_SWATCH, DOWN, t.cells[main].get(DOWN))
+            _menu_customize_table = t
+        return _menu_customize_table
     if _disc_cover_table is None:
         t = NavTable()
         t.known(*DISC_COVER_CELLS, CLOSE)
@@ -1202,8 +1220,10 @@ def disc_cover_table():
     return _disc_cover_table
 
 
-def disc_cover_cell(name):
-    return name if name in DISC_COVER_CELLS or name == CLOSE else DISC_COVER_CELLS[0]
+def disc_cover_cell(name, console=None):
+    cells = customize_cells(console)
+    extra = (MENU_CUSTOMIZE_SWATCH,) if console == "MENU" else ()
+    return name if name in cells or name in extra or name == CLOSE else cells[0]
 
 
 def _build_games_console(t, rows, last_console):
@@ -2055,13 +2075,49 @@ DECK_SELECT_DOWN = "select_down"
 
 
 def deck_browse_step(scroll_style, direction):
-    """Returns (step, flashed arrow direction) for the console carousel: left and right when the style is side, up and down otherwise; None for the other two directions."""
-    previous, following = (LEFT, RIGHT) if scroll_style == "side" else (UP, DOWN)
+    """Returns (step, flashed arrow direction) for the console carousel in Carousel and One Cover: up and down; None for the other two directions (Grid moves by grid_move)."""
+    previous, following = UP, DOWN
     if direction == previous:
         return -1, previous
     if direction == following:
         return 1, following
     return None
+
+
+GRID_EDGE = "grid_edge"
+
+
+def grid_move(index, count, columns, direction):
+    """The Grid Scroll Style: the index a direction moves to among `count` items laid `columns` across. Left and right move one along the row and stop at its ends (GRID_EDGE when right is pressed on the last item of a row: the ROM list then goes to its console arrows); up and down move a whole row and stop at the first and last rows, down onto the last item when the row below is shorter."""
+    # WARNING: owner 2026-12-10: "there is no way we can look at the videos one at a time or in a 3 image wheel. we are going to need a grid choice" (asked: Grid everywhere Scroll Style is used, 5 across).
+    count, columns = int(count), max(1, int(columns))
+    if count <= 0:
+        return index
+    index = max(0, min(count - 1, int(index)))
+    column = index % columns
+    if direction == LEFT:
+        return index - 1 if column > 0 else index
+    if direction == RIGHT:
+        return GRID_EDGE if column == columns - 1 or index == count - 1 else index + 1
+    if direction == UP:
+        return index - columns if index >= columns else index
+    if direction == DOWN:
+        if index + columns < count:
+            return index + columns
+        return count - 1 if (count - 1) // columns > index // columns else index
+    return None
+
+
+def grid_top_row(index, columns, rows_visible, top_row):
+    """The first row a grid shows so the highlighted item's row is in sight: unchanged while it is, else moved just far enough."""
+    row = max(0, int(index)) // max(1, int(columns))
+    rows_visible = max(1, int(rows_visible))
+    top_row = max(0, int(top_row))
+    if row < top_row:
+        return row
+    if row >= top_row + rows_visible:
+        return row - rows_visible + 1
+    return top_row
 
 
 def deck_list_step(direction):
@@ -2659,6 +2715,7 @@ __all__ = [
     "advanced_cell", "advanced_index", "advanced_table",
     "GAMES_SUB_MENU_LEFT", "GAMES_SUB_MENU_RIGHT", "GAMES_SUB_RIGHT_COLUMN", "games_sub_cell", "games_sub_index", "games_sub_table",
     "GAMES_SUB_COVER_ART", "GAMES_SUB_CD_LEFT", "GAMES_SUB_CD_SHUFFLE", "DISC_COVER_CELLS", "disc_cover_table", "disc_cover_cell",
+    "MENU_CUSTOMIZE_CELLS", "MENU_CUSTOMIZE_SWATCH", "customize_cells",
     "DVD_MAP_BUTTONS", "dvd_map_cell", "dvd_map_index", "dvd_map_table",
     "SAVE_PROFILE_ACTIVE", "SAVE_PROFILE_LEFT", "SAVE_PROFILE_RIGHT", "save_profile_rows", "save_profile_cell", "save_profile_index", "save_profile_table",
     "STICK_DZ_SWITCH", "STICK_DZ_DEADZONE", "STICK_DZ_SENSITIVITY", "STICK_DZ_AXIS", "STICK_DZ_RESET", "STICK_DZ_PLAYERS", "STICK_DZ_PLAYER_COUNT", "stick_dz_player_step", "STICK_DZ_SETTINGS", "stick_dz_rows", "stick_dz_cell", "stick_dz_index", "stick_dz_table",
@@ -2676,7 +2733,7 @@ __all__ = [
     "column_move", "ring_move",
     "GUIDE_ROW", "GUIDE_TIME", "guide_move", "guide_row_step",
     "DECK_PREV", "DECK_NEXT", "DECK_TO_ARROWS", "DECK_TO_LIST", "DECK_ACTIVATE", "DECK_SELECT_UP", "DECK_SELECT_DOWN",
-    "deck_browse_step", "deck_list_step", "deck_arrows_step", "deck_confirm_choice",
+    "deck_browse_step", "GRID_EDGE", "grid_move", "grid_top_row", "deck_list_step", "deck_arrows_step", "deck_confirm_choice",
     "HOLD_STARTED", "HOLD_WAIT", "HOLD_REPEAT", "HOLD_STUCK", "DROP_FIRST", "DROP_SECOND", "DROP_BOTH", "DROP_OLDER",
     "HoldRule", "HOLD_RULES", "HOLD_STUCK_MS", "SLIDER_HOLD_LAYERS", "hold_stuck_limit", "VOLUME_STEP", "volume_direction", "volume_next", "HoldState", "hold_rule", "hold_due", "hold_stuck", "hold_step", "hold_pick", "hold_released", "hold_conflict",
     "PARENT", "EXPLORER_WHEEL_ROWS", "EXPLORER_DOUBLE_CLICK_MS", "EXPLORER_DRAG_START_PX", "EXPLORER_DRAG_EDGE_ZONE_PX", "EXPLORER_DRAG_SCROLL_SLOW_MS", "EXPLORER_DRAG_SCROLL_FAST_MS",

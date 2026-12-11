@@ -180,8 +180,7 @@ class ServerAnnouncer:
                 "[SERVER DIAG] Discovery slot provider failed: %s", exc,
             )
             return None
-        if not slots:
-            return None
+        # WARNING: owner 2026-12-10 ("if its leftover even after the profile was cleared then that needs fixed"): a server whose profiles were all removed still announces itself, with no profiles, so a User streaming one of them hears it no longer offers it and goes back to its own channels; silent, it was taken for a computer the network could not reach, and the User kept asking for the old profile's files.
         return json.dumps({"magic": _MAGIC, "device_id": self.device_id,
                            "host": self.host_name, "slots": slots}, separators=(",", ":")).encode()
 
@@ -299,6 +298,12 @@ class ServerListener:
         finally:
             if sock is not None:
                 sock.close()
+
+    def heard_hosts(self):
+        """The names of the computers heard announcing within the entry timeout, those with no profiles to offer included (lower case)."""
+        now = time.monotonic()
+        with self._lock:
+            return {str(v["host"]).lower() for v in self._entries.values() if now - v["last_seen"] <= self.entry_timeout}
 
     def get_discovered_entries(self):
         now = time.monotonic()

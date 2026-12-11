@@ -141,14 +141,32 @@ def last_folder():
     if mine: return mine[-1]
     return str((app_settings().get("fe_last_cwd") or {}).get("scan_for_roms") or "")
 
-def games(scope):
-    """(console, game name, ROM path) of every game of the consoles in scope: the emulator's own list (its ROM folders and the ROMs added by hand) and the ROMs ADD FOLDER sorted, one entry per game name a console"""
+def games(scope, with_ignored=False):
+    """(console, game name, ROM path) of every game of the consoles in scope: the emulator's own list (its ROM folders and the ROMs added by hand) and the ROMs ADD FOLDER sorted, one entry per game name a console; the ignored ones only with with_ignored"""
     import game_library
     cfg = app_settings()
     manual = {k: list(v or []) for k, v in (cfg.get("console_roms_manual") or {}).items()}
     for console, paths in (C.get("scrapers.found_roms") or {}).items():
         manual[console] = manual.get(console, []) + [p for p in paths if os.path.isfile(p)]
-    return game_library.games(main_dir(), scope, cfg.get("console_rom_dir") or {}, manual)
+    return game_library.games(main_dir(), scope, cfg.get("console_rom_dir") or {}, manual, with_ignored=with_ignored)
+
+def games_ignored():
+    """True while a game is ignored: Games' START SCAN stays lit so it can list them again"""
+    import ignored_media
+    return ignored_media.any_ignored(main_dir(), games_only=True)
+
+def bring_back_games():
+    """START SCAN: every ignored game still found (in the folders START SCAN sorted, Retro TV's ROM folders or its ROMs added by hand) is listed again here and in Retro TV's list; returns how many came back"""
+    import ignored_media
+    back = ignored_media.bring_back_games(main_dir(), [(g[0], g[1]) for g in games(consoles(), with_ignored=True)])
+    if back: log.info("START SCAN listed %d ignored game(s) again", back)
+    return back
+
+def _bring_back_paths(found):
+    import ignored_media
+    back = ignored_media.bring_back_paths(main_dir(), found)
+    if back: log.info("START SCAN listed %d ignored item(s) again", back)
+    return back
 
 def consoles_with_games():
     """the consoles ROMs were found for (on or off in the emulator), in the emulator's order"""
@@ -631,11 +649,33 @@ def drives():
         (optical if app_media.is_optical_drive_root(root) else fixed).append(root)
     return fixed, optical
 
+# WARNING: owner 2026-12-10: "the movies and music are not filling up ... and im 100% sure the scraper is broken. it went not responding and never recovered": START SCAN walked every folder of every drive, Windows and the programs' folders on C:\ included. These folders never hold a viewer's videos or CDs and are not walked (with SCAN_SKIP_FOLDERS and the folders whose name starts with . or $); the list is shared with the program's Cover Art list (media_folders.py).
+from media_folders import DRIVE_WALK_SKIP, walk_skips as _walk_skips
+
+# WARNING: owner 2026-12-10: "we are going to need select folder for dvd, cd, in the same sub menu and in the organzier. so that they can limit the folder used to search for movies and music": the DVD FOLDER (Videos, and Captions with it) and CD FOLDER (Music) are the program's own (main/data/media_folders.json); none picked (This PC) is every drive.
+def player_folder(player):
+    """the folder the DVD or CD player looks in, "" for every drive"""
+    import media_folders
+    return media_folders.folder(main_dir(), player)
+
+def set_player_folder(player, chosen):
+    """saves the folder the DVD or CD player looks in ("" for every drive), for this Organizer and the program alike"""
+    import media_folders
+    return media_folders.set_folder(main_dir(), player, chosen)
+
+def _search_roots(player):
+    """(folders to look through, optical drives to read) for START SCAN: the player's folder alone, else every drive"""
+    picked = player_folder(player)
+    if not picked: return drives()
+    if os.path.isdir(picked): return [picked], []
+    log.warning("the %s FOLDER %s is not there; nothing is looked through until it is back or another is picked", player, picked)
+    return [], []
+
 def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=None):
-    """START SCAN for Videos: every video the DVD player plays on every drive (a DVD backup's VIDEO_TS folder is one video: the folder it is in), and the video DVDs in the drives; kept for the list (scrapers.found_videos)"""
+    """START SCAN for Videos: every video the DVD player plays in its DVD FOLDER, or on every drive with none picked (a DVD backup's VIDEO_TS folder is one video: the folder it is in), and the video DVDs in the drives; kept for the list (scrapers.found_videos)"""
     import game_library, media as app_media
     exts = set(app_media.VIDEO_DISPLAY_EXTS) | {".iso", ".vob"}              # (the DVD player's types, game_deck ROM_EXTENSIONS["DVD"])
-    fixed, optical = drives() if roots is None else (list(roots), [])
+    fixed, optical = _search_roots("DVD") if roots is None else (list(roots), [])
     found = []
     for n, root in enumerate(fixed):
         if stop(): break
@@ -644,7 +684,7 @@ def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=Non
             if stop(): break
             if os.path.basename(folder).upper() == "VIDEO_TS":
                 found.append(os.path.dirname(folder)); dirs[:] = []; continue
-            dirs[:] = [d for d in dirs if not d.startswith((".", "$")) and not game_library.scan_skips_folder(d)]
+            dirs[:] = [d for d in dirs if not _walk_skips(d)]
             if any(d.upper() == "VIDEO_TS" for d in dirs): continue
             found += [os.path.join(folder, f) for f in files if os.path.splitext(f)[1].lower() in exts and not f.startswith((".", "$"))]
     for root in optical:
@@ -653,23 +693,23 @@ def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=Non
         except Exception as e: log.info("the disc in %s could not be read: %s", root, e)
     progress(len(fixed), len(fixed))
     found = sorted(set(found), key=lambda p: os.path.basename(p.rstrip("\\/")).lower())
-    if not stop(): C.set("scrapers.found_videos", found)
+    if not stop(): C.set("scrapers.found_videos", found); _bring_back_paths(found)
     return found
 
 def find_cds(progress=lambda done, total: None, stop=lambda: False, roots=None):
-    """START SCAN for Music: every backed-up CD (a folder of songs) on every drive, and the audio CDs in the drives; kept for the list (scrapers.found_cds)"""
+    """START SCAN for Music: every backed-up CD (a folder of songs) in the CD FOLDER, or on every drive with none picked, and the audio CDs in the drives; kept for the list (scrapers.found_cds)"""
     import cd_audio
-    fixed, _optical = drives() if roots is None else (list(roots), [])
+    fixed, _optical = _search_roots("CD") if roots is None else (list(roots), [])
     found = []
     for n, root in enumerate(fixed):
         if stop(): break
         progress(n, len(fixed))
-        try: found += list(cd_audio.albums_under(root))
+        try: found += list(cd_audio.albums_under(root, skip=_walk_skips))
         except Exception as e: log.info("the CDs on %s could not be listed: %s", root, e)
-    if roots is None: found += disc_drives()
+    if roots is None and not player_folder("CD"): found += disc_drives()
     progress(len(fixed), len(fixed))
     found = sorted(set(found), key=lambda p: cd_label(p).lower())
-    if not stop(): C.set("scrapers.found_cds", found)
+    if not stop(): C.set("scrapers.found_cds", found); _bring_back_paths(found)
     return found
 
 def _ignored_path(path):
@@ -762,3 +802,126 @@ def scrape_items(items, progress=lambda done, total: None, stop=lambda: False, c
         progress(i + 1, len(todo))
     log.info("Scrapers, %s: %d cover(s) given, %d not", "Videos" if items and items[0][0] == "DVD" else "Music", done, missed)
     return done, missed
+
+
+# ---------------------------------------------------------------- the list, worked out away from the window
+# WARNING: owner 2026-12-10: "it went not responding and never recovered": the list and its CHANGE buttons asked the drives about every item on the window's own thread, again every few seconds while a scan ran. They are worked out here, on the page's list thread, and the window only draws them.
+def covers_of(items, stop=lambda: False):
+    """{item: its cover path or ""} for the items of a list"""
+    out = {}
+    for it in items or []:
+        if stop(): break
+        try: out[tuple(it)] = item_cover(it)
+        except Exception as e: log.info("the cover of %s could not be looked for: %s", it[1], e); out[tuple(it)] = ""
+    return out
+
+def _video_place(path):
+    """(show, season) for a video that is an episode, read from its name and folders without looking it up; (None, None) for a film or anything else"""
+    from tools import media
+    name = os.path.basename(path.rstrip("\\/")); parent = os.path.basename(os.path.dirname(path.rstrip("\\/")))
+    try: p = media._parse_simple(name, parent, path) or {}
+    except Exception as e: log.info("the name %s could not be read: %s", name, e); p = {}
+    if p.get("kind") != "episode": return None, None
+    show = media.show_folder(path) or (p.get("title") or "").strip()
+    return (show or None), p.get("season")
+
+def video_tree(items):
+    """the Videos and Captions list the way the Organizer's file explorer shows it: films loose, each series a folder of its seasons and
+    their episodes. [("item", item) | ("show", name, [("season", number or None, [items]) ...], count) ...], by name"""
+    # WARNING: owner 2026-12-10: "they should resemble the file explorer from organizer so that the series are not just a big open list of names".
+    shows, loose = {}, []
+    for it in items or []:
+        show, season = _video_place(it[2])
+        if show: shows.setdefault(show, {}).setdefault(season, []).append(it)
+        else: loose.append(it)
+    rows = [("item", it) for it in loose]
+    for show, seasons in shows.items():
+        parts = [("season", n, sorted(seasons[n], key=lambda i: i[1].lower())) for n in sorted(seasons, key=lambda n: (n is None, n or 0))]
+        rows.append(("show", show, parts, sum(len(p[2]) for p in parts)))
+    rows.sort(key=lambda r: (r[1][1] if r[0] == "item" else r[1]).lower())
+    return rows
+
+def caption_items():
+    """the Captions list: the videos START SCAN found (the same list as Videos), as ("CAPTIONS", name, video); a DVD backup or a disc has no caption file of its own"""
+    import media as app_media
+    exts = tuple(app_media.VIDEO_DISPLAY_EXTS)
+    return [("CAPTIONS", name, target) for _k, name, target in video_items() if target.lower().endswith(exts) and os.path.isfile(target)]
+
+def caption_flags(items, stop=lambda: False):
+    """{item: True when the video has its caption file}"""
+    out = {}
+    for it in items or []:
+        if stop(): break
+        out[tuple(it)] = has_captions(it[2])
+    return out
+
+def scrape_captions_list(items, progress=lambda done, total: None, stop=lambda: False, current=lambda item: None):
+    """SCRAPE for Captions: every video of the list with no caption file gets the one that surely is its own. (done, not, {}, stopped by the limit)"""
+    todo = [it for it in items if not has_captions(it[2])]
+    done = missed = 0; limited = ""
+    progress(0, len(todo))
+    for i, it in enumerate(todo):
+        if stop(): break
+        current(it)
+        kind, title, year, season, episode = what_video(it[2])
+        try:
+            results = search_captions(title, kind, season, episode, year)
+            ok = any(give_captions(it[2], r) for r in (caption_tries(results, it[2]) if sure_caption(results, it[2]) else []))
+        except Limit as e:
+            limited = str(e) or "limit"; log.info("Scrapers, Captions: SubDL stopped the scan: %s", limited); break
+        done += ok; missed += not ok
+        progress(i + 1, len(todo))
+    log.info("Scrapers, Captions: %d caption file(s) kept, %d not", done, missed)
+    return done, missed, {}, limited
+
+# WARNING: owner 2026-12-10: "if more then one show up there, it adds our left and right arrows from above to each side of the image and a select button below the image so you can pick one": at most this many are fetched to pick from.
+CHOICES_MAX = 10
+
+def scrape_choices(item, words, sources=("tmdb", "tvmaze"), stop=lambda: False):
+    """SCRAPE beside the name box, for one item: ("given", []) when the one that surely is its own (or the only one found) was kept,
+    ("choose", [(match, picture bytes) ...]) when several were found to pick from, ("none", []) when nothing was found"""
+    import cd_audio, cover_art
+    kind, name, target = item
+    words = (words or "").strip()
+    if kind == "CAPTIONS":
+        vkind, _t, year, season, episode = what_video(target)
+        results = search_captions(words, vkind, season, episode, year)
+        return ("given", []) if any(give_captions(target, r) for r in caption_tries(results, target)) else ("none", [])
+    if kind == "DVD":
+        vkind, _t, year, _s, _e = what_video(target)
+        results = search_videos(words, vkind, None, sources)
+        sure = sure_video(results, words, year)
+        picture = video_picture
+    elif kind == "CD":
+        results = lookup_disc(target) if cd_audio.drive_root(target) and not words else search_cds(words)
+        sure = None
+        picture = cd_picture
+    else:
+        names = cover_art.box_art_names(main_dir(), kind)
+        sure, _close = cover_art.sure_match(names, words)
+        results = cover_art.best_matches(names, words)
+        picture = lambda m: game_picture(kind, m)
+    if sure or len(results) == 1:
+        ok = give_choice(item, sure or results[0])
+        _mark_item(item, not ok)
+        return ("given" if ok else "none"), []
+    choices = []
+    for m in results[:CHOICES_MAX]:
+        if stop(): break
+        data = picture(m)
+        if data: choices.append((m, data))
+    if len(choices) == 1:
+        ok = give_choice(item, *choices[0])
+        _mark_item(item, not ok)
+        return ("given" if ok else "none"), []
+    _mark_item(item, not choices)
+    return ("choose" if choices else "none"), choices
+
+def give_choice(item, match, data=None):
+    """SELECT under the big picture: the match picked becomes the item's cover"""
+    kind, name, target = item
+    if kind == "DVD": ok = give_video_cover(target, match, data=data)
+    elif kind == "CD": ok = give_cd_cover(target, match, data=data)
+    else: ok = give_game_cover(kind, name, name=match, data=data)
+    if ok: _mark_item(item, False)
+    return ok

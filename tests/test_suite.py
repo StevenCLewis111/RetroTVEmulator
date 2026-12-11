@@ -6804,7 +6804,7 @@ SCHED_RECORD_PATH = os.path.join(HERE, "scheduler_record.json")
 
 SCHED_RECORD_FUNCS = [
     "_visualizer_scanned_length", "_apply_repeat_guard", "_vlc_mrl_path", "_cached_lineup_durations_stale", "_channel_intro_seed",
-    "_channel_schedule_path_set", "_file_in_channel_schedule", "_freeze_aired_prefix_durations",
+    "_channel_schedule_path_set", "_file_in_channel_schedule", "_freeze_aired_prefix_durations", "_aired_lengths_of",
     "_read_file_probe_facts", "_get_or_set_block_anchor", "_get_probe_library", "_governor_priority_scope",
     "_log_info_throttled", "_log_probe_failure", "_log_warn_throttled", "_marathon_start_seed",
     "_maybe_correct_estimated_target_duration", "_missed_block_day_seeds", "_mixer_seekable_formats",
@@ -21557,7 +21557,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.7.2", "build_info.py says 2.7.2 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.7.4", "build_info.py says 2.7.4 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -35503,6 +35503,97 @@ class TestMovedFileRecovery(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def _run_channel_search(self, chans, scheduled, lengths, sizes_and_keys=None, carried=None):
+        import media as real_media
+        ns, fake, repointed = self._channel_ns(chans, sizes_and_keys or {})
+        fake.drop_remembered_results = lambda p: None
+        ns["re"] = re
+        ns["media"] = types.SimpleNamespace(_on_server_share=lambda p: False, _flex_series_and_season=real_media._flex_series_and_season,
+                                            VIDEO_DISPLAY_EXTS=real_media.VIDEO_DISPLAY_EXTS)
+        ns["_probe_duration_guarded"] = lambda p: lengths.get(p)
+        fake.LIBRARY_BUSY = object()
+        lib = fake.shared_probe_library().library
+        lib.path_duration_row = lambda norm: next(((lengths[p], None) for p in lengths if os.path.normpath(os.path.abspath(p)).lower() == norm), None)
+        fake.shared_probe_library = lambda: types.SimpleNamespace(library=lib)
+        lib.carry_converted = lambda new, old_key, new_key: (carried if carried is not None else []).append((new, old_key, new_key)) or True
+        lib.keep_moved_path = lambda new, key: True
+        lines = []
+        ns["log"] = types.SimpleNamespace(info=lambda *a: lines.append(a), warning=lambda *a: lines.append(a))
+        saved = sys.modules.get("media_library")
+        sys.modules["media_library"] = fake
+        try:
+            result = ns["_recover_moved_channel"]("05", scheduled)
+        finally:
+            if saved is None:
+                sys.modules.pop("media_library", None)
+            else:
+                sys.modules["media_library"] = saved
+        return result, ns, repointed, lines
+
+    def test_a_converted_renamed_and_moved_episode_is_found_by_its_show_season_episode_and_length(self):
+        # WARNING: owner 2026-12-10: "it would not hurt to improve finding its new location anyways with a combination of series folder name, same lenghts, share the same munk name, same number of episodes in that season, bc location, name and format type all can change".
+        tmp = tempfile.mkdtemp()
+        try:
+            old_dir = os.path.join(tmp, "Videos", "Family Series", "Cop or Legal Dramas", "Monk", "Monk S04 (360p re-webrip)")
+            new_dir = os.path.join(tmp, "Videos", "Series", "Drama", "Monk", "Monk Season 4")
+            os.makedirs(new_dir)
+            olds = [os.path.join(old_dir, "Monk S04E%02d Episode Title.mp4" % e) for e in (10, 11)]
+            news = [os.path.join(new_dir, "Monk S04E%02d.mkv" % e) for e in (10, 11)]
+            for p in news:
+                open(p, "w", encoding="utf-8").write("converted " + p)
+            psych_dir = os.path.join(tmp, "Videos", "Series", "Drama", "Psych", "Psych Season 4"); os.makedirs(psych_dir)
+            other_show = os.path.join(psych_dir, "Psych S04E11.mkv"); open(other_show, "w", encoding="utf-8").write("psych")
+            lengths = {olds[0]: 2640.0, olds[1]: 2655.0, news[0]: 2641.0, news[1]: 2655.5, other_show: 2655.0}
+            chans = {"05": {"schedules": {"Full Day": [{"path": p} for p in olds]}, "holiday_schedules": {}, "playback_log": {"sched_cached_tracks": list(olds)}}}
+            carried = []
+            (missing, found), ns, repointed, lines = self._run_channel_search(chans, list(olds), lengths, {o: (5, "old " + o) for o in olds}, carried)
+            self.assertEqual((missing, found), (2, 2))
+            self.assertEqual(sorted(repointed), sorted(zip(olds, news)), "another show's S04E11 of the same length is not taken")
+            summary = next(str(a[0]) % a[1:] for a in lines if str(a[0]).startswith("[MOVED FILES]"))
+            self.assertIn("2 by their show, season, episode and length", summary)
+            self.assertEqual(sorted(carried), sorted((n, "old " + o, "converted " + n) for o, n in zip(olds, news)), "each converted copy keeps what the HUB knew of its original")
+            self.assertIn("2 converted file(s) kept what the HUB knew", summary)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_file_found_by_its_name_keeps_what_the_hub_knew_only_when_its_length_agrees(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            old = os.path.join(tmp, "Old", "Show", "Special.mkv")
+            new = os.path.join(tmp, "New", "Show", "Special.mkv"); os.makedirs(os.path.dirname(new))
+            open(new, "w", encoding="utf-8").write("re-encoded")
+            for new_len, want in ((1801.0, 1), (2400.0, 0)):
+                carried = []
+                chans = {"05": {"schedules": {"Full Day": [{"path": old}]}, "holiday_schedules": {}, "playback_log": {"sched_cached_tracks": [old]}}}
+                (missing, found), ns, repointed, lines = self._run_channel_search(chans, [old], {old: 1800.0, new: new_len}, {old: (5, "old bytes")}, carried)
+                self.assertEqual(found, 1, "found by its name either way")
+                self.assertEqual(len(carried), want, "the HUB's record goes along only when the lengths agree (%s s)" % new_len)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_with_no_length_the_seasons_episode_count_makes_sure_and_a_length_that_differs_is_not_taken(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            old_dir = os.path.join(tmp, "Family", "AAAHH, REAL MONSTERS 1994", "AAAHH, REAL MONSTERS Season 1 (1994-95)")
+            new_dir = os.path.join(tmp, "Cartoons", "Aaahh!!! Real Monsters", "Aaahh!!! Real Monsters Season 1")
+            os.makedirs(new_dir)
+            olds = [os.path.join(old_dir, "AAAHH, Real Monsters - S01 E%02d - Title (480p - DVDRip).mp4" % e) for e in (1, 2, 3)]
+            news = [os.path.join(new_dir, "Aaahh!!! Real Monsters S01E%02d.mp4" % e) for e in (1, 2, 3)]
+            for p in news:
+                open(p, "w", encoding="utf-8").write("new " + p)
+            chans = {"05": {"schedules": {"Full Day": [{"path": p} for p in olds]}, "holiday_schedules": {}, "playback_log": {"sched_cached_tracks": list(olds)}}}
+            (missing, found), ns, repointed, lines = self._run_channel_search(chans, list(olds), {})
+            self.assertEqual((missing, found), (3, 3), "no lengths: three episodes of season 1 at each place, so each is sure")
+            os.remove(news[2])
+            chans = {"05": {"schedules": {"Full Day": [{"path": p} for p in olds]}, "holiday_schedules": {}, "playback_log": {"sched_cached_tracks": list(olds)}}}
+            (missing, found), ns, repointed, lines = self._run_channel_search(chans, list(olds), {})
+            self.assertEqual(found, 0, "the season counts differ (3 at the old place, 2 at the new) and there is no length: nothing is moved on a guess")
+            chans = {"05": {"schedules": {"Full Day": [{"path": olds[0]}]}, "holiday_schedules": {}, "playback_log": {"sched_cached_tracks": [olds[0]]}}}
+            (missing, found), ns, repointed, lines = self._run_channel_search(chans, [olds[0]], {olds[0]: 700.0, news[0]: 1400.0})
+            self.assertEqual(found, 0, "the same episode number with another length is another cut: not taken")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_a_drive_that_does_not_answer_is_never_searched_and_the_search_is_spaced_out(self):
         ns, fake, repointed = self._channel_ns({"05": {"schedules": {}}}, {})
         ns["_bounded_exists_ms"] = lambda p, w: (False, 0, False)
@@ -47510,12 +47601,13 @@ class TestTheRomListAsCovers(unittest.TestCase):
         d.roms = [("Altered Beast", "/r/Altered Beast.md"), ("Sonic the Hedgehog", "/r/Sonic the Hedgehog (USA).md"), ("Streets of Rage", "/r/Streets of Rage.md")]
         d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = 1, "list", "GENESIS", True, {}
         d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), style, tmp
+        d.file_scroll_style = d.scroll_style
         d.romlist_arrow_sel = "up"
         return d, tmp
 
     def test_carousel_shows_three_and_the_other_styles_one(self):
         import game_deck as gd
-        for style, expect in (("carousel", [0, 2, 1]), ("side", [1]), ("updown", [1])):
+        for style, expect in (("carousel", [0, 2, 1]), ("updown", [1])):
             d, tmp = self._deck(style)
             drawn, arrows = [], []
             with patch.object(gd, "resolve_main_dir", lambda: tmp), \
@@ -47524,7 +47616,7 @@ class TestTheRomListAsCovers(unittest.TestCase):
                 with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda self, s, i, *a: (drawn.append(i), real(self, s, i, *a))):
                     d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
             self.assertEqual(drawn, expect, style)
-            self.assertEqual(arrows, {"carousel": [], "side": ["left", "right"], "updown": ["up", "down"]}[style])
+            self.assertEqual(arrows, {"carousel": [], "updown": ["up", "down"]}[style])
 
     def test_a_cover_is_found_by_the_scans_game_name_and_a_game_without_one_shows_its_name(self):
         import game_deck as gd
@@ -47537,28 +47629,24 @@ class TestTheRomListAsCovers(unittest.TestCase):
         self.assertEqual(len(lines), gov.GAME_ROM_CARD_NAME_LINES)
         self.assertTrue(lines[-1].endswith("…"))
 
-    def test_side_to_side_moves_with_left_and_right_and_up_down_reach_the_console_arrows(self):
+    def test_one_cover_moves_with_up_and_down(self):
         import game_deck as gd
-        d, _tmp = self._deck("side")
+        d, _tmp = self._deck("updown")
         d.mode, d.dvd_playback_active = "ROMLIST", False
         with patch.object(gd._nav, "joystick_action", lambda e: None), patch.object(gd._nav, "key_to_action", lambda k: k):
             ev = lambda a: types.SimpleNamespace(type=pygame.KEYDOWN, key=a)
-            d.handle_event(ev(gd._nav.RIGHT))
+            d.handle_event(ev(gd._nav.DOWN))
             self.assertEqual(d.rom_index, 2)
-            d.handle_event(ev(gd._nav.LEFT))
+            d.handle_event(ev(gd._nav.UP))
             self.assertEqual(d.rom_index, 1)
-            d.handle_event(ev(gd._nav.DOWN))
-            self.assertEqual((d.romlist_focus, d.romlist_arrow_sel), ("arrows", "down"))
-            d.romlist_focus, d.show_rom_images = "list", False
-            d.handle_event(ev(gd._nav.DOWN))
-            self.assertEqual((d.rom_index, d.romlist_focus), (2, "list"), "with Show ROM Images off the text list keeps Up and Down")
 
     def test_the_switch_is_on_the_games_menu_page_and_off_until_switched_on(self):
+        # WARNING: owner 2026-12-10: SHOW ROM IMAGES moved into the MENU's Customize sub menu (CUSTOMIZE on the MENU page).
         rows = ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "MENU", True)
-        self.assertIn("rom_images_toggle", rows)
-        self.assertEqual(menu_nav.GAMES_SUB_MENU_RIGHT, ("stick_deadzone", "multitap_toggle", "scroll_style", "rom_images_toggle"))
-        self.assertIn('"rom_images_toggle": "SHOW ROM IMAGES",', open(os.path.join(ROOT, "scripts", "assets", "ui.py")).read())
-        self.assertIn('elif row_id == "rom_images_toggle":', MAIN_SRC)
+        self.assertIn("customize", rows)
+        self.assertEqual(menu_nav.MENU_CUSTOMIZE_CELLS[0], "rom_images_toggle")
+        self.assertIn('"SHOW ROM IMAGES", focus == "rom_images_toggle"', open(os.path.join(ROOT, "scripts", "assets", "ui.py")).read())
+        self.assertIn('if cell == "rom_images_toggle":', main_function_source("_disc_cover_press"))
         self.assertIn('self.show_rom_images = bool(db_config.get("rom_images_enabled", False))', open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read())
 
 
@@ -47571,6 +47659,7 @@ class TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture(unittest.Tes
         d.roms = [(f"Game {k}", f"/r/Game {k}.md") for k in range(n)]
         d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = index, "list", "GENESIS", True, {}
         d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), style, ROOT
+        d.file_scroll_style = d.scroll_style
         d.consoles, d.romlist_arrow_sel = ["GENESIS", "SNES"], "up"
         return d
 
@@ -47594,7 +47683,7 @@ class TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture(unittest.Tes
         self.assertEqual(d.rom_index, 3)
         d._step_rom(1)
         self.assertEqual(d.rom_index, 0)
-        for style, covers in (("updown", True), ("side", True), ("carousel", False)):
+        for style, covers in (("updown", True), ("carousel", False)):
             d = self._deck(style, 4, 0)
             d.show_rom_images = covers
             d._step_rom(-1)
@@ -49533,7 +49622,8 @@ class TestServerModeOnIsTheTrayOnWithOrWithoutAProfile(unittest.TestCase):
 
     def test_with_no_profile_nothing_is_announced_and_the_regular_channels_are_scanned(self):
         import server_discovery
-        self.assertIsNone(server_discovery.ServerAnnouncer(lambda: [], device_id="x")._packet(), "no empty server is offered to other PCs")
+        packet = json.loads(server_discovery.ServerAnnouncer(lambda: [], device_id="x")._packet().decode())
+        self.assertEqual(packet["slots"], [], "no empty server is offered to other PCs: it says it has no profiles (owner 2026-12-10, README 522hy)")
         run = inspect.getsource(sys.modules["server_service"].run_service)
         self.assertIn("regular_fn=lambda: _config_path(base_dir)", run)
 
@@ -50104,9 +50194,11 @@ class TestTheScrapersLiveInTheMediaOrganizer(unittest.TestCase):
         win = read(os.path.join(SCRIPTS, "organizer", "ui", "app_window.py"))
         self.assertIn('("Scrapers", self._scrapers_page)', win)
         self.assertIn('for name, build in (("Games", self._games), ("Videos", self._videos), ("Music", self._music), ("Captions", self._captions)):', page)
-        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"START SCAN"', '"SEARCH BY HAND"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
-                      '"GAME:"', '"VIDEO:"', '"SEARCH:"', '"MATCH:"', '"SEARCH"', '"NO MATCHES"', '"ADD IMAGE"', '"RENAME"', '"TMDB"', '"TVMAZE"', '"SUBDL"'):
+        # WARNING: owner 2026-12-10: "remove search by hand button" (its panel's words went with it, README 522hv); a cover is looked up from the name box's SCRAPE and picked with SELECT.
+        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"ONE CONSOLE"', '"START SCAN"', '"SCRAPE"', '"IGNORE"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
+                      '"CHANGE"', '"SELECT"', '"Not Found"', '"TMDB"', '"TVMAZE"', '"SUBDL"'):
             self.assertIn(words, page)
+        self.assertNotIn('"SEARCH BY HAND"', page)
         self.assertIn('self.win.q.put(("call", (fn,)))', page, "the work's answers come back through the window's queue")
 
 
@@ -50286,8 +50378,9 @@ class TestTheCdPlayerOnChannel03(unittest.TestCase):
         dvd = ["status"] + ui.get_games_sub_menu_rows(None, {}, "DVD", True) + ["close"]
         self.assertEqual(menu_nav.games_sub_table(dvd, False).cells["dvd_audio_track"][menu_nav.DOWN], "disc_cover_art")
         cover = menu_nav.disc_cover_table()
-        self.assertEqual((cover.cells["cover_art_switch"][menu_nav.DOWN], cover.cells["cover_folder"][menu_nav.DOWN]), ("cover_folder", menu_nav.CLOSE))
-        for words in ('"SCREEN: "', '"SONG END: "', '"TITLE: "', '"Shuffle:"', '"COVER ART"', '"COVER ART:"', '"SELECT FOLDER"', '_menu_title_surface("Cover Art")'):
+        self.assertEqual((cover.cells["cover_art_switch"][menu_nav.DOWN], cover.cells["cover_folder"][menu_nav.DOWN], cover.cells["open_scraper"][menu_nav.DOWN]), ("cover_folder", "open_scraper", menu_nav.CLOSE), "owner 2026-12-10: OPEN SCRAPER under SELECT FOLDER")
+        # WARNING: owner 2026-12-10: "change cover art sub menu to Customize sub menu"; SELECT FOLDER is DVD FOLDER / CD FOLDER.
+        for words in ('"SCREEN: "', '"SONG END: "', '"TITLE: "', '"Shuffle:"', '"CUSTOMIZE"', '"COVER ART:"', 'console + " FOLDER"', 'CUSTOMIZE_TITLE = "Customize"'):
             self.assertIn(words, read(_script("ui.py")))
         for handler in ('elif row_id == "disc_cover_art":', 'elif row_id in ("cd_screen", "cd_song_end", "cd_title"):', 'elif row_id == "cd_shuffle":',
                         'elif app_state["menu_layer"] == "DISC_COVER_ART":', '"DISC_COVER_ART":       "GAMES_SUB_MENU",', 'if mode == "disc_cover_folder":'):
@@ -50538,3 +50631,501 @@ class TestTheDiscPickersShowOnlyWhatTheyPlayAndNothingIgnored(unittest.TestCase)
         src = inspect.getsource(gd.ExternalGameDeck._scan_roms_worker)
         self.assertEqual(src.count("self._without_ignored(console, roms)"), 2, "the browse list and the cover list")
         self.assertIn("self._without_ignored(console, entries + self._manual_entries_for(console, target_folder) + file_entries)", inspect.getsource(gd.ExternalGameDeck._scan_folder_entries))
+
+
+class TestTheBootChannelCheckWaitsForEveryFunction(unittest.TestCase):
+    """Owner logs 2026-12-10, 2.7.2: "[BOOT PREWARM] Boot-channel readiness probe failed ... name '_recover_moved_channel_async' is not defined" at both starts. The boot channel's check runs on a thread started while the script is still being read, and the scheduler it calls uses the moved-files search defined far below: the check waits for _MODULE_DEFINED before it asks the scheduler."""
+
+    def test_the_check_waits_before_it_asks_the_scheduler(self):
+        import ast
+        tree = ast.parse(MAIN_SRC)
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_prewarm_boot_channel_ready")
+        waits = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Attribute) and n.attr == "wait" and getattr(n.value, "id", "") == "_MODULE_DEFINED"]
+        asks = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "calculate_slotted_playback_state"]
+        self.assertTrue(waits and asks, "the check waits and then asks the scheduler")
+        self.assertLess(min(waits), min(asks))
+        defined = {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef)}
+        set_at = next(n.lineno for n in tree.body if isinstance(n, ast.Expr) and "_MODULE_DEFINED.set" in ast.unparse(n))
+        self.assertLess(defined["_recover_moved_channel_async"], set_at, "the moved-files search exists once the wait ends")
+
+
+class TestAMovedFileKeepsWhatTheLibraryKnew(unittest.TestCase):
+    """Owner logs 2026-12-10, ch05: 238 files moved by the Media Organizer were found at their new places by their content, but Aladdin S02E11 (21 minutes) aired in a 44-minute slot: the new place had no path row in the library, so its length read as unknown and the standard episode guess planned the day. The new place now takes the old place's content key at once."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_the_new_place_reads_the_measured_length_at_once(self):
+        import media_library as ml
+        lib = ml.MediaLibrary(os.path.join(self.tmp, "lib.sqlite3"))
+        old_path = os.path.join(self.tmp, "Family Series", "Aladdin S02E11.mkv")
+        new_dir = os.path.join(self.tmp, "Series", "Aladdin", "Aladdin Season 2")
+        os.makedirs(new_dir)
+        new_path = os.path.join(new_dir, "Aladdin S02E11.mkv")
+        with open(new_path, "wb") as fh:
+            fh.write(b"x" * 10)
+        old_norm = os.path.normpath(os.path.abspath(old_path)).lower()
+        lib.store_path_key(old_norm, 10, 1.0, "content-aladdin")
+        lib.upsert_fields("content-aladdin", size=10, duration=1266.0)
+        new_norm = os.path.normpath(os.path.abspath(new_path)).lower()
+        self.assertIsNone(lib.path_duration_row(new_norm), "before: no row at the new place")
+        self.assertTrue(lib.keep_moved_path(new_path, lib.known_size_and_key(old_path)[1]))
+        self.assertEqual(lib.path_duration_row(new_norm)[0], 1266.0)
+        self.assertFalse(lib.keep_moved_path(os.path.join(self.tmp, "gone.mkv"), "content-aladdin"), "a place that is not there is not written")
+        self.assertFalse(lib.keep_moved_path(new_path, None))
+
+    def test_a_converted_copy_keeps_what_the_hub_knew_and_rescans_only_its_new_bytes(self):
+        # WARNING: owner 2026-12-10: "most likely ppl will use the organizer to convert files and it does update the hub when it does that ... the likely hood that someone would convert one outside the program are slim anyways" ("if it helps add it").
+        import media_library as ml
+        lib = ml.MediaLibrary(os.path.join(self.tmp, "lib.sqlite3"))
+        old_path = os.path.join(self.tmp, "Family Series", "Monk S04E10.mp4")
+        new_path = os.path.join(self.tmp, "Monk S04E10.mkv")
+        with open(new_path, "wb") as fh:
+            fh.write(b"y" * 33)
+        lib.store_path_key(os.path.normpath(os.path.abspath(old_path)).lower(), 10, 1.0, "old-monk")
+        lib.upsert_fields("old-monk", size=10, duration=2640.0, gain=-3.5, manual_gain_db=2.0, audio_track_index=1,
+                          picture_box='{"rect": [0, 0, 1, 1]}', header_probed_at=5.0)
+        lib.set_context_off_gain("old-monk", "profile:Family", 4.0)
+        self.assertTrue(lib.carry_converted(new_path, "old-monk", "new-monk"))
+        row = lib.get_entry("new-monk")
+        self.assertEqual((row["duration"], row["gain"], row["manual_gain_db"], row["audio_track_index"], row["size"]), (2640.0, -3.5, 2.0, 1, 33))
+        self.assertIsNone(row["picture_box"], "the picture box is about the old bytes: scanned again")
+        self.assertIsNone(row["header_probed_at"], "the header is read again")
+        self.assertEqual(lib.get_context_off_gain("new-monk", "profile:Family"), 4.0, "a profile's own volume choice comes along")
+        self.assertEqual(lib.path_duration_row(os.path.normpath(os.path.abspath(new_path)).lower())[0], 2640.0, "the new place reads the length at once")
+        self.assertEqual(lib.get_entry("old-monk")["duration"], 2640.0, "the old record is left as it was")
+        lib.upsert_fields("other-key", size=1, duration=99.0)
+        self.assertTrue(lib.carry_converted(new_path, "old-monk", "other-key"))
+        self.assertEqual(lib.get_entry("other-key")["duration"], 99.0, "a key the HUB already knows keeps its own record")
+
+    def test_the_channel_search_keeps_the_content_key_for_files_found_by_their_content(self):
+        src = main_function_source("_recover_moved_channel")
+        keep = src.index("lib.keep_moved_path(new_path")
+        self.assertLess(src.index('if _how == "its content":'), keep)
+        self.assertLess(keep, src.index("changed += _repoint_file_everywhere(path, new_path)"))
+        self.assertIn("_ml_channel.drop_remembered_results(new_path)", src)
+
+
+class TestAnUpdateClosesEveryProgramRunningThisFoldersExe(unittest.TestCase):
+    """Owner 2026-12-10: "so make it close it during an update". update_helper.log 20:03: "Could not replace ... Retro TV Emulator.exe: another program still has it open"; the Media Organizer opened from the tray at 17:32 runs the program's own exe and was still open, and the update closed only the server service and the program. Every other process running an exe from the install folder is asked to close, given PROGRAM_CLOSE_WAIT_SECONDS, then ended, before the files are copied and again when a file is still in use."""
+
+    def test_others_are_asked_then_ended_and_this_helper_and_the_starter_are_left(self):
+        import update_helper as h
+        running = {5: "C:\\RTV\\Retro TV Emulator.exe", 6: "C:\\RTV\\Retro TV Emulator.exe", 7: "C:\\RTV\\Retro TV Emulator.exe", os.getpid(): "C:\\RTV\\RetroTVUpdateHelper.exe"}
+        stubborn = {6}
+        asked = []
+        now = [0.0]
+
+        def run(args):
+            asked.append(tuple(args))
+            pid = int(args[2])
+            if "/F" in args or pid not in stubborn:
+                running.pop(pid, None)
+
+        closed = h._close_other_programs_of("C:\\RTV", 7, lister=lambda d: list(running.items()), alive=lambda p: p in running,
+                                            run=run, clock=lambda: now[0], nap=lambda s: now.__setitem__(0, now[0] + s))
+        self.assertEqual(sorted(closed), [5, 6])
+        self.assertIn(("taskkill", "/PID", "5"), asked)
+        self.assertIn(("taskkill", "/PID", "6", "/T", "/F"), asked, "the one that did not close in time is ended")
+        self.assertNotIn(("taskkill", "/PID", "5", "/T", "/F"), asked)
+        self.assertIn(7, running, "the program that started the update closes itself")
+        self.assertIn(os.getpid(), running)
+        self.assertGreaterEqual(now[0], h.PROGRAM_CLOSE_WAIT_SECONDS, "it waited the close time before ending pid 6")
+
+    def test_nothing_running_is_nothing_closed(self):
+        import update_helper as h
+        self.assertEqual(h._close_other_programs_of("C:\\RTV", None, lister=lambda d: []), [])
+        self.assertEqual(h._processes_running_from("/tmp") if os.name != "nt" else [], [])
+
+    def test_the_install_closes_them_before_copying_and_again_on_a_file_in_use(self):
+        import update_helper as h
+        src = inspect.getsource(h)
+        install = src.index("    program_was_open = _close_program(install_dir, parent_pid)\n")
+        self.assertLess(install, src.index("    _close_other_programs_of(install_dir, parent_pid)\n"))
+        payload = inspect.getsource(h._apply_payload)
+        self.assertIn("_close_other_programs_of(install_dir, None)", payload)
+        self.assertIn("# SECTION: Windows-only: other programs running this folder's exe", src)
+
+
+
+class TestScrollStyleIsCarouselOrOneCover(unittest.TestCase):
+    """Owner 2026-12-10: "remove the options thats left and right. keep carousel and up and down", then "change the name of up and down (the second option to carousel on game channel) to \"One Cover\"". A copy saved on the old Side To Side opens as One Cover and is saved that way."""
+
+    def test_two_styles_and_their_names(self):
+        import game_deck as gd
+        self.assertEqual(gd.CONSOLE_SCROLL_STYLES[:2], ["carousel", "updown"], "Grid came after (owner 2026-12-10)")
+        self.assertEqual({k: gd.CONSOLE_SCROLL_STYLE_LABELS[k] for k in ("carousel", "updown")}, {"carousel": "CAROUSEL", "updown": "ONE COVER"})
+        self.assertEqual([gd.scroll_style_of(v) for v in ("side", "updown", "carousel", "odd", None)], ["updown", "updown", "carousel", "carousel", "carousel"])
+        self.assertEqual(menu_nav.deck_browse_step("updown", menu_nav.UP), (-1, menu_nav.UP))
+        self.assertIsNone(menu_nav.deck_browse_step("updown", menu_nav.LEFT), "left and right no longer move the consoles")
+
+    def test_a_saved_side_to_side_is_saved_again_as_one_cover(self):
+        src = inspect.getsource(__import__("game_deck").ExternalGameDeck.refresh_from_config)
+        self.assertIn("self.scroll_style = scroll_style_of(_scroll_style)", src)
+        self.assertIn('db_config["console_scroll_style"] = self.scroll_style', src)
+        self.assertIn("return migration_changed or style_changed", src)
+        deck_src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+        self.assertNotIn('self.scroll_style == "side"', deck_src)
+        self.assertNotIn("_render_console_side", deck_src)
+
+
+
+class TestOpenScraperOpensTheOrganizerOnTheTabAskedFor(unittest.TestCase):
+    """Owner 2026-12-10: "add a second button to open the organizer to each menu, games, videos, and music to the cover art sub menu to open scraper button. that opens the organizer to the tab you needed. music to music tab, video to video tab, game to game tab. each button opens it to the tab requested. but once open you have access to all of it"."""
+
+    def test_the_buttons_are_on_the_games_menu_page_and_the_disc_cover_art_page(self):
+        # WARNING: owner 2026-12-10: the MENU's OPEN SCRAPER is in its Customize sub menu, under SHOW ROM IMAGES and the styles.
+        self.assertEqual(menu_nav.MENU_CUSTOMIZE_CELLS[-1], "open_scraper")
+        self.assertEqual(menu_nav.disc_cover_table("MENU").cells["file_menu_style"].get(menu_nav.DOWN), "open_scraper")
+        self.assertEqual(menu_nav.DISC_COVER_CELLS, ("cover_art_switch", "cover_folder", "open_scraper"))
+        t = menu_nav.disc_cover_table()
+        self.assertEqual(t.cells["cover_folder"].get(menu_nav.DOWN), "open_scraper")
+        rects = ui.disc_cover_page_rects(0, 0, 900, 600)
+        self.assertGreater(rects["open_scraper"].top, rects["cover_folder"].bottom + 40, "below SELECT FOLDER and the folder written under it")
+        ui_src = open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read()
+        self.assertEqual(ui_src.count('"OPEN SCRAPER", focus == "open_scraper"'), 2, "the MENU's and the DVD and CD players' Customize pages")
+
+    def test_each_button_asks_for_its_own_tab(self):
+        press = main_function_source("_disc_cover_press")
+        self.assertIn('_open_media_organizer_on("Music" if _console == "CD" else "Videos")', press)
+        self.assertIn('elif cell == "open_scraper":\n            _open_media_organizer_on("Games")', press)
+        self.assertIn('server_service.open_media_organizer(_update_base_dir(), "Scrapers:" + part)', main_function_source("_open_media_organizer_on"))
+
+    def test_the_tab_goes_to_the_organizer_with_its_key(self):
+        sys.path.insert(0, os.path.join(SCRIPTS, "server"))
+        import server_service as ss
+        started = []
+
+        class _Proc:
+            pid = 7
+            def wait(self, timeout=None): raise ss.subprocess.TimeoutExpired("x", timeout)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with patch.object(ss.subprocess, "Popen", lambda cmd, **k: started.append(k["env"]) or _Proc()):
+            ss.open_media_organizer(tmp, "Scrapers:Music")
+            ss._open_media_organizer(tmp)
+        self.assertEqual(started[0]["RTVE_ORGANIZER_TAB"], "Scrapers:Music")
+        self.assertNotIn("RTVE_ORGANIZER_TAB", started[1], "the tray's own item opens where it was")
+        self.assertTrue(started[0]["RTVE_ORGANIZER_KEY"])
+
+
+class TestAMovedFileKeepsItsAiredLengthAndHolidayPlace(unittest.TestCase):
+    """Owner logs 2026-12-10, ch05: the restart after the update moved the show on air. R18: an aired item keeps the length it aired with (the frozen-aired list). A moved file's frozen mark and its holiday lineup records now follow it to its new place, and entries kept at a rebuild keep the lengths they aired with; any kept entry whose saved length is not the one it aired with is named in the log."""
+
+    def _repoint(self, channels):
+        db = types.SimpleNamespace(channels_db=channels)
+        ns = {"db": db, "os": os, "copy": copy, "_set_saved_lineup": lambda plog, tracks, durations=None, groups=None: plog.update(sched_cached_tracks=tracks, sched_cached_durations=durations)}
+        for name in ("_swap_paths_in", "_repoint_file_everywhere"):
+            exec(get_function_source(name), ns)
+        return ns["_repoint_file_everywhere"]
+
+    def test_the_frozen_mark_and_the_holiday_records_follow_the_move(self):
+        old, new = os.path.join("F:", "Family Series", "Aladdin S02E11.mkv"), os.path.join("F:", "Series", "Aladdin", "Aladdin S02E11.mkv")
+        other = os.path.join("F:", "Series", "Hook.mkv")
+        ch = {"playback_log": {"sched_cached_tracks": [old, other], "sched_cached_durations": {old: 1266, other: 8000},
+                               "sched_frozen_aired_paths": [old, other]},
+              "holiday_playback_log": {"Christmas": {"cached_durations": {old: 1266}, "frozen_aired_paths": [old],
+                                                     "timeline": [{"path": old, "duration": 1266}, {"is_pair": True, "pair_ep1_path": other, "pair_ep2_path": old}]}}}
+        changed = self._repoint({"05": ch})(old, new)
+        plog, h = ch["playback_log"], ch["holiday_playback_log"]["Christmas"]
+        self.assertEqual(sorted(plog["sched_frozen_aired_paths"]), sorted([new, other]))
+        self.assertEqual(plog["sched_cached_durations"], {new: 1266, other: 8000})
+        self.assertEqual(h["cached_durations"], {new: 1266})
+        self.assertEqual(h["frozen_aired_paths"], [new])
+        self.assertEqual((h["timeline"][0]["path"], h["timeline"][1]["pair_ep2_path"], h["timeline"][1]["pair_ep1_path"]), (new, new, other))
+        self.assertGreaterEqual(changed, 5)
+
+    def test_kept_entries_keep_the_lengths_they_aired_with(self):
+        ns = {}
+        exec(get_function_source("_aired_lengths_of"), ns)
+        got = ns["_aired_lengths_of"]([{"path": "a.mkv", "duration": 2640},
+                                       {"is_pair": True, "path": "b.mp4", "pair_ep1_path": "b.mp4", "pair_ep1_duration": 704, "pair_ep2_path": "c.mp4", "pair_ep2_duration": 707},
+                                       {"is_bundle": True, "bundle_item_paths": ["d.mkv"], "bundle_item_durations": [300]}, {"path": "e.mkv", "duration": 0}])
+        self.assertEqual(got, {"a.mkv": 2640, "b.mp4": 704, "c.mp4": 707, "d.mkv": 300})
+        src = MAIN_SRC[MAIN_SRC.index("# WARNING: owner logs 2026-12-10 (ch05 came back on another show after the update)"):]
+        src = src[:src.index('playback_log["sched_pending_signature"] = _pending_signature')]
+        self.assertIn("**_aired_lengths_of(_kept_video_tracks),\n                            **{p: _old_durs[p] for p in _kept_paths if p in _old_durs},", src, "the saved lengths win, the aired ones fill the rest")
+        self.assertIn("kept entries whose saved length is not the one they aired with", src)
+
+
+class TestTheDiscPickersFollowTheScrollStyle(unittest.TestCase):
+    """Owner 2026-12-10: "each picker will mimic the games tab/MENU/ options for carousel or one cover" and "kiosk should grey out access to the scraper"."""
+
+    def test_the_dvd_and_cd_pickers_draw_their_covers_in_the_scroll_style(self):
+        import game_deck as gd
+        for console in ("DVD", "CD"):
+            for style, expect, cycles in (("carousel", [0, 2, 1], True), ("updown", [1], False)):
+                d = object.__new__(gd.ExternalGameDeck)
+                d.roms = [("A", "/m/A.mkv"), ("B", "/m/B.mkv"), ("C", "/m/C.mkv")]
+                d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = 1, "list", console, False, {}
+                d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), style, ROOT
+                d.file_scroll_style = d.scroll_style
+                d.disc_cover = {console: {"on": True, "folder": "/m"}}
+                self.assertTrue(d._romlist_shows_covers(), "Cover Art on: the picker is covers")
+                drawn = []
+                with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda self, s, i, *a: drawn.append(i)), \
+                        patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda *a, **k: None):
+                    d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
+                self.assertEqual(drawn, expect, (console, style))
+                self.assertEqual(d._rom_list_cycles(), cycles, (console, style))
+
+    def test_kiosk_greys_open_scraper(self):
+        self.assertIn("open_scraper", ui.KIOSK_GREYED_GAMES_ROWS)
+        self.assertIn('greyed=kiosk_greys_games_row(db, "open_scraper"))', open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read())
+        guard = main_function_source("_open_media_organizer_on")
+        self.assertLess(guard.index('ui.kiosk_greys_games_row(db, "open_scraper")'), guard.index("server_service.open_media_organizer("), "in Kiosk the press does nothing")
+
+
+
+class TestTheGridScrollStyle(unittest.TestCase):
+    """Owner 2026-12-10: "there is no way we can look at the videos one at a time or in a 3 image wheel. we are going to need a grid choice" (asked: Grid everywhere the Scroll Style is used, 5 across)."""
+
+    def test_grid_moves(self):
+        nav = menu_nav
+        self.assertEqual([nav.grid_move(7, 23, 5, d) for d in (nav.LEFT, nav.RIGHT, nav.UP, nav.DOWN)], [6, 8, 2, 12])
+        self.assertEqual(nav.grid_move(5, 23, 5, nav.LEFT), 5, "left stops at the row's start")
+        self.assertEqual(nav.grid_move(9, 23, 5, nav.RIGHT), nav.GRID_EDGE, "right at the row's end leaves the grid")
+        self.assertEqual(nav.grid_move(22, 23, 5, nav.RIGHT), nav.GRID_EDGE, "the last item too")
+        self.assertEqual(nav.grid_move(2, 23, 5, nav.UP), 2)
+        self.assertEqual(nav.grid_move(19, 23, 5, nav.DOWN), 22, "down onto the last item when the row below is shorter")
+        self.assertEqual(nav.grid_move(21, 23, 5, nav.DOWN), 21, "the last row stays")
+        self.assertEqual((nav.grid_top_row(12, 5, 2, 0), nav.grid_top_row(12, 5, 2, 1), nav.grid_top_row(3, 5, 2, 2)), (1, 1, 0))
+
+    def test_grid_is_a_third_scroll_style(self):
+        import game_deck as gd
+        self.assertEqual(gd.CONSOLE_SCROLL_STYLES, ["carousel", "updown", "grid"])
+        self.assertEqual(gd.CONSOLE_SCROLL_STYLE_LABELS["grid"], "GRID")
+        self.assertEqual(gd.scroll_style_of("grid"), "grid")
+        import performance_governor as _g
+        self.assertEqual((_g.GAME_GRID_COLUMNS, _g.GAME_GRID_MIN_ROWS), (5, 2))
+
+    def _deck(self, n=23, index=12, console="DVD"):
+        import game_deck as gd
+        d = object.__new__(gd.ExternalGameDeck)
+        d.roms = [("Movie %d" % k, "/m/M%d.mkv" % k) for k in range(n)]
+        d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = index, "list", console, False, {}
+        d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), "grid", ROOT
+        d.file_scroll_style = d.scroll_style
+        d.disc_cover = {console: {"on": True, "folder": "/m"}}
+        d.mode, d.dvd_playback_active = "ROMLIST", False
+        return d
+
+    def test_the_covers_draw_as_a_grid_of_rows(self):
+        import game_deck as gd
+        d = self._deck()
+        drawn = []
+        with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda self, s, i, cx, cy, w, h, sel: drawn.append((i, sel))), \
+                patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda *a, **k: None):
+            d._render_romlist_covers(pygame.Surface((1036, 700)), (0, 0, 1036, 700), 150)
+        self.assertEqual([i for i, _s in drawn], list(range(5, 15)), "two rows of five around the highlighted one")
+        self.assertEqual([i for i, sel in drawn if sel], [12])
+
+    def test_keys_move_through_the_grid(self):
+        import game_deck as gd
+        d = self._deck()
+        key = lambda k: d.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, mod=0, unicode=""))
+        keys = {pygame.K_UP: menu_nav.UP, pygame.K_DOWN: menu_nav.DOWN, pygame.K_LEFT: menu_nav.LEFT, pygame.K_RIGHT: menu_nav.RIGHT}
+        with patch.object(gd._nav, "joystick_action", lambda e: None), patch.object(gd._nav, "key_to_action", keys.get):
+            for k, want in ((pygame.K_DOWN, 17), (pygame.K_LEFT, 16), (pygame.K_UP, 11), (pygame.K_RIGHT, 12)):
+                key(k)
+                self.assertEqual(d.rom_index, want, pygame.key.name(k))
+            d.rom_index = 14
+            key(pygame.K_RIGHT)
+            self.assertEqual((d.rom_index, d.romlist_focus), (14, "arrows"), "right at the row's end goes to the console arrows")
+        c = self._deck()
+        c.mode, c.consoles, c.console_index = "BROWSE", list(gd.CONSOLE_ORDER)[:12], 1
+        with patch.object(gd._nav, "joystick_action", lambda e: None), patch.object(gd._nav, "key_to_action", keys.get):
+            c.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0, unicode=""))
+            self.assertEqual(c.console_index, 6)
+            c.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0, unicode=""))
+            self.assertEqual(c.console_index, 7)
+
+
+class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
+    """Owner 2026-12-10: "make the console page and the roms picker page to have different styles"; "move those settings to the cover art sub menu, change cover art sub menu to Customize sub menu. then use Console Menu Style and File Menu Style"; "we are going to need select folder for dvd, cd, in the same sub menu and in the organzier"; "if the folder is not selected it looks everywhere for files ... if selected in either menu thats where it pulls from"; This PC picked is every drive again."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        import media_folders
+        self.mf = media_folders
+
+    def test_the_folder_file_is_shared_and_empty_is_every_drive(self):
+        self.assertEqual(self.mf.folder(self.tmp, "DVD"), "")
+        self.assertFalse(self.mf.has_folder_saved(self.tmp, "DVD"))
+        self.assertTrue(self.mf.set_folder(self.tmp, "DVD", os.path.join(self.tmp, "Movies")))
+        self.assertEqual(self.mf.folder(self.tmp, "DVD"), os.path.normpath(os.path.join(self.tmp, "Movies")))
+        self.assertEqual(self.mf.folder(self.tmp, "CD"), "", "each player has its own")
+        self.assertTrue(self.mf.set_folder(self.tmp, "DVD", ""))
+        self.assertEqual((self.mf.folder(self.tmp, "DVD"), self.mf.has_folder_saved(self.tmp, "DVD")), ("", True))
+        self.assertFalse(self.mf.set_folder(self.tmp, "GAMES", "x"))
+        self.assertTrue(self.mf.walk_skips("Windows") and self.mf.walk_skips("System Volume Information") and not self.mf.walk_skips("Movies"))
+
+    def _deck(self, folder="", on=False, console="DVD"):
+        import game_deck as gd
+        d = object.__new__(gd.ExternalGameDeck)
+        d.disc_cover = {"DVD": {"on": False, "folder": ""}, "CD": {"on": False, "folder": ""}}
+        d.disc_cover[console] = {"on": on, "folder": folder}
+        d.dvd_last_dir = d.cd_last_dir = ""
+        return d
+
+    def test_the_folder_is_optional_and_is_the_top_of_the_list(self):
+        movies = os.path.join(self.tmp, "Movies"); inner = os.path.join(movies, "Kids"); os.makedirs(inner)
+        d = self._deck(on=True)
+        self.assertTrue(d._disc_cover_mode("DVD"), "Cover Art on with no folder: every drive")
+        self.assertEqual(d._disc_start_folder("DVD"), "")
+        d = self._deck(folder=movies)
+        self.assertEqual(d._disc_start_folder("DVD"), movies, "This PC is the folder picked")
+        d.dvd_last_dir = inner
+        self.assertEqual(d._disc_start_folder("DVD"), inner, "left inside it: opens there")
+        d.dvd_last_dir = self.tmp
+        self.assertEqual(d._disc_start_folder("DVD"), movies, "left outside it: back to the folder")
+        self.assertEqual(d._back_entries_for("DVD", movies), [], "nothing above the folder")
+        self.assertTrue(d._back_entries_for("DVD", inner))
+
+    def test_the_cover_list_looks_in_the_folder_or_on_every_drive(self):
+        import game_deck as gd
+        movies = os.path.join(self.tmp, "Movies"); os.makedirs(os.path.join(movies, "Windows"))
+        open(os.path.join(movies, "Film.mkv"), "w").close()
+        open(os.path.join(movies, "Windows", "Hidden.mkv"), "w").close()
+        d = self._deck(folder=movies, on=True)
+        with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda *a, **k: []):
+            self.assertEqual(d._disc_cover_entries("DVD", movies), [("Film", os.path.join(movies, "Film.mkv"))], "the folders that never hold videos are left out")
+            with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: [movies]), patch.object(gd, "_gd_is_drive_responsive", lambda p: True), \
+                    patch.object(gd._media_listing, "is_optical_drive_root", lambda p: False):
+                self.assertEqual([n for n, _p in d._disc_cover_entries("DVD", "")], ["Film"], "no folder: every drive")
+
+    def test_an_old_cover_art_folder_becomes_the_players_folder(self):
+        import game_deck as gd
+        d = self._deck()
+        with patch.object(gd, "resolve_main_dir", lambda: self.tmp):
+            self.assertEqual(d._player_folder("CD", {"cd_cover_folder": "E:\\Music"}), os.path.normpath("E:\\Music"))
+            self.assertEqual(d._player_folder("CD", {"cd_cover_folder": "E:\\Old"}), os.path.normpath("E:\\Music"), "saved once: the file wins")
+
+    def test_console_and_file_menu_styles_are_apart(self):
+        import game_deck as gd
+        d = object.__new__(gd.ExternalGameDeck)
+        d.scroll_style, d.file_scroll_style = "grid", "carousel"
+        d.roms, d.active_console, d.show_rom_images = [("A", "/a.md")], "GENESIS", True
+        self.assertFalse(d._rom_list_is_grid(), "the ROM list follows FILE MENU STYLE")
+        self.assertTrue(d._rom_list_cycles())
+        src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+        self.assertIn('if "file_scroll_style" not in db_config:\n            db_config["file_scroll_style"] = self.scroll_style', src, "a copy with one style starts both on it")
+
+    def test_the_menu_customize_sub_menu(self):
+        rows = ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "MENU", True)
+        for gone in ("scroll_style", "text_color", "rom_images_toggle", "open_scraper"):
+            self.assertNotIn(gone, rows)
+        self.assertEqual(menu_nav.GAMES_SUB_MENU_RIGHT, ("stick_deadzone", "multitap_toggle", "customize"))
+        t = menu_nav.disc_cover_table("MENU")
+        self.assertEqual([t.cells[c][menu_nav.DOWN] for c in menu_nav.MENU_CUSTOMIZE_CELLS], ["console_menu_style", "file_menu_style", "open_scraper", menu_nav.CLOSE])
+        self.assertEqual((t.cells["console_menu_style"][menu_nav.RIGHT], t.cells["text_color"][menu_nav.LEFT], t.cells["text_color"][menu_nav.DOWN]),
+                         ("text_color", "console_menu_style", "file_menu_style"))
+        self.assertEqual(menu_nav.disc_cover_cell("text_color", "MENU"), "text_color")
+        self.assertEqual(menu_nav.disc_cover_cell("cover_folder", "MENU"), "rom_images_toggle")
+        rects = ui.disc_cover_page_rects(0, 0, 900, 600, "MENU")
+        self.assertLess(rects["console_menu_style"].right, rects["text_color"].left)
+        press = main_function_source("_disc_cover_press")
+        for words in ('_cycle_games_style("console_scroll_style")', '_cycle_games_style("file_scroll_style")', "_cycle_games_text_color()", '_open_media_organizer_on("Games")'):
+            self.assertIn(words, press)
+        self.assertIn('if _console == "MENU":', main_function_source("_leave_disc_cover_menu"))
+        ui_src = open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read()
+        for words in ('f"CONSOLE MENU STYLE:  {console_style}"', 'f"FILE MENU STYLE:  {file_style}"', '"customize":    "CUSTOMIZE",'):
+            self.assertIn(words, ui_src)
+
+    def test_the_menu_customize_page_draws(self):
+        pygame.init()
+        canvas = pygame.Surface((900, 600))
+        db = types.SimpleNamespace(config={"console_scroll_style": "grid", "file_scroll_style": "updown", "rom_images_enabled": True})
+        ui._draw_disc_cover_page(canvas, {"disc_cover_console": "MENU", "disc_cover_cell": "text_color"}, db, 0, 0, 900, 600, (0, 255, 0), None,
+                                 pygame.font.SysFont("Courier New", 18))
+        ui._draw_disc_cover_page(canvas, {"disc_cover_console": "DVD", "disc_cover_cell": "cover_folder"}, db, 0, 0, 900, 600, (0, 255, 0), None,
+                                 pygame.font.SysFont("Courier New", 18))
+
+    def test_cover_art_needs_no_folder_and_this_pc_is_every_drive(self):
+        press = main_function_source("_disc_cover_press")
+        self.assertNotIn("_pick_disc_cover_folder(turn_on=True)", press)
+        pick = main_function_source("_fe_add_selected_disc_cover_folder")
+        self.assertIn('context["picked_this_pc"] = not picked', pick)
+        self.assertIn('_media_folders.set_folder(resolve_main_dir(), _dc_console, picked if not context.get("picked_this_pc") else "")', MAIN_SRC)
+
+
+class TestTheExplorerAndDiscPickersUseTheOrganizersFolders(unittest.TestCase):
+    """Owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using"."""
+
+    def test_the_pictures_are_the_organizers_own(self):
+        for kind, name in ui.BROWSER_ICON_FILES.items():
+            self.assertTrue(os.path.isfile(os.path.join(ui._browser_icon_dir(), name)), name)
+            self.assertEqual(ui.browser_icon(kind, 20).get_size(), (20, 20))
+        self.assertEqual(ui.browser_icon("folder", 24, tint=(0, 255, 128)).get_size(), (24, 24))
+        self.assertEqual([ui.browser_icon_kind(n, d) for n, d in (("Shows", True), ("a.MKV", False), ("b.mp3", False), ("c.txt", False))],
+                         ["folder", "media", "media", "file"])
+
+    def test_the_explorer_draws_a_picture_on_every_row(self):
+        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
+        self.assertIn("_fe_draw_row_icon(screen, right_x + 4, row_y + (_FE_ROW_H - _FE_ICON_H) // 2, item[\"name\"], is_dir,", src)
+        self.assertNotIn("            _fe_draw_folder_icon(screen, right_x + 4", src, "the grey glyph is only the fallback now")
+        self.assertIn("elif is_chk or is_active_item or has_added_inside:\n", src, "a folder holding something added has its name in the theme colour too")
+        import performance_governor as _g
+        self.assertEqual((_g.FE_ICON_W, _g.FE_ICON_H, _g.FE_ICON_GAP, _g.DISC_LIST_ICON_PX, _g.DISC_LIST_ICON_GAP_PX), (20, 20, 8, 24, 10))
+
+    def test_the_disc_list_rows_get_the_folder_and_media_pictures(self):
+        import game_deck as gd
+        row = gd.ExternalGameDeck._disc_list_row_icon
+        name, icon = row("[DIR] Movies", "/m/Movies", 1.0)
+        self.assertEqual((name, icon.get_size()), ("Movies", (24, 24)), "the folder picture says it is a folder: the tag is left off")
+        self.assertEqual(row("[DRIVE] D:\\", "D:\\", 0.5)[0], "D:\\")
+        self.assertEqual(row("[DVD] STAR WARS (E:)", "E:\\", 1.0)[0], "[DVD] STAR WARS (E:)", "a disc in a drive keeps its words")
+        self.assertEqual(row("[.. BACK TO THIS PC]", "", 1.0), ("[.. BACK TO THIS PC]", None))
+        self.assertIs(row("Movie", "/m/Movie.mkv", 1.0)[1], ui.browser_icon("media", 24))
+
+    def test_the_list_draws_them(self):
+        import game_deck as gd
+        d = object.__new__(gd.ExternalGameDeck)
+        d.roms = [("[.. BACK TO THIS PC]", ""), ("[DIR] Movies", "/m/Movies"), ("Movie", "/m/Movie.mkv")]
+        d.rom_index, d.rom_scroll, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = 1, 0, "list", "DVD", False, {}
+        d.ui_color, d.list_text_color, d.scroll_style, d.base_dir, d.status_msg = (0, 255, 0), (230, 230, 230), "carousel", ROOT, ""
+        d.file_scroll_style = d.scroll_style
+        d.disc_cover = {"DVD": {"on": False, "folder": ""}}
+        d._font_mid = pygame.font.SysFont("Courier New", 20, bold=True)
+        d._font_big = d._font_mid
+        d._scan_pending, d._scan_started_ticks = False, 0
+        asked = []
+        real = gd.ExternalGameDeck._disc_list_row_icon
+        with patch.object(gd.ExternalGameDeck, "_disc_list_row_icon", staticmethod(lambda n, p, s: asked.append(n) or real(n, p, s))), \
+                patch.multiple(gd.ExternalGameDeck, _get_boxed_logo=lambda *a: None, _poll_scan_pending=lambda s: None, _poll_live_rescan=lambda s: None,
+                               _refresh_dvd_root_labels=lambda s: None, _poll_rom_hold=lambda s: None, _draw_romlist_error_banner=lambda *a: None,
+                               _draw_romlist_console_arrows=lambda *a, **k: None, _draw_legend=lambda *a, **k: None):
+            d._render_romlist(pygame.Surface((996, 700)), (0, 0, 996, 700))
+        self.assertEqual(asked, ["[.. BACK TO THIS PC]", "[DIR] Movies", "Movie"])
+
+
+class TestAUserLeavesAProfileItsServerNoLongerHas(unittest.TestCase):
+    """Owner 2026-12-10: "is there even a server profile setup, did it not properly clear or did i leave one ... if its leftover even after the profile was cleared then that needs fixed". server_service.log 20:09: discovery started for 0 slot(s), yet a User (192.168.222.172) asked for the old profile's Monk file: a server with no profiles sent no announcement, so the User took it for a computer it could not hear and kept the profile. It now announces with no profiles, and a User streaming one leaves it."""
+
+    def test_the_listener_hears_a_computer_with_no_profiles(self):
+        import server_discovery as sd
+        packet = sd.ServerAnnouncer(lambda: [], device_id="srv")._packet()
+        listener = sd.ServerListener(device_id="me")
+        listener._entries["srv"] = {"host": "STEVE-PC", "slots": [], "last_seen": time.monotonic()}
+        self.assertEqual(json.loads(packet.decode())["slots"], [])
+        self.assertEqual(listener.get_discovered_entries(), [], "nothing to pick")
+        self.assertEqual(listener.heard_hosts(), {"steve-pc"})
+        listener._entries["srv"]["last_seen"] = time.monotonic() - listener.entry_timeout - 1
+        self.assertEqual(listener.heard_hosts(), set(), "not heard lately: not counted")
+
+    def test_the_user_counts_the_profile_as_gone(self):
+        heard = {"steve-pc"}
+        listener = types.SimpleNamespace(heard_hosts=lambda: set(heard))
+        ns = {"db": types.SimpleNamespace(server_listener=listener), "_server_finder_state": {"on": True},
+              "_discovered_server_entries": lambda: [], "_log_swallowed": lambda *a, **k: None}
+        exec(get_function_source("_remote_slot_missing_from_discovery"), ns)
+        gone = ns["_remote_slot_missing_from_discovery"]
+        self.assertTrue(gone({"host": "STEVE-PC", "slot_id": "server1"}), "heard with no profiles: the picked one is gone")
+        heard.clear()
+        self.assertFalse(gone({"host": "STEVE-PC", "slot_id": "server1"}), "not heard at all: the connection status decides")
+        ns["_discovered_server_entries"] = lambda: [{"host": "STEVE-PC", "slot_id": "server1"}]
+        self.assertFalse(gone({"host": "STEVE-PC", "slot_id": "server1"}), "still offered")

@@ -328,6 +328,14 @@ if MEDIA_ORGANIZER_FLAG in sys.argv:
     except ImportError as _organizer_import_error:
         _organizer_missing.append("struct (%s)" % _organizer_import_error)
     try:
+        import math
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("math (%s)" % _organizer_import_error)
+    try:
+        import PIL.ImageChops
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("PIL.ImageChops (%s)" % _organizer_import_error)
+    try:
         import numpy
     except ImportError as _organizer_import_error:
         _organizer_missing.append("numpy (%s)" % _organizer_import_error)
@@ -13548,11 +13556,22 @@ def _server_name_taken_tick():
 
 
 def _remote_slot_missing_from_discovery(remote):
-    """True when the picked server's computer is still announcing itself on the network but no longer offers the picked server (the owner removed or reset it); False when the computer is not heard at all, which the connection status covers."""
+    """True when the picked server's computer is still announcing itself on the network but no longer offers the picked server (the owner removed or reset it, or removed every profile); False when the computer is not heard at all, which the connection status covers."""
     if not isinstance(remote, dict) or not remote.get("host"):
         return False
     entries = [e for e in _discovered_server_entries() if e.get("host") == remote.get("host")]
-    return bool(entries) and not any(str(e.get("slot_id")) == str(remote.get("slot_id")) for e in entries)
+    if any(str(e.get("slot_id")) == str(remote.get("slot_id")) for e in entries):
+        return False
+    if entries:
+        return True
+    # WARNING: owner 2026-12-10 (server_service.log 20:09:24: a User asked a server with 0 profiles for the old profile's Monk file): a computer heard announcing with no profiles at all does not offer the picked one either.
+    listener = getattr(db, "server_listener", None) if db is not None else None
+    try:
+        heard = listener.heard_hosts() if listener is not None and _server_finder_state["on"] else set()
+    except Exception as caught_error:
+        _log_swallowed("_remote_slot_missing_from_discovery: the computers heard", caught_error)
+        heard = set()
+    return str(remote.get("host")).lower() in heard
 
 
 def _announced_server_address(host):
@@ -14027,17 +14046,27 @@ def _fe_cached_label(font, text, color):
 
 
 # WARNING: the fallback numbers below must match FE_ICON_W, FE_ICON_H, FE_ICON_GAP in performance_governor.py; they are used only when that module fails to import.
-_FE_ICON_W = performance_governor.FE_ICON_W if performance_governor is not None else 14
-_FE_ICON_H = performance_governor.FE_ICON_H if performance_governor is not None else 11
-_FE_ICON_GAP = performance_governor.FE_ICON_GAP if performance_governor is not None else 6
+_FE_ICON_W = performance_governor.FE_ICON_W if performance_governor is not None else 20
+_FE_ICON_H = performance_governor.FE_ICON_H if performance_governor is not None else 20
+_FE_ICON_GAP = performance_governor.FE_ICON_GAP if performance_governor is not None else 8
 
 
 def _fe_draw_folder_icon(screen, x, y, color):
-    """Draws a small closed-folder glyph with its top-left corner at (x, y)."""
+    """Draws a small closed-folder glyph with its top-left corner at (x, y): only when the Media Organizer's folder picture cannot be read."""
     tab_w = _FE_ICON_W - 5
     tab_h = 3
     pygame.draw.rect(screen, color, (x, y, tab_w, tab_h))
     pygame.draw.rect(screen, color, (x, y + tab_h, _FE_ICON_W, _FE_ICON_H - tab_h))
+
+
+def _fe_draw_row_icon(screen, x, y, name, is_dir, added_colour, plain_colour):
+    """A file explorer row's picture with its top-left corner at (x, y): the Media Organizer's blue folder (washed in added_colour, the theme colour, when something inside it was added), its media picture for a video or music file, its plain file picture for anything else."""
+    # WARNING: owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using".
+    picture = ui.browser_icon(ui.browser_icon_kind(name, is_dir), _FE_ICON_H, tint=added_colour if is_dir else None)
+    if picture is not None:
+        screen.blit(picture, (x, y))
+    elif is_dir:
+        _fe_draw_folder_icon(screen, x, y, added_colour or plain_colour)
 
 
 def _open_picker(title, exts, context, start=None, folder=None):
@@ -16916,38 +16945,102 @@ def _save_slots_press(console_key, profile_num):
 
 
 def _leave_disc_cover_menu():
-    """Back from the Cover Art sub menu to the DVD or CD sub menu, with the highlight on its COVER ART button."""
+    """Back from a Customize sub menu to the page it was opened from, with the highlight on its CUSTOMIZE button (the MENU page, or the DVD or CD sub menu)."""
     _console = app_state.get("disc_cover_console", "DVD")
     app_state["menu_layer"] = "GAMES_SUB_MENU"
     app_state["games_selected_console"] = _console
+    if _console == "MENU":
+        _rows = get_games_sub_menu_rows(db, app_state, "MENU", True) + ["close"]
+        app_state["games_sub_row"] = _rows.index("customize") if "customize" in _rows else 0
+        return
     _rows = ["status"] + get_games_sub_menu_rows(db, app_state, _console, True) + ["close"]
     app_state["games_sub_row"] = _rows.index("disc_cover_art") if "disc_cover_art" in _rows else 0
 
 
-def _pick_disc_cover_folder(turn_on):
-    """Opens the file explorer to pick the folder the DVD or CD player's cover list shows (owner 2026-12-09: "it will require you to select a folder"); with turn_on, Cover Art is switched on once a folder is picked."""
+def _pick_disc_cover_folder(turn_on=False):
+    """DVD FOLDER / CD FOLDER: opens the file explorer to pick the only folder the DVD or CD player (and its covers) looks in; This PC picked is every drive (owner 2026-12-10: "if the folder for This PC is already picked. then they can change it/refine it and then change it back")."""
     _console = app_state.get("disc_cover_console", "DVD")
-    _key = _console.lower()
-    _open_picker("Select Folder — " + ("DVD" if _console == "DVD" else "CD"), set(),
+    import media_folders as _media_folders
+    _open_picker(_console + " FOLDER", set(),
                  {"mode": "disc_cover_folder", "console_key": _console, "turn_on": bool(turn_on)},
-                 start=db.config.get(_key + "_cover_folder") or None)
+                 start=_media_folders.folder(resolve_main_dir(), _console) or None)
+
+
+def _cycle_games_style(key):
+    """CONSOLE MENU STYLE (console_scroll_style) or FILE MENU STYLE (file_scroll_style): the next of Carousel, One Cover and Grid."""
+    from game_deck import CONSOLE_SCROLL_STYLES
+    current = db.config.get(key, db.config.get("console_scroll_style", "carousel"))
+    try:
+        _si = CONSOLE_SCROLL_STYLES.index(current)
+    except ValueError as _swallowed_error:
+        _log_swallowed("_cycle_games_style: the saved %s is not one of the styles" % key, _swallowed_error)
+        _si = 0
+    db.config[key] = CONSOLE_SCROLL_STYLES[(_si + 1) % len(CONSOLE_SCROLL_STYLES)]
+    db.save_settings()
+    log.info("[GAMES] %s is now %s", {"console_scroll_style": "CONSOLE MENU STYLE", "file_scroll_style": "FILE MENU STYLE"}.get(key, key), db.config[key])
+    if game_deck is not None:
+        game_deck.refresh_from_config(db.config)
+
+
+def _cycle_games_text_color():
+    """TEXT COLOR: the games list's next text colour."""
+    from game_deck import LIST_TEXT_COLOR_NAMES
+    current = db.config.get("menu_text_color", "white")
+    try:
+        _ci = LIST_TEXT_COLOR_NAMES.index(current)
+    except ValueError as _swallowed_error:
+        _log_swallowed("_cycle_games_text_color: the saved text colour is not one of the colours", _swallowed_error)
+        _ci = 0
+    db.config["menu_text_color"] = LIST_TEXT_COLOR_NAMES[(_ci + 1) % len(LIST_TEXT_COLOR_NAMES)]
+    db.save_settings()
+    if game_deck is not None:
+        game_deck.refresh_from_config(db.config)
+
+
+def _open_media_organizer_on(part):
+    """OPEN SCRAPER: the Media Organizer opens (or comes up, open already) on its Scrapers tab, on the part asked for (Games, Videos, Music); its other tabs stay there to use."""
+    # WARNING: owner 2026-12-10: "add a second button to open the organizer to each menu, games, videos, and music to the cover art sub menu to open scraper button. that opens the organizer to the tab you needed. music to music tab, video to video tab, game to game tab. each button opens it to the tab requested. but once open you have access to all of it".
+    if ui.kiosk_greys_games_row(db, "open_scraper"):
+        # WARNING: owner 2026-12-10: "kiosk should grey out access to the scraper"; the button is drawn greyed and does nothing.
+        return
+    try:
+        server_service.open_media_organizer(_update_base_dir(), "Scrapers:" + part)
+    except Exception as caught_error:
+        log.warning("[MEDIA ORGANIZER] OPEN SCRAPER (%s) could not open the Organizer: %s", part, caught_error)
 
 
 def _disc_cover_press(cell):
-    """Enter on the Cover Art sub menu: COVER ART: switches the cover list on or off (on with no folder picked opens the folder pick first), SELECT FOLDER picks the folder, Close goes back."""
+    """Enter on a Customize sub menu. DVD or CD: COVER ART: switches the cover list on or off (with no folder picked it looks on every drive), DVD FOLDER or CD FOLDER picks the folder, OPEN SCRAPER opens the Organizer. MENU: SHOW ROM IMAGES, CONSOLE MENU STYLE, TEXT COLOR, FILE MENU STYLE, OPEN SCRAPER. Close goes back."""
     _console = app_state.get("disc_cover_console", "DVD")
     _key = _console.lower()
     if cell == menu_nav.CLOSE:
         _leave_disc_cover_menu()
         return
+    if _console == "MENU":
+        if cell == "rom_images_toggle":
+            db.config["rom_images_enabled"] = not db.config.get("rom_images_enabled", False)
+            db.save_settings()
+            log.info("[GAMES] Show ROM Images turned %s", "on" if db.config["rom_images_enabled"] else "off")
+            if game_deck is not None:
+                game_deck.refresh_from_config(db.config)
+        elif cell == "console_menu_style":
+            _cycle_games_style("console_scroll_style")
+        elif cell == "file_menu_style":
+            _cycle_games_style("file_scroll_style")
+        elif cell == menu_nav.MENU_CUSTOMIZE_SWATCH:
+            _cycle_games_text_color()
+        elif cell == "open_scraper":
+            _open_media_organizer_on("Games")
+        return
     if cell == "cover_folder":
-        _pick_disc_cover_folder(turn_on=False)
+        _pick_disc_cover_folder()
+        return
+    if cell == "open_scraper":
+        _open_media_organizer_on("Music" if _console == "CD" else "Videos")
         return
     if cell == "cover_art_switch":
+        # WARNING: owner 2026-12-10: the folder is optional: "if the folder is not selected it looks everywhere for files".
         _on = not db.config.get(_key + "_cover_art", False)
-        if _on and not db.config.get(_key + "_cover_folder"):
-            _pick_disc_cover_folder(turn_on=True)
-            return
         db.config[_key + "_cover_art"] = _on
         db.save_settings()
         log.info("[%s] Cover Art turned %s", _console, "on" if _on else "off")
@@ -16962,9 +17055,9 @@ def _fe_add_selected_disc_cover_folder():
     context = app_state.get("file_explorer_context", {})
     picked = next((items[i]["path"] for i in sorted(sel) if 0 <= i < len(items) and items[i]["type"] == "dir"), None)
     picked = picked or app_state.get("file_explorer_cwd", "")
-    if not picked:
-        return
-    context["picked_rom_folder"] = picked
+    # WARNING: owner 2026-12-10: This PC picked (no folder open, none selected) is every drive again.
+    context["picked_rom_folder"] = picked or ""
+    context["picked_this_pc"] = not picked
     app_state["file_explorer_checked"] = ["x"]
     app_state["file_explorer_selection"] = set()
 
@@ -17433,16 +17526,19 @@ def _fe_close(commit):
         hkey    = context.get("hkey", "")
         if mode == "disc_cover_folder":
             # WARNING: owner 2026-12-09: the folder whose videos (DVD) or CDs (CD) the cover list shows; picked from COVER ART: with none set, Cover Art comes on with it.
-            _dc_key = str(context.get("console_key", "DVD")).lower()
+            # WARNING: owner 2026-12-10: the DVD FOLDER or CD FOLDER, shared with the Media Organizer (main/data/media_folders.json); This PC is every drive.
+            _dc_console = str(context.get("console_key", "DVD"))
+            _dc_key = _dc_console.lower()
             picked = context.get("picked_rom_folder", "")
-            if picked and os.path.isdir(picked):
-                db.config[_dc_key + "_cover_folder"] = picked
-                if context.get("turn_on"):
-                    db.config[_dc_key + "_cover_art"] = True
-                db.save_settings_async()
-                log.info("[%s] Cover Art folder: %s", _dc_key.upper(), picked)
-                if game_deck is not None:
-                    game_deck.refresh_from_config(db.config)
+            if (picked and os.path.isdir(picked)) or context.get("picked_this_pc"):
+                import media_folders as _media_folders
+                if _media_folders.set_folder(resolve_main_dir(), _dc_console, picked if not context.get("picked_this_pc") else ""):
+                    db.config.pop(_dc_key + "_cover_folder", None)
+                    if context.get("turn_on"):
+                        db.config[_dc_key + "_cover_art"] = True
+                    db.save_settings_async()
+                    if game_deck is not None:
+                        game_deck.refresh_from_config(db.config)
         elif mode == "rom_folder_relocate":
             ck = context.get("console_key", "")
             picked = context.get("picked_rom_folder", "") or app_state.get("file_explorer_cwd", "")
@@ -18266,15 +18362,15 @@ def _fe_render(screen, active_theme, fe_rect):
             tc_row = COLOR_FE_SELECTED_TEXT
         elif is_locked:
             tc_row = LOCKED_C
-        elif is_chk or is_active_item:
+        elif is_chk or is_active_item or has_added_inside:
+            # WARNING: owner 2026-12-10 ("make the text green too in that case"): a folder holding something you added has its name in the theme colour, like its folder picture.
             tc_row = ADDED_C
         else:
             tc_row = WHITE
 
         text_x = right_x + 4 + _FE_ICON_W + _FE_ICON_GAP
-        if is_dir:
-            icon_c = ADDED_C if (has_added_inside or is_chk) else GREY
-            _fe_draw_folder_icon(screen, right_x + 4, row_y + (_FE_ROW_H - _FE_ICON_H) // 2, icon_c)
+        _fe_draw_row_icon(screen, right_x + 4, row_y + (_FE_ROW_H - _FE_ICON_H) // 2, item["name"], is_dir,
+                          ADDED_C if (has_added_inside or is_chk) else None, GREY)
 
         name_lbl = _fe_cached_label(
             f_use, prefix + item["name"] + (" \u25cf NOW PLAYING" if is_locked else ""), tc_row)
@@ -24406,6 +24502,10 @@ def _probe_upcoming_media():
 
 def _prewarm_boot_channel_ready(boot_ch):
     """Gets duration, video dims and picture box of the boot channel's now-playing file before boot moves on, and starts its loudness scan without waiting for it, so the boot_prewarm step means the channel is ready to view."""
+    # WARNING: owner logs 2026-12-10 ("name '_recover_moved_channel_async' is not defined" at every boot): the scheduler calls functions defined far below this point, so the boot channel's check waits until every function exists (_MODULE_DEFINED, set just before the main loop).
+    while not _MODULE_DEFINED.wait(0.1):
+        if _app_shutting_down.is_set():
+            return
     try:
         if db is None or not boot_ch:
             return
@@ -28376,6 +28476,22 @@ def _stored_pending_signature(playback_log):
     if stored is not None:
         playback_log["sched_pending_signature"] = signature
     return signature
+
+
+def _aired_lengths_of(tracks):
+    """{path: the length each file of these lineup entries aired with} (a pair's and a bundle's own files too); for entries kept at a rebuild that had no saved length, so a length measured later never moves them (R18)."""
+    out = {}
+    for t in tracks or []:
+        if t.get("is_pair"):
+            pairs = ((t.get("pair_ep1_path"), t.get("pair_ep1_duration")), (t.get("pair_ep2_path"), t.get("pair_ep2_duration")))
+        elif t.get("is_bundle"):
+            pairs = tuple(zip(t.get("bundle_item_paths", []), t.get("bundle_item_durations", [])))
+        else:
+            pairs = ((t.get("path"), t.get("duration")),)
+        for p, d in pairs:
+            if p and d and d > 0:
+                out[p] = d
+    return out
 
 
 def _freeze_aired_prefix_durations(timeline, target_show, cached_durations,
@@ -32991,9 +33107,21 @@ def _scheduler_playback_state(channel_id, snap_internal_advance=False, trust_rec
                     _new_saved_tracks = [p for p in (_kept_paths + _tail_paths) if p]
                     _new_saved_groups = lineup_groups(
                         list(_kept_video_tracks) + list(_new_tail_tracks), _pair_thresh_sec)
+                    # WARNING: owner logs 2026-12-10 (ch05 came back on another show after the update): R18 says the entries kept here air with the lengths they had; any kept entry whose length is not the one it aired with is named, so a log shows what moved the show on air.
+                    _kept_moved = [(os.path.basename(str(_kt.get("path", ""))), _kt.get("duration"), _old_durs.get(_kt.get("path", "")))
+                                   for _kt in _kept_video_tracks
+                                   if _kt.get("path") and not _kt.get("is_pair") and not _kt.get("is_bundle")
+                                   and _old_durs.get(_kt["path"]) and abs(float(_old_durs[_kt["path"]]) - float(_kt.get("duration") or 0)) > 1]
+                    _kept_unsaved = [os.path.basename(str(p)) for p in _kept_paths if p and p not in _old_durs]
+                    if _kept_moved or _kept_unsaved:
+                        log.warning("[SCHEDULER] ch%s block=%s: kept entries whose saved length is not the one they aired with: %s; kept entries with no saved length, kept at the length they aired with: %s",
+                                    target_clean_key, current_block,
+                                    ", ".join("%s aired %.0fs, saved %.0fs" % m for m in _kept_moved) or "none",
+                                    ", ".join(_kept_unsaved) or "none")
                     _set_saved_lineup(
                         playback_log, _new_saved_tracks,
                         {
+                            **_aired_lengths_of(_kept_video_tracks),
                             **{p: _old_durs[p] for p in _kept_paths if p in _old_durs},
                             **_snapshot_track_durations(_new_tail_tracks),
                         },
@@ -34360,6 +34488,8 @@ MOVED_FILE_SEARCH_MAX_ROOTS = performance_governor.MOVED_FILE_SEARCH_MAX_ROOTS i
 MOVED_CHANNEL_SEARCH_GAP_SECONDS = performance_governor.MOVED_CHANNEL_SEARCH_GAP_SECONDS if performance_governor is not None else 600.0
 MOVED_CHANNEL_SEARCH_SECONDS = performance_governor.MOVED_CHANNEL_SEARCH_SECONDS if performance_governor is not None else 120.0
 MOVED_CHANNEL_SEARCH_MAX_FOLDERS = performance_governor.MOVED_CHANNEL_SEARCH_MAX_FOLDERS if performance_governor is not None else 50000
+# WARNING: the fallback number below must match MOVED_FILE_LENGTH_MATCH_SECONDS in performance_governor.py; it is used only when that module fails to import.
+MOVED_FILE_LENGTH_MATCH_SECONDS = performance_governor.MOVED_FILE_LENGTH_MATCH_SECONDS if performance_governor is not None else 3.0
 _moved_file_started = cache_manager.memo("moved files started")
 
 
@@ -34437,6 +34567,26 @@ def _find_moved_file_in(roots, filename, wait_s=MOVED_FILE_SEARCH_SECONDS, max_f
     return None
 
 
+def _swap_paths_in(value, old_norm, new_path):
+    """(value with every string that is the path old_norm, as a value or a key, at any depth swapped for new_path, how many were swapped)"""
+    if isinstance(value, str):
+        return (new_path, 1) if value and os.path.normpath(value) == old_norm else (value, 0)
+    if isinstance(value, list):
+        out, n = [], 0
+        for item in value:
+            swapped, k = _swap_paths_in(item, old_norm, new_path)
+            out.append(swapped); n += k
+        return out, n
+    if isinstance(value, dict):
+        out, n = {}, 0
+        for key, item in value.items():
+            new_key, k1 = _swap_paths_in(key, old_norm, new_path) if isinstance(key, str) else (key, 0)
+            swapped, k2 = _swap_paths_in(item, old_norm, new_path)
+            out[new_key] = swapped; n += k1 + k2
+        return out, n
+    return value, 0
+
+
 def _repoint_file_everywhere(old_path, new_path):
     """Swaps one file's path for another in every channel's lineups, saved lineup and playing anchor; returns how many places changed."""
     if db is None:
@@ -34478,6 +34628,18 @@ def _repoint_file_everywhere(old_path, new_path):
                     group["paths"] = [_swap(p) for p in (group.get("paths") or [])]
             _set_saved_lineup(plog, [_swap(t) for t in tracks], durations, record)
             changed += 1
+        # WARNING: owner logs 2026-12-10 (ch05, the restart after the update moved the show on air): R18 holds an aired item's length with the frozen-aired list; a moved file that has aired keeps its frozen mark at its new place, so a length measured later never moves it.
+        frozen = plog.get("sched_frozen_aired_paths")
+        if isinstance(frozen, list) and any(_swap(p) != p for p in frozen):
+            plog["sched_frozen_aired_paths"] = sorted({_swap(p) for p in frozen})
+            changed += 1
+        holiday_logs = ch_info.get("holiday_playback_log")
+        if isinstance(holiday_logs, dict):
+            for h_key, h_log in list(holiday_logs.items()):
+                swapped, n = _swap_paths_in(h_log, old_n, new_path)
+                if n:
+                    holiday_logs[h_key] = swapped
+                    changed += n
         anchor = ch_info.get("playback_anchor")
         if isinstance(anchor, dict) and _swap(anchor.get("file")) != anchor.get("file"):
             anchor["file"] = new_path
@@ -34549,9 +34711,22 @@ def _nearest_folder_that_answers(path, answers):
     return None
 
 
-def _index_files_under(roots, wanted_names, wanted_sizes, wait_s=MOVED_CHANNEL_SEARCH_SECONDS, max_folders=MOVED_CHANNEL_SEARCH_MAX_FOLDERS, clock=time.monotonic):
-    """One walk of the roots: (files by lower-case name, files by size), keeping only the names and sizes asked for; stops at the time or folder limit so a large or slow drive cannot hold it."""
+def _moved_episode_key(path):
+    """(show, season, episode) a video's name and folders say it is, the show as its letters and digits only ("AAAHH, REAL MONSTERS" and "Aaahh!!! Real Monsters" are one show), or None when it is not a numbered episode."""
+    try:
+        title, season, episode = media._flex_series_and_season({"path": str(path)})
+    except Exception as caught_error:
+        _log_swallowed("_moved_episode_key: reading the show, season and episode of " + os.path.basename(str(path)), caught_error)
+        return None
+    show = re.sub(r"[^a-z0-9]+", "", str(title or "").lower())
+    return (show, season, episode) if show and season is not None and episode is not None else None
+
+
+def _index_files_under(roots, wanted_names, wanted_sizes, wait_s=MOVED_CHANNEL_SEARCH_SECONDS, max_folders=MOVED_CHANNEL_SEARCH_MAX_FOLDERS, clock=time.monotonic,
+                       wanted_shows=None, by_episode=None, season_counts=None):
+    """One walk of the roots: (files by lower-case name, files by size), keeping only the names and sizes asked for; with wanted_shows (the shows of missing episodes), every video of one of those shows is also put in by_episode under its (show, season, episode) and counted in season_counts under its (show, season); stops at the time or folder limit so a large or slow drive cannot hold it."""
     by_name, by_size = {}, {}
+    _video_exts = tuple(media.VIDEO_DISPLAY_EXTS) if wanted_shows else ()
     deadline = clock() + wait_s
     seen = 0
     done = set()
@@ -34583,6 +34758,11 @@ def _index_files_under(roots, wanted_names, wanted_sizes, wait_s=MOVED_CHANNEL_S
                                 size = item.stat(follow_symlinks=False).st_size
                                 if size in wanted_sizes:
                                     by_size.setdefault(size, []).append(item.path)
+                            if _video_exts and low.endswith(_video_exts):
+                                ep = _moved_episode_key(item.path)
+                                if ep and ep[0] in wanted_shows:
+                                    by_episode.setdefault(ep, []).append(item.path)
+                                    season_counts[ep[:2]] = season_counts.get(ep[:2], 0) + 1
                         except OSError as caught_error:
                             _log_swallowed("looking through a folder for moved channel files", caught_error)
             except OSError as caught_error:
@@ -34643,7 +34823,10 @@ def _recover_moved_channel(ch_key, scheduled_paths):
                 kept.append(root)
         names = {os.path.basename(p).lower() for p in rest}
         sizes = {facts[p][0] for p in rest if facts.get(p)}
-        by_name, by_size = _index_files_under(kept, names, sizes)
+        eps = {p: _moved_episode_key(p) for p in rest}
+        by_episode, new_seasons = {}, {}
+        by_name, by_size = _index_files_under(kept, names, sizes, wanted_shows={k[0] for k in eps.values() if k},
+                                              by_episode=by_episode, season_counts=new_seasons)
         for path in rest:
             if _app_shutting_down.is_set():
                 return
@@ -34657,9 +34840,54 @@ def _recover_moved_channel(ch_key, scheduled_paths):
                         break
             if pick is None and len(same_name) == 1:
                 pick, how = same_name[0], "its name"
+            if pick is None and eps.get(path):
+                pick, how = _moved_by_episode(path, eps[path], by_episode, new_seasons, used)
             if pick:
                 found_at[path] = (pick, how)
                 used.add(os.path.normcase(pick))
+
+    # WARNING: owner 2026-12-10: "it would not hurt to improve finding its new location anyways with a combination of series folder name, same lenghts, share the same munk name, same number of episodes in that season, bc location, name and format type all can change": a file converted, renamed and moved has a new content, size and name; it is found as the same show, season and episode, then made sure of by its length, or, with no length to compare, by its season having as many episodes at the new place as the channel has at the old one.
+    old_seasons = {}
+    for _p in dict.fromkeys(str(p) for p in scheduled_paths if p):
+        _k = _moved_episode_key(_p)
+        if _k:
+            old_seasons[_k[:2]] = old_seasons.get(_k[:2], 0) + 1
+
+    def _length_of(candidate):
+        """The length the library holds for a file, else a probe of it (seconds, or None)."""
+        try:
+            row = lib.path_duration_row(os.path.normpath(os.path.abspath(str(candidate))).lower())
+            if row and row is not _ml_channel.LIBRARY_BUSY and row[0] and row[0] > 0:
+                return float(row[0])
+        except Exception as caught_error:
+            _log_swallowed("_recover_moved_channel: the length the library holds for " + os.path.basename(str(candidate)), caught_error)
+        if not os.path.exists(str(candidate)):
+            return None
+        try:
+            probed = _probe_duration_guarded(os.path.normpath(str(candidate)))
+            return float(probed) if probed and probed > 0 else None
+        except Exception as caught_error:
+            _log_swallowed("_recover_moved_channel: measuring " + os.path.basename(str(candidate)), caught_error)
+            return None
+
+    def _moved_by_episode(path, ep, by_episode, new_seasons, used):
+        """(the new place, how it was found) of a missing episode by its show, season and episode, made sure of by its length or its season's episode count; (None, "") when it is not sure."""
+        cands = [c for c in by_episode.get(ep, []) if os.path.normcase(c) not in used]
+        if not cands:
+            return None, ""
+        old_len = _length_of(path)
+        if old_len:
+            near = [c for c in cands if (lambda n: n is not None and abs(n - old_len) <= MOVED_FILE_LENGTH_MATCH_SECONDS)(_length_of(c))]
+            if len(near) == 1:
+                return near[0], "its show, season, episode and length"
+            if not near:
+                return None, ""
+            cands = near
+        if len(cands) == 1 and old_seasons.get(ep[:2]) and old_seasons.get(ep[:2]) == new_seasons.get(ep[:2]):
+            return cands[0], "its show, season, episode and its season's episode count"
+        log.info("[MOVED FILES] ch%s: %s has %d place(s) that could be it (%s); none is sure, so it is not moved", ch_key, os.path.basename(str(path)), len(cands),
+                 ", ".join(os.path.basename(c) for c in cands[:3]))
+        return None, ""
 
     rest = [p for p, _r in missing if p not in found_at]
     for path in rest:
@@ -34688,7 +34916,30 @@ def _recover_moved_channel(ch_key, scheduled_paths):
         if wide:
             _match_under(wide, rest)
     changed = 0
+    carried = 0
     for path, (new_path, _how) in found_at.items():
+        if _how == "its content":
+            try:
+                _known = facts.get(path) or lib.known_size_and_key(path)
+                if lib.keep_moved_path(new_path, (_known or (None, None))[1] or keys_of.get(new_path)):
+                    _ml_channel.drop_remembered_results(new_path)
+            except Exception as caught_error:
+                _log_swallowed("_recover_moved_channel: keeping what the library knew of a moved file at its new place", caught_error)
+        elif _how != "its content":
+            # WARNING: owner 2026-12-10 ("if it helps add it"): a file found by its name or its episode is new bytes when it was converted outside the program; it keeps what the HUB knew of the old file, as the Media Organizer's own conversions do. A name match is new content only when its length agrees too.
+            try:
+                _known = facts.get(path) or lib.known_size_and_key(path)
+                _new_key = _key_of(new_path)
+                if _known and _known[1] and _new_key:
+                    if _new_key == _known[1]:
+                        if lib.keep_moved_path(new_path, _new_key):
+                            _ml_channel.drop_remembered_results(new_path)
+                    elif _how != "its name" or (lambda a, b: a is not None and b is not None and abs(a - b) <= MOVED_FILE_LENGTH_MATCH_SECONDS)(_length_of(path), _length_of(new_path)):
+                        if lib.carry_converted(new_path, _known[1], _new_key):
+                            _ml_channel.drop_remembered_results(new_path)
+                            carried += 1
+            except Exception as caught_error:
+                _log_swallowed("_recover_moved_channel: carrying what the HUB knew of a converted file to its new place", caught_error)
         changed += _repoint_file_everywhere(path, new_path)
         try:
             changed += _ml_channel.ScheduleHub(lib).repoint_path(path, new_path)
@@ -34696,8 +34947,9 @@ def _recover_moved_channel(ch_key, scheduled_paths):
             _log_swallowed("_recover_moved_channel: putting the new place in the schedule rows", caught_error)
         _lost_files.pop(os.path.normcase(os.path.normpath(path)), None)
     by_how = collections.Counter(how for _new, how in found_at.values())
-    log.warning("[MOVED FILES] ch%s: %d scheduled file(s) were not where they were (their drive answered); %d found at their new place (%d by their content, %d by their name), %d place(s) re-pointed; %d still missing%s",
-                ch_key, len(missing), len(found_at), by_how.get("its content", 0), by_how.get("its name", 0), changed, len(missing) - len(found_at),
+    log.warning("[MOVED FILES] ch%s: %d scheduled file(s) were not where they were (their drive answered); %d found at their new place (%d by their content, %d by their name, %d by their show, season, episode and length, %d by their show, season, episode and season count), %d converted file(s) kept what the HUB knew, %d place(s) re-pointed; %d still missing%s",
+                ch_key, len(missing), len(found_at), by_how.get("its content", 0), by_how.get("its name", 0),
+                by_how.get("its show, season, episode and length", 0), by_how.get("its show, season, episode and its season's episode count", 0), carried, changed, len(missing) - len(found_at),
                 (" (for example %s)" % next(p for p, _r in missing if p not in found_at)) if len(found_at) < len(missing) else "")
     if found_at:
         _clear_channel_playback_failure(str(ch_key))
@@ -41818,12 +42070,6 @@ while True:
                                 start=_os.path.dirname(_active_core) if _active_core else emu_folder,
                                 folder=emu_folder
                             )
-                        elif row_id == "rom_images_toggle":
-                            db.config["rom_images_enabled"] = not db.config.get("rom_images_enabled", False)
-                            db.save_settings()
-                            log.info("[GAMES] Show ROM Images turned %s", "on" if db.config["rom_images_enabled"] else "off")
-                            if game_deck is not None:
-                                game_deck.refresh_from_config(db.config)
                         elif row_id == "multitap_toggle":
                             from game_deck import MULTITAP_CONSOLES
                             enabled = not db.config.get("multitap_enabled_global", False)
@@ -41952,30 +42198,11 @@ while True:
                                 {"mode": "menu_bg"},
                                 start=MENU_BG_BASE_DIR, folder=MENU_BG_BASE_DIR
                             )
-                        elif row_id == "scroll_style":
-                            from game_deck import CONSOLE_SCROLL_STYLES
-                            current = db.config.get("console_scroll_style", "carousel")
-                            try:
-                                _si = CONSOLE_SCROLL_STYLES.index(current)
-                            except ValueError as _swallowed_error:
-                                _log_swallowed("module: _si = CONSOLE_SCROLL_STYLES.index(current)", _swallowed_error)
-                                _si = 0
-                            new_style = CONSOLE_SCROLL_STYLES[(_si + 1) % len(CONSOLE_SCROLL_STYLES)]
-                            db.config["console_scroll_style"] = new_style
-                            db.save_settings()
-                            if game_deck is not None: game_deck.refresh_from_config(db.config)
-                        elif row_id == "text_color":
-                            from game_deck import LIST_TEXT_COLOR_NAMES
-                            current = db.config.get("menu_text_color", "white")
-                            try:
-                                _ci = LIST_TEXT_COLOR_NAMES.index(current)
-                            except ValueError as _swallowed_error:
-                                _log_swallowed("module: _ci = LIST_TEXT_COLOR_NAMES.index(current)", _swallowed_error)
-                                _ci = 0
-                            new_color = LIST_TEXT_COLOR_NAMES[(_ci + 1) % len(LIST_TEXT_COLOR_NAMES)]
-                            db.config["menu_text_color"] = new_color
-                            db.save_settings()
-                            if game_deck is not None: game_deck.refresh_from_config(db.config)
+                        elif row_id == "customize":
+                            # WARNING: owner 2026-12-10: the MENU's Customize sub menu: SHOW ROM IMAGES, CONSOLE MENU STYLE (with TEXT COLOR), FILE MENU STYLE, OPEN SCRAPER.
+                            app_state["menu_layer"] = "DISC_COVER_ART"
+                            app_state["disc_cover_console"] = "MENU"
+                            app_state["disc_cover_cell"] = menu_nav.MENU_CUSTOMIZE_CELLS[0]
                         elif row_id == "game_screen_mode":
                             _game_mode_cycle = ["normal", "stretch"]
                             _cur_game_mode = db.config.get("game_screen_mode", "normal")
@@ -42027,7 +42254,7 @@ while True:
                             # WARNING: owner 2026-12-09: the DVD and CD players' Cover Art switch and folder are in their own sub menu.
                             app_state["menu_layer"] = "DISC_COVER_ART"
                             app_state["disc_cover_console"] = console_key
-                            app_state["disc_cover_cell"] = menu_nav.DISC_COVER_CELLS[0]
+                            app_state["disc_cover_cell"] = menu_nav.customize_cells(console_key)[0]
                         elif row_id in ("cd_screen", "cd_song_end", "cd_title"):
                             import cd_audio as _cd
                             _choices = {"cd_screen": _cd.SCREEN_CHOICES, "cd_song_end": _cd.SONG_END_CHOICES, "cd_title": _cd.TITLE_CHOICES}[row_id]
@@ -42048,10 +42275,11 @@ while True:
                         continue
 
                 elif app_state["menu_layer"] == "DISC_COVER_ART":
-                    _dc_cell = menu_nav.disc_cover_cell(app_state.get("disc_cover_cell"))
+                    _dc_console = app_state.get("disc_cover_console", "DVD")
+                    _dc_cell = menu_nav.disc_cover_cell(app_state.get("disc_cover_cell"), _dc_console)
                     _dc_dir = menu_nav.key_to_direction(event.key)
                     if _dc_dir is not None:
-                        _dc_to = menu_nav.navigate(app_state, "DISC_COVER_ART", menu_nav.disc_cover_table(), _dc_cell, _dc_dir)
+                        _dc_to = menu_nav.navigate(app_state, "DISC_COVER_ART", menu_nav.disc_cover_table(_dc_console), _dc_cell, _dc_dir)
                         if _dc_to is not None:
                             app_state["disc_cover_cell"] = _dc_to
                         continue

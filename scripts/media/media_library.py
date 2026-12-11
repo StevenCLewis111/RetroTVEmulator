@@ -742,6 +742,67 @@ class MediaLibrary:
             return None
         return int(row[0]), str(row[1])
 
+    def keep_moved_path(self, new_path, content_key):
+        """Records a moved file's new place under the content key its old place had, so its length, loudness, picture box and captions are read at once from its new place; True when it was written."""
+        # WARNING: owner logs 2026-12-10 (ch05, "relocated the media" then "turned back on with a different show"): a file found at its new place by its content had no path row there, so its length was read as unknown and the 44-minute guess planned the day until the scan measured it again.
+        if not new_path or not content_key:
+            return False
+        try:
+            st = os.stat(new_path)
+        except OSError as stat_error:
+            _log_swallowed("MediaLibrary.keep_moved_path: reading the moved file's size and time", stat_error)
+            return False
+        norm = os.path.normpath(os.path.abspath(str(new_path))).lower()
+        self.store_path_key(norm, st.st_size, st.st_mtime, str(content_key))
+        for held in [k for k in list(self._screen_memo) if isinstance(k, tuple) and len(k) == 2 and k[1] == norm]:
+            self._screen_memo.pop(held, None)
+        return True
+
+    # WARNING: what a converted copy cannot keep from its original: facts about the old bytes, scanned again (the Media Organizer's own list, tools/retro_tv_link._RESCAN, plus the no-audio facts)
+    CONVERTED_RESCAN_COLUMNS = ("picture_box", "picture_box_detector_version", "header_probed_at", "unplayable_strikes", "unplayable_reason",
+                                "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason", "share_index_kept", "share_index_at",
+                                "remux_file", "remux_size", "remux_version", "remux_reason")
+
+    def carry_converted(self, new_path, old_key, new_key):
+        """A file converted outside the program and found at its new place as the same episode: its new content key takes the old file's HUB record (length, loudness, your own volume and audio track choices, captions) and the profiles' own volume choices, as the Media Organizer does for its own conversions; only the facts about the old bytes are left to scan again. The new place is linked to the new key. True when the link was written."""
+        # WARNING: owner 2026-12-10: "most likely ppl will use the organizer to convert files and it does update the hub when it does that ... the likely hood that someone would convert one outside the program are slim anyways" ("if it helps add it"): the rare outside conversion keeps what the HUB knew too, the same way.
+        if not new_path or not new_key:
+            return False
+        try:
+            st = os.stat(new_path)
+        except OSError as stat_error:
+            _log_swallowed("MediaLibrary.carry_converted: reading the converted file's size and time", stat_error)
+            return False
+        norm = os.path.normpath(os.path.abspath(str(new_path))).lower()
+        if old_key and str(old_key) != str(new_key):
+            with self._lock:
+                try:
+                    with self._conn:
+                        cols = [r[1] for r in self._conn.execute("PRAGMA table_info(library)")]
+                        if not self._conn.execute("SELECT 1 FROM library WHERE content_key=?", (str(new_key),)).fetchone():
+                            src = self._conn.execute("SELECT * FROM library WHERE content_key=?", (str(old_key),)).fetchone()
+                            if src:
+                                rec = dict(zip(cols, src))
+                                rec["content_key"], rec["size"], rec["updated_at"] = str(new_key), st.st_size, time.time()
+                                for column in self.CONVERTED_RESCAN_COLUMNS:
+                                    if column in rec:
+                                        rec[column] = None
+                                self._conn.execute('INSERT INTO library (%s) VALUES (%s)' % (", ".join('"%s"' % c for c in rec), ", ".join("?" * len(rec))), list(rec.values()))
+                        for table in ("context_gain", "context_off_gain"):
+                            tcols = [r[1] for r in self._conn.execute('PRAGMA table_info("%s")' % table)]
+                            if not tcols:
+                                continue
+                            for row in self._conn.execute('SELECT * FROM "%s" WHERE content_key=?' % table, (str(old_key),)).fetchall():
+                                held = dict(zip(tcols, row))
+                                held["content_key"] = str(new_key)
+                                self._conn.execute('INSERT OR IGNORE INTO "%s" (%s) VALUES (%s)' % (table, ", ".join('"%s"' % c for c in held), ", ".join("?" * len(held))), list(held.values()))
+                except sqlite3.Error as carry_error:
+                    log.warning("[MOVED FILES] could not carry what the HUB knew of %s to its converted copy: %s", os.path.basename(str(new_path)), carry_error)
+        self.store_path_key(norm, st.st_size, st.st_mtime, str(new_key))
+        for held in [k for k in list(self._screen_memo) if isinstance(k, tuple) and len(k) == 2 and k[1] == norm]:
+            self._screen_memo.pop(held, None)
+        return True
+
     def find_moved_copy(self, old_path, exists=os.path.exists):
         """The path, in its real capital letters, where the content a missing file held is now (a file this library identified at another place, even under another name), or None when no other place holding it is known or none of them exists."""
         # WARNING: owner 2026-12-05 (send_logs32): "Moved files are followed. When a scheduled file is missing, the app checks what content that old location held. If the same content is now at a new location, the schedule switches to the new one."

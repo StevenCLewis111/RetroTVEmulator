@@ -201,8 +201,8 @@ Stick Deadzone: How far the analogue stick must move before it counts, so a worn
 Background Image: A picture behind the game menus.
 Multitap (All Consoles): Adds players three and four on consoles that support them.
 Game Screen Mode: Normal Aspect Ratio Mode keeps the game original size; Stretch to Fit fills the screen. The other screen modes are not included so game menus always stay on screen.
-Scroll Style: How the consoles move on Channel 03: Carousel, Side to Side or Up / Down. The color box beside it sets the menu text color.
-Show ROM Images: Shows each console's games as their cover art instead of a list of names, moving the same way as the Scroll Style (Carousel shows 3 at a time, Side to Side and Up / Down show 1). A game with no cover shows its name on a card the same size.
+Scroll Style: How the consoles move on Channel 03: Carousel or One Cover. The color box beside it sets the menu text color.
+Show ROM Images: Shows each console's games as their cover art instead of a list of names, moving the same way as the Scroll Style (Carousel shows 3 at a time, One Cover shows 1). Open Scraper, under it, opens the Media Organizer on its Scrapers tab for the games' covers. A game with no cover shows its name on a card the same size.
 Scans: Opens the Scans sub menu, with a clear button beside each scan:
   Scan For ROMs: Point it at your retro collection; the app finds and sorts your ROMs by console.
   Download Cores: Downloads the emulator cores from libretro, the same place RetroArch gets them. First every console that has no core gets its main core, with a load bar, and that core is set as the console's core; then GameCube's Dolphin Sys folder and PSP's PPSSPP data files; then the rest of each console's cores download in the background, so you can try another one later with Change Core. Nothing is shipped with the app; see main/licenses/LIBRETRO/CORES.txt for each core's authors and licence.

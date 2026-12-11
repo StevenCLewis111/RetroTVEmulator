@@ -916,9 +916,15 @@ FE_ADDLOC_HDR_H = 40
 FE_ADDLOC_W = 150
 
 # VALUES CHANGE HERE
-FE_ICON_W = 14
-FE_ICON_H = 11
-FE_ICON_GAP = 6
+# WARNING: owner 2026-12-10 ("use the blue folder UI that the media organizer is using"): the file explorer's folder and file pictures are the Media Organizer's (scripts/organizer/ui/assets: folder.png, media.png, file.png, 20 x 20), drawn at this size.
+FE_ICON_W = 20
+FE_ICON_H = 20
+FE_ICON_GAP = 8
+
+# VALUES CHANGE HERE
+# WARNING: the same pictures beside each folder, drive and file of the DVD and CD pickers' list (Cover Art off), this many pixels tall at the menu's full size, with this gap before the name.
+DISC_LIST_ICON_PX = 24
+DISC_LIST_ICON_GAP_PX = 10
 
 # VALUES CHANGE HERE
 CHANGED_FILE_SWEEP_INTERVAL_S = 1800
@@ -1741,6 +1747,8 @@ MOVED_FILE_SEARCH_MAX_ROOTS = 200
 MOVED_CHANNEL_SEARCH_GAP_SECONDS = 600.0
 MOVED_CHANNEL_SEARCH_SECONDS = 120.0
 MOVED_CHANNEL_SEARCH_MAX_FOLDERS = 50000
+# VALUES CHANGE HERE (moved channel files found by their show, season and episode when the name, place and format all changed: how far apart, in seconds, the old file's length and the new one's may be and still be the same episode)
+MOVED_FILE_LENGTH_MATCH_SECONDS = 3.0
 GUIDE_NUM_COLS_16_9 = 5
 GUIDE_NUM_COLS_4_3 = 4
 GUIDE_HDR_FONT_PX = 17
@@ -6327,6 +6335,21 @@ GAME_CORE_RENDERER_OPTION = {
 CORE_OPTS_RECHECK_MS = 1000
 # VALUES CHANGE HERE (game_deck.py, Core Options page, owner 2026-12-04: the most option rows shown at once; more scroll with the highlighted row)
 CORE_OPTS_VISIBLE_ROWS = 12
+
+# VALUES CHANGE HERE (the Media Organizer's Scan: tools/convert.probe and tools/tidy.plan, owner 2026-12-11 "tried to convert files but it stalled out trying to scan the files": the longest one file's read may take before it is taken as not known; how many files are read at once; how often, in files, the Scan writes how far it is to logs/media_organizer.log)
+ORGANIZER_PROBE_TIMEOUT_S = 60
+ORGANIZER_PROBE_WORKERS = 4
+ORGANIZER_SCAN_LOG_EVERY = 100
+
+# VALUES CHANGE HERE (game_deck.py, the Grid Scroll Style, owner 2026-12-10 "we are going to need a grid choice", asked: 5 across): how many across; the space between cells as a share of the page width; the ROM, DVD and CD covers' grid from and to these shares of the page width (left of the console arrows at GAME_ROMLIST_CONSOLE_ARROW_X_SHARE); the console grid's right edge (the left edge mirrors it), how wide a console's cell is to its height, and the space kept above it for the warning banner; the fewest rows shown)
+GAME_GRID_COLUMNS = 5
+GAME_GRID_GAP_SHARE = 0.02
+GAME_GRID_LEFT_SHARE = 0.06
+GAME_GRID_RIGHT_SHARE = 0.82
+GAME_GRID_CONSOLE_RIGHT_SHARE = 0.94
+GAME_GRID_CONSOLE_CELL_RATIO = 1.6
+GAME_GRID_CONSOLE_TOP_PX = 40
+GAME_GRID_MIN_ROWS = 2
 
 # VALUES CHANGE HERE (game_deck.py, the ROM list as covers, owner 2026-12-03: a card's width to its height (box art is upright); the smallest letters a name on a card is written in; Carousel: the space between cards as a share of the list's height and the size of the games above and below to the highlighted one; Up / Down and Side To Side: the card's height as a share of the list's height; the most lines a game's name takes on a card with no cover; how many fitted covers are kept)
 GAME_ROM_CARD_WIDTH_RATIO = 0.72

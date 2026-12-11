@@ -167,15 +167,15 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.2,
-notes V606)</h1>
+<h1 class="title">Retro TV Emulator — How the Project Works (App V2.7.4,
+notes V614)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
 <p class="date">December 10, 2026</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.7.2</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V2.7.4</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -224,90 +224,117 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-10, README notes V606 (app V2.7.2); newest item 522hi
-(522hi: version 2.7.2; 522hh: the DVD and CD pickers list only what they
-play; 522hg: Videos and Music list what they find on every drive; 522hf:
-the Scrapers list: name box and SCRAPE, CHANGE and NOT FOUND, IGNORE;
-522he: the Organizer’s left and right buttons are the program’s page
-arrow; 522hd: Games: START SCAN finds the ROMs, SCRAPE fetches the
-covers, SOURCE and CONSOLES on one row, the four buttons centred; 522hc:
-Games scrapes the consoles its ROMs are found for, ADD FOLDER first,
-sorted as Scan For Roms sorts; 522hb: the Scrapers tab spaced out, with
-a viewing window for the covers; 522ha: the Organizer’s buttons in the
-program’s colours, no Settings tab; 522gz: no Retro TV folder spot;
-522gy: the Organizer wears the program’s theme and pointer; 522gx: the
-Server Mode Menu button in Advanced Settings is black; 522gw: version
-2.7.1; 522gv: the channel buttons are tiles like the consoles, the one
-on air with a grey face; 522gu: the switch and empty dot pictures cut
-clean; 522gt: a drive whose picked files were moved counts as answering;
-522gs: a channel finds its moved files again by itself; 522gr: the
-tray’s Media Organizer opens (Tk’s parts packed in the exe); 522gq:
-version 2.7.0; 522gp: the boot no longer stops at 9%; 522go: the Media
-Organizer’s start written to the logs, and its own port inside the
-program; 522gn: dragging a file onto a folder in the Organizer posts the
-change; 522gm: the console logos fit inside their tile’s border; 522gl:
-the CD player’s TITLE row and title card, discs listed by their own
-names, the folder pick’s footer emptied; 522gk: the console tiles’
-highlight is rounder; 522gj: CD covers in the Media Organizer
-(MusicBrainz); 522gi: the DVD and CD cover lists from one folder; 522gh:
-the CD player on Channel 03; 522gg: the consoles’ on/off dot is the
-green and red light too; 522gf: the program follows the Media
-Organizer’s moves again, and a test for names a file never made; 522ge:
-the Scrapers tab in the Media Organizer (Games, Videos, Captions), the
-program’s own cover menus taken out; 522gd: every downloaded caption
-file checked against its video, turned away or its times put right;
-522gc: the page arrows inside a blue button; 522gb: the channel buttons’
-on/off dot is the owner’s green and red light; 522ga: the menus drawn
-from the glowing pictures; 522fz: covers kept by name; 522fy: one
-throttle with the Media Organizer; 522fx: the open program follows the
-Media Organizer’s moves through its inbox; 522fw: one path rewriter
-(project_move); 522fv: the Media Organizer is part of the program,
-opened only from the tray’s Media Organizer item; 522fu: the Tray
-switch; 522ft: the DVD player lists only videos; 522fs: the new DVD and
-CD logos; 522fr: a show stays on its episode when its folder moves, an
-added-back folder takes over its old entries; 522fq: a file is never
-taken out of a lineup because it failed on air, it falls back to Static
-with its banner; 522fp: a missing file whose whole folder moved is a
-missing file, not a dead drive, and a lost file is not opened every 5 s;
-522fo: moved files followed by their content in the lists and the HUB
-rows, a file found nowhere goes to Static on the server; 522fn: added
-files identified before the server plans, new ones scanned first, no
-episode repeated while the next waits for its length; 522fm: a start
-after editing goes back to the profile last watched, on its channel;
-522fl: version 2.6.6; 522fk: captions: speech no longer lost when the
-model stops early, loops retried, quiet speech heard, [inaudible] by two
-reads agreeing, times snapped to the speech, word times fixed; 522fj:
-the controller wakes Channel 03’s screen saver and every key press
-counts; 522fi: caption models stay base.en and small.en, the caption
-fixes wait for a go; 522fh: version 2.6.5; 522fg: the update popup comes
-only from the boot check or a real press of the update button; an Enter
-sent twice is one press; 522ff: the arrow keys are volume and channels
-only, the game’s exit prompt and ten menus no longer move with them;
-522fe: the app writes VLC’s plugin cache again itself with
-vlc-cache-gen.exe when VLC says it is stale; 522fd: Download Cores gets
-Dolphin’s Sys folder and PPSSPP’s data, Kronos and Yabause find the
-Saturn BIOS, the Dreamcast needs no BIOS with a banner for a game that
-does, the hidden Tkinter window gone; 522fc: the tutorial lists every
-console’s BIOS and system files; 522fb: the audit: lines that repeated
-in the logs, a controller scan that stalled at every game start,
-bsnes-jg’s download name, leftovers removed; 522fa: the licences folder
-brought up to date; 522ez: the ROM covers in Carousel go round the list,
-and the console arrows sit on the right of the picture, bigger; 522ey:
-every console has Core Options; 522ex: version 2.6.4; 522ew: version
-2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a stick, and the
-PS2 pads start in analog mode; 522eu: the Master System has its own
-picture; 522et: the mapping page lights every button and stick as it is
-used; 522es: every pad’s buttons reach the button its core reads, and
-the triggers press what is mapped to them; 522er: every pad has its own
-buttons and dots on them, sticks shown; 522eq: the Saturn picture, and
-no logos or button letters on any picture; 522ep: the GameCube and
-Dreamcast get the PS2’s kind of Core Options picks for this PC; 522eo:
-OpenGL reads the picture one frame late through two pixel buffers,
-flushed; 522en: the GameCube, Dreamcast and PSP sticks and every
-console’s trigger travel reach their cores; 522em: the PS2 pad gets both
-sticks and the stick clicks L3 and R3; 522el: the DirectX 11 picture
-copy is sent to the card at once, so the read a frame later does not
-wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
+<p>Updated 2026-12-11, README notes V614 (app V2.7.4); newest item 522ig
+(522ig: version 2.7.4; 522if: the Organizer’s Scan no longer waits for
+ever on one file and shows how far it is; 522ie: DVD FOLDER and CD
+FOLDER, shared with the Organizer, none picked is every drive; 522id:
+the Customize sub menus, CONSOLE MENU STYLE and FILE MENU STYLE; 522ic:
+the Grid Scroll Style; 522ib: the file explorer and the DVD and CD
+pickers show the Media Organizer’s blue folders; 522ia: a file converted
+outside the program keeps what the HUB knew; 522hz: a moved file is
+found by its show, season, episode and length when its name, place and
+format all changed; 522hy: a server with no profiles says so, and a User
+leaves a profile its server no longer has; 522hx: Kiosk greys OPEN
+SCRAPER; 522hw: the DVD and CD pickers follow the Scroll Style; 522hv:
+the Scrapers page’s unreachable folder scans and Search By Hand taken
+out; 522hu: a moved file keeps its aired length and holiday place, kept
+entries keep the lengths they aired with; 522ht: version 2.7.3; 522hs:
+OPEN SCRAPER opens the Media Organizer on the tab asked for; 522hr:
+Games: ALL CONSOLES / ONE CONSOLE, the arrows only browse, the covers of
+the console shown, CLEAR COVER ART on the right with the YES / NO popup;
+522hq: a red CHANGE on every item with no cover, the Not Found box, the
+buffer wheel, several found picked with the arrows and SELECT; 522hp:
+Videos and Captions one list, a series folded like the file explorer;
+522ho: the Scrapers list worked out away from the window, only the rows
+in sight drawn, the drive walk leaves Windows’ and the programs’ folders
+out; 522hn: Scroll Style is Carousel or One Cover; 522hm: a moved file
+keeps what the library knew of it (ch05’s 44-minute guess); 522hl: the
+boot channel’s check waits for every function
+(_recover_moved_channel_async); 522hk: an update closes every program
+running the install folder’s exe (the Media Organizer); 522hj: IGNORE
+lights START SCAN, which lists the ignored ones it finds again; 522hi:
+version 2.7.2; 522hh: the DVD and CD pickers list only what they play;
+522hg: Videos and Music list what they find on every drive; 522hf: the
+Scrapers list: name box and SCRAPE, CHANGE and NOT FOUND, IGNORE; 522he:
+the Organizer’s left and right buttons are the program’s page arrow;
+522hd: Games: START SCAN finds the ROMs, SCRAPE fetches the covers,
+SOURCE and CONSOLES on one row, the four buttons centred; 522hc: Games
+scrapes the consoles its ROMs are found for, ADD FOLDER first, sorted as
+Scan For Roms sorts; 522hb: the Scrapers tab spaced out, with a viewing
+window for the covers; 522ha: the Organizer’s buttons in the program’s
+colours, no Settings tab; 522gz: no Retro TV folder spot; 522gy: the
+Organizer wears the program’s theme and pointer; 522gx: the Server Mode
+Menu button in Advanced Settings is black; 522gw: version 2.7.1; 522gv:
+the channel buttons are tiles like the consoles, the one on air with a
+grey face; 522gu: the switch and empty dot pictures cut clean; 522gt: a
+drive whose picked files were moved counts as answering; 522gs: a
+channel finds its moved files again by itself; 522gr: the tray’s Media
+Organizer opens (Tk’s parts packed in the exe); 522gq: version 2.7.0;
+522gp: the boot no longer stops at 9%; 522go: the Media Organizer’s
+start written to the logs, and its own port inside the program; 522gn:
+dragging a file onto a folder in the Organizer posts the change; 522gm:
+the console logos fit inside their tile’s border; 522gl: the CD player’s
+TITLE row and title card, discs listed by their own names, the folder
+pick’s footer emptied; 522gk: the console tiles’ highlight is rounder;
+522gj: CD covers in the Media Organizer (MusicBrainz); 522gi: the DVD
+and CD cover lists from one folder; 522gh: the CD player on Channel 03;
+522gg: the consoles’ on/off dot is the green and red light too; 522gf:
+the program follows the Media Organizer’s moves again, and a test for
+names a file never made; 522ge: the Scrapers tab in the Media Organizer
+(Games, Videos, Captions), the program’s own cover menus taken out;
+522gd: every downloaded caption file checked against its video, turned
+away or its times put right; 522gc: the page arrows inside a blue
+button; 522gb: the channel buttons’ on/off dot is the owner’s green and
+red light; 522ga: the menus drawn from the glowing pictures; 522fz:
+covers kept by name; 522fy: one throttle with the Media Organizer;
+522fx: the open program follows the Media Organizer’s moves through its
+inbox; 522fw: one path rewriter (project_move); 522fv: the Media
+Organizer is part of the program, opened only from the tray’s Media
+Organizer item; 522fu: the Tray switch; 522ft: the DVD player lists only
+videos; 522fs: the new DVD and CD logos; 522fr: a show stays on its
+episode when its folder moves, an added-back folder takes over its old
+entries; 522fq: a file is never taken out of a lineup because it failed
+on air, it falls back to Static with its banner; 522fp: a missing file
+whose whole folder moved is a missing file, not a dead drive, and a lost
+file is not opened every 5 s; 522fo: moved files followed by their
+content in the lists and the HUB rows, a file found nowhere goes to
+Static on the server; 522fn: added files identified before the server
+plans, new ones scanned first, no episode repeated while the next waits
+for its length; 522fm: a start after editing goes back to the profile
+last watched, on its channel; 522fl: version 2.6.6; 522fk: captions:
+speech no longer lost when the model stops early, loops retried, quiet
+speech heard, [inaudible] by two reads agreeing, times snapped to the
+speech, word times fixed; 522fj: the controller wakes Channel 03’s
+screen saver and every key press counts; 522fi: caption models stay
+base.en and small.en, the caption fixes wait for a go; 522fh: version
+2.6.5; 522fg: the update popup comes only from the boot check or a real
+press of the update button; an Enter sent twice is one press; 522ff: the
+arrow keys are volume and channels only, the game’s exit prompt and ten
+menus no longer move with them; 522fe: the app writes VLC’s plugin cache
+again itself with vlc-cache-gen.exe when VLC says it is stale; 522fd:
+Download Cores gets Dolphin’s Sys folder and PPSSPP’s data, Kronos and
+Yabause find the Saturn BIOS, the Dreamcast needs no BIOS with a banner
+for a game that does, the hidden Tkinter window gone; 522fc: the
+tutorial lists every console’s BIOS and system files; 522fb: the audit:
+lines that repeated in the logs, a controller scan that stalled at every
+game start, bsnes-jg’s download name, leftovers removed; 522fa: the
+licences folder brought up to date; 522ez: the ROM covers in Carousel go
+round the list, and the console arrows sit on the right of the picture,
+bigger; 522ey: every console has Core Options; 522ex: version 2.6.4;
+522ew: version 2.6.3; 522ev: no L-STICK AS D-PAD where the stick is a
+stick, and the PS2 pads start in analog mode; 522eu: the Master System
+has its own picture; 522et: the mapping page lights every button and
+stick as it is used; 522es: every pad’s buttons reach the button its
+core reads, and the triggers press what is mapped to them; 522er: every
+pad has its own buttons and dots on them, sticks shown; 522eq: the
+Saturn picture, and no logos or button letters on any picture; 522ep:
+the GameCube and Dreamcast get the PS2’s kind of Core Options picks for
+this PC; 522eo: OpenGL reads the picture one frame late through two
+pixel buffers, flushed; 522en: the GameCube, Dreamcast and PSP sticks
+and every console’s trigger travel reach their cores; 522em: the PS2 pad
+gets both sticks and the stick clicks L3 and R3; 522el: the DirectX 11
+picture copy is sent to the card at once, so the read a frame later does
+not wait; 522ek: version 2.6.2; 522ej: a long Core Options name scrolls
 sideways while its row is highlighted; 522ei: a graphics-card game’s
 picture is read back once a shown frame, in one copy, one frame late so
 the app never waits for the card; 522eh: version 2.6.1; 522eg: DirectX
@@ -15711,7 +15738,433 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522hi. Version 2.7.2 (owner 2026-12-10: “v2.7.2”).
+2.3.7. 522ig. Version 2.7.4 (owner 2026-12-11: “need V2.7.4”).
+<code>scripts/updater/build_info.py</code> says 2.7.4, so the updater
+offers it to copies on 2.7.2 and 2.7.3. The zip is RetroTV_V2.7.4.zip
+and carries everything since 2.6.8 (522fs to 522ig), the same files as
+the last RetroTV_V2.7.3.zip with the version raised. 522if. The
+Organizer’s Scan no longer waits for ever on one file, and shows how far
+it is (owner 2026-12-11: “tried to convert files but it stalled out
+trying to scan the files”; his log: “suggest names: F:” at 01:18:13,
+nothing more until he quit at 01:33, while the server captioned with 11
+threads and the Organizer ran gentle). A file’s read
+(tools/convert.probe, ffmpeg -i) had no time limit, so one file that
+never answered held the Scan; it now stops after
+ORGANIZER_PROBE_TIMEOUT_S (60, performance_governor.py) and the file’s
+length and size are taken as not known
+(<code>reading &lt;file&gt; took longer than 60 s: its length and size are taken as not known</code>).
+With a size picked in Convert, every video’s size was read one at a time
+after the lookups with nothing shown or logged; it is now read
+ORGANIZER_PROBE_WORKERS (4) at a time with “reading the size of <file>”
+and its percent on screen (tidy._read_sizes), each file once per Scan
+(tidy._probe_once, the duplicate check too). New log lines in
+logs/media_organizer.log:
+<code>Scan: N videos and N songs in &lt;folder&gt;</code>,
+<code>Scan: N of N videos looked up (N s)</code> and
+<code>Scan: N of N videos' sizes read (N s)</code> every
+ORGANIZER_SCAN_LOG_EVERY (100) files,
+<code>Scan: every video looked up (N s)</code>,
+<code>Scan: done in N s</code>. The build note stands: his build had no
+guessit, mutagen or send2trash (they were not installed in the Python
+the build used; now installed; Collect All guessit, babelfish, rebulk,
+mutagen, send2trash). 522ie. DVD FOLDER and CD FOLDER: the only folder
+the DVD or CD player looks in, shared with the Media Organizer; none
+picked is every drive (owner 2026-12-10: “we are going to need select
+folder for dvd, cd, in the same sub menu and in the organzier. so that
+they can limit the folder used to search for movies and music”; “if the
+folder is not selected it looks everywhere for files, each one has its
+own folder selection in each of its menus. if selected in either menu
+thats where it pulls from”; “if the folder for This PC is already
+picked. then they can change it/refine it and then change it back if
+needed”). One file, main/data/media_folders.json ({“DVD”: folder, “CD”:
+folder}, scripts/media/media_folders.py), read and written by both
+programs. The program: the DVD and CD players’ Customize sub menu has
+DVD FOLDER (CD FOLDER) where SELECT FOLDER was, the folder written under
+it; picking This PC in the file explorer is every drive. Cover Art no
+longer needs a folder: on with none, the covers are the videos or CDs on
+every drive. With a folder picked the list’s This PC is that folder
+(nothing above it; a folder left in outside it opens on the folder). A
+Cover Art folder saved in the settings before becomes the player’s
+folder once
+(<code>[DVD] the Cover Art folder saved before is the DVD FOLDER now: &lt;folder&gt;</code>).
+The Organizer: Videos and Music have a FOLDER: row with DVD FOLDER / CD
+FOLDER; its chooser has This PC above the drives (picked: every drive);
+START SCAN looks in the folder alone, or on every drive with none (and
+leaves the drives’ CDs out while a CD FOLDER is picked); a folder no
+longer there is logged and nothing is looked through. Both leave out the
+folders that never hold a viewer’s videos
+(media_folders.DRIVE_WALK_SKIP: Windows, Program Files, System Volume
+Information…), also in the DVD list’s “has a video inside” check (his
+log: “Access is denied: ‘D:Volume Information’”). New log lines:
+<code>[MEDIA FOLDERS] the DVD player now looks in &lt;folder or every drive&gt;</code>,
+<code>[MEDIA FOLDERS] &lt;file&gt; could not be read, every drive is looked in meanwhile: &lt;error&gt;</code>,
+<code>[MEDIA FOLDERS] the DVD folder could not be saved in &lt;file&gt;: &lt;error&gt;</code>,
+and in the Organizer
+<code>the DVD FOLDER &lt;folder&gt; is not there; nothing is looked through until it is back or another is picked</code>.
+522id. The Customize sub menus; CONSOLE MENU STYLE and FILE MENU STYLE
+(owner 2026-12-10: “we need to add an option to make the console page
+and the roms picker page to have different styles vs locked into sharing
+one”; “move those settings to the cover art sub menu, change cover art
+sub menu to Customize sub menu. then use Console Menu Style and File
+Menu Style”; “the file picker in the game tab/MENU where we just created
+the Customize sub menu. that is for how games are displayed bc that is
+the main menu for games and how channel 03 looks and behaves”). Games
+tab MENU page: SCROLL STYLE (with TEXT COLOR), SHOW ROM IMAGES and OPEN
+SCRAPER left it; CUSTOMIZE takes their place. Its Customize sub menu:
+SHOW ROM IMAGES (switch), CONSOLE MENU STYLE (the console page,
+console_scroll_style) with the TEXT COLOR swatch beside it, FILE MENU
+STYLE (the games’ list and the DVD and CD pickers, file_scroll_style),
+OPEN SCRAPER, Close (menu_nav.MENU_CUSTOMIZE_CELLS,
+disc_cover_table(“MENU”)). A copy with one Scroll Style starts both on
+it
+(<code>[GAMES] File Menu Style starts as the Scroll Style it had: &lt;style&gt;</code>).
+The DVD and CD players’ COVER ART button and sub menu are CUSTOMIZE /
+Customize. New log line:
+<code>[GAMES] CONSOLE MENU STYLE is now &lt;style&gt;</code> (FILE MENU
+STYLE too). Dead code removed (confirmed unreached once the rows left
+the MENU page): the MENU page’s scroll_style, text_color,
+rom_images_toggle and open_scraper handlers and drawing, and menu_nav’s
+GAMES_SUB_SCROLL_STYLE and its swatch links. 522ic. The Grid Scroll
+Style (owner 2026-12-10: “there is no way we can look at the videos one
+at a time or in a 3 image wheel. we are going to need a grid choice”;
+asked: everywhere the Scroll Style is used, 5 across). Carousel, One
+Cover and GRID: the console page draws every console’s logo on a card,
+the games’ list and the DVD and CD pickers draw their covers,
+GAME_GRID_COLUMNS (5) across and as many rows as fit (at least
+GAME_GRID_MIN_ROWS, 2, the cells shrinking for them), the game-change
+arrows above and below while more rows are there. Left and right move
+along a row (right at its end goes to the console arrows on the ROM
+list), up and down a whole row (down onto the last one when the row
+below is shorter); holding up or down repeats (menu_nav.grid_move,
+grid_top_row). Sizes in performance_governor.py: GAME_GRID_COLUMNS,
+GAME_GRID_GAP_SHARE, GAME_GRID_LEFT_SHARE, GAME_GRID_RIGHT_SHARE,
+GAME_GRID_CONSOLE_RIGHT_SHARE, GAME_GRID_CONSOLE_CELL_RATIO,
+GAME_GRID_CONSOLE_TOP_PX, GAME_GRID_MIN_ROWS. 522ib. The file explorer
+and the DVD and CD pickers show the Media Organizer’s blue folders
+(owner 2026-12-10: “update the retro tv emulator file explorer and dvd
+picker to use the blue folder UI that the media organizer is using”).
+Both use the Organizer’s own pictures (scripts/organizer/ui/assets:
+folder.png, media.png, file.png), read once and kept
+(<code>ui.browser_icon</code>, <code>ui.browser_icon_kind</code>). File
+explorer: every row has a picture, the blue folder for a folder (washed
+in the theme colour when something inside it was added, as the grey
+glyph turned the theme colour before), the media picture for a video,
+music or disc file, the plain file picture for anything else; FE_ICON_W
+and FE_ICON_H are 20 (the pictures’ own size) and FE_ICON_GAP 8
+(performance_governor.py); the old grey glyph is drawn only when the
+picture cannot be read; a folder holding something added has its name in
+the theme colour too (owner: “well make the text green too in that
+case”). DVD and CD pickers’ list (Cover Art off; the CD picker is the
+same list): the blue folder before each folder and drive, whose [DIR]
+and [DRIVE] tags are left off since the picture says it; the media
+picture before a disc in a drive (its [DVD] or [CD] words kept) and each
+file; the back rows keep their words and get no picture; the picture and
+name are centred together, DISC_LIST_ICON_PX (24) tall with
+DISC_LIST_ICON_GAP_PX (10) before the name, at the menu’s full size.
+Cover Art mode is unchanged. New log line when a picture cannot be read:
+<code>[UI] the folder/file picture &lt;path&gt; could not be loaded, rows are drawn without it: &lt;error&gt;</code>.
+522ia. A file converted outside the program keeps what the HUB knew
+(owner 2026-12-10: “most likely ppl will use the organizer to convert
+files and it does update the hub when it does that. but ppl will
+probably move files outside of the program and need them found. the
+likely hood that someone would convert one outside the program are slim
+anyways”, “if it helps add it”). A file found by its content (moved or
+renamed, same bytes) already reads its stored facts at its new place at
+once (522hm). A file found by its show, season and episode (522hz), or
+by its name with other bytes and a length within
+MOVED_FILE_LENGTH_MATCH_SECONDS, is a converted copy: its new content
+key now takes the old file’s HUB record (length, loudness, your own
+volume and audio track choices, captions) and every profile’s own volume
+choices, the same way the Media Organizer does for its own conversions
+(tools/retro_tv_link.carry_hub); only the facts about the old bytes
+(picture box, header, playability, the share relay’s kept index, a
+remux) are scanned again (<code>MediaLibrary.carry_converted</code>). A
+name match whose length differs is still followed but keeps nothing. A
+key the HUB already knows keeps its own record. The
+<code>[MOVED FILES]</code> summary line now also says how many converted
+files kept what the HUB knew. New log line when the carry fails:
+<code>[MOVED FILES] could not carry what the HUB knew of &lt;file&gt; to its converted copy: &lt;error&gt;</code>.
+522hz. A moved file is found by its show, season, episode and length
+when its name, place and format all changed (owner 2026-12-10: “it would
+not hurt to improve finding its new location anyways with a combination
+of series folder name, same lenghts, share the same munk name, same
+number of episodes in that season, bc location, name and format type all
+can change”). A file converted to another format has a new content, size
+and name, so the content, name and size checks cannot find it.
+<code>_recover_moved_channel</code> now also reads each missing file’s
+show, season and episode from its name and folders
+(<code>_moved_episode_key</code>, the show compared by its letters and
+digits only, so “AAAHH, REAL MONSTERS” and “Aaahh!!! Real Monsters” are
+one show) and, in the same walk, every video of those shows
+(<code>_index_files_under</code> with wanted_shows). A candidate of the
+same show, season and episode is taken when its length is within
+MOVED_FILE_LENGTH_MATCH_SECONDS (3 s, performance_governor.py) of the
+old file’s (the library’s length, else a measure of the file); with no
+old length, when it is the only one and its season has as many episodes
+at the new place as the channel has at the old place. Another length,
+two candidates of the same length, or a season count that differs:
+nothing is moved on a guess, and a log line says so:
+<code>[MOVED FILES] chNN: &lt;file&gt; has N place(s) that could be it (...); none is sure, so it is not moved</code>.
+The <code>[MOVED FILES]</code> summary line now also counts the files
+found by their show, season, episode and length, and by their season’s
+episode count. A file found this way is new content, so its loudness,
+picture box and captions are scanned again. 522hy. A server with no
+profiles says so, and a User leaves a profile its server no longer has
+(owner 2026-12-10: “is there even a server profile setup, did it not
+properly clear or did i leave one … if its leftover even after the
+profile was cleared then that needs fixed”). The logs: this PC’s server
+service started with 0 profiles
+(<code>discovery and schedule broadcasting started for 0 slot(s)</code>)
+and this program was on no profile
+(<code>saved pick=None ... local_profile=None</code>), so no profile was
+left on the server. The ask for Monk’s old Family Series path came from
+the other PC (192.168.222.172), which still played a profile. A server
+whose profiles were all removed sent no announcement, so the User took
+it for a computer it could not hear and kept the profile (and its old
+paths). The announcement now goes out with no profiles in it
+(server_discovery <code>_packet</code>: nothing to pick in any list, as
+before), the listener remembers the computers heard
+(<code>ServerListener.heard_hosts</code>), and a User streaming a
+profile counts it gone when its computer is heard offering none
+(<code>_remote_slot_missing_from_discovery</code>); after
+SERVER_SLOT_GONE_FALLBACK_S it goes back to its own channels with the
+DISCONNECTED FROM SERVER banner, as when one profile is removed. Both
+PCs need this build: the server to announce, the User to listen. 522hx.
+Kiosk greys OPEN SCRAPER (owner 2026-12-10: “kiosk should grey out
+access to the scraper”). With Kiosk on, OPEN SCRAPER on the Games MENU
+page and on the DVD and CD players’ Cover Art page is drawn greyed and
+does nothing when pressed, as the other Kiosk-greyed Games buttons
+(ui.KIOSK_GREYED_GAMES_ROWS; <code>_draw_menu_row_button</code> takes
+greyed; <code>_open_media_organizer_on</code> returns at once in Kiosk).
+The tray’s own Media Organizer item is not changed. 522hw. The DVD and
+CD pickers follow the Scroll Style (owner 2026-12-10: “each picker will
+mimic the games tab/MENU/ options for carousel or one cover”). They
+already draw their covers (Cover Art on, folder picked) through the same
+cover list as the games (<code>_render_romlist_covers</code>), which
+reads the one Scroll Style of the Games MENU page: Carousel shows three
+and goes round the list, One Cover shows one between its arrows. No code
+changed; a test now holds it, and the cover list’s description says so.
+With Cover Art off they stay a list of names, as the games do with Show
+ROM Images off. 522hv. The Scrapers page’s code that nothing could reach
+any more is taken out (Part 1, rule 9). Search By Hand left every part
+earlier (owner 2026-12-10: “remove search by hand button”), and the
+folder rows of Videos, Music and Captions went with the lists found on
+every drive (522hg, 522hp), so these could no longer be reached and
+would have failed if they were: <code>_scan_videos</code>,
+<code>_search_videos</code>, <code>_scan_music</code>,
+<code>_search_music</code>, <code>_scan_captions</code>,
+<code>_search_captions</code>, <code>_search_games</code>,
+<code>_rename_game</code>, <code>_open_search</code>,
+<code>_close_search</code> and the Search By Hand panel
+(<code>search_box</code>, PICTURE_PX), and the helpers only they used
+(<code>_buttons</code>, <code>_folder_row</code>, <code>_folder</code>,
+<code>_choose</code>). What they did: looked through one picked folder
+and opened a step-through search panel. Removing them changes nothing on
+screen. The same jobs in <code>tools/scrapers.py</code> (scan_videos,
+scan_cds, scan_captions, the *_for_search lists, search_games,
+rename_game) are kept: they are the module’s own and its tests use some
+of them. 522hu. A moved file keeps its aired length and its holiday
+place; entries kept at a rebuild keep the lengths they aired with (owner
+logs 2026-12-10, ch05: the start after the update came back on a later
+show; R18). What the code showed: the frozen-aired list
+(<code>sched_frozen_aired_paths</code>, the lengths of items that have
+aired, which a later measured length never moves) did not follow a file
+to its new place, and a holiday’s lineup records
+(<code>holiday_playback_log</code>: its timeline, saved lengths and
+frozen list) were not re-pointed at all.
+<code>_repoint_file_everywhere</code> now re-points both
+(<code>_swap_paths_in</code>). At a rebuild while a block airs, a kept
+entry with no saved length is now saved at the length it aired with
+(<code>_aired_lengths_of</code>) instead of taking whatever the library
+holds later. Not proven: the logs cannot show which of these moved the
+show at 20:09, so the rebuild now names it: new log line
+<code>[SCHEDULER] chNN block=...: kept entries whose saved length is not the one they aired with: &lt;file aired Ns, saved Ns&gt; ...; kept entries with no saved length, kept at the length they aired with: &lt;files&gt;</code>
+(written only when there is one). Together with 522hm (a moved file
+keeps its library record) the ch05 case should not happen again; the
+next logs of a move will say if anything else moves a show on air.
+522ht. Version 2.7.3 (owner 2026-12-10: “we are on V2.7.3”; the logs say
+2.7.2, so the next delivery is 2.7.3).
+<code>scripts/updater/build_info.py</code> says 2.7.3, so the updater
+offers it to copies on 2.7.2. The zip is RetroTV_V2.7.3.zip and carries
+everything since 2.6.8 (522fs to 522ht). Items 522hj and 522hk were
+written in a zip that never reached GitHub; they are built again here
+under the same numbers. 522hs. OPEN SCRAPER opens the Media Organizer on
+the tab asked for (owner 2026-12-10: “add a second button to open the
+organizer to each menu, games, videos, and music to the cover art sub
+menu to open scraper button. that opens the organizer to the tab you
+needed. music to music tab, video to video tab, game to game tab. each
+button opens it to the tab requested. but once open you have access to
+all of it”). The Games MENU page has OPEN SCRAPER under SHOW ROM IMAGES
+(menu_nav.GAMES_SUB_MENU_RIGHT), and the DVD and CD players’ Cover Art
+sub menu has it under SELECT FOLDER (menu_nav.DISC_COVER_CELLS). It
+calls
+<code>server_service.open_media_organizer(base, "Scrapers:Games" / "Scrapers:Videos" / "Scrapers:Music")</code>,
+the tray’s own start with the same one-time key, which passes the tab in
+RTVE_ORGANIZER_TAB. An Organizer already open is asked to come up on
+that tab (“show Scrapers:Music” on its one-copy port,
+instance.tab_wanted); its window opens the page and the part
+(AppWindow.open_tab). New log lines:
+<code>[MEDIA ORGANIZER] opened from the program's OPEN SCRAPER on Scrapers:Music (pid ...)</code>
+(the start line now names who asked and the tab),
+<code>[MEDIA ORGANIZER] OPEN SCRAPER (Music) could not open the Organizer: ...</code>
+(the failure), and in the Organizer’s log
+<code>opened on Scrapers:Music</code>. New on screen: the words OPEN
+SCRAPER (the owner’s). 522hr. Games: ALL CONSOLES and ONE CONSOLE, the
+arrows only browse, the covers of the console shown, CLEAR COVER ART on
+the right (owner 2026-12-10: “add a button next to all consoles named
+one console. make the console names a button to select if that one
+console is selected. so you can still navigate and look at other
+consoles with the arrows and not stop the scrapping process”; “the
+middle area with the images in them, should not be ever image, just the
+images of the console listed above. change arrow reveals new console,
+shows new images for that console”; “move clear cover art to the right
+side and add our standard, yes/no are you sure pop up from retro tv
+emulator”). ALL CONSOLES or ONE CONSOLE is what SCRAPE fetches
+(<code>_scope</code>); the console’s name, or ONE CONSOLE, picks the
+console shown. The arrows change only the console shown: its games in
+the list and its covers in the middle (<code>cover_folders</code>,
+<code>_items_of</code>), and a running scrape goes on. CLEAR COVER ART
+sits at the right end of the button row and asks with the program’s own
+popup: ARE YOU SURE?, YES green on the left, NO red on the right
+(<code>sheet.yes_no</code>). When the window is too narrow for SOURCE in
+the middle of its half, the row keeps the same gap at both ends instead
+of running off the edge. New on screen: ONE CONSOLE (the owner’s), ARE
+YOU SURE?, YES and NO (the program’s). 522hq. Every item with no cover
+has a red CHANGE; the big picture shows Not Found, the buffer wheel, or
+the ones found to pick from (owner 2026-12-10: “change not found red
+button in the scraper to a red change button instead, so they know to
+click it”, “make all unscanned names that show up start with the red
+change button”, “if i click on the name and it dont have an image, it
+should show no image in the right single image , blank box that says
+"Not Found" … if more then one show up there, it adds our left and right
+arrows from above to each side of the image and a select button below
+the image so you can pick one”, “while it scraps that single image. use
+our buffer circle from the retro tv emulator on the black image before
+it shows not found”). The list’s button is CHANGE on every item: green
+with a cover, red without (scraped or not). An item picked with no cover
+shows a black box with Not Found where the big picture goes. The name
+box’s SCRAPE turns the program’s buffer wheel
+(main/images/controls/Glossy_Chrome_Loading_Spinner.png, its bars lit
+one at a time in the theme colour every BUFFER_WHEEL_STEP_MS,
+skin.buffer_wheel_frames) on the black box, then: the one that surely is
+its own, or the only one found, is kept and shown; several are fetched
+(at most CHOICES_MAX, 10) and shown one at a time between the program’s
+left and right arrows with SELECT under them, which keeps the one shown
+(<code>scrapers.scrape_choices</code>, <code>give_choice</code>); none:
+Not Found. A failed look-up for an item that already has a cover leaves
+its cover. New on screen: Not Found and SELECT (the owner’s). 522hp.
+Videos and Captions are one list, a series folded like the Organizer’s
+file explorer (owner 2026-12-10: “captions should be pulling the same
+list as videos. and they should resemble the file explorer from
+organizer so that the series are not just a big open list of names”).
+Captions lists the videos START SCAN found on every drive
+(<code>caption_items</code>, the Videos list without DVD backups and
+discs); its buttons are START SCAN and SCRAPE (a caption file for each
+video with none, <code>scrape_captions_list</code>), and the name box’s
+SCRAPE looks one up by the words typed. Captions shows only the list. In
+both, films stay loose and each series is a folder (▸ 📁 Show, n items)
+holding its seasons (Season N) and their episodes, read from the names
+and folders without looking anything up (<code>video_tree</code>); a
+click opens or closes a folder, and an item picked during a scrape opens
+its folders. New on screen: Season N and “n items” (the Organizer’s file
+explorer says “n items”; “Season N” is mine: say if other words are
+wanted). 522ho. The Scrapers tab no longer freezes (owner 2026-12-10:
+“either the scraping scan broke/froze and never started a load bar or it
+broke/froze and is not using a load bar, just the buffer bar”, “im 100%
+sure the scraper is broken. it went not responding and never recovered”;
+logs/media_organizer.log shows the Organizer started at 20:14 and never
+wrote a scan). Found in the code: the list and its buttons asked the
+drives about every item, and the middle read every cover picture, on the
+window’s own thread, and again every 3 s while a scan ran
+(LOOK_AGAIN_MS); and START SCAN for Videos and Music walked every folder
+of every drive, all of Windows on C: included. Now the list, each item’s
+cover and the cover thumbnails are worked out on the list thread
+(<code>ScrapersPage._show_covers</code>, at most one at a time, one more
+asked for when it is busy) and the window only draws them; the list
+draws only the rows in sight and the rest as it is scrolled; the drive
+walk leaves out folders that never hold a viewer’s videos or CDs
+(<code>scrapers.DRIVE_WALK_SKIP</code>: Windows, Program Files,
+ProgramData, AppData, System Volume Information and the like, with the
+ROM scans’ SCAN_SKIP_FOLDERS; <code>cd_audio.albums_under</code> takes
+the same skip). The load bar sweeps from START SCAN and fills as each
+drive is done. Not changed: the Organizer still slows itself when other
+programs are busy (speed full/balanced/gentle in its log). 522hn. Scroll
+Style is Carousel or One Cover (owner 2026-12-10: “remove the options
+thats left and right. keep carousel and up and down”, then “change the
+name of up and down (the second option to carousel on game channel) to
+"One Cover"”). game_deck.CONSOLE_SCROLL_STYLES is carousel and updown,
+shown as CAROUSEL and ONE COVER; Side To Side’s drawing and keys are
+taken out (the console picker and the ROM cover list move with Up and
+Down in both styles). A copy saved on Side To Side opens as One Cover
+and is saved that way (<code>scroll_style_of</code>), with the log line
+<code>[GAMES] Scroll Style: the saved Side To Side is One Cover now</code>.
+The tutorial’s Scroll Style lines say Carousel or One Cover. The DVD and
+CD pickers follow it too (522hw). New on screen: ONE COVER (the owner’s
+words, in the menu’s capitals). 522hm. A moved file keeps what the
+library knew of it (owner logs 2026-12-10, ch05: “relocated the media”
+then the restart after the update “turned back on with a different
+show”). At 20:05:23 the 238 files the Media Organizer moved were found
+at their new places by their content, but the new places had no path row
+in the library, so Aladdin S02E11 (21 minutes) was planned with the
+44-minute episode guess (HUB_EPISODE_ESTIMATE_SECONDS); the tune asked
+VLC for 1582 s into a 1266 s file, VLC refused the jump
+(“INPUT_CONTROL_SET_TIME … failed”) and played it from its start, and
+once the real lengths came in, the day’s block was 1274 s shorter (11992
+s to 10718 s), so the start after the update tuned a later show. A file
+found by its content now takes its old place’s content key at its new
+place at once (<code>MediaLibrary.keep_moved_path</code>, called by
+<code>_recover_moved_channel</code>; the remembered answers for the new
+place are dropped), so its length, loudness, picture box and captions
+are read from its new place straight away. Not changed, and waiting for
+a yes: R18 says a corrected length changes only the slots still ahead,
+yet the rebuild after the restart moved the show on air (the guide then
+drew two cells over 20:02 to 20:09); that needs its own study of the
+restart’s lineup rebuild. 522hl. The boot channel’s check waits for
+every function (owner logs 2026-12-10, both 2.7.2 starts:
+<code>[BOOT PREWARM] Boot-channel readiness probe failed ... name '_recover_moved_channel_async' is not defined</code>).
+The boot thread starts while the script is still being read; the boot
+channel’s check asked the scheduler, which calls the moved-files search
+defined further down, so the check failed and the boot channel was not
+readied (ch05 then sat on Static for 37 s).
+<code>_prewarm_boot_channel_ready</code> now waits for _MODULE_DEFINED
+(set just before the main loop) before it asks the scheduler, as the
+threads after that wait already do. 522hk. An update closes every
+program running the install folder’s exe (owner 2026-12-10: “so make it
+close it during an update”; update_helper.log 20:03: “Could not replace
+… Retro TV Emulator.exe: another program still has it open”; the Media
+Organizer opened from the tray at 17:32 runs the program’s own exe and
+was still open). Before the files are copied, and again when a file is
+still in use, the helper lists the processes whose exe sits in the
+install folder (Windows-only: EnumProcesses and
+QueryFullProcessImageNameW, <code>_processes_running_from</code>), asks
+each other one to close, waits PROGRAM_CLOSE_WAIT_SECONDS (10) and ends
+the ones still open (<code>_close_other_programs_of</code>); the helper
+itself and the program that started the update are left alone. The
+Organizer is not opened again after the update. New log lines:
+<code>[UPDATE DIAG] Another program runs this folder's exe (pid=..., Retro TV Emulator.exe); it is closed for the install</code>,
+<code>[UPDATE DIAG] pid=... did not close in 10 s; it is ended</code>,
+and the failure lines
+<code>[UPDATE DIAG] The running programs could not be listed ...</code>,
+<code>Asking pid=... to close failed ...</code>,
+<code>Ending pid=... failed ...</code>. Windows-only (R28): the new
+section of update_helper.py. 522hj. IGNORE lights START SCAN, and START
+SCAN lists the ignored ones it finds again (owner 2026-12-10: “if you
+ignore one, and decide you want it back, you should see start scan be
+not grey anymore bc you removed one of the things that was found by the
+scan. that way start scan can grab it again”). In Games, START SCAN
+stays lit while any game is ignored; pressing it sorts the folder in the
+box if it is new, then lists again every ignored game still found (in
+the folders START SCAN sorted, Retro TV’s ROM folders or its ROMs added
+by hand; <code>ignored_media.bring_back_games</code>,
+<code>game_library.games(with_ignored=True)</code>); they come back in
+the Scrapers list and in Retro TV’s game list, and START SCAN goes grey
+again. Videos and Music: their START SCAN lists again every ignored
+video or CD it finds on the drives
+(<code>ignored_media.bring_back_paths</code>). To keep one ignored, do
+not press START SCAN. New log lines in the Organizer’s log:
+<code>START SCAN listed N ignored game(s) again</code>,
+<code>START SCAN listed N ignored item(s) again</code>. 522hi. Version
+2.7.2 (owner 2026-12-10: “v2.7.2”).
 <code>scripts/updater/build_info.py</code>, written by
 <code>write_build_info.py 2.7.2 Alpha</code>, says 2.7.2, so the updater
 offers it to copies on 2.7.1. The zip is RetroTV_V2.7.2.zip and carries

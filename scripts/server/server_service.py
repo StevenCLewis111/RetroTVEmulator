@@ -751,8 +751,14 @@ def _open_app(base_dir):
         log.warning("[SERVER TRAY] could not open the program: %s", exc)
 
 
-def _open_media_organizer(base_dir):
-    """Start the Media Organizer from the tray menu: this same exe (or the source copy's retro_tv_emulator.py) with --media-organizer, told where its settings live (main/data/organizer), which program it belongs to, the program's own ffmpeg and a one-time key it checks, so it opens from the tray only."""
+def open_media_organizer(base_dir, tab):
+    """The program's OPEN SCRAPER buttons: the Media Organizer opened (or, open already, brought up) on the tab asked for ("Scrapers:Games", "Scrapers:Videos", "Scrapers:Music")."""
+    # WARNING: owner 2026-12-10: "add a second button to open the organizer to each menu, games, videos, and music to the cover art sub menu to open scraper button. that opens the organizer to the tab you needed ... but once open you have access to all of it".
+    _open_media_organizer(base_dir, tab=tab, asked_by="the program's OPEN SCRAPER")
+
+
+def _open_media_organizer(base_dir, tab="", asked_by="the tray"):
+    """Start the Media Organizer from the tray menu (or the program's OPEN SCRAPER, on the tab asked for): this same exe (or the source copy's retro_tv_emulator.py) with --media-organizer, told where its settings live (main/data/organizer), which program it belongs to, the program's own ffmpeg and a one-time key it checks, so it opens only from Retro TV's own buttons."""
     # WARNING: owner 2026-12-09: "it has to launch from the tray"; the key file is written here and used up by the Organizer, so starting the exe with the flag by hand opens nothing.
     import secrets
     import media
@@ -774,6 +780,9 @@ def _open_media_organizer(base_dir):
         log.warning("[MEDIA ORGANIZER] not opened: its launch key could not be written in %s: %s", home, exc)
         return
     env = dict(os.environ, RTVE_ORGANIZER_HOME=home, RTVE_PROJECT=base_dir, RTVE_ORGANIZER_KEY=key)
+    env.pop("RTVE_ORGANIZER_TAB", None)
+    if tab:
+        env["RTVE_ORGANIZER_TAB"] = str(tab)
     try:
         ffmpeg = media._resolve_ffmpeg_path()
         if ffmpeg:
@@ -782,7 +791,7 @@ def _open_media_organizer(base_dir):
         log.warning("[MEDIA ORGANIZER] the program's ffmpeg could not be found, the Organizer looks for its own: %s", exc)
     try:
         proc = subprocess.Popen(command, cwd=base_dir, close_fds=True, env=env)
-        log.info("[MEDIA ORGANIZER] opened from the tray (pid %s, settings in %s); its start is written in logs/media_organizer.log", proc.pid, home)
+        log.info("[MEDIA ORGANIZER] opened from %s%s (pid %s, settings in %s); its start is written in logs/media_organizer.log", asked_by, (" on " + tab) if tab else "", proc.pid, home)
     except OSError as exc:
         log.warning("[MEDIA ORGANIZER] could not be opened: %s", exc)
         return

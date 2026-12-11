@@ -108,6 +108,14 @@ class AppWindow:
     def show(self):
         self.root.deiconify(); self.root.lift(); self.root.focus_force(); self.visible = True
 
+    def open_tab(self, wanted):
+        """the page (and the Scrapers part) the program asked for: "Scrapers:Games", "Scrapers:Videos", "Scrapers:Music"; every tab stays open to use"""
+        page, _sep, part = str(wanted or "").partition(":")
+        if page not in self.pages: return
+        self.show_page(page)
+        if page == "Scrapers" and part in getattr(self.scrapers, "parts", {}): self.scrapers.show(part)
+        log.info("opened on %s", wanted)
+
     def set_tabs(self, visible):
         """the tabs aren't shown while a sub-menu covers the page (they couldn't be clicked anyway)"""
         try:
@@ -187,9 +195,12 @@ def run():
     root.report_callback_exception = lambda *exc: log.error("window error", exc_info=exc)   # errors go to the log, not nowhere
     def heartbeat():
         instance.beat[0] = time.time()
-        if instance.show_wanted.is_set(): instance.show_wanted.clear(); w.show()
+        if instance.show_wanted.is_set():
+            instance.show_wanted.clear(); w.show()
+            if instance.tab_wanted[0]: w.open_tab(instance.tab_wanted[0]); instance.tab_wanted[0] = ""
         if instance.quit_wanted.is_set(): w.quit(); return
         root.after(1000, heartbeat)
+    if instance.tab_wanted[0]: w.open_tab(instance.tab_wanted[0]); instance.tab_wanted[0] = ""
     heartbeat(); instance.watchdog()
     try: root.mainloop()
     finally:

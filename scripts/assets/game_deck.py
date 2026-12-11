@@ -26,6 +26,7 @@ import media as _media_listing
 import game_library as _game_library
 import cd_audio as _cd_audio
 import ignored_media as _ignored_media
+import media_folders as _media_folders
 
 from media import (SELECTION_BORDER_WIDTH, resolve_main_dir, is_optical_drive_root, get_disc_info, console_splash_file,
                     is_dvd_disc_source,
@@ -373,12 +374,21 @@ DVD_SPLASH_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".gif"}
 # WARNING: the splash screen takes every video type the rest of the app plays; the one list lives in media.py.
 DVD_SPLASH_VIDEO_EXTS = set(_media_listing.VIDEO_DISPLAY_EXTS)
 
-CONSOLE_SCROLL_STYLES = ["carousel", "side", "updown"]
+# WARNING: owner 2026-12-10: "remove the options thats left and right. keep carousel and up and down", then "change the name of up and down (the second option to carousel on game channel) to \"One Cover\"". A copy saved on the old Side To Side ("side") opens as One Cover (scroll_style_of).
+# WARNING: owner 2026-12-10: "there is no way we can look at the videos one at a time or in a 3 image wheel. we are going to need a grid choice" (asked: Grid everywhere the Scroll Style is used, 5 across, GAME_GRID_COLUMNS).
+CONSOLE_SCROLL_STYLES = ["carousel", "updown", "grid"]
 CONSOLE_SCROLL_STYLE_LABELS = {
     "carousel": "CAROUSEL",
-    "side":     "SIDE TO SIDE",
-    "updown":   "UP / DOWN",
+    "updown":   "ONE COVER",
+    "grid":     "GRID",
 }
+
+
+def scroll_style_of(saved):
+    """The Scroll Style a saved value stands for: the old Side To Side is One Cover now, anything unknown Carousel."""
+    if saved == "side":
+        return "updown"
+    return saved if saved in CONSOLE_SCROLL_STYLES else "carousel"
 
 LIST_TEXT_COLOR_NAMES = ["white", "black", "red", "orange", "yellow", "green", "blue", "purple"]
 LIST_TEXT_COLOR_RGB = _gov.GAME_LIST_TEXT_COLORS
@@ -3938,7 +3948,8 @@ class ExternalGameDeck:
 
         self.ready_flag = False
         self.ui_color = _gov.DEFAULT_THEME["ui"]
-        self.scroll_style = "carousel"
+        self.scroll_style = "carousel"                                 # CONSOLE MENU STYLE: the console page
+        self.file_scroll_style = "carousel"                            # FILE MENU STYLE: the games' list and the DVD and CD pickers
         self.show_rom_images = False
         self._cover_cache = {}
         self.list_text_color = _gov.COLOR_TEXT_WHITE
@@ -5002,7 +5013,7 @@ class ExternalGameDeck:
         _cover_before = {k: dict(v) for k, v in self.disc_cover.items()}
         for _disc in DISC_CONSOLES:
             _key = _disc.lower()
-            self.disc_cover[_disc] = {"on": bool(db_config.get(_key + "_cover_art", False)), "folder": str(db_config.get(_key + "_cover_folder", "") or "")}
+            self.disc_cover[_disc] = {"on": bool(db_config.get(_key + "_cover_art", False)), "folder": self._player_folder(_disc, db_config)}
         if _cover_before != self.disc_cover and hasattr(self, "_cover_cache"):
             self._cover_cache.clear()
             if getattr(self, "mode", "") == "ROMLIST" and getattr(self, "active_console", None) in DISC_CONSOLES:
@@ -5012,7 +5023,17 @@ class ExternalGameDeck:
 
         _scroll_style = db_config.get("console_scroll_style", "carousel")
         self.show_rom_images = bool(db_config.get("rom_images_enabled", False))
-        self.scroll_style = _scroll_style if _scroll_style in CONSOLE_SCROLL_STYLES else "carousel"
+        self.scroll_style = scroll_style_of(_scroll_style)
+        style_changed = _scroll_style == "side"
+        if style_changed:
+            db_config["console_scroll_style"] = self.scroll_style
+            log.info("[GAMES] Scroll Style: the saved Side To Side is One Cover now")
+        # WARNING: owner 2026-12-10: "we need to add an option to make the console page and the roms picker page to have different styles vs locked into sharing one" (CONSOLE MENU STYLE and FILE MENU STYLE in the MENU's Customize sub menu); a copy with no FILE MENU STYLE saved starts on the one Scroll Style it had.
+        if "file_scroll_style" not in db_config:
+            db_config["file_scroll_style"] = self.scroll_style
+            style_changed = True
+            log.info("[GAMES] File Menu Style starts as the Scroll Style it had: %s", self.scroll_style)
+        self.file_scroll_style = scroll_style_of(db_config.get("file_scroll_style"))
         _text_color_name = db_config.get("menu_text_color", "white")
         self.list_text_color = LIST_TEXT_COLOR_RGB.get(_text_color_name, _gov.COLOR_TEXT_WHITE)
         if migration_changed:
@@ -5030,7 +5051,7 @@ class ExternalGameDeck:
         if "MENU" not in self._libretro_xinput_map:
             self._build_default_libretro_xinput_map("MENU")
             self._apply_menu_nav_mapping_from_libretro_map()
-        return migration_changed
+        return migration_changed or style_changed
 
     def handle_event(self, event):
         if self.mode == "GAME":
@@ -5058,6 +5079,11 @@ class ExternalGameDeck:
             return False
 
         if self.mode == "BROWSE":
+            if self.scroll_style == "grid" and action in (_nav.UP, _nav.DOWN, _nav.LEFT, _nav.RIGHT):
+                _grid_to = _nav.grid_move(self.console_index, len(self.consoles), _gov.GAME_GRID_COLUMNS, action)
+                if self.consoles and _grid_to not in (None, _nav.GRID_EDGE):
+                    self.console_index = _grid_to
+                return True
             _browse_move = _nav.deck_browse_step(self.scroll_style, action)
             if _browse_move is not None:
                 self._cycle_console(_browse_move[0])
@@ -5084,12 +5110,15 @@ class ExternalGameDeck:
                     self.romlist_focus = "list"
                 return True
 
+            if self._rom_list_is_grid() and action in (_nav.LEFT, _nav.RIGHT):
+                _grid_to = _nav.grid_move(self.rom_index, len(self.roms), _gov.GAME_GRID_COLUMNS, action)
+                if _grid_to == _nav.GRID_EDGE:
+                    self.romlist_focus = "arrows"
+                elif _grid_to is not None:
+                    self.rom_index = _grid_to
+                return True
+
             _list_move = _nav.deck_list_step(action)
-            if self._romlist_shows_covers() and self.scroll_style == "side":
-                # WARNING: owner 2026-12-03 ("it mimics the option picked for the console picking page"): Side To Side covers move with Left and Right, so Up and Down reach the console arrows.
-                _list_move = {_nav.LEFT: _nav.DECK_PREV, _nav.RIGHT: _nav.DECK_NEXT, _nav.UP: _nav.DECK_TO_ARROWS, _nav.DOWN: _nav.DECK_TO_ARROWS}.get(action)
-                if _list_move == _nav.DECK_TO_ARROWS:
-                    self.romlist_arrow_sel = "up" if action == _nav.UP else "down"
             if _list_move == _nav.DECK_PREV:
                 self._step_rom(-1)
                 return True
@@ -5128,9 +5157,8 @@ class ExternalGameDeck:
         _main_mod = sys.modules.get("__main__")
         _held = getattr(_main_mod, "app_state", {}).get("_held_keys", set()) if _main_mod else set()
 
-        _side = self._romlist_shows_covers() and self.scroll_style == "side"
-        _up_keys   = _nav.action_keys(_nav.LEFT if _side else _nav.UP)
-        _down_keys = _nav.action_keys(_nav.RIGHT if _side else _nav.DOWN)
+        _up_keys   = _nav.action_keys(_nav.UP)
+        _down_keys = _nav.action_keys(_nav.DOWN)
         held_up   = any(k in _held for k in _up_keys)
         held_down = any(k in _held for k in _down_keys)
 
@@ -5175,14 +5203,20 @@ class ExternalGameDeck:
 
     def _rom_list_cycles(self):
         """True when the ROM list goes round from the last game to the first: the covers in Carousel, like the console carousel."""
-        return self._romlist_shows_covers() and self.scroll_style == "carousel"
+        return self._romlist_shows_covers() and self.file_scroll_style == "carousel"
+
+    def _rom_list_is_grid(self):
+        """True when the ROM list (or the DVD or CD picker) shows its covers as the Grid Scroll Style."""
+        return self._romlist_shows_covers() and self.file_scroll_style == "grid"
 
     def _step_rom(self, delta):
-        """Moves the highlighted game one step; the Carousel covers go round the list, every other list stops at its ends."""
+        """Moves the highlighted game one step (up or down); the Carousel covers go round the list, the Grid moves a whole row, every other list stops at its ends."""
         n = len(self.roms)
         if n == 0:
             return
-        if self._rom_list_cycles():
+        if self._rom_list_is_grid():
+            self.rom_index = _nav.grid_move(self.rom_index, n, _gov.GAME_GRID_COLUMNS, _nav.UP if delta < 0 else _nav.DOWN)
+        elif self._rom_list_cycles():
             self.rom_index = (self.rom_index + delta) % n
         else:
             self.rom_index = max(0, min(n - 1, self.rom_index + delta))
@@ -5512,18 +5546,47 @@ class ExternalGameDeck:
     # SECTION: DVD and CD lists (file explorer, or covers from one folder)
     # ========================================================================
 
+    def _player_folder(self, console, db_config=None):
+        """The DVD FOLDER or CD FOLDER (main/data/media_folders.json, shared with the Media Organizer), "" for every drive; a copy that saved a Cover Art folder in its settings before starts with that one."""
+        # WARNING: owner 2026-12-10: "if the folder is not selected it looks everywhere for files, each one has its own folder selection in each of its menus. if selected in either menu thats where it pulls from".
+        main = resolve_main_dir()
+        old = str((db_config or {}).get(console.lower() + "_cover_folder", "") or "")
+        if old and not _media_folders.has_folder_saved(main, console):
+            _media_folders.set_folder(main, console, old)
+            log.info("[%s] the Cover Art folder saved before is the %s FOLDER now: %s", console, console, old)
+        return _media_folders.folder(main, console)
+
     def _disc_cover_mode(self, console):
-        """True when the DVD or CD console's Cover Art switch is on with its folder picked (owner 2026-12-09: "in the cover art sub menu ... it will require you to select a folder ... and display the art for the defined videos or music"): its list is then that folder's videos or CDs, as covers."""
+        """True when the DVD or CD console's Cover Art switch is on: its list is then the videos or CDs in its DVD FOLDER or CD FOLDER, or on every drive with none picked, as covers."""
+        # WARNING: owner 2026-12-09: "in the cover art sub menu ... display the art for the defined videos or music"; 2026-12-10: the folder is optional, "if the folder is not selected it looks everywhere for files".
         if console not in DISC_CONSOLES:
             return False
         picked = (getattr(self, "disc_cover", None) or {}).get(console) or {}
-        return bool(picked.get("on") and picked.get("folder"))
+        return bool(picked.get("on"))
+
+    def _disc_folder(self, console):
+        """The DVD FOLDER or CD FOLDER picked, "" for every drive."""
+        return str(((getattr(self, "disc_cover", None) or {}).get(console) or {}).get("folder") or "")
+
+    def _inside_disc_folder(self, console, path):
+        """True when path is the player's folder or inside it (always, with no folder picked)."""
+        root = self._disc_folder(console)
+        if not root:
+            return True
+        if not path:
+            return False
+        root_n = os.path.normcase(os.path.normpath(root)).rstrip("\\/")
+        path_n = os.path.normcase(os.path.normpath(path)).rstrip("\\/")
+        return path_n == root_n or path_n.startswith(root_n + os.sep)
 
     def _disc_start_folder(self, console):
-        """Where a disc console's list opens: its cover folder in cover mode, else the folder it was left in (\"\" is This PC)."""
+        """Where a disc console's list opens: in cover mode its folder ("" for every drive); else the folder it was left in, kept inside the DVD FOLDER or CD FOLDER when one is picked (\"\" is This PC)."""
         if self._disc_cover_mode(console):
-            return self.disc_cover[console]["folder"]
-        return getattr(self, "dvd_last_dir" if console == "DVD" else "cd_last_dir", "")
+            return self._disc_folder(console)
+        left_in = getattr(self, "dvd_last_dir" if console == "DVD" else "cd_last_dir", "")
+        if self._disc_folder(console) and not self._inside_disc_folder(console, left_in):
+            return self._disc_folder(console)
+        return left_in
 
     def _set_disc_last_dir(self, console, folder):
         setattr(self, "dvd_last_dir" if console == "DVD" else "cd_last_dir", folder)
@@ -5593,20 +5656,36 @@ class ExternalGameDeck:
             threading.Thread(target=_look, daemon=True, name="DiscDriveLook").start()
         return True if hit is None else hit[0]
 
+    def _disc_cover_roots(self, folder):
+        """The folders a cover list looks through: the picked one, or every drive that answers (the disc drives apart: their discs come first in the list)."""
+        if folder:
+            return [folder]
+        roots = []
+        for root in self._get_windows_drives():
+            if _gd_is_drive_responsive(root) and not _media_listing.is_optical_drive_root(root):
+                roots.append(root)
+        return roots
+
     def _disc_cover_entries(self, console, folder):
-        """The cover list: the discs in the drives first, then every CD (a folder of music files) under the folder for the CD player, or every video under it for the DVD player, by name."""
+        """The cover list: the discs in the drives first, then every CD (a folder of music files) for the CD player, or every video for the DVD player, by name: under the DVD FOLDER or CD FOLDER, or on every drive with none picked (the folders that never hold them left out, media_folders.walk_skips)."""
         entries = self._disc_drive_entries(console, discs_only=True)
+        roots = self._disc_cover_roots(folder)
         if console == "CD":
-            return entries + [(_cd_audio.album_name(p), p) for p in _cd_audio.albums_under(folder)]
+            albums = []
+            for root in roots:
+                albums += [(_cd_audio.album_name(p), p) for p in _cd_audio.albums_under(root, skip=_media_folders.walk_skips)]
+            return entries + albums
         exts = set(ROM_EXTENSIONS["DVD"])
         limit = int(getattr(_gov, "LISTING_DVD_LOOK_MAX_ENTRIES", 20000))
-        videos, waiting, looked = [], [folder], 0
+        videos, waiting, looked = [], list(roots), 0
         while waiting and looked < limit:
             current = waiting.pop()
             try:
                 with os.scandir(current) as it:
                     for entry in it:
                         looked += 1
+                        if _media_folders.walk_skips(entry.name) and entry.is_dir():
+                            continue
                         if entry.name.startswith((".", "$")):
                             continue
                         if entry.is_dir():
@@ -5616,7 +5695,7 @@ class ExternalGameDeck:
             except OSError as read_error:
                 log.info("[DVD LIST] %s could not be read for the cover list: %s", current, read_error)
         if waiting:
-            log.info("[DVD LIST] %s: only its first %d entries were looked through for the cover list", folder, limit)
+            log.info("[DVD LIST] %s: only its first %d entries were looked through for the cover list", folder or "every drive", limit)
         return entries + sorted(videos, key=lambda v: v[0].lower())
 
     def _dvd_folder_has_content(self, folder_path, exts, kind=""):
@@ -5649,7 +5728,8 @@ class ExternalGameDeck:
                             if entry.is_file():
                                 if os.path.splitext(name.lower())[1] in exts:
                                     return True
-                            elif entry.is_dir() and not scan_skips_folder(name):
+                            elif entry.is_dir() and not scan_skips_folder(name) and not _media_folders.walk_skips(name):
+                                # WARNING: owner's logs 2026-12-10: "Access is denied: 'D:\\System Volume Information'", "'C:\\Windows\\WUModels'": the folders that never hold a viewer's videos are not looked in (media_folders.walk_skips, as the Organizer's START SCAN).
                                 waiting.append(entry.path)
                         except OSError as _swallowed_error:
                             _log_swallowed("ExternalGameDeck._dvd_folder_has_content_live: reading an entry of %s" % folder, _swallowed_error)
@@ -5816,6 +5896,10 @@ class ExternalGameDeck:
         is_background = self._scan_is_background
         self._scan_is_background = False
 
+        if console in DISC_CONSOLES and target_folder == "" and not self._disc_cover_mode(console) and self._disc_folder(console):
+            # WARNING: owner 2026-12-10: "With one picked, they look only there": the player's folder stands in for This PC.
+            target_folder = self.current_browse_dir = self._disc_folder(console)
+
         if console in DISC_CONSOLES and target_folder == "" and not self._disc_cover_mode(console):
             self._set_disc_last_dir(console, "")
 
@@ -5875,6 +5959,8 @@ class ExternalGameDeck:
         if console in DISC_CONSOLES:
             if not target_folder or self._disc_cover_mode(console):
                 return []
+            if self._disc_folder(console) and os.path.normcase(os.path.normpath(target_folder)) == os.path.normcase(os.path.normpath(self._disc_folder(console))):
+                return []                                              # (the DVD FOLDER or CD FOLDER is the top: nothing above it is looked in)
             if len(os.path.abspath(target_folder).strip("\\")) == 2:
                 return [("[.. BACK TO THIS PC]", "")]
             parent_path = os.path.dirname(target_folder.rstrip("\\"))
@@ -5917,7 +6003,10 @@ class ExternalGameDeck:
         if self._disc_cover_mode(console):
             # WARNING: owner 2026-12-09: with Cover Art on, the DVD and CD lists are the picked folder's videos or CDs (and the discs in the drives), not a file explorer.
             try:
-                if _gd_is_drive_responsive(target_folder) and os.path.isdir(target_folder):
+                if not target_folder:
+                    roms = self._disc_cover_entries(console, "")
+                    status_msg = "" if roms else f"No files found in: {console}"
+                elif _gd_is_drive_responsive(target_folder) and os.path.isdir(target_folder):
                     roms = self._disc_cover_entries(console, target_folder)
                     status_msg = "" if roms else f"No files found in: {console}"
                 else:
@@ -8233,10 +8322,10 @@ class ExternalGameDeck:
         if self.mode == "BROWSE":
             self._poll_console_read_ahead()
             self._draw_romlist_error_banner(screen, rect[0] + rect[2] // 2, rect[1] + 10)
-            if self.scroll_style == "side":
-                self._render_console_side(screen, rect)
-            elif self.scroll_style == "updown":
+            if self.scroll_style == "updown":
                 self._render_console_updown(screen, rect)
+            elif self.scroll_style == "grid":
+                self._render_console_grid(screen, rect)
             else:
                 self._render_carousel(screen, rect)
         elif self.mode == "ROMLIST": self._render_romlist(screen, rect)
@@ -8375,8 +8464,8 @@ class ExternalGameDeck:
 
         pygame.draw.polygon(screen, color, pts)
 
-    def _render_console_single(self, screen, rect, orientation):
-        """Shared renderer for the 'side' and 'updown' console-selector styles: one centered logo/label with a pair of arrows hugging it."""
+    def _render_console_single(self, screen, rect):
+        """The One Cover console-selector style: one centered logo/label with its up and down arrows hugging it."""
         x, y, w, h = rect
         cx = x + w // 2
         cy = y + h // 2
@@ -8403,24 +8492,14 @@ class ExternalGameDeck:
             self._console_arrow_flash_dir = None
 
         ARROW_PAD = _gov.GAME_CONSOLE_ARROW_PAD_PX
-        if orientation == "side":
-            arrow_gap = logo_w // 2 + ARROW_PAD
-            self._draw_console_switch_arrow(
-                screen, "left", cx - arrow_gap, cy, can_switch,
-                flash_active and self._console_arrow_flash_dir == "left")
-            self._draw_console_switch_arrow(
-                screen, "right", cx + arrow_gap, cy, can_switch,
-                flash_active and self._console_arrow_flash_dir == "right")
-            nav_hint = ("Navigate", "\u2190/\u2192", "A/D")
-        else:
-            arrow_gap = logo_h_actual // 2 + ARROW_PAD
-            self._draw_console_switch_arrow(
-                screen, "up", cx, cy - arrow_gap, can_switch,
-                flash_active and self._console_arrow_flash_dir == "up")
-            self._draw_console_switch_arrow(
-                screen, "down", cx, cy + arrow_gap, can_switch,
-                flash_active and self._console_arrow_flash_dir == "down")
-            nav_hint = ("Navigate", "\u2191/\u2193", "W/S")
+        arrow_gap = logo_h_actual // 2 + ARROW_PAD
+        self._draw_console_switch_arrow(
+            screen, "up", cx, cy - arrow_gap, can_switch,
+            flash_active and self._console_arrow_flash_dir == "up")
+        self._draw_console_switch_arrow(
+            screen, "down", cx, cy + arrow_gap, can_switch,
+            flash_active and self._console_arrow_flash_dir == "down")
+        nav_hint = ("Navigate", "\u2191/\u2193", "W/S")
 
         self._draw_legend(screen, cx, y, h, [
             nav_hint,
@@ -8428,11 +8507,80 @@ class ExternalGameDeck:
             ("Back",   "B", "ESC"),
         ])
 
-    def _render_console_side(self, screen, rect):
-        self._render_console_single(screen, rect, "side")
-
     def _render_console_updown(self, screen, rect):
-        self._render_console_single(screen, rect, "updown")
+        self._render_console_single(screen, rect)
+
+    @staticmethod
+    def _grid_cells(left, right, top, bottom, columns, cell_ratio, gap, arrow_room, count=None):
+        """(cell width, cell height, rows in sight) for a grid `columns` across between left and right, its cells cell_ratio wide to their height, between top and bottom less arrow_room above and below for the more-rows arrows; cells shrink so at least GAME_GRID_MIN_ROWS rows show (fewer when there are not that many)."""
+        columns = max(1, int(columns))
+        cell_w = max(8.0, (right - left - gap * (columns - 1)) / float(columns))
+        cell_h = cell_w / float(cell_ratio)
+        room = max(8.0, bottom - top - 2 * arrow_room)
+        need = int(_gov.GAME_GRID_MIN_ROWS)
+        if count is not None:
+            need = min(need, max(1, (int(count) + columns - 1) // columns))
+        tallest = max(4.0, (room - gap * (need - 1)) / float(max(1, need)))
+        if cell_h > tallest:
+            cell_h, cell_w = tallest, tallest * float(cell_ratio)
+        rows = max(1, int((room + gap) // (cell_h + gap)))
+        return cell_w, cell_h, rows
+
+    def _draw_grid(self, screen, count, index, columns, top_row_attr, left, right, top, bottom, cell_ratio, gap, draw_cell):
+        """Draws a Grid Scroll Style page: the rows in sight around the highlighted item (top_row_attr keeps the first one shown between frames), centred across, with the game-change arrows above and below while more rows are there."""
+        arrow_room = self._NAV_ARROW_SIZE * 2 + 16
+        cell_w, cell_h, rows = self._grid_cells(left, right, top, bottom, columns, cell_ratio, gap, arrow_room, count)
+        top_row = _nav.grid_top_row(index, columns, rows, getattr(self, top_row_attr, 0))
+        total_rows = (count + columns - 1) // columns
+        top_row = max(0, min(top_row, max(0, total_rows - rows)))
+        setattr(self, top_row_attr, top_row)
+        span_w = columns * cell_w + (columns - 1) * gap
+        span_h = rows * cell_h + (rows - 1) * gap
+        x0 = (left + right) / 2.0 - span_w / 2.0
+        y0 = (top + bottom) / 2.0 - span_h / 2.0
+        for r in range(rows):
+            for c in range(columns):
+                i = (top_row + r) * columns + c
+                if i >= count:
+                    break
+                draw_cell(i, x0 + c * (cell_w + gap) + cell_w / 2.0, y0 + r * (cell_h + gap) + cell_h / 2.0, cell_w, cell_h)
+        mid = (left + right) / 2.0
+        if top_row > 0:
+            self._draw_console_switch_arrow(screen, "up", int(mid), int(y0 - arrow_room / 2), True, False)
+        if top_row + rows < total_rows:
+            self._draw_console_switch_arrow(screen, "down", int(mid), int(y0 + span_h + arrow_room / 2), True, False)
+
+    def _render_console_grid(self, screen, rect):
+        """The Grid console-selector style: every console's logo on a card, GAME_GRID_COLUMNS across, the highlighted one framed in the theme colour."""
+        x, y, w, h = rect
+        n = len(self.consoles)
+        if n == 0:
+            return
+        right_share = float(_gov.GAME_GRID_CONSOLE_RIGHT_SHARE)
+        gap = w * float(_gov.GAME_GRID_GAP_SHARE)
+        index = max(0, min(self.console_index, n - 1))
+
+        def _cell(i, cx, cy, cw, ch):
+            console = self.consoles[i]
+            card = pygame.Rect(int(cx - cw / 2), int(cy - ch / 2), int(cw), int(ch))
+            pygame.draw.rect(screen, _gov.COLOR_GAME_ROM_CARD, card, border_radius=8)
+            logo = self._get_boxed_logo(console, cw, ch)
+            if logo is not None:
+                screen.blit(logo, (int(cx - logo.get_width() / 2), int(cy - logo.get_height() / 2)))
+            else:
+                lbl = self._font_mid.render(CONSOLE_LABELS.get(console, console), True, self.ui_color if i == index else self.list_text_color)
+                screen.blit(lbl, (int(cx - lbl.get_width() / 2), int(cy - lbl.get_height() / 2)))
+            if i == index:
+                pygame.draw.rect(screen, self.ui_color, card.inflate(8, 8), SELECTION_BORDER_WIDTH, border_radius=8)
+
+        self._draw_grid(screen, n, index, int(_gov.GAME_GRID_COLUMNS), "_console_grid_top",
+                        x + w * (1.0 - right_share), x + w * right_share, y + _gov.GAME_GRID_CONSOLE_TOP_PX, y + h - _gov.GAME_ROMLIST_BOTTOM_SPACE_PX,
+                        float(_gov.GAME_GRID_CONSOLE_CELL_RATIO), gap, _cell)
+        self._draw_legend(screen, x + w // 2, y, h, [
+            ("Navigate", "\u2190\u2191\u2193\u2192", "W/A/S/D"),
+            ("Select",   "A",   "Enter"),
+            ("Back",     "B",   "ESC"),
+        ])
 
     # ========================================================================
     # SECTION: Rendering: ROM list
@@ -8548,9 +8696,19 @@ class ExternalGameDeck:
                 color = _gov.COLOR_GAME_MISSING_ROM_SELECTED if selected else _gov.COLOR_GAME_MISSING_ROM
             else:
                 color        = self.ui_color if selected else self.list_text_color
+            icon = None
+            if console in DISC_CONSOLES:
+                display_name, icon = self._disc_list_row_icon(display_name, full_path, _scale)
             display_str  = f"> {display_name} <" if selected else display_name
             lbl = self._font_mid.render(display_str, True, color)
-            screen.blit(lbl, (cx - lbl.get_width() // 2, list_start_y + row * line_h))
+            row_y = list_start_y + row * line_h
+            if icon is None:
+                screen.blit(lbl, (cx - lbl.get_width() // 2, row_y))
+            else:
+                gap = int(_gov.DISC_LIST_ICON_GAP_PX * _scale)
+                left = cx - (icon.get_width() + gap + lbl.get_width()) // 2
+                screen.blit(icon, (left, row_y + (lbl.get_height() - icon.get_height()) // 2))
+                screen.blit(lbl, (left + icon.get_width() + gap, row_y))
 
         self._draw_romlist_console_arrows(screen, x, y, w, h, list_top_offset, groups=_romlist_groups)
 
@@ -8558,6 +8716,21 @@ class ExternalGameDeck:
 
         if _busy_due:
             self._draw_romlist_busy_overlay(screen, x, y, w, h)
+
+    @staticmethod
+    def _disc_list_row_icon(display_name, full_path, scale):
+        """(the name to show, its picture) for a row of the DVD or CD picker's list: the Media Organizer's blue folder for a folder or drive (its [DIR] or [DRIVE] tag left off, the picture says it), its media picture for a disc in a drive or a video or music file, its plain file picture for any other file; the back rows keep their words and get no picture."""
+        # WARNING: owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using".
+        name = str(display_name)
+        if name.startswith("[.. "):
+            return name, None
+        size = int(_gov.DISC_LIST_ICON_PX * scale)
+        for tag in ("[DIR] ", "[DRIVE] "):
+            if name.startswith(tag):
+                return name[len(tag):], _ui.browser_icon("folder", size)
+        if name.startswith(("[DVD] ", "[CD] ")):
+            return name, _ui.browser_icon("media", size)
+        return name, _ui.browser_icon(_ui.browser_icon_kind(full_path, False), size)
 
     # ========================================================================
     # SECTION: Rendering: ROM list as covers
@@ -8644,7 +8817,7 @@ class ExternalGameDeck:
         return lines
 
     def _render_romlist_covers(self, screen, rect, list_top_offset):
-        """The ROM list as covers, laid out like the console picker for its Scroll Style (owner 2026-12-03: "carousel shows 3, the other 2 options show 1 at a time"): Carousel the games before and after, smaller, above and below the highlighted one; Up / Down and Side To Side the highlighted game alone between its arrows."""
+        """The ROM list as covers, laid out like the console picker for its Scroll Style (owner 2026-12-03: "carousel shows 3, the other 2 options show 1 at a time"): Carousel the games before and after, smaller, above and below the highlighted one; One Cover the highlighted game alone between its arrows; Grid every game GAME_GRID_COLUMNS across, as many rows as fit. The DVD and CD pickers in Cover Art mode draw here too, so they follow the same Scroll Style (owner 2026-12-10: "each picker will mimic the games tab/MENU/ options for carousel or one cover")."""
         x, y, w, h = rect
         cx = x + w // 2
         top = y + list_top_offset
@@ -8655,7 +8828,13 @@ class ExternalGameDeck:
         n = len(self.roms)
         i = max(0, min(self.rom_index, n - 1))
         selected = self.romlist_focus == "list"
-        if self.scroll_style == "carousel":
+        if self.file_scroll_style == "grid":
+            # WARNING: owner 2026-12-10: "there is no way we can look at the videos one at a time or in a 3 image wheel. we are going to need a grid choice".
+            self._draw_grid(screen, n, i, int(_gov.GAME_GRID_COLUMNS), "_rom_grid_top",
+                            x + w * float(_gov.GAME_GRID_LEFT_SHARE), x + w * float(_gov.GAME_GRID_RIGHT_SHARE), top, bottom, ratio, w * float(_gov.GAME_GRID_GAP_SHARE),
+                            lambda j, gx, gy, gw, gh: self._draw_rom_card(screen, j, gx, gy, gw, gh, selected and j == i))
+            return
+        if self.file_scroll_style == "carousel":
             gap = int(area_h * _gov.GAME_ROM_CARD_GAP_FRACTION)
             side = float(_gov.GAME_ROM_CARD_SIDE_SCALE)
             main_h = (area_h - 2 * gap) / (1.0 + 2.0 * side)
@@ -8676,12 +8855,8 @@ class ExternalGameDeck:
         card_w = card_h * ratio
         self._draw_rom_card(screen, i, cx, cy, card_w, card_h, selected)
         pad = _gov.GAME_CONSOLE_ARROW_PAD_PX
-        if self.scroll_style == "side":
-            self._draw_console_switch_arrow(screen, "left", cx - card_w / 2 - pad, cy, i > 0, False)
-            self._draw_console_switch_arrow(screen, "right", cx + card_w / 2 + pad, cy, i < n - 1, False)
-        else:
-            self._draw_console_switch_arrow(screen, "up", cx, cy - card_h / 2 - pad, i > 0, False)
-            self._draw_console_switch_arrow(screen, "down", cx, cy + card_h / 2 + pad, i < n - 1, False)
+        self._draw_console_switch_arrow(screen, "up", cx, cy - card_h / 2 - pad, i > 0, False)
+        self._draw_console_switch_arrow(screen, "down", cx, cy + card_h / 2 + pad, i < n - 1, False)
 
     def _draw_romlist_busy_overlay(self, screen, x, y, w, h):
         import colorsys

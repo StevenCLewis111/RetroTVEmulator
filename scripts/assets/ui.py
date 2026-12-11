@@ -257,6 +257,60 @@ def _draw_highlight_rect(surface, color, rect, width, border_radius=0):
 
 
 # ============================================================================
+# SECTION: Folder and file pictures (the Media Organizer's)
+# ============================================================================
+
+# WARNING: owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using": the Organizer's own pictures (scripts/organizer/ui/assets), so both programs show folders and files alike.
+BROWSER_ICON_FILES = {"folder": "folder.png", "media": "media.png", "file": "file.png"}
+# WARNING: the files the Organizer's folder browser shows with its media picture (sheet.Browser); every other file gets the plain file picture.
+BROWSER_MEDIA_EXTS = (".mkv", ".mp4", ".avi", ".mov", ".m4v", ".mpg", ".mpeg", ".wmv", ".webm", ".ts", ".vob", ".iso",
+                      ".mp3", ".flac", ".m4a", ".wav", ".ogg", ".wma", ".aac")
+_browser_icons = {}
+
+
+def _browser_icon_dir():
+    """The Media Organizer's picture folder: beside the program's code (inside the build once it is built)."""
+    import sys
+    if getattr(sys, "frozen", False):
+        root = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    else:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(root, "scripts", "organizer", "ui", "assets")
+
+
+def browser_icon_kind(name, is_dir):
+    """Which picture a list row gets: folder for a folder or drive, media for a video, music or disc file, file for anything else."""
+    if is_dir:
+        return "folder"
+    return "media" if os.path.splitext(str(name))[1].lower() in BROWSER_MEDIA_EXTS else "file"
+
+
+def browser_icon(kind, size, tint=None):
+    """The Organizer's folder, media or file picture `size` pixels square (kept once made), or None when it cannot be read; with tint, a copy washed in that colour (a folder holding something you added)."""
+    key = (kind, int(size), tuple(tint) if tint else None)
+    if key in _browser_icons:
+        return _browser_icons[key]
+    picture = None
+    path = os.path.join(_browser_icon_dir(), BROWSER_ICON_FILES.get(kind, "file.png"))
+    try:
+        raw = pygame.image.load(path)
+        raw = raw.convert_alpha() if pygame.display.get_surface() is not None else raw
+        side = max(1, int(size))
+        picture = raw if raw.get_size() == (side, side) else pygame.transform.smoothscale(raw, (side, side))
+        if tint:
+            wash = picture.copy()
+            wash.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            wash.fill(tuple(tint)[:3] + (0,), special_flags=pygame.BLEND_RGBA_ADD)
+            wash.set_alpha(170)
+            picture = picture.copy()
+            picture.blit(wash, (0, 0))
+    except (pygame.error, OSError, ValueError) as icon_error:
+        logging.getLogger(__name__).warning("[UI] the folder/file picture %s could not be loaded, rows are drawn without it: %s", path, icon_error)
+    _browser_icons[key] = picture
+    return picture
+
+
+# ============================================================================
 # SECTION: Drawing & canvas-fit helpers
 # ============================================================================
 
@@ -1604,8 +1658,9 @@ def kiosk_greys_system_row(db, row_id):
 
 
 # WARNING: owner 2026-11-11: with Kiosk on these Games tab buttons stay in place but are drawn greyed and cannot be pressed; the highlight still moves over them.
+# WARNING: owner 2026-12-10: "kiosk should grey out access to the scraper": OPEN SCRAPER on the Games MENU page and on the DVD and CD players' Cover Art page.
 KIOSK_GREYED_GAMES_ROWS = ("scans", "menu_bg_select_image",
-                           "core_select", "change_bios", "relocate_roms_folder", "clear_console_roms", "dvd_button_mapping")
+                           "core_select", "change_bios", "relocate_roms_folder", "clear_console_roms", "dvd_button_mapping", "open_scraper")
 
 
 GAMES_SCAN_LABELS = {
@@ -1635,39 +1690,92 @@ def _draw_menu_switch(menu_canvas, label, label_x, y, switch_x, on, focused, mou
         menu_skin.circle(menu_canvas, NEON_GREEN, (handle_x, y + 12), 11, SELECTION_BORDER_WIDTH)
 
 
-def _draw_menu_row_button(menu_canvas, rect, label, focused, mouse_fn=None, focus_color=None):
-    """One left-column button of the Games sub menus (BUTTON MAPPING, SCREEN MODE, COVER ART ...): the label at its left; focus_color is the theme's highlight."""
+def _draw_menu_row_button(menu_canvas, rect, label, focused, mouse_fn=None, focus_color=None, greyed=False):
+    """One left-column button of the Games sub menus (BUTTON MAPPING, SCREEN MODE, COVER ART ...): the label at its left; focus_color is the theme's highlight; greyed draws it in the greyed colours (Kiosk)."""
     NEON_GREEN = focus_color or COLOR_MENU_ON_GREEN
     f_label = _get_font("Courier New", MENU_LABEL_FONT_PX, bold=True)
-    menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, rect, border_radius=6)
+    menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if greyed else COLOR_MENU_BUTTON, rect, border_radius=6)
     if mouse_fn is not None:
         mouse_fn(rect)
     if focused:
         _aa_rounded_rect(menu_canvas, NEON_GREEN, rect, SELECTION_BORDER_WIDTH, border_radius=6)
-    lbl = f_label.render(label, True, NEON_GREEN if focused else COLOR_TEXT_WHITE)
+    lbl = f_label.render(label, True, NEON_GREEN if focused else (COLOR_MENU_TEXT_GREYED if greyed else COLOR_TEXT_WHITE))
     menu_canvas.blit(lbl, (rect[0] + 20, rect[1] + rect[3] // 2 - lbl.get_height() // 2))
 
 
 DISC_COVER_CELLS = menu_nav.DISC_COVER_CELLS
 
 
-def disc_cover_page_rects(cx, content_y, content_w, content_h):
-    """{cell: rect} of the Cover Art sub menu (owner 2026-12-09: "the cover art sub menu we are going to move the cover art toggle to"): the COVER ART: switch row and SELECT FOLDER under it; Close in its one place."""
-    top = content_y + MENU_TITLE_TOP_PX + _menu_title_surface("Cover Art").get_height() + 40
+CUSTOMIZE_TITLE = "Customize"
+
+
+def disc_cover_page_rects(cx, content_y, content_w, content_h, console="DVD"):
+    """{cell: rect} of a Customize sub menu (owner 2026-12-10: "change cover art sub menu to Customize sub menu"). DVD and CD: the COVER ART: switch row, DVD FOLDER (CD FOLDER) under it with its folder written below, OPEN SCRAPER. MENU: SHOW ROM IMAGES, CONSOLE MENU STYLE with TEXT COLOR's swatch beside it, FILE MENU STYLE, OPEN SCRAPER. Close in its one place."""
+    top = content_y + MENU_TITLE_TOP_PX + _menu_title_surface(CUSTOMIZE_TITLE).get_height() + 40
     left = cx + 60
+    if console == "MENU":
+        width = min(560, content_w - 120)
+        return {"rom_images_toggle": pygame.Rect(left, top, width, 56),
+                "console_menu_style": pygame.Rect(left, top + 76, width - 66, 56),
+                menu_nav.MENU_CUSTOMIZE_SWATCH: pygame.Rect(left + width - 56, top + 76, 56, 56),
+                "file_menu_style": pygame.Rect(left, top + 152, width, 56),
+                "open_scraper": pygame.Rect(left, top + 228, width, 56),
+                menu_nav.CLOSE: _menu_close_rect(cx, content_w, content_y, content_h)}
     return {"cover_art_switch": pygame.Rect(left, top, 400, 32),
             "cover_folder": pygame.Rect(left, top + 70, 360, 56),
+            "open_scraper": pygame.Rect(left, top + 186, 360, 56),
             menu_nav.CLOSE: _menu_close_rect(cx, content_w, content_y, content_h)}
 
 
+def _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_btn):
+    """The MENU's Customize sub menu: SHOW ROM IMAGES (on or off), CONSOLE MENU STYLE (the console page) with TEXT COLOR's swatch beside it, FILE MENU STYLE (the games' list and the DVD and CD pickers), OPEN SCRAPER, Close."""
+    # WARNING: owner 2026-12-10: "move those settings to the cover art sub menu, change cover art sub menu to Customize sub menu. then use Console Menu Style and File Menu Style".
+    from game_deck import CONSOLE_SCROLL_STYLE_LABELS, LIST_TEXT_COLOR_RGB
+    cfg = db.config if db is not None else {}
+    focus = app_state.get("disc_cover_cell", menu_nav.MENU_CUSTOMIZE_CELLS[0])
+    title = _menu_title_surface(CUSTOMIZE_TITLE)
+    _blit_menu_title(canvas, title, cx + (content_w - title.get_width()) // 2, content_y + MENU_TITLE_TOP_PX)
+    rects = disc_cover_page_rects(cx, content_y, content_w, content_h, "MENU")
+
+    def _mouse(cell):
+        return lambda rect: mouse_target(canvas, rect, {"menu_layer": "DISC_COVER_ART", "disc_cover_cell": cell})
+
+    console_style = CONSOLE_SCROLL_STYLE_LABELS.get(cfg.get("console_scroll_style", "carousel"), "CAROUSEL")
+    file_style = CONSOLE_SCROLL_STYLE_LABELS.get(cfg.get("file_scroll_style", cfg.get("console_scroll_style", "carousel")), "CAROUSEL")
+    _draw_menu_row_button(canvas, rects["rom_images_toggle"], "SHOW ROM IMAGES", focus == "rom_images_toggle", _mouse("rom_images_toggle"), focus_color=focus_color)
+    r = rects["rom_images_toggle"]
+    _draw_menu_switch(canvas, "", r.right - 71, r.y + r.h // 2 - 12, r.right - 71, bool(cfg.get("rom_images_enabled", False)), focus == "rom_images_toggle",
+                      focus_color=focus_color)
+    _draw_menu_row_button(canvas, rects["console_menu_style"], f"CONSOLE MENU STYLE:  {console_style}", focus == "console_menu_style", _mouse("console_menu_style"),
+                          focus_color=focus_color)
+    sw = rects[menu_nav.MENU_CUSTOMIZE_SWATCH]
+    menu_skin.rect(canvas, COLOR_MENU_BUTTON, sw, border_radius=6)
+    _mouse(menu_nav.MENU_CUSTOMIZE_SWATCH)(sw)
+    if focus == menu_nav.MENU_CUSTOMIZE_SWATCH:
+        _aa_rounded_rect(canvas, focus_color or COLOR_MENU_ON_GREEN, sw, SELECTION_BORDER_WIDTH, border_radius=6)
+    chip = pygame.Rect(0, 0, 20, 20); chip.center = sw.center
+    menu_skin.rect(canvas, LIST_TEXT_COLOR_RGB.get(cfg.get("menu_text_color", "white"), COLOR_TEXT_WHITE), chip, border_radius=4)
+    menu_skin.rect(canvas, COLOR_MENU_SWATCH_EDGE, chip, 1, border_radius=4)
+    _draw_menu_row_button(canvas, rects["file_menu_style"], f"FILE MENU STYLE:  {file_style}", focus == "file_menu_style", _mouse("file_menu_style"),
+                          focus_color=focus_color)
+    _draw_menu_row_button(canvas, rects["open_scraper"], "OPEN SCRAPER", focus == "open_scraper", _mouse("open_scraper"), focus_color=focus_color,
+                          greyed=kiosk_greys_games_row(db, "open_scraper"))
+    _draw_menu_close(canvas, cx, content_w, content_y, content_h, focus == menu_nav.CLOSE, f_btn, focus_color,
+                     mouse_state={"menu_layer": "DISC_COVER_ART", "disc_cover_cell": menu_nav.CLOSE})
+
+
 def _draw_disc_cover_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_label, f_btn):
-    """The Cover Art sub menu of the DVD or CD player: COVER ART: on or off, SELECT FOLDER (the folder whose videos or CDs the list shows as covers) with the folder picked written under it, Close."""
+    """A Customize sub menu. DVD or CD player: COVER ART: on or off, DVD FOLDER or CD FOLDER (the only folder the player and its covers look in; none picked: every drive) with the folder picked written under it, OPEN SCRAPER, Close. MENU: _draw_menu_customize_page."""
     console = app_state.get("disc_cover_console", "DVD")
+    if console == "MENU":
+        _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_btn)
+        return
     key = str(console).lower()
     on = bool(db.config.get(key + "_cover_art", False)) if db is not None else False
-    folder = str(db.config.get(key + "_cover_folder", "") or "") if db is not None else ""
+    import media_folders as _media_folders
+    folder = _media_folders.folder(media.resolve_main_dir(), console) if db is not None else ""
     focus = app_state.get("disc_cover_cell", DISC_COVER_CELLS[0])
-    title = _menu_title_surface("Cover Art")
+    title = _menu_title_surface(CUSTOMIZE_TITLE)
     _blit_menu_title(canvas, title, cx + (content_w - title.get_width()) // 2, content_y + MENU_TITLE_TOP_PX)
     rects = disc_cover_page_rects(cx, content_y, content_w, content_h)
 
@@ -1676,7 +1784,11 @@ def _draw_disc_cover_page(canvas, app_state, db, cx, content_y, content_w, conte
 
     sw = rects["cover_art_switch"]
     _draw_menu_switch(canvas, "COVER ART:", sw.x, sw.y, sw.x + 230, on, focus == "cover_art_switch", _mouse("cover_art_switch"), focus_color=focus_color)
-    _draw_menu_row_button(canvas, rects["cover_folder"], "SELECT FOLDER", focus == "cover_folder", _mouse("cover_folder"), focus_color=focus_color)
+    # WARNING: owner 2026-12-10: "we are going to need select folder for dvd, cd ... so that they can limit the folder used to search for movies and music" (asked: DVD FOLDER / CD FOLDER).
+    _draw_menu_row_button(canvas, rects["cover_folder"], console + " FOLDER", focus == "cover_folder", _mouse("cover_folder"), focus_color=focus_color)
+    # WARNING: owner 2026-12-10: OPEN SCRAPER opens the Media Organizer on its Scrapers tab, on Videos for the DVD player and Music for the CD player.
+    _draw_menu_row_button(canvas, rects["open_scraper"], "OPEN SCRAPER", focus == "open_scraper", _mouse("open_scraper"), focus_color=focus_color,
+                          greyed=kiosk_greys_games_row(db, "open_scraper"))
     if folder:
         f_path = _get_font("Courier New", MENU_BUTTON_FONT_PX)
         shown = folder
@@ -1762,9 +1874,9 @@ def get_channels_settings_menu_rows(db, app_state):
 
 def get_games_sub_menu_rows(db, app_state, console_key, is_on):
     if console_key == "MENU":
+        # WARNING: owner 2026-12-10: SHOW ROM IMAGES, the styles, TEXT COLOR and OPEN SCRAPER are in the MENU's Customize sub menu (CUSTOMIZE).
         return ["controller_map", "stick_deadzone", "scans",
-                "menu_bg_select_image", "multitap_toggle", "scroll_style", "text_color",
-                "rom_images_toggle", "game_screen_mode"]
+                "menu_bg_select_image", "multitap_toggle", "game_screen_mode", "customize"]
 
     if not is_on:
         return []
@@ -7237,7 +7349,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             import cd_audio as _cd
             cd_full_rows = ["status"] + get_games_sub_menu_rows(db, app_state, console_key, is_on) + ["close"]
             _cfg = db.config if db is not None else {}
-            for _row_id, _n, _label in (("disc_cover_art", 1, "COVER ART"),
+            for _row_id, _n, _label in (("disc_cover_art", 1, "CUSTOMIZE"),
                                         ("cd_screen", 2, "SCREEN: " + _cd.SCREEN_WORDS.get(_cfg.get("cd_screen", _cd.SCREEN_COVER), "Cover Art").upper()),
                                         ("cd_song_end", 3, "SONG END: " + _cd.SONG_END_WORDS.get(_cfg.get("cd_song_end", _cd.SONG_END_NEXT), "Next Song").upper()),
                                         ("cd_title", 4, "TITLE: " + _cd.TITLE_WORDS.get(_cfg.get("cd_title", _cd.TITLE_ALL), _cd.TITLE_WORDS[_cd.TITLE_ALL]))):
@@ -7297,7 +7409,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             # WARNING: owner 2026-12-09: the DVD player's Cover Art switch and folder live in their own sub menu, opened from COVER ART.
             _dvd_cover_idx = dvd_full_rows.index("disc_cover_art")
-            _draw_menu_row_button(menu_canvas, (row_x, top_y + (cell_h + y_gap) * 4, short_row_w, cell_h), "COVER ART",
+            _draw_menu_row_button(menu_canvas, (row_x, top_y + (cell_h + y_gap) * 4, short_row_w, cell_h), "CUSTOMIZE",
                                   sub_row == _dvd_cover_idx, lambda r, _i=_dvd_cover_idx: _mouse_gs(r, _i), focus_color=NEON_GREEN)
 
             _cap_right_col_w = content_w // 3
@@ -7350,21 +7462,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             sub_rows = get_games_sub_menu_rows(db, app_state, console_key, is_on)
             full_rows = sub_rows + ["close"] if console_key == "MENU" else ["status"] + sub_rows + ["close"]
 
-            grid_row_ids = [r for r in sub_rows if r in ("core_select", "controller_map", "core_options", "stick_deadzone", "multitap_toggle", "rom_images_toggle",
-                                                           "menu_bg_select_image", "scroll_style", "text_color",
-                                                           "scans", "game_screen_mode")]
+            grid_row_ids = [r for r in sub_rows if r in ("core_select", "controller_map", "core_options", "stick_deadzone", "multitap_toggle",
+                                                           "menu_bg_select_image", "scans", "game_screen_mode", "customize")]
             has_disc = "disc" in sub_rows
 
             grid_y = top_y + cell_h + y_gap
 
-            from game_deck import CONSOLE_SCROLL_STYLE_LABELS
-
-            _cur_scroll_style = db.config.get("console_scroll_style", "carousel") if db else "carousel"
-            _cur_text_color   = db.config.get("menu_text_color", "white") if db else "white"
             _multitap_on      = bool(db.config.get("multitap_enabled_global", False)) if db else False
-            # WARNING: owner 2026-12-03: "we need to add some kind of show rom images toggle or check box in one of the sub menus"; off until it is switched on.
-            _switch_rows      = {"multitap_toggle": _multitap_on,
-                                 "rom_images_toggle": bool(db.config.get("rom_images_enabled", False)) if db else False}
+            _switch_rows      = {"multitap_toggle": _multitap_on}
 
             _cur_game_mode   = db.config.get("game_screen_mode", "normal") if db else "normal"
             _game_mode_labels = {"normal": "Normal Mode", "stretch": "Stretch Fit"}
@@ -7375,11 +7480,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 "core_options":   "CORE OPTIONS",
                 "stick_deadzone": "STICK DEADZONE",
                 "multitap_toggle": "MULTITAP (ALL CONSOLES)",
-                "rom_images_toggle": "SHOW ROM IMAGES",
                 "menu_bg_select_image": "BACKGROUND IMAGE",
-                "scroll_style": f"SCROLL STYLE:  {CONSOLE_SCROLL_STYLE_LABELS.get(_cur_scroll_style, 'CAROUSEL')}",
-                "text_color":   f"TEXT COLOR:  {_cur_text_color.upper()}",
                 "scans":        "SCANS",
+                "customize":    "CUSTOMIZE",
                 "game_screen_mode":  f"GAME SCREEN MODE:  {_game_mode_labels.get(_cur_game_mode, _cur_game_mode).upper()}",
             }
 
@@ -7413,10 +7516,6 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 if row_id not in row_positions:
                     continue
                 rx, ry, rw = row_positions[row_id]
-                if row_id == "scroll_style" and console_key == "MENU":
-                    _ss_gap = 10
-                    _ss_swatch_w = cell_h
-                    rw = rw - _ss_swatch_w - _ss_gap
                 row_idx = full_rows.index(row_id)
                 is_focused = (sub_row == row_idx)
                 if row_id == "scans":
@@ -7434,22 +7533,6 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (rx, ry, rw, cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
                 lbl_r = f_ch_label.render(row_labels[row_id], True, _row_txt_col)
                 menu_canvas.blit(lbl_r, (rx + 20, ry + cell_h // 2 - lbl_r.get_height() // 2))
-
-                if row_id == "scroll_style" and console_key == "MENU":
-                    from game_deck import LIST_TEXT_COLOR_RGB
-                    _is_tc_focused = (sub_row == full_rows.index("text_color"))
-                    _tc_x = rx + rw + _ss_gap
-                    _tc_bg = COLOR_MENU_BUTTON
-                    menu_skin.rect(menu_canvas, _tc_bg, (_tc_x, ry, _ss_swatch_w, cell_h), border_radius=6)
-                    _mouse_gs((_tc_x, ry, _ss_swatch_w, cell_h), full_rows.index("text_color"))
-                    if _is_tc_focused:
-                        _aa_rounded_rect(menu_canvas, NEON_GREEN, (_tc_x, ry, _ss_swatch_w, cell_h), SELECTION_BORDER_WIDTH, border_radius=6)
-                    _swatch_col = LIST_TEXT_COLOR_RGB.get(_cur_text_color, COLOR_TEXT_WHITE)
-                    _sw_size = 20
-                    _sw_x = _tc_x + _ss_swatch_w // 2 - _sw_size // 2
-                    _sw_y = ry + cell_h // 2 - _sw_size // 2
-                    menu_skin.rect(menu_canvas, _swatch_col, (_sw_x, _sw_y, _sw_size, _sw_size), border_radius=4)
-                    menu_skin.rect(menu_canvas, COLOR_MENU_SWATCH_EDGE, (_sw_x, _sw_y, _sw_size, _sw_size), 1, border_radius=4)
 
                 if row_id in _switch_rows:
                     _switch_on = _switch_rows[row_id]

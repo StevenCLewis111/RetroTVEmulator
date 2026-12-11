@@ -14,6 +14,8 @@ import app_info; PORT = app_info.PORT
 log = logging.getLogger("scarlett.instance")
 beat = [time.time()]                 # the window's last heartbeat
 show_wanted = threading.Event()      # a second start asked for the window
+# WARNING: owner 2026-12-10: "add a second button ... that opens the organizer to the tab you needed. music to music tab, video to video tab, game to game tab": the tab asked for (RTVE_ORGANIZER_TAB, "Scrapers:Games"), and a second start passes it on to the copy already open ("show Scrapers:Games").
+tab_wanted = [os.environ.pop("RTVE_ORGANIZER_TAB", "")]
 quit_wanted = threading.Event()      # a newer version started and asked this one to close
 _sock = None
 
@@ -31,7 +33,10 @@ def _serve(s):
         except OSError: return
         try:
             conn.settimeout(2); req = conn.recv(64)
-            if req.startswith(b"show"): show_wanted.set()
+            if req.startswith(b"show"):
+                asked = req[4:].decode("utf-8", "replace").strip()
+                if asked: tab_wanted[0] = asked
+                show_wanted.set()
             if req.startswith(b"quit"):
                 quit_wanted.set()
                 if not alive(): threading.Timer(0.5, lambda: os._exit(0)).start()          # frozen: just stop
@@ -100,7 +105,7 @@ def claim(wait=False):
         pid, ok, ver = _ask_running(b"hello")
         if pid is not None and ver == VERSION:
             if ok:
-                _ask_running(b"show"); log.info("already running (pid %s): asked it to show its window", pid); sys.exit(0)
+                _ask_running(("show " + tab_wanted[0]).strip().encode("utf-8")); log.info("already running (pid %s): asked it to show its window%s", pid, (" on " + tab_wanted[0]) if tab_wanted[0] else ""); sys.exit(0)
             if not _ask_user(f"{name} is already open but seems stuck (her window isn't responding).\n\nClose it and start again?"): sys.exit(0)
             _kill(pid)
         elif pid is not None:                                     # an older (or different) version: ask it to close, then make sure

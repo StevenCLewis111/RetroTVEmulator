@@ -90,4 +90,39 @@ def ignore_path(main_dir, path):
     _write(main_dir, {c: set(n) for c, n in games.items()}, set(paths) | {_norm(path)})
 
 
-__all__ = ["FILE_NAME", "file_for", "game_ignored", "path_ignored", "ignore_game", "ignore_path"]
+def any_ignored(main_dir, games_only=False):
+    """True while anything (only a game, with games_only) is ignored; the Scrapers' START SCAN stays lit while it is."""
+    games, paths = _load(main_dir)
+    return any(games.values()) or (not games_only and bool(paths))
+
+
+def bring_back_games(main_dir, found):
+    """START SCAN found these games again ((console, game name) pairs): the ignored ones among them are listed again; returns how many came back."""
+    # WARNING: owner 2026-12-10: "if you ignore one, and decide you want it back, you should see start scan be not grey anymore ... that way start scan can grab it again".
+    games, paths = _load(main_dir)
+    games = {c: set(n) for c, n in games.items()}
+    back = 0
+    for console, name in found or ():
+        held = games.get(str(console))
+        if held and str(name).lower() in held:
+            held.discard(str(name).lower())
+            back += 1
+    if back:
+        _write(main_dir, games, paths)
+    return back
+
+
+def bring_back_paths(main_dir, found):
+    """START SCAN found these videos, DVD backup folders or CD folders again: the ignored ones among them are listed again; returns how many came back."""
+    games, paths = _load(main_dir)
+    if not paths:
+        return 0
+    seen = {_norm(p) for p in found or ()}
+    kept = {p for p in paths if p not in seen}
+    if len(kept) == len(paths):
+        return 0
+    _write(main_dir, {c: set(n) for c, n in games.items()}, kept)
+    return len(paths) - len(kept)
+
+
+__all__ = ["FILE_NAME", "file_for", "game_ignored", "path_ignored", "ignore_game", "ignore_path", "any_ignored", "bring_back_games", "bring_back_paths"]

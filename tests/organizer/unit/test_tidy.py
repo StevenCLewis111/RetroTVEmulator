@@ -121,3 +121,29 @@ def test_size_shrinks_bigger_videos_and_originals_go_to_your_delete_folder(libra
     assert all(i.get("height") is None for i in ok)                      # smaller ones stay their size
 
 
+
+
+# ---------------------------------------------------------------- owner 2026-12-11: "tried to convert files but it stalled out trying to scan the files"
+def test_a_file_that_never_answers_is_not_known_instead_of_holding_the_scan(monkeypatch):
+    def slow(*a, **k): raise subprocess.TimeoutExpired(a[0], k.get("timeout"))
+    monkeypatch.setattr(V.subprocess, "run", slow)
+    info = V.probe("F:/sleeping drive/Show S01E01.mkv")
+    assert (info["duration"], info["height"], info["video"]) == (0.0, 0, None)
+
+
+def test_the_sizes_are_read_once_several_at_once_with_how_far_it_is(monkeypatch):
+    import threading, time
+    seen, at_once, lock = [], [0, 0], threading.Lock()
+    def fake(p):
+        with lock: at_once[0] += 1; at_once[1] = max(at_once[1], at_once[0])
+        time.sleep(0.05)
+        with lock: at_once[0] -= 1
+        seen.append(p); return {"height": 1080, "duration": 60.0}
+    monkeypatch.setattr(V, "probe", fake)
+    with T._probed_lock: T._probed.clear()
+    shown = []
+    vids = ["v%d.mkv" % i for i in range(8)]
+    T._read_sizes(vids, lambda text, pct: shown.append(pct))
+    assert sorted(seen) == sorted(vids) and at_once[1] > 1, "every file once, several at a time"
+    assert shown and max(shown) == 100
+    assert T._height("v3.mkv") == 1080 and len(seen) == 8, "a second ask is not read again"

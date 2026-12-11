@@ -49,10 +49,26 @@ _QSV = {}
 
 QSV_DECODE = {"h264", "hevc", "mpeg2video", "vc1", "vp9", "av1"}           # what the Arc can read on its own
 
+def _probe_timeout():
+    """seconds one file's read may take (performance_governor ORGANIZER_PROBE_TIMEOUT_S)"""
+    try:
+        import performance_governor as G
+        return float(G.ORGANIZER_PROBE_TIMEOUT_S)
+    except (ImportError, AttributeError) as e:
+        # WARNING: the fallback must match ORGANIZER_PROBE_TIMEOUT_S in performance_governor.py; it is used only when that cannot be read.
+        log.warning("the program's settings file could not be read for the file-read time limit, 60 s is used: %s", e)
+        return 60.0
+
 def probe(path):
-    """what's inside a media file: dict(duration s, video codec, width, height, audio codecs, subtitle codecs, cover)"""
-    r = subprocess.run([ffmpeg(), "-hide_banner", "-i", path], capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW)
-    t = r.stderr
+    """what's inside a media file: dict(duration s, video codec, width, height, audio codecs, subtitle codecs, cover); a file that does not answer within ORGANIZER_PROBE_TIMEOUT_S reads as nothing known"""
+    # WARNING: owner 2026-12-11: "tried to convert files but it stalled out trying to scan the files": a read had no time limit, so one file that never answered (a sleeping or busy drive) held the scan for ever.
+    try:
+        r = subprocess.run([ffmpeg(), "-hide_banner", "-i", path], capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW,
+                           timeout=_probe_timeout())
+        t = r.stderr
+    except subprocess.TimeoutExpired:
+        log.warning("reading %s took longer than %.0f s: its length and size are taken as not known", path, _probe_timeout())
+        t = ""
     info = {"duration": 0.0, "video": None, "width": 0, "height": 0, "fps": 0.0, "audio": [], "channels": [], "subs": [], "cover": False,
             "bitrate": 0}
     m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", t)

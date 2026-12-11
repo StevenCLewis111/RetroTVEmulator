@@ -113,6 +113,15 @@ def confirm(win, title, text, on_yes, yes="Yes", no="Cancel", danger=False, on_n
     s.frame.bind("<Return>", lambda e: ok())
     return s
 
+def yes_no(win, title, on_yes, on_no=None):
+    """the Retro TV Emulator's own Yes / No popup: its question as the title, YES (green) on the left and NO (red) on the right"""
+    # WARNING: owner 2026-12-10: "add our standard, yes/no are you sure pop up from retro tv emulator" (ui.draw_popup_yes_no: YES in the Yes green, NO in the Close red; "ARE YOU SURE?" is its title for a question with none of its own).
+    s = Sheet(win, title, width=420, on_close=on_no)
+    def ok(): s.on_close = None; s.close(); on_yes()
+    s.add_button("NO", s.close, kind="danger"); s.add_button("YES", ok, kind="go")          # (buttons pack from the right: NO right, YES left of it)
+    s.frame.bind("<Return>", lambda e: ok())
+    return s
+
 def info(win, title, text, ok="OK", on_close=None):
     s = Sheet(win, title, width=520, on_close=on_close)
     T.Label(s.body, text, kind="text", justify="left", wraplength=480).pack(anchor="w")
@@ -145,8 +154,9 @@ def _hidden(name): return name.startswith((".", "$")) or name.lower() in ("syste
 
 class Browser:
     """a folder tree (drives, your folders) with an address box; files too when picking files"""
-    def __init__(self, win, title, on_done, start=None, files=False, patterns=("*",), multiple=False, ok="Choose"):
+    def __init__(self, win, title, on_done, start=None, files=False, patterns=("*",), multiple=False, ok="Choose", this_pc=False):
         self.files, self.patterns, self.multiple, self.on_done = files, [p.lower() for p in patterns], multiple, on_done
+        self.this_pc = None                                                    # with this_pc: the This PC row above the drives, picked as "" (every drive)
         s = self.s = Sheet(win, title, big=True, on_close=lambda: on_done(None), inline=True)       # a sub-menu inside the window, like the other pages
         top = tk.Frame(s.body, bg=T.PALETTE["panel"]); top.pack(fill="x", pady=(0, 8))
         T.Button(top, "⬆ Up", self._up).pack(side="left")
@@ -174,8 +184,15 @@ class Browser:
         s.add_button(ok, self._ok, kind="go"); s.add_button("Cancel", s.close)
         if not files: s.add_button("New folder…", self._new_folder)
         self._paths = {}
-        for d in _drives(): self._add("", d, d)
-        start = start if start and os.path.exists(start) else (_places()[0][1] if _places() else _drives()[0])
+        if this_pc:
+            # WARNING: owner 2026-12-10 (the DVD and CD FOLDER): "if the folder for This PC is already picked. then they can change it/refine it and then change it back if needed": This PC stands for every drive.
+            self.this_pc = self.tree.insert("", "end", text=" This PC", open=True, **({"image": self._fi} if self._fi else {}))
+            self._paths[self.this_pc] = ""
+        for d in _drives(): self._add(self.this_pc or "", d, d)
+        if this_pc and not start:
+            start = ""                                                                     # (every drive picked: the chooser opens on This PC)
+        else:
+            start = start if start and os.path.exists(start) else (_places()[0][1] if _places() else _drives()[0])
         s.root.after(50, lambda: self.go_to(start))
 
     def _style(self):
@@ -201,7 +218,7 @@ class Browser:
 
     def _fill(self, iid):
         path = self._paths.get(iid)
-        if path is None or getattr(self.tree, "_filled_" + iid, False): return
+        if path is None or iid == self.this_pc or getattr(self.tree, "_filled_" + iid, False): return
         setattr(self.tree, "_filled_" + iid, True)
         self.tree.delete(*self.tree.get_children(iid))
         try: entries = sorted((e for e in os.scandir(path) if not _hidden(e.name)), key=lambda e: (not e.is_dir(), e.name.lower()))
@@ -220,9 +237,12 @@ class Browser:
 
     def go_to(self, path):
         """open the tree down to this folder and select it"""
+        if not path and self.this_pc:
+            self.tree.selection_set(self.this_pc); self.tree.focus(self.this_pc); self.tree.see(self.this_pc)
+            self.addr.delete(0, "end"); return
         if not path or not os.path.exists(path): self.note.configure(text="That folder isn't there."); return
         path = os.path.normpath(path)
-        drive = next((iid for iid, p in self._paths.items() if self.tree.parent(iid) == "" and
+        drive = next((iid for iid, p in self._paths.items() if self.tree.parent(iid) == (self.this_pc or "") and iid != self.this_pc and
                       os.path.normcase(path).startswith(os.path.normcase(p.rstrip("\\/")))), None)
         if drive is None: return
         node, cur = drive, self._paths[drive]
@@ -273,13 +293,15 @@ class Browser:
             ans = picks if self.multiple else picks[0]
         else:
             ans = self.addr.get().strip().strip('"')
-            if not ans: self.note.configure(text="Pick a folder first."); return
+            if not ans and not (self.this_pc and self.this_pc in self.tree.selection()):
+                self.note.configure(text="Pick a folder first."); return
         self.s.on_close = None; self.s.close(); self.on_done(ans)
 
 def _size(n): return f"{n / 2**30:.1f} GB" if n >= 2**30 else f"{n / 2**20:.1f} MB" if n >= 2**20 else f"{n // 1024} KB"
 
-def choose_folder(win, title, on_done, start=None, ok="Choose this folder"):
-    return Browser(win, title, on_done, start=start, ok=ok)
+def choose_folder(win, title, on_done, start=None, ok="Choose this folder", this_pc=False):
+    """with this_pc, This PC sits above the drives and picking it answers "" (every drive)"""
+    return Browser(win, title, on_done, start=start, ok=ok, this_pc=this_pc)
 
 def choose_files(win, title, on_done, patterns=("*",), multiple=False, start=None, ok="Open"):
     return Browser(win, title, on_done, start=start, files=True, patterns=patterns, multiple=multiple, ok=ok)

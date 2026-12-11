@@ -405,17 +405,49 @@ def _other_number(a, b):
     na, nb = _numbers(a), _numbers(b)
     return bool(na and nb and na != nb)
 
-def _length(path):
+_probed, _probed_lock = {}, __import__("threading").Lock()        # one read per file per Scan (plan clears it)
+
+def _probe_once(path):
+    """what convert.probe found in the file, read once per Scan; {} when it could not be read"""
+    with _probed_lock:
+        if path in _probed: return _probed[path]
     try:
         from tools import convert as V
-        return V.probe(path).get("duration") or 0
-    except Exception as e: log.warning("length of %s: %s", path, e); return 0
+        info = V.probe(path)
+    except Exception as e: log.warning("reading %s: %s", path, e); info = {}
+    with _probed_lock: _probed[path] = info
+    return info
+
+def _length(path):
+    return _probe_once(path).get("duration") or 0
 
 def _height(path):
+    return _probe_once(path).get("height") or 0
+
+def _gov(name, fallback):
     try:
-        from tools import convert as V
-        return V.probe(path).get("height") or 0
-    except Exception as e: log.warning("size of %s: %s", path, e); return 0
+        import performance_governor as G
+        return getattr(G, name)
+    except (ImportError, AttributeError) as e:
+        # WARNING: the fallbacks must match ORGANIZER_PROBE_WORKERS and ORGANIZER_SCAN_LOG_EVERY in performance_governor.py; they are used only when it cannot be read.
+        log.warning("the program's settings file could not be read for %s, %s is used: %s", name, fallback, e)
+        return fallback
+
+def _read_sizes(vids, progress):
+    """the Scan's size check: every video's lines read, several at once (ORGANIZER_PROBE_WORKERS), with how far it is shown and written to the log"""
+    # WARNING: owner 2026-12-11: "tried to convert files but it stalled out trying to scan the files": the sizes were read one file at a time after the lookups, with nothing shown or written while it went on, so a big folder looked stuck.
+    from concurrent.futures import ThreadPoolExecutor
+    every = max(1, int(_gov("ORGANIZER_SCAN_LOG_EVERY", 100)))
+    done, lock, started = [0], __import__("threading").Lock(), time.time()
+    def one(path):
+        _probe_once(path)
+        with lock:
+            done[0] += 1; n = done[0]
+        progress(f"reading the size of {os.path.basename(path)}", 100 * n / max(1, len(vids)))
+        if n % every == 0 or n == len(vids):
+            log.info("Scan: %d of %d videos' sizes read (%.0f s)", n, len(vids), time.time() - started)
+    with ThreadPoolExecutor(max_workers=max(1, int(_gov("ORGANIZER_PROBE_WORKERS", 4))), thread_name_prefix="sizes") as ex:
+        list(ex.map(one, vids))
 
 def convert_which(o):
     return o.get("convert_which") or ("unplayable" if o["video_to_mp4"] and o["only_unplayable"] else "all" if o["video_to_mp4"] else
@@ -537,6 +569,8 @@ def _companions(path, d, base, taken, claimed, root, lib, is_movie):
 
 def plan(folder, opts=None, progress=lambda text, pct: None):
     M.forget_parsed()                                                    # names read fresh each time you ask
+    with _probed_lock: _probed.clear()                                   # (and the files' sizes and lengths)
+    started = time.time()
     o = opts_of(opts)
     folder = resolve(folder)
     lib = resolve(o["library"]) if o["library"] else folder
@@ -557,6 +591,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     vids = [f for f in files if os.path.splitext(f)[1].lower() in M.VIDEO] if o["videos"] else []
     songs = [f for f in files if os.path.splitext(f)[1].lower() in MUSIC] if o["music"] else []
     total = max(1, len(vids) + len(songs)); done = 0
+    log.info("Scan: %d videos and %d songs in %s", len(vids), len(songs), folder)
+    every = max(1, int(_gov("ORGANIZER_SCAN_LOG_EVERY", 100)))
     shows, movies, series_genre = {}, [], {}
     seen_films = set()                                                   # every different movie here (two the same name: years)
     for path in vids:
@@ -577,6 +613,7 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         except Exception as e: log.warning("lookup %s: %s", path, e); r = None
         with lock:
             count[0] += 1; progress(f"looking up {os.path.basename(path)}", 100 * count[0] / total)
+            if count[0] % every == 0: log.info("Scan: %d of %d videos looked up (%.0f s)", count[0], len(vids), time.time() - started)
         return path, r
     by_show = {}                                                         # one file per show first, so its lookup is shared
     for v in vids:
@@ -589,6 +626,9 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         for path, r in ex.map(look, firsts): infos[path] = r
         for path, r in ex.map(look, rest): infos[path] = r
     done = len(vids)
+    log.info("Scan: every video looked up (%.0f s)", time.time() - started)
+    if o.get("height") and convert_which(o) != "off":                   # the size picked in Convert: every video's own size is read first
+        _read_sizes([v for v in vids if isinstance(infos.get(v), dict)], progress)
     for path in vids:
         info = infos.get(path)
         if info == "sample":
@@ -678,7 +718,10 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         gone_src = {_np(g["src"]) for g in gone}
         items[:] = [i for i in items if _np(i["src"]) not in gone_src]           # (a caption that was going along with its video goes to the delete folder instead)
         items += gone
-    if o.get("duplicates", True): notes += mark_duplicates(items)
+    if o.get("duplicates", True):
+        progress("looking for the same video twice", 100)
+        notes += mark_duplicates(items)
+    log.info("Scan: done in %.0f s", time.time() - started)
     _halves([i for i in items if i.get("kind") != "junk"])
     vto = (o.get("video_to") or "mp4").lower().lstrip(".")
     cinfo = {"which": convert_which(o), "videos": len(vids), "to": vto, "height": o.get("height"),

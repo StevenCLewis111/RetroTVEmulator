@@ -207,6 +207,37 @@ def arrow_picture():
         _arrow_raw.append(pic)
     return _arrow_raw[0]
 
+# WARNING: owner 2026-12-10: "use our buffer circle from the retro tv emulator": the program's buffer wheel (main/images/controls/BUFFER_WHEEL_FILE), 12 pictures, each lighting one bar in the theme's highlight colour, turned every BUFFER_WHEEL_STEP_MS as the program's.
+try:
+    import performance_governor as _G
+    BUFFER_WHEEL_FILE, BUFFER_WHEEL_STEP_MS = _G.BUFFER_WHEEL_FILE, int(_G.BUFFER_WHEEL_STEP_MS)
+except Exception:
+    # WARNING: the fallbacks must match BUFFER_WHEEL_FILE and BUFFER_WHEEL_STEP_MS in performance_governor.py; they are used only when it cannot be read.
+    BUFFER_WHEEL_FILE, BUFFER_WHEEL_STEP_MS = "Glossy_Chrome_Loading_Spinner.png", 90
+
+def buffer_wheel_frames(height, colour):
+    """the program's buffer wheel as 12 Tk pictures of height px, one bar lit in colour ("#rrggbb") in each; [] when the picture is not there"""
+    import math
+    from PIL import ImageDraw, ImageChops
+    try:
+        import cursor
+        path = cursor.emulator_control_picture(BUFFER_WHEEL_FILE)
+        raw = Image.open(path).convert("RGBA") if path else None
+    except Exception: raw = None
+    if raw is None: return []
+    size = max(16, int(height)); base = raw.resize((size, size), Image.LANCZOS)
+    rgb = tuple(int(str(colour).lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) if str(colour).startswith("#") else (255, 255, 255)
+    lit = ImageChops.multiply(base, Image.new("RGBA", base.size, rgb + (255,)))
+    c = size / 2.0; frames = []
+    for bar in range(12):
+        # WARNING: the bars sit every 30 degrees from the top; each picture lights the bar inside its own 30-degree wedge (as the program's _buffer_wheel_frames).
+        a = math.radians(-90 + 30 * bar)
+        mask = Image.new("L", base.size, 0)
+        ImageDraw.Draw(mask).polygon([(c, c)] + [(c + size * math.cos(a + d), c + size * math.sin(a + d)) for d in (math.radians(-15), math.radians(15))], fill=255)
+        frame = base.copy(); frame.paste(lit, (0, 0), ImageChops.multiply(mask, lit.getchannel("A")))
+        frames.append(ImageTk.PhotoImage(frame))
+    return frames
+
 def arrow_button_image(look, w, h, direction):
     """the button picture with the program's chrome arrow turned to direction ("left" or "right") in its middle; greyed out the arrow is see-through as the program's"""
     raw = arrow_picture()

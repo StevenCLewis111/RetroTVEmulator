@@ -2,11 +2,13 @@
 scrapers_page.py: the Scrapers tab of the Media Organizer (owner 2026-12-09: the scrapers move out of the Retro TV Emulator's menus into the Organizer; the words follow the emulator's own Scan For Cover Art and Search By Hand pages).
 
     [ Games ] [ Videos ] [ Music ] [ Captions ]
-    Games:    SOURCE: LIBRETRO THUMBNAILS / SCREENSCRAPER (later)   CONSOLES: ALL CONSOLES / ◄ one console ►   START SCAN  SEARCH BY HAND  CLEAR COVER ART
-    Videos:   SOURCE: TMDB / TVMAZE   FOLDER: …   START SCAN  SEARCH BY HAND
-    Music:    SOURCE: MUSICBRAINZ     FOLDER: …   START SCAN  SEARCH BY HAND      (the CD player's covers: backed-up CDs and the CDs in the drives)
-    Captions: SOURCE: SUBDL           FOLDER: …   START SCAN  SEARCH BY HAND      (every caption file is checked against its video: caption_check)
-    under them: "%d DONE, %d NOT" and the load bar; Search By Hand opens below: GAME/VIDEO ◄ ► , SEARCH: [words] SEARCH, MATCH: ◄ match ► (click it to use it), the picture, ADD IMAGE, RENAME
+    Games:    FOLDER: … ADD FOLDER;  SOURCE: LIBRETRO THUMBNAILS / SCREENSCRAPER (later)   CONSOLES: ALL CONSOLES  ONE CONSOLE  ◄ console ►
+              START SCAN  SCRAPE  IGNORE                                              CLEAR COVER ART
+    Videos:   FOLDER: … DVD FOLDER;  SOURCE: TMDB / TVMAZE      START SCAN  SCRAPE  IGNORE   (the DVD FOLDER, else every drive)
+    Music:    FOLDER: … CD FOLDER;   SOURCE: MUSICBRAINZ        START SCAN  SCRAPE  IGNORE   (the CD FOLDER, else backed-up CDs on every drive and the CDs in the drives)
+    Captions: SOURCE: SUBDL              START SCAN  SCRAPE           (the Videos list; every caption file is checked against its video)
+    under them: "%d DONE, %d NOT" and the load bar; then the list (name box and SCRAPE above it, a CHANGE on each item), the covers of
+    the console or part picked, and the big picture (a cover, Not Found, the buffer wheel, or the ones found to pick from with SELECT)
 
 The work runs in a thread; what it finds comes back to the window through win.q ("call", (fn,)).
 """
@@ -17,7 +19,6 @@ import theme as T, sheet, loadbar
 
 log = logging.getLogger(__name__)
 
-PICTURE_PX = 220                                       # the match picture's longest side
 # WARNING: owner 2026-12-10: "space out the scraper buttons some and add a viewing window to see the images": the gaps between the buttons and between the rows, and the viewing window's thumbnails (their height), how many it shows at most, the big picture's longest side, the Games list's width and how often it looks again while a scan runs.
 BUTTON_GAP = 12
 ROW_GAP = 8
@@ -33,12 +34,18 @@ GAME_BUTTON_PX = 24
 NOT_FOUND_RED = "#ff4d5e"
 PICTURE_TYPES = ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp")
 LOOK_AGAIN_MS = 3000
+# WARNING: owner 2026-12-10: "if i click on the name and it dont have an image, it should show no image in the right single image , blank box that says \"Not Found\"" and "while it scraps that single image. use our buffer circle from the retro tv emulator on the black image before it shows not found": the box's words, how tall the wheel is, and the box's width to its height (a cover's shape).
+NOT_FOUND_TEXT = "Not Found"
+WHEEL_PX = 120
+BOX_RATIO = 0.7
+INDENT_PX = 18
 
 
 class ScrapersPage:
     def __init__(self, page, win):
         self.page, self.win = page, win
         self.running = False; self._stop = False
+        self._refreshing = False; self._refresh_again = False
         from tools import scrapers
         self.sc = scrapers
         # WARNING: owner 2026-12-10: "center the game, videos, music, and captions tabs".
@@ -53,7 +60,6 @@ class ScrapersPage:
         self.status.pack(fill="x", pady=(8, 0))
         self.bar = ttk.Progressbar(page, style="Load.Horizontal.TProgressbar", mode="determinate", maximum=100)
         self.bar.pack(fill="x", pady=(6, 4))
-        self.search_box = T.Panel(page, pad=10, inner=True)          # Search By Hand opens here
         self.viewer = Viewer(page, win)                               # the covers of the part (and console) picked
         self.viewer.pack(fill="both", expand=True, pady=(8, 0))
         self.show("Games")
@@ -64,9 +70,8 @@ class ScrapersPage:
         for n, f in self.parts.items():
             f.pack_forget(); self.part_btns[n].set_active(n == name)
         self.parts[name].pack(fill="x")
-        self._close_search()
         self._show_covers()
-        if name in ("Videos", "Music") and not self.running and not C.get("scrapers.found_videos" if name == "Videos" else "scrapers.found_cds"):
+        if name in ("Videos", "Music", "Captions") and not self.running and not C.get("scrapers.found_cds" if name == "Music" else "scrapers.found_videos"):
             self._find(name)
 
     def cover_folders(self):
@@ -75,44 +80,70 @@ class ScrapersPage:
         except Exception: return []
         box = os.path.join(main, "images", "boxart")
         part = getattr(self, "part", "Games")
-        if part == "Games": return [os.path.join(box, c) for c in (self._scope() if getattr(self, "consoles", None) else [])]
+        # WARNING: owner 2026-12-10: "the middle area with the images in them, should not be ever image, just the images of the console listed above. change arrow reveals new console, shows new images for that console".
+        if part == "Games":
+            shown = self._shown_console()
+            return [os.path.join(box, shown)] if shown else []
         if part == "Videos": return [os.path.join(box, "DVDs")]
         if part == "Music": return [os.path.join(box, "CDs")]
         return []
 
     def _show_covers(self):
-        if not hasattr(self, "viewer"): return
-        self._show_games()
-        folders = self.cover_folders()
-        if folders:
-            if not self.viewer.winfo_manager(): self.viewer.pack(fill="both", expand=True, pady=(8, 0))
-            self.viewer.show(folders)
-        else: self.viewer.pack_forget()
+        """the list and the covers of the part (and console) picked: worked out on the list thread, so the window never waits on the drives, and drawn once they are ready; a call while one is being worked out asks for one more after it"""
+        # WARNING: owner 2026-12-10: "it went not responding and never recovered": this ran on the window's thread, again every LOOK_AGAIN_MS while a scan ran, and asked the drives about every item and read every cover picture.
+        if not hasattr(self, "viewer") or not hasattr(self, "game_folder_e"): return
+        if self._refreshing: self._refresh_again = True; return
+        self._refreshing, self._refresh_again = True, False
+        part, shown, folders = self.part, self._shown_console(), self.cover_folders()
+        held = set(self.viewer._thumbs)
+        self.viewer.layout_for(part)
+        def work():
+            items = flags = tree = None; pics, thumbs = [], {}
+            try:
+                items = self._items_of(part, shown)
+                if items is not None:
+                    flags = self.sc.caption_flags(items) if part == "Captions" else self.sc.covers_of(items)
+                    tree = self.sc.video_tree(items) if part in ("Videos", "Captions") else None
+                pics = Viewer.pictures(folders); thumbs = Viewer.make_thumbs(pics, held)
+            except Exception: log.exception("the %s list", part)
+            def back():
+                self._refreshing = False
+                if part == self.part:
+                    try:
+                        self.viewer.set_games(items, flags, self._scrape_one, self._own_picture, tree=tree, kind=part)
+                        self.viewer.show_pictures(folders, pics, thumbs)
+                    except tk.TclError: return
+                if self._refresh_again or part != self.part: self._show_covers()
+            self._post(back)
+        threading.Thread(target=work, name="scrapers list", daemon=True).start()
 
-    def _items(self):
-        """the list of the part picked: Games the games of the console (or consoles) picked, Videos and Music what START SCAN found, Captions none"""
-        part = getattr(self, "part", "")
-        try:
-            if part == "Games": return [tuple(g) for g in self.sc.games(self._scope())] if self.consoles else []
-            if part == "Videos": return self.sc.video_items()
-            if part == "Music": return self.sc.cd_items()
-        except Exception: log.exception("the %s list", part)
+    def _items_of(self, part, shown):
+        """the list of a part: Games the games of the console shown, Videos and Music what START SCAN found, Captions the Videos list"""
+        if part == "Games": return [tuple(g) for g in self.sc.games([shown])] if shown else []
+        if part == "Videos": return self.sc.video_items()
+        if part == "Music": return self.sc.cd_items()
+        if part == "Captions": return self.sc.caption_items()
         return None
 
-    def _show_games(self):
-        if not hasattr(self, "game_folder_e"): return
-        items = self._items()
-        if items is None: self.viewer.set_games(None); return
-        self.viewer.set_games(items, self.sc.item_cover, self.sc.item_not_found, self._scrape_one, self._own_picture)
-
     def _after_item(self, item):
-        self.viewer.redraw_games(); self._show_covers(); self.viewer.pick(item)
+        self.viewer.pick_after_refresh(item); self._show_covers()
 
     def _scrape_one(self, item, words):
-        """SCRAPE beside the name box: one item's cover looked up by the name typed"""
-        if not words.strip(): return
+        """SCRAPE beside the name box: one item's cover looked up by the name typed; the buffer wheel turns on the black box meanwhile, then the cover, the ones found to pick from, or Not Found"""
+        if not words.strip() or self.running: return
         sources = self._sources() if hasattr(self, "video_sources") else ("tmdb", "tvmaze")
-        self._run(lambda p, s: self.sc.scrape_one_item(item, words.strip(), sources), lambda _ok: self._after_item(item))
+        self.viewer.busy(item)
+        self._run(lambda p, s: self.sc.scrape_choices(item, words.strip(), sources, s), lambda r: self._after_scrape(item, r))
+
+    def _after_scrape(self, item, result):
+        state, choices = result if isinstance(result, tuple) else ("none", [])
+        if state == "choose": self.viewer.choose(item, choices, lambda m, data: self._give_choice(item, m, data))
+        elif state == "given": self._after_item(item)
+        else: self.viewer.not_found(item)
+
+    def _give_choice(self, item, match, data):
+        """SELECT under the big picture: the one shown becomes the item's cover"""
+        self._run(lambda p, s: self.sc.give_choice(item, match, data), lambda _ok: self._after_item(item))
 
     def _own_picture(self, item, path):
         """CHANGE / NOT FOUND: the picture picked is copied in as the item's cover"""
@@ -125,31 +156,25 @@ class ScrapersPage:
         if item is None: return
         try: self.sc.ignore_item(item)
         except Exception: log.exception("ignoring %s", item[1]); return
-        if item[0] not in ("DVD", "CD"):
-            try: self.consoles = self.sc.consoles_with_games()
-            except Exception: log.exception("the consoles"); self.consoles = []
-            self._pick_console(self.console_i if 0 <= self.console_i < len(self.consoles) else -1)
+        if item[0] not in ("DVD", "CD", "CAPTIONS"):
+            self._consoles_again()
+            self._grey_game_scan()
         else: self._show_covers()
 
-    def _centred_buttons(self, parent, buttons):
-        """a row of buttons centred under the rows above"""
+    def _centred_buttons(self, parent, buttons, right=()):
+        """a row of buttons centred under the rows above, and the buttons of right at the row's right end"""
         row = tk.Frame(parent); row.pack(fill="x", pady=(ROW_GAP + 4, 0)); self.win._bg(row)
         mid = tk.Frame(row); mid._noflow = True; mid.pack(anchor="center"); self.win._bg(mid)
         made = [T.Button(mid, text, fn, kind=kind) for text, fn, kind in buttons]
         for i, b in enumerate(made): b.pack(side="left", padx=(0 if i == 0 else BUTTON_GAP // 2, 0 if i == len(made) - 1 else BUTTON_GAP // 2))
+        for text, fn, kind in right:
+            b = T.Button(row, text, fn, kind=kind); b.place(relx=1.0, rely=0.5, anchor="e"); made.append(b)
         return made
 
     def _row(self, parent, label):
         r = tk.Frame(parent); r.pack(fill="x", pady=ROW_GAP // 2 + 1); self.win._bg(r)
         T.Label(r, label, kind="small", width=12, anchor="w").pack(side="left")
         return r
-
-    def _buttons(self, parent, scan, search, extra=()):
-        r = tk.Frame(parent); r.pack(fill="x", pady=(ROW_GAP + 4, 0)); self.win._bg(r)
-        btns = [T.Button(r, "START SCAN", scan, kind="go"), T.Button(r, "SEARCH BY HAND", search)]
-        btns += [T.Button(r, text, fn, kind=kind) for text, fn, kind in extra]
-        for b in btns: b.pack(side="left", padx=(0, BUTTON_GAP))
-        return btns
 
     def _games(self, f):
         # WARNING: owner 2026-12-10: "add folder should be first option"; ADD FOLDER picks the folder, START SCAN sorts its ROMs to their consoles the way Scan For Roms does, SCRAPE fetches the covers.
@@ -174,19 +199,21 @@ class ScrapersPage:
         # WARNING: owner 2026-12-10: "for games it should show up with a list of games per console", then "it only shows consoles for the roms it finds ... so if a console is off but it finds roms for it, they will show up".
         try: self.consoles = self.sc.consoles_with_games()
         except Exception: log.exception("the consoles"); self.consoles = []
-        self.console_i = -1                                   # -1: all consoles
-        self.all_btn = T.Button(r, "ALL CONSOLES", lambda: self._pick_console(-1), kind="tab"); self.all_btn.pack(side="left", padx=(0, BUTTON_GAP))
+        # WARNING: owner 2026-12-10: "add a button next to all consoles named one console. make the console names a button to select if that one console is selected. so you can still navigate and look at other consoles with the arrows and not stop the scrapping process": ALL CONSOLES or ONE CONSOLE is what SCRAPE fetches; the arrows only change the console shown (its games and its covers); the console's name (or ONE CONSOLE) picks the one shown.
+        self.console_i = 0                                    # the console shown
+        self.scope_one = None                                 # the one console SCRAPE fetches, None: all consoles
+        self.all_btn = T.Button(r, "ALL CONSOLES", lambda: self._pick_console(-1), kind="tab"); self.all_btn.pack(side="left", padx=(0, BUTTON_GAP // 2))
+        self.one_btn = T.Button(r, "ONE CONSOLE", lambda: self._pick_console(self.console_i), kind="tab"); self.one_btn.pack(side="left", padx=(BUTTON_GAP // 2, BUTTON_GAP))
         T.Button(r, "", lambda: self._step_console(-1), arrow="left").pack(side="left")
-        self.console_btn = T.Button(r, "", lambda: self._pick_console(max(0, self.console_i)), kind="tab", width=18); self.console_btn.pack(side="left", padx=BUTTON_GAP // 2)
+        self.console_btn = T.Button(r, "", lambda: self._pick_console(self.console_i), kind="tab", width=18); self.console_btn.pack(side="left", padx=BUTTON_GAP // 2)
         T.Button(r, "", lambda: self._step_console(1), arrow="right").pack(side="left")
         self._pick_console(-1)
         # WARNING: owner 2026-12-10: "if we have a start scan to scan the folder for roms, which should be greyed out if the folder is preselected bc it has that info, where is the scrap button ... to have it start scraping": START SCAN sorts the folder's ROMs (greyed while that folder's ROMs are known), SCRAPE fetches the covers of the consoles picked.
         # WARNING: owner 2026-12-10: "remove search by hand button" (a game's cover is looked for by hand with the name box and its SCRAPE above the list), "add an ignore button to the bottom row of buttons in games".
-        self.game_scan_btn, self.scrape_btn, _clear, self.game_ignore_btn = self._centred_buttons(f, (
-            ("START SCAN", self._scan_game_folder, "go"), ("SCRAPE", self._scan_games, "go"),
-            ("CLEAR COVER ART", lambda: sheet.confirm(self.win, "CLEAR COVER ART", "Clear every game's cover art?", self._clear_games,
-                                                      yes="CLEAR COVER ART", danger=True), "danger"),
-            ("IGNORE", self._ignore, "button")))
+        # WARNING: owner 2026-12-10: "move clear cover art to the right side and add our standard, yes/no are you sure pop up from retro tv emulator".
+        self.game_scan_btn, self.scrape_btn, self.game_ignore_btn, self.clear_btn = self._centred_buttons(f, (
+            ("START SCAN", self._scan_game_folder, "go"), ("SCRAPE", self._scan_games, "go"), ("IGNORE", self._ignore, "button")),
+            right=(("CLEAR COVER ART", lambda: sheet.yes_no(self.win, "ARE YOU SURE?", self._clear_games), "danger"),))
         self.game_folder_e.bind("<KeyRelease>", lambda e: self._grey_game_scan(), add="+")
         self.game_folder_e.bind("<FocusOut>", lambda e: self._grey_game_scan(), add="+")
         self._grey_game_scan()
@@ -199,6 +226,8 @@ class ScrapersPage:
         except tk.TclError: return
         if int(pair.cget("height")) != h: pair.configure(height=h)
         gap = max(0, (w // 2 - aw) // 2)
+        if gap + aw + BUTTON_GAP > w - gap - bw:
+            gap = max(0, (w - aw - bw - BUTTON_GAP) // 2)                               # (too narrow for SOURCE in the middle of its half: the same gap at both ends)
         a.place(x=gap, y=(h - a.winfo_reqheight()) // 2)
         b.place(x=max(gap + aw + BUTTON_GAP, w - gap - bw), y=(h - b.winfo_reqheight()) // 2)
 
@@ -210,58 +239,93 @@ class ScrapersPage:
         sheet.choose_folder(self.win, "Which folder?", got, start=self.game_folder_e.get().strip() or None)
 
     def _grey_game_scan(self):
-        """START SCAN is greyed while the folder in the box has no new ROMs to find: none is there, or its ROMs are already known"""
+        """START SCAN is greyed while there is nothing for it to find: the folder in the box has no new ROMs (none is there, or its ROMs are already known) and no game is ignored"""
         if not hasattr(self, "game_scan_btn"): return
         p = self.game_folder_e.get().strip()
         try: known = self.sc.folder_known(p)
         except Exception: known = False
-        self.game_scan_btn.set_enabled(bool(p) and os.path.isdir(p) and not known)
+        # WARNING: owner 2026-12-10: "if you ignore one, and decide you want it back, you should see start scan be not grey anymore bc you removed one of the things that was found by the scan. that way start scan can grab it again".
+        try: ignored = self.sc.games_ignored()
+        except Exception: log.exception("the ignored games"); ignored = False
+        self.game_scan_btn.set_enabled((bool(p) and os.path.isdir(p) and not known) or ignored)
 
     def _scan_game_folder(self):
-        """START SCAN: the folder's ROMs are sorted to their consoles (as Scan For Roms sorts them) and the consoles found join the list"""
+        """START SCAN: the folder's ROMs are sorted to their consoles (as Scan For Roms sorts them), the ignored games still found are listed again, and the consoles found join the list"""
+        if not self.game_scan_btn.enabled: return
         p = self.game_folder_e.get().strip()
-        if not p or not os.path.isdir(p) or not self.game_scan_btn.enabled: return
+        try: new = bool(p) and os.path.isdir(p) and not self.sc.folder_known(p)
+        except Exception: new = False
+        def work(progress, stop):
+            found = self.sc.sort_folder(p, progress, stop) if new else {}
+            if not stop(): self.sc.bring_back_games()
+            return found
         def done(found):
-            try: self.consoles = self.sc.consoles_with_games()
-            except Exception: log.exception("the consoles"); self.consoles = []
-            self._pick_console(-1); self._grey_game_scan()
-        self._run(lambda progress, stop: self.sc.sort_folder(p, progress, stop), done)
+            self._consoles_again(); self._grey_game_scan()
+        self._run(work, done)
 
     def _pick_console(self, i):
-        self.console_i = i
-        shown = self.consoles[max(0, i)] if self.consoles else ""
-        self.console_btn.configure(text=self.sc.console_label(shown) if shown else "")
-        self.all_btn.set_active(i < 0); self.console_btn.set_active(i >= 0)
-        self._show_covers()
+        """ALL CONSOLES (i < 0), or the one console i: what SCRAPE fetches; the one console is also the one shown"""
+        if i >= 0 and self.consoles:
+            self.console_i = i % len(self.consoles); self.scope_one = self.consoles[self.console_i]
+        else: self.scope_one = None
+        self._console_buttons(); self._show_covers()
 
     def _step_console(self, d):
-        if self.consoles: self._pick_console((max(0, self.console_i) + d) % len(self.consoles))
+        """the arrows: the next or the last console is shown (its games and covers); what SCRAPE fetches does not change"""
+        if not self.consoles: return
+        self.console_i = (self.console_i + d) % len(self.consoles)
+        self._console_buttons(); self._show_covers()
+
+    def _console_buttons(self):
+        shown = self._shown_console() or ""
+        self.console_btn.configure(text=self.sc.console_label(shown) if shown else "")
+        self.all_btn.set_active(self.scope_one is None); self.one_btn.set_active(self.scope_one is not None)
+        self.console_btn.set_active(bool(shown) and self.scope_one == shown)
+
+    def _shown_console(self):
+        """the console whose games and covers are shown, or None"""
+        consoles = getattr(self, "consoles", None) or []
+        return consoles[getattr(self, "console_i", 0) % len(consoles)] if consoles else None
+
+    def _consoles_again(self):
+        """the consoles with games, read again; the one shown and the one picked stay when they are still there"""
+        shown, one = self._shown_console(), self.scope_one
+        try: self.consoles = self.sc.consoles_with_games()
+        except Exception: log.exception("the consoles"); self.consoles = []
+        self.console_i = self.consoles.index(shown) if shown in self.consoles else 0
+        self.scope_one = one if one in self.consoles else None
+        self._console_buttons(); self._show_covers()
 
     def _scope(self):
-        return list(self.consoles) if self.console_i < 0 else [self.consoles[self.console_i]]
+        return [self.scope_one] if self.scope_one else list(self.consoles)
 
-    def _folder_row(self, f, key):
+    def _player_folder_row(self, f, player):
+        """FOLDER: the DVD FOLDER (Videos) or CD FOLDER (Music) the DVD or CD player and START SCAN look in, the program's own (main/data/media_folders.json); empty is every drive (This PC)"""
+        # WARNING: owner 2026-12-10: "we are going to need select folder for dvd, cd, in the same sub menu and in the organzier. so that they can limit the folder used to search for movies and music"; "if selected in either menu thats where it pulls from".
         r = self._row(f, "FOLDER:")
-        e = tk.Entry(r, width=10); T.style_text(e); e.insert(0, C.get(key, "") or "")
-        T.Button(r, "Open…", lambda: self._choose(e, key)).pack(side="right")
+        e = tk.Entry(r, width=10); T.style_text(e)
+        T.Button(r, player + " FOLDER", lambda: self._pick_player_folder(player, e)).pack(side="right")
         e.pack(side="left", fill="x", expand=True, padx=(0, BUTTON_GAP))
-        e.bind("<FocusOut>", lambda ev: C.set(key, e.get().strip()))
-        return e
+        e.bind("<Key>", lambda ev: "break" if ev.keysym not in ("Left", "Right", "Home", "End", "Tab") else None)     # (shown only: picked with the button)
+        self._show_player_folder(player, e)
+        setattr(self, player.lower() + "_folder_e", e)
 
-    def _choose(self, entry, key, then=None):
+    def _show_player_folder(self, player, e):
+        try: picked = self.sc.player_folder(player)
+        except Exception: log.exception("the %s FOLDER", player); picked = ""
+        e.delete(0, "end"); e.insert(0, picked)
+
+    def _pick_player_folder(self, player, e):
+        """DVD FOLDER / CD FOLDER: the folder picked (This PC: every drive) is saved for the program too, then START SCAN looks again there"""
         def got(p):
-            if not p: return
-            entry.delete(0, "end"); entry.insert(0, p); C.set(key, p)
-            if then: then()
-        sheet.choose_folder(self.win, "Which folder?", got, start=entry.get().strip() or None)
-
-    def _folder(self, entry, key, then):
-        """the folder to work in; the chooser opens when none is set"""
-        p = entry.get().strip()
-        if p and os.path.isdir(p): C.set(key, p); return p
-        self._choose(entry, key, then); return None
+            if p is None: return
+            if not self.sc.set_player_folder(player, p): return                         # (media_folders writes the failure line)
+            self._show_player_folder(player, e)
+            self._find("Music" if player == "CD" else "Videos")
+        sheet.choose_folder(self.win, player + " FOLDER", got, start=e.get().strip() or None, this_pc=True)
 
     def _videos(self, f):
+        self._player_folder_row(f, "DVD")
         r = self._row(f, "SOURCE:")
         self.video_sources = {}
         for key, text in (("tmdb", "TMDB"), ("tvmaze", "TVMAZE")):
@@ -281,6 +345,7 @@ class ScrapersPage:
 
     def _music(self, f):
         """owner 2026-12-09: "a scrap for cd cover art for those albums" (the CD player on Channel 03)"""
+        self._player_folder_row(f, "CD")
         r = self._row(f, "SOURCE:")
         b = T.Button(r, "MUSICBRAINZ", lambda: None, kind="tab"); b.pack(side="left"); b.set_active(True)
         # WARNING: owner 2026-12-10: "music will work the same way": the CDs (backed-up CDs and the CDs in the drives) found on every drive.
@@ -291,8 +356,9 @@ class ScrapersPage:
     def _captions(self, f):
         r = self._row(f, "SOURCE:")
         b = T.Button(r, "SUBDL", lambda: None, kind="tab"); b.pack(side="left"); b.set_active(True)
-        self.caption_e = self._folder_row(f, "scrapers.caption_folder")
-        self._buttons(f, self._scan_captions, self._search_captions)
+        # WARNING: owner 2026-12-10: "captions should be pulling the same list as videos": the videos START SCAN finds on every drive (one list for both), SCRAPE fetches a caption file for each one with none; the name box's SCRAPE looks one up by the words typed.
+        r.pack_configure(fill="none", anchor="center"); r._noflow = True
+        self._centred_buttons(f, (("START SCAN", lambda: self._find("Captions"), "go"), ("SCRAPE", self._scrape_captions, "go")))
 
     # ------------------------------------------------------------ running work
     def _post(self, fn): self.win.q.put(("call", (fn,)))
@@ -319,16 +385,16 @@ class ScrapersPage:
         threading.Thread(target=go, name="scrapers", daemon=True).start()
 
     def _find(self, part):
-        """START SCAN for Videos or Music: every drive is looked through (and the discs in the drives)"""
-        work = self.sc.find_videos if part == "Videos" else self.sc.find_cds
+        """START SCAN for Videos, Captions (the same list) or Music: every drive is looked through (and the discs in the drives)"""
+        work = self.sc.find_cds if part == "Music" else self.sc.find_videos
         self._run(lambda p, s: work(p, s), lambda _found: self._show_covers())
 
     def _scrape_list(self, part):
         """SCRAPE for Videos or Music: every one in the list with no cover gets the one that surely is its own"""
-        items = self.sc.video_items() if part == "Videos" else self.sc.cd_items()
+        listed = self.sc.video_items if part == "Videos" else self.sc.cd_items
         sources = self._sources() if part == "Videos" else ()
         def current(item): self._post(lambda: self.viewer.pick(item))
-        self._run(lambda p, s: self.sc.scrape_items(items, p, s, current, sources or ("tmdb", "tvmaze")),
+        self._run(lambda p, s: self.sc.scrape_items(listed(), p, s, current, sources or ("tmdb", "tvmaze")),
                   lambda r: (self._done_not(r[0], r[1]), self._show_covers()))
 
     def _look_while_running(self):
@@ -353,161 +419,11 @@ class ScrapersPage:
     def _clear_games(self):
         self._run(lambda p, s: self.sc.clear_game_covers(), lambda n: self._say("CLEAR COVER ART: %s" % n))
 
-    def _scan_videos(self):
-        folder = self._folder(self.video_e, "scrapers.video_folder", self._scan_videos)
-        if not folder: return
-        sources = self._sources()
-        self._run(lambda p, s: self.sc.scan_videos(folder, p, s, sources), lambda r: self._done_not(r[0], r[1]))
-
-    def _scan_music(self):
-        folder = self._folder(self.music_e, "scrapers.music_folder", self._scan_music)
-        if not folder: return
-        self._run(lambda p, s: self.sc.scan_cds(folder, p, s), lambda r: self._done_not(r[0], r[1]))
-
-    def _search_music(self):
-        folder = self._folder(self.music_e, "scrapers.music_folder", self._search_music)
-        if not folder: return
-        import cd_audio
-        def words(t):
-            return "" if cd_audio.drive_root(t) else self.sc.what_cd(t)[1]
-        def search(t, w):
-            if cd_audio.drive_root(t) and not w: return self.sc.lookup_disc(t)
-            return self.sc.search_cds(w, None if cd_audio.drive_root(t) else (self.sc.what_cd(t)[0] or None))
-        self._run(lambda p, s: self.sc.cds_for_search(folder),
-                  lambda items: self._open_search("CD:", items, label=self.sc.cd_label, words=words, search=search,
-                                                  match_label=lambda m: "%s%s  %s" % (m["title"], " (%s)" % m["year"] if m.get("year") else "", m["artist"].upper()),
-                                                  picture=lambda t, m: self.sc.cd_picture(m), give=lambda t, m: self.sc.give_cd_cover(t, m),
-                                                  own_image=lambda t, p: self.sc.give_cd_cover(t, image_path=p), rename=None, rename_from=None))
-
-    def _scan_captions(self):
-        folder = self._folder(self.caption_e, "scrapers.caption_folder", self._scan_captions)
-        if not folder: return
-        self._run(lambda p, s: self.sc.scan_captions(folder, p, s), lambda r: self._done_not(r[0], r[1], r[3]))
-
-    # ------------------------------------------------------------ Search By Hand
-    def _search_games(self):
-        scope = self._scope()
-        def got(items):
-            self._open_search("GAME:", items, label=lambda g: "%s  (%s)" % (g[1], self.sc.console_label(g[0])), words=lambda g: g[1],
-                              search=lambda g, w: self.sc.search_games(g[0], w), match_label=lambda m: m,
-                              picture=lambda g, m: self.sc.game_picture(g[0], m), give=lambda g, m: self.sc.give_game_cover(g[0], g[1], name=m),
-                              own_image=lambda g, p: self.sc.give_game_cover(g[0], g[1], image_path=p),
-                              rename=self._rename_game, rename_from=lambda g: os.path.splitext(os.path.basename(g[2]))[0])
-        self._run(lambda p, s: self.sc.games_for_search(scope), got)
-
-    def _rename_game(self, g, new):
-        r = self.sc.rename_game(g[0], g[1], g[2], new)
-        return (g[0], r[1], r[0]) if r else None
-
-    def _search_videos(self):
-        folder = self._folder(self.video_e, "scrapers.video_folder", self._search_videos)
-        if not folder: return
-        sources = self._sources()
-        def search(v, w):
-            kind, _t, year, _s, _e = self.sc.what_video(v)
-            return self.sc.search_videos(w, kind, None, sources)
-        self._run(lambda p, s: self.sc.videos_for_search(folder),
-                  lambda items: self._open_search("VIDEO:", items, label=os.path.basename, words=lambda v: self.sc.what_video(v)[1], search=search,
-                                                  match_label=lambda m: "%s%s  %s" % (m["title"], " (%s)" % m["year"] if m.get("year") else "", m["source"].upper()),
-                                                  picture=lambda v, m: self.sc.video_picture(m), give=lambda v, m: self.sc.give_video_cover(v, m),
-                                                  own_image=lambda v, p: self.sc.give_video_cover(v, image_path=p),
-                                                  rename=self.sc.rename_file, rename_from=lambda v: os.path.splitext(os.path.basename(v))[0]))
-
-    def _search_captions(self):
-        folder = self._folder(self.caption_e, "scrapers.caption_folder", self._search_captions)
-        if not folder: return
-        def search(v, w):
-            kind, _t, year, season, episode = self.sc.what_video(v)
-            return self.sc.search_captions(w, kind, season, episode, year)
-        self._run(lambda p, s: self.sc.videos_for_captions(folder),
-                  lambda items: self._open_search("VIDEO:", items, label=os.path.basename, words=lambda v: self.sc.what_video(v)[1], search=search,
-                                                  match_label=lambda m: m["release"], picture=None, give=self.sc.give_captions,
-                                                  own_image=None, rename=self.sc.rename_file, rename_from=lambda v: os.path.splitext(os.path.basename(v))[0]))
-
-    def _close_search(self):
-        try:
-            for w in self.search_box.winfo_children(): w.destroy()
-            self.search_box.pack_forget()
-        except tk.TclError: pass
-
-    def _open_search(self, what, items, label, words, search, match_label, picture, give, own_image, rename, rename_from):
-        self._close_search()
-        box = self.search_box; box.pack(fill="x", pady=(8, 0), before=self.viewer) if self.viewer.winfo_manager() else box.pack(fill="x", pady=(8, 0))
-        if not items: self._say("NO MATCHES"); return
-        st = {"i": 0, "items": list(items), "matches": [], "m": 0}
-        left = tk.Frame(box); left.pack(side="left", fill="x", expand=True); self.win._bg(left, inner=True)
-        pic = tk.Label(box, bd=0); pic.pack(side="right", padx=(10, 0)); self.win._bg(pic, inner=True)
-        def row(text):
-            r = tk.Frame(left); r.pack(fill="x", pady=3); self.win._bg(r, inner=True)
-            T.Label(r, text, kind="small", inner=True, width=10, anchor="w").pack(side="left"); return r
-        r = row(what)
-        T.Button(r, "", lambda: step_item(-1), arrow="left").pack(side="left")
-        item_lbl = T.Label(r, "", inner=True, anchor="w"); item_lbl.pack(side="left", fill="x", expand=True, padx=6)
-        T.Button(r, "", lambda: step_item(1), arrow="right").pack(side="left")
-        r = row("SEARCH:")
-        e = tk.Entry(r, width=10); T.style_text(e); e.pack(side="left", fill="x", expand=True, padx=(0, 6))
-        T.Button(r, "SEARCH", lambda: do_search()).pack(side="left")
-        e.bind("<Return>", lambda ev: do_search())
-        r = row("MATCH:")
-        T.Button(r, "", lambda: step_match(-1), arrow="left").pack(side="left")
-        match_btn = T.Button(r, "", lambda: use_match(), kind="tab"); match_btn.pack(side="left", fill="x", expand=True, padx=6)
-        T.Button(r, "", lambda: step_match(1), arrow="right").pack(side="left")
-        r = tk.Frame(left); r.pack(fill="x", pady=(6, 0)); self.win._bg(r, inner=True)
-        if own_image: T.Button(r, "ADD IMAGE", lambda: add_image()).pack(side="left", padx=(0, 6))
-        if rename: T.Button(r, "RENAME", lambda: do_rename()).pack(side="left", padx=(0, 6))
-        T.Button(r, "Close", self._close_search).pack(side="right")
-
-        def item(): return st["items"][st["i"]]
-        def show_item():
-            item_lbl.configure(text=label(item())); e.delete(0, "end"); e.insert(0, words(item()))
-            st["matches"], st["m"] = [], 0; show_match()
-        def step_item(d):
-            st["i"] = (st["i"] + d) % len(st["items"]); show_item()
-        def show_match():
-            ms = st["matches"]
-            match_btn.configure(text=match_label(ms[st["m"]]) if ms else ("NO MATCHES" if st.get("searched") else ""))
-            pic.configure(image="", width=0); pic._img = None
-            if ms and picture:
-                m, it = ms[st["m"]], item()
-                def load():
-                    data = picture(it, m)
-                    self._post(lambda: show_picture(data, m))
-                threading.Thread(target=load, name="scrapers picture", daemon=True).start()
-        def show_picture(data, m):
-            if not data or not st["matches"] or st["matches"][st["m"]] is not m: return
-            try:
-                from PIL import Image, ImageTk
-                im = Image.open(io.BytesIO(data)); im.thumbnail((PICTURE_PX, PICTURE_PX))
-                pic._img = ImageTk.PhotoImage(im); pic.configure(image=pic._img)
-            except Exception as err: log.info("match picture: %s", err)
-        def step_match(d):
-            if st["matches"]: st["m"] = (st["m"] + d) % len(st["matches"]); show_match()
-        def do_search():
-            it, w = item(), e.get().strip()
-            st["searched"] = True
-            def done(found):
-                if item() is it: st["matches"], st["m"] = list(found or []), 0; show_match()
-            self._run(lambda p, s: search(it, w), done)
-        def use_match():
-            if not st["matches"]: return
-            it, m = item(), st["matches"][st["m"]]
-            self._run(lambda p, s: give(it, m), lambda ok: self._say("1 DONE, 0 NOT" if ok else "0 DONE, 1 NOT"))
-        def add_image():
-            it = item()
-            def got(p):
-                if p: self._run(lambda pr, s: own_image(it, p), lambda ok: self._say("1 DONE, 0 NOT" if ok else "0 DONE, 1 NOT"))
-            sheet.choose_files(self.win, "ADD IMAGE", got, patterns=("*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"))
-        def do_rename():
-            it = item()
-            def got(new):
-                if not new: return
-                def done(r):
-                    if r: st["items"][st["i"]] = r; show_item()
-                    else: self._say("0 DONE, 1 NOT")
-                self._run(lambda p, s: rename(it, new), done)
-            sheet.ask_text(self.win, "RENAME", "", got, initial=rename_from(it))
-        show_item()
-
+    def _scrape_captions(self):
+        """SCRAPE for Captions: every video of the list with no caption file gets the one that surely is its own"""
+        items = list(self.viewer._games or [])
+        def current(item): self._post(lambda: self.viewer.pick(item))
+        self._run(lambda p, s: self.sc.scrape_captions_list(items, p, s, current), lambda r: (self._done_not(r[0], r[1], r[3]), self._show_covers()))
 
 class Viewer(tk.Frame):
     """the viewing window: the covers of the folders asked for as a grid of thumbnails (newest first, at most THUMBS_MAX), and the one
@@ -530,7 +446,7 @@ class Viewer(tk.Frame):
         self.name_e.bind("<Return>", lambda e: self._scrape_named())
         body = tk.Frame(col); body.pack(fill="both", expand=True); win._bg(body, inner=True)
         self.games_cv = tk.Canvas(body, highlightthickness=0, bd=0); win._bg(self.games_cv, inner=True)
-        lsb = skin.scrollbar(lbox, self.games_cv.yview); self.games_cv.configure(yscrollcommand=lsb.set)
+        lsb = skin.scrollbar(lbox, self.games_cv.yview); self.games_cv.configure(yscrollcommand=lambda a, b: (lsb.set(a, b), self._scrolled()))
         lsb.pack(fill="y", expand=True); self.games_cv.pack(side="left", fill="both", expand=True); skin.scroll_area(self.games_cv)
         self.games_cv.bind("<Button-1>", self._click_game); self.games_cv.bind("<Configure>", lambda e: self.redraw_games())
         T.on_change(self.redraw_games)
@@ -546,7 +462,16 @@ class Viewer(tk.Frame):
         frame = tk.Frame(self, width=BIG_PX + 8, height=BIG_PX + 8); frame.pack_propagate(False); frame.pack(side="left", fill="both", expand=True, padx=10, pady=10)
         win._bg(frame, inner=True); self.big_frame = frame
         frame.bind("<Configure>", lambda e: self._show_big())
-        self.big = tk.Label(frame, bd=0); self.big.pack(expand=True); win._bg(self.big, inner=True)
+        # WARNING: owner 2026-12-10: the big picture's place is also the black box (Not Found, or the buffer wheel while one item is scraped) and, when a scrape finds several, the one shown between the program's left and right arrows with SELECT below it.
+        self.big_row = tk.Frame(frame); self.big_row.pack(expand=True); win._bg(self.big_row, inner=True)
+        self.prev_btn = T.Button(self.big_row, "", lambda: self._step_choice(-1), arrow="left")
+        self.big = tk.Label(self.big_row, bd=0); self.big.pack(side="left"); win._bg(self.big, inner=True)
+        self.box = tk.Canvas(self.big_row, highlightthickness=0, bd=0, bg="#000000")
+        self.next_btn = T.Button(self.big_row, "", lambda: self._step_choice(1), arrow="right")
+        self.select_btn = T.Button(frame, "SELECT", self._select_choice, kind="go")
+        self._mode, self._for_item, self._choices, self._choice_i, self._on_choice = "picture", None, [], 0, None
+        self._wheel_job, self._wheel_frames, self._wheel_n = None, [], 0
+        self._tree, self._kind, self._flags, self._open, self._rows, self._pick_later = None, "", {}, set(), [], None
         self.cv.bind("<Configure>", lambda e: self._lay_out())
         self.cv.bind("<Button-1>", self._click)
 
@@ -603,71 +528,161 @@ class Viewer(tk.Frame):
         style(); T.on_change(style)
         return f
 
-    def set_games(self, games, cover_of=None, missing_of=None, scrape_of=None, own_of=None):
-        """the list of games, videos or CDs on the left (None hides it): items (kind, name, target); one a scrape could not find has a red NOT FOUND button, one with a cover a green CHANGE; the one picked shows its cover large and its name in the box above, where it can be changed and looked up with SCRAPE"""
+    # ------------------------------------------------------------ the list on the left
+    def layout_for(self, part):
+        """Captions show only the list (a caption has no picture); the other parts the list, the covers and the big picture"""
+        try:
+            if part == "Captions":
+                self.holder.pack_forget(); self.big_frame.pack_forget()
+            else:
+                if not self.holder.winfo_manager(): self.holder.pack(side="left", fill="y", padx=(6, 0))
+                if not self.big_frame.winfo_manager(): self.big_frame.pack(side="left", fill="both", expand=True, padx=10, pady=10)
+        except tk.TclError: pass
+
+    def set_games(self, games, flags=None, scrape_of=None, own_of=None, tree=None, kind=""):
+        """the list of games, videos or CDs on the left (None hides it): items (kind, name, target), with flags {item: its cover path, or for Captions True when it has its caption file}; every item with no cover has a red CHANGE button, one with a cover a green CHANGE; tree (Videos and Captions) folds a series into its show and seasons the way the Organizer's file explorer does; the one picked shows its cover large and its name in the box above, where it can be changed and looked up with SCRAPE"""
         if games is None:
-            self.list_box.pack_forget(); self._games = []; return
-        if not self.list_box.winfo_manager(): self.list_box.pack(side="left", fill="y", padx=(8, 0), before=self.holder)
-        if [tuple(g) for g in games] != [tuple(g) for g in self._games]:
-            if self._game_i is not None or (self._games and games and self._games[0][0] != games[0][0]) or not games:
-                self.name_e.delete(0, "end"); self._sel = None; self._big_for = None
-            self._game_i = None
-        self._games, self._cover_of, self._missing_of, self._scrape_of, self._own_of = list(games), cover_of, missing_of, scrape_of, own_of
-        self.redraw_games()
+            self.list_box.pack_forget(); self._games, self._rows = [], []; return
+        if not self.list_box.winfo_manager(): self.list_box.pack(side="left", fill="y", padx=(8, 0), before=self.holder if self.holder.winfo_manager() else None)
+        games = [tuple(g) for g in games]
+        picked = self.picked()
+        if games != self._games or kind != self._kind:
+            if kind != self._kind: self._open = set()
+            self._game_i = games.index(picked) if picked in games else None
+            if self._game_i is None and self._mode not in ("busy", "choose"):
+                self.name_e.delete(0, "end"); self._big_for = None
+        self._games, self._flags, self._scrape_of, self._own_of, self._tree, self._kind = games, dict(flags or {}), scrape_of, own_of, tree, kind
+        self._build_rows(); self.redraw_games()
+        later, self._pick_later = self._pick_later, None
+        if later is not None: self.pick(later)
+        elif self._game_i is not None and self._mode == "notfound" and self._flags.get(self._games[self._game_i]) and self._kind != "Captions":
+            self._show_item_picture(self._games[self._game_i])                    # (its cover came: it shows instead of Not Found)
+
+    def _build_rows(self):
+        """the rows drawn: ("item", item index, depth) and ("group", key, depth, name, count) for a series or a season, its items under it while it is open"""
+        rows = []
+        if not self._tree:
+            rows = [("item", i, 0) for i in range(len(self._games))]
+        else:
+            index = {g: i for i, g in enumerate(self._games)}
+            for r in self._tree:
+                if r[0] == "item":
+                    if tuple(r[1]) in index: rows.append(("item", index[tuple(r[1])], 0))
+                    continue
+                _k, show, parts, count = r
+                key = ("show", show); rows.append(("group", key, 0, show, count))
+                if key not in self._open: continue
+                for _s, number, its in parts:
+                    if number is None and len(parts) == 1:
+                        rows += [("item", index[tuple(it)], 1) for it in its if tuple(it) in index]; continue
+                    skey = ("season", show, number); rows.append(("group", skey, 1, "Season %s" % number if number is not None else show, len(its)))
+                    if skey in self._open: rows += [("item", index[tuple(it)], 2) for it in its if tuple(it) in index]
+        self._rows = rows
+
+    def _scrolled(self):
+        """the list draws only the rows in sight: drawn again when it is scrolled to other rows"""
+        try: first = int(self.games_cv.canvasy(0) // GAME_ROW_PX)
+        except tk.TclError: return
+        if first != getattr(self, "_drawn_from", None) and not getattr(self, "_redraw_due", False):
+            self._redraw_due = True
+            self.games_cv.after_idle(self._redraw_now)
+
+    def _redraw_now(self):
+        self._redraw_due = False; self.redraw_games()
 
     def redraw_games(self):
-        cv = self.games_cv; cv.delete("all")
-        try: w = max(60, cv.winfo_width())
+        cv = self.games_cv
+        try: w = max(60, cv.winfo_width()); h = max(GAME_ROW_PX, cv.winfo_height())
         except tk.TclError: return
-        # WARNING: owner 2026-12-10: "everywhere it would say not found, for successful ones should be a change button that is green and the not found is a red button. they can be clicked on to open a shared file explorer ... and selected a saved image that gets copied over to the right folder".
+        cv.delete("all")
+        # WARNING: owner 2026-12-10: "change not found red button in the scraper to a red change button instead, so they know to click it", then "make all unscanned names that show up start with the red change button": every item with no cover has a red CHANGE, every one with a cover a green CHANGE; they open the shared file explorer to pick a saved picture that is copied in as the cover.
         import skin, tkinter.font as tkfont
         font = T.f(10); row = GAME_ROW_PX; fnt = tkfont.Font(font=font); self._buttons_at = []
-        for i, item in enumerate(self._games):
-            game = item[1]
-            y = i * row
+        cv.configure(scrollregion=(0, 0, w, max(1, len(self._rows)) * row))
+        first = max(0, int(cv.canvasy(0) // row) - 1); last = min(len(self._rows), first + h // row + 3)
+        self._drawn_from = first + 1 if first else 0
+        for r_i in range(first, last):
+            r = self._rows[r_i]; y = r_i * row
+            if r[0] == "group":
+                _g, key, depth, name, count = r
+                x = 4 + depth * INDENT_PX
+                cv.create_text(x, y + row // 2, text=("\u25be " if key in self._open else "\u25b8 ") + "\U0001f4c1 " + name, fill=T.PALETTE["text"], font=font, anchor="w")
+                cv.create_text(w - 6, y + row // 2, text="%d items" % count, fill=T.PALETTE["text"], font=T.f(9), anchor="e")
+                continue
+            _t, i, depth = r; item = self._games[i]
             if i == self._game_i: cv.create_rectangle(0, y, w, y + row, fill=T.PALETTE["button_hi"], outline="")
-            has = bool(self._cover_of and self._cover_of(item))
-            missing = not has and bool(self._missing_of and self._missing_of(item))
             right = w - 2
-            if has or missing:
-                label, kind = ("CHANGE", "go") if has else ("NOT FOUND", "danger")
-                bw = fnt.measure(label) + 22; bh = GAME_BUTTON_PX
+            if self._kind != "Captions":
+                has = bool(self._flags.get(item))
+                bw = fnt.measure("CHANGE") + 22; bh = GAME_BUTTON_PX
                 try:
-                    img = skin.button_image((kind,), bw, bh); cv.create_image(right - bw, y + (row - bh) // 2, image=img, anchor="nw")
+                    img = skin.button_image(("go" if has else "danger",), bw, bh); cv.create_image(right - bw, y + (row - bh) // 2, image=img, anchor="nw")
                 except Exception:
-                    cv.create_rectangle(right - bw, y + 2, right, y + row - 2, fill=NOT_FOUND_RED if missing else T.PALETTE["go"], outline="")
-                cv.create_text(right - bw // 2, y + row // 2, text=label, fill="#ffffff", font=font)
+                    cv.create_rectangle(right - bw, y + 2, right, y + row - 2, fill=T.PALETTE["go"] if has else NOT_FOUND_RED, outline="")
+                cv.create_text(right - bw // 2, y + row // 2, text="CHANGE", fill="#ffffff", font=font)
                 self._buttons_at.append((right - bw, y, right, y + row, i)); right -= bw + 6
-            cv.create_text(4, y + row // 2, text=game, fill=T.PALETTE["text"], font=font, anchor="w")
-        cv.configure(scrollregion=(0, 0, w, max(1, len(self._games)) * row))
+            cv.create_text(4 + depth * INDENT_PX, y + row // 2, text=item[1], fill=T.PALETTE["text"], font=font, anchor="w")
 
     def _click_game(self, e):
         x, y = self.games_cv.canvasx(e.x), self.games_cv.canvasy(e.y)
         for x0, y0, x1, y1, i in getattr(self, "_buttons_at", []):
             if x0 <= x <= x1 and y0 <= y <= y1:
                 self._select(i); self._choose_picture(i); return
-        i = int(y // GAME_ROW_PX)
-        if 0 <= i < len(self._games): self._select(i)
+        r_i = int(y // GAME_ROW_PX)
+        if not 0 <= r_i < len(self._rows): return
+        r = self._rows[r_i]
+        if r[0] == "group":
+            (self._open.discard if r[1] in self._open else self._open.add)(r[1]); self._build_rows(); self.redraw_games()
+        else: self._select(r[1])
 
     def _choose_picture(self, i):
-        """CHANGE / NOT FOUND: a saved picture picked in the file explorer is copied in as the item's cover"""
+        """CHANGE: a saved picture picked in the file explorer is copied in as the item's cover"""
         import sheet
         item = self._games[i]
         def got(p):
             if p and self._own_of: self._own_of(item, p)
         sheet.choose_files(self.win, "Which picture?", got, patterns=PICTURE_TYPES)
 
+    def _row_of(self, i):
+        """the row an item is drawn on, its series and season opened first when they are closed"""
+        for r_i, r in enumerate(self._rows):
+            if r[0] == "item" and r[1] == i: return r_i
+        if self._tree:
+            item = self._games[i]
+            for r in self._tree:
+                if r[0] != "show": continue
+                for _s, number, its in r[2]:
+                    if item in [tuple(t) for t in its]:
+                        self._open.update({("show", r[1]), ("season", r[1], number)}); self._build_rows()
+                        return next((k for k, x in enumerate(self._rows) if x[0] == "item" and x[1] == i), 0)
+        return 0
+
     def _select(self, i):
         self._game_i = i; item = self._games[i]
         self.name_e.delete(0, "end"); self.name_e.insert(0, item[1])
-        cover = self._cover_of(item) if self._cover_of else ""
-        self._sel = cover or None; self.redraw_games(); self._lay_out(); self._show_big()
-        top, bottom = self.games_cv.yview(); n = max(1, len(self._games))
-        if not (top <= i / n <= bottom - 1 / n): self.games_cv.yview_moveto(max(0.0, (i - 2) / n))
+        self._show_item_picture(item)
+        r_i = self._row_of(i); n = max(1, len(self._rows))
+        top, bottom = self.games_cv.yview()
+        if not (top <= r_i / n <= bottom - 1 / n): self.games_cv.yview_moveto(max(0.0, (r_i - 2) / n))
+        self.redraw_games()
+
+    def _show_item_picture(self, item):
+        """the item's own cover large, or the black box saying Not Found when it has none"""
+        # WARNING: owner 2026-12-10: "if i click on the name and it dont have an image, it should show no image in the right single image , blank box that says \"Not Found\" so that when you change the name and rescrape just that one image, if its found it shows up there".
+        self._stop_wheel(); self._choices, self._on_choice = [], None
+        cover = self._flags.get(tuple(item)) if self._kind != "Captions" else None
+        self._for_item = tuple(item)
+        if cover: self._mode, self._sel = "picture", cover
+        else: self._mode, self._sel = "notfound", None
+        self._lay_out(); self._show_big()
 
     def pick(self, item):
         for i, g in enumerate(self._games):
             if tuple(g) == tuple(item): self._select(i); return
+
+    def pick_after_refresh(self, item):
+        """the item is picked again once the list it is in has been worked out again"""
+        self._pick_later = tuple(item)
 
     def show_current(self, item):
         """while SCRAPE runs: the item being looked for is in the name box and picked in the list"""
@@ -686,6 +701,105 @@ class Viewer(tk.Frame):
         if item is None or not self._scrape_of: return
         self._scrape_of(item, self.name_e.get())
 
+    # ------------------------------------------------------------ the big picture: a cover, Not Found, the buffer wheel, or the ones found to pick from
+    def busy(self, item):
+        """the black box with the program's buffer wheel turning while one item is scraped"""
+        # WARNING: owner 2026-12-10: "while it scraps that single image. use our buffer circle from the retro tv emulator on the black image before it shows not found".
+        self._for_item, self._mode, self._choices, self._on_choice = tuple(item), "busy", [], None
+        self._show_big()
+
+    def not_found(self, item):
+        if self._for_item == tuple(item): self._stop_wheel(); self._mode = "notfound"; self._show_big()
+
+    def choose(self, item, choices, on_choice):
+        """several found for one item: the first shown large between the left and right arrows, SELECT under it gives it to the item"""
+        # WARNING: owner 2026-12-10: "if more then one show up there, it adds our left and right arrows from above to each side of the image and a select button below the image so you can pick one".
+        self._stop_wheel()
+        self._for_item, self._mode, self._choice_i, self._on_choice = tuple(item), "choose", 0, on_choice
+        from PIL import Image
+        self._choices = []
+        for match, data in choices:
+            try: self._choices.append((match, data, Image.open(io.BytesIO(data)).convert("RGBA")))
+            except Exception as e: log.info("a picture found could not be read: %s", e)
+        if not self._choices: self._mode = "notfound"
+        self._big_for = None; self._show_big()
+
+    def _step_choice(self, d):
+        if self._choices: self._choice_i = (self._choice_i + d) % len(self._choices); self._big_for = None; self._show_big()
+
+    def _select_choice(self):
+        if self._mode != "choose" or not self._choices or not self._on_choice: return
+        match, data, _im = self._choices[self._choice_i]
+        on, self._on_choice = self._on_choice, None
+        self._mode = "busy"; self._show_big(); on(match, data)
+
+    def _room(self):
+        return (max(60, self.big_frame.winfo_width() - 8), max(60, self.big_frame.winfo_height() - 8))
+
+    def _box_size(self):
+        w, h = self._room(); h = min(h, BIG_PX); return max(40, min(w, int(h * BOX_RATIO))), h
+
+    def _show_big(self):
+        from PIL import Image, ImageTk
+        for wdg in (self.prev_btn, self.next_btn, self.box, self.select_btn): wdg.pack_forget()
+        self.big.pack_forget()
+        try:
+            if self._mode in ("busy", "notfound"):
+                bw, bh = self._box_size()
+                self.box.configure(width=bw, height=bh); self.box.delete("all"); self.box.pack(side="left")
+                if self._mode == "notfound":
+                    self._stop_wheel()
+                    self.box.create_text(bw // 2, bh // 2, text=NOT_FOUND_TEXT, fill="#ffffff", font=T.f(14, "bold"))
+                else: self._turn_wheel()
+                return
+            if self._mode == "choose" and self._choices:
+                room = self._room(); arrows = 2 * 70
+                key = ("choose", self._choice_i, room)
+                if getattr(self, "_big_for", None) != key or self._big is None:
+                    im = self._choices[self._choice_i][2].copy(); im.thumbnail((max(40, room[0] - arrows), max(40, room[1] - 60)), Image.LANCZOS)
+                    self._big = ImageTk.PhotoImage(im); self._big_for = key
+                self.prev_btn.pack(side="left", padx=(0, 8)); self.big.configure(image=self._big); self.big.pack(side="left")
+                self.next_btn.pack(side="left", padx=(8, 0)); self.select_btn.pack(pady=(8, 0))
+                self.prev_btn.set_enabled(len(self._choices) > 1); self.next_btn.set_enabled(len(self._choices) > 1)
+                return
+            self.big.pack(side="left")
+            if not self._sel:
+                self.big.configure(image=""); self._big = None; return
+            room = self._room()
+            if getattr(self, "_big_for", None) == (self._sel, room) and self._big is not None:
+                self.big.configure(image=self._big); return
+            self._big_for = (self._sel, room)
+            im = Image.open(self._sel); im.thumbnail(room, Image.LANCZOS)
+            self._big = ImageTk.PhotoImage(im); self.big.configure(image=self._big)
+        except tk.TclError: return
+        except Exception:
+            self.big.configure(image=""); self._big = None
+
+    def _turn_wheel(self):
+        """the program's buffer wheel on the black box: its light goes round one bar at a time in the theme's highlight colour"""
+        import skin
+        bw, bh = self._box_size()
+        if not self._wheel_frames:
+            self._wheel_frames = skin.buffer_wheel_frames(min(WHEEL_PX, max(16, bh // 3)), T.PALETTE["border"])
+        self.box.delete("wheel")
+        if self._wheel_frames:
+            self.box.create_image(bw // 2, bh // 2, image=self._wheel_frames[self._wheel_n % len(self._wheel_frames)], tags="wheel")
+            self._wheel_n += 1
+        if self._wheel_job is None:
+            def again():
+                self._wheel_job = None
+                if self._mode == "busy":
+                    try: self._turn_wheel()
+                    except tk.TclError: pass
+            self._wheel_job = self.after(skin.BUFFER_WHEEL_STEP_MS, again)
+
+    def _stop_wheel(self):
+        if self._wheel_job is not None:
+            try: self.after_cancel(self._wheel_job)
+            except tk.TclError: pass
+            self._wheel_job = None
+
+    # ------------------------------------------------------------ the covers in the middle
     @staticmethod
     def pictures(folders):
         """the cover pictures in the folders, newest first"""
@@ -698,29 +812,33 @@ class Viewer(tk.Frame):
                             out.append((e.stat().st_mtime, e.path))
             except OSError: continue
         out.sort(reverse=True)
-        return [p for _t, p in out[:THUMBS_MAX]]
+        return [(p, t) for t, p in out[:THUMBS_MAX]]
 
-    def show(self, folders):
+    @staticmethod
+    def make_thumbs(pictures, held=()):
+        """the thumbnails (Pillow pictures) of the covers not held yet, made on the list thread; the window only turns them into its own pictures"""
+        from PIL import Image
+        out = {}
+        for p, t in pictures:
+            if (p, t) in held: continue
+            try:
+                im = Image.open(p); im.thumbnail((THUMB_PX, THUMB_PX), Image.LANCZOS); out[(p, t)] = im.convert("RGBA")
+            except Exception as e: log.info("the cover %s could not be read: %s", p, e)
+        return out
+
+    def show_pictures(self, folders, pictures, thumbs):
+        from PIL import ImageTk
         self.folders = list(folders)
-        paths = self.pictures(self.folders)
-        key = tuple((p, os.path.getmtime(p)) for p in paths if os.path.exists(p))
+        if len(self._thumbs) > THUMBS_MAX * 2: self._thumbs.clear()
+        for k, im in thumbs.items(): self._thumbs[k] = ImageTk.PhotoImage(im)
+        key = tuple(pictures)
         if key == self._shown: return
-        self._shown = key; self.paths = paths
-        if self._sel not in paths and not (self._sel and os.path.isfile(self._sel)): self._sel = paths[0] if paths else None
+        self._shown = key; self.paths = [p for p, _t in pictures]; self._stamps = dict(pictures)
+        if self._mode == "picture" and self._sel not in self.paths and not (self._sel and os.path.isfile(self._sel)): self._sel = self.paths[0] if self.paths else None
         self._lay_out(); self._show_big()
 
     def _thumb(self, path):
-        from PIL import Image, ImageTk
-        try: stamp = os.path.getmtime(path)
-        except OSError: return None
-        k = (path, stamp)
-        if k not in self._thumbs:
-            if len(self._thumbs) > THUMBS_MAX * 2: self._thumbs.clear()
-            try:
-                im = Image.open(path); im.thumbnail((THUMB_PX, THUMB_PX), Image.LANCZOS)
-                self._thumbs[k] = ImageTk.PhotoImage(im)
-            except Exception: return None
-        return self._thumbs[k]
+        return self._thumbs.get((path, getattr(self, "_stamps", {}).get(path)))
 
     def _lay_out(self):
         self.cv.delete("all"); self._spots = []
@@ -742,17 +860,4 @@ class Viewer(tk.Frame):
         cx, cy = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
         for x0, y0, x1, y1, p in getattr(self, "_spots", []):
             if x0 <= cx <= x1 and y0 <= cy <= y1:
-                self._sel = p; self._lay_out(); self._show_big(); return
-
-    def _show_big(self):
-        from PIL import Image, ImageTk
-        if not self._sel:
-            self.big.configure(image=""); self._big = None; return
-        try:
-            room = (max(60, self.big_frame.winfo_width() - 8), max(60, self.big_frame.winfo_height() - 8))
-            if getattr(self, "_big_for", None) == (self._sel, room) and self._big is not None: return
-            self._big_for = (self._sel, room)
-            im = Image.open(self._sel); im.thumbnail(room, Image.LANCZOS)
-            self._big = ImageTk.PhotoImage(im); self.big.configure(image=self._big)
-        except Exception:
-            self.big.configure(image=""); self._big = None
+                self._stop_wheel(); self._mode, self._sel = "picture", p; self._lay_out(); self._show_big(); return

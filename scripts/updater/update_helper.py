@@ -393,6 +393,7 @@ def _apply_payload(install_dir, files, on_file=None):
         except PermissionError:
             # WARNING: owner 2026-11-14: the server service can be started again by the computer's own watchdog after it was ended once; end it again and try the file once more before giving up.
             _stop_server_service(install_dir)
+            _close_other_programs_of(install_dir, None)
             _copy_with_retry(source, target)
         if on_file is not None:
             on_file(index + 1, len(files))
@@ -1502,6 +1503,93 @@ def _stop_server_service(install_dir):
 
 # VALUES CHANGE HERE: shell-mode updates end by restarting the whole computer; the seconds the "restarting" bar is held before the restart command runs, and the seconds the helper keeps the bar up waiting for Windows to take the PC down before it gives up and starts the new build itself.
 UPDATE_REBOOT_HOLD_SECONDS = _governor_value("UPDATE_HELPER_REBOOT_HOLD_SECONDS", 1.5)
+# ============================================================================
+# SECTION: Windows-only: other programs running this folder's exe
+# ============================================================================
+
+
+def _processes_running_from(install_dir):
+    """(pid, exe path) of every running process whose program file sits in install_dir's top folder (the program, the Media Organizer, the server service and their helpers all run the same exe); Windows only, an empty list elsewhere or when the list cannot be read. Never raises."""
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        psapi = ctypes.windll.psapi
+        kernel32 = ctypes.windll.kernel32
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.POINTER(wintypes.DWORD)]
+        size = 4096
+        while True:
+            pids = (wintypes.DWORD * size)()
+            got = wintypes.DWORD()
+            if not psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(got)):
+                log.info("[UPDATE DIAG] The running programs could not be listed (EnumProcesses failed)")
+                return []
+            count = got.value // ctypes.sizeof(wintypes.DWORD)
+            if count < size:
+                break
+            size *= 2
+        folder = os.path.normcase(os.path.abspath(install_dir))
+        found = []
+        for pid in list(pids)[:count]:
+            if not pid:
+                continue
+            # WARNING: Windows code: 0x1000 is PROCESS_QUERY_LIMITED_INFORMATION.
+            handle = kernel32.OpenProcess(0x1000, 0, int(pid))
+            if not handle:
+                continue
+            try:
+                buf = ctypes.create_unicode_buffer(32768)
+                length = wintypes.DWORD(32768)
+                if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(length)):
+                    exe = buf.value
+                    if exe.lower().endswith(".exe") and os.path.normcase(os.path.dirname(os.path.abspath(exe))) == folder:
+                        found.append((int(pid), exe))
+            finally:
+                kernel32.CloseHandle(handle)
+        return found
+    except Exception as exc:
+        log.info("[UPDATE DIAG] The running programs could not be listed (%s)", exc)
+        return []
+
+
+def _close_other_programs_of(install_dir, parent_pid, lister=None, alive=None, run=None, clock=time.monotonic, nap=time.sleep):
+    """Closes every other program running an exe from install_dir's top folder (owner 2026-12-10: "so make it close it during an update"; the Media Organizer opened from the tray runs the program's own exe and held it open, so the install stopped with "another program still has it open"): each is asked to close, given PROGRAM_CLOSE_WAIT_SECONDS, then ended. This helper and the process that started the update are left alone. Returns the pids it closed. Never raises."""
+    lister = lister or _processes_running_from
+    alive = alive or _pid_alive
+    run = run or (lambda args: subprocess.run(args, capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
+    try:
+        others = [(pid, exe) for pid, exe in lister(install_dir) if pid not in (os.getpid(), parent_pid)]
+    except Exception as exc:
+        log.info("[UPDATE DIAG] The other programs of this folder were not closed (%s)", exc)
+        return []
+    if not others:
+        return []
+    for pid, exe in others:
+        log.info("[UPDATE DIAG] Another program runs this folder's exe (pid=%s, %s); it is closed for the install", pid, os.path.basename(exe))
+        try:
+            run(["taskkill", "/PID", str(pid)])
+        except Exception as exc:
+            log.info("[UPDATE DIAG] Asking pid=%s to close failed (%s)", pid, exc)
+    deadline = clock() + PROGRAM_CLOSE_WAIT_SECONDS
+    while clock() < deadline and any(alive(pid) for pid, _exe in others):
+        nap(0.2)
+    for pid, exe in others:
+        if alive(pid):
+            log.info("[UPDATE DIAG] pid=%s (%s) did not close in %.0f s; it is ended", pid, os.path.basename(exe), PROGRAM_CLOSE_WAIT_SECONDS)
+            try:
+                run(["taskkill", "/PID", str(pid), "/T", "/F"])
+            except Exception as exc:
+                log.info("[UPDATE DIAG] Ending pid=%s failed (%s)", pid, exc)
+    deadline = clock() + 5.0
+    while clock() < deadline and any(alive(pid) for pid, _exe in others):
+        nap(0.2)
+    return [pid for pid, _exe in others]
+
+
 UPDATE_REBOOT_WAIT_SECONDS = _governor_value("UPDATE_HELPER_REBOOT_WAIT_SECONDS", 45.0)
 SHELL_REG_PATH = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon"
 SHELL_REG_NAME = "Shell"
@@ -1711,6 +1799,7 @@ def apply_update(metadata_path):
         raise RuntimeError("Not enough space on the disk for the update: %s" % short)
     _stop_server_service(install_dir)
     program_was_open = _close_program(install_dir, parent_pid)
+    _close_other_programs_of(install_dir, parent_pid)
     new_exe_name, old_exe_path = _renamed_exe(files, command, install_dir)
     launch_command = list(command)
     if new_exe_name:
