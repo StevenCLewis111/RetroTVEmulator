@@ -2501,8 +2501,9 @@ except Exception as _desk_err:
 WINDOW_WIDTH, WINDOW_HEIGHT = NATIVE_WIDTH, NATIVE_HEIGHT
 
 _native_ratio = (NATIVE_WIDTH / NATIVE_HEIGHT) if NATIVE_HEIGHT else (16.0 / 9.0)
-_ASPECT_43_FAMILY_MAX_RATIO = ((8.0 / 5.0) + (16.0 / 9.0)) / 2.0
-DETECTED_ASPECT_RATIO = "4:3" if _native_ratio < _ASPECT_43_FAMILY_MAX_RATIO else "16:9"
+import window_shape as _window_shape
+# WARNING: owner 2026-12-12 ("share/pipeline the locked size"): the same rule as the Media Organizer's window (window_shape.py).
+DETECTED_ASPECT_RATIO = _window_shape.aspect_of(NATIVE_WIDTH, NATIVE_HEIGHT)
 print(f"Native display {NATIVE_WIDTH}x{NATIVE_HEIGHT} detected as {DETECTED_ASPECT_RATIO}.", flush=True)
 log.info(
     "Aspect ratio detection: native display %sx%s, ratio=%.4f, classified as %s. "
@@ -2634,18 +2635,9 @@ def _boot_loading_image_path(loading_dir, base_name="retro_tv_loading"):
 
 
 def _compute_boot_window_size(native_w, native_h, aspect):
-    if aspect == "4:3":
-        target_w, target_h = 1024, 768
-    else:
-        target_w, target_h = 1280, 720
-
-    max_w = max(320, native_w - 80)
-    max_h = max(240, native_h - 80)
-    if target_w > max_w or target_h > max_h:
-        _scale = min(max_w / target_w, max_h / target_h)
-        target_w = max(1, int(target_w * _scale))
-        target_h = max(1, int(target_h * _scale))
-    return target_w, target_h
+    """The window's locked size (window_shape.locked_size, shared with the Media Organizer's window)."""
+    import window_shape
+    return window_shape.locked_size(native_w, native_h, aspect)
 
 
 def _set_window_topmost(win_hwnd, topmost):
@@ -8041,6 +8033,7 @@ def _picture_still_playing():
 
 def _advance_status_banner_streaks():
     _apply_caption_memory_refusal()
+    _organizer_menu_tick()
     _remote_server_lost_tick(pygame.time.get_ticks())
     _server_pick_restore_tick(pygame.time.get_ticks())
     _server_reconnect_tick(pygame.time.get_ticks())
@@ -17130,12 +17123,14 @@ def _leave_disc_cover_menu():
 
 
 def _pick_disc_cover_folder(turn_on=False):
-    """DVD FOLDER / CD FOLDER: opens the file explorer to pick the only folder the DVD or CD player (and its covers) looks in; This PC picked is every drive (owner 2026-12-10: "if the folder for This PC is already picked. then they can change it/refine it and then change it back")."""
+    """DVD FOLDER / CD FOLDER: opens the file explorer to add a folder to the list the DVD or CD player (and its covers) looks in, shared with the Media Organizer (none added: every drive)."""
+    # WARNING: owner 2026-12-12: "picking there adds to the folder in organizer adding limiting all media across all drives to what you added. adding more does not remove media. there is an open organizer button in the same menu, they can use that to open organizer and remove media there".
     _console = app_state.get("disc_cover_console", "DVD")
     import media_folders as _media_folders
+    _added = _media_folders.folders(resolve_main_dir(), _console)
     _open_picker(_console + " FOLDER", set(),
                  {"mode": "disc_cover_folder", "console_key": _console, "turn_on": bool(turn_on)},
-                 start=_media_folders.folder(resolve_main_dir(), _console) or None)
+                 start=(_added[-1] if _added else None))
 
 
 
@@ -17171,16 +17166,86 @@ def _cycle_games_text_color():
         game_deck.refresh_from_config(db.config)
 
 
+_organizer_menu = {"open": False, "since": 0.0, "seen": False, "asking": False, "showing": None, "last_ask": 0.0}
+
+
+def _app_window_rect():
+    """(x, y, width, height) of the program's picture on the screen in the units a program without screen scaling uses (the Media Organizer), or None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        hwnd = pygame.display.get_wm_info().get("window")
+
+        class _Rect(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+        class _Point(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+        rect, corner = _Rect(), _Point(0, 0)
+        ctypes.windll.user32.GetClientRect(hwnd, ctypes.byref(rect))
+        ctypes.windll.user32.ClientToScreen(hwnd, ctypes.byref(corner))
+        # WARNING: this program follows Windows' screen scaling and the Media Organizer does not, so on a scaled screen (125%, 150%) the place is given in its unscaled units.
+        try:
+            scale = max(1.0, float(ctypes.windll.user32.GetDpiForWindow(hwnd)) / 96.0)
+        except (AttributeError, OSError):
+            scale = 1.0
+        return (int(round(corner.x / scale)), int(round(corner.y / scale)), int(round(rect.right / scale)), int(round(rect.bottom / scale)))
+    except Exception as rect_error:
+        log.warning("[MEDIA ORGANIZER] the program's window place could not be read, the Organizer opens as its own window: %s", rect_error)
+        return None
+
+
+def _organizer_menu_tick():
+    """While the Media Organizer is up as the program's menu: once a second it is asked whether it still shows; once it is closed (Esc, CLOSE) a game it paused plays on."""
+    if not _organizer_menu["open"]:
+        return
+    now = time.monotonic()
+    if _organizer_menu["showing"]:
+        _organizer_menu["seen"] = True
+    closed = (_organizer_menu["seen"] and _organizer_menu["showing"] is False) or (not _organizer_menu["seen"] and now - _organizer_menu["since"] > 30.0)
+    if closed:
+        _organizer_menu.update(open=False, seen=False, showing=None)
+        if game_deck is not None:
+            game_deck.set_paused(False, reason="organizer")
+        log.info("[MEDIA ORGANIZER] its menu is closed; the program goes on (a game it paused plays on)")
+        return
+    if _organizer_menu["asking"] or now - _organizer_menu["last_ask"] < 1.0:
+        return
+    _organizer_menu.update(asking=True, last_ask=now)
+
+    def _ask():
+        import socket as _socket
+        try:
+            with _socket.create_connection(("127.0.0.1", server_service.MEDIA_ORGANIZER_PORT), timeout=2.0) as conn:
+                conn.sendall(b"state\n")
+                parts = conn.recv(64).decode("utf-8", "replace").split()
+            _organizer_menu["showing"] = (parts[4] == "1") if len(parts) > 4 else None
+        except (OSError, IndexError) as ask_error:
+            log.debug("[MEDIA ORGANIZER] no answer about its menu yet: %s", ask_error)
+        finally:
+            _organizer_menu["asking"] = False
+    threading.Thread(target=_ask, name="OrganizerMenuAsk", daemon=True).start()
+
+
 def _open_media_organizer_on(part):
-    """OPEN SCRAPER: the Media Organizer opens (or comes up, open already) on its Scrapers tab, on the part asked for (Games, Videos, Music); its other tabs stay there to use."""
+    """OPEN SCRAPER: the Media Organizer opens (or comes up, open already) on its Scrapers tab, on the part asked for (Games, Videos, Music), as a menu over the program's window that plays on behind it (a game running is paused until it closes); its other tabs stay there to use."""
+    # WARNING: owner 2026-12-12: "if you select open organizer in the app, it opens like a full canvas menu that lets the app play in the background, pausing games if on the game channel and a game is launched"; "esc quits it".
     # WARNING: owner 2026-12-10: "add a second button to open the organizer to each menu, games, videos, and music to the cover art sub menu to open scraper button. that opens the organizer to the tab you needed. music to music tab, video to video tab, game to game tab. each button opens it to the tab requested. but once open you have access to all of it".
     if ui.kiosk_greys_games_row(db, "open_scraper"):
         # WARNING: owner 2026-12-10: "kiosk should grey out access to the scraper"; the button is drawn greyed and does nothing.
         return
+    _rect = _app_window_rect()
+    _tab = "Scrapers:" + part + ("@menu=%d,%d,%d,%d" % _rect if _rect else "")
     try:
-        server_service.open_media_organizer(_update_base_dir(), "Scrapers:" + part)
+        server_service.open_media_organizer(_update_base_dir(), _tab)
     except Exception as caught_error:
         log.warning("[MEDIA ORGANIZER] OPEN SCRAPER (%s) could not open the Organizer: %s", part, caught_error)
+        return
+    if _rect:
+        _organizer_menu.update(open=True, since=time.monotonic(), seen=False, showing=None, last_ask=0.0)
+        if game_deck is not None:
+            game_deck.set_paused(True, reason="organizer")
+        log.info("[MEDIA ORGANIZER] opened as the program's menu (%s); a game running is paused until it is closed", _tab)
 
 
 def _disc_cover_press(cell):
@@ -17698,13 +17763,15 @@ def _fe_close(commit):
         hkey    = context.get("hkey", "")
         if mode == "disc_cover_folder":
             # WARNING: owner 2026-12-09: the folder whose videos (DVD) or CDs (CD) the cover list shows; picked from COVER ART: with none set, Cover Art comes on with it.
-            # WARNING: owner 2026-12-10: the DVD FOLDER or CD FOLDER, shared with the Media Organizer (main/data/media_folders.json); This PC is every drive.
+            # WARNING: owner 2026-12-10: the DVD FOLDER or CD FOLDER, shared with the Media Organizer (main/data/media_folders.json); owner 2026-12-12: a folder picked joins the list ("adding more does not remove media").
             _dc_console = str(context.get("console_key", "DVD"))
             _dc_key = _dc_console.lower()
             picked = context.get("picked_rom_folder", "")
-            if (picked and os.path.isdir(picked)) or context.get("picked_this_pc"):
+            if context.get("picked_this_pc"):
+                log.info("[%s] This PC picked for the %s FOLDER: nothing added (with no folder added the player looks on every drive; folders are taken off in the Media Organizer)", _dc_console, _dc_console)
+            elif picked and os.path.isdir(picked):
                 import media_folders as _media_folders
-                if _media_folders.set_folder(resolve_main_dir(), _dc_console, picked if not context.get("picked_this_pc") else ""):
+                if _media_folders.add_folder(resolve_main_dir(), _dc_console, picked):
                     db.config.pop(_dc_key + "_cover_folder", None)
                     if context.get("turn_on"):
                         db.config[_dc_key + "_cover_art"] = True

@@ -909,11 +909,12 @@ def test_add_folder_sorts_the_folders_roms_at_once_and_scrape_fetches_the_covers
     try:
         pg = SP.ScrapersPage(f, Win()); _settle(pg, tk_root)
         assert pg.consoles == ["A2600"], "only consoles with ROMs, on or off (SNES is on but has none)"
-        assert pg.game_folder_e.get() == str(old), "starts with the folder Scan For Roms last looked in"
-        assert pg.scrape_btn.cget("text") == "SCRAPE" and pg.scrape_btn.enabled
-        monkeypatch.setattr(sheet, "choose_folder", lambda win, title, got, start=None: got(str(drop)))
-        pg._add_game_folder()
-        assert pg.game_folder_e.get() == str(drop) and pg.running, "ADD FOLDER looks through the folder at once"
+        remove = pg._folder_rows["Games"]
+        assert not remove.enabled, "owner 2026-12-12: REMOVE FOLDER is lit only while an added folder's own row is picked"
+        assert pg.scrape_btn.cget("text") == "SCRAPE ALL" and pg.scrape_btn.enabled
+        monkeypatch.setattr(sheet, "choose_folders", lambda win, title, got, start=None: got([str(drop)]))
+        pg._add_folder("Games")
+        assert pg.sc.part_folders("Games") == [str(drop)] and pg.running, "ADD FOLDER puts the folder on the list and looks through it at once"
         end = time.time() + 10
         while pg.running and time.time() < end:
             while not pg.win.q.empty():
@@ -957,23 +958,24 @@ def test_games_source_and_consoles_share_a_row_and_the_four_buttons_are_centred(
         for _ in range(10): top.update(); time.sleep(0.02)
         src, con = pg.r_libretro, pg.all_btn
         assert abs(src.winfo_rooty() - con.winfo_rooty()) < 4 and con.winfo_rootx() > src.winfo_rootx() + 300, "one row, CONSOLES on the right"
-        # owner 2026-12-10: "i want each option source and console to be centered on its half of the screen", then "bring the consoles option to the left until the gap on its right matches the source options gap"
+        # owner 2026-12-12: "they should have the same gap on the left, right and inbetween them. its called evenly spaced out"
         a, b = src.master, con.master; row = a.master
         left_gap = a.winfo_rootx() - row.winfo_rootx()
         right_gap = row.winfo_rootx() + row.winfo_width() - (b.winfo_rootx() + b.winfo_width())
         assert abs(left_gap - right_gap) <= 3, (left_gap, right_gap)
-        assert abs((left_gap + a.winfo_width() / 2) - row.winfo_width() / 4) <= 3, "SOURCE centred in the left half"
+        between = b.winfo_rootx() - (a.winfo_rootx() + a.winfo_width())
+        assert abs(between - left_gap) <= 3, ("owner 2026-12-12: evenly spaced, the same gap at the left, between them and at the right", left_gap, between, right_gap)
         top.geometry("1150x600")
         for _ in range(10): top.update(); time.sleep(0.02)
         left_gap = a.winfo_rootx() - row.winfo_rootx(); right_gap = row.winfo_rootx() + row.winfo_width() - (b.winfo_rootx() + b.winfo_width())
-        assert abs(left_gap - right_gap) <= 3 and right_gap >= 0, "too narrow to centre SOURCE in its half: the same gap at both ends, nothing cut off"
+        assert abs(left_gap - right_gap) <= 3 and right_gap >= 0, "narrower: still evenly spaced, nothing cut off"
         top.geometry("1400x600")
         for _ in range(10): top.update(); time.sleep(0.02)
         mid = pg.scrape_btn.master
         left, right = mid.winfo_rootx(), mid.winfo_rootx() + mid.winfo_width()
         row = mid.master
         assert abs((left - row.winfo_rootx()) - (row.winfo_rootx() + row.winfo_width() - right)) <= 4, "centred"
-        assert [b.cget("text") for b in mid.winfo_children()] == ["SCRAPE", "HIDE", "UNHIDE"], "owner 2026-12-10: no SEARCH BY HAND; owner 2026-12-12: HIDE and UNHIDE for START SCAN and IGNORE"
+        assert [b.cget("text") for b in mid.winfo_children()] == ["SCRAPE ALL", "HIDE", "UNHIDE"], "owner 2026-12-10: no SEARCH BY HAND; owner 2026-12-12: HIDE and UNHIDE for START SCAN and IGNORE"
         # owner 2026-12-10: "move clear cover art to the right side and add our standard, yes/no are you sure pop up from retro tv emulator"
         clear = pg.clear_btn
         assert clear.cget("text") == "CLEAR COVER ART" and abs((clear.winfo_rootx() + clear.winfo_width()) - (row.winfo_rootx() + row.winfo_width())) <= 2, "at the row's right end"
@@ -1097,15 +1099,17 @@ def test_videos_and_music_list_what_they_find_and_hide_hides_it_here_and_in_retr
         pg.show("Videos"); _settle(pg, top)
         assert sorted(g[1] for g in pg.viewer._games) == names and pg.viewer.list_box.winfo_manager()
         texts = [b.cget("text") for b in pg.parts["Videos"].winfo_children()[-1].winfo_children()[0].winfo_children()]
-        assert texts == ["SCRAPE", "HIDE", "UNHIDE"]
+        assert texts == ["SCRAPE ALL", "HIDE", "UNHIDE"]
         pg.viewer.pick_named("DVD", "Flubber (1997)"); pg._hide(); _settle(pg, top)
-        assert "Flubber (1997)" not in [g[1] for g in pg.viewer._games], "HIDE hides it from this list"
+        flubber = next(g for g in pg.viewer._games if g[1] == "Flubber (1997)")
+        assert flubber in pg.viewer._hidden, "owner 2026-12-12: HIDE greys it out in this list with HIDDEN in place of CHANGE"
+        assert "Flubber (1997)" not in [i[1] for i in pg.sc.video_items()], "and SCRAPE passes it over"
         pg.show("Videos"); _settle(pg, top)
-        assert "Flubber (1997)" not in [g[1] for g in pg.viewer._games], "opening Videos looks again and leaves it hidden"
+        assert flubber in pg.viewer._hidden, "opening Videos looks again and leaves it hidden"
         assert ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Flubber (1997).mkv")), "and Retro TV's DVD list reads the same list"
         pg.show("Music"); _settle(pg, top)
         pg.viewer.pick_named("CD", "Album"); pg._hide(); _settle(pg, top)
-        assert pg.viewer._games == [] and ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Music" / "Album"))
+        assert pg.viewer._hidden == set(pg.viewer._games) and ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Music" / "Album"))
     finally:
         top.destroy()
 
@@ -1124,7 +1128,7 @@ def test_hide_in_games_hides_the_game_here_and_from_retro_tvs_game_list(isolated
     try:
         pg = SP.ScrapersPage(f, Win()); _settle(pg, top)
         pg.viewer.pick_named("A2600", "Pitfall"); pg.game_hide_btn._click(); _settle(pg, top)
-        assert [g[1] for g in pg.viewer._games] == ["Adventure"]
+        assert [g[1] for g in pg.viewer._games if g not in pg.viewer._hidden] == ["Adventure"], "owner 2026-12-12: it stays in this list, greyed"
         assert [g[1] for g in game_library.games(str(tmp_path / "main"), ["A2600"])] == ["Adventure"], "Retro TV's list leaves it out too"
     finally:
         top.destroy()
@@ -1270,7 +1274,7 @@ def test_the_list_is_worked_out_away_from_the_window_and_draws_only_the_rows_in_
             p = vids / ("Film %04d (1990).mkv" % k); p.write_text("x"); paths.append(str(p))
         C.set("scrapers.found_videos", paths); _look_in(monkeypatch, vids)
         slow = pg.sc.video_items
-        monkeypatch.setattr(pg.sc, "video_items", lambda: (time.sleep(0.6), slow())[1])
+        monkeypatch.setattr(pg.sc, "video_items", lambda with_hidden=False: (time.sleep(0.6), slow())[1])
         t = time.time(); pg.show("Videos"); took = time.time() - t
         assert took < 0.3, "show() came back at once (%.2f s)" % took
         _settle(pg, top)
@@ -1311,7 +1315,7 @@ def test_videos_and_captions_fold_series_like_the_file_explorer_and_share_one_li
         assert sorted(g[1] for g in v._games) == sorted(g[1] for g in pg.sc.video_items()), "the same list as Videos"
         assert all(g[0] == "CAPTIONS" for g in v._games) and not v._buttons_at, "no cover buttons for captions"
         texts = [b.cget("text") for b in pg.parts["Captions"].winfo_children()[-1].winfo_children()[0].winfo_children()]
-        assert texts == ["SCRAPE"], "owner 2026-12-12: no START SCAN; Captions is the Videos list, so it has no HIDE of its own"
+        assert texts == ["SCRAPE ALL"], "owner 2026-12-12: no START SCAN; Captions is the Videos list, so it has no HIDE of its own"
     finally:
         top.destroy()
 
@@ -1437,38 +1441,47 @@ def test_the_organizer_opens_on_the_tab_the_program_asked_for(isolated, tk_root,
     assert opened == ["Scrapers", "Music"]
 
 
-def test_the_dvd_and_cd_folders_are_the_programs_own_and_this_pc_is_every_drive(isolated, tk_root, tmp_path, monkeypatch):
-    # owner 2026-12-10: "we are going to need select folder for dvd, cd, in the same sub menu and in the organzier. so that they can limit the folder used to search for movies and music"; "if selected in either menu thats where it pulls from"; This PC picked is every drive again
+def test_add_folder_adds_to_the_list_remove_folder_takes_off_a_main_folder(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-12: "make sure add folder has a remove folder next to it. and each time folder is added unless its already in a folder thats on the list, is added to the list, not replacing the list"; "each folder added is a main folder with drop down to its folders and files. to remove a folder, click on the main added folder and the remove folder will ungrey"; "when remove folder comes up, it should be red"; with none added, every drive
     import scrapers_page as SP, queue, theme as T, tkinter as tk, sheet, media_folders
     from tools import scrapers as SC
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
     main = tmp_path / "main"; (main / "data").mkdir(parents=True)
     movies = tmp_path / "Movies" / "Kids"; movies.mkdir(parents=True); (movies / "Film.mkv").write_text("x")
     (tmp_path / "Movies" / "Windows").mkdir(); (tmp_path / "Movies" / "Windows" / "Hidden.mkv").write_text("x")
+    shows = tmp_path / "Shows"; shows.mkdir(); (shows / "Monk.mkv").write_text("x")
     monkeypatch.setattr(SC, "main_dir", lambda: str(main))
     class Win:
         def __init__(self): self.root, self.q = tk_root, queue.Queue()
         def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
     f = tk.Frame(tk_root); f.pack(fill="both", expand=True)
     try:
-        pg = SP.ScrapersPage(f, Win())
-        assert pg.dvd_folder_e.get() == "" and pg.cd_folder_e.get() == ""
+        pg = SP.ScrapersPage(f, Win()); _settle(pg, tk_root)
+        remove = pg._folder_rows["Videos"]
+        assert not remove.enabled and remove.kind == "danger"
         found = []
         monkeypatch.setattr(pg, "_find", lambda part: found.append(part))
-        monkeypatch.setattr(sheet, "choose_folder", lambda win, title, got, start=None, this_pc=False: (title == "DVD FOLDER" and this_pc) and got(str(tmp_path / "Movies")))
-        pg._pick_player_folder("DVD", pg.dvd_folder_e)
-        assert media_folders.folder(str(main), "DVD") == os.path.normpath(str(tmp_path / "Movies")), "the program reads the same file"
-        assert pg.dvd_folder_e.get() == os.path.normpath(str(tmp_path / "Movies")) and found == ["Videos"], "START SCAN looks again there"
+        monkeypatch.setattr(sheet, "choose_folders", lambda win, title, got, start=None: got([str(tmp_path / "Movies"), str(shows)]))
+        pg._add_folder("Videos")
+        monkeypatch.setattr(sheet, "choose_folders", lambda win, title, got, start=None: got([str(movies)]))
+        pg._add_folder("Videos")
+        want = [os.path.normpath(str(tmp_path / "Movies")), os.path.normpath(str(shows))]
+        assert media_folders.folders(str(main), "DVD") == want, "added to the list, not replacing it; one inside a folder on it is not added"
+        assert found == ["Videos"], "owner 2026-12-12: ADD keeps each folder, DONE adds them all and they are looked through at once; one inside a folder on the list adds nothing"
         monkeypatch.setattr(SC, "drives", lambda: (["C:\\"], ["E:\\"]))
         import media as app_media
         monkeypatch.setattr(app_media, "get_disc_info", lambda root: {"has_video_ts": True})
-        assert sorted(SC.find_videos()) == sorted([str(movies / "Film.mkv"), "E:\\"]), "only the folder picked (never Windows), and the disc in the drive"
-        monkeypatch.setattr(sheet, "choose_folder", lambda win, title, got, start=None, this_pc=False: got(""))
-        pg._pick_player_folder("DVD", pg.dvd_folder_e)
-        assert media_folders.folder(str(main), "DVD") == "" and pg.dvd_folder_e.get() == "", "This PC: every drive"
-        monkeypatch.setattr(sheet, "choose_folder", lambda win, title, got, start=None, this_pc=False: got(None))
-        pg._pick_player_folder("CD", pg.cd_folder_e)
-        assert not media_folders.has_folder_saved(str(main), "CD"), "closed without a pick: nothing changes"
+        assert sorted(SC.find_videos()) == sorted([str(movies / "Film.mkv"), str(shows / "Monk.mkv"), "E:\\"]), "only the folders added (never Windows), and the disc in the drive"
+        tree = SC.folder_tree(SC.video_items(), SC.part_folders("Videos"))
+        assert [(r[0], r[2]) for r in tree if r[0] == "folder"] == [("folder", "Movies"), ("folder", "Shows")], "each added folder is a main folder"
+        pg.part = "Videos"; pg.viewer._group_pick = want[1]; pg._pick_changed()
+        assert remove.enabled, "an added folder's own row lights REMOVE FOLDER"
+        pg.viewer._group_pick = os.path.join(want[0], "Kids"); pg._pick_changed()
+        assert not remove.enabled, "a folder inside one is hidden, not removed"
+        pg.viewer._group_pick = want[1]; pg._remove_folder("Videos")
+        assert media_folders.folders(str(main), "DVD") == want[:1] and found[-1] == "Videos"
+        pg.viewer._group_pick = want[0]; pg._remove_folder("Videos")
+        assert media_folders.folders(str(main), "DVD") == [], "none left: every drive again"
     finally:
         f.destroy()
 
@@ -1530,8 +1543,8 @@ def test_a_start_that_ends_with_the_window_hidden_does_not_bring_it_up(page, mon
     assert len(sheet._stack) == before and not shown
 
 
-def test_unhide_is_lit_only_while_something_is_hidden_and_runs_never_move_the_list(isolated, tk_root, tmp_path, monkeypatch):
-    # owner 2026-12-12: "if you ignore stuff, it stays ignored until start scan is used. that is its only use at this point. so replace it with a hind and unhide button";
+def test_unhide_is_lit_only_for_a_row_hidden_itself_and_runs_never_move_the_list(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-12: "replace it with a hind and unhide button"; "click on a folder or file and hide it. it will become greyed out with a hidden tag instead of change button";
     # "i cant actually adjust anything in the list bc it keeps jumping around to what its working on"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, config as C
     (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
@@ -1546,16 +1559,20 @@ def test_unhide_is_lit_only_while_something_is_hidden_and_runs_never_move_the_li
     try:
         pg = SP.ScrapersPage(f, Win())
         _settle(pg, top)
-        btns = pg._unhide_btns()
+        btns = pg._row_btns()
         assert set(btns) == {"Games", "Videos", "Music"}
-        assert not btns["Games"].enabled, "nothing hidden: greyed"
-        pg.viewer.pick_named("A2600", "Pitfall"); pg._hide(); _settle(pg, top)
-        assert btns["Games"].enabled and not btns["Videos"].enabled, "lit in the part with something hidden"
-        pg.running = True; pg._grey_unhide()
-        assert not btns["Games"].enabled, "greyed while a look or scrape runs"
-        pg.running = False; pg._grey_unhide()
-        btns["Games"]._click(); _settle(pg, top)
-        assert sorted(g[1] for g in pg.viewer._games) == ["Adventure", "Pitfall"] and not btns["Games"].enabled, "UNHIDE lists it again"
+        hide, unhide = btns["Games"]
+        assert not hide.enabled and not unhide.enabled, "nothing picked: both greyed"
+        pg.viewer.pick_named("A2600", "Pitfall")
+        assert hide.enabled and not unhide.enabled
+        pg._hide(); _settle(pg, top)
+        pg.viewer.pick_named("A2600", "Pitfall")
+        assert unhide.enabled and not hide.enabled, "a hidden row lights UNHIDE"
+        pg.running = True; pg._pick_changed()
+        assert not unhide.enabled, "greyed while a look or scrape runs"
+        pg.running = False; pg._pick_changed()
+        unhide._click(); _settle(pg, top)
+        assert not pg.viewer._hidden and sorted(g[1] for g in pg.viewer._games) == ["Adventure", "Pitfall"], "UNHIDE lists it again"
         src = open(SP.__file__, encoding="utf-8").read()
         assert "self.viewer.pick(item))" not in src and "self.viewer.pick_named(console, game))" not in src, "a run never picks in the list"
         assert src.count("def current(item): pass") == 2 and "def current(console, game): pass" in src

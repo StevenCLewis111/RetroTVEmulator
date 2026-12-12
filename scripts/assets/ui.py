@@ -1770,7 +1770,7 @@ def _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, c
 
 
 def _draw_disc_cover_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_label, f_btn):
-    """A Customize sub menu. DVD or CD player: COVER ART: on or off, DVD FOLDER or CD FOLDER (the only folder the player and its covers look in; none picked: every drive) with the folder picked written under it, OPEN SCRAPER, Close. MENU: _draw_menu_customize_page."""
+    """A Customize sub menu. DVD or CD player: COVER ART: on or off, DVD FOLDER or CD FOLDER (adds a folder to the list the player and its covers look in, shared with the Media Organizer; none added: every drive) with the folders added written under it, OPEN SCRAPER, Close. MENU: _draw_menu_customize_page."""
     console = app_state.get("disc_cover_console", "DVD")
     if console == "MENU":
         _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_btn)
@@ -1778,7 +1778,7 @@ def _draw_disc_cover_page(canvas, app_state, db, cx, content_y, content_w, conte
     key = str(console).lower()
     on = bool(db.config.get(key + "_cover_art", False)) if db is not None else False
     import media_folders as _media_folders
-    folder = _media_folders.folder(media.resolve_main_dir(), console) if db is not None else ""
+    folder = "; ".join(_media_folders.folders(media.resolve_main_dir(), console)) if db is not None else ""      # (owner 2026-12-12: every folder added, the Organizer's list)
     focus = app_state.get("disc_cover_cell", DISC_COVER_CELLS[0])
     title = _menu_title_surface(CUSTOMIZE_TITLE)
     _blit_menu_title(canvas, title, cx + (content_w - title.get_width()) // 2, content_y + MENU_TITLE_TOP_PX)

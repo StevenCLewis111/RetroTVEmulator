@@ -17,6 +17,9 @@ log = logs.get(__name__)
 MIN_SIZE = (780, 560)            # the smallest the window goes: everything still fits
 
 
+PAGE_TITLE = "Media Organizer and Scrapers"
+
+
 class AppWindow:
     def __init__(self, root):
         self.root, self.q, self.visible = root, queue.Queue(), False
@@ -46,14 +49,22 @@ class AppWindow:
 
         outer = T.Panel(root, pad=14); outer.pack(fill="both", expand=True, padx=12, pady=12)
         head = tk.Frame(outer); head.pack(fill="x"); self._bg(head)
-        ttl = T.Label(head, app_info.TITLE, kind="title"); ttl.pack(anchor="center")                # (centered, bigger)
+        # WARNING: owner 2026-12-12: "change the name to just Media Organizer and Scrapers" ("just change the one title at the top of the organizer"): the window's own name (app_info.TITLE) is unchanged.
+        ttl = T.Label(head, PAGE_TITLE, kind="title"); ttl.pack(anchor="center")                # (centered, bigger)
         ttl.configure(font=T.f(26, "underline"))
 
         tabs = tk.Frame(outer); tabs.pack(fill="x", pady=(12, 8)); self._bg(tabs)
         self.tabs = tabs; self.pages, self.tab_buttons = {}, {}
         self.refresh_btn = T.Button(tabs, "Refresh", lambda: self.organize.refresh_all())                    # (lined up with the tabs, on the right; Organize only)
         self.refresh_btn.pack(side="right")
+        # WARNING: owner 2026-12-12: "esc quits it but go ahead and add a close botton at the bottom right like every other menu has. this will be the same for the tray bc they are one pipeline menu. close will do the same for the windowed version as the X at the top right of the window"; "then move clear cover art to the bottom left".
+        foot = tk.Frame(outer); foot.pack(side="bottom", fill="x", pady=(10, 0)); self._bg(foot)
+        self.close_btn = T.Button(foot, "CLOSE", self.close); self.close_btn.pack(side="right")
+        self.foot_left = tk.Frame(foot); self.foot_left.pack(side="left"); self._bg(self.foot_left)       # (a page's own bottom left button: CLEAR COVER ART)
         body = tk.Frame(outer); body.pack(fill="both", expand=True); self._bg(body); self.body = body
+        root.bind("<Escape>", self._escape)                         # (a box open inside it takes Esc first and stops it there)
+        self.menu_mode = self.fullscreen = False
+        root.bind("<Map>", lambda e: e.widget is root and root.after(50, self._lock_frame), add="+")
         # WARNING: owner 2026-12-10: "remove settings tab all together and the several at once, it will be smart throttled by the retro tv app": how many films convert at once is the lanes' (tools/lanes.py) and the program's load level's choice, never a setting.
         for name, build in (("Organize", self._organize_page), ("Scrapers", self._scrapers_page)):
             b = T.Button(tabs, name, lambda n=name: self.show_page(n), kind="nav")
@@ -111,9 +122,33 @@ class AppWindow:
             if name == "Organize": self.refresh_btn.pack(side="right")
             else: self.refresh_btn.pack_forget()
         except (tk.TclError, AttributeError): pass
+        try: self.scrapers.bottom_left(name == "Scrapers")                # (CLEAR COVER ART shows at the bottom left on Scrapers' Games only)
+        except AttributeError as _failed: logs.failed("app_window.show_page", _failed)
+
+    def place_for(self, wanted):
+        """the program's OPEN SCRAPER opens it as a menu over the program ("...@menu=x,y,w,h": borderless, over the program's own window, which plays on behind it); the tray opens it as its window"""
+        # WARNING: owner 2026-12-12: "so in app button makes it a menu and tray button makes it a window"; "that way you dont have to leave the app to use it if you have the app open but you can use it when its closed too".
+        tab, _sep, rect = str(wanted or "").partition("@menu=")
+        try: x, y, w, h = (int(v) for v in rect.split(",")) if rect else (None,) * 4
+        except ValueError: log.warning("the program's window place could not be read (%r); opened as a window", rect); x = None
+        try:
+            if x is not None and w > 200 and h > 200:
+                if self.fullscreen: self.go_fullscreen(False)
+                if not self.menu_mode: self._remember_window()
+                self.menu_mode = True
+                self.root.overrideredirect(True); self.root.geometry("%dx%d+%d+%d" % (w, h, x, y)); self.root.attributes("-topmost", True)
+                log.info("opened as the program's menu over its window (%dx%d at %d,%d)", w, h, x, y)
+            elif self.menu_mode:
+                self.menu_mode = False
+                self.root.overrideredirect(False); self.root.geometry(self._saved_geometry()); self.root.attributes("-topmost", bool(C.get("ui.always_on_top")))
+                self.root.after(50, self._lock_frame)
+                log.info("opened as its own window")
+        except tk.TclError as _failed: logs.failed("app_window.place_for", _failed)
+        return tab
 
     def show(self):
         self.root.deiconify(); self.root.lift(); self.root.focus_force(); self.visible = True
+        import instance; instance.showing[0] = True
         try:
             import sheet
             if sheet._stack: self.root.after(50, sheet._stack[-1]._grab)        # a box opened while it worked in the background takes the keys now it shows
@@ -121,7 +156,7 @@ class AppWindow:
 
     def open_tab(self, wanted):
         """the page (and the Scrapers part) the program asked for: "Scrapers:Games", "Scrapers:Videos", "Scrapers:Music"; every tab stays open to use"""
-        page, _sep, part = str(wanted or "").partition(":")
+        page, _sep, part = str(wanted or "").partition("@menu=")[0].partition(":")
         if page not in self.pages: return
         self.show_page(page)
         if page == "Scrapers" and part in getattr(self.scrapers, "parts", {}): self.scrapers.show(part)
@@ -146,25 +181,73 @@ class AppWindow:
             self.root.iconphoto(True, img); self._icon_img = img
         except tk.TclError as e: log.info("window icon: %s", e)
 
-    START_SIZE = "1270x760"
+    def _locked_size(self):
+        """the window's one size, the Retro TV Emulator's own (window_shape.locked_size): worked out on the screen's real pixels, then put in this window's units (it does not follow Windows' screen scaling and the program does)"""
+        # WARNING: owner 2026-12-12: "make the windowed version of the organizer to work the same way my app does. share/pipeline the locked size, how it full screens".
+        import window_shape
+        try: sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        except tk.TclError: return MIN_SIZE
+        scale = 1.0
+        if os.name == "nt":
+            try:
+                import ctypes
+                scale = max(1.0, float(ctypes.windll.shcore.GetScaleFactorForDevice(0)) / 100.0)
+            except (AttributeError, OSError) as _failed: logs.failed("app_window._locked_size", _failed)
+        w, h = window_shape.locked_size(sw * scale, sh * scale, window_shape.aspect_of(sw, sh))
+        return max(MIN_SIZE[0], int(round(w / scale))), max(MIN_SIZE[1], int(round(h / scale)))
 
     def _saved_geometry(self):
-        """the window as you left it (size and place), kept on screen; the first time, the starting size"""
+        """the window's locked size, where you left it (kept on screen); the first time, in the middle of the screen"""
         import re
-        g = str(C.get("ui.window", "") or "")
-        m = re.fullmatch(r"(\d+)x(\d+)(?:([+-]\d+)([+-]\d+))?", g)
-        if not m: return self.START_SIZE
-        w, h = max(MIN_SIZE[0], int(m.group(1))), max(MIN_SIZE[1], int(m.group(2)))
+        w, h = self._locked_size()
+        m = re.fullmatch(r"(\d+)x(\d+)(?:([+-]\d+)([+-]\d+))?", str(C.get("ui.window", "") or ""))
         try: sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         except tk.TclError: return f"{w}x{h}"
-        w, h = min(w, sw), min(h, sh)
-        if m.group(3) is None: return f"{w}x{h}"
+        if not m or m.group(3) is None: return f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}"
         x, y = int(m.group(3)), int(m.group(4))
-        if x < -50 or y < -10 or x > sw - 100 or y > sh - 100: return f"{w}x{h}"        # it would be off the screen now (another monitor gone): just the size
+        if x < -50 or y < -10 or x > sw - 100 or y > sh - 100: return f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}"   # (off the screen now: another monitor gone)
         return f"{w}x{h}+{x}+{y}"
 
+    def _lock_frame(self):
+        """Windows: the window's edges no longer drag it bigger or smaller, and its maximize button stays (it makes it full screen), as the program's window"""
+        if os.name != "nt": return
+        try:
+            import ctypes
+            hwnd = int(self.root.wm_frame(), 16)
+            style = ctypes.windll.user32.GetWindowLongW(hwnd, -16)
+            style = (style | 0x00010000 | 0x00020000) & ~0x00040000                       # (WS_MAXIMIZEBOX, WS_MINIMIZEBOX on; WS_THICKFRAME off)
+            ctypes.windll.user32.SetWindowLongW(hwnd, -16, style)
+            ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0004 | 0x0002 | 0x0001 | 0x0020)
+        except (OSError, ValueError, tk.TclError) as _failed: logs.failed("app_window._lock_frame", _failed)
+
+    def _state_changed(self, e=None):
+        """the maximize button makes it full screen (as the program's window does)"""
+        try:
+            if not self.menu_mode and not self.fullscreen and self.root.state() == "zoomed": self.go_fullscreen(True)
+        except tk.TclError as _failed: logs.failed("app_window._state_changed", _failed)
+
+    def go_fullscreen(self, on):
+        """full screen, or back to its locked size where it was"""
+        try:
+            if on:
+                self.fullscreen = True
+                self.root.state("normal"); self.root.attributes("-fullscreen", True)
+                log.info("full screen (Esc: back to the window)")
+            else:
+                self.fullscreen = False
+                self.root.attributes("-fullscreen", False); self.root.state("normal"); self.root.geometry(self._saved_geometry())
+                self.root.after(50, self._lock_frame)
+                log.info("back to the window")
+        except tk.TclError as _failed: logs.failed("app_window.go_fullscreen", _failed)
+
+    def _escape(self, e=None):
+        """Esc: full screen goes back to the window (owner 2026-12-12: "esc button can just bring it to windowed version, it dont need the esc plus enter or a popup"); otherwise it closes (the program's menu, or the window)"""
+        if self.fullscreen: self.go_fullscreen(False)
+        else: self.close()
+
     def _remember_window(self, force=False):
-        """keep the window's size and place (a moment after you stop dragging it)"""
+        """keep the window's place (a moment after you stop dragging it; its size is locked); never the program's menu place or full screen"""
+        if getattr(self, "menu_mode", False) or getattr(self, "fullscreen", False): return
         try:
             if self.root.state() != "normal": return                      # (maximised / minimised: keep the last normal one)
             g = f"{self.root.winfo_width()}x{self.root.winfo_height()}+{self.root.winfo_x()}+{self.root.winfo_y()}"
@@ -173,6 +256,7 @@ class AppWindow:
 
     def _window_moved(self, e):
         if e.widget is not self.root: return
+        self._state_changed()
         if getattr(self, "_geo_job", None):
             try: self.root.after_cancel(self._geo_job)
             except tk.TclError: pass
@@ -191,6 +275,7 @@ class AppWindow:
         try: self.root.withdraw()
         except tk.TclError: pass
         self.visible = False
+        import instance; instance.showing[0] = False
 
     def quit(self):
         """close everything; then make sure nothing is left running"""
@@ -224,11 +309,12 @@ def run():
     def heartbeat():
         instance.beat[0] = time.time()
         if instance.show_wanted.is_set():
-            instance.show_wanted.clear(); w.show()
+            instance.show_wanted.clear(); w.place_for(instance.tab_wanted[0]); w.show()
             if instance.tab_wanted[0]: w.open_tab(instance.tab_wanted[0]); instance.tab_wanted[0] = ""
         if instance.quit_wanted.is_set(): w.quit(); return
         root.after(1000, heartbeat)
-    if instance.tab_wanted[0]: w.open_tab(instance.tab_wanted[0]); instance.tab_wanted[0] = ""
+    if instance.tab_wanted[0]: w.place_for(instance.tab_wanted[0]); w.open_tab(instance.tab_wanted[0]); instance.tab_wanted[0] = ""
+    instance.showing[0] = not hidden
     heartbeat(); instance.watchdog()
     try: root.mainloop()
     finally:

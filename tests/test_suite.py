@@ -21604,7 +21604,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.8.1", "build_info.py says 2.8.1 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.8.2", "build_info.py says 2.8.2 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -50787,7 +50787,7 @@ class TestTheScrapersLiveInTheMediaOrganizer(unittest.TestCase):
         self.assertIn('("Scrapers", self._scrapers_page)', win)
         self.assertIn('for name, build in (("Games", self._games), ("Videos", self._videos), ("Music", self._music), ("Captions", self._captions)):', page)
         # WARNING: owner 2026-12-10: "remove search by hand button" (its panel's words went with it, README 522hv); a cover is looked up from the name box's SCRAPE and picked with SELECT.
-        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"ONE CONSOLE"', '"SCRAPE"', '"HIDE"', '"UNHIDE"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
+        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"ONE CONSOLE"', '"SCRAPE"', '"SCRAPE ALL"', '"ADD FOLDER"', '"REMOVE FOLDER"', '"HIDDEN"', '"HIDE"', '"UNHIDE"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
                       '"CHANGE"', '"SELECT"', '"Not Found"', '"TMDB"', '"TVMAZE"', '"SUBDL"'):
             self.assertIn(words, page)
         self.assertNotIn('"SEARCH BY HAND"', page)
@@ -50944,16 +50944,18 @@ class TestTheCdPlayerOnChannel03(unittest.TestCase):
             album = os.path.join(tmp, "Band - Album")
             os.makedirs(album)
             open(os.path.join(album, "01.mp3"), "w").close()
-            d.disc_cover["CD"] = {"on": True, "folder": tmp}
+            d.disc_cover["CD"] = {"on": True, "folders": [tmp]}
             with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: ["C:\\", "D:\\"]), \
                     patch.object(gd, "is_optical_drive_root", lambda p: p == "D:\\"), \
+                    patch.object(gd._media_listing, "is_optical_drive_root", lambda p: p == "D:\\"), \
                     patch.object(gd, "get_disc_info", lambda p: {"label": "Audio CD", "has_audio": True}):
+                self.assertEqual(d._disc_cover_entries("CD", ""), [("[BACK]", "::leave"), ("[DIR] " + os.path.basename(tmp), tmp), ("[CD] Audio CD (D:)", "D:\\")],
+                                 "owner 2026-12-12: the back card first, the folders added, the disc in the drive last at the list's top")
                 entries = d._disc_cover_entries("CD", tmp)
-                self.assertEqual(entries, [("[BACK]", "::leave"), ("Band - Album", album), ("[CD] Audio CD (D:)", "D:\\")],
-                                 "owner 2026-12-12: the back card first, the disc in the drive last at the list's top")
+                self.assertEqual(entries, [("[BACK]", ""), ("Band - Album", album)])
                 self.assertEqual(d._disc_drive_entries("CD"), [("[DRIVE] C:\\", "C:\\"), ("[CD] Audio CD (D:)", "D:\\")], "This PC on the file explorer list")
             self.assertTrue(d._disc_cover_mode("CD"))
-            self.assertEqual(d._disc_start_folder("CD"), tmp)
+            self.assertEqual(d._disc_start_folder("CD"), "")
             self.assertEqual(d._listing_kind("CD"), "deck:CD:covers")
             d.roms = entries
             self.assertTrue(d._romlist_shows_covers())
@@ -51387,7 +51389,9 @@ class TestOpenScraperOpensTheOrganizerOnTheTabAskedFor(unittest.TestCase):
         press = main_function_source("_disc_cover_press")
         self.assertIn('_open_media_organizer_on("Music" if _console == "CD" else "Videos")', press)
         self.assertIn('elif cell == "open_scraper":\n            _open_media_organizer_on("Games")', press)
-        self.assertIn('server_service.open_media_organizer(_update_base_dir(), "Scrapers:" + part)', main_function_source("_open_media_organizer_on"))
+        src = main_function_source("_open_media_organizer_on")
+        self.assertIn('_tab = "Scrapers:" + part + (', src)
+        self.assertIn("server_service.open_media_organizer(_update_base_dir(), _tab)", src)
 
     def test_the_tab_goes_to_the_organizer_with_its_key(self):
         sys.path.insert(0, os.path.join(SCRIPTS, "server"))
@@ -51627,23 +51631,25 @@ class TestADiscThatAnswersLateJoinsTheList(unittest.TestCase):
 
     def test_the_cover_list_and_the_folder_top_take_the_disc_in(self):
         import game_deck as gd
-        for cover, browse in ((True, "/m/Movies"), (False, "/m/Movies")):
+        top = ("[DIR] Movies", "/m/Movies")
+        for cover in (True, False):
             d = object.__new__(gd.ExternalGameDeck)
-            d.active_console, d.current_browse_dir, d.rom_index = "DVD", browse, 0
-            d.disc_cover = {"DVD": {"on": cover, "folder": "/m/Movies"}, "CD": {"on": False, "folder": ""}}
-            d.roms = [("Film", "/m/Movies/Film.mkv")]
+            d.active_console, d.current_browse_dir, d.rom_index = "DVD", "", 0
+            d.disc_cover = {"DVD": {"on": cover, "folders": ["/m/Movies"]}, "CD": {"on": False, "folders": []}}
+            d._drive_launch_failed = set()
+            d.roms = [top]
             discs = []
-            with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda self, c, discs_only=False: list(discs)):
+            with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda self, c, discs_only=False: list(discs)), \
+                    patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: []):
                 d._refresh_dvd_root_labels()
-                self.assertEqual(d.roms, [("Film", "/m/Movies/Film.mkv")])
+                self.assertEqual(d.roms, [top])
                 discs.append(("[DVD] STAR WARS (E:)", "E:\\"))
                 d._refresh_dvd_root_labels()
-                want = ([("Film", "/m/Movies/Film.mkv"), ("[DVD] STAR WARS (E:)", "E:\\")] if cover
-                        else [("[DVD] STAR WARS (E:)", "E:\\"), ("Film", "/m/Movies/Film.mkv")])
-                self.assertEqual(d.roms, want, "the disc joins once the drive answers: last on the cover list's top (owner 2026-12-12), first on the folder's list")
+                want = [top, ("[DVD] STAR WARS (E:)", "E:\\")] if cover else [("[DVD] STAR WARS (E:)", "E:\\"), top]
+                self.assertEqual(d.roms, want, "the disc joins once the drive answers: last on the cover list's top (owner 2026-12-12), first on the list's top, before the folders added")
                 discs.clear()
                 d._refresh_dvd_root_labels()
-                self.assertEqual(d.roms, [("Film", "/m/Movies/Film.mkv")], "and leaves when it is taken out")
+                self.assertEqual(d.roms, [top], "and leaves when it is taken out")
 
     def test_windows_own_folders_are_passed_over_quietly(self):
         import media_folders, game_deck as gd
@@ -51756,7 +51762,7 @@ class TestTheDiscCoverListIsAFolderGrid(unittest.TestCase):
             path = os.path.join(self.tmp, *rel.split("/")); os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "w").close()
         d = object.__new__(gd.ExternalGameDeck)
         d.active_console, d.current_browse_dir, d.rom_index, d.rom_scroll = "DVD", self.tmp, 0, 0
-        d.disc_cover = {"DVD": {"on": True, "folder": self.tmp}, "CD": {"on": True, "folder": ""}}
+        d.disc_cover = {"DVD": {"on": True, "folders": [self.tmp]}, "CD": {"on": True, "folders": []}}
         d.romlist_focus, d.mode, d._drive_launch_failed = "list", "ROMLIST", set()
         d.ui_color, d.list_text_color, d.base_dir = (0, 230, 230), (230, 230, 230), ROOT
         self.d = d
@@ -51764,9 +51770,14 @@ class TestTheDiscCoverListIsAFolderGrid(unittest.TestCase):
         self._p.start(); self.addCleanup(self._p.stop)
 
     def test_the_top_has_the_back_card_its_folders_its_videos_and_the_disc_last(self):
+        with patch.object(self.gd, "_gd_is_drive_responsive", lambda p: True), patch.object(self.gd, "_get_windows_drives", lambda: [], create=True), \
+                patch.object(self.gd.ExternalGameDeck, "_get_windows_drives", lambda self: []):
+            top = self.d._disc_cover_entries("DVD", "")
+        self.assertEqual(top, [("[BACK]", "::leave"), ("[DIR] " + os.path.basename(self.tmp), self.tmp), ("[DVD] STAR WARS (E:)", "E:\\")],
+                         "owner 2026-12-12: the top is a folder card for each folder added, the disc last")
         rows = self.d._disc_cover_entries("DVD", self.tmp)
-        self.assertEqual(rows, [("[BACK]", "::leave"), ("[DIR] Cartoons", os.path.join(self.tmp, "Cartoons")), ("[DIR] Series", os.path.join(self.tmp, "Series")),
-                                ("Film", os.path.join(self.tmp, "Film.mp4")), ("[DVD] STAR WARS (E:)", "E:\\")], "a folder with nothing to play is left out")
+        self.assertEqual(rows, [("[BACK]", ""), ("[DIR] Cartoons", os.path.join(self.tmp, "Cartoons")), ("[DIR] Series", os.path.join(self.tmp, "Series")),
+                                ("Film", os.path.join(self.tmp, "Film.mp4"))], "a folder with nothing to play is left out; the added folder goes back to the top")
         inner = self.d._disc_cover_entries("DVD", os.path.join(self.tmp, "Series", "Monk"))
         self.assertEqual(inner, [("[BACK]", os.path.join(self.tmp, "Series")), ("[DIR] Season 1", os.path.join(self.tmp, "Series", "Monk", "Season 1"))],
                          "inside: the back card goes up one folder, and the disc is only at the top")
@@ -51785,9 +51796,8 @@ class TestTheDiscCoverListIsAFolderGrid(unittest.TestCase):
             self.assertEqual(d.roms[d.rom_index], ("[DIR] Monk", os.path.join(series, "Monk")), "the folder it came from is picked")
             d._cover_back(d._cover_parent("DVD", d.current_browse_dir))
             self.assertEqual(d.current_browse_dir, self.tmp)
-            d.rom_index = 0
-            d._launch_selected_rom()
-            self.assertEqual(d.mode, "BROWSE", "the top's back card leaves the list")
+            self.assertEqual(d._cover_parent("DVD", self.tmp), "", "an added folder goes back to the top")
+            self.assertEqual(d._cover_parent("DVD", ""), self.gd.COVER_LEAVE, "the top's back card leaves the list")
         self.assertIn("self._cover_back(self._cover_parent(self.active_console, self.current_browse_dir or \"\"))", open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read(), "Back inside a folder goes up too")
 
     def test_a_folder_of_songs_is_a_cd_and_a_folder_of_cds_a_folder(self):
@@ -51904,59 +51914,100 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         self.mf = media_folders
 
     def test_the_folder_file_is_shared_and_empty_is_every_drive(self):
-        self.assertEqual(self.mf.folder(self.tmp, "DVD"), "")
+        """owner 2026-12-12: "each time folder is added unless its already in a folder thats on the list, is added to the list, not replacing the list"."""
+        movies, shows = os.path.join(self.tmp, "Movies"), os.path.join(self.tmp, "Shows")
+        self.assertEqual(self.mf.folders(self.tmp, "DVD"), [])
         self.assertFalse(self.mf.has_folder_saved(self.tmp, "DVD"))
-        self.assertTrue(self.mf.set_folder(self.tmp, "DVD", os.path.join(self.tmp, "Movies")))
-        self.assertEqual(self.mf.folder(self.tmp, "DVD"), os.path.normpath(os.path.join(self.tmp, "Movies")))
-        self.assertEqual(self.mf.folder(self.tmp, "CD"), "", "each player has its own")
-        self.assertTrue(self.mf.set_folder(self.tmp, "DVD", ""))
-        self.assertEqual((self.mf.folder(self.tmp, "DVD"), self.mf.has_folder_saved(self.tmp, "DVD")), ("", True))
-        self.assertFalse(self.mf.set_folder(self.tmp, "GAMES", "x"))
+        self.assertEqual(self.mf.add_folder(self.tmp, "DVD", movies), "added")
+        self.assertEqual(self.mf.add_folder(self.tmp, "DVD", shows), "added")
+        self.assertEqual(self.mf.add_folder(self.tmp, "DVD", os.path.join(movies, "Kids")), "inside", "already in a folder on the list")
+        self.assertEqual(self.mf.folders(self.tmp, "DVD"), [os.path.normpath(movies), os.path.normpath(shows)])
+        self.assertEqual(self.mf.folders(self.tmp, "CD"), [], "each player has its own")
+        self.assertEqual(self.mf.add_folder(self.tmp, "DVD", self.tmp), "added")
+        self.assertEqual(self.mf.folders(self.tmp, "DVD"), [os.path.normpath(self.tmp)], "a folder holding ones on the list takes their place")
+        self.assertTrue(self.mf.remove_folder(self.tmp, "DVD", self.tmp))
+        self.assertEqual((self.mf.folders(self.tmp, "DVD"), self.mf.has_folder_saved(self.tmp, "DVD")), ([], True), "none left: every drive")
+        self.assertEqual(self.mf.add_folder(self.tmp, "OTHER", "x"), "")
+        with open(self.mf.file_for(self.tmp), "w", encoding="utf-8") as fh:
+            json.dump({"CD": "E:\\Music", "DVD": ""}, fh)
+        self.assertEqual((self.mf.folders(self.tmp, "CD"), self.mf.folders(self.tmp, "DVD")), ([os.path.normpath("E:\\Music")], []), "an older copy's one folder")
         self.assertTrue(self.mf.walk_skips("Windows") and self.mf.walk_skips("System Volume Information") and not self.mf.walk_skips("Movies"))
+
+    def test_the_games_folders_keep_the_games_sorted_out_of_them(self):
+        games = os.path.join(self.tmp, "Games")
+        self.mf.add_folder(self.tmp, "GAMES", games)
+        self.assertTrue(self.mf.set_game_roms(self.tmp, {"NES": [os.path.join(games, "Zelda.nes"), os.path.join(self.tmp, "elsewhere", "X.nes")]}))
+        self.assertEqual(self.mf.game_roms(self.tmp), {"NES": [os.path.join(games, "Zelda.nes")]}, "only games still in an added folder")
+        self.mf.remove_folder(self.tmp, "GAMES", games)
+        self.assertEqual(self.mf.game_roms(self.tmp), {"NES": []}, "a folder taken off takes its games with it")
 
     def _deck(self, folder="", on=False, console="DVD"):
         import game_deck as gd
         d = object.__new__(gd.ExternalGameDeck)
-        d.disc_cover = {"DVD": {"on": False, "folder": ""}, "CD": {"on": False, "folder": ""}}
-        d.disc_cover[console] = {"on": on, "folder": folder}
+        d.disc_cover = {"DVD": {"on": False, "folders": []}, "CD": {"on": False, "folders": []}}
+        d.disc_cover[console] = {"on": on, "folders": [folder] if folder else []}
         d.dvd_last_dir = d.cd_last_dir = ""
         return d
 
-    def test_the_folder_is_optional_and_is_the_top_of_the_list(self):
+    def test_the_folders_are_optional_and_the_top_of_the_list(self):
+        """owner 2026-12-12: "each folder added is a main folder"."""
+        import game_deck as gd
         movies = os.path.join(self.tmp, "Movies"); inner = os.path.join(movies, "Kids"); os.makedirs(inner)
         d = self._deck(on=True)
         self.assertTrue(d._disc_cover_mode("DVD"), "Cover Art on with no folder: every drive")
         self.assertEqual(d._disc_start_folder("DVD"), "")
         d = self._deck(folder=movies)
-        self.assertEqual(d._disc_start_folder("DVD"), movies, "This PC is the folder picked")
+        self.assertEqual(d._disc_start_folder("DVD"), "", "opens at the top: the discs and the folders added")
+        with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda self, c, discs_only=False: [("[DVD] FILM (E:)", "E:\\")] if discs_only else [("[DRIVE] C:\\", "C:\\")]):
+            self.assertEqual(d._disc_top_entries("DVD"), [("[DVD] FILM (E:)", "E:\\"), ("[DIR] Movies", movies)], "the disc in the drive, then the folders added; no drives")
+            self.assertEqual(self._deck()._disc_top_entries("DVD"), [("[DRIVE] C:\\", "C:\\")], "none added: This PC")
         d.dvd_last_dir = inner
         self.assertEqual(d._disc_start_folder("DVD"), inner, "left inside it: opens there")
         d.dvd_last_dir = self.tmp
-        self.assertEqual(d._disc_start_folder("DVD"), movies, "left outside it: back to the folder")
-        import game_deck as gd
-        with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda self, c, discs_only=False: [("[DVD] FILM (E:)", "E:\\")] if discs_only else []):
-            self.assertEqual(d._back_entries_for("DVD", movies), [("[DVD] FILM (E:)", "E:\\")], "nothing above the folder, but the disc in the drive shows first")
+        self.assertEqual(d._disc_start_folder("DVD"), "", "left outside them: back to the top")
+        self.assertEqual(d._back_entries_for("DVD", movies), [("[.. BACK TO PREVIOUS FOLDER]", "")], "an added folder goes back to the top, nothing above it")
         self.assertTrue(d._back_entries_for("DVD", inner))
 
-    def test_the_cover_list_looks_in_the_folder_or_on_every_drive(self):
+    def test_the_cover_list_looks_in_the_folders_or_on_every_drive(self):
         import game_deck as gd
         movies = os.path.join(self.tmp, "Movies"); os.makedirs(os.path.join(movies, "Windows"))
         open(os.path.join(movies, "Film.mkv"), "w").close()
         open(os.path.join(movies, "Windows", "Hidden.mkv"), "w").close()
         d = self._deck(folder=movies, on=True)
-        with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda *a, **k: []):
-            self.assertEqual(d._disc_cover_entries("DVD", movies), [("[BACK]", "::leave"), ("Film", os.path.join(movies, "Film.mkv"))], "the folders that never hold videos are left out")
-            d.disc_cover["DVD"]["folder"] = ""
-            with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: [movies]), patch.object(gd, "_gd_is_drive_responsive", lambda p: True), \
+        with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda *a, **k: []), patch.object(gd.ExternalGameDeck, "_cover_disc_rows", lambda *a, **k: []), \
+                patch.object(gd, "_gd_is_drive_responsive", lambda p: True):
+            self.assertEqual(d._disc_cover_entries("DVD", ""), [("[BACK]", "::leave"), ("[DIR] Movies", movies)], "the top: a folder card for each folder added")
+            self.assertEqual(d._disc_cover_entries("DVD", movies), [("[BACK]", ""), ("Film", os.path.join(movies, "Film.mkv"))], "the folders that never hold videos are left out; back goes to the top")
+            d.disc_cover["DVD"]["folders"] = []
+            with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: [movies]), \
                     patch.object(gd._media_listing, "is_optical_drive_root", lambda p: False):
                 self.assertEqual(d._disc_cover_entries("DVD", ""), [("[BACK]", "::leave"), ("[DIR] " + movies, movies)], "no folder: every drive, each a folder card")
 
-    def test_an_old_cover_art_folder_becomes_the_players_folder(self):
+    def test_the_games_of_the_added_folders_are_under_their_consoles_and_a_hidden_folder_hides_them(self):
+        """owner 2026-12-12 (asked: "Under their console"); "these games, videos, etc show up in those folder in the app unless you hide or unhide them"."""
+        import game_deck as gd, ignored_media
+        roms_dir = os.path.join(self.tmp, "roms", "NES"); os.makedirs(roms_dir)
+        games = os.path.join(self.tmp, "Games"); os.makedirs(os.path.join(games, "Hacks"))
+        for p in (os.path.join(games, "Zelda.nes"), os.path.join(games, "Hacks", "Zelda Hack.nes")):
+            open(p, "w").close()
+        self.mf.add_folder(self.tmp, "GAMES", games)
+        self.mf.set_game_roms(self.tmp, {"NES": [os.path.join(games, "Zelda.nes"), os.path.join(games, "Hacks", "Zelda Hack.nes")]})
+        d = object.__new__(gd.ExternalGameDeck)
+        d.console_roms_manual = {"NES": []}
+        with patch.object(gd, "resolve_main_dir", lambda: self.tmp), patch.object(gd.ExternalGameDeck, "_get_console_rom_dir", lambda self, c: roms_dir):
+            rows = d._manual_entries_for("NES", roms_dir)
+            self.assertEqual([n for n, _p in rows], ["Zelda", "Zelda Hack"])
+            self.assertEqual(d._manual_entries_for("NES", games), [], "only at the console's own list")
+            ignored_media.ignore_path(self.tmp, os.path.join(games, "Hacks"))
+            self.assertEqual([n for n, _p in d._without_ignored("NES", rows)], ["Zelda"], "a hidden folder hides the games in it")
+            self.assertEqual(d._without_ignored("DVD", [("Film", os.path.join(games, "Hacks", "Film.mkv")), ("[DIR] Hacks", os.path.join(games, "Hacks"))]), [])
+
+    def test_an_old_cover_art_folder_joins_the_players_folders(self):
         import game_deck as gd
         d = self._deck()
         with patch.object(gd, "resolve_main_dir", lambda: self.tmp):
-            self.assertEqual(d._player_folder("CD", {"cd_cover_folder": "E:\\Music"}), os.path.normpath("E:\\Music"))
-            self.assertEqual(d._player_folder("CD", {"cd_cover_folder": "E:\\Old"}), os.path.normpath("E:\\Music"), "saved once: the file wins")
+            self.assertEqual(d._player_folders("CD", {"cd_cover_folder": "E:\\Music"}), [os.path.normpath("E:\\Music")])
+            self.assertEqual(d._player_folders("CD", {"cd_cover_folder": "E:\\Old"}), [os.path.normpath("E:\\Music")], "saved once: the file wins")
 
     def test_only_the_console_page_has_a_style(self):
         """owner 2026-12-12: "the second page is a list with the cover art off, and a grid with cover art on"; "remove the option to change the rom picker page. just allow it to change the console picker"."""
@@ -52009,12 +52060,50 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         ui._draw_disc_cover_page(canvas, {"disc_cover_console": "DVD", "disc_cover_cell": "cover_folder"}, db, 0, 0, 900, 600, (0, 255, 0), None,
                                  pygame.font.SysFont("Courier New", 18))
 
-    def test_cover_art_needs_no_folder_and_this_pc_is_every_drive(self):
+    def test_cover_art_needs_no_folder_and_a_folder_picked_is_added(self):
+        """owner 2026-12-12: "picking there adds to the folder in organizer ... adding more does not remove media"."""
         press = main_function_source("_disc_cover_press")
         self.assertNotIn("_pick_disc_cover_folder(turn_on=True)", press)
         pick = main_function_source("_fe_add_selected_disc_cover_folder")
         self.assertIn('context["picked_this_pc"] = not picked', pick)
-        self.assertIn('_media_folders.set_folder(resolve_main_dir(), _dc_console, picked if not context.get("picked_this_pc") else "")', MAIN_SRC)
+        self.assertIn("if _media_folders.add_folder(resolve_main_dir(), _dc_console, picked):", MAIN_SRC)
+        self.assertIn("This PC picked for the %s FOLDER: nothing added", MAIN_SRC)
+
+
+class TestTheProgramAndTheOrganizerShareOneWindowSize(unittest.TestCase):
+    """Owner 2026-12-12: "make the windowed version of the organizer to work the same way my app does. share/pipeline the locked size, how it full screens"."""
+
+    def test_one_rule_for_both_windows(self):
+        import window_shape
+        self.assertEqual(window_shape.locked_size(1920, 1080, window_shape.aspect_of(1920, 1080)), (1280, 720))
+        self.assertEqual(window_shape.locked_size(1280, 1024, window_shape.aspect_of(1280, 1024)), (1024, 768))
+        self.assertEqual(window_shape.locked_size(1280, 720, "16:9"), (1137, 640), "a small screen: the same shape, smaller")
+        self.assertIn("return window_shape.locked_size(native_w, native_h, aspect)", main_function_source("_compute_boot_window_size"))
+        self.assertIn("DETECTED_ASPECT_RATIO = _window_shape.aspect_of(NATIVE_WIDTH, NATIVE_HEIGHT)", MAIN_SRC)
+        organizer = open(os.path.join(SCRIPTS, "organizer", "ui", "app_window.py"), encoding="utf-8").read()
+        self.assertIn("window_shape.locked_size(sw * scale, sh * scale, window_shape.aspect_of(sw, sh))", organizer)
+
+
+class TestTheOrganizerOpensAsTheProgramsMenu(unittest.TestCase):
+    """Owner 2026-12-12: "if you select open organizer in the app, it opens like a full canvas menu that lets the app play in the background, pausing games if on the game channel and a game is launched"; "so in app button makes it a menu and tray button makes it a window"."""
+
+    def test_open_scraper_sends_the_window_place_and_pauses_a_game(self):
+        src = main_function_source("_open_media_organizer_on")
+        self.assertIn('_tab = "Scrapers:" + part + ("@menu=%d,%d,%d,%d" % _rect if _rect else "")', src)
+        self.assertIn('game_deck.set_paused(True, reason="organizer")', src)
+        self.assertIn("_organizer_menu_tick()", main_function_source("_advance_status_banner_streaks"))
+
+    def test_the_game_plays_on_once_the_menu_is_closed(self):
+        resumed = []
+        deck = types.SimpleNamespace(set_paused=lambda paused, **k: resumed.append((paused, k.get("reason"))))
+        state = {"open": True, "since": 0.0, "seen": True, "asking": False, "showing": False, "last_ask": 0.0}
+        ns = {"_organizer_menu": state, "game_deck": deck, "time": types.SimpleNamespace(monotonic=lambda: 5.0),
+              "log": types.SimpleNamespace(info=lambda *a: None, debug=lambda *a: None)}
+        exec(main_function_code("_organizer_menu_tick"), ns)
+        ns["_organizer_menu_tick"]()
+        self.assertEqual((resumed, state["open"]), ([(False, "organizer")], False))
+        ns["_organizer_menu_tick"]()
+        self.assertEqual(resumed, [(False, "organizer")], "once")
 
 
 class TestTheServerCheckinWritesOnlyALastingDifference(unittest.TestCase):

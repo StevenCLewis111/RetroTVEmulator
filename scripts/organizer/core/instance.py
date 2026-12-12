@@ -13,6 +13,7 @@ import config as C
 import app_info; PORT = app_info.PORT
 log = logging.getLogger("scarlett.instance")
 beat = [time.time()]                 # the window's last heartbeat
+showing = [False]                     # the window (or the program's menu) is up: the program reads it to know the menu was closed
 show_wanted = threading.Event()      # a second start asked for the window
 # WARNING: owner 2026-12-12 ("the media organizer is popping up on start and when updated or closed. its in the background, unless manually opened it should stay in the background, close in the background"): a start in the background (the tray carrying on unfinished work, after a restart, an update or a close) never shows a window or a box; only the tray's Media Organizer and the program's OPEN SCRAPER do.
 BACKGROUND = bool(os.environ.get("RTVE_ORGANIZER_HIDDEN", ""))
@@ -34,7 +35,7 @@ def _serve(s):
         try: conn, _ = s.accept()
         except OSError: return
         try:
-            conn.settimeout(2); req = conn.recv(64)
+            conn.settimeout(2); req = conn.recv(256)
             if req.startswith(b"show"):
                 asked = req[4:].decode("utf-8", "replace").strip()
                 if asked: tab_wanted[0] = asked
@@ -42,7 +43,7 @@ def _serve(s):
             if req.startswith(b"quit"):
                 quit_wanted.set()
                 if not alive(): threading.Timer(0.5, lambda: os._exit(0)).start()          # frozen: just stop
-            conn.sendall(f"ok {os.getpid()} {1 if alive() else 0} {VERSION}\n".encode())
+            conn.sendall(f"ok {os.getpid()} {1 if alive() else 0} {VERSION} {1 if showing[0] else 0}\n".encode())      # (the last: its window or menu is showing; the program asks "state" while its menu is open)
         except OSError: pass
         finally: conn.close()
 

@@ -50,7 +50,7 @@ class Sheet:
         else: self.root.after_idle(self._fit); self.frame.place(relx=0.5, rely=0.45, anchor="center", width=width)
         self.frame.bind("<Configure>", lambda e: self._shadow(), add="+")
         self.width = width
-        for w in (self.shade, self.frame): w.bind("<Escape>", lambda e: self.close())
+        for w in (self.shade, self.frame): w.bind("<Escape>", lambda e: (self.close(), "break")[1])        # (break: Esc closes this box only, not the Organizer behind it)
         if _stack:
             try: _stack[-1].frame.grab_release()
             except tk.TclError: pass
@@ -136,7 +136,7 @@ def ask_text(win, title, prompt, on_done, initial="", ok="OK"):
     e = tk.Entry(s.body, width=50); T.style_text(e); e.pack(fill="x"); e.insert(0, initial); e.select_range(0, "end")
     def go(*_):
         v = e.get().strip(); s.on_close = None; s.close(); on_done(v or None)
-    e.bind("<Return>", go); e.bind("<Escape>", lambda ev: s.close())
+    e.bind("<Return>", go); e.bind("<Escape>", lambda ev: (s.close(), "break")[1])
     s.add_button(ok, go, kind="go"); s.add_button("Cancel", s.close)
     s.root.after(60, e.focus_set)
     return s
@@ -155,8 +155,9 @@ def _hidden(name): return name.startswith((".", "$")) or name.lower() in ("syste
 
 class Browser:
     """a folder tree (drives, your folders) with an address box; files too when picking files"""
-    def __init__(self, win, title, on_done, start=None, files=False, patterns=("*",), multiple=False, ok="Choose", this_pc=False):
+    def __init__(self, win, title, on_done, start=None, files=False, patterns=("*",), multiple=False, ok="Choose", this_pc=False, gather=False):
         self.files, self.patterns, self.multiple, self.on_done = files, [p.lower() for p in patterns], multiple, on_done
+        self.gather, self.gathered = gather, []                               # with gather: ADD keeps the folder shown, DONE answers every one kept
         self.this_pc = None                                                    # with this_pc: the This PC row above the drives, picked as "" (every drive)
         s = self.s = Sheet(win, title, big=True, on_close=lambda: on_done(None), inline=True)       # a sub-menu inside the window, like the other pages
         top = tk.Frame(s.body, bg=T.PALETTE["panel"]); top.pack(fill="x", pady=(0, 8))
@@ -184,7 +185,12 @@ class Browser:
         self.tree.bind("<<TreeviewOpen>>", self._open); self.tree.bind("<Double-1>", self._double)
         self.tree.bind("<<TreeviewSelect>>", self._picked)
         self.note = T.Label(s.buttons, "", kind="small"); self.note.pack(side="left")
-        s.add_button(ok, self._ok, kind="go"); s.add_button("Cancel", s.close)
+        if gather:
+            # WARNING: owner 2026-12-12: "make the file explorer for add folder work like this. it has the add button and done button like adding media. you can add multiple folders at once by clicking add and going to another folder and clicking add then hit done. it adds them from done".
+            s.add_button("ADD", self._gather_add, kind="go"); s.add_button("DONE", self._gather_done, kind="go")
+            self.tree.tag_configure("gathered", foreground=T.PALETTE["border"])
+        else: s.add_button(ok, self._ok, kind="go")
+        s.add_button("Cancel", s.close)
         if not files: s.add_button("New folder…", self._new_folder)
         self._paths = {}
         if this_pc:
@@ -208,8 +214,9 @@ class Browser:
         except tk.TclError: pass
 
     def _add(self, parent, path, label=None):
+        held = any(os.path.normcase(g) == os.path.normcase(os.path.normpath(path)) for g in getattr(self, "gathered", ()))
         iid = self.tree.insert(parent, "end", text=" " + (label or os.path.basename(path.rstrip("\\/")) or path),
-                               **({"image": self._fi} if self._fi else {}))
+                               tags=("gathered",) if held else (), **({"image": self._fi} if self._fi else {}))
         self._paths[iid] = path
         try:
             if any(e.is_dir() or (self.files and self._match(e.name)) for e in os.scandir(path) if not _hidden(e.name)):
@@ -288,6 +295,24 @@ class Browser:
             self.go_to(p)
         ask_text(self.s.win, "New folder", f"A new folder inside\n{base}\n\nName:", made)
 
+    def _gather_add(self):
+        """ADD: the folder shown is kept for DONE (its row turns the theme colour, as added media does in the program); ADD on a kept one takes it back off"""
+        p = self.addr.get().strip().strip('"')
+        if not p or not os.path.isdir(p): self.note.configure(text="Pick a folder first."); return
+        p = os.path.normpath(p)
+        kept = next((g for g in self.gathered if os.path.normcase(g) == os.path.normcase(p)), None)
+        if kept: self.gathered.remove(kept)
+        else: self.gathered.append(p)
+        for iid, path in self._paths.items():
+            if path and os.path.normcase(os.path.normpath(path)) == os.path.normcase(p):
+                try: self.tree.item(iid, tags=() if kept else ("gathered",))
+                except tk.TclError: pass
+
+    def _gather_done(self):
+        """DONE: every folder kept with ADD is answered at once (none: the chooser closes and nothing is added)"""
+        picked = list(self.gathered)
+        self.s.on_close = None; self.s.close(); self.on_done(picked)
+
     def _ok(self):
         if self.files:
             picks = [self._paths[i] for i in self.tree.selection() if i in self._paths and os.path.isfile(self._paths[i])]
@@ -306,6 +331,10 @@ def _size(n): return f"{n / 2**30:.1f} GB" if n >= 2**30 else f"{n / 2**20:.1f} 
 def choose_folder(win, title, on_done, start=None, ok="Choose this folder", this_pc=False):
     """with this_pc, This PC sits above the drives and picking it answers "" (every drive)"""
     return Browser(win, title, on_done, start=start, ok=ok, this_pc=this_pc)
+
+def choose_folders(win, title, on_done, start=None):
+    """ADD keeps the folder shown, DONE answers the list of every folder kept ([] for none; None when closed with Cancel)"""
+    return Browser(win, title, on_done, start=start, gather=True)
 
 def choose_files(win, title, on_done, patterns=("*",), multiple=False, start=None, ok="Open"):
     return Browser(win, title, on_done, start=start, files=True, patterns=patterns, multiple=multiple, ok=ok)

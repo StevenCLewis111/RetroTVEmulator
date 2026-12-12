@@ -43,6 +43,9 @@ LOOK_AGAIN_MS = 3000
 NOT_FOUND_TEXT = "Not Found"
 WHEEL_PX = 120
 INDENT_PX = 18
+BAR_GAP_PX = 12                   # (the same gap above and below the load bar)
+PARTS_PAD_PX = 10                 # (the room inside the border round the part's rows)
+HIDDEN_TEXT = "HIDDEN"                             # (owner 2026-12-12: "a hidden tag instead of change button")
 ROW_ICON_PX = 16                   # (owner 2026-12-12: the list rows' pictures, folder.png, video.png, music.png, disc.png and file.png)
 DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")          # (a disc image is drawn with the disc)
 NAME_LEFT_PX = 12                  # (owner 2026-12-11: the list runs to the window's edge, so its names start this far in)
@@ -59,26 +62,39 @@ class ScrapersPage:
         tab_row = tk.Frame(page); tab_row.pack(fill="x", pady=(0, ROW_GAP + 4)); win._bg(tab_row)
         tabs = tk.Frame(tab_row); tabs._noflow = True; tabs.pack(anchor="center"); win._bg(tabs)
         self.parts, self.part_btns = {}, {}
-        body = tk.Frame(page); body.pack(fill="x"); win._bg(body)
+        # WARNING: owner 2026-12-12: "put a matching border around the folder: source:, scrape all button rows. a rectangle border that goes around the whole area that lines up with the left and right sides of the border below it holding the images and file explorer. leave the load bar between the two of them": the same 1 px line of the theme's border colour as the viewing window's.
+        body = tk.Frame(page, highlightthickness=1, bd=0); body.pack(fill="x"); win._bg(body)
+        def _edge(): body.configure(highlightbackground=T.PALETTE["border"], highlightcolor=T.PALETTE["border"])
+        _edge(); T.on_change(_edge)
         for name, build in (("Games", self._games), ("Videos", self._videos), ("Music", self._music), ("Captions", self._captions)):
             b = T.Button(tabs, name, lambda n=name: self.show(n), kind="tab"); b.pack(side="left", padx=(0 if name == "Games" else BUTTON_GAP // 2, 0 if name == "Captions" else BUTTON_GAP // 2)); self.part_btns[name] = b
             f = tk.Frame(body); win._bg(f); build(f); self.parts[name] = f
+        # WARNING: owner 2026-12-12: "the gap between load bar and bottom border rectangle, should be the same gap between the new border and the load bar up top": BAR_GAP_PX above and below the bar; the status line takes room only while it has something to say.
         self.status = T.Label(page, "", kind="small", anchor="w", justify="left")
-        self.status.pack(fill="x", pady=(8, 0))
         self.bar = ttk.Progressbar(page, style="Load.Horizontal.TProgressbar", mode="determinate", maximum=100)
-        self.bar.pack(fill="x", pady=(6, 4))
+        self.bar.pack(fill="x", pady=BAR_GAP_PX)
         self.viewer = Viewer(page, win)                               # the covers of the part (and console) picked
-        self.viewer.pack(fill="both", expand=True, pady=(8, 0))
+        self.viewer.pack(fill="both", expand=True)
+        self.viewer.on_pick = self._pick_changed
         self.show("Games")
 
     # ------------------------------------------------------------ the three parts
+    def bottom_left(self, on_page):
+        """CLEAR COVER ART at the window's bottom left while Scrapers' Games is shown"""
+        if getattr(self.win, "foot_left", None) is None or not hasattr(self, "clear_btn"): return
+        try:
+            if on_page and getattr(self, "part", "") == "Games": self.clear_btn.pack(side="left")
+            else: self.clear_btn.pack_forget()
+        except tk.TclError as _failed: logs.failed("scrapers_page.ScrapersPage.bottom_left", _failed)
+
     def show(self, name):
         self.part = name
         for n, f in self.parts.items():
             f.pack_forget(); self.part_btns[n].set_active(n == name)
-        self.parts[name].pack(fill="x")
+        self.parts[name].pack(fill="x", padx=PARTS_PAD_PX, pady=(PARTS_PAD_PX // 2, PARTS_PAD_PX))
+        self.bottom_left(True)
         self._show_covers()
-        self._grey_unhide()
+        self._pick_changed()
         # WARNING: owner 2026-12-12 ("make on open scan"): opening a part looks again: Games sorts the folder in its box, Videos and Captions look for the videos, Music for the CDs (the DVD or CD FOLDER, else every drive); the Games list also holds the program's own ROMs.
         self._look_on_open(name)
 
@@ -86,7 +102,7 @@ class ScrapersPage:
         """the look of a part opened; while other work runs it waits for that work, then runs if the part is still the one shown"""
         if self.running: self._look_due = name; return
         self._look_due = None
-        if name == "Games": self._scan_game_folder()
+        if name == "Games": self._scan_game_folders()
         else: self._find(name)
 
     def cover_folders(self):
@@ -106,26 +122,31 @@ class ScrapersPage:
     def _show_covers(self):
         """the list and the covers of the part (and console) picked: worked out on the list thread, so the window never waits on the drives, and drawn once they are ready; a call while one is being worked out asks for one more after it"""
         # WARNING: owner 2026-12-10: "it went not responding and never recovered": this ran on the window's thread, again every LOOK_AGAIN_MS while a scan ran, and asked the drives about every item and read every cover picture.
-        if not hasattr(self, "viewer") or not hasattr(self, "game_folder_e"): return
+        if not hasattr(self, "viewer") or "Music" not in self._row_btns(): return
         if self._refreshing: self._refresh_again = True; return
         self._refreshing, self._refresh_again = True, False
         part, shown, folders = self.part, self._shown_console(), self.cover_folders()
         held = set(self.viewer._thumbs)
         self.viewer.layout_for(part)
         def work():
-            items = flags = tree = None; pics, thumbs = [], {}
+            items = flags = tree = None; pics, thumbs = [], {}; roots, hidden, hidden_folders = [], set(), set()
             try:
                 items = self._items_of(part, shown)
                 if items is not None:
                     flags = self.sc.caption_flags(items) if part == "Captions" else self.sc.covers_of(items)
-                    tree = self.sc.folder_tree(items)
-                pics = Viewer.pictures(folders); thumbs = Viewer.make_thumbs(pics, held)
+                    roots = self.sc.part_folders(part)
+                    tree = self.sc.folder_tree(items, roots)
+                    hidden = {tuple(it) for it in items if self.sc.item_hidden(tuple(it))}
+                    hidden_folders = {path for path in _folder_paths(tree) if self.sc.folder_hidden(path)}
+                order = [flags.get(it) for it in _items_in_order(tree, items)] if flags and part != "Captions" else []
+                pics = Viewer.pictures(folders, [o for o in order if isinstance(o, str)]); thumbs = Viewer.make_thumbs(pics, held)
             except Exception: log.exception("the %s list", part)
             def back():
                 self._refreshing = False
                 if part == self.part:
                     try:
-                        self.viewer.set_games(items, flags, self._scrape_one, self._own_picture, tree=tree, kind=part)
+                        self.viewer.set_games(items, flags, self._scrape_one, self._own_picture, tree=tree, kind=part, hidden=hidden, hidden_folders=hidden_folders, roots=roots)
+                        self._pick_changed()
                         self.viewer.show_pictures(folders, pics, thumbs)
                     except tk.TclError: return
                 if self._refresh_again or part != self.part: self._show_covers()
@@ -134,9 +155,9 @@ class ScrapersPage:
 
     def _items_of(self, part, shown):
         """the list of a part: Games the games of the console shown, Videos and Music what the look on opening found, Captions the Videos list"""
-        if part == "Games": return [tuple(g) for g in self.sc.games([shown])] if shown else []
-        if part == "Videos": return self.sc.video_items()
-        if part == "Music": return self.sc.cd_items()
+        if part == "Games": return [tuple(g) for g in self.sc.games([shown], with_ignored=True)] if shown else []
+        if part == "Videos": return self.sc.video_items(with_hidden=True)
+        if part == "Music": return self.sc.cd_items(with_hidden=True)
         if part == "Captions": return self.sc.caption_items()
         return None
 
@@ -165,16 +186,15 @@ class ScrapersPage:
         self._run(lambda p, s: self.sc.own_item_cover(item, path), lambda _ok: self._after_item(item))
 
     def _hide(self):
-        """HIDE: the item picked leaves this list and the program's own list"""
-        # WARNING: owner 2026-12-10: "the hide is to hide it from this list and the retro tv emulator list".
-        item = self.viewer.picked()
-        if item is None: return
-        try: self.sc.ignore_item(item)
-        except Exception: log.exception("hiding %s", item[1]); return
-        if item[0] not in ("DVD", "CD", "CAPTIONS"): self._consoles_again()
-        else: self._show_covers()
-        self._grey_unhide()
+        """HIDE: the row picked (a game, video or CD, or a folder and everything in it) stays in this list greyed with HIDDEN, and leaves the program's own list"""
+        # WARNING: owner 2026-12-10: "the hide is to hide it from this list and the retro tv emulator list"; owner 2026-12-12: "click on a folder or file and hide it. it will become greyed out with a hidden tag instead of change button".
+        row = self.viewer.picked_row()
+        if row is None or self.running: return
+        try: self.sc.hide_folder(row[1]) if row[0] == "folder" else self.sc.ignore_item(row[1])
+        except Exception: log.exception("hiding %s", row[1]); return
+        self._show_covers(); self._pick_changed()
 
+    # WARNING: owner 2026-12-12: "the top scrape button needs to become scrape all" (the SCRAPE beside the name box stays SCRAPE: it looks up one).
     def _centred_buttons(self, parent, buttons, right=()):
         """a row of buttons centred under the rows above, and the buttons of right at the row's right end"""
         row = tk.Frame(parent); row.pack(fill="x", pady=(ROW_GAP + 4, 0)); self.win._bg(row)
@@ -187,29 +207,24 @@ class ScrapersPage:
 
     def _row(self, parent, label):
         r = tk.Frame(parent); r.pack(fill="x", pady=ROW_GAP // 2 + 1); self.win._bg(r)
-        T.Label(r, label, kind="small", width=12, anchor="w").pack(side="left")
+        T.Label(r, label, kind="gold", width=12, anchor="w").pack(side="left")          # (owner 2026-12-12: SOURCE: in gold, the only row label left)
         return r
 
     def _games(self, f):
         # WARNING: owner 2026-12-10: "add folder should be first option"; ADD FOLDER picks the folder and sorts its ROMs to their consoles the way Scan For Roms does, SCRAPE fetches the covers.
-        r = self._row(f, "FOLDER:")
-        self.game_folder_e = tk.Entry(r, width=10); T.style_text(self.game_folder_e)
-        T.Button(r, "ADD FOLDER", self._add_game_folder).pack(side="right")
-        self.game_folder_e.pack(side="left", fill="x", expand=True, padx=(0, BUTTON_GAP))
-        try: self.game_folder_e.insert(0, self.sc.last_folder())
-        except Exception: log.exception("the last ROM folder")
+        self._folder_row(f, "Games")
         # WARNING: owner 2026-12-10: "put the first two options, console and source side by side, console to the right. then center the 4 buttons below it (this include the new scrape button) centered".
         # WARNING: owner 2026-12-10: "i want each option source and console to be centered on its half of the screen": two equal columns, each part centred in its own.
         pair = tk.Frame(f); pair.pack(fill="x", pady=ROW_GAP // 2 + 1); self.win._bg(pair)
-        # WARNING: owner 2026-12-10, then: "now bring the consoles option to the left until the gap on its right matches the source options gap": SOURCE stays centred in the left half and CONSOLES sits with the same gap on its right as SOURCE has on its left (_place_pair, again on every resize).
+        # WARNING: owner 2026-12-12: SOURCE and CONSOLES are evenly spaced (_place_pair, again on every resize).
         r = tk.Frame(pair); r._noflow = True; self.win._bg(r); self._source_part = r                    # (fit.py leaves these rows as they are)
-        T.Label(r, "SOURCE:", kind="small", anchor="w").pack(side="left", padx=(0, BUTTON_GAP))
+        T.Label(r, "SOURCE:", kind="gold", anchor="w").pack(side="left", padx=(0, BUTTON_GAP))         # (owner 2026-12-12: "make source: and consoles: titles gold text")
         T.Button(r, "LIBRETRO THUMBNAILS", lambda: None, kind="tab").pack(side="left", padx=(0, BUTTON_GAP))
         self.r_libretro = r.winfo_children()[-1]; self.r_libretro.set_active(True)
         ss = T.Button(r, "SCREENSCRAPER", lambda: None, kind="tab"); ss.pack(side="left"); ss.set_enabled(False)
         r = tk.Frame(pair); r._noflow = True; self.win._bg(r); self._console_part = r
         pair.bind("<Configure>", lambda e: self._place_pair()); self._pair = pair
-        T.Label(r, "CONSOLES:", kind="small", anchor="w").pack(side="left", padx=(0, BUTTON_GAP))
+        T.Label(r, "CONSOLES:", kind="gold", anchor="w").pack(side="left", padx=(0, BUTTON_GAP))
         # WARNING: owner 2026-12-10: "for games it should show up with a list of games per console", then "it only shows consoles for the roms it finds ... so if a console is off but it finds roms for it, they will show up".
         try: self.consoles = self.sc.consoles_with_games()
         except Exception: log.exception("the consoles"); self.consoles = []
@@ -225,36 +240,67 @@ class ScrapersPage:
         # WARNING: owner 2026-12-10: "remove search by hand button" (a game's cover is looked for by hand with the name box and its SCRAPE above the list).
         # WARNING: owner 2026-12-10: "move clear cover art to the right side and add our standard, yes/no are you sure pop up from retro tv emulator".
         # WARNING: owner 2026-12-12: "make add folder scan, make on open scan ... if you ignore stuff, it stays ignored until start scan is used. that is its only use at this point. so replace it with a hind and unhide button instead of start scan and ignore": no START SCAN or IGNORE; HIDE takes the item picked off this list and the program's, UNHIDE (lit while this part has something hidden) lists every hidden one of this part again.
-        self.scrape_btn, self.game_hide_btn, unhide, self.clear_btn = self._centred_buttons(f, (
-            ("SCRAPE", self._scan_games, "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")),
-            right=(("CLEAR COVER ART", lambda: sheet.yes_no(self.win, "ARE YOU SURE?", self._clear_games), "danger"),))
-        self._unhide_btns()["Games"] = unhide
+        self.scrape_btn, self.game_hide_btn, unhide = self._centred_buttons(f, (
+            ("SCRAPE ALL", self._scan_games, "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
+        # WARNING: owner 2026-12-12: "then move clear cover art to the bottom left" (the window's bottom row, CLOSE at its right).
+        foot = getattr(self.win, "foot_left", None)
+        if foot is not None:
+            self.clear_btn = T.Button(foot, "CLEAR COVER ART", lambda: sheet.yes_no(self.win, "ARE YOU SURE?", self._clear_games), kind="danger")
+        else: self.clear_btn = self._centred_buttons(f, (), right=(("CLEAR COVER ART", lambda: sheet.yes_no(self.win, "ARE YOU SURE?", self._clear_games), "danger"),))[0]
+        self._row_btns()["Games"] = (self.game_hide_btn, unhide)
 
     def _place_pair(self):
-        """SOURCE centred in the left half; CONSOLES with the same gap on its right as SOURCE has on its left"""
+        """SOURCE and CONSOLES evenly spaced: the same gap at the left, between them and at the right"""
+        # WARNING: owner 2026-12-12 ("the source and consoles options have been pushed right again. they should have the same gap on the left, right and inbetween them. its called evenly spaced out"): three equal gaps, again on every resize.
         pair, a, b = self._pair, self._source_part, self._console_part
         try:
             w = pair.winfo_width(); aw, bw = a.winfo_reqwidth(), b.winfo_reqwidth(); h = max(a.winfo_reqheight(), b.winfo_reqheight())
         except tk.TclError: return
         if int(pair.cget("height")) != h: pair.configure(height=h)
-        gap = max(0, (w // 2 - aw) // 2)
-        if gap + aw + BUTTON_GAP > w - gap - bw:
-            gap = max(0, (w - aw - bw - BUTTON_GAP) // 2)                               # (too narrow for SOURCE in the middle of its half: the same gap at both ends)
+        gap = max(2, (w - aw - bw) // 3)                                                # (a narrow window: the three gaps shrink together, nothing is cut off)
         a.place(x=gap, y=(h - a.winfo_reqheight()) // 2)
-        b.place(x=max(gap + aw + BUTTON_GAP, w - gap - bw), y=(h - b.winfo_reqheight()) // 2)
+        b.place(x=gap + aw + gap, y=(h - b.winfo_reqheight()) // 2)
 
-    def _add_game_folder(self):
-        """ADD FOLDER: the folder picked is looked through for ROMs at once (owner 2026-12-12: "make add folder scan")"""
-        def got(p):
-            if not p: return
-            self.game_folder_e.delete(0, "end"); self.game_folder_e.insert(0, p); self._scan_game_folder()
-        sheet.choose_folder(self.win, "Which folder?", got, start=self.game_folder_e.get().strip() or None)
+    # WARNING: owner 2026-12-12: "make sure add folder has a remove folder next to it. and each time folder is added unless its already in a folder thats on the list, is added to the list, not replacing the list"; "each folder added is a main folder with drop down to its folders and files. to remove a folder, click on the main added folder and the remove folder will ungrey and you can click it. if you want to remove anything inside that folder it needs to be hidden".
+    def _folder_row(self, f, part):
+        """ADD FOLDER and REMOVE FOLDER (red, lit while an added folder's own row is picked), centred; the folders added show as the main folders of the list"""
+        # WARNING: owner 2026-12-12: "remove the showing of the folder location next to add folder. it already shows up in the list bottom left. center the add and remove folder buttons".
+        row = tk.Frame(f); row.pack(fill="x", pady=ROW_GAP // 2 + 1); self.win._bg(row)
+        mid = tk.Frame(row); mid._noflow = True; mid.pack(anchor="center"); self.win._bg(mid)
+        T.Button(mid, "ADD FOLDER", lambda: self._add_folder(part)).pack(side="left", padx=(0, BUTTON_GAP))
+        rm = T.Button(mid, "REMOVE FOLDER", lambda: self._remove_folder(part), kind="danger"); rm.pack(side="left")      # (owner 2026-12-12: "when remove folder comes up, it should be red")
+        rm.set_enabled(False)
+        self.__dict__.setdefault("_folder_rows", {})[part] = rm
 
-    def _scan_game_folder(self):
-        """the folder in the box has its ROMs sorted to their consoles (as Scan For Roms sorts them), and the consoles found join the list; a game hidden stays hidden"""
-        p = self.game_folder_e.get().strip()
-        if not p or not os.path.isdir(p): return
-        self._run(lambda progress, stop: self.sc.sort_folder(p, progress, stop), lambda _found: self._consoles_again())
+    def _add_folder(self, part):
+        """ADD FOLDER: the chooser's ADD keeps each folder, DONE adds every one kept to the part's list (one already in a folder on it is not added), then they are looked through at once"""
+        def got(picked):
+            added = [p for p in picked or [] if self.sc.add_part_folder(part, p) == "added"]       # (media_folders writes why one was not added)
+            if not added: return
+            if part == "Games":
+                def sort_each(progress, stop):
+                    for p in added:
+                        if stop(): break
+                        self.sc.sort_folder(p, progress, stop)
+                self._run(sort_each, lambda _found: self._consoles_again())
+            else: self._find(part)
+        try: added = self.sc.part_folders(part)
+        except Exception as _failed: logs.failed("scrapers_page.ScrapersPage._add_folder", _failed); added = []
+        sheet.choose_folders(self.win, "Which folder?", got, start=(added[-1] if added else None))
+
+    def _remove_folder(self, part):
+        """REMOVE FOLDER: the added folder whose own row is picked leaves the list, and what was found in it leaves this list and the program's"""
+        row = self.viewer.picked_row()
+        if row is None or row[0] != "folder" or self.running: return
+        if not self.sc.remove_part_folder(part, row[1]): return
+        self.viewer.forget_pick()
+        if part == "Games": self._consoles_again()
+        else: self._find(part)
+        self._pick_changed()
+
+    def _scan_game_folders(self):
+        """opening Games: every added folder is looked through again (a ROM put in since joins, one taken out leaves); a game hidden stays hidden"""
+        self._run(lambda progress, stop: self.sc.sort_all_folders(progress, stop), lambda _found: self._consoles_again())
 
     def _pick_console(self, i):
         """ALL CONSOLES (i < 0), or the one console i: what SCRAPE fetches; the one console is also the one shown"""
@@ -292,33 +338,8 @@ class ScrapersPage:
     def _scope(self):
         return [self.scope_one] if self.scope_one else list(self.consoles)
 
-    def _player_folder_row(self, f, player):
-        """FOLDER: the DVD FOLDER (Videos) or CD FOLDER (Music) the DVD or CD player and the look on opening look in, the program's own (main/data/media_folders.json); empty is every drive (This PC)"""
-        # WARNING: owner 2026-12-10: "we are going to need select folder for dvd, cd, in the same sub menu and in the organzier. so that they can limit the folder used to search for movies and music"; "if selected in either menu thats where it pulls from".
-        r = self._row(f, "FOLDER:")
-        e = tk.Entry(r, width=10); T.style_text(e)
-        T.Button(r, player + " FOLDER", lambda: self._pick_player_folder(player, e)).pack(side="right")
-        e.pack(side="left", fill="x", expand=True, padx=(0, BUTTON_GAP))
-        e.bind("<Key>", lambda ev: "break" if ev.keysym not in ("Left", "Right", "Home", "End", "Tab") else None)     # (shown only: picked with the button)
-        self._show_player_folder(player, e)
-        setattr(self, player.lower() + "_folder_e", e)
-
-    def _show_player_folder(self, player, e):
-        try: picked = self.sc.player_folder(player)
-        except Exception: log.exception("the %s FOLDER", player); picked = ""
-        e.delete(0, "end"); e.insert(0, picked)
-
-    def _pick_player_folder(self, player, e):
-        """DVD FOLDER / CD FOLDER: the folder picked (This PC: every drive) is saved for the program too, then it is looked through at once"""
-        def got(p):
-            if p is None: return
-            if not self.sc.set_player_folder(player, p): return                         # (media_folders writes the failure line)
-            self._show_player_folder(player, e)
-            self._find("Music" if player == "CD" else "Videos")
-        sheet.choose_folder(self.win, player + " FOLDER", got, start=e.get().strip() or None, this_pc=True)
-
     def _videos(self, f):
-        self._player_folder_row(f, "DVD")
+        self._folder_row(f, "Videos")
         r = self._row(f, "SOURCE:")
         self.video_sources = {}
         for key, text in (("tmdb", "TMDB"), ("tvmaze", "TVMAZE")):
@@ -326,8 +347,8 @@ class ScrapersPage:
             self.video_sources[key] = [bool(C.get("scrapers.video." + key, True)), b]; b.set_active(self.video_sources[key][0])
         # WARNING: owner 2026-12-10: "it should list all those videos it finds in the scrapper automaticly. you can then ignore the ones you dont want to show up in your dvd list", and the videos are found on every drive: the list is looked for again each time Videos is opened, SCRAPE fetches the covers, HIDE hides the one picked, UNHIDE lists the hidden ones again.
         r.pack_configure(fill="none", anchor="center"); r._noflow = True
-        made = self._centred_buttons(f, (("SCRAPE", lambda: self._scrape_list("Videos"), "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
-        self._unhide_btns()["Videos"] = made[2]
+        made = self._centred_buttons(f, (("SCRAPE ALL", lambda: self._scrape_list("Videos"), "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
+        self._row_btns()["Videos"] = (made[1], made[2])
 
     def _flip_source(self, key):
         on = not self.video_sources[key][0]
@@ -338,53 +359,71 @@ class ScrapersPage:
 
     def _music(self, f):
         """owner 2026-12-09: "a scrap for cd cover art for those albums" (the CD player on Channel 03)"""
-        self._player_folder_row(f, "CD")
+        self._folder_row(f, "Music")
         r = self._row(f, "SOURCE:")
         b = T.Button(r, "MUSICBRAINZ", lambda: None, kind="tab"); b.pack(side="left"); b.set_active(True)
         # WARNING: owner 2026-12-10: "music will work the same way": the CDs (backed-up CDs and the CDs in the drives) found on every drive.
         r.pack_configure(fill="none", anchor="center"); r._noflow = True
-        made = self._centred_buttons(f, (("SCRAPE", lambda: self._scrape_list("Music"), "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
-        self._unhide_btns()["Music"] = made[2]
+        made = self._centred_buttons(f, (("SCRAPE ALL", lambda: self._scrape_list("Music"), "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
+        self._row_btns()["Music"] = (made[1], made[2])
 
     def _captions(self, f):
         r = self._row(f, "SOURCE:")
         b = T.Button(r, "SUBDL", lambda: None, kind="tab"); b.pack(side="left"); b.set_active(True)
         # WARNING: owner 2026-12-10: "captions should be pulling the same list as videos": the videos found on every drive (one list for both), SCRAPE fetches a caption file for each one with none; the name box's SCRAPE looks one up by the words typed.
         r.pack_configure(fill="none", anchor="center"); r._noflow = True
-        self._centred_buttons(f, (("SCRAPE", self._scrape_captions, "go"),))       # (a video hidden in Videos is not in this list either)
+        self._centred_buttons(f, (("SCRAPE ALL", self._scrape_captions, "go"),))       # (a video hidden in Videos is not in this list either)
 
-    def _unhide_btns(self):
-        """the UNHIDE buttons of Games, Videos and Music, by part"""
-        return self.__dict__.setdefault("_unhide_buttons", {})
+    def _row_btns(self):
+        """the HIDE and UNHIDE buttons of Games, Videos and Music, by part"""
+        return self.__dict__.setdefault("_hide_buttons", {})
 
-    def _grey_unhide(self):
-        """UNHIDE is lit while its part has something hidden and nothing runs"""
-        for part, b in self._unhide_btns().items():
-            try: hidden = self.sc.hidden_in(part)
-            except Exception: log.exception("what is hidden in %s", part); hidden = False
-            try: b.set_enabled(hidden and not self.running)
+    def _pick_changed(self):
+        """the buttons follow the row picked in the list: REMOVE FOLDER for an added folder's own row, HIDE for a row not hidden (not an added folder: REMOVE FOLDER takes those), UNHIDE for a row hidden itself"""
+        part = getattr(self, "part", "Games")
+        try:
+            row = self.viewer.picked_row() if hasattr(self, "viewer") else None
+            roots = self.sc.part_folders(part) if part in self._row_btns() else []
+            import media_folders
+            what = None if row is None else row[1] if row[0] == "folder" else str(row[1][2] or "")
+            main = next((r for r in roots if what and media_folders.inside(what, r)), "")
+            is_main = row is not None and row[0] == "folder" and bool(main) and media_folders.inside(main, row[1])
+            hidden = row is not None and (self.sc.folder_hidden(row[1]) if row[0] == "folder" else self.sc.item_hidden(row[1]))
+            itself = row is not None and self.sc.hidden_itself(row[1])
+        except Exception as _failed:
+            logs.failed("scrapers_page.ScrapersPage._pick_changed", _failed); row, main, is_main, hidden, itself = None, "", False, False, False
+        for p, (hide, unhide) in self._row_btns().items():
+            try:
+                hide.set_enabled(p == part and row is not None and not hidden and not is_main and not self.running)
+                unhide.set_enabled(p == part and itself and not self.running)
+            except tk.TclError: pass
+        for p, rm in self.__dict__.get("_folder_rows", {}).items():
+            try: rm.set_enabled(p == part and is_main and not self.running)
             except tk.TclError: pass
 
     def _unhide(self):
-        """UNHIDE: every hidden one of the part shown is listed again, here and in the program's list"""
-        part = self.part if self.part in self._unhide_btns() else None
-        if part is None or self.running: return
-        try: self.sc.unhide(part)                                      # (it logs how many came back)
-        except Exception: log.exception("[SCRAPERS] UNHIDE %s failed", part); return
-        if part == "Games": self._consoles_again()
-        else: self._show_covers()
-        self._grey_unhide()
+        """UNHIDE: the row picked, hidden itself, is listed again, here and in the program's list"""
+        row = self.viewer.picked_row()
+        if row is None or self.running: return
+        try: self.sc.unhide_row(row[1])                                # (it logs what came back)
+        except Exception: log.exception("[SCRAPERS] UNHIDE failed"); return
+        self._show_covers(); self._pick_changed()
 
     # ------------------------------------------------------------ running work
     def _post(self, fn): self.win.q.put(("call", (fn,)))
 
-    def _say(self, text): self.status.configure(text=text)
+    def _say(self, text):
+        self.status.configure(text=text)
+        try:
+            if text and not self.status.winfo_manager(): self.status.pack(fill="x", pady=(BAR_GAP_PX, 0), before=self.bar)
+            elif not text and self.status.winfo_manager(): self.status.pack_forget()
+        except tk.TclError as _failed: logs.failed("scrapers_page.ScrapersPage._say", _failed)
 
     def _run(self, work, done):
         """work(progress, stop) in a thread; done(result) back on the window"""
         if self.running: return
         self.running, self._stop = True, False
-        self._grey_unhide()
+        self._pick_changed()
         loadbar.sweep(self.bar)
         self._look_while_running()
         def progress(n, total): self._post(lambda: loadbar.fill(self.bar, 100.0 * n / total if total else 0))
@@ -396,7 +435,7 @@ class ScrapersPage:
                 self.running = False; loadbar.stop(self.bar)
                 if isinstance(result, Exception): self._say(str(result) or result.__class__.__name__)
                 else: done(result)
-                self._grey_unhide()
+                self._pick_changed()
                 due = getattr(self, "_look_due", None)
                 if due is not None and due == self.part: self.viewer.after(1, lambda: self._look_on_open(due))
                 self._show_covers()
@@ -447,12 +486,31 @@ class ScrapersPage:
         def current(item): pass
         self._run(lambda p, s: self.sc.scrape_captions_list(items, p, s, current), lambda r: (self._done_not(r[0], r[1], r[3]), self._show_covers()))
 
+def _items_in_order(tree, items):
+    """the items as the list shows them, every folder opened: a folder's folders first, then its items"""
+    if not tree: return list(items or [])
+    out = []
+    for r in tree:
+        if r[0] == "item": out.append(tuple(r[1]))
+        else: out += _items_in_order(r[3], ())
+    return out
+
+
+def _folder_paths(tree):
+    """every folder path of a scrapers.folder_tree"""
+    out = []
+    for r in tree or []:
+        if r[0] == "folder": out.append(r[1]); out += _folder_paths(r[3])
+    return out
+
+
 class Viewer(tk.Frame):
-    """the viewing window: the covers of the folders asked for as a grid of thumbnails (newest first, at most THUMBS_MAX), and the one
+    """the viewing window: the covers of the folders asked for as a grid of thumbnails (in the list's order, the rest newest first, at most THUMBS_MAX), and the one
     clicked large beside them. It shows pictures only: no names, no titles."""
     def __init__(self, master, win):
         super().__init__(master, highlightthickness=1, bd=0)
         self.win, self.folders, self._shown, self._thumbs, self._big, self._sel = win, [], None, {}, None, None
+        self._group_pick, self._hidden, self._hidden_folders, self._roots, self.on_pick = None, set(), set(), [], None
         self._style(); T.on_change(self._style)
         import skin
         widths = C.get("scrapers.view_widths") or {}
@@ -559,7 +617,7 @@ class Viewer(tk.Frame):
             self._fit_big(part)
         except tk.TclError: pass
 
-    def set_games(self, games, flags=None, scrape_of=None, own_of=None, tree=None, kind=""):
+    def set_games(self, games, flags=None, scrape_of=None, own_of=None, tree=None, kind="", hidden=None, hidden_folders=None, roots=None):
         """the list of games, videos or CDs on the left (None hides it): items (kind, name, target), with flags {item: its cover path, or for Captions True when it has its caption file}; every item with no cover has a red CHANGE button, one with a cover a green CHANGE; tree (scrapers.folder_tree) puts each item in its folder on disk the way the Organizer's file explorer does, every folder closed until it is clicked; the one picked shows its cover large and its name in the box above, where it can be changed and looked up with SCRAPE"""
         if games is None:
             self.list_box.pack_forget(); self._games, self._rows = [], []; return
@@ -572,6 +630,8 @@ class Viewer(tk.Frame):
             if self._game_i is None and self._mode not in ("busy", "choose"):
                 self.name_e.delete(0, "end"); self._big_for = None
         self._games, self._flags, self._scrape_of, self._own_of, self._tree, self._kind = games, dict(flags or {}), scrape_of, own_of, tree, kind
+        self._hidden, self._hidden_folders, self._roots = set(hidden or ()), set(hidden_folders or ()), list(roots or ())
+        if self._group_pick is not None and self._group_pick not in _folder_paths(tree): self._group_pick = None
         self._fit_big()
         self._build_rows(); self.redraw_games()
         later, self._pick_later = self._pick_later, None
@@ -631,20 +691,28 @@ class Viewer(tk.Frame):
             r = self._rows[r_i]; y = r_i * row
             if r[0] == "group":
                 _g, key, depth, name, count = r
+                g_picked, g_hidden = key == self._group_pick, key in self._hidden_folders
+                ink = T.PALETTE["muted"] if g_hidden else T.PALETTE["text"]
+                if g_picked: cv.create_rectangle(0, y, w, y + row, fill=T.PALETTE["button_hi"], outline="")
                 x = NAME_LEFT_PX + depth * INDENT_PX
-                arrow = cv.create_text(x, y + row // 2, text="\u25be" if key in self._open else "\u25b8", fill=T.PALETTE["text"], font=font, anchor="w")
+                arrow = cv.create_text(x, y + row // 2, text="\u25be" if key in self._open else "\u25b8", fill=ink, font=font, anchor="w")
                 x = cv.bbox(arrow)[2] + 4
                 x = self._row_icon(cv, "folder", x, y, row)
-                cv.create_text(x, y + row // 2, text=name, fill=T.PALETTE["text"], font=font, anchor="w")
-                cover(y, T.PALETTE["panel2"])
-                cv.create_text((edge + w) // 2, y + row // 2, text="%d items" % count, fill=T.PALETTE["text"], font=T.f(9), anchor="center")   # (owner 2026-12-12: "make the test and change buttons centered in that row")
+                cv.create_text(x, y + row // 2, text=name, fill=ink, font=font, anchor="w")
+                cover(y, T.PALETTE["button_hi"] if g_picked else T.PALETTE["panel2"])
+                cv.create_text((edge + w) // 2, y + row // 2, text=HIDDEN_TEXT if g_hidden else "%d items" % count, fill=ink, font=T.f(9), anchor="center")   # (owner 2026-12-12: "make the test and change buttons centered in that row")
                 continue
             _t, i, depth = r; item = self._games[i]
             picked = i == self._game_i
             if picked: cv.create_rectangle(0, y, w, y + row, fill=T.PALETTE["button_hi"], outline="")
+            gone = tuple(item) in self._hidden
             x = self._row_icon(cv, self._item_icon_kind(item), NAME_LEFT_PX + depth * INDENT_PX, y, row)
-            cv.create_text(x, y + row // 2, text=item[1], fill=T.PALETTE["text"], font=font, anchor="w")
-            if buttons:
+            cv.create_text(x, y + row // 2, text=item[1], fill=T.PALETTE["muted"] if gone else T.PALETTE["text"], font=font, anchor="w")
+            if buttons and gone:
+                # WARNING: owner 2026-12-12: "it will become greyed out with a hidden tag instead of change button".
+                cover(y, T.PALETTE["button_hi"] if picked else T.PALETTE["panel2"])
+                cv.create_text((edge + w) // 2, y + row // 2, text=HIDDEN_TEXT, fill=T.PALETTE["muted"], font=T.f(9), anchor="center")
+            elif buttons:
                 cover(y, T.PALETTE["button_hi"] if picked else T.PALETTE["panel2"])
                 right = (edge + w + bw) // 2                             # (centred between the line and the edge)
                 has = bool(self._flags.get(item))
@@ -689,8 +757,20 @@ class Viewer(tk.Frame):
         if not 0 <= r_i < len(self._rows): return
         r = self._rows[r_i]
         if r[0] == "group":
+            # WARNING: owner 2026-12-12 ("to remove a folder, click on the main added folder and the remove folder will ungrey"): a folder row is picked by its click (and opens or closes as before).
+            self._group_pick, self._game_i = r[1], None
             (self._open.discard if r[1] in self._open else self._open.add)(r[1]); self._build_rows(); self.redraw_games()
+            if self.on_pick: self.on_pick()
         else: self._select(r[1])
+
+    def picked_row(self):
+        """("folder", path) for a folder row picked, ("item", item) for an item picked, or None"""
+        if self._group_pick is not None: return ("folder", self._group_pick)
+        item = self.picked()
+        return ("item", item) if item is not None else None
+
+    def forget_pick(self):
+        self._group_pick, self._game_i = None, None; self.redraw_games()
 
     def _choose_picture(self, i):
         """CHANGE: a saved picture picked in the file explorer is copied in as the item's cover"""
@@ -710,13 +790,14 @@ class Viewer(tk.Frame):
         return 0
 
     def _select(self, i):
-        self._game_i = i; item = self._games[i]
+        self._game_i, self._group_pick = i, None; item = self._games[i]
         self.name_e.delete(0, "end"); self.name_e.insert(0, item[1])
         self._show_item_picture(item)
         r_i = self._row_of(i); n = max(1, len(self._rows))
         top, bottom = self.games_cv.yview()
         if not (top <= r_i / n <= bottom - 1 / n): self.games_cv.yview_moveto(max(0.0, (r_i - 2) / n))
         self.redraw_games()
+        if self.on_pick: self.on_pick()
 
     def _show_item_picture(self, item):
         """the item's own cover large, or the black box saying Not Found when it has none"""
@@ -862,8 +943,8 @@ class Viewer(tk.Frame):
 
     # ------------------------------------------------------------ the covers in the middle
     @staticmethod
-    def pictures(folders):
-        """the cover pictures in the folders, newest first; a cover that is a pointer to the one shared picture (owner 2026-12-12) is that picture, shown once however many covers share it"""
+    def pictures(folders, order=()):
+        """the cover pictures in the folders, in the order of order (the covers of the list's items, as the list has them), then the rest newest first; a cover that is a pointer to the one shared picture (owner 2026-12-12) is that picture, shown once however many covers share it"""
         import cover_art
         out, seen = [], set()
         for d in folders:
@@ -879,7 +960,11 @@ class Viewer(tk.Frame):
                         seen.add(os.path.normcase(pic))
                         out.append((e.stat().st_mtime, pic))
             except OSError: continue
-        out.sort(reverse=True)
+        # WARNING: owner 2026-12-12: "make the list of images next to the game list in the same order as the files in the list".
+        place = {}
+        for k, pic in enumerate(order or ()):
+            place.setdefault(os.path.normcase(str(pic)), k)
+        out.sort(key=lambda tp: (place.get(os.path.normcase(tp[1]), len(place)), -tp[0]))
         return [(p, t) for t, p in out[:THUMBS_MAX]]
 
     @staticmethod

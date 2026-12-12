@@ -93,53 +93,115 @@ def _archive_ok(path, console):
         with zipfile.ZipFile(path) as z: return any(os.path.splitext(n)[1].lower() in real for n in z.namelist())
     except (OSError, zipfile.BadZipFile): return True
 
+# WARNING: owner 2026-12-12: "make sure add folder has a remove folder next to it. and each time folder is added unless its already in a folder thats on the list, is added to the list, not replacing the list. these games, videos, etc show up in those folder in the app unless you hide or unhide them to make them visible again": each part keeps a list of folders (main/data/media_folders.json, shared with the program: Games GAMES, Videos and Captions DVD, Music CD).
+PART_FOLDERS = {"Games": "GAMES", "Videos": "DVD", "Captions": "DVD", "Music": "CD"}
+
+def part_folders(part):
+    """the folders added to a part, in the order they were added (for Videos and Music none is every drive)"""
+    import media_folders
+    _carry_over_old_lists()
+    return media_folders.folders(main_dir(), PART_FOLDERS.get(part, part))
+
+def add_part_folder(part, chosen):
+    """ADD FOLDER: "added", "inside" (already in a folder of the list: nothing changes) or "" (not saved)"""
+    import media_folders
+    _carry_over_old_lists()
+    return media_folders.add_folder(main_dir(), PART_FOLDERS.get(part, part), chosen)
+
+def remove_part_folder(part, chosen):
+    """REMOVE FOLDER: the main folder leaves the part's list (Games: with the games sorted out of it)"""
+    import media_folders
+    return media_folders.remove_folder(main_dir(), PART_FOLDERS.get(part, part), chosen)
+
+def _carry_over_old_lists():
+    """the ROM folders and games this Organizer kept for itself before 2026-12-12 (scrapers.rom_folders, scrapers.found_roms) move to the shared list once"""
+    old = C.get("scrapers.rom_folders")
+    if not old: return
+    import media_folders
+    for folder in old: media_folders.add_folder(main_dir(), "GAMES", folder)
+    held = media_folders.game_roms(main_dir())
+    for console, paths in (C.get("scrapers.found_roms") or {}).items(): held[console] = held.get(console, []) + list(paths or [])
+    media_folders.set_game_roms(main_dir(), held)
+    C.set("scrapers.rom_folders", []); C.set("scrapers.found_roms", {})
+    log.info("[SCRAPERS] the ROM folders kept here before (%d) moved to the shared folder list", len(old))
+
 def sort_folder(folder, progress=lambda done, total: None, stop=lambda: False):
-    """ADD FOLDER and opening Games: the folder's ROMs sorted to their consoles exactly as the emulator's Scan For Roms sorts them (game_library.find_roms_by_console), kept for the Scrapers tab; returns {console: number of ROMs}"""
-    # WARNING: owner 2026-12-10: "adding a folder would scrap roms for each console to scrape for images. should use the same as when add roms sorts the roms"; the emulator's own lists are not changed (its Scan For Roms adds them there).
-    import game_library
+    """ADD FOLDER and opening Games: the folder's ROMs sorted to their consoles exactly as the emulator's Scan For Roms sorts them (game_library.find_roms_by_console), kept in the shared list so the program lists them under their consoles too; returns {console: number of ROMs}"""
+    # WARNING: owner 2026-12-10: "adding a folder would scrap roms for each console to scrape for images. should use the same as when add roms sorts the roms"; owner 2026-12-12 (asked: "Under their console"): the program lists them under their consoles.
+    import game_library, media_folders
     found, _silent = game_library.find_roms_by_console(folder, progress_cb=progress, cancel_cb=stop, archive_ok=_archive_ok)
-    kept = dict(C.get("scrapers.found_roms") or {})
-    for console, paths in found.items():
-        kept[console] = sorted(set(kept.get(console, [])) | set(paths))
-    C.set("scrapers.found_roms", kept)
-    folders = [f for f in (C.get("scrapers.rom_folders") or []) if os.path.normcase(f) != os.path.normcase(folder)] + [folder]
-    C.set("scrapers.rom_folders", folders)
+    if stop(): return {}
+    held = media_folders.game_roms(main_dir())
+    for console in set(held) | set(found):
+        kept = [p for p in held.get(console, []) if not media_folders.inside(p, folder)]       # (a ROM gone from the folder leaves the list)
+        held[console] = kept + list(found.get(console, []))
+    media_folders.set_game_roms(main_dir(), held)
     return {c: len(p) for c, p in found.items()}
 
-def last_folder():
-    """the folder ADD FOLDER starts with: the last one added here, else the one the emulator's Scan For Roms last looked in, else "" """
-    mine = C.get("scrapers.rom_folders") or []
-    if mine: return mine[-1]
-    return str((app_settings().get("fe_last_cwd") or {}).get("scan_for_roms") or "")
+def sort_all_folders(progress=lambda done, total: None, stop=lambda: False):
+    """opening Games: every added folder is looked through again (a ROM put in since joins, one taken out leaves)"""
+    folders = part_folders("Games")
+    found = {}
+    for n, folder in enumerate(folders):
+        if stop(): break
+        if not os.path.isdir(folder):
+            log.info("[SCRAPERS] the added folder %s is not there; its games stay as they were until it is back", folder); continue
+        for c, k in sort_folder(folder, lambda d, t: progress(n * 1000 + int(1000 * d / max(1, t)), len(folders) * 1000), stop).items():
+            found[c] = found.get(c, 0) + k
+    return found
 
 def games(scope, with_ignored=False):
-    """(console, game name, ROM path) of every game of the consoles in scope: the emulator's own list (its ROM folders and the ROMs added by hand) and the ROMs ADD FOLDER sorted, one entry per game name a console; the ignored ones only with with_ignored"""
-    import game_library
+    """(console, game name, ROM path) of every game of the consoles in scope: the emulator's own list (its ROM folders and the ROMs added by hand) and the ROMs sorted out of the added folders, one entry per game name a console; the hidden ones only with with_ignored"""
+    import game_library, media_folders
+    _carry_over_old_lists()
     cfg = app_settings()
     manual = {k: list(v or []) for k, v in (cfg.get("console_roms_manual") or {}).items()}
-    for console, paths in (C.get("scrapers.found_roms") or {}).items():
+    for console, paths in media_folders.game_roms(main_dir()).items():
         manual[console] = manual.get(console, []) + [p for p in paths if os.path.isfile(p)]
-    return game_library.games(main_dir(), scope, cfg.get("console_rom_dir") or {}, manual, with_ignored=with_ignored)
+    out = game_library.games(main_dir(), scope, cfg.get("console_rom_dir") or {}, manual, with_ignored=True)
+    return out if with_ignored else [g for g in out if not item_hidden(tuple(g))]
 
-def hidden_in(part):
-    """True while Games, Videos or Music has something hidden that it would list (UNHIDE is lit)"""
+def item_hidden(item):
+    """True when the item was hidden, or a folder it is in was (it stays in the Scrapers list, greyed, with HIDDEN)"""
     import ignored_media
-    if part == "Games": return ignored_media.any_ignored(main_dir(), games_only=True)
-    found = C.get("scrapers.found_cds" if part == "Music" else "scrapers.found_videos") or []
-    return any(ignored_media.path_ignored(main_dir(), p) for p in found)
+    kind, name, target = item
+    if kind not in ("DVD", "CD", "CAPTIONS") and ignored_media.game_ignored(main_dir(), kind, name): return True
+    return bool(target) and ignored_media.under_ignored(main_dir(), target)
 
-def unhide(part):
-    """UNHIDE: every hidden game (of the folders sorted here, Retro TV's ROM folders or its ROMs added by hand), video or CD of the part is listed again here and in Retro TV's list; returns how many came back"""
+def folder_hidden(path):
+    """True when the folder, or one it is in, was hidden"""
     import ignored_media
-    if part == "Games": back = ignored_media.bring_back_games(main_dir(), [(g[0], g[1]) for g in games(consoles(), with_ignored=True)])
-    else: back = ignored_media.bring_back_paths(main_dir(), C.get("scrapers.found_cds" if part == "Music" else "scrapers.found_videos") or [])
-    log.info("[SCRAPERS] UNHIDE listed %d hidden %s item(s) again", back, part)
+    return ignored_media.under_ignored(main_dir(), path)
+
+def hidden_itself(item_or_folder):
+    """True when this row itself was hidden (UNHIDE is lit for it): a folder path, or an item"""
+    import ignored_media
+    if isinstance(item_or_folder, str): return ignored_media.path_ignored(main_dir(), item_or_folder)
+    kind, name, target = item_or_folder
+    if kind not in ("DVD", "CD", "CAPTIONS") and ignored_media.game_ignored(main_dir(), kind, name): return True
+    return bool(target) and ignored_media.path_ignored(main_dir(), target)
+
+def hide_folder(path):
+    """HIDE on a folder row: the folder and everything in it are hidden here and in the program's lists"""
+    import ignored_media
+    ignored_media.ignore_path(main_dir(), path)
+    log.info("[SCRAPERS] HIDE: the folder %s and everything in it", path)
+
+def unhide_row(item_or_folder):
+    """UNHIDE on one row: the folder or item hidden itself is listed again, here and in the program's lists"""
+    import ignored_media
+    if isinstance(item_or_folder, str): back = ignored_media.bring_back_path(main_dir(), item_or_folder)
+    else:
+        kind, name, target = item_or_folder
+        back = bool(target) and ignored_media.bring_back_path(main_dir(), target)
+        if kind not in ("DVD", "CD", "CAPTIONS"): back = bool(ignored_media.bring_back_games(main_dir(), [(kind, name)])) or back
+    log.info("[SCRAPERS] UNHIDE: %s listed again (%s)", item_or_folder if isinstance(item_or_folder, str) else item_or_folder[1], "it was hidden" if back else "it was not hidden itself")
     return back
 
 def consoles_with_games():
-    """the consoles ROMs were found for (on or off in the emulator), in the emulator's order"""
+    """the consoles ROMs were found for (on or off in the emulator, hidden ones too: they show greyed), in the emulator's order"""
     # WARNING: owner 2026-12-10: "it only shows consoles for the roms it finds. that way if you add more roms for other consoles and scrap it will show up when needed. so if a console is off but it finds roms for it, they will show up".
-    have = {g[0] for g in games(consoles())}
+    have = {g[0] for g in games(consoles(), with_ignored=True)}
     return [c for c in consoles() if c in have]
 
 def game_cover(console, game):
@@ -518,25 +580,16 @@ def drives():
 # WARNING: owner 2026-12-10: "the movies and music are not filling up ... and im 100% sure the scraper is broken. it went not responding and never recovered": START SCAN walked every folder of every drive, Windows and the programs' folders on C:\ included. These folders never hold a viewer's videos or CDs and are not walked (with SCAN_SKIP_FOLDERS and the folders whose name starts with . or $); the list is shared with the program's Cover Art list (media_folders.py).
 from media_folders import walk_skips as _walk_skips
 
-# WARNING: owner 2026-12-10: "we are going to need select folder for dvd, cd, in the same sub menu and in the organzier. so that they can limit the folder used to search for movies and music": the DVD FOLDER (Videos, and Captions with it) and CD FOLDER (Music) are the program's own (main/data/media_folders.json); none picked (This PC) is every drive.
-def player_folder(player):
-    """the folder the DVD or CD player looks in, "" for every drive"""
-    import media_folders
-    return media_folders.folder(main_dir(), player)
-
-def set_player_folder(player, chosen):
-    """saves the folder the DVD or CD player looks in ("" for every drive), for this Organizer and the program alike"""
-    import media_folders
-    return media_folders.set_folder(main_dir(), player, chosen)
-
 def _search_roots(player):
-    """(folders to look through, optical drives to read) for the look: the player's folder alone, else every drive; the discs in the drives always (owner 2026-12-11: "my dvd in the optical drive no longer shows up")"""
-    picked = player_folder(player)
+    """(folders to look through, optical drives to read) for the look: the folders added to the part, else every drive; the discs in the drives always (owner 2026-12-11: "my dvd in the optical drive no longer shows up")"""
+    import media_folders
+    added = media_folders.folders(main_dir(), player)
     fixed, optical = drives()
-    if not picked: return fixed, optical
-    if os.path.isdir(picked): return [picked], optical
-    log.warning("the %s FOLDER %s is not there; nothing is looked through until it is back or another is picked", player, picked)
-    return [], optical
+    if not added: return fixed, optical
+    there = [f for f in added if os.path.isdir(f)]
+    for f in added:
+        if f not in there: log.warning("the added %s folder %s is not there; it is not looked through until it is back", player, f)
+    return there, optical
 
 def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=None):
     """the look for Videos (each time Videos or Captions is opened): every video the DVD player plays in its DVD FOLDER, or on every drive with none picked (a DVD backup's VIDEO_TS folder is one video: the folder it is in), and the video DVDs in the drives; kept for the list (scrapers.found_videos)"""
@@ -583,19 +636,19 @@ def find_cds(progress=lambda done, total: None, stop=lambda: False, roots=None):
 
 def _ignored_path(path):
     import ignored_media
-    return ignored_media.path_ignored(main_dir(), path)
+    return ignored_media.under_ignored(main_dir(), path)
 
-def video_items():
-    """the Videos list: what the look found that is still there and was not ignored"""
+def video_items(with_hidden=False):
+    """the Videos list: what the look found that is still there; the hidden ones (or those in a hidden folder) only with with_hidden"""
     out = []
     for p in C.get("scrapers.found_videos") or []:
-        if os.path.exists(p) and not _ignored_path(p):
+        if os.path.exists(p) and (with_hidden or not _ignored_path(p)):
             out.append(("DVD", os.path.splitext(os.path.basename(p.rstrip("\\/")))[0] or p, p))
     return out
 
-def cd_items():
-    """the Music list: the CDs the look found that are still there and were not ignored"""
-    return [("CD", cd_label(p), p) for p in C.get("scrapers.found_cds") or [] if os.path.exists(p) and not _ignored_path(p)]
+def cd_items(with_hidden=False):
+    """the Music list: the CDs the look found that are still there; the hidden ones only with with_hidden"""
+    return [("CD", cd_label(p), p) for p in C.get("scrapers.found_cds") or [] if os.path.exists(p) and (with_hidden or not _ignored_path(p))]
 
 def item_cover(item):
     """the cover an item has now, or "" """
@@ -668,12 +721,23 @@ def _natural(name):
     """File Explorer's order: numbers by their value (Episode 2 before Episode 10), letters without case"""
     return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", name.lower()) if t != ""]
 
-def folder_tree(items):
+def folder_tree(items, roots=()):
     """the Scrapers list the way the Organizer's file explorer shows it: each item in the folder it is in on disk, folders first, then the
     items, both in File Explorer's order. The folder everything shares is not shown (its contents are the top of the list); with items on more
     than one drive, each drive's shared folder is a folder at the top, named by its whole path. A disc in a drive is loose at the top.
     [("item", item) | ("folder", path, name, [rows ...], count) ...]"""
     # WARNING: owner 2026-12-12 ("i want the list to run like the file explorer in organizer like requested so that the names are not just one long list unless thats how the folder is setup"): the folders are the ones on disk, not worked out from the names.
+    # WARNING: owner 2026-12-12 ("each folder added is a main folder with drop down to its folders and files"): with roots (the folders added), each is a folder at the top, named by its folder name, holding what is in it; what is in none of them is laid out as before, after them.
+    import media_folders
+    mains, rest = [], []
+    for root in roots or ():
+        mine = [it for it in items or [] if media_folders.inside(str(it[2]), root) and os.path.normcase(os.path.normpath(str(it[2]))) != os.path.normcase(os.path.normpath(root))]
+        root = os.path.normpath(root); shown = os.path.basename(root.rstrip("\\/")) or root           # (its name; a drive by its letter; the FOLDER box shows its whole path when it is picked)
+        mains.append(("folder", root, shown, folder_tree_under(root, mine) if mine else [], len(mine)))
+    if roots:
+        claimed = {id(it) for m in mains for it in _items_in(m)}
+        rest = [it for it in items or [] if id(it) not in claimed]
+        return mains + folder_tree(rest) if rest else mains
     loose, by_drive = [], {}
     for it in items or []:
         target = os.path.normpath(str(it[2]).rstrip("\\/") or str(it[2]))
@@ -703,11 +767,30 @@ def folder_tree(items):
     folders = [r for r in tops if r[0] == "folder"]
     return folders + sorted([r for r in tops if r[0] == "item"] + [("item", it) for it in loose], key=lambda r: _natural(r[1][1]))
 
-def caption_items():
+def _items_in(row):
+    if row[0] == "item": return [row[1]]
+    return [it for kid in row[3] for it in _items_in(kid)]
+
+def folder_tree_under(root, items):
+    """the rows of what is in one added folder: its folders on disk (opened like the file explorer), then its items"""
+    def build(base, placed):
+        here, under = [], {}
+        for it in placed:
+            rel = os.path.relpath(os.path.dirname(os.path.normpath(str(it[2]).rstrip("\\/"))), base)
+            if rel == ".": here.append(it); continue
+            under.setdefault(rel.split(os.sep)[0], []).append(it)
+        rows = []
+        for name in sorted(under, key=_natural):
+            kids = build(os.path.join(base, name), under[name])
+            rows.append(("folder", os.path.join(base, name), name, kids, sum(r[4] if r[0] == "folder" else 1 for r in kids)))
+        return rows + [("item", it) for it in sorted(here, key=lambda i: _natural(i[1]))]
+    return build(root, items)
+
+def caption_items(with_hidden=False):
     """the Captions list: the videos the look found (the same list as Videos), as ("CAPTIONS", name, video); a DVD backup or a disc has no caption file of its own"""
     import media as app_media
     exts = tuple(app_media.VIDEO_DISPLAY_EXTS)
-    return [("CAPTIONS", name, target) for _k, name, target in video_items() if target.lower().endswith(exts) and os.path.isfile(target)]
+    return [("CAPTIONS", name, target) for _k, name, target in video_items(with_hidden) if target.lower().endswith(exts) and os.path.isfile(target)]
 
 def caption_flags(items, stop=lambda: False):
     """{item: True when the video has its caption file}"""

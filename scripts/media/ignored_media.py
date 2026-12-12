@@ -2,7 +2,8 @@
 
 They are left out of the Organizer's Scrapers lists and out of the program's own lists (the Games tab's ROM lists, the DVD
 player's and the CD player's lists). One file, main/data/ignored_media.json:
-    {"games": {"<CONSOLE>": ["<game name>", ...]}, "paths": ["<video, DVD backup folder or CD folder>", ...]}
+    {"games": {"<CONSOLE>": ["<game name>", ...]}, "paths": ["<video, DVD backup folder, CD folder, game file or any folder>", ...]}
+A folder in "paths" hides everything in it (under_ignored).
 Game names are matched without regard to capital letters; paths by their normalised form.
 """
 import json
@@ -67,6 +68,30 @@ def path_ignored(main_dir, path):
     return bool(paths) and _norm(path) in paths
 
 
+def under_ignored(main_dir, path):
+    """True when the path, or a folder it is in, was hidden (owner 2026-12-12: "click on a folder or file and hide it")."""
+    _games, paths = _load(main_dir)
+    if not paths or not path:
+        return False
+    here = _norm(path)
+    while True:
+        if here in paths:
+            return True
+        up = os.path.dirname(here)
+        if not up or up == here:
+            return False
+        here = up
+
+
+def bring_back_path(main_dir, path):
+    """UNHIDE on one row: the video, CD, game file or folder hidden itself is listed again; True when it was hidden."""
+    games, paths = _load(main_dir)
+    if _norm(path) not in paths:
+        return False
+    _write(main_dir, {c: set(n) for c, n in games.items()}, set(paths) - {_norm(path)})
+    return True
+
+
 def _write(main_dir, games, paths):
     path = file_for(main_dir)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -90,12 +115,6 @@ def ignore_path(main_dir, path):
     _write(main_dir, {c: set(n) for c, n in games.items()}, set(paths) | {_norm(path)})
 
 
-def any_ignored(main_dir, games_only=False):
-    """True while anything (only a game, with games_only) is ignored; the Scrapers' UNHIDE is lit while it is."""
-    games, paths = _load(main_dir)
-    return any(games.values()) or (not games_only and bool(paths))
-
-
 def bring_back_games(main_dir, found):
     """UNHIDE: of these games ((console, game name) pairs), the ignored ones are listed again; returns how many came back."""
     # WARNING: owner 2026-12-10: "if you ignore one, and decide you want it back, you should see start scan be not grey anymore ... that way start scan can grab it again".
@@ -112,17 +131,4 @@ def bring_back_games(main_dir, found):
     return back
 
 
-def bring_back_paths(main_dir, found):
-    """UNHIDE: of these videos, DVD backup folders or CD folders, the ignored ones are listed again; returns how many came back."""
-    games, paths = _load(main_dir)
-    if not paths:
-        return 0
-    seen = {_norm(p) for p in found or ()}
-    kept = {p for p in paths if p not in seen}
-    if len(kept) == len(paths):
-        return 0
-    _write(main_dir, {c: set(n) for c, n in games.items()}, kept)
-    return len(paths) - len(kept)
-
-
-__all__ = ["FILE_NAME", "file_for", "game_ignored", "path_ignored", "ignore_game", "ignore_path", "any_ignored", "bring_back_games", "bring_back_paths"]
+__all__ = ["FILE_NAME", "file_for", "game_ignored", "path_ignored", "ignore_game", "ignore_path", "bring_back_games", "under_ignored", "bring_back_path"]

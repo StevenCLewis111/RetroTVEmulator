@@ -5049,7 +5049,7 @@ class ExternalGameDeck:
         _cover_before = {k: dict(v) for k, v in self.disc_cover.items()}
         for _disc in DISC_CONSOLES:
             _key = _disc.lower()
-            self.disc_cover[_disc] = {"on": bool(db_config.get(_key + "_cover_art", False)), "folder": self._player_folder(_disc, db_config)}
+            self.disc_cover[_disc] = {"on": bool(db_config.get(_key + "_cover_art", False)), "folders": self._player_folders(_disc, db_config)}
         if _cover_before != self.disc_cover and hasattr(self, "_cover_cache"):
             self._cover_cache.clear()
             if getattr(self, "mode", "") == "ROMLIST" and getattr(self, "active_console", None) in DISC_CONSOLES:
@@ -5593,15 +5593,15 @@ class ExternalGameDeck:
     # SECTION: DVD and CD lists (file explorer, or covers from one folder)
     # ========================================================================
 
-    def _player_folder(self, console, db_config=None):
-        """The DVD FOLDER or CD FOLDER (main/data/media_folders.json, shared with the Media Organizer), "" for every drive; a copy that saved a Cover Art folder in its settings before starts with that one."""
-        # WARNING: owner 2026-12-10: "if the folder is not selected it looks everywhere for files, each one has its own folder selection in each of its menus. if selected in either menu thats where it pulls from".
+    def _player_folders(self, console, db_config=None):
+        """The folders added for the DVD or CD player (main/data/media_folders.json, shared with the Media Organizer), none for every drive; a copy that saved a Cover Art folder in its settings before starts with that one."""
+        # WARNING: owner 2026-12-10: "if the folder is not selected it looks everywhere for files"; owner 2026-12-12: "picking there adds to the folder in organizer adding limiting all media across all drives to what you added. adding more does not remove media".
         main = resolve_main_dir()
         old = str((db_config or {}).get(console.lower() + "_cover_folder", "") or "")
         if old and not _media_folders.has_folder_saved(main, console):
-            _media_folders.set_folder(main, console, old)
-            log.info("[%s] the Cover Art folder saved before is the %s FOLDER now: %s", console, console, old)
-        return _media_folders.folder(main, console)
+            _media_folders.add_folder(main, console, old)
+            log.info("[%s] the Cover Art folder saved before is on the %s folder list now: %s", console, console, old)
+        return _media_folders.folders(main, console)
 
     def _disc_cover_mode(self, console):
         """True when the DVD or CD console's Cover Art switch is on: its list is then the videos or CDs in its DVD FOLDER or CD FOLDER, or on every drive with none picked, as covers."""
@@ -5611,29 +5611,38 @@ class ExternalGameDeck:
         picked = (getattr(self, "disc_cover", None) or {}).get(console) or {}
         return bool(picked.get("on"))
 
-    def _disc_folder(self, console):
-        """The DVD FOLDER or CD FOLDER picked, "" for every drive."""
-        return str(((getattr(self, "disc_cover", None) or {}).get(console) or {}).get("folder") or "")
+    def _disc_folders(self, console):
+        """The folders added for the DVD or CD player, none for every drive."""
+        return list(((getattr(self, "disc_cover", None) or {}).get(console) or {}).get("folders") or [])
 
     def _inside_disc_folder(self, console, path):
-        """True when path is the player's folder or inside it (always, with no folder picked)."""
-        root = self._disc_folder(console)
-        if not root:
+        """True when path is in one of the player's folders (always, with none added)."""
+        added = self._disc_folders(console)
+        if not added:
             return True
-        if not path:
-            return False
-        root_n = os.path.normcase(os.path.normpath(root)).rstrip("\\/")
-        path_n = os.path.normcase(os.path.normpath(path)).rstrip("\\/")
-        return path_n == root_n or path_n.startswith(root_n + os.sep)
+        return bool(path) and any(_media_folders.inside(path, f) for f in added)
+
+    def _is_added_disc_folder(self, console, path):
+        """True when path is one of the folders added for the player itself."""
+        return bool(path) and any(_media_folders.inside(f, path) and _media_folders.inside(path, f) for f in self._disc_folders(console))
 
     def _disc_start_folder(self, console):
-        """Where a disc console's list opens: in cover mode its folder ("" for every drive); else the folder it was left in, kept inside the DVD FOLDER or CD FOLDER when one is picked (\"\" is This PC)."""
+        """Where a disc console's list opens: in cover mode its top (""); else the folder it was left in, kept inside the added folders when there are some (\"\" is the top: This PC, or the added folders)."""
         if self._disc_cover_mode(console):
-            return self._disc_folder(console)
+            return ""
         left_in = getattr(self, "dvd_last_dir" if console == "DVD" else "cd_last_dir", "")
-        if self._disc_folder(console) and not self._inside_disc_folder(console, left_in):
-            return self._disc_folder(console)
-        return left_in
+        return left_in if self._inside_disc_folder(console, left_in) else ""
+
+    def _disc_top_entries(self, console, discs_only=False):
+        """The top of a disc console's list: with folders added, the discs in the drives and each added folder (as a folder to open); with none, This PC (every drive)."""
+        # WARNING: owner 2026-12-12 ("each folder added is a main folder"): the folders added are the top of the list, as the drives are with none added; a disc in a drive always shows.
+        added = self._disc_folders(console)
+        if not added:
+            return self._disc_drive_entries(console, discs_only=discs_only)
+        rows = self._disc_drive_entries(console, discs_only=True)
+        for folder in added:
+            rows.append((f"[DIR] {os.path.basename(folder.rstrip(chr(92) + '/')) or folder}", folder))
+        return rows
 
     def _set_disc_last_dir(self, console, folder):
         setattr(self, "dvd_last_dir" if console == "DVD" else "cd_last_dir", folder)
@@ -5647,10 +5656,9 @@ class ExternalGameDeck:
             for shown, path in entries:
                 if not path or str(shown).startswith(("[..", "[DRIVE]", "[DVD]", "[CD]", COVER_BACK_ROW)):
                     kept.append((shown, path))
-                elif console in DISC_CONSOLES:
-                    if not _ignored_media.path_ignored(main, path):
-                        kept.append((shown, path))
-                elif str(shown).startswith("[DIR]"):
+                elif _ignored_media.under_ignored(main, path):
+                    continue                                                                # (owner 2026-12-12: a hidden folder hides everything in it)
+                elif console in DISC_CONSOLES or str(shown).startswith("[DIR]"):
                     kept.append((shown, path))
                 elif not _ignored_media.game_ignored(main, console, _game_library.clean_rom_name(os.path.splitext(os.path.basename(str(path)))[0])):
                     kept.append((shown, path))
@@ -5708,16 +5716,15 @@ class ExternalGameDeck:
         return True if hit is None else hit[0]
 
     def _cover_top(self, console, folder):
-        """True when folder is the top of a disc console's cover list: its DVD FOLDER or CD FOLDER, or every drive ("") with none picked"""
-        top = self._disc_folder(console)
-        if not top:
-            return not folder
-        return bool(folder) and os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(top))
+        """True when folder is the top of a disc console's cover list: "" (every drive as folder cards, or the folders added)"""
+        return not folder
 
     def _cover_parent(self, console, folder):
-        """where the back card of a cover list folder goes: the list's top leaves it (COVER_LEAVE); a drive goes back to every drive; any other folder to the one it is in"""
+        """where the back card of a cover list folder goes: the list's top leaves it (COVER_LEAVE); an added folder or a drive goes back to the top; any other folder to the one it is in"""
         if self._cover_top(console, folder):
             return COVER_LEAVE
+        if self._is_added_disc_folder(console, folder):
+            return ""
         parent = os.path.dirname(str(folder).rstrip("\\/"))
         if not parent or parent == str(folder).rstrip("\\/"):
             return ""
@@ -5775,7 +5782,11 @@ class ExternalGameDeck:
     def _disc_cover_entries(self, console, folder):
         """The cover list of one folder: the back card first, then its folders (a folder card each) and its videos or CDs with their covers; at the list's top (the DVD FOLDER or CD FOLDER, or every drive as folder cards with none picked) the discs in the drives come last."""
         rows = [(COVER_BACK_ROW, self._cover_parent(console, folder))]
-        if not folder:
+        if not folder and self._disc_folders(console):
+            for added in self._disc_folders(console):
+                if _gd_is_drive_responsive(added) and os.path.isdir(added):
+                    rows.append((f"[DIR] {os.path.basename(added.rstrip(chr(92) + '/')) or added}", added))
+        elif not folder:
             for root in self._get_windows_drives():
                 if not _media_listing.is_optical_drive_root(root) and _gd_is_drive_responsive(root) and self._drive_has_playable(console, root):
                     rows.append((f"[DIR] {root}", root))
@@ -5987,17 +5998,13 @@ class ExternalGameDeck:
         is_background = self._scan_is_background
         self._scan_is_background = False
 
-        if console in DISC_CONSOLES and target_folder == "" and not self._disc_cover_mode(console) and self._disc_folder(console):
-            # WARNING: owner 2026-12-10: "With one picked, they look only there": the player's folder stands in for This PC.
-            target_folder = self.current_browse_dir = self._disc_folder(console)
-
         if console in DISC_CONSOLES and target_folder == "" and not self._disc_cover_mode(console):
             self._set_disc_last_dir(console, "")
 
         exts = ROM_EXTENSIONS.get(console, [])
 
         if console in DISC_CONSOLES and target_folder == "" and not self._disc_cover_mode(console):
-            self.roms = self._without_failed_drives(self._disc_drive_entries(console))
+            self.roms = self._without_failed_drives(self._disc_top_entries(console))
             self.status_msg = ""
             self._scan_pending = False
             if self.roms:
@@ -6050,9 +6057,9 @@ class ExternalGameDeck:
         if console in DISC_CONSOLES:
             if not target_folder or self._disc_cover_mode(console):
                 return []
-            if self._disc_folder(console) and os.path.normcase(os.path.normpath(target_folder)) == os.path.normcase(os.path.normpath(self._disc_folder(console))):
-                # WARNING: owner 2026-12-11: "my dvd in the optical drive no longer shows up": the DVD FOLDER or CD FOLDER is the top of the list (nothing above it is looked in), but a disc in a drive is not looked for, it is there: it shows first, as on This PC and in the cover list.
-                return self._disc_drive_entries(console, discs_only=True)
+            if self._is_added_disc_folder(console, target_folder):
+                # WARNING: owner 2026-12-12: an added folder goes back to the top (the discs and the added folders); nothing above it is looked in.
+                return [("[.. BACK TO PREVIOUS FOLDER]", "")]
             if len(os.path.abspath(target_folder).strip("\\")) == 2:
                 return [("[.. BACK TO THIS PC]", "")]
             parent_path = os.path.dirname(target_folder.rstrip("\\"))
@@ -6065,7 +6072,7 @@ class ExternalGameDeck:
         return []
 
     def _manual_entries_for(self, console, target_folder):
-        """Returns the manually added ROM entries shown at the top of a console's own ROM folder."""
+        """Returns the manually added ROM entries shown at the top of a console's own ROM folder, then the games sorted out of the folders added in the Media Organizer."""
         manual_entries = []
         if console not in DISC_CONSOLES:
             manual_paths = self.console_roms_manual.get(console, [])
@@ -6085,6 +6092,15 @@ class ExternalGameDeck:
                             manual_entries.append((shown, p))
                             continue
                         manual_entries.append((clean_name, p))
+            # WARNING: owner 2026-12-12 (asked: "Under their console"): the games the Media Organizer sorted out of the folders added there join the console's own list, after the ROMs added by hand.
+            fallback_root_chk = self._get_console_rom_dir(console)
+            if os.path.abspath(target_folder) == os.path.abspath(fallback_root_chk):
+                held = {os.path.normcase(p) for _n, p in manual_entries}
+                for p in sorted(_media_folders.game_roms(resolve_main_dir()).get(console, []), key=lambda q: os.path.splitext(os.path.basename(q))[0].lower()):
+                    if os.path.normcase(p) in held or os.path.normcase(os.path.dirname(p)) == os.path.normcase(fallback_root_chk):
+                        continue                                                            # (already listed, by hand or from the console's own folder)
+                    held.add(os.path.normcase(p))
+                    manual_entries.append((self._clean_rom_display_name(os.path.splitext(os.path.basename(p))[0]), p))
         return manual_entries
 
     def _scan_roms_worker(self, req_id, console, target_folder, exts):
@@ -6125,7 +6141,9 @@ class ExternalGameDeck:
                 file_entries = []
 
                 if console in DISC_CONSOLES:
-                    if len(os.path.abspath(target_folder).strip("\\")) == 2:
+                    if self._is_added_disc_folder(console, target_folder):
+                        dir_entries.append(("[.. BACK TO PREVIOUS FOLDER]", ""))                  # (owner 2026-12-12: an added folder goes back to the top)
+                    elif len(os.path.abspath(target_folder).strip("\\")) == 2:
                         dir_entries.append(("[.. BACK TO THIS PC]", ""))
                     else:
                         parent_path = os.path.dirname(target_folder.rstrip("\\"))
@@ -6202,11 +6220,10 @@ class ExternalGameDeck:
                 self._scan_result = (roms, status_msg, status)
 
     def _refresh_dvd_root_labels(self):
-        """This PC on a disc console: a disc put in or taken out joins or leaves the list (an optical drive is listed only with its disc). The cover list and the DVD FOLDER's or CD FOLDER's top show the discs first too: they follow the same way."""
+        """The top of a disc console's list (This PC, or the discs and the folders added): a disc put in or taken out joins or leaves the list (an optical drive is listed only with its disc). The cover list's top shows the discs too: it follows the same way."""
         if self.active_console not in DISC_CONSOLES:
             return
         console = self.active_console
-        at_folder_top = bool(self._disc_folder(console)) and os.path.normcase(os.path.normpath(str(self.current_browse_dir or "."))) == os.path.normcase(os.path.normpath(self._disc_folder(console)))
         def _disc_row(row):
             return str(row[0]).startswith(("[DVD] ", "[CD] ")) or (str(row[0]).startswith(("[DRIVE] ", "[DIR] ")) and is_optical_drive_root(row[1]))
         if self._disc_cover_mode(console):
@@ -6218,18 +6235,10 @@ class ExternalGameDeck:
                 self.roms = [row for row in self.roms if not _disc_row(row)] + discs
                 self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
             return
-        if at_folder_top:
-            # WARNING: owner 2026-12-11: "my dvd in the optical drive no longer shows up"; his log: the drive took over 11 s to answer (GetVolumeInformationW), so the list was made before the disc was known and never took it in.
-            discs = self._disc_drive_entries(console, discs_only=True)
-            shown = [row for row in self.roms if _disc_row(row)]
-            if shown != discs:
-                rest = [row for row in self.roms if not _disc_row(row)]
-                self.roms = discs + rest
-                self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
-            return
         if self.current_browse_dir != "":
             return
-        fresh = self._without_failed_drives(self._disc_drive_entries(console))
+        # WARNING: owner 2026-12-11: "my dvd in the optical drive no longer shows up"; his log: the drive took over 11 s to answer (GetVolumeInformationW), so the list was made before the disc was known and never took it in.
+        fresh = self._without_failed_drives(self._disc_top_entries(console))
         if [row for row in fresh if _disc_row(row)] != [row for row in self.roms if _disc_row(row)]:
             self.roms = fresh
             self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
@@ -6239,7 +6248,7 @@ class ExternalGameDeck:
             self._disc_drives_stale = False
             if (self.active_console in DISC_CONSOLES and getattr(self, "current_browse_dir", "") == ""
                     and not self._disc_cover_mode(self.active_console)):
-                self.roms = self._without_failed_drives(self._disc_drive_entries(self.active_console))
+                self.roms = self._without_failed_drives(self._disc_top_entries(self.active_console))
                 self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
         if not self._scan_pending:
             return

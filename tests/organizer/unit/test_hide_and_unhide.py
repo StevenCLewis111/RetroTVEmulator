@@ -14,45 +14,42 @@ def _setup(tmp_path, monkeypatch):
     return S, str(main)
 
 
-def test_a_hidden_game_lights_unhide_and_unhide_brings_it_back(tmp_path, monkeypatch):
+def test_a_hidden_game_stays_listed_greyed_and_unhide_brings_it_back(tmp_path, monkeypatch):
     S, main = _setup(tmp_path, monkeypatch)
-    assert not S.hidden_in("Games")
-    S.ignore_item(("NES", "Zelda", ""))
-    assert S.hidden_in("Games"), "UNHIDE is lit while a game is hidden"
-    assert [g[1] for g in S.games(["NES"])] == ["Metroid"], "the hidden game left the list"
-    assert S.unhide("Games") == 1
-    assert sorted(g[1] for g in S.games(["NES"])) == ["Metroid", "Zelda"]
-    assert not S.hidden_in("Games"), "then UNHIDE goes grey again"
+    zelda = next(g for g in S.games(["NES"]) if g[1] == "Zelda")
+    S.ignore_item(zelda)
+    assert S.item_hidden(zelda) and S.hidden_itself(zelda), "UNHIDE is lit for it"
+    assert [g[1] for g in S.games(["NES"])] == ["Metroid"], "the hidden game left the program's list and SCRAPE's"
+    assert sorted(g[1] for g in S.games(["NES"], with_ignored=True)) == ["Metroid", "Zelda"], "the Scrapers list still holds it, greyed"
+    assert S.unhide_row(zelda)
+    assert sorted(g[1] for g in S.games(["NES"])) == ["Metroid", "Zelda"] and not S.item_hidden(zelda)
 
 
-def test_a_game_whose_rom_is_gone_stays_hidden(tmp_path, monkeypatch):
-    S, main = _setup(tmp_path, monkeypatch)
-    S.ignore_item(("NES", "Contra", ""))
-    assert S.unhide("Games") == 0
-
-
-def test_a_hidden_video_stays_hidden_through_every_look_until_unhide(tmp_path, monkeypatch):
+def test_a_hidden_folder_hides_everything_in_it_until_it_is_unhidden(tmp_path, monkeypatch):
+    # owner 2026-12-12: "click on a folder or file and hide it. it will become greyed out with a hidden tag instead of change button"
     S, main = _setup(tmp_path, monkeypatch)
     import ignored_media
-    drive = tmp_path / "drive"; drive.mkdir()
-    hook = drive / "Hook.mkv"; hook.write_bytes(b"x"); (drive / "Jaws.mkv").write_bytes(b"x")
+    drive = tmp_path / "drive"; (drive / "Kids").mkdir(parents=True)
+    hook = drive / "Hook.mkv"; hook.write_bytes(b"x"); (drive / "Kids" / "Balto.mkv").write_bytes(b"x")
     S.find_videos(roots=[str(drive)])
-    S.ignore_item(("DVD", "Hook", str(hook)))
+    S.hide_folder(str(drive / "Kids"))
+    assert [i[1] for i in S.video_items()] == ["Hook"], "the folder's videos left the program's list"
+    balto = next(i for i in S.video_items(with_hidden=True) if i[1] == "Balto")
+    assert S.item_hidden(balto) and not S.hidden_itself(balto), "greyed, but UNHIDE is for the folder"
+    assert S.folder_hidden(str(drive / "Kids")) and S.hidden_itself(str(drive / "Kids"))
     S.find_videos(roots=[str(drive)])
-    assert ignored_media.path_ignored(main, str(hook)) and [i[1] for i in S.video_items()] == ["Jaws"], "a look leaves it hidden"
-    assert S.hidden_in("Videos") and not S.hidden_in("Music"), "UNHIDE is lit in Videos only"
-    assert S.unhide("Videos") == 1 and sorted(i[1] for i in S.video_items()) == ["Hook", "Jaws"]
-    assert not S.hidden_in("Videos")
+    assert ignored_media.under_ignored(main, str(drive / "Kids" / "Balto.mkv")), "a look leaves it hidden"
+    assert S.unhide_row(str(drive / "Kids")) and sorted(i[1] for i in S.video_items()) == ["Balto", "Hook"]
 
 
 def test_the_page_has_hide_and_unhide_and_looks_on_open_and_on_add_folder():
     page = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "organizer", "ui", "scrapers_page.py"), encoding="utf-8").read()
     assert '"START SCAN"' not in page and '"IGNORE"' not in page
-    assert page.count('("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")') == 3, "Games, Videos and Music"
+    assert page.count('("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")') == 3 and page.count('"SCRAPE ALL"') == 4, "Games, Videos and Music"
     show = page[page.index("    def show(self, name):"):page.index("    def cover_folders(self):")]
     assert "self._look_on_open(name)" in show
-    add = page[page.index("    def _add_game_folder(self):"):page.index("    def _scan_game_folder(self):")]
-    assert "self._scan_game_folder()" in add
+    add = page[page.index("    def _add_folder(self, part):"):page.index("    def _remove_folder(self, part):")]
+    assert "self.sc.sort_folder(p, progress, stop)" in add and "self._find(part)" in add
 
 
 def test_start_scan_leaves_game_disc_images_off(tmp_path):
