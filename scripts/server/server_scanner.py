@@ -280,9 +280,41 @@ def read_program_scan_state(base_dir, now=None):
 
 
 ORGANIZER_STATE_FILE = "organizer_state.json"
+WATCHING_STATE_FILE = "watching_now.json"
 
 
-def write_organizer_state(base_dir, working):
+def write_watching_state(base_dir, watching):
+    """The server service's word to the Media Organizer (logs/temp/watching_now.json): whether a User, or the program on this PC, is watching a channel now; written every few seconds."""
+    # WARNING: owner 2026-12-11 ("is it the converter slowing down the server, bc it needs to prioritize playback and streaming"): his send_logs showed the server's drive reading 8 MB in 0.6 to 0.8 s while converting (0.02 s when quiet) and the Users' channel changes taking 3 to 10 s; while someone watches, the Organizer converts one film at a time at the lowest priority.
+    path = os.path.join(base_dir, "logs", "temp", WATCHING_STATE_FILE)
+    tmp = path + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"watching": bool(watching), "at": time.time()}, fh)
+        os.replace(tmp, path)
+    except OSError as state_error:
+        _log_swallowed("server_scanner: writing whether someone is watching", state_error)
+        return False
+    return True
+
+
+def read_watching_state(base_dir, now=None):
+    """True when the service last said someone is watching and said it within PROGRAM_STATE_FRESH_S; False otherwise (no service, an old word, or no one watching)."""
+    try:
+        with open(os.path.join(base_dir, "logs", "temp", WATCHING_STATE_FILE), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        watching, at = bool(data.get("watching")), float(data.get("at") or 0.0)
+    except FileNotFoundError:
+        # WARNING: the normal end: the server service is not running.
+        return False
+    except (OSError, ValueError, TypeError, AttributeError) as state_error:
+        _log_swallowed("server_scanner: reading whether someone is watching", state_error)
+        return False
+    return watching and (time.time() if now is None else now) - at <= PROGRAM_STATE_FRESH_S
+
+
+def write_organizer_state(base_dir, working, progress=None):
     """The Media Organizer's word to the program (logs/temp/organizer_state.json): whether it is converting, renaming or looking things up now; written every few seconds while its window is open."""
     # WARNING: owner 2026-12-09: "that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next".
     path = os.path.join(base_dir, "logs", "temp", ORGANIZER_STATE_FILE)
@@ -290,7 +322,7 @@ def write_organizer_state(base_dir, working):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"working": bool(working), "at": time.time()}, fh)
+            json.dump({"working": bool(working), "progress": None if progress is None else max(0.0, min(1.0, float(progress))), "at": time.time()}, fh)
         os.replace(tmp, path)
     except OSError as state_error:
         _log_swallowed("server_scanner: writing the Media Organizer's state", state_error)
@@ -299,11 +331,13 @@ def write_organizer_state(base_dir, working):
 
 
 def read_organizer_state(base_dir, now=None):
-    """{"working": bool} the Media Organizer last wrote, or None when its window is closed (no report, or one older than PROGRAM_STATE_FRESH_S)."""
+    """{"working": bool, "progress": its work done from 0 to 1, or None} the Media Organizer last wrote, or None when its window is closed (no report, or one older than PROGRAM_STATE_FRESH_S)."""
     try:
         with open(os.path.join(base_dir, "logs", "temp", ORGANIZER_STATE_FILE), "r", encoding="utf-8") as fh:
             data = json.load(fh)
         working, at = bool(data.get("working")), float(data.get("at") or 0.0)
+        progress = data.get("progress")
+        progress = None if progress is None else max(0.0, min(1.0, float(progress)))
     except FileNotFoundError:
         # WARNING: the normal end: the Media Organizer is not open.
         return None
@@ -312,7 +346,16 @@ def read_organizer_state(base_dir, now=None):
         return None
     if (time.time() if now is None else now) - at > PROGRAM_STATE_FRESH_S:
         return None
-    return {"working": working}
+    return {"working": working, "progress": progress if working else None}
+
+
+def organizer_fraction(base_dir, now=None):
+    """How much of the Media Organizer's work in hand is done (0 to 1) while it works, None when it is not working or not running; the tray's Media Organizer label lights that far."""
+    # WARNING: owner 2026-12-11 ("make the text in the tray for media organizer function like the closed catpions text in systems tab. where it acts like a load bar for captions scans. i want media organizer to be a load bar for what was closed to work in the background in the media organizer")
+    state = read_organizer_state(base_dir, now)
+    if not state or not state.get("working"):
+        return None
+    return state.get("progress") or 0.0
 
 
 SERVICE_STATE_FILE = "server_scan_state.json"

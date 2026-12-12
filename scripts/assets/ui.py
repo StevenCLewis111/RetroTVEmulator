@@ -1730,7 +1730,7 @@ def disc_cover_page_rects(cx, content_y, content_w, content_h, console="DVD"):
 def _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_btn):
     """The MENU's Customize sub menu: SHOW ROM IMAGES (on or off), CONSOLE MENU STYLE (the console page) with TEXT COLOR's swatch beside it, FILE MENU STYLE (the games' list and the DVD and CD pickers), OPEN SCRAPER, Close."""
     # WARNING: owner 2026-12-10: "move those settings to the cover art sub menu, change cover art sub menu to Customize sub menu. then use Console Menu Style and File Menu Style".
-    from game_deck import CONSOLE_SCROLL_STYLE_LABELS, LIST_TEXT_COLOR_RGB
+    from game_deck import CONSOLE_SCROLL_STYLE_LABELS, FILE_SCROLL_STYLE_LABELS, LIST_TEXT_COLOR_RGB, file_scroll_style_of, scroll_style_of
     cfg = db.config if db is not None else {}
     focus = app_state.get("disc_cover_cell", menu_nav.MENU_CUSTOMIZE_CELLS[0])
     title = _menu_title_surface(CUSTOMIZE_TITLE)
@@ -1740,8 +1740,8 @@ def _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, c
     def _mouse(cell):
         return lambda rect: mouse_target(canvas, rect, {"menu_layer": "DISC_COVER_ART", "disc_cover_cell": cell})
 
-    console_style = CONSOLE_SCROLL_STYLE_LABELS.get(cfg.get("console_scroll_style", "carousel"), "CAROUSEL")
-    file_style = CONSOLE_SCROLL_STYLE_LABELS.get(cfg.get("file_scroll_style", cfg.get("console_scroll_style", "carousel")), "CAROUSEL")
+    console_style = CONSOLE_SCROLL_STYLE_LABELS[scroll_style_of(cfg.get("console_scroll_style", "carousel"))]
+    file_style = FILE_SCROLL_STYLE_LABELS[file_scroll_style_of(cfg.get("file_scroll_style", cfg.get("console_scroll_style", "carousel")))]
     _draw_menu_row_button(canvas, rects["rom_images_toggle"], "SHOW ROM IMAGES", focus == "rom_images_toggle", _mouse("rom_images_toggle"), focus_color=focus_color)
     r = rects["rom_images_toggle"]
     _draw_menu_switch(canvas, "", r.right - 71, r.y + r.h // 2 - 12, r.right - 71, bool(cfg.get("rom_images_enabled", False)), focus == "rom_images_toggle",
@@ -3857,7 +3857,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
             _anchor_file = _anchor.get("file") if isinstance(_anchor, dict) else None
             _anchor_is_commercial = (isinstance(_anchor, dict)
                                      and _anchor.get("mode") == "Commercial")
-            if _anchor_file and media._cached_path_exists(str(_anchor_file)) and not _anchor_is_commercial:
+            # WARNING: owner 2026-12-11 ("fix the tv guide"; send_logs7: ch07's next show moved between 19:59:46, 20:00:00 and 21:00:00 as the highlight moved, the guide table unchanged at version 3): a row from the guide's table already holds the hub's airing row at the times the clock planned; the anchor and live passes below set the show on air's end from its file's length, rounded up to the half hour, and moved every later cell, so they run only on a row the guide worked out itself.
+            if _anchor_file and not _from_table and media._cached_path_exists(str(_anchor_file)) and not _anchor_is_commercial:
                 _now_secs = (
                     now_dt.hour * 3600 + now_dt.minute * 60 + now_dt.second
                     + now_dt.microsecond / 1_000_000.0
@@ -3942,7 +3943,7 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                             _j += 1
                         break
 
-            if not ch_info.get("is_visualizer", False):
+            if not ch_info.get("is_visualizer", False) and not _from_table:
                 _guide_live_state = None
                 if str(app_state.get("current_channel", "")).zfill(2) == ch_str:
                     _candidate_live = app_state.get("live_now_playing") or {}

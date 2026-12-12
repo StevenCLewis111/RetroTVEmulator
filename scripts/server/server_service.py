@@ -1315,7 +1315,7 @@ def run_service(base_dir):
                             continue
                         _index_relay.note_content_key(path, content_key)
                         if _index_relay.ensure_index(path) is not None:
-                            return _index_relay.kept_copy_bytes(path)
+                            return _index_relay.kept_copy_bytes(path, max_bytes=server_sync.INDEX_COPY_MAX_BYTES)
                     return None
                 broadcaster = server_sync.ScheduleBroadcaster(
                     _current_slots, remote_id=device_id, on_slot_changed=profile_planner.wake, rows_provider=profile_planner.rows_for,
@@ -1327,6 +1327,19 @@ def run_service(base_dir):
                 announcer.start()
                 profile_planner.start()
                 broadcaster.start()
+                # WARNING: owner 2026-12-11 ("is it the converter slowing down the server, bc it needs to prioritize playback and streaming"): the Media Organizer reads this word (logs/temp/watching_now.json) and gives the drive and the processor to the channels while anyone watches.
+                def _tell_organizer_watching(stop=stop_event, held=broadcaster):
+                    said = None
+                    while not stop.wait(float(getattr(_gov, "SERVER_WATCHING_STATE_SECONDS", 5.0) if _gov is not None else 5.0)):
+                        try:
+                            now_watching = bool(held.watching()) or server_scanner.read_local_watching(base_dir) is not None
+                            server_scanner.write_watching_state(base_dir, now_watching)
+                            if now_watching != said:
+                                said = now_watching
+                                log.info("[SERVER SERVICE] %s; the Media Organizer is told so", "someone is watching a channel: playback comes first" if now_watching else "no one is watching a channel now")
+                        except Exception as _watching_error:
+                            log.warning("[SERVER SERVICE] could not tell the Media Organizer whether someone is watching: %s", _watching_error)
+                threading.Thread(target=_tell_organizer_watching, name="WatchingForOrganizer", daemon=True).start()
                 try:
                     import performance_governor as _scan_gov
                     _scan_cpu = _scan_gov.SystemCpuSampler()
@@ -1395,6 +1408,7 @@ def run_service(base_dir):
                 # WARNING: owner 2026-11-30: "remove scans text on tray" and "i asked for the border line to be a load bar on top of it and disappear when done"; the tray shows the scan as the line under its title filling up, and a disk warning when there is one.
                 tray.scan_status = lambda: _disk_warning[0]
                 tray.scan_fraction = lambda: server_scanner.scan_fraction(scanner.progress)
+                tray.organizer_fraction = lambda: server_scanner.organizer_fraction(base_dir)
                 keep_awake = server_scanner.DriveKeepAwake(_current_slots, os.path.join(_logs_dir(base_dir), "temp"))
                 keep_awake.start()
                 log.info("[SERVER SERVICE] discovery and schedule "

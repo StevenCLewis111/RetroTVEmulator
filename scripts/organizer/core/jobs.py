@@ -167,3 +167,9 @@ def cancel(job_id):
     return j
 
 def busy(): return any(j.status in ("waiting", "running") for j in recent(50))
+
+def overall_progress():
+    """how much of the work in hand is done, 0 to 1 (the jobs waiting or running, each counted by its percent), None when nothing is in hand; the tray's Media Organizer label lights that far"""
+    active = [j for j in recent(50) if j.status in ("waiting", "running")]
+    if not active: return None
+    return sum(max(0.0, min(100.0, float(j.percent or 0))) for j in active) / (100.0 * len(active))

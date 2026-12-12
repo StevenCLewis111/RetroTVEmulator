@@ -328,6 +328,10 @@ if MEDIA_ORGANIZER_FLAG in sys.argv:
     except ImportError as _organizer_import_error:
         _organizer_missing.append("struct (%s)" % _organizer_import_error)
     try:
+        import signal
+    except ImportError as _organizer_import_error:
+        _organizer_missing.append("signal (%s)" % _organizer_import_error)
+    try:
         import math
     except ImportError as _organizer_import_error:
         _organizer_missing.append("math (%s)" % _organizer_import_error)
@@ -9964,6 +9968,9 @@ _SLOT_START_GRACE_S = performance_governor.SLOT_START_GRACE_SECONDS if performan
 # WARNING: the fallback numbers below must match CATCH_UP_SPEED_PERCENT and CATCH_UP_SPEED_MIN_SECONDS in performance_governor.py; they are used only when that module fails to import.
 CATCH_UP_SPEED_PERCENT = performance_governor.CATCH_UP_SPEED_PERCENT if performance_governor is not None else 2.0
 CATCH_UP_SPEED_MIN_SECONDS = performance_governor.CATCH_UP_SPEED_MIN_SECONDS if performance_governor is not None else 0.5
+# WARNING: the fallback numbers below must match ENDED_RECENTLY_KEPT and ENDED_RECENTLY_SECONDS in performance_governor.py; they are used only when that module fails to import.
+ENDED_RECENTLY_KEPT = int(getattr(performance_governor, "ENDED_RECENTLY_KEPT", 4)) if performance_governor is not None else 4
+ENDED_RECENTLY_SECONDS = float(getattr(performance_governor, "ENDED_RECENTLY_SECONDS", 900.0)) if performance_governor is not None else 900.0
 
 
 # WARNING: the fallback numbers below must match HEARTBEAT_WATCHDOG_TIMEOUT_MS in performance_governor.py; they are used only when that module fails to import.
@@ -10906,6 +10913,10 @@ def _note_ended_before_its_slot(ch_key, ended_state):
     """A clip ended on its own: the seconds the schedule still had for it (None when unknown). The next item opens at once; a server channel then plays that far ahead of its rows (_server_rows_ahead), a Regular channel's scheduler takes its next item by its repeat guard."""
     _left = float(ended_state.get("duration") or 0) - (float(ended_state.get("seek") or 0) - float(ended_state.get("seek_slot_offset") or 0))
     app_state["_just_ended"] = (ch_key, os.path.normcase(os.path.normpath(str(ended_state.get("file") or ""))), float(ended_state.get("seek_slot_offset") or 0))
+    # WARNING: owner 2026-12-11 (send_logs7, 19:52:42): a break added an 11 s commercial after 90s Commercials S02.E53, the clock was moved back 3.24 s for it, and when it ended the clock still named S02.E53, so S02.E53 played again from its start (60 s) and the channel ran 59 s behind; the last few items a channel played to their end are kept, and none of them is opened again by an advance.
+    _recent = app_state.setdefault("_ended_recently", {}).setdefault(ch_key, [])
+    _recent.append(app_state["_just_ended"][1:] + (time.monotonic(),))
+    del _recent[:-ENDED_RECENTLY_KEPT]
     if _left <= 0.05:
         return None
     if _is_server_channel(ch_key):
@@ -10913,6 +10924,15 @@ def _note_ended_before_its_slot(ch_key, ended_state):
         log.info("[PLAY AHEAD] ch%s: %s ended %.2f s before its slot; the next show opens now and the channel plays %.2f s ahead of its rows until a break takes it up or the channel is changed",
                  ch_key, os.path.basename(str(ended_state.get("file") or "")), _left, _server_rows_ahead[ch_key])
     return _left
+
+
+def _aired_just_now(ch_key, t_state):
+    """True when the item t_state names (its file and the place of its part) is one this channel played to its end within ENDED_RECENTLY_SECONDS."""
+    _file = os.path.normcase(os.path.normpath(str(t_state.get("file") or "")))
+    _offset = float(t_state.get("seek_slot_offset") or 0)
+    _now = time.monotonic()
+    return any(f == _file and abs(o - _offset) < 0.5 and _now - at <= ENDED_RECENTLY_SECONDS
+               for f, o, at in (app_state.get("_ended_recently") or {}).get(ch_key, []))
 
 
 def _note_opened_behind_its_slot(ch_key, seconds, file_path):
@@ -13017,6 +13037,14 @@ def _execute_server_reset():
     _last_on_servers = dict(db.config.get("server_last_channels") or {})
     if _last_on_servers.pop(str(name or "").lower(), None) is not None:
         db.config["server_last_channels"] = _last_on_servers
+    # WARNING: owner 2026-12-11: "new profile is remembering each channels last known folder location. should start fresh": the file explorer's last folders of the removed profile (watched or edited) are forgotten with it.
+    _fe_last = dict(db.config.get("fe_last_cwd") or {})
+    _fe_gone = [k for k in _fe_last if str(k).startswith(("profile:%s|" % slot_id, "edit:%s|" % slot_id))]
+    if _fe_gone:
+        for _k in _fe_gone:
+            _fe_last.pop(_k, None)
+        db.config["fe_last_cwd"] = _fe_last
+        log.info("[SERVER MENU] %s (%s): the file explorer's %d last folder(s) for it are forgotten, so a profile made in this slot starts fresh", slot_id, name, len(_fe_gone))
     db.config["server_menu_pick"] = slot_id
     db.save_settings()
     # WARNING: owner 2026-11-17: the sharing belongs to the computer, not to one server; it goes away with the last server.
@@ -13031,6 +13059,15 @@ def _execute_server_reset():
         _restart_playback_after_source_change("server %s removed" % slot_id, restore_channel=True)
 
 
+def _forget_rows_of_the_setup_left():
+    """Drops the rows held for the setup on screen (a profile's or a streamed server's), the screen's last schedule answers and the HUB retry times, so the setup loaded next takes its own rows from the HUB at once."""
+    _forget_server_rows()
+    _screen_scheduler_answers.clear()
+    _scheduler_prepared.clear()
+    _server_rows_hub_tried.clear()
+    _local_profile_rows_seen.update({"slot": None, "signature": None, "empty_noted": set()})
+
+
 def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None):
     """Stop what is playing and tune the current channel again from the channel file that is loaded now; without this the player keeps the old file's picture, sound and volume until something else retunes it."""
     app_state["loaded_preview_path_cache"] = ""
@@ -13041,6 +13078,8 @@ def _restart_playback_after_source_change(reason, restore_channel=False, target_
     app_state["_channel_scan_progress_ready"] = False
     _guide_dirty_event.set()
     log.info("[SERVER MENU] channel file changed (%s); stopping playback and tuning again", reason)
+    # WARNING: owner 2026-12-11: "when i clicked on user to turn off edit mode, i should have been on regular mode bc no profile had been selected under user yet. but it kept me on the profile": the profile's rows stayed in memory until the next look of LocalProfileRows (about a second later), so the retune below played the profile's show on the Regular channel. Every change of channel file drops the rows held for the setup left before the retune; the new setup's rows are taken again from the HUB.
+    _forget_rows_of_the_setup_left()
     try:
         if vlc_engine is not None:
             # WARNING: owner 2026-11-13: the player's own stop() waits for the share, so called here (on the screen thread) it froze the picture, the guide and the keys for as long as the share took; the engine's stop runs off the screen thread.
@@ -13108,10 +13147,22 @@ def _execute_manage_server():
         db.create_server_slot(_default_server_name(slot_id), slot_id)
         _reconcile_server_service(force=True)
     db.config["server_menu_pick"] = slot_id
+    # WARNING: owner 2026-12-11: "if it was the same profile being viewed it should stay on same channel"; a profile still watched (kept on screen when Server was pressed) is left here, as the edit view opens, and the edit view of the same profile opens on the channel that was on screen.
+    _viewed = app_state.get("active_local_profile")
+    _keep_channel = None
+    if _viewed is not None:
+        _remember_channel_on_server()
+        if _viewed == slot_id:
+            _keep_channel = str(app_state.get("current_channel", "")).zfill(2)
+        db.leave_server_slot()
+        app_state["active_local_profile"] = None
+        app_state["user_selected_server_name"] = ""
+        log.info("[SERVER MENU] Manage Server %s: profile %s was being watched; it is left for the edit view%s", slot_id, _viewed,
+                 (", which opens on channel %s" % _keep_channel) if _keep_channel else "")
     if not db.make_server_slot_active(slot_id):
         log.warning("[SERVER MENU] could not switch to %s", slot_id)
     db.save_settings()
-    _restart_playback_after_source_change("Manage Server %s" % slot_id)
+    _restart_playback_after_source_change("Manage Server %s" % slot_id, target_channel=_keep_channel)
     if not db.config.get("server_edit_help_skip", False):
         _open_confirm("server_edit_help", selection="Yes", focus="buttons", dont_show_again=False)
 
@@ -13177,6 +13228,24 @@ def _forget_server_pick():
     if db is not None and db.config.get("last_server_pick"):
         db.config["last_server_pick"] = None
         db.save_settings()
+
+
+def _remember_channel_of_edited_profile():
+    """Leaving the edit view for User: the channel on screen is saved as the profile's last channel, so picking that profile under User opens on it."""
+    # WARNING: owner 2026-12-11: "make it stay on the same channel when switching between view profile and edit server".
+    if db is None:
+        return
+    _slot = db.config.get("active_server_slot")
+    _name = (db.config.get("server_slots") or {}).get(_slot) if _slot else None
+    ch = str(app_state.get("current_channel", "")).zfill(2)
+    if not _name or not (ch.isdigit() and 5 <= int(ch) <= 44):
+        return
+    saved = dict(db.config.get("server_last_channels") or {})
+    if saved.get(str(_name).lower()) != ch:
+        saved[str(_name).lower()] = ch
+        db.config["server_last_channels"] = saved
+        db.save_settings()
+        log.info("[SERVER MENU] profile %s (%s): left the edit view on channel %s; picked under User it opens there", _slot, _name, ch)
 
 
 def _remember_channel_on_server():
@@ -17050,15 +17119,12 @@ def _pick_disc_cover_folder(turn_on=False):
 
 
 def _cycle_games_style(key):
-    """CONSOLE MENU STYLE (console_scroll_style) or FILE MENU STYLE (file_scroll_style): the next of Carousel, One Cover and Grid."""
-    from game_deck import CONSOLE_SCROLL_STYLES
-    current = db.config.get(key, db.config.get("console_scroll_style", "carousel"))
-    try:
-        _si = CONSOLE_SCROLL_STYLES.index(current)
-    except ValueError as _swallowed_error:
-        _log_swallowed("_cycle_games_style: the saved %s is not one of the styles" % key, _swallowed_error)
-        _si = 0
-    db.config[key] = CONSOLE_SCROLL_STYLES[(_si + 1) % len(CONSOLE_SCROLL_STYLES)]
+    """CONSOLE MENU STYLE (console_scroll_style: Carousel or One Console) or FILE MENU STYLE (file_scroll_style: Carousel or Grid, the games' list and the DVD and CD pickers): the other of its two."""
+    # WARNING: owner 2026-12-11: "console picker has carousel and one console ... the rom picker page, has its own options carousel or grid".
+    from game_deck import CONSOLE_SCROLL_STYLES, FILE_SCROLL_STYLES, file_scroll_style_of, scroll_style_of
+    styles, read = (FILE_SCROLL_STYLES, file_scroll_style_of) if key == "file_scroll_style" else (CONSOLE_SCROLL_STYLES, scroll_style_of)
+    current = read(db.config.get(key, db.config.get("console_scroll_style", "carousel")))
+    db.config[key] = styles[(styles.index(current) + 1) % len(styles)]
     db.save_settings()
     log.info("[GAMES] %s is now %s", {"console_scroll_style": "CONSOLE MENU STYLE", "file_scroll_style": "FILE MENU STYLE"}.get(key, key), db.config[key])
     if game_deck is not None:
@@ -20561,8 +20627,8 @@ def initialize_vlc_on_demand():
                                     # WARNING: owner logs 2026-11-25 (send_logs66): Die Hard 5's key frames are 7 s apart; VLC decoded from the one before the asked time ("seeking with 7452ms preroll") over the share and the first picture took 24 s. The open starts on a key frame instead, with VLC's fast seek.
                                     try:
                                         media.add_option(":input-fast-seek")
-                                        log.info("[ATTEMPT %s][KEY FRAME START] the nearest key frame is %.1fs from %.1fs; opening on it at %.1fs: %s",
-                                                 _attempt_id, _fast_to - seek_seconds, seek_seconds, _fast_to, os.path.basename(str(filepath)))
+                                        log.info("[ATTEMPT %s][KEY FRAME START] the nearest key frame is %.1fs from %.1fs; opening on it at %.1fs (VLC is handed %.2fs, just past it): %s",
+                                                 _attempt_id, _fast_to - KEYFRAME_START_PAST_S - seek_seconds, seek_seconds, _fast_to - KEYFRAME_START_PAST_S, _fast_to, os.path.basename(str(filepath)))
                                         seek_seconds = _fast_to
                                     except Exception as _fs_e:
                                         log.warning("[ATTEMPT %s][KEY FRAME START] VLC would not take its fast seek, the open decodes up to the asked time: %s", _attempt_id, _fs_e)
@@ -31675,6 +31741,8 @@ def _local_profile_rows_step():
     for _ch in _channels:
         if _ch not in _raw and _ch not in _seen["empty_noted"]:
             _seen["empty_noted"].add(_ch)
+            if _server_channel_has_no_media(_ch):
+                continue
             log.warning("[SERVER ROWS] profile %s ch%s: the server service has no rows for it in this computer's HUB yet; it waits for them (this program never works one out itself)", _slot, _ch)
     _signature = tuple((_ch, len(_rows), _rows[0][0], _rows[-1][0]) for _ch, _rows in sorted(_raw.items()))
     if _signature == _seen["signature"]:
@@ -31745,6 +31813,8 @@ def _server_rows_from_hub(channel_key):
         _rows = sorted((r for r in (_server_row(x) for x in _raw) if r is not None), key=lambda r: (r["start"], r["slot"], r["position"]))
     except Exception as _swallowed_error:
         _log_swallowed("_server_rows_from_hub", _swallowed_error)
+        return False
+    if not _rows and _server_channel_has_no_media(_key):
         return False
     if not _rows:
         _log_info_throttled("server_rows_hub_none:" + _key, "[SERVER ROWS] ch%s: no rows of the server's schedule are kept in this computer's HUB yet; it waits for the server's schedule (it never works one out itself)", _key)
@@ -31828,12 +31898,26 @@ def _scheduler_rows_none_note(channel_key):
     log.warning("[SERVER ROWS] ch%s: the server's rows hold nothing for it now or later; it waits for the server to plan it", channel_key)
 
 
+def _server_channel_has_no_media(channel_key):
+    """True when a server channel's lineups (its schedules and holiday schedules) name no file yet, as in a profile just made: nothing for the server to plan, so its Static needs no banner."""
+    _info = db.channels_db.get(str(channel_key).zfill(2)) if db is not None else None
+    if not isinstance(_info, dict):
+        return False
+    return not any(_items for _container in ("schedules", "holiday_schedules") for _items in ((_info.get(_container) or {}).values()))
+
+
+_SERVER_NO_MEDIA_STATE = {"mode": "Static", "file": "", "seek": 0, "reason": "no_media_scheduled", "reason_detail": "no media added to this channel yet"}
+
+
 def _server_rows_state(channel_key, epoch):
     """The playback facts of what the server's rows have on air at epoch, with the items after it prepared for the hub, the same facts the scheduler gives; the schedule-pending answer while no rows are kept yet, and a silent Static where the rows hold nothing."""
     import bisect
     _rows = _server_rows.get(channel_key)
     if not _rows and _server_rows_from_hub(channel_key):
         _rows = _server_rows.get(channel_key)
+    if not _rows and _server_channel_has_no_media(channel_key):
+        # WARNING: owner 2026-12-11: "server scheduling gap erron on a freshly created profile. no error message needed with no media added yet": a channel with no media added is the silent Static of a Regular channel with none, not a schedule gap with its banner.
+        return dict(_SERVER_NO_MEDIA_STATE)
     if not _rows:
         # WARNING: owner 2026-11-29: "my rule has always been static fall back and an error banner ... 10 sec fall back for server mode ... server boot has a preparing server load bar that when at 100% will start a 20 sec count down to fall back static"; with no rows of the server's schedule on this computer the channel is a schedule gap: the grey cover for its first-load time (or under the PREPARING SERVER bar and its 20 s), then Static and its banner. It never works out its own schedule.
         return {"mode": "Static", "file": "", "seek": 0, "reason": SERVER_SCHEDULE_GAP_REASON,
@@ -36361,16 +36445,18 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
     
     _plays_from_its_start = False
     _ended = app_state.pop("_just_ended", None)
-    if (internal_advance and snap_internal_advance and _ended is not None and _ended[0] == str(new_ch).zfill(2)
-            and _is_server_channel(_ended[0]) and t_state.get("file")
-            and os.path.normcase(os.path.normpath(str(t_state["file"]))) == _ended[1]
-            and abs(float(t_state.get("seek_slot_offset") or 0) - _ended[2]) < 0.5):
+    _skips = 0
+    while (internal_advance and snap_internal_advance and _ended is not None and _ended[0] == str(new_ch).zfill(2)
+            and _is_server_channel(_ended[0]) and t_state.get("file") and _skips < ENDED_RECENTLY_KEPT
+            and _aired_just_now(_ended[0], t_state)):
+        _skips += 1
         # WARNING: owner logs 2026-11-28 (send_logs85, 03:41:44): Bones ended 0.11 s before its slot, the schedule still named its last part, the advance snapped to that part's start and 21 minutes of it played again (and at 08:43:12 a commercial played twice); the item that just ended is never opened again by an advance: the seconds its slot still had are played ahead and the next item is asked for.
         _left = float(t_state.get("duration") or 0) - (float(t_state.get("seek") or 0) - float(t_state.get("seek_slot_offset") or 0))
         _server_rows_ahead[_ended[0]] = _server_rows_ahead.get(_ended[0], 0.0) + max(0.0, _left) + 0.02
         log.info("[PLAY AHEAD] ch%s: the schedule still had %s on air for %.2f s after it ended; the next item is opened instead of the same one again",
                  _ended[0], os.path.basename(str(t_state["file"])), max(0.0, _left))
         t_state = calculate_slotted_playback_state(new_ch, snap_internal_advance=True)
+        _ended = (_ended[0],)
     if internal_advance and t_state.get("mode") in ("Video", "Commercial") and t_state.get("file"):
         _into_slot = float(t_state.get("seek") or 0) - float(t_state.get("seek_slot_offset") or 0)
         # WARNING: owner 2026-11-27: "all videos, commercial, bumpers, music, etc are all playing from the start point ... to the end ... some commercials get the last word cutoff"; when an item ended on its own the next one opens at its own start (the start of its part), however late the end came, and is not moved on by the time the open takes; only a channel change or a re-tune joins the clock. The channel's lag behind the clock is caught up at the next channel change or break.
@@ -37359,6 +37445,8 @@ def _start_picture_end_check(stalled_str):
 # WARNING: the fallback numbers below must match KEYFRAME_START_PREROLL_S and KEYFRAME_START_AHEAD_S in performance_governor.py; they are used only when that module fails to import.
 KEYFRAME_START_PREROLL_S = performance_governor.KEYFRAME_START_PREROLL_S if performance_governor is not None else 2.0
 KEYFRAME_START_AHEAD_S = performance_governor.KEYFRAME_START_AHEAD_S if performance_governor is not None else 4.0
+# WARNING: the fallback number below must match KEYFRAME_START_PAST_S in performance_governor.py; it is used only when that module fails to import.
+KEYFRAME_START_PAST_S = getattr(performance_governor, "KEYFRAME_START_PAST_S", 0.25) if performance_governor is not None else 0.25
 # WARNING: the fallback numbers below must match OPENING_STALL_MS, OPENING_STALL_MAX_MS and OPENING_RECEIVING_GRACE_S in performance_governor.py; they are used only when that module fails to import.
 OPENING_STALL_MS = performance_governor.OPENING_STALL_MS if performance_governor is not None else 8000
 OPENING_STALL_MAX_MS = performance_governor.OPENING_STALL_MAX_MS if performance_governor is not None else 30000
@@ -37366,7 +37454,7 @@ OPENING_RECEIVING_GRACE_S = performance_governor.OPENING_RECEIVING_GRACE_S if pe
 
 
 def _keyframe_start_for(filepath, seek_seconds):
-    """The key frame an open at seek_seconds should start on when the one before it is more than KEYFRAME_START_PREROLL_S back (VLC would decode everything from it first): the next one when it is at most KEYFRAME_START_AHEAD_S ahead; None when no key frame is that close ahead (the open decodes up to the time asked), when the key frame before is close, or when the file's key frames are not known."""
+    """The time an open at seek_seconds should hand VLC to start on a key frame, when the one before it is more than KEYFRAME_START_PREROLL_S back (VLC would decode everything from it first): KEYFRAME_START_PAST_S past the next one when it is at most KEYFRAME_START_AHEAD_S ahead (VLC's fast seek goes to the key frame at or before the time asked, so it lands on that key frame); None when no key frame is that close ahead (the open decodes up to the time asked), when the key frame before is close, or when the file's key frames are not known."""
     try:
         if share_relay is None:
             return None
@@ -37384,7 +37472,8 @@ def _keyframe_start_for(filepath, seek_seconds):
         if before is None or seek_seconds - before <= KEYFRAME_START_PREROLL_S:
             return None
         if after is not None and after - seek_seconds <= KEYFRAME_START_AHEAD_S:
-            return float(after)
+            # WARNING: owner 2026-12-11 ("do 3 to help with 1"): the key frame's own time, handed to the millisecond, fell a hair before it on Day of the Dead (send_logs7: start-time=4949.361s, the picture opened 9 s early at the key frame before) and the open waited on the server a second time.
+            return float(after) + KEYFRAME_START_PAST_S
         # WARNING: owner logs 2026-11-25 (send_logs69): starting on the key frame before put the picture up to its distance behind the schedule for the whole show (Jurassic Park 4.4 s); with no key frame close ahead the open decodes up to the time asked.
         return None
     except Exception as _swallowed_error:
@@ -38347,6 +38436,97 @@ def _keep_playback_on_schedule(ch, state, now_ticks):
         threading.Thread(target=_move, daemon=True, name="ScheduleKeeper").start()
     except Exception as _swallowed_error:
         _log_swallowed("_keep_playback_on_schedule", _swallowed_error)
+
+
+# WARNING: owner 2026-12-11: "this should be a simple as checking the clock of there server. matching its speed, and running the show on a countdown timer, keeping it sped up and slowed down to keep track on that countdown timer. clock checked between shows and adjusted for lost time, it shouldnt be off by a sec or two at any time"; send_logs6: a User's channel stayed 25 s behind through a whole break (each commercial played from its start, "plays to its own end first"), because the speed was only set when a show opened and the time it took up was never counted. Now every KEEP_ON_TIME_CHECK_MS the picture's real place is compared with where the clock says it should be, and the show plays CATCH_UP_SPEED_PERCENT faster or slower (pitch held) until it is within KEEP_ON_TIME_STOP_S; the seconds it takes up are counted against the rows and the server's clock as they go.
+# WARNING: the fallback numbers below must match KEEP_ON_TIME_CHECK_SECONDS and KEEP_ON_TIME_STOP_SECONDS in performance_governor.py; they are used only when that module fails to import.
+KEEP_ON_TIME_CHECK_MS = int(getattr(performance_governor, "KEEP_ON_TIME_CHECK_SECONDS", 2.0) * 1000) if performance_governor is not None else 2000
+KEEP_ON_TIME_STOP_S = getattr(performance_governor, "KEEP_ON_TIME_STOP_SECONDS", 0.15) if performance_governor is not None else 0.15
+
+
+def _keep_on_time_rate(off, rate_now):
+    """The speed for a channel off its clock by off seconds (positive: behind): CATCH_UP_SPEED_PERCENT faster from CATCH_UP_SPEED_MIN_SECONDS behind, that much slower from as far ahead, normal within KEEP_ON_TIME_STOP_S; in between, a speed already set keeps going the way it was taking the seconds up."""
+    _step = CATCH_UP_SPEED_PERCENT / 100.0
+    if off >= CATCH_UP_SPEED_MIN_SECONDS:
+        return 1.0 + _step
+    if off <= -CATCH_UP_SPEED_MIN_SECONDS:
+        return 1.0 - _step
+    if abs(off) <= KEEP_ON_TIME_STOP_S:
+        return 1.0
+    if (rate_now > 1.0001 and off > 0) or (rate_now < 0.9999 and off < 0):
+        return rate_now
+    return 1.0
+
+
+def _keep_on_time_by_speed(ch, state, now_ticks):
+    """Screen loop, every KEEP_ON_TIME_CHECK_MS while a video plays: counts the seconds the speed took up since the last look, works out how far the channel is off its clock, and sets the speed that takes it back (_keep_on_time_rate)."""
+    kt = app_state.setdefault("_keep_on_time", {})
+    if now_ticks < kt.get("next", 0):
+        return
+    kt["next"] = now_ticks + KEEP_ON_TIME_CHECK_MS
+    try:
+        if (vlc_engine is None or not app_state.get("is_playing_video", False) or not vlc_engine.player.is_playing()
+                or app_state.get("_stall_recovery_inflight", False) or str(ch).zfill(2) in ("03", "04")):
+            kt.pop("at", None)
+            return
+        ch_key = str(ch).zfill(2)
+        _media = vlc_engine.player.get_media()
+        loaded = os.path.normcase(os.path.normpath(_vlc_mrl_path(_media.get_mrl()))) if _media else ""
+        sched = os.path.normcase(os.path.normpath(str(state.get("file") or "")))
+        rate_now = float(vlc_engine.player.get_rate() or 1.0)
+        now_m = time.monotonic()
+        last_at, last_ch, last_file = kt.get("at"), kt.get("ch"), kt.get("file")
+        kt.update(at=now_m, ch=ch_key, file=loaded)
+        gained = (rate_now - 1.0) * (now_m - last_at) if (last_at is not None and last_ch == ch_key and now_m - last_at < 10.0) else 0.0
+        server = _is_server_channel(ch_key)
+        same = bool(loaded) and loaded == sched
+        settled = now_ticks - app_state.get("last_video_play_started_at", 0) > 3000 and last_file == loaded
+        expected = state.get("seek")
+        off = None
+        if same and settled and isinstance(expected, (int, float)) and not isinstance(expected, bool):
+            pos_ms = _vlc_get_time_safe()
+            if pos_ms is not None:
+                lag = float(expected) - pos_ms / 1000.0
+                if server:
+                    # WARNING: the picture's own place against the rows is the truth; the channel's count of seconds ahead of or behind its rows follows it, and seconds taken up once the picture is on its rows go to the server's clock.
+                    if abs(lag) > 0.01:
+                        _server_rows_ahead[ch_key] = -lag
+                    else:
+                        _server_rows_ahead.pop(ch_key, None)
+                    _pending = _server_time_pending()
+                    if (gained > 0 and _pending > 0) or (gained < 0 and _pending < 0):
+                        kt["clock_due"] = kt.get("clock_due", 0.0) + gained
+                        if abs(kt["clock_due"]) >= 0.5 or abs(kt["clock_due"]) >= abs(_pending):
+                            _step = min(kt["clock_due"], _pending) if _pending > 0 else max(kt["clock_due"], _pending)
+                            kt["clock_due"] = 0.0
+                            _server_time_move(_step, "the show's speed took it up")
+                    off = _seconds_off_schedule(ch_key)
+                else:
+                    off = lag
+        elif server and loaded:
+            # WARNING: the clock has moved on to the next row while this file plays to its own end: the seconds the speed took up are counted against the rows here.
+            if abs(gained) > 0:
+                _left = _server_rows_ahead.get(ch_key, 0.0) + gained
+                if abs(_left) > 0.01:
+                    _server_rows_ahead[ch_key] = _left
+                else:
+                    _server_rows_ahead.pop(ch_key, None)
+            off = _seconds_off_schedule(ch_key)
+        if off is None:
+            return
+        want = _keep_on_time_rate(off, rate_now)
+        if abs(want - rate_now) < 0.001:
+            return
+        app_state["_catch_up_active"] = None
+        app_state["_catch_up_plan"] = None
+        vlc_engine.player.set_rate(want)
+        if abs(want - 1.0) < 0.001:
+            log.info("[KEEP ON TIME] ch%s: on time again (%+.2f s); back to normal speed: %s", ch_key, -off, os.path.basename(loaded))
+        else:
+            log.info("[KEEP ON TIME] ch%s: %.2f s %s its clock; %s plays %.0f%% %s, pitch held, until it is on time", ch_key, abs(off),
+                     "behind" if off > 0 else "ahead of", os.path.basename(loaded), CATCH_UP_SPEED_PERCENT, "faster" if off > 0 else "slower")
+    except Exception as _swallowed_error:
+        _log_swallowed("_keep_on_time_by_speed", _swallowed_error)
 
 
 def _vlc_get_time_safe():
@@ -41583,7 +41763,14 @@ while True:
                         if _srv_kiosk and (srv_sel == 0 or menu_nav.SERVER_MENU_BOX_BASE <= srv_sel < menu_nav.SERVER_MENU_BOX_BASE + menu_nav.SERVER_MENU_BOX_COUNT):
                             pygame.event.clear(pygame.KEYDOWN)
                             continue
-                        if srv_sel == 0:
+                        if srv_sel == 0 and _srv_role_now != "server" and app_state.get("active_local_profile") is not None:
+                            # WARNING: owner 2026-12-11: "it put me between edit and view placing me back on regular mode. it should have just kept viewing the selected profile until a profile went into edit mode, and if it was the same profile being viewed it should stay on same channel"; pressing Server while a profile of this computer is watched keeps it on screen (no Regular channels in between, so no Static on their empty channels), and Manage Server is pointed at it.
+                            _srv_viewed = app_state.get("active_local_profile")
+                            db.config["server_menu_pick"] = _srv_viewed
+                            db.config["server_role"] = "server"
+                            db.save_settings()
+                            log.info("[SERVER MENU] role changed to Server: profile %s stays on screen until a profile is opened with Manage Server", _srv_viewed)
+                        elif srv_sel == 0:
                             if app_state.get("active_remote_server") is not None:
                                 _disconnect_remote_server("role changed to Server")
                             _leave_local_profile_for_role_change("Server")
@@ -41598,6 +41785,7 @@ while True:
                             if _srv_role_now != "server":
                                 _restart_playback_after_source_change("role changed to Server", restore_channel=True)
                         elif srv_sel == 1:
+                            _remember_channel_of_edited_profile()
                             if app_state.get("active_remote_server") is not None:
                                 _disconnect_remote_server("role changed to User")
                             _leave_local_profile_for_role_change("User")
@@ -44212,6 +44400,7 @@ while True:
                 continue
 
             _keep_playback_on_schedule(ch, current_state, now_ticks)
+            _keep_on_time_by_speed(ch, current_state, now_ticks)
 
             _transition_style_wait = _configured_transition_style()
             # WARNING: the channel you just tuned to gets the longer first-load allowance until its first picture arrives (owner 2026-11-06); once a picture has played, the shorter rule applies.

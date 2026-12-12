@@ -87,7 +87,14 @@ def combine(layers, now_epoch=None):
                 else:
                     break
                 # WARNING: owner logs 2026-11-28 (send_logs84): a lower-ranked cell was moved past one higher-ranked cell after another until it found room, so a layer covering the same hours as a higher one was pushed whole past its end (twice the shows in the guide) and the guide's thread held the processor 61 s on a 4-core PC while the picture stuttered. A run-over moves a cell once, to the end of the cell it runs into; a cell that begins with a higher-ranked one, or is still blocked after its move, lies inside time a higher-ranked layer already holds and is left out.
-                if not to_come or moved or abs(blocker[0] - cell[0]) <= 0.5:
+                if not to_come:
+                    # WARNING: owner 2026-12-11 ("fix this", the OFF AIR block between two shows): on a User the server's new plan had the show on air from 16:07:42 to 17:21:42 while the hub's history held the same show from 16:44:50 to 17:08:32 (the old plan's row, closed when the new plan came); the plan's cell was left out whole and the guide drew OFF AIR from 17:08:32 to 17:21:42. A cell on air now keeps its time after a higher-ranked cell that ended before now.
+                    if now_epoch is not None and cell[0] < now_epoch < cell[1] and blocker[1] < cell[1] - 0.5 and blocker[1] <= now_epoch + 0.5:
+                        cell = (blocker[1], cell[1], cell[2])
+                        continue
+                    cell = None
+                    break
+                if moved or abs(blocker[0] - cell[0]) <= 0.5:
                     cell = None
                     break
                 cell = _moved_to(cell, blocker[1])

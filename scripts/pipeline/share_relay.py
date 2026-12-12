@@ -122,6 +122,8 @@ BUFFER_KEEP_BEHIND_BYTES = _governor.STREAM_BUFFER_KEEP_BEHIND_BYTES if _governo
 BUFFER_JOIN_BYTES = _governor.STREAM_BUFFER_JOIN_BYTES if _governor is not None else 8388608
 BUFFER_WINDOWS_PER_FILE = _governor.STREAM_BUFFER_WINDOWS_PER_FILE if _governor is not None else 2
 AFTER_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_AFTER_HEAD_BYTES", 4194304) if _governor is not None else 4194304
+# WARNING: the fallback number below must match SHARE_RELAY_KEPT_AFTER_HEAD_BYTES in performance_governor.py; it is used only when that module fails to import.
+KEPT_AFTER_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_KEPT_AFTER_HEAD_BYTES", 4194304) if _governor is not None else 4194304
 TUNE_HOLD_SECONDS = getattr(_governor, "SHARE_RELAY_TUNE_HOLD_SECONDS", 8.0) if _governor is not None else 8.0
 BUFFER_FALLBACK_BYTES_PER_SECOND = _governor.STREAM_BUFFER_FALLBACK_BYTES_PER_SECOND if _governor is not None else 262144
 BUFFER_SLOW_LINK_MIN_BYTES = _governor.STREAM_BUFFER_SLOW_LINK_MIN_BYTES if _governor is not None else 8388608
@@ -135,6 +137,9 @@ LISTEN_BACKLOG = _governor.SHARE_RELAY_LISTEN_BACKLOG if _governor is not None e
 
 # WARNING: the kept-copy file layout is a header (magic, file size, file time, head length, tail length) then the head and the tail; a new layout needs a new magic, or old copies are read wrong.
 _MAGIC = b"RIX1"
+# WARNING: owner 2026-12-11 ("do the first one"): the same layout, its head holding KEPT_AFTER_HEAD_BYTES past the header and index too (the player's first read at every open); a copy marked RIX1 is still read as it is, and its next channel warm adds those bytes.
+_MAGIC_AFTER_HEAD = b"RIX2"
+_MAGICS = (_MAGIC, _MAGIC_AFTER_HEAD)
 _META = struct.Struct("<4sqqqq")
 
 _CONTENT_TYPES = {
@@ -1341,17 +1346,25 @@ def _cache_file(path):
     return by_video
 
 
-def kept_copy_bytes(path):
-    """The whole kept copy of a file (its header line, head and tail) as bytes, for sending to a User, or None."""
+def kept_copy_bytes(path, max_bytes=None):
+    """The whole kept copy of a file (its header line, head and tail) as bytes, for sending to a User, or None. A copy over max_bytes whose start holds the bytes past the header (RIX2) is sent without them, marked RIX1, so its header and index still go in one message and the User adds those bytes itself at its next warm."""
     cache_path = _cache_file(path)
-    if not cache_path or _load_meta(cache_path) is None:
+    meta = _load_meta(cache_path) if cache_path else None
+    if meta is None:
         return None
     try:
         with open(cache_path, "rb") as fh:
-            return fh.read()
+            data = fh.read()
     except OSError as _swallowed_error:
         _log_swallowed("kept_copy_bytes: reading a kept copy", _swallowed_error)
         return None
+    size, mtime_ns, head_len, tail_len = meta
+    # WARNING: owner 2026-12-11 ("do the first one"): a big file's copy with KEPT_AFTER_HEAD_BYTES is about 13 MB, over the 11.9 MB one message to a User can carry; sent whole, the User was told there is no copy and read all of it over the network.
+    if max_bytes is not None and len(data) > max_bytes and data[:len(_MAGIC_AFTER_HEAD)] == _MAGIC_AFTER_HEAD:
+        cut = min(KEPT_AFTER_HEAD_BYTES, head_len)
+        body = data[_META.size:]
+        data = _META.pack(_MAGIC, size, mtime_ns, head_len - cut, tail_len) + body[:head_len - cut] + body[head_len:]
+    return data
 
 
 def install_kept_copy(path, data):
@@ -1372,7 +1385,7 @@ def install_kept_copy(path, data):
         return False
     magic, sent_size, _sent_mtime, head_len, tail_len = _META.unpack(data[:_META.size])
     whole = _META.size + head_len + tail_len
-    if magic != _MAGIC or int(sent_size) != int(size) or len(data) < whole:
+    if magic not in _MAGICS or int(sent_size) != int(size) or len(data) < whole:
         return False
     # WARNING: owner 2026-11-30 (send_logs110): a big AVI's copy carries its header pieces after the start and end; a copy with anything else after them is not a whole one.
     if len(data) > whole and _parse_pieces(data[whole:], int(size), _pieces_magic(path)) is None:
@@ -1381,7 +1394,7 @@ def install_kept_copy(path, data):
     tmp = cache_path + ".tmp%d" % threading.get_ident()
     try:
         with open(tmp, "wb") as fh:
-            fh.write(_META.pack(_MAGIC, int(size), int(mtime_ns), head_len, tail_len))
+            fh.write(_META.pack(magic, int(size), int(mtime_ns), head_len, tail_len))
             fh.write(data[_META.size:])
         os.replace(tmp, cache_path)
     except OSError as _swallowed_error:
@@ -1432,7 +1445,7 @@ def _load_meta(cache_path):
         if len(raw) != _META.size:
             return None
         magic, size, mtime_ns, head_len, tail_len = _META.unpack(raw)
-        if magic != _MAGIC:
+        if magic not in _MAGICS:
             return None
         return size, mtime_ns, head_len, tail_len
     except FileNotFoundError:
@@ -1440,6 +1453,50 @@ def _load_meta(cache_path):
     except OSError as _swallowed_error:
         _log_swallowed("_load_meta: reading a kept index copy", _swallowed_error)
         return None
+
+
+def _kept_after_head(cache_path):
+    """True when the kept copy's start holds the bytes past the file's header and index (marked RIX2), so the player's first read at an open is answered from this PC's disk."""
+    try:
+        with open(cache_path, "rb") as fh:
+            return fh.read(len(_MAGIC_AFTER_HEAD)) == _MAGIC_AFTER_HEAD
+    except OSError:
+        return False
+
+
+def _add_after_head(path, cache_path, meta, read_at):
+    """Adds KEPT_AFTER_HEAD_BYTES past the kept start to a copy made before they were kept (RIX1), with one read of those bytes; the start, end and AVI header pieces already kept stay as they are. Returns the new meta, or None when the read or the write failed (the copy stays as it was)."""
+    size, mtime_ns, head_len, tail_len = meta
+    extra = max(0, min(KEPT_AFTER_HEAD_BYTES, size - tail_len - head_len))
+    try:
+        with open(cache_path, "rb") as fh:
+            fh.seek(_META.size)
+            head = fh.read(head_len)
+            rest = fh.read()
+    except OSError as _kept_err:
+        log.warning("[SHARE RELAY] %s: the kept copy could not be read to add the start of the video to it: %s", os.path.basename(str(path)), _kept_err)
+        return None
+    if len(head) != head_len or len(rest) < tail_len:
+        return None
+    more = read_at(head_len, extra) if extra else b""
+    if more is None:
+        return None
+    tmp = cache_path + ".tmp%d" % threading.get_ident()
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(_META.pack(_MAGIC_AFTER_HEAD, size, mtime_ns, head_len + extra, tail_len))
+            fh.write(head)
+            fh.write(more)
+            fh.write(rest)
+        os.replace(tmp, cache_path)
+    except OSError as _write_err:
+        log.warning("[SHARE RELAY] %s: the start of the video could not be added to the kept copy: %s", os.path.basename(str(path)), _write_err)
+        return None
+    with _lock:
+        _keyframe_tables.pop(_key(path), None)
+    log.info("[KEPT START] %s: %d KB past the header kept on this PC, so an open reads nothing from the server before its place",
+             os.path.basename(str(path)), extra // 1024)
+    return (size, mtime_ns, head_len + extra, tail_len)
 
 
 _PIECES_MAGIC = b"RIXP"
@@ -1731,6 +1788,9 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
                 if reach is None or (reach[0] <= meta[2] and reach[1] <= meta[3]):
                     if _wants_pieces(path, size) and _load_pieces(cache_path, meta, path) is None:
                         _add_avi_pieces(path, cache_path, meta, lambda o, n: _read_exact(handle, o, n, time.monotonic() + max_seconds))
+                    # WARNING: owner 2026-12-11 ("do the first one"): a copy kept before its start held the bytes past the header gets them now, at the warm, so its next open reads nothing from the server before its place.
+                    if not _kept_after_head(cache_path):
+                        meta = _add_after_head(path, cache_path, meta, lambda o, n: _read_exact(handle, o, n, time.monotonic() + max_seconds)) or meta
                     try:
                         os.utime(cache_path, None)
                     except OSError as _swallowed_error:
@@ -1750,6 +1810,12 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
                     more = _read_exact(handle, head_len, reach[0] - head_len, deadline)
                     head = None if more is None else head + more
                     head_len = reach[0]
+            # WARNING: owner 2026-12-11 ("do the first one"): the start kept holds KEPT_AFTER_HEAD_BYTES past the header and index too, the player's first read at every open.
+            _past = max(0, min(KEPT_AFTER_HEAD_BYTES, size - head_len))
+            if head is not None and _past:
+                more = _read_exact(handle, head_len, _past, deadline)
+                head = None if more is None else head + more
+                head_len += _past
             tail_len = min(tail_len, max(0, size - head_len))
             tail = _read_exact(handle, size - tail_len, tail_len, deadline) if tail_len else b""
             if head is not None and tail is not None and reach is not None and tail_len:
@@ -1766,7 +1832,7 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
                 pieces = _avi_pieces_blob(path, head, size, head_len, tail_len, lambda o, n: _read_exact(handle, o, n, time.monotonic() + max_seconds), tail)
             tmp = cache_path + ".tmp%d" % threading.get_ident()
             with open(tmp, "wb") as fh:
-                fh.write(_META.pack(_MAGIC, size, mtime_ns, head_len, tail_len))
+                fh.write(_META.pack(_MAGIC_AFTER_HEAD, size, mtime_ns, head_len, tail_len))
                 fh.write(head)
                 fh.write(tail)
                 fh.write(pieces)
@@ -3127,7 +3193,8 @@ def _run_tune_read(path, seconds, length=None):
     cache_path = _cache_file(path)
     meta = _load_meta(cache_path) if cache_path else None
     head_end = meta[2] if meta else 0
-    if head_end and start > head_end + AFTER_HEAD_BYTES and _window_holding(_key(path), head_end) is None:
+    if (head_end and start > head_end + AFTER_HEAD_BYTES and _window_holding(_key(path), head_end) is None
+            and not _kept_after_head(cache_path)):
         after = _start_buffer(path, head_end, size, mtime_ns, "screen", "right after the kept head")
         if after is not None:
             after.limit = min(size, head_end + AFTER_HEAD_BYTES)

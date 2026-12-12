@@ -21585,7 +21585,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.7.6", "build_info.py says 2.7.6 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.7.8", "build_info.py says 2.7.8 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -25065,7 +25065,7 @@ class TestAProfileOnThisComputerOpensAsTheUsersOwnCopy(unittest.TestCase):
         self.assertIn("_clear_last_video_frame()", restart)
         self.assertIn('app_state["_server_pick_loading_until_ms"] = max(', restart)
         self.assertLess(restart.index("_clear_last_video_frame()"), restart.index("change_channel(_target"))
-        self.assertIn('_restart_playback_after_source_change("Manage Server %s" % slot_id)', get_function_source("_execute_manage_server"))
+        self.assertIn('_restart_playback_after_source_change("Manage Server %s" % slot_id, target_channel=_keep_channel)', get_function_source("_execute_manage_server"))
         draw = MAIN_SRC[MAIN_SRC.index("SECTION: Video render (TV channels)"):]
         draw = draw[:draw.index("elif _surf_quiet and ch not in")]
         self.assertIn("_awaiting_first_server_schedule()", get_function_source("_channel_cover_hold"))
@@ -27718,7 +27718,7 @@ class TestVersion236PlaybackStutterFromTheLogs(unittest.TestCase):
     def test_a_server_show_that_ends_early_plays_the_next_in_order_and_a_break_takes_it_back(self):
         """Owner 2026-11-28: "just keep playing the shows in order until the channel is changed ... its more important to hide any interruption in scheduling"."""
         names = ["_note_ended_before_its_slot", "_take_back", "_server_time_settle_at_channel_change"]
-        ns = {"_server_rows_ahead": {}, "_server_rows_aired_to": {}, "os": os, "_is_server_channel": lambda ch: ch == "08", "_server_time_pending": lambda: 0.0,
+        ns = {"_server_rows_ahead": {}, "_server_rows_aired_to": {}, "os": os, "time": time, "ENDED_RECENTLY_KEPT": 4, "_is_server_channel": lambda ch: ch == "08", "_server_time_pending": lambda: 0.0,
               "log": types.SimpleNamespace(info=lambda *a: None), "app_state": {},
               "broadcast_clock": types.SimpleNamespace(now=lambda: types.SimpleNamespace(timestamp=lambda: 1000.0))}
         moves = []
@@ -27772,7 +27772,7 @@ class TestVersion236PlaybackStutterFromTheLogs(unittest.TestCase):
         """Owner logs 2026-11-28 (send_logs85, 03:41:44): Bones ended 0.11 s before its slot and its last part was played again from its start, 21 minutes."""
         change = get_function_source("change_channel")
         guard = change[change.index('_ended = app_state.pop("_just_ended", None)'):change.index("if internal_advance and t_state.get(\"mode\") in (\"Video\", \"Commercial\")")]
-        self.assertIn("os.path.normcase(os.path.normpath(str(t_state[\"file\"]))) == _ended[1]", guard)
+        self.assertIn("_aired_just_now(_ended[0], t_state)", guard)
         self.assertIn("_server_rows_ahead[_ended[0]] = _server_rows_ahead.get(_ended[0], 0.0) + max(0.0, _left) + 0.02", guard)
         self.assertIn("t_state = calculate_slotted_playback_state(new_ch, snap_internal_advance=True)", guard)
         self.assertLess(change.index("_ended = app_state.pop(\"_just_ended\", None)"), change.index("t_state[\"seek\"] = float(t_state.get(\"seek\") or 0) - _into_slot"), "checked before the advance snaps to a slot's start")
@@ -28614,6 +28614,110 @@ class TestShareRelayKeepsTheIndexOnThisPc(unittest.TestCase):
             self.assertIn("%s = performance_governor.%s" % (name, name), src)
 
 
+class TestTheKeptCopyHoldsTheStartOfTheVideo(unittest.TestCase):
+    """Owner 2026-12-11 ("do the first one"): every slow tune in send_logs7 waited 0.3 to 1.1 s on the network for the bytes right after the kept header, the player's first read at every open; the kept copy holds them now, so an open reads nothing from the server before its place."""
+
+    def setUp(self):
+        import share_relay
+        import tempfile
+        self.r = share_relay
+        self.tmp = tempfile.mkdtemp()
+        self.src = os.path.join(self.tmp, "show.mkv")
+        self.data = os.urandom(20 * 1024 * 1024 + 123)
+        with open(self.src, "wb") as fh:
+            fh.write(self.data)
+        self.r.set_cache_dir(os.path.join(self.tmp, "idx"))
+        self.r._failed.clear()
+        self.addCleanup(_stop_share_relay, self.r)
+
+    def _as_old_copy(self):
+        """Writes the kept copy again the way 2.7.8 and before made it: marked RIX1, its start only HEAD_CACHE_BYTES long."""
+        r = self.r
+        size, mtime_ns, _head, tail_len = r._load_meta(r._cache_file(self.src))
+        head = self.data[:r.HEAD_CACHE_BYTES]
+        tail = self.data[size - tail_len:]
+        with open(r._cache_file(self.src), "wb") as fh:
+            fh.write(r._META.pack(r._MAGIC, size, mtime_ns, len(head), tail_len) + head + tail)
+
+    def test_a_new_kept_copy_holds_the_bytes_past_the_header(self):
+        r = self.r
+        meta = r.ensure_index(self.src)
+        self.assertEqual(meta[2], r.HEAD_CACHE_BYTES + r.KEPT_AFTER_HEAD_BYTES)
+        self.assertTrue(r._kept_after_head(r._cache_file(self.src)))
+        view = r._read_kept(self.src)[0]
+        self.assertEqual(view.head, self.data[:meta[2]])
+        self.assertEqual(view.tail, self.data[len(self.data) - meta[3]:])
+        import performance_governor as gov
+        self.assertEqual(gov.SHARE_RELAY_KEPT_AFTER_HEAD_BYTES, 4194304)
+
+    def test_an_old_kept_copy_gets_the_bytes_at_its_next_warm_and_once(self):
+        r = self.r
+        r.ensure_index(self.src)
+        self._as_old_copy()
+        self.assertIsNotNone(r._load_meta(r._cache_file(self.src)), "a copy made by 2.7.8 is still read")
+        self.assertFalse(r._kept_after_head(r._cache_file(self.src)))
+        with _ShareReadCounter(r) as share, self.assertLogs(r.log, level="INFO") as logs:
+            meta = r.ensure_index(self.src)
+        self.assertEqual(share.bytes, r.KEPT_AFTER_HEAD_BYTES, "only the bytes past the old start are read")
+        self.assertTrue(any("[KEPT START]" in line for line in logs.output))
+        self.assertEqual(meta[2], r.HEAD_CACHE_BYTES + r.KEPT_AFTER_HEAD_BYTES)
+        view = r._read_kept(self.src)[0]
+        self.assertEqual(view.head, self.data[:meta[2]])
+        self.assertEqual(view.tail, self.data[len(self.data) - meta[3]:], "the kept end stays as it was")
+        with _ShareReadCounter(r) as share:
+            r.ensure_index(self.src)
+        self.assertEqual(share.bytes, 0, "a copy that holds them is never read again")
+
+    def test_a_small_file_is_kept_whole(self):
+        r = self.r
+        small = os.path.join(self.tmp, "ad.mkv")
+        data = os.urandom(5 * 1024 * 1024)
+        with open(small, "wb") as fh:
+            fh.write(data)
+        meta = r.ensure_index(small)
+        view = r._read_kept(small)[0]
+        self.assertEqual(meta[2] + meta[3], len(data))
+        self.assertEqual(view.head + view.tail, data)
+
+    def test_a_copy_the_server_sends_is_kept_with_its_mark(self):
+        r = self.r
+        r.ensure_index(self.src)
+        sent = r.kept_copy_bytes(self.src)
+        self.assertEqual(sent[:4], r._MAGIC_AFTER_HEAD)
+        os.remove(r._cache_file(self.src))
+        self.assertTrue(r.install_kept_copy(self.src, sent))
+        self.assertTrue(r._kept_after_head(r._cache_file(self.src)))
+        self._as_old_copy()
+        old = r.kept_copy_bytes(self.src)
+        os.remove(r._cache_file(self.src))
+        self.assertTrue(r.install_kept_copy(self.src, old), "a copy from a server still on 2.7.8 is kept too")
+        self.assertFalse(r._kept_after_head(r._cache_file(self.src)))
+
+    def test_a_big_copy_goes_to_a_user_in_one_message_without_the_extra_bytes(self):
+        r = self.r
+        import server_sync
+        r.ensure_index(self.src)
+        whole = r.kept_copy_bytes(self.src)
+        sent = r.kept_copy_bytes(self.src, max_bytes=len(whole) - 1)
+        self.assertEqual(sent[:4], r._MAGIC, "sent without the 4 MB, marked as a copy that does not hold them")
+        self.assertEqual(len(sent), len(whole) - r.KEPT_AFTER_HEAD_BYTES)
+        self.assertEqual(r.kept_copy_bytes(self.src, max_bytes=len(whole)), whole, "a copy under the limit goes whole")
+        os.remove(r._cache_file(self.src))
+        self.assertTrue(r.install_kept_copy(self.src, sent))
+        view = r._read_kept(self.src)[0]
+        self.assertEqual(view.head, self.data[:r.HEAD_CACHE_BYTES])
+        with _ShareReadCounter(r) as share:
+            r.ensure_index(self.src)
+        self.assertEqual(share.bytes, r.KEPT_AFTER_HEAD_BYTES, "the User adds them itself at its warm")
+        self.assertTrue(r._kept_after_head(r._cache_file(self.src)))
+        self.assertIn("kept_copy_bytes(path, max_bytes=server_sync.INDEX_COPY_MAX_BYTES)", open(os.path.join(SCRIPTS, "server", "server_service.py"), encoding="utf-8").read())
+        self.assertLess(r.HEAD_CACHE_BYTES + r.TAIL_CACHE_BYTES, server_sync.INDEX_COPY_MAX_BYTES)
+
+    def test_the_tune_reads_past_the_head_only_for_an_old_copy(self):
+        src = inspect.getsource(self.r._run_tune_read)
+        self.assertIn("and not _kept_after_head(cache_path)):", src)
+
+
 class TestOfflineBannerAndGuidePreviewHold(unittest.TestCase):
     """Owner 2026-11-14: the red SERVER OFFLINE banner showed while the show still played, and the guide preview fell to grey at a show change where a station cuts straight to the next show."""
 
@@ -28764,7 +28868,7 @@ class TestComingBackToServerIsNotStillEditing(unittest.TestCase):
 
     def test_the_server_button_leaves_an_open_profile_and_clears_the_pick(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        block = src[src.index('                        if srv_sel == 0:\n                            if app_state.get("active_remote_server")'):]
+        block = src[src.index('                        elif srv_sel == 0:\n                            if app_state.get("active_remote_server")'):]
         block = block[:block.index("elif srv_sel == 1:")]
         self.assertIn('if _srv_role_now != "server":', block)
         self.assertIn('db.leave_server_slot()', block)
@@ -28879,7 +28983,7 @@ class TestGuideHighlightStaysInsideTheGrid(unittest.TestCase):
 
         import datetime as _dt
         ns = {"_log_warn_throttled": lambda *a, **k: None, "app_state": state, "db": object(), "performance_governor": None, "get_guide_num_cols": lambda d: 4,
-              "_guide_dirty_event": threading.Event(), "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
+              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
               "broadcast_clock": types.SimpleNamespace(now=lambda: _dt.datetime(2026, 11, 15, 12, 0)),
               "clamp_guide_time_idx": lambda idx, n: max(0, idx), "_refresh_guide_row_stops_offscreen": refresh}
         exec(src, ns)
@@ -28922,7 +29026,7 @@ class TestAnOpenedGuideStartsOnTheShowOnNow(unittest.TestCase):
         stops = [{"col": 0, "abs": 16200.0 - 900, "key": ("show", 1), "vis": 0.6, "cut": "left"},
                  {"col": 0, "abs": 17160.0, "key": ("show", 2), "vis": 99.0, "cut": None},
                  {"col": 1, "abs": 18000.0, "key": ("show", 3), "vis": 99.0, "cut": None}]
-        ns = {"app_state": state, "_guide_dirty_event": threading.Event(), "db": object(), "log": MagicMock(),
+        ns = {"app_state": state, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "db": object(), "log": MagicMock(),
               "get_current_guide_time_idx": lambda a, d: 9, "get_cached_row_stops": lambda ch, expected_time_idx=None: ([0, 1], stops),
               "_refresh_guide_row_stops_offscreen": lambda **k: None, "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
               "get_guide_num_cols": lambda d: 4,
@@ -28992,7 +29096,7 @@ class TestGuideWindowMovesOncePerPress(unittest.TestCase):
             state["guide_current_row_stops"] = stops
         refresh()
         ns = {"_log_warn_throttled": lambda *a, **k: None, "app_state": state, "db": object(), "performance_governor": None,
-              "get_guide_num_cols": lambda d: columns, "_guide_dirty_event": threading.Event(),
+              "get_guide_num_cols": lambda d: columns, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None,
               "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
               "broadcast_clock": types.SimpleNamespace(now=lambda: now),
               "clamp_guide_time_idx": ui.clamp_guide_time_idx, "_refresh_guide_row_stops_offscreen": refresh}
@@ -29098,7 +29202,7 @@ class TestGuideRowsAndSpotsAreNeverLost(unittest.TestCase):
             state["guide_current_row_stops"] = stops
         refresh()
         ns = {"_log_warn_throttled": lambda *a, **k: None, "app_state": state, "db": object(), "performance_governor": None,
-              "get_guide_num_cols": lambda d: columns, "_guide_dirty_event": threading.Event(), "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
+              "get_guide_num_cols": lambda d: columns, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
               "broadcast_clock": types.SimpleNamespace(now=lambda: now), "clamp_guide_time_idx": ui.clamp_guide_time_idx,
               "_refresh_guide_row_stops_offscreen": refresh}
         exec(get_function_source("_guide_jump_col"), ns)
@@ -30243,7 +30347,7 @@ class TestLeavingAServerNeverReturnsToAChannelThatIsOff(unittest.TestCase):
 
         ns = {"_clear_last_video_frame": lambda: None, "SERVER_PICK_BLANK_MAX_SECONDS": 10.0, "pygame": pygame, "app_state": state, "log": __import__("logging").getLogger("t_leave"), "vlc_engine": None,
               "db": types.SimpleNamespace(channels_db={k: {"active": True} for k in active_channels}),
-              "_guide_dirty_event": threading.Event(),
+              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None,
               "_allowed_channel_keys": lambda: allowed, "_nearest_allowed_channel": _nearest,
               "change_channel": lambda ch, **kw: tuned.append(ch)}
         exec(body, ns)
@@ -30586,7 +30690,7 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
     def _ns(self, hub, slot="server1", channels=None):
         import media_library
         taken, logged = [], []
-        ns = {"app_state": {"active_local_profile": slot}, "db": types.SimpleNamespace(channels_db=channels if channels is not None else {
+        ns = {"os": os, "app_state": {"active_local_profile": slot}, "db": types.SimpleNamespace(channels_db=channels if channels is not None else {
                   "05": {"server_locked": True, "active": True}, "06": {"server_locked": True}, "07": {"server_locked": False}}),
               "_HUB_FUTURE_HOURS_AHEAD": 192.0, "LOCAL_PROFILE_ROWS_HOURS_AHEAD": 12.0, "LOCAL_PROFILE_ROWS_LOG_S": 600.0, "time": time, "SERVER_ROWS_BEHIND_S": 10800.0, "station_clock": types.SimpleNamespace(now_epoch=lambda: 1000.0),
               "_take_server_rows": lambda raw: taken.append(raw), "log": types.SimpleNamespace(info=lambda f, *a: logged.append(f % a), warning=lambda f, *a: logged.append(f % a)),
@@ -30597,7 +30701,7 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
         fake_ml.shared_schedule_hub = lambda: hub
         fake_ml.schedule_scope_of_slot = media_library.schedule_scope_of_slot
         fake_ml.schedule_scope_for = lambda prefix: contextlib.nullcontext()
-        for name in ("_local_profile_raw_rows", "_hub_server_raw_rows", "_forget_local_profile_rows", "_local_profile_rows_step"):
+        for name in ("_local_profile_raw_rows", "_hub_server_raw_rows", "_forget_local_profile_rows", "_local_profile_rows_step", "_server_channel_has_no_media"):
             exec(get_function_source(name), ns)
         return ns, taken, logged, fake_ml
 
@@ -30628,11 +30732,12 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
 
     def test_a_channel_the_service_has_not_planned_says_so_and_waits_for_it(self):
         hub = self._Hub({"05": [self._row(1000.0, 0)]})
-        ns, taken, logged, fake_ml = self._ns(hub)
+        ns, taken, logged, fake_ml = self._ns(hub, channels={"05": {"server_locked": True, "active": True}, "06": {"server_locked": True, "schedules": {"Full Day": [{"path": "/m/b.mp4"}]}}, "07": {"server_locked": True}})
         with patch.dict(sys.modules, {"media_library": fake_ml}):
             ns["_local_profile_rows_step"]()
         self.assertEqual(sorted(taken[0]), ["05"])
         self.assertTrue(any("ch06: the server service has no rows for it" in line for line in logged))
+        self.assertFalse(any("ch07: the server service has no rows" in line for line in logged), "owner 2026-12-11: a channel with no media yet is no warning")
 
     def test_the_programs_own_earlier_rows_never_mix_with_the_plan(self):
         import server_planner
@@ -30699,7 +30804,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         path = os.path.join(tmp, "slot.json")
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"channels": {"05": {"active": True, "schedules": {"Full Day": [{"path": "x.mkv"}]}}, "06": {"active": False}, "07": {"playback_log": {"intro_seed": 3}}}, "config": {}}, fh)
+            json.dump({"channels": {"05": {"active": True, "schedules": {"Full Day": [{"path": "x.mkv"}]}}, "06": {"active": False}, "07": {"playback_log": {"intro_seed": 3}, "schedules": {"Full Day": [{"path": "y.mkv"}]}}}, "config": {}}, fh)
         planner = server_planner.ProfilePlanner(lambda: {"server1": path}, lambda: types.SimpleNamespace(library=None))
         with patch("media_library.ScheduleHub", lambda library: hub), \
                 patch.object(server_planner.server_clock, "_slot_scope", lambda slot: contextlib.nullcontext()), \
@@ -30809,7 +30914,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         self.assertTrue(server_planner.channel_is_active({}))
         self.assertTrue(server_planner.channel_is_active({"active": True}))
         self.assertFalse(server_planner.channel_is_active({"active": False}))
-        done, lines, armed = self._run({"05": {"playback_log": {"intro_seed": 5}}, "06": {"active": False}})
+        done, lines, armed = self._run({"05": {"playback_log": {"intro_seed": 5}, "schedules": {"Full Day": [{"path": "a.mkv"}]}}, "06": {"active": False}})
         self.assertEqual(done, {"server1": 7})
         self.assertIn("ch05 7 new, 10 ahead in the HUB", lines[0])
         self.assertIn("ch06 off", lines[0])
@@ -30844,10 +30949,44 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         self.assertIn("none of its files has a measured length yet", server_planner.why_not_planned(ch))
 
     def test_a_channel_left_with_no_rows_says_why_and_is_planned_again(self):
-        done, lines, armed = self._run({"05": {"active": True, "playback_log": {}}}, held_after=0)
+        done, lines, armed = self._run({"05": {"active": True, "playback_log": {}, "schedules": {"Full Day": [{"path": "a.mkv"}]}}}, held_after=0)
         self.assertIn("ch05 not planned: no start number saved yet", lines[0])
         self.assertTrue(any("hold no rows ahead" in line for line in lines))
         self.assertEqual(armed, [("server_plan:retry", gov.SERVER_PLAN_RETRY_SECONDS)])
+
+    def test_a_channel_with_no_media_yet_is_no_warning(self):
+        """owner 2026-12-11: "server scheduling gap erron on a freshly created profile. no error message needed with no media added yet" """
+        done, lines, armed = self._run({"05": {"active": True, "playback_log": {}, "schedules": {"Full Day": []}}}, held_after=0)
+        self.assertIn("ch05 has no media yet", lines[-1])
+        self.assertFalse(any("hold no rows ahead" in line for line in lines))
+        self.assertEqual(armed, [], "nothing to plan again")
+        self.assertEqual(done, {"server1": 0})
+        main = get_function_source("_server_rows_state")
+        self.assertLess(main.index("if not _rows and _server_channel_has_no_media(channel_key):"), main.index("reason\": SERVER_SCHEDULE_GAP_REASON"))
+        ns = {"db": types.SimpleNamespace(channels_db={"05": {"schedules": {"Full Day": []}, "holiday_schedules": {"Christmas": []}}, "06": {"schedules": {"Full Day": [{"path": "a"}]}}})}
+        has_none = load_function("_server_channel_has_no_media", ns)
+        self.assertTrue(has_none("5"))
+        self.assertFalse(has_none("06"))
+        self.assertFalse(has_none("07"), "a channel not in the file is not called empty")
+        self.assertIn('_SERVER_NO_MEDIA_STATE = {"mode": "Static", "file": "", "seek": 0, "reason": "no_media_scheduled"', MAIN_SRC)
+        self.assertIn('SILENT_STATIC_REASONS = {"no_media_scheduled"', MAIN_SRC, "no banner")
+
+    def test_a_change_of_channel_file_drops_the_old_setups_rows_before_the_retune(self):
+        """owner 2026-12-11: "when i clicked on user to turn off edit mode, i should have been on regular mode bc no profile had been selected under user yet. but it kept me on the profile" """
+        src = get_function_source("_restart_playback_after_source_change")
+        self.assertLess(src.index("_forget_rows_of_the_setup_left()"), src.index("vlc_engine.stop(block=False)"), "before the retune")
+        held = {"_server_rows": {"05": [1]}, "_screen_scheduler_answers": {"05": 1}, "_scheduler_prepared": {"05": 1}, "_server_rows_hub_tried": {"05": 1},
+                "_local_profile_rows_seen": {"slot": "server1", "signature": (1,), "empty_noted": {"06"}}}
+        ns = dict(held, _forget_server_rows=lambda: held["_server_rows"].clear())
+        load_function("_forget_rows_of_the_setup_left", ns)()
+        self.assertEqual([held[k] for k in ("_server_rows", "_screen_scheduler_answers", "_scheduler_prepared", "_server_rows_hub_tried")], [{}, {}, {}, {}])
+        self.assertEqual(held["_local_profile_rows_seen"], {"slot": None, "signature": None, "empty_noted": set()})
+
+    def test_a_removed_profile_forgets_its_file_explorer_folders(self):
+        """owner 2026-12-11: "new profile is remembering each channels last known folder location. should start fresh" """
+        reset = get_function_source("_execute_server_reset")
+        self.assertIn('str(k).startswith(("profile:%s|" % slot_id, "edit:%s|" % slot_id))', reset)
+        self.assertLess(reset.index('_fe_gone = ['), reset.index("db.save_settings()"))
 
     def test_the_rows_sent_to_users_use_the_same_active_rule(self):
         src = open(_script("server_planner.py"), encoding="utf-8").read()
@@ -31082,7 +31221,7 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
 
     NAMES = ("_server_row", "_block_name_of_slot", "_take_server_rows", "_editing_slot", "_is_server_channel", "_server_rows_from_hub", "_hub_server_raw_rows", "_switch_to_server_rows", "_station_playback_state",
              "_edited_channel_start_number", "_server_rows_state", "_place_server_rows", "_mark_server_rows_progress", "_entry_parts", "_schedule_pending_state", "_forget_server_rows",
-             "_scheduler_rows_wait_note", "_scheduler_rows_none_note")
+             "_scheduler_rows_wait_note", "_scheduler_rows_none_note", "_server_channel_has_no_media")
 
     def _ns(self, now, watched="05", hub=None):
         asked = []
@@ -31092,7 +31231,7 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
               "station_clock": types.SimpleNamespace(now_epoch=lambda: now[0]),
               "app_state": {"current_channel": watched}, "SCHEDULE_PENDING_REASON": "schedule_pending", "SERVER_SCHEDULE_GAP_REASON": "server_schedule_gap",
               "HUB_PREPARED_AHEAD_SECONDS": 3600.0, "HUB_PREPARED_ITEMS_MAX": 240,
-              "db": types.SimpleNamespace(channels_db={"05": {"server_locked": True}, "06": {"server_locked": True}, "07": {}},
+              "db": types.SimpleNamespace(channels_db={"05": {"server_locked": True, "schedules": {"Full Day": [{"path": "/m/a.mp4"}]}}, "06": {"server_locked": True, "schedules": {"Full Day": [{"path": "/m/b.mp4"}]}}, "07": {}},
                                           config={}, save_settings=lambda: saved.append(1)),
               "_scheduler_playback_state": lambda ch, *a: (asked.append(ch), {"mode": "Video", "file": "own.mkv", "seek": 0, "duration": 100})[1],
               "_server_rows_scope_key": lambda: "user:srv:1:", "_queue_server_rows_place": lambda ch: None,
@@ -31107,6 +31246,7 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
         ns["_server_rows_place"] = {"wanted": set(), "thread": None, "wake": threading.Event()}
         for name in self.NAMES:
             exec(main_function_code(name), ns)
+        ns["_SERVER_NO_MEDIA_STATE"] = {"mode": "Static", "file": "", "seek": 0, "reason": "no_media_scheduled"}
         fake_ml = types.ModuleType("media_library")
         fake_ml.shared_schedule_hub = lambda: hub
         return ns, asked, saved, fake_ml
@@ -31648,7 +31788,7 @@ class TestChannelFileLoadedAfterStartProbesTheFirstFileLikeTheStart(unittest.Tes
         for current, expect in (("05", ["prime05", "tune05"]), ("04", ["tune04"])):
             calls = []
             ns = {"_clear_last_video_frame": lambda: None, "SERVER_PICK_BLANK_MAX_SECONDS": 10.0, "pygame": pygame, "app_state": {"current_channel": current}, "log": logging.getLogger("t"), "vlc_engine": None,
-                  "_guide_dirty_event": threading.Event(), "db": types.SimpleNamespace(channels_db={current: {"active": True}}),
+                  "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "db": types.SimpleNamespace(channels_db={current: {"active": True}}),
                   "_nearest_allowed_channel": lambda c, keys: c, "_allowed_channel_keys": lambda: {current},
                   "_prime_channel_block_durations": lambda ch, synchronous=False: calls.append("prime" + ch),
                   "change_channel": lambda ch, **kw: calls.append("tune" + ch)}
@@ -32999,10 +33139,11 @@ class TestOneTimeStepsAndCleanStart(unittest.TestCase):
                             "owner 2026-12-03: updates do not clear out the logs")
             self.assertEqual(sorted(os.listdir(logs)), sorted([".retro_tv_device_id", "controllers", "drive_profiles.json", "fresh_start_pending.json",
                                                                "installed_files.json", "last_boot", "playback_runtime.json", "scan_capacity.json",
-                                                               "server_launch_on_boot.json", "share_index", "temp", "update_helper.log"]), "owner 2026-11-27 (send_logs79): the header and index copies are kept, not cleared as logs")
-            open(os.path.join(logs, "server_service.log"), "w").close()
+                                                               "server_launch_on_boot.json", "server_service.log", "share_index", "temp", "update_helper.log"]),
+                             "owner 2026-11-27 (send_logs79): the header and index copies are kept, not cleared as logs; owner 2026-12-11: the service's log is kept too, so a problem from before an update can be traced")
+            open(os.path.join(logs, "old_crash.txt"), "w").close()
             self.assertEqual(h.clean_start_for_version(root, "2.2.7"), ([], []), "once per version")
-            self.assertTrue(os.path.isfile(os.path.join(logs, "server_service.log")))
+            self.assertTrue(os.path.isfile(os.path.join(logs, "old_crash.txt")))
             self.assertTrue(h.clean_start_for_version(root, "2.2.8")[0], "the next version clears again")
             self.assertEqual(h.clean_start_for_version(root, ""), ([], []), "a copy with no version is left alone")
         finally:
@@ -36633,6 +36774,9 @@ class TestALongMoviesIndexIsKeptWhole(unittest.TestCase):
         self._wants = mock.patch.object(self.r, "wants", return_value=True)
         self._wants.start()
         self.addCleanup(self._wants.stop)
+        self._past = mock.patch.object(self.r, "KEPT_AFTER_HEAD_BYTES", 0)
+        self._past.start()
+        self.addCleanup(self._past.stop)
         self.addCleanup(_stop_share_relay, self.r)
 
     def _write(self, name, data):
@@ -37091,6 +37235,30 @@ class TestTrayCheckForUpdates(unittest.TestCase):
             self.assertIn(needle, src)
         self.assertIn("--ask", inspect.getsource(self.helper.main))
         self.assertIn('"--ask"', inspect.getsource(self.service._ask_yes_no))
+
+    def test_the_trays_boxes_answer_when_the_click_is_let_go(self):
+        """owner 2026-12-11: "it disappears so quick and doesnt real indicate it was clicked except disappearing. maybe disappear on the release of the click vs the click" """
+        helper = self.helper
+        waits, drawn, answers = [], [], []
+
+        class Root:
+            def after(self, ms, fn):
+                waits.append(ms); fn()
+        state, press, release = helper._pressed_button(Root(), lambda: drawn.append(state["index"]), answers.append)
+        press(0)
+        self.assertEqual((drawn, answers), ([0], []), "pressed: drawn pushed in, no answer yet")
+        release(None)
+        self.assertEqual((drawn[-1], answers), (None, []), "let go off the button: put back, no answer")
+        press(1); release(1)
+        self.assertEqual(answers, [1])
+        self.assertLessEqual(waits[-1], helper.ASK_PRESSED_MS)
+        self.assertGreater(waits[-1], 0, "a quick click still shows pushed in")
+        self.assertEqual((gov.UPDATE_HELPER_ASK_PRESSED_PX, gov.UPDATE_HELPER_ASK_PRESSED_MS), (3, 150))
+        for box in (helper.ask_yes_no, helper.show_info):
+            src = inspect.getsource(box)
+            self.assertIn('canvas.bind("<ButtonRelease-1>", on_let_go)', src)
+            self.assertIn('root.bind("<KeyRelease>", on_key_up)', src)
+            self.assertIn("_pressed_button(root, draw,", src)
 
     def test_the_question_falls_back_to_a_windows_box_when_the_helper_cannot_show_it(self):
         service = self.service
@@ -44056,11 +44224,11 @@ class TestVersion223Fixes(unittest.TestCase):
     def test_an_open_far_from_a_key_frame_starts_on_one(self):
         table = [(0.0, 0), (4039.5, 100), (4046.9, 200), (4054.4, 300)]
         ns = {"share_relay": types.SimpleNamespace(keyframe_table=lambda p: table), "KEYFRAME_START_PREROLL_S": 2.0,
-              "KEYFRAME_START_AHEAD_S": 4.0, "_log_swallowed": lambda *a: None}
+              "KEYFRAME_START_AHEAD_S": 4.0, "KEYFRAME_START_PAST_S": 0.25, "_log_swallowed": lambda *a: None}
         exec(main_function_code("_keyframe_start_for"), ns)
         f = ns["_keyframe_start_for"]
         self.assertIsNone(f("x.mp4", 4047.5), "the key frame before is close: nothing changes")
-        self.assertEqual(f("x.mp4", 4051.0), 4054.4, "the next key frame is close ahead: start on it")
+        self.assertAlmostEqual(f("x.mp4", 4051.0), 4054.65, msg="owner 2026-12-11: the next key frame is close ahead, so VLC is handed a time just past it and lands on it, never on the one before")
         self.assertIsNone(f("x.mp4", 4041.6), "owner logs 2026-11-25 (send_logs69): the next one is too far ahead, so the open decodes up to the time asked instead of starting behind on the one before")
         ns["share_relay"] = types.SimpleNamespace(keyframe_table=lambda p: None)
         self.assertIsNone(f("x.mp4", 4051.0))
@@ -46255,8 +46423,8 @@ class TestABigAvisHeaderPiecesAreKept(unittest.TestCase):
     def test_the_servers_copy_with_pieces_is_installed_and_a_broken_one_refused(self):
         sr = self.sr
         sr.ensure_index(self.src)
-        sent = sr.kept_copy_bytes(self.src)
-        meta = sr._load_meta(sr._cache_file(self.src))
+        sent = sr.kept_copy_bytes(self.src, max_bytes=__import__("server_sync").INDEX_COPY_MAX_BYTES)
+        meta = sr._META.unpack(sent[:sr._META.size])[1:]
         self.assertGreater(len(sent), sr._META.size + meta[2] + meta[3], "the copy sent carries the pieces")
         self.assertLess(len(sent), __import__("server_sync").INDEX_COPY_MAX_BYTES, "a copy with its pieces still fits one message")
         os.remove(sr._cache_file(self.src))
@@ -47268,6 +47436,7 @@ class TestTheServerPlansAgainWhenALengthArrives(unittest.TestCase):
     def _planner(self, tmp, channels):
         import server_planner
         path = os.path.join(tmp, "slot.json")
+        channels = {k: dict(v, schedules=v.get("schedules") or {"Full Day": [{"path": "%s.mkv" % k}]}) for k, v in channels.items()}
         with open(path, "w", encoding="utf-8") as fh:
             json.dump({"channels": channels, "config": {}}, fh)
         return server_planner.ProfilePlanner(lambda: {"server1": path}, lambda: types.SimpleNamespace(library=None))
@@ -47904,8 +48073,9 @@ class TestTheRomListAsCovers(unittest.TestCase):
         return d, tmp
 
     def test_carousel_shows_three_and_the_other_styles_one(self):
+        """Owner 2026-12-11: the ROM list has Carousel and Grid; a list saved on the old One Cover draws as Carousel."""
         import game_deck as gd
-        for style, expect in (("carousel", [0, 2, 1]), ("updown", [1])):
+        for style, expect in (("carousel", [0, 2, 1]), ("updown", [0, 2, 1])):
             d, tmp = self._deck(style)
             drawn, arrows = [], []
             with patch.object(gd, "resolve_main_dir", lambda: tmp), \
@@ -47914,7 +48084,7 @@ class TestTheRomListAsCovers(unittest.TestCase):
                 with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda self, s, i, *a: (drawn.append(i), real(self, s, i, *a))):
                     d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
             self.assertEqual(drawn, expect, style)
-            self.assertEqual(arrows, {"carousel": [], "updown": ["up", "down"]}[style])
+            self.assertEqual(arrows, [], style)
 
     def test_a_cover_is_found_by_the_scans_game_name_and_a_game_without_one_shows_its_name(self):
         import game_deck as gd
@@ -47981,7 +48151,7 @@ class TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture(unittest.Tes
         self.assertEqual(d.rom_index, 3)
         d._step_rom(1)
         self.assertEqual(d.rom_index, 0)
-        for style, covers in (("updown", True), ("carousel", False)):
+        for style, covers in (("grid", True), ("carousel", False)):
             d = self._deck(style, 4, 0)
             d.show_rom_images = covers
             d._step_rom(-1)
@@ -48002,11 +48172,11 @@ class TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture(unittest.Tes
                 self.assertAlmostEqual(cx / w, gov.GAME_ROMLIST_CONSOLE_ARROW_X_SHARE, delta=0.002)
                 self.assertGreater(long_px, gov.GAME_NAV_ARROW_IMAGE_LONG_PX)
             self.assertAlmostEqual((calls[0][2] + calls[1][2]) / 2 / h, gov.GAME_ROMLIST_CONSOLE_ARROW_Y_SHARE, delta=0.003)
-        d = self._deck("updown")
+        d = self._deck("grid", 60)
         sizes = []
         with patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda self, s, direction, cx, cy, ok, sel, long_px=None: sizes.append(long_px)):
             d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
-        self.assertEqual(sizes, [None, None], "the arrows that change games keep the governor's size")
+        self.assertEqual(sizes, [None, None], "the grid's arrows keep the governor's size")
 
     def test_a_bigger_arrow_picture_is_drawn_bigger(self):
         d = self._deck("carousel")
@@ -49865,7 +50035,7 @@ class TestRemovingTheWatchedProfileGoesBackToTheRegularChannels(unittest.TestCas
         ns = {"_clear_last_video_frame": lambda: None, "SERVER_PICK_BLANK_MAX_SECONDS": 10.0, "pygame": pygame,
               "app_state": {"current_channel": "09"}, "log": logging.getLogger("t_leave_regular"), "vlc_engine": None,
               "db": types.SimpleNamespace(channels_db={"05": {"active": True}, "09": {"active": True}}),
-              "_guide_dirty_event": threading.Event(), "_prime_channel_block_durations": lambda ch: None,
+              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_prime_channel_block_durations": lambda ch: None,
               "_allowed_channel_keys": lambda: allowed, "_nearest_allowed_channel": lambda off, keys: None,
               "_regular_file_open": lambda: True, "_regular_return_channel": lambda: "05",
               "change_channel": lambda ch, **kw: tuned.append(ch)}
@@ -50125,6 +50295,38 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         page = open(os.path.join(ROOT, "scripts", "organizer", "ui", "organize_page.py"), encoding="utf-8").read()
         self.assertNotIn("Pick up where it left off?", page.replace('no "Pick up where it left off?" question', ""))
 
+    def test_the_service_tells_the_organizer_when_someone_is_watching(self):
+        """owner 2026-12-11: "is it the converter slowing down the server, bc it needs to prioritize playback and streaming" """
+        import server_service, server_scanner
+        src = inspect.getsource(server_service.run_service)
+        self.assertIn("server_scanner.write_watching_state(base_dir, now_watching)", src)
+        self.assertIn('name="WatchingForOrganizer"', src)
+        self.assertEqual(gov.SERVER_WATCHING_STATE_SECONDS, 5.0)
+        with tempfile.TemporaryDirectory() as base:
+            self.assertFalse(server_scanner.read_watching_state(base), "no service: no one")
+            self.assertTrue(server_scanner.write_watching_state(base, True))
+            self.assertTrue(server_scanner.read_watching_state(base))
+            self.assertFalse(server_scanner.read_watching_state(base, now=time.time() + 3600), "an old word")
+            server_scanner.write_watching_state(base, False)
+            self.assertFalse(server_scanner.read_watching_state(base))
+
+    def test_the_trays_media_organizer_label_lights_up_as_its_work_goes(self):
+        """owner 2026-12-11: "make the text in the tray for media organizer function like the closed catpions text in systems tab ... a load bar for what was closed to work in the background" """
+        import server_tray, server_scanner, server_service
+        self.assertEqual(server_tray.label_lit_width(100, None), 0, "not working: plain")
+        self.assertEqual(server_tray.label_lit_width(100, 0.25), 25)
+        self.assertEqual(server_tray.label_lit_width(100, 1.0), 100)
+        with tempfile.TemporaryDirectory() as base:
+            self.assertIsNone(server_scanner.organizer_fraction(base))
+            server_scanner.write_organizer_state(base, True, 0.4)
+            self.assertAlmostEqual(server_scanner.organizer_fraction(base), 0.4)
+            server_scanner.write_organizer_state(base, False, 0.4)
+            self.assertIsNone(server_scanner.organizer_fraction(base), "done: plain again")
+        tray_src = inspect.getsource(server_tray.ServerTray)
+        self.assertIn("if info.itemData == MENU_MEDIA_ORGANIZER:", tray_src)
+        self.assertIn('draw["organizer_fraction"] = self.organizer_fraction()', tray_src)
+        self.assertIn("tray.organizer_fraction = lambda: server_scanner.organizer_fraction(base_dir)", inspect.getsource(server_service.run_service))
+
     def test_closing_the_organizers_window_only_hides_it(self):
         src = open(os.path.join(ROOT, "scripts", "organizer", "ui", "app_window.py"), encoding="utf-8").read()
         close = src[src.index("    def close(self):"):src.index("    def quit(self):")]
@@ -50263,7 +50465,7 @@ class TestTheProgramAndTheMediaOrganizerShareOneThrottle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIsNone(server_scanner.read_organizer_state(tmp), "closed: no word")
             self.assertTrue(server_scanner.write_organizer_state(tmp, True))
-            self.assertEqual(server_scanner.read_organizer_state(tmp), {"working": True})
+            self.assertEqual(server_scanner.read_organizer_state(tmp), {"working": True, "progress": None})
             self.assertIsNone(server_scanner.read_organizer_state(tmp, now=time.time() + server_scanner.PROGRAM_STATE_FRESH_S + 1), "an old word does not count")
 
     def test_the_programs_future_scans_wait_while_the_organizer_works_and_the_quick_scans_never_do(self):
@@ -51103,9 +51305,12 @@ class TestScrollStyleIsCarouselOrOneCover(unittest.TestCase):
 
     def test_two_styles_and_their_names(self):
         import game_deck as gd
-        self.assertEqual(gd.CONSOLE_SCROLL_STYLES[:2], ["carousel", "updown"], "Grid came after (owner 2026-12-10)")
-        self.assertEqual({k: gd.CONSOLE_SCROLL_STYLE_LABELS[k] for k in ("carousel", "updown")}, {"carousel": "CAROUSEL", "updown": "ONE COVER"})
-        self.assertEqual([gd.scroll_style_of(v) for v in ("side", "updown", "carousel", "odd", None)], ["updown", "updown", "carousel", "carousel", "carousel"])
+        self.assertEqual(gd.CONSOLE_SCROLL_STYLES, ["carousel", "updown"], "owner 2026-12-11: the console picker has carousel and one console")
+        self.assertEqual(gd.CONSOLE_SCROLL_STYLE_LABELS, {"carousel": "CAROUSEL", "updown": "ONE CONSOLE"})
+        self.assertEqual([gd.scroll_style_of(v) for v in ("side", "updown", "carousel", "grid", "odd", None)], ["updown", "updown", "carousel", "carousel", "carousel", "carousel"])
+        self.assertEqual(gd.FILE_SCROLL_STYLES, ["carousel", "grid"], "owner 2026-12-11: the rom picker page has its own options carousel or grid")
+        self.assertEqual(gd.FILE_SCROLL_STYLE_LABELS, {"carousel": "CAROUSEL", "grid": "GRID"})
+        self.assertEqual([gd.file_scroll_style_of(v) for v in ("grid", "updown", "carousel", "side", None)], ["grid", "carousel", "carousel", "carousel", "carousel"])
         self.assertEqual(menu_nav.deck_browse_step("updown", menu_nav.UP), (-1, menu_nav.UP))
         self.assertIsNone(menu_nav.deck_browse_step("updown", menu_nav.LEFT), "left and right no longer move the consoles")
 
@@ -51204,7 +51409,7 @@ class TestTheDiscPickersFollowTheScrollStyle(unittest.TestCase):
     def test_the_dvd_and_cd_pickers_draw_their_covers_in_the_scroll_style(self):
         import game_deck as gd
         for console in ("DVD", "CD"):
-            for style, expect, cycles in (("carousel", [0, 2, 1], True), ("updown", [1], False)):
+            for style, expect, cycles in (("carousel", [0, 2, 1], True), ("updown", [0, 2, 1], True)):
                 d = object.__new__(gd.ExternalGameDeck)
                 d.roms = [("A", "/m/A.mkv"), ("B", "/m/B.mkv"), ("C", "/m/C.mkv")]
                 d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = 1, "list", console, False, {}
@@ -51241,13 +51446,15 @@ class TestTheGridScrollStyle(unittest.TestCase):
         self.assertEqual(nav.grid_move(21, 23, 5, nav.DOWN), 21, "the last row stays")
         self.assertEqual((nav.grid_top_row(12, 5, 2, 0), nav.grid_top_row(12, 5, 2, 1), nav.grid_top_row(3, 5, 2, 2)), (1, 1, 0))
 
-    def test_grid_is_a_third_scroll_style(self):
+    def test_grid_is_the_file_menus_and_never_the_consoles(self):
         import game_deck as gd
-        self.assertEqual(gd.CONSOLE_SCROLL_STYLES, ["carousel", "updown", "grid"])
-        self.assertEqual(gd.CONSOLE_SCROLL_STYLE_LABELS["grid"], "GRID")
-        self.assertEqual(gd.scroll_style_of("grid"), "grid")
-        import performance_governor as _g
-        self.assertEqual((_g.GAME_GRID_COLUMNS, _g.GAME_GRID_MIN_ROWS), (5, 2))
+        self.assertIn("grid", gd.FILE_SCROLL_STYLES)
+        self.assertNotIn("grid", gd.CONSOLE_SCROLL_STYLES)
+        deck_src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+        for gone in ("_render_console_grid", "_console_grid_top", "GAME_GRID_CONSOLE_", "GAME_GRID_MIN_ROWS", "GAME_ROM_CARD_SINGLE_FRACTION"):
+            self.assertNotIn(gone, deck_src)
+            self.assertNotIn(gone, open(gov.__file__, encoding="utf-8").read())
+        self.assertEqual(gov.GAME_GRID_COLUMNS, 5)
 
     def _deck(self, n=23, index=12, console="DVD"):
         import game_deck as gd
@@ -51267,12 +51474,18 @@ class TestTheGridScrollStyle(unittest.TestCase):
         with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda self, s, i, cx, cy, w, h, sel: drawn.append((i, sel))), \
                 patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda *a, **k: None):
             d._render_romlist_covers(pygame.Surface((1036, 700)), (0, 0, 1036, 700), 150)
-        self.assertEqual([i for i, _s in drawn], list(range(5, 15)), "two rows of five around the highlighted one")
+        cols = d._rom_grid_columns
+        first = drawn[0][0]
+        self.assertEqual(first % cols, 0, "whole rows")
+        self.assertEqual([i for i, _s in drawn], list(range(first, first + len(drawn))))
+        self.assertTrue(first <= 12 < first + len(drawn), "the highlighted one is in sight")
+        self.assertEqual(len(drawn) % cols, 0)
         self.assertEqual([i for i, sel in drawn if sel], [12])
 
     def test_keys_move_through_the_grid(self):
         import game_deck as gd
         d = self._deck()
+        d._rom_grid_columns = 5
         key = lambda k: d.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, mod=0, unicode=""))
         keys = {pygame.K_UP: menu_nav.UP, pygame.K_DOWN: menu_nav.DOWN, pygame.K_LEFT: menu_nav.LEFT, pygame.K_RIGHT: menu_nav.RIGHT}
         with patch.object(gd._nav, "joystick_action", lambda e: None), patch.object(gd._nav, "key_to_action", keys.get):
@@ -51282,13 +51495,67 @@ class TestTheGridScrollStyle(unittest.TestCase):
             d.rom_index = 14
             key(pygame.K_RIGHT)
             self.assertEqual((d.rom_index, d.romlist_focus), (14, "arrows"), "right at the row's end goes to the console arrows")
-        c = self._deck()
-        c.mode, c.consoles, c.console_index = "BROWSE", list(gd.CONSOLE_ORDER)[:12], 1
-        with patch.object(gd._nav, "joystick_action", lambda e: None), patch.object(gd._nav, "key_to_action", keys.get):
-            c.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0, unicode=""))
-            self.assertEqual(c.console_index, 6)
-            c.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0, unicode=""))
-            self.assertEqual(c.console_index, 7)
+        d.romlist_focus, d._rom_grid_columns, d.rom_index = "list", 4, 12
+        d._step_rom(1)
+        self.assertEqual(d.rom_index, 16, "the moves follow the columns the grid drew")
+
+    def test_the_grid_is_laid_out_from_the_covers_shape_and_the_room(self):
+        """Owner 2026-12-11: "the grids will have rows depending on the size of the cover art. bigger art gets less rows/columns but it all fits the same space", "adjust for screen resolution too. should decide how many you can see or their size based on canvas area"."""
+        import game_deck as gd
+        lay = gd.ExternalGameDeck._grid_layout
+        tall = lay(0, 1500, 0, 900, 0.70, 20, 40)
+        square = lay(0, 1500, 0, 900, 1.0, 20, 40)
+        wide = lay(0, 1500, 0, 900, 1.4, 20, 40)
+        self.assertGreater(tall[0], square[0])
+        self.assertGreater(square[0], wide[0], "wider art gets fewer columns")
+        for cols, cw, ch, rows in (tall, square, wide):
+            self.assertLessEqual(cols * cw + (cols - 1) * 20, 1500.5)
+            self.assertLessEqual(rows * ch + (rows - 1) * 20, 900 - 80 + 0.5)
+            self.assertTrue(cols * cw + (cols - 1) * 20 > 1400 or rows * ch + (rows - 1) * 20 > 900 - 80 - 60, "it fills the space")
+        big = lay(0, 3600, 0, 2000, 0.70, 20, 40)
+        self.assertGreater(big[0] * big[3], tall[0] * tall[3], "a bigger screen shows more covers")
+        self.assertLessEqual(big[2], gov.GAME_GRID_CELL_MAX_PX * 1.6)
+        small = lay(0, 500, 0, 360, 0.70, 10, 40)
+        self.assertGreaterEqual(small[2], gov.GAME_GRID_CELL_MIN_PX - 1, "a small window still shows readable covers")
+        self.assertEqual((gov.GAME_GRID_CELL_HEIGHT_SHARE, gov.GAME_GRID_CELL_MIN_PX, gov.GAME_GRID_CELL_MAX_PX), (0.42, 110, 400))
+
+    def test_the_grid_learns_the_covers_shape_and_keeps_it_for_the_visit(self):
+        import game_deck as gd
+        d = self._deck(console="SNES")
+        self.assertEqual(d._cover_shape(), gov.GAME_ROM_CARD_WIDTH_RATIO, "the usual shape until covers load")
+        d.active_console = "DVD"
+        self.assertEqual(d._cover_shape(), gov.GAME_GRID_COVER_SHAPES["DVD"])
+        d.active_console = "SNES"
+        d._shape_records()[0]["SNES"] = [1.4, 1.38, 1.42]
+        with self.assertLogs(gd.log, level="INFO"):
+            self.assertAlmostEqual(d._cover_shape(), 1.4)
+        d._shape_records()[0]["SNES"].append(0.5)
+        self.assertAlmostEqual(d._cover_shape(), 1.4, msg="kept for the visit so the grid does not move")
+        src = inspect.getsource(gd.ExternalGameDeck._enter_romlist)
+        self.assertIn("for _record in self._shape_records():", src)
+        self.assertIn("_shapes.append(raw.get_width() / float(raw.get_height()))", inspect.getsource(gd.ExternalGameDeck._rom_cover))
+
+    def test_both_arrows_show_while_there_are_more_rows(self):
+        """Owner 2026-12-11: "when you reach the bottom row if they are more, use the arrow at bottom or top to scroll down or back up. arrow at top and bottom"."""
+        import game_deck as gd
+        arrows = []
+        d = self._deck(n=60, index=0)
+        with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda *a, **k: None), \
+                patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda self, s, direction, cx, cy, ok, sel, long_px=None: arrows.append((direction, ok))):
+            d._render_romlist_covers(pygame.Surface((1036, 700)), (0, 0, 1036, 700), 150)
+        self.assertEqual(arrows, [("up", False), ("down", True)], "at the top: the top arrow is there, dimmed")
+        arrows.clear()
+        d.rom_index = 59
+        with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda *a, **k: None), \
+                patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda self, s, direction, cx, cy, ok, sel, long_px=None: arrows.append((direction, ok))):
+            d._render_romlist_covers(pygame.Surface((1036, 700)), (0, 0, 1036, 700), 150)
+        self.assertEqual(arrows, [("up", True), ("down", False)])
+        arrows.clear()
+        d = self._deck(n=3, index=0)
+        with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda *a, **k: None), \
+                patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda self, s, direction, cx, cy, ok, sel, long_px=None: arrows.append((direction, ok))):
+            d._render_romlist_covers(pygame.Surface((1036, 700)), (0, 0, 1036, 700), 150)
+        self.assertEqual(arrows, [], "everything fits: nothing to scroll")
 
 
 def _fake_iso(path, names, iso9660=True):
@@ -51455,12 +51722,21 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
     def test_console_and_file_menu_styles_are_apart(self):
         import game_deck as gd
         d = object.__new__(gd.ExternalGameDeck)
-        d.scroll_style, d.file_scroll_style = "grid", "carousel"
+        d.scroll_style, d.file_scroll_style = "updown", "carousel"
         d.roms, d.active_console, d.show_rom_images = [("A", "/a.md")], "GENESIS", True
         self.assertFalse(d._rom_list_is_grid(), "the ROM list follows FILE MENU STYLE")
         self.assertTrue(d._rom_list_cycles())
         src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
-        self.assertIn('if "file_scroll_style" not in db_config:\n            db_config["file_scroll_style"] = self.scroll_style', src, "a copy with one style starts both on it")
+        self.assertIn('if "file_scroll_style" not in db_config:\n            db_config["file_scroll_style"] = file_scroll_style_of(_scroll_style)', src, "a copy with one style starts the ROM list on the nearest of its own two")
+        db = types.SimpleNamespace(config={"console_scroll_style": "grid", "file_scroll_style": "updown"}, save_settings=lambda: None)
+        ns = {"db": db, "game_deck": None, "log": types.SimpleNamespace(info=lambda *a: None)}
+        exec(main_function_code("_cycle_games_style"), ns)
+        ns["_cycle_games_style"]("console_scroll_style")
+        ns["_cycle_games_style"]("file_scroll_style")
+        self.assertEqual((db.config["console_scroll_style"], db.config["file_scroll_style"]), ("updown", "grid"), "each switches between its own two")
+        ns["_cycle_games_style"]("console_scroll_style")
+        ns["_cycle_games_style"]("file_scroll_style")
+        self.assertEqual((db.config["console_scroll_style"], db.config["file_scroll_style"]), ("carousel", "carousel"))
 
     def test_the_menu_customize_sub_menu(self):
         rows = ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "MENU", True)
@@ -51576,3 +51852,204 @@ class TestAUserLeavesAProfileItsServerNoLongerHas(unittest.TestCase):
         self.assertFalse(gone({"host": "STEVE-PC", "slot_id": "server1"}), "not heard at all: the connection status decides")
         ns["_discovered_server_entries"] = lambda: [{"host": "STEVE-PC", "slot_id": "server1"}]
         self.assertFalse(gone({"host": "STEVE-PC", "slot_id": "server1"}), "still offered")
+
+
+class TestAShowIsKeptOnItsClockBySpeed(unittest.TestCase):
+    """owner 2026-12-11: "running the show on a countdown timer, keeping it sped up and slowed down to keep track on that countdown timer ... it shouldnt be off by a sec or two at any time" """
+
+    def _ns(self, rows_ahead=None, pending=0.0, server=True):
+        moved = []
+        player = types.SimpleNamespace(rate=1.0, pos=0, mrl="file:///m/show.mp4")
+        player.is_playing = lambda: True
+        player.get_media = lambda: types.SimpleNamespace(get_mrl=lambda: player.mrl)
+        player.get_rate = lambda: player.rate
+        player.set_rate = lambda r: setattr(player, "rate", r)
+        clock = {"t": 100.0}
+        ns = {"app_state": {"is_playing_video": True, "last_video_play_started_at": 0}, "vlc_engine": types.SimpleNamespace(player=player),
+              "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "log": types.SimpleNamespace(info=lambda *a: None),
+              "_vlc_mrl_path": lambda m: m.replace("file://", ""), "_vlc_get_time_safe": lambda: player.pos,
+              "_is_server_channel": lambda ch: server, "_server_rows_ahead": dict(rows_ahead or {}),
+              "_server_time_pending": lambda: pending, "_server_time_move": lambda step, why: moved.append(step),
+              "_log_swallowed": lambda *a: (_ for _ in ()).throw(a[1]), "KEEP_ON_TIME_CHECK_MS": 2000, "KEEP_ON_TIME_STOP_S": 0.15,
+              "CATCH_UP_SPEED_PERCENT": 2.0, "CATCH_UP_SPEED_MIN_SECONDS": 0.5}
+        ns["_seconds_off_schedule"] = lambda ch: pending - ns["_server_rows_ahead"].get(ch, 0.0)
+        ns["_keep_on_time_rate"] = load_function("_keep_on_time_rate", ns)
+        ns["_keep_on_time_by_speed"] = load_function("_keep_on_time_by_speed", ns)
+        return ns, player, clock, moved
+
+    def test_the_speed_follows_the_picture_against_the_clock(self):
+        ns, player, clock, moved = self._ns()
+        step = ns["_keep_on_time_by_speed"]
+        state = {"file": "/m/show.mp4", "seek": 100.0}
+        player.pos = 100000
+        step("07", state, 4000)
+        step("07", state, 6100)
+        self.assertEqual(player.rate, 1.0, "on time")
+        player.pos = 99000
+        clock["t"] += 2.0
+        step("07", state, 8200)
+        self.assertAlmostEqual(player.rate, 1.02)
+        self.assertEqual(ns["_server_rows_ahead"]["07"], -1.0, "the rows count follows the picture")
+        player.pos = 101000
+        clock["t"] += 2.0
+        step("07", state, 10300)
+        self.assertAlmostEqual(player.rate, 0.98)
+        player.pos = 100050
+        clock["t"] += 2.0
+        step("07", state, 12400)
+        self.assertEqual(player.rate, 1.0)
+
+    def test_a_file_playing_past_its_row_counts_the_seconds_the_speed_takes_up(self):
+        ns, player, clock, moved = self._ns(rows_ahead={"07": -25.0})
+        step = ns["_keep_on_time_by_speed"]
+        state = {"file": "/m/next.mp4", "seek": 3.0}
+        step("07", state, 4000)
+        self.assertAlmostEqual(player.rate, 1.02, msg="25 s behind: faster")
+        clock["t"] += 5.0
+        step("07", state, 6100)
+        self.assertAlmostEqual(ns["_server_rows_ahead"]["07"], -24.9, places=3)
+
+    def test_seconds_taken_up_on_the_rows_go_to_the_servers_clock(self):
+        ns, player, clock, moved = self._ns(pending=3.0)
+        step = ns["_keep_on_time_by_speed"]
+        state = {"file": "/m/show.mp4", "seek": 100.0}
+        player.pos = 100000
+        step("07", state, 4000)
+        step("07", state, 6100)
+        self.assertAlmostEqual(player.rate, 1.02, msg="the server's clock is 3 s on")
+        for i in range(14):
+            clock["t"] += 2.0
+            step("07", state, 8200 + i * 2100)
+        self.assertTrue(moved and abs(sum(moved) - 0.56) < 0.05, moved)
+
+    def test_the_screen_loop_runs_it(self):
+        self.assertIn("_keep_on_time_by_speed(ch, current_state, now_ticks)", MAIN_SRC)
+        self.assertEqual((gov.KEEP_ON_TIME_CHECK_SECONDS, gov.KEEP_ON_TIME_STOP_SECONDS), (2.0, 0.15))
+
+
+class TestTheServerWritesWhenTheShowOnAirMoves(unittest.TestCase):
+    """Owner 2026-12-11 ("add some logs in case it happens again we can track it"): before 19:40 the server moved ch07's Day of the Dead start back again and again, about every 3 minutes, and the update deleted the service log that would say why. The planner now writes a warning when the show on air moves between two passes, and an update keeps server_service.log."""
+
+    def setUp(self):
+        import server_planner
+        self.p = server_planner
+        self.p._on_air_last.clear()
+
+    def _row(self, path, start, length):
+        return {"path": path, "planned_start": start, "used_length": length}
+
+    def test_a_show_that_moves_back_is_written_with_what_the_pass_worked_from(self):
+        p, base = self.p, 1_800_000_000.0
+        sets = [("2026_345_Full Day@100", [self._row("/m/Day of the Dead.mp4", base - 600, 5400.0)])]
+        self.assertIsNone(p.note_on_air_move("profile:server1:", "07", sets, base, "worked from: x"), "the first pass has nothing to compare with")
+        self.assertIsNone(p.note_on_air_move("profile:server1:", "07", sets, base + 180, "worked from: x"), "the same start writes nothing")
+        moved = [("2026_345_Full Day@90", [self._row("/m/Day of the Dead.mp4", base - 790, 5400.0)])]
+        with self.assertLogs(p.log, level="WARNING") as logs:
+            line = p.note_on_air_move("profile:server1:", "07", moved, base + 360, "worked from: block 2026_345_Full Day, start number 5")
+        self.assertIn("[SERVER PLAN] ch07: the show on air Day of the Dead.mp4 starts at", line)
+        self.assertIn("-190 s from the", line)
+        self.assertIn("(set 2026_345_Full Day@90, before 2026_345_Full Day@100); worked from: block 2026_345_Full Day, start number 5", line)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIsNone(p.note_on_air_move("profile:server2:", "07", moved, base + 360, "x"), "another profile is its own channel")
+
+    def test_a_different_show_before_the_slot_ended_is_written_and_a_show_that_ended_is_not(self):
+        p, base = self.p, 1_800_000_000.0
+        p.note_on_air_move("", "05", [("a", [self._row("/m/one.mkv", base - 100, 1000.0)])], base, "x")
+        line = p.note_on_air_move("", "05", [("b", [self._row("/m/two.mkv", base + 50, 1000.0)])], base + 60, "x")
+        self.assertIn("the show on air changed from one.mkv", line)
+        self.assertIn("to two.mkv", line)
+        self.assertIsNone(p.note_on_air_move("", "05", [("c", [self._row("/m/three.mkv", base + 1050, 1000.0)])], base + 1060, "x"),
+                          "two.mkv's slot ended: the next show is no move")
+
+    def test_the_planner_calls_it_and_the_update_keeps_the_service_log(self):
+        import update_helper
+        src = inspect.getsource(self.p.plan_channel)
+        self.assertIn("note_on_air_move(_scope, channel_key, placed_sets, now_epoch,", src)
+        self.assertLess(src.index("note_on_air_move("), src.index("put_aside = hub.set_aside_other_sets("))
+        for name in ("server_service.log", "server_service.log.1", "server_service.log.2"):
+            self.assertIn(name, update_helper.CLEAN_START_KEEP)
+        self.assertEqual(gov.SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS, 2.0)
+
+
+class TestAGuideRowFromTheTableIsNotMovedByTheShowOnAir(unittest.TestCase):
+    """Owner 2026-12-11 ("fix the tv guide"; send_logs7): ch07's next show was drawn at 19:59:46, then 20:00:00, then 21:00:00 as the highlight moved, with the guide table unchanged (version 3). The anchor and live passes set the on-air show's end from its file's length, rounded up to the half hour, and moved every later cell; a row read from the table already holds the hub's airing row, so they run only on a row the guide worked out itself."""
+
+    def test_the_anchor_and_live_passes_skip_a_table_row(self):
+        src = open(os.path.join(SCRIPTS, "assets", "ui.py"), encoding="utf-8").read()
+        body = src[src.index("_from_table = _tl_hit is not None"):]
+        self.assertIn("if _anchor_file and not _from_table and media._cached_path_exists(str(_anchor_file)) and not _anchor_is_commercial:", body)
+        live = body.index("_guide_live_state = None")
+        self.assertIn('if not ch_info.get("is_visualizer", False) and not _from_table:', body[live - 120:live])
+        self.assertLess(body.index("not _from_table and media._cached_path_exists"), live)
+        self.assertLess(live, body.index("if not _from_table and not ch_info.get(\"is_visualizer\", False):\n                timeline_entries = _guide_fill_from_hub"))
+
+
+class TestTheGuideDrawsTheShowOnAirAfterAnOldHistoryRow(unittest.TestCase):
+    """owner 2026-12-11: "there is the off air block sitting in the tv guide again between two shows", "fix this" """
+
+    def test_the_show_on_air_is_drawn_after_the_old_row_ends(self):
+        import guide_table
+        now = 1000.0
+        past = [(300.0, 800.0, {"path": "rescuers2.mp4"})]
+        plan = [(0.0, 1500.0, {"path": "rescuers2.mp4"}), (1500.0, 3000.0, {"path": "next.mp4"})]
+        cells = guide_table.combine({"past": past, "plan": plan, "future": []}, now)
+        self.assertEqual([(c[0], c[1]) for c in cells], [(300.0, 800.0), (800.0, 1500.0), (1500.0, 3000.0)], "no OFF AIR from 800 to 1500")
+
+    def test_a_cell_that_ended_before_now_is_still_left_out(self):
+        import guide_table
+        past = [(300.0, 800.0, {"path": "a.mp4"})]
+        plan = [(0.0, 900.0, {"path": "b.mp4"})]
+        cells = guide_table.combine({"past": past, "plan": plan, "future": []}, 1000.0)
+        self.assertEqual([(c[0], c[1]) for c in cells], [(300.0, 800.0)])
+
+
+class TestSwitchingBetweenViewingAndEditingAProfileKeepsIt(unittest.TestCase):
+    """owner 2026-12-11: "it should have just kept viewing the selected profile until a profile went into edit mode, and if it was the same profile being viewed it should stay on same channel" """
+
+    def test_pressing_server_while_a_profile_is_watched_keeps_it(self):
+        start = MAIN_SRC.index('elif app_state["menu_layer"] == "SERVER_MENU":')
+        block = MAIN_SRC[start:start + 9000]
+        keep = block.index('if srv_sel == 0 and _srv_role_now != "server" and app_state.get("active_local_profile") is not None:')
+        leave = block.index('_leave_local_profile_for_role_change("Server")')
+        self.assertLess(keep, leave)
+        self.assertNotIn("_restart_playback_after_source_change", block[keep:leave], "no Regular channels in between")
+        self.assertIn('db.config["server_menu_pick"] = _srv_viewed', block[keep:leave])
+
+    def test_manage_server_of_the_watched_profile_opens_on_the_same_channel(self):
+        src = get_function_source("_execute_manage_server")
+        self.assertIn('_keep_channel = str(app_state.get("current_channel", "")).zfill(2)', src)
+        self.assertIn('_restart_playback_after_source_change("Manage Server %s" % slot_id, target_channel=_keep_channel)', src)
+        self.assertLess(src.index("db.leave_server_slot()"), src.index("db.make_server_slot_active(slot_id)"))
+
+    def test_leaving_the_edit_view_files_its_channel_under_the_profile(self):
+        saved = []
+        ns = {"db": types.SimpleNamespace(config={"active_server_slot": "server1", "server_slots": {"server1": "Steven"}}, save_settings=lambda: saved.append(1)),
+              "app_state": {"current_channel": "07"}, "log": types.SimpleNamespace(info=lambda *a: None)}
+        load_function("_remember_channel_of_edited_profile", ns)()
+        self.assertEqual(ns["db"].config["server_last_channels"], {"steven": "07"})
+        self.assertIn("_remember_channel_of_edited_profile()", MAIN_SRC[MAIN_SRC.index("elif srv_sel == 1:"):MAIN_SRC.index("elif srv_sel == 1:") + 200])
+
+
+class TestAnItemPlayedToItsEndInABreakIsNotPlayedAgain(unittest.TestCase):
+    """owner 2026-12-11 (send_logs7, 19:52:42): after a break's added commercial, 90s Commercials S02.E53 played again from its start and the channel ran 59 s behind."""
+
+    def test_the_last_items_played_are_kept_and_matched(self):
+        clock = {"t": 1000.0}
+        ns = {"app_state": {"_ended_recently": {"07": [(os.path.normcase(os.path.normpath("/m/s02e53.mp4")), 0.0, 990.0),
+                                                       (os.path.normcase(os.path.normpath("/m/added.mp4")), 0.0, 999.0)]}},
+              "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "ENDED_RECENTLY_SECONDS": 900.0}
+        aired = load_function("_aired_just_now", ns)
+        self.assertTrue(aired("07", {"file": "/m/s02e53.mp4", "seek_slot_offset": 0}), "the one before the added commercial")
+        self.assertTrue(aired("07", {"file": "/m/added.mp4"}))
+        self.assertFalse(aired("07", {"file": "/m/next.mp4"}))
+        self.assertFalse(aired("07", {"file": "/m/s02e53.mp4", "seek_slot_offset": 600}), "another part of the same file")
+        clock["t"] += 1000.0
+        self.assertFalse(aired("07", {"file": "/m/s02e53.mp4"}), "long ago")
+
+    def test_the_advance_skips_any_of_them(self):
+        src = get_function_source("change_channel")
+        self.assertIn("and _aired_just_now(_ended[0], t_state)):", src)
+        self.assertIn("_skips < ENDED_RECENTLY_KEPT", src)
+        noted = get_function_source("_note_ended_before_its_slot")
+        self.assertIn("del _recent[:-ENDED_RECENTLY_KEPT]", noted)
+        self.assertEqual((gov.ENDED_RECENTLY_KEPT, gov.ENDED_RECENTLY_SECONDS), (4, 900.0))

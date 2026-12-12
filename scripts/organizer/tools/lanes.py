@@ -201,7 +201,9 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
     last_bad = [float("-inf")]                        # when the computer was last busy: films only multiply again after it's been calm a while
     def allowed():
         lv = level()
-        if lv != "full": last_bad[0] = clock(); return 1
+        # WARNING: owner 2026-12-11: while the throttle holds the films back (part of each second, or paused), no more start; one runs, slowed.
+        if speed.paused(): last_bad[0] = clock(); return 0
+        if lv != "full" or speed.duty() < 1.0: last_bad[0] = clock(); return 1
         if clock() - last_bad[0] < CALM_FOR: return 1
         return sum(l.target for l in lanes if not l.disabled and not l.paused)
 
@@ -262,7 +264,7 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
     def adapt(now):
         """try one more film in a lane; keep it only if the lane's total speed really goes up"""
         for lane in lanes:
-            if lane.disabled or lane.locked or lane.easy_only or lane.cap <= 1 or load() > cap - 0.1: continue
+            if lane.disabled or lane.locked or lane.easy_only or lane.cap <= 1 or load() > cap - 0.1 or speed.duty() < 1.0: continue
             tr = lane.trial
             if tr is None:
                 if (len(queue) >= 2 and level() == "full" and now - lane.changed >= TRY_AFTER and len(lane.subs) >= lane.target):

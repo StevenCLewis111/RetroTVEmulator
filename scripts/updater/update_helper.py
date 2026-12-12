@@ -560,11 +560,12 @@ UPGRADE_RECORD_NAME = "upgrade_steps.json"
 # WARNING: owner 2026-11-26: "if we need it there until everyone is been updated then just leave them bc its online and i cant control ppl updating"; no step's code is taken out while a copy from before it may still update, so none has a version it leaves in.
 STEP_SCRIPTS_MOVE = "2.2.7 old script folders removed"
 # WARNING: owner 2026-12-03: "make it to where the updates dont clear out logs, restarting app does but it keeps a backup from last boot"; the logs (temp) and the last boot's logs (last_boot) are kept, and the app's start by hand moves them on (retro_tv_emulator._keep_last_boot_logs).
+# WARNING: owner 2026-12-11 ("add some logs in case it happens again we can track it"): the 2.7.7 update deleted server_service.log, so the server's ch07 loop before it could not be traced; the service's log and its two older parts are kept like the program's.
 # VALUES CHANGE HERE: what a new version's clean start keeps in the logs folder: the app's logs and the last boot's logs, the updater's own list and this update's log, the computer's identity, the controller setup, the server's start-with-Windows choice, a pending Reset All Settings, the running copies' pid files, and the saved files the program moves to main/data on its first start (kept here until they are moved). Everything else there (logs, crash logs, temp files, caches written before this version) goes.
 CLEAN_START_KEEP = ("installed_files.json", "update_helper.log", "update_helper.log.1", ".retro_tv_updates", ".retro_tv_device_id",
                     "controllers", "server_launch_on_boot.json", "fresh_start_pending.json", ".retro_tv_program.pid",
                     ".retro_tv_server_service.pid", "playback_runtime.json", "drive_profiles.json", "scan_capacity.json", "_probe_inflight.json", "airing_at_close.json", "share_index",
-                    "temp", "last_boot")
+                    "temp", "last_boot", "server_service.log", "server_service.log.1", "server_service.log.2")
 
 
 def _main_dir_of(root):
@@ -1125,6 +1126,31 @@ ASK_BUTTON_GAP = _governor_value("UPDATE_HELPER_ASK_BUTTON_GAP", 30)
 ASK_LINE_PX = _governor_value("UPDATE_HELPER_ASK_LINE_PX", 30)
 ASK_PAD = _governor_value("UPDATE_HELPER_ASK_PAD", 30)
 ASK_YES, ASK_NO, ASK_FAILED = 0, 1, 2
+# VALUES CHANGE HERE: how far a held button of the Yes/No and OK boxes is drawn pushed in (pixels), and the fewest ms it shows pushed in before the box closes.
+# WARNING: the fallbacks must match UPDATE_HELPER_ASK_PRESSED_PX and UPDATE_HELPER_ASK_PRESSED_MS in performance_governor.py; they are used only when it cannot be read.
+ASK_PRESSED_PX = _governor_value("UPDATE_HELPER_ASK_PRESSED_PX", 3)
+ASK_PRESSED_MS = _governor_value("UPDATE_HELPER_ASK_PRESSED_MS", 150)
+
+
+def _pressed_button(root, draw, done):
+    """The press of a box button (owner 2026-12-11: "maybe disappear on the release of the click vs the click"): press(index) draws it pushed in, release(index) answers with done(index) once it has shown pushed in for ASK_PRESSED_MS, and release(None), let go off the button, puts it back with no answer."""
+    import time as _time
+    state = {"index": None, "at": 0.0}
+
+    def press(index):
+        state["index"], state["at"] = index, _time.monotonic()
+        draw()
+
+    def release(index):
+        held = state["index"]
+        state["index"] = None
+        if held is None or index != held:
+            draw()
+            return
+        wait = max(0, int(ASK_PRESSED_MS - (_time.monotonic() - state["at"]) * 1000))
+        root.after(wait, lambda: done(held))
+
+    return state, press, release
 
 
 def ask_yes_no(text, install_dir=None):
@@ -1160,12 +1186,15 @@ def ask_yes_no(text, install_dir=None):
             canvas.create_text(w // 2, ASK_PAD + ASK_LINE_PX * index + ASK_LINE_PX // 2, text=line, fill=accent, font=("Courier New", -PROGRESS_TITLE_PX, "bold"))
         for index, (x, label) in enumerate(boxes):
             picked = result["pick"] == index
-            canvas.create_rectangle(x, top, x + ASK_BUTTON_WIDTH, top + ASK_BUTTON_HEIGHT, fill=accent if picked else track, outline=accent, width=2)
-            canvas.create_text(x + ASK_BUTTON_WIDTH // 2, top + ASK_BUTTON_HEIGHT // 2, text=label, fill=track if picked else accent, font=("Courier New", -PROGRESS_TITLE_PX, "bold"))
+            sink = ASK_PRESSED_PX if pressed["index"] == index else 0
+            canvas.create_rectangle(x + sink, top + sink, x + ASK_BUTTON_WIDTH - sink, top + ASK_BUTTON_HEIGHT - sink, fill=accent if picked else track, outline=accent, width=2 + sink)
+            canvas.create_text(x + ASK_BUTTON_WIDTH // 2, top + ASK_BUTTON_HEIGHT // 2 + sink, text=label, fill=track if picked else accent, font=("Courier New", -PROGRESS_TITLE_PX, "bold"))
 
     def answer(value):
         result["answer"] = value
         root.destroy()
+
+    pressed, press, release = _pressed_button(root, draw, lambda index: answer(ASK_YES if index == 0 else ASK_NO))
 
     def button_at(x, y):
         if top <= y <= top + ASK_BUTTON_HEIGHT:
@@ -1183,10 +1212,16 @@ def ask_yes_no(text, install_dir=None):
     def on_click(event):
         index = button_at(event.x, event.y)
         if index is not None:
-            answer(ASK_YES if index == 0 else ASK_NO)
+            result["pick"] = index
+            press(index)
+
+    def on_let_go(event):
+        release(button_at(event.x, event.y))
 
     def on_key(event):
         key = (event.keysym or "").lower()
+        if pressed["index"] is not None:
+            return
         if key in ("a", "left"):
             result["pick"] = 0
             draw()
@@ -1194,13 +1229,19 @@ def ask_yes_no(text, install_dir=None):
             result["pick"] = 1
             draw()
         elif key in ("return", "kp_enter", "space"):
-            answer(ASK_YES if result["pick"] == 0 else ASK_NO)
+            press(result["pick"])
         elif key == "escape":
             answer(ASK_NO)
 
+    def on_key_up(event):
+        if (event.keysym or "").lower() in ("return", "kp_enter", "space") and pressed["index"] is not None:
+            release(pressed["index"])
+
     canvas.bind("<Motion>", on_move)
     canvas.bind("<Button-1>", on_click)
+    canvas.bind("<ButtonRelease-1>", on_let_go)
     root.bind("<Key>", on_key)
+    root.bind("<KeyRelease>", on_key_up)
     draw()
     try:
         root.focus_force()
@@ -1246,27 +1287,43 @@ def show_info(text, install_dir=None):
         canvas.create_rectangle(1, 1, w - 2, h - 2, outline=accent, width=2)
         for index, line in enumerate(lines):
             canvas.create_text(w // 2, ASK_PAD + ASK_LINE_PX * index + ASK_LINE_PX // 2, text=line, fill=accent, font=("Courier New", -PROGRESS_TITLE_PX, "bold"))
-        canvas.create_rectangle(left, top, left + INFORM_BUTTON_WIDTH, top + ASK_BUTTON_HEIGHT, fill=accent, outline=accent, width=2)
-        canvas.create_text(left + INFORM_BUTTON_WIDTH // 2, top + ASK_BUTTON_HEIGHT // 2, text="OK", fill=track, font=("Courier New", -PROGRESS_TITLE_PX, "bold"))
+        sink = ASK_PRESSED_PX if pressed["index"] == 0 else 0
+        canvas.create_rectangle(left + sink, top + sink, left + INFORM_BUTTON_WIDTH - sink, top + ASK_BUTTON_HEIGHT - sink, fill=accent, outline=accent, width=2 + sink)
+        canvas.create_text(left + INFORM_BUTTON_WIDTH // 2, top + ASK_BUTTON_HEIGHT // 2 + sink, text="OK", fill=track, font=("Courier New", -PROGRESS_TITLE_PX, "bold"))
 
     def dismiss():
         result["answered"] = True
         root.destroy()
+
+    pressed, press, release = _pressed_button(root, draw, lambda index: dismiss())
 
     def button_at(x, y):
         return top <= y <= top + ASK_BUTTON_HEIGHT and left <= x <= left + INFORM_BUTTON_WIDTH
 
     def on_click(event):
         if button_at(event.x, event.y):
-            dismiss()
+            press(0)
+
+    def on_let_go(event):
+        release(0 if button_at(event.x, event.y) else None)
 
     def on_key(event):
         key = (event.keysym or "").lower()
-        if key in ("return", "kp_enter", "space", "escape"):
+        if pressed["index"] is not None:
+            return
+        if key in ("return", "kp_enter", "space"):
+            press(0)
+        elif key == "escape":
             dismiss()
 
+    def on_key_up(event):
+        if (event.keysym or "").lower() in ("return", "kp_enter", "space") and pressed["index"] is not None:
+            release(0)
+
     canvas.bind("<Button-1>", on_click)
+    canvas.bind("<ButtonRelease-1>", on_let_go)
     root.bind("<Key>", on_key)
+    root.bind("<KeyRelease>", on_key_up)
     draw()
     try:
         root.focus_force()

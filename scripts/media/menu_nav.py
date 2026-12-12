@@ -2075,7 +2075,7 @@ DECK_SELECT_DOWN = "select_down"
 
 
 def deck_browse_step(scroll_style, direction):
-    """Returns (step, flashed arrow direction) for the console carousel in Carousel and One Cover: up and down; None for the other two directions (Grid moves by grid_move)."""
+    """Returns (step, flashed arrow direction) for the console page in Carousel and One Console: up and down; None for left and right."""
     previous, following = UP, DOWN
     if direction == previous:
         return -1, previous
@@ -2088,7 +2088,7 @@ GRID_EDGE = "grid_edge"
 
 
 def grid_move(index, count, columns, direction):
-    """The Grid Scroll Style: the index a direction moves to among `count` items laid `columns` across. Left and right move one along the row and stop at its ends (GRID_EDGE when right is pressed on the last item of a row: the ROM list then goes to its console arrows); up and down move a whole row and stop at the first and last rows, down onto the last item when the row below is shorter."""
+    """The ROM list's Grid (FILE MENU STYLE): the index a direction moves to among `count` items laid `columns` across. Left and right move one along the row and stop at its ends (GRID_EDGE when right is pressed on the last item of a row: the ROM list then goes to its console arrows); up and down move a whole row and stop at the first and last rows, down onto the last item when the row below is shorter."""
     # WARNING: owner 2026-12-10: "there is no way we can look at the videos one at a time or in a 3 image wheel. we are going to need a grid choice" (asked: Grid everywhere Scroll Style is used, 5 across).
     count, columns = int(count), max(1, int(columns))
     if count <= 0:

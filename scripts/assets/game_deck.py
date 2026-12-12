@@ -376,19 +376,29 @@ DVD_SPLASH_VIDEO_EXTS = set(_media_listing.VIDEO_DISPLAY_EXTS)
 
 # WARNING: owner 2026-12-10: "remove the options thats left and right. keep carousel and up and down", then "change the name of up and down (the second option to carousel on game channel) to \"One Cover\"". A copy saved on the old Side To Side ("side") opens as One Cover (scroll_style_of).
 # WARNING: owner 2026-12-10: "there is no way we can look at the videos one at a time or in a 3 image wheel. we are going to need a grid choice" (asked: Grid everywhere the Scroll Style is used, 5 across, GAME_GRID_COLUMNS).
-CONSOLE_SCROLL_STYLES = ["carousel", "updown", "grid"]
+# WARNING: owner 2026-12-11 ("console picker has carousel and one console for options on how to see the consoles ... the rom picker page, has its own options carousel or grid ... the dvd player and cd player mimic what the game picker is set to. grid or carousel"): each page has its own two styles.
+CONSOLE_SCROLL_STYLES = ["carousel", "updown"]
 CONSOLE_SCROLL_STYLE_LABELS = {
     "carousel": "CAROUSEL",
-    "updown":   "ONE COVER",
+    "updown":   "ONE CONSOLE",
+}
+FILE_SCROLL_STYLES = ["carousel", "grid"]
+FILE_SCROLL_STYLE_LABELS = {
+    "carousel": "CAROUSEL",
     "grid":     "GRID",
 }
 
 
 def scroll_style_of(saved):
-    """The Scroll Style a saved value stands for: the old Side To Side is One Cover now, anything unknown Carousel."""
-    if saved == "side":
+    """The CONSOLE MENU STYLE a saved value stands for: the old Side To Side and One Cover are One Console, anything else (the console Grid of 2.7.8 and before) Carousel."""
+    if saved in ("side", "updown"):
         return "updown"
-    return saved if saved in CONSOLE_SCROLL_STYLES else "carousel"
+    return "carousel"
+
+
+def file_scroll_style_of(saved):
+    """The FILE MENU STYLE a saved value stands for: Grid stays Grid, anything else (the ROM list's One Cover of 2.7.8 and before) Carousel."""
+    return "grid" if saved == "grid" else "carousel"
 
 LIST_TEXT_COLOR_NAMES = ["white", "black", "red", "orange", "yellow", "green", "blue", "purple"]
 LIST_TEXT_COLOR_RGB = _gov.GAME_LIST_TEXT_COLORS
@@ -3894,6 +3904,12 @@ class ExternalGameDeck:
     # SECTION: State & setup
     # ========================================================================
 
+    _rom_grid_columns = int(_gov.GAME_GRID_COLUMNS)   # the columns the ROM grid last drew (its moves follow them)
+
+    def _shape_records(self):
+        """(console -> the width-to-height of each cover loaded this visit, console -> the shape the grid lays them out at this visit), made on first use."""
+        return self.__dict__.setdefault("_cover_shapes", {}), self.__dict__.setdefault("_cover_shape_kept", {})
+
     def __init__(self, vlc_engine=None):
         self.base_dir = os.path.dirname(resolve_main_dir())
         self.cores_dir = os.path.join(self.base_dir, "main", "cores")
@@ -5024,16 +5040,21 @@ class ExternalGameDeck:
         _scroll_style = db_config.get("console_scroll_style", "carousel")
         self.show_rom_images = bool(db_config.get("rom_images_enabled", False))
         self.scroll_style = scroll_style_of(_scroll_style)
-        style_changed = _scroll_style == "side"
+        style_changed = _scroll_style != self.scroll_style
         if style_changed:
             db_config["console_scroll_style"] = self.scroll_style
-            log.info("[GAMES] Scroll Style: the saved Side To Side is One Cover now")
+            log.info("[GAMES] CONSOLE MENU STYLE: the saved %s is %s now (the console page has Carousel and One Console)", _scroll_style, CONSOLE_SCROLL_STYLE_LABELS[self.scroll_style])
         # WARNING: owner 2026-12-10: "we need to add an option to make the console page and the roms picker page to have different styles vs locked into sharing one" (CONSOLE MENU STYLE and FILE MENU STYLE in the MENU's Customize sub menu); a copy with no FILE MENU STYLE saved starts on the one Scroll Style it had.
         if "file_scroll_style" not in db_config:
-            db_config["file_scroll_style"] = self.scroll_style
+            db_config["file_scroll_style"] = file_scroll_style_of(_scroll_style)
             style_changed = True
-            log.info("[GAMES] File Menu Style starts as the Scroll Style it had: %s", self.scroll_style)
-        self.file_scroll_style = scroll_style_of(db_config.get("file_scroll_style"))
+            log.info("[GAMES] File Menu Style starts as the Scroll Style it had: %s", db_config["file_scroll_style"])
+        self.file_scroll_style = file_scroll_style_of(db_config.get("file_scroll_style"))
+        if db_config.get("file_scroll_style") != self.file_scroll_style:
+            log.info("[GAMES] FILE MENU STYLE: the saved %s is %s now (the games' list and the DVD and CD pickers have Carousel and Grid)",
+                     db_config.get("file_scroll_style"), FILE_SCROLL_STYLE_LABELS[self.file_scroll_style])
+            db_config["file_scroll_style"] = self.file_scroll_style
+            style_changed = True
         _text_color_name = db_config.get("menu_text_color", "white")
         self.list_text_color = LIST_TEXT_COLOR_RGB.get(_text_color_name, _gov.COLOR_TEXT_WHITE)
         if migration_changed:
@@ -5079,11 +5100,6 @@ class ExternalGameDeck:
             return False
 
         if self.mode == "BROWSE":
-            if self.scroll_style == "grid" and action in (_nav.UP, _nav.DOWN, _nav.LEFT, _nav.RIGHT):
-                _grid_to = _nav.grid_move(self.console_index, len(self.consoles), _gov.GAME_GRID_COLUMNS, action)
-                if self.consoles and _grid_to not in (None, _nav.GRID_EDGE):
-                    self.console_index = _grid_to
-                return True
             _browse_move = _nav.deck_browse_step(self.scroll_style, action)
             if _browse_move is not None:
                 self._cycle_console(_browse_move[0])
@@ -5111,7 +5127,7 @@ class ExternalGameDeck:
                 return True
 
             if self._rom_list_is_grid() and action in (_nav.LEFT, _nav.RIGHT):
-                _grid_to = _nav.grid_move(self.rom_index, len(self.roms), _gov.GAME_GRID_COLUMNS, action)
+                _grid_to = _nav.grid_move(self.rom_index, len(self.roms), self._rom_grid_columns, action)
                 if _grid_to == _nav.GRID_EDGE:
                     self.romlist_focus = "arrows"
                 elif _grid_to is not None:
@@ -5203,7 +5219,7 @@ class ExternalGameDeck:
 
     def _rom_list_cycles(self):
         """True when the ROM list goes round from the last game to the first: the covers in Carousel, like the console carousel."""
-        return self._romlist_shows_covers() and self.file_scroll_style == "carousel"
+        return self._romlist_shows_covers() and self.file_scroll_style != "grid"
 
     def _rom_list_is_grid(self):
         """True when the ROM list (or the DVD or CD picker) shows its covers as the Grid Scroll Style."""
@@ -5215,7 +5231,7 @@ class ExternalGameDeck:
         if n == 0:
             return
         if self._rom_list_is_grid():
-            self.rom_index = _nav.grid_move(self.rom_index, n, _gov.GAME_GRID_COLUMNS, _nav.UP if delta < 0 else _nav.DOWN)
+            self.rom_index = _nav.grid_move(self.rom_index, n, self._rom_grid_columns, _nav.UP if delta < 0 else _nav.DOWN)
         elif self._rom_list_cycles():
             self.rom_index = (self.rom_index + delta) % n
         else:
@@ -5534,6 +5550,9 @@ class ExternalGameDeck:
         self.romlist_focus = "list"
         self.mode = "ROMLIST"
         self._cover_cache.clear()
+        # WARNING: each visit learns its covers' shape again (art may have been scraped since), and keeps it for the visit so the grid stays put.
+        for _record in self._shape_records():
+            _record.pop(console, None)
 
     def _first_content_index(self):
         if not self.roms:
@@ -8346,8 +8365,6 @@ class ExternalGameDeck:
             self._draw_romlist_error_banner(screen, rect[0] + rect[2] // 2, rect[1] + 10)
             if self.scroll_style == "updown":
                 self._render_console_updown(screen, rect)
-            elif self.scroll_style == "grid":
-                self._render_console_grid(screen, rect)
             else:
                 self._render_carousel(screen, rect)
         elif self.mode == "ROMLIST": self._render_romlist(screen, rect)
@@ -8487,7 +8504,7 @@ class ExternalGameDeck:
         pygame.draw.polygon(screen, color, pts)
 
     def _render_console_single(self, screen, rect):
-        """The One Cover console-selector style: one centered logo/label with its up and down arrows hugging it."""
+        """The One Console console-selector style: one centered logo/label with its up and down arrows hugging it."""
         x, y, w, h = rect
         cx = x + w // 2
         cy = y + h // 2
@@ -8533,25 +8550,48 @@ class ExternalGameDeck:
         self._render_console_single(screen, rect)
 
     @staticmethod
-    def _grid_cells(left, right, top, bottom, columns, cell_ratio, gap, arrow_room, count=None):
-        """(cell width, cell height, rows in sight) for a grid `columns` across between left and right, its cells cell_ratio wide to their height, between top and bottom less arrow_room above and below for the more-rows arrows; cells shrink so at least GAME_GRID_MIN_ROWS rows show (fewer when there are not that many)."""
-        columns = max(1, int(columns))
-        cell_w = max(8.0, (right - left - gap * (columns - 1)) / float(columns))
-        cell_h = cell_w / float(cell_ratio)
-        room = max(8.0, bottom - top - 2 * arrow_room)
-        need = int(_gov.GAME_GRID_MIN_ROWS)
-        if count is not None:
-            need = min(need, max(1, (int(count) + columns - 1) // columns))
-        tallest = max(4.0, (room - gap * (need - 1)) / float(max(1, need)))
-        if cell_h > tallest:
-            cell_h, cell_w = tallest, tallest * float(cell_ratio)
-        rows = max(1, int((room + gap) // (cell_h + gap)))
-        return cell_w, cell_h, rows
+    def _grid_layout(left, right, top, bottom, cell_ratio, gap, arrow_room):
+        """(columns, cell width, cell height, rows in sight) of a grid between left and right and top and bottom, less arrow_room above and below
+        for the more-rows arrows, for covers cell_ratio wide to their height. A cover aims at GAME_GRID_CELL_HEIGHT_SHARE of the room's height,
+        never under GAME_GRID_CELL_MIN_PX nor over GAME_GRID_CELL_MAX_PX on this screen; as many columns and rows of it as fit are laid out, then
+        the cells grow to fill the room, so wide or big art gets fewer, small art more, and a bigger screen shows more."""
+        # WARNING: owner 2026-12-11: "the grids will have rows depending on the size of the cover art. bigger art gets less rows/columns but it all fits the same space", "adjust for screen resolution too. should decide how many you can see or their size based on canvas area".
+        ratio = max(0.2, float(cell_ratio))
+        room_w = max(8.0, float(right - left))
+        room_h = max(8.0, float(bottom - top - 2 * arrow_room))
+        want_h = min(room_h, max(float(_gov.GAME_GRID_CELL_MIN_PX), min(float(_gov.GAME_GRID_CELL_MAX_PX), room_h * float(_gov.GAME_GRID_CELL_HEIGHT_SHARE))))
+        want_w = want_h * ratio
+        if want_w > room_w:
+            want_w, want_h = room_w, room_w / ratio
+        columns = max(1, int((room_w + gap) // (want_w + gap)))
+        rows = max(1, int((room_h + gap) // (want_h + gap)))
+        cell_w = (room_w - gap * (columns - 1)) / float(columns)
+        cell_h = cell_w / ratio
+        if rows * cell_h + gap * (rows - 1) > room_h:
+            cell_h = (room_h - gap * (rows - 1)) / float(rows)
+            cell_w = cell_h * ratio
+        return columns, max(4.0, cell_w), max(4.0, cell_h), rows
 
-    def _draw_grid(self, screen, count, index, columns, top_row_attr, left, right, top, bottom, cell_ratio, gap, draw_cell):
-        """Draws a Grid Scroll Style page: the rows in sight around the highlighted item (top_row_attr keeps the first one shown between frames), centred across, with the game-change arrows above and below while more rows are there."""
+    def _cover_shape(self):
+        """How wide the covers of the list shown are to their height: learned from the covers this visit loaded (their middle value, once
+        GAME_GRID_SHAPE_LEARN_COVERS have loaded, then kept for the visit so the grid does not move), else the console's usual shape."""
+        console = self.active_console
+        shapes, kept_all = self._shape_records()
+        kept = kept_all.get(console)
+        if kept is not None:
+            return kept
+        seen = sorted(shapes.get(console) or ())
+        if len(seen) >= int(_gov.GAME_GRID_SHAPE_LEARN_COVERS):
+            shape = seen[len(seen) // 2]
+            kept_all[console] = shape
+            log.info("[GAMES] %s: the covers are %.2f wide to their height (the middle of %d), so the grid lays them out that shape", console, shape, len(seen))
+            return shape
+        return float(_gov.GAME_GRID_COVER_SHAPES.get(console, _gov.GAME_ROM_CARD_WIDTH_RATIO))
+
+    def _draw_grid(self, screen, count, index, top_row_attr, left, right, top, bottom, cell_ratio, gap, draw_cell):
+        """Draws a Grid page: as many columns and rows as the covers' shape and the room allow (_grid_layout), the rows in sight around the highlighted item (top_row_attr keeps the first one shown between frames), centred, with an arrow above and below whenever there are more rows than fit, the one with nothing more that way dimmed; returns the columns drawn (the moves use them)."""
         arrow_room = self._NAV_ARROW_SIZE * 2 + 16
-        cell_w, cell_h, rows = self._grid_cells(left, right, top, bottom, columns, cell_ratio, gap, arrow_room, count)
+        columns, cell_w, cell_h, rows = self._grid_layout(left, right, top, bottom, cell_ratio, gap, arrow_room)
         top_row = _nav.grid_top_row(index, columns, rows, getattr(self, top_row_attr, 0))
         total_rows = (count + columns - 1) // columns
         top_row = max(0, min(top_row, max(0, total_rows - rows)))
@@ -8567,42 +8607,11 @@ class ExternalGameDeck:
                     break
                 draw_cell(i, x0 + c * (cell_w + gap) + cell_w / 2.0, y0 + r * (cell_h + gap) + cell_h / 2.0, cell_w, cell_h)
         mid = (left + right) / 2.0
-        if top_row > 0:
-            self._draw_console_switch_arrow(screen, "up", int(mid), int(y0 - arrow_room / 2), True, False)
-        if top_row + rows < total_rows:
-            self._draw_console_switch_arrow(screen, "down", int(mid), int(y0 + span_h + arrow_room / 2), True, False)
-
-    def _render_console_grid(self, screen, rect):
-        """The Grid console-selector style: every console's logo on a card, GAME_GRID_COLUMNS across, the highlighted one framed in the theme colour."""
-        x, y, w, h = rect
-        n = len(self.consoles)
-        if n == 0:
-            return
-        right_share = float(_gov.GAME_GRID_CONSOLE_RIGHT_SHARE)
-        gap = w * float(_gov.GAME_GRID_GAP_SHARE)
-        index = max(0, min(self.console_index, n - 1))
-
-        def _cell(i, cx, cy, cw, ch):
-            console = self.consoles[i]
-            card = pygame.Rect(int(cx - cw / 2), int(cy - ch / 2), int(cw), int(ch))
-            pygame.draw.rect(screen, _gov.COLOR_GAME_ROM_CARD, card, border_radius=8)
-            logo = self._get_boxed_logo(console, cw, ch)
-            if logo is not None:
-                screen.blit(logo, (int(cx - logo.get_width() / 2), int(cy - logo.get_height() / 2)))
-            else:
-                lbl = self._font_mid.render(CONSOLE_LABELS.get(console, console), True, self.ui_color if i == index else self.list_text_color)
-                screen.blit(lbl, (int(cx - lbl.get_width() / 2), int(cy - lbl.get_height() / 2)))
-            if i == index:
-                pygame.draw.rect(screen, self.ui_color, card.inflate(8, 8), SELECTION_BORDER_WIDTH, border_radius=8)
-
-        self._draw_grid(screen, n, index, int(_gov.GAME_GRID_COLUMNS), "_console_grid_top",
-                        x + w * (1.0 - right_share), x + w * right_share, y + _gov.GAME_GRID_CONSOLE_TOP_PX, y + h - _gov.GAME_ROMLIST_BOTTOM_SPACE_PX,
-                        float(_gov.GAME_GRID_CONSOLE_CELL_RATIO), gap, _cell)
-        self._draw_legend(screen, x + w // 2, y, h, [
-            ("Navigate", "\u2190\u2191\u2193\u2192", "W/A/S/D"),
-            ("Select",   "A",   "Enter"),
-            ("Back",     "B",   "ESC"),
-        ])
+        # WARNING: owner 2026-12-11 ("when you reach the bottom row if they are more, use the arrow at bottom or top to scroll down or back up. arrow at top and bottom"): both arrows show while the list is longer than the grid; up and down past the rows in sight scroll it a row.
+        if total_rows > rows:
+            self._draw_console_switch_arrow(screen, "up", int(mid), int(y0 - arrow_room / 2), top_row > 0, False)
+            self._draw_console_switch_arrow(screen, "down", int(mid), int(y0 + span_h + arrow_room / 2), top_row + rows < total_rows, False)
+        return columns
 
     # ========================================================================
     # SECTION: Rendering: ROM list
@@ -8786,6 +8795,10 @@ class ExternalGameDeck:
             try:
                 raw = pygame.image.load(path)
                 raw = raw.convert_alpha() if pygame.display.get_surface() is not None else raw
+                if raw.get_height():
+                    _shapes = self._shape_records()[0].setdefault(self.active_console, [])
+                    if len(_shapes) < 64:
+                        _shapes.append(raw.get_width() / float(raw.get_height()))
                 scale = min(card_w / float(raw.get_width()), card_h / float(raw.get_height()))
                 picture = pygame.transform.smoothscale(raw, (max(1, int(raw.get_width() * scale)), max(1, int(raw.get_height() * scale))))
             except (pygame.error, OSError, ZeroDivisionError) as exc:
@@ -8839,46 +8852,38 @@ class ExternalGameDeck:
         return lines
 
     def _render_romlist_covers(self, screen, rect, list_top_offset):
-        """The ROM list as covers, laid out like the console picker for its Scroll Style (owner 2026-12-03: "carousel shows 3, the other 2 options show 1 at a time"): Carousel the games before and after, smaller, above and below the highlighted one; One Cover the highlighted game alone between its arrows; Grid every game GAME_GRID_COLUMNS across, as many rows as fit. The DVD and CD pickers in Cover Art mode draw here too, so they follow the same Scroll Style (owner 2026-12-10: "each picker will mimic the games tab/MENU/ options for carousel or one cover")."""
+        """The ROM list as covers in its FILE MENU STYLE (owner 2026-12-11: Carousel or Grid): Carousel the games before and after, smaller, above and below the highlighted one; Grid as many columns and rows as the covers' shape and the room allow (_grid_layout). The DVD and CD pickers in Cover Art mode draw here too, so they follow the same style (owner 2026-12-11: "the dvd player and cd player mimic what the game picker is set to. grid or carousel")."""
         x, y, w, h = rect
         cx = x + w // 2
         top = y + list_top_offset
         bottom = y + h - _gov.GAME_ROMLIST_BOTTOM_SPACE_PX
         area_h = max(40, bottom - top)
         cy = top + area_h // 2
-        ratio = float(_gov.GAME_ROM_CARD_WIDTH_RATIO)
+        ratio = self._cover_shape()
         n = len(self.roms)
         i = max(0, min(self.rom_index, n - 1))
         selected = self.romlist_focus == "list"
         if self.file_scroll_style == "grid":
             # WARNING: owner 2026-12-10: "there is no way we can look at the videos one at a time or in a 3 image wheel. we are going to need a grid choice".
-            self._draw_grid(screen, n, i, int(_gov.GAME_GRID_COLUMNS), "_rom_grid_top",
+            self._rom_grid_columns = self._draw_grid(screen, n, i, "_rom_grid_top",
                             x + w * float(_gov.GAME_GRID_LEFT_SHARE), x + w * float(_gov.GAME_GRID_RIGHT_SHARE), top, bottom, ratio, w * float(_gov.GAME_GRID_GAP_SHARE),
                             lambda j, gx, gy, gw, gh: self._draw_rom_card(screen, j, gx, gy, gw, gh, selected and j == i))
             return
-        if self.file_scroll_style == "carousel":
-            gap = int(area_h * _gov.GAME_ROM_CARD_GAP_FRACTION)
-            side = float(_gov.GAME_ROM_CARD_SIDE_SCALE)
-            main_h = (area_h - 2 * gap) / (1.0 + 2.0 * side)
-            side_h = main_h * side
-            # WARNING: owner 2026-12-04 ("does not have a consistant 3 images to show ... top of the list vs cycling through the list"): the games above and below go round the list like the console carousel; two games show the other one once, below the first and above the second.
-            if n >= 3:
-                offsets = (-1, 1)
-            elif n == 2:
-                offsets = (1,) if i == 0 else (-1,)
-            else:
-                offsets = ()
-            for offset in offsets:
-                slot_y = cy + offset * (main_h / 2 + gap + side_h / 2)
-                self._draw_rom_card(screen, (i + offset) % n, cx, slot_y, side_h * ratio, side_h, False)
-            self._draw_rom_card(screen, i, cx, cy, main_h * ratio, main_h, selected)
-            return
-        card_h = area_h * float(_gov.GAME_ROM_CARD_SINGLE_FRACTION)
-        card_w = card_h * ratio
-        self._draw_rom_card(screen, i, cx, cy, card_w, card_h, selected)
-        pad = _gov.GAME_CONSOLE_ARROW_PAD_PX
-        self._draw_console_switch_arrow(screen, "up", cx, cy - card_h / 2 - pad, i > 0, False)
-        self._draw_console_switch_arrow(screen, "down", cx, cy + card_h / 2 + pad, i < n - 1, False)
+        gap = int(area_h * _gov.GAME_ROM_CARD_GAP_FRACTION)
+        side = float(_gov.GAME_ROM_CARD_SIDE_SCALE)
+        main_h = (area_h - 2 * gap) / (1.0 + 2.0 * side)
+        side_h = main_h * side
+        # WARNING: owner 2026-12-04 ("does not have a consistant 3 images to show ... top of the list vs cycling through the list"): the games above and below go round the list like the console carousel; two games show the other one once, below the first and above the second.
+        if n >= 3:
+            offsets = (-1, 1)
+        elif n == 2:
+            offsets = (1,) if i == 0 else (-1,)
+        else:
+            offsets = ()
+        for offset in offsets:
+            slot_y = cy + offset * (main_h / 2 + gap + side_h / 2)
+            self._draw_rom_card(screen, (i + offset) % n, cx, slot_y, side_h * ratio, side_h, False)
+        self._draw_rom_card(screen, i, cx, cy, main_h * ratio, main_h, selected)
 
     def _draw_romlist_busy_overlay(self, screen, x, y, w, h):
         import colorsys
@@ -11023,6 +11028,8 @@ __all__ = [
     "DVD_SPLASH_IMAGE_EXTS",
     "DVD_SPLASH_VIDEO_EXTS",
     "ExternalGameDeck",
+    "FILE_SCROLL_STYLES",
+    "FILE_SCROLL_STYLE_LABELS",
     "GBA_BTN_HOTSPOTS",
     "HANDHELD_CONSOLES",
     "LIST_TEXT_COLOR_NAMES",

@@ -10,14 +10,51 @@ It decides this itself ("auto", the default). Every few seconds it looks at the 
                priority, slower lookups
 A conversion that's already running changes priority on the spot. There's no manual setting: forcing full speed while other
 things run is what slows a PC down, so it's always the Organizer's call (Settings shows what it's doing and why).
+
+On top of the level, the throttle (owner 2026-12-11: "THROTTLING THE SCAN DOWN TO WHAT THE COMPUTER CAN ACTUALLY HANDLE WITHOUT
+STOPPING THE SCAN AND EVEN STOPPING IT UNTIL IT HAS WHAT IT NEEDS TO CONTINUE") lets the running conversions run only part of each
+second: FFmpeg is paused and let go again many times a minute, so it keeps every frame it has made and is never started over. How
+much of the time it runs follows the PC's temperature and the whole PC's load (FFmpeg's own included), and it is paused outright while
+the PC is too hot, short of memory, or the drive it writes to is nearly full, and carries on by itself once it has room again.
 """
-import os, sys, time, threading, logging
+import os, sys, time, threading, logging, shutil, subprocess
 
 log = logging.getLogger("scarlett.speed")
 LEVELS = ("gentle", "balanced", "full")
 NAMES = {"gentle": "Gentle", "balanced": "Balanced", "full": "Full speed"}
-_auto = {"level": "full", "why": "starting up", "since": 0.0, "load": 0.0, "guard": False}
+_auto = {"level": "full", "why": "starting up", "since": 0.0, "load": 0.0, "guard": False, "watching": False}
 _tracked = []                     # FFmpeg and other heavy helpers she started: their priority follows the level
+_dests = {}                       # pid -> the file it writes (its drive's free space can pause it)
+
+
+def _g(name, fallback):
+    try:
+        import performance_governor as G
+        return getattr(G, name, fallback)
+    except Exception:
+        return fallback
+
+# WARNING: the fallback numbers below must match the ORGANIZER_HEAT_*, ORGANIZER_LOAD_TARGET*, ORGANIZER_DUTY_*, ORGANIZER_MEMORY_*,
+# ORGANIZER_DISK_* and ORGANIZER_THROTTLE_REPORT_SECONDS values in performance_governor.py; they are used only when that module fails to import.
+HEAT_TARGET_C = _g("ORGANIZER_HEAT_TARGET_C", 80.0)
+HEAT_PAUSE_C = _g("ORGANIZER_HEAT_PAUSE_C", 90.0)
+HEAT_RESUME_C = _g("ORGANIZER_HEAT_RESUME_C", 75.0)
+HEAT_READ_S = _g("ORGANIZER_HEAT_READ_SECONDS", 10.0)
+HEAT_STALE_S = _g("ORGANIZER_HEAT_STALE_SECONDS", 60.0)
+LOAD_TARGET = _g("ORGANIZER_LOAD_TARGET", 0.80)
+LOAD_TARGET_WATCHING = _g("ORGANIZER_LOAD_TARGET_WATCHING", 0.55)
+DUTY_MIN = _g("ORGANIZER_DUTY_MIN", 0.10)
+DUTY_STEP_DOWN = _g("ORGANIZER_DUTY_STEP_DOWN", 0.10)
+DUTY_STEP_UP = _g("ORGANIZER_DUTY_STEP_UP", 0.05)
+DUTY_PERIOD_S = _g("ORGANIZER_DUTY_PERIOD_SECONDS", 1.0)
+MEMORY_PAUSE_PCT = _g("ORGANIZER_MEMORY_PAUSE_PERCENT", 8.0)
+MEMORY_RESUME_PCT = _g("ORGANIZER_MEMORY_RESUME_PERCENT", 15.0)
+DISK_PAUSE_GB = _g("ORGANIZER_DISK_PAUSE_FREE_GB", 2.0)
+DISK_RESUME_GB = _g("ORGANIZER_DISK_RESUME_FREE_GB", 4.0)
+REPORT_S = _g("ORGANIZER_THROTTLE_REPORT_SECONDS", 60.0)
+
+_throttle = {"duty": 1.0, "paused": None, "heat": None, "heat_at": 0.0, "logged_duty": 1.0, "logged_at": 0.0,
+             "reported_at": 0.0, "held_total": 0.0, "no_heat_said": False}
 
 def why():
     """'full speed (nothing else is busy)' for Settings and the progress line"""
@@ -42,6 +79,7 @@ def process_flags():
     """Windows priority for the programs she starts (FFmpeg): above normal, normal, or below normal; always below normal while
     the Retro TV Emulator is open, so its picture comes first"""
     if sys.platform != "win32": return 0
+    if _auto.get("watching"): return 0x00000040                  # idle: its disk reads and writes wait for the channels' too
     if _auto.get("guard"): return 0x00004000
     return {"full": 0x00008000, "balanced": 0x00000020, "gentle": 0x00004000}[level()]
 
@@ -50,7 +88,184 @@ def hw_decode():
     return level() != "gentle"
 
 def parallel_jobs():
-    return 2 if level() == "full" else 1
+    return 2 if level() == "full" and duty() >= 1.0 else 1
+
+
+def duty():
+    """the share of each second the conversions may run now (1 = all of it, 0 = paused)"""
+    return _throttle["duty"]
+
+
+def paused():
+    """why the conversions are paused right now, or None"""
+    return _throttle["paused"]
+
+
+def run_clock():
+    """the clock less every second the conversions were held paused; FFmpeg's no-progress check uses it, so a paused film is never taken for a stuck one"""
+    return time.time() - _throttle["held_total"]
+
+
+# ---------------------------------------------------------------- the throttle: how much of each second FFmpeg may run
+def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb):
+    """one look (every few seconds): works out the new share of each second the conversions run and whether they are paused, from the
+    PC's hottest temperature (None when it can't be read), the whole PC's load (0..1, FFmpeg included), the load the PC is kept under,
+    the memory free (percent, None unknown) and the least free space of the drives being written (GB, None unknown). Returns a list of
+    events (kind, words) to log; changes state["duty"] and state["paused"]."""
+    events = []
+    was = state.get("paused")
+    why = None
+    if was:                                                  # once paused, it waits until the PC really has room again
+        if was.startswith("heat") and heat is not None and heat > HEAT_RESUME_C: why = was
+        elif was.startswith("memory") and memory_free_pct is not None and memory_free_pct < MEMORY_RESUME_PCT: why = was
+        elif was.startswith("disk") and disk_free_gb is not None and disk_free_gb < DISK_RESUME_GB: why = was
+    if why is None:
+        if heat is not None and heat >= HEAT_PAUSE_C:
+            why = "heat: the PC is at %.0f C (pause at %.0f C); they carry on at %.0f C or cooler" % (heat, HEAT_PAUSE_C, HEAT_RESUME_C)
+        elif memory_free_pct is not None and memory_free_pct < MEMORY_PAUSE_PCT:
+            why = "memory: only %.0f%% of the memory is free (pause under %.0f%%); they carry on at %.0f%% free" % (memory_free_pct, MEMORY_PAUSE_PCT, MEMORY_RESUME_PCT)
+        elif disk_free_gb is not None and disk_free_gb < DISK_PAUSE_GB:
+            why = "disk: the drive being written has %.1f GB free (pause under %.0f GB); they carry on at %.0f GB free" % (disk_free_gb, DISK_PAUSE_GB, DISK_RESUME_GB)
+    if why:
+        if not was: events.append(("paused", why))
+        state["paused"] = why
+        state["duty"] = 0.0
+        return events
+    state["paused"] = None
+    if was:
+        state["duty"] = DUTY_MIN                             # carries on gently, and speeds up from the next look as the PC allows
+        events.append(("resumed", was.split(":")[0]))
+        return events
+    over_heat = (heat - HEAT_TARGET_C) / 5.0 if heat is not None else -1.0
+    over_load = (load - load_target) / 0.10 if load is not None else -1.0
+    over = max(over_heat, over_load)
+    d = state["duty"]
+    if over > 0:
+        d = max(DUTY_MIN, d - DUTY_STEP_DOWN * min(3.0, 1.0 + over))
+    elif (heat is None or heat <= HEAT_TARGET_C - 3.0) and (load is None or load <= load_target - 0.10):
+        d = min(1.0, d + DUTY_STEP_UP)
+    state["duty"] = round(d, 3)
+    return events
+
+
+def _set_suspended(pid, stop):
+    """pauses (stop=True) or lets go a helper program; True when it worked"""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            k, nt = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
+            h = k.OpenProcess(0x0800, False, pid)            # PROCESS_SUSPEND_RESUME
+            if not h: return False
+            try: return (nt.NtSuspendProcess(h) if stop else nt.NtResumeProcess(h)) == 0
+            finally: k.CloseHandle(h)
+        import signal
+        os.kill(pid, signal.SIGSTOP if stop else signal.SIGCONT); return True
+    except Exception:
+        log.debug("couldn't %s pid %s", "pause" if stop else "let go", pid, exc_info=True); return False
+
+
+_suspended = set()
+
+def _hold_all(stop):
+    for p in [p for p in list(_tracked) if p.poll() is None]:
+        if stop and p.pid not in _suspended:
+            if _set_suspended(p.pid, True): _suspended.add(p.pid)
+        elif not stop and p.pid in _suspended:
+            if _set_suspended(p.pid, False): _suspended.discard(p.pid)
+    gone = {p.pid for p in _tracked if p.poll() is not None}
+    _suspended.difference_update(gone)
+
+
+def _duty_loop(sleep=time.sleep, rounds=None):
+    """runs FFmpeg for duty() of each DUTY_PERIOD_S and pauses it for the rest; at 1 it is never paused, at 0 it stays paused"""
+    n = 0
+    while rounds is None or n < rounds:
+        n += 1
+        d = duty()
+        if not [p for p in list(_tracked) if p.poll() is None]:
+            _suspended.clear(); sleep(DUTY_PERIOD_S); continue
+        if d >= 0.999:
+            _hold_all(False); sleep(DUTY_PERIOD_S)
+        elif d <= 0.0:
+            _hold_all(True); sleep(DUTY_PERIOD_S); _throttle["held_total"] += DUTY_PERIOD_S
+        else:
+            _hold_all(False); sleep(DUTY_PERIOD_S * d)
+            _hold_all(True); sleep(DUTY_PERIOD_S * (1.0 - d)); _throttle["held_total"] += DUTY_PERIOD_S * (1.0 - d)
+
+
+def let_all_go():
+    """lets every paused helper go (the Organizer is closing or a film is being stopped: a paused program must not be left behind)"""
+    _hold_all(False)
+
+import atexit; atexit.register(let_all_go)
+
+
+_HEAT_SCRIPT = ("$ErrorActionPreference='SilentlyContinue';while($true){if(-not (Get-Process -Id %d)){exit};$t=@();"
+                "foreach($z in @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation)){if($z.Temperature){$t+=[double]$z.Temperature-273.15}};"
+                "foreach($z in @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature)){if($z.CurrentTemperature){$t+=[double]$z.CurrentTemperature/10-273.15}};"
+                "if($t.Count){[Console]::Out.WriteLine(($t|Measure-Object -Maximum).Maximum)}else{[Console]::Out.WriteLine('none')};[Console]::Out.Flush();Start-Sleep -Seconds %d}")
+
+def _heat_reader():
+    """one PowerShell kept running (asking Windows the temperatures every HEAT_READ_S, the same zones the program's health line reads), so
+    the throttle has the PC's hottest temperature without starting a program each time; it ends with the Organizer"""
+    if sys.platform != "win32": return
+    try:
+        proc = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _HEAT_SCRIPT % (os.getpid(), max(2, int(HEAT_READ_S)))],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, creationflags=0x08000000 | 0x00004000)
+    except Exception as e:
+        log.warning("[ORGANIZER THROTTLE] the PC's temperature can't be read here (%s); heat is not used to slow conversions", e); return
+    for line in proc.stdout:
+        line = line.strip()
+        try: t = float(line)
+        except ValueError: t = None
+        if t is not None and 0 < t < 150:
+            _throttle["heat"], _throttle["heat_at"] = t, time.time()
+        elif not _throttle["no_heat_said"]:
+            _throttle["no_heat_said"] = True
+            log.warning("[ORGANIZER THROTTLE] Windows gives no temperature on this PC; heat is not used to slow conversions (the load still is)")
+
+
+def heat_now():
+    """the PC's hottest temperature from the last reading, or None when there's none or it is old"""
+    if _throttle["heat"] is None or time.time() - _throttle["heat_at"] > HEAT_STALE_S: return None
+    return _throttle["heat"]
+
+
+def _disk_free_gb():
+    least = None
+    for p in list(_tracked):
+        if p.poll() is not None: _dests.pop(p.pid, None); continue
+        d = _dests.get(p.pid)
+        if not d: continue
+        try: free = shutil.disk_usage(os.path.dirname(os.path.abspath(d)) or ".").free / 1e9
+        except OSError: continue
+        least = free if least is None else min(least, free)
+    return least
+
+
+def throttle_look(load, memory_free_pct, now=None):
+    """one look of the throttle (called by the speed watch every few seconds): works out the share of each second and writes its lines"""
+    now = time.time() if now is None else now
+    heat = heat_now()
+    target = LOAD_TARGET_WATCHING if _auto.get("watching") else LOAD_TARGET
+    disk = _disk_free_gb()
+    for kind, words in throttle_step(_throttle, heat, load, target, memory_free_pct, disk):
+        if kind == "paused": log.warning("[ORGANIZER THROTTLE] conversions paused (%s)", words)
+        else: log.info("[ORGANIZER THROTTLE] conversions carry on (the %s is fine again), at %.0f%% of the time to start", words, _throttle["duty"] * 100)
+    d = _throttle["duty"]
+    vitals = "heat %s (keep under %.0f C), PC load %.0f%% (keep under %.0f%%)%s%s" % (
+        "%.0f C" % heat if heat is not None else "not known", HEAT_TARGET_C, (load or 0) * 100, target * 100,
+        ", memory %.0f%% free" % memory_free_pct if memory_free_pct is not None else "", ", %.1f GB free on the drive written" % disk if disk is not None else "")
+    busy = any(p.poll() is None for p in list(_tracked))
+    last = _throttle["logged_duty"]
+    if not _throttle["paused"] and d != last and (abs(d - last) >= 0.10 or d in (1.0, DUTY_MIN)):
+        log.info("[ORGANIZER THROTTLE] conversions run %.0f%% of the time (was %.0f%%): %s", d * 100, last * 100, vitals)
+        _throttle["logged_duty"], _throttle["logged_at"] = d, now
+    elif _throttle["paused"]:
+        _throttle["logged_duty"] = 0.0
+    if busy and now - _throttle["reported_at"] >= REPORT_S:
+        _throttle["reported_at"] = now
+        log.info("[ORGANIZER THROTTLE] now: %s; %s", "paused (%s)" % _throttle["paused"] if _throttle["paused"] else "running %.0f%% of the time" % (d * 100), vitals)
 
 
 def lookup_gap():
@@ -126,6 +341,15 @@ class _Win:
         if not self.u.GetLastInputInfo(self.c.byref(lii)): return 0
         return max(0, (self.k.GetTickCount() - lii.dwTime) / 1000.0)
 
+    def memory_free_pct(self):
+        class MS(self.c.Structure):
+            _fields_ = [("dwLength", self.w.DWORD), ("dwMemoryLoad", self.w.DWORD), ("ullTotalPhys", self.c.c_ulonglong), ("ullAvailPhys", self.c.c_ulonglong),
+                        ("ullTotalPageFile", self.c.c_ulonglong), ("ullAvailPageFile", self.c.c_ulonglong), ("ullTotalVirtual", self.c.c_ulonglong),
+                        ("ullAvailVirtual", self.c.c_ulonglong), ("ullAvailExtendedVirtual", self.c.c_ulonglong)]
+        m = MS(); m.dwLength = self.c.sizeof(MS)
+        if not self.k.GlobalMemoryStatusEx(self.c.byref(m)) or not m.ullTotalPhys: return None
+        return 100.0 * m.ullAvailPhys / m.ullTotalPhys
+
     def on_battery(self):
         class SPS(self.c.Structure):
             _fields_ = [("ACLineStatus", self.c.c_byte), ("BatteryFlag", self.c.c_byte), ("BatteryLifePercent", self.c.c_byte),
@@ -169,6 +393,17 @@ def program_pid():
         with open(os.path.join(server_service._logs_dir(base), server_service.PROGRAM_PID_NAME), encoding="ascii") as f: return int(f.read().strip())
     except Exception: return None
 
+def someone_watching():
+    """True while the server service says a User (or the program on this PC) is watching a channel (logs/temp/watching_now.json)"""
+    # WARNING: owner 2026-12-11 ("is it the converter slowing down the server, bc it needs to prioritize playback and streaming"): while someone watches, conversions go one at a time at idle priority, so the channels' files are read first.
+    base = _project()
+    if not base: return False
+    try:
+        import server_scanner
+        return bool(server_scanner.read_watching_state(base))
+    except Exception:
+        log.debug("couldn't read whether someone is watching", exc_info=True); return False
+
 def with_program(want, reason, state):
     """the level once the open program has its say: its load level caps how hard the Organizer works (the reason stays the Organizer's own)"""
     if not state: return want, reason
@@ -188,12 +423,14 @@ def tell_program():
     if not base: return
     try:
         import server_scanner, jobs
-        server_scanner.write_organizer_state(base, jobs.busy())
+        server_scanner.write_organizer_state(base, jobs.busy(), jobs.overall_progress())
     except Exception: log.debug("couldn't tell the program", exc_info=True)
 
-def track(proc):
-    """a heavy helper she started (FFmpeg): its priority follows the level, even mid-way through"""
+def track(proc, dest=None):
+    """a heavy helper she started (FFmpeg): its priority follows the level, and the throttle runs it part of each second, even mid-way
+    through; dest is the file it writes (its drive running out of space pauses it)"""
     _tracked.append(proc)
+    if dest: _dests[proc.pid] = dest
 
 def _apply_priority():
     if sys.platform != "win32": return
@@ -232,6 +469,14 @@ def _watch():
             _auto["load"] = max(0.0, min(1.0, d_busy / d_total))
             want, reason = decide(others, w.fullscreen_other() and state is None, w.idle_seconds(), w.on_battery())
             want, reason = with_program(want, reason, state)
+            watching = someone_watching()
+            if watching != _auto["watching"]:
+                _auto["watching"] = watching; _apply_priority()
+                log.info("speed: %s", "someone is watching a Retro TV channel: one film at a time, at the lowest priority" if watching else "no one is watching a Retro TV channel now")
+            if watching: want, reason = "gentle", "someone is watching a Retro TV channel"
+            try: mem = w.memory_free_pct()
+            except Exception: mem = None
+            throttle_look(_auto["load"], mem)
             if want != _auto["level"]:
                 if pending == want or LEVELS.index(want) < LEVELS.index(_auto["level"]):   # slow down at once, speed up when it lasts
                     old = _auto["level"]; _auto.update(level=want, why=reason, since=time.time()); pending = None
@@ -243,3 +488,5 @@ def _watch():
 
 def start():
     threading.Thread(target=_watch, name="speed", daemon=True).start()
+    threading.Thread(target=_duty_loop, name="speed-throttle", daemon=True).start()
+    threading.Thread(target=_heat_reader, name="speed-heat", daemon=True).start()

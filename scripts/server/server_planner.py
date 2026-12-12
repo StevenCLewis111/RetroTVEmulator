@@ -41,6 +41,8 @@ PLAN_LENGTHS_RECHECK_S = _gov.SERVER_PLAN_LENGTHS_RECHECK_SECONDS if _gov is not
 # WARNING: the fallbacks below must match MOVED_FILE_LENGTH_MATCH_SECONDS and SERVER_MOVED_FILE_RETRY_SECONDS in performance_governor.py; they are used only when that module fails to import.
 MOVED_LENGTH_MATCH_S = _gov.MOVED_FILE_LENGTH_MATCH_SECONDS if _gov is not None else 3.0
 MOVED_RETRY_S = _gov.SERVER_MOVED_FILE_RETRY_SECONDS if _gov is not None else 600.0
+# WARNING: the fallback below must match SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
+ON_AIR_MOVE_LOG_S = getattr(_gov, "SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS", 2.0) if _gov is not None else 2.0
 
 
 # ============================================================================
@@ -281,6 +283,59 @@ def first_show_path(channel_key, ch_info, config, now, path_exists, seed):
     return None
 
 
+_on_air_last = {}
+
+
+def _clock_text(epoch):
+    import time as _time
+    return _time.strftime("%H:%M:%S", _time.localtime(float(epoch)))
+
+
+def _position_total(show_pos):
+    """The saved show positions added up (a change between passes shows as a different number), or '?' when they are not numbers."""
+    try:
+        return str(sum(int(v) for v in (show_pos or {}).values() if not isinstance(v, (dict, list))))
+    except (TypeError, ValueError):
+        return "?"
+
+
+def note_on_air_move(scope, channel_key, placed_sets, now_epoch, details):
+    """Writes one [SERVER PLAN] warning when the show on air of a channel, as this pass planned it, starts more than ON_AIR_MOVE_LOG_S away from where the last pass planned the same file, or is a different file while the last pass's show had not ended, with what the pass worked from (details); returns the line, or None when nothing moved."""
+    # WARNING: owner 2026-12-11 ("add some logs in case it happens again we can track it"): before 19:40 the server moved ch07's Day of the Dead start back again and again, about every 3 minutes, and the update had deleted the service log that would say why.
+    try:
+        on = [(set_key, r) for set_key, rows in placed_sets for r in rows
+              if float(r["planned_start"]) <= now_epoch < float(r["planned_start"]) + float(r.get("used_length") or 0)]
+        if not on:
+            return None
+        set_key, row = min(on, key=lambda item: float(item[1]["planned_start"]))
+        path = os.path.normcase(os.path.normpath(str(row.get("path") or "")))
+        name = os.path.basename(str(row.get("path") or "").replace("\\", "/"))
+        start, length = float(row["planned_start"]), float(row.get("used_length") or 0)
+        key = (scope, str(channel_key))
+        prev = _on_air_last.get(key)
+        _on_air_last[key] = (path, start, length, now_epoch, set_key, name)
+        if len(_on_air_last) > 512:
+            _on_air_last.clear()
+        if prev is None:
+            return None
+        p_path, p_start, p_length, p_at, p_set, p_name = prev
+        if p_path == path:
+            if abs(start - p_start) < ON_AIR_MOVE_LOG_S:
+                return None
+            line = ("[SERVER PLAN] ch%s: the show on air %s starts at %s this pass, %+.0f s from the %s the pass %.0f s ago planned (set %s, before %s); %s"
+                    % (channel_key, name, _clock_text(start), start - p_start, _clock_text(p_start), now_epoch - p_at, set_key, p_set, details))
+        else:
+            if p_start + p_length <= now_epoch + 1.0:
+                return None
+            line = ("[SERVER PLAN] ch%s: the show on air changed from %s (planned until %s) to %s from %s before its slot ended (set %s, before %s); %s"
+                    % (channel_key, p_name, _clock_text(p_start + p_length), name, _clock_text(start), set_key, p_set, details))
+        log.warning(line)
+        return line
+    except Exception as error:
+        _log_swallowed("server_planner: comparing the show on air with the last pass", error)
+        return None
+
+
 def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
     """Works one channel of a profile out from its saved positions and writes the rows of every block from the one on air to HOURS_AHEAD hours ahead into the hub (the caller has set the profile's scope), then puts aside the sets an earlier pass wrote that this one no longer holds; a Marathon or Visualizer channel goes to plan_loop_channel. Returns the number of rows written, or None when the channel cannot be planned here (no start number saved yet)."""
     import media
@@ -305,6 +360,7 @@ def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
     kept = []
     first_start = None
     placed = []
+    placed_sets = []
     for _name, key, abs_start, timeline, total in projected[0]:
         start = schedule_planner.broadcast_epoch_of(abs_start)
         if start + float(total or 0) <= now_epoch:
@@ -316,20 +372,34 @@ def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
             written += hub.place_rows(channel_key, set_key, rows, now_epoch=now_epoch)[1]
             kept.append(set_key)
             placed.extend(rows)
+            placed_sets.append((set_key, rows))
     if built:
         # WARNING: owner logs 2026-11-25 (send_logs60, tray6): the plan starts where the cycle on air ends, so both computers found the server's rows starting 8 to 10 hours away and each worked the hours between out on its own; the cycle on air comes from the ledger the program keeps of it.
         for set_key, rows in _cycle_on_air_rows(ch_info, built, now, first_start):
             written += hub.place_rows(channel_key, set_key, rows, now_epoch=now_epoch)[1]
             kept.append(set_key)
             placed.extend(rows)
+            placed_sets.append((set_key, rows))
     if first_start is not None and first_start > now_epoch + 1.0:
         held = _held_rows_for_holes(hub, channel_key, placed, now_epoch, first_start)
         if held:
             set_key = "held@%d" % int(now_epoch)
             written += hub.place_rows(channel_key, set_key, held, now_epoch=now_epoch)[1]
             kept.append(set_key)
+            placed_sets.append((set_key, held))
             log.info("[SERVER PLAN] ch%s: %d row(s) the HUB already held were kept for %.0f s this pass left without a row (the show on air goes on as planned)",
                      channel_key, len(held), sum(float(r["used_length"]) for r in held))
+    try:
+        import media_library as _ml
+        _scope = _ml._schedule_scope()
+    except Exception:
+        _scope = ""
+    _log = snap.get("playback_log") or {}
+    note_on_air_move(_scope, channel_key, placed_sets, now_epoch,
+                     "worked from: block %s, start number %s, cycle boundary %s, %d show position(s) adding up to %s, %d block anchor(s), plan's first start %s"
+                     % (built or snap["playback_log"].get("sched_block_key") or "none", seed, _log.get("sched_cycle_boundary", "none"),
+                        len(_log.get("show_pos") or {}), _position_total(_log.get("show_pos")), len(_log.get("block_anchors") or {}),
+                        _clock_text(first_start) if first_start is not None else "none"))
     if kept:
         put_aside = hub.set_aside_other_sets(channel_key, kept, now_epoch)
         if put_aside:
@@ -520,6 +590,11 @@ class ProfilePlanner:
                     if not channel_is_active(ch_info):
                         parts.append("ch%s off" % key)
                         self._set_aside_stale(hub, slot_id, key, now_epoch, "the channel is off")
+                        continue
+                    if not channel_media_keys(ch_info):
+                        # WARNING: owner 2026-12-11: "server scheduling gap erron on a freshly created profile. no error message needed with no media added yet": a channel with no media added has nothing to plan; it is no warning and no retry, and an old plan of it is put aside.
+                        parts.append("ch%s has no media yet" % key)
+                        self._set_aside_stale(hub, slot_id, key, now_epoch, "it has no media")
                         continue
                     _waiting_now = waiting_for_lengths(ch_info, config, path_exists)
                     _waiting_before = self._waiting.get((slot_id, key), frozenset())

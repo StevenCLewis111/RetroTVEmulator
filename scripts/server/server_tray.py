@@ -77,6 +77,13 @@ TRAY_MENU_CHECKBOX_PX = _gov.TRAY_MENU_CHECKBOX_PX if _gov is not None else 12
 TRAY_MENU_LOAD_BAR_PX = getattr(_gov, "TRAY_MENU_LOAD_BAR_PX", 3) if _gov is not None else 3
 
 
+def label_lit_width(label_width, fraction):
+    """Pixels of the Media Organizer label lit in the title colour, left to right: none when it is not working (fraction None), else the share of its work that is done (the whole label just before it finishes)."""
+    if fraction is None:
+        return 0
+    return max(0, min(int(label_width), int(round(int(label_width) * max(0.0, min(1.0, float(fraction)))))))
+
+
 def load_bar_width(row_width, fraction):
     """Pixels of the title line the scan load bar covers: none when there is no scan to show (fraction None) or it is done, else the share of the row the scan has done."""
     if fraction is None or fraction >= 1.0:
@@ -152,6 +159,8 @@ class ServerTray:
         self.scan_status = None
         # WARNING: owner 2026-11-30: "i asked for the border line to be a load bar on top of it and disappear when done"; scan_fraction() -> how much of the server's file scan is done (0 to 1), or None when there is nothing to show; the line under the title fills that far and is a plain line again once it is done.
         self.scan_fraction = None
+        # WARNING: owner 2026-12-11 ("make the text in the tray for media organizer function like the closed catpions text in systems tab. where it acts like a load bar for captions scans. i want media organizer to be a load bar for what was closed to work in the background in the media organizer"); organizer_fraction() -> how much of the Media Organizer's work is done (0 to 1) while it works, or None; the words "Media Organizer" light up that far in the title colour, left to right, like the program's Closed Captions label.
+        self.organizer_fraction = None
         self.launch_on_boot = launch_on_boot
         self.on_toggle_launch_on_boot = on_toggle_launch_on_boot
         self.title = title
@@ -401,6 +410,12 @@ class ServerTray:
             user32.DrawTextW(hdc, label, -1, ctypes.byref(text_rect), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
             label_size = SIZE()
             gdi32.GetTextExtentPoint32W(hdc, label, len(label), ctypes.byref(label_size))
+            if info.itemData == MENU_MEDIA_ORGANIZER:
+                lit = label_lit_width(label_size.cx, draw.get("organizer_fraction"))
+                if lit:
+                    gdi32.SetTextColor(hdc, colorref(colors["title"]))
+                    lit_rect = wintypes.RECT(text_rect.left, text_rect.top, text_rect.left + lit, text_rect.bottom)
+                    user32.DrawTextW(hdc, label, -1, ctypes.byref(lit_rect), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
             gdi32.SelectObject(hdc, old)
             if kind == "checkbox":
                 # WARNING: owner 2026-11-19: the box sits one gap after the words "Launch on boot", not at the menu's right edge.
@@ -429,6 +444,12 @@ class ServerTray:
             info.hbrBack = brush(colors["back"])
             user32.SetMenuInfo(menu, ctypes.byref(info))
             user32.AppendMenuW(menu, MF_GRAYED | MF_OWNERDRAW, 0, 1)
+            draw["organizer_fraction"] = None
+            if self.organizer_fraction:
+                try:
+                    draw["organizer_fraction"] = self.organizer_fraction()
+                except Exception:
+                    log.warning("[SERVER TRAY] the Media Organizer's load bar could not be read; its label is drawn plain", exc_info=True)
             draw["scan_fraction"] = None
             if self.scan_fraction:
                 try:

@@ -1421,6 +1421,9 @@ UPDATE_HELPER_ASK_BUTTON_GAP = 30
 UPDATE_HELPER_ASK_LINE_PX = 30
 UPDATE_HELPER_ASK_PAD = 30
 UPDATE_HELPER_INFORM_BUTTON_WIDTH = 110
+# VALUES CHANGE HERE (update_helper.py, owner 2026-12-11: "it disappears so quick and doesnt real indicate it was clicked except disappearing. maybe disappear on the release of the click vs the click": the tray's Yes/No and OK boxes answer when the click (or Enter) is let go; while held the button is drawn pushed in by this many pixels, and it stays pushed in at least this many ms before the box closes)
+UPDATE_HELPER_ASK_PRESSED_PX = 3
+UPDATE_HELPER_ASK_PRESSED_MS = 150
 UPDATE_HELPER_SHORTCUT_REPAIR_TIMEOUT_SECONDS = 60
 UPDATE_HELPER_REBOOT_HOLD_SECONDS = 1.5
 # VALUES CHANGE HERE (owner 2026-11-27: an update needs this many bytes of free disk for every byte of its package (the package, its unpacked files and the copies of the old files), plus this margin; updater/auto_updater.py checks before the download, updater/update_helper.py before it stops anything)
@@ -1600,6 +1603,12 @@ SERVER_CLOCK_SAMPLES = 5
 # VALUES CHANGE HERE (owner 2026-11-29, playback plan step 2: "2% is the only number to use, slower or faster"; a server channel's show plays this many percent faster while the channel is behind its rows or the server's clock and this many percent slower while it is ahead, with the pitch held, until the seconds are taken up or the show ends; seconds off below CATCH_UP_SPEED_MIN_SECONDS are left alone)
 CATCH_UP_SPEED_PERCENT = 2.0
 CATCH_UP_SPEED_MIN_SECONDS = 0.5
+# VALUES CHANGE HERE (owner 2026-12-11 "it shouldnt be off by a sec or two at any time": every KEEP_ON_TIME_CHECK_SECONDS while a show plays, its real place is compared with the clock; it plays CATCH_UP_SPEED_PERCENT faster or slower from CATCH_UP_SPEED_MIN_SECONDS off, and back at normal speed within KEEP_ON_TIME_STOP_SECONDS)
+KEEP_ON_TIME_CHECK_SECONDS = 2.0
+KEEP_ON_TIME_STOP_SECONDS = 0.15
+# VALUES CHANGE HERE (owner 2026-12-11, send_logs7: a commercial played again from its start after a break's added commercial; how many of the items a channel last played to their end are kept, and for how many seconds, so an advance never opens one of them again)
+ENDED_RECENTLY_KEPT = 4
+ENDED_RECENTLY_SECONDS = 900.0
 # VALUES CHANGE HERE (owner 2026-11-24: "need to add a time dont match warning"; a User whose clock is this many seconds or more from its server's, or whose time zone differs from the server's, gets a red banner once each time it links to the server; channels still air on the server's time)
 SERVER_CLOCK_MISMATCH_WARN_S = 60.0
 # VALUES CHANGE HERE (owner 2026-11-18, a User catching up with its server between commercials; mirrored in retro_tv_emulator.py: how far back a commercial counts as aired for the one added to a break)
@@ -1753,6 +1762,8 @@ MOVED_FILE_LENGTH_MATCH_SECONDS = 3.0
 ADDED_FILE_NAME_MATCH_RATIO = 0.8
 # VALUES CHANGE HERE (the Media Organizer's tools/tidy.py, owner 2026-12-11 "make sure the file currently being change to mp4 files, are being updated in the hub as they go along": seconds between passing a Start's finished files on to the Retro TV Emulator and its HUB)
 ORGANIZER_FOLLOW_EVERY_S = 30.0
+# VALUES CHANGE HERE (server_service.py, owner 2026-12-11 "is it the converter slowing down the server, bc it needs to prioritize playback and streaming": seconds between the service's words to the Media Organizer (logs/temp/watching_now.json) of whether someone is watching a channel; while someone is, the Organizer converts one film at a time at idle priority)
+SERVER_WATCHING_STATE_SECONDS = 5.0
 # VALUES CHANGE HERE (server_planner.py, owner 2026-12-11 "grab the new location ... if it matches by name another HUB entry, same length ... then update that info": seconds before a lineup file still missing is looked for in the HUB again)
 SERVER_MOVED_FILE_RETRY_SECONDS = 600.0
 GUIDE_NUM_COLS_16_9 = 5
@@ -1812,7 +1823,7 @@ THEME_SLIDER_FIRST_GAP_TRIM_PX = 18
 NAV_DUP_HELD_MS = 250
 NAV_DUP_PATH_MS = 50
 # VALUES CHANGE HERE (menu_nav.py and the main script, owner 2026-12-04, send_logs29: "updates pop up going off when it should not": an Enter arriving this many ms after the last one taken is the same press sent again (the logs show a second Enter 66 to 116 ms after the one that opened Advanced Settings, and three in 140 ms); and the ms after Advanced Settings opens during which an Enter does not press its update button)
-# (owner 2026-12-11: "what you added so it does not double press enter when going into a sub menu. is just a little to long. cause to have to double press enter to make it work": 150 and 500 were cut to 120 and 200; an Enter is now timed from the Enter just before it, taken or dropped, so three sent in 140 ms are still one press)
+# WARNING: owner 2026-12-11 ("what you added so it does not double press enter when going into a sub menu. is just a little to long. cause to have to double press enter to make it work": 150 and 500 were cut to 120 and 200; an Enter is now timed from the Enter just before it, taken or dropped, so three sent in 140 ms are still one press)
 NAV_DUP_ACCEPT_MS = 120
 UPDATE_BUTTON_ARM_MS = 200
 
@@ -3443,6 +3454,8 @@ GUIDE_COMMERCIAL_JOIN_GAP_SECONDS = 300.0
 # VALUES CHANGE HERE (owner logs 2026-11-25, send_logs66: an open whose key frame before the asked time is more than KEYFRAME_START_PREROLL_S back starts on a key frame with VLC's fast seek: the next one when it is at most KEYFRAME_START_AHEAD_S ahead (the open itself takes about that long), else the one before)
 KEYFRAME_START_PREROLL_S = 2.0
 KEYFRAME_START_AHEAD_S = 4.0
+# VALUES CHANGE HERE (owner 2026-12-11 "do 3 to help with 1": an open that starts on a key frame hands VLC a time this many seconds past it; VLC's fast seek goes to the key frame at or before the time asked, and a time handed a hair before the key frame (rounded to the millisecond, or VLC's own clock for the file a little off the index's) dropped to the key frame before, 9 s early on Day of the Dead in send_logs7, and the open waited on the server a second time)
+KEYFRAME_START_PAST_S = 0.25
 # VALUES CHANGE HERE (owner 2026-11-25: cores the helper processes (the caption models) never take; Windows holds them together to the rest of the PC, at least a quarter of it)
 HELPER_CPU_RESERVED_CORES = 2
 # VALUES CHANGE HERE (owner logs 2026-11-25, send_logs64: an open still in Opening/Buffering is given up after OPENING_STALL_MS; one whose file the relay handed bytes of in the last OPENING_RECEIVING_GRACE_S seconds is left to finish until OPENING_STALL_MAX_MS, and the no-new-picture re-tune waits for it too)
@@ -4083,6 +4096,8 @@ SERVER_ROWS_BEHIND_S = 10800.0
 SERVER_PLAN_RETRY_SECONDS = 120.0
 # VALUES CHANGE HERE (owner 2026-12-02, send_logs14: how often the server's planner looks again at channels whose last plan left files out because their length was not measured yet; a channel is planned again only when one of those lengths has been measured since)
 SERVER_PLAN_LENGTHS_RECHECK_SECONDS = 300.0
+# VALUES CHANGE HERE (server_planner.py, owner 2026-12-11 "add some logs in case it happens again we can track it": seconds the show on air's start may move between two planning passes of the same file before a [SERVER PLAN] warning names it and what the pass worked from)
+SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS = 2.0
 # VALUES CHANGE HERE (share_relay.verify_recent, owner 2026-12-02, send_logs17: how many pieces the player was handed the relay keeps a fingerprint of; how many of the last ones a check reads again from the share and compares when the picture stops or VLC cannot read the file; the fewest seconds between two checks of one file)
 SHARE_RELAY_VERIFY_PIECES_KEPT = 64
 SHARE_RELAY_VERIFY_PIECES_CHECKED = 8
@@ -4454,6 +4469,27 @@ ORGANIZER_MOVES_CHECK_SECONDS = 5.0
 # VALUES CHANGE HERE (the Media Organizer's core/speed.py, owner 2026-12-09: "video playback is still most important and should not get bogged down by that app converting stuff in the back ground but should run as many scans as it can"; the program's own load level (0 calm to 4 at its limit, its smart throttle) from which the Organizer runs one conversion at a time, and from which it runs gently: half the cores at low priority)
 ORGANIZER_BALANCED_FROM_PROGRAM_LEVEL = 2
 ORGANIZER_GENTLE_FROM_PROGRAM_LEVEL = 3
+# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11 "THROTTLING THE SCAN DOWN TO WHAT THE COMPUTER CAN ACTUALLY HANDLE WITHOUT STOPPING THE SCAN AND EVEN STOPPING IT UNTIL IT HAS WHAT IT NEEDS TO CONTINUE", send_logs8: the server reached 94 C converting at about 60% load: the PC's hottest temperature the conversions keep it under (they run less of each second above it); the temperature at which they are paused outright, and the one they carry on at; seconds between temperature readings, and seconds after which a reading is too old to use)
+ORGANIZER_HEAT_TARGET_C = 80.0
+ORGANIZER_HEAT_PAUSE_C = 90.0
+ORGANIZER_HEAT_RESUME_C = 75.0
+ORGANIZER_HEAT_READ_SECONDS = 10.0
+ORGANIZER_HEAT_STALE_SECONDS = 60.0
+# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11: the whole PC's load (the conversions' own included) the conversions keep it under, and the lower one while someone watches a Retro TV channel, so streaming and playback keep their room)
+ORGANIZER_LOAD_TARGET = 0.80
+ORGANIZER_LOAD_TARGET_WATCHING = 0.55
+# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11: the least share of each second a slowed conversion still runs; how much that share falls at each look while the PC is over its heat or load (more when far over), and how much it rises at each look while there is room; the length of one run-and-pause round in seconds)
+ORGANIZER_DUTY_MIN = 0.10
+ORGANIZER_DUTY_STEP_DOWN = 0.10
+ORGANIZER_DUTY_STEP_UP = 0.05
+ORGANIZER_DUTY_PERIOD_SECONDS = 1.0
+# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11 "EVEN STOPPING IT UNTIL IT HAS WHAT IT NEEDS TO CONTINUE": the free memory (percent) under which the conversions are paused and the share they carry on at; the free space (GB) on the drive a conversion writes under which they are paused and the space they carry on at)
+ORGANIZER_MEMORY_PAUSE_PERCENT = 8.0
+ORGANIZER_MEMORY_RESUME_PERCENT = 15.0
+ORGANIZER_DISK_PAUSE_FREE_GB = 2.0
+ORGANIZER_DISK_RESUME_FREE_GB = 4.0
+# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11 "add some logs in case it happens again we can track it": seconds between the [ORGANIZER THROTTLE] now: lines while a conversion runs)
+ORGANIZER_THROTTLE_REPORT_SECONDS = 60.0
 # VALUES CHANGE HERE (menu_skin.py, owner 2026-12-09: "use the button UI from the organizer and replace my menu buttons ... all of them, even the black ones", the toggle and slider pictures: the share of the button picture's height its round ends keep; the least of the picture's glow a black button keeps; the smallest and largest button height and the smallest width the picture is drawn for; the width-to-height range of an on/off switch; how bright a greyed switch is; the knob's size against the slider bar's height; how many sized pictures are kept)
 MENU_SKIN_BUTTON_CAP_SHARE = 0.42
 MENU_SKIN_DARKEST_SHARE = 0.1
@@ -5098,6 +5134,8 @@ STREAM_BUFFER_WINDOWS_PER_FILE = 2
 
 # VALUES CHANGE HERE (share_relay.py, owner 2026-12-01: at a tune, this many bytes right after a file's kept head are read beside the tune read, for the player's first read past the head)
 SHARE_RELAY_AFTER_HEAD_BYTES = 4194304
+# VALUES CHANGE HERE (share_relay.py, owner 2026-12-11 "do the first one": the kept copy of a file's start holds this many bytes past its header and index, the player's first read at every open (send_logs7: 0.3 to 1.1 s on the network for each slow tune); a kept copy made before holds them from its next channel warm, its one read of this many bytes)
+SHARE_RELAY_KEPT_AFTER_HEAD_BYTES = 4194304
 
 # VALUES CHANGE HERE (share_relay.py, owner 2026-12-01 "channel loading and clean video playback is top priority": from a channel's open until its first picture, the background asks to the server (the next shows, folder checks, caption files) wait, for this many seconds at most)
 SHARE_RELAY_TUNE_HOLD_SECONDS = 8.0
@@ -6356,21 +6394,22 @@ ORGANIZER_SCAN_LOG_EVERY = 100
 # VALUES CHANGE HERE (owner 2026-12-11 "organizer scan buffer bar is laggy": the Scan's bar and line show its newest step at most this often, in ms)
 ORGANIZER_PROGRESS_SHOW_MS = 150
 
-# VALUES CHANGE HERE (game_deck.py, the Grid Scroll Style, owner 2026-12-10 "we are going to need a grid choice", asked: 5 across): how many across; the space between cells as a share of the page width; the ROM, DVD and CD covers' grid from and to these shares of the page width (left of the console arrows at GAME_ROMLIST_CONSOLE_ARROW_X_SHARE); the console grid's right edge (the left edge mirrors it), how wide a console's cell is to its height, and the space kept above it for the warning banner; the fewest rows shown)
+# VALUES CHANGE HERE (game_deck.py, the ROM list's Grid (FILE MENU STYLE), owner 2026-12-10 "we are going to need a grid choice": the columns its moves use before the grid is first drawn (after that, the columns drawn); the space between cells as a share of the page width; the ROM, DVD and CD covers' grid from and to these shares of the page width (left of the console arrows at GAME_ROMLIST_CONSOLE_ARROW_X_SHARE))
 GAME_GRID_COLUMNS = 5
 GAME_GRID_GAP_SHARE = 0.02
 GAME_GRID_LEFT_SHARE = 0.06
 GAME_GRID_RIGHT_SHARE = 0.82
-GAME_GRID_CONSOLE_RIGHT_SHARE = 0.94
-GAME_GRID_CONSOLE_CELL_RATIO = 1.6
-GAME_GRID_CONSOLE_TOP_PX = 40
-GAME_GRID_MIN_ROWS = 2
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-11 "the grids will have rows depending on the size of the cover art. bigger art gets less rows/columns but it all fits the same space", "adjust for screen resolution too. should decide how many you can see or their size based on canvas area": a cover's height the grid aims at, as a share of the grid's height; the smallest and largest that height may be in pixels on this screen (a small window still shows readable covers, a big screen shows more of them); how many covers must have loaded before the grid lays them out at their own shape; the shape (width to height) used until then for the DVD and CD pickers, every other console using GAME_ROM_CARD_WIDTH_RATIO)
+GAME_GRID_CELL_HEIGHT_SHARE = 0.42
+GAME_GRID_CELL_MIN_PX = 110
+GAME_GRID_CELL_MAX_PX = 400
+GAME_GRID_SHAPE_LEARN_COVERS = 3
+GAME_GRID_COVER_SHAPES = {"DVD": 0.70, "CD": 1.0}
 
-# VALUES CHANGE HERE (game_deck.py, the ROM list as covers, owner 2026-12-03: a card's width to its height (box art is upright); the smallest letters a name on a card is written in; Carousel: the space between cards as a share of the list's height and the size of the games above and below to the highlighted one; Up / Down and Side To Side: the card's height as a share of the list's height; the most lines a game's name takes on a card with no cover; how many fitted covers are kept)
+# VALUES CHANGE HERE (game_deck.py, the ROM list as covers, owner 2026-12-03: a card's width to its height (box art is upright) until the list's own covers have loaded; the smallest letters a name on a card is written in; Carousel: the space between cards as a share of the list's height and the size of the games above and below to the highlighted one; the most lines a game's name takes on a card with no cover; how many fitted covers are kept)
 GAME_ROM_CARD_WIDTH_RATIO = 0.72
 GAME_ROM_CARD_GAP_FRACTION = 0.02
 GAME_ROM_CARD_SIDE_SCALE = 0.55
-GAME_ROM_CARD_SINGLE_FRACTION = 0.78
 GAME_ROM_CARD_NAME_LINES = 4
 GAME_ROM_CARD_NAME_MIN_PX = 10
 GAME_ROM_COVER_CACHE_MAX = 120

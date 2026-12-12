@@ -311,16 +311,17 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
                   "on the graphics card" if gpu_try else "on the processor"
         errf = tempfile.TemporaryFile()
         job.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True, creationflags=NO_WINDOW | speed.process_flags())
-        speed.track(job.proc)                                                        # its priority follows her speed, even mid-way
-        started, warned, moved, at, stalled = time.time(), False, time.time(), -1, False
+        speed.track(job.proc, dst)                                                   # its priority and the throttle follow her speed, even mid-way
+        # WARNING: owner 2026-12-11: the throttle pauses FFmpeg part of each second, or all of it while the PC is too hot; the no-progress check counts only the time it was let run, so a paused film is never killed as stuck.
+        started, warned, moved, at, stalled = time.time(), False, speed.run_clock(), -1, False
         for line in job.proc.stdout:
             if line.startswith("out_time_us="):
                 try:
                     t = int(line.split("=")[1])
-                    if t > at: at, moved = t, time.time()
+                    if t > at: at, moved = t, speed.run_clock()
                     if duration: progress(min(99.0, t / 1e6 / duration * 100))
                 except ValueError: pass
-                if time.time() - moved > STALL_SECONDS and i + 1 < len(attempts):   # stuck: don't sit on it, try the next way
+                if speed.run_clock() - moved > STALL_SECONDS and i + 1 < len(attempts):   # stuck: don't sit on it, try the next way
                     stalled = True; log.warning("ffmpeg try %d made no progress for %ds; trying the next way", i + 1, STALL_SECONDS)
                     try: job.proc.kill()
                     except OSError: pass
@@ -329,7 +330,7 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
                 try: job.speed = float(line.split("=")[1].strip().rstrip("x") or 0) or None
                 except (ValueError, AttributeError): pass                          # "speed=N/A" at the very start
                 sp = getattr(job, "speed", None)
-                if not warned and sp and sp < 0.6 and time.time() - started > 30:
+                if not warned and sp and sp < 0.6 and time.time() - started > 30 and speed.duty() >= 1.0:
                     warned = True; log.warning("slow conversion: %.2fx real time %s (%s)", sp, job.how, " ".join(args)[:200])
         if stalled: job.proc.stdout.close()
         code = job.proc.wait(); errf.seek(0); last = errf.read().decode(errors="replace").strip()[-800:]; errf.close()
