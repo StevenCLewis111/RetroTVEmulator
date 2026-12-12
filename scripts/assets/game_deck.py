@@ -3900,6 +3900,25 @@ def write_emulator_config_file(path, data):
 # ============================================================================
 
 
+_disc_folder_seen = {}
+
+
+def _is_disc_folder(path):
+    """True when a folder row of the DVD or CD picker is a disc: an optical drive's root or a DVD backup folder (it holds VIDEO_TS); kept per path, so a row drawn every frame looks once."""
+    key = str(path or "")
+    if key in _disc_folder_seen:
+        return _disc_folder_seen[key]
+    try:
+        found = bool(key) and (is_optical_drive_root(key) or os.path.isdir(os.path.join(key, "VIDEO_TS")))
+    except (OSError, ValueError) as _disc_folder_error:
+        log.info("[DISC] could not tell whether %s is a disc, it has the folder picture: %s", key, _disc_folder_error)
+        found = False
+    if len(_disc_folder_seen) > 4096:
+        _disc_folder_seen.clear()
+    _disc_folder_seen[key] = found
+    return found
+
+
 class ExternalGameDeck:
 
     # ========================================================================
@@ -8843,7 +8862,8 @@ class ExternalGameDeck:
         size = int(_gov.DISC_LIST_ICON_PX * scale)
         for tag in ("[DIR] ", "[DRIVE] "):
             if name.startswith(tag):
-                return name[len(tag):], _ui.browser_icon("folder", size)
+                # WARNING: owner 2026-12-12 ("make sure we are using anywhere ti shows a folder, video file, music file, video/music backup or disc in drive"): an optical drive (a data disc or one still being read) and a DVD backup folder (it holds VIDEO_TS) have the disc.
+                return name[len(tag):], _ui.browser_icon("disc" if _is_disc_folder(full_path) else "folder", size)
         if name.startswith(("[DVD] ", "[CD] ")):
             return name, _ui.browser_icon("disc", size)                 # (owner 2026-12-12: "the disc ... can be used for optical drive CD or DVD")
         return name, _ui.browser_icon(_ui.browser_icon_kind(full_path, False), size)

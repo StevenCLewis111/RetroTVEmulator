@@ -55,7 +55,7 @@ def photo(key, make):
         _cache[key] = ImageTk.PhotoImage(make())
     return _cache[key]
 
-ICON_PX = 20                    # (the list rows' pictures are drawn this size: folder.png is 20 x 20, file.png, video.png and music.png 64 x 64)
+ICON_PX = 20                    # (the list rows' pictures are drawn this size: folder.png, file.png, video.png, music.png and disc.png are 64 x 64)
 _icons = {}
 
 def icon(path, px=ICON_PX):

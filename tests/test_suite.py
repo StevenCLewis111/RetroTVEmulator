@@ -3862,7 +3862,8 @@ class TestOverrunStaticWhenLedgerLacksEntry(_SectionCase):
 def suite_overrun_longer_than_a_block_with_commercials():
     epic = "/m/Movies/Epic (2001).mkv"
     for hours_long in (10, 20):
-        seconds = hours_long * 3600
+        # WARNING: owner 2026-12-12: a show that ends on a half-hour mark has no ad time and so no breaks; these shows end 15 minutes before one.
+        seconds = hours_long * 3600 - 900
         t0, step, states, channels, _snap = _long_show_run(seconds, hours=hours_long + 8, step=60, commercials=True)
         check(all(st.get("mode") in ("Video", "Commercial") for st in states),
               "%d hour show with breaks: the station never goes to Static" % hours_long)
@@ -9032,6 +9033,13 @@ def suite_gain_hub():
         check("gain" not in single and not any(k in pair for k in ("gain", "pair_ep1_gain", "pair_ep2_gain")),
               "a channel scan result is no longer copied into the schedule entry, single or pair")
 
+        part = {"file": d, "interior_cut": True, "slot_start_seek": 3600, "seek_offset": 3600, "duration": 1800}
+        whole = {"file": e, "interior_cut": False, "slot_start_seek": 0, "seek_offset": 0, "duration": 1800}
+        patch_ns["db"].channels_db = {"07": {"playback_anchor": part}, "08": {"playback_anchor": whole}}
+        patch_ns["_patch_probed_gain"]("channel", "07", "Morning", d, duration=7091.3)
+        patch_ns["_patch_probed_gain"]("channel", "08", "Morning", e, duration=1312.4)
+        check(part["duration"] == 1800 and whole["duration"] == 1313,
+              "owner 2026-12-12 (send_logs12): a measured length never replaces the length of a part cut for a break (the Hitmans Bodyguard played on through its break), only a whole file's")
         check('setdefault("dvd_gain_cache"' not in MAIN_SRC and 'entry["pair_ep1_gain"] = gain' not in MAIN_SRC
               and 'entry["gain"] = gain\n                    entry["pair' not in MAIN_SRC,
               "no scan writer still copies a new gain into the old dvd cache or a pair schedule entry")
@@ -16020,43 +16028,54 @@ class TestChannelLoadsFollowTheScreen(unittest.TestCase):
 
 
 class TestBreakCountRule(unittest.TestCase):
-    """Under 15 min unpaired 1 break (at the end), up to 75 min 2 (halves), then a cut at every 30 minutes of show time that leaves 15 minutes or more, and one at the end: 80 min 3 at 30 and 60; the next show starts on a half-hour mark (owner 2026-11-06, replacing 2026-11-03)"""
+    """Under 15 min unpaired 1 break (at the end), up to 75 min 2 (halves), then a cut at every 30 minutes of show time that leaves 15 minutes or more, and one at the end: 80 min 3 at 30 and 60 (owner 2026-11-06, replacing 2026-11-03); that is the most a show gets, each break held to the shortest and longest a break may be (owner 2026-12-12)"""
 
-    def _layout(self, minutes, count=4):
+    def _breaks(self, minutes, count=4, ad=30):
         old = media.resolve_track_duration
         media.resolve_track_duration = lambda p, stored, default=0: stored if stored else default
         try:
             shows = [{"path": "s%d.mkv" % i, "duration": int(minutes * 60), "_duration_estimated": False} for i in range(count)]
-            ads = [{"path": "c%d.mp4" % i, "duration": 30} for i in range(400)]
+            ads = [{"path": "c%d.mp4" % i, "duration": ad} for i in range(400)]
             timeline, _total, _state = media.build_block_timeline(shows, ads, "interrupt_half_hour", 7, interrupt_floor_seconds=900)
         finally:
             media.resolve_track_duration = old
-        per_show, starts, cuts = {}, {}, {}
-        prev_ad = False
-        current = None
-        for e in timeline:
+        out, current, run, end_of = [], None, 0, {}
+        for e in timeline + [{"is_commercial": False, "path": None, "seek_offset": 0, "start_time": None}]:
             if e.get("is_commercial"):
-                if not prev_ad:
-                    per_show[current] = per_show.get(current, 0) + 1
-                prev_ad = True
+                run += e["duration"]
                 continue
-            prev_ad = False
-            if e["path"] != current:
-                current = e["path"]
-                starts[current] = e["start_time"]
-            elif e["seek_offset"]:
-                cuts.setdefault(current, []).append(e["seek_offset"])
-        return per_show, starts, cuts
+            if run:
+                out.append((current, run, e.get("path") != current))
+                run = 0
+            current = e.get("path")
+            if current:
+                end_of[current] = e["start_time"] + e["duration"]
+        starts = [e["start_time"] for e in timeline if not e.get("is_commercial") and not e.get("seek_offset")]
+        return out, starts
 
     def test_break_counts_and_places(self):
-        for minutes, breaks, first_cuts in ((11, 1, []), (22, 2, [660]), (45, 2, [1350]), (55, 2, [1650]), (58, 2, [1740]),
-                                            (61, 2, None), (70, 2, None), (80, 3, [1800, 3600]), (88, 3, [1800, 3600]), (95, 3, [1800, 3600]), (118, 4, [1800, 3600, 5400])):
-            per_show, starts, cuts = self._layout(minutes)
-            self.assertEqual(set(per_show.values()), {breaks}, "%s min: %s" % (minutes, per_show))
-            if first_cuts is not None:
-                self.assertEqual(cuts.get("s0.mkv", []), first_cuts, "%s min cut points" % minutes)
+        """Owner 2026-12-12 ("the commercial has minimum and max rules for how long they play for combined"; "fewer breaks in this case ... never add more breaks then allowed or run them longer then you should ... as long as we get as close as we are allowed to in the rules"): the most breaks a show gets is the count rule (one every 30 minutes of show time that leaves 15, and the end); each break is BREAK_MIN_SECONDS at least, 360 s at most inside the show and 600 s at its end; a show whose ad time cannot give its breaks the shortest break gets fewer."""
+        rule = {11: 1, 22: 2, 45: 2, 55: 2, 58: 2, 61: 2, 70: 2, 80: 3, 88: 3, 95: 3, 118: 4}
+        for minutes, most in rule.items():
+            breaks, starts = self._breaks(minutes)
+            per_show = {}
+            for show, length, at_end in breaks:
+                per_show[show] = per_show.get(show, 0) + 1
+                self.assertGreaterEqual(length, media.BREAK_MIN_SECONDS, "%s min: no break under the shortest (%s)" % (minutes, breaks))
+                self.assertLessEqual(length, 600 if at_end else 360, "%s min: no break over its cap (%s)" % (minutes, breaks))
+            self.assertTrue(all(n <= most for n in per_show.values()), "%s min: never more breaks than the rule (%s)" % (minutes, per_show))
             if minutes >= 15:
-                self.assertTrue(all(t % 1800 == 0 for t in starts.values()), "%s min: every show starts on a half-hour mark %s" % (minutes, starts))
+                for t in starts:
+                    off = min(t % 1800, 1800 - t % 1800)
+                    self.assertLessEqual(off, 900, "%s min: each show starts as near its half-hour mark as the caps allow %s" % (minutes, starts))
+        breaks, _starts = self._breaks(22)
+        self.assertEqual([round(b[1] / 60.0) for b in breaks[:2]], [4, 4], "a 22 min episode: 8 min of ad time, two breaks of 4 min")
+        breaks, starts = self._breaks(58, count=1)
+        self.assertEqual([b[1] for b in breaks], [120], "a 58 min show has 2 min to its hour: one break of 2 min at its end, not two of one commercial")
+        breaks, _starts = self._breaks(118.2, count=1)
+        self.assertEqual([b[1] for b in breaks], [120], "send_logs12: the 118 min movie with 109 s to its mark gets one 2 min break, never four of one commercial")
+        breaks, starts = self._breaks(45, count=2)
+        self.assertEqual([b[1] for b in breaks[:2]], [360, 540], "a 45 min show has 15 min to its mark: 6 min inside it, the other 9 at its end")
 
     def test_no_6_minute_hold_makes_a_3rd_break(self):
         src = read(_script("media.py"))
@@ -31144,6 +31163,20 @@ class TestTheHubSavesARowAnotherProgramWroteFirst(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestTheWindowHasTheProgramsIconFromTheStart(unittest.TestCase):
+    """Owner 2026-12-12: "when i open it in the external drive ... icon is changed to a yellow dino" (pygame's own picture)."""
+
+    def test_the_icon_and_taskbar_name_come_before_the_window(self):
+        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
+        made = src.index('print("[BOOT] display read; making the window", flush=True)')
+        self.assertLess(src.index("SetCurrentProcessExplicitAppUserModelID"), made)
+        self.assertLess(src.index("\n_set_window_icon()\n"), made)
+        self.assertEqual(src.count("pygame.display.set_icon("), 1, "set once, as the window is made")
+
+    def test_the_picture_is_the_programs_own(self):
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "loading", "icon.png")))
+
+
 class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
     """owner 2026-12-11: "look at how the media organizer use to auto add a desktop shortcut. do that to retro tv emulator. just make sure it dont say shortcut in the name" """
 
@@ -31173,8 +31206,8 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
         self.assertIn("$s.IconLocation='C:/RTV/_internal/main/images/loading/icon.ico'", made)
         os.remove(os.path.join(desk, "Retro TV Emulator.lnk"))
         asked.clear()
-        self.assertIn("left deleted", ns["_make_desktop_icon"](record, ps), "one you deleted stays deleted")
-        self.assertFalse(any("CreateShortcut" in c for c in asked), "nothing made")
+        self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "owner 2026-12-12: one that is gone is made again at the next start")
+        self.assertTrue(any("CreateShortcut" in c and "Save()" in c for c in asked))
         ns = self._ns(desk, ("D:/Moved/Retro TV Emulator.exe", "", "D:/Moved", "x.ico"))
         self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "a moved app folder gets it again")
 
@@ -51984,6 +52017,16 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         self.assertIn('_media_folders.set_folder(resolve_main_dir(), _dc_console, picked if not context.get("picked_this_pc") else "")', MAIN_SRC)
 
 
+class TestTheServerCheckinWritesOnlyALastingDifference(unittest.TestCase):
+    """Owner 2026-12-12 (send_logs12): 191 "other_file" warnings in a night, each one check long at the change from one item to the next."""
+
+    def test_a_difference_is_written_once_seen_on_two_checks_in_a_row(self):
+        i = MAIN_SRC.index("def _server_checkin_loop(_my_pick):")
+        loop = MAIN_SRC[i:i + 6000]
+        self.assertIn("_verdicts_last[_verdict_ch] = _verdict", loop)
+        self.assertIn("if _verdict in (server_checkin.OTHER_FILE, server_checkin.OFFSET) and _seen_before != _verdict:\n                        continue", loop)
+
+
 class TestTheCdPlayerStartsOff(unittest.TestCase):
     """Owner 2026-12-12: "make the cd player default off"."""
 
@@ -52055,6 +52098,10 @@ class TestTheExplorerAndDiscPickersUseTheOrganizersFolders(unittest.TestCase):
         self.assertIs(row("[CD] ABBEY ROAD (E:)", "E:\\", 1.0)[1], ui.browser_icon("disc", 24), "owner 2026-12-12: a CD or DVD in a drive gets the disc")
         self.assertIs(row("[DVD] STAR WARS (E:)", "E:\\", 1.0)[1], ui.browser_icon("disc", 24))
         self.assertIs(row("Star Wars", "/m/Star Wars.iso", 1.0)[1], ui.browser_icon("disc", 24), "and a disc image")
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "Jaws", "VIDEO_TS")); os.makedirs(os.path.join(tmp, "Shows"))
+            self.assertIs(row("[DIR] Jaws", os.path.join(tmp, "Jaws"), 1.0)[1], ui.browser_icon("disc", 24), "a DVD backup folder has the disc")
+            self.assertIs(row("[DIR] Shows", os.path.join(tmp, "Shows"), 1.0)[1], ui.browser_icon("folder", 24))
 
     def test_the_list_draws_them(self):
         import game_deck as gd

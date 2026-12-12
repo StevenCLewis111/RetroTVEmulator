@@ -16,7 +16,7 @@ import os, io, logging, threading, tkinter as tk
 from tkinter import ttk
 import config as C
 import logs                                   # (logs.failed: a failure carried past is written down once)
-import theme as T, sheet, loadbar
+import theme as T, sheet, loadbar, skin
 
 log = logging.getLogger("assistant." + __name__.split(".")[-1])          # (under "assistant", so its lines reach logs/assistant.log and the program's media_organizer.log; logs.get names them the same way)
 
@@ -26,6 +26,9 @@ ROW_GAP = 8
 THUMB_PX = 120
 THUMBS_MAX = 600
 BIG_PX = 420
+BIG_GAP_PX = 10                    # (the gap round the big picture's area)
+BIG_SHAPES = {"Music": 1.0, "*": 0.72}          # (owner 2026-12-12: the big picture's area is a cover of its height wide: a CD is square, game boxes and video posters stand)
+BIG_SHARE = 0.45                   # (the widest the big picture's area may be, as a share of the viewer)
 GRIP_PX = 6
 AREA_LIMITS = {"list": (180, 760)}                  # (the narrowest and widest the list can be dragged)
 LIST_PX = 380                      # (owner 2026-12-12: "default start the file explorer part area pulled further to the right so it has more room", then "bring the right image area back over some so each one has similar space"; was 300; a width dragged to is kept and wins)
@@ -40,6 +43,8 @@ LOOK_AGAIN_MS = 3000
 NOT_FOUND_TEXT = "Not Found"
 WHEEL_PX = 120
 INDENT_PX = 18
+ROW_ICON_PX = 16                   # (owner 2026-12-12: the list rows' pictures, folder.png, video.png, music.png, disc.png and file.png)
+DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")          # (a disc image is drawn with the disc)
 NAME_LEFT_PX = 12                  # (owner 2026-12-11: the list runs to the window's edge, so its names start this far in)
 
 
@@ -474,14 +479,16 @@ class Viewer(tk.Frame):
         # WARNING: owner 2026-12-10 (a screenshot marking the empty space beside the covers and right of the big picture): the grid is COVERS_COLUMNS covers wide to start with its slider right beside them, and the big picture takes all the room to the right edge.
         # WARNING: owner 2026-12-12: "make it not be able to be dragged. only the left side can be dragged": the covers area is always COVERS_COLUMNS covers wide (a width it was dragged to before is not used); only the list's line drags.
         holder = tk.Frame(self, width=COVERS_COLUMNS * (THUMB_PX + 8) + 8 + 30 + GRIP_PX + 4); holder.pack_propagate(False)
-        holder.pack(side="left", fill="y", padx=(6, 0)); win._bg(holder, inner=True); self.holder = holder
+        # WARNING: owner 2026-12-12 (a screenshot with arrows at both sides of the big picture: "the right image has too much spare room on both sides and does not need to adjust after we remove the massive gap on both sides, the other side does adjust, see double arrow on slide bar"): the big picture's area is as wide as a cover of its height and stays that wide; the covers take the rest, so dragging the list's line widens or narrows the covers.
+        holder.pack(side="left", fill="both", expand=True, padx=(6, 0)); win._bg(holder, inner=True); self.holder = holder
         self.cv = tk.Canvas(holder, highlightthickness=0, bd=0); win._bg(self.cv, inner=True)
         gbox = self._side_lined(holder); gbox.master.pack(side="right", fill="y"); self.covers_slider = gbox.master                # (the covers' slider: the whole height)
         sb = skin.scrollbar(gbox, self.cv.yview); self.cv.configure(yscrollcommand=sb.set)
         sb.pack(fill="y", expand=True); self.cv.pack(side="left", fill="both", expand=True, pady=8)
         skin.scroll_area(self.cv)
-        frame = tk.Frame(self, width=BIG_PX + 8, height=BIG_PX + 8); frame.pack_propagate(False); frame.pack(side="left", fill="both", expand=True, padx=10, pady=10)
+        frame = tk.Frame(self, width=BIG_PX + 8, height=BIG_PX + 8); frame.pack_propagate(False); frame.pack(side="left", fill="y", padx=BIG_GAP_PX, pady=BIG_GAP_PX)
         win._bg(frame, inner=True); self.big_frame = frame
+        self.bind("<Configure>", lambda e: self._fit_big(), add="+")
         frame.bind("<Configure>", lambda e: self._show_big())
         # WARNING: owner 2026-12-10: the big picture's place is also the black box (Not Found, or the buffer wheel while one item is scraped) and, when a scrape finds several, the one shown between the program's left and right arrows with SELECT below it.
         self.big_row = tk.Frame(frame); self.big_row.pack(expand=True); win._bg(self.big_row, inner=True)
@@ -547,8 +554,9 @@ class Viewer(tk.Frame):
             if part == "Captions":
                 self.holder.pack_forget(); self.big_frame.pack_forget()
             else:
-                if not self.holder.winfo_manager(): self.holder.pack(side="left", fill="y", padx=(6, 0))
-                if not self.big_frame.winfo_manager(): self.big_frame.pack(side="left", fill="both", expand=True, padx=10, pady=10)
+                if not self.holder.winfo_manager(): self.holder.pack(side="left", fill="both", expand=True, padx=(6, 0))
+                if not self.big_frame.winfo_manager(): self.big_frame.pack(side="left", fill="y", padx=BIG_GAP_PX, pady=BIG_GAP_PX)
+            self._fit_big(part)
         except tk.TclError: pass
 
     def set_games(self, games, flags=None, scrape_of=None, own_of=None, tree=None, kind=""):
@@ -564,6 +572,7 @@ class Viewer(tk.Frame):
             if self._game_i is None and self._mode not in ("busy", "choose"):
                 self.name_e.delete(0, "end"); self._big_for = None
         self._games, self._flags, self._scrape_of, self._own_of, self._tree, self._kind = games, dict(flags or {}), scrape_of, own_of, tree, kind
+        self._fit_big()
         self._build_rows(); self.redraw_games()
         later, self._pick_later = self._pick_later, None
         if later is not None: self.pick(later)
@@ -623,14 +632,18 @@ class Viewer(tk.Frame):
             if r[0] == "group":
                 _g, key, depth, name, count = r
                 x = NAME_LEFT_PX + depth * INDENT_PX
-                cv.create_text(x, y + row // 2, text=("\u25be " if key in self._open else "\u25b8 ") + "\U0001f4c1 " + name, fill=T.PALETTE["text"], font=font, anchor="w")
+                arrow = cv.create_text(x, y + row // 2, text="\u25be" if key in self._open else "\u25b8", fill=T.PALETTE["text"], font=font, anchor="w")
+                x = cv.bbox(arrow)[2] + 4
+                x = self._row_icon(cv, "folder", x, y, row)
+                cv.create_text(x, y + row // 2, text=name, fill=T.PALETTE["text"], font=font, anchor="w")
                 cover(y, T.PALETTE["panel2"])
                 cv.create_text((edge + w) // 2, y + row // 2, text="%d items" % count, fill=T.PALETTE["text"], font=T.f(9), anchor="center")   # (owner 2026-12-12: "make the test and change buttons centered in that row")
                 continue
             _t, i, depth = r; item = self._games[i]
             picked = i == self._game_i
             if picked: cv.create_rectangle(0, y, w, y + row, fill=T.PALETTE["button_hi"], outline="")
-            cv.create_text(NAME_LEFT_PX + depth * INDENT_PX, y + row // 2, text=item[1], fill=T.PALETTE["text"], font=font, anchor="w")
+            x = self._row_icon(cv, self._item_icon_kind(item), NAME_LEFT_PX + depth * INDENT_PX, y, row)
+            cv.create_text(x, y + row // 2, text=item[1], fill=T.PALETTE["text"], font=font, anchor="w")
             if buttons:
                 cover(y, T.PALETTE["button_hi"] if picked else T.PALETTE["panel2"])
                 right = (edge + w + bw) // 2                             # (centred between the line and the edge)
@@ -644,6 +657,28 @@ class Viewer(tk.Frame):
                 self._buttons_at.append((right - bw, y, right, y + row, i))
         if buttons:
             cv.create_line(edge, 0, edge, max(h, len(self._rows) * row) + row, fill=T.PALETTE["border"])
+
+    # WARNING: owner 2026-12-12 ("your not using folder icons i just gave you to make sure we are using anywhere ti shows a folder, video file, music file, video/music backup or disc in drive and .txt (and all other files for now with .txt icon)"): a folder row has the blue folder; a game the disc (owner 2026-12-12, "just for visuals and fun"); a video the clapper, a DVD backup (a folder or a disc image) the disc; a CD (a backup or a disc in a drive) the disc.
+    def _row_icon(self, cv, kind, x, y, row):
+        """Draws one list row's picture (ui/assets/<kind>.png at ROW_ICON_PX) at x, centred on the row; returns where the name starts."""
+        img = skin.icon(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", kind + ".png"), ROW_ICON_PX)
+        if img is None: return x
+        cv.create_image(x, y + row // 2, image=img, anchor="w")
+        return x + ROW_ICON_PX + 6
+
+    def _item_icon_kind(self, item):
+        """Which picture an item of this list has (kept per item: a folder is looked at once)."""
+        held = self.__dict__.setdefault("_icon_kinds", {})
+        if item in held: return held[item]
+        if self._kind in ("Games", "Music"): kind = "disc"                 # (owner 2026-12-12: "just for visuals and fun ... game files should also use the disc ui we just added for DVDs")
+        else:
+            target = str(item[2] or "")
+            try: backup = target.lower().endswith(DISC_IMAGE_EXTS) or os.path.isdir(target)
+            except (OSError, ValueError) as _failed: logs.failed("scrapers_page.Viewer._item_icon_kind", _failed); backup = False
+            kind = "disc" if backup else "video"
+        if len(held) > 20000: held.clear()
+        held[item] = kind
+        return kind
 
     def _click_game(self, e):
         x, y = self.games_cv.canvasx(e.x), self.games_cv.canvasy(e.y)
@@ -745,6 +780,17 @@ class Viewer(tk.Frame):
         match, data, _im = self._choices[self._choice_i]
         on, self._on_choice = self._on_choice, None
         self._mode = "busy"; self._show_big(); on(match, data)
+
+    def _fit_big(self, part=None):
+        """The big picture's area: as wide as a cover of its height (BIG_SHAPES: game and video covers stand, a CD is square), never wider than BIG_SHARE of the viewer."""
+        try:
+            part = part or self._kind
+            h = max(60, self.winfo_height() - 2 * BIG_GAP_PX)
+            w = int(h * BIG_SHAPES.get(part, BIG_SHAPES["*"])) + 8
+            w = max(120, min(w, int(self.winfo_width() * BIG_SHARE)))
+            if int(self.big_frame.cget("width")) != w: self.big_frame.configure(width=w)
+        except (tk.TclError, ValueError) as _failed:
+            logs.failed("scrapers_page.Viewer._fit_big", _failed)
 
     def _room(self):
         return (max(60, self.big_frame.winfo_width() - 8), max(60, self.big_frame.winfo_height() - 8))

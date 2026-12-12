@@ -1191,7 +1191,7 @@ def _folder_icon_job():
 
 threading.Thread(target=_folder_icon_job, daemon=True, name="FolderIcon").start()
 
-# WARNING: owner 2026-12-11: "look at how the media organizer use to auto add a desktop shortcut. do that to retro tv emulator. just make sure it dont say shortcut in the name": the desktop gets "Retro TV Emulator" (never "... - Shortcut") once; one the owner deleted stays deleted until the app folder moves.
+# WARNING: owner 2026-12-11: "look at how the media organizer use to auto add a desktop shortcut. do that to retro tv emulator. just make sure it dont say shortcut in the name": the desktop gets "Retro TV Emulator" (never "... - Shortcut"); since 2026-12-12 one that is gone is made again at every start.
 DESKTOP_ICON_NAME = "Retro TV Emulator"
 # WARNING: the fallback number below must match DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS in performance_governor.py; it is used only when that module fails to import.
 DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS = performance_governor.DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS if performance_governor is not None else 30.0
@@ -1208,7 +1208,7 @@ def _desktop_icon_target():
 
 
 def _make_desktop_icon(record_path, run_powershell):
-    """Puts "Retro TV Emulator" on the desktop the first time the app runs from this folder (and again when the folder moved); returns a line for the log."""
+    """Puts "Retro TV Emulator" on the desktop when it is not there or starts another copy; returns a line for the log."""
     import json
     program, args, start_in, icon = _desktop_icon_target()
     try:
@@ -1222,9 +1222,10 @@ def _make_desktop_icon(record_path, run_powershell):
         return "no desktop folder found (Windows answered %r); no desktop icon made for %s" % (desk, program)
     link = os.path.join(desk, DESKTOP_ICON_NAME + ".lnk")
     q = lambda text: str(text).replace("'", "''")
-    if made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args):
-        if not os.path.isfile(link):
-            return "desktop icon made before for this folder (%s) and deleted since; left deleted until the folder moves" % program
+    if made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args) and not os.path.isfile(link):
+        # WARNING: owner 2026-12-12 ("when i open it in the external drive it breaks stuff. no short cut shows up"): a desktop icon that is gone is made again at every start (it was left deleted until the folder moved).
+        log.info("[DESKTOP ICON] made before for this copy (%s) but not on the desktop now: made again", program)
+    elif made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args):
         # WARNING: owner 2026-12-12 ("when i open the retro tv emulator in the external drive its not creating a shortcut on desktop"): a desktop icon that starts another copy (the folder it was moved from) is made again for this one.
         points_to = run_powershell("(New-Object -ComObject WScript.Shell).CreateShortcut('%s').TargetPath" % q(link))
         if os.path.normcase(str(points_to or "").strip()) == os.path.normcase(program):
@@ -3006,6 +3007,25 @@ _BOOT_FULLSCREEN = _read_boot_fullscreen_pref()
 print(f"[BOOT] start flags: relaunched_flag={_IS_RELAUNCH} started_by_update_helper={_STARTED_BY_UPDATE_HELPER} fullscreen={_BOOT_FULLSCREEN}", flush=True)
 print(f"Boot display mode: {'FULLSCREEN' if _BOOT_FULLSCREEN else 'WINDOWED'} "
       f"(kiosk_mode_enabled/start_on_boot based).", flush=True)
+
+def _set_window_icon():
+    """Puts the program's own picture (main/images/loading/icon.png) on the window; until then pygame shows its own (the yellow dinosaur)."""
+    # WARNING: owner 2026-12-12 ("when i open it in the external drive ... icon is changed to a yellow dino"): the picture was set thousands of lines after the window was made; it is set as the window is made now.
+    _icon_path = os.path.join(resolve_main_dir(), "images", "loading", "icon.png")
+    try:
+        pygame.display.set_icon(pygame.image.load(_icon_path))
+        log.info("[WINDOW ICON] window picture set from %s", _icon_path)
+    except (pygame.error, OSError) as _icon_err:
+        log.warning("[WINDOW ICON] window picture could not be set from %s, pygame's own is shown: %s", _icon_path, _icon_err)
+
+
+if sys.platform == "win32":
+    # WARNING: Windows reads a program's taskbar name before its first window only; set after the window, the taskbar kept the window apart from the program's icon.
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("retro.tv.emulator.app")
+    except (OSError, AttributeError) as _appid_err:
+        log.warning("[WINDOW ICON] taskbar name could not be set: %s", _appid_err)
+_set_window_icon()
 
 print("[BOOT] display read; making the window", flush=True)
 
@@ -7608,21 +7628,6 @@ def _letterbox_fit(img_w, img_h, win_w, win_h):
         dest_x = (win_w - dest_w) // 2
         dest_y = 0
     return dest_w, dest_h, dest_x, dest_y
-
-try:
-    _icon_path = resource_path(os.path.join("main", "images", "loading", "icon.png"))
-    if os.path.exists(_icon_path):
-        _icon_surface = pygame.image.load(_icon_path)
-        pygame.display.set_icon(_icon_surface)
-        if sys.platform == "win32":
-            try:
-                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("retro.tv.emulator.app")
-            except Exception as appid_err:
-                log.warning(f"Could not set AppUserModelID: {appid_err}")
-    else:
-        log.warning("icon.png not found - skipping icon assignment.")
-except Exception as icon_err:
-    log.warning(f"Icon load failed: {icon_err}")
 
 clock = pygame.time.Clock()
 
@@ -12929,6 +12934,7 @@ def _connect_remote_server(_picked, cached=None):
         _noticed = {"at": -1e9}
         _was_stale = [False]
         _verdicts_logged = {}
+        _verdicts_last = {}
         def _row(_ch):
             import media_library as _ml
             return _ml.shared_schedule_hub().at(_ch, broadcast_clock.now().timestamp())
@@ -12949,7 +12955,12 @@ def _connect_remote_server(_picked, cached=None):
                     log.info("[SERVER CHECKIN] the channel clocks of %s are coming again", _my_pick.get("name"))
                 _was_stale[0] = _result["stale"]
                 # WARNING: owner 2026-11-18: a difference from the server is only written down; the channel keeps playing, and the time catches up at the next channel change or commercial break (_server_time_settle_*). Dropping the show on air and applying the server's schedule again rewound the channel's rotation.
+                # WARNING: owner 2026-12-12 (send_logs12: 191 "other_file" warnings overnight, each one check long and right at the change from one item to the next, the next check "agree"): the two sides change items a moment apart, so a difference is written only once it is seen on two checks in a row.
                 for _verdict_ch, _verdict in (_result.get("verdicts") or {}).items():
+                    _seen_before = _verdicts_last.get(_verdict_ch)
+                    _verdicts_last[_verdict_ch] = _verdict
+                    if _verdict in (server_checkin.OTHER_FILE, server_checkin.OFFSET) and _seen_before != _verdict:
+                        continue
                     if _verdicts_logged.get(_verdict_ch) != _verdict:
                         _verdicts_logged[_verdict_ch] = _verdict
                         _log_line = log.warning if _verdict in (server_checkin.OTHER_FILE, server_checkin.OFFSET) else log.info
@@ -24072,7 +24083,9 @@ def _patch_probed_gain(kind, ch_key, block_key, norm_p, gain=None, duration=None
     if duration is not None and duration > 0 and isinstance(ch_info, dict):
         _real_dur = media.whole_seconds_up(duration)
         _anchor = ch_info.get("playback_anchor")
-        if isinstance(_anchor, dict) and _anchor.get("file"):
+        # WARNING: owner 2026-12-12 (send_logs12: The Hitmans Bodyguard and Life on the User PC played on through their 60 and 90 minute breaks, Life's last part aired twice and ch06 ran 12 to 28 minutes behind the rest of the day): the record of a part cut for a break holds the part's own length, and a measured file length written over it put the part's end past the break, so the clock switch let the whole file play on. Only the record of a whole file takes the measured length.
+        _anchor_is_part = isinstance(_anchor, dict) and (bool(_anchor.get("interior_cut")) or float(_anchor.get("slot_start_seek", 0) or 0) > 0)
+        if isinstance(_anchor, dict) and _anchor.get("file") and not _anchor_is_part:
             try:
                 if os.path.normpath(str(_anchor["file"])) == norm_p:
                     _anchor["duration"] = _real_dur

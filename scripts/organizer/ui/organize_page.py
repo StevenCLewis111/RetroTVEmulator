@@ -53,6 +53,13 @@ def _hidden(name): return name.startswith((".", "$")) or name.lower() in ("syste
 
 DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")          # (the files a row shows with the disc picture)
 
+def _is_dvd_backup(path):
+    """True when the folder is a DVD backup: it holds a VIDEO_TS folder (or is one)."""
+    try:
+        return os.path.basename(os.path.normpath(path)).upper() == "VIDEO_TS" or os.path.isdir(os.path.join(path, "VIDEO_TS"))
+    except (OSError, ValueError) as _failed:
+        logs.failed("organize_page._is_dvd_backup", _failed); return False
+
 def _kind(path):
     from tools import media as M, tidy
     e = os.path.splitext(path)[1].lower()
@@ -532,7 +539,8 @@ class OrganizePage:
 
     def _insert(self, parent, path, is_dir, index="end"):
         if self.tree.exists(path): return path
-        kind = "folder" if is_dir else "disc" if os.path.splitext(path)[1].lower() in DISC_IMAGE_EXTS else _kind(path)
+        # WARNING: owner 2026-12-12 ("... video/music backup or disc in drive ..."): a DVD backup (a folder holding VIDEO_TS) has the disc, like a disc image.
+        kind = ("disc" if is_dir and _is_dvd_backup(path) else "folder") if is_dir else "disc" if os.path.splitext(path)[1].lower() in DISC_IMAGE_EXTS else _kind(path)
         icon = self._icons["video" if kind == "video" else "music" if kind == "audio" else kind if kind in ("folder", "disc") else "file"]
         kw = {"image": icon} if icon else {}
         self.tree.insert(parent, index, iid=path, text="  " + os.path.basename(path), values=self._values(path, is_dir), **kw)

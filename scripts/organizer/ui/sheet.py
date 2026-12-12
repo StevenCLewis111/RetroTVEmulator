@@ -176,7 +176,7 @@ class Browser:
         sb.pack(side="right", fill="y"); self.tree.pack(side="left", fill="both", expand=True)
         try:
             import config as _C; here = _C.bundled("ui", "assets")
-            self._fi = tk.PhotoImage(file=os.path.join(here, "folder.png")); self._pi = skin.icon(os.path.join(here, "file.png"))       # (owner 2026-12-12: the blue page, 64 x 64)
+            self._fi = skin.icon(os.path.join(here, "folder.png")); self._pi = skin.icon(os.path.join(here, "file.png"))       # (owner 2026-12-12: the blue page, 64 x 64)
             # WARNING: owner 2026-12-12 ("these are the new icons. replace the orange cone icon for video files with the icon on the left and the music symbol is now for music files"): video.png (the clapper) for a video, music.png (the note) for music; media.png (the cone) is removed.
             self._vi, self._mi = skin.icon(os.path.join(here, "video.png")), skin.icon(os.path.join(here, "music.png"))
             self._di = skin.icon(os.path.join(here, "disc.png"))                 # (owner 2026-12-12 ("the disc to the left side can be used for optical drive CD or DVD or DVD and CD backup files like .iso"): disc.png for a disc image)

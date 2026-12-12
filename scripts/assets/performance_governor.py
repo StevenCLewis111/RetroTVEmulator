@@ -1154,9 +1154,7 @@ SHOW_RUN_THREE_FROM = 100
 BLOCK_LENGTH_SECONDS = {"Marathon": 86400, "Full Day": 86400, "Morning": 8 * 3600, "Evening": 8 * 3600, "Night": 8 * 3600}
 COMMERCIAL_INTERRUPT_FLOOR_DEFAULT_MINUTES = 15
 
-# VALUES CHANGE HERE (media.py, commercial breaks in a block's timeline: most seconds of deferred fill one break may catch up, fewest seconds between two breaks, shortest break in seconds)
-BREAK_MAX_CATCHUP_SECONDS = 180
-BREAK_MIN_GAP_SECONDS = 300
+# VALUES CHANGE HERE (media.py, commercial breaks in a block's timeline: the shortest break in seconds; owner 2026-12-12: "the commercial has minimum and max rules for how long they play for combined" (the longest are max_interrupt_break_seconds, 360, inside a show and max_end_break_seconds, 600, at its end, in build_block_timeline))
 BREAK_MIN_SECONDS = 120
 
 # VALUES CHANGE HERE (media.py, shorts: longest show in seconds that counts as a short, and fewest seconds of commercials on each side of a lone short placed inside an end-of-show break)

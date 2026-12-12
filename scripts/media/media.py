@@ -6322,9 +6322,7 @@ def build_commercial_tracks(items, path_exists, max_seconds=COMMERCIAL_MAX_SECON
     return tracks
 
 
-# WARNING: the fallback numbers below must match BREAK_MAX_CATCHUP_SECONDS, BREAK_MIN_GAP_SECONDS, BREAK_MIN_SECONDS in performance_governor.py; they are used only when that module fails to import.
-BREAK_MAX_CATCHUP_SECONDS = _perf_governor.BREAK_MAX_CATCHUP_SECONDS if _perf_governor is not None else 180
-BREAK_MIN_GAP_SECONDS = _perf_governor.BREAK_MIN_GAP_SECONDS if _perf_governor is not None else 300
+# WARNING: the fallback number below must match BREAK_MIN_SECONDS in performance_governor.py; it is used only when that module fails to import.
 BREAK_MIN_SECONDS = _perf_governor.BREAK_MIN_SECONDS if _perf_governor is not None else 120
 # WARNING: the fallback numbers below must match SHORT_SHOW_MAX_SECONDS and SHORT_IN_BREAK_MIN_SIDE_SECONDS in performance_governor.py; they are used only when that module fails to import.
 SHORT_SHOW_MAX_SECONDS = _perf_governor.SHORT_SHOW_MAX_SECONDS if _perf_governor is not None else 300
@@ -6411,9 +6409,6 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
     _saved_turn_ceiling = (commercial_state or {}).get("turn_ceiling")
     _bundle_turn = _bundle_order.index(_saved_turn_ceiling) if _saved_turn_ceiling in _bundle_order else 0
 
-    commercial_pool = list(commercial_tracks or [])
-    _ad_lengths = [int(c.get("duration") or 0) for c in commercial_pool if isinstance(c, dict) and int(c.get("duration") or 0) > 0]
-    _shortest_ad_seconds = min(_ad_lengths) if _ad_lengths else BREAK_MIN_SECONDS
 
     timeline = []
     # WARNING: owner 2026-11-23: "it should just be pausing and adding commercials at the interrupt point ... the show should have picked up where it left off"; a lineup whose first show carries resume_from starts that show part-way in (the part already aired is not laid again), and mark_phase is how far past a half-hour mark the lineup starts, so its breaks still end on the clock's marks.
@@ -6422,9 +6417,6 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
     _mark_phase = int((_first_track or {}).get("mark_phase", 0) or 0) % HALF_HOUR
     total_block_content = _mark_phase
 
-    # WARNING: modified by the closures below via nonlocal.
-    _deferred_fill  = 0
-    _last_break_end = _mark_phase - BREAK_MIN_GAP_SECONDS
     _last_played_path = (commercial_state or {}).get("last")
 
     MAX_BREAKS_PER_HALF_HOUR = _perf_governor.BREAK_MAX_PER_HALF_HOUR if _perf_governor is not None else 2
@@ -6558,8 +6550,8 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
         return picked, used
 
     def _append_break(picked, t_block_content):
-        """Append picked commercial entries to timeline and update _last_break_end."""
-        nonlocal _last_break_end, _breaks_this_half_hour
+        """Appends the picked commercials to the timeline as one break and counts it in its half hour."""
+        nonlocal _breaks_this_half_hour
         t = t_block_content
         for com in picked:
             timeline.append({"path": com["path"], "duration": com["duration"],
@@ -6567,24 +6559,24 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
                              "seek_offset": 0})
             t += com["duration"]
         if picked:
-            _last_break_end = t
             _register_half_hour(t_block_content)
             _breaks_this_half_hour += 1
         return t
 
-    def _pack_and_round(budget_seconds, t_block_content, max_seconds=None):
-        nonlocal _deferred_fill
-        if budget_seconds <= 0 or not _bundle_remaining:
+    # WARNING: owner 2026-12-12 ("the commercial has minimum and max rules for how long they play for combined"; "fewer breaks in this case, split the time for the next commercial with the other commercials in the same show or at the end of that show"; "never add more breaks then allowed or run them longer then you should. you will make up the time later ... you will probably quite frequently get close but not all the way to the half hour mark, this is fine. as long as we get as close as we are allowed to in the rules"): a break is BREAK_MIN_SECONDS at least and its cap at most, a show never gets more breaks than the rule gives it, and the time that does not fit is never forced into another break: the next show starts that much early or late, and its own breaks, filling to its own next half-hour mark, take it up.
+    def _ruled_length(budget_seconds, cap_seconds):
+        """How long a break is when budget_seconds of ad time are there for it: the budget held to BREAK_MIN_SECONDS and cap_seconds; a budget under the shortest break is one shortest break when that is the nearer to the mark, otherwise no break."""
+        budget_seconds = max(0.0, float(budget_seconds))
+        if budget_seconds >= BREAK_MIN_SECONDS:
+            return min(budget_seconds, float(cap_seconds)) if cap_seconds else budget_seconds
+        return float(BREAK_MIN_SECONDS) if budget_seconds * 2 >= BREAK_MIN_SECONDS else 0.0
+
+    def _place_break(length_seconds, t_block_content):
+        """Places one break of about length_seconds at t_block_content (none when the half hour already has its most breaks or nothing is asked)."""
+        if length_seconds <= 0 or not _bundle_remaining or _half_hour_capped(t_block_content):
             return t_block_content
-        capped = min(budget_seconds, max_seconds) if max_seconds is not None else budget_seconds
-        if capped < budget_seconds:
-            _deferred_fill += budget_seconds - capped
-        picked, used = _pack_break(capped)
-        t = _append_break(picked, t_block_content)
-        leftover = int(capped) - used
-        if leftover > 0:
-            _deferred_fill += leftover
-        return t
+        picked, _used = _pack_break(int(round(length_seconds)))
+        return _append_break(picked, t_block_content)
 
     def _interior_cut_count(show_dur):
         """How many cuts at 30, 60, 90 ... minutes of show time a show gets: a cut only where at least 15 minutes of the show are still left after it (owner 2026-11-06, 14.6)."""
@@ -6610,13 +6602,20 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
             cuts.append(at)
         return cuts
 
-    def _pack_even_breaks(show, show_dur, num_breaks, t_block_content, next_mark, first_cut=None, resume_from=0):
-        """Cuts the show into num_breaks equal parts (a pair at its seam) with a break after each, the last one at its end; the ad time up to next_mark is shared evenly so the next show starts on its mark. A show resumed part-way in keeps only the cuts still ahead of it."""
-        # WARNING: these breaks are held neither to max_interrupt_break_seconds nor to BREAK_MIN_SECONDS; either made a show under an hour get a 3rd break or lose one, or pushed the next show off its mark (owner 2026-11-03: the break count is the rule, a break every half hour and one at the end).
+    def _pack_ruled_breaks(show, show_dur, num_breaks, t_block_content, gap, first_cut=None, resume_from=0):
+        """Cuts the show for its breaks and places them, sharing gap (the ad time up to its next half-hour mark) between them: as many breaks as the rule gives it, fewer when gap cannot give each one BREAK_MIN_SECONDS (the end break is always kept, the others spread through the show), each held to its cap (max_interrupt_break_seconds inside the show, max_end_break_seconds at its end). A show resumed part-way in keeps only the cuts still ahead of it."""
+        # WARNING: owner 2026-11-03 and 2026-11-06: a break every 30 minutes of show time that leaves 15 minutes, and one at the end, is the most a show gets.
+        # WARNING: owner 2026-12-12 ("the commercial has minimum and max rules for how long they play for combined"; "fewer breaks in this case, split the time for the next commercial with the other commercials in the same show or at the end of that show"; "never add more breaks then allowed or run them longer then you should. you will make up the time later ... you will probably quite frequently get close but not all the way to the half hour mark, this is fine. as long as we get as close as we are allowed to in the rules"): the ad time a show cannot use within the caps is not carried into another break; the next show starts that much early and its own gap takes it up.
         cuts = [c for c in _cut_points(show_dur, num_breaks, first_cut) if c > resume_from]
-        gap = max(0, next_mark - (t_block_content + show_dur - resume_from))
-        per_break = gap / float(len(cuts) + 1)
+        keep = len(cuts) + 1
+        while keep > 1 and gap < keep * BREAK_MIN_SECONDS:
+            keep -= 1
+        if keep - 1 < len(cuts):
+            # WARNING: the breaks kept inside the show are spread through it (the 30, 60 and 90 minute cuts of a movie keep the 60 when one is kept).
+            cuts = [cuts[int(round((k + 1) * (len(cuts) + 1) / float(keep))) - 1] for k in range(keep - 1)]
+        inside = _ruled_length(gap / float(keep), max_interrupt_break_seconds) if keep > 1 else 0.0
         seek_offset = resume_from
+        used = 0.0
         for i, part_end in enumerate(cuts + [show_dur]):
             is_last = (i == len(cuts))
             seg = part_end - seek_offset
@@ -6624,43 +6623,11 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
                                         interior_cut=not is_last))
             t_block_content += seg
             seek_offset     += seg
-            budget = (next_mark - t_block_content) if is_last else per_break
-            if budget > 0:
-                t_block_content = _pack_and_round(budget, t_block_content)
+            length = _ruled_length(gap - used, max_end_break_seconds) if is_last else inside
+            before = t_block_content
+            t_block_content = _place_break(length, t_block_content)
+            used += t_block_content - before
         return t_block_content
-
-    def _maybe_flush_deferred_fill(t):
-        nonlocal _deferred_fill
-        if _deferred_fill <= 0 or not commercial_pool:
-            return t
-        if t - _last_break_end < BREAK_MIN_GAP_SECONDS:
-            return t
-        if _half_hour_capped(t):
-            return t
-        insert_amt = min(BREAK_MAX_CATCHUP_SECONDS, _deferred_fill)
-        if insert_amt < BREAK_MIN_SECONDS:
-            return t
-        picked, used = _pack_break(insert_amt)
-        if picked:
-            t = _append_break(picked, t)
-            _deferred_fill -= used
-        return t
-
-    def _snap_to_mark(t, cap_seconds):
-        nonlocal _deferred_fill
-        if t % HALF_HOUR == 0:
-            return t
-        snap_budget = HALF_HOUR - (t % HALF_HOUR)
-        if snap_budget < BREAK_MIN_SECONDS:
-            snap_budget += HALF_HOUR
-        if t - _last_break_end < BREAK_MIN_GAP_SECONDS:
-            _deferred_fill += snap_budget
-            return t
-        if _half_hour_capped(t):
-            _deferred_fill += snap_budget
-            return t
-        return _pack_and_round(snap_budget, t,
-                               max_seconds=cap_seconds)
 
     def _resolved_show_duration(show):
         # WARNING: resolve probe results before using stored durations so sentinel values never enter schedule math.
@@ -6767,91 +6734,44 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
             show_dur = _resolved_show_duration(show)
             _est = _dur_is_estimated(show)
             _from = _resumed_part(show, show_dur)
-
-            if not _from:
-                total_block_content = _snap_to_mark(total_block_content, max_interrupt_break_seconds)
-                total_block_content = _maybe_flush_deferred_fill(total_block_content)
             _register_half_hour(total_block_content)
 
             natural_end = total_block_content + show_dur - _from
             next_mark = ((natural_end // HALF_HOUR) + (1 if natural_end % HALF_HOUR != 0 else 0)) * HALF_HOUR
             gap = next_mark - natural_end
-            if _est and gap <= 0 and not _from:
-                # WARNING: do not turn an estimated placeholder into a long-form program with a full fallback break; the next probe rebuilds it.
-                if show_dur == HALF_HOUR:
-                    timeline.append(_show_entry(show, show_dur,
-                                                 total_block_content, 0))
-                    total_block_content += show_dur
-                    continue
-                next_mark += HALF_HOUR
-                gap = next_mark - natural_end
+            if _est and gap <= 0 and not _from and show_dur == HALF_HOUR:
+                # WARNING: do not turn an estimated placeholder into a long-form program with breaks; the next probe rebuilds it.
+                timeline.append(_show_entry(show, show_dur, total_block_content, 0))
+                total_block_content += show_dur
+                continue
 
             if show_dur >= interrupt_floor_seconds and not show.get("shorts"):
                 _n = 2 if show_dur < HALF_HOUR else _breaks_for_show(show_dur)
                 _first_cut = _mid_split_point(show, show_dur) if _n == 2 else None
-                _breaks_left = 1 + sum(1 for c in _cut_points(show_dur, _n, _first_cut) if c > _from)
-                while gap < _breaks_left * _shortest_ad_seconds:
-                    # WARNING: too little ad time for one commercial in each break; the show runs to the next half-hour mark so it keeps all its breaks and the next show still starts on a mark.
-                    next_mark += HALF_HOUR
-                    gap = next_mark - natural_end
-                total_block_content = _pack_even_breaks(
-                    show, show_dur, _n, total_block_content, next_mark,
+                total_block_content = _pack_ruled_breaks(
+                    show, show_dur, _n, total_block_content, gap,
                     first_cut=_first_cut, resume_from=_from)
-                continue
-
-            if 0 < gap < BREAK_MIN_SECONDS:
-                next_mark += HALF_HOUR
-                gap = next_mark - natural_end
-
-            if gap <= 0:
-                _fallback_break_len = max_interrupt_break_seconds if max_interrupt_break_seconds else BREAK_MIN_SECONDS
-                timeline.append(_show_entry(show, show_dur - _from, total_block_content, _from))
-                total_block_content += show_dur - _from
-                if _half_hour_capped(total_block_content):
-                    _deferred_fill += _fallback_break_len
-                else:
-                    total_block_content = _pack_and_round(
-                        _fallback_break_len, total_block_content,
-                        max_seconds=max_interrupt_break_seconds)
                 continue
 
             timeline.append(_show_entry(show, show_dur - _from, total_block_content, _from))
             total_block_content += show_dur - _from
-            end_budget = next_mark - total_block_content
-            if _deferred_fill > 0:
-                end_budget += _deferred_fill
-                _deferred_fill = 0
-            if end_budget > 0 and _half_hour_capped(total_block_content):
-                _deferred_fill += end_budget
-            elif end_budget > 0:
-                total_block_content = _pack_and_round(
-                    end_budget, total_block_content,
-                    max_seconds=max_interrupt_break_seconds)
+            total_block_content = _place_break(_ruled_length(gap, max_interrupt_break_seconds), total_block_content)
 
     elif commercial_tracks and commercial_placement == "end_of_show":
+        # WARNING: owner 2026-12-12 ("the commercial has minimum and max rules for how long they play for combined"; "fewer breaks in this case, split the time for the next commercial with the other commercials in the same show or at the end of that show"; "never add more breaks then allowed or run them longer then you should. you will make up the time later ... you will probably quite frequently get close but not all the way to the half hour mark, this is fine. as long as we get as close as we are allowed to in the rules"): one break after each show, held to BREAK_MIN_SECONDS and max_end_break_seconds; what does not fit is taken up by the next show's own break.
         for show in units:
             _dur = _resolved_show_duration(show)
             _from = _resumed_part(show, _dur)
-            if not _from:
-                total_block_content = _snap_to_mark(total_block_content, max_end_break_seconds)
-                total_block_content = _maybe_flush_deferred_fill(total_block_content)
-
+            _register_half_hour(total_block_content)
             if _dur_is_estimated(show) and _dur == HALF_HOUR and not _from:
                 timeline.append(_show_entry(show, _dur, total_block_content, 0))
                 total_block_content += _dur
                 continue
             timeline.append(_show_entry(show, _dur - _from, total_block_content, _from))
             total_block_content += _dur - _from
-
             next_mark  = (((total_block_content // HALF_HOUR)
                            + (1 if total_block_content % HALF_HOUR != 0 else 0)) * HALF_HOUR)
-            end_budget = next_mark - total_block_content
-            if 0 < end_budget < BREAK_MIN_SECONDS:
-                next_mark += HALF_HOUR
-                end_budget = next_mark - total_block_content
-            total_block_content = _pack_and_round(
-                end_budget, total_block_content,
-                max_seconds=max_end_break_seconds)
+            total_block_content = _place_break(_ruled_length(next_mark - total_block_content, max_end_break_seconds), total_block_content)
 
     else:
         for show in units:
