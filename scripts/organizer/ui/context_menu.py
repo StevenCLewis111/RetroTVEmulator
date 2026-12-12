@@ -10,11 +10,12 @@ A widget can have its own paste (e.g. pasting a picture attaches it): set widget
 A widget can add its own items: widget.menu_extra = fn(menu, event).
 """
 import tkinter as tk
+import logs                                   # (logs.failed: a failure carried past is written down once)
 
 def _palette():
     try:
         import theme as T; return T.PALETTE, T.f(10)
-    except Exception: return {}, None
+    except Exception as _failed: logs.failed("context_menu._palette", _failed); return {}, None
 
 def _editable(w):
     try: return str(w.cget("state")) not in ("disabled", "readonly")
@@ -72,7 +73,7 @@ def build(w, event=None):
     if first:
         try:
             if first(m, event): m.add_separator()
-        except Exception: pass
+        except Exception as _failed: logs.failed("context_menu.build", _failed)
     if edit and isinstance(w, tk.Text) and bool(w.cget("undo")):
         m.add_command(label="Undo", accelerator="Ctrl+Z", command=lambda: _undo(w))
         m.add_command(label="Redo", accelerator="Ctrl+Y", command=lambda: _undo(w, True))
@@ -86,7 +87,7 @@ def build(w, event=None):
     extra = getattr(w, "menu_extra", None)
     if extra:
         try: extra(m, event)
-        except Exception: pass
+        except Exception as _failed: logs.failed("context_menu.build", _failed)
     m.add_separator()
     m.add_command(label="Select all", accelerator="Ctrl+A", command=lambda: select_all(w))
     return m

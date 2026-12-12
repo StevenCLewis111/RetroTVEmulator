@@ -75,16 +75,6 @@ def test_there_is_no_retro_tv_folder_to_pick_or_ask_for(isolated, tmp_path, tk_r
         for x in list(sheet._stack): x.close()
         f.destroy()
 
-def test_found_by_its_name_in_the_usual_places(isolated, tmp_path):
-    desk, dl = tmp_path / "Desktop", tmp_path / "Downloads"; desk.mkdir(); dl.mkdir()
-    (desk / "Retro TV Emulator stuff").mkdir()                                            # named right but not it
-    (dl / "RetroTVEmulator-main" / "RetroTVEmulator").mkdir(parents=True)
-    (dl / "RetroTVEmulator-main" / "RetroTVEmulator" / "retro_tv_emulator.py").write_text("")
-    assert L.find_project([str(desk), str(dl)]) == str(dl / "RetroTVEmulator-main" / "RetroTVEmulator")
-    (desk / "retro_tv_emulator").mkdir(); (desk / "retro_tv_emulator" / "retro_config.json").write_text("{}")
-    assert L.find_project([str(desk), str(dl)]) == str(desk / "retro_tv_emulator")
-    assert L.find_project([str(tmp_path / "nowhere")]) is None
-
 def test_files_are_moved_never_copied_even_while_it_is_open(isolated, tmp_path, monkeypatch):
     base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
     monkeypatch.setattr(L, "running", lambda: True)

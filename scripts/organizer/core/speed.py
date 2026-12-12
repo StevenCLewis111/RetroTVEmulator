@@ -18,6 +18,7 @@ much of the time it runs follows the PC's temperature and the whole PC's load (F
 the PC is too hot, short of memory, or the drive it writes to is nearly full, and carries on by itself once it has room again.
 """
 import os, sys, time, threading, logging, shutil, subprocess
+import logs                                   # (logs.failed: a failure carried past is written down once)
 
 log = logging.getLogger("scarlett.speed")
 LEVELS = ("gentle", "balanced", "full")
@@ -31,7 +32,8 @@ def _g(name, fallback):
     try:
         import performance_governor as G
         return getattr(G, name, fallback)
-    except Exception:
+    except Exception as _failed:
+        logs.failed("speed._g", _failed)
         return fallback
 
 # WARNING: the fallback numbers below must match the ORGANIZER_HEAT_*, ORGANIZER_LOAD_TARGET*, ORGANIZER_DUTY_*, ORGANIZER_MEMORY_*,
@@ -391,7 +393,7 @@ def program_pid():
     try:
         import server_service
         with open(os.path.join(server_service._logs_dir(base), server_service.PROGRAM_PID_NAME), encoding="ascii") as f: return int(f.read().strip())
-    except Exception: return None
+    except Exception as _failed: logs.failed("speed.program_pid", _failed); return None
 
 def someone_watching():
     """True while the server service says a User (or the program on this PC) is watching a channel (logs/temp/watching_now.json)"""
@@ -410,7 +412,8 @@ def with_program(want, reason, state):
     try:
         import performance_governor as G
         balanced_from, gentle_from = G.ORGANIZER_BALANCED_FROM_PROGRAM_LEVEL, G.ORGANIZER_GENTLE_FROM_PROGRAM_LEVEL
-    except Exception:
+    except Exception as _failed:
+        logs.failed("speed.with_program", _failed)
         balanced_from, gentle_from = 2, 3
     lv = int(state.get("level") or 0)
     if lv >= gentle_from: return "gentle", reason
@@ -475,7 +478,7 @@ def _watch():
                 log.info("speed: %s", "someone is watching a Retro TV channel: one film at a time, at the lowest priority" if watching else "no one is watching a Retro TV channel now")
             if watching: want, reason = "gentle", "someone is watching a Retro TV channel"
             try: mem = w.memory_free_pct()
-            except Exception: mem = None
+            except Exception as _failed: logs.failed("speed._watch", _failed); mem = None
             throttle_look(_auto["load"], mem)
             if want != _auto["level"]:
                 if pending == want or LEVELS.index(want) < LEVELS.index(_auto["level"]):   # slow down at once, speed up when it lasts

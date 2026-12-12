@@ -21585,7 +21585,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.7.9", "build_info.py says 2.7.9 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.8.1", "build_info.py says 2.8.1 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -31148,7 +31148,8 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
     """owner 2026-12-11: "look at how the media organizer use to auto add a desktop shortcut. do that to retro tv emulator. just make sure it dont say shortcut in the name" """
 
     def _ns(self, desk, target):
-        ns = {"os": os, "sys": sys, "DESKTOP_ICON_NAME": "Retro TV Emulator", "_desktop_icon_target": lambda: target}
+        ns = {"os": os, "sys": sys, "DESKTOP_ICON_NAME": "Retro TV Emulator", "_desktop_icon_target": lambda: target,
+              "log": types.SimpleNamespace(info=lambda *a: None)}
         exec(get_function_source("_make_desktop_icon"), ns)
         return ns
 
@@ -31172,10 +31173,32 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
         self.assertIn("$s.IconLocation='C:/RTV/_internal/main/images/loading/icon.ico'", made)
         os.remove(os.path.join(desk, "Retro TV Emulator.lnk"))
         asked.clear()
-        self.assertIn("left as it is", ns["_make_desktop_icon"](record, ps), "one you deleted stays deleted")
-        self.assertEqual(asked, [])
+        self.assertIn("left deleted", ns["_make_desktop_icon"](record, ps), "one you deleted stays deleted")
+        self.assertFalse(any("CreateShortcut" in c for c in asked), "nothing made")
         ns = self._ns(desk, ("D:/Moved/Retro TV Emulator.exe", "", "D:/Moved", "x.ico"))
         self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "a moved app folder gets it again")
+
+    def test_an_icon_that_starts_another_copy_is_made_again(self):
+        """owner 2026-12-12: "when i open the retro tv emulator in the external drive its not creating a shortcut on desktop"."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        desk = os.path.join(tmp, "Desktop"); os.makedirs(desk)
+        record = os.path.join(tmp, "data", "desktop_icon.json")
+        os.makedirs(os.path.dirname(record))
+        with open(record, "w") as fh: json.dump({"target": "E:/RTV/Retro TV Emulator.exe "}, fh)
+        open(os.path.join(desk, "Retro TV Emulator.lnk"), "w").close()
+        points = ["C:/Users/Steven/Desktop/RTV/Retro TV Emulator.exe"]
+        made = []
+        def ps(cmd):
+            if cmd.startswith("[Environment]"): return desk
+            if cmd.endswith(".TargetPath"): return points[0]
+            made.append(cmd); return ""
+        ns = self._ns(desk, ("E:/RTV/Retro TV Emulator.exe", "", "E:/RTV", "x.ico"))
+        self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "the icon started the copy on the desktop: made again for the drive's")
+        self.assertTrue(made and "E:/RTV/Retro TV Emulator.exe" in made[-1])
+        points[0] = "E:/RTV/Retro TV Emulator.exe"; made.clear()
+        self.assertIn("left as it is", ns["_make_desktop_icon"](record, ps), "one that starts this copy is left alone")
+        self.assertEqual(made, [])
 
     def test_it_starts_with_the_program_on_its_own_thread(self):
         self.assertIn('threading.Thread(target=_desktop_icon_job, daemon=True, name="DesktopIcon").start()', MAIN_SRC)
@@ -48068,14 +48091,13 @@ class TestTheRomListAsCovers(unittest.TestCase):
         d.roms = [("Altered Beast", "/r/Altered Beast.md"), ("Sonic the Hedgehog", "/r/Sonic the Hedgehog (USA).md"), ("Streets of Rage", "/r/Streets of Rage.md")]
         d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = 1, "list", "GENESIS", True, {}
         d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), style, tmp
-        d.file_scroll_style = d.scroll_style
         d.romlist_arrow_sel = "up"
         return d, tmp
 
-    def test_carousel_shows_three_and_the_other_styles_one(self):
-        """Owner 2026-12-11: the ROM list has Carousel and Grid; a list saved on the old One Cover draws as Carousel."""
+    def test_the_covers_are_always_the_grid(self):
+        """owner 2026-12-12: "the second page is a list with the cover art off, and a grid with cover art on": whatever the console page's style, the ROM list's covers are the Grid."""
         import game_deck as gd
-        for style, expect in (("carousel", [0, 2, 1]), ("updown", [0, 2, 1])):
+        for style in ("carousel", "updown"):
             d, tmp = self._deck(style)
             drawn, arrows = [], []
             with patch.object(gd, "resolve_main_dir", lambda: tmp), \
@@ -48083,7 +48105,8 @@ class TestTheRomListAsCovers(unittest.TestCase):
                 real = gd.ExternalGameDeck._draw_rom_card
                 with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda self, s, i, *a: (drawn.append(i), real(self, s, i, *a))):
                     d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
-            self.assertEqual(drawn, expect, style)
+            self.assertEqual(sorted(drawn), [0, 1, 2], style)
+            self.assertTrue(d._rom_list_is_grid() and d._rom_grid_columns >= 3, style)
             self.assertEqual(arrows, [], style)
 
     def test_a_cover_is_found_by_the_scans_game_name_and_a_game_without_one_shows_its_name(self):
@@ -48096,17 +48119,6 @@ class TestTheRomListAsCovers(unittest.TestCase):
         lines = gd.ExternalGameDeck._wrap_card_name("A Game With A Really Long Name That Wraps Over And Over Again", font, 60)
         self.assertEqual(len(lines), gov.GAME_ROM_CARD_NAME_LINES)
         self.assertTrue(lines[-1].endswith("…"))
-
-    def test_one_cover_moves_with_up_and_down(self):
-        import game_deck as gd
-        d, _tmp = self._deck("updown")
-        d.mode, d.dvd_playback_active = "ROMLIST", False
-        with patch.object(gd._nav, "joystick_action", lambda e: None), patch.object(gd._nav, "key_to_action", lambda k: k):
-            ev = lambda a: types.SimpleNamespace(type=pygame.KEYDOWN, key=a)
-            d.handle_event(ev(gd._nav.DOWN))
-            self.assertEqual(d.rom_index, 2)
-            d.handle_event(ev(gd._nav.UP))
-            self.assertEqual(d.rom_index, 1)
 
     def test_the_switch_is_on_the_games_menu_page_and_off_until_switched_on(self):
         # WARNING: owner 2026-12-10: SHOW ROM IMAGES moved into the MENU's Customize sub menu (CUSTOMIZE on the MENU page).
@@ -48127,7 +48139,6 @@ class TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture(unittest.Tes
         d.roms = [(f"Game {k}", f"/r/Game {k}.md") for k in range(n)]
         d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = index, "list", "GENESIS", True, {}
         d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), style, ROOT
-        d.file_scroll_style = d.scroll_style
         d.consoles, d.romlist_arrow_sel = ["GENESIS", "SNES"], "up"
         return d
 
@@ -48138,27 +48149,16 @@ class TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture(unittest.Tes
             d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
         return drawn
 
-    def test_the_carousel_always_shows_three_and_goes_round(self):
-        self.assertEqual(self._drawn(self._deck("carousel", 5, 0)), [4, 1, 0], "the first game has the last one above it")
-        self.assertEqual(self._drawn(self._deck("carousel", 5, 4)), [3, 0, 4], "the last game has the first one below it")
-        self.assertEqual(self._drawn(self._deck("carousel", 2, 0)), [1, 0])
-        self.assertEqual(self._drawn(self._deck("carousel", 2, 1)), [0, 1])
-        self.assertEqual(self._drawn(self._deck("carousel", 1, 0)), [0])
-
-    def test_only_the_carousel_covers_go_round(self):
-        d = self._deck("carousel", 4, 0)
-        d._step_rom(-1)
-        self.assertEqual(d.rom_index, 3)
-        d._step_rom(1)
-        self.assertEqual(d.rom_index, 0)
-        for style, covers in (("grid", True), ("carousel", False)):
-            d = self._deck(style, 4, 0)
+    def test_no_list_goes_round(self):
+        """owner 2026-12-12: "the second page is a list with the cover art off, and a grid with cover art on": the text list and the Grid both stop at their ends."""
+        for covers in (True, False):
+            d = self._deck("carousel", 4, 0)
             d.show_rom_images = covers
             d._step_rom(-1)
-            self.assertEqual(d.rom_index, 0, style)
+            self.assertEqual(d.rom_index, 0, covers)
             d.rom_index = 3
             d._step_rom(1)
-            self.assertEqual(d.rom_index, 3, style)
+            self.assertEqual(d.rom_index, 3, covers)
 
     def test_the_console_arrows_keep_their_share_of_the_page_and_are_bigger(self):
         import game_deck as gd
@@ -50291,7 +50291,17 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
                 self.assertTrue(server_service.carry_on_media_organizer(base))
             self.assertEqual(opened, [True], "started with its window hidden")
         window = open(os.path.join(ROOT, "scripts", "organizer", "ui", "app_window.py"), encoding="utf-8").read()
-        self.assertIn('if os.environ.pop("RTVE_ORGANIZER_HIDDEN", ""):', window)
+        self.assertIn('hidden = bool(os.environ.pop("RTVE_ORGANIZER_HIDDEN", ""))\n    root = tk.Tk()\n    if hidden: root.withdraw()\n    w = AppWindow(root)', window,
+                      "owner 2026-12-12: hidden before it is built, so it never flashes up")
+        organizer = os.path.join(ROOT, "scripts", "organizer")
+        instance_src = open(os.path.join(organizer, "core", "instance.py"), encoding="utf-8").read()
+        self.assertIn("if BACKGROUND:\n                    log.info(\"already running (pid %s): it carries on its own work", instance_src,
+                      "owner 2026-12-12: a start in the background never asks the copy already running to show its window")
+        self.assertIn("    if BACKGROUND:\n        log.warning(\"[ORGANIZER] (started in the background, no box shown) %s\", text); return", instance_src)
+        sheet_src = open(os.path.join(organizer, "ui", "sheet.py"), encoding="utf-8").read()
+        self.assertIn('if self.root.state() == "iconic" and getattr(win, "visible", True): win.show()', sheet_src, "a box never brings up the hidden window")
+        main_src = open(os.path.join(organizer, "main.py"), encoding="utf-8").read()
+        self.assertIn('if os.environ.get("RTVE_ORGANIZER_HIDDEN", ""):', main_src, "no error box in the background")
         page = open(os.path.join(ROOT, "scripts", "organizer", "ui", "organize_page.py"), encoding="utf-8").read()
         self.assertNotIn("Pick up where it left off?", page.replace('no "Pick up where it left off?" question', ""))
 
@@ -50744,7 +50754,7 @@ class TestTheScrapersLiveInTheMediaOrganizer(unittest.TestCase):
         self.assertIn('("Scrapers", self._scrapers_page)', win)
         self.assertIn('for name, build in (("Games", self._games), ("Videos", self._videos), ("Music", self._music), ("Captions", self._captions)):', page)
         # WARNING: owner 2026-12-10: "remove search by hand button" (its panel's words went with it, README 522hv); a cover is looked up from the name box's SCRAPE and picked with SELECT.
-        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"ONE CONSOLE"', '"START SCAN"', '"SCRAPE"', '"IGNORE"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
+        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"ONE CONSOLE"', '"SCRAPE"', '"HIDE"', '"UNHIDE"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
                       '"CHANGE"', '"SELECT"', '"Not Found"', '"TMDB"', '"TVMAZE"', '"SUBDL"'):
             self.assertIn(words, page)
         self.assertNotIn('"SEARCH BY HAND"', page)
@@ -50906,7 +50916,8 @@ class TestTheCdPlayerOnChannel03(unittest.TestCase):
                     patch.object(gd, "is_optical_drive_root", lambda p: p == "D:\\"), \
                     patch.object(gd, "get_disc_info", lambda p: {"label": "Audio CD", "has_audio": True}):
                 entries = d._disc_cover_entries("CD", tmp)
-                self.assertEqual(entries, [("[CD] Audio CD (D:)", "D:\\"), ("Band - Album", album)])
+                self.assertEqual(entries, [("[BACK]", "::leave"), ("Band - Album", album), ("[CD] Audio CD (D:)", "D:\\")],
+                                 "owner 2026-12-12: the back card first, the disc in the drive last at the list's top")
                 self.assertEqual(d._disc_drive_entries("CD"), [("[DRIVE] C:\\", "C:\\"), ("[CD] Audio CD (D:)", "D:\\")], "This PC on the file explorer list")
             self.assertTrue(d._disc_cover_mode("CD"))
             self.assertEqual(d._disc_start_folder("CD"), tmp)
@@ -51308,9 +51319,8 @@ class TestScrollStyleIsCarouselOrOneCover(unittest.TestCase):
         self.assertEqual(gd.CONSOLE_SCROLL_STYLES, ["carousel", "updown"], "owner 2026-12-11: the console picker has carousel and one console")
         self.assertEqual(gd.CONSOLE_SCROLL_STYLE_LABELS, {"carousel": "CAROUSEL", "updown": "ONE CONSOLE"})
         self.assertEqual([gd.scroll_style_of(v) for v in ("side", "updown", "carousel", "grid", "odd", None)], ["updown", "updown", "carousel", "carousel", "carousel", "carousel"])
-        self.assertEqual(gd.FILE_SCROLL_STYLES, ["carousel", "grid"], "owner 2026-12-11: the rom picker page has its own options carousel or grid")
-        self.assertEqual(gd.FILE_SCROLL_STYLE_LABELS, {"carousel": "CAROUSEL", "grid": "GRID"})
-        self.assertEqual([gd.file_scroll_style_of(v) for v in ("grid", "updown", "carousel", "side", None)], ["grid", "carousel", "carousel", "carousel", "carousel"])
+        for gone in ("FILE_SCROLL_STYLES", "FILE_SCROLL_STYLE_LABELS", "file_scroll_style_of"):
+            self.assertFalse(hasattr(gd, gone), "owner 2026-12-12: \"the second page is a list with the cover art off, and a grid with cover art on\"")
         self.assertEqual(menu_nav.deck_browse_step("updown", menu_nav.UP), (-1, menu_nav.UP))
         self.assertIsNone(menu_nav.deck_browse_step("updown", menu_nav.LEFT), "left and right no longer move the consoles")
 
@@ -51331,7 +51341,7 @@ class TestOpenScraperOpensTheOrganizerOnTheTabAskedFor(unittest.TestCase):
     def test_the_buttons_are_on_the_games_menu_page_and_the_disc_cover_art_page(self):
         # WARNING: owner 2026-12-10: the MENU's OPEN SCRAPER is in its Customize sub menu, under SHOW ROM IMAGES and the styles.
         self.assertEqual(menu_nav.MENU_CUSTOMIZE_CELLS[-1], "open_scraper")
-        self.assertEqual(menu_nav.disc_cover_table("MENU").cells["file_menu_style"].get(menu_nav.DOWN), "open_scraper")
+        self.assertEqual(menu_nav.disc_cover_table("MENU").cells["console_menu_style"].get(menu_nav.DOWN), "open_scraper")
         self.assertEqual(menu_nav.DISC_COVER_CELLS, ("cover_art_switch", "cover_folder", "open_scraper"))
         t = menu_nav.disc_cover_table()
         self.assertEqual(t.cells["cover_folder"].get(menu_nav.DOWN), "open_scraper")
@@ -51406,23 +51416,23 @@ class TestAMovedFileKeepsItsAiredLengthAndHolidayPlace(unittest.TestCase):
 class TestTheDiscPickersFollowTheScrollStyle(unittest.TestCase):
     """Owner 2026-12-10: "each picker will mimic the games tab/MENU/ options for carousel or one cover" and "kiosk should grey out access to the scraper"."""
 
-    def test_the_dvd_and_cd_pickers_draw_their_covers_in_the_scroll_style(self):
+    def test_the_dvd_and_cd_pickers_draw_their_covers_as_the_grid(self):
+        """owner 2026-12-12: "the second page is a list with the cover art off, and a grid with cover art on": the DVD and CD pickers' covers are the Grid too, whatever the console page's style."""
         import game_deck as gd
         for console in ("DVD", "CD"):
-            for style, expect, cycles in (("carousel", [0, 2, 1], True), ("updown", [0, 2, 1], True)):
+            for style in ("carousel", "updown"):
                 d = object.__new__(gd.ExternalGameDeck)
                 d.roms = [("A", "/m/A.mkv"), ("B", "/m/B.mkv"), ("C", "/m/C.mkv")]
                 d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = 1, "list", console, False, {}
                 d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), style, ROOT
-                d.file_scroll_style = d.scroll_style
                 d.disc_cover = {console: {"on": True, "folder": "/m"}}
                 self.assertTrue(d._romlist_shows_covers(), "Cover Art on: the picker is covers")
                 drawn = []
                 with patch.object(gd.ExternalGameDeck, "_draw_rom_card", lambda self, s, i, *a: drawn.append(i)), \
                         patch.object(gd.ExternalGameDeck, "_draw_console_switch_arrow", lambda *a, **k: None):
                     d._render_romlist_covers(pygame.Surface((996, 525)), (0, 0, 996, 525), 120)
-                self.assertEqual(drawn, expect, (console, style))
-                self.assertEqual(d._rom_list_cycles(), cycles, (console, style))
+                self.assertEqual(sorted(drawn), [0, 1, 2], (console, style))
+                self.assertTrue(d._rom_list_is_grid(), (console, style))
 
     def test_kiosk_greys_open_scraper(self):
         self.assertIn("open_scraper", ui.KIOSK_GREYED_GAMES_ROWS)
@@ -51448,10 +51458,10 @@ class TestTheGridScrollStyle(unittest.TestCase):
 
     def test_grid_is_the_file_menus_and_never_the_consoles(self):
         import game_deck as gd
-        self.assertIn("grid", gd.FILE_SCROLL_STYLES)
         self.assertNotIn("grid", gd.CONSOLE_SCROLL_STYLES)
         deck_src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
-        for gone in ("_render_console_grid", "_console_grid_top", "GAME_GRID_CONSOLE_", "GAME_GRID_MIN_ROWS", "GAME_ROM_CARD_SINGLE_FRACTION"):
+        for gone in ("_render_console_grid", "_console_grid_top", "GAME_GRID_CONSOLE_", "GAME_GRID_MIN_ROWS", "GAME_ROM_CARD_SINGLE_FRACTION",
+                     "FILE_SCROLL_STYLES", "_rom_list_cycles", "GAME_ROM_CARD_GAP_FRACTION", "GAME_ROM_CARD_SIDE_SCALE"):
             self.assertNotIn(gone, deck_src)
             self.assertNotIn(gone, open(gov.__file__, encoding="utf-8").read())
         self.assertEqual(gov.GAME_GRID_COLUMNS, 5)
@@ -51462,7 +51472,6 @@ class TestTheGridScrollStyle(unittest.TestCase):
         d.roms = [("Movie %d" % k, "/m/M%d.mkv" % k) for k in range(n)]
         d.rom_index, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = index, "list", console, False, {}
         d.ui_color, d.list_text_color, d.scroll_style, d.base_dir = (0, 255, 0), (230, 230, 230), "grid", ROOT
-        d.file_scroll_style = d.scroll_style
         d.disc_cover = {console: {"on": True, "folder": "/m"}}
         d.mode, d.dvd_playback_active = "ROMLIST", False
         return d
@@ -51585,7 +51594,7 @@ class TestADiscThatAnswersLateJoinsTheList(unittest.TestCase):
 
     def test_the_cover_list_and_the_folder_top_take_the_disc_in(self):
         import game_deck as gd
-        for cover, browse in ((True, ""), (False, "/m/Movies")):
+        for cover, browse in ((True, "/m/Movies"), (False, "/m/Movies")):
             d = object.__new__(gd.ExternalGameDeck)
             d.active_console, d.current_browse_dir, d.rom_index = "DVD", browse, 0
             d.disc_cover = {"DVD": {"on": cover, "folder": "/m/Movies"}, "CD": {"on": False, "folder": ""}}
@@ -51596,7 +51605,9 @@ class TestADiscThatAnswersLateJoinsTheList(unittest.TestCase):
                 self.assertEqual(d.roms, [("Film", "/m/Movies/Film.mkv")])
                 discs.append(("[DVD] STAR WARS (E:)", "E:\\"))
                 d._refresh_dvd_root_labels()
-                self.assertEqual(d.roms, [("[DVD] STAR WARS (E:)", "E:\\"), ("Film", "/m/Movies/Film.mkv")], "the disc joins first once the drive answers")
+                want = ([("Film", "/m/Movies/Film.mkv"), ("[DVD] STAR WARS (E:)", "E:\\")] if cover
+                        else [("[DVD] STAR WARS (E:)", "E:\\"), ("Film", "/m/Movies/Film.mkv")])
+                self.assertEqual(d.roms, want, "the disc joins once the drive answers: last on the cover list's top (owner 2026-12-12), first on the folder's list")
                 discs.clear()
                 d._refresh_dvd_root_labels()
                 self.assertEqual(d.roms, [("Film", "/m/Movies/Film.mkv")], "and leaves when it is taken out")
@@ -51657,15 +51668,14 @@ class TestADiscInADriveShowsByItsLetterAgain(unittest.TestCase):
             d._refresh_dvd_root_labels()
             self.assertEqual(d.roms, [("[DRIVE] C:\\", "C:\\")], "and leaves when it comes out")
 
-    def test_the_cover_list_looks_through_a_data_disc(self):
+    def test_the_cover_list_shows_a_data_disc_as_a_folder(self):
         import game_deck as gd
         d = self._deck(cover=True)
         info = {"E:\\": {"has_video_files": True}, "F:\\": {}}
-        with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: ["C:\\", "E:\\", "F:\\"]), \
-                patch.object(gd._media_listing, "is_optical_drive_root", lambda p: p in info), patch.object(gd, "get_disc_info", lambda p: info[p]), \
-                patch.object(gd, "_gd_is_drive_responsive", lambda p: True):
-            self.assertEqual(d._disc_cover_roots(""), ["C:\\", "E:\\"])
-        self.assertIn("the cover list is made again", inspect.getsource(gd.ExternalGameDeck._refresh_dvd_root_labels))
+        with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: ["C:\\", "E:\\", "F:\\"]), patch.object(gd, "_WIN", True), \
+                patch.object(gd._media_listing, "is_optical_drive_root", lambda p: p in info), patch.object(gd, "get_disc_info", lambda p: info.get(p, {})), \
+                patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda *a, **k: []):
+            self.assertEqual(d._cover_disc_rows("DVD"), [("[DIR] E:\\", "E:\\")], "owner 2026-12-12: a data disc of videos is a folder card, opened like any folder")
 
     def test_the_drive_counts_as_reading_only_after_a_moment(self):
         import media
@@ -51700,6 +51710,108 @@ class TestADiscInADriveShowsByItsLetterAgain(unittest.TestCase):
             media._disc_info_probe_worker(disc)
             self.assertTrue(media._disc_info_cache[disc]["has_music_files"])
         media._disc_info_cache.pop(disc, None)
+
+
+class TestTheDiscCoverListIsAFolderGrid(unittest.TestCase):
+    """Owner 2026-12-12: "we need a way to show the movies and series in their folders with their images. but also be a grid ... when opened, it changes the grid spots to whats in that folder ... youll know where to find a dvd in the optical drive in the main last folder. provide a back out spot as well for the first grid spot"; "make the first spot in the cover art for dvd and music this arrow with a background that matches your theme choice for border color but a lighter color ... make the folder ones work the same way but use the blue folder icon. it should put the text under the folder"; and for the list: "these folders should all line up and the text follow the folder"; for the grid: "remove 2 on the left side ... one on the right side ... then center the arrows"."""
+
+    def setUp(self):
+        import game_deck as gd
+        self.gd = gd
+        self.tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.tmp, True)
+        for rel in ("Cartoons/Aladdin.mkv", "Series/Monk/Season 1/Monk S01E01.mkv", "Film.mp4", "Empty/readme.txt"):
+            path = os.path.join(self.tmp, *rel.split("/")); os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "w").close()
+        d = object.__new__(gd.ExternalGameDeck)
+        d.active_console, d.current_browse_dir, d.rom_index, d.rom_scroll = "DVD", self.tmp, 0, 0
+        d.disc_cover = {"DVD": {"on": True, "folder": self.tmp}, "CD": {"on": True, "folder": ""}}
+        d.romlist_focus, d.mode, d._drive_launch_failed = "list", "ROMLIST", set()
+        d.ui_color, d.list_text_color, d.base_dir = (0, 230, 230), (230, 230, 230), ROOT
+        self.d = d
+        self._p = patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda *a, **k: [("[DVD] STAR WARS (E:)", "E:\\")])
+        self._p.start(); self.addCleanup(self._p.stop)
+
+    def test_the_top_has_the_back_card_its_folders_its_videos_and_the_disc_last(self):
+        rows = self.d._disc_cover_entries("DVD", self.tmp)
+        self.assertEqual(rows, [("[BACK]", "::leave"), ("[DIR] Cartoons", os.path.join(self.tmp, "Cartoons")), ("[DIR] Series", os.path.join(self.tmp, "Series")),
+                                ("Film", os.path.join(self.tmp, "Film.mp4")), ("[DVD] STAR WARS (E:)", "E:\\")], "a folder with nothing to play is left out")
+        inner = self.d._disc_cover_entries("DVD", os.path.join(self.tmp, "Series", "Monk"))
+        self.assertEqual(inner, [("[BACK]", os.path.join(self.tmp, "Series")), ("[DIR] Season 1", os.path.join(self.tmp, "Series", "Monk", "Season 1"))],
+                         "inside: the back card goes up one folder, and the disc is only at the top")
+
+    def test_the_back_card_goes_up_and_leaves_at_the_top(self):
+        d = self.d
+        series = os.path.join(self.tmp, "Series")
+        d.current_browse_dir = os.path.join(series, "Monk")
+        landed = []
+        with patch.object(self.gd.ExternalGameDeck, "_scan_roms", lambda self, c: setattr(self, "roms", self._disc_cover_entries(c, self.current_browse_dir)) or landed.append(self.current_browse_dir)), \
+                patch.object(self.gd.ExternalGameDeck, "_snap_rom_cursor_if_scan_landed", lambda self: None):
+            d.roms = d._disc_cover_entries("DVD", d.current_browse_dir)
+            d.rom_index = 0
+            d._launch_selected_rom()
+            self.assertEqual(d.current_browse_dir, series)
+            self.assertEqual(d.roms[d.rom_index], ("[DIR] Monk", os.path.join(series, "Monk")), "the folder it came from is picked")
+            d._cover_back(d._cover_parent("DVD", d.current_browse_dir))
+            self.assertEqual(d.current_browse_dir, self.tmp)
+            d.rom_index = 0
+            d._launch_selected_rom()
+            self.assertEqual(d.mode, "BROWSE", "the top's back card leaves the list")
+        self.assertIn("self._cover_back(self._cover_parent(self.active_console, self.current_browse_dir or \"\"))", open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read(), "Back inside a folder goes up too")
+
+    def test_a_folder_of_songs_is_a_cd_and_a_folder_of_cds_a_folder(self):
+        d = self.d
+        music = os.path.join(self.tmp, "Music")
+        for rel in ("Band - Album/01.mp3", "Collection/Band - Two/01.flac"):
+            path = os.path.join(music, *rel.split("/")); os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "w").close()
+        d.active_console = "CD"
+        d.disc_cover["CD"]["folder"] = music
+        rows = d._disc_cover_entries("CD", music)
+        self.assertEqual([n for n, _p in rows[:3]], ["[BACK]", "[DIR] Collection", self.gd._cd_audio.album_name(os.path.join(music, "Band - Album"))])
+
+    def test_the_back_and_folder_cards_are_the_light_theme_colour(self):
+        d = self.d
+        d.roms = [("[BACK]", "::leave"), ("[DIR] Cartoons", "/m/Cartoons")]
+        surf = pygame.Surface((400, 300)); surf.fill((0, 0, 0))
+        d._draw_rom_card(surf, 0, 100, 150, 120, 170, False)
+        d._draw_rom_card(surf, 1, 300, 150, 120, 170, True)
+        light = tuple(int(c + (255 - c) * gov.GAME_COVER_CARD_LIGHTEN) for c in d.ui_color)
+        self.assertEqual(tuple(surf.get_at((50, 75))[:3]), light, "the theme colour made lighter")
+        self.assertEqual(tuple(surf.get_at((300 - 60 - 2, 150))[:3]), d.ui_color, "the highlight still shows round it")
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "controls", gov.GAME_COVER_BACK_ARROW_FILE)), "the owner's back arrow")
+
+    def test_the_grid_is_the_middle_of_the_page(self):
+        self.assertEqual((gov.GAME_GRID_LEFT_SHARE, gov.GAME_GRID_RIGHT_SHARE), (0.26, 0.74))
+        self.assertAlmostEqual((gov.GAME_GRID_LEFT_SHARE + gov.GAME_GRID_RIGHT_SHARE) / 2, 0.5, msg="centred, its arrows with it")
+        lay = self.gd.ExternalGameDeck._grid_layout
+        self.assertEqual(lay(1280 * 0.26, 1280 * 0.74, 130, 610, 0.70, 1280 * gov.GAME_GRID_GAP_SHARE, 40)[0], 4, "four across on the owner's screen")
+
+    def test_the_list_pictures_stand_in_one_column(self):
+        d = self.d
+        d.disc_cover["DVD"]["on"] = False
+        d.roms = [("[.. BACK TO PREVIOUS FOLDER]", "/"), ("[DIR] Cartoons", "/m/Cartoons"), ("[DIR] Disaster and Horror and Thriller", "/m/D"), ("Film", "/m/Film.mp4")]
+        d.rom_index, d.show_rom_images, d._cover_cache, d.status_msg = 1, False, {}, ""
+        d.scroll_style = "carousel"
+        d._font_mid = pygame.font.SysFont("Courier New", 20, bold=True); d._font_big = d._font_mid
+        d._scan_pending, d._scan_started_ticks, d.consoles, d.romlist_arrow_sel = False, 0, ["DVD"], "up"
+        spots = []
+        surf = pygame.Surface((1280, 720))
+        real_blit = pygame.Surface.blit
+        icons = {}
+        real_icon = self.gd.ExternalGameDeck._disc_list_row_icon
+        def icon(n, p, sc):
+            shown, pic = real_icon(n, p, sc)
+            if pic is not None: icons[id(pic)] = pic
+            return shown, pic
+        class Spy(pygame.Surface):
+            def blit(self, src, pos, *a, **k):
+                if id(src) in icons: spots.append(pos[0])
+                return real_blit(self, src, pos, *a, **k)
+        spy = Spy((1280, 720))
+        with patch.object(self.gd.ExternalGameDeck, "_disc_list_row_icon", staticmethod(icon)), \
+                patch.multiple(self.gd.ExternalGameDeck, _get_boxed_logo=lambda *a: None, _poll_scan_pending=lambda s: None, _poll_live_rescan=lambda s: None,
+                               _refresh_dvd_root_labels=lambda s: None, _poll_rom_hold=lambda s: None, _draw_romlist_error_banner=lambda *a: None, _draw_legend=lambda *a, **k: None):
+            d._render_romlist(spy, (0, 0, 1280, 720))
+        self.assertEqual(len(spots), 3)
+        self.assertEqual(len(set(spots)), 1, "every picture at the same place across: %s" % spots)
 
 
 class TestTheGuidePreviewStaticFillsItsBox(unittest.TestCase):
@@ -51746,7 +51858,7 @@ class TestTheDvdPlayerLeavesGameDiscsOff(unittest.TestCase):
         games = os.path.join(self.tmp, "Games"); os.makedirs(games); shutil.copy(self.ps2, games)
         self.assertFalse(d._dvd_folder_has_content_live(games, set(gd.ROM_EXTENSIONS["DVD"])), "a folder of game discs is left off too")
         with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda *a, **k: []):
-            self.assertEqual(sorted(n for n, _p in d._disc_cover_entries("DVD", self.tmp)), ["Film", "UDF Film"])
+            self.assertEqual(sorted(n for n, _p in d._disc_cover_entries("DVD", self.tmp) if n != "[BACK]"), ["Film", "UDF Film"])
 
 
 class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
@@ -51800,10 +51912,11 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         open(os.path.join(movies, "Windows", "Hidden.mkv"), "w").close()
         d = self._deck(folder=movies, on=True)
         with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda *a, **k: []):
-            self.assertEqual(d._disc_cover_entries("DVD", movies), [("Film", os.path.join(movies, "Film.mkv"))], "the folders that never hold videos are left out")
+            self.assertEqual(d._disc_cover_entries("DVD", movies), [("[BACK]", "::leave"), ("Film", os.path.join(movies, "Film.mkv"))], "the folders that never hold videos are left out")
+            d.disc_cover["DVD"]["folder"] = ""
             with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: [movies]), patch.object(gd, "_gd_is_drive_responsive", lambda p: True), \
                     patch.object(gd._media_listing, "is_optical_drive_root", lambda p: False):
-                self.assertEqual([n for n, _p in d._disc_cover_entries("DVD", "")], ["Film"], "no folder: every drive")
+                self.assertEqual(d._disc_cover_entries("DVD", ""), [("[BACK]", "::leave"), ("[DIR] " + movies, movies)], "no folder: every drive, each a folder card")
 
     def test_an_old_cover_art_folder_becomes_the_players_folder(self):
         import game_deck as gd
@@ -51812,24 +51925,24 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
             self.assertEqual(d._player_folder("CD", {"cd_cover_folder": "E:\\Music"}), os.path.normpath("E:\\Music"))
             self.assertEqual(d._player_folder("CD", {"cd_cover_folder": "E:\\Old"}), os.path.normpath("E:\\Music"), "saved once: the file wins")
 
-    def test_console_and_file_menu_styles_are_apart(self):
+    def test_only_the_console_page_has_a_style(self):
+        """owner 2026-12-12: "the second page is a list with the cover art off, and a grid with cover art on"; "remove the option to change the rom picker page. just allow it to change the console picker"."""
         import game_deck as gd
         d = object.__new__(gd.ExternalGameDeck)
-        d.scroll_style, d.file_scroll_style = "updown", "carousel"
+        d.scroll_style = "updown"
         d.roms, d.active_console, d.show_rom_images = [("A", "/a.md")], "GENESIS", True
-        self.assertFalse(d._rom_list_is_grid(), "the ROM list follows FILE MENU STYLE")
-        self.assertTrue(d._rom_list_cycles())
+        self.assertTrue(d._rom_list_is_grid(), "covers on: the Grid")
+        d.show_rom_images = False
+        self.assertFalse(d._rom_list_is_grid(), "covers off: the text list")
         src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
-        self.assertIn('if "file_scroll_style" not in db_config:\n            db_config["file_scroll_style"] = file_scroll_style_of(_scroll_style)', src, "a copy with one style starts the ROM list on the nearest of its own two")
-        db = types.SimpleNamespace(config={"console_scroll_style": "grid", "file_scroll_style": "updown"}, save_settings=lambda: None)
+        self.assertIn('if db_config.pop("file_scroll_style", None) is not None:', src, "an older copy's FILE MENU STYLE is forgotten")
+        db = types.SimpleNamespace(config={"console_scroll_style": "grid"}, save_settings=lambda: None)
         ns = {"db": db, "game_deck": None, "log": types.SimpleNamespace(info=lambda *a: None)}
         exec(main_function_code("_cycle_games_style"), ns)
-        ns["_cycle_games_style"]("console_scroll_style")
-        ns["_cycle_games_style"]("file_scroll_style")
-        self.assertEqual((db.config["console_scroll_style"], db.config["file_scroll_style"]), ("updown", "grid"), "each switches between its own two")
-        ns["_cycle_games_style"]("console_scroll_style")
-        ns["_cycle_games_style"]("file_scroll_style")
-        self.assertEqual((db.config["console_scroll_style"], db.config["file_scroll_style"]), ("carousel", "carousel"))
+        ns["_cycle_games_style"]()
+        self.assertEqual(db.config, {"console_scroll_style": "updown"})
+        ns["_cycle_games_style"]()
+        self.assertEqual(db.config, {"console_scroll_style": "carousel"})
 
     def test_the_menu_customize_sub_menu(self):
         rows = ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "MENU", True)
@@ -51837,25 +51950,27 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
             self.assertNotIn(gone, rows)
         self.assertEqual(menu_nav.GAMES_SUB_MENU_RIGHT, ("stick_deadzone", "multitap_toggle", "customize"))
         t = menu_nav.disc_cover_table("MENU")
-        self.assertEqual([t.cells[c][menu_nav.DOWN] for c in menu_nav.MENU_CUSTOMIZE_CELLS], ["console_menu_style", "file_menu_style", "open_scraper", menu_nav.CLOSE])
+        self.assertEqual([t.cells[c][menu_nav.DOWN] for c in menu_nav.MENU_CUSTOMIZE_CELLS], ["console_menu_style", "open_scraper", menu_nav.CLOSE])
         self.assertEqual((t.cells["console_menu_style"][menu_nav.RIGHT], t.cells["text_color"][menu_nav.LEFT], t.cells["text_color"][menu_nav.DOWN]),
-                         ("text_color", "console_menu_style", "file_menu_style"))
+                         ("text_color", "console_menu_style", "open_scraper"))
         self.assertEqual(menu_nav.disc_cover_cell("text_color", "MENU"), "text_color")
         self.assertEqual(menu_nav.disc_cover_cell("cover_folder", "MENU"), "rom_images_toggle")
         rects = ui.disc_cover_page_rects(0, 0, 900, 600, "MENU")
         self.assertLess(rects["console_menu_style"].right, rects["text_color"].left)
         press = main_function_source("_disc_cover_press")
-        for words in ('_cycle_games_style("console_scroll_style")', '_cycle_games_style("file_scroll_style")', "_cycle_games_text_color()", '_open_media_organizer_on("Games")'):
+        for words in ('_cycle_games_style()', "_cycle_games_text_color()", '_open_media_organizer_on("Games")'):
             self.assertIn(words, press)
+        self.assertNotIn("file_menu_style", press)
         self.assertIn('if _console == "MENU":', main_function_source("_leave_disc_cover_menu"))
         ui_src = open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read()
-        for words in ('f"CONSOLE MENU STYLE:  {console_style}"', 'f"FILE MENU STYLE:  {file_style}"', '"customize":    "CUSTOMIZE",'):
+        for words in ('f"CONSOLE MENU STYLE:  {console_style}"', '"customize":    "CUSTOMIZE",'):
             self.assertIn(words, ui_src)
+        self.assertNotIn("FILE MENU STYLE:", ui_src, "owner 2026-12-12: \"the second page is a list with the cover art off, and a grid with cover art on\"")
 
     def test_the_menu_customize_page_draws(self):
         pygame.init()
         canvas = pygame.Surface((900, 600))
-        db = types.SimpleNamespace(config={"console_scroll_style": "grid", "file_scroll_style": "updown", "rom_images_enabled": True})
+        db = types.SimpleNamespace(config={"console_scroll_style": "grid", "rom_images_enabled": True})
         ui._draw_disc_cover_page(canvas, {"disc_cover_console": "MENU", "disc_cover_cell": "text_color"}, db, 0, 0, 900, 600, (0, 255, 0), None,
                                  pygame.font.SysFont("Courier New", 18))
         ui._draw_disc_cover_page(canvas, {"disc_cover_console": "DVD", "disc_cover_cell": "cover_folder"}, db, 0, 0, 900, 600, (0, 255, 0), None,
@@ -51869,6 +51984,45 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         self.assertIn('_media_folders.set_folder(resolve_main_dir(), _dc_console, picked if not context.get("picked_this_pc") else "")', MAIN_SRC)
 
 
+class TestTheCdPlayerStartsOff(unittest.TestCase):
+    """Owner 2026-12-12: "make the cd player default off"."""
+
+    def test_the_cd_player_is_off_until_switched_on(self):
+        import game_deck as gd
+        self.assertEqual([gd.console_on_by_default(c) for c in ("DVD", "CD", "MENU", "SNES")], [True, False, True, False])
+        d = object.__new__(gd.ExternalGameDeck)
+        d.cores_dir, d.emulator_config, d.console_roms_manual, d.console_index = tempfile.mkdtemp(), {}, {}, 0
+        self.addCleanup(shutil.rmtree, d.cores_dir, True)
+        d._get_console_rom_dir = lambda c: os.path.join(d.cores_dir, "none", c)
+        d._refresh_consoles({})
+        self.assertIn("DVD", d.consoles)
+        self.assertNotIn("CD", d.consoles, "nothing saved: the CD player is off")
+        d._refresh_consoles({"CD": True})
+        self.assertIn("CD", d.consoles, "switched on, it shows")
+        for src in (MAIN_SRC, open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read()):
+            self.assertNotIn('in ("DVD", "CD"))', src.replace('c not in ("DVD", "CD")]', ""), "every switch uses console_on_by_default")
+
+
+class TestTheCdPlayerDrawsASharedCover(unittest.TestCase):
+    """Owner 2026-12-12 ("if it shares the same image, it actually shares that image"): the CD player's playing screen draws a CD's cover through its pointer to the one shared picture (the audit found cover_art used there without being imported)."""
+
+    def test_the_playing_screen_draws_the_shared_cover(self):
+        import game_deck as gd, cover_art, cd_audio, io
+        from PIL import Image
+        pygame.init()
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        album = os.path.join(tmp, "music", "Abbey Road"); os.makedirs(album)
+        out = io.BytesIO(); Image.new("RGB", (300, 300), (200, 30, 30)).save(out, "PNG")
+        cover_art.keep_picture(cd_audio.album_cover_path(tmp, album), out.getvalue())
+        d = object.__new__(gd.ExternalGameDeck)
+        d.cd_source, d._cd_cover_key, d._cd_cover_surface = album, None, None
+        with patch.object(gd, "resolve_main_dir", lambda: tmp):
+            pic = d._cd_cover(200, 200)
+        self.assertEqual(pic.get_size(), (200, 200))
+        r, g, b = tuple(pic.get_at((100, 100)))[:3]
+        self.assertTrue(abs(r - 200) <= 6 and g <= 40 and b <= 40, "the album's own cover (kept as a JPEG), not the CD logo")
+
+
 class TestTheExplorerAndDiscPickersUseTheOrganizersFolders(unittest.TestCase):
     """Owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using"."""
 
@@ -51878,7 +52032,7 @@ class TestTheExplorerAndDiscPickersUseTheOrganizersFolders(unittest.TestCase):
             self.assertEqual(ui.browser_icon(kind, 20).get_size(), (20, 20))
         self.assertEqual(ui.browser_icon("folder", 24, tint=(0, 255, 128)).get_size(), (24, 24))
         self.assertEqual([ui.browser_icon_kind(n, d) for n, d in (("Shows", True), ("a.MKV", False), ("b.mp3", False), ("c.txt", False))],
-                         ["folder", "media", "media", "file"])
+                         ["folder", "video", "music", "file"], "owner 2026-12-12: the clapper for a video, the note for music")
 
     def test_the_explorer_draws_a_picture_on_every_row(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
@@ -51896,7 +52050,11 @@ class TestTheExplorerAndDiscPickersUseTheOrganizersFolders(unittest.TestCase):
         self.assertEqual(row("[DRIVE] D:\\", "D:\\", 0.5)[0], "D:\\")
         self.assertEqual(row("[DVD] STAR WARS (E:)", "E:\\", 1.0)[0], "[DVD] STAR WARS (E:)", "a disc in a drive keeps its words")
         self.assertEqual(row("[.. BACK TO THIS PC]", "", 1.0), ("[.. BACK TO THIS PC]", None))
-        self.assertIs(row("Movie", "/m/Movie.mkv", 1.0)[1], ui.browser_icon("media", 24))
+        self.assertIs(row("Movie", "/m/Movie.mkv", 1.0)[1], ui.browser_icon("video", 24))
+        self.assertIs(row("Song", "/m/Song.mp3", 1.0)[1], ui.browser_icon("music", 24))
+        self.assertIs(row("[CD] ABBEY ROAD (E:)", "E:\\", 1.0)[1], ui.browser_icon("disc", 24), "owner 2026-12-12: a CD or DVD in a drive gets the disc")
+        self.assertIs(row("[DVD] STAR WARS (E:)", "E:\\", 1.0)[1], ui.browser_icon("disc", 24))
+        self.assertIs(row("Star Wars", "/m/Star Wars.iso", 1.0)[1], ui.browser_icon("disc", 24), "and a disc image")
 
     def test_the_list_draws_them(self):
         import game_deck as gd
@@ -51904,7 +52062,6 @@ class TestTheExplorerAndDiscPickersUseTheOrganizersFolders(unittest.TestCase):
         d.roms = [("[.. BACK TO THIS PC]", ""), ("[DIR] Movies", "/m/Movies"), ("Movie", "/m/Movie.mkv")]
         d.rom_index, d.rom_scroll, d.romlist_focus, d.active_console, d.show_rom_images, d._cover_cache = 1, 0, "list", "DVD", False, {}
         d.ui_color, d.list_text_color, d.scroll_style, d.base_dir, d.status_msg = (0, 255, 0), (230, 230, 230), "carousel", ROOT, ""
-        d.file_scroll_style = d.scroll_style
         d.disc_cover = {"DVD": {"on": False, "folder": ""}}
         d._font_mid = pygame.font.SysFont("Courier New", 20, bold=True)
         d._font_big = d._font_mid
@@ -51916,7 +52073,7 @@ class TestTheExplorerAndDiscPickersUseTheOrganizersFolders(unittest.TestCase):
                                _refresh_dvd_root_labels=lambda s: None, _poll_rom_hold=lambda s: None, _draw_romlist_error_banner=lambda *a: None,
                                _draw_romlist_console_arrows=lambda *a, **k: None, _draw_legend=lambda *a, **k: None):
             d._render_romlist(pygame.Surface((996, 700)), (0, 0, 996, 700))
-        self.assertEqual(asked, ["[.. BACK TO THIS PC]", "[DIR] Movies", "Movie"])
+        self.assertEqual(asked[-3:], ["[.. BACK TO THIS PC]", "[DIR] Movies", "Movie"])
 
 
 class TestAUserLeavesAProfileItsServerNoLongerHas(unittest.TestCase):

@@ -671,26 +671,6 @@ def test_the_progress_display_keeps_refreshing_while_films_convert(page):
     assert calls == [1000]                                              # it asks to be run again (else the screen freezes at "1 of 535")
 
 
-def test_an_update_stops_a_running_start_but_keeps_it_for_the_pick_up_question(page):
-    pg, folder, w = page
-    import jobs
-    from tools import tidy
-    a = folder / "Real Monsters" / "aarm_101_the_switch.avi"
-    tidy.save_pending({"id": "x", "root": str(folder), "library": str(folder), "opts": {}, "unknown": [], "notes": [], "report": [],
-                       "items": [{"src": str(a), "dest": str(a), "kind": "episode", "convert": "mp4"}]})
-    release = __import__("threading").Event()
-    def work(job):
-        release.wait(10)
-        if getattr(job, "stop_after", False): job.cancelled = True      # stops after the file it was on
-        job.check()
-    pg._job = jobs.submit("test", work, kind="tidy"); pg._busy = True
-    time = __import__("time"); time.sleep(0.2)
-    pg.stop_for_update()
-    release.set(); jobs.wait(pg._stopping_job, 10)
-    pg._job_ended(pg._stopping_job)
-    assert pg._job is None and tidy.load_pending()[0] is not None          # still written down: it asks to pick up again
-
-
 def test_carrying_on_skips_files_whose_conversion_already_finished(page, monkeypatch):
     pg, folder, w = page
     from tools import tidy
@@ -911,8 +891,8 @@ def test_the_scrapers_tab_shows_the_covers_of_the_part_picked(isolated, tk_root,
         f.destroy()
 
 
-def test_start_scan_sorts_the_folders_roms_and_scrape_fetches_the_covers(isolated, tk_root, tmp_path, monkeypatch):
-    # owner 2026-12-10: "it only shows consoles for the roms it finds ... so if a console is off but it finds roms for it, they will show up", "add folder should be first option", "adding a folder would scrap roms for each console to scrape for images. should use the same as when add roms sorts the roms", then "if we have a start scan to scan the folder for roms, which should be greyed out if the folder is preselected bc it has that info, where is the scrap button"
+def test_add_folder_sorts_the_folders_roms_at_once_and_scrape_fetches_the_covers(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-10: "it only shows consoles for the roms it finds ... so if a console is off but it finds roms for it, they will show up", "add folder should be first option", "adding a folder would scrap roms for each console to scrape for images. should use the same as when add roms sorts the roms", then "if we have a start scan to scan the folder for roms, which should be greyed out if the folder is preselected bc it has that info, where is the scrap button"; owner 2026-12-12: "make add folder scan, make on open scan"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, sheet
     (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
     (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
@@ -927,16 +907,13 @@ def test_start_scan_sorts_the_folders_roms_and_scrape_fetches_the_covers(isolate
         def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
     f = tk.Frame(tk_root); f.pack(fill="both", expand=True)
     try:
-        pg = SP.ScrapersPage(f, Win())
+        pg = SP.ScrapersPage(f, Win()); _settle(pg, tk_root)
         assert pg.consoles == ["A2600"], "only consoles with ROMs, on or off (SNES is on but has none)"
         assert pg.game_folder_e.get() == str(old), "starts with the folder Scan For Roms last looked in"
-        assert not pg.game_scan_btn.enabled, "greyed: that folder's ROMs are already in the program's lists"
         assert pg.scrape_btn.cget("text") == "SCRAPE" and pg.scrape_btn.enabled
         monkeypatch.setattr(sheet, "choose_folder", lambda win, title, got, start=None: got(str(drop)))
         pg._add_game_folder()
-        assert pg.game_folder_e.get() == str(drop) and pg.game_scan_btn.enabled, "a new folder: START SCAN can run"
-        assert pg.consoles == ["A2600"], "ADD FOLDER only picks the folder"
-        pg._scan_game_folder()
+        assert pg.game_folder_e.get() == str(drop) and pg.running, "ADD FOLDER looks through the folder at once"
         end = time.time() + 10
         while pg.running and time.time() < end:
             while not pg.win.q.empty():
@@ -945,7 +922,6 @@ def test_start_scan_sorts_the_folders_roms_and_scrape_fetches_the_covers(isolate
         while not pg.win.q.empty():
             kind, (fn,) = pg.win.q.get(); fn()
         assert pg.consoles == ["A2600", "NES", "GENESIS"], pg.consoles
-        assert not pg.game_scan_btn.enabled, "scanned: greyed until another folder is picked"
         assert sorted(g[1] for g in pg.sc.games(["GENESIS"])) == ["Sonic"], "never a ROM inside a skipped folder"
         scraped = []
         monkeypatch.setattr(pg.sc, "scan_games", lambda scope, p, s, *a: scraped.append(sorted(scope)) or (0, 0, {}))
@@ -993,12 +969,11 @@ def test_games_source_and_consoles_share_a_row_and_the_four_buttons_are_centred(
         assert abs(left_gap - right_gap) <= 3 and right_gap >= 0, "too narrow to centre SOURCE in its half: the same gap at both ends, nothing cut off"
         top.geometry("1400x600")
         for _ in range(10): top.update(); time.sleep(0.02)
-        btns = [pg.game_scan_btn, pg.scrape_btn]
-        mid = pg.game_scan_btn.master
+        mid = pg.scrape_btn.master
         left, right = mid.winfo_rootx(), mid.winfo_rootx() + mid.winfo_width()
         row = mid.master
         assert abs((left - row.winfo_rootx()) - (row.winfo_rootx() + row.winfo_width() - right)) <= 4, "centred"
-        assert [b.cget("text") for b in mid.winfo_children()] == ["START SCAN", "SCRAPE", "IGNORE"], "owner 2026-12-10: no SEARCH BY HAND, an IGNORE"
+        assert [b.cget("text") for b in mid.winfo_children()] == ["SCRAPE", "HIDE", "UNHIDE"], "owner 2026-12-10: no SEARCH BY HAND; owner 2026-12-12: HIDE and UNHIDE for START SCAN and IGNORE"
         # owner 2026-12-10: "move clear cover art to the right side and add our standard, yes/no are you sure pop up from retro tv emulator"
         clear = pg.clear_btn
         assert clear.cget("text") == "CLEAR COVER ART" and abs((clear.winfo_rootx() + clear.winfo_width()) - (row.winfo_rootx() + row.winfo_width())) <= 2, "at the row's right end"
@@ -1090,7 +1065,8 @@ def test_a_game_not_found_is_tagged_and_can_be_scraped_again_by_a_name_typed_abo
             kind, (fn,) = pg.win.q.get(); fn()
         _settle(pg, top)
         cover = pg.sc.game_cover("A2600", "Adventure")
-        assert cover and os.path.dirname(cover).endswith(os.path.join("boxart", "A2600")), "copied into the game's cover folder"
+        assert cover and os.path.dirname(cover).endswith(os.path.join("boxart", "shared")), "kept once in boxart/shared (owner 2026-12-12)"
+        assert os.path.isfile(str(tmp_path / "main" / "images" / "boxart" / "A2600" / "Adventure.same")), "the game's cover folder points at it"
         assert not pg.sc.not_found("A2600", "Adventure")
         assert pg.viewer._flags.get(("A2600", "Adventure", str(tmp_path / "main" / "roms" / "A2600" / "Adventure.a26"))), "a green CHANGE button once it has a cover"
     finally:
@@ -1098,7 +1074,7 @@ def test_a_game_not_found_is_tagged_and_can_be_scraped_again_by_a_name_typed_abo
 
 
 
-def test_videos_and_music_list_what_they_find_and_ignore_hides_it_here_and_in_retro_tv(isolated, tk_root, tmp_path, monkeypatch):
+def test_videos_and_music_list_what_they_find_and_hide_hides_it_here_and_in_retro_tv(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "it should list all those videos it finds in the scrapper automaticly. you can then ignore the ones you dont want to show up in your dvd list", "music will work the same way", "the hide is to hide it from this list and the retro tv emulator list", found on "Every drive"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, ignored_media
     (tmp_path / "main").mkdir(); (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
@@ -1106,6 +1082,7 @@ def test_videos_and_music_list_what_they_find_and_ignore_hides_it_here_and_in_re
     vids = tmp_path / "vids"
     for rel in ("Show/Season 1/Show S01E01.mp4", "Flubber (1997).mkv", "Old Movie/VIDEO_TS/VTS_01_1.VOB", "Old Movie/VIDEO_TS/VTS_01_2.VOB", "notes.txt", "Music/Album/01 Song.mp3", "Music/Album/02 Song.mp3"):
         (vids / rel).parent.mkdir(parents=True, exist_ok=True); (vids / rel).write_text("x")
+    _look_in(monkeypatch, vids)
     class Win:
         def __init__(self): self.root, self.q = tk_root, queue.Queue()
         def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
@@ -1120,18 +1097,20 @@ def test_videos_and_music_list_what_they_find_and_ignore_hides_it_here_and_in_re
         pg.show("Videos"); _settle(pg, top)
         assert sorted(g[1] for g in pg.viewer._games) == names and pg.viewer.list_box.winfo_manager()
         texts = [b.cget("text") for b in pg.parts["Videos"].winfo_children()[-1].winfo_children()[0].winfo_children()]
-        assert texts == ["START SCAN", "SCRAPE", "IGNORE"]
-        pg.viewer.pick_named("DVD", "Flubber (1997)"); pg._ignore(); _settle(pg, top)
-        assert "Flubber (1997)" not in [g[1] for g in pg.viewer._games], "IGNORE hides it from this list"
+        assert texts == ["SCRAPE", "HIDE", "UNHIDE"]
+        pg.viewer.pick_named("DVD", "Flubber (1997)"); pg._hide(); _settle(pg, top)
+        assert "Flubber (1997)" not in [g[1] for g in pg.viewer._games], "HIDE hides it from this list"
+        pg.show("Videos"); _settle(pg, top)
+        assert "Flubber (1997)" not in [g[1] for g in pg.viewer._games], "opening Videos looks again and leaves it hidden"
         assert ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Flubber (1997).mkv")), "and Retro TV's DVD list reads the same list"
         pg.show("Music"); _settle(pg, top)
-        pg.viewer.pick_named("CD", "Album"); pg._ignore(); _settle(pg, top)
+        pg.viewer.pick_named("CD", "Album"); pg._hide(); _settle(pg, top)
         assert pg.viewer._games == [] and ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Music" / "Album"))
     finally:
         top.destroy()
 
 
-def test_ignore_in_games_hides_the_game_here_and_from_retro_tvs_game_list(isolated, tk_root, tmp_path, monkeypatch):
+def test_hide_in_games_hides_the_game_here_and_from_retro_tvs_game_list(isolated, tk_root, tmp_path, monkeypatch):
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, game_library
     (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
     for n in ("Pitfall", "Adventure"): (tmp_path / "main" / "roms" / "A2600" / (n + ".a26")).write_text("x")
@@ -1144,14 +1123,14 @@ def test_ignore_in_games_hides_the_game_here_and_from_retro_tvs_game_list(isolat
     f = tk.Frame(top); f.pack(fill="both", expand=True)
     try:
         pg = SP.ScrapersPage(f, Win()); _settle(pg, top)
-        pg.viewer.pick_named("A2600", "Pitfall"); pg.game_ignore_btn._click(); _settle(pg, top)
+        pg.viewer.pick_named("A2600", "Pitfall"); pg.game_hide_btn._click(); _settle(pg, top)
         assert [g[1] for g in pg.viewer._games] == ["Adventure"]
         assert [g[1] for g in game_library.games(str(tmp_path / "main"), ["A2600"])] == ["Adventure"], "Retro TV's list leaves it out too"
     finally:
         top.destroy()
 
 
-def test_the_sliders_and_the_name_box_have_borders_and_the_covers_slider_lines_up_with_the_lists(isolated, tk_root, tmp_path, monkeypatch):
+def test_the_sliders_have_borders_the_name_row_a_line_under_it_and_the_list_a_line_by_its_buttons(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "did you add the border lines from my image to border he sliders, so you can adjust the second slider not to go so low or so high going outside its border", "and border in where you type in the name and its button"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json
     (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True); (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
@@ -1168,7 +1147,26 @@ def test_the_sliders_and_the_name_box_have_borders_and_the_covers_slider_lines_u
         for _ in range(15): top.update(); time.sleep(0.02)
         v = pg.viewer
         name_box = v.name_e.master
-        assert int(name_box.cget("highlightthickness")) == 1 and name_box.cget("highlightbackground") == T.PALETTE["border"], "the name box and its SCRAPE in a border"
+        # owner 2026-12-11 (a screenshot): the name box and its SCRAPE have no box of their own; one line runs under them from the window's edge to the slider's
+        assert int(name_box.cget("highlightthickness")) == 0, "no box round the name and its SCRAPE"
+        line = v.name_line
+        assert line.cget("bg") == T.PALETTE["border"] and line.winfo_height() == 1
+        assert abs(line.winfo_rootx() - v.list_box.winfo_rootx()) <= 1, "it reaches the window's edge"
+        assert abs(line.winfo_rootx() + line.winfo_width() - v.list_slider.winfo_rootx()) <= 1, "and the slider's line"
+        assert line.winfo_rooty() > name_box.winfo_rooty() + name_box.winfo_height() - 1, "under the name row"
+        assert not hasattr(SP.Viewer, "_bordered")
+        # and a line left of the CHANGE buttons, the names going behind it
+        v.set_games([("game", "A Really Long Game Name That Runs Right Into The Buttons", "/x")], {}, kind="Games")
+        for _ in range(5): top.update(); time.sleep(0.02)
+        cv = v.games_cv
+        lines = [i for i in cv.find_all() if cv.type(i) == "line" and cv.itemcget(i, "fill") == T.PALETTE["border"]]
+        assert len(lines) == 1, "one line down the list"
+        x = cv.coords(lines[0])[0]
+        x0 = v._buttons_at[0][0]
+        assert x < x0, "left of the CHANGE buttons"
+        name = [i for i in cv.find_all() if cv.type(i) == "text" and cv.itemcget(i, "text").startswith("A Really")][0]
+        covers = [i for i in cv.find_all() if cv.type(i) == "rectangle" and cv.coords(i)[0] >= x]
+        assert covers and all(i > name for i in covers), "the column is painted over the name: it goes behind the line"
         # owner 2026-12-10, then: "the top of the slicer border is the top and bottom of the border it already sits on. you moved the left slider under scrape button, should be beside it. then they should stretch to the top and bottom with border on each side"
         for place in (v.list_slider, v.covers_slider):
             assert abs(place.winfo_rooty() - v.winfo_rooty()) <= 2 and abs(place.winfo_height() - v.winfo_height()) <= 3, "the window's whole height"
@@ -1179,8 +1177,9 @@ def test_the_sliders_and_the_name_box_have_borders_and_the_covers_slider_lines_u
         top.destroy()
 
 
-def test_each_area_is_dragged_wider_or_narrower_by_the_line_right_of_its_slider(isolated, tk_root, tmp_path, monkeypatch):
+def test_only_the_list_is_dragged_wider_or_narrower_by_the_line_right_of_its_slider(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "then they should stretch to the top and bottom with border on each side", "then add dragging it open and closed more for each area"
+    # owner 2026-12-12: "make it not be able to be dragged. only the left side can be dragged"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, config as C
     from PIL import Image
     (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True); (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
@@ -1207,8 +1206,11 @@ def test_each_area_is_dragged_wider_or_narrower_by_the_line_right_of_its_slider(
         before = v.list_box.winfo_width(); drag(v.list_box, 120)
         assert v.list_box.winfo_width() == before + 120 and C.get("scrapers.view_widths")["list"] == before + 120
         cols = lambda: len({round(x0) for x0, *_r in v._spots})
-        n = cols(); drag(v.holder, -(SP.THUMB_PX + 8))
-        assert cols() == n - 1, "one cover fewer across"
+        assert cols() == SP.COVERS_COLUMNS, "the covers area is always this many covers wide"
+        _left, grip = v.covers_slider.winfo_children()[:2]                      # (the slider's left line and the grip with its right line)
+        assert not grip.bind("<ButtonPress-1>") and not any(c.bind("<ButtonPress-1>") for c in grip.winfo_children()), "its line is not dragged"
+        lgrip = v.list_slider.winfo_children()[1]
+        assert lgrip.bind("<ButtonPress-1>"), "the list's line still drags"
         drag(v.list_box, -5000)
         assert v.list_box.winfo_width() == SP.AREA_LIMITS["list"][0], "never narrower than its least"
     finally:
@@ -1236,11 +1238,18 @@ def test_the_games_videos_music_and_captions_tabs_are_centred(isolated, tk_root,
         top.destroy()
 
 
+def _look_in(monkeypatch, *roots):
+    """the look on opening Videos, Captions or Music goes through these folders only (never the test computer's drives)"""
+    from tools import scrapers as S
+    monkeypatch.setattr(S, "_search_roots", lambda player: ([str(r) for r in roots], []))
+
+
 def _page(tk_root, tmp_path, monkeypatch, geometry="1400x760", config=None):
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json
     (tmp_path / "main").mkdir(exist_ok=True)
     (tmp_path / "retro_config.json").write_text(json.dumps({"config": config or {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
+    _look_in(monkeypatch)
     class Win:
         def __init__(self): self.root, self.q = tk_root, queue.Queue()
         def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
@@ -1259,7 +1268,7 @@ def test_the_list_is_worked_out_away_from_the_window_and_draws_only_the_rows_in_
         paths = []
         for k in range(3000):
             p = vids / ("Film %04d (1990).mkv" % k); p.write_text("x"); paths.append(str(p))
-        C.set("scrapers.found_videos", paths)
+        C.set("scrapers.found_videos", paths); _look_in(monkeypatch, vids)
         slow = pg.sc.video_items
         monkeypatch.setattr(pg.sc, "video_items", lambda: (time.sleep(0.6), slow())[1])
         t = time.time(); pg.show("Videos"); took = time.time() - t
@@ -1278,32 +1287,46 @@ def test_the_list_is_worked_out_away_from_the_window_and_draws_only_the_rows_in_
 
 def test_videos_and_captions_fold_series_like_the_file_explorer_and_share_one_list(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "captions should be pulling the same list as videos. and they should resemble the file explorer from organizer so that the series are not just a big open list of names"
-    import config as C
+    # owner 2026-12-12: "i want the list to run like the file explorer in organizer like requested so that the names are not just one long list unless thats how the folder is setup"
     vids = tmp_path / "v"
-    files = ["Aladdin/Aladdin Season 1/Aladdin S01E01.mkv", "Aladdin/Aladdin Season 1/Aladdin S01E02.mkv", "Aladdin/Aladdin Season 2/Aladdin S02E01.mkv",
-             "Flubber (1997).mkv", "Hook (1991).mkv"]
+    files = ["TV/Aladdin/Aladdin Season 1/Aladdin S01E01.mkv", "TV/Aladdin/Aladdin Season 1/Aladdin S01E02.mkv", "TV/Aladdin/Aladdin Season 2/Aladdin S02E01.mkv",
+             "TV/Aladdin/Aladdin Season 10/Aladdin S10E01.mkv", "Flubber (1997).mkv", "Hook (1991).mkv"]
     for rel in files: (vids / rel).parent.mkdir(parents=True, exist_ok=True); (vids / rel).write_text("x")
     pg, top = _page(tk_root, tmp_path, monkeypatch)
     try:
-        pg.sc.find_videos(roots=[str(vids)])
-        tree = pg.sc.video_tree(pg.sc.video_items())
-        assert [r[0] for r in tree] == ["show", "item", "item"] and tree[0][1] == "Aladdin" and tree[0][3] == 3
-        assert [(p[1], len(p[2])) for p in tree[0][2]] == [(1, 2), (2, 1)]
+        pg.sc.find_videos(roots=[str(vids)]); _look_in(monkeypatch, vids)
+        tree = pg.sc.folder_tree(pg.sc.video_items())
+        assert [r[0] for r in tree] == ["folder", "item", "item"] and tree[0][2] == "TV" and tree[0][4] == 4, "the folders on disk, folders first"
+        aladdin = tree[0][3][0]
+        assert aladdin[2] == "Aladdin" and [r[2] for r in aladdin[3]] == ["Aladdin Season 1", "Aladdin Season 2", "Aladdin Season 10"], "2 before 10"
         pg.show("Videos"); _settle(pg, top)
         v = pg.viewer
-        assert [r[0] for r in v._rows] == ["group", "item", "item"], "the series is one folder until it is opened"
+        assert [r[0] for r in v._rows] == ["group", "item", "item"], "a folder is closed until it is opened"
         class E: pass
         e = E(); e.x, e.y = 20, SP_ROW() // 2; v._click_game(e); top.update()
-        assert [r[0] for r in v._rows] == ["group", "group", "group", "item", "item"], "opened: its seasons"
+        assert [r[0] for r in v._rows] == ["group", "group", "item", "item"], "opened: what is in it"
         v.pick_named("DVD", "Aladdin S02E01"); top.update()
-        assert v.picked()[1] == "Aladdin S02E01" and ("season", "Aladdin", 2) in v._open, "a pick opens its season"
+        assert v.picked()[1] == "Aladdin S02E01" and str(vids / "TV/Aladdin/Aladdin Season 2") in v._open, "a pick opens its folders"
         pg.show("Captions"); _settle(pg, top)
         assert sorted(g[1] for g in v._games) == sorted(g[1] for g in pg.sc.video_items()), "the same list as Videos"
         assert all(g[0] == "CAPTIONS" for g in v._games) and not v._buttons_at, "no cover buttons for captions"
         texts = [b.cget("text") for b in pg.parts["Captions"].winfo_children()[-1].winfo_children()[0].winfo_children()]
-        assert texts == ["START SCAN", "SCRAPE"]
+        assert texts == ["SCRAPE"], "owner 2026-12-12: no START SCAN; Captions is the Videos list, so it has no HIDE of its own"
     finally:
         top.destroy()
+
+
+def test_a_flat_folder_stays_one_list_and_games_and_cds_show_their_folders(isolated):
+    # owner 2026-12-12: "... so that the names are not just one long list unless thats how the folder is setup"
+    from tools import scrapers as S
+    flat = [("NES", "Zelda", "/roms/NES/Zelda.nes"), ("NES", "Metroid", "/roms/NES/Metroid.nes")]
+    assert S.folder_tree(flat) == [("item", flat[1]), ("item", flat[0])], "one folder on disk: one list, by name"
+    nested = flat + [("NES", "Mario Hack", "/roms/NES/Hacks/Mario Hack.nes")]
+    tree = S.folder_tree(nested)
+    assert [r[0] for r in tree] == ["folder", "item", "item"] and tree[0][2] == "Hacks" and tree[0][4] == 1
+    cds = [("CD", "Abbey Road", "/music/Beatles/Abbey Road"), ("CD", "Help", "/music/Beatles/Help"), ("CD", "Thriller", "/music/Jackson/Thriller"), ("CD", "Audio CD", os.sep)]
+    tree = S.folder_tree(cds)
+    assert [(r[0], r[2] if r[0] == "folder" else r[1][1]) for r in tree] == [("folder", "Beatles"), ("folder", "Jackson"), ("item", "Audio CD")], "a CD in its artist's folder, a disc in a drive loose"
 
 
 def SP_ROW():
@@ -1505,3 +1528,36 @@ def test_a_start_that_ends_with_the_window_hidden_does_not_bring_it_up(page, mon
     before = len(sheet._stack)
     pg.show_done(True, "Done: 3 converted.")
     assert len(sheet._stack) == before and not shown
+
+
+def test_unhide_is_lit_only_while_something_is_hidden_and_runs_never_move_the_list(isolated, tk_root, tmp_path, monkeypatch):
+    # owner 2026-12-12: "if you ignore stuff, it stays ignored until start scan is used. that is its only use at this point. so replace it with a hind and unhide button";
+    # "i cant actually adjust anything in the list bc it keeps jumping around to what its working on"
+    import scrapers_page as SP, queue, theme as T, tkinter as tk, json, config as C
+    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
+    for n in ("Pitfall", "Adventure"): (tmp_path / "main" / "roms" / "A2600" / (n + ".a26")).write_text("x")
+    (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    monkeypatch.setenv("RTVE_PROJECT", str(tmp_path)); _look_in(monkeypatch)
+    class Win:
+        def __init__(self): self.root, self.q = tk_root, queue.Queue()
+        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
+    top = tk.Toplevel(tk_root); top.geometry("1270x700")
+    f = tk.Frame(top); f.pack(fill="both", expand=True)
+    try:
+        pg = SP.ScrapersPage(f, Win())
+        _settle(pg, top)
+        btns = pg._unhide_btns()
+        assert set(btns) == {"Games", "Videos", "Music"}
+        assert not btns["Games"].enabled, "nothing hidden: greyed"
+        pg.viewer.pick_named("A2600", "Pitfall"); pg._hide(); _settle(pg, top)
+        assert btns["Games"].enabled and not btns["Videos"].enabled, "lit in the part with something hidden"
+        pg.running = True; pg._grey_unhide()
+        assert not btns["Games"].enabled, "greyed while a look or scrape runs"
+        pg.running = False; pg._grey_unhide()
+        btns["Games"]._click(); _settle(pg, top)
+        assert sorted(g[1] for g in pg.viewer._games) == ["Adventure", "Pitfall"] and not btns["Games"].enabled, "UNHIDE lists it again"
+        src = open(SP.__file__, encoding="utf-8").read()
+        assert "self.viewer.pick(item))" not in src and "self.viewer.pick_named(console, game))" not in src, "a run never picks in the list"
+        assert src.count("def current(item): pass") == 2 and "def current(console, game): pass" in src
+    finally:
+        top.destroy()

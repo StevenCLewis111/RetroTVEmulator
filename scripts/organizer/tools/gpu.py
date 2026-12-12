@@ -7,6 +7,7 @@ real film. No card that works (or none at all): the processor converts, as it al
 The tests run again only when the computer changes (the hardware fingerprint, FFmpeg's build) or after 30 days; any other
 start reads what was found last time. Logged at start-up, and shown on Settings → General."""
 import json, logging, os, subprocess, sys, threading, time
+import logs                                   # (logs.failed: a failure carried past is written down once)
 
 log = logging.getLogger("assistant.gpu")
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -153,13 +154,13 @@ def _setting():
         import config as C
         if not C.get("convert.use_gpu", True): return "cpu"
         return C.get("convert.encoder", "auto")
-    except Exception: return "auto"
+    except Exception as _failed: logs.failed("gpu._setting", _failed); return "auto"
 
 
 def _path():
     try:
         import config as C; return C.path("logs", "graphics_card.json")
-    except Exception: return None
+    except Exception as _failed: logs.failed("gpu._path", _failed); return None
 
 
 def _save(found):

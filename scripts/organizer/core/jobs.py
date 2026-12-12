@@ -40,7 +40,7 @@ class Job:
         if how: bits.append(how)
         try:
             import speed; bits.append(speed.why())
-        except Exception: pass
+        except Exception as _failed: logs.failed("jobs.Job.progress_text", _failed)
         return " · ".join(bits)
 
     def check(self):
@@ -59,7 +59,7 @@ def _allow():
     """how many jobs may run at once (Settings > Speed): grows or shrinks the gate as the setting changes"""
     try:
         import speed; want = speed.parallel_jobs()
-    except Exception: want = 1
+    except Exception as _failed: logs.failed("jobs._allow", _failed); want = 1
     with _gate:
       while _limit[0] < want: _running.release(); _limit[0] += 1
       while _limit[0] > want and _running.acquire(blocking=False): _limit[0] -= 1
@@ -143,7 +143,7 @@ def shutdown():
     for j in live:
         if j.proc:
             try: j.proc.kill()
-            except Exception: pass
+            except Exception as _failed: logs.failed("jobs.shutdown", _failed)
     if live: log.info("closing with %d job(s) unfinished: they start again next time", len(live))
 
 import atexit; atexit.register(shutdown)
@@ -163,7 +163,7 @@ def cancel(job_id):
     if j.resume: save()                                     # stopped on purpose: not started again next time
     if j.proc:
         try: j.proc.kill()
-        except Exception: pass
+        except Exception as _failed: logs.failed("jobs.cancel", _failed)
     return j
 
 def busy(): return any(j.status in ("waiting", "running") for j in recent(50))

@@ -12,6 +12,7 @@ PALETTE = dict(bg="#11151f", panel="#1a2033", panel2="#141a2a", border="#22e05a"
 FAMILY = "Courier New"
 SCALE = 1.0
 import config as _C
+import logs                                   # (logs.failed: a failure carried past is written down once)
 HERE = _C.bundled("ui")                                          # the pictures and fonts (inside the .exe when built)
 
 def f(size, *extra): return (FAMILY, max(6, int(round(size * SCALE))), "bold", *extra)    # every font is bold
@@ -24,7 +25,7 @@ def release_fonts():
     import ctypes
     for q in _loaded_fonts:
         try: ctypes.windll.gdi32.RemoveFontResourceExW(q, 0x10, 0); os.remove(q)
-        except Exception: pass
+        except Exception as _failed: logs.failed("theme.release_fonts", _failed)
     _loaded_fonts.clear()
 
 def _tidy_old_font_copies(base):
@@ -52,7 +53,7 @@ def init_fonts(root, scale=1.0):
                     os.makedirs(tmp, exist_ok=True); q = os.path.join(tmp, name); shutil.copy2(p, q)
                     import ctypes; ctypes.windll.gdi32.AddFontResourceExW(q, 0x10, 0)          # FR_PRIVATE: only this app sees it
                     _loaded_fonts.append(q)
-                except Exception: pass
+                except Exception as _failed: logs.failed("theme.init_fonts", _failed)
         _tidy_old_font_copies(os.path.dirname(tmp))
     fams = set(tkf.families(root))
     for name in ("Courier Prime", "Courier New", "DejaVu Sans Mono", "Liberation Mono"):
@@ -66,9 +67,6 @@ def _notify():
     for fn in list(_listeners):
         try: fn()
         except tk.TclError: _listeners.remove(fn)
-
-def hue_hex(h, s=0.85, v=0.9):
-    r, g, b = colorsys.hsv_to_rgb(h % 1.0, s, v); return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
 
 def _hsv(h, s, v): return "#%02x%02x%02x" % tuple(int(c * 255) for c in colorsys.hsv_to_rgb(h % 1.0, s, v))
 

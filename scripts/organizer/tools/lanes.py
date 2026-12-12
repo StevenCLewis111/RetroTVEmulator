@@ -17,6 +17,7 @@ The Organizer's own "Start" uses run_phase(); the rest of this file is plain log
 import collections, logging, threading, time
 
 import config as C
+import logs                                   # (logs.failed: a failure carried past is written down once)
 import jobs
 
 log = logging.getLogger("assistant.lanes")
@@ -58,7 +59,7 @@ class _Procs:
         for s in list(self.subs):
             try:
                 if s.proc: s.proc.kill()
-            except Exception: pass
+            except Exception as _failed: logs.failed("lanes._Procs.kill", _failed)
     def poll(self): return None
 
 
@@ -88,7 +89,7 @@ class Sub:
         self._stop = True
         try:
             if self.proc: self.proc.kill()
-        except Exception: pass
+        except Exception as _failed: logs.failed("lanes.Sub.stop", _failed)
 
     def age(self, now): return now - self.started
 
@@ -114,7 +115,7 @@ def discover():
     from tools import gpu as G
     import speed
     try: fam = G.best()
-    except Exception: fam = None
+    except Exception as _failed: logs.failed("lanes.discover", _failed); fam = None
     if not fam:
         return [Lane("main", cap=1)]                 # the processor alone gains nothing from two films at once (each uses it all)
     lanes = []
@@ -166,7 +167,7 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
     def height_of(path):
         if path not in seen_h:
             try: seen_h[path] = (heights(path) if heights else 0) or 0
-            except Exception: seen_h[path] = 0
+            except Exception as _failed: logs.failed("lanes.height_of", _failed); seen_h[path] = 0
         return seen_h[path]
 
     def runner(sub):

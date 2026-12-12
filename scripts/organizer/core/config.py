@@ -191,15 +191,5 @@ def env(name, default=""):
                     if k.strip() == name: return v.strip().strip('"').strip("'")
     return default
 
-def set_env(name, value):
-    """save an API key into config/.env (replacing the old line, keeping the rest)"""
-    lines = []
-    if os.path.exists(ENV_FILE):
-        with open(ENV_FILE, encoding="utf-8") as f: lines = [l for l in f.read().splitlines() if not l.strip().startswith(name + "=")]
-    lines.append(f"{name}={value}")
-    os.makedirs(os.path.dirname(ENV_FILE), exist_ok=True)
-    with open(ENV_FILE, "w", encoding="utf-8") as f: f.write("\n".join(lines) + "\n")
-
-
 def allowed_folders():
     return [os.path.abspath(os.path.expanduser(p)) for p in get("tools.allowed_folders", [])]

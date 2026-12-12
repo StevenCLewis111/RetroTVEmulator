@@ -10,6 +10,8 @@ Does not own: the popups (ui.py, the main script) or which ROMs a console has
 WARNING: owner 2026-11-28/29: front box art only, from Libretro Thumbnails;
 ScreenScraper is for later.
 """
+import hashlib
+import io
 import json
 import logging
 import os
@@ -44,6 +46,9 @@ LIBRETRO_SYSTEMS = _gov.COVER_ART_LIBRETRO_SYSTEMS if _gov is not None else {}
 LIST_KEEP_SECONDS = _gov.COVER_ART_LIST_KEEP_SECONDS if _gov is not None else 604800.0
 FETCH_TIMEOUT_SECONDS = _gov.COVER_ART_FETCH_TIMEOUT_SECONDS if _gov is not None else 20.0
 SEARCH_RESULTS = _gov.COVER_ART_SEARCH_RESULTS if _gov is not None else 20
+# WARNING: the fallback numbers below must match COVER_ART_MAX_PX and COVER_ART_JPEG_QUALITY in performance_governor.py; they are used only when that module fails to import.
+MAX_PX = getattr(_gov, "COVER_ART_MAX_PX", 1000) if _gov is not None else 1000
+JPEG_QUALITY = getattr(_gov, "COVER_ART_JPEG_QUALITY", 92) if _gov is not None else 92
 # WARNING: the fallback must match COVER_ART_PART_WORD_MIN in performance_governor.py; it is used only when that module fails to import.
 PART_WORD_MIN = _gov.COVER_ART_PART_WORD_MIN if _gov is not None else 2
 
@@ -54,7 +59,10 @@ COVER_FILE = "cover.png"
 COVER_EXT = ".png"
 VIDEO_COVER_FOLDER = "DVDs"
 MUSIC_COVER_FOLDER = "CDs"
-NOT_CONSOLE_FOLDERS = (VIDEO_COVER_FOLDER, MUSIC_COVER_FOLDER)
+# WARNING: owner 2026-12-12 ("find out why my project is 34 gbs ... image folder is 23gb ... if it shares the same image, it actually shares that image. we dont need 100 copies of the same image for a series, just one they all use"): each picture is kept once in boxart/shared, named by its content; a cover that is the same picture as another is a small pointer file (<cover name>.same) holding that name.
+SHARED_FOLDER = "shared"
+POINTER_EXT = ".same"
+NOT_CONSOLE_FOLDERS = (VIDEO_COVER_FOLDER, MUSIC_COVER_FOLDER, SHARED_FOLDER)
 # WARNING: Libretro Thumbnails writes these characters of a game's name as _ in its file names.
 _LIBRETRO_BAD_CHARS = '&*/:`<>?\\|"'
 # WARNING: a git link (mode 120000) in a Libretro Thumbnails repository holds the name of the picture it stands for, not the picture; a reply this short that names a .png is followed once.
@@ -114,9 +122,173 @@ def move_old_covers(main_dir):
     return moved
 
 
+def _pointer(path):
+    return os.path.splitext(str(path))[0] + POINTER_EXT
+
+
+def _shared_dir(path):
+    """boxart/shared for a cover anywhere under boxart (two folders up from <console or DVDs or CDs>/<name>.png)"""
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(str(path)))), SHARED_FOLDER)
+
+
+def picture_file(path):
+    """The picture a cover kept at `path` is: the file itself, or the shared picture its pointer names; "" when it has none."""
+    if not path:
+        return ""
+    if os.path.isfile(path):
+        return path
+    try:
+        with open(_pointer(path), encoding="utf-8") as fh:
+            name = fh.read().strip()
+    except FileNotFoundError:
+        # WARNING: the normal end: the cover has no own file and no pointer, it has no cover yet.
+        return ""
+    except OSError as exc:
+        log.warning("[COVER ART] the pointer of %s could not be read: %s", path, exc)
+        return ""
+    shared = os.path.join(_shared_dir(path), os.path.basename(name))
+    return shared if name and os.path.isfile(shared) else ""
+
+
+def fit_picture(data):
+    """(bytes, file type) a cover is kept as: no larger than MAX_PX on its longest side, a JPEG at JPEG_QUALITY unless it has see-through parts (then PNG); a picture already a JPEG of that size or smaller is kept exactly as it came. The picture as it was when it cannot be read as one."""
+    # WARNING: owner 2026-12-12 ("fine save at whatever size we need that will reduce the storage size"): covers came at up to about 2000 px and were all turned into PNGs; the largest the program draws one is about 760 px.
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data)); im.load()
+    except Exception as exc:
+        log.info("[COVER ART] a picture could not be read to keep it smaller, it is kept as it came: %s", exc)
+        return data, COVER_EXT
+    came_as = im.format
+    big = max(im.size) > MAX_PX
+    see_through = im.mode in ("RGBA", "LA", "P") and im.convert("RGBA").getextrema()[3][0] < 255
+    if not big and not see_through and came_as == "JPEG":
+        return data, ".jpg"
+    if big:
+        scale = MAX_PX / float(max(im.size))
+        im = im.resize((max(1, round(im.size[0] * scale)), max(1, round(im.size[1] * scale))), Image.LANCZOS)
+    out = io.BytesIO()
+    if see_through:
+        im.convert("RGBA").save(out, "PNG", optimize=True)
+        kept = (out.getvalue(), COVER_EXT)
+    else:
+        im.convert("RGB").save(out, "JPEG", quality=int(JPEG_QUALITY), optimize=True)
+        kept = (out.getvalue(), ".jpg")
+    if big or len(kept[0]) < len(data) or came_as not in ("PNG", "JPEG"):
+        return kept
+    return data, (COVER_EXT if came_as == "PNG" else ".jpg")             # already as small as it gets: kept exactly as it came
+
+
+def keep_picture(path, data):
+    """Keeps the picture bytes `data` as the cover at `path`: made as small as it can be kept (fit_picture), once in boxart/shared (named by its content, so the same picture is never kept twice) and a pointer at the cover's name; a full copy kept there before is removed. Raises OSError when it cannot be written."""
+    data, ext = fit_picture(data)
+    name = hashlib.sha1(data).hexdigest()[:20] + ext
+    shared = os.path.join(_shared_dir(path), name)
+    os.makedirs(os.path.dirname(shared), exist_ok=True)
+    if not os.path.isfile(shared):
+        with open(shared + ".part", "wb") as fh:
+            fh.write(data)
+        os.replace(shared + ".part", shared)
+    os.makedirs(os.path.dirname(os.path.abspath(str(path))), exist_ok=True)
+    with open(_pointer(path) + ".part", "w", encoding="utf-8") as fh:
+        fh.write(name)
+    os.replace(_pointer(path) + ".part", _pointer(path))
+    if os.path.isfile(path):
+        os.remove(path)
+
+
+def move_picture(old, new):
+    """A cover takes a new name (its game, video or CD was renamed): its file or its pointer moves; never over a cover already there. True when it moved."""
+    if picture_file(new) or not picture_file(old):
+        return False
+    if os.path.isfile(old):
+        os.makedirs(os.path.dirname(os.path.abspath(str(new))), exist_ok=True)
+        os.replace(old, new)
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(str(new))), exist_ok=True)
+        os.replace(_pointer(old), _pointer(new))
+    return True
+
+
+def keep_all_small(main_dir, should_stop=None, pause=None):
+    """Once: every cover kept as its own file, and every shared picture larger than it needs to be, is kept again the way new ones are (fit_picture, then shared: the same result is kept once). Each cover's own file is removed only after its shared picture and its pointer are written, so a stop at any point loses no cover. pause() is called between covers. Returns (covers done, bytes before, bytes after)."""
+    root = os.path.join(main_dir, *BOXART_FOLDER)
+    shared_root = os.path.join(root, SHARED_FOLDER)
+    before = after = done = 0
+    for folder, dirs, files in os.walk(root):
+        if os.path.abspath(folder) == os.path.abspath(shared_root):
+            dirs[:] = []
+            continue
+        for f in sorted(files):
+            if should_stop and should_stop():
+                return done, before, after
+            path = os.path.join(folder, f)
+            try:
+                if f.lower().endswith(COVER_EXT):
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                    before += len(data)
+                elif f.endswith(POINTER_EXT):
+                    cover = os.path.splitext(path)[0] + COVER_EXT
+                    shared = picture_file(cover)
+                    if not shared:
+                        continue
+                    with open(shared, "rb") as fh:
+                        data = fh.read()
+                    if fit_picture(data)[0] == data:
+                        continue
+                    path = cover
+                else:
+                    continue
+                keep_picture(path, data)
+                done += 1
+            except OSError as exc:
+                log.warning("[COVER ART] %s stays as it was: %s", path, exc)
+            if pause:
+                pause()
+    freed = prune_shared(main_dir)
+    try:
+        after = sum(os.path.getsize(os.path.join(shared_root, f)) for f in os.listdir(shared_root))
+    except OSError as exc:
+        log.info("[COVER ART] the shared pictures could not be measured: %s", exc)
+    log.info("[COVER ART] %d cover(s) kept smaller and shared: their own files came to %.2f GB; every shared picture together is %.2f GB now (old shared pictures freed %.2f GB)",
+             done, before / 1e9, after / 1e9, freed / 1e9)
+    return done, before, after
+
+
+def prune_shared(main_dir):
+    """Removes the shared pictures no cover points at (a cover changed or was cleared); returns the bytes freed."""
+    root = os.path.join(main_dir, *BOXART_FOLDER)
+    shared_root = os.path.join(root, SHARED_FOLDER)
+    if not os.path.isdir(shared_root):
+        return 0
+    used = set()
+    for folder, dirs, files in os.walk(root):
+        if os.path.abspath(folder) == os.path.abspath(shared_root):
+            dirs[:] = []
+            continue
+        for f in files:
+            if f.endswith(POINTER_EXT):
+                try:
+                    with open(os.path.join(folder, f), encoding="utf-8") as fh:
+                        used.add(os.path.basename(fh.read().strip()))
+                except OSError as exc:
+                    log.info("[COVER ART] the pointer %s could not be read: %s", f, exc)
+                    return 0
+    freed = 0
+    for f in os.listdir(shared_root):
+        if f.lower().endswith((COVER_EXT, ".jpg")) and f not in used:
+            try:
+                freed += os.path.getsize(os.path.join(shared_root, f))
+                os.remove(os.path.join(shared_root, f))
+            except OSError as exc:
+                log.info("[COVER ART] the unused shared picture %s stays: %s", f, exc)
+    return freed
+
+
 def has_cover(main_dir, console, game):
     """True when the game already has its cover."""
-    return os.path.isfile(cover_path(main_dir, console, game))
+    return bool(picture_file(cover_path(main_dir, console, game)))
 
 
 def games_without_cover(main_dir, games):
@@ -275,14 +447,10 @@ def box_art_bytes(console, name, fetch=None):
 
 
 def save_cover(main_dir, console, game, data, name=""):
-    """Keeps the picture `data` as the game's cover; True when it was saved."""
+    """Keeps the picture `data` as the game's cover (once, shared with every cover that is the same picture); True when it was saved."""
     path = cover_path(main_dir, console, game)
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        part = path + ".part"
-        with open(part, "wb") as fh:
-            fh.write(data)
-        os.replace(part, path)
+        keep_picture(path, data)
     except OSError as exc:
         log.warning("[COVER ART] the cover for %s could not be saved: %s", game, exc)
         return False
@@ -306,7 +474,7 @@ def clear_all(main_dir):
         for f in files:
             try:
                 os.remove(os.path.join(folder, f))
-                count += 1
+                count += 1 if f.endswith((COVER_EXT, POINTER_EXT)) else 0
             except OSError as _swallowed_error:
                 _log_swallowed("cover_art.clear_all: deleting a cover", _swallowed_error)
         try:
@@ -314,8 +482,9 @@ def clear_all(main_dir):
                 os.rmdir(folder)
         except OSError as _swallowed_error:
             _log_swallowed("cover_art.clear_all: removing an empty folder", _swallowed_error)
+    prune_shared(main_dir)
     return count
 
 
-__all__ = ["cover_path", "video_cover_path", "move_old_covers", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
+__all__ = ["picture_file", "fit_picture", "keep_picture", "move_picture", "keep_all_small", "prune_shared", "SHARED_FOLDER", "POINTER_EXT", "cover_path", "video_cover_path", "move_old_covers", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
            "LIBRETRO_SYSTEMS", "COVER_FILE"]

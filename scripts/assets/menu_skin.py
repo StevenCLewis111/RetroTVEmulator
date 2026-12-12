@@ -107,13 +107,12 @@ def _mean_hsv(pic):
     """The picture's own colour (hue, saturation, value), weighted by how solid each pixel is."""
     key = id(pic)
     if key not in _base_colour:
-        import numpy as np
+        import numpy  # noqa: F401 (pygame.surfarray reads the picture through numpy; a missing numpy fails here, by name)
         rgb = pygame.surfarray.array3d(pic).astype("float32") / 255.0
         alpha = pygame.surfarray.array_alpha(pic).astype("float32") / 255.0
         weight = alpha.sum() or 1.0
         r, g, b = ((rgb[..., i] * alpha).sum() / weight for i in range(3))
         _base_colour[key] = colorsys.rgb_to_hsv(r, g, b)
-        del np
     return _base_colour[key]
 
 
@@ -394,6 +393,7 @@ def _shape(color, rect, width, border_radius):
     try:
         key = tuple(pygame.Color(color))[:3]
     except (TypeError, ValueError):
+        # WARNING: the normal end for a colour pygame cannot read (a gradient or a name it does not know): the shape is drawn plainly.
         return None
     r = pygame.Rect(rect)
     if r.h < BUTTON_MIN_H or r.h > BUTTON_MAX_H or r.w < BUTTON_MIN_W:

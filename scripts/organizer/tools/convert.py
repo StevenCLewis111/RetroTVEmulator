@@ -520,7 +520,7 @@ def replace_one(job, src, to, quality="normal", height=None, root=None, delete_t
     try:
         from tools import retro_tv_link
         playing = wait_if_playing and retro_tv_link.live()
-    except Exception: playing = False
+    except Exception as _failed: logs.failed("convert.replace_one", _failed); playing = False
     if playing:                                       # the Retro TV Emulator is open: the swap waits until it's closed
         retro_tv_link.hold_swap(src, used, final, delete_to, root)
         return final, how + " (it takes the original's place when the Retro TV Emulator is closed)"

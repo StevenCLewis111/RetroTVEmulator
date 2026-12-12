@@ -9,9 +9,11 @@ rounded ends: the ends keep their shape and only the middle stretches.
 
 Needs Pillow (it comes with the tray icon add-on); without it they fall back to plain Tk ones.
 """
-import os, tkinter as tk
+import os, logging, tkinter as tk
+log = logging.getLogger("assistant." + __name__.split(".")[-1])          # (under "assistant", so its lines reach logs/assistant.log and the program's media_organizer.log; logs.get names them the same way)
 
 import config as _C
+import logs                                   # (logs.failed: a failure carried past is written down once)
 HERE = _C.bundled("ui", "assets")
 try:
     from PIL import Image, ImageTk
@@ -52,6 +54,18 @@ def photo(key, make):
         if len(_cache) > 400: _cache.clear()
         _cache[key] = ImageTk.PhotoImage(make())
     return _cache[key]
+
+ICON_PX = 20                    # (the list rows' pictures are drawn this size: folder.png is 20 x 20, file.png, video.png and music.png 64 x 64)
+_icons = {}
+
+def icon(path, px=ICON_PX):
+    """a list row's picture made `px` square from a larger file (video.png, music.png), kept for the program's life; None when it cannot be read"""
+    key = (path, px)
+    if key not in _icons:
+        try: _icons[key] = ImageTk.PhotoImage(Image.open(path).convert("RGBA").resize((px, px), Image.LANCZOS))
+        except Exception as e:
+            log.warning("[ORGANIZER] the picture %s could not be read, its rows have none: %s", path, e); _icons[key] = None
+    return _icons[key]
 
 # ---------------------------------------------------------------- scroll bar
 class Scrollbar(tk.Canvas):
@@ -149,7 +163,8 @@ def emulator_colours():
                    go=tuple(G.COLOR_MENU_ON_GREEN), danger=tuple(G.COLOR_BUTTON_CLOSE), off=tuple(G.COLOR_MENU_BUTTON_GREYED))
         global DARKEST_SHARE
         DARKEST_SHARE = float(getattr(G, "MENU_SKIN_DARKEST_SHARE", DARKEST_SHARE))
-    except Exception:
+    except Exception as _failed:
+        logs.failed("skin.emulator_colours", _failed)
         pass
     return out
 
@@ -203,7 +218,7 @@ def arrow_picture():
             import cursor
             path = cursor.emulator_control_picture("console_arrow.png")
             if path: pic = Image.open(path).convert("RGBA")
-        except Exception: pic = None
+        except Exception as _failed: logs.failed("skin.arrow_picture", _failed); pic = None
         _arrow_raw.append(pic)
     return _arrow_raw[0]
 
@@ -223,7 +238,7 @@ def buffer_wheel_frames(height, colour):
         import cursor
         path = cursor.emulator_control_picture(BUFFER_WHEEL_FILE)
         raw = Image.open(path).convert("RGBA") if path else None
-    except Exception: raw = None
+    except Exception as _failed: logs.failed("skin.buffer_wheel_frames", _failed); raw = None
     if raw is None: return []
     size = max(16, int(height)); base = raw.resize((size, size), Image.LANCZOS)
     rgb = tuple(int(str(colour).lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) if str(colour).startswith("#") else (255, 255, 255)
@@ -258,7 +273,8 @@ def button_image(look, w, h):
         try:
             import theme
             look = tuple(look) + (theme.PALETTE["border"],)
-        except Exception:
+        except Exception as _failed:
+            logs.failed("skin.button_image", _failed)
             pass
     return photo(("btn", look, w, h), lambda: _tint(stretch(src("button"), w, h, False, 0.42), look))
 

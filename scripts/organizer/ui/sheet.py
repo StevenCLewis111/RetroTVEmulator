@@ -14,7 +14,7 @@ on_done gets the answer (None when cancelled). Esc or Cancel closes. While a she
 """
 import os, fnmatch, string, tkinter as tk
 from tkinter import ttk
-import theme as T, skin
+import theme as T, skin, logs
 
 _stack = []
 
@@ -22,9 +22,10 @@ class Sheet:
     def __init__(self, win, title, big=False, width=560, on_close=None, scroll=False, inline=False):
         self.win, self.root, self.on_close, self.big, self.scroll = win, win.root, on_close, big, scroll
         self.inline = bool(inline and getattr(win, "body", None) is not None)       # a sub-menu: fills the page inside the window's own border
+        # WARNING: owner 2026-12-12 ("the media organizer is popping up on start and when updated or closed. its in the background, unless manually opened it should stay in the background, close in the background"): a box (a question, a "done" note) opened while the Organizer works in the background waits inside the hidden window until it is opened; only a minimized window is brought back for it.
         try:
-            if self.root.state() in ("iconic", "withdrawn") or not getattr(win, "visible", True): win.show()
-        except (tk.TclError, AttributeError): pass
+            if self.root.state() == "iconic" and getattr(win, "visible", True): win.show()
+        except (tk.TclError, AttributeError) as _failed: logs.failed("sheet.Sheet", _failed)
         P = T.PALETTE
         self.shade = tk.Frame(self.root, bg="#05070c")                        # a shadow under the panel (her window stays visible)
         self.frame = tk.Frame(self.root, bg=P["panel"], highlightthickness=0 if self.inline else 2, highlightbackground=P["border"], highlightcolor=P["border"])
@@ -175,9 +176,11 @@ class Browser:
         sb.pack(side="right", fill="y"); self.tree.pack(side="left", fill="both", expand=True)
         try:
             import config as _C; here = _C.bundled("ui", "assets")
-            self._fi = tk.PhotoImage(file=os.path.join(here, "folder.png")); self._pi = tk.PhotoImage(file=os.path.join(here, "file.png"))
-            self._mi = tk.PhotoImage(file=os.path.join(here, "media.png"))
-        except tk.TclError: self._fi = self._pi = self._mi = None
+            self._fi = tk.PhotoImage(file=os.path.join(here, "folder.png")); self._pi = skin.icon(os.path.join(here, "file.png"))       # (owner 2026-12-12: the blue page, 64 x 64)
+            # WARNING: owner 2026-12-12 ("these are the new icons. replace the orange cone icon for video files with the icon on the left and the music symbol is now for music files"): video.png (the clapper) for a video, music.png (the note) for music; media.png (the cone) is removed.
+            self._vi, self._mi = skin.icon(os.path.join(here, "video.png")), skin.icon(os.path.join(here, "music.png"))
+            self._di = skin.icon(os.path.join(here, "disc.png"))                 # (owner 2026-12-12 ("the disc to the left side can be used for optical drive CD or DVD or DVD and CD backup files like .iso"): disc.png for a disc image)
+        except tk.TclError: self._fi = self._pi = self._vi = self._mi = self._di = None
         self.tree.bind("<<TreeviewOpen>>", self._open); self.tree.bind("<Double-1>", self._double)
         self.tree.bind("<<TreeviewSelect>>", self._picked)
         self.note = T.Label(s.buttons, "", kind="small"); self.note.pack(side="left")
@@ -226,8 +229,9 @@ class Browser:
         for e in entries:
             if e.is_dir(): self._add(iid, e.path)
             elif self.files and self._match(e.name):
-                media = os.path.splitext(e.name)[1].lower() in (".mkv", ".mp4", ".avi", ".mov", ".m4v", ".mp3", ".flac", ".m4a", ".wav")
-                img = self._mi if media else self._pi
+                ext = os.path.splitext(e.name)[1].lower()
+                img = (self._vi if ext in (".mkv", ".mp4", ".avi", ".mov", ".m4v") else self._mi if ext in (".mp3", ".flac", ".m4a", ".wav")
+                       else self._di if ext in (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds") else self._pi)
                 try: size = e.stat().st_size
                 except OSError: size = 0
                 f = self.tree.insert(iid, "end", text=" " + e.name, values=(_size(size),), **({"image": img} if img else {}))

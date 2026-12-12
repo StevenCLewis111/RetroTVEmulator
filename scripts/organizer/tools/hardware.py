@@ -5,6 +5,7 @@ Borrowed from the Retro TV Emulator (retro_tv_emulator.py _detect_gpu_tier and s
 BOOT_SCAN_GPU_TABLE, rate_gpu, _read_cpu_name, the memory read, make_hardware_fingerprint), so both programs see the
 same machine the same way. Nothing here can stop the Organizer starting: every read fails soft to "not known"."""
 import ctypes, hashlib, logging, os, re, subprocess, sys
+import logs                                   # (logs.failed: a failure carried past is written down once)
 
 log = logging.getLogger("assistant.hardware")
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -94,7 +95,7 @@ def _run(args, timeout=20):
     try:
         r = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=timeout, creationflags=NO_WINDOW)
         return r.returncode, r.stdout or ""
-    except Exception: return -1, ""
+    except Exception as _failed: logs.failed("hardware._run", _failed); return -1, ""
 
 
 def _vendor_of(name):
@@ -149,7 +150,7 @@ def cpu_name():
             import winreg
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
                 return " ".join(str(winreg.QueryValueEx(k, "ProcessorNameString")[0]).split())
-        except Exception: return ""
+        except Exception as _failed: logs.failed("hardware.cpu_name", _failed); return ""
     try:
         with open("/proc/cpuinfo") as f:
             m = re.search(r"model name\s*:\s*(.+)", f.read())
@@ -167,7 +168,7 @@ def ram_gb():
                             ("ullAvailVirtual", ctypes.c_ulonglong), ("sullAvailExtendedVirtual", ctypes.c_ulonglong)]
             m = _Mem(); m.dwLength = ctypes.sizeof(_Mem)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)): return round(m.ullTotalPhys / 2**30, 1)
-        except Exception: pass
+        except Exception as _failed: logs.failed("hardware.ram_gb", _failed)
         return 0.0
     try: return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)
     except (ValueError, OSError, AttributeError): return 0.0

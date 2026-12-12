@@ -8,6 +8,7 @@ shows it. Windows only (a .cur file); anywhere else, or when the picture is miss
 import os, io, sys, struct, tkinter as tk
 
 import config as _C
+import logs                                   # (logs.failed: a failure carried past is written down once)
 # WARNING: owner 2026-12-10: "remove the media organizers cursor if its still in there, retro tv emulator uses the same one, just use that one": the pointer is made from the program's own picture; the Organizer keeps no pointer picture of its own (the column edge's double arrow, resize.cur, stays: the program has none).
 EMULATOR_PICTURE = ("images", "controls", "Glossy_Chrome_Cursor_Arrow.png")
 SIZES = (32, 48)
@@ -20,7 +21,8 @@ def emulator_control_picture(name):
     try:
         import media
         main = media.main_dir_for_base(project)
-    except Exception:
+    except Exception as _failed:
+        logs.failed("cursor.emulator_control_picture", _failed)
         main = os.path.join(project, "main")
     p = os.path.join(main, "images", "controls", name)
     return p if os.path.isfile(p) else ""
@@ -66,7 +68,7 @@ def pointer_file():
     try:
         if not os.path.exists(FILE) or os.path.getmtime(FILE) < os.path.getmtime(pic): build(pic, FILE)
         return FILE
-    except Exception: return ""
+    except Exception as _failed: logs.failed("cursor.pointer_file", _failed); return ""
 
 def _spec(path):
     """the '@file' form Tk wants: forward slashes, and the 8.3 name so a space in the folder can't break it"""
@@ -74,7 +76,7 @@ def _spec(path):
         import ctypes
         buf = ctypes.create_unicode_buffer(520)
         if ctypes.windll.kernel32.GetShortPathNameW(path, buf, 520): path = buf.value
-    except Exception: pass
+    except Exception as _failed: logs.failed("cursor._spec", _failed)
     return "@" + path.replace("\\", "/")
 
 RESIZE_FILE = _C.bundled("ui", "assets", "resize.cur")

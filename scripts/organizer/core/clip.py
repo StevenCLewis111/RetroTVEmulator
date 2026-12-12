@@ -9,6 +9,7 @@ clip.py: your clipboard stays yours.
 Windows only (through the Windows clipboard functions); elsewhere these do nothing.
 """
 import sys, time, logging
+import logs                                   # (logs.failed: a failure carried past is written down once)
 
 log = logging.getLogger("scarlett.clip")
 CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x0002
@@ -74,13 +75,13 @@ def set_text(text):
 def keep(root):
     """remember what you'd copied, and put it back if her window coming up emptied it"""
     try: before = get_text()
-    except Exception: return
+    except Exception as _failed: logs.failed("clip.keep", _failed); return
     if not before: return
     def check():
         try:
             if is_empty() or get_text() == "":
                 set_text(before); log.info("put your copied text back on the clipboard")
-        except Exception: pass
+        except Exception as _failed: logs.failed("clip.check", _failed)
     for ms in (400, 1500, 4000): root.after(ms, check)
 
 def durable(root):
@@ -89,7 +90,7 @@ def durable(root):
     def after_copy(e=None):
         def go():
             try: set_text(root.clipboard_get())
-            except Exception: pass
+            except Exception as _failed: logs.failed("clip.go", _failed)
         root.after(30, go)
     for cls in ("Text", "Entry", "TEntry"):
         for ev in ("<<Copy>>", "<<Cut>>"): root.bind_class(cls, ev, after_copy, add="+")

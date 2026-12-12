@@ -14,6 +14,7 @@ Two kinds of tag:
           name once a strong tag or the year showed it's a release name. "Live Free or Die Hard" and "Cam" stay whole.
 """
 import re
+import logs                                   # (logs.failed: a failure carried past is written down once)
 
 S = r"[\s._\-]?"                       # what sits between the parts of a tag: "WEB-DL", "WEB.DL", "WEB DL", "WEBDL"
 def _alt(*parts): return "(?:" + "|".join(parts) + ")"
@@ -90,7 +91,7 @@ def _known():
     if _learned is None:
         try:
             import config as C; _learned = {w.lower() for w in (C.get("media.uploaders") or [])}
-        except Exception: _learned = set()
+        except Exception as _failed: logs.failed("name_tags._known", _failed); _learned = set()
     return _learned
 
 def _handle(w):
@@ -108,7 +109,7 @@ def _learn_tail(tail):
     try:
         import config as C
         C.set("media.uploaders", sorted(_known())[-500:])
-    except Exception: pass
+    except Exception as _failed: logs.failed("name_tags._learn_tail", _failed)
 
 def _drop_known_tail(s):
     """'Up JoeBob' / 'Up - RARBG' / 'Up by JoeBob' -> 'Up' (when she's seen that uploader before)"""

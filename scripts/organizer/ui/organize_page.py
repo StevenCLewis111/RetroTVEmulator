@@ -51,6 +51,8 @@ def _len(s):
     return (f"{h}:{m:02d}:{s % 60:02d}" if h else f"{m}:{s % 60:02d}") if s else ""
 def _hidden(name): return name.startswith((".", "$")) or name.lower() in ("system volume information", "recycler", "desktop.ini", "thumbs.db")
 
+DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")          # (the files a row shows with the disc picture)
+
 def _kind(path):
     from tools import media as M, tidy
     e = os.path.splitext(path)[1].lower()
@@ -70,9 +72,10 @@ class OrganizePage:
         self.info = {}                    # normcase(path) -> {"res", "len"}
         self._probe_q, self._editor, self._drag, self._busy = queue.Queue(), None, None, False
         self._icons = {}
-        for k, f in (("folder", "folder.png"), ("media", "media.png"), ("file", "file.png")):
-            try: self._icons[k] = tk.PhotoImage(file=os.path.join(ASSETS, f))
-            except tk.TclError: self._icons[k] = None
+        # WARNING: owner 2026-12-12 ("these are the new icons. replace the orange cone icon for video files with the icon on the left and the music symbol is now for music files"): video.png (the clapper) for a video, music.png (the note) for music; media.png (the cone) is removed.
+        # WARNING: owner 2026-12-12 ("the disc to the left side can be used for optical drive CD or DVD or DVD and CD backup files like .iso"): disc.png for a disc image (DISC_IMAGE_EXTS).
+        for k, f in (("folder", "folder.png"), ("video", "video.png"), ("music", "music.png"), ("disc", "disc.png"), ("file", "file.png")):
+            self._icons[k] = skin.icon(os.path.join(ASSETS, f))
         o = C.get("organize") or {}
         # ---- top bar
         places = tk.Frame(page); places.pack(fill="x"); win._bg(places)          # the three places share one grid: names, boxes and right edges line up
@@ -343,7 +346,7 @@ class OrganizePage:
 
     def _restore_widths(self):
         try: saved = C.get("organize.col_widths") or {}
-        except Exception: saved = {}
+        except Exception as _failed: logs.failed("organize_page.OrganizePage._restore_widths", _failed); saved = {}
         for c, w in saved.items():
             try: self.tree.column(c, width=int(w), minwidth=min(int(w), 40), stretch=False)
             except (tk.TclError, ValueError): pass
@@ -529,7 +532,8 @@ class OrganizePage:
 
     def _insert(self, parent, path, is_dir, index="end"):
         if self.tree.exists(path): return path
-        icon = self._icons["folder"] if is_dir else self._icons["media"] if _kind(path) in ("video", "audio") else self._icons["file"]
+        kind = "folder" if is_dir else "disc" if os.path.splitext(path)[1].lower() in DISC_IMAGE_EXTS else _kind(path)
+        icon = self._icons["video" if kind == "video" else "music" if kind == "audio" else kind if kind in ("folder", "disc") else "file"]
         kw = {"image": icon} if icon else {}
         self.tree.insert(parent, index, iid=path, text="  " + os.path.basename(path), values=self._values(path, is_dir), **kw)
         self._tag(path)
@@ -959,7 +963,7 @@ class OrganizePage:
         base = os.path.splitext(os.path.basename(new or ""))[0]
         m = re.match(r"(.+?)\s+S\d{1,2}E\d", base, re.I)
         try: p = M.parse(src)
-        except Exception: p = None
+        except Exception as _failed: logs.failed("organize_page.OrganizePage._learn_name", _failed); p = None
         if m: typed = m.group(1).strip()                                           # a show: "Show S01E05"
         elif p and p.get("kind") == "movie" and _kind(src) == "video":            # a movie: "Title (2016) [Drama]" -> Title
             typed = re.sub(r"(?:\s*\[[^\]]*\])+$", "", base).strip()
@@ -1445,7 +1449,7 @@ class OrganizePage:
             self._run_opened.discard(node)
             try:
                 if self.tree.exists(node): self.tree.item(node, open=False)
-            except Exception: pass
+            except Exception as _failed: logs.failed("organize_page.OrganizePage._close_finished", _failed)
 
     def _reveal(self, src):
         """open the folders down to this film in the file list (filling them as File Explorer would) and return its row, or None"""
@@ -1467,7 +1471,7 @@ class OrganizePage:
             p = self.tree.parent(iid)
             while p: self._open_for_run(p); p = self.tree.parent(p)
             self.tree.see(iid)
-        except Exception: pass
+        except Exception as _failed: logs.failed("organize_page.OrganizePage._reveal", _failed)
         return iid
 
     def _mark_running(self, j, msg):
@@ -1498,13 +1502,6 @@ class OrganizePage:
             if msg.startswith("converting"): self._run_pct[self._run_now] = fp
             self._repaint(self._run_now)
 
-    def stop_for_update(self):
-        """an update is coming: stop the running Start without forgetting it (the plan stays written down, to be picked up after the restart)"""
-        j = getattr(self, "_job", None)
-        if not j: return
-        self._updating, self._stopping_job = True, j
-        j.stop_after = True                                  # not cancelled now: the file it's on finishes (and is checked and swapped in), then it stops
-
     def _locked(self, say=True):
         """while Start runs you can look (open folders, see the Changes) but not change anything: the plan is already being carried out"""
         if getattr(self, "_job", None):
@@ -1516,8 +1513,6 @@ class OrganizePage:
 
     def _job_ended(self, j):
         if j is not getattr(self, "_job", None) or j.status in ("running", "waiting"): return
-        if getattr(self, "_updating", False):                                      # stopped for an update: the plan stays, it's picked up after the restart
-            self._busy = False; self._job = None; log.info("stopped for an update; the unfinished Start is kept"); return
         self._busy = False; self._scanned = False; self._update_scan(); self._job = None; self._update_start()
         self._run_state.clear(); self._close_finished([]); self._run_pct.clear(); self._seen.clear(); self._run_iid.clear(); self._run_now = None
         if j.status in ("done", "cancelled"):

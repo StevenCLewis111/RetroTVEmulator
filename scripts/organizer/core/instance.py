@@ -14,6 +14,8 @@ import app_info; PORT = app_info.PORT
 log = logging.getLogger("scarlett.instance")
 beat = [time.time()]                 # the window's last heartbeat
 show_wanted = threading.Event()      # a second start asked for the window
+# WARNING: owner 2026-12-12 ("the media organizer is popping up on start and when updated or closed. its in the background, unless manually opened it should stay in the background, close in the background"): a start in the background (the tray carrying on unfinished work, after a restart, an update or a close) never shows a window or a box; only the tray's Media Organizer and the program's OPEN SCRAPER do.
+BACKGROUND = bool(os.environ.get("RTVE_ORGANIZER_HIDDEN", ""))
 # WARNING: owner 2026-12-10: "add a second button ... that opens the organizer to the tab you needed. music to music tab, video to video tab, game to game tab": the tab asked for (RTVE_ORGANIZER_TAB, "Scrapers:Games"), and a second start passes it on to the copy already open ("show Scrapers:Games").
 tab_wanted = [os.environ.pop("RTVE_ORGANIZER_TAB", "")]
 quit_wanted = threading.Event()      # a newer version started and asked this one to close
@@ -80,6 +82,8 @@ def _ask_user(question):
     except Exception: print(question); return False
 
 def _tell_user(text):
+    if BACKGROUND:
+        log.warning("[ORGANIZER] (started in the background, no box shown) %s", text); return
     try:
         import tkinter as tk
         from tkinter import messagebox
@@ -105,8 +109,12 @@ def claim(wait=False):
         pid, ok, ver = _ask_running(b"hello")
         if pid is not None and ver == VERSION:
             if ok:
+                if BACKGROUND:
+                    log.info("already running (pid %s): it carries on its own work; started in the background, so its window is left as it is", pid); sys.exit(0)
                 _ask_running(("show " + tab_wanted[0]).strip().encode("utf-8")); log.info("already running (pid %s): asked it to show its window%s", pid, (" on " + tab_wanted[0]) if tab_wanted[0] else ""); sys.exit(0)
-            if not _ask_user(f"{name} is already open but seems stuck (her window isn't responding).\n\nClose it and start again?"): sys.exit(0)
+            if BACKGROUND:
+                log.warning("the copy already running (pid %s) is not answering; started in the background, so it is closed without asking and this one takes over", pid)
+            elif not _ask_user(f"{name} is already open but seems stuck (her window isn't responding).\n\nClose it and start again?"): sys.exit(0)
             _kill(pid)
         elif pid is not None:                                     # an older (or different) version: ask it to close, then make sure
             log.info("version %s is still running (pid %s); closing it so %s can start", ver, pid, VERSION)

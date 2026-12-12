@@ -37,46 +37,6 @@ def project():
     p = (os.environ.get("RTVE_PROJECT", "") or C.get("retro_tv.project") or "").strip().strip('"')
     return p if p and os.path.isdir(p) else ""
 
-def looks_right(p):
-    """is this the emulator's folder? (its settings file, or the program itself)"""
-    p = (p or "").strip().strip('"')
-    return bool(p) and os.path.isdir(p) and any(os.path.exists(os.path.join(p, n)) for n in
-                                                ("retro_config.json", "retro_tv_emulator.py", "RetroTVEmulator.exe", "Retro TV Emulator.exe"))
-
-def _squash(name): return "".join(c for c in name.lower() if c.isalnum())
-
-def places():
-    """where a Retro TV Emulator folder usually is: Desktop, Downloads, Documents (OneDrive's too), the home folder, and the
-    top of each drive"""
-    home = os.path.expanduser("~")
-    out = [os.path.join(home, n) for n in ("Desktop", "Downloads", "Documents")]
-    for od in (os.environ.get("OneDrive"), os.path.join(home, "OneDrive")):
-        if od: out += [os.path.join(od, "Desktop"), os.path.join(od, "Documents")]
-    out.append(home)
-    if os.name == "nt":
-        import string
-        out += [f"{d}:\\" for d in string.ascii_uppercase if os.path.isdir(f"{d}:\\") and d not in "AB"]
-    seen, uniq = set(), []
-    for p in out:
-        k = os.path.normcase(os.path.normpath(p))
-        if k not in seen and os.path.isdir(p): seen.add(k); uniq.append(p)
-    return uniq
-
-def find_project(where=None):
-    """a folder named like the Retro TV Emulator (RetroTVEmulator, Retro TV Emulator, retro_tv_emulator, …-main) that really is
-    one, in the usual places or one folder down in them. None when there isn't one."""
-    for base in (where or places()):
-        try: entries = [e for e in os.scandir(base) if e.is_dir()]
-        except OSError: continue
-        for e in entries:
-            if not _squash(e.name).startswith("retrotvemulator"): continue
-            if looks_right(e.path): return e.path
-            try:
-                for sub in os.scandir(e.path):                           # e.g. Downloads\RetroTVEmulator-main\RetroTVEmulator
-                    if sub.is_dir() and _squash(sub.name).startswith("retrotvemulator") and looks_right(sub.path): return sub.path
-            except OSError: pass
-    return None
-
 def _pending_path(): return C.path("logs", "retro_tv_pending.json")
 def _held_path(): return C.path("logs", "retro_tv_old_files.json")
 
@@ -149,7 +109,7 @@ def carry_hub(lib, moves):
                             from tools import convert as V
                             i = V.probe(new)
                             if i.get("height") and "height" in rec: rec["width"], rec["height"] = i.get("width"), i["height"]
-                        except Exception: pass
+                        except Exception as _failed: logs.failed("retro_tv_link.carry_hub", _failed)
                         conn.execute('INSERT INTO library (%s) VALUES (%s)' % (", ".join('"%s"' % c for c in rec), ", ".join("?" * len(rec))), list(rec.values()))
                     for t in ("context_gain", "context_off_gain"):                    # server profiles' own volume choices
                         if conn.execute("SELECT 1 FROM sqlite_master WHERE name=?", (t,)).fetchone():
@@ -360,8 +320,8 @@ def follow_covers(moves, base=None):
     for old, new in moves:
         if os.path.splitext(str(old))[0] == str(old) or os.path.isdir(new): continue          # folders keep their files' names
         a, b = cover_art.video_cover_path(main, old), cover_art.video_cover_path(main, new)
-        if os.path.normcase(a) == os.path.normcase(b) or not os.path.isfile(a) or os.path.exists(b): continue
-        try: os.replace(a, b); n += 1
+        if os.path.normcase(a) == os.path.normcase(b): continue
+        try: n += 1 if cover_art.move_picture(a, b) else 0
         except OSError as e: log.warning("the cover %s keeps its old name: %s", a, e)
     # WARNING: owner 2026-12-09 (the CD player): a backed-up CD's cover is boxart/CDs/<its folder's name>.png, so a CD whose songs moved to a folder of another name takes its cover along.
     import cd_audio
@@ -372,8 +332,8 @@ def follow_covers(moves, base=None):
         if (a_dir, b_dir) in seen: continue
         seen.add((a_dir, b_dir))
         a, b = cd_audio.album_cover_path(main, a_dir), cd_audio.album_cover_path(main, b_dir)
-        if os.path.normcase(a) == os.path.normcase(b) or not os.path.isfile(a) or os.path.exists(b): continue
-        try: os.replace(a, b); n += 1
+        if os.path.normcase(a) == os.path.normcase(b): continue
+        try: n += 1 if cover_art.move_picture(a, b) else 0
         except OSError as e: log.warning("the cover %s keeps its old name: %s", a, e)
     if n: log.info("Retro TV Emulator: %d cover(s) renamed with their video or CD", n)
     return n

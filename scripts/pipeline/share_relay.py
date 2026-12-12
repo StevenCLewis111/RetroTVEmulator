@@ -1461,6 +1461,7 @@ def _kept_after_head(cache_path):
         with open(cache_path, "rb") as fh:
             return fh.read(len(_MAGIC_AFTER_HEAD)) == _MAGIC_AFTER_HEAD
     except OSError:
+        # WARNING: the normal end: no kept copy of this file (or it was just replaced): the head is read from the server as before.
         return False
 
 

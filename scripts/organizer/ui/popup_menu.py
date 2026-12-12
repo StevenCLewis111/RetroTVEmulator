@@ -7,9 +7,10 @@ The native menu can't be colored on Windows, which is why it looked out of place
 Closes on a click anywhere else, Escape, or after choosing.
 """
 import tkinter as tk
+import logs                                   # (logs.failed: a failure carried past is written down once)
 
 try: import theme as T
-except Exception: T = None
+except Exception as _failed: logs.failed("popup_menu.module", _failed); T = None
 
 _open = []                                # the menus showing now (outermost first)
 _hooked = set()
@@ -19,7 +20,7 @@ def _P():
 
 def _font():
     try: return T.f(10)
-    except Exception: return ("TkDefaultFont", 10)
+    except Exception as _failed: logs.failed("popup_menu._font", _failed); return ("TkDefaultFont", 10)
 
 def close_all():
     for m in list(_open): m._hide()

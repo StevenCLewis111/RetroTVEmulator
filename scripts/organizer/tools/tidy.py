@@ -136,7 +136,7 @@ def _title_is_episode_title(path, p):
         if not folder or IP.is_category(d) or IP._like(folder, p["title"]) or IP._like(p["title"], folder): return p
         if IP._norm(folder) in IP._norm(os.path.splitext(os.path.basename(path))[0]): return p       # the name carries the show's name
         return dict(p, title=folder, ep_title_hint=p.get("ep_title_hint") or p["title"])
-    except Exception: return p
+    except Exception as _failed: logs.failed("tidy._title_is_episode_title", _failed); return p
 
 def video(path):
     """dict(kind=episode|seriesmovie|movie, name, year, season, episodes, ep_title, genre, show, related, quality) or None"""
@@ -229,7 +229,7 @@ def _indexed_film(title, year):
                     subs = [c for c in TI.starting(first["title"], kind="movie") if re.match(r"^(?:[2-9]|1\d)$", c["rest"])]
                     if subs: series, related = first["title"], [(first["title"], first.get("year"))] + [(c["title"], c.get("year")) for c in sorted(subs, key=lambda c: c["rest"])]
             return {"name": top["title"], "year": top.get("year"), "genres": top.get("genres") or [], "related": related, "series": series}
-    except Exception: pass
+    except Exception as _failed: logs.failed("tidy._indexed_film", _failed)
     return None
 
 # ---------------------------------------------------------------- what is this song?
@@ -243,7 +243,7 @@ def _tags(path):
             t = {"artist": g("albumartist") or g("artist"), "title": g("title"), "album": g("album"), "genre": g("genre"),
                  "track": g("tracknumber")}
             if t["title"]: return t
-    except Exception: pass
+    except Exception as _failed: logs.failed("tidy._tags", _failed)
     try:
         import subprocess
         from tools import convert as V
@@ -253,7 +253,7 @@ def _tags(path):
             m = re.match(r"\s{4}(\w+)\s*:\s*(.+)$", line)
             if m: meta.setdefault(m.group(1).lower(), m.group(2).strip())
         return {"artist": meta.get("album_artist") or meta.get("artist", ""), "title": meta.get("title", ""), "album": meta.get("album", ""), "genre": meta.get("genre", "")}
-    except Exception: return {}
+    except Exception as _failed: logs.failed("tidy._tags", _failed); return {}
 
 def _from_name(path):
     """'01 - Artist - Song (Official Video) [320kbps]' -> (artist, song); the folder names help when the file name is just a song"""
@@ -282,7 +282,7 @@ def song(path):
     alb = None
     if out.get("album"):                                               # the album's proper name and this song's number on it
         try: alb = L.album_details(out["artist"], out["album"])
-        except Exception: alb = None
+        except Exception as _failed: logs.failed("tidy.song", _failed); alb = None
     if alb:
         out["album"] = alb["album"]
         hit = next((n for _, n, tt in alb["tracks"] if _same_song(tt, out["title"])), None)
@@ -312,7 +312,7 @@ def _name_key(it):
     """a video that keeps its name (Rename and Sort off): what its own file name says it is, so two copies are found anyway"""
     if not it.get("kept") or it.get("kind") not in ("episode", "movie", "seriesmovie"): return None
     try: g = M.parse(it["src"])
-    except Exception: return None
+    except Exception as _failed: logs.failed("tidy._name_key", _failed); return None
     if not g or not g.get("title"): return None
     t = re.sub(r"[^a-z0-9]+", "", g["title"].lower())
     if g["kind"] == "episode" and g.get("season") is not None and g.get("episodes"):
@@ -644,7 +644,7 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         try:
             g = M.parse(path)
             if g and g["kind"] == "movie": seen_films.add((g["title"].lower(), g.get("year")))
-        except Exception: pass
+        except Exception as _failed: logs.failed("tidy.plan", _failed)
     plan_titles = [t for t, _ in seen_films]                             # (two halves of one film count once)
     # every file is looked up at the same time (several at once; each show or film only once, it's remembered), then named
     from concurrent.futures import ThreadPoolExecutor
@@ -664,7 +664,7 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     for v in vids:
         g = None
         try: g = M.parse(v)
-        except Exception: pass
+        except Exception as _failed: logs.failed("tidy.plan", _failed)
         by_show.setdefault(((g or {}).get("title") or v).lower(), []).append(v)
     firsts = [fs[0] for fs in by_show.values()]; rest = [f for fs in by_show.values() for f in fs[1:]]
     with ThreadPoolExecutor(max_workers=6, thread_name_prefix="lookup") as ex:
@@ -996,7 +996,7 @@ def _already_converted(path, i):
     if os.path.splitext(path)[1].lower() != "." + str(i["convert"]).lower(): return False
     if not i.get("height"): return True
     try: h = _height(path)
-    except Exception: return False
+    except Exception as _failed: logs.failed("tidy._already_converted", _failed); return False
     return 0 < h <= i["height"]
 
 def load_pending(check=True):
@@ -1073,7 +1073,7 @@ def run(p, job):
     kept_old = []                                                        # old files left in place while the emulator is open
     try:
         from tools import retro_tv_link; live = retro_tv_link.live()
-    except Exception: live = False
+    except Exception as _failed: logs.failed("tidy.run", _failed); live = False
     # WARNING: owner 2026-12-11 ("make sure the file currently being change to mp4 files, are being updated in the hub as they go along"): the program, its profiles and the HUB were told of a Start's moves and conversions only when the whole Start ended; his 9213-item Start converted 432 files (each original deleted) and told nobody, so channels and the server kept the deleted .mkv files (404, Static). Every few seconds (ORGANIZER_FOLLOW_EVERY_S) what was done since is passed on now, and a Start closed in the middle loses nothing (finished conversions are passed on when it carries on).
     followed, follow_lock, follow_at = set(), __import__("threading").Lock(), [0.0]
     def follow_now(force=False):

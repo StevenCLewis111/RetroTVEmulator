@@ -15,7 +15,7 @@ DUP = re.compile(r"^(.*?)\s\((\d+)\)$")
 def _probe(p):
     from tools import convert as V
     try: return V.probe(p)
-    except Exception: return None
+    except Exception as _failed: logs.failed("swap._probe", _failed); return None
 
 def plays_to_the_end(p, duration):
     """decode the last minute: a cut-off or broken copy fails here"""
@@ -24,7 +24,7 @@ def plays_to_the_end(p, duration):
         r = subprocess.run([V.ffmpeg(), "-hide_banner", "-v", "error", "-ss", str(max(0, duration - 60)), "-i", p, "-t", "50",
                             "-map", "0:v:0", "-f", "null", "-"], capture_output=True, text=True, timeout=300, creationflags=V.NO_WINDOW)
         return r.returncode == 0 and "Invalid data" not in r.stderr
-    except Exception: return False
+    except Exception as _failed: logs.failed("swap.plays_to_the_end", _failed); return False
 
 def _res(i): return f"{i['height']}p" if i and i.get("height") else "?"
 def _len(s):

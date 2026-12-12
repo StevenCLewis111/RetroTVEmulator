@@ -291,11 +291,22 @@ def _clock_text(epoch):
     return _time.strftime("%H:%M:%S", _time.localtime(float(epoch)))
 
 
+
+_scope_failed = []
+
+
+def _log_scope_failed_once(error):
+    """The HUB's schedule scope could not be read: written once, the plan's on-air move lines then go without it."""
+    if not _scope_failed:
+        _scope_failed.append(True)
+        log.warning("[SERVER PLAN] the HUB's schedule scope could not be read, the on-air move lines go without it: %s", error)
+
 def _position_total(show_pos):
     """The saved show positions added up (a change between passes shows as a different number), or '?' when they are not numbers."""
     try:
         return str(sum(int(v) for v in (show_pos or {}).values() if not isinstance(v, (dict, list))))
     except (TypeError, ValueError):
+        # WARNING: the normal end for positions saved in another shape: the log line shows "?" for them.
         return "?"
 
 
@@ -392,7 +403,8 @@ def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
     try:
         import media_library as _ml
         _scope = _ml._schedule_scope()
-    except Exception:
+    except Exception as scope_error:
+        _log_scope_failed_once(scope_error)
         _scope = ""
     _log = snap.get("playback_log") or {}
     note_on_air_move(_scope, channel_key, placed_sets, now_epoch,

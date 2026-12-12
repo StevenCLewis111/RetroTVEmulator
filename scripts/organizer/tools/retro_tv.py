@@ -19,6 +19,7 @@ How the emulator reads a library (from its README and scripts/media/media.py):
   - The guide drops years, release tags and episode markers from what it shows, but clean names work best.
 """
 import os, re
+import logs                                   # (logs.failed: a failure carried past is written down once)
 
 NAME = "Retro TV Emulator"
 VIDEO_OK = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".m2ts"}
@@ -39,7 +40,7 @@ def needs_converting(path):
 
 def _naming(key, default):
     try: return __import__("config").get(f"media.{key}", default)
-    except Exception: return default
+    except Exception as _failed: logs.failed("retro_tv._naming", _failed); return default
 
 def season_folder(show, season):
     """'The Simpsons Season 1' (inside a folder named 'The Simpsons'), or 'Season 1' / 'Season 01' (Naming…)"""
@@ -83,7 +84,7 @@ def year_wanted(title, year=None, others=()):
         if TI.ready():
             same = [c for c in TI.match(title, None, "movie", limit=12) if c["exact"] and (c["votes"] or 0) >= 300]
             return len({c["year"] for c in same}) >= 2
-    except Exception: pass
+    except Exception as _failed: logs.failed("retro_tv.year_wanted", _failed)
     from tools import title_index as TI
     return TI.norm(title) in {TI.norm(s) for s in SHARED_NAMES}
 

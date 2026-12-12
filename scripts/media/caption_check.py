@@ -61,6 +61,7 @@ def read_captions(path):
             text = raw.decode(encoding)
             break
         except UnicodeDecodeError:
+            # WARNING: the normal end for a file in another encoding: the next one is tried (latin-1 reads any bytes).
             continue
     cues = []
     for block in re.split(r"\r?\n\s*\r?\n", text or ""):

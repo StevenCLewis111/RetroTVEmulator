@@ -222,6 +222,7 @@ def read_discs(main_dir):
             return {}
         return {k: (v if isinstance(v, dict) else {"name": str(v)}) for k, v in data.items()}
     except FileNotFoundError:
+        # WARNING: the normal end: no real CD has been looked up on this PC yet.
         return {}
     except (OSError, ValueError) as read_error:
         log.warning("[CD] %s could not be read: %s", DISCS_FILE, read_error)

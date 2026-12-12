@@ -6,6 +6,15 @@ import logging
 import os
 
 log = logging.getLogger(__name__)
+_failed_seen = set()
+
+
+def _failed_once(where, error):
+    """A read of the song player that failed: written once per place and kind of error (these are read every frame)."""
+    key = (where, type(error).__name__)
+    if key not in _failed_seen:
+        _failed_seen.add(key)
+        log.warning("[CD] the song player's %s could not be read (it reads 0 / not ended until it can): %s", where, error)
 
 
 def cdda_source(track_path):
@@ -74,13 +83,15 @@ class CdPlayer:
     def time_ms(self):
         try:
             return max(0, int(self.player.get_time() or 0))
-        except Exception:
+        except Exception as read_error:
+            _failed_once("time_ms", read_error)
             return 0
 
     def length_ms(self):
         try:
             return max(0, int(self.player.get_length() or 0))
-        except Exception:
+        except Exception as read_error:
+            _failed_once("length_ms", read_error)
             return 0
 
     def seek_ms(self, ms):
@@ -94,14 +105,16 @@ class CdPlayer:
         """True once the song has played to its end; a song VLC could not play counts as ended too, so the CD goes on."""
         try:
             state = self.player.get_state()
-        except Exception:
+        except Exception as read_error:
+            _failed_once("ended", read_error)
             return False
         return state in (self.vlc.State.Ended, self.vlc.State.Error)
 
     def failed(self):
         try:
             return self.player.get_state() == self.vlc.State.Error
-        except Exception:
+        except Exception as read_error:
+            _failed_once("failed", read_error)
             return False
 
     def set_volume(self, volume, muted=False):

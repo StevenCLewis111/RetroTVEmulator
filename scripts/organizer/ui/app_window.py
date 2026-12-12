@@ -23,6 +23,13 @@ class AppWindow:
         self.visible = True
         T.apply_emulator_theme(notify=False); T.init_fonts(root, C.get("ui.text_scale", 1.0))
         speed.start()                                              # it watches the PC to decide how hard to work
+        # WARNING: owner 2026-12-12: the covers kept before are gone through once, in the background, each kept smaller and each picture once.
+        import threading
+        def _share():
+            try:
+                from tools import scrapers; scrapers.keep_covers_small_once()
+            except Exception: log.exception("sharing the covers")
+        threading.Thread(target=_share, name="share-covers", daemon=True).start()
         try: clip.keep(root); clip.durable(root)                     # your copied text stays put
         except Exception: log.exception("clipboard")
         try: context_menu.install(root)                                # right-click Cut / Copy / Paste / Select all everywhere
@@ -107,6 +114,10 @@ class AppWindow:
 
     def show(self):
         self.root.deiconify(); self.root.lift(); self.root.focus_force(); self.visible = True
+        try:
+            import sheet
+            if sheet._stack: self.root.after(50, sheet._stack[-1]._grab)        # a box opened while it worked in the background takes the keys now it shows
+        except Exception as _failed: logs.failed("app_window.show", _failed)
 
     def open_tab(self, wanted):
         """the page (and the Scrapers part) the program asked for: "Scrapers:Games", "Scrapers:Videos", "Scrapers:Music"; every tab stays open to use"""
@@ -201,8 +212,12 @@ def _open(path):
 
 def run():
     import instance
-    root = tk.Tk(); w = AppWindow(root)
-    if os.environ.pop("RTVE_ORGANIZER_HIDDEN", ""):                 # started by the tray to carry on unfinished work: no window until asked
+    # WARNING: owner 2026-12-12 ("the media organizer is popping up on start and when updated or closed. its in the background, unless manually opened it should stay in the background, close in the background"): a start in the background hides the window before it is built, so it never flashes up.
+    hidden = bool(os.environ.pop("RTVE_ORGANIZER_HIDDEN", ""))
+    root = tk.Tk()
+    if hidden: root.withdraw()
+    w = AppWindow(root)
+    if hidden:
         root.withdraw(); w.visible = False
         log.info("started in the background to carry on unfinished work (the tray's Media Organizer shows the window)")
     root.report_callback_exception = lambda *exc: log.error("window error", exc_info=exc)   # errors go to the log, not nowhere

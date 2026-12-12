@@ -51,7 +51,7 @@ def _get(url, accept="application/json", wait=0.0, last=None):
         with _host_lock:
             try:
                 import speed; gap = min(0.15, speed.lookup_gap())        # (several lookups can be on their way at once)
-            except Exception: gap = 0.15
+            except Exception as _failed: logs.failed("lookup._get", _failed); gap = 0.15
             w = gap - (time.time() - _host_last.get(host, 0))
             if w > 0: time.sleep(w)
             _host_last[host] = time.time()

@@ -29,7 +29,7 @@ def version():
     """which kind of list this is (1: made before straight-to-video films were in it)"""
     try:
         with _db() as con: return int(con.execute("SELECT v FROM meta WHERE k='version'").fetchone()[0])
-    except Exception: return 1
+    except Exception as _failed: logs.failed("title_index.version", _failed); return 1
 
 
 def age_days():

@@ -54,7 +54,7 @@ def main(argv=None):
     instance.crash_log()
     if os.name == "nt":                                   # her own taskbar button and icon (not Python's)
         try: import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(__import__("app_info").APP_ID)
-        except Exception: pass
+        except Exception as _failed: logs.failed("main.main", _failed)
     try:
         import app_window; app_window.run()
     except Exception:
@@ -85,13 +85,15 @@ def start_failed():
         with open(C.path("logs", "crash.log"), "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + why + "\n")
     except OSError: pass
     last = why.strip().splitlines()[-1]
+    if os.environ.get("RTVE_ORGANIZER_HIDDEN", ""):                       # (started in the background: no box, the log and crash.log say it)
+        sys.exit(1)
     try:
         import tkinter as tk
         from tkinter import messagebox
         r = tk.Tk(); r.withdraw()
         messagebox.showerror("R.TV.E Media Organizer", f"The window couldn't open:\n\n{last}\n\nThe details are in logs\\crash.log.")
         r.destroy()
-    except Exception: pass
+    except Exception as _failed: logs.failed("main.start_failed", _failed)
     sys.exit(1)
 
 def missing_imports(root=None):

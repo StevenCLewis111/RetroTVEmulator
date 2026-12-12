@@ -1051,7 +1051,7 @@ GAMES_SUB_CD_LEFT = (GAMES_SUB_COVER_ART, "cd_screen", "cd_song_end", "cd_title"
 GAMES_SUB_CD_SHUFFLE = "cd_shuffle"
 DISC_COVER_CELLS = ("cover_art_switch", "cover_folder", "open_scraper")
 # WARNING: owner 2026-12-10: the MENU's Customize sub menu, one under the other; TEXT COLOR's swatch sits right of CONSOLE MENU STYLE, as it sat beside Scroll Style.
-MENU_CUSTOMIZE_CELLS = ("rom_images_toggle", "console_menu_style", "file_menu_style", "open_scraper")
+MENU_CUSTOMIZE_CELLS = ("rom_images_toggle", "console_menu_style", "open_scraper")        # (owner 2026-12-12 ("remove the option to change the rom picker page. just allow it to change the console picker. the second page is a list with the cover art off, and a grid with cover art on"): no FILE MENU STYLE)
 MENU_CUSTOMIZE_SWATCH = "text_color"
 
 _games_sub_tables = {}
@@ -1193,7 +1193,7 @@ _menu_customize_table = None
 
 
 def customize_cells(console=None):
-    """The cells of a Customize sub menu: the MENU's (SHOW ROM IMAGES, the two styles, OPEN SCRAPER) or the DVD and CD players' (COVER ART:, DVD FOLDER or CD FOLDER, OPEN SCRAPER)."""
+    """The cells of a Customize sub menu: the MENU's (SHOW ROM IMAGES, CONSOLE MENU STYLE, OPEN SCRAPER) or the DVD and CD players' (COVER ART:, DVD FOLDER or CD FOLDER, OPEN SCRAPER)."""
     return MENU_CUSTOMIZE_CELLS if console == "MENU" else DISC_COVER_CELLS
 
 
@@ -2088,7 +2088,7 @@ GRID_EDGE = "grid_edge"
 
 
 def grid_move(index, count, columns, direction):
-    """The ROM list's Grid (FILE MENU STYLE): the index a direction moves to among `count` items laid `columns` across. Left and right move one along the row and stop at its ends (GRID_EDGE when right is pressed on the last item of a row: the ROM list then goes to its console arrows); up and down move a whole row and stop at the first and last rows, down onto the last item when the row below is shorter."""
+    """The ROM list's Grid (its covers, SHOW ROM IMAGES on): the index a direction moves to among `count` items laid `columns` across. Left and right move one along the row and stop at its ends (GRID_EDGE when right is pressed on the last item of a row: the ROM list then goes to its console arrows); up and down move a whole row and stop at the first and last rows, down onto the last item when the row below is shorter."""
     # WARNING: owner 2026-12-10: "there is no way we can look at the videos one at a time or in a 3 image wheel. we are going to need a grid choice" (asked: Grid everywhere Scroll Style is used, 5 across).
     count, columns = int(count), max(1, int(columns))
     if count <= 0:

@@ -31,8 +31,8 @@ def test_a_backed_up_cd_is_named_from_its_folder_and_takes_the_one_sure_album(tm
     monkeypatch.setattr(S, "main_dir", lambda: str(tmp_path / "main"))
     monkeypatch.setattr(S, "cd_picture", lambda r: _png())
     assert S.give_cd_cover(folder, found[0])
-    assert os.path.isfile(str(tmp_path / "main" / "images" / "boxart" / "CDs" / "A Night at the Opera.png"))
-    assert S.cd_has_cover(folder)
+    import cover_art
+    assert cover_art.picture_file(str(tmp_path / "main" / "images" / "boxart" / "CDs" / "A Night at the Opera.png")), "kept once in boxart/shared, the CD's name pointing at it"
 
 
 def test_a_real_cd_is_looked_up_by_its_disc_id_and_written_down(tmp_path, monkeypatch):
@@ -70,6 +70,6 @@ def test_a_cds_cover_follows_its_songs_to_a_renamed_folder(tmp_path, monkeypatch
 def test_the_music_part_is_on_the_scrapers_page():
     page = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "organizer", "ui", "scrapers_page.py"), encoding="utf-8").read()
     assert '("Music", self._music)' in page
-    for words in ('"MUSICBRAINZ"', 'self._find("Music")', 'self._scrape_list("Music")'):
+    for words in ('"MUSICBRAINZ"', 'self._find(name)', 'self._scrape_list("Music")'):
         assert words in page
     assert '"CD:"' not in page, "Search By Hand's CD: row went with it (owner 2026-12-10: \"remove search by hand button\", README 522hv)"

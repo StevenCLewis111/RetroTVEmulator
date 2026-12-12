@@ -15,6 +15,7 @@ What it works out from your examples (each one checked against every other):
 An episode it can't read, or two files that would get the same name, are left alone and listed with the reason.
 """
 import os, re
+import logs                                   # (logs.failed: a failure carried past is written down once)
 from tools import rename_like as R
 
 _JUNK = re.compile(r"(?i)(?<![a-z0-9])(?:480|576|720|1080|2160)[pi]?(?![a-z0-9])|[xh]\.?26[45]|(?<!\d)(?:19|20)\d{2}(?!\d)|"
@@ -57,7 +58,7 @@ def folder_season(path):
     from tools import in_place as IP
     n = os.path.basename(os.path.dirname(os.path.normpath(path)))
     try: return IP.season_of(n)
-    except Exception: return None
+    except Exception as _failed: logs.failed("learn_names.folder_season", _failed); return None
 
 
 def old_title(path, show=""):

@@ -244,7 +244,7 @@ def counts_straight(path):
     try:
         from tools import in_place as _IP
         fs = _IP.season_of(os.path.basename(folder))            # "Season 2": a 201, 208 or 0216 in it is season 2, not episode 201
-    except Exception: fs = None
+    except Exception as _failed: logs.failed("media.counts_straight", _failed); fs = None
     for n in names:
         if re.search(r"(?i)\bs\d{1,2}[ ._-]?e\d|\b\d{1,2}x\d{2}", n): continue          # these say their season themselves
         n = re.sub(r"(?i)\b(?:19|20)\d{2}\b|\b\d{3,4}p\b|[xh]\.?26[45]|\b(?:480|576|720|1080|2160)\b", " ", n)
@@ -278,7 +278,7 @@ def _episode_by_number(name, path, g):
     try:
         from tools import in_place as _IP
         fs = _IP.season_of(os.path.basename(os.path.dirname(path)))
-    except Exception: fs = None
+    except Exception as _failed: logs.failed("media._episode_by_number", _failed); fs = None
     if fs and not re.search(r"(?i)\bs\d{1,2}[ ._-]?e\d|\b\d{1,2}x\d{2}|season[ ._-]*\d", stem):
         z = re.search(r"(?<![\d])0%d(\d{2})(?![\d])" % fs, stem)                     # "Show 0216" in Season 2: episode 16
         if z and int(z.group(1)):

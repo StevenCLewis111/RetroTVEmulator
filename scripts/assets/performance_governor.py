@@ -916,7 +916,7 @@ FE_ADDLOC_HDR_H = 40
 FE_ADDLOC_W = 150
 
 # VALUES CHANGE HERE
-# WARNING: owner 2026-12-10 ("use the blue folder UI that the media organizer is using"): the file explorer's folder and file pictures are the Media Organizer's (scripts/organizer/ui/assets: folder.png, media.png, file.png, 20 x 20), drawn at this size.
+# WARNING: owner 2026-12-10 ("use the blue folder UI that the media organizer is using"): the file explorer's folder and file pictures are the Media Organizer's (scripts/organizer/ui/assets: folder.png, 20 x 20; file.png, video.png and music.png, 64 x 64, owner 2026-12-12), drawn at this size.
 FE_ICON_W = 20
 FE_ICON_H = 20
 FE_ICON_GAP = 8
@@ -925,6 +925,8 @@ FE_ICON_GAP = 8
 # WARNING: the same pictures beside each folder, drive and file of the DVD and CD pickers' list (Cover Art off), this many pixels tall at the menu's full size, with this gap before the name.
 DISC_LIST_ICON_PX = 24
 DISC_LIST_ICON_GAP_PX = 10
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-12 "these folders should all line up and the text follow the folder": the most rows of the DVD or CD picker's list measured for its widest row, which sets where the picture column starts)
+DISC_LIST_WIDEST_ROWS = 2000
 
 # VALUES CHANGE HERE
 CHANGED_FILE_SWEEP_INTERVAL_S = 1800
@@ -1981,6 +1983,9 @@ COVER_ART_LIBRETRO_SYSTEMS = {
 COVER_ART_LIST_KEEP_SECONDS = 604800.0
 COVER_ART_FETCH_TIMEOUT_SECONDS = 20.0
 COVER_ART_SEARCH_RESULTS = 20
+# VALUES CHANGE HERE (cover_art.py, owner 2026-12-12 "fine save at whatever size we need that will reduce the storage size": the longest side a cover is kept at in pixels (the largest it is drawn is about 760 px, the middle card of the carousel on a 4K screen); the JPEG quality a cover with no see-through part is kept at)
+COVER_ART_MAX_PX = 1000
+COVER_ART_JPEG_QUALITY = 92
 # VALUES CHANGE HERE (cover_art.py, owner 2026-12-06: the fewest letters a search word needs to be found as part of a longer word, zeld in zelda)
 COVER_ART_PART_WORD_MIN = 2
 # VALUES CHANGE HERE (main script, F6 owner 2026-11-29: "for the mouse cursor", the owner's picture main/images/controls/Glossy_Chrome_Cursor_Arrow.png: its height on screen in pixels; the pointer's tip is the picture's top left point)
@@ -6399,11 +6404,17 @@ ORGANIZER_SCAN_LOG_EVERY = 100
 # VALUES CHANGE HERE (owner 2026-12-11 "organizer scan buffer bar is laggy": the Scan's bar and line show its newest step at most this often, in ms)
 ORGANIZER_PROGRESS_SHOW_MS = 150
 
-# VALUES CHANGE HERE (game_deck.py, the ROM list's Grid (FILE MENU STYLE), owner 2026-12-10 "we are going to need a grid choice": the columns its moves use before the grid is first drawn (after that, the columns drawn); the space between cells as a share of the page width; the ROM, DVD and CD covers' grid from and to these shares of the page width (left of the console arrows at GAME_ROMLIST_CONSOLE_ARROW_X_SHARE))
+# VALUES CHANGE HERE (game_deck.py, the ROM list's Grid (its covers, SHOW ROM IMAGES on), owner 2026-12-10 "we are going to need a grid choice": the columns its moves use before the grid is first drawn (after that, the columns drawn); the space between cells as a share of the page width; the ROM, DVD and CD covers' grid from and to these shares of the page width, owner 2026-12-12 "remove 2 on the left side ... one on the right side ... then center the arrows": the middle of the page, so the grid and its arrows are centred)
 GAME_GRID_COLUMNS = 5
 GAME_GRID_GAP_SHARE = 0.02
-GAME_GRID_LEFT_SHARE = 0.06
-GAME_GRID_RIGHT_SHARE = 0.82
+GAME_GRID_LEFT_SHARE = 0.26
+GAME_GRID_RIGHT_SHARE = 0.74
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-12 "make the first spot in the cover art for dvd and music this arrow with a background that matches your theme choice for border color but a lighter color so you dont lose the highlight ... make the folder ones work the same way but use the blue folder icon. it should put the text under the folder": how far the back and folder cards' theme colour is taken toward white; the back arrow's picture in main/images/controls and its width as a share of its card; the folder picture's width as a share of its card; the colour of a folder's name on its card)
+GAME_COVER_CARD_LIGHTEN = 0.55
+GAME_COVER_BACK_ARROW_FILE = "Glossy_Chrome_Back_Arrow.png"
+GAME_COVER_BACK_ARROW_SHARE = 0.7
+GAME_COVER_FOLDER_ICON_SHARE = 0.5
+COLOR_GAME_COVER_CARD_TEXT = (20, 20, 30)
 # VALUES CHANGE HERE (game_deck.py, owner 2026-12-11 "the grids will have rows depending on the size of the cover art. bigger art gets less rows/columns but it all fits the same space", "adjust for screen resolution too. should decide how many you can see or their size based on canvas area": a cover's height the grid aims at, as a share of the grid's height; the smallest and largest that height may be in pixels on this screen (a small window still shows readable covers, a big screen shows more of them); how many covers must have loaded before the grid lays them out at their own shape; the shape (width to height) used until then for the DVD and CD pickers, every other console using GAME_ROM_CARD_WIDTH_RATIO)
 GAME_GRID_CELL_HEIGHT_SHARE = 0.42
 GAME_GRID_CELL_MIN_PX = 110
@@ -6411,10 +6422,8 @@ GAME_GRID_CELL_MAX_PX = 400
 GAME_GRID_SHAPE_LEARN_COVERS = 3
 GAME_GRID_COVER_SHAPES = {"DVD": 0.70, "CD": 1.0}
 
-# VALUES CHANGE HERE (game_deck.py, the ROM list as covers, owner 2026-12-03: a card's width to its height (box art is upright) until the list's own covers have loaded; the smallest letters a name on a card is written in; Carousel: the space between cards as a share of the list's height and the size of the games above and below to the highlighted one; the most lines a game's name takes on a card with no cover; how many fitted covers are kept)
+# VALUES CHANGE HERE (game_deck.py, the ROM list as covers, owner 2026-12-03: a card's width to its height (box art is upright) until the list's own covers have loaded; the smallest letters a name on a card is written in; the most lines a game's name takes on a card with no cover; how many fitted covers are kept)
 GAME_ROM_CARD_WIDTH_RATIO = 0.72
-GAME_ROM_CARD_GAP_FRACTION = 0.02
-GAME_ROM_CARD_SIDE_SCALE = 0.55
 GAME_ROM_CARD_NAME_LINES = 4
 GAME_ROM_CARD_NAME_MIN_PX = 10
 GAME_ROM_COVER_CACHE_MAX = 120

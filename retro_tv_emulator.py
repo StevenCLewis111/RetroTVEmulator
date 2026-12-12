@@ -1215,14 +1215,23 @@ def _make_desktop_icon(record_path, run_powershell):
         with open(record_path, "r", encoding="utf-8") as fh:
             made_for = json.load(fh).get("target")
     except (OSError, ValueError, AttributeError):
+        # WARNING: the normal end the first time from this folder (no record yet); an unreadable record is treated the same: the icon is made again.
         made_for = None
-    if made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args):
-        return "desktop icon made before for this folder; left as it is"
     desk = run_powershell("[Environment]::GetFolderPath('Desktop')")
     if not desk or not os.path.isdir(desk):
-        return "no desktop folder found; no desktop icon made"
+        return "no desktop folder found (Windows answered %r); no desktop icon made for %s" % (desk, program)
     link = os.path.join(desk, DESKTOP_ICON_NAME + ".lnk")
     q = lambda text: str(text).replace("'", "''")
+    if made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args):
+        if not os.path.isfile(link):
+            return "desktop icon made before for this folder (%s) and deleted since; left deleted until the folder moves" % program
+        # WARNING: owner 2026-12-12 ("when i open the retro tv emulator in the external drive its not creating a shortcut on desktop"): a desktop icon that starts another copy (the folder it was moved from) is made again for this one.
+        points_to = run_powershell("(New-Object -ComObject WScript.Shell).CreateShortcut('%s').TargetPath" % q(link))
+        if os.path.normcase(str(points_to or "").strip()) == os.path.normcase(program):
+            return "desktop icon %s starts this copy (%s); left as it is" % (link, program)
+        log.info("[DESKTOP ICON] %s starts %r, not this copy (%s): made again", link, points_to, program)
+    elif made_for:
+        log.info("[DESKTOP ICON] made before for %s; this copy runs from %s: made again", made_for, program)
     run_powershell("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s'); $s.TargetPath='%s'; $s.Arguments='%s'; $s.WorkingDirectory='%s'; "
                    "$s.IconLocation='%s'; $s.Description='%s'; $s.Save()" % (q(link), q(program), q(args), q(start_in), q(icon), q(DESKTOP_ICON_NAME)))
     if not os.path.isfile(link):
@@ -14589,7 +14598,7 @@ def _set_cd_volume(raw_vol, muted=False):
         _quiet = bool(muted) or getattr(game_deck, "cd_backgrounded", False)
         _player.set_volume(0 if _quiet else _vlc_volume_for(_loudness_amplitude(int(raw_vol), _gain * _mono_makeup_gain())), _quiet)
     except Exception as e:
-        log.warning("_set_cd_volume: the CD's volume could not be set: %s", e)
+        log.warning("[CD] _set_cd_volume: the CD's volume could not be set: %s", e)
 
 
 def _set_cd_volume_now():
@@ -17118,15 +17127,20 @@ def _pick_disc_cover_folder(turn_on=False):
                  start=_media_folders.folder(resolve_main_dir(), _console) or None)
 
 
-def _cycle_games_style(key):
-    """CONSOLE MENU STYLE (console_scroll_style: Carousel or One Console) or FILE MENU STYLE (file_scroll_style: Carousel or Grid, the games' list and the DVD and CD pickers): the other of its two."""
-    # WARNING: owner 2026-12-11: "console picker has carousel and one console ... the rom picker page, has its own options carousel or grid".
-    from game_deck import CONSOLE_SCROLL_STYLES, FILE_SCROLL_STYLES, file_scroll_style_of, scroll_style_of
-    styles, read = (FILE_SCROLL_STYLES, file_scroll_style_of) if key == "file_scroll_style" else (CONSOLE_SCROLL_STYLES, scroll_style_of)
-    current = read(db.config.get(key, db.config.get("console_scroll_style", "carousel")))
-    db.config[key] = styles[(styles.index(current) + 1) % len(styles)]
+
+def _console_on_by_default(console):
+    """True when a console with no on/off saved starts on: the DVD player, not the CD player (owner 2026-12-12: "make the cd player default off"; game_deck.console_on_by_default)."""
+    from game_deck import console_on_by_default
+    return console_on_by_default(console)
+
+def _cycle_games_style():
+    """CONSOLE MENU STYLE (console_scroll_style): the other of Carousel and One Console. The games' list has no style of its own (owner 2026-12-12 ("remove the option to change the rom picker page. just allow it to change the console picker. the second page is a list with the cover art off, and a grid with cover art on"))."""
+    # WARNING: owner 2026-12-11: "console picker has carousel and one console".
+    from game_deck import CONSOLE_SCROLL_STYLES, scroll_style_of
+    current = scroll_style_of(db.config.get("console_scroll_style", "carousel"))
+    db.config["console_scroll_style"] = CONSOLE_SCROLL_STYLES[(CONSOLE_SCROLL_STYLES.index(current) + 1) % len(CONSOLE_SCROLL_STYLES)]
     db.save_settings()
-    log.info("[GAMES] %s is now %s", {"console_scroll_style": "CONSOLE MENU STYLE", "file_scroll_style": "FILE MENU STYLE"}.get(key, key), db.config[key])
+    log.info("[GAMES] CONSOLE MENU STYLE is now %s", db.config["console_scroll_style"])
     if game_deck is not None:
         game_deck.refresh_from_config(db.config)
 
@@ -17159,7 +17173,7 @@ def _open_media_organizer_on(part):
 
 
 def _disc_cover_press(cell):
-    """Enter on a Customize sub menu. DVD or CD: COVER ART: switches the cover list on or off (with no folder picked it looks on every drive), DVD FOLDER or CD FOLDER picks the folder, OPEN SCRAPER opens the Organizer. MENU: SHOW ROM IMAGES, CONSOLE MENU STYLE, TEXT COLOR, FILE MENU STYLE, OPEN SCRAPER. Close goes back."""
+    """Enter on a Customize sub menu. DVD or CD: COVER ART: switches the cover list on or off (with no folder picked it looks on every drive), DVD FOLDER or CD FOLDER picks the folder, OPEN SCRAPER opens the Organizer. MENU: SHOW ROM IMAGES, CONSOLE MENU STYLE, TEXT COLOR, OPEN SCRAPER. Close goes back."""
     _console = app_state.get("disc_cover_console", "DVD")
     _key = _console.lower()
     if cell == menu_nav.CLOSE:
@@ -17173,9 +17187,7 @@ def _disc_cover_press(cell):
             if game_deck is not None:
                 game_deck.refresh_from_config(db.config)
         elif cell == "console_menu_style":
-            _cycle_games_style("console_scroll_style")
-        elif cell == "file_menu_style":
-            _cycle_games_style("file_scroll_style")
+            _cycle_games_style()
         elif cell == menu_nav.MENU_CUSTOMIZE_SWATCH:
             _cycle_games_text_color()
         elif cell == "open_scraper":
@@ -37353,7 +37365,7 @@ def _count_active_consoles(db):
     for c in CONSOLE_ORDER:
         if c == "MENU":
             continue
-        default_on = (c in ("DVD", "CD"))
+        default_on = _console_on_by_default(c)
         if enabled_map.get(c, default_on):
             count += 1
     return count
@@ -42350,7 +42362,7 @@ while True:
                                 app_state["games_sub_row"] = 0
                             else:
                                 _con_enabled_map_entry = db.config.get("consoles_enabled", {})
-                                _con_default_on_entry = (_con_key_entry in ("DVD", "CD"))
+                                _con_default_on_entry = _console_on_by_default(_con_key_entry)
                                 _con_is_on_entry = _con_enabled_map_entry.get(_con_key_entry, _con_default_on_entry)
                                 _con_is_last_entry = _con_is_on_entry and (_count_active_consoles(db) <= 1)
                                 app_state["games_sub_row"] = 1 if _con_is_last_entry else 0
@@ -42411,7 +42423,7 @@ while True:
                     console_key = app_state.get("games_selected_console", "DVD")
                     sub_row = app_state.get("games_sub_row", 0)
                     _g_enabled_map = db.config.get("consoles_enabled", {})
-                    _g_default_on  = (console_key in ("DVD", "CD"))
+                    _g_default_on  = _console_on_by_default(console_key)
                     _g_is_on       = True if console_key == "MENU" else _g_enabled_map.get(console_key, _g_default_on)
 
                     if console_key == "MENU":
@@ -42453,7 +42465,7 @@ while True:
                                 print(f"[GAMES] {console_key} is the last active console - blocked.")
                             else:
                                 enabled_map = db.config.setdefault("consoles_enabled", {})
-                                default_on = (console_key in ("DVD", "CD"))
+                                default_on = _console_on_by_default(console_key)
                                 enabled_map[console_key] = not enabled_map.get(console_key, default_on)
                                 db.save_settings()
                                 if game_deck is not None: game_deck.refresh_from_config(db.config)
@@ -42599,7 +42611,7 @@ while True:
                                 start=MENU_BG_BASE_DIR, folder=MENU_BG_BASE_DIR
                             )
                         elif row_id == "customize":
-                            # WARNING: owner 2026-12-10: the MENU's Customize sub menu: SHOW ROM IMAGES, CONSOLE MENU STYLE (with TEXT COLOR), FILE MENU STYLE, OPEN SCRAPER.
+                            # WARNING: owner 2026-12-10: the MENU's Customize sub menu: SHOW ROM IMAGES, CONSOLE MENU STYLE (with TEXT COLOR), OPEN SCRAPER (owner 2026-12-12: no FILE MENU STYLE).
                             app_state["menu_layer"] = "DISC_COVER_ART"
                             app_state["disc_cover_console"] = "MENU"
                             app_state["disc_cover_cell"] = menu_nav.MENU_CUSTOMIZE_CELLS[0]

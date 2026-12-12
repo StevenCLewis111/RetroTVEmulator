@@ -261,10 +261,12 @@ def _draw_highlight_rect(surface, color, rect, width, border_radius=0):
 # ============================================================================
 
 # WARNING: owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using": the Organizer's own pictures (scripts/organizer/ui/assets), so both programs show folders and files alike.
-BROWSER_ICON_FILES = {"folder": "folder.png", "media": "media.png", "file": "file.png"}
-# WARNING: the files the Organizer's folder browser shows with its media picture (sheet.Browser); every other file gets the plain file picture.
-BROWSER_MEDIA_EXTS = (".mkv", ".mp4", ".avi", ".mov", ".m4v", ".mpg", ".mpeg", ".wmv", ".webm", ".ts", ".vob", ".iso",
-                      ".mp3", ".flac", ".m4a", ".wav", ".ogg", ".wma", ".aac")
+# WARNING: owner 2026-12-12 ("these are the new icons. replace the orange cone icon for video files with the icon on the left and the music symbol is now for music files"): a video gets video.png (the clapper), music music.png (the note); the cone (media.png) is removed.
+# WARNING: owner 2026-12-12 ("the disc to the left side can be used for optical drive CD or DVD or DVD and CD backup files like .iso"): disc.png for a disc image and for a CD or DVD in a drive.
+BROWSER_ICON_FILES = {"folder": "folder.png", "video": "video.png", "music": "music.png", "disc": "disc.png", "file": "file.png"}
+BROWSER_VIDEO_EXTS = (".mkv", ".mp4", ".avi", ".mov", ".m4v", ".mpg", ".mpeg", ".wmv", ".webm", ".ts", ".vob")
+BROWSER_DISC_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")
+BROWSER_MUSIC_EXTS = (".mp3", ".flac", ".m4a", ".wav", ".ogg", ".wma", ".aac")
 _browser_icons = {}
 
 
@@ -278,15 +280,22 @@ def _browser_icon_dir():
     return os.path.join(root, "scripts", "organizer", "ui", "assets")
 
 
+
+def _console_on_by_default(console):
+    """game_deck.console_on_by_default (owner 2026-12-12: "make the cd player default off"): the DVD player and the MENU tile start on, the CD player off."""
+    from game_deck import console_on_by_default
+    return console_on_by_default(console)
+
 def browser_icon_kind(name, is_dir):
-    """Which picture a list row gets: folder for a folder or drive, media for a video, music or disc file, file for anything else."""
+    """Which picture a list row gets: folder for a folder or drive, video for a video, music for a song, disc for a disc image, file for anything else."""
     if is_dir:
         return "folder"
-    return "media" if os.path.splitext(str(name))[1].lower() in BROWSER_MEDIA_EXTS else "file"
+    ext = os.path.splitext(str(name))[1].lower()
+    return "video" if ext in BROWSER_VIDEO_EXTS else "music" if ext in BROWSER_MUSIC_EXTS else "disc" if ext in BROWSER_DISC_EXTS else "file"
 
 
 def browser_icon(kind, size, tint=None):
-    """The Organizer's folder, media or file picture `size` pixels square (kept once made), or None when it cannot be read; with tint, a copy washed in that colour (a folder holding something you added)."""
+    """The Organizer's folder, video, music, disc or file picture `size` pixels square (kept once made), or None when it cannot be read; with tint, a copy washed in that colour (a folder holding something you added)."""
     key = (kind, int(size), tuple(tint) if tint else None)
     if key in _browser_icons:
         return _browser_icons[key]
@@ -1710,7 +1719,7 @@ CUSTOMIZE_TITLE = "Customize"
 
 
 def disc_cover_page_rects(cx, content_y, content_w, content_h, console="DVD"):
-    """{cell: rect} of a Customize sub menu (owner 2026-12-10: "change cover art sub menu to Customize sub menu"). DVD and CD: the COVER ART: switch row, DVD FOLDER (CD FOLDER) under it with its folder written below, OPEN SCRAPER. MENU: SHOW ROM IMAGES, CONSOLE MENU STYLE with TEXT COLOR's swatch beside it, FILE MENU STYLE, OPEN SCRAPER. Close in its one place."""
+    """{cell: rect} of a Customize sub menu (owner 2026-12-10: "change cover art sub menu to Customize sub menu"). DVD and CD: the COVER ART: switch row, DVD FOLDER (CD FOLDER) under it with its folder written below, OPEN SCRAPER. MENU: SHOW ROM IMAGES, CONSOLE MENU STYLE with TEXT COLOR's swatch beside it, OPEN SCRAPER (owner 2026-12-12 ("remove the option to change the rom picker page. just allow it to change the console picker. the second page is a list with the cover art off, and a grid with cover art on")). Close in its one place."""
     top = content_y + MENU_TITLE_TOP_PX + _menu_title_surface(CUSTOMIZE_TITLE).get_height() + 40
     left = cx + 60
     if console == "MENU":
@@ -1718,8 +1727,7 @@ def disc_cover_page_rects(cx, content_y, content_w, content_h, console="DVD"):
         return {"rom_images_toggle": pygame.Rect(left, top, width, 56),
                 "console_menu_style": pygame.Rect(left, top + 76, width - 66, 56),
                 menu_nav.MENU_CUSTOMIZE_SWATCH: pygame.Rect(left + width - 56, top + 76, 56, 56),
-                "file_menu_style": pygame.Rect(left, top + 152, width, 56),
-                "open_scraper": pygame.Rect(left, top + 228, width, 56),
+                "open_scraper": pygame.Rect(left, top + 152, width, 56),
                 menu_nav.CLOSE: _menu_close_rect(cx, content_w, content_y, content_h)}
     return {"cover_art_switch": pygame.Rect(left, top, 400, 32),
             "cover_folder": pygame.Rect(left, top + 70, 360, 56),
@@ -1728,9 +1736,9 @@ def disc_cover_page_rects(cx, content_y, content_w, content_h, console="DVD"):
 
 
 def _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, content_h, focus_color, f_btn):
-    """The MENU's Customize sub menu: SHOW ROM IMAGES (on or off), CONSOLE MENU STYLE (the console page) with TEXT COLOR's swatch beside it, FILE MENU STYLE (the games' list and the DVD and CD pickers), OPEN SCRAPER, Close."""
+    """The MENU's Customize sub menu: SHOW ROM IMAGES (on or off: the games' list is then a grid of covers, off a text list), CONSOLE MENU STYLE (the console page) with TEXT COLOR's swatch beside it, OPEN SCRAPER, Close."""
     # WARNING: owner 2026-12-10: "move those settings to the cover art sub menu, change cover art sub menu to Customize sub menu. then use Console Menu Style and File Menu Style".
-    from game_deck import CONSOLE_SCROLL_STYLE_LABELS, FILE_SCROLL_STYLE_LABELS, LIST_TEXT_COLOR_RGB, file_scroll_style_of, scroll_style_of
+    from game_deck import CONSOLE_SCROLL_STYLE_LABELS, LIST_TEXT_COLOR_RGB, scroll_style_of
     cfg = db.config if db is not None else {}
     focus = app_state.get("disc_cover_cell", menu_nav.MENU_CUSTOMIZE_CELLS[0])
     title = _menu_title_surface(CUSTOMIZE_TITLE)
@@ -1741,7 +1749,6 @@ def _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, c
         return lambda rect: mouse_target(canvas, rect, {"menu_layer": "DISC_COVER_ART", "disc_cover_cell": cell})
 
     console_style = CONSOLE_SCROLL_STYLE_LABELS[scroll_style_of(cfg.get("console_scroll_style", "carousel"))]
-    file_style = FILE_SCROLL_STYLE_LABELS[file_scroll_style_of(cfg.get("file_scroll_style", cfg.get("console_scroll_style", "carousel")))]
     _draw_menu_row_button(canvas, rects["rom_images_toggle"], "SHOW ROM IMAGES", focus == "rom_images_toggle", _mouse("rom_images_toggle"), focus_color=focus_color)
     r = rects["rom_images_toggle"]
     _draw_menu_switch(canvas, "", r.right - 71, r.y + r.h // 2 - 12, r.right - 71, bool(cfg.get("rom_images_enabled", False)), focus == "rom_images_toggle",
@@ -1756,8 +1763,6 @@ def _draw_menu_customize_page(canvas, app_state, db, cx, content_y, content_w, c
     chip = pygame.Rect(0, 0, 20, 20); chip.center = sw.center
     menu_skin.rect(canvas, LIST_TEXT_COLOR_RGB.get(cfg.get("menu_text_color", "white"), COLOR_TEXT_WHITE), chip, border_radius=4)
     menu_skin.rect(canvas, COLOR_MENU_SWATCH_EDGE, chip, 1, border_radius=4)
-    _draw_menu_row_button(canvas, rects["file_menu_style"], f"FILE MENU STYLE:  {file_style}", focus == "file_menu_style", _mouse("file_menu_style"),
-                          focus_color=focus_color)
     _draw_menu_row_button(canvas, rects["open_scraper"], "OPEN SCRAPER", focus == "open_scraper", _mouse("open_scraper"), focus_color=focus_color,
                           greyed=kiosk_greys_games_row(db, "open_scraper"))
     _draw_menu_close(canvas, cx, content_w, content_y, content_h, focus == menu_nav.CLOSE, f_btn, focus_color,
@@ -6993,7 +6998,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             cell_y = grid_start_y + r_pos * (cell_h + y_pad)
 
             is_focused = (layer == "GAMES_LIST" and cur_sel_g == idx)
-            default_on = (console_key in ("DVD", "CD", "MENU"))
+            default_on = _console_on_by_default(console_key)
             is_on      = enabled_map.get(console_key, default_on)
             dot_color  = OFF_GREEN if is_on else OFF_RED
 
@@ -7250,7 +7255,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         def _mouse_gs(rect, row):
             mouse_target(menu_canvas, rect, {"menu_layer": "GAMES_SUB_MENU", "games_sub_row": row})
         enabled_map = db.config.get("consoles_enabled", {}) if db else {}
-        default_on  = (console_key in ("DVD", "CD", "MENU"))
+        default_on  = _console_on_by_default(console_key)
         is_on       = True if console_key == "MENU" else enabled_map.get(console_key, default_on)
 
         logos_dir = os.path.join(media.resolve_main_dir(), "images", "logos")
@@ -7305,7 +7310,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             for _c in _CON_ORDER:
                 if _c == "MENU":
                     continue
-                if _con_enabled_map.get(_c, _c in ("DVD", "CD")):
+                if _con_enabled_map.get(_c, _console_on_by_default(_c)):
                     _active_console_count += 1
         _is_last_console = is_on and (_active_console_count <= 1)
 
