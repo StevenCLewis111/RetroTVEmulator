@@ -5632,8 +5632,9 @@ class ExternalGameDeck:
             return entries
 
     def _disc_drive_entries(self, console, discs_only=False):
-        """This PC for a disc console: each drive, an optical drive by its disc ([DVD] for a video DVD on the DVD player, [CD] for an audio CD on the CD player); with discs_only just the discs."""
+        """This PC for a disc console: each drive, an optical drive by its disc ([DVD] for a video DVD on the DVD player, [CD] for an audio CD on the CD player, its letter as a [DRIVE] to open for a data disc of videos or music, or while Windows is still reading a disc put in); with discs_only just the discs (no [DRIVE] for a data disc in Cover Art mode: its videos or CDs join the cover list)."""
         out = []
+        cover = self._disc_cover_mode(console)
         for drive in self._get_windows_drives():
             if is_optical_drive_root(drive):
                 info = get_disc_info(drive)
@@ -5644,6 +5645,9 @@ class ExternalGameDeck:
                     # WARNING: owner 2026-12-09: "when you put something in a optical drive it has a saved name of some kind ... use those names": the disc's own label, else the album the Media Organizer looked up, else only the drive letter.
                     _name = info.get("label") or info.get("cd_name") or ""
                     out.append((f"[CD] {_name} ({letter})" if _name else f"[CD] ({letter})", drive))
+                elif not cover and (info.get("reading") or info.get("has_video_files" if console == "DVD" else "has_music_files")):
+                    # WARNING: owner 2026-12-11 ("i would pop in a dvd and it would show up as a drive letter in the dvd channel 03 video picker. no it does not"): a disc being read (Windows took 12 s in send_logs9) or a data disc of videos or music shows by its drive letter, as it did before, and opens like a folder.
+                    out.append((f"[DRIVE] {drive}", drive))
             elif not discs_only and self._drive_has_playable(console, drive):
                 # WARNING: owner 2026-12-10: "video only needs to find videos, dvd backups, and dvd in optical drive and music only needs to find cd backups or cd in optical drive": an optical drive shows only with its disc ([DVD] or [CD] above), and a drive only when something the player plays was found on it.
                 out.append((f"[DRIVE] {drive}", drive))
@@ -5681,7 +5685,12 @@ class ExternalGameDeck:
             return [folder]
         roots = []
         for root in self._get_windows_drives():
-            if _gd_is_drive_responsive(root) and not _media_listing.is_optical_drive_root(root):
+            if _media_listing.is_optical_drive_root(root):
+                # WARNING: owner 2026-12-11: a data disc of videos (or music) in a drive is looked through like any drive once Windows has read it; a video DVD or audio CD is its own row instead.
+                info = get_disc_info(root)
+                if info.get("has_video_files") or info.get("has_music_files"):
+                    roots.append(root)
+            elif _gd_is_drive_responsive(root):
                 roots.append(root)
         return roots
 
@@ -6139,21 +6148,32 @@ class ExternalGameDeck:
             return
         console = self.active_console
         at_folder_top = bool(self._disc_folder(console)) and os.path.normcase(os.path.normpath(str(self.current_browse_dir or "."))) == os.path.normcase(os.path.normpath(self._disc_folder(console)))
+        def _disc_row(row):
+            return str(row[0]).startswith(("[DVD] ", "[CD] ")) or (str(row[0]).startswith("[DRIVE] ") and is_optical_drive_root(row[1]))
         if self._disc_cover_mode(console) or at_folder_top:
             # WARNING: owner 2026-12-11: "my dvd in the optical drive no longer shows up"; his log: the drive took over 11 s to answer (GetVolumeInformationW), so the list was made before the disc was known and never took it in.
             discs = self._disc_drive_entries(console, discs_only=True)
-            shown = [(n, p) for n, p in self.roms if str(n).startswith(("[DVD] ", "[CD] "))]
+            shown = [row for row in self.roms if _disc_row(row)]
             if shown != discs:
-                rest = [(n, p) for n, p in self.roms if not str(n).startswith(("[DVD] ", "[CD] "))]
+                rest = [row for row in self.roms if not _disc_row(row)]
                 self.roms = discs + rest
                 self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
+            if self._disc_cover_mode(console) and _WIN:
+                # WARNING: owner 2026-12-11: a data disc's videos join the cover list once Windows has read it, and leave it when it comes out: the list is made again when what the disc drives hold changes.
+                sig = tuple(sorted((str(r).upper(), bool(get_disc_info(r).get("has_video_files")), bool(get_disc_info(r).get("has_music_files")))
+                                   for r in self._get_windows_drives() if is_optical_drive_root(r)))
+                seen = self.__dict__.setdefault("_disc_files_seen", {})
+                if console in seen and seen[console] != sig and not self._scan_pending:
+                    log.info("[%s LIST] what the disc drives hold changed; the cover list is made again", console)
+                    self._scan_is_background = True
+                    self._scan_roms(console)
+                seen[console] = sig
             return
         if self.current_browse_dir != "":
             return
-        discs = self._disc_drive_entries(console, discs_only=True)
-        shown = {str(p).upper() for n, p in self.roms if n.startswith(("[DVD] ", "[CD] "))}
-        if {str(p).upper() for _n, p in discs} != shown or any((n, p) not in self.roms for n, p in discs):
-            self.roms = self._without_failed_drives(self._disc_drive_entries(console))
+        fresh = self._without_failed_drives(self._disc_drive_entries(console))
+        if [row for row in fresh if _disc_row(row)] != [row for row in self.roms if _disc_row(row)]:
+            self.roms = fresh
             self.rom_index = min(self.rom_index, max(0, len(self.roms) - 1))
 
     def _poll_scan_pending(self):

@@ -2278,6 +2278,9 @@ _disc_info_cache = {}
 _disc_info_lock  = threading.Lock()
 # WARNING: the fallback number below must match DISC_INFO_RECHECK_MS in performance_governor.py; it is used only when that module fails to import.
 _DISC_INFO_RECHECK_MS = _perf_governor.DISC_INFO_RECHECK_MS if _perf_governor is not None else 4000
+# WARNING: the fallback numbers below must match DISC_READING_SHOW_MS and DISC_LOOK_MAX_ENTRIES in performance_governor.py; they are used only when that module fails to import.
+_DISC_READING_SHOW_MS = getattr(_perf_governor, "DISC_READING_SHOW_MS", 400) if _perf_governor is not None else 400
+_DISC_LOOK_MAX_ENTRIES = getattr(_perf_governor, "DISC_LOOK_MAX_ENTRIES", 2000) if _perf_governor is not None else 2000
 
 
 DRIVE_REMOTE = 4
@@ -2406,7 +2409,35 @@ def _has_video_ts_raw(drive_root):
         return False
 
 
+def _disc_files_raw(drive_root, exts_video, exts_music, limit):
+    """(holds a video file, holds a music file) on a data disc, from a look through at most `limit` of its entries (its folders too)."""
+    video = music = False
+    looked, waiting = 0, [drive_root]
+    while waiting and looked < limit and not (video and music):
+        folder = waiting.pop(0)
+        try:
+            with os.scandir(folder) as it:
+                for entry in it:
+                    looked += 1
+                    if looked > limit:
+                        break
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            waiting.append(entry.path)
+                            continue
+                    except OSError:
+                        # WARNING: the normal end for one entry the disc would not describe: it is passed over and the look goes on.
+                        continue
+                    ext = os.path.splitext(entry.name)[1].lower()
+                    video = video or ext in exts_video
+                    music = music or ext in exts_music
+        except OSError as _disc_list_error:
+            log.debug("[DISC] %s: %s could not be listed: %s", drive_root, folder, _disc_list_error)
+    return video, music
+
+
 def _disc_info_probe_worker(drive_root):
+    _t0 = _now_ms()
     label        = _get_volume_label_raw(drive_root)
     has_video_ts = _has_video_ts_raw(drive_root)
     # WARNING: owner 2026-12-09 (the CD player): an audio CD shows its songs to Windows as Track01.cda and on; read here, off the screen thread, like the DVD check.
@@ -2416,6 +2447,16 @@ def _disc_info_probe_worker(drive_root):
             has_audio = any(name.lower().endswith(".cda") for name in os.listdir(drive_root))
         except OSError as _cd_read_error:
             log.debug("[CD] %s: no audio CD read: %s", drive_root, _cd_read_error)
+    # WARNING: owner 2026-12-11 ("i would pop in a dvd and it would show up as a drive letter in the dvd channel 03 video picker. no it does not"): a burned data disc of videos or music has no VIDEO_TS folder and no CD tracks; it is a disc to play from all the same.
+    has_video_files = has_music_files = False
+    if not has_video_ts and not has_audio:
+        try:
+            import cd_audio as _disc_cd_audio
+            _music_exts = set(_disc_cd_audio.AUDIO_EXTS)
+        except Exception as _cd_exts_error:
+            log.debug("[DISC] the music file types could not be read: %s", _cd_exts_error)
+            _music_exts = set()
+        has_video_files, has_music_files = _disc_files_raw(drive_root, set(VIDEO_DISPLAY_EXTS) | {".iso", ".vob"}, _music_exts, int(_DISC_LOOK_MAX_ENTRIES))
     cd_name = ""
     if has_audio:
         # WARNING: owner 2026-12-09: a CD with no label of its own is listed by the album the Media Organizer looked up for its disc.
@@ -2424,11 +2465,17 @@ def _disc_info_probe_worker(drive_root):
             cd_name = cd_audio.disc_entry(resolve_main_dir(), drive_root).get("name", "")
         except Exception as _cd_name_error:
             log.debug("[CD] %s: no looked-up name: %s", drive_root, _cd_name_error)
+    what = ("a video DVD" if has_video_ts else "an audio CD" if has_audio else "a data disc of videos" if has_video_files
+            else "a data disc of music" if has_music_files else "a disc with nothing the players play" if label is not None else "no disc")
     with _disc_info_lock:
+        was = _disc_info_cache.get(drive_root) or {}
         _disc_info_cache[drive_root] = {
             "label": label, "has_video_ts": has_video_ts, "has_audio": has_audio, "cd_name": cd_name,
-            "checked_at": _now_ms(), "checking": False,
+            "has_video_files": has_video_files, "has_music_files": has_music_files,
+            "checked_at": _now_ms(), "checking": False, "what": what,
         }
+    if was.get("what") != what:
+        log.info("[DISC] %s: %s%s (read in %d ms)", drive_root, what, (" named %s" % label) if label else "", _now_ms() - _t0)
 
 
 def get_disc_info(drive_root):
@@ -2437,13 +2484,16 @@ def get_disc_info(drive_root):
     with _disc_info_lock:
         entry = _disc_info_cache.get(drive_root)
         if entry is None:
-            entry = {"label": None, "has_video_ts": False, "has_audio": False, "checked_at": 0, "checking": True}
+            entry = {"label": None, "has_video_ts": False, "has_audio": False, "checked_at": 0, "checking": True, "check_started": now}
             _disc_info_cache[drive_root] = entry
             need_probe = True
         elif not entry.get("checking") and now - entry.get("checked_at", 0) >= _DISC_INFO_RECHECK_MS:
             entry["checking"] = True
+            entry["check_started"] = now
             need_probe = True
         result = dict(entry)
+    # WARNING: owner 2026-12-11 (send_logs9: Windows took over 12 s to name a disc being spun up): an empty drive answers at once, so a read that has run DISC_READING_SHOW_MS or more is a disc going in; the players list its drive meanwhile.
+    result["reading"] = bool(result.get("checking") and now - result.get("check_started", now) >= _DISC_READING_SHOW_MS)
     if need_probe:
         threading.Thread(target=_disc_info_probe_worker, args=(drive_root,), daemon=True).start()
     return result

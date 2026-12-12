@@ -21585,7 +21585,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.7.8", "build_info.py says 2.7.8 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.7.9", "build_info.py says 2.7.9 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -51609,6 +51609,99 @@ class TestADiscThatAnswersLateJoinsTheList(unittest.TestCase):
         self.assertIn("if console in DISC_CONSOLES and _media_folders.walk_skips(entry.name):\n                        continue", src)
 
 
+class TestADiscInADriveShowsByItsLetterAgain(unittest.TestCase):
+    """Owner 2026-12-11 ("the way my dvd player use to work ... i would pop in a dvd and it would show up as a drive letter in the dvd channel 03 video picker. no it does not. why and fix it"; send_logs9: Windows took over 12 s in GetVolumeInformationW naming the disc): since 2026-12-10 a disc drive showed only once its disc was known to be a video DVD (VIDEO_TS) or an audio CD, so a disc being read, and a burned data disc of videos, never showed."""
+
+    def _deck(self, console="DVD", cover=False):
+        import game_deck as gd
+        d = object.__new__(gd.ExternalGameDeck)
+        d.active_console, d.current_browse_dir, d.rom_index = console, "", 0
+        d.disc_cover = {"DVD": {"on": cover, "folder": ""}, "CD": {"on": cover, "folder": ""}}
+        d._drive_launch_failed = set()
+        return d
+
+    def _entries(self, d, info, console="DVD", discs_only=False):
+        import game_deck as gd
+        with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: ["E:\\"]), patch.object(gd, "is_optical_drive_root", lambda p: True), \
+                patch.object(gd, "get_disc_info", lambda p: dict(info)):
+            return d._disc_drive_entries(console, discs_only=discs_only)
+
+    def test_a_disc_being_read_or_a_data_disc_shows_by_its_letter(self):
+        d = self._deck()
+        self.assertEqual(self._entries(d, {"reading": True}), [("[DRIVE] E:\\", "E:\\")], "while Windows reads the disc")
+        self.assertEqual(self._entries(d, {"has_video_files": True}), [("[DRIVE] E:\\", "E:\\")], "a burned disc of videos opens like a folder")
+        self.assertEqual(self._entries(d, {"has_video_ts": True, "label": "STAR WARS"}), [("[DVD] STAR WARS (E:)", "E:\\")])
+        self.assertEqual(self._entries(d, {}), [], "an empty drive stays off the list")
+        self.assertEqual(self._entries(d, {"has_music_files": True}), [], "music is the CD player's")
+        self.assertEqual(self._entries(d, {"reading": True}, discs_only=True), [("[DRIVE] E:\\", "E:\\")], "the DVD FOLDER's top shows it too")
+        c = self._deck("CD")
+        self.assertEqual(self._entries(c, {"has_music_files": True}, "CD"), [("[DRIVE] E:\\", "E:\\")])
+        self.assertEqual(self._entries(self._deck(cover=True), {"reading": True}, discs_only=True), [], "Cover Art: the disc's videos join the cover list instead")
+
+    def test_this_pc_takes_the_disc_in_and_lets_it_go(self):
+        import game_deck as gd
+        d = self._deck()
+        d.roms = [("[DRIVE] C:\\", "C:\\")]
+        rows = [("[DRIVE] C:\\", "C:\\")]
+        with patch.object(gd.ExternalGameDeck, "_disc_drive_entries", lambda self, c, discs_only=False: list(rows)), \
+                patch.object(gd, "is_optical_drive_root", lambda p: str(p).upper().startswith("E")):
+            d._refresh_dvd_root_labels()
+            self.assertEqual(d.roms, [("[DRIVE] C:\\", "C:\\")])
+            rows.append(("[DRIVE] E:\\", "E:\\"))
+            d._refresh_dvd_root_labels()
+            self.assertEqual(d.roms[-1], ("[DRIVE] E:\\", "E:\\"), "the drive letter joins while the disc is read")
+            rows[-1] = ("[DVD] STAR WARS (E:)", "E:\\")
+            d._refresh_dvd_root_labels()
+            self.assertEqual(d.roms[-1], ("[DVD] STAR WARS (E:)", "E:\\"), "then becomes the DVD once it is known")
+            rows.pop()
+            d._refresh_dvd_root_labels()
+            self.assertEqual(d.roms, [("[DRIVE] C:\\", "C:\\")], "and leaves when it comes out")
+
+    def test_the_cover_list_looks_through_a_data_disc(self):
+        import game_deck as gd
+        d = self._deck(cover=True)
+        info = {"E:\\": {"has_video_files": True}, "F:\\": {}}
+        with patch.object(gd.ExternalGameDeck, "_get_windows_drives", lambda self: ["C:\\", "E:\\", "F:\\"]), \
+                patch.object(gd._media_listing, "is_optical_drive_root", lambda p: p in info), patch.object(gd, "get_disc_info", lambda p: info[p]), \
+                patch.object(gd, "_gd_is_drive_responsive", lambda p: True):
+            self.assertEqual(d._disc_cover_roots(""), ["C:\\", "E:\\"])
+        self.assertIn("the cover list is made again", inspect.getsource(gd.ExternalGameDeck._refresh_dvd_root_labels))
+
+    def test_the_drive_counts_as_reading_only_after_a_moment(self):
+        import media
+        with media._disc_info_lock:
+            media._disc_info_cache["Q:\\"] = {"checking": True, "check_started": media._now_ms() - 1000, "checked_at": 0}
+            media._disc_info_cache["R:\\"] = {"checking": True, "check_started": media._now_ms() - 50, "checked_at": 0}
+        try:
+            self.assertTrue(media.get_disc_info("Q:\\")["reading"], "a read this long is a disc being spun up")
+            self.assertFalse(media.get_disc_info("R:\\")["reading"], "an empty drive answers at once and never shows")
+        finally:
+            with media._disc_info_lock:
+                media._disc_info_cache.pop("Q:\\", None); media._disc_info_cache.pop("R:\\", None)
+        self.assertEqual((gov.DISC_READING_SHOW_MS, gov.DISC_LOOK_MAX_ENTRIES), (400, 2000))
+
+    def test_the_probe_tells_a_video_dvd_from_a_data_disc_and_says_so_once(self):
+        import media
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        disc = os.path.join(tmp, "disc") + os.sep
+        os.makedirs(os.path.join(disc, "Films")); open(os.path.join(disc, "Films", "Movie.mp4"), "w").close()
+        with patch.object(media, "_get_volume_label_raw", lambda r: "MY MOVIES"):
+            with self.assertLogs(media.log, level="INFO") as logs:
+                media._disc_info_probe_worker(disc)
+                media._disc_info_probe_worker(disc)
+            self.assertEqual(len([l for l in logs.output if "[DISC]" in l]), 1, "one line when what the drive holds changes")
+            self.assertIn("a data disc of videos named MY MOVIES", logs.output[0])
+            info = media._disc_info_cache[disc]
+            self.assertTrue(info["has_video_files"] and not info["has_video_ts"])
+            os.makedirs(os.path.join(disc, "VIDEO_TS"))
+            media._disc_info_probe_worker(disc)
+            self.assertTrue(media._disc_info_cache[disc]["has_video_ts"])
+            shutil.rmtree(os.path.join(disc, "VIDEO_TS")); os.remove(os.path.join(disc, "Films", "Movie.mp4")); open(os.path.join(disc, "Films", "Song.mp3"), "w").close()
+            media._disc_info_probe_worker(disc)
+            self.assertTrue(media._disc_info_cache[disc]["has_music_files"])
+        media._disc_info_cache.pop(disc, None)
+
+
 class TestTheGuidePreviewStaticFillsItsBox(unittest.TestCase):
     """Owner 2026-12-11: "a channel with no media, in the tv guide, its static in the preview is showing up with picture boxing instead of being 16:9 like it should be. static should not have picture boxing"."""
 
@@ -51871,33 +51964,63 @@ class TestAShowIsKeptOnItsClockBySpeed(unittest.TestCase):
               "_is_server_channel": lambda ch: server, "_server_rows_ahead": dict(rows_ahead or {}),
               "_server_time_pending": lambda: pending, "_server_time_move": lambda step, why: moved.append(step),
               "_log_swallowed": lambda *a: (_ for _ in ()).throw(a[1]), "KEEP_ON_TIME_CHECK_MS": 2000, "KEEP_ON_TIME_STOP_S": 0.15,
-              "CATCH_UP_SPEED_PERCENT": 2.0, "CATCH_UP_SPEED_MIN_SECONDS": 0.5}
+              "CATCH_UP_SPEED_PERCENT": 2.0, "CATCH_UP_SPEED_MIN_SECONDS": 0.5, "KEEP_ON_TIME_TRUST_S": 120.0}
         ns["_seconds_off_schedule"] = lambda ch: pending - ns["_server_rows_ahead"].get(ch, 0.0)
         ns["_keep_on_time_rate"] = load_function("_keep_on_time_rate", ns)
         ns["_keep_on_time_by_speed"] = load_function("_keep_on_time_by_speed", ns)
         return ns, player, clock, moved
 
+    @staticmethod
+    def _state(ns, rows_seek):
+        """The schedule's answer as the program asks it: at the clock plus the seconds the channel is ahead of its rows."""
+        return {"file": "/m/show.mp4", "seek": rows_seek + ns["_server_rows_ahead"].get("07", 0.0)}
+
     def test_the_speed_follows_the_picture_against_the_clock(self):
         ns, player, clock, moved = self._ns()
         step = ns["_keep_on_time_by_speed"]
-        state = {"file": "/m/show.mp4", "seek": 100.0}
         player.pos = 100000
-        step("07", state, 4000)
-        step("07", state, 6100)
+        step("07", self._state(ns, 100.0), 4000)
+        step("07", self._state(ns, 100.0), 6100)
         self.assertEqual(player.rate, 1.0, "on time")
         player.pos = 99000
         clock["t"] += 2.0
-        step("07", state, 8200)
+        step("07", self._state(ns, 100.0), 8200)
         self.assertAlmostEqual(player.rate, 1.02)
         self.assertEqual(ns["_server_rows_ahead"]["07"], -1.0, "the rows count follows the picture")
+        step("07", self._state(ns, 100.0), 10300)
+        self.assertEqual(ns["_server_rows_ahead"]["07"], -1.0, "asked again with the count in, it stays (owner 2026-12-11, send_logs10)")
         player.pos = 101000
         clock["t"] += 2.0
-        step("07", state, 10300)
+        step("07", self._state(ns, 100.0), 12400)
         self.assertAlmostEqual(player.rate, 0.98)
+        self.assertAlmostEqual(ns["_server_rows_ahead"]["07"], 1.0)
         player.pos = 100050
         clock["t"] += 2.0
-        step("07", state, 12400)
+        step("07", self._state(ns, 100.0), 14500)
         self.assertEqual(player.rate, 1.0)
+
+    def test_a_misread_never_moves_the_channel_into_its_break(self):
+        """Owner 2026-12-11 (send_logs10, ch07 22:27:10 to 22:27:25): the player read 0 s just after Ocean's 11 opened at 1637 s; the count was set to the whole lag at each look and swung 1642 s behind, 1641 s ahead, 1232 ... until a channel change took it 411 s ahead, into the commercial break, and the next visit played that break's first commercial again."""
+        ns, player, clock, moved = self._ns()
+        step = ns["_keep_on_time_by_speed"]
+        rows = 1637.0
+        player.pos = 0
+        step("07", self._state(ns, rows), 4000)
+        for i in range(12):
+            clock["t"] += 2.0
+            rows += 2.0
+            player.pos = 0 if i == 0 else int((rows - 0.3) * 1000)
+            step("07", self._state(ns, rows), 6100 + i * 2100)
+            self.assertLess(abs(ns["_server_rows_ahead"].get("07", 0.0)), 1.0, "look %d: %s" % (i, ns["_server_rows_ahead"]))
+        lines = []
+        ns["log"] = types.SimpleNamespace(info=lambda *a: lines.append(a[0] % a[1:]))
+        ns["_keep_on_time_by_speed"] = load_function("_keep_on_time_by_speed", ns)
+        player.pos = 5000
+        clock["t"] += 2.0
+        ns["_keep_on_time_by_speed"]("07", self._state(ns, rows), 40000)
+        self.assertLess(abs(ns["_server_rows_ahead"].get("07", 0.0)), 1.0, "a picture 1600 s off is a misread, not written in")
+        self.assertTrue(any("too far for the speed" in line for line in lines), lines)
+        self.assertEqual(gov.KEEP_ON_TIME_TRUST_SECONDS, 120.0)
 
     def test_a_file_playing_past_its_row_counts_the_seconds_the_speed_takes_up(self):
         ns, player, clock, moved = self._ns(rows_ahead={"07": -25.0})

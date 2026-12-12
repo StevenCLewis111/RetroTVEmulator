@@ -38442,6 +38442,8 @@ def _keep_playback_on_schedule(ch, state, now_ticks):
 # WARNING: the fallback numbers below must match KEEP_ON_TIME_CHECK_SECONDS and KEEP_ON_TIME_STOP_SECONDS in performance_governor.py; they are used only when that module fails to import.
 KEEP_ON_TIME_CHECK_MS = int(getattr(performance_governor, "KEEP_ON_TIME_CHECK_SECONDS", 2.0) * 1000) if performance_governor is not None else 2000
 KEEP_ON_TIME_STOP_S = getattr(performance_governor, "KEEP_ON_TIME_STOP_SECONDS", 0.15) if performance_governor is not None else 0.15
+# WARNING: the fallback number below must match KEEP_ON_TIME_TRUST_SECONDS in performance_governor.py; it is used only when that module fails to import.
+KEEP_ON_TIME_TRUST_S = getattr(performance_governor, "KEEP_ON_TIME_TRUST_SECONDS", 120.0) if performance_governor is not None else 120.0
 
 
 def _keep_on_time_rate(off, rate_now):
@@ -38485,12 +38487,25 @@ def _keep_on_time_by_speed(ch, state, now_ticks):
         off = None
         if same and settled and isinstance(expected, (int, float)) and not isinstance(expected, bool):
             pos_ms = _vlc_get_time_safe()
-            if pos_ms is not None:
-                lag = float(expected) - pos_ms / 1000.0
+            # WARNING: owner 2026-12-11 (send_logs10, 22:27:10: "changing channels is setting off false commercial breaks ... repeated the same commercial"): the player read 0 s just after Ocean's 11 opened at 1637 s; a clock at 0 while the schedule is further in is the player not landed yet, never its place.
+            if pos_ms is not None and pos_ms <= 0 and float(expected) > 1.0:
+                pos_ms = None
+            lag = None if pos_ms is None else float(expected) - pos_ms / 1000.0
+            if lag is not None and abs(lag) > KEEP_ON_TIME_TRUST_S:
+                # WARNING: the 2% speed takes up 2.4 s a minute; a picture this far off is a misread or a seek, not a matter for the speed, and it is never written into the rows count (it moved ch07 411 s into its break in send_logs10).
+                _seen = kt.setdefault("untrusted", set())
+                if (ch_key, loaded) not in _seen:
+                    _seen.add((ch_key, loaded))
+                    log.info("[KEEP ON TIME] ch%s: the picture reads %.1f s from where its clock has it, too far for the speed; left as it is: %s",
+                             ch_key, lag, os.path.basename(loaded))
+                lag = None
+            if lag is not None:
                 if server:
                     # WARNING: the picture's own place against the rows is the truth; the channel's count of seconds ahead of or behind its rows follows it, and seconds taken up once the picture is on its rows go to the server's clock.
-                    if abs(lag) > 0.01:
-                        _server_rows_ahead[ch_key] = -lag
+                    # WARNING: owner 2026-12-11 (send_logs10): the schedule's place for a server channel is asked at the clock plus the seconds it is ahead of its rows already, so the lag is what that count is off by; set to the lag itself, each look undid the one before (1642 s behind, 1641 s ahead, 1232 behind ...).
+                    _ahead = _server_rows_ahead.get(ch_key, 0.0) - lag
+                    if abs(_ahead) > 0.01:
+                        _server_rows_ahead[ch_key] = _ahead
                     else:
                         _server_rows_ahead.pop(ch_key, None)
                     _pending = _server_time_pending()

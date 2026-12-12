@@ -1128,6 +1128,9 @@ FILE_PROBE_RECHECK_MS = 5000
 FILE_PROBE_TIMEOUT_MS = 3000
 FILE_PROBE_READ_BYTES = 65536
 DISC_INFO_RECHECK_MS = 4000
+# VALUES CHANGE HERE (media.py, owner 2026-12-11 "i would pop in a dvd and it would show up as a drive letter in the dvd channel 03 video picker": ms a disc drive's read may run before the drive counts as having a disc going in (an empty drive answers at once) and is listed by its letter while Windows reads the disc; the most entries looked through on a data disc for a video or music file)
+DISC_READING_SHOW_MS = 400
+DISC_LOOK_MAX_ENTRIES = 2000
 
 # VALUES CHANGE HERE (media.py, scheduling: seconds from which a file counts as a movie; the movie-heavy ratio and movies per block; recent picks held back from random play; block lengths in seconds by block name (the six-hour blocks are added from their hours); the default commercial interrupt floor in minutes)
 MOVIE_LENGTH_THRESHOLD_SECONDS = 4800
@@ -1606,6 +1609,8 @@ CATCH_UP_SPEED_MIN_SECONDS = 0.5
 # VALUES CHANGE HERE (owner 2026-12-11 "it shouldnt be off by a sec or two at any time": every KEEP_ON_TIME_CHECK_SECONDS while a show plays, its real place is compared with the clock; it plays CATCH_UP_SPEED_PERCENT faster or slower from CATCH_UP_SPEED_MIN_SECONDS off, and back at normal speed within KEEP_ON_TIME_STOP_SECONDS)
 KEEP_ON_TIME_CHECK_SECONDS = 2.0
 KEEP_ON_TIME_STOP_SECONDS = 0.15
+# VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-11 send_logs10 "changing channels is setting off false commercial breaks": the most seconds a picture may read off its clock and still be set right by the speed; past it the reading is a misread or a seek and the speed and the rows count are left alone)
+KEEP_ON_TIME_TRUST_SECONDS = 120.0
 # VALUES CHANGE HERE (owner 2026-12-11, send_logs7: a commercial played again from its start after a break's added commercial; how many of the items a channel last played to their end are kept, and for how many seconds, so an advance never opens one of them again)
 ENDED_RECENTLY_KEPT = 4
 ENDED_RECENTLY_SECONDS = 900.0
