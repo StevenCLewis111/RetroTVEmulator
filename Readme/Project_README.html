@@ -223,16 +223,22 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-11, README notes V638 (app V2.8.2); newest item 522lf
-(522lf: the Organizer’s window keeps the program’s locked size and its
-maximize goes full screen, Esc back to the window; the same gap above
-and below the Scrapers load bar; 522le: a border round the Scrapers
-part’s rows, SOURCE: and CONSOLES: in gold; 522ld: version 2.8.2; 522lc:
-the Media Organizer opens from the program as a menu over it (a game
-paused meanwhile) and from the tray as its window, CLOSE and Esc, ADD
-and DONE in the folder chooser, the folder buttons centred, CLEAR COVER
-ART at the bottom left, the title Media Organizer and Scrapers; 522lb:
-the Scrapers covers grid in the list’s order, SCRAPE ALL, a red REMOVE
+<p>Updated 2026-12-12, README notes V639 (app V2.8.2); newest item 522lh
+(522lh: a row cut shorter (the server’s cycle on air, a held row, a
+measured length, the row on air at a new set) keeps a guide entry cut
+the same way; 522lg: a streamed movie never airs twice: every end and
+cut keeps what aired, every advance of a server channel passes over what
+aired, a part ends where the schedule airs its file again, the speed
+check never compares the picture with a place outside its part; 522lf:
+the Organizer’s window keeps the program’s locked size and its maximize
+goes full screen, Esc back to the window; the same gap above and below
+the Scrapers load bar; 522le: a border round the Scrapers part’s rows,
+SOURCE: and CONSOLES: in gold; 522ld: version 2.8.2; 522lc: the Media
+Organizer opens from the program as a menu over it (a game paused
+meanwhile) and from the tray as its window, CLOSE and Esc, ADD and DONE
+in the folder chooser, the folder buttons centred, CLEAR COVER ART at
+the bottom left, the title Media Organizer and Scrapers; 522lb: the
+Scrapers covers grid in the list’s order, SCRAPE ALL, a red REMOVE
 FOLDER, SOURCE and CONSOLES evenly spaced; 522la: ADD FOLDER adds to a
 list of folders shared with the program, REMOVE FOLDER takes off an
 added folder, HIDE greys a row or a folder with HIDDEN; 522kz: a game in
@@ -15854,7 +15860,99 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522lf. The Organizer’s window as the program’s (owner 2026-12-12:
+2.3.7. 522lh. A row cut shorter keeps an entry that agrees with it
+(owner 2026-12-12, the OFF AIR after the 2.8.1 update and the replays
+above: “i want the real fix”). A row of the schedule carries its guide
+entry, the facts a User works out what to air from (file, start in the
+file, length, cut for a break). Where a row was cut, the entry was not:
+the server’s cycle on air cut at the start of the new plan
+(<code>server_planner._cycle_on_air_rows</code>), a row the HUB holds
+copied into a stretch the new plan left empty
+(<code>_held_rows_for_holes</code>), a guessed length replaced by the
+measured one (<code>_measured_lengths</code>), and the row on air
+started at the moment a new set opens
+(<code>ScheduleHub.place_rows</code> with an airing position) all kept
+the entry’s old length (and start). One shared function,
+<code>media.guide_entry_cut</code>, now cuts the entry with its row in
+all four places: a single show starts that much further into its file,
+lasts the row’s length and is marked cut for a break when part of it is
+left for later; a pair or bundle cut at its end lasts the row’s length;
+a commercial is never cut. Neither library.sqlite3 shows such a row
+reaching a PC this time: the server’s (14:09:50) and the streaming PC’s
+(14:21:38) both hold ch05 to ch07 from 12:00 to 18:00 with no gap or
+overlap, and the streaming PC’s row for Jeepers Creepers III’s second
+part says cut for a break, 1800 s long. So the record that lost that cut
+(522lg) lost it on the PC, not in the rows, and the OFF AIR of 14:10 to
+14:13 is not in either HUB as it is now; this change keeps cut rows
+right wherever a cut happens, and the OFF AIR stays on the Unfinished
+sheet until a guide shows it again with logs. Kept (owner 2026-12-12:
+“do recommened fix/change”): the four places run on every replan, so a
+cut row whose entry said more was a live fault even though it did not
+cause this replay; the User’s own cut of a row the server sent longer
+than its row (<code>_server_row</code>) is taken out (owner: the
+recommendation’s exception), since it mattered only while the server ran
+an older build. Not tried on a PC yet. Tests:
+TestARowCutShorterKeepsAnEntryThatAgrees.</p>
+<p>522lg. A streamed movie never airs twice (owner 2026-12-12,
+send_logs18 and 19 from the streaming PC on 2.8.1, ch07: “tell me why
+the movie repeated itself”). What happened: at 14:25 ch07 was entered
+from the TV Guide preview into Jeepers Creepers III’s second part (1800
+s to 3600 s; the server’s rows had it right, cut for a break at 3600 s,
+as the server’s library.sqlite3 shows). At 14:35:39 the clock moved to
+the break and the [CLOCK SWITCH] check let the file “play to its own end
+first”: the record of the item on screen (<code>playback_anchor</code>)
+no longer said the part was cut, so its end was read as the whole film’s
+(6084 s). Which step lost the cut is not in the logs; the [CLOCK SWITCH]
+line now writes the record it decided from. The film played on through
+the 14:36 to 14:41 break, ended at 15:17 348 s before its slot, the
+break it had missed was played ahead, and the next item in order, the
+third part (from 3600 s), opened from its start at 15:20: the second
+hour aired again until the channel change at 15:49. A second replay
+followed the 16:00 break: after the break added a commercial (S01.E37),
+90s Commercials S02.E54, which had just aired, opened again (16:02:03),
+the channel’s count of seconds behind its rows then grew about 100 s
+with each commercial (36, 137, 231 … 643 s) and at 16:05:46 Jurassic
+World’s first part opened again from its start, 25 minutes behind; the
+channel change at 16:13 put it right (send_logs19). Why the guard missed
+both: the advance’s check against aired items (522jt, S373) was asked
+only when the item before had ended on its own and been marked “just
+ended”; an end that the break followed with an added commercial, the
+added commercial’s own end, a part the clock cut and a part that ran
+past its cut were never kept, and only the last 4 items were kept, so a
+show’s part fell off the list after four commercials. Now: (1) every end
+and every cut keeps the stretch of the file that aired, from the start
+of its part to the place the picture reached (<code>_note_aired</code>,
+<code>_note_aired_from_end</code>): commercials the last
+ENDED_RECENTLY_KEPT (4), parts of shows for ENDED_RECENTLY_SECONDS (900)
+up to ENDED_RECENTLY_SHOWS_KEPT (12, new in performance_governor.py);
+(2) every advance of a server channel is checked
+(<code>_aired_just_now</code> matches a part whose start lies inside a
+stretch that aired), and an aired item is passed over, its slot’s
+seconds played ahead, as before (“[PLAY AHEAD] ch07: the schedule still
+had … (from N s) on air for N s, and this channel already aired it; the
+next item is opened instead”, wording changed); the unused
+<code>_just_ended</code> mark is removed (R5); (3) the clock switch
+takes a part’s end from the schedule as well: when the items prepared
+ahead still hold a later part of the file on screen (after the part its
+record names), the file on screen ends at that part’s start
+(<code>_scheduled_cut_point_ms</code>; new line “[CLOCK SWITCH] ch07: …
+is a part cut for a break (the schedule airs it again from N s), so it
+ends there; its record had it ending at N ms”); (4) the speed check
+(<code>_keep_on_time_by_speed</code>) never compares the picture with a
+schedule place outside the item’s own part (new WARNING line “[KEEP ON
+TIME] ch07: the schedule has … at N s, outside its part …; it is not
+compared with the picture”), and a look that moves the count of seconds
+ahead of the rows by KEEP_ON_TIME_COUNT_LOG_SECONDS (5, new) or more
+writes “[KEEP ON TIME] ch07: the picture is at N s and the schedule at N
+s (part …), so the count of seconds ahead of its rows moves from N to
+N”; the 16:02 to 16:05 growth was written nowhere, and these lines will
+show its cause if it comes back. Changed log line: [CLOCK SWITCH] “the
+clock has moved from …” now carries the record (its file, part start and
+length, cut yes or no). Not tried on a PC yet. Tests:
+TestAMovieNeverAirsTwiceOnAStreamingChannel,
+TestAnItemPlayedToItsEndInABreakIsNotPlayedAgain,
+test_an_advance_never_opens_the_item_that_just_ended_again.</p>
+<p>522lf. The Organizer’s window as the program’s (owner 2026-12-12:
 “make the windowed version of the organizer to work the same way my app
 does. share/pipeline the locked size, how it full screens. esc button
 can just bring it to windowed version, it dont need the esc plus enter

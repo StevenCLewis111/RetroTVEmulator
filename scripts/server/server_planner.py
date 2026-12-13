@@ -197,6 +197,8 @@ def _cycle_on_air_rows(ch_info, built, now, before_epoch):
         if rows and before_epoch is not None:
             last = rows[-1]
             last["used_length"] = max(0.0, min(float(last["used_length"]), before_epoch - float(last["planned_start"])))
+            if last.get("guide_entry"):
+                last["guide_entry"] = media.guide_entry_cut(last["guide_entry"], last["used_length"])
         if rows:
             out.append(("%s@%d" % (built, start), rows))
     return out
@@ -219,6 +221,8 @@ def _measured_lengths(rows):
                 shift += measured - float(row.get("used_length") or 0)
                 row["used_length"] = measured
                 row["length_source"] = "measured"
+                if row.get("guide_entry"):
+                    row["guide_entry"] = dict(entry, duration=measured)
         out.append(row)
     return out
 
@@ -251,6 +255,9 @@ def _held_rows_for_holes(hub, channel_key, written, now_epoch, until_epoch):
             if end <= max(start, hole_a):
                 continue
             entry = row.get("guide_entry") or {}
+            if entry and end < start + float(row.get("used_length") or 0) - 0.5:
+                import media
+                entry = media.guide_entry_cut(entry, end - start)
             held.append({"position": len(held), "path": row.get("path") or "", "kind": row.get("kind") or "episode",
                          "planned_start": start, "used_length": end - start, "length_source": row.get("length_source") or "measured",
                          "continuation": bool(row.get("kind") != "commercial" and (entry.get("seek_offset", 0) or 0) > 0),

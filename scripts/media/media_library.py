@@ -3707,8 +3707,12 @@ class ScheduleHub:
                             rows = [dict(r) for r in rows if int(r["position"]) >= int(airing_position)]
                             for row in rows:
                                 if int(row["position"]) == int(airing_position) and row.get("planned_start") is not None and float(row["planned_start"]) < moment:
+                                    _front = moment - float(row["planned_start"])
                                     if row.get("used_length") is not None:
                                         row["used_length"] = max(0.0, float(row["planned_start"]) + float(row["used_length"]) - moment)
+                                        if row.get("guide_entry"):
+                                            import media as _media
+                                            row["guide_entry"] = _media.guide_entry_cut(row["guide_entry"], row["used_length"], front=_front)
                                     row["planned_start"] = moment
                 written, skipped = self._put_rows_in(conn, channel, slot_key, rows)
         return slot_key, written, skipped, new_generation

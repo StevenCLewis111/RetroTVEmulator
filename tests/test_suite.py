@@ -27790,12 +27790,12 @@ class TestVersion236PlaybackStutterFromTheLogs(unittest.TestCase):
     def test_an_advance_never_opens_the_item_that_just_ended_again(self):
         """Owner logs 2026-11-28 (send_logs85, 03:41:44): Bones ended 0.11 s before its slot and its last part was played again from its start, 21 minutes."""
         change = get_function_source("change_channel")
-        guard = change[change.index('_ended = app_state.pop("_just_ended", None)'):change.index("if internal_advance and t_state.get(\"mode\") in (\"Video\", \"Commercial\")")]
-        self.assertIn("_aired_just_now(_ended[0], t_state)", guard)
-        self.assertIn("_server_rows_ahead[_ended[0]] = _server_rows_ahead.get(_ended[0], 0.0) + max(0.0, _left) + 0.02", guard)
+        guard = change[change.index("_adv_key = str(new_ch).zfill(2)"):change.index("if internal_advance and t_state.get(\"mode\") in (\"Video\", \"Commercial\")")]
+        self.assertIn("_aired_just_now(_adv_key, t_state)", guard)
+        self.assertIn("_server_rows_ahead[_adv_key] = _server_rows_ahead.get(_adv_key, 0.0) + max(0.0, _left) + 0.02", guard)
         self.assertIn("t_state = calculate_slotted_playback_state(new_ch, snap_internal_advance=True)", guard)
-        self.assertLess(change.index("_ended = app_state.pop(\"_just_ended\", None)"), change.index("t_state[\"seek\"] = float(t_state.get(\"seek\") or 0) - _into_slot"), "checked before the advance snaps to a slot's start")
-        self.assertIn('app_state["_just_ended"] = (ch_key,', get_function_source("_note_ended_before_its_slot"))
+        self.assertLess(change.index("_adv_key = str(new_ch).zfill(2)"), change.index("t_state[\"seek\"] = float(t_state.get(\"seek\") or 0) - _into_slot"), "checked before the advance snaps to a slot's start")
+        self.assertNotIn('app_state["_just_ended"]', MAIN_SRC, "owner 2026-12-12: the guard no longer waits for an item marked just ended")
 
     def test_a_server_channel_is_not_primed_from_its_own_lineup(self):
         body = get_function_source("_prime_channel_block_durations")
@@ -52257,7 +52257,7 @@ class TestAShowIsKeptOnItsClockBySpeed(unittest.TestCase):
               "_is_server_channel": lambda ch: server, "_server_rows_ahead": dict(rows_ahead or {}),
               "_server_time_pending": lambda: pending, "_server_time_move": lambda step, why: moved.append(step),
               "_log_swallowed": lambda *a: (_ for _ in ()).throw(a[1]), "KEEP_ON_TIME_CHECK_MS": 2000, "KEEP_ON_TIME_STOP_S": 0.15,
-              "CATCH_UP_SPEED_PERCENT": 2.0, "CATCH_UP_SPEED_MIN_SECONDS": 0.5, "KEEP_ON_TIME_TRUST_S": 120.0}
+              "CATCH_UP_SPEED_PERCENT": 2.0, "CATCH_UP_SPEED_MIN_SECONDS": 0.5, "KEEP_ON_TIME_TRUST_S": 120.0, "KEEP_ON_TIME_COUNT_LOG_S": 5.0}
         ns["_seconds_off_schedule"] = lambda ch: pending - ns["_server_rows_ahead"].get(ch, 0.0)
         ns["_keep_on_time_rate"] = load_function("_keep_on_time_rate", ns)
         ns["_keep_on_time_by_speed"] = load_function("_keep_on_time_by_speed", ns)
@@ -52451,8 +52451,8 @@ class TestAnItemPlayedToItsEndInABreakIsNotPlayedAgain(unittest.TestCase):
 
     def test_the_last_items_played_are_kept_and_matched(self):
         clock = {"t": 1000.0}
-        ns = {"app_state": {"_ended_recently": {"07": [(os.path.normcase(os.path.normpath("/m/s02e53.mp4")), 0.0, 990.0),
-                                                       (os.path.normcase(os.path.normpath("/m/added.mp4")), 0.0, 999.0)]}},
+        ns = {"app_state": {"_ended_recently": {"07": [(os.path.normcase(os.path.normpath("/m/s02e53.mp4")), 0.0, 60.0, 990.0, "ad"),
+                                                       (os.path.normcase(os.path.normpath("/m/added.mp4")), 0.0, 11.0, 999.0, "ad")]}},
               "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "ENDED_RECENTLY_SECONDS": 900.0}
         aired = load_function("_aired_just_now", ns)
         self.assertTrue(aired("07", {"file": "/m/s02e53.mp4", "seek_slot_offset": 0}), "the one before the added commercial")
@@ -52464,8 +52464,135 @@ class TestAnItemPlayedToItsEndInABreakIsNotPlayedAgain(unittest.TestCase):
 
     def test_the_advance_skips_any_of_them(self):
         src = get_function_source("change_channel")
-        self.assertIn("and _aired_just_now(_ended[0], t_state)):", src)
-        self.assertIn("_skips < ENDED_RECENTLY_KEPT", src)
-        noted = get_function_source("_note_ended_before_its_slot")
-        self.assertIn("del _recent[:-ENDED_RECENTLY_KEPT]", noted)
-        self.assertEqual((gov.ENDED_RECENTLY_KEPT, gov.ENDED_RECENTLY_SECONDS), (4, 900.0))
+        self.assertIn("and _aired_just_now(_adv_key, t_state)):", src)
+        self.assertIn("_skips < ENDED_RECENTLY_KEPT + ENDED_RECENTLY_SHOWS_KEPT", src)
+        noted = get_function_source("_note_aired")
+        self.assertIn("[-ENDED_RECENTLY_KEPT:]", noted)
+        self.assertEqual((gov.ENDED_RECENTLY_KEPT, gov.ENDED_RECENTLY_SECONDS, gov.ENDED_RECENTLY_SHOWS_KEPT), (4, 900.0, 12))
+
+
+class TestAMovieNeverAirsTwiceOnAStreamingChannel(unittest.TestCase):
+    """owner 2026-12-12 (send_logs18 and 19, ch07): Jeepers Creepers III played on through its 14:36 break as the whole film, then its second hour aired again (15:20); after a break's added commercial 90s Commercials S02.E54 aired again (16:02) and Jurassic World's first part opened again from its start (16:05)."""
+
+    def _aired_ns(self, clock):
+        ns = {"app_state": {}, "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]),
+              "ENDED_RECENTLY_KEPT": 4, "ENDED_RECENTLY_SECONDS": 900.0, "ENDED_RECENTLY_SHOWS_KEPT": 12}
+        for name in ("_note_aired", "_aired_just_now"):
+            exec(compile(get_function_source(name), name, "exec"), ns)
+        return ns
+
+    def test_a_part_that_ran_past_its_cut_counts_as_airing_the_parts_it_ran_into(self):
+        clock = {"t": 1000.0}
+        ns = self._aired_ns(clock)
+        ns["_note_aired"]("07", "/m/jeepers creepers iii.mp4", 1800.0, 6084.1, "Video")
+        self.assertTrue(ns["_aired_just_now"]("07", {"file": "/m/jeepers creepers iii.mp4", "seek_slot_offset": 3600.0}),
+                        "the second hour was aired by the part that ran on, so it never opens again")
+        self.assertTrue(ns["_aired_just_now"]("07", {"file": "/m/jeepers creepers iii.mp4", "seek_slot_offset": 1800.0}))
+        self.assertFalse(ns["_aired_just_now"]("07", {"file": "/m/jeepers creepers iii.mp4", "seek_slot_offset": 0.0}), "an earlier part it never reached")
+
+    def test_a_show_part_is_kept_through_a_long_break_and_commercials_only_the_last_four(self):
+        clock = {"t": 1000.0}
+        ns = self._aired_ns(clock)
+        ns["_note_aired"]("07", "/m/jurassic world.mp4", 0.0, 1800.0, "Video")
+        for i in range(9):
+            clock["t"] += 30.0
+            ns["_note_aired"]("07", "/m/ad%d.mp4" % i, 0.0, 30.0, "Commercial")
+        self.assertTrue(ns["_aired_just_now"]("07", {"file": "/m/jurassic world.mp4", "seek_slot_offset": 0.0}),
+                        "nine commercials later the first part is still known to have aired")
+        self.assertFalse(ns["_aired_just_now"]("07", {"file": "/m/ad0.mp4", "seek_slot_offset": 0.0}), "commercials keep only the last four, as before")
+        self.assertTrue(ns["_aired_just_now"]("07", {"file": "/m/ad8.mp4", "seek_slot_offset": 0.0}))
+        clock["t"] += 901.0
+        self.assertFalse(ns["_aired_just_now"]("07", {"file": "/m/jurassic world.mp4", "seek_slot_offset": 0.0}), "kept for ENDED_RECENTLY_SECONDS")
+
+    def test_every_end_and_every_cut_is_kept(self):
+        src = MAIN_SRC
+        self.assertIn("_note_aired_from_end(_wd_ch_key, _ended_file, current_playback_state, _finish_pos_ms)", src,
+                      "an end is kept whether or not the break adds a commercial after it, and the added commercial's own end too")
+        self.assertIn("_note_aired_from_end(str(ch).zfill(2), os.path.normcase(loaded_path), current_playback_state, _cs_pos_ms)", src,
+                      "a part the clock cuts is kept with the place it reached")
+        clock = {"t": 1000.0}
+        ns = self._aired_ns(clock)
+        ns["db"] = types.SimpleNamespace(channels_db={"07": {"playback_anchor": {"file": "/m/added.mp4", "slot_start_seek": 0, "duration": 16.0, "mode": "Commercial"}}})
+        exec(compile(get_function_source("_note_aired_from_end"), "n", "exec"), ns)
+        ns["_note_aired_from_end"]("07", os.path.normcase(os.path.normpath("/m/added.mp4")), {"file": "/m/s02e54.mp4"}, 15800)
+        self.assertTrue(ns["_aired_just_now"]("07", {"file": "/m/added.mp4", "seek_slot_offset": 0}), "read from the record of the item on screen")
+        ns["_note_aired_from_end"]("07", os.path.normcase(os.path.normpath("/m/other.mp4")), {"file": "/m/x.mp4"}, 1000)
+        self.assertFalse(ns["_aired_just_now"]("07", {"file": "/m/other.mp4"}), "nothing is kept for a file neither the record nor the schedule names")
+
+    def test_the_cut_point_comes_from_the_schedule_when_the_record_lost_it(self):
+        items = [(1000.0, {"mode": "Commercial", "file": "/m/ad.mp4", "seek_slot_offset": 0.0}),
+                 (1300.0, {"mode": "Video", "file": "/m/jeepers creepers iii.mp4", "seek_slot_offset": 3600.0})]
+        hub = types.SimpleNamespace(prepared_items=lambda ch, guard: list(items))
+        fake_ml = types.ModuleType("media_library")
+        fake_ml.shared_schedule_hub = lambda: hub
+        ns = {"os": os, "_hub_playback_guard": lambda ch: None, "_log_swallowed": lambda *a: None}
+        cut = load_function("_scheduled_cut_point_ms", ns)
+        with patch.dict(sys.modules, {"media_library": fake_ml}):
+            lost = {"file": "/m/jeepers creepers iii.mp4", "slot_start_seek": 1800.0, "duration": 6084.0, "interior_cut": False}
+            self.assertEqual(cut("07", "/m/jeepers creepers iii.mp4", lost), 3600000, "the part ends where the schedule airs the file again")
+            self.assertIsNone(cut("07", "/m/jeepers creepers iii.mp4", {"file": "/m/jeepers creepers iii.mp4", "slot_start_seek": 3600.0}),
+                              "the last part itself is never cut at its own start")
+            self.assertIsNone(cut("07", "/m/jeepers creepers iii.mp4", {}), "with no record of the file nothing is cut")
+            self.assertIsNone(cut("07", "/m/other.mp4", {"file": "/m/other.mp4"}))
+        switch = MAIN_SRC[MAIN_SRC.index("_cs_cut_ms = _scheduled_cut_point_ms("):]
+        self.assertIn("_cs_end_ms = _cs_cut_ms", switch[:1200])
+
+    def test_a_schedule_place_outside_its_part_is_never_compared_with_the_picture(self):
+        src = get_function_source("_keep_on_time_by_speed")
+        self.assertIn("if _part_len > 0 and not (_part_from - 1.0 <= float(expected) <= _part_from + _part_len + 1.0):", src)
+        self.assertIn("expected = None", src)
+        self.assertLess(src.index("expected = None"), src.index("lag = None if pos_ms is None else float(expected) - pos_ms / 1000.0"))
+        self.assertIn("if abs(lag) >= KEEP_ON_TIME_COUNT_LOG_S:", src, "a big move of the rows count is written down")
+        self.assertEqual(gov.KEEP_ON_TIME_COUNT_LOG_SECONDS, 5.0)
+
+
+class TestARowCutShorterKeepsAnEntryThatAgrees(unittest.TestCase):
+    """owner 2026-12-12: a row cut where a new plan begins kept its entry's old length and no cut, and what a User airs is worked out from the entry."""
+
+    def test_the_cut_entry(self):
+        show = {"path": "/m/a.mp4", "duration": 6084.0, "seek_offset": 0}
+        end = media.guide_entry_cut(show, 3600.0)
+        self.assertEqual((end["duration"], end["seek_offset"], end.get("interior_cut")), (3600.0, 0, True))
+        self.assertEqual(show["duration"], 6084.0, "the entry given is not changed")
+        front = media.guide_entry_cut({"path": "/m/a.mp4", "duration": 1800.0, "seek_offset": 1800.0, "interior_cut": True}, 1200.0, front=600.0)
+        self.assertEqual((front["duration"], front["seek_offset"], front["interior_cut"]), (1200.0, 2400.0, True))
+        whole = media.guide_entry_cut({"path": "/m/a.mp4", "duration": 1800.0}, 1800.0)
+        self.assertNotIn("interior_cut", whole, "a row as long as its entry is not a cut")
+        ad = {"path": "/m/ad.mp4", "duration": 30.0, "is_commercial": True}
+        self.assertEqual(media.guide_entry_cut(ad, 10.0), ad, "a commercial is never cut")
+        pair = {"path": "/m/p1.mp4", "is_pair": True, "duration": 1500.0, "pair_ep1_path": "/m/p1.mp4", "pair_ep2_path": "/m/p2.mp4"}
+        self.assertEqual(media.guide_entry_cut(pair, 1000.0)["duration"], 1000.0)
+        self.assertEqual(media.guide_entry_cut(pair, 1000.0, front=500.0)["duration"], 1500.0, "a pair is not cut at its front here")
+
+    def test_the_held_row_and_the_cycle_on_air_carry_their_cut(self):
+        import server_planner
+        hub = types.SimpleNamespace(planned_rows_between=lambda ch, a, b: [
+            {"planned_start": 900.0, "used_length": 6084.0, "path": "/m/a.mp4", "kind": "episode", "length_source": "measured",
+             "guide_entry": {"path": "/m/a.mp4", "duration": 6084.0, "seek_offset": 0}}])
+        held = server_planner._held_rows_for_holes(hub, "07", [{"planned_start": 4500.0, "used_length": 300.0}], 1000.0, 4800.0)
+        self.assertEqual(len(held), 1)
+        self.assertAlmostEqual(held[0]["used_length"], 3600.0)
+        self.assertEqual((held[0]["guide_entry"]["duration"], held[0]["guide_entry"].get("interior_cut")), (3600.0, True))
+        planner = open(_script("server_planner.py"), encoding="utf-8").read()
+        self.assertIn('last["guide_entry"] = media.guide_entry_cut(last["guide_entry"], last["used_length"])', planner)
+        self.assertIn('row["guide_entry"] = dict(entry, duration=measured)', planner)
+
+    def test_a_new_set_cuts_the_front_of_the_row_on_air_and_its_entry(self):
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
+        try:
+            hub = ml.ScheduleHub(lib)
+            base = 1_800_000_000.0
+            slot, _w, _s, _g = hub.place_rows("07", "b@1", [_gt_row("/m/a.mp4", base, 1000.0, position=0)], now_epoch=base)
+            hub.mark("07", slot, 0, "airing")
+            row = _gt_row("/m/b.mp4", base, 1800.0, position=0)
+            row["guide_entry"] = {"path": "/m/b.mp4", "duration": 1800.0, "seek_offset": 0}
+            slot2, _w, _s, new_gen = hub.place_rows("07", "b@1", [row], airing_position=0, now_epoch=base + 600.0)
+            self.assertTrue(new_gen)
+            got = [r for r in hub.planned_rows_between("07", base, base + 4000) if r["slot_key"] == slot2]
+            self.assertEqual(len(got), 1)
+            self.assertAlmostEqual(got[0]["planned_start"], base + 600.0)
+            self.assertEqual((got[0]["guide_entry"]["seek_offset"], got[0]["guide_entry"]["duration"], got[0]["guide_entry"]["interior_cut"]), (600.0, 1200.0, True))
+        finally:
+            lib.close()
+            shutil.rmtree(tmp, ignore_errors=True)

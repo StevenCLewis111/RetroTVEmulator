@@ -7011,6 +7011,31 @@ _GUIDE_ENTRY_KEYS = ("path", "duration", "is_commercial", "seek_offset", "is_pai
                      "interior_cut")
 
 
+def guide_entry_cut(entry, length, front=0.0):
+    """The facts of a row's guide entry once the row is cut to length seconds, front seconds later than its start: a single show then starts front seconds further into its file, lasts length, and is a part cut for a break (interior_cut) when the cut leaves part of it for later; a pair or bundle keeps its files and, cut at its end, lasts length; a commercial is never cut and is returned as it is. The entry given is not changed."""
+    # WARNING: owner 2026-12-12 (send_logs14 to 18): a row cut where a new plan begins kept its entry's old length and no cut, and what a User plays is worked out from the entry, so the row and what aired from it disagreed; a cut row and its entry always agree.
+    if not isinstance(entry, dict):
+        return entry
+    out = dict(entry)
+    if out.get("is_commercial"):
+        return out
+    length = max(0.0, float(length))
+    front = max(0.0, float(front or 0))
+    old = float(out.get("duration", 0) or 0)
+    if out.get("is_pair") or out.get("is_bundle"):
+        # WARNING: a pair or bundle cut at its front would need its files split (schedule_planner.cut_entry_front); only a cut at its end is taken here.
+        if front <= 0.05:
+            out["duration"] = length
+        return out
+    if front > 0.05:
+        out["seek_offset"] = float(out.get("seek_offset", 0) or 0) + front
+        out["interior_cut"] = True
+    if old > 0 and front + length < old - 0.5:
+        out["interior_cut"] = True
+    out["duration"] = length
+    return out
+
+
 def guide_entry_facts(entry):
     """The facts the guide draws one timeline entry's cell from (its file, length, break flag, seek offset, pair parts and leftovers files), as a plain dictionary a hub row can keep."""
     if not isinstance(entry, dict):

@@ -1611,9 +1611,13 @@ KEEP_ON_TIME_CHECK_SECONDS = 2.0
 KEEP_ON_TIME_STOP_SECONDS = 0.15
 # VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-11 send_logs10 "changing channels is setting off false commercial breaks": the most seconds a picture may read off its clock and still be set right by the speed; past it the reading is a misread or a seek and the speed and the rows count are left alone)
 KEEP_ON_TIME_TRUST_SECONDS = 120.0
+# VALUES CHANGE HERE (owner 2026-12-12, send_logs18: ch07's count of seconds behind its rows grew about 100 s a commercial with no line saying why; a look that moves the count by this many seconds or more writes a [KEEP ON TIME] line with the picture's place and the schedule's)
+KEEP_ON_TIME_COUNT_LOG_SECONDS = 5.0
 # VALUES CHANGE HERE (owner 2026-12-11, send_logs7: a commercial played again from its start after a break's added commercial; how many of the items a channel last played to their end are kept, and for how many seconds, so an advance never opens one of them again)
 ENDED_RECENTLY_KEPT = 4
 ENDED_RECENTLY_SECONDS = 900.0
+# VALUES CHANGE HERE (owner 2026-12-12, send_logs18: Jurassic World's first part aired again after a break of nine commercials pushed it off the list above; the parts of shows a channel aired are kept apart from the commercials, for ENDED_RECENTLY_SECONDS, at most this many)
+ENDED_RECENTLY_SHOWS_KEPT = 12
 # VALUES CHANGE HERE (owner 2026-11-24: "need to add a time dont match warning"; a User whose clock is this many seconds or more from its server's, or whose time zone differs from the server's, gets a red banner once each time it links to the server; channels still air on the server's time)
 SERVER_CLOCK_MISMATCH_WARN_S = 60.0
 # VALUES CHANGE HERE (owner 2026-11-18, a User catching up with its server between commercials; mirrored in retro_tv_emulator.py: how far back a commercial counts as aired for the one added to a break)

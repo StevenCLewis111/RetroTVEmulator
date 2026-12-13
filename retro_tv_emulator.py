@@ -9921,6 +9921,26 @@ def _clock_switch_lets_file_finish(pos_ms, length_ms, grace_ms=None):
         return False
     return 0 < length_ms - pos_ms <= grace_ms
 
+
+def _scheduled_cut_point_ms(ch_key, loaded_path, anchor=None):
+    """The place in the file on screen (ms) where the schedule's next part of that same file begins, when the items prepared ahead still hold one: the file on screen is then a part cut for a break and ends there. None when no later part of it is scheduled."""
+    try:
+        import media_library as _ml
+        _hub = _ml.shared_schedule_hub()
+        _items = _hub.prepared_items(ch_key, _hub_playback_guard(ch_key))
+    except Exception as _swallowed_error:
+        _log_swallowed("_scheduled_cut_point_ms: the items prepared ahead for the channel", _swallowed_error)
+        return None
+    _loaded = os.path.normcase(os.path.normpath(str(loaded_path or "")))
+    # WARNING: the part on screen is known only from its own record; without one for this file, a later part's start could be behind a part already past it, and it would be cut at once.
+    if not isinstance(anchor, dict) or os.path.normcase(os.path.normpath(str(anchor.get("file") or ""))) != _loaded:
+        return None
+    _from = float(anchor.get("slot_start_seek", 0) or 0)
+    _cuts = [float(_facts.get("seek_slot_offset", 0) or 0) for _start, _facts in _items
+             if _facts.get("mode") == "Video" and os.path.normcase(os.path.normpath(str(_facts.get("file") or ""))) == _loaded
+             and float(_facts.get("seek_slot_offset", 0) or 0) > _from + 0.5]
+    return int(min(_cuts) * 1000) if _cuts else None
+
 # WARNING: the fallback numbers below must match WEDGED_STOP_TIMEOUT_SECONDS in performance_governor.py; they are used only when that module fails to import.
 WEDGED_STOP_TIMEOUT_S = performance_governor.WEDGED_STOP_TIMEOUT_SECONDS if performance_governor is not None else 5
 
@@ -9978,6 +9998,10 @@ CATCH_UP_SPEED_MIN_SECONDS = performance_governor.CATCH_UP_SPEED_MIN_SECONDS if 
 # WARNING: the fallback numbers below must match ENDED_RECENTLY_KEPT and ENDED_RECENTLY_SECONDS in performance_governor.py; they are used only when that module fails to import.
 ENDED_RECENTLY_KEPT = int(getattr(performance_governor, "ENDED_RECENTLY_KEPT", 4)) if performance_governor is not None else 4
 ENDED_RECENTLY_SECONDS = float(getattr(performance_governor, "ENDED_RECENTLY_SECONDS", 900.0)) if performance_governor is not None else 900.0
+# WARNING: the fallback number below must match KEEP_ON_TIME_COUNT_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
+KEEP_ON_TIME_COUNT_LOG_S = float(getattr(performance_governor, "KEEP_ON_TIME_COUNT_LOG_SECONDS", 5.0)) if performance_governor is not None else 5.0
+# WARNING: the fallback number below must match ENDED_RECENTLY_SHOWS_KEPT in performance_governor.py; it is used only when that module fails to import.
+ENDED_RECENTLY_SHOWS_KEPT = int(getattr(performance_governor, "ENDED_RECENTLY_SHOWS_KEPT", 12)) if performance_governor is not None else 12
 
 
 # WARNING: the fallback numbers below must match HEARTBEAT_WATCHDOG_TIMEOUT_MS in performance_governor.py; they are used only when that module fails to import.
@@ -10919,11 +10943,6 @@ _server_rows_aired_to = {}
 def _note_ended_before_its_slot(ch_key, ended_state):
     """A clip ended on its own: the seconds the schedule still had for it (None when unknown). The next item opens at once; a server channel then plays that far ahead of its rows (_server_rows_ahead), a Regular channel's scheduler takes its next item by its repeat guard."""
     _left = float(ended_state.get("duration") or 0) - (float(ended_state.get("seek") or 0) - float(ended_state.get("seek_slot_offset") or 0))
-    app_state["_just_ended"] = (ch_key, os.path.normcase(os.path.normpath(str(ended_state.get("file") or ""))), float(ended_state.get("seek_slot_offset") or 0))
-    # WARNING: owner 2026-12-11 (send_logs7, 19:52:42): a break added an 11 s commercial after 90s Commercials S02.E53, the clock was moved back 3.24 s for it, and when it ended the clock still named S02.E53, so S02.E53 played again from its start (60 s) and the channel ran 59 s behind; the last few items a channel played to their end are kept, and none of them is opened again by an advance.
-    _recent = app_state.setdefault("_ended_recently", {}).setdefault(ch_key, [])
-    _recent.append(app_state["_just_ended"][1:] + (time.monotonic(),))
-    del _recent[:-ENDED_RECENTLY_KEPT]
     if _left <= 0.05:
         return None
     if _is_server_channel(ch_key):
@@ -10933,13 +10952,46 @@ def _note_ended_before_its_slot(ch_key, ended_state):
     return _left
 
 
+def _note_aired(ch_key, file_path, part_from, reached, mode):
+    """Keeps the stretch of a file a channel just aired (from the start of its part to the place the picture reached when it ended or was cut), so no advance opens it again: a commercial among the last ENDED_RECENTLY_KEPT, a show's part for ENDED_RECENTLY_SECONDS (at most ENDED_RECENTLY_SHOWS_KEPT)."""
+    # WARNING: owner 2026-12-11 (send_logs7, 19:52:42): a break added an 11 s commercial after 90s Commercials S02.E53, the clock was moved back 3.24 s for it, and when it ended the clock still named S02.E53, so S02.E53 played again from its start (60 s) and the channel ran 59 s behind; the items a channel aired are kept, and none of them is opened again by an advance.
+    # WARNING: owner 2026-12-12 (send_logs18): a commercial that ended into an added one (16:01:47, S02.E54), the added one itself, a part the clock cut and a part that ran past its cut (Jeepers Creepers III, 0 s to its end) were never kept, so each aired again; every end and every cut is kept here, with how far the picture got.
+    _file = os.path.normcase(os.path.normpath(str(file_path or "")))
+    if not _file:
+        return
+    _from = float(part_from or 0)
+    _to = max(_from, float(reached or 0))
+    _kind = "ad" if mode == "Commercial" else "show"
+    _now = time.monotonic()
+    _recent = app_state.setdefault("_ended_recently", {}).setdefault(ch_key, [])
+    _recent.append((_file, _from, _to, _now, _kind))
+    _ads = [r for r in _recent if r[4] == "ad"][-ENDED_RECENTLY_KEPT:]
+    _shows = [r for r in _recent if r[4] == "show" and _now - r[3] <= ENDED_RECENTLY_SECONDS][-ENDED_RECENTLY_SHOWS_KEPT:]
+    _recent[:] = sorted(_ads + _shows, key=lambda r: r[3])
+
+
+def _note_aired_from_end(ch_key, file_key, state, pos_ms):
+    """Keeps (_note_aired) the file that just left the screen of a channel, read from the channel's record of the item on screen (or the schedule's answer when that names the same file): its part's start and the place the picture had reached (pos_ms, or the part's end when unknown)."""
+    _anchor = (db.channels_db.get(ch_key, {}).get("playback_anchor") or {}) if db is not None else {}
+    _src = None
+    for _cand in (_anchor, state):
+        if isinstance(_cand, dict) and _cand.get("file") and os.path.normcase(os.path.normpath(str(_cand.get("file")))) == file_key:
+            _src = _cand
+            break
+    if _src is None:
+        return
+    _from = float(_src.get("slot_start_seek", _src.get("seek_slot_offset", 0)) or 0)
+    _reached = (float(pos_ms) / 1000.0) if pos_ms is not None and pos_ms > 0 else _from + float(_src.get("duration", 0) or 0)
+    _note_aired(ch_key, file_key, _from, _reached, _src.get("mode"))
+
+
 def _aired_just_now(ch_key, t_state):
-    """True when the item t_state names (its file and the place of its part) is one this channel played to its end within ENDED_RECENTLY_SECONDS."""
+    """True when the item t_state names (its file and the start of its part) lies inside a stretch of that file this channel aired within ENDED_RECENTLY_SECONDS."""
     _file = os.path.normcase(os.path.normpath(str(t_state.get("file") or "")))
     _offset = float(t_state.get("seek_slot_offset") or 0)
     _now = time.monotonic()
-    return any(f == _file and abs(o - _offset) < 0.5 and _now - at <= ENDED_RECENTLY_SECONDS
-               for f, o, at in (app_state.get("_ended_recently") or {}).get(ch_key, []))
+    return any(r[0] == _file and r[1] - 0.5 < _offset < max(r[1] + 0.5, r[2] - 1.0) and _now - r[3] <= ENDED_RECENTLY_SECONDS
+               for r in (app_state.get("_ended_recently") or {}).get(ch_key, []))
 
 
 def _note_opened_behind_its_slot(ch_key, seconds, file_path):
@@ -36536,19 +36588,19 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         }
     
     _plays_from_its_start = False
-    _ended = app_state.pop("_just_ended", None)
     _skips = 0
-    while (internal_advance and snap_internal_advance and _ended is not None and _ended[0] == str(new_ch).zfill(2)
-            and _is_server_channel(_ended[0]) and t_state.get("file") and _skips < ENDED_RECENTLY_KEPT
-            and _aired_just_now(_ended[0], t_state)):
+    _adv_key = str(new_ch).zfill(2)
+    # WARNING: owner 2026-12-12 (send_logs18, 16:02:03 and 16:05:46): an advance after an added commercial had no item "just ended", so the guard was never asked and 90s Commercials S02.E54, then Jurassic World's first part, aired again; every advance of a server channel is checked against what it aired.
+    while (internal_advance and snap_internal_advance and _is_server_channel(_adv_key) and t_state.get("file")
+            and _skips < ENDED_RECENTLY_KEPT + ENDED_RECENTLY_SHOWS_KEPT
+            and _aired_just_now(_adv_key, t_state)):
         _skips += 1
-        # WARNING: owner logs 2026-11-28 (send_logs85, 03:41:44): Bones ended 0.11 s before its slot, the schedule still named its last part, the advance snapped to that part's start and 21 minutes of it played again (and at 08:43:12 a commercial played twice); the item that just ended is never opened again by an advance: the seconds its slot still had are played ahead and the next item is asked for.
+        # WARNING: owner logs 2026-11-28 (send_logs85, 03:41:44): Bones ended 0.11 s before its slot, the schedule still named its last part, the advance snapped to that part's start and 21 minutes of it played again (and at 08:43:12 a commercial played twice); an item this channel aired is never opened again by an advance: the seconds its slot still has are played ahead and the next item is asked for.
         _left = float(t_state.get("duration") or 0) - (float(t_state.get("seek") or 0) - float(t_state.get("seek_slot_offset") or 0))
-        _server_rows_ahead[_ended[0]] = _server_rows_ahead.get(_ended[0], 0.0) + max(0.0, _left) + 0.02
-        log.info("[PLAY AHEAD] ch%s: the schedule still had %s on air for %.2f s after it ended; the next item is opened instead of the same one again",
-                 _ended[0], os.path.basename(str(t_state["file"])), max(0.0, _left))
+        _server_rows_ahead[_adv_key] = _server_rows_ahead.get(_adv_key, 0.0) + max(0.0, _left) + 0.02
+        log.info("[PLAY AHEAD] ch%s: the schedule still had %s (from %.1f s) on air for %.2f s, and this channel already aired it; the next item is opened instead of the same one again",
+                 _adv_key, os.path.basename(str(t_state["file"])), float(t_state.get("seek_slot_offset") or 0), max(0.0, _left))
         t_state = calculate_slotted_playback_state(new_ch, snap_internal_advance=True)
-        _ended = (_ended[0],)
     if internal_advance and t_state.get("mode") in ("Video", "Commercial") and t_state.get("file"):
         _into_slot = float(t_state.get("seek") or 0) - float(t_state.get("seek_slot_offset") or 0)
         # WARNING: owner 2026-11-27: "all videos, commercial, bumpers, music, etc are all playing from the start point ... to the end ... some commercials get the last word cutoff"; when an item ended on its own the next one opens at its own start (the start of its part), however late the end came, and is not moved on by the time the open takes; only a channel change or a re-tune joins the clock. The channel's lag behind the clock is caught up at the next channel change or break.
@@ -38578,6 +38630,17 @@ def _keep_on_time_by_speed(ch, state, now_ticks):
         expected = state.get("seek")
         off = None
         if same and settled and isinstance(expected, (int, float)) and not isinstance(expected, bool):
+            _part_from = float(state.get("seek_slot_offset", 0) or 0)
+            _part_len = float(state.get("duration", 0) or 0)
+            if _part_len > 0 and not (_part_from - 1.0 <= float(expected) <= _part_from + _part_len + 1.0):
+                # WARNING: owner 2026-12-12 (send_logs18, 16:02 to 16:05): during a break ch07's count of seconds behind its rows grew about 100 s with every commercial until Jurassic World's first part opened again; a schedule place outside the item's own part is not a place the picture can be at, so it is never compared with the picture.
+                _seen_out = kt.setdefault("outside", set())
+                if (ch_key, loaded, round(_part_from, 1)) not in _seen_out:
+                    _seen_out.add((ch_key, loaded, round(_part_from, 1)))
+                    log.warning("[KEEP ON TIME] ch%s: the schedule has %s at %.1f s, outside its part (%.1f s to %.1f s); it is not compared with the picture",
+                                ch_key, os.path.basename(loaded), float(expected), _part_from, _part_from + _part_len)
+                expected = None
+        if same and settled and isinstance(expected, (int, float)) and not isinstance(expected, bool):
             pos_ms = _vlc_get_time_safe()
             # WARNING: owner 2026-12-11 (send_logs10, 22:27:10: "changing channels is setting off false commercial breaks ... repeated the same commercial"): the player read 0 s just after Ocean's 11 opened at 1637 s; a clock at 0 while the schedule is further in is the player not landed yet, never its place.
             if pos_ms is not None and pos_ms <= 0 and float(expected) > 1.0:
@@ -38596,6 +38659,11 @@ def _keep_on_time_by_speed(ch, state, now_ticks):
                     # WARNING: the picture's own place against the rows is the truth; the channel's count of seconds ahead of or behind its rows follows it, and seconds taken up once the picture is on its rows go to the server's clock.
                     # WARNING: owner 2026-12-11 (send_logs10): the schedule's place for a server channel is asked at the clock plus the seconds it is ahead of its rows already, so the lag is what that count is off by; set to the lag itself, each look undid the one before (1642 s behind, 1641 s ahead, 1232 behind ...).
                     _ahead = _server_rows_ahead.get(ch_key, 0.0) - lag
+                    if abs(lag) >= KEEP_ON_TIME_COUNT_LOG_S:
+                        log.info("[KEEP ON TIME] ch%s: the picture is at %.1f s and the schedule at %.1f s (part %.1f s to %.1f s), so the count of seconds ahead of its rows moves from %+.2f s to %+.2f s: %s",
+                                 ch_key, float(expected) - lag, float(expected), float(state.get("seek_slot_offset", 0) or 0),
+                                 float(state.get("seek_slot_offset", 0) or 0) + float(state.get("duration", 0) or 0),
+                                 _server_rows_ahead.get(ch_key, 0.0), _ahead, os.path.basename(loaded))
                     if abs(_ahead) > 0.01:
                         _server_rows_ahead[ch_key] = _ahead
                     else:
@@ -43446,6 +43514,8 @@ while True:
                 _stall_retry = True
             if is_video_finished:
                 app_state["is_playing_video"] = False
+                if _ended_file:
+                    _note_aired_from_end(_wd_ch_key, _ended_file, current_playback_state, _finish_pos_ms)
 
                 if _finish_reason not in ("error", "stalled", "other_file_ended") and not _break_hold_just_ended and current_playback_state.get("mode") == "Commercial":
                     # WARNING: owner 2026-11-18: a server channel that drifted from the server's time catches up here, between two commercial clips, and nowhere inside a show.
@@ -43727,15 +43797,27 @@ while True:
                 if _cs_anchor.get("interior_cut") and os.path.normpath(str(_cs_anchor.get("file", ""))).lower() == loaded_path:
                     # WARNING: a part cut for a break plays to its own cut point in the file (where the break was planned), never only to where the clock is, so a channel running a little behind does not lose the part's last seconds.
                     _cs_end_ms = int((float(_cs_anchor.get("slot_start_seek", 0) or 0) + float(_cs_anchor.get("duration", 0) or 0)) * 1000)
+                # WARNING: owner 2026-12-12 (send_logs18, ch07 14:35 to 15:49): the record of Jeepers Creepers III's first part lost its cut, so the part played on through its break as the whole film and the second part then aired again; a file whose later part the schedule still holds is a part cut for a break, whatever the record says, and it ends at that part's start.
+                _cs_cut_ms = _scheduled_cut_point_ms(str(ch).zfill(2), loaded_path, _cs_anchor)
+                if _cs_cut_ms is not None and (_cs_end_ms is None or _cs_cut_ms < _cs_end_ms):
+                    if _cs_end_ms != _cs_cut_ms and app_state.get("_clock_switch_cut_logged") != (loaded_path, _cs_cut_ms):
+                        app_state["_clock_switch_cut_logged"] = (loaded_path, _cs_cut_ms)
+                        log.info("[CLOCK SWITCH] ch%s: %s is a part cut for a break (the schedule airs it again from %.1f s), so it ends there; its record had it ending at %s ms",
+                                 ch, os.path.basename(loaded_path), _cs_cut_ms / 1000.0, _cs_end_ms)
+                    _cs_end_ms = _cs_cut_ms
                 _finish_first = vlc_engine.player.get_state() == vlc.State.Playing and (
                     _clock_switch_lets_file_finish(_cs_pos_ms, _cs_len_ms)
                     or (_cs_pos_ms is not None and _cs_end_ms and 0 <= _cs_pos_ms < _cs_end_ms - 40))
                 if app_state.get("_clock_switch_logged") != (loaded_path, sched_path):
                     app_state["_clock_switch_logged"] = (loaded_path, sched_path)
-                    log.info("[CLOCK SWITCH] ch%s: the clock has moved from %s (at %s of %s ms) to %s -> %s",
-                             ch, os.path.basename(loaded_path), _cs_pos_ms, _cs_len_ms, os.path.basename(sched_path),
+                    log.info("[CLOCK SWITCH] ch%s: the clock has moved from %s (at %s of %s ms; its record: %s, part from %.1f s for %.1f s, cut for a break %s) to %s -> %s",
+                             ch, os.path.basename(loaded_path), _cs_pos_ms, _cs_len_ms,
+                             os.path.basename(str(_cs_anchor.get("file") or "")) or "none",
+                             float(_cs_anchor.get("slot_start_seek", 0) or 0), float(_cs_anchor.get("duration", 0) or 0),
+                             "yes" if _cs_anchor.get("interior_cut") else "no", os.path.basename(sched_path),
                              "it plays to its own end first" if _finish_first else "the file on screen is cut and the next one opens now")
             if loaded_path and loaded_path != sched_path and not _finish_first:
+                _note_aired_from_end(str(ch).zfill(2), os.path.normcase(loaded_path), current_playback_state, _cs_pos_ms)
 
                 # WARNING: owner 2026-11-27: the item the clock moved to opens at its own start (the start of its part), never part way in.
                 _resume_seek = float(current_playback_state.get("seek_slot_offset", 0) or 0)
