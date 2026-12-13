@@ -123,15 +123,15 @@ class Panel(tk.Frame):
         self.configure(bg=PALETTE["panel2" if self.inner else "panel"], highlightbackground=PALETTE["border"], highlightcolor=PALETTE["border"])
 
 class Label(tk.Label):
-    """text on a panel. kind: text | muted | title (yellow, underlined) | big | gold (the title's colour at the small size)"""
-    SIZES = {"text": 11, "muted": 10, "title": 16, "big": 22, "small": 9, "gold": 9}
+    """text on a panel. kind: text | muted | title (yellow, underlined) | big | gold (the title's colour at the small size) | heading (the title's colour, bigger than a button's words: the Scrapers rows' names)"""
+    SIZES = {"text": 11, "muted": 10, "title": 16, "big": 22, "small": 9, "gold": 9, "heading": 14}
     def __init__(self, master, text="", kind="text", inner=False, **kw):
         size = self.SIZES.get(kind, 11)
         font = f(size, "underline") if kind == "title" else f(size)
         super().__init__(master, text=text, font=font, bd=0, **kw)
         self.kind, self.inner = kind, inner; self._style(); on_change(self._style)
     def _style(self):
-        fg = {"title": "title", "gold": "title", "muted": "muted", "small": "muted"}.get(self.kind, "text")
+        fg = {"title": "title", "gold": "title", "heading": "title", "muted": "muted", "small": "muted"}.get(self.kind, "text")
         self.configure(bg=PALETTE["panel2" if self.inner else "panel"], fg=PALETTE[fg])
 
 class Button(tk.Label):

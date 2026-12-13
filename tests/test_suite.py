@@ -21604,7 +21604,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.8.2", "build_info.py says 2.8.2 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.8.3", "build_info.py says 2.8.3 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -52596,3 +52596,37 @@ class TestARowCutShorterKeepsAnEntryThatAgrees(unittest.TestCase):
         finally:
             lib.close()
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestAnEditedFilesNewLengthIsUsedByTheNextPlan(unittest.TestCase):
+    """owner 2026-12-13 ("just go with 1. use what we have to hide the gap and bring us back on schedule"): Got Milk Aaron Burr Commercial was cut from 107 s to about 60 s; the scan read the new length but the planner kept the old one for good."""
+
+    def _hub(self, held):
+        forgot = []
+        hub = types.SimpleNamespace(peek=lambda p: held.get(p), forget=lambda p: forgot.append(p))
+        return hub, forgot
+
+    def test_a_changed_length_is_dropped_and_a_same_one_is_kept(self):
+        import server_scanner
+        hub, forgot = self._hub({"/m/got milk.mp4": (107.0, None)})
+        with patch.object(media, "get_duration_hub", lambda: hub):
+            self.assertEqual(server_scanner._held_length("/m/got milk.mp4"), 107.0)
+            self.assertIsNone(server_scanner._held_length("/m/other.mp4"))
+            self.assertTrue(server_scanner.forget_changed_length("/m/got milk.mp4", 107.0, 60.2))
+            self.assertEqual(forgot, ["/m/got milk.mp4"])
+            self.assertFalse(server_scanner.forget_changed_length("/m/a.mp4", 30.0, 30.4), "a length within LENGTH_CHANGE_FORGET_SECONDS is the same file")
+            self.assertFalse(server_scanner.forget_changed_length("/m/b.mp4", None, 30.0), "nothing held, nothing to drop")
+        self.assertEqual(gov.LENGTH_CHANGE_FORGET_SECONDS, 1.0)
+
+    def test_the_scan_drops_it_after_reading_the_header_again_and_plans_nothing(self):
+        import server_scanner
+        hub, forgot = self._hub({"/m/got milk.mp4": (107.0, None)})
+        probe = types.SimpleNamespace(header_facts=lambda p: {"ok": True, "duration": 60.2}, detect_picture_box_if_needed=lambda p: None)
+        sc = server_scanner.FactsScanner(lambda: [], lambda: False, lambda: probe)
+        sc._tries[("/m/got milk.mp4", "header")] = 2
+        with patch.object(media, "get_duration_hub", lambda: hub), patch.object(sc, "_needs", lambda pr, p: ["header"]):
+            self.assertTrue(sc._scan_file(probe, "/m/got milk.mp4"))
+        self.assertEqual(forgot, ["/m/got milk.mp4"])
+        self.assertNotIn(("/m/got milk.mp4", "header"), sc._tries, "a later edit of the same file is read again")
+        src = open(_script("server_scanner.py"), encoding="utf-8").read()
+        self.assertNotIn("plan_all", src[src.index("def forget_changed_length"):src.index("def missing_items")], "the rows already planned are left as they are")

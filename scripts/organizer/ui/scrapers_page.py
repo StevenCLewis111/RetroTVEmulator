@@ -2,11 +2,13 @@
 scrapers_page.py: the Scrapers tab of the Media Organizer (owner 2026-12-09: the scrapers move out of the Retro TV Emulator's menus into the Organizer; the words follow the emulator's own Scan For Cover Art and Search By Hand pages).
 
     [ Games ] [ Videos ] [ Music ] [ Captions ]
-    Games:    FOLDER: … ADD FOLDER;  SOURCE: LIBRETRO THUMBNAILS / SCREENSCRAPER (later)   CONSOLES: ALL CONSOLES  ONE CONSOLE  ◄ console ►
-              SCRAPE  HIDE  UNHIDE                                                    CLEAR COVER ART
-    Videos:   FOLDER: … DVD FOLDER;  SOURCE: TMDB / TVMAZE      SCRAPE  HIDE  UNHIDE   (the DVD FOLDER, else every drive)
-    Music:    FOLDER: … CD FOLDER;   SOURCE: MUSICBRAINZ        SCRAPE  HIDE  UNHIDE   (the CD FOLDER, else backed-up CDs on every drive and the CDs in the drives)
-    Captions: SOURCE: SUBDL              SCRAPE                       (the Videos list; every caption file is checked against its video)
+    Games:    Location: ADD FOLDER  REMOVE FOLDER          Consoles: ALL CONSOLES  ONE CONSOLE  ◄ console ►
+              Source: LIBRETRO THUMBNAILS  SCREENSCRAPER    Scrape: SCRAPE ALL  HIDE  UNHIDE           (CLEAR COVER ART at the window's bottom left)
+    Videos:   Location: ADD FOLDER  REMOVE FOLDER          Source: TMDB  TVMAZE
+              Scrape: SCRAPE ALL  HIDE  UNHIDE                                                        (the folders added, else every drive)
+    Music:    Location: ADD FOLDER  REMOVE FOLDER          Source: MUSICBRAINZ
+              Scrape: SCRAPE ALL  HIDE  UNHIDE                                                        (the folders added, else backed-up CDs on every drive and the CDs in the drives)
+    Captions: Source: SUBDL                                Scrape: SCRAPE ALL                         (the Videos list; every caption file is checked against its video)
     under them: "%d DONE, %d NOT" and the load bar; then the list (name box and SCRAPE above it, a CHANGE on each item), the covers of
     the console or part picked, and the big picture (a cover, Not Found, the buffer wheel, or the ones found to pick from with SELECT)
 
@@ -205,42 +207,51 @@ class ScrapersPage:
             b = T.Button(row, text, fn, kind=kind); b.place(relx=1.0, rely=0.5, anchor="e"); made.append(b)
         return made
 
-    def _row(self, parent, label):
-        r = tk.Frame(parent); r.pack(fill="x", pady=ROW_GAP // 2 + 1); self.win._bg(r)
-        T.Label(r, label, kind="gold", width=12, anchor="w").pack(side="left")          # (owner 2026-12-12: SOURCE: in gold, the only row label left)
-        return r
+    # WARNING: owner 2026-12-13 (a picture of the page): "make the buttons in the order you see in the image. make the text bigger to match the image for the Source:, Consoles:, type title text for the options. after making all the console, source, location, etc 2 rows instead of 3": each part's choices are named groups (Location:, Consoles:, Source:, Scrape:) in the title's gold at HEADING size, two groups to a row, evenly spaced (_place_spread, again on every resize).
+    def _group(self, row, label):
+        """one named group of a part's row: its gold name, then the buttons put in it"""
+        g = tk.Frame(row); g._noflow = True; self.win._bg(g)                                   # (fit.py leaves these rows as they are)
+        T.Label(g, label, kind="heading", anchor="w").pack(side="left", padx=(0, BUTTON_GAP))
+        return g
+
+    def _spread_row(self, f, top_gap=ROW_GAP // 2 + 1):
+        """a row of a part whose groups (_group) stand evenly spaced across it"""
+        row = tk.Frame(f); row.pack(fill="x", pady=(top_gap, ROW_GAP // 2 + 1)); self.win._bg(row)
+        row._groups = []
+        row.bind("<Configure>", lambda e, r=row: self._place_spread(r))
+        return row
+
+    def _add_buttons(self, g, buttons):
+        """the buttons of a group, side by side: [(text, command, kind)], made and returned"""
+        made = [T.Button(g, text, fn, kind=kind) for text, fn, kind in buttons]
+        for i, b in enumerate(made): b.pack(side="left", padx=(0, 0 if i == len(made) - 1 else BUTTON_GAP))
+        return made
 
     def _games(self, f):
         # WARNING: owner 2026-12-10: "add folder should be first option"; ADD FOLDER picks the folder and sorts its ROMs to their consoles the way Scan For Roms does, SCRAPE fetches the covers.
-        self._folder_row(f, "Games")
-        # WARNING: owner 2026-12-10: "put the first two options, console and source side by side, console to the right. then center the 4 buttons below it (this include the new scrape button) centered".
-        # WARNING: owner 2026-12-10: "i want each option source and console to be centered on its half of the screen": two equal columns, each part centred in its own.
-        pair = tk.Frame(f); pair.pack(fill="x", pady=ROW_GAP // 2 + 1); self.win._bg(pair)
-        # WARNING: owner 2026-12-12: SOURCE and CONSOLES are evenly spaced (_place_pair, again on every resize).
-        r = tk.Frame(pair); r._noflow = True; self.win._bg(r); self._source_part = r                    # (fit.py leaves these rows as they are)
-        T.Label(r, "SOURCE:", kind="gold", anchor="w").pack(side="left", padx=(0, BUTTON_GAP))         # (owner 2026-12-12: "make source: and consoles: titles gold text")
-        T.Button(r, "LIBRETRO THUMBNAILS", lambda: None, kind="tab").pack(side="left", padx=(0, BUTTON_GAP))
-        self.r_libretro = r.winfo_children()[-1]; self.r_libretro.set_active(True)
-        ss = T.Button(r, "SCREENSCRAPER", lambda: None, kind="tab"); ss.pack(side="left"); ss.set_enabled(False)
-        r = tk.Frame(pair); r._noflow = True; self.win._bg(r); self._console_part = r
-        pair.bind("<Configure>", lambda e: self._place_pair()); self._pair = pair
-        T.Label(r, "CONSOLES:", kind="gold", anchor="w").pack(side="left", padx=(0, BUTTON_GAP))
+        # WARNING: owner 2026-12-13: the order of the picture: Location: ADD FOLDER, REMOVE FOLDER and Consoles: ALL CONSOLES, ONE CONSOLE, the arrows and the console on the first row; Source: LIBRETRO THUMBNAILS, SCREENSCRAPER and Scrape: SCRAPE ALL, HIDE, UNHIDE on the second.
+        top, low = self._spread_row(f), self._spread_row(f, top_gap=ROW_GAP)
+        top._groups.append(self._folder_group(top, "Games"))
+        r = self._group(top, "Consoles:"); top._groups.append(r); self._console_part = r
         # WARNING: owner 2026-12-10: "for games it should show up with a list of games per console", then "it only shows consoles for the roms it finds ... so if a console is off but it finds roms for it, they will show up".
         try: self.consoles = self.sc.consoles_with_games()
         except Exception: log.exception("the consoles"); self.consoles = []
         # WARNING: owner 2026-12-10: "add a button next to all consoles named one console. make the console names a button to select if that one console is selected. so you can still navigate and look at other consoles with the arrows and not stop the scrapping process": ALL CONSOLES or ONE CONSOLE is what SCRAPE fetches; the arrows only change the console shown (its games and its covers); the console's name (or ONE CONSOLE) picks the one shown.
         self.console_i = 0                                    # the console shown
         self.scope_one = None                                 # the one console SCRAPE fetches, None: all consoles
-        self.all_btn = T.Button(r, "ALL CONSOLES", lambda: self._pick_console(-1), kind="tab"); self.all_btn.pack(side="left", padx=(0, BUTTON_GAP // 2))
-        self.one_btn = T.Button(r, "ONE CONSOLE", lambda: self._pick_console(self.console_i), kind="tab"); self.one_btn.pack(side="left", padx=(BUTTON_GAP // 2, BUTTON_GAP))
+        self.all_btn = T.Button(r, "ALL CONSOLES", lambda: self._pick_console(-1), kind="tab"); self.all_btn.pack(side="left", padx=(0, BUTTON_GAP))
+        self.one_btn = T.Button(r, "ONE CONSOLE", lambda: self._pick_console(self.console_i), kind="tab"); self.one_btn.pack(side="left", padx=(0, BUTTON_GAP * 2))
         T.Button(r, "", lambda: self._step_console(-1), arrow="left").pack(side="left")
         self.console_btn = T.Button(r, "", lambda: self._pick_console(self.console_i), kind="tab", width=18); self.console_btn.pack(side="left", padx=BUTTON_GAP // 2)
         T.Button(r, "", lambda: self._step_console(1), arrow="right").pack(side="left")
         self._pick_console(-1)
+        r = self._group(low, "Source:"); low._groups.append(r); self._source_part = r
+        self.r_libretro, ss = self._add_buttons(r, (("LIBRETRO THUMBNAILS", lambda: None, "tab"), ("SCREENSCRAPER", lambda: None, "tab")))
+        self.r_libretro.set_active(True); ss.set_enabled(False)
         # WARNING: owner 2026-12-10: "remove search by hand button" (a game's cover is looked for by hand with the name box and its SCRAPE above the list).
-        # WARNING: owner 2026-12-10: "move clear cover art to the right side and add our standard, yes/no are you sure pop up from retro tv emulator".
         # WARNING: owner 2026-12-12: "make add folder scan, make on open scan ... if you ignore stuff, it stays ignored until start scan is used. that is its only use at this point. so replace it with a hind and unhide button instead of start scan and ignore": no START SCAN or IGNORE; HIDE takes the item picked off this list and the program's, UNHIDE (lit while this part has something hidden) lists every hidden one of this part again.
-        self.scrape_btn, self.game_hide_btn, unhide = self._centred_buttons(f, (
+        r = self._group(low, "Scrape:"); low._groups.append(r)
+        self.scrape_btn, self.game_hide_btn, unhide = self._add_buttons(r, (
             ("SCRAPE ALL", self._scan_games, "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
         # WARNING: owner 2026-12-12: "then move clear cover art to the bottom left" (the window's bottom row, CLOSE at its right).
         foot = getattr(self.win, "foot_left", None)
@@ -249,28 +260,29 @@ class ScrapersPage:
         else: self.clear_btn = self._centred_buttons(f, (), right=(("CLEAR COVER ART", lambda: sheet.yes_no(self.win, "ARE YOU SURE?", self._clear_games), "danger"),))[0]
         self._row_btns()["Games"] = (self.game_hide_btn, unhide)
 
-    def _place_pair(self):
-        """SOURCE and CONSOLES evenly spaced: the same gap at the left, between them and at the right"""
-        # WARNING: owner 2026-12-12 ("the source and consoles options have been pushed right again. they should have the same gap on the left, right and inbetween them. its called evenly spaced out"): three equal gaps, again on every resize.
-        pair, a, b = self._pair, self._source_part, self._console_part
+    def _place_spread(self, row):
+        """a row's groups evenly spaced: the same gap at the left, between them and at the right"""
+        # WARNING: owner 2026-12-12 ("the source and consoles options have been pushed right again. they should have the same gap on the left, right and inbetween them. its called evenly spaced out"): equal gaps, again on every resize.
+        groups = getattr(row, "_groups", [])
+        if not groups: return
         try:
-            w = pair.winfo_width(); aw, bw = a.winfo_reqwidth(), b.winfo_reqwidth(); h = max(a.winfo_reqheight(), b.winfo_reqheight())
+            w = row.winfo_width(); widths = [g.winfo_reqwidth() for g in groups]; h = max(g.winfo_reqheight() for g in groups)
         except tk.TclError: return
-        if int(pair.cget("height")) != h: pair.configure(height=h)
-        gap = max(2, (w - aw - bw) // 3)                                                # (a narrow window: the three gaps shrink together, nothing is cut off)
-        a.place(x=gap, y=(h - a.winfo_reqheight()) // 2)
-        b.place(x=gap + aw + gap, y=(h - b.winfo_reqheight()) // 2)
+        if int(row.cget("height")) != h: row.configure(height=h)
+        gap = max(2, (w - sum(widths)) // (len(groups) + 1))                             # (a narrow window: the gaps shrink together, nothing is cut off)
+        x = gap
+        for g, gw in zip(groups, widths):
+            g.place(x=x, y=(h - g.winfo_reqheight()) // 2); x += gw + gap
 
     # WARNING: owner 2026-12-12: "make sure add folder has a remove folder next to it. and each time folder is added unless its already in a folder thats on the list, is added to the list, not replacing the list"; "each folder added is a main folder with drop down to its folders and files. to remove a folder, click on the main added folder and the remove folder will ungrey and you can click it. if you want to remove anything inside that folder it needs to be hidden".
-    def _folder_row(self, f, part):
-        """ADD FOLDER and REMOVE FOLDER (red, lit while an added folder's own row is picked), centred; the folders added show as the main folders of the list"""
-        # WARNING: owner 2026-12-12: "remove the showing of the folder location next to add folder. it already shows up in the list bottom left. center the add and remove folder buttons".
-        row = tk.Frame(f); row.pack(fill="x", pady=ROW_GAP // 2 + 1); self.win._bg(row)
-        mid = tk.Frame(row); mid._noflow = True; mid.pack(anchor="center"); self.win._bg(mid)
-        T.Button(mid, "ADD FOLDER", lambda: self._add_folder(part)).pack(side="left", padx=(0, BUTTON_GAP))
-        rm = T.Button(mid, "REMOVE FOLDER", lambda: self._remove_folder(part), kind="danger"); rm.pack(side="left")      # (owner 2026-12-12: "when remove folder comes up, it should be red")
+    def _folder_group(self, row, part):
+        """Location: ADD FOLDER and REMOVE FOLDER (red, lit while an added folder's own row is picked); the folders added show as the main folders of the list"""
+        # WARNING: owner 2026-12-12: "remove the showing of the folder location next to add folder. it already shows up in the list bottom left".
+        g = self._group(row, "Location:")
+        add, rm = self._add_buttons(g, (("ADD FOLDER", lambda: self._add_folder(part), "button"), ("REMOVE FOLDER", lambda: self._remove_folder(part), "danger")))      # (owner 2026-12-12: "when remove folder comes up, it should be red")
         rm.set_enabled(False)
         self.__dict__.setdefault("_folder_rows", {})[part] = rm
+        return g
 
     def _add_folder(self, part):
         """ADD FOLDER: the chooser's ADD keeps each folder, DONE adds every one kept to the part's list (one already in a folder on it is not added), then they are looked through at once"""
@@ -339,15 +351,17 @@ class ScrapersPage:
         return [self.scope_one] if self.scope_one else list(self.consoles)
 
     def _videos(self, f):
-        self._folder_row(f, "Videos")
-        r = self._row(f, "SOURCE:")
+        # WARNING: owner 2026-12-13: two rows, as Games: Location: and Source: on the first, Scrape: on the second.
+        top, low = self._spread_row(f), self._spread_row(f, top_gap=ROW_GAP)
+        top._groups.append(self._folder_group(top, "Videos"))
+        r = self._group(top, "Source:"); top._groups.append(r)
         self.video_sources = {}
-        for key, text in (("tmdb", "TMDB"), ("tvmaze", "TVMAZE")):
-            b = T.Button(r, text, lambda k=key: self._flip_source(k), kind="tab"); b.pack(side="left", padx=(0, BUTTON_GAP))
+        for b, (key, text) in zip(self._add_buttons(r, [(text, lambda k=key: self._flip_source(k), "tab") for key, text in (("tmdb", "TMDB"), ("tvmaze", "TVMAZE"))]),
+                                  (("tmdb", "TMDB"), ("tvmaze", "TVMAZE"))):
             self.video_sources[key] = [bool(C.get("scrapers.video." + key, True)), b]; b.set_active(self.video_sources[key][0])
         # WARNING: owner 2026-12-10: "it should list all those videos it finds in the scrapper automaticly. you can then ignore the ones you dont want to show up in your dvd list", and the videos are found on every drive: the list is looked for again each time Videos is opened, SCRAPE fetches the covers, HIDE hides the one picked, UNHIDE lists the hidden ones again.
-        r.pack_configure(fill="none", anchor="center"); r._noflow = True
-        made = self._centred_buttons(f, (("SCRAPE ALL", lambda: self._scrape_list("Videos"), "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
+        r = self._group(low, "Scrape:"); low._groups.append(r)
+        made = self._add_buttons(r, (("SCRAPE ALL", lambda: self._scrape_list("Videos"), "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
         self._row_btns()["Videos"] = (made[1], made[2])
 
     def _flip_source(self, key):
@@ -359,20 +373,22 @@ class ScrapersPage:
 
     def _music(self, f):
         """owner 2026-12-09: "a scrap for cd cover art for those albums" (the CD player on Channel 03)"""
-        self._folder_row(f, "Music")
-        r = self._row(f, "SOURCE:")
-        b = T.Button(r, "MUSICBRAINZ", lambda: None, kind="tab"); b.pack(side="left"); b.set_active(True)
+        top, low = self._spread_row(f), self._spread_row(f, top_gap=ROW_GAP)
+        top._groups.append(self._folder_group(top, "Music"))
+        r = self._group(top, "Source:"); top._groups.append(r)
+        self._add_buttons(r, (("MUSICBRAINZ", lambda: None, "tab"),))[0].set_active(True)
         # WARNING: owner 2026-12-10: "music will work the same way": the CDs (backed-up CDs and the CDs in the drives) found on every drive.
-        r.pack_configure(fill="none", anchor="center"); r._noflow = True
-        made = self._centred_buttons(f, (("SCRAPE ALL", lambda: self._scrape_list("Music"), "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
+        r = self._group(low, "Scrape:"); low._groups.append(r)
+        made = self._add_buttons(r, (("SCRAPE ALL", lambda: self._scrape_list("Music"), "go"), ("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")))
         self._row_btns()["Music"] = (made[1], made[2])
 
     def _captions(self, f):
-        r = self._row(f, "SOURCE:")
-        b = T.Button(r, "SUBDL", lambda: None, kind="tab"); b.pack(side="left"); b.set_active(True)
-        # WARNING: owner 2026-12-10: "captions should be pulling the same list as videos": the videos found on every drive (one list for both), SCRAPE fetches a caption file for each one with none; the name box's SCRAPE looks one up by the words typed.
-        r.pack_configure(fill="none", anchor="center"); r._noflow = True
-        self._centred_buttons(f, (("SCRAPE ALL", self._scrape_captions, "go"),))       # (a video hidden in Videos is not in this list either)
+        # WARNING: owner 2026-12-10: "captions should be pulling the same list as videos": the videos found on every drive (one list for both), SCRAPE fetches a caption file for each one with none; the name box's SCRAPE looks one up by the words typed. Captions has no folder of its own, so its two groups make one row.
+        row = self._spread_row(f)
+        r = self._group(row, "Source:"); row._groups.append(r)
+        self._add_buttons(r, (("SUBDL", lambda: None, "tab"),))[0].set_active(True)
+        r = self._group(row, "Scrape:"); row._groups.append(r)
+        self._add_buttons(r, (("SCRAPE ALL", self._scrape_captions, "go"),))       # (a video hidden in Videos is not in this list either)
 
     def _row_btns(self):
         """the HIDE and UNHIDE buttons of Games, Videos and Music, by part"""
@@ -996,12 +1012,16 @@ class Viewer(tk.Frame):
     def _lay_out(self):
         self.cv.delete("all"); self._spots = []
         w = max(1, self.cv.winfo_width()); cell = THUMB_PX + 8; n = 0
-        cols = max(1, (w - 8) // cell)                                                   # (as many covers across as the area is wide)
+        shown = [img for img in (self._thumb(p) for p in getattr(self, "paths", [])) if img is not None]
+        widest = max((img.width() for img in shown), default=THUMB_PX)
+        # WARNING: owner 2026-12-13 (the picture: "i shifted the images left enough to add another column of image"): the last column only needs room for the widest cover, not its whole square, so a standing box art grid holds one more column; each cover keeps its place in its square.
+        lead = (THUMB_PX - widest) // 2
+        cols = max(1, 1 + (w - 16 - widest) // cell)                                  # (the widest cover of the last column still 8 px from the edge)
         for p in getattr(self, "paths", []):
             img = self._thumb(p)
             if img is None: continue
             iw, ih = img.width(), img.height()
-            cx, cy = 8 + (n % cols) * cell, 8 + (n // cols) * cell
+            cx, cy = 8 - lead + (n % cols) * cell, 8 + (n // cols) * cell
             x, y = cx + (THUMB_PX - iw) // 2, cy + (THUMB_PX - ih) // 2          # (each cover centred in its square)
             self.cv.create_image(x, y, image=img, anchor="nw")
             if p == self._sel:

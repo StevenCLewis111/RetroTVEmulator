@@ -104,7 +104,7 @@ def test_the_program_opens_it_as_a_menu_and_the_tray_as_a_window(tk_root):
         assert not w.menu_mode and not top.overrideredirect(), "the tray: its own window again"
         src = open(W.__file__, encoding="utf-8").read()
         assert 'self.root.attributes("-topmost", True)' in src, "over the program's window (Windows keeps it on top; this test screen has no window manager to say so)"
-        assert 'T.Button(foot, "CLOSE", self.close)' in src and 'root.bind("<Escape>", self._escape)' in src
+        assert 'T.Button(foot, "CLOSE", self.close, kind="danger")' in src and 'root.bind("<Escape>", self._escape)' in src
     finally:
         top.destroy()
 
@@ -117,3 +117,21 @@ def test_the_part_rows_have_the_viewing_windows_border(viewer):
     assert body.cget("highlightbackground") == T.PALETTE["border"] == v.cget("highlightbackground")
     root.update()
     assert abs(body.winfo_rootx() - v.winfo_rootx()) <= 1 and abs(body.winfo_width() - v.winfo_width()) <= 2, "the same left and right sides"
+
+
+def test_standing_covers_fit_one_more_column(viewer):
+    # owner 2026-12-13 (a picture): "if you look in the middle image box, i shifted the images left enough to add another column of image"
+    import tkinter as tk
+    SP, v, root = viewer
+    imgs = [tk.PhotoImage(width=90, height=120) for _ in range(12)]
+    paths = ["/c/%d.png" % i for i in range(12)]
+    v.paths, v._stamps, v._sel = paths, {}, None
+    v._thumbs = {(p, None): im for p, im in zip(paths, imgs)}
+    root.update()
+    w = v.cv.winfo_width(); cell = SP.THUMB_PX + 8
+    v._lay_out()
+    lefts = sorted({round(x0) for x0, *_r in v._spots})
+    assert len(lefts) == 1 + (w - 16 - 90) // cell and len(lefts) >= (w - 8) // cell, (w, lefts)
+    assert 1 + (630 - 16 - 90) // cell == 5 and (630 - 8) // cell == 4, "an area 630 wide (the owner's picture) holds 5 standing covers, it held 4"
+    assert lefts[0] == 8, "the first column is shifted left to the edge"
+    assert max(x1 for _x0, _y0, x1, *_r in v._spots) <= w - 8, "the last column's covers stay inside the area"

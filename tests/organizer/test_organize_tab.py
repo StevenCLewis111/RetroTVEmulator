@@ -945,7 +945,7 @@ def test_add_folder_and_scan_for_roms_sort_with_the_same_code():
 
 
 def test_games_source_and_consoles_share_a_row_and_the_four_buttons_are_centred(isolated, tk_root, tmp_path, monkeypatch):
-    # owner 2026-12-10: "put the first two options, console and source side by side, console to the right. then center the 4 buttons below it (this include the new scrape button) centered"
+    # owner 2026-12-13 (a picture): "make the buttons in the order you see in the image. make the text bigger to match the image for the Source:, Consoles:, type title text for the options. after making all the console, source, location, etc 2 rows instead of 3"
     import scrapers_page as SP, queue, theme as T, tkinter as tk
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
     class Win:
@@ -956,26 +956,36 @@ def test_games_source_and_consoles_share_a_row_and_the_four_buttons_are_centred(
     try:
         pg = SP.ScrapersPage(f, Win())
         for _ in range(10): top.update(); time.sleep(0.02)
-        src, con = pg.r_libretro, pg.all_btn
-        assert abs(src.winfo_rooty() - con.winfo_rooty()) < 4 and con.winfo_rootx() > src.winfo_rootx() + 300, "one row, CONSOLES on the right"
+        loc, con = pg._folder_rows["Games"].master, pg.all_btn.master
+        src, scr = pg.r_libretro.master, pg.scrape_btn.master
+        texts = lambda g: [c.cget("text") for c in g.winfo_children()]
+        assert texts(loc) == ["Location:", "ADD FOLDER", "REMOVE FOLDER"]
+        assert texts(con)[:3] == ["Consoles:", "ALL CONSOLES", "ONE CONSOLE"] and len(texts(con)) == 6, "then the arrows round the console"
+        assert texts(src) == ["Source:", "LIBRETRO THUMBNAILS", "SCREENSCRAPER"]
+        assert texts(scr) == ["Scrape:", "SCRAPE ALL", "HIDE", "UNHIDE"], "owner 2026-12-10: no SEARCH BY HAND; owner 2026-12-12: HIDE and UNHIDE for START SCAN and IGNORE"
+        for g in (loc, con, src, scr):
+            name = g.winfo_children()[0]
+            assert name.kind == "heading" and name.cget("fg") == T.PALETTE["title"], "gold, bigger than a button's words"
+        assert T.Label.SIZES["heading"] > 11
+        assert loc.master is con.master and src.master is scr.master and loc.master is not src.master, "two rows"
+        assert abs(loc.winfo_rooty() + loc.winfo_height() // 2 - con.winfo_rooty() - con.winfo_height() // 2) <= 3 and con.winfo_rootx() > loc.winfo_rootx() + loc.winfo_width()
+        assert src.winfo_rooty() > loc.winfo_rooty() + loc.winfo_height() - 2, "Source and Scrape under Location and Consoles"
+        assert len([c for c in pg.parts["Games"].winfo_children() if getattr(c, "_groups", None)]) == 2, "owner 2026-12-13: 2 rows instead of 3 (CLEAR COVER ART is at the window's bottom left; this stand-in window has no bottom row)"
         # owner 2026-12-12: "they should have the same gap on the left, right and inbetween them. its called evenly spaced out"
-        a, b = src.master, con.master; row = a.master
-        left_gap = a.winfo_rootx() - row.winfo_rootx()
-        right_gap = row.winfo_rootx() + row.winfo_width() - (b.winfo_rootx() + b.winfo_width())
-        assert abs(left_gap - right_gap) <= 3, (left_gap, right_gap)
-        between = b.winfo_rootx() - (a.winfo_rootx() + a.winfo_width())
-        assert abs(between - left_gap) <= 3, ("owner 2026-12-12: evenly spaced, the same gap at the left, between them and at the right", left_gap, between, right_gap)
+        for a, b in ((loc, con), (src, scr)):
+            row = a.master
+            left_gap = a.winfo_rootx() - row.winfo_rootx()
+            right_gap = row.winfo_rootx() + row.winfo_width() - (b.winfo_rootx() + b.winfo_width())
+            between = b.winfo_rootx() - (a.winfo_rootx() + a.winfo_width())
+            assert abs(left_gap - right_gap) <= 3 and abs(between - left_gap) <= 3, (left_gap, between, right_gap)
         top.geometry("1150x600")
         for _ in range(10): top.update(); time.sleep(0.02)
+        a, b = src, scr; row = a.master
         left_gap = a.winfo_rootx() - row.winfo_rootx(); right_gap = row.winfo_rootx() + row.winfo_width() - (b.winfo_rootx() + b.winfo_width())
         assert abs(left_gap - right_gap) <= 3 and right_gap >= 0, "narrower: still evenly spaced, nothing cut off"
         top.geometry("1400x600")
         for _ in range(10): top.update(); time.sleep(0.02)
-        mid = pg.scrape_btn.master
-        left, right = mid.winfo_rootx(), mid.winfo_rootx() + mid.winfo_width()
-        row = mid.master
-        assert abs((left - row.winfo_rootx()) - (row.winfo_rootx() + row.winfo_width() - right)) <= 4, "centred"
-        assert [b.cget("text") for b in mid.winfo_children()] == ["SCRAPE ALL", "HIDE", "UNHIDE"], "owner 2026-12-10: no SEARCH BY HAND; owner 2026-12-12: HIDE and UNHIDE for START SCAN and IGNORE"
+        row = pg.parts["Games"].winfo_children()[-1]
         # owner 2026-12-10: "move clear cover art to the right side and add our standard, yes/no are you sure pop up from retro tv emulator"
         clear = pg.clear_btn
         assert clear.cget("text") == "CLEAR COVER ART" and abs((clear.winfo_rootx() + clear.winfo_width()) - (row.winfo_rootx() + row.winfo_width())) <= 2, "at the row's right end"
@@ -1099,7 +1109,7 @@ def test_videos_and_music_list_what_they_find_and_hide_hides_it_here_and_in_retr
         pg.show("Videos"); _settle(pg, top)
         assert sorted(g[1] for g in pg.viewer._games) == names and pg.viewer.list_box.winfo_manager()
         texts = [b.cget("text") for b in pg.parts["Videos"].winfo_children()[-1].winfo_children()[0].winfo_children()]
-        assert texts == ["SCRAPE ALL", "HIDE", "UNHIDE"]
+        assert texts == ["Scrape:", "SCRAPE ALL", "HIDE", "UNHIDE"]
         pg.viewer.pick_named("DVD", "Flubber (1997)"); pg._hide(); _settle(pg, top)
         flubber = next(g for g in pg.viewer._games if g[1] == "Flubber (1997)")
         assert flubber in pg.viewer._hidden, "owner 2026-12-12: HIDE greys it out in this list with HIDDEN in place of CHANGE"
@@ -1314,8 +1324,8 @@ def test_videos_and_captions_fold_series_like_the_file_explorer_and_share_one_li
         pg.show("Captions"); _settle(pg, top)
         assert sorted(g[1] for g in v._games) == sorted(g[1] for g in pg.sc.video_items()), "the same list as Videos"
         assert all(g[0] == "CAPTIONS" for g in v._games) and not v._buttons_at, "no cover buttons for captions"
-        texts = [b.cget("text") for b in pg.parts["Captions"].winfo_children()[-1].winfo_children()[0].winfo_children()]
-        assert texts == ["SCRAPE ALL"], "owner 2026-12-12: no START SCAN; Captions is the Videos list, so it has no HIDE of its own"
+        texts = [b.cget("text") for b in pg.parts["Captions"].winfo_children()[-1].winfo_children()[1].winfo_children()]
+        assert texts == ["Scrape:", "SCRAPE ALL"], "owner 2026-12-12: no START SCAN; Captions is the Videos list, so it has no HIDE of its own"
     finally:
         top.destroy()
 
@@ -1357,7 +1367,7 @@ def test_one_console_and_the_arrows(isolated, tk_root, tmp_path, monkeypatch):
     pg, top = _page(tk_root, tmp_path, monkeypatch)
     try:
         assert pg.consoles == ["NES", "SNES"] and pg.scope_one is None and pg.all_btn.active
-        assert [b.cget("text") for b in pg._console_part.winfo_children()][:3] == ["CONSOLES:", "ALL CONSOLES", "ONE CONSOLE"]
+        assert [b.cget("text") for b in pg._console_part.winfo_children()][:3] == ["Consoles:", "ALL CONSOLES", "ONE CONSOLE"]
         assert [g[1] for g in pg.viewer._games] == ["Zelda"] and [os.path.basename(p) for p in pg.viewer.paths] == ["Zelda.png"], "the console shown: its games and covers only"
         pg._step_console(1); _settle(pg, top)
         assert pg.scope_one is None and pg._scope() == ["NES", "SNES"], "the arrows change only what is shown"

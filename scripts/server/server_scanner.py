@@ -55,6 +55,8 @@ SERVER_SCAN_BUSY_WAIT_S = _gov.SERVER_SCAN_BUSY_WAIT_S if _gov is not None else 
 SERVER_SCAN_BUSY_MAX_WAIT_S = _gov.SERVER_SCAN_BUSY_MAX_WAIT_S if _gov is not None else 120.0
 SERVER_SCAN_STREAMING_PAUSE_FACTOR = _gov.SERVER_SCAN_STREAMING_PAUSE_FACTOR if _gov is not None else 3.0
 SERVER_SCAN_MAX_TRIES = _gov.SERVER_SCAN_MAX_TRIES if _gov is not None else 3
+# WARNING: the fallback number below must match LENGTH_CHANGE_FORGET_SECONDS in performance_governor.py; it is used only when that module fails to import.
+LENGTH_CHANGE_FORGET_SECONDS = _gov.LENGTH_CHANGE_FORGET_SECONDS if _gov is not None else 1.0
 WATCHING_FRESH_S = _gov.WATCHING_FRESH_S if _gov is not None else 30.0
 PROGRAM_STATE_FRESH_S = _gov.PROGRAM_STATE_FRESH_S if _gov is not None else 45.0
 SERVER_KEEP_AWAKE_INTERVAL_SECONDS = _gov.SERVER_KEEP_AWAKE_INTERVAL_SECONDS if _gov is not None else 120.0
@@ -553,6 +555,36 @@ def _burned_check_wanted():
         return True
 
 
+def _held_length(path):
+    """The measured length this process's length reader holds for a path, or None when it holds none."""
+    try:
+        import media
+        hub = media.get_duration_hub()
+        held = hub.peek(path) if hub is not None else None
+    except Exception as caught_error:
+        _log_swallowed("server_scanner: the length held for a file", caught_error)
+        return None
+    return float(held[0]) if held and held[0] else None
+
+
+def forget_changed_length(path, held_before, measured_now):
+    """A file whose length was just read again: when it differs from the length this process held for it by LENGTH_CHANGE_FORGET_SECONDS or more (the file was edited), the held length is dropped, so the next plan reads the new one; the plans already made are left as they are. True when it was dropped."""
+    # WARNING: owner 2026-12-13 ("just go with 1. use what we have to hide the gap and bring us back on schedule"): Got Milk Aaron Burr Commercial was cut from 107 s to about 60 s; the scan read the new length but the planner kept the old one for good. The rows already planned (the show on air among them) never move here; a PC that plays the shorter file plays the next item at once and the next break takes the time back.
+    if held_before is None or measured_now is None or abs(float(measured_now) - float(held_before)) < LENGTH_CHANGE_FORGET_SECONDS:
+        return False
+    try:
+        import media
+        hub = media.get_duration_hub()
+        if hub is not None:
+            hub.forget(path)
+    except Exception as caught_error:
+        _log_swallowed("server_scanner: dropping the old length of an edited file", caught_error)
+        return False
+    log.info("[SERVER SCAN] %s is %.1f s long now, it was %.1f s (the file changed); the next plan uses the new length, the rows already planned stay as they are",
+             os.path.basename(path), float(measured_now), float(held_before))
+    return True
+
+
 def missing_items(probe, path, want_gain=True):
     """What the shared checklist (file_profile) still lacks for a file on this server's disk: a list of 'header', 'box', 'gain', 'burned'; [] for a complete file and for a file that is not there."""
     if not os.path.isfile(path):
@@ -871,12 +903,16 @@ class FactsScanner:
         try:
             if "header" in need:
                 self._tries[(path, "header")] = self._tries.get((path, "header"), 0) + 1
+                held_before = _held_length(path)
                 facts = probe.header_facts(path)
                 if facts and facts.get("ok") and facts.get("duration"):
                     if not path.lower().endswith(AUDIO_SUFFIXES):
                         probe.detect_picture_box_if_needed(path)
                     read = True
+                    # WARNING: owner 2026-12-13: a file edited again later is read again; the tries count only the reads that failed.
+                    self._tries.pop((path, "header"), None)
                     log.info("[SERVER SCAN] read %s", os.path.basename(path))
+                    forget_changed_length(path, held_before, float(facts["duration"]))
             else:
                 if "box" in need:
                     self._tries[(path, "box")] = self._tries.get((path, "box"), 0) + 1

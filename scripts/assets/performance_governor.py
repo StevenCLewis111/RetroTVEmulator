@@ -1552,6 +1552,8 @@ SERVER_SCAN_BUSY_WAIT_S = 10.0
 SERVER_SCAN_BUSY_MAX_WAIT_S = 120.0
 SERVER_SCAN_STREAMING_PAUSE_FACTOR = 3.0
 SERVER_SCAN_MAX_TRIES = 3
+# VALUES CHANGE HERE (owner 2026-12-13: a commercial edited shorter kept its old length in the planner; when the scan reads a file's length again and it differs from the length held by this many seconds or more, the held length is dropped so the next plan uses the new one)
+LENGTH_CHANGE_FORGET_SECONDS = 1.0
 # VALUES CHANGE HERE (owner 2026-11-30: "lets try the on the fly remux"; "8 users watching a different avi file is fine. 8 users is plenty for a limit": how many different AVIs the server repackages and sends at once (more streams of the same AVI are always allowed), and the seconds it may take to find the key frame a stream starts on)
 SERVER_LIVE_REMUX_MAX_FILES = 8
 SERVER_LIVE_REMUX_PROBE_SECONDS = 5.0

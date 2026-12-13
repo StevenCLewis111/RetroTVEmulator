@@ -59,7 +59,7 @@ class AppWindow:
         self.refresh_btn.pack(side="right")
         # WARNING: owner 2026-12-12: "esc quits it but go ahead and add a close botton at the bottom right like every other menu has. this will be the same for the tray bc they are one pipeline menu. close will do the same for the windowed version as the X at the top right of the window"; "then move clear cover art to the bottom left".
         foot = tk.Frame(outer); foot.pack(side="bottom", fill="x", pady=(10, 0)); self._bg(foot)
-        self.close_btn = T.Button(foot, "CLOSE", self.close); self.close_btn.pack(side="right")
+        self.close_btn = T.Button(foot, "CLOSE", self.close, kind="danger"); self.close_btn.pack(side="right")      # (owner 2026-12-13: "make close button red")
         self.foot_left = tk.Frame(foot); self.foot_left.pack(side="left"); self._bg(self.foot_left)       # (a page's own bottom left button: CLEAR COVER ART)
         body = tk.Frame(outer); body.pack(fill="both", expand=True); self._bg(body); self.body = body
         root.bind("<Escape>", self._escape)                         # (a box open inside it takes Esc first and stops it there)

@@ -223,16 +223,20 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-12, README notes V639 (app V2.8.2); newest item 522lh
-(522lh: a row cut shorter (the server’s cycle on air, a held row, a
-measured length, the row on air at a new set) keeps a guide entry cut
-the same way; 522lg: a streamed movie never airs twice: every end and
-cut keeps what aired, every advance of a server channel passes over what
-aired, a part ends where the schedule airs its file again, the speed
-check never compares the picture with a place outside its part; 522lf:
-the Organizer’s window keeps the program’s locked size and its maximize
-goes full screen, Esc back to the window; the same gap above and below
-the Scrapers load bar; 522le: a border round the Scrapers part’s rows,
+<p>Updated 2026-12-12, README notes V641 (app V2.8.3); newest item 522lk
+(522lk: the Scrapers rows in two named, evenly spaced rows, bigger gold
+names, one more column of covers, CLOSE red; 522lj: version 2.8.3;
+522li: an edited file’s new length is used by the next plan, the rows
+already planned stay and the catch-up hides the gap meanwhile; 522lh: a
+row cut shorter (the server’s cycle on air, a held row, a measured
+length, the row on air at a new set) keeps a guide entry cut the same
+way; 522lg: a streamed movie never airs twice: every end and cut keeps
+what aired, every advance of a server channel passes over what aired, a
+part ends where the schedule airs its file again, the speed check never
+compares the picture with a place outside its part; 522lf: the
+Organizer’s window keeps the program’s locked size and its maximize goes
+full screen, Esc back to the window; the same gap above and below the
+Scrapers load bar; 522le: a border round the Scrapers part’s rows,
 SOURCE: and CONSOLES: in gold; 522ld: version 2.8.2; 522lc: the Media
 Organizer opens from the program as a menu over it (a game paused
 meanwhile) and from the tray as its window, CLOSE and Esc, ADD and DONE
@@ -15860,12 +15864,70 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522lh. A row cut shorter keeps an entry that agrees with it
-(owner 2026-12-12, the OFF AIR after the 2.8.1 update and the replays
-above: “i want the real fix”). A row of the schedule carries its guide
-entry, the facts a User works out what to air from (file, start in the
-file, length, cut for a break). Where a row was cut, the entry was not:
-the server’s cycle on air cut at the start of the new plan
+2.3.7. 522lk. The Scrapers rows as the owner’s picture (owner
+2026-12-13: “make close button red. make the buttons in the order you
+see in the image. make the text bigger to match the image for the
+Source:, Consoles:, type title text for the options. after making all
+the console, source, location, etc 2 rows instead of 3, move the border
+and load bar up some … and give the image area the extra room. if you
+look in the middle image box, i shifted the images left enough to add
+another column of image”). Each part’s choices are named groups in the
+title’s gold at the new HEADING size (theme.Label kind “heading”, 14,
+bigger than a button’s 11), two to a row and evenly spaced in each row
+(<code>_place_spread</code>, the rule of 2026-12-12, now for any number
+of groups): Games: Location: ADD FOLDER, REMOVE FOLDER and Consoles: ALL
+CONSOLES, ONE CONSOLE, the arrows and the console; then Source: LIBRETRO
+THUMBNAILS, SCREENSCRAPER and Scrape: SCRAPE ALL, HIDE, UNHIDE. Videos
+and Music: Location: and Source:, then Scrape:. Captions (no folder of
+its own): Source: SUBDL and Scrape: SCRAPE ALL on one row. With two rows
+the bordered box and the load bar sit higher and the viewing area below
+takes the room. The covers grid lets its last column need only the
+widest cover, not its whole square, and starts its first column at the
+edge, so standing box art fits one more column (an area 630 px wide held
+4, it holds 5). CLOSE is red (kind “danger”, as CLEAR COVER ART).
+Removed (R5): <code>_row</code>, <code>_place_pair</code> and
+<code>_folder_row</code>, replaced by <code>_group</code>,
+<code>_spread_row</code>, <code>_place_spread</code> and
+<code>_folder_group</code>. Not tried on the owner’s PC yet; the shot
+here was taken on a test screen without the program’s arrow pictures.
+Tests: tests/organizer/test_organize_tab.py,
+tests/organizer/unit/test_row_icons_and_big_area.py.</p>
+<p>522lj. Version 2.8.3 (owner 2026-12-13: 2.8.2 was pushed at 17:00 on
+2026-12-12, so a PC that has it is offered this change only under the
+next number; “do recommended”): scripts/updater/build_info.py says
+2.8.3.</p>
+<p>522li. An edited file’s new length is used by the next plan (owner
+2026-12-13, send_logs20: Got Milk Aaron Burr Commercial Oct 29 1993.mp4
+held the commercial twice with sound only on the first, 107 s with about
+60 s of sound; the owner cut it to the first copy. “just go with 1. use
+what we have to hide the gap and bring us back on schedule”). The
+server’s scan already read an edited file again (its size or time
+changed, so the library keys it as new content and its header is read),
+but the length reader of the service kept the old length, so the planner
+would have planned the clip at 107 s for good. Now when the scan reads a
+file’s length again and it differs from the length held by
+LENGTH_CHANGE_FORGET_SECONDS (1.0, new in performance_governor.py) or
+more, the held length is dropped
+(<code>server_scanner.forget_changed_length</code>), so the next plan
+(midnight, or a profile change) uses the new one; the program’s own scan
+of the server profiles runs the same code. The rows already planned are
+left as they are, so the show on air never moves (replanning the day
+from midnight would re-time every row after the first airing of the
+file, the kind of replan that made the OFF AIR and the replay after the
+2.8.1 update). Until the next plan each airing of the shorter file is
+hidden by what is there: the next item opens at once and the next break
+adds a commercial to take the time back; no Static and no banner. A read
+that succeeds also clears the header’s failed-try count, so a file
+edited again later is read again. New log line: “[SERVER SCAN] <file> is
+N s long now, it was N s (the file changed); the next plan uses the new
+length, the rows already planned stay as they are”. Not tried on a PC
+yet. Tests: TestAnEditedFilesNewLengthIsUsedByTheNextPlan.</p>
+<p>522lh. A row cut shorter keeps an entry that agrees with it (owner
+2026-12-12, the OFF AIR after the 2.8.1 update and the replays above: “i
+want the real fix”). A row of the schedule carries its guide entry, the
+facts a User works out what to air from (file, start in the file,
+length, cut for a break). Where a row was cut, the entry was not: the
+server’s cycle on air cut at the start of the new plan
 (<code>server_planner._cycle_on_air_rows</code>), a row the HUB holds
 copied into a stretch the new plan left empty
 (<code>_held_rows_for_holes</code>), a guessed length replaced by the
