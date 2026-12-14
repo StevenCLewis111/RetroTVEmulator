@@ -10826,6 +10826,7 @@ app_state = {
     "file_explorer_left_scroll_pc": 0,
     "file_explorer_left_scroll_qa": 0,
     "file_explorer_rect":           None,
+    "file_explorer_scale":          1.0,
     "file_explorer_scan_lock":       threading.Lock(),
     "file_explorer_scan_request_id": 0,
     "file_explorer_scan_result":     None,
@@ -12858,9 +12859,9 @@ def _draw_server_prep_bar(screen):
     _ui_h = db.config.get("theme_ui_hue", 140) / 360.0 if db else 0.39
     _bg_h = db.config.get("theme_bg_hue", 220) / 360.0 if db else 0.61
     _c = lambda h, sat, val: tuple(int(x * 255) for x in _cs.hsv_to_rgb(h, sat, val))
-    _w, _h = screen.get_size()
-    _fe_draw_busy_overlay(screen, 0, 0, _w, _h, _c(_ui_h, 0.88, 1.0), _c(_bg_h, 0.45, 0.16), _c(_bg_h, 0.55, 0.10),
-                          "PREPARING SERVER", progress_fraction=app_state["server_prep"]["frac"])
+    draw_at_menu_scale(screen, db, lambda _design: _fe_draw_busy_overlay(
+        _design, 0, 0, _design.get_width(), _design.get_height(), _c(_ui_h, 0.88, 1.0), _c(_bg_h, 0.45, 0.16), _c(_bg_h, 0.55, 0.10),
+        "PREPARING SERVER", progress_fraction=app_state["server_prep"]["frac"]))
 
 
 def _server_link_test(name, host, file_map):
@@ -14135,7 +14136,7 @@ from media import (
 )
 import ui
 import cover_art
-from ui import draw_popup_yes_no, render_loading_screen, render_controls_splash, render_tv_guide_async, guide_preload_tick, render_settings_overlay_menu, render_quit_prompt, render_clear_confirm_popup, menu_panel_rect, get_guide_visible_rows, get_guide_num_cols, get_system_menu_rows, _gpu_render_mode_options, get_games_sub_menu_rows, get_channels_settings_menu_rows, get_advanced_settings_menu_rows, preload_games_tab_assets, REMOTE_REMAP_ACTIONS, NUMBER_REMAP_ACTIONS, DEFAULT_REMOTE_BINDINGS as CANONICAL_REMOTE_KEYS, render_dvd_button_mapping_popup, DVD_MAP_ACTIONS, DVD_MAP_DEFAULTS, clamp_guide_time_idx, render_pick_layout_popup, render_controller_pick_wait_popup, get_cached_row_stops, get_current_guide_time_idx, invalidate_guide_cache, CAPTIONS_COLOR_BOX_SEL, \
+from ui import draw_popup_yes_no, draw_at_menu_scale, design_factor, render_loading_screen, render_controls_splash, render_tv_guide_async, guide_preload_tick, render_settings_overlay_menu, render_quit_prompt, render_clear_confirm_popup, menu_panel_rect, get_guide_visible_rows, get_guide_num_cols, get_system_menu_rows, _gpu_render_mode_options, get_games_sub_menu_rows, get_channels_settings_menu_rows, get_advanced_settings_menu_rows, preload_games_tab_assets, REMOTE_REMAP_ACTIONS, NUMBER_REMAP_ACTIONS, DEFAULT_REMOTE_BINDINGS as CANONICAL_REMOTE_KEYS, render_dvd_button_mapping_popup, DVD_MAP_ACTIONS, DVD_MAP_DEFAULTS, clamp_guide_time_idx, render_pick_layout_popup, render_controller_pick_wait_popup, get_cached_row_stops, get_current_guide_time_idx, invalidate_guide_cache, CAPTIONS_COLOR_BOX_SEL, \
     get_server_picker_entries, _render_tv_guide_impl as _guide_render_row_impl, _guide_build_lock, \
     UPDATER_AND_SERVER_FEATURES_ENABLED, SERVER_TOGGLE_ENABLED, GPU_RENDER_MODE_ENABLED, NUM_CONTROL_PAGES
 from visualizers import VisualizerDeck
@@ -18331,6 +18332,12 @@ def _fe_poll_bulkscan():
     _fe_finish_close()
 
 
+def _fe_design_pos(pos):
+    """A mouse position on the screen as a place on the File Explorer's design surface (it is drawn at the menu's design size and scaled with the Main Menu)."""
+    factor = float(app_state.get("file_explorer_scale") or 1.0)
+    return pos[0] / factor, pos[1] / factor
+
+
 def _fe_get_btn_rects(fx, fy, fw, fh):
     footer_y = fy + fh - _FE_FOOTER_H
     btn_y    = footer_y + _FE_FOOTER_H - _FE_BTN_H - 12
@@ -18405,7 +18412,7 @@ def _fe_handle_event(event):
         return
 
     if event.type == pygame.MOUSEBUTTONDOWN:
-        mx, my = _real_to_virtual_pos(event.pos)
+        mx, my = _fe_design_pos(_real_to_virtual_pos(event.pos))
         btn = event.button
         app_state["last_input_time"] = pygame.time.get_ticks()
 
@@ -18524,12 +18531,12 @@ def _fe_handle_event(event):
     elif event.type == pygame.MOUSEMOTION:
         _sb_grab = app_state.get("file_explorer_sb_drag")
         if event.buttons[0] and _sb_grab is not None:
-            _mx, _my = _real_to_virtual_pos(event.pos)
+            _mx, _my = _fe_design_pos(_real_to_virtual_pos(event.pos))
             app_state["file_explorer_scroll"] = menu_nav.explorer_scrollbar_drag(
                 _my, _sb_grab, items_y, items_h, len(items), visible_rows)
             return
         if event.buttons[0] and app_state.get("file_explorer_drag_start"):
-            mx, my = _real_to_virtual_pos(event.pos)
+            mx, my = _fe_design_pos(_real_to_virtual_pos(event.pos))
             app_state["file_explorer_drag_cur"] = (mx, my)
             if menu_nav.explorer_drag_moved(app_state["file_explorer_drag_start"], mx, my):
                 _last_t = app_state.get("_fe_drag_scroll_t", 0)
@@ -18547,7 +18554,7 @@ def _fe_handle_event(event):
         app_state["file_explorer_sb_drag"]    = None
 
     elif event.type == pygame.MOUSEWHEEL:
-        _wmx, _wmy = _real_to_virtual_pos(pygame.mouse.get_pos())
+        _wmx, _wmy = _fe_design_pos(_real_to_virtual_pos(pygame.mouse.get_pos()))
         if menu_nav.explorer_hit(left_rect, _wmx, _wmy):
             _rows1, _rows2 = _fe_left_layout(content_h)
             _n1 = len(_fe_get_this_pc_items())
@@ -18612,7 +18619,7 @@ def _fe_render(screen, active_theme, fe_rect):
     left_sel = app_state.get("file_explorer_left_sel", -1)
     drag_s   = app_state.get("file_explorer_drag_start")
     drag_c   = app_state.get("file_explorer_drag_cur")
-    mx, my   = _real_to_virtual_pos(pygame.mouse.get_pos(), screen)
+    mx, my   = _fe_design_pos(_real_to_virtual_pos(pygame.mouse.get_pos()))
 
     bg = pygame.Surface((fw, fh), pygame.SRCALPHA)
     bg.fill(BG_C + (bg_alpha,))
@@ -37796,11 +37803,15 @@ def _allowed_channel_keys():
 
 
 def _nearest_allowed_channel(off_ch, allowed):
-    """The allowed channel whose number is closest to `off_ch`; when two are equally close the higher one, so the old 'surf up' direction still wins a tie. None when nothing is allowed."""
+    """The first allowed channel above `off_ch`, going round to the lowest when none is above; 03 and 04 only when no other channel is allowed. None when nothing is allowed."""
     candidates = [ch for ch in allowed if ch != str(off_ch).zfill(2)]
     if not candidates:
         return None
-    return min(candidates, key=lambda ch: (abs(int(ch) - int(off_ch)), -int(ch)))
+    # WARNING: owner 2026-12-14 (a profile opened with 05 off started on the TV guide, 04, the closest number down): "05 is off so it starts on the channel closest to that number going up"; nothing ever starts on the guide or the game channel while a channel 05 to 44 is on.
+    stations = [ch for ch in candidates if ch not in ("03", "04")]
+    pool = stations or candidates
+    above = [ch for ch in pool if int(ch) > int(off_ch)]
+    return min(above or pool, key=int)
 
 
 def _surf_up_from_disabled(off_ch):
@@ -38538,8 +38549,8 @@ def _draw_update_install_overlay(target):
         if fraction is not None and "--as-shell" in sys.argv:
             fraction = fraction * UPDATE_SHELL_DOWNLOAD_SHARE
         label = "DOWNLOADING UPDATE..." if fraction is None else f"DOWNLOADING UPDATE... {int(fraction * 100)}%"
-    w, h = target.get_size()
-    _fe_draw_busy_overlay(target, 0, 0, w, h, ui_c, panel_c, bg_c, label, progress_fraction=fraction)
+    draw_at_menu_scale(target, db, lambda _design: _fe_draw_busy_overlay(
+        _design, 0, 0, _design.get_width(), _design.get_height(), ui_c, panel_c, bg_c, label, progress_fraction=fraction))
 
 
 # ============================================================================
@@ -40966,7 +40977,9 @@ while True:
                         continue
 
                 _cm_console   = getattr(game_deck, "_active_mapping_console", None) or "GBA"
-                _cm_no_stick_switch    = not game_deck.console_has_stick_switch(_cm_console)
+                import game_deck as _cm_mod
+                # WARNING: owner 2026-12-14 (crash opening the controller mapping: "'ExternalGameDeck' object has no attribute 'console_has_stick_switch'"): the switch check is a function of the game_deck module, not of the deck.
+                _cm_no_stick_switch    = not _cm_mod.console_has_stick_switch(_cm_console)
                 _cm_squares_idx = 0
                 _cm_map_idx     = 1
                 _cm_stick_idx   = None if _cm_no_stick_switch else 2
@@ -45975,69 +45988,73 @@ while True:
             log.warning("[ANTI-BURN-IN SHIELD] Restart popup timed out. Reverting changes.")
             app_state["show_restart_confirm"] = False
         else:
-            rs_surf = _overlay_target(screen)
-            w_w, w_h = rs_surf.get_size()
+            def _draw_restart_popup(rs_surf):
+                """The restart pop-up drawn on rs_surf at the menu's design size."""
+                w_w, w_h = rs_surf.get_size()
             
-            native_box_w = 650
-            native_box_h = 240
+                native_box_w = 650
+                native_box_h = 240
             
-            box_w = min(native_box_w, w_w - 20)
-            box_h = min(native_box_h, w_h - 20)
-            box_x = (w_w - box_w) // 2
-            box_y = (w_h - box_h) // 2
+                box_w = min(native_box_w, w_w - 20)
+                box_h = min(native_box_h, w_h - 20)
+                box_x = (w_w - box_w) // 2
+                box_y = (w_h - box_h) // 2
             
-            scale_factor = 1.0 if w_w >= native_box_w else (w_w / 1920.0)
+                scale_factor = 1.0 if w_w >= native_box_w else (w_w / 1920.0)
             
-            import colorsys
-            bg_hue = db.config.get("theme_bg_hue", 220) / 360.0 if db is not None else 220/360.0
-            ui_hue = db.config.get("theme_ui_hue", 140) / 360.0 if db is not None else 140/360.0
-            r, g, b = colorsys.hsv_to_rgb(ui_hue, 0.9, 1.0)
-            NEON_GREEN = (int(r * 255), int(g * 255), int(b * 255))
-            r, g, b = colorsys.hsv_to_rgb(bg_hue, 0.6, 0.15)
-            MIDNIGHT_NAVY = (int(r * 255), int(g * 255), int(b * 255))
-            TEXT_WHITE  = COLOR_TEXT_WHITE
-            ARCADE_GOLD = COLOR_ARCADE_GOLD
-            ACTION_RED  = COLOR_ACTION_RED
+                import colorsys
+                bg_hue = db.config.get("theme_bg_hue", 220) / 360.0 if db is not None else 220/360.0
+                ui_hue = db.config.get("theme_ui_hue", 140) / 360.0 if db is not None else 140/360.0
+                r, g, b = colorsys.hsv_to_rgb(ui_hue, 0.9, 1.0)
+                NEON_GREEN = (int(r * 255), int(g * 255), int(b * 255))
+                r, g, b = colorsys.hsv_to_rgb(bg_hue, 0.6, 0.15)
+                MIDNIGHT_NAVY = (int(r * 255), int(g * 255), int(b * 255))
+                TEXT_WHITE  = COLOR_TEXT_WHITE
+                ARCADE_GOLD = COLOR_ARCADE_GOLD
+                ACTION_RED  = COLOR_ACTION_RED
             
-            slider_val = db.config.get("menu_opacity", 50) if db is not None else 50
-            menu_opacity = int((slider_val / 100.0) * 255)
-            popup_surface = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
-            popup_surface.fill(MIDNIGHT_NAVY + (menu_opacity,))
-            rs_surf.blit(popup_surface, (box_x, box_y))
+                slider_val = db.config.get("menu_opacity", 50) if db is not None else 50
+                menu_opacity = int((slider_val / 100.0) * 255)
+                popup_surface = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+                popup_surface.fill(MIDNIGHT_NAVY + (menu_opacity,))
+                rs_surf.blit(popup_surface, (box_x, box_y))
             
-            border_thickness = 2 if w_w >= native_box_w else max(1, int(2 * scale_factor))
-            pygame.draw.rect(rs_surf, NEON_GREEN, (box_x, box_y, box_w, box_h), border_thickness)
+                border_thickness = 2 if w_w >= native_box_w else max(1, int(2 * scale_factor))
+                pygame.draw.rect(rs_surf, NEON_GREEN, (box_x, box_y, box_w, box_h), border_thickness)
             
-            size_lg = 18 if w_w >= native_box_w else max(10, int(18 * scale_factor))
-            size_sm = 15 if w_w >= native_box_w else max(6, int(15 * scale_factor))
-            size_info = 12 if w_w >= native_box_w else max(6, int(12 * scale_factor))
+                size_lg = 18 if w_w >= native_box_w else max(10, int(18 * scale_factor))
+                size_sm = 15 if w_w >= native_box_w else max(6, int(15 * scale_factor))
+                size_info = 12 if w_w >= native_box_w else max(6, int(12 * scale_factor))
             
-            font_lg = _cached_sys_font("Courier New", size_lg, bold=True)
-            font_sm = _cached_sys_font("Courier New", size_sm, bold=True)
-            font_info = _cached_sys_font("Courier New", size_info, bold=True)
+                font_lg = _cached_sys_font("Courier New", size_lg, bold=True)
+                font_sm = _cached_sys_font("Courier New", size_sm, bold=True)
+                font_info = _cached_sys_font("Courier New", size_info, bold=True)
             
-            lbl_w1 = font_lg.render("RESTART IS REQUIRED TO", True, ARCADE_GOLD)
-            lbl_w2 = font_lg.render("MAKE THIS CHANGE", True, ARCADE_GOLD)
-            lbl_setup_warning = font_info.render("Make sure ES-DE.exe is already setup before turning on channel 03", True, ACTION_RED)
+                lbl_w1 = font_lg.render("RESTART IS REQUIRED TO", True, ARCADE_GOLD)
+                lbl_w2 = font_lg.render("MAKE THIS CHANGE", True, ARCADE_GOLD)
+                lbl_setup_warning = font_info.render("Make sure ES-DE.exe is already setup before turning on channel 03", True, ACTION_RED)
             
-            padding_y1 = 20 if w_w >= native_box_w else max(5, int(20 * scale_factor))
-            padding_y2 = 45 if w_w >= native_box_w else max(10, int(45 * scale_factor))
-            padding_y3 = 75 if w_w >= native_box_w else max(15, int(75 * scale_factor))
+                padding_y1 = 20 if w_w >= native_box_w else max(5, int(20 * scale_factor))
+                padding_y2 = 45 if w_w >= native_box_w else max(10, int(45 * scale_factor))
+                padding_y3 = 75 if w_w >= native_box_w else max(15, int(75 * scale_factor))
             
-            rs_surf.blit(lbl_w1, (box_x + (box_w // 2) - (lbl_w1.get_width() // 2), box_y + padding_y1))
-            rs_surf.blit(lbl_w2, (box_x + (box_w // 2) - (lbl_w2.get_width() // 2), box_y + padding_y2))
-            rs_surf.blit(lbl_setup_warning, (box_x + (box_w // 2) - (lbl_setup_warning.get_width() // 2), box_y + padding_y3))
+                rs_surf.blit(lbl_w1, (box_x + (box_w // 2) - (lbl_w1.get_width() // 2), box_y + padding_y1))
+                rs_surf.blit(lbl_w2, (box_x + (box_w // 2) - (lbl_w2.get_width() // 2), box_y + padding_y2))
+                rs_surf.blit(lbl_setup_warning, (box_x + (box_w // 2) - (lbl_setup_warning.get_width() // 2), box_y + padding_y3))
             
-            current_choice = app_state.get("restart_confirm_selection", "No")
-            button_y = box_y + (135 if w_w >= native_box_w else max(25, int(135 * scale_factor)))
-            # WARNING: every Yes/No popup draws its buttons through ui.draw_popup_yes_no: Yes green on the left, No red on the right (owner 2026-11-03).
-            draw_popup_yes_no(rs_surf, box_x + box_w // 2, button_y, current_choice, True, font_sm, NEON_GREEN,
-                              mouse_state=lambda _c: {"restart_confirm_selection": _c})
+                current_choice = app_state.get("restart_confirm_selection", "No")
+                button_y = box_y + (135 if w_w >= native_box_w else max(25, int(135 * scale_factor)))
+                # WARNING: every Yes/No popup draws its buttons through ui.draw_popup_yes_no: Yes green on the left, No red on the right (owner 2026-11-03).
+                draw_popup_yes_no(rs_surf, box_x + box_w // 2, button_y, current_choice, True, font_sm, NEON_GREEN,
+                                  mouse_state=lambda _c: {"restart_confirm_selection": _c})
             
-            time_left_sec = max(0, 20 - int(elapsed_popup_ms / 1000.0))
-            lbl_foot = font_sm.render(f"AUTO-CLOSE IN {time_left_sec}S TO REVERT", True, ACTION_RED)
-            footer_y = box_y + box_h - (25 if w_w >= native_box_w else max(5, int(25 * scale_factor)))
-            rs_surf.blit(lbl_foot, (box_x + (box_w // 2) - (lbl_foot.get_width() // 2), footer_y))
+                time_left_sec = max(0, 20 - int(elapsed_popup_ms / 1000.0))
+                lbl_foot = font_sm.render(f"AUTO-CLOSE IN {time_left_sec}S TO REVERT", True, ACTION_RED)
+                footer_y = box_y + box_h - (25 if w_w >= native_box_w else max(5, int(25 * scale_factor)))
+                rs_surf.blit(lbl_foot, (box_x + (box_w // 2) - (lbl_foot.get_width() // 2), footer_y))
+
+            # WARNING: owner 2026-12-13 ("make sure this translates to all other menus ... yes no pop ups, controls menu, esc pop up"): the pop-up is drawn at its design size and scaled by the Main Menu's own scale on this screen.
+            draw_at_menu_scale(_overlay_target(screen), db, _draw_restart_popup)
             
 
     else:
@@ -46057,7 +46074,10 @@ while True:
         _fe_poll_expand()
         _fe_poll_bulkscan()
         _fe_x, _fe_y, _fe_w, _fe_h = _menu_panel_rect_on(screen)
-        _fe_render(screen, active_theme, (_fe_x, _fe_y, _fe_w, _fe_h))
+        # WARNING: owner 2026-12-13 ("same issue with file explorers"): the File Explorer is drawn at the menu's design size and scaled with the Main Menu, so its text, rows and buttons keep their place in the panel on every screen; its mouse reads go through _fe_design_pos.
+        _fe_f = design_factor(screen.get_width(), screen.get_height(), db)
+        app_state["file_explorer_scale"] = _fe_f
+        draw_at_menu_scale(screen, db, lambda _fe_design: _fe_render(_fe_design, active_theme, (int(round(_fe_x / _fe_f)), int(round(_fe_y / _fe_f)), int(round(_fe_w / _fe_f)), int(round(_fe_h / _fe_f)))))
 
     # WARNING: the confirm popup and the Controls splash are drawn here, outside the show_menu branch above, so they show whether or not the Settings menu is open. The key handler swallows keys for them on the same flags, so a popup drawn only inside the menu branch is invisible on boot and eats C and M. The update popup wins over the splash; the splash shows again once it is answered.
     # WARNING: the update popup is drawn on top of the Controls splash, so a boot update prompt shows over it; every other confirm popup still replaces the splash.
@@ -46127,9 +46147,11 @@ while True:
                 _gp_last_input = getattr(game_deck, "last_gameplay_input_ticks", 0)
                 if _gp_last_input > app_state["ch03_screensaver_last_input"]:
                     app_state["ch03_screensaver_last_input"] = _gp_last_input
-            if game_deck is not None and hasattr(game_deck, "controller_activity_ticks"):
+            if game_deck is not None:
                 try:
-                    _pad_used_at = game_deck.controller_activity_ticks()
+                    import game_deck as _pad_mod
+                    # WARNING: owner 2026-12-14: controller_activity_ticks is a function of the game_deck module; asked of the deck it was never found, so a controller never held off the screen saver.
+                    _pad_used_at = _pad_mod.controller_activity_ticks()
                 except Exception as _pad_activity_error:
                     _log_swallowed("screen saver: reading the controllers", _pad_activity_error)
                     _pad_used_at = 0

@@ -43,6 +43,8 @@ MOVED_LENGTH_MATCH_S = _gov.MOVED_FILE_LENGTH_MATCH_SECONDS if _gov is not None 
 MOVED_RETRY_S = _gov.SERVER_MOVED_FILE_RETRY_SECONDS if _gov is not None else 600.0
 # WARNING: the fallback below must match SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
 ON_AIR_MOVE_LOG_S = getattr(_gov, "SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS", 2.0) if _gov is not None else 2.0
+# WARNING: the fallback below must match INTRO_SEED_AVI_TRIES in performance_governor.py; it is used only when that module fails to import.
+INTRO_SEED_AVI_TRIES = getattr(_gov, "INTRO_SEED_AVI_TRIES", 24) if _gov is not None else 24
 # WARNING: the name under which the HUB keeps, per channel, where the server's blocks ended (plan_state); a profile with no built block is planned from it.
 DAY_PROGRESS = "day_progress"
 
@@ -292,6 +294,61 @@ def first_show_path(channel_key, ch_info, config, now, path_exists, seed):
             if row["kind"] == "episode" and row["planned_start"] + row["used_length"] > now_epoch:
                 return row["path"]
     return None
+
+
+def has_start_number(ch_info):
+    """True when the channel has a saved start number."""
+    seed = (ch_info.get("playback_log") or {}).get("intro_seed")
+    return isinstance(seed, int) and not isinstance(seed, bool)
+
+
+def draw_start_number(channel_key, ch_info, config, now, path_exists):
+    """A new random start number for a channel, one whose first show is not an AVI when the channel has anything else to start with, the same way the program draws one."""
+    import random
+    draw = random.SystemRandom()
+    first = draw.getrandbits(48)
+    naive = now.replace(tzinfo=None) if getattr(now, "tzinfo", None) is not None else now
+    seed = first
+    for attempt in range(1, INTRO_SEED_AVI_TRIES + 1):
+        try:
+            path = first_show_path(channel_key, ch_info, config, naive, path_exists, seed)
+        except Exception as exc:
+            log.warning("[SERVER PLAN] ch%s: the first show of a new start number could not be worked out; the number is drawn without the AVI check: %s", channel_key, exc)
+            return first
+        if path is None:
+            return first
+        if not str(path).lower().endswith(".avi"):
+            return seed
+        seed = draw.getrandbits(48)
+    return first
+
+
+def save_start_number(slot_path, channel_key, seed):
+    """Writes a channel's start number into the profile's file unless one is there already; returns the number the file holds afterwards, or None when the file could not be read or written."""
+    import json
+    key = str(channel_key).zfill(2)
+    try:
+        with open(slot_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        channels = data.get("channels") if isinstance(data, dict) else None
+        ch_info = channels.get(key) if isinstance(channels, dict) else None
+        if not isinstance(ch_info, dict):
+            log.warning("[SERVER PLAN] ch%s: the profile's file %s no longer has this channel; no start number was saved", key, slot_path)
+            return None
+        plog = ch_info.get("playback_log")
+        if not isinstance(plog, dict):
+            plog = ch_info["playback_log"] = {}
+        if has_start_number(ch_info):
+            return plog["intro_seed"]
+        plog["intro_seed"] = int(seed)
+        tmp = "%s.start_number.tmp" % slot_path
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=4)
+        os.replace(tmp, slot_path)
+        return int(seed)
+    except (OSError, ValueError) as exc:
+        log.warning("[SERVER PLAN] ch%s: the start number could not be saved in the profile's file %s: %s", key, slot_path, exc)
+        return None
 
 
 def _clock_text(epoch):
@@ -745,9 +802,11 @@ class ProfilePlanner:
         done = {}
         retry = False
         now_epoch = now.timestamp()
-        slots = list(server_scanner.read_slots(self.slots_fn()))
+        slot_paths = dict(self.slots_fn() or {})
+        slots = list(server_scanner.read_slots(slot_paths))
         if only is None and self._heal_moved(slots, path_exists):
-            slots = list(server_scanner.read_slots(self.slots_fn()))
+            slot_paths = dict(self.slots_fn() or {})
+            slots = list(server_scanner.read_slots(slot_paths))
         for slot_id, channels, config in slots:
             written, parts, empty = 0, [], []
             with server_clock._slot_scope(slot_id):
@@ -779,6 +838,12 @@ class ProfilePlanner:
                         log.info("[SERVER PLAN] slot %s ch%s: %d file(s) left out for want of a length are measured now; planned again (%d still wait)",
                                  slot_id, key, len(_waiting_before - _waiting_now), len(_waiting_now))
                     self._waiting[(slot_id, key)] = _waiting_now
+                    if not ch_info.get("is_visualizer", False) and not has_start_number(ch_info) and slot_paths.get(slot_id):
+                        # WARNING: owner 2026-12-14 (channels 18, 23, 27, 31 and 36 of a profile opened as a profile stayed Static: "no start number saved yet"): the program draws a start number only while it edits the profile, so a profile opened any other way waited on both sides for ever; the server draws the number itself and saves it in the profile's file, the same way the program draws it.
+                        _saved = save_start_number(slot_paths[slot_id], key, draw_start_number(key, ch_info, config, now, path_exists))
+                        if _saved is not None:
+                            ch_info.setdefault("playback_log", {})["intro_seed"] = _saved
+                            log.info("[SERVER PLAN] slot %s ch%s: the channel had no start number; the server drew one and saved it in the profile's file, so it is planned now", slot_id, key)
                     try:
                         got = plan_channel(hub, key, ch_info, config, now, path_exists)
                     except Exception as exc:
@@ -956,4 +1021,4 @@ class ProfilePlanner:
             self._wake.clear()
 
 
-__all__ = ["ProfilePlanner", "with_row_on_air", "channel_media_keys", "find_moved_files", "plan_channel", "plan_loop_channel", "channel_is_active", "why_not_planned", "HOURS_AHEAD"]
+__all__ = ["ProfilePlanner", "has_start_number", "draw_start_number", "save_start_number", "with_row_on_air", "channel_media_keys", "find_moved_files", "plan_channel", "plan_loop_channel", "channel_is_active", "why_not_planned", "HOURS_AHEAD"]

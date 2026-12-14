@@ -343,6 +343,7 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
         job.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True, creationflags=NO_WINDOW | speed.process_flags())
         # WARNING: its priority and the throttle follow her speed, even mid-way
         speed.track(job.proc, dst)
+        speed.end_with_the_organizer(job.proc)
         # WARNING: owner 2026-12-11: the throttle pauses FFmpeg part of each second, or all of it while the PC is too hot; the no-progress check counts only the time it was let run, so a paused film is never killed as stuck.
         started, warned, moved, at, stalled = time.time(), False, speed.run_clock(), -1, False
         for line in job.proc.stdout:

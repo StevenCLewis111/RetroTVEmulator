@@ -694,10 +694,46 @@ MENU_CANVAS_W = performance_governor.MENU_CANVAS_W if performance_governor is no
 MENU_CANVAS_H = performance_governor.MENU_CANVAS_H if performance_governor is not None else 680
 
 
+# WARNING: the fallbacks below must match MENU_SIZE_BY_SCREEN and MENU_ROOM_OF_HEIGHT in performance_governor.py; they are used only when that module fails to import.
+MENU_SIZE_BY_SCREEN = getattr(performance_governor, "MENU_SIZE_BY_SCREEN", None) if performance_governor is not None else None
+if MENU_SIZE_BY_SCREEN is None:
+    MENU_SIZE_BY_SCREEN = {"1280x720": (928, 609), "1360x768": (992, 651), "1366x768": (992, 651), "1600x900": (1168, 766),
+                           "1920x1080": (1408, 924), "2560x1440": (1888, 1239), "3840x2160": (2848, 1869)}
+MENU_ROOM_OF_HEIGHT = getattr(performance_governor, "MENU_ROOM_OF_HEIGHT", 0.067) if performance_governor is not None else 0.067
+_MENU_SIZE_LOGGED = set()
+_SIXTEEN_NINE_SCREENS = ("1280x720", "1360x768", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160")
+
+
+def menu_size_for_screen(real_w, real_h):
+    """(w, h) of the Main Menu on a screen of real_w by real_h with the Bezel off: the size MENU_SIZE_BY_SCREEN sets for it; for a size not in it, the biggest 16:9 menu of the table that leaves MENU_ROOM_OF_HEIGHT free on every side, or the 1280x720 menu shrunk until it does."""
+    key = "%dx%d" % (int(real_w), int(real_h))
+    held = MENU_SIZE_BY_SCREEN.get(key)
+    if held:
+        return int(held[0]), int(held[1])
+    room = real_h * MENU_ROOM_OF_HEIGHT
+    wide = [tuple(MENU_SIZE_BY_SCREEN[k]) for k in _SIXTEEN_NINE_SCREENS if k in MENU_SIZE_BY_SCREEN]
+    fits = [m for m in wide if m[0] <= real_w - 2 * room and m[1] <= real_h - 2 * room]
+    if fits:
+        size = max(fits)
+        how = "the biggest 16:9 menu that fits"
+    else:
+        smallest = min(wide) if wide else (MENU_CANVAS_W, MENU_CANVAS_H)
+        scale = max(0.05, min((real_w - 2 * room) / float(smallest[0]), (real_h - 2 * room) / float(smallest[1])))
+        size = (max(1, int(smallest[0] * scale)), max(1, int(smallest[1] * scale)))
+        how = "the smallest 16:9 menu shrunk to fit"
+    if key not in _MENU_SIZE_LOGGED:
+        _MENU_SIZE_LOGGED.add(key)
+        log.warning("[MENU SIZE] the screen %s is not in MENU_SIZE_BY_SCREEN; the menu is %dx%d (%s); add the size to the table to set it", key, size[0], size[1], how)
+    return size
+
+
 def menu_panel_rect(real_w, real_h, db=None):
     """Returns (x, y, w, h): where the Main Menu panel sits on a surface of real_w by real_h; the File Explorer is sized by this same function."""
     # WARNING: the Main Menu and the File Explorer must both take their size from here; a second copy of this math makes them drift apart.
     env_w, env_h, env_x, env_y, stretch_fill = fit_menu_envelope(real_w, real_h, db)
+    if not stretch_fill and _menu_fit_shrink_factor(db) == 1.0:
+        fit_w, fit_h = menu_size_for_screen(real_w, real_h)
+        return (int(real_w) - fit_w) // 2, (int(real_h) - fit_h) // 2, fit_w, fit_h
     if stretch_fill:
         fit_w, fit_h = env_w, env_h
     else:
@@ -711,6 +747,41 @@ def menu_panel_rect(real_w, real_h, db=None):
         fit_w = max(1, int(fit_w * shrink))
         fit_h = max(1, int(fit_h * shrink))
     return env_x + (env_w - fit_w) // 2, env_y + (env_h - fit_h) // 2, fit_w, fit_h
+
+
+def menu_scale_for(real_w, real_h, db=None):
+    """How many screen pixels one design pixel of the menus is on a surface of real_w by real_h: the Main Menu's width there over its design width (MENU_CANVAS_W)."""
+    return menu_panel_rect(real_w, real_h, db)[2] / float(MENU_CANVAS_W)
+
+
+def design_factor(real_w, real_h, db=None):
+    """Screen pixels per pixel of the design surface draw_at_menu_scale draws on for a surface of real_w by real_h (1.0 when it draws straight on the surface)."""
+    scale = menu_scale_for(real_w, real_h, db)
+    if real_w <= 0 or real_h <= 0 or abs(scale - 1.0) < 0.001:
+        return 1.0
+    return real_w / float(max(1, int(round(real_w / scale))))
+
+
+def draw_at_menu_scale(surface, db, draw):
+    """Runs draw(design) on a clear surface the size of this one divided by the menus' scale, then lays it over this one at that scale, its mouse buttons moved with it; returns what draw returned."""
+    # WARNING: owner 2026-12-13 ("make sure this translates to all other menus ... yes no pop ups, controls menu, esc pop up, etc"): every pop-up takes its size from the one menu table, so it grows and shrinks with the Main Menu on every screen.
+    real_w, real_h = surface.get_size()
+    scale = menu_scale_for(real_w, real_h, db)
+    if real_w <= 0 or real_h <= 0 or abs(scale - 1.0) < 0.001:
+        return draw(surface)
+    factor = design_factor(real_w, real_h, db)
+    design_w, design_h = max(1, int(round(real_w / factor))), max(1, int(round(real_h / factor)))
+    design = pygame.Surface((design_w, design_h), pygame.SRCALPHA)
+    held_building, held_canvas = _MOUSE["building"], _MOUSE["canvas"]
+    _MOUSE["building"], _MOUSE["canvas"] = [], design
+    try:
+        result = draw(design)
+    finally:
+        targets = _MOUSE["building"]
+        _MOUSE["building"], _MOUSE["canvas"] = held_building, held_canvas
+    surface.blit(pygame.transform.smoothscale(design, (real_w, real_h)), (0, 0))
+    _mouse_add_menu(targets, surface, (0, 0), real_w / float(design_w))
+    return result
 
 
 # ============================================================================
@@ -822,7 +893,7 @@ def get_dvd_binding(db, action):
 def render_dvd_button_mapping_popup(surface, app_state, db):
     """Render dvd button mapping popup, its buttons and switches drawn from the menu pictures (menu_skin)."""
     with menu_skin.building():
-        return _render_dvd_button_mapping_popup_unskinned(surface, app_state, db)
+        return draw_at_menu_scale(surface, db, lambda design: _render_dvd_button_mapping_popup_unskinned(design, app_state, db))
 
 
 def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
@@ -8031,7 +8102,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 def render_quit_prompt(surface, theme, db=None):
     """Render quit prompt, its buttons and switches drawn from the menu pictures (menu_skin)."""
     with menu_skin.building():
-        return _render_quit_prompt_unskinned(surface, theme, db)
+        return draw_at_menu_scale(surface, db, lambda design: _render_quit_prompt_unskinned(design, theme, db))
 
 
 def _render_quit_prompt_unskinned(surface, theme, db=None):
@@ -8080,7 +8151,7 @@ def _render_quit_prompt_unskinned(surface, theme, db=None):
 def render_pick_layout_popup(surface, theme, db, game_deck, player_num):
     """Render pick layout popup, its buttons and switches drawn from the menu pictures (menu_skin)."""
     with menu_skin.building():
-        return _render_pick_layout_popup_unskinned(surface, theme, db, game_deck, player_num)
+        return draw_at_menu_scale(surface, db, lambda design: _render_pick_layout_popup_unskinned(design, theme, db, game_deck, player_num))
 
 
 def _render_pick_layout_popup_unskinned(surface, theme, db, game_deck, player_num):
@@ -8149,7 +8220,7 @@ def _render_pick_layout_popup_unskinned(surface, theme, db, game_deck, player_nu
 def render_controller_pick_wait_popup(surface, theme, db, game_deck, player_num):
     """Render controller pick wait popup, its buttons and switches drawn from the menu pictures (menu_skin)."""
     with menu_skin.building():
-        return _render_controller_pick_wait_popup_unskinned(surface, theme, db, game_deck, player_num)
+        return draw_at_menu_scale(surface, db, lambda design: _render_controller_pick_wait_popup_unskinned(design, theme, db, game_deck, player_num))
 
 
 def _render_controller_pick_wait_popup_unskinned(surface, theme, db, game_deck, player_num):
@@ -8447,7 +8518,7 @@ def _draw_server_edit_help_popup(surface, state, ui_color, bg_color):
 def render_clear_confirm_popup(surface, theme, db=None, app_state=None):
     """Render clear confirm popup, its buttons and switches drawn from the menu pictures (menu_skin)."""
     with menu_skin.building():
-        return _render_clear_confirm_popup_unskinned(surface, theme, db, app_state)
+        return draw_at_menu_scale(surface, db, lambda design: _render_clear_confirm_popup_unskinned(design, theme, db, app_state))
 
 
 def _render_clear_confirm_popup_unskinned(surface, theme, db=None, app_state=None):
@@ -8509,7 +8580,7 @@ def _render_clear_confirm_popup_unskinned(surface, theme, db=None, app_state=Non
                                     "will be able to play the videos, music and caption",
                                     "files in the folders you add, now and later.",
                                     "Nothing outside your home network can reach them.",
-                                    "You can stop this at any time with Stop Server,",
+                                    "You can stop this at any time with Close Tray,",
                                     "found in the Taskbar Tray."],
     }
     _is_send_logs = target == "send_logs"

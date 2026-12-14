@@ -5,7 +5,7 @@ program itself is closed, so the server can always be seen and stopped. It is
 built on Windows' own tray calls (ctypes), with no extra packages to install.
 
 Owns: the tray icon, its right-click menu, and its message-loop thread.
-Does not own: what "Open Retro TV Emulator" and "Stop Server" do;
+Does not own: what "Open Retro TV Emulator" and "Close Tray" do;
 those are callbacks supplied by server_service.py.
 """
 from __future__ import annotations
@@ -353,7 +353,7 @@ class ServerTray:
         gdi32.GetTextExtentPoint32W.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(SIZE)]
 
         # WARNING: Every row is drawn by this program (owner-drawn) so the menu can use the program's own theme colours and be only as big as its text. Each row's itemData is its key in this table; the Launch on boot row is a checkbox kind with its tick third.
-        rows = {1: (TIP_TEXT, "title"), 2: ("Open Retro TV Emulator", "item"), 3: ("Stop Server", "item"), 4: ("Check for updates", "item"), 5: ("Send logs", "item"),
+        rows = {1: (TIP_TEXT, "title"), 2: ("Open Retro TV Emulator", "item"), 3: ("Close Tray", "item"), 4: ("Check for updates", "item"), 5: ("Send logs", "item"),
                 8: ("Media Organizer", "item")}
         draw = {"font": None, "brushes": {}}
         colors = dict(menu_theme_colors(None, None))

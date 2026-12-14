@@ -66,6 +66,14 @@ _TIME_BASE = re.compile(r"^#tb \d+: (\d+)/(\d+)")
 _DURATION = re.compile(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)")
 
 
+
+def _end_with_the_service(process):
+    """Puts the live repackaging ffmpeg in the service's kill-on-close job (performance_governor.end_with_this_program), so it ends when the service ends."""
+    if _gov is None:
+        log.error("[SERVER LIVE REMUX] the settings table is not loaded, so ffmpeg (pid %s) is not tied to the service and may outlive it", process.pid)
+        return False
+    return _gov.end_with_this_program(process)
+
 def _log_swallowed(where, error):
     """Writes the shared, counted [FAILURE] line through performance_governor (a plain warning when it did not import)."""
     if _gov is not None:
@@ -285,6 +293,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._refuse(500)
             process = subprocess.Popen(live_command(target, seconds), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        stdin=subprocess.DEVNULL, creationflags=_quiet_flags())
+            _end_with_the_service(process)
             self.close_connection = True
             self.send_response(200)
             self.send_header("Content-Type", "video/mp2t" if live_is_ts(target) else "video/x-matroska")

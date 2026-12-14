@@ -214,6 +214,17 @@ _HEAT_SCRIPT = ("$ErrorActionPreference='SilentlyContinue';while($true){if(-not 
                 "foreach($z in @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature)){if($z.CurrentTemperature){$t+=[double]$z.CurrentTemperature/10-273.15}};"
                 "if($t.Count){[Console]::Out.WriteLine(($t|Measure-Object -Maximum).Maximum)}else{[Console]::Out.WriteLine('none')};[Console]::Out.Flush();Start-Sleep -Seconds %d}")
 
+def end_with_the_organizer(proc):
+    """puts a program the Organizer started (an FFmpeg conversion, the temperature reader) in the Organizer's kill-on-close job, so Windows ends it
+    when the Organizer ends (performance_governor.end_with_this_program)"""
+    try:
+        import performance_governor as G
+    except Exception as e:
+        logs.failed("speed.end_with_the_organizer: the settings table", e)
+        return False
+    return G.end_with_this_program(proc)
+
+
 def _heat_reader():
     """one PowerShell kept running (asking Windows the temperatures every HEAT_READ_S, the same zones the program's health line reads), so
     the throttle has the PC's hottest temperature without starting a program each time; it ends with the Organizer"""
@@ -221,6 +232,7 @@ def _heat_reader():
     try:
         proc = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _HEAT_SCRIPT % (os.getpid(), max(2, int(HEAT_READ_S)))],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, creationflags=0x08000000 | 0x00004000)
+        end_with_the_organizer(proc)
     except Exception as e:
         log.warning("[ORGANIZER THROTTLE] the PC's temperature can't be read here (%s); heat is not used to slow conversions", e); return
     for line in proc.stdout:

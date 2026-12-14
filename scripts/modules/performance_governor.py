@@ -1464,6 +1464,17 @@ CHANNEL_SCAN_BAR_MIN_PX = 12
 MENU_FIT_SHRINK_FACTOR = 0.94
 MENU_CANVAS_W = 1036
 MENU_CANVAS_H = 680
+# VALUES CHANGE HERE (owner 2026-12-13, ui.py menu_panel_rect: "i want each screen resolutions to have a set menu that appropriately sized per canvas"; "make sure that 16:9 has the menu it has now, and that you resue that same size on every screen you can"; "shrink them a little more so they have some room around the edges like the others": the Main Menu, File Explorer and Controls size in pixels for each screen size while the Bezel is off; the 16:9 sizes are the ones they had, every other size reuses the biggest 16:9 menu that leaves MENU_ROOM_OF_HEIGHT free on every side, or the 1280x720 menu shrunk to leave it)
+MENU_SIZE_BY_SCREEN = {
+    "1280x720": (928, 609), "1360x768": (992, 651), "1366x768": (992, 651), "1600x900": (1168, 766),
+    "1920x1080": (1408, 924), "2560x1440": (1888, 1239), "3840x2160": (2848, 1869),
+    "640x480": (575, 377), "720x480": (633, 415), "720x576": (642, 421), "800x600": (719, 472),
+    "1024x768": (921, 604), "1152x864": (992, 651), "1280x960": (992, 651), "1280x1024": (992, 651),
+    "1280x800": (992, 651), "1440x900": (1168, 766), "1680x1050": (1168, 766), "1920x1200": (1408, 924),
+    "2560x1080": (1408, 924), "3440x1440": (1888, 1239),
+}
+# VALUES CHANGE HERE (owner 2026-12-13, ui.py: the least room a menu leaves on every side, as a share of the screen's height; 0.067 is the least any 16:9 menu had, at 3840x2160)
+MENU_ROOM_OF_HEIGHT = 0.067
 
 # VALUES CHANGE HERE (ui.py, TV guide: half hours the guide spans (336 = 7 days) and half hours before today's midnight it may scroll back; side padding of a channel name cell; seconds a drawn channel row stays valid and most rows kept)
 # WARNING: owner 2026-11-23: "you only see today and 6 future days. the only past you see is the past of today, back to midnight"; the guide never scrolls before today's midnight.
@@ -6242,6 +6253,7 @@ def start_heavy_work(command, playing=None, **kwargs):
     kwargs.update(heavy_work_popen_kwargs(playing, extra))
     process = subprocess.Popen(command, **kwargs)
     keep_off_playback_cores(process)
+    end_with_this_program(process)
     return process
 
 
@@ -6267,6 +6279,66 @@ def run_heavy_work(command, playing=None, timeout=None, input=None, check=False,
     if check and code:
         raise subprocess.CalledProcessError(code, process.args, output=stdout, stderr=stderr)
     return subprocess.CompletedProcess(process.args, code, stdout, stderr)
+
+
+# ============================================================================
+# SECTION: Windows-only: helper programs end with the program that started them (R28)
+# ============================================================================
+# WARNING: owner 2026-12-13: "check them all and make whatever fixes you need so it dont hang up after close like that"; every helper program (ffmpeg, the caption model, the Organizer's conversions and its temperature reader, the server's live repackaging) is put in one job of the program that started it, and Windows ends the job's programs when that program ends, by a normal close or a crash. Programs meant to outlive it (the update helper, the server service, the Media Organizer, Explorer) are never put in it.
+# WARNING: Windows codes: JobObjectExtendedLimitInformation is 9, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE is 0x2000.
+_WINDOWS_JOB_EXTENDED_LIMITS = 9
+_WINDOWS_JOB_KILL_ON_CLOSE = 0x2000
+_end_job = {"handle": None, "lock": threading.Lock(), "logged": False, "failed": False}
+
+
+class _JobBasicLimits(ctypes.Structure):
+    _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64), ("LimitFlags", ctypes.c_uint32),
+                ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", ctypes.c_uint32),
+                ("Affinity", ctypes.c_size_t), ("PriorityClass", ctypes.c_uint32), ("SchedulingClass", ctypes.c_uint32)]
+
+
+class _JobExtendedLimits(ctypes.Structure):
+    _fields_ = [("BasicLimitInformation", _JobBasicLimits), ("IoInfo", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+
+def _helper_job(kernel32):
+    """This program's kill-on-close job, made once; its handle stays open until this program ends, which is what ends the programs in it."""
+    with _end_job["lock"]:
+        if _end_job["handle"] is None:
+            kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+            kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+            kernel32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+            job = kernel32.CreateJobObjectW(None, None)
+            if not job:
+                raise OSError("CreateJobObjectW failed (error %d)" % ctypes.get_last_error())
+            limits = _JobExtendedLimits()
+            limits.BasicLimitInformation.LimitFlags = _WINDOWS_JOB_KILL_ON_CLOSE
+            if not kernel32.SetInformationJobObject(job, _WINDOWS_JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)):
+                raise OSError("SetInformationJobObject failed (error %d)" % ctypes.get_last_error())
+            _end_job["handle"] = job
+        return _end_job["handle"]
+
+
+def end_with_this_program(process):
+    """Windows: puts a started helper program in this program's kill-on-close job, so Windows ends it when this program ends; nothing on other systems; False with one error line when Windows refuses."""
+    if os.name != "nt" or process is None or getattr(process, "_handle", None) is None:
+        return False
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        job = _helper_job(kernel32)
+        kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        if not kernel32.AssignProcessToJobObject(job, ctypes.c_void_p(int(process._handle))):
+            raise OSError("AssignProcessToJobObject failed (error %d)" % ctypes.get_last_error())
+        if not _end_job["logged"]:
+            _end_job["logged"] = True
+            log.info("[GOVERNOR] helper programs (ffmpeg, the caption model) end when this program ends: they are in its job (first: pid %s)", process.pid)
+        return True
+    except Exception as exc:
+        if not _end_job["failed"]:
+            _end_job["failed"] = True
+            log.error("[GOVERNOR] a helper program (pid %s) could not be tied to this program, so it may keep running after this program closes: %s", getattr(process, "pid", "?"), exc)
+        return False
 
 
 # ============================================================================

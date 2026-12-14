@@ -21614,7 +21614,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.8.5", "build_info.py says 2.8.5 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.8.7", "build_info.py says 2.8.7 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -23475,7 +23475,7 @@ class TestServerTray(unittest.TestCase):
 
     def test_the_menu_offers_open_program_and_stop_and_no_folder_item(self):
         src = inspect.getsource(self.tray.ServerTray._loop)
-        for text in ("Open Retro TV Emulator", "Stop Server", "TaskbarCreated"):
+        for text in ("Open Retro TV Emulator", "Close Tray", "TaskbarCreated"):
             self.assertIn(text, src)
         self.assertNotIn("Open server folder", src)
         self.assertNotIn("on_open_folder", src)
@@ -23745,6 +23745,11 @@ class TestServerMenuFlow(unittest.TestCase):
             def __getattr__(self, name):
                 return None
 
+        # WARNING: the spots below were measured on the 1120x735 menu this screen had before the per-screen menu table (owner 2026-12-13).
+        _held_size = mock.patch.dict(ui.MENU_SIZE_BY_SCREEN, {"1152x864": (1120, 735)})
+        _held_size.start()
+        self.addCleanup(_held_size.stop)
+
         def render(role, sel, **app):
             ui._settings_menu_frame_cache.update(key=None, stamp=None)
             surf = pygame.Surface((1152, 864))
@@ -23971,15 +23976,18 @@ class TestServerFilesStayApartAndTheServerKeepsServing(unittest.TestCase):
             exec(compile(match.group(0), name, "exec"), ns)
         return ns
 
-    def test_the_closest_channel_number_wins_and_a_tie_goes_up(self):
+    def test_the_next_channel_up_wins_and_never_the_guide(self):
         ns = self._ns()
         nearest = ns["_nearest_allowed_channel"]
-        self.assertEqual(nearest("10", ["05", "08", "13"]), "08")
+        self.assertEqual(nearest("10", ["05", "08", "13"]), "13")
         self.assertEqual(nearest("10", ["05", "12", "13"]), "12")
         self.assertEqual(nearest("10", ["08", "12"]), "12")
         self.assertEqual(nearest("10", ["10"]), None)
         self.assertEqual(nearest("10", []), None)
-        self.assertEqual(nearest("44", ["05", "43", "04"]), "43")
+        self.assertEqual(nearest("44", ["05", "43", "04"]), "05", "nothing above goes round to the lowest")
+        self.assertEqual(nearest("05", ["03", "04", "15", "17"]), "15", "owner 2026-12-14: 05 off opens 15, not the guide")
+        self.assertEqual(nearest("44", ["03", "04", "15"]), "15")
+        self.assertEqual(nearest("05", ["03", "04"]), "03", "03 and 04 only when no other channel is on")
 
     def test_turning_off_the_channel_on_screen_moves_to_the_closest_one(self):
         channels = {"%02d" % n: {"active": n in (5, 7, 12, 40)} for n in range(5, 45)}
@@ -30822,6 +30830,8 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
                 patch.object(server_planner.server_clock, "_slot_scope", lambda slot: contextlib.nullcontext()), \
                 patch.object(server_planner.station_clock, "arm_in", lambda key, seconds, fn: armed.append((key, seconds))), \
                 patch.object(server_planner, "plan_channel", lambda hub_, key, ch, cfg, now, exists: 7 if ch.get("playback_log", {}).get("intro_seed") else None), \
+                patch.object(server_planner, "draw_start_number", lambda *a: 11), \
+                patch.object(server_planner, "save_start_number", lambda *a: None), \
                 patch.object(server_planner.log, "info", lambda fmt, *a: lines.append(fmt % a)), \
                 patch.object(server_planner.log, "warning", lambda fmt, *a: lines.append(fmt % a)):
             done = planner.plan_all()
@@ -30841,9 +30851,11 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         with patch("media_library.ScheduleHub", lambda library: hub), \
                 patch.object(server_planner.server_clock, "_slot_scope", lambda slot: contextlib.nullcontext()), \
                 patch.object(server_planner.station_clock, "arm_in", lambda *a: None), \
+                patch.object(server_planner, "draw_start_number", lambda *a: 11), \
+                patch.object(server_planner, "save_start_number", lambda *a: None), \
                 patch.object(server_planner, "plan_channel", lambda hub_, key, ch, cfg, now, exists: 7 if ch.get("playback_log", {}).get("intro_seed") else None):
             planner.plan_all()
-        self.assertIn("05", hub.put_aside, "its media changed and it has no start number: the old plan is not played")
+        self.assertIn("05", hub.put_aside, "its media changed and no start number could be saved: the old plan is not played")
         self.assertIn("06", hub.put_aside, "off")
         self.assertIn("08", hub.put_aside, "a channel the profile does not have")
         self.assertNotIn("07", hub.put_aside, "a channel it plans keeps its plan")
@@ -30983,7 +30995,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
 
     def test_a_channel_left_with_no_rows_says_why_and_is_planned_again(self):
         done, lines, armed = self._run({"05": {"active": True, "playback_log": {}, "schedules": {"Full Day": [{"path": "a.mkv"}]}}}, held_after=0)
-        self.assertIn("ch05 not planned: no start number saved yet", lines[0])
+        self.assertIn("ch05 not planned: no start number saved yet", lines[-2])
         self.assertTrue(any("hold no rows ahead" in line for line in lines))
         self.assertEqual(armed, [("server_plan:retry", gov.SERVER_PLAN_RETRY_SECONDS)])
 
@@ -47364,7 +47376,7 @@ class TestTheOneTimeServerPermissionPopup(unittest.TestCase):
     def test_the_popup_shows_the_approved_words(self):
         src = open(os.path.join(SCRIPTS, "modules", "ui.py"), encoding="utf-8").read()
         self.assertIn('"server_share_permission": "SHARE YOUR MEDIA ON YOUR NETWORK?"', src)
-        self.assertIn('"You can stop this at any time with Stop Server,",', src)
+        self.assertIn('"You can stop this at any time with Close Tray,",', src)
         self.assertIn('"found in the Taskbar Tray."]', src)
         self.assertEqual(gov.POPUP_BODY_EXTRA_LINE_PX, 24)
 
@@ -48796,7 +48808,7 @@ class TestTheControllerWakesTheScreenSaver(unittest.TestCase):
         poller = types.SimpleNamespace(fresh_slots=lambda: slots)
         with patch.object(gd, "pad_poller_ensure", lambda: poller), patch.object(gd.pygame.time, "get_ticks", lambda: 12345):
             self.assertEqual(gd.controller_activity_ticks(), 12345)
-        self.assertIn('_pad_used_at = game_deck.controller_activity_ticks()', MAIN_SRC)
+        self.assertIn('_pad_used_at = _pad_mod.controller_activity_ticks()', MAIN_SRC)
         self.assertIn('_ch03_screensaver_wake("the controller", at=_pad_used_at)', MAIN_SRC)
 
     def test_one_wake_rule_for_every_source(self):
@@ -49983,7 +49995,7 @@ class TestThePs2PadIsAnalogAndHasNoStickSwitch(unittest.TestCase):
         for console in ("PSX", "NES", "SNES", "GENESIS"):
             self.assertTrue(gd.console_has_stick_switch(console), console)
         self.assertIn("if console_has_stick_switch(_active_console_for_input) and player_ctrl_mapping.get(\"stick_as_dpad\", False):", inspect.getsource(gd))
-        self.assertIn("_cm_no_stick_switch    = not game_deck.console_has_stick_switch(_cm_console)", MAIN_SRC)
+        self.assertIn("_cm_no_stick_switch    = not _cm_mod.console_has_stick_switch(_cm_console)", MAIN_SRC)
 
     def test_a_saved_switch_does_not_press_the_dpad(self):
         import game_deck as gd
@@ -53291,3 +53303,200 @@ class TestOwnersFourAnswersOfDecember13(unittest.TestCase):
     def test_a_confirmed_broken_file_never_counts_as_waiting(self):
         src = inspect.getsource(media._build_pending_tracks_uncached)
         self.assertIn("if p and path_exists(p) and not file_is_confirmed_bad(p):", src)
+
+
+class TestEachScreenHasItsSetMenuSize(unittest.TestCase):
+    """Owner 2026-12-13: each screen size has a set menu size; 16:9 keeps the menu it had, every other size reuses the biggest 16:9 menu with room on every side."""
+
+    def _ui(self):
+        import ui as _ui
+        return _ui
+
+    def test_the_16_9_menus_are_the_ones_they_had(self):
+        ui_mod = self._ui()
+        for screen, rect in {(1280, 720): (176, 55, 928, 609), (1366, 768): (187, 58, 992, 651), (1920, 1080): (256, 78, 1408, 924),
+                             (2560, 1440): (336, 100, 1888, 1239), (3840, 2160): (496, 145, 2848, 1869)}.items():
+            self.assertEqual(ui_mod.menu_panel_rect(*screen), rect, screen)
+
+    def test_other_screens_reuse_a_16_9_menu_with_room_on_every_side(self):
+        ui_mod = self._ui()
+        for screen, size in {(1920, 1200): (1408, 924), (1680, 1050): (1168, 766), (1280, 1024): (992, 651), (640, 480): (575, 377), (720, 480): (633, 415)}.items():
+            x, y, w, h = ui_mod.menu_panel_rect(*screen)
+            self.assertEqual((w, h), size, screen)
+            room = screen[1] * ui_mod.MENU_ROOM_OF_HEIGHT
+            self.assertTrue(min(x, y, screen[0] - x - w, screen[1] - y - h) >= room - 1, screen)
+
+    def test_a_size_not_in_the_table_follows_the_same_rule_and_says_so(self):
+        ui_mod = self._ui()
+        ui_mod._MENU_SIZE_LOGGED.discard("1234x567")
+        with self.assertLogs(ui_mod.log, level="WARNING") as logged:
+            x, y, w, h = ui_mod.menu_panel_rect(1234, 567)
+        self.assertIn("[MENU SIZE] the screen 1234x567 is not in MENU_SIZE_BY_SCREEN", logged.output[0])
+        self.assertTrue(min(x, y) >= 567 * ui_mod.MENU_ROOM_OF_HEIGHT - 1)
+
+
+class TestEveryProgramModuleIsInTheScriptsFolders(unittest.TestCase):
+    """Owner 2026-12-13: 2.8.5 went out without station_clock.py; every module the program's own code imports by name is a file in one of its script folders."""
+
+    def test_every_imported_program_module_has_its_file(self):
+        folders = [os.path.join(ROOT, "scripts", name) for name in ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")]
+        have = {os.path.splitext(f)[0] for d in folders if os.path.isdir(d) for f in os.listdir(d) if f.endswith(".py")}
+        missing = set()
+        for d in folders + [ROOT]:
+            for f in os.listdir(d):
+                if not f.endswith(".py"):
+                    continue
+                tree = ast.parse(open(os.path.join(d, f), encoding="utf-8").read())
+                for node in ast.walk(tree):
+                    names = [a.name for a in node.names] if isinstance(node, ast.Import) else ([node.module] if isinstance(node, ast.ImportFrom) and node.module and not node.level else [])
+                    for name in names:
+                        top = name.split(".")[0]
+                        if top in ("station_clock", "visualizers") or top in have:
+                            if top not in have:
+                                missing.add(top)
+        self.assertEqual(missing, set())
+        for name in ("station_clock", "visualizers", "broadcast_clock", "ui", "performance_governor"):
+            self.assertIn(name, have)
+
+
+class TestEveryPopUpGrowsWithTheMenu(unittest.TestCase):
+    """Owner 2026-12-13: "make sure this translates to all other menus ... yes no pop ups, controls menu, esc pop up, etc"."""
+
+    def test_each_popup_is_drawn_at_the_menus_scale(self):
+        import ui as ui_mod
+        src = inspect.getsource(ui_mod)
+        for inner in ("_render_dvd_button_mapping_popup_unskinned(design", "_render_quit_prompt_unskinned(design", "_render_pick_layout_popup_unskinned(design",
+                      "_render_controller_pick_wait_popup_unskinned(design", "_render_clear_confirm_popup_unskinned(design"):
+            self.assertIn("return draw_at_menu_scale(surface, db, lambda design: " + inner, src)
+        self.assertIn("draw_at_menu_scale(_overlay_target(screen), db, _draw_restart_popup)", MAIN_SRC)
+        self.assertIn("draw_at_menu_scale(screen, db, lambda _fe_design: _fe_render(_fe_design, active_theme,", MAIN_SRC)
+        self.assertEqual(MAIN_SRC.count("_fe_design_pos(_real_to_virtual_pos("), 5, "every mouse read of the File Explorer is turned into its design surface")
+        self.assertEqual(MAIN_SRC.count("draw_at_menu_scale(") - MAIN_SRC.count("def draw_at_menu_scale("), 4)
+
+    def test_a_popup_and_its_mouse_buttons_scale_with_the_menu(self):
+        import ui as ui_mod
+        for size in ((1920, 1080), (640, 480), (3840, 2160)):
+            surf = pygame.Surface(size, pygame.SRCALPHA)
+            seen = {}
+
+            def draw(design):
+                seen["size"] = design.get_size()
+                pygame.draw.rect(design, (255, 0, 0, 255), (10, 10, 100, 50))
+                ui_mod.mouse_target(design, (10, 10, 100, 50), {"menu_layer": "X"}, modal=True)
+                return "done"
+
+            ui_mod.mouse_frame_begin()
+            self.assertEqual(ui_mod.draw_at_menu_scale(surf, None, draw), "done")
+            factor = ui_mod.design_factor(*size)
+            self.assertAlmostEqual(seen["size"][0] * factor, size[0], delta=1.0)
+            self.assertAlmostEqual(factor, ui_mod.menu_panel_rect(*size)[2] / float(ui_mod.MENU_CANVAS_W), delta=0.01)
+            rect = ui_mod._MOUSE["frame"][-1]["rect"]
+            self.assertAlmostEqual(rect[2], 100 * factor, delta=0.5)
+            self.assertGreater(surf.get_at((int(30 * factor), int(30 * factor)))[0], 240)
+
+
+class TestHelperProgramsEndWithTheirProgram(unittest.TestCase):
+    """Owner 2026-12-13: "check them all and make whatever fixes you need so it dont hang up after close like that"."""
+
+    def test_every_helper_launch_is_tied_to_its_program(self):
+        import performance_governor as pg
+        self.assertIn("end_with_this_program(process)", inspect.getsource(pg.start_heavy_work))
+        self.assertIn("_WINDOWS_JOB_KILL_ON_CLOSE = 0x2000", inspect.getsource(pg))
+        http = read(os.path.join(ROOT, "scripts", "server", "server_http_files.py"))
+        self.assertIn("creationflags=_quiet_flags())\n            _end_with_the_service(process)", http)
+        convert = read(os.path.join(ROOT, "scripts", "organizer", "tools", "convert.py"))
+        self.assertIn("speed.end_with_the_organizer(job.proc)", convert)
+        speed = read(os.path.join(ROOT, "scripts", "organizer", "core", "speed.py"))
+        self.assertIn("        end_with_the_organizer(proc)\n", speed)
+
+    def test_programs_meant_to_outlive_it_break_away_and_are_never_tied(self):
+        for name in ("_build_relaunch_command(after_update=True)",):
+            self.assertIn(name, MAIN_SRC)
+        self.assertEqual(MAIN_SRC.count("end_with_this_program("), 0, "the program's own relaunch, the service and the Organizer are not put in the job")
+
+    def test_off_windows_nothing_is_tied(self):
+        import performance_governor as pg
+        if os.name == "nt":
+            self.skipTest("Windows ties for real")
+        self.assertFalse(pg.end_with_this_program(types.SimpleNamespace(pid=1, _handle=5)))
+
+
+class TestTheDeckIsAskedOnlyForWhatItHas(unittest.TestCase):
+    """Owner 2026-12-14: the program crashed opening the controller mapping ('ExternalGameDeck' object has no attribute 'console_has_stick_switch')."""
+
+    def test_every_name_asked_of_the_deck_is_on_the_deck(self):
+        src = read(os.path.join(ROOT, "scripts", "modules", "game_deck.py"))
+        tree = ast.parse(src)
+        deck = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ExternalGameDeck"][0]
+        members = set()
+        for node in ast.walk(deck):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                members.add(node.name)
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self":
+                members.add(node.attr)
+        for node in deck.body:
+            if isinstance(node, ast.Assign):
+                members.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        main_tree = ast.parse(MAIN_SRC)
+        local_module = set()
+        for fn in ast.walk(main_tree):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for node in ast.walk(fn):
+                    if isinstance(node, ast.Import) and any(a.name == "game_deck" and a.asname is None for a in node.names):
+                        local_module.add(fn.name)
+        asked = set()
+        for fn in [main_tree] + [n for n in ast.walk(main_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name not in local_module]:
+            body = fn.body
+            for stmt in body:
+                for node in ast.walk(stmt):
+                    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "game_deck" and isinstance(node.ctx, ast.Load):
+                        if isinstance(fn, ast.Module) and any(isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef)) for p in []):
+                            continue
+                        asked.add(node.attr)
+        missing = sorted(a for a in asked if a not in members and a not in ("BIOS_SUBFOLDER", "gamepad_permission_denied_path"))
+        self.assertEqual(missing, [], "asked of the deck but only in the game_deck module")
+        self.assertIn("_cm_no_stick_switch    = not _cm_mod.console_has_stick_switch(_cm_console)", MAIN_SRC)
+        self.assertIn("_pad_used_at = _pad_mod.controller_activity_ticks()", MAIN_SRC)
+
+
+class TestTheServerDrawsAMissingStartNumber(unittest.TestCase):
+    """Owner 2026-12-14: channels of a profile opened as a profile stayed Static ("no start number saved yet"); the server draws the number itself."""
+
+    def setUp(self):
+        import server_planner
+        self.sp = server_planner
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "retro.config.json")
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump({"channels": {"31": {"active": True, "playback_log": {}}, "18": {"active": True, "playback_log": {"intro_seed": 77}}}, "config": {}}, fh)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_a_missing_number_is_saved_in_the_profile_file(self):
+        self.assertEqual(self.sp.save_start_number(self.path, "31", 1234), 1234)
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["channels"]["31"]["playback_log"]["intro_seed"], 1234)
+
+    def test_a_number_already_saved_is_kept(self):
+        self.assertEqual(self.sp.save_start_number(self.path, "18", 999), 77)
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["channels"]["18"]["playback_log"]["intro_seed"], 77)
+
+    def test_a_channel_gone_from_the_file_saves_nothing(self):
+        self.assertIsNone(self.sp.save_start_number(self.path, "40", 5))
+
+    def test_the_drawn_number_passes_over_an_avi_first_show(self):
+        seen = []
+
+        def first_show(key, ch, config, now, exists, seed):
+            seen.append(seed)
+            return "show.avi" if len(seen) == 1 else "show.mp4"
+        with patch.object(self.sp, "first_show_path", first_show):
+            got = self.sp.draw_start_number("31", {}, {}, datetime.datetime(2026, 12, 14), os.path.exists)
+        self.assertEqual(got, seen[1])
+
+    def test_the_planner_draws_it_before_planning(self):
+        src = inspect.getsource(self.sp.ProfilePlanner.plan_all)
+        self.assertIn("not has_start_number(ch_info)", src)
+        self.assertLess(src.index("save_start_number(slot_paths[slot_id]"), src.index("got = plan_channel("))
