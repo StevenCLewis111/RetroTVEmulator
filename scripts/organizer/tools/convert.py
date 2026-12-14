@@ -15,6 +15,7 @@ The converter is FFmpeg: the copy bundled with the imageio-ffmpeg add-on (instal
 (settings convert.ffmpeg, or ffmpeg on the PATH).
 """
 import os, re, fnmatch, shutil, subprocess, tempfile, time
+import logging
 import config as C, logs, jobs, speed
 from tools.safe_paths import resolve
 
@@ -34,7 +35,7 @@ class ConvertError(RuntimeError): pass
 
 def ext(p): return os.path.splitext(p)[1].lower().lstrip(".")
 
-# ---------------------------------------------------------------- finding FFmpeg and reading files
+# WARNING: ---------------------------------------------------------------- finding FFmpeg and reading files
 def ffmpeg():
     # WARNING: owner 2026-12-09: inside the Retro TV Emulator the tray names the app's own ffmpeg (tools/ffmpeg.exe), so the Organizer carries no copy of its own.
     p = C.get("convert.ffmpeg") or os.environ.get("RTVE_FFMPEG") or shutil.which("ffmpeg")
@@ -47,7 +48,8 @@ def ffmpeg():
 
 _QSV = {}
 
-QSV_DECODE = {"h264", "hevc", "mpeg2video", "vc1", "vp9", "av1"}           # what the Arc can read on its own
+# WARNING: what the Arc can read on its own
+QSV_DECODE = {"h264", "hevc", "mpeg2video", "vc1", "vp9", "av1"}
 
 def _probe_timeout():
     """seconds one file's read may take (performance_governor ORGANIZER_PROBE_TIMEOUT_S)"""
@@ -94,7 +96,8 @@ def probe(path):
             info["channels"].append(1 if ch and ch.group(1) == "mono" else 2 if not ch or ch.group(1) == "stereo" else
                                     int(ch.group(2)) if ch.group(2) else sum(int(x) for x in re.findall(r"\d", ch.group(1).split("(")[0])))
         else: info["subs"].append(codec)
-    info["header_text"] = t                                              # (the Scan reads it the HUB's way too: tidy._probe_once)
+    # WARNING: the Scan reads it the HUB's way too: tidy._probe_once
+    info["header_text"] = t
     if info["video"] is None and not info["audio"] and "Invalid data" in t: raise ConvertError(f"{os.path.basename(path)} isn't a video or music file I can read.")
     return info
 
@@ -105,9 +108,10 @@ def out_path(src, to, folder=None, tag=""):
     if ext(src) == to and not tag: tag = " (converted)"
     return unique(os.path.join(folder or os.path.dirname(src), f"{stem}{tag}.{to}"))
 
-# ---------------------------------------------------------------- building FFmpeg commands
+# WARNING: ---------------------------------------------------------------- building FFmpeg commands
 TEXT_SUBS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
-MP4_AUDIO = {"aac", "mp3", "ac3", "eac3", "alac"}                 # sound an MP4 can hold that TVs and phones play
+# WARNING: sound an MP4 can hold that TVs and phones play
+MP4_AUDIO = {"aac", "mp3", "ac3", "eac3", "alac"}
 MP4_VIDEO = {"h264", "hevc", "av1"}
 
 def _audio_args(info, copy_ok, small=False, to="mp4"):
@@ -116,7 +120,8 @@ def _audio_args(info, copy_ok, small=False, to="mp4"):
     out = []
     chans = (info.get("channels") or []) + [2] * len(info["audio"])
     for i, c in enumerate(info["audio"]):
-        if copy_ok and (c in MP4_AUDIO or to == "mkv"): out += [f"-c:a:{i}", "copy"]     # mkv holds any sound
+        # WARNING: mkv holds any sound
+        if copy_ok and (c in MP4_AUDIO or to == "mkv"): out += [f"-c:a:{i}", "copy"]
         else:
             many = chans[i] > 2
             out += [f"-c:a:{i}", "aac", f"-b:a:{i}", ("256k" if many else "128k") if small else ("384k" if many else "160k")]
@@ -125,7 +130,8 @@ def _audio_args(info, copy_ok, small=False, to="mp4"):
 def _text_subs(info, to):
     """keep the subtitles the new file can hold: all of them in mkv, the text ones (as mov_text) in mp4/mov"""
     if not info["subs"]: return []
-    if to == "mkv": return ["-map", "0:s?", "-map", "0:t?", "-c:s", "copy", "-c:t", "copy"]          # with the fonts ASS needs
+    # WARNING: with the fonts ASS needs
+    if to == "mkv": return ["-map", "0:s?", "-map", "0:t?", "-c:s", "copy", "-c:t", "copy"]
     if to not in ("mp4", "m4v", "mov"): return []
     keep = [k for k, c in enumerate(info["subs"]) if c in TEXT_SUBS]
     return sum((["-map", f"0:s:{k}"] for k in keep), []) + (["-c:s", "mov_text"] if keep else [])
@@ -153,12 +159,15 @@ def height_of(v):
 
 def plans(src, dst, to, info, quality="normal", start=None, seconds=None, target_mb=None, codec="", gpu=None, height=None, device=None, only_card=False):
     """the FFmpeg commands to try, best first (e.g. graphics card, then processor). Each is a list of arguments after -i."""
-    if gpu is None:                                                    # the card found at start-up (tools/gpu.py), or none
+    # WARNING: the card found at start-up (tools/gpu.py), or none
+    if gpu is None:
         from tools import gpu as G
         gpu = G.best() if C.get("convert.use_gpu", True) else None
-    elif gpu is True: gpu = "qsv"                                      # (older callers: True meant the Arc's Quick Sync)
+    # WARNING: older callers: True meant the Arc's Quick Sync
+    elif gpu is True: gpu = "qsv"
     pin = []
-    if device is not None and gpu == "qsv":                            # one of two Intel adapters: pinned to that one
+    # WARNING: one of two Intel adapters: pinned to that one
+    if device is not None and gpu == "qsv":
         from tools import gpu as G
         pin = G.device_pre(device)
     q = quality if quality in CRF else "normal"
@@ -182,31 +191,35 @@ def plans(src, dst, to, info, quality="normal", start=None, seconds=None, target
         return [(pre or ["-ss", "0"], ["-t", str(seconds or 6), "-vf", vf, "-loop", "0", "-an"])]
     acodecs = set(info["audio"])
     trimming = bool(start or seconds)
-    shrink = bool(height and info.get("height") and info["height"] > height)   # never made bigger than it is
-    # 1) only the container changes: copy the streams (fast, no quality lost)
+    # WARNING: never made bigger than it is
+    shrink = bool(height and info.get("height") and info["height"] > height)
+    # WARNING: 1) only the container changes: copy the streams (fast, no quality lost)
     if q == "normal" and not target_mb and not codec and not trimming and not shrink:
         if to == "mkv":
             return [(pre, ["-map", "0", "-c", "copy"] + post), *plans(src, dst, to, info, "normal", start, seconds, target_mb, "h264", gpu, height, device, only_card)]
         if to in ("mp4", "m4v", "mov") and info["video"] in MP4_VIDEO:
             subs = _text_subs(info, to)
             tag = ["-tag:v", "hvc1"] if info["video"] == "hevc" else []
-            if acodecs <= MP4_AUDIO:                                     # everything fits: a straight copy
+            # WARNING: everything fits: a straight copy
+            if acodecs <= MP4_AUDIO:
                 return [(pre, ["-map", "0:v:0", "-map", "0:a?", "-c", "copy"] + subs + tag + ["-movflags", "+faststart"] + post),
                         *plans(src, dst, to, info, "normal", start, seconds, target_mb, "h264", gpu, height, device, only_card)]
-            # the picture fits but the sound doesn't (DTS, TrueHD, FLAC, Opus…): keep the picture, redo only the sound
+            # WARNING: the picture fits but the sound doesn't (DTS, TrueHD, FLAC, Opus…): keep the picture, redo only the sound
             return [(pre, ["-map", "0:v:0", "-map", "0:a?", "-c:v", "copy"] + _audio_args(info, True) + subs + tag
                      + meta + ["-movflags", "+faststart"] + post),
                     *plans(src, dst, to, info, "normal", start, seconds, target_mb, "h264", gpu, height, device, only_card)]
-    # 2) re-encode
+    # WARNING: 2) re-encode
     scale, vb = None, None
     if target_mb:
         dur = max(1.0, (float(seconds) if seconds else info["duration"]) or 1.0)
-        total = target_mb * 8 * 1024 * 1024 * 0.94 / dur                # bits per second we can afford
+        # WARNING: bits per second we can afford
+        total = target_mb * 8 * 1024 * 1024 * 0.94 / dur
         vb = max(150_000, total - 128_000)
         scale = 1920 if vb > 5_000_000 else 1280 if vb > 1_800_000 else 854 if vb > 700_000 else 640
     elif q == "small": scale = 1280
     vf = ["-vf", f"scale='min({scale},iw)':-2"] if scale and info["width"] > scale else []
-    if shrink and (not scale or info["width"] * height / info["height"] < scale):          # 1080p, 720p…: the picture's height
+    # WARNING: 1080p, 720p…: the picture's height
+    if shrink and (not scale or info["width"] * height / info["height"] < scale):
         vf = ["-vf", f"scale=-2:{height}:flags=bicubic"]
     if to == "webm":
         v = ["-c:v", "libvpx-vp9", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4" if q != "best" else "2"]
@@ -215,35 +228,43 @@ def plans(src, dst, to, info, quality="normal", start=None, seconds=None, target
     codec = (codec or "h264").lower().replace("h.264", "h264").replace("h265", "hevc").replace("h.265", "hevc").replace("x265", "hevc")
     if codec not in ("h264", "hevc", "av1"): codec = "h264"
     small = q == "small" or bool(target_mb)
-    if target_mb:                                                     # a size limit: one sound track, so the size holds
+    # WARNING: a size limit: one sound track, so the size holds
+    if target_mb:
         audio = ["-c:a", "aac", "-b:a", "128k", "-ac", "2"] if info["audio"] else []
         maps, subs = ["-map", "0:v:0", "-map", "0:a:0?"], []
-    else:                                                             # every sound track and the subtitles that fit
-        audio = _audio_args(info, not small, small, to) if info["audio"] else []     # sound that fits is copied, untouched
+    # WARNING: every sound track and the subtitles that fit
+    else:
+        # WARNING: sound that fits is copied, untouched
+        audio = _audio_args(info, not small, small, to) if info["audio"] else []
         maps, subs = ["-map", "0:v:0", "-map", "0:a?"], _text_subs(info, to)
     common_after = audio + subs + meta + (["-movflags", "+faststart"] if to in ("mp4", "m4v", "mov") else []) + post
     rate = (["-b:v", str(int(vb)), "-maxrate", str(int(vb * 1.5)), "-bufsize", str(int(vb * 2))] if vb else [])
     out = []
-    if gpu in CARD:                                                    # on the graphics card found at start-up
+    # WARNING: on the graphics card found at start-up
+    if gpu in CARD:
         k = CARD[gpu]
         enc = k["enc"][codec]
         best_q = q == "best"
         quality_args = rate or k["quality"](CRF[q] + (2 if codec != "h264" else 0))
         tag = ["-tag:v", "hvc1"] if codec == "hevc" and to in ("mp4", "m4v", "mov") else []
         tail = ["-c:v", enc] + k["preset"](best_q) + quality_args + tag + common_after
-        eight = info.get("ten_bit") and codec == "h264"                # 10-bit films: H.264 is 8-bit
+        # WARNING: 10-bit films: H.264 is 8-bit
+        eight = info.get("ten_bit") and codec == "h264"
         reads = _card_reads(gpu, info["video"])
         shrink_to = height if (shrink and vf and "scale=-2:" in vf[-1]) else None
         if shrink_to and reads and info["width"] and info["height"] and k["scale"] and _card_can(gpu, "resizes"):
-            # fastest when it gets smaller too: the card reads, resizes and writes it (on the processor, each picture went
-            # there to be resized and back: about 9½ minutes for a 2-hour film on the Arc A380)
+            # WARNING: fastest when it gets smaller too: the card reads, resizes and writes it (on the processor, each picture went
+            # WARNING: there to be resized and back: about 9½ minutes for a 2-hour film on the Arc A380)
             w = max(2, int(round(info["width"] * shrink_to / info["height"] / 2)) * 2)
             out.append((pin + k["decode"] + (["-hwaccel_device", "hw"] if pin else []) + pre, maps + ["-vf", k["scale"](w, shrink_to, eight)] + tail))
-        if not vf and reads and k["decode"]:                           # the picture never leaves the graphics card
+        # WARNING: the picture never leaves the graphics card
+        if not vf and reads and k["decode"]:
             out.append((pin + k["decode"] + (["-hwaccel_device", "hw"] if pin else []) + pre, maps + (["-vf", k["scale"](info["width"], info["height"], True)] if eight and k["scale"] else []) + tail))
         soft_vf = (["-vf", vf[-1] + ",format=nv12"] if vf else ["-vf", "format=nv12"]) if eight else vf
-        out.append((pin + pre, maps + soft_vf + tail))                 # the processor resizes, the card encodes
-        if only_card and out: return out                               # (a helper lane never quietly turns into a second processor job)
+        # WARNING: the processor resizes, the card encodes
+        out.append((pin + pre, maps + soft_vf + tail))
+        # WARNING: a helper lane never quietly turns into a second processor job
+        if only_card and out: return out
     sw = {"h264": ["-c:v", "libx264", "-pix_fmt", "yuv420p"],
           "hevc": ["-c:v", "libx265", "-tag:v", "hvc1"] if to in ("mp4", "m4v", "mov") else ["-c:v", "libx265"],
           "av1": ["-c:v", "libaom-av1", "-cpu-used", "8", "-row-mt", "1"]}[codec]
@@ -252,7 +273,7 @@ def plans(src, dst, to, info, quality="normal", start=None, seconds=None, target
     out.append((pre, maps + vf + sw + preset + soft_q + common_after))
     return out
 
-# the graphics cards the converter can use (tools/gpu.py finds out at start-up which of them work on this computer)
+# WARNING: the graphics cards the converter can use (tools/gpu.py finds out at start-up which of them work on this computer)
 CARD = {
     "qsv": {"enc": {"h264": "h264_qsv", "hevc": "hevc_qsv", "av1": "av1_qsv"},
             "decode": ["-hwaccel", "qsv", "-hwaccel_output_format", "qsv"],
@@ -265,7 +286,8 @@ CARD = {
               "preset": lambda best: ["-preset", "p6" if best else "p5", "-tune", "hq"],
               "quality": lambda n: ["-rc", "vbr", "-cq", str(n + 1), "-b:v", "0"]},
     "amf": {"enc": {"h264": "h264_amf", "hevc": "hevc_amf", "av1": "av1_amf"},
-            "decode": [], "scale": None,                               # (the processor resizes; the card encodes)
+            # WARNING: the processor resizes; the card encodes
+            "decode": [], "scale": None,
             "preset": lambda best: ["-quality", "quality" if best else "balanced"],
             "quality": lambda n: ["-rc", "cqp", "-qp_i", str(n), "-qp_p", str(n + 2), "-qp_b", str(n + 4)]},
 }
@@ -275,12 +297,13 @@ def _card_can(fam, what):
     from tools import gpu as G
     c = (G._caps or {}).get("families", {}).get(fam)
     if what == "resizes":
-        # the start-up test uses a made-up picture and can fail on a card that resizes real films fine (the Arc A380 did: every film
-        # then went through the processor's slow resizer). So a real film decides: it tries the card first, and only when that
-        # really fails is the card left out for the rest of the run.
+        # WARNING: the start-up test uses a made-up picture and can fail on a card that resizes real films fine (the Arc A380 did: every film
+        # WARNING: then went through the processor's slow resizer). So a real film decides: it tries the card first, and only when that
+        # WARNING: really fails is the card left out for the rest of the run.
         if fam == "qsv" and _QSV.get("scale") is False: return False
         return not (c or {}).get("resize_failed")
-    return True if c is None else bool(c.get(what))                    # (not checked yet: the try finds out)
+    # WARNING: not checked yet: the try finds out
+    return True if c is None else bool(c.get(what))
 
 def _card_reads(fam, video):
     """can the card read this film itself? (its decoders, from the chip table the Retro TV Emulator uses)"""
@@ -293,7 +316,13 @@ def _which_card(args):
     a = " ".join(args)
     return next((f for f, k in CARD.items() if any(e in a for e in k["enc"].values())), None)
 
-STALL_SECONDS = 150
+try:
+    import performance_governor as _gov
+except Exception as _gov_error:
+    logging.getLogger(__name__).warning("[MEDIA ORGANIZER] %s could not load performance_governor, its own values are used: %s", __name__, _gov_error)
+    _gov = None
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_CONVERT_*); they are used only when that module fails to import.
+STALL_SECONDS = getattr(_gov, "ORGANIZER_CONVERT_STALL_SECONDS", 150) if _gov is not None else 150
 
 def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
     """try each command until one works; progress(percent) hears how far along it is. Returns a note on how it was done."""
@@ -302,7 +331,8 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
     for i, (pre, args) in enumerate(attempts):
         job.check()
         gpu_try = _which_card(args) is not None
-        hw = ["-hwaccel", "auto"] if gpu_try and speed.hw_decode() and "-hwaccel" not in pre and "-init_hw_device" not in pre else []   # the graphics card decodes too
+        # WARNING: the graphics card decodes too
+        hw = ["-hwaccel", "auto"] if gpu_try and speed.hw_decode() and "-hwaccel" not in pre and "-init_hw_device" not in pre else []
         cmd = ([ffmpeg(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats"] + hw + pre
                + ["-i", src] + args
                + (["-threads", str(job.lane_threads)] if getattr(job, "lane_threads", None) else speed.ffmpeg_threads()) + [dst])
@@ -311,7 +341,8 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
                   "on the graphics card" if gpu_try else "on the processor"
         errf = tempfile.TemporaryFile()
         job.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True, creationflags=NO_WINDOW | speed.process_flags())
-        speed.track(job.proc, dst)                                                   # its priority and the throttle follow her speed, even mid-way
+        # WARNING: its priority and the throttle follow her speed, even mid-way
+        speed.track(job.proc, dst)
         # WARNING: owner 2026-12-11: the throttle pauses FFmpeg part of each second, or all of it while the PC is too hot; the no-progress check counts only the time it was let run, so a paused film is never killed as stuck.
         started, warned, moved, at, stalled = time.time(), False, speed.run_clock(), -1, False
         for line in job.proc.stdout:
@@ -320,15 +351,23 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
                     t = int(line.split("=")[1])
                     if t > at: at, moved = t, speed.run_clock()
                     if duration: progress(min(99.0, t / 1e6 / duration * 100))
-                except ValueError: pass
-                if speed.run_clock() - moved > STALL_SECONDS and i + 1 < len(attempts):   # stuck: don't sit on it, try the next way
+                except ValueError as _caught:
+                    logs.failed("convert.run_ffmpeg: t = int(line.split('=')[1])", _caught)
+                # WARNING: stuck: don't sit on it, try the next way
+                if speed.run_clock() - moved > STALL_SECONDS and i + 1 < len(attempts):
                     stalled = True; log.warning("ffmpeg try %d made no progress for %ds; trying the next way", i + 1, STALL_SECONDS)
                     try: job.proc.kill()
-                    except OSError: pass
+                    except OSError:
+                        # WARNING: the normal end: the process had already ended.
+                        pass
                     break
-            elif line.startswith("speed="):                                       # "speed=0.31x": how fast, against real time
+            # WARNING: "speed=0.31x": how fast, against real time
+            elif line.startswith("speed="):
                 try: job.speed = float(line.split("=")[1].strip().rstrip("x") or 0) or None
-                except (ValueError, AttributeError): pass                          # "speed=N/A" at the very start
+                except (ValueError, AttributeError) as _caught:
+                    logs.failed("convert.run_ffmpeg: job.speed = float(line.split('=')[1].strip().rstrip('x') or 0) or None", _caught)
+                    # WARNING: "speed=N/A" at the very start
+                    pass
                 sp = getattr(job, "speed", None)
                 if not warned and sp and sp < 0.6 and time.time() - started > 30 and speed.duty() >= 1.0:
                     warned = True; log.warning("slow conversion: %.2fx real time %s (%s)", sp, job.how, " ".join(args)[:200])
@@ -344,8 +383,10 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
             if any(x in how for x in _CARD_SCALE.values()): return "on the graphics card (resized there too)"
             return "on the graphics card" if _which_card(args) else "on the processor"
         fam = _which_card(args)
-        if fam and _CARD_SCALE.get(fam, "-") in " ".join(args) and not job.cancelled:   # the card can't resize here after all:
-            from tools import gpu as G                                                    # not tried again this run
+        # WARNING: the card can't resize here after all:
+        if fam and _CARD_SCALE.get(fam, "-") in " ".join(args) and not job.cancelled:
+            # WARNING: not tried again this run
+            from tools import gpu as G
             G.forget(fam, "resizes")
             if fam == "qsv": _QSV["scale"] = False
             log.warning("resizing on the graphics card didn't work; resizing on the processor from now on")
@@ -354,11 +395,12 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
 
 def _rm(p):
     try: os.remove(p)
-    except OSError: pass
+    except OSError as _caught:
+        logs.failed("convert._rm: os.remove(p)", _caught)
 
 def _size(n): return f"{n / 2**20:.1f} MB" if n >= 2**20 else f"{n / 1024:.0f} KB"
 
-# ---------------------------------------------------------------- pictures (instant, no FFmpeg)
+# WARNING: ---------------------------------------------------------------- pictures (instant, no FFmpeg)
 def convert_image(src, dst, to, quality="normal", max_size=None):
     from PIL import Image, ImageOps
     try:
@@ -404,7 +446,7 @@ def can_make(src, to):
     if to in VIDEO_OUT and k == "video": return "media"
     return None
 
-# ---------------------------------------------------------------- the work for one file (used by single and folder jobs)
+# WARNING: ---------------------------------------------------------------- the work for one file (used by single and folder jobs)
 def partial_path(dst):
     """where a video is written while it converts; it only gets its real name when it's finished, so a file with the real
     name is always a whole one (and a restart knows what's done)"""
@@ -430,7 +472,8 @@ def convert_one(job, src, to, quality, start=None, seconds=None, target_mb=None,
     dst = dst or out_path(src, to, folder, tag)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     if job is not None:
-        job.src, job.dst, job.file_n, job.file_count, job.file_pct = src, dst, share[0] + 1, share[1], 0.0   # shown in the chat as it goes
+        # WARNING: shown in the chat as it goes
+        job.src, job.dst, job.file_n, job.file_count, job.file_pct = src, dst, share[0] + 1, share[1], 0.0
         if job.resume is not None and share[1] == 1 and job.resume.get("dst") != dst: job.resume["dst"] = dst; jobs.save()
     if how == "image":
         convert_image(src, dst, to, quality, max_size); return dst, "done"
@@ -440,18 +483,19 @@ def convert_one(job, src, to, quality, start=None, seconds=None, target_mb=None,
     base, part = share
     def setp(v):
         if job is None: return
-        job.duration = dur; job.file_pct = v; job.percent = (base + v / 100) / part * 100   # this file's share of the whole job
+        # WARNING: this file's share of the whole job
+        job.duration = dur; job.file_pct = v; job.percent = (base + v / 100) / part * 100
     tmp = partial_path(dst)
     how_done = run_ffmpeg(job, src, tmp, plans(src, tmp, to, info, quality, start, seconds, target_mb, codec, height=height, **_lane_args(lane)), dur, setp)
     os.replace(tmp, dst)
     note = left_out(info, to)
     return dst, how_done + (f". Note: {note}" if note else "")
 
-# ---------------------------------------------------------------- convert, check, replace (the Organizer's way)
-# A converted video or song never sits in a "Converted (mp4)" folder: the copy is checked (same length, plays to the end,
-# the right size); only then does the original go to the delete folder, and the copy
-# takes its place with the new type. Then the
-# Retro TV Emulator is told (tools/retro_tv_link.py). One file at a time, finished before the next starts.
+# WARNING: ---------------------------------------------------------------- convert, check, replace (the Organizer's way)
+# WARNING: A converted video or song never sits in a "Converted (mp4)" folder: the copy is checked (same length, plays to the end,
+# WARNING: the right size); only then does the original go to the delete folder, and the copy
+# WARNING: takes its place with the new type. Then the
+# WARNING: Retro TV Emulator is told (tools/retro_tv_link.py). One file at a time, finished before the next starts.
 def delete_folder_for(root):
     """your delete folder (Organize tab), else a "Delete" folder beside the folder being worked on"""
     o = C.get("organize") or {}
@@ -477,7 +521,9 @@ def earlier_copies(src, to, root):
     d, top = os.path.dirname(os.path.normpath(src)), os.path.normcase(os.path.normpath(root or os.path.dirname(src)))
     while True:
         try: subs = [x for x in os.listdir(d) if x.lower().startswith("converted (")]
-        except OSError: subs = []
+        except OSError as _caught:
+            logs.failed("convert.earlier_copies: subs = [x for x in os.listdir(d) if x.lower().startswith('converted ('", _caught)
+            subs = []
         for x in subs:
             for base, _dirs, files in os.walk(os.path.join(d, x)):
                 for f in files:
@@ -514,36 +560,45 @@ def replace_one(job, src, to, quality="normal", height=None, root=None, delete_t
         ok, why = check_copy(src, out, height)
         if not ok:
             try: os.remove(out)
-            except OSError: pass
+            except OSError as _caught:
+                logs.failed("convert.replace_one: os.remove(out)", _caught)
             raise ConvertError(why.lstrip("✗ "))
         used = out
     try:
         from tools import retro_tv_link
         playing = wait_if_playing and retro_tv_link.live()
     except Exception as _failed: logs.failed("convert.replace_one", _failed); playing = False
-    if playing:                                       # the Retro TV Emulator is open: the swap waits until it's closed
+    # WARNING: the Retro TV Emulator is open: the swap waits until it's closed
+    if playing:
         retro_tv_link.hold_swap(src, used, final, delete_to, root)
         return final, how + " (it takes the original's place when the Retro TV Emulator is closed)"
     try:
-        if originals == "move":                        # your choice: the original goes to the delete folder, and it must be there before the next file
+        # WARNING: your choice: the original goes to the delete folder, and it must be there before the next file
+        if originals == "move":
             binned = to_bin(src, delete_to, root)
             if not os.path.exists(binned): raise OSError("it isn't in the delete folder")
-        else: os.remove(src)                           # the copy passed its check: the original is deleted, for good
+        # WARNING: the copy passed its check: the original is deleted, for good
+        else: os.remove(src)
     except OSError as e:
         if os.path.normcase(used) != os.path.normcase(src):
-            try: os.remove(used)                       # (never two full copies left behind)
-            except OSError: pass
+            # WARNING: never two full copies left behind
+            try: os.remove(used)
+            except OSError as _caught:
+                logs.failed("convert.replace_one: os.remove(used)", _caught)
         raise ConvertError(f"the original couldn't be {'moved to the delete folder' if originals == 'move' else 'deleted'} ({e.strerror or e}); it's kept and the copy was removed")
     log.info("converted %s -> %s; original %s", src, final, "moved to the delete folder" if originals == "move" else "deleted")
     if os.path.normcase(used) != os.path.normcase(final):
         if os.path.exists(final): to_bin(final, delete_to, root)
         os.makedirs(os.path.dirname(final), exist_ok=True); shutil.move(used, final)
-    for d in {os.path.dirname(used)}:                                    # an emptied "Converted (…)" folder goes
+    # WARNING: an emptied "Converted (…)" folder goes
+    for d in {os.path.dirname(used)}:
         while "converted (" in d.lower():
             try:
                 if os.listdir(d): break
                 os.rmdir(d)
-            except OSError: break
+            except OSError as _caught:
+                logs.failed("convert.replace_one: if os.listdir(d):", _caught)
+                break
             if os.path.basename(d).lower().startswith("converted ("): break
             d = os.path.dirname(d)
     return final, how
@@ -554,7 +609,7 @@ def tell_emulator(moves):
         return retro_tv_link.follow(moves)
     except Exception: log.exception("retro tv link"); return ""
 
-# ---------------------------------------------------------------- skills
+# WARNING: ---------------------------------------------------------------- skills
 SPEC = {"type": "object", "properties": {
     "path": {"type": "string", "description": "Full path of the file to convert"},
     "to": {"type": "string", "description": "The new type: mp4 mkv webm mov avi gif | mp3 m4a flac wav ogg opus | jpg png webp bmp tiff ico pdf"},
@@ -581,7 +636,8 @@ def _start_file(src, to, args, dst=None, replace=False):
             job.message = f"{os.path.basename(out)} took the original's place ({how}); the original was deleted after the copy was checked." + tell_emulator([(src, out)])
             return out
         d = job.resume.get("dst") if job.resume else None
-        if d and os.path.isfile(d) and os.path.getsize(d) > 0:                # finished just before the app closed
+        # WARNING: finished just before the app closed
+        if d and os.path.isfile(d) and os.path.getsize(d) > 0:
             job.dst = d; job.message = f"{os.path.basename(d)}, {_size(os.path.getsize(d))} (it was already finished)."; return d
         out, how = convert_one(job, src, to, dst=d, **args)
         job.message = f"{os.path.basename(out)}, {_size(os.path.getsize(out))} ({how})."; return out
@@ -606,7 +662,8 @@ def _start_folder(d, files, to, quality, only="", dsts=None, height=None):
         ok, bad, went = 0, [], []
         for i, (p, dst) in enumerate(zip(files, names)):
             job.check()
-            if not os.path.isfile(p): continue                                 # done before a restart: already replaced
+            # WARNING: done before a restart: already replaced
+            if not os.path.isfile(p): continue
             try:
                 out, _how = replace_one(job, p, to, quality or "normal", height, root=d, share=(i, len(files)), final=dst)
                 ok += 1; went.append((p, out))
@@ -627,7 +684,8 @@ def resume_pending():
             if t["fn"] == "convert_file" and os.path.isfile(t["src"]):
                 started.append(_start_file(t["src"], t["to"], t.get("args") or {}, t.get("dst"), t.get("replace", False)))
             elif t["fn"] == "convert_folder" and os.path.isdir(t["folder"]):
-                if t.get("pairs"):                                                  # the list you edited on the Review tab
+                # WARNING: the list you edited on the Review tab
+                if t.get("pairs"):
                     pairs = [(a, b) for a, b in t["pairs"] if os.path.isfile(a)]
                     if pairs: started.append(_start_folder(t["folder"], [a for a, _ in pairs], t["to"], t.get("quality"),
                                                            t.get("only", ""), dsts=[b for _, b in pairs], height=t.get("height")))
@@ -647,7 +705,8 @@ def _folder_files(folder, to, only):
         dirs[:] = [x for x in dirs if not x.startswith(".") and not x.startswith("Converted (")]
         for n in sorted(files):
             p = os.path.join(root, n)
-            if ".converting." in n.lower(): continue                              # half-made by a conversion, not a source
+            # WARNING: half-made by a conversion, not a source
+            if ".converting." in n.lower(): continue
             if fnmatch.fnmatch(n.lower(), pat) and can_make(p, to) and ext(p) != to: out.append(p)
     return d, out
 

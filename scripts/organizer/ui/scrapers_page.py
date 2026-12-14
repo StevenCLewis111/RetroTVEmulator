@@ -17,40 +17,53 @@ The work runs in a thread; what it finds comes back to the window through win.q 
 import os, io, logging, threading, tkinter as tk
 from tkinter import ttk
 import config as C
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 import theme as T, sheet, loadbar, skin
 
-log = logging.getLogger("assistant." + __name__.split(".")[-1])          # (under "assistant", so its lines reach logs/assistant.log and the program's media_organizer.log; logs.get names them the same way)
+# WARNING: under "assistant", so its lines reach logs/assistant.log and the program's media_organizer.log; logs.get names them the same way
+log = logging.getLogger("assistant." + __name__.split(".")[-1])
 
 # WARNING: owner 2026-12-10: "space out the scraper buttons some and add a viewing window to see the images": the gaps between the buttons and between the rows, and the viewing window's thumbnails (their height), how many it shows at most, the big picture's longest side, the Games list's width and how often it looks again while a scan runs.
-BUTTON_GAP = 12
-ROW_GAP = 8
-THUMB_PX = 120
-THUMBS_MAX = 600
-BIG_PX = 420
-BIG_GAP_PX = 10                    # (the gap round the big picture's area)
-BIG_SHAPES = {"Music": 1.0, "*": 0.72}          # (owner 2026-12-12: the big picture's area is a cover of its height wide: a CD is square, game boxes and video posters stand)
-BIG_SHARE = 0.45                   # (the widest the big picture's area may be, as a share of the viewer)
-GRIP_PX = 6
-AREA_LIMITS = {"list": (180, 760)}                  # (the narrowest and widest the list can be dragged)
-LIST_PX = 380                      # (owner 2026-12-12: "default start the file explorer part area pulled further to the right so it has more room", then "bring the right image area back over some so each one has similar space"; was 300; a width dragged to is kept and wins)
-COVERS_COLUMNS = 3                 # (owner 2026-12-12, the same: the covers area starts this many covers wide, was GRID_COLUMNS (4), so the list, the covers and the big picture start with similar room)
-CHANGE_GAP_PX = 12                 # (owner 2026-12-12: "give the change button area a little more space": the room either side of a CHANGE button, was 6)
-GAME_ROW_PX = 28
-GAME_BUTTON_PX = 24
+try:
+    import performance_governor as _gov
+except Exception as _gov_error:
+    logging.getLogger(__name__).warning("[MEDIA ORGANIZER] %s could not load performance_governor, its own values are used: %s", __name__, _gov_error)
+    _gov = None
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_SCRAPERS_PAGE_*); they are used only when that module fails to import.
+BUTTON_GAP = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_BUTTON_GAP", 12) if _gov is not None else 12
+ROW_GAP = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_ROW_GAP", 8) if _gov is not None else 8
+THUMB_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_THUMB_PX", 120) if _gov is not None else 120
+THUMBS_MAX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_THUMBS_MAX", 600) if _gov is not None else 600
+BIG_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_BIG_PX", 420) if _gov is not None else 420
+BIG_GAP_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_BIG_GAP_PX", 10) if _gov is not None else 10
+# WARNING: owner 2026-12-12: the big picture's area is a cover of its height wide: a CD is square, game boxes and video posters stand
+BIG_SHAPES = {"Music": 1.0, "*": 0.72}
+BIG_SHARE = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_BIG_SHARE", 0.45) if _gov is not None else 0.45
+LINE_ROOM_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_LINE_ROOM_PX", 6) if _gov is not None else 6
+GRIP_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_GRIP_PX", 12) if _gov is not None else 12
+# WARNING: the narrowest and widest the list can be dragged
+AREA_LIMITS = {"list": (180, 760)}
+LIST_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_LIST_PX", 380) if _gov is not None else 380
+COVERS_COLUMNS = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_COVERS_COLUMNS", 3) if _gov is not None else 3
+CHANGE_GAP_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_CHANGE_GAP_PX", 12) if _gov is not None else 12
+GAME_ROW_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_GAME_ROW_PX", 28) if _gov is not None else 28
+GAME_BUTTON_PX = T.SMALL_BUTTON_PX
 NOT_FOUND_RED = "#ff4d5e"
 PICTURE_TYPES = ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp")
-LOOK_AGAIN_MS = 3000
+LOOK_AGAIN_MS = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_LOOK_AGAIN_MS", 3000) if _gov is not None else 3000
 # WARNING: owner 2026-12-10: "if i click on the name and it dont have an image, it should show no image in the right single image , blank box that says \"Not Found\"" and "while it scraps that single image. use our buffer circle from the retro tv emulator on the black image before it shows not found": the box's words, how tall the wheel is, and the box's width to its height (a cover's shape).
 NOT_FOUND_TEXT = "Not Found"
-WHEEL_PX = 120
-INDENT_PX = 18
-BAR_GAP_PX = 12                   # (the same gap above and below the load bar)
-PARTS_PAD_PX = 10                 # (the room inside the border round the part's rows)
-HIDDEN_TEXT = "HIDDEN"                             # (owner 2026-12-12: "a hidden tag instead of change button")
-ROW_ICON_PX = 16                   # (owner 2026-12-12: the list rows' pictures, folder.png, video.png, music.png, disc.png and file.png)
-DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")          # (a disc image is drawn with the disc)
-NAME_LEFT_PX = 12                  # (owner 2026-12-11: the list runs to the window's edge, so its names start this far in)
+WHEEL_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_WHEEL_PX", 120) if _gov is not None else 120
+INDENT_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_INDENT_PX", 18) if _gov is not None else 18
+BAR_GAP_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_BAR_GAP_PX", 12) if _gov is not None else 12
+PARTS_PAD_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_PARTS_PAD_PX", 10) if _gov is not None else 10
+# WARNING: owner 2026-12-12: "a hidden tag instead of change button"
+HIDDEN_TEXT = "HIDDEN"
+ROW_ICON_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_ROW_ICON_PX", 16) if _gov is not None else 16
+# WARNING: a disc image is drawn with the disc
+DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")
+NAME_LEFT_PX = getattr(_gov, "ORGANIZER_SCRAPERS_PAGE_NAME_LEFT_PX", 12) if _gov is not None else 12
 
 
 class ScrapersPage:
@@ -75,12 +88,13 @@ class ScrapersPage:
         self.status = T.Label(page, "", kind="small", anchor="w", justify="left")
         self.bar = ttk.Progressbar(page, style="Load.Horizontal.TProgressbar", mode="determinate", maximum=100)
         self.bar.pack(fill="x", pady=BAR_GAP_PX)
-        self.viewer = Viewer(page, win)                               # the covers of the part (and console) picked
+        # WARNING: the covers of the part (and console) picked
+        self.viewer = Viewer(page, win)
         self.viewer.pack(fill="both", expand=True)
         self.viewer.on_pick = self._pick_changed
         self.show("Games")
 
-    # ------------------------------------------------------------ the three parts
+    # WARNING: ------------------------------------------------------------ the three parts
     def bottom_left(self, on_page):
         """CLEAR COVER ART at the window's bottom left while Scrapers' Games is shown"""
         if getattr(self.win, "foot_left", None) is None or not hasattr(self, "clear_btn"): return
@@ -150,7 +164,9 @@ class ScrapersPage:
                         self.viewer.set_games(items, flags, self._scrape_one, self._own_picture, tree=tree, kind=part, hidden=hidden, hidden_folders=hidden_folders, roots=roots)
                         self._pick_changed()
                         self.viewer.show_pictures(folders, pics, thumbs)
-                    except tk.TclError: return
+                    except tk.TclError:
+                        # WARNING: the normal end: the window or the part of it is already closed.
+                        return
                 if self._refresh_again or part != self.part: self._show_covers()
             self._post(back)
         threading.Thread(target=work, name="scrapers list", daemon=True).start()
@@ -210,7 +226,8 @@ class ScrapersPage:
     # WARNING: owner 2026-12-13 (a picture of the page): "make the buttons in the order you see in the image. make the text bigger to match the image for the Source:, Consoles:, type title text for the options. after making all the console, source, location, etc 2 rows instead of 3": each part's choices are named groups (Location:, Consoles:, Source:, Scrape:) in the title's gold at HEADING size, two groups to a row, evenly spaced (_place_spread, again on every resize).
     def _group(self, row, label):
         """one named group of a part's row: its gold name, then the buttons put in it"""
-        g = tk.Frame(row); g._noflow = True; self.win._bg(g)                                   # (fit.py leaves these rows as they are)
+        # WARNING: fit.py leaves these rows as they are
+        g = tk.Frame(row); g._noflow = True; self.win._bg(g)
         T.Label(g, label, kind="heading", anchor="w").pack(side="left", padx=(0, BUTTON_GAP))
         return g
 
@@ -237,8 +254,10 @@ class ScrapersPage:
         try: self.consoles = self.sc.consoles_with_games()
         except Exception: log.exception("the consoles"); self.consoles = []
         # WARNING: owner 2026-12-10: "add a button next to all consoles named one console. make the console names a button to select if that one console is selected. so you can still navigate and look at other consoles with the arrows and not stop the scrapping process": ALL CONSOLES or ONE CONSOLE is what SCRAPE fetches; the arrows only change the console shown (its games and its covers); the console's name (or ONE CONSOLE) picks the one shown.
-        self.console_i = 0                                    # the console shown
-        self.scope_one = None                                 # the one console SCRAPE fetches, None: all consoles
+        # WARNING: the console shown
+        self.console_i = 0
+        # WARNING: the one console SCRAPE fetches, None: all consoles
+        self.scope_one = None
         self.all_btn = T.Button(r, "ALL CONSOLES", lambda: self._pick_console(-1), kind="tab"); self.all_btn.pack(side="left", padx=(0, BUTTON_GAP))
         self.one_btn = T.Button(r, "ONE CONSOLE", lambda: self._pick_console(self.console_i), kind="tab"); self.one_btn.pack(side="left", padx=(0, BUTTON_GAP * 2))
         T.Button(r, "", lambda: self._step_console(-1), arrow="left").pack(side="left")
@@ -267,9 +286,12 @@ class ScrapersPage:
         if not groups: return
         try:
             w = row.winfo_width(); widths = [g.winfo_reqwidth() for g in groups]; h = max(g.winfo_reqheight() for g in groups)
-        except tk.TclError: return
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            return
         if int(row.cget("height")) != h: row.configure(height=h)
-        gap = max(2, (w - sum(widths)) // (len(groups) + 1))                             # (a narrow window: the gaps shrink together, nothing is cut off)
+        # WARNING: a narrow window: the gaps shrink together, nothing is cut off
+        gap = max(2, (w - sum(widths)) // (len(groups) + 1))
         x = gap
         for g, gw in zip(groups, widths):
             g.place(x=x, y=(h - g.winfo_reqheight()) // 2); x += gw + gap
@@ -279,7 +301,8 @@ class ScrapersPage:
         """Location: ADD FOLDER and REMOVE FOLDER (red, lit while an added folder's own row is picked); the folders added show as the main folders of the list"""
         # WARNING: owner 2026-12-12: "remove the showing of the folder location next to add folder. it already shows up in the list bottom left".
         g = self._group(row, "Location:")
-        add, rm = self._add_buttons(g, (("ADD FOLDER", lambda: self._add_folder(part), "button"), ("REMOVE FOLDER", lambda: self._remove_folder(part), "danger")))      # (owner 2026-12-12: "when remove folder comes up, it should be red")
+        # WARNING: owner 2026-12-12: "when remove folder comes up, it should be red"
+        add, rm = self._add_buttons(g, (("ADD FOLDER", lambda: self._add_folder(part), "button"), ("REMOVE FOLDER", lambda: self._remove_folder(part), "danger")))
         rm.set_enabled(False)
         self.__dict__.setdefault("_folder_rows", {})[part] = rm
         return g
@@ -287,7 +310,8 @@ class ScrapersPage:
     def _add_folder(self, part):
         """ADD FOLDER: the chooser's ADD keeps each folder, DONE adds every one kept to the part's list (one already in a folder on it is not added), then they are looked through at once"""
         def got(picked):
-            added = [p for p in picked or [] if self.sc.add_part_folder(part, p) == "added"]       # (media_folders writes why one was not added)
+            # WARNING: media_folders writes why one was not added
+            added = [p for p in picked or [] if self.sc.add_part_folder(part, p) == "added"]
             if not added: return
             if part == "Games":
                 def sort_each(progress, stop):
@@ -366,13 +390,15 @@ class ScrapersPage:
 
     def _flip_source(self, key):
         on = not self.video_sources[key][0]
-        if not on and not any(v[0] for k, v in self.video_sources.items() if k != key): return     # (one source stays on)
+        # WARNING: one source stays on
+        if not on and not any(v[0] for k, v in self.video_sources.items() if k != key): return
         self.video_sources[key][0] = on; self.video_sources[key][1].set_active(on); C.set("scrapers.video." + key, on)
 
     def _sources(self): return tuple(k for k, v in self.video_sources.items() if v[0])
 
     def _music(self, f):
-        """owner 2026-12-09: "a scrap for cd cover art for those albums" (the CD player on Channel 03)"""
+        """The Music part: CD cover art for the albums the CD player on Channel 03 plays."""
+        # WARNING: owner 2026-12-09: "a scrap for cd cover art for those albums".
         top, low = self._spread_row(f), self._spread_row(f, top_gap=ROW_GAP)
         top._groups.append(self._folder_group(top, "Music"))
         r = self._group(top, "Source:"); top._groups.append(r)
@@ -388,7 +414,8 @@ class ScrapersPage:
         r = self._group(row, "Source:"); row._groups.append(r)
         self._add_buttons(r, (("SUBDL", lambda: None, "tab"),))[0].set_active(True)
         r = self._group(row, "Scrape:"); row._groups.append(r)
-        self._add_buttons(r, (("SCRAPE ALL", self._scrape_captions, "go"),))       # (a video hidden in Videos is not in this list either)
+        # WARNING: a video hidden in Videos is not in this list either
+        self._add_buttons(r, (("SCRAPE ALL", self._scrape_captions, "go"),))
 
     def _row_btns(self):
         """the HIDE and UNHIDE buttons of Games, Videos and Music, by part"""
@@ -412,20 +439,25 @@ class ScrapersPage:
             try:
                 hide.set_enabled(p == part and row is not None and not hidden and not is_main and not self.running)
                 unhide.set_enabled(p == part and itself and not self.running)
-            except tk.TclError: pass
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
         for p, rm in self.__dict__.get("_folder_rows", {}).items():
             try: rm.set_enabled(p == part and is_main and not self.running)
-            except tk.TclError: pass
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
 
     def _unhide(self):
         """UNHIDE: the row picked, hidden itself, is listed again, here and in the program's list"""
         row = self.viewer.picked_row()
         if row is None or self.running: return
-        try: self.sc.unhide_row(row[1])                                # (it logs what came back)
+        # WARNING: it logs what came back
+        try: self.sc.unhide_row(row[1])
         except Exception: log.exception("[SCRAPERS] UNHIDE failed"); return
         self._show_covers(); self._pick_changed()
 
-    # ------------------------------------------------------------ running work
+    # WARNING: ------------------------------------------------------------ running work
     def _post(self, fn): self.win.q.put(("call", (fn,)))
 
     def _say(self, text):
@@ -477,7 +509,9 @@ class ScrapersPage:
         if not self.running: return
         self._show_covers()
         try: self.page.after(LOOK_AGAIN_MS, self._look_while_running)
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def _done_not(self, done, missed, extra=""):
         self._say(("%d DONE, %d NOT" % (done, missed)) + (" " + extra if extra else ""))
@@ -533,13 +567,20 @@ class Viewer(tk.Frame):
         self.list_box = tk.Frame(self, width=int(widths.get("list", LIST_PX))); self.list_box.pack_propagate(False); win._bg(self.list_box, inner=True)
         self.list_box.area_name = "list"
         # WARNING: owner 2026-12-10: "did you add the border lines from my image to border he sliders ...", "and border in where you type in the name and its button", then "the top of the slicer border is the top and bottom of the border it already sits on. you moved the left slider under scrape button, should be beside it. then they should stretch to the top and bottom with border on each side": each slider runs the window's whole height between a line down each side, the list's beside the name box and the list; the name box with its SCRAPE sits in a frame of the border colour.
-        lbox = self._side_lined(self.list_box, self.list_box); lbox.master.pack(side="right", fill="y"); self.list_slider = lbox.master            # (the list's slider: the whole height, beside the name box and the list)
+        # WARNING: the list's slider: the whole height, beside the name box and the list
+        lbox = self._side_lined(self.list_box, self.list_box); lbox.master.pack(side="right", fill="y"); self.list_slider = lbox.master
         # WARNING: owner 2026-12-11 (a screenshot marking the box round the name and its SCRAPE, a line under it reaching both sides, and a new line left of the CHANGE buttons): the name row has no box of its own; one line of the border colour runs under it from the window's edge to the slider's, and the list below reaches both, a line down it left of the CHANGE buttons with the names going behind it.
         col = tk.Frame(self.list_box); col.pack(side="left", fill="both", expand=True); win._bg(col, inner=True)
-        top = tk.Frame(col, bd=0); top._noflow = True; top.pack(fill="x", padx=6, pady=8); win._bg(top, inner=True)
+        top = tk.Frame(col, bd=0); top._noflow = True; top.pack(fill="x", padx=(6, 0)); win._bg(top, inner=True)
+        # WARNING: owner 2026-12-13 (a screenshot marking the gap above the line left of the CHANGE buttons: "extend the border", "and make scrape button smaller to fit"): SCRAPE sits in the CHANGE buttons' column at their size, and the line left of that column runs up through the name row to the top, on the same pixel as the list's line (the cell is one pixel narrower than the column so the line takes that pixel).
+        cell = tk.Frame(top, width=self._change_column_px() - 1, height=T.SMALL_BUTTON_PX + 16, bd=0); cell.pack_propagate(False); cell.pack(side="right", fill="y"); win._bg(cell, inner=True)
+        self.scrape_btn = T.Button(cell, "SCRAPE", lambda: self._scrape_named(), kind="go", small=True); self.scrape_btn.pack(expand=True)
+        self.name_vline = tk.Frame(top, width=1, bd=0); self.name_vline.pack(side="right", fill="y")
+        _vline_style = lambda: self.name_vline.configure(bg=T.PALETTE["border"]); _vline_style(); T.on_change(_vline_style)
         self.name_e = tk.Entry(top, width=10); T.style_text(self.name_e)
-        T.Button(top, "SCRAPE", lambda: self._scrape_named(), kind="go").pack(side="right")
-        self.name_e.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        # WARNING: owner 2026-12-13: "make the text box to the left of the scrape button lighter then the background not darker, so we can see it".
+        _name_box_style = lambda: self.name_e.configure(bg=T.PALETTE["field_lit"]); _name_box_style(); T.on_change(_name_box_style)
+        self.name_e.pack(side="left", fill="x", expand=True, padx=(0, 6), pady=8)
         self.name_e.bind("<Return>", lambda e: self._scrape_named())
         self.name_line = tk.Frame(col, height=1, bd=0); self.name_line.pack(fill="x")
         _line_style = lambda: self.name_line.configure(bg=T.PALETTE["border"]); _line_style(); T.on_change(_line_style)
@@ -552,15 +593,17 @@ class Viewer(tk.Frame):
         self._games, self._cover_of, self._missing_of, self._scrape_of, self._own_of, self._game_i = [], None, None, None, None, None
         # WARNING: owner 2026-12-10 (a screenshot marking the empty space beside the covers and right of the big picture): the grid is COVERS_COLUMNS covers wide to start with its slider right beside them, and the big picture takes all the room to the right edge.
         # WARNING: owner 2026-12-12: "make it not be able to be dragged. only the left side can be dragged": the covers area is always COVERS_COLUMNS covers wide (a width it was dragged to before is not used); only the list's line drags.
-        holder = tk.Frame(self, width=COVERS_COLUMNS * (THUMB_PX + 8) + 8 + 30 + GRIP_PX + 4); holder.pack_propagate(False)
+        holder = tk.Frame(self, width=COVERS_COLUMNS * (THUMB_PX + 8) + 8 + 30 + LINE_ROOM_PX + 4); holder.pack_propagate(False)
         # WARNING: owner 2026-12-12 (a screenshot with arrows at both sides of the big picture: "the right image has too much spare room on both sides and does not need to adjust after we remove the massive gap on both sides, the other side does adjust, see double arrow on slide bar"): the big picture's area is as wide as a cover of its height and stays that wide; the covers take the rest, so dragging the list's line widens or narrows the covers.
         holder.pack(side="left", fill="both", expand=True, padx=(6, 0)); win._bg(holder, inner=True); self.holder = holder
         self.cv = tk.Canvas(holder, highlightthickness=0, bd=0); win._bg(self.cv, inner=True)
-        gbox = self._side_lined(holder); gbox.master.pack(side="right", fill="y"); self.covers_slider = gbox.master                # (the covers' slider: the whole height)
+        # WARNING: the covers' slider: the whole height
+        gbox = self._side_lined(holder); gbox.master.pack(side="right", fill="y"); self.covers_slider = gbox.master
         sb = skin.scrollbar(gbox, self.cv.yview); self.cv.configure(yscrollcommand=sb.set)
         sb.pack(fill="y", expand=True); self.cv.pack(side="left", fill="both", expand=True, pady=8)
         skin.scroll_area(self.cv)
-        frame = tk.Frame(self, width=BIG_PX + 8, height=BIG_PX + 8); frame.pack_propagate(False); frame.pack(side="left", fill="y", padx=BIG_GAP_PX, pady=BIG_GAP_PX)
+        # WARNING: owner 2026-12-13 ("make the line im pointing at, use the double arrow i can use to drag this left and right to resize the middle images and the file explorer spot. the right image does not change"): the big picture is packed before the covers, at the right, so it keeps its room and the covers give way when the list is dragged wider.
+        frame = tk.Frame(self, width=BIG_PX + 8, height=BIG_PX + 8); frame.pack_propagate(False); frame.pack(side="right", fill="y", padx=BIG_GAP_PX, pady=BIG_GAP_PX, before=holder)
         win._bg(frame, inner=True); self.big_frame = frame
         self.bind("<Configure>", lambda e: self._fit_big(), add="+")
         frame.bind("<Configure>", lambda e: self._show_big())
@@ -584,11 +627,12 @@ class Viewer(tk.Frame):
         """a slider's place: the whole height of the window, a line of the theme's border colour down each side (its top and bottom are the window's own border); the line on its right can be dragged to make the area (area: the frame it sizes) wider or narrower; returns the frame the slider goes in"""
         outer = tk.Frame(parent, bd=0); self.win._bg(outer, inner=True)
         left = tk.Frame(outer, width=1)
-        grip = tk.Frame(outer, width=GRIP_PX); grip.pack_propagate(False); self.win._bg(grip, inner=True)
+        grip = tk.Frame(outer, width=GRIP_PX if area is not None else LINE_ROOM_PX); grip.pack_propagate(False); self.win._bg(grip, inner=True)
         right = tk.Frame(grip, width=1)
         left.pack(side="left", fill="y"); grip.pack(side="right", fill="y"); right.pack(side="left", fill="y")
         if area is not None:
             # WARNING: owner 2026-12-10: "then add dragging it open and closed more for each area": the line right of a slider is dragged to make its area wider or narrower; the widths are kept (scrapers.view_widths).
+            # WARNING: owner 2026-12-13 ("i cant see the rest of the titles and i cant adjust the spot"): the grip is GRIP_PX wide, right of the slider, and shows the double arrow over all of it, the line and the room beside it.
             for w in (grip, right):
                 w.bind("<ButtonPress-1>", lambda e, a=area: self._drag_start(a, e))
                 w.bind("<B1-Motion>", lambda e, a=area: self._drag_to(a, e))
@@ -621,17 +665,19 @@ class Viewer(tk.Frame):
         self._drag_width = None
         self._big_for = None; self._show_big()
 
-    # ------------------------------------------------------------ the list on the left
+    # WARNING: ------------------------------------------------------------ the list on the left
     def layout_for(self, part):
         """Captions show only the list (a caption has no picture); the other parts the list, the covers and the big picture"""
         try:
             if part == "Captions":
                 self.holder.pack_forget(); self.big_frame.pack_forget()
             else:
+                if not self.big_frame.winfo_manager(): self.big_frame.pack(side="right", fill="y", padx=BIG_GAP_PX, pady=BIG_GAP_PX)
                 if not self.holder.winfo_manager(): self.holder.pack(side="left", fill="both", expand=True, padx=(6, 0))
-                if not self.big_frame.winfo_manager(): self.big_frame.pack(side="left", fill="y", padx=BIG_GAP_PX, pady=BIG_GAP_PX)
             self._fit_big(part)
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def set_games(self, games, flags=None, scrape_of=None, own_of=None, tree=None, kind="", hidden=None, hidden_folders=None, roots=None):
         """the list of games, videos or CDs on the left (None hides it): items (kind, name, target), with flags {item: its cover path, or for Captions True when it has its caption file}; every item with no cover has a red CHANGE button, one with a cover a green CHANGE; tree (scrapers.folder_tree) puts each item in its folder on disk the way the Organizer's file explorer does, every folder closed until it is clicked; the one picked shows its cover large and its name in the box above, where it can be changed and looked up with SCRAPE"""
@@ -653,7 +699,8 @@ class Viewer(tk.Frame):
         later, self._pick_later = self._pick_later, None
         if later is not None: self.pick(later)
         elif self._game_i is not None and self._mode == "notfound" and self._flags.get(self._games[self._game_i]) and self._kind != "Captions":
-            self._show_item_picture(self._games[self._game_i])                    # (its cover came: it shows instead of Not Found)
+            # WARNING: its cover came: it shows instead of Not Found
+            self._show_item_picture(self._games[self._game_i])
 
     def _build_rows(self):
         """the rows drawn: ("item", item index, depth) and ("group", folder path, depth, name, count) for a folder, what is in it under it while it is open; self._folders_of: {item index: the folders it is in, outermost first}"""
@@ -678,7 +725,9 @@ class Viewer(tk.Frame):
     def _scrolled(self):
         """the list draws only the rows in sight: drawn again when it is scrolled to other rows"""
         try: first = int(self.games_cv.canvasy(0) // GAME_ROW_PX)
-        except tk.TclError: return
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            return
         if first != getattr(self, "_drawn_from", None) and not getattr(self, "_redraw_due", False):
             self._redraw_due = True
             self.games_cv.after_idle(self._redraw_now)
@@ -686,18 +735,26 @@ class Viewer(tk.Frame):
     def _redraw_now(self):
         self._redraw_due = False; self.redraw_games()
 
+    def _change_column_px(self):
+        """The width of the CHANGE buttons' column right of the list's line: a CHANGE button with CHANGE_GAP_PX either side."""
+        import tkinter.font as tkfont
+        return CHANGE_GAP_PX + tkfont.Font(font=T.f(T.SMALL_BUTTON_FONT)).measure("CHANGE") + T.SMALL_BUTTON_PAD_PX + CHANGE_GAP_PX
+
     def redraw_games(self):
         cv = self.games_cv
         try: w = max(60, cv.winfo_width()); h = max(GAME_ROW_PX, cv.winfo_height())
-        except tk.TclError: return
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            return
         cv.delete("all")
         # WARNING: owner 2026-12-10: "change not found red button in the scraper to a red change button instead, so they know to click it", then "make all unscanned names that show up start with the red change button": every item with no cover has a red CHANGE, every one with a cover a green CHANGE; they open the shared file explorer to pick a saved picture that is copied in as the cover.
         import skin, tkinter.font as tkfont
         font = T.f(10); row = GAME_ROW_PX; fnt = tkfont.Font(font=font); self._buttons_at = []
         cv.configure(scrollregion=(0, 0, w, max(1, len(self._rows)) * row))
         buttons = self._kind != "Captions"
-        bw = fnt.measure("CHANGE") + 22; bh = GAME_BUTTON_PX
-        edge = w - CHANGE_GAP_PX - bw - CHANGE_GAP_PX                    # the line left of the CHANGE buttons
+        bw = fnt.measure("CHANGE") + T.SMALL_BUTTON_PAD_PX; bh = GAME_BUTTON_PX
+        # WARNING: the line left of the CHANGE buttons
+        edge = w - self._change_column_px()
         def cover(y, fill):
             """the CHANGE column of one row, painted over the name so it goes behind the line"""
             if buttons: cv.create_rectangle(edge + 1, y, w, y + row, fill=fill, outline="")
@@ -716,7 +773,8 @@ class Viewer(tk.Frame):
                 x = self._row_icon(cv, "folder", x, y, row)
                 cv.create_text(x, y + row // 2, text=name, fill=ink, font=font, anchor="w")
                 cover(y, T.PALETTE["button_hi"] if g_picked else T.PALETTE["panel2"])
-                cv.create_text((edge + w) // 2, y + row // 2, text=HIDDEN_TEXT if g_hidden else "%d items" % count, fill=ink, font=T.f(9), anchor="center")   # (owner 2026-12-12: "make the test and change buttons centered in that row")
+                # WARNING: owner 2026-12-12: "make the test and change buttons centered in that row"
+                cv.create_text((edge + w) // 2, y + row // 2, text=HIDDEN_TEXT if g_hidden else "%d items" % count, fill=ink, font=T.f(9), anchor="center")
                 continue
             _t, i, depth = r; item = self._games[i]
             picked = i == self._game_i
@@ -730,7 +788,8 @@ class Viewer(tk.Frame):
                 cv.create_text((edge + w) // 2, y + row // 2, text=HIDDEN_TEXT, fill=T.PALETTE["muted"], font=T.f(9), anchor="center")
             elif buttons:
                 cover(y, T.PALETTE["button_hi"] if picked else T.PALETTE["panel2"])
-                right = (edge + w + bw) // 2                             # (centred between the line and the edge)
+                # WARNING: centred between the line and the edge
+                right = (edge + w + bw) // 2
                 has = bool(self._flags.get(item))
                 try:
                     img = skin.button_image(("go" if has else "danger",), bw, bh); cv.create_image(right - bw, y + (row - bh) // 2, image=img, anchor="nw")
@@ -754,7 +813,8 @@ class Viewer(tk.Frame):
         """Which picture an item of this list has (kept per item: a folder is looked at once)."""
         held = self.__dict__.setdefault("_icon_kinds", {})
         if item in held: return held[item]
-        if self._kind in ("Games", "Music"): kind = "disc"                 # (owner 2026-12-12: "just for visuals and fun ... game files should also use the disc ui we just added for DVDs")
+        # WARNING: owner 2026-12-12: "just for visuals and fun ... game files should also use the disc ui we just added for DVDs"
+        if self._kind in ("Games", "Music"): kind = "disc"
         else:
             target = str(item[2] or "")
             try: backup = target.lower().endswith(DISC_IMAGE_EXTS) or os.path.isdir(target)
@@ -846,7 +906,7 @@ class Viewer(tk.Frame):
         if item is None or not self._scrape_of: return
         self._scrape_of(item, self.name_e.get())
 
-    # ------------------------------------------------------------ the big picture: a cover, Not Found, the buffer wheel, or the ones found to pick from
+    # WARNING: ------------------------------------------------------------ the big picture: a cover, Not Found, the buffer wheel, or the ones found to pick from
     def busy(self, item):
         """the black box with the program's buffer wheel turning while one item is scraped"""
         # WARNING: owner 2026-12-10: "while it scraps that single image. use our buffer circle from the retro tv emulator on the black image before it shows not found".
@@ -893,7 +953,8 @@ class Viewer(tk.Frame):
         return (max(60, self.big_frame.winfo_width() - 8), max(60, self.big_frame.winfo_height() - 8))
 
     def _box_size(self):
-        """the black box (Not Found, the buffer wheel): the big picture's whole area, the same small gap all round (owner 2026-12-12: "close the gap on the not found far right image. so it fits the area but with less gap on the left and the right")"""
+        """the black box (Not Found, the buffer wheel): the big picture's whole area, the same small gap all round"""
+        # WARNING: owner 2026-12-12: "close the gap on the not found far right image. so it fits the area but with less gap on the left and the right"
         return self._room()
 
     def _show_big(self):
@@ -928,7 +989,9 @@ class Viewer(tk.Frame):
             self._big_for = (self._sel, room)
             im = Image.open(self._sel); im.thumbnail(room, Image.LANCZOS)
             self._big = ImageTk.PhotoImage(im); self.big.configure(image=self._big)
-        except tk.TclError: return
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            return
         except Exception as _failed:
             logs.failed("scrapers_page.Viewer._show_big", _failed)
             self.big.configure(image=""); self._big = None
@@ -948,19 +1011,24 @@ class Viewer(tk.Frame):
                 self._wheel_job = None
                 if self._mode == "busy":
                     try: self._turn_wheel()
-                    except tk.TclError: pass
+                    except tk.TclError:
+                        # WARNING: the normal end: the window or the part of it is already closed.
+                        pass
             self._wheel_job = self.after(skin.BUFFER_WHEEL_STEP_MS, again)
 
     def _stop_wheel(self):
         if self._wheel_job is not None:
             try: self.after_cancel(self._wheel_job)
-            except tk.TclError: pass
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
             self._wheel_job = None
 
-    # ------------------------------------------------------------ the covers in the middle
+    # WARNING: ------------------------------------------------------------ the covers in the middle
     @staticmethod
     def pictures(folders, order=()):
-        """the cover pictures in the folders, in the order of order (the covers of the list's items, as the list has them), then the rest newest first; a cover that is a pointer to the one shared picture (owner 2026-12-12) is that picture, shown once however many covers share it"""
+        """the cover pictures in the folders, in the order of order (the covers of the list's items, as the list has them), then the rest newest first; a cover that is a pointer to the one shared picture is that picture, shown once however many covers share it"""
+        # WARNING: owner 2026-12-12
         import cover_art
         out, seen = [], set()
         for d in folders:
@@ -1014,15 +1082,18 @@ class Viewer(tk.Frame):
         w = max(1, self.cv.winfo_width()); cell = THUMB_PX + 8; n = 0
         shown = [img for img in (self._thumb(p) for p in getattr(self, "paths", [])) if img is not None]
         widest = max((img.width() for img in shown), default=THUMB_PX)
-        # WARNING: owner 2026-12-13 (the picture: "i shifted the images left enough to add another column of image"): the last column only needs room for the widest cover, not its whole square, so a standing box art grid holds one more column; each cover keeps its place in its square.
-        lead = (THUMB_PX - widest) // 2
-        cols = max(1, 1 + (w - 16 - widest) // cell)                                  # (the widest cover of the last column still 8 px from the edge)
+        # WARNING: owner 2026-12-13 (the picture: "i shifted the images left enough to add another column of image"): the last column only needs room for the widest cover, not its whole square, so a standing box art grid holds one more column.
+        # WARNING: the widest cover of the last column still 8 px from the edge
+        cols = max(1, 1 + (w - 16 - widest) // cell)
+        # WARNING: owner 2026-12-13 ("you need better spacing for the middle image in the scraper area. they are pushed to the left with a bigger gap to the right"): the columns stand centred, the room left over shared equally at the left and the right.
+        left = max(8, (w - ((cols - 1) * cell + widest)) // 2)
         for p in getattr(self, "paths", []):
             img = self._thumb(p)
             if img is None: continue
             iw, ih = img.width(), img.height()
-            cx, cy = 8 - lead + (n % cols) * cell, 8 + (n // cols) * cell
-            x, y = cx + (THUMB_PX - iw) // 2, cy + (THUMB_PX - ih) // 2          # (each cover centred in its square)
+            cx, cy = left + (n % cols) * cell, 8 + (n // cols) * cell
+            # WARNING: each cover centred in its column and its row
+            x, y = cx + (widest - iw) // 2, cy + (THUMB_PX - ih) // 2
             self.cv.create_image(x, y, image=img, anchor="nw")
             if p == self._sel:
                 self.cv.create_rectangle(x - 3, y - 3, x + iw + 2, y + ih + 2, outline=T.PALETTE["border"], width=2)

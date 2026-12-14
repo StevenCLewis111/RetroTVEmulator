@@ -1,5 +1,5 @@
 """
-Owns: what a CD is to the program (owner 2026-12-09: "setup the music but for now. only as a way to play backed up cd's and real cds off an optical drive with a scrap for cd cover art for those albums"): a backed-up CD is a folder of music files (one album), a real CD is an optical drive whose disc lists Track01.cda and on; the songs of either in play order; the order songs play in (Song End, Shuffle); the MusicBrainz disc ID of a real CD (worked out from the track places Windows gives in each .cda file) and the cover names that go with each in main/images/boxart/CDs.
+Owns: what a CD is to the program (owner 2026-12-09: "setup the music but for now. only as a way to play backed up cd's and real cds off an optical drive with a scrap for cd cover art for those albums"): a backed-up CD is a folder of music files (one album), a real CD is an optical drive whose disc lists Track01.cda and on; the songs of either in play order; the order songs play in (Song End, Shuffle); the MusicBrainz disc ID of a real CD (worked out from the track places Windows gives in each .cda file) and the cover names that go with each in assets/images/boxart/CDs.
 Does not own: playing the sound (cd_player.py), the Channel 03 screens (game_deck.py), finding covers on the internet (the Media Organizer's tools/scrapers.py), the cover folders themselves (cover_art.py).
 """
 import base64
@@ -193,7 +193,7 @@ def disc_id_for(root):
 
 
 # ============================================================================
-# SECTION: Cover names (main/images/boxart/CDs)
+# SECTION: Cover names (assets/images/boxart/CDs)
 # ============================================================================
 
 COVER_FOLDER = "CDs"
@@ -209,7 +209,8 @@ def album_name(folder):
 
 
 def album_cover_path(main_dir, folder):
-    """A backed-up CD's cover: boxart/CDs/<its folder's name>.png (owner 2026-12-09: covers by name, like the videos')."""
+    """A backed-up CD's cover: boxart/CDs/<its folder's name>.png."""
+    # WARNING: owner 2026-12-09: covers by name, like the videos'
     return os.path.join(_covers(main_dir), album_name(folder) + ".png")
 
 
@@ -278,7 +279,8 @@ def _name_title(path):
 
 
 def song_info(path, disc=None):
-    """{"artist", "album", "title"} of a song: a file's own tags (artist, album, title), a real CD's song from what the Media Organizer looked up for its disc (`disc`, disc_entry); a title not known is the file's name, an artist or album not known is left empty (owner 2026-12-09: "Leave it out")."""
+    """{"artist", "album", "title"} of a song: a file's own tags (artist, album, title), a real CD's song from what the Media Organizer looked up for its disc (`disc`, disc_entry); a title not known is the file's name, an artist or album not known is left empty."""
+    # WARNING: owner 2026-12-09: "Leave it out"
     if is_cd_track(path):
         disc = disc or {}
         # WARNING: a real CD's songs are Windows paths (D:\\Track03.cda); split on either slash so they read the same everywhere.

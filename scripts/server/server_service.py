@@ -164,6 +164,7 @@ def _pid_alive(pid):
         os.kill(pid, 0)
         return True
     except PermissionError:
+        # WARNING: the normal end: the process is not running.
         return True
     except OSError:
         # WARNING: the normal end: the process has ended (or the number is not a process here).
@@ -352,7 +353,7 @@ def _folder_safe_name(name, fallback):
 
 
 def _server_data_dir(base_dir):
-    """Where the server and user channel files are: media.server_data_dir_in_use, the program's own rule (main/data/.json, or an old place until the program has moved it); the service only reads."""
+    """Where the server and user channel files are: media.server_data_dir_in_use, the program's own rule (assets/data/.json, or an old place until the program has moved it); the service only reads."""
     import media as _data_media
     return _data_media.server_data_dir_in_use(base_dir)
 
@@ -790,7 +791,7 @@ def carry_on_media_organizer(base_dir):
 
 
 def _open_media_organizer(base_dir, tab="", asked_by="the tray", hidden=False):
-    """Start the Media Organizer from the tray menu (or the program's OPEN SCRAPER, on the tab asked for): this same exe (or the source copy's retro_tv_emulator.py) with --media-organizer, told where its settings live (main/data/organizer), which program it belongs to, the program's own ffmpeg and a one-time key it checks, so it opens only from Retro TV's own buttons."""
+    """Start the Media Organizer from the tray menu (or the program's OPEN SCRAPER, on the tab asked for): this same exe (or the source copy's retro_tv_emulator.py) with --media-organizer, told where its settings live (assets/data/organizer), which program it belongs to, the program's own ffmpeg and a one-time key it checks, so it opens only from Retro TV's own buttons."""
     # WARNING: owner 2026-12-09: "it has to launch from the tray"; the key file is written here and used up by the Organizer, so starting the exe with the flag by hand opens nothing.
     import secrets
     import media
@@ -1245,7 +1246,7 @@ def run_service(base_dir):
 
                 # WARNING: owner 2026-11-17: the server finds the watermark of a channel in this folder, by the same rule as the app (server_sync.watermark_file_for).
                 _wm_internal = os.path.join(base_dir, "_internal")
-                server_sync.WATERMARK_ROOT = os.path.join(_wm_internal if os.path.isdir(_wm_internal) else base_dir, "main", "images", "splash screen images", "WATERMARK")
+                server_sync.WATERMARK_ROOT = os.path.join(_wm_internal if os.path.isdir(_wm_internal) else base_dir, "assets", "images", "splash screen images", "WATERMARK")
                 _shared_library = {}
                 _shared_library_lock = threading.Lock()
                 def _probe_library():
@@ -1277,7 +1278,7 @@ def run_service(base_dir):
                         if isinstance(_clock, dict) and str(_ch).zfill(2) in _slot_progress:
                             _clock["scan"] = list(_slot_progress[str(_ch).zfill(2)])
                     return _clocks_now
-                # WARNING: owner 2026-11-24: captions are made once and kept in main/data/saved captions, the same folder the program on this PC uses; the file's library record notes them.
+                # WARNING: owner 2026-11-24: captions are made once and kept in assets/data/saved captions, the same folder the program on this PC uses; the file's library record notes them.
                 import media
                 import saved_captions
                 saved_captions.set_root(media.saved_captions_root())
@@ -1304,7 +1305,8 @@ def run_service(base_dir):
                     log.warning("[AVI COPY] the MKV copies of 2.4.3 could not be deleted: %s", exc)
 
                 def _index_copy(content_key):
-                    """The kept header and index copy of one video, made from this server's own drive (owner 2026-11-27: "do the server build it change"), or None when no shared file of that video is here."""
+                    """The kept header and index copy of one video, made from this server's own drive, or None when no shared file of that video is here."""
+                    # WARNING: owner 2026-11-27: "do the server build it change"
                     import media as _index_media
                     import share_relay as _index_relay
                     if not _index_store["ready"]:

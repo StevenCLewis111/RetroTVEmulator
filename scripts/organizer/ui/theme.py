@@ -4,18 +4,22 @@ green go / red danger buttons, toggle switches and status dots, all in bold Cour
 Instant Easel app). The colours are the Retro TV Emulator's own theme (apply_emulator_theme), followed live.
 """
 import os, sys, json, colorsys, tkinter as tk
+import logging
 
 PALETTE = dict(bg="#11151f", panel="#1a2033", panel2="#141a2a", border="#22e05a", title="#f5c400", text="#e8e8ec",
                muted="#9aa0b4", button="#28498c", button_hi="#335bb0", danger="#d9374b", danger_hi="#ef4b5f", go="#1f8a3c", go_hi="#27a84a",
-               toggle_on="#28a745", toggle_off="#2b3a5c", field="#0d1220", tab="#2b4a8b", tab_active="#1a2033",
+               toggle_on="#28a745", toggle_off="#2b3a5c", field="#0d1220", field_lit="#2a3452", tab="#2b4a8b", tab_active="#1a2033",
                dot_idle="#6b7280", dot_listen="#22e05a", dot_think="#f5c400", dot_speak="#3b82f6", dot_error="#d9374b")
 FAMILY = "Courier New"
 SCALE = 1.0
 import config as _C
-import logs                                   # (logs.failed: a failure carried past is written down once)
-HERE = _C.bundled("ui")                                          # the pictures and fonts (inside the .exe when built)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
+# WARNING: the pictures and fonts (inside the .exe when built)
+HERE = _C.bundled("ui")
 
-def f(size, *extra): return (FAMILY, max(6, int(round(size * SCALE))), "bold", *extra)    # every font is bold
+# WARNING: every font is bold
+def f(size, *extra): return (FAMILY, max(6, int(round(size * SCALE))), "bold", *extra)
 
 _loaded_fonts = []
 
@@ -33,8 +37,10 @@ def _tidy_old_font_copies(base):
     import shutil
     try:
         for d in os.listdir(base):
-            if d != str(os.getpid()): shutil.rmtree(os.path.join(base, d), ignore_errors=True)   # files still in use just stay
-    except OSError: pass
+            # WARNING: files still in use just stay
+            if d != str(os.getpid()): shutil.rmtree(os.path.join(base, d), ignore_errors=True)
+    except OSError as _caught:
+        logs.failed("theme._tidy_old_font_copies: for d in os.listdir(base):", _caught)
 
 def init_fonts(root, scale=1.0):
     """load the bundled Courier Prime for this app only (Windows), else fall back to Courier New / a mono font"""
@@ -42,8 +48,8 @@ def init_fonts(root, scale=1.0):
     import tkinter.font as tkf
     SCALE = scale
     if sys.platform == "win32":
-        # Windows locks a font file while it's loaded, so load a copy from the temp folder: the real files in ui/fonts
-        # can then be replaced at any time (updates, unzipping a new version over the folder, adding fonts)
+        # WARNING: Windows locks a font file while it's loaded, so load a copy from the temp folder: the real files in ui/fonts
+        # WARNING: can then be replaced at any time (updates, unzipping a new version over the folder, adding fonts)
         import tempfile, shutil
         tmp = os.path.join(tempfile.gettempdir(), "scarlett-fonts", str(os.getpid()))
         for name in ("CourierPrime-Bold.ttf", "CourierPrime-Regular.ttf"):
@@ -51,7 +57,8 @@ def init_fonts(root, scale=1.0):
             if os.path.exists(p):
                 try:
                     os.makedirs(tmp, exist_ok=True); q = os.path.join(tmp, name); shutil.copy2(p, q)
-                    import ctypes; ctypes.windll.gdi32.AddFontResourceExW(q, 0x10, 0)          # FR_PRIVATE: only this app sees it
+                    # WARNING: FR_PRIVATE: only this app sees it
+                    import ctypes; ctypes.windll.gdi32.AddFontResourceExW(q, 0x10, 0)
                     _loaded_fonts.append(q)
                 except Exception as _failed: logs.failed("theme.init_fonts", _failed)
         _tidy_old_font_copies(os.path.dirname(tmp))
@@ -60,7 +67,7 @@ def init_fonts(root, scale=1.0):
         if name in fams: FAMILY = name; break
     return FAMILY
 
-# ---------------------------------------------------------------- live color changes (Settings > Theme)
+# WARNING: ---------------------------------------------------------------- live color changes (Settings > Theme)
 _listeners = []
 def on_change(fn): _listeners.append(fn)
 def _notify():
@@ -72,7 +79,13 @@ def _hsv(h, s, v): return "#%02x%02x%02x" % tuple(int(c * 255) for c in colorsys
 
 # WARNING: owner 2026-12-10: "remove the theme from the media organizer. it should just match the retro tv emulators theme": the colours come from the program's own saved theme (retro_config.json: Background Color hue theme_bg_hue, Border/Text Color hue theme_ui_hue), worked out as its menu does (ui.py: the border at saturation 0.9 and full brightness, the background at saturation 0.6 and brightness 0.15), and are read again whenever the program saves its settings.
 EMULATOR_BG_HUE, EMULATOR_UI_HUE = 220, 140
-FOLLOW_EVERY_MS = 2000
+try:
+    import performance_governor as _gov
+except Exception as _gov_error:
+    logging.getLogger(__name__).warning("[MEDIA ORGANIZER] %s could not load performance_governor, its own values are used: %s", __name__, _gov_error)
+    _gov = None
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_THEME_*); they are used only when that module fails to import.
+FOLLOW_EVERY_MS = getattr(_gov, "ORGANIZER_THEME_FOLLOW_EVERY_MS", 2000) if _gov is not None else 2000
 _followed = {"stamp": None}
 
 def emulator_settings_file():
@@ -85,7 +98,9 @@ def emulator_hues():
     path = emulator_settings_file()
     try:
         with open(path, encoding="utf-8") as fh: config = json.load(fh).get("config", {})
-    except (OSError, ValueError, AttributeError): config = {}
+    except (OSError, ValueError, AttributeError) as _caught:
+        logs.failed("theme.emulator_hues: with open(path, encoding='utf-8') as fh:", _caught)
+        config = {}
     if not isinstance(config, dict): config = {}
     def hue(key, default):
         v = config.get(key, default)
@@ -106,14 +121,18 @@ def follow_emulator_theme(root):
     def look():
         path = emulator_settings_file()
         try: st = os.stat(path); stamp = (st.st_mtime_ns, st.st_size)
-        except OSError: stamp = None
+        except OSError as _caught:
+            logs.failed("theme.look: st = os.stat(path)", _caught)
+            stamp = None
         if stamp != _followed["stamp"]:
             _followed["stamp"] = stamp; apply_emulator_theme()
         try: root.after(FOLLOW_EVERY_MS, look)
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
     look()
 
-# ---------------------------------------------------------------- widgets
+# WARNING: ---------------------------------------------------------------- widgets
 class Panel(tk.Frame):
     """navy panel framed in the border color (inner=True: the darker panel inside a panel, thinner frame)"""
     def __init__(self, master, pad=12, inner=False, **kw):
@@ -134,15 +153,24 @@ class Label(tk.Label):
         fg = {"title": "title", "gold": "title", "heading": "title", "muted": "muted", "small": "muted"}.get(self.kind, "text")
         self.configure(bg=PALETTE["panel2" if self.inner else "panel"], fg=PALETTE[fg])
 
+# WARNING: owner 2026-12-13 ("make scrape button smaller to fit"): a small button is the size of the Scrapers list's CHANGE buttons: its words at SMALL_BUTTON_FONT, SMALL_BUTTON_PAD_PX wider than them, SMALL_BUTTON_PX high.
+SMALL_BUTTON_FONT = getattr(_gov, "ORGANIZER_THEME_SMALL_BUTTON_FONT", 10) if _gov is not None else 10
+SMALL_BUTTON_PAD_PX = getattr(_gov, "ORGANIZER_THEME_SMALL_BUTTON_PAD_PX", 22) if _gov is not None else 22
+SMALL_BUTTON_PX = getattr(_gov, "ORGANIZER_THEME_SMALL_BUTTON_PX", 24) if _gov is not None else 24
+
+
 class Button(tk.Label):
     """button. kind: button (blue) | go (green) | danger (red) | tab. Drawn from the glowing bar picture (ui/assets/button.png,
-    see skin.py) when Pillow is there, otherwise a flat colored one. Green outline when it has focus."""
-    def __init__(self, master, text, command=None, kind="button", width=None, arrow=None, **kw):
+    see skin.py) when Pillow is there, otherwise a flat colored one. Green outline when it has focus. small: the size of the Scrapers list's row buttons."""
+    def __init__(self, master, text, command=None, kind="button", width=None, arrow=None, small=False, **kw):
         import skin
         self.skinned = skin.ok()
-        self.arrow = arrow                                     # "left" / "right": the program's page arrow (skin.arrow_button_image)
-        self.chars = width                                     # width in letters (the picture version works it out in pixels)
-        super().__init__(master, text=text, font=f(13 if kind == "nav" else 11), padx=14, pady=6, cursor="", bd=0, highlightthickness=0 if self.skinned else 2,
+        self.small = small
+        # WARNING: "left" / "right": the program's page arrow (skin.arrow_button_image)
+        self.arrow = arrow
+        # WARNING: width in letters (the picture version works it out in pixels)
+        self.chars = width
+        super().__init__(master, text=text, font=f(SMALL_BUTTON_FONT if small else 13 if kind == "nav" else 11), padx=14, pady=6, cursor="", bd=0, highlightthickness=0 if self.skinned else 2,
                          takefocus=1, **({"width": width} if width and not self.skinned else {}), **kw)
         self.command, self.kind, self.hover, self.active, self.enabled = command, kind, False, False, True
         self.bind("<Enter>", lambda e: self._set(hover=True)); self.bind("<Leave>", lambda e: self._set(hover=False))
@@ -157,7 +185,8 @@ class Button(tk.Label):
     def set_active(self, on): self._set(active=on)
     def configure(self, cnf=None, **kw):
         out = super().configure(cnf, **kw)
-        if "text" in kw and getattr(self, "skinned", False) and hasattr(self, "kind"): self._style()     # resize the picture to the new words
+        # WARNING: resize the picture to the new words
+        if "text" in kw and getattr(self, "skinned", False) and hasattr(self, "kind"): self._style()
         return out
     config = configure
     def _style(self):
@@ -172,15 +201,18 @@ class Button(tk.Label):
     def _style_picture(self):
         import skin, tkinter.font as tkfont
         font = tkfont.Font(font=self.cget("font")); text = self.cget("text")
-        w = max(font.measure(text), font.measure("0") * (self.chars or 0)) + (26 if self.kind in ("tab", "nav") else 32)
-        h = font.metrics("linespace") + 18
+        w = max(font.measure(text), font.measure("0") * (self.chars or 0)) + (SMALL_BUTTON_PAD_PX if self.small else 26 if self.kind in ("tab", "nav") else 32)
+        h = SMALL_BUTTON_PX if self.small else font.metrics("linespace") + 18
         color = {"go": "go", "danger": "danger", "nav": "nav", "tab": "tab"}.get(self.kind, "button")
         mood = ["off"] if not self.enabled else (["hover"] if self.hover else []) + (["dim"] if self.kind in ("tab", "nav") and not self.active else [])
         if self.arrow and text == "": w = h + 22
         img = skin.arrow_button_image(tuple([color] + mood), w, h, self.arrow) if self.arrow else skin.button_image(tuple([color] + mood), w, h)
         try: bg = self.master.cget("bg")
-        except tk.TclError: bg = PALETTE["panel"]
-        fg = "#8b90a0" if not self.enabled else "#ffffff"                       # (white on every button, as the program's)
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            bg = PALETTE["panel"]
+        # WARNING: white on every button, as the program's
+        fg = "#8b90a0" if not self.enabled else "#ffffff"
         super().configure(image=img, compound="center", width=w, height=h, padx=0, pady=0, bg=bg, fg=fg,
                           activebackground=bg); self._img = img
 

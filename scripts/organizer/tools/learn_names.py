@@ -15,14 +15,16 @@ What it works out from your examples (each one checked against every other):
 An episode it can't read, or two files that would get the same name, are left alone and listed with the reason.
 """
 import os, re
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 from tools import rename_like as R
 
 _JUNK = re.compile(r"(?i)(?<![a-z0-9])(?:480|576|720|1080|2160)[pi]?(?![a-z0-9])|[xh]\.?26[45]|(?<!\d)(?:19|20)\d{2}(?!\d)|"
                    r"\b(?:hevc|web[ .-]?dl|web[ .-]?rip|blu-?ray|brrip|hdtv|dvdrip|xvid|divx|aac|ac3|amzn|nf|proper|repack)\b")
 _EPWORD = re.compile(r"(?i)(?<![a-z])(?:episode|ep)[ ._-]*(\d{1,3})(?!\d)|(?<![a-z0-9])e(\d{1,3})(?![a-z0-9])")
 _SMALL = {"a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the", "to", "vs"}
-ORDER = ["code", "comp", "comp4", "word"] + [f"num:L{i}" for i in range(4)] + [f"num:R{i}" for i in range(4)]   # most reliable first
+# WARNING: most reliable first
+ORDER = ["code", "comp", "comp4", "word"] + [f"num:L{i}" for i in range(4)] + [f"num:R{i}" for i in range(4)]
 
 
 def _stem(p): return os.path.splitext(os.path.basename(p))[0]
@@ -71,7 +73,8 @@ def old_title(path, show=""):
     words = [w for w in re.sub(r"\s+", " ", s).strip(" -–:").split(" ") if w]
     sh = [w for w in re.sub(r"[^A-Za-z0-9 ]+", " ", show).lower().split() if w]
     if sh and [re.sub(r"[^a-z0-9]", "", w.lower()) for w in words[:len(sh)]] == [re.sub(r"[^a-z0-9]", "", w) for w in sh]:
-        words = words[len(sh):]                                              # the show's name at the front isn't part of the title
+        # WARNING: the show's name at the front isn't part of the title
+        words = words[len(sh):]
     t = " ".join(words).strip(" -–:")
     if len(re.sub(r"[^A-Za-z]", "", t)) < 2: return ""
     if t == t.lower():
@@ -87,7 +90,8 @@ def _typed_code(new):
 
 
 class Learner:
-    def __init__(self): self.examples = []                       # (old, new): your renames, newest last
+    # WARNING: (old, new): your renames, newest last
+    def __init__(self): self.examples = []
 
     def teach(self, old, new):
         """add one of your renames; False when it isn't an episode name (no S##E## in it)"""
@@ -97,7 +101,7 @@ class Learner:
 
     def count(self): return len(self.examples)
 
-    # ------------------------------------------------------------ what the examples prove
+    # WARNING: ------------------------------------------------------------ what the examples prove
     def _shape(self, old, new):
         s, eps, m = _typed_code(new); stem = _stem(new); tail = stem[m.end():]
         seg = re.match(r"([A-Za-z])(?=[\s._-]|$)", tail)
@@ -112,12 +116,14 @@ class Learner:
         ex = self.examples
         if not ex: return None
         shapes = [self._shape(o, n) for o, n in ex]; last = shapes[-1]
-        ok = None; any_ok = set()                                       # which reading rules held in every example / in some
+        # WARNING: which reading rules held in every example / in some
+        ok = None; any_ok = set()
         for (o, _n_), sh in zip(ex, shapes):
             good = {k for k, (s, e) in readings(o).items() if e[:len(sh["eps"])] == sh["eps"] and (s is None or s == sh["season"])}
             ok = good if ok is None else ok & good; any_ok |= good
         rules = [r for r in ORDER if r in (ok or set())]
-        spare = [r for r in ORDER if r in any_ok and r not in rules]    # held in some examples: used when the file has none of the sure ones
+        # WARNING: held in some examples: used when the file has none of the sure ones
+        spare = [r for r in ORDER if r in any_ok and r not in rules]
         file_season = all(readings(o).get(rules[0] if rules else "", (None, 0))[0] == sh["season"] for (o, _), sh in zip(ex, shapes)) if rules else False
         folder = all(folder_season(o) == sh["season"] for (o, _), sh in zip(ex, shapes))
         fixed = len({sh["season"] for sh in shapes}) == 1
@@ -130,7 +136,7 @@ class Learner:
                 "titled": titled[-1], "derive": derive[-1], "dir": None if same_dir else last["dir"], "season0": last["season"],
                 "ext": last["ext"], "n": len(ex), "sure": len(ex) >= 2 and bool(rules)}
 
-    # ------------------------------------------------------------ suggest
+    # WARNING: ------------------------------------------------------------ suggest
     def propose(self, path, title=None, rule=None):
         """(new path, notes) for another file, or (None, why)"""
         r = rule or self.rule()
@@ -140,7 +146,8 @@ class Learner:
                 or next((k for k in r.get("spare", []) if k in reads), None))
         if not pick:
             one = [k for k in reads if k.startswith("num:")]
-            if len({reads[k][1][0] for k in one}) == 1: pick = one[0]                  # a single number in the name: that's it
+            # WARNING: a single number in the name: that's it
+            if len({reads[k][1][0] for k in one}) == 1: pick = one[0]
         if not pick: return None, "no episode number I can read in its name"
         s_file, eps = reads[pick]
         fs = folder_season(path)

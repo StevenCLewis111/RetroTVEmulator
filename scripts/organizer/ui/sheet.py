@@ -21,19 +21,23 @@ _stack = []
 class Sheet:
     def __init__(self, win, title, big=False, width=560, on_close=None, scroll=False, inline=False):
         self.win, self.root, self.on_close, self.big, self.scroll = win, win.root, on_close, big, scroll
-        self.inline = bool(inline and getattr(win, "body", None) is not None)       # a sub-menu: fills the page inside the window's own border
+        # WARNING: a sub-menu: fills the page inside the window's own border
+        self.inline = bool(inline and getattr(win, "body", None) is not None)
         # WARNING: owner 2026-12-12 ("the media organizer is popping up on start and when updated or closed. its in the background, unless manually opened it should stay in the background, close in the background"): a box (a question, a "done" note) opened while the Organizer works in the background waits inside the hidden window until it is opened; only a minimized window is brought back for it.
         try:
             if self.root.state() == "iconic" and getattr(win, "visible", True): win.show()
         except (tk.TclError, AttributeError) as _failed: logs.failed("sheet.Sheet", _failed)
         P = T.PALETTE
-        self.shade = tk.Frame(self.root, bg="#05070c")                        # a shadow under the panel (her window stays visible)
+        # WARNING: a shadow under the panel (her window stays visible)
+        self.shade = tk.Frame(self.root, bg="#05070c")
         self.frame = tk.Frame(self.root, bg=P["panel"], highlightthickness=0 if self.inline else 2, highlightbackground=P["border"], highlightcolor=P["border"])
         inner = tk.Frame(self.frame, bg=P["panel"]); inner.pack(fill="both", expand=True, padx=18, pady=14)
-        self.title = T.Label(inner, title, kind="title"); self.title.pack(anchor="center" if self.inline else "w")      # (a sub-menu's title is centered, like the page's)
+        # WARNING: a sub-menu's title is centered, like the page's
+        self.title = T.Label(inner, title, kind="title"); self.title.pack(anchor="center" if self.inline else "w")
         if self.inline: self.title.configure(font=T.f(24, "underline"))
         self.buttons = tk.Frame(inner, bg=P["panel"]); self.buttons.pack(side="bottom", fill="x", pady=(12, 0))
-        if scroll:                                                            # tall content scrolls instead of running off the window
+        # WARNING: tall content scrolls instead of running off the window
+        if scroll:
             holder = tk.Frame(inner, bg=P["panel"]); holder.pack(fill="both", expand=True, pady=(8, 0))
             self._cv = tk.Canvas(holder, bg=P["panel"], highlightthickness=0, bd=0, height=100)
             sb = skin.scrollbar(holder, self._cv.yview); self._cv.configure(yscrollcommand=sb.set)
@@ -45,47 +49,61 @@ class Sheet:
         else: self.body = tk.Frame(inner, bg=P["panel"]); self.body.pack(fill="both", expand=True, pady=(8, 0))
         if self.inline:
             self.frame.place(in_=win.body, x=0, y=0, relwidth=1, relheight=1)
-            getattr(win, "set_tabs", lambda v: None)(False)                    # (the tabs can't be clicked now, so they're not shown)
+            # WARNING: the tabs can't be clicked now, so they're not shown
+            getattr(win, "set_tabs", lambda v: None)(False)
         elif big: self.frame.place(relx=0.5, rely=0.5, anchor="center", relwidth=0.86, relheight=0.84)
         else: self.root.after_idle(self._fit); self.frame.place(relx=0.5, rely=0.45, anchor="center", width=width)
         self.frame.bind("<Configure>", lambda e: self._shadow(), add="+")
         self.width = width
-        for w in (self.shade, self.frame): w.bind("<Escape>", lambda e: (self.close(), "break")[1])        # (break: Esc closes this box only, not the Organizer behind it)
+        # WARNING: break: Esc closes this box only, not the Organizer behind it
+        for w in (self.shade, self.frame): w.bind("<Escape>", lambda e: (self.close(), "break")[1])
         if _stack:
             try: _stack[-1].frame.grab_release()
-            except tk.TclError: pass
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
         _stack.append(self)
         self.root.after(30, self._grab)
         try: self.root.bell() if False else None
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def _shadow(self):
         """a dark edge just below and right of the panel, so it reads as lying on top of her window"""
-        if self.inline: return                                                 # (no shadow: it shares the window's border)
+        # WARNING: no shadow: it shares the window's border
+        if self.inline: return
         try:
             f = self.frame
             self.shade.place(x=f.winfo_x() + 8, y=f.winfo_y() + 8, width=f.winfo_width(), height=f.winfo_height())
             self.shade.lower(f)
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def _fit(self):
         if self.inline: return
         try:
             self.frame.update_idletasks()
             rw, rh = self.root.winfo_width(), self.root.winfo_height()
-            if self.scroll:                                                   # the list is as tall as its rows, up to what the window has room for
+            # WARNING: the list is as tall as its rows, up to what the window has room for
+            if self.scroll:
                 chrome = self.frame.winfo_reqheight() - self._cv.winfo_reqheight()
                 room = max(200, rh - 40) - chrome
                 self._cv.configure(height=max(100, min(self.body.winfo_reqheight(), room))); self.frame.update_idletasks()
             want_w = min(max(self.width, self.frame.winfo_reqwidth()), max(300, rw - 40))
             want_h = min(self.frame.winfo_reqheight(), max(200, rh - 40))
             self.frame.place_configure(width=want_w, height=want_h)
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def _grab(self):
         try:
             self.shade.lift(); self.frame.lift(); self._shadow(); self.frame.grab_set(); self.frame.focus_set()
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def add_button(self, text, command, kind="button"):
         b = T.Button(self.buttons, text, command, kind=kind); b.pack(side="right", padx=(8, 0)); return b
@@ -96,7 +114,9 @@ class Sheet:
         if self.inline and not any(s.inline for s in _stack): getattr(self.win, "set_tabs", lambda v: None)(True)
         for w in (self.frame, self.shade):
             try: w.destroy()
-            except tk.TclError: pass
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
         if _stack: self.root.after(10, _stack[-1]._grab)
         if self.on_close:
             cb, self.on_close = self.on_close, None
@@ -104,7 +124,7 @@ class Sheet:
 
 
 
-# ---------------------------------------------------------------- the simple ones
+# WARNING: ---------------------------------------------------------------- the simple ones
 def confirm(win, title, text, on_yes, yes="Yes", no="Cancel", danger=False, on_no=None, inline=False):
     s = Sheet(win, title, width=520, on_close=on_no, inline=inline)
     if inline: T.Label(s.body, text, kind="text", justify="center", wraplength=640).pack(pady=(30, 0))
@@ -119,7 +139,8 @@ def yes_no(win, title, on_yes, on_no=None):
     # WARNING: owner 2026-12-10: "add our standard, yes/no are you sure pop up from retro tv emulator" (ui.draw_popup_yes_no: YES in the Yes green, NO in the Close red; "ARE YOU SURE?" is its title for a question with none of its own).
     s = Sheet(win, title, width=420, on_close=on_no)
     def ok(): s.on_close = None; s.close(); on_yes()
-    s.add_button("NO", s.close, kind="danger"); s.add_button("YES", ok, kind="go")          # (buttons pack from the right: NO right, YES left of it)
+    # WARNING: buttons pack from the right: NO right, YES left of it
+    s.add_button("NO", s.close, kind="danger"); s.add_button("YES", ok, kind="go")
     s.frame.bind("<Return>", lambda e: ok())
     return s
 
@@ -141,7 +162,7 @@ def ask_text(win, title, prompt, on_done, initial="", ok="OK"):
     s.root.after(60, e.focus_set)
     return s
 
-# ---------------------------------------------------------------- her own folder and file browser
+# WARNING: ---------------------------------------------------------------- her own folder and file browser
 def _drives():
     if os.name != "nt": return ["/"]
     return [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
@@ -157,9 +178,12 @@ class Browser:
     """a folder tree (drives, your folders) with an address box; files too when picking files"""
     def __init__(self, win, title, on_done, start=None, files=False, patterns=("*",), multiple=False, ok="Choose", this_pc=False, gather=False):
         self.files, self.patterns, self.multiple, self.on_done = files, [p.lower() for p in patterns], multiple, on_done
-        self.gather, self.gathered = gather, []                               # with gather: ADD keeps the folder shown, DONE answers every one kept
-        self.this_pc = None                                                    # with this_pc: the This PC row above the drives, picked as "" (every drive)
-        s = self.s = Sheet(win, title, big=True, on_close=lambda: on_done(None), inline=True)       # a sub-menu inside the window, like the other pages
+        # WARNING: with gather: ADD keeps the folder shown, DONE answers every one kept
+        self.gather, self.gathered = gather, []
+        # WARNING: with this_pc: the This PC row above the drives, picked as "" (every drive)
+        self.this_pc = None
+        # WARNING: a sub-menu inside the window, like the other pages
+        s = self.s = Sheet(win, title, big=True, on_close=lambda: on_done(None), inline=True)
         top = tk.Frame(s.body, bg=T.PALETTE["panel"]); top.pack(fill="x", pady=(0, 8))
         T.Button(top, "⬆ Up", self._up).pack(side="left")
         self.addr = tk.Entry(top); T.style_text(self.addr); self.addr.pack(side="left", fill="x", expand=True, padx=8)
@@ -177,11 +201,15 @@ class Browser:
         sb.pack(side="right", fill="y"); self.tree.pack(side="left", fill="both", expand=True)
         try:
             import config as _C; here = _C.bundled("ui", "assets")
-            self._fi = skin.icon(os.path.join(here, "folder.png")); self._pi = skin.icon(os.path.join(here, "file.png"))       # (owner 2026-12-12: the blue page, 64 x 64)
+            # WARNING: owner 2026-12-12: the blue page, 64 x 64
+            self._fi = skin.icon(os.path.join(here, "folder.png")); self._pi = skin.icon(os.path.join(here, "file.png"))
             # WARNING: owner 2026-12-12 ("these are the new icons. replace the orange cone icon for video files with the icon on the left and the music symbol is now for music files"): video.png (the clapper) for a video, music.png (the note) for music; media.png (the cone) is removed.
             self._vi, self._mi = skin.icon(os.path.join(here, "video.png")), skin.icon(os.path.join(here, "music.png"))
-            self._di = skin.icon(os.path.join(here, "disc.png"))                 # (owner 2026-12-12 ("the disc to the left side can be used for optical drive CD or DVD or DVD and CD backup files like .iso"): disc.png for a disc image)
-        except tk.TclError: self._fi = self._pi = self._vi = self._mi = self._di = None
+            # WARNING: (owner 2026-12-12 ("the disc to the left side can be used for optical drive CD or DVD or DVD and CD backup files like .iso"): disc.png for a disc image)
+            self._di = skin.icon(os.path.join(here, "disc.png"))
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            self._fi = self._pi = self._vi = self._mi = self._di = None
         self.tree.bind("<<TreeviewOpen>>", self._open); self.tree.bind("<Double-1>", self._double)
         self.tree.bind("<<TreeviewSelect>>", self._picked)
         self.note = T.Label(s.buttons, "", kind="small"); self.note.pack(side="left")
@@ -199,7 +227,8 @@ class Browser:
             self._paths[self.this_pc] = ""
         for d in _drives(): self._add(self.this_pc or "", d, d)
         if this_pc and not start:
-            start = ""                                                                     # (every drive picked: the chooser opens on This PC)
+            # WARNING: every drive picked: the chooser opens on This PC
+            start = ""
         else:
             start = start if start and os.path.exists(start) else (_places()[0][1] if _places() else _drives()[0])
         s.root.after(50, lambda: self.go_to(start))
@@ -211,7 +240,9 @@ class Browser:
             st.configure("Browse.Treeview", background=P["panel2"], fieldbackground=P["panel2"], foreground=P["text"], rowheight=26, font=T.f(10), borderwidth=0)
             st.configure("Browse.Treeview.Heading", background=P["panel"], foreground=P["title"], font=T.f(10, "bold"), relief="flat")
             st.map("Browse.Treeview", background=[("selected", P["button_hi"])], foreground=[("selected", "#ffffff")])
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def _add(self, parent, path, label=None):
         held = any(os.path.normcase(g) == os.path.normcase(os.path.normpath(path)) for g in getattr(self, "gathered", ()))
@@ -221,7 +252,8 @@ class Browser:
         try:
             if any(e.is_dir() or (self.files and self._match(e.name)) for e in os.scandir(path) if not _hidden(e.name)):
                 self.tree.insert(iid, "end", text="…")
-        except OSError: pass
+        except OSError as _caught:
+            logs.failed("sheet._add: if any((e.is_dir() or (self.files and self._match(e.name)) for e in os", _caught)
         return iid
 
     def _match(self, name): return any(fnmatch.fnmatch(name.lower(), p) for p in self.patterns)
@@ -232,7 +264,9 @@ class Browser:
         setattr(self.tree, "_filled_" + iid, True)
         self.tree.delete(*self.tree.get_children(iid))
         try: entries = sorted((e for e in os.scandir(path) if not _hidden(e.name)), key=lambda e: (not e.is_dir(), e.name.lower()))
-        except OSError: return
+        except OSError as _caught:
+            logs.failed("sheet._fill: entries = sorted((e for e in os.scandir(path) if not _hidden(e.name)),", _caught)
+            return
         for e in entries:
             if e.is_dir(): self._add(iid, e.path)
             elif self.files and self._match(e.name):
@@ -240,7 +274,9 @@ class Browser:
                 img = (self._vi if ext in (".mkv", ".mp4", ".avi", ".mov", ".m4v") else self._mi if ext in (".mp3", ".flac", ".m4a", ".wav")
                        else self._di if ext in (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds") else self._pi)
                 try: size = e.stat().st_size
-                except OSError: size = 0
+                except OSError as _caught:
+                    logs.failed("sheet._fill: size = e.stat().st_size", _caught)
+                    size = 0
                 f = self.tree.insert(iid, "end", text=" " + e.name, values=(_size(size),), **({"image": img} if img else {}))
                 self._paths[f] = e.path
 
@@ -306,7 +342,9 @@ class Browser:
         for iid, path in self._paths.items():
             if path and os.path.normcase(os.path.normpath(path)) == os.path.normcase(p):
                 try: self.tree.item(iid, tags=() if kept else ("gathered",))
-                except tk.TclError: pass
+                except tk.TclError:
+                    # WARNING: the normal end: the window or the part of it is already closed.
+                    pass
 
     def _gather_done(self):
         """DONE: every folder kept with ADD is answered at once (none: the chooser closes and nothing is added)"""
@@ -339,10 +377,10 @@ def choose_folders(win, title, on_done, start=None):
 def choose_files(win, title, on_done, patterns=("*",), multiple=False, start=None, ok="Open"):
     return Browser(win, title, on_done, start=start, files=True, patterns=patterns, multiple=multiple, ok=ok)
 
-# ---------------------------------------------------------------- colors
+# WARNING: ---------------------------------------------------------------- colors
 SWATCHES = ["#000000", "#3b2a20", "#6b4226", "#a0522d", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#ffffff",
             "#7a0019", "#b00020", "#e53935", "#ff7043", "#ffb300", "#fdd835", "#c0ca33", "#43a047", "#00897b",
             "#00acc1", "#1e88e5", "#3949ab", "#5e35b1", "#8e24aa", "#d81b60", "#9e9e9e", "#607d8b", "#2b2b2b"]
 
 
-# ---------------------------------------------------------------- how she names things (Naming…)
+# WARNING: ---------------------------------------------------------------- how she names things (Naming…)

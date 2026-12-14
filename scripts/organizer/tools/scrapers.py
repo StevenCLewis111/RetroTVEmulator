@@ -3,13 +3,13 @@ scrapers.py: the Scrapers tab's work (owner 2026-12-09: "we are moving all scrap
 are off app, in their own organizer" and "base it off of what we already had build in the retro tv emulator"). Nothing here draws.
 
     Games     every game of the Retro TV Emulator (its own game list, game_library), box art from Libretro Thumbnails (its own cover_art),
-              kept as main/images/boxart/<CONSOLE>/<game name>.png
+              kept as assets/images/boxart/<CONSOLE>/<game name>.png
     Videos    a poster for each video of a folder from TMDB (your key, config/.env TMDB_API_KEY) and TVmaze (no key), kept as
-              main/images/boxart/DVDs/<video name>.png
+              assets/images/boxart/DVDs/<video name>.png
     Captions  a caption file for each video of a folder that has none, from SubDL (your key, config/.env SUBDL_API_KEY), kept beside the
               video with its name (Show S01E01.srt), the way the emulator finds captions
     Music     a cover for each CD the emulator's CD player plays (owner 2026-12-09: "a scrap for cd cover art for those albums"): a
-              backed-up CD (a folder of songs) gets main/images/boxart/CDs/<its folder's name>.png, a real CD in a drive is looked up by
+              backed-up CD (a folder of songs) gets assets/images/boxart/CDs/<its folder's name>.png, a real CD in a drive is looked up by
               its disc ID and gets boxart/CDs/<Artist - Album>.png (written down in boxart/CDs/discs.json); from MusicBrainz and the Cover
               Art Archive (no key)
 
@@ -17,6 +17,7 @@ A cover or caption that surely belongs to its file is taken by Start Scan; the r
 disk (and its cover and the emulator's saved places follow, retro_tv_link.follow), so the next search finds it.
 """
 import io, json, os, re, time, urllib.error, urllib.parse, urllib.request, zipfile
+import logging
 import config as C, logs
 
 log = logs.get(__name__)
@@ -26,12 +27,18 @@ TMDB_PICTURE = "https://image.tmdb.org/t/p/w500"
 TVMAZE = "https://api.tvmaze.com"
 SUBDL = "https://api.subdl.com/api/v1/subtitles"
 SUBDL_FILES = "https://dl.subdl.com"
-TIMEOUT = 20
+try:
+    import performance_governor as _gov
+except Exception as _gov_error:
+    logging.getLogger(__name__).warning("[MEDIA ORGANIZER] %s could not load performance_governor, its own values are used: %s", __name__, _gov_error)
+    _gov = None
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_SCRAPERS_*); they are used only when that module fails to import.
+TIMEOUT = getattr(_gov, "ORGANIZER_SCRAPERS_TIMEOUT", 20) if _gov is not None else 20
 MUSICBRAINZ = "https://musicbrainz.org/ws/2"
 COVER_ART_ARCHIVE = "https://coverartarchive.org"
-# NOTE: MusicBrainz asks every program to name itself and a way to reach its maker, and to ask no more than once a second.
+# WARNING: NOTE: MusicBrainz asks every program to name itself and a way to reach its maker, and to ask no more than once a second.
 MB_UA = "RetroTVEmulator-MediaOrganizer/1.0 ( https://github.com/StevenCLewis111/RetroTVEmulator )"
-MB_GAP_SECONDS = 1.1
+MB_GAP_SECONDS = getattr(_gov, "ORGANIZER_SCRAPERS_MB_GAP_SECONDS", 1.1) if _gov is not None else 1.1
 CAPTION_TYPES = (".srt", ".vtt", ".ass", ".ssa", ".sub", ".smi")
 
 
@@ -39,7 +46,7 @@ class Limit(Exception):
     """the source said its limit for today is reached (or turned the key away): the scan stops, what it found so far is kept"""
 
 
-# ---------------------------------------------------------------- the emulator this Organizer belongs to
+# WARNING: ---------------------------------------------------------------- the emulator this Organizer belongs to
 def project():
     from tools import retro_tv_link
     return retro_tv_link.project()
@@ -73,7 +80,7 @@ def _write(path, data):
     with open(part, "wb") as f: f.write(data)
     os.replace(part, path)
 
-# ---------------------------------------------------------------- Games
+# WARNING: ---------------------------------------------------------------- Games
 def consoles():
     """the game consoles that have a Libretro Thumbnails name, in the emulator's order"""
     import game_library, cover_art
@@ -91,9 +98,11 @@ def _archive_ok(path, console):
     if not real: return True
     try:
         with zipfile.ZipFile(path) as z: return any(os.path.splitext(n)[1].lower() in real for n in z.namelist())
-    except (OSError, zipfile.BadZipFile): return True
+    except (OSError, zipfile.BadZipFile) as _caught:
+        logs.failed("scrapers._archive_ok: with zipfile.ZipFile(path) as z:", _caught)
+        return True
 
-# WARNING: owner 2026-12-12: "make sure add folder has a remove folder next to it. and each time folder is added unless its already in a folder thats on the list, is added to the list, not replacing the list. these games, videos, etc show up in those folder in the app unless you hide or unhide them to make them visible again": each part keeps a list of folders (main/data/media_folders.json, shared with the program: Games GAMES, Videos and Captions DVD, Music CD).
+# WARNING: owner 2026-12-12: "make sure add folder has a remove folder next to it. and each time folder is added unless its already in a folder thats on the list, is added to the list, not replacing the list. these games, videos, etc show up in those folder in the app unless you hide or unhide them to make them visible again": each part keeps a list of folders (assets/data/media_folders.json, shared with the program: Games GAMES, Videos and Captions DVD, Music CD).
 PART_FOLDERS = {"Games": "GAMES", "Videos": "DVD", "Captions": "DVD", "Music": "CD"}
 
 def part_folders(part):
@@ -133,7 +142,8 @@ def sort_folder(folder, progress=lambda done, total: None, stop=lambda: False):
     if stop(): return {}
     held = media_folders.game_roms(main_dir())
     for console in set(held) | set(found):
-        kept = [p for p in held.get(console, []) if not media_folders.inside(p, folder)]       # (a ROM gone from the folder leaves the list)
+        # WARNING: a ROM gone from the folder leaves the list
+        kept = [p for p in held.get(console, []) if not media_folders.inside(p, folder)]
         held[console] = kept + list(found.get(console, []))
     media_folders.set_game_roms(main_dir(), held)
     return {c: len(p) for c, p in found.items()}
@@ -205,7 +215,7 @@ def consoles_with_games():
     return [c for c in consoles() if c in have]
 
 def game_cover(console, game):
-    """the cover a game has (main/images/boxart/<CONSOLE>/<game name>.png), or "" """
+    """the cover a game has (assets/images/boxart/<CONSOLE>/<game name>.png), or "" """
     import cover_art
     return cover_art.picture_file(cover_art.cover_path(main_dir(), console, game))
 
@@ -258,7 +268,7 @@ def clear_game_covers():
     return cover_art.clear_all(main_dir())
 
 
-# ---------------------------------------------------------------- Videos
+# WARNING: ---------------------------------------------------------------- Videos
 def videos(folder):
     """every video the emulator plays in the folder and its folders, by name"""
     import media as app_media
@@ -270,7 +280,8 @@ def videos(folder):
     return out
 
 def keep_covers_small_once(should_stop=None):
-    """owner 2026-12-12 ("if it shares the same image, it actually shares that image"; "fine save at whatever size we need that will reduce the storage size"): once, every cover kept before is kept again the way new ones are, as small as it can be and the same picture once (cover_art.keep_all_small), gently: a moment between covers, longer while someone watches a Retro TV channel. Returns (covers done, bytes before, bytes after), or None when it was done before or stopped."""
+    """Once, every cover kept before is kept again the way new ones are, as small as it can be and the same picture once (cover_art.keep_all_small), gently: a moment between covers, longer while someone watches a Retro TV channel. Returns (covers done, bytes before, bytes after), or None when it was done before or stopped."""
+    # WARNING: owner 2026-12-12: "if it shares the same image, it actually shares that image"; "fine save at whatever size we need that will reduce the storage size".
     import cover_art, config as C
     if C.get("covers.kept_small_once"): return None
     log.info("[COVER ART] keeping the covers kept before smaller, each picture once")
@@ -352,7 +363,7 @@ def give_video_cover(path, result=None, data=None, image_path=None):
     except Exception as e: log.warning("the cover of %s could not be kept: %s", path, e); return False
     log.info("cover kept for %s", path); return True
 
-# ---------------------------------------------------------------- Music (CD covers: MusicBrainz and the Cover Art Archive)
+# WARNING: ---------------------------------------------------------------- Music (CD covers: MusicBrainz and the Cover Art Archive)
 _mb_last = [0.0]
 
 def _mb(path):
@@ -475,12 +486,14 @@ def give_cd_cover(target, result=None, data=None, image_path=None):
     except Exception as e: log.warning("the cover of %s could not be kept: %s", target, e); return False
     log.info("cover kept for the CD %s", target); return True
 
-# ---------------------------------------------------------------- Captions (SubDL)
+# WARNING: ---------------------------------------------------------------- Captions (SubDL)
 def has_captions(path):
     """a caption file beside the video with its name (Show S01E01.srt, Show S01E01.en.srt), the emulator's own rule"""
     stem = os.path.splitext(os.path.basename(path))[0].lower(); folder = os.path.dirname(path)
     try: names = os.listdir(folder)
-    except OSError: return False
+    except OSError as _caught:
+        logs.failed("scrapers.has_captions: names = os.listdir(folder)", _caught)
+        return False
     for n in names:
         low = n.lower(); base, ext = os.path.splitext(low)
         if ext in CAPTION_TYPES and (base == stem or base.rsplit(".", 1)[0] == stem): return True
@@ -565,7 +578,7 @@ def sure_caption(results, path):
         if kind == "movie" and _norm(title) and _norm(title) in _norm(text): return r
     return None
 
-# ---------------------------------------------------------------- the lists the Scrapers tab shows (Games, Videos, Music)
+# WARNING: ---------------------------------------------------------------- the lists the Scrapers tab shows (Games, Videos, Music)
 # WARNING: owner 2026-12-10: "it should list all those videos it finds in the scrapper automaticly. you can then ignore the ones you dont want to show up in your dvd list. you can scrape them and then if you turn on cover art in the tv app, it will show those covers", "music will work the same way", and, asked where: "Every drive" (the places the DVD and CD players' This PC shows). An item is (kind, name, target): a game ("<CONSOLE>", game name, ROM path), a video ("DVD", name, file or DVD backup folder or disc drive), a CD ("CD", name, CD folder or disc drive).
 def drives():
     """the drives of this computer that answer, optical ones apart: (fixed and other drives, optical drives)"""
@@ -581,7 +594,8 @@ def drives():
 from media_folders import walk_skips as _walk_skips
 
 def _search_roots(player):
-    """(folders to look through, optical drives to read) for the look: the folders added to the part, else every drive; the discs in the drives always (owner 2026-12-11: "my dvd in the optical drive no longer shows up")"""
+    """(folders to look through, optical drives to read) for the look: the folders added to the part, else every drive; the discs in the drives always"""
+    # WARNING: owner 2026-12-11: "my dvd in the optical drive no longer shows up"
     import media_folders
     added = media_folders.folders(main_dir(), player)
     fixed, optical = drives()
@@ -594,7 +608,8 @@ def _search_roots(player):
 def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=None):
     """the look for Videos (each time Videos or Captions is opened): every video the DVD player plays in its DVD FOLDER, or on every drive with none picked (a DVD backup's VIDEO_TS folder is one video: the folder it is in), and the video DVDs in the drives; kept for the list (scrapers.found_videos)"""
     import media as app_media
-    exts = set(app_media.VIDEO_DISPLAY_EXTS) | {".iso", ".vob"}              # (the DVD player's types, game_deck ROM_EXTENSIONS["DVD"])
+    # WARNING: the DVD player's types, game_deck ROM_EXTENSIONS["DVD"]
+    exts = set(app_media.VIDEO_DISPLAY_EXTS) | {".iso", ".vob"}
     fixed, optical = _search_roots("DVD") if roots is None else (list(roots), [])
     found = []
     for n, root in enumerate(fixed):
@@ -706,7 +721,7 @@ def scrape_items(items, progress=lambda done, total: None, stop=lambda: False, c
     return done, missed
 
 
-# ---------------------------------------------------------------- the list, worked out away from the window
+# WARNING: ---------------------------------------------------------------- the list, worked out away from the window
 # WARNING: owner 2026-12-10: "it went not responding and never recovered": the list and its CHANGE buttons asked the drives about every item on the window's own thread, again every few seconds while a scan ran. They are worked out here, on the page's list thread, and the window only draws them.
 def covers_of(items, stop=lambda: False):
     """{item: its cover path or ""} for the items of a list"""
@@ -732,7 +747,8 @@ def folder_tree(items, roots=()):
     mains, rest = [], []
     for root in roots or ():
         mine = [it for it in items or [] if media_folders.inside(str(it[2]), root) and os.path.normcase(os.path.normpath(str(it[2]))) != os.path.normcase(os.path.normpath(root))]
-        root = os.path.normpath(root); shown = os.path.basename(root.rstrip("\\/")) or root           # (its name; a drive by its letter; the FOLDER box shows its whole path when it is picked)
+        # WARNING: its name; a drive by its letter; the FOLDER box shows its whole path when it is picked
+        root = os.path.normpath(root); shown = os.path.basename(root.rstrip("\\/")) or root
         mains.append(("folder", root, shown, folder_tree_under(root, mine) if mine else [], len(mine)))
     if roots:
         claimed = {id(it) for m in mains for it in _items_in(m)}
@@ -820,7 +836,7 @@ def scrape_captions_list(items, progress=lambda done, total: None, stop=lambda: 
     return done, missed, {}, limited
 
 # WARNING: owner 2026-12-10: "if more then one show up there, it adds our left and right arrows from above to each side of the image and a select button below the image so you can pick one": at most this many are fetched to pick from.
-CHOICES_MAX = 10
+CHOICES_MAX = getattr(_gov, "ORGANIZER_SCRAPERS_CHOICES_MAX", 10) if _gov is not None else 10
 
 def scrape_choices(item, words, sources=("tmdb", "tvmaze"), stop=lambda: False):
     """SCRAPE beside the name box, for one item: ("given", []) when the one that surely is its own (or the only one found) was kept,

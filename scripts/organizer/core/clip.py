@@ -9,7 +9,8 @@ clip.py: your clipboard stays yours.
 Windows only (through the Windows clipboard functions); elsewhere these do nothing.
 """
 import sys, time, logging
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 
 log = logging.getLogger("scarlett.clip")
 CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x0002
@@ -30,7 +31,8 @@ def _api():
     return ctypes, u, k
 
 def _open(u):
-    for _ in range(10):                                  # another program may have it open for a moment
+    # WARNING: another program may have it open for a moment
+    for _ in range(10):
         if u.OpenClipboard(None): return True
         time.sleep(0.03)
     return False
@@ -69,7 +71,8 @@ def set_text(text):
         h = k.GlobalAlloc(GMEM_MOVEABLE, len(data))
         if not h: return False
         p = k.GlobalLock(h); ctypes.memmove(p, data, len(data)); k.GlobalUnlock(h)
-        return bool(u.SetClipboardData(CF_UNICODETEXT, h))      # Windows owns it now: it outlives her
+        # WARNING: Windows owns it now: it outlives her
+        return bool(u.SetClipboardData(CF_UNICODETEXT, h))
     finally: u.CloseClipboard()
 
 def keep(root):

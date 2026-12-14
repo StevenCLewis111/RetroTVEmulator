@@ -20,11 +20,12 @@ UA = "Scarlett-personal-assistant/0.10 (https://github.com/StevenCLewis111/AI-As
 _mb_last = [0.0]
 
 _host_last, _host_lock = {}, __import__("threading").Lock()
-failed = [0]                       # how many lookups couldn't reach the site (so a miss isn't taken for "not there")
+# WARNING: how many lookups couldn't reach the site (so a miss isn't taken for "not there")
+failed = [0]
 
-# a site that isn't answering (TVmaze gave Steve "502 Bad Gateway" all evening, 2026-12-07) is left alone for 10 minutes after
-# 3 failures in a row, instead of every file waiting up to two minutes for it: names come from the files, the folders and
-# what was looked up before
+# WARNING: a site that isn't answering (TVmaze gave Steve "502 Bad Gateway" all evening, 2026-12-07) is left alone for 10 minutes after
+# WARNING: 3 failures in a row, instead of every file waiting up to two minutes for it: names come from the files, the folders and
+# WARNING: what was looked up before
 _strikes, _down_until = {}, {}
 DOWN_FOR, STRIKES = 600, 3
 
@@ -47,10 +48,12 @@ def _get(url, accept="application/json", wait=0.0, last=None):
         last[0] = time.time()
     host = urllib.parse.urlparse(url).netloc
     if is_down(host): failed[0] += 1; return None
-    if "wikidata" in host or "wikipedia" in host:                       # be polite: Wikimedia slows down anyone in a hurry
+    # WARNING: be polite: Wikimedia slows down anyone in a hurry
+    if "wikidata" in host or "wikipedia" in host:
         with _host_lock:
             try:
-                import speed; gap = min(0.15, speed.lookup_gap())        # (several lookups can be on their way at once)
+                # WARNING: several lookups can be on their way at once
+                import speed; gap = min(0.15, speed.lookup_gap())
             except Exception as _failed: logs.failed("lookup._get", _failed); gap = 0.15
             w = gap - (time.time() - _host_last.get(host, 0))
             if w > 0: time.sleep(w)
@@ -65,7 +68,9 @@ def _get(url, accept="application/json", wait=0.0, last=None):
             if e.code == 404: note(host, True); return None
             if e.code == 429:
                 try: after = min(10, int(e.headers.get("Retry-After") or 0))
-                except ValueError: after = 0
+                except ValueError as _caught:
+                    logs.failed("lookup._get: after = min(10, int(e.headers.get('Retry-After') or 0))", _caught)
+                    after = 0
                 time.sleep(max(after, 2)); continue
             if e.code in (500, 502, 503, 504):
                 note(host, False)
@@ -81,14 +86,16 @@ def _get(url, accept="application/json", wait=0.0, last=None):
 def _json(url, **kw):
     t = _get(url, **kw)
     try: return json.loads(t) if t else None
-    except ValueError: return None
+    except ValueError as _caught:
+        logs.failed("lookup._json: return json.loads(t) if t else None", _caught)
+        return None
 
 def _cached(key, make, days=60):
     c = M.cache(); hit = c.get(key)
     if hit is not None and time.time() - hit.get("_at", 0) < days * 86400: return hit.get("v")
     v = make(); c[key] = {"_at": time.time(), "v": v}; M.save_cache(); return v
 
-# ---------------------------------------------------------------- genres: Wikidata's words -> folder names
+# WARNING: ---------------------------------------------------------------- genres: Wikidata's words -> folder names
 FILM_GENRES = [("anime", "Anime"), ("animated", "Animation"), ("animation", "Animation"), ("documentary", "Documentary"),
                ("horror", "Horror"), ("science fiction", "Sci-Fi"), ("sci-fi", "Sci-Fi"), ("superhero", "Action"), ("fantasy", "Fantasy"),
                ("comedy", "Comedy"), ("sitcom", "Comedy"), ("crime", "Crime"), ("heist", "Crime"), ("action", "Action"),
@@ -105,7 +112,7 @@ def genre_from(labels):
         if g and g not in names: names.append(g)
     return names
 
-# ---------------------------------------------------------------- Wikidata
+# WARNING: ---------------------------------------------------------------- Wikidata
 def _search(text, want):
     """Wikidata items called `text` whose description matches `want` (a regex), best first"""
     d = _json(f"{WD}?action=wbsearchentities&format=json&language=en&type=item&limit=12&search={urllib.parse.quote(text)}")
@@ -166,7 +173,7 @@ def series(title):
         return {"name": _label(ent) or title, "genres": genre_from(glabels)}
     return _cached(f"wd:series:{title.lower()}", make)
 
-# ---------------------------------------------------------------- is it a cartoon, and how is it rated?
+# WARNING: ---------------------------------------------------------------- is it a cartoon, and how is it rated?
 RATING_ORDER = ["G", "PG", "PG-13", "R", "NC-17"]
 BBFC = {"U": "G", "UC": "G", "PG": "PG", "12": "PG-13", "12A": "PG-13", "15": "R", "18": "NC-17", "R18": "NC-17"}
 
@@ -193,8 +200,10 @@ def _alike(a, b):
     if x == y: return 1.0
     r = difflib.SequenceMatcher(None, x, y).ratio()
     if x.endswith(y) or y.endswith(x) or x.startswith(y) or y.startswith(x): r = max(r, 0.86)
-    if set(re.findall(r"\b(?:\d+|ii|iii|iv|v|vi)\b", x)) != set(re.findall(r"\b(?:\d+|ii|iii|iv|v|vi)\b", y)): r -= 0.2   # Shrek vs Shrek 2
-    if min(len(x), len(y)) <= 6: r = min(r, 0.7)                                                     # Cars vs Scars: short names must match
+    # WARNING: Shrek vs Shrek 2
+    if set(re.findall(r"\b(?:\d+|ii|iii|iv|v|vi)\b", x)) != set(re.findall(r"\b(?:\d+|ii|iii|iv|v|vi)\b", y)): r -= 0.2
+    # WARNING: Cars vs Scars: short names must match
+    if min(len(x), len(y)) <= 6: r = min(r, 0.7)
     return r
 
 def _wd_text_search(query, n=8):
@@ -208,7 +217,8 @@ def _wd_text_search(query, n=8):
 
 WP = "https://en.wikipedia.org/w/api.php"
 
-_wp_text = {}                     # qid -> the page's short description and first sentence ("… is a 2009 American animated film")
+# WARNING: qid -> the page's short description and first sentence ("… is a 2009 American animated film")
+_wp_text = {}
 
 def _wp_films(query, n=6):
     """Wikipedia's search (the best at messy names): [(page title, qid)] best first. Also keeps each page's short
@@ -230,12 +240,15 @@ def find_film(title, year=None, prefer_animated=False):
     'Disney's' / 'Dr Seuss' in front, with full-text search and the label search; scores by how alike the name is and the year."""
     tries = [title] + ([PREFIXES.sub("", title)] if PREFIXES.search(title) else [])
     ids, wp_names = [], {}
-    for t in tries:                                                      # Wikipedia first: one search finds most films
+    # WARNING: Wikipedia first: one search finds most films
+    for t in tries:
         for q in [f"{t} {year} film" if year else f"{t} film"] + ([f"{t} animated film"] if prefer_animated else []):
             for page, qid in _wp_films(q):
                 if qid not in ids: ids.append(qid)
-                wp_names.setdefault(qid, re.sub(r"\s*\([^)]*\)\s*$", "", page))   # "Cars (film)" -> "Cars"
-    if not ids:                                                          # then Wikidata's own searches
+                # WARNING: "Cars (film)" -> "Cars"
+                wp_names.setdefault(qid, re.sub(r"\s*\([^)]*\)\s*$", "", page))
+    # WARNING: then Wikidata's own searches
+    if not ids:
         for t in tries:
             for q in _wd_text_search(t) + [h["id"] for h in _search(t, r"film|movie|animat|anime|feature|short|special")]:
                 if q not in ids: ids.append(q)
@@ -248,9 +261,11 @@ def find_film(title, year=None, prefer_animated=False):
         y = _year(ent)
         score = sim + (0.25 if year and y == year else 0.1 if year and y and abs(y - year) == 1 else -0.15 if year and y else 0)
         if not set(_claim_ids(ent, "P31")) & set(FILM_TYPES) and not re.search(r"film|movie|special", (ent.get("descriptions", {}).get("en", {}) or {}).get("value", ""), re.I):
-            score -= 0.3                                                       # not a film (a book, a character, a series)
+            # WARNING: not a film (a book, a character, a series)
+            score -= 0.3
         desc = ((ent.get("descriptions", {}).get("en", {}) or {}).get("value", "") + " " + _wp_text.get(qid, "")).lower()
-        if prefer_animated and re.search(r"animat|cartoon|anime", desc): score += 0.12       # in the cartoon folder: the cartoon one
+        # WARNING: in the cartoon folder: the cartoon one
+        if prefer_animated and re.search(r"animat|cartoon|anime", desc): score += 0.12
         if score > best_score: best, best_score = (qid, ent), score
     return best if best and best_score >= 0.72 else (None, None)
 
@@ -265,13 +280,16 @@ def film_facts(title, year=None, prefer_animated=False):
         qid, ent = find_film(title, year, prefer_animated)
         if not qid: return None
         return _facts_of(qid, ent, title, year)
-    key = f"wd:facts3:{_norm(title)}|{year or ''}"              # one answer per title, kept: the next sort doesn't look again
+    # WARNING: one answer per title, kept: the next sort doesn't look again
+    key = f"wd:facts3:{_norm(title)}|{year or ''}"
     c = M.cache(); hit = c.get(key)
-    if hit is not None and time.time() - hit.get("_at", 0) < (120 if hit.get("v") else 7) * 86400:   # misses are tried again in a week
+    # WARNING: misses are tried again in a week
+    if hit is not None and time.time() - hit.get("_at", 0) < (120 if hit.get("v") else 7) * 86400:
         return hit.get("v")
     before = failed[0]
     v = make()
-    if v is None and failed[0] > before:                                 # the site didn't answer: not "not found", and not remembered
+    # WARNING: the site didn't answer: not "not found", and not remembered
+    if v is None and failed[0] > before:
         raise LookupFailed("couldn't reach Wikipedia/Wikidata")
     c[key] = {"_at": time.time(), "v": v}; M.save_cache()
     return v
@@ -279,11 +297,13 @@ def film_facts(title, year=None, prefer_animated=False):
 def _facts_of(qid, ent, title="", year=None):
     """rating, genres, animated… from a film's Wikidata entity"""
     if True:
-        kinds = _claim_ids(ent, "P31") + _claim_ids(ent, "P136") + _claim_ids(ent, "P2360")       # type, genre, audience
+        # WARNING: type, genre, audience
+        kinds = _claim_ids(ent, "P31") + _claim_ids(ent, "P136") + _claim_ids(ent, "P2360")
         mpa, bbfc, fsk = _claim_ids(ent, "P1657"), _claim_ids(ent, "P2629"), _claim_ids(ent, "P1981")
         labels = {k: (_label(e) or "") for k, e in _entities(list(dict.fromkeys(kinds + mpa + bbfc + fsk)), "labels").items()}
         desc = (ent.get("descriptions", {}).get("en", {}) or {}).get("value", "")
-        wp = _wp_text.get(qid, "")                                       # Wikipedia's own words: "is a 2009 American animated film"
+        # WARNING: Wikipedia's own words: "is a 2009 American animated film"
+        wp = _wp_text.get(qid, "")
         words = (" ".join(labels.get(k, "") for k in kinds) + " " + desc + " " + wp).lower()
         rating = next((r for r in (_rating_from(labels.get(k)) for k in mpa) if r), None)
         if not rating:
@@ -294,15 +314,17 @@ def _facts_of(qid, ent, title="", year=None):
             for k in fsk:
                 m = re.search(r"\b(0|6|12|16|18)\b", labels.get(k, ""))
                 if m: rating = FSK[m.group(1)]; break
-        live = "live-action" in words or "live action" in words                 # Mary Poppins, Enchanted: not cartoons
-        genres = genre_from([labels.get(k, "") for k in _claim_ids(ent, "P136")] + [wp])        # saved for the genre sort too
+        # WARNING: Mary Poppins, Enchanted: not cartoons
+        live = "live-action" in words or "live action" in words
+        # WARNING: saved for the genre sort too
+        genres = genre_from([labels.get(k, "") for k in _claim_ids(ent, "P136")] + [wp])
         return {"qid": qid, "name": _label(ent) or title, "year": _year(ent) or year, "genres": genres,
                 "animated": bool(re.search(r"animat|cartoon|anime|stop[- ]motion|computer-generated|claymation", words)) and not live,
                 "adult_animation": bool(re.search(r"adult anim|erotic|pornograph|adult swim", words)),
                 "family_film": bool(re.search(r"children|family film|family-oriented|kids|preschool|fairy tale", words)),
                 "rating": rating}
 
-# ---------------------------------------------------------------- full details for the Library (and covers)
+# WARNING: ---------------------------------------------------------------- full details for the Library (and covers)
 
 
 
@@ -327,7 +349,8 @@ def album_details(artist, album):
         rels = [r for r in d.get("releases", []) if int(r.get("score", 0)) >= 85]
         if not rels: return None
         official = [r for r in rels if r.get("status") == "Official"] or rels
-        r = sorted(official, key=lambda x: (x.get("date") or "9999"))[0]           # the first release of it
+        # WARNING: the first release of it
+        r = sorted(official, key=lambda x: (x.get("date") or "9999"))[0]
         full = _mb(f"/release/{r['id']}?inc=recordings+artist-credits+release-groups+genres") or {}
         credit = full.get("artist-credit") or r.get("artist-credit") or []
         name = "".join(c.get("name", "") + c.get("joinphrase", "") for c in credit).strip() or artist
@@ -344,7 +367,7 @@ def album_details(artist, album):
                 "cover_url": f"{CAA}/release-group/{rg}/front-500" if rg else f"{CAA}/release/{r['id']}/front-500"}
     return _cached(f"mb:album1:{artist.lower()}|{album.lower()}", make, days=180)
 
-# ---------------------------------------------------------------- MusicBrainz
+# WARNING: ---------------------------------------------------------------- MusicBrainz
 MUSIC_GENRES = [("k-pop", "K-Pop"), ("hip hop", "Hip-Hop"), ("hip-hop", "Hip-Hop"), ("rap", "Hip-Hop"), ("trap", "Hip-Hop"),
                 ("r&b", "R&B"), ("rhythm and blues", "R&B"), ("soul", "Soul"), ("funk", "Funk"), ("disco", "Disco"),
                 ("country", "Country"), ("bluegrass", "Country"), ("heavy metal", "Metal"), ("metal", "Metal"), ("punk", "Punk"),
@@ -365,7 +388,8 @@ def music_genre(tags):
     return None
 
 def _mb(path):
-    return _json(f"{MB}{path}{'&' if '?' in path else '?'}fmt=json", wait=1.1, last=_mb_last)       # MusicBrainz: 1 call a second
+    # WARNING: MusicBrainz: 1 call a second
+    return _json(f"{MB}{path}{'&' if '?' in path else '?'}fmt=json", wait=1.1, last=_mb_last)
 
 def artist_genre(artist_id):
     def make():
@@ -385,12 +409,13 @@ def song(artist, title):
         if not recs: return None
         r = recs[0]; credit = r.get("artist-credit") or []
         name = "".join(c.get("name", "") + c.get("joinphrase", "") for c in credit).strip() or artist
-        if not artist and len({(x.get("artist-credit") or [{}])[0].get("name") for x in recs[:3]}) > 1: return None   # too many songs by that name
+        # WARNING: too many songs by that name
+        if not artist and len({(x.get("artist-credit") or [{}])[0].get("name") for x in recs[:3]}) > 1: return None
         album = next((rel.get("title") for rel in r.get("releases", []) if rel.get("status") == "Official"), None)
         tags = [t["name"] for t in sorted(r.get("tags") or [], key=lambda t: -t.get("count", 0))]
         genre = music_genre(tags) or (artist_genre(credit[0]["artist"]["id"]) if credit and credit[0].get("artist") else None)
         return {"artist": name, "title": r.get("title") or title, "album": album, "genre": genre}
     return _cached(f"mb:song:{artist.lower()}|{title.lower()}", make, days=180)
 
-# ---------------------------------------------------------------- the web
+# WARNING: ---------------------------------------------------------------- the web
 

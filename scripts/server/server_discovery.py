@@ -247,7 +247,9 @@ class ServerListener:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             if hasattr(socket, "SO_REUSEPORT"):
                 try: sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-                except OSError: pass
+                except OSError:
+                    # WARNING: the normal end: this system does not have it.
+                    pass
             sock.bind(("", self.port))
             sock.settimeout(0.5)
             while not self._stop.is_set():

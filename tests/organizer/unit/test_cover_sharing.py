@@ -8,12 +8,12 @@ def _png(colour=(10, 20, 30)):
 
 
 def _box(tmp_path):
-    return str(tmp_path / "main" / "images" / "boxart")
+    return str(tmp_path / "assets" / "images" / "boxart")
 
 
 def test_the_same_picture_is_kept_once_for_every_episode(tmp_path):
     # owner 2026-12-12: "we dont need 100 copies of the same image for a series, just one they all use"
-    main = str(tmp_path / "main")
+    main = str(tmp_path / "assets")
     poster = _png()
     episodes = [cover_art.video_cover_path(main, "/tv/Monk S01E%02d.mkv" % n) for n in range(1, 6)]
     for path in episodes:
@@ -49,7 +49,7 @@ def _size(path):
 
 def test_a_cover_is_kept_no_larger_than_it_is_drawn(tmp_path):
     # owner 2026-12-12: "fine save at whatever size we need that will reduce the storage size"
-    main = str(tmp_path / "main")
+    main = str(tmp_path / "assets")
     big, small_jpg = _photo(2000, 1500, "JPEG"), _photo(300, 400, "JPEG")
     a, b = cover_art.cover_path(main, "NES", "Zelda"), cover_art.video_cover_path(main, "/tv/Monk.mkv")
     cover_art.keep_picture(a, big)
@@ -68,7 +68,7 @@ def test_a_cover_is_kept_no_larger_than_it_is_drawn(tmp_path):
 
 
 def test_the_covers_kept_before_are_made_small_and_shared_once_and_nothing_is_lost(tmp_path):
-    main = str(tmp_path / "main")
+    main = str(tmp_path / "assets")
     poster, lone = _photo(1600, 2400), _photo(300, 200, "PNG")
     twins = [cover_art.video_cover_path(main, "/tv/Monk S01E%02d.mkv" % n) for n in range(1, 4)]
     game = cover_art.cover_path(main, "NES", "Zelda")
@@ -93,7 +93,7 @@ def test_the_covers_kept_before_are_made_small_and_shared_once_and_nothing_is_lo
 
 
 def test_a_pass_stopped_part_way_keeps_every_cover(tmp_path):
-    main = str(tmp_path / "main")
+    main = str(tmp_path / "assets")
     covers = [cover_art.video_cover_path(main, "/tv/Monk S01E%02d.mkv" % n) for n in range(1, 6)]
     for n, path in enumerate(covers):
         os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "wb").write(_photo(1200 + n, 900))
@@ -105,7 +105,7 @@ def test_a_pass_stopped_part_way_keeps_every_cover(tmp_path):
 
 
 def test_a_changed_or_cleared_cover_leaves_no_picture_behind(tmp_path):
-    main = str(tmp_path / "main")
+    main = str(tmp_path / "assets")
     a, b = cover_art.cover_path(main, "NES", "Zelda"), cover_art.video_cover_path(main, "/tv/Monk.mkv")
     cover_art.keep_picture(a, _png()); cover_art.keep_picture(b, _png((1, 1, 1)))
     cover_art.keep_picture(a, _png((9, 9, 9)))
@@ -117,7 +117,7 @@ def test_a_changed_or_cleared_cover_leaves_no_picture_behind(tmp_path):
 
 
 def test_a_shared_cover_follows_a_rename_and_the_grid_shows_it_once(tmp_path):
-    main = str(tmp_path / "main")
+    main = str(tmp_path / "assets")
     old, new = cover_art.video_cover_path(main, "/tv/Monk 1.mkv"), cover_art.video_cover_path(main, "/tv/Monk - S01E01.mkv")
     cover_art.keep_picture(old, _png())
     assert cover_art.move_picture(old, new) and cover_art.picture_file(new) and not cover_art.picture_file(old)

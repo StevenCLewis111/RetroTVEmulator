@@ -33,7 +33,8 @@ def main(argv=None):
     a.add_argument("--selftest", action="store_true")
     args = a.parse_args(argv)
     C.load(); debug = args.debug or C.get("debug"); logs.setup(debug)
-    import sys as _sys; _sys.setswitchinterval(0.001)          # background work (scans, lookups) gives her window a turn more often
+    # WARNING: background work (scans, lookups) gives her window a turn more often
+    import sys as _sys; _sys.setswitchinterval(0.001)
     log = logs.get("main"); log.info("starting (%s)", "check" if args.check else "window")
     if args.selftest: sys.exit(selftest())
     if args.check: sys.exit(0 if check() else 1)
@@ -49,10 +50,12 @@ def main(argv=None):
         log.info("the Retro TV Emulator it belongs to: %s", project)
     import instance
     log.info("claiming the one-copy port %s", __import__("app_info").PORT)
-    instance.claim(wait=bool(os.environ.pop("SCARLETT_RESTART", "")))       # after an update, wait for the old copy to close
+    # WARNING: after an update, wait for the old copy to close
+    instance.claim(wait=bool(os.environ.pop("SCARLETT_RESTART", "")))
     log.info("opening the window")
     instance.crash_log()
-    if os.name == "nt":                                   # her own taskbar button and icon (not Python's)
+    # WARNING: her own taskbar button and icon (not Python's)
+    if os.name == "nt":
         try: import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(__import__("app_info").APP_ID)
         except Exception as _failed: logs.failed("main.main", _failed)
     try:
@@ -83,9 +86,11 @@ def start_failed():
     try:
         os.makedirs(C.path("logs"), exist_ok=True)
         with open(C.path("logs", "crash.log"), "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + why + "\n")
-    except OSError: pass
+    except OSError as _caught:
+        logs.failed("main.start_failed: os.makedirs(C.path('logs'), exist_ok=True)", _caught)
     last = why.strip().splitlines()[-1]
-    if os.environ.get("RTVE_ORGANIZER_HIDDEN", ""):                       # (started in the background: no box, the log and crash.log say it)
+    # WARNING: started in the background: no box, the log and crash.log say it
+    if os.environ.get("RTVE_ORGANIZER_HIDDEN", ""):
         sys.exit(1)
     try:
         import tkinter as tk
@@ -129,7 +134,7 @@ def missing_imports(root=None):
                     elif top in _OWN_NAMES and top not in own: missing.append(f"{d}/{f} needs {top}.py")
     return missing
 
-# names that are Scarlett's own files (if one of these is imported but isn't there, the install is broken)
+# WARNING: names that are Scarlett's own files (if one of these is imported but isn't there, the install is broken)
 _OWN_NAMES = {"app_window", "config", "app_info", "instance", "jobs", "logs", "organize_page", "organize_page_old", "skin", "theme"}
 
 def selftest():
@@ -145,7 +150,8 @@ def selftest():
     try:
         import tkinter  # noqa: the window needs it
         for mod in ("theme", "organize_page", "app_window"): importlib.import_module(mod)
-    except ImportError: pass
+    except ImportError as _caught:
+        logs.failed("main.selftest: import tkinter", _caught)
     except Exception as e: bad.append(f"window: {e}")
     print("SELFTEST", "FAILED: " + "; ".join(bad) if bad else "OK")
     return 1 if bad else 0

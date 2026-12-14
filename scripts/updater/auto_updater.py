@@ -159,7 +159,8 @@ def _read_json(path, default=None):
 
 try:
     import build_info as _build_info
-except ImportError:
+except ImportError as _caught:
+    _log_swallowed("module: import build_info as _build_info", _caught)
     _build_info = None
 
 BUILD_TYPES = ("Alpha", "Beta", "Release")
@@ -701,13 +702,15 @@ def prune_update_folder(base_dir, now=None, min_age=None, keep_staged=True):
     try:
         with open(record_path, "r", encoding="utf-8") as handle:
             record = json.load(handle)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as _caught:
+        _log_swallowed("prune_update_folder: with open(record_path, 'r', encoding='utf-8') as handle:", _caught)
         record = None
     if isinstance(record, dict):
         payload = str(record.get("staged_path", ""))
         try:
             still_wanted = bool(payload) and os.path.isdir(_long(payload)) and version_is_newer(str(record.get("version", "")), current_version(base_dir))
-        except Exception:
+        except Exception as _caught:
+            _log_swallowed("prune_update_folder: still_wanted = bool(payload) and os.path.isdir(_long(payload)) and ver", _caught)
             still_wanted = False
         if still_wanted and keep_staged:
             relative = os.path.relpath(os.path.abspath(payload), update_dir)

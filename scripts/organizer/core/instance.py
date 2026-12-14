@@ -12,14 +12,18 @@ import config as C
 
 import app_info; PORT = app_info.PORT
 log = logging.getLogger("scarlett.instance")
-beat = [time.time()]                 # the window's last heartbeat
-showing = [False]                     # the window (or the program's menu) is up: the program reads it to know the menu was closed
-show_wanted = threading.Event()      # a second start asked for the window
+# WARNING: the window's last heartbeat
+beat = [time.time()]
+# WARNING: the window (or the program's menu) is up: the program reads it to know the menu was closed
+showing = [False]
+# WARNING: a second start asked for the window
+show_wanted = threading.Event()
 # WARNING: owner 2026-12-12 ("the media organizer is popping up on start and when updated or closed. its in the background, unless manually opened it should stay in the background, close in the background"): a start in the background (the tray carrying on unfinished work, after a restart, an update or a close) never shows a window or a box; only the tray's Media Organizer and the program's OPEN SCRAPER do.
 BACKGROUND = bool(os.environ.get("RTVE_ORGANIZER_HIDDEN", ""))
 # WARNING: owner 2026-12-10: "add a second button ... that opens the organizer to the tab you needed. music to music tab, video to video tab, game to game tab": the tab asked for (RTVE_ORGANIZER_TAB, "Scrapers:Games"), and a second start passes it on to the copy already open ("show Scrapers:Games").
 tab_wanted = [os.environ.pop("RTVE_ORGANIZER_TAB", "")]
-quit_wanted = threading.Event()      # a newer version started and asked this one to close
+# WARNING: a newer version started and asked this one to close
+quit_wanted = threading.Event()
 _sock = None
 
 def alive(): return time.time() - beat[0] < 6
@@ -27,13 +31,18 @@ def alive(): return time.time() - beat[0] < 6
 def version():
     try:
         with open(C.bundled("VERSION"), encoding="utf-8") as f: return f.read().strip() or "?"
-    except OSError: return "?"
-VERSION = version()                  # the version this copy started as (the files may be newer by now)
+    except OSError as _caught:
+        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "version: with open(C.bundled('VERSION'), encoding='utf-8') as f:", type(_caught).__name__, _caught)
+        return "?"
+# WARNING: the version this copy started as (the files may be newer by now)
+VERSION = version()
 
 def _serve(s):
     while True:
         try: conn, _ = s.accept()
-        except OSError: return
+        except OSError as _caught:
+            logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "_serve: conn, _ = s.accept()", type(_caught).__name__, _caught)
+            return
         try:
             conn.settimeout(2); req = conn.recv(256)
             if req.startswith(b"show"):
@@ -42,9 +51,12 @@ def _serve(s):
                 show_wanted.set()
             if req.startswith(b"quit"):
                 quit_wanted.set()
-                if not alive(): threading.Timer(0.5, lambda: os._exit(0)).start()          # frozen: just stop
-            conn.sendall(f"ok {os.getpid()} {1 if alive() else 0} {VERSION} {1 if showing[0] else 0}\n".encode())      # (the last: its window or menu is showing; the program asks "state" while its menu is open)
-        except OSError: pass
+                # WARNING: frozen: just stop
+                if not alive(): threading.Timer(0.5, lambda: os._exit(0)).start()
+            # WARNING: the last: its window or menu is showing; the program asks "state" while its menu is open
+            conn.sendall(f"ok {os.getpid()} {1 if alive() else 0} {VERSION} {1 if showing[0] else 0}\n".encode())
+        except OSError as _caught:
+            logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "_serve: conn.settimeout(2)", type(_caught).__name__, _caught)
         finally: conn.close()
 
 def _ask_running(what=b"show"):
@@ -53,7 +65,9 @@ def _ask_running(what=b"show"):
         with socket.create_connection(("127.0.0.1", PORT), timeout=3) as c:
             c.sendall(what + b"\n"); parts = c.recv(64).decode().split()
             return int(parts[1]), parts[2] == "1", (parts[3] if len(parts) > 3 else "older")
-    except (OSError, ValueError, IndexError): return None, False, None
+    except (OSError, ValueError, IndexError):
+        # WARNING: the normal end: no other copy is running.
+        return None, False, None
 
 def pid_on_port():
     """which program holds the port (for copies too old to answer): Windows' netstat says"""
@@ -64,7 +78,8 @@ def pid_on_port():
         for line in out.splitlines():
             parts = line.split()
             if len(parts) >= 5 and parts[1].endswith(f":{PORT}") and parts[3].upper() == "LISTENING": return int(parts[4])
-    except (OSError, ValueError): pass
+    except (OSError, ValueError) as _caught:
+        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "pid_on_port: import subprocess", type(_caught).__name__, _caught)
     return None
 
 def _kill(pid):
@@ -100,7 +115,8 @@ def claim(wait=False):
     for attempt in range(3):
         for _ in range(tries):
             s = socket.socket()
-            if os.name != "nt": s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # Linux/Mac: don't wait out old connections
+            # WARNING: Linux/Mac: don't wait out old connections
+            if os.name != "nt": s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", PORT)); s.listen(4); _sock = s
                 threading.Thread(target=_serve, args=(s,), name="single copy", daemon=True).start()
@@ -117,16 +133,19 @@ def claim(wait=False):
                 log.warning("the copy already running (pid %s) is not answering; started in the background, so it is closed without asking and this one takes over", pid)
             elif not _ask_user(f"{name} is already open but seems stuck (her window isn't responding).\n\nClose it and start again?"): sys.exit(0)
             _kill(pid)
-        elif pid is not None:                                     # an older (or different) version: ask it to close, then make sure
+        # WARNING: an older (or different) version: ask it to close, then make sure
+        elif pid is not None:
             log.info("version %s is still running (pid %s); closing it so %s can start", ver, pid, VERSION)
             _ask_running(b"quit"); time.sleep(2.5); _kill(pid)
-        else:                                                     # too old to answer: find it by the port it holds
+        # WARNING: too old to answer: find it by the port it holds
+        else:
             pid = pid_on_port()
             if pid is None or pid == os.getpid():
                 _tell_user(f"{name} is already open but isn't answering. Close pythonw.exe in Task Manager, then start {name} again.")
                 sys.exit(1)
             log.info("an older copy (pid %s) holds the port; closing it", pid); _kill(pid)
-        tries = 20                                                # wait for it to let go
+        # WARNING: wait for it to let go
+        tries = 20
     _tell_user(f"{name} couldn't start because another copy is still open. Close pythonw.exe in Task Manager and try again.")
     sys.exit(1)
 
@@ -143,7 +162,8 @@ def watchdog():
                     with open(C.path("logs", "assistant.log"), "a", encoding="utf-8") as f:
                         f.write(f"\n{time.strftime('%Y-%m-%d %H:%M:%S')} ERROR   the window has been frozen for {stale:.0f} s. Where everything was:\n")
                         f.flush(); faulthandler.dump_traceback(file=f, all_threads=True); f.write("\n")
-                except OSError: pass
+                except OSError as _caught:
+                    logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "run: with open(C.path('logs', 'assistant.log'), 'a', encoding='utf-8') as f", type(_caught).__name__, _caught)
             elif stale < 3: told = False
     threading.Thread(target=run, name="watchdog", daemon=True).start()
 
@@ -153,4 +173,5 @@ def crash_log():
         os.makedirs(C.path("logs"), exist_ok=True)
         f = open(C.path("logs", "crash.log"), "a", encoding="utf-8"); faulthandler.enable(file=f, all_threads=True)
         globals()["_crash_file"] = f
-    except OSError: pass
+    except OSError as _caught:
+        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "crash_log: os.makedirs(C.path('logs'), exist_ok=True)", type(_caught).__name__, _caught)

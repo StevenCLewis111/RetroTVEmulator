@@ -53,7 +53,8 @@ def same_path(a, b):
 
 
 class ServerCheckin:
-    """Remembers whether the server's clocks keep coming; step() compares this computer's hub with them and says what it found. A difference is never acted on here: the User keeps playing and catches up at a channel change or in a commercial break (owner 2026-11-18)."""
+    """Remembers whether the server's clocks keep coming; step() compares this computer's hub with them and says what it found. A difference is never acted on here: the User keeps playing and catches up at a channel change or in a commercial break."""
+    # WARNING: owner 2026-11-18
 
     def __init__(self, tolerance_s=None, stale_s=None, mono=time.monotonic):
         self.tolerance_s = TOLERANCE_S if tolerance_s is None else tolerance_s

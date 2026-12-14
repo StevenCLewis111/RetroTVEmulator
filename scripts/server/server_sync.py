@@ -66,6 +66,10 @@ SERVER_CLOCKS_REFRESH_S = _gov.SERVER_CLOCKS_REFRESH_S if _gov is not None else 
 SERVER_CLOCKS_RESEND_S = _gov.SERVER_CLOCKS_RESEND_S if _gov is not None else 10.0
 CLIENT_RESYNC_MAX_PER_MIN = _gov.CLIENT_RESYNC_MAX_PER_MIN if _gov is not None else 3
 WATCHING_REPORT_S = _gov.WATCHING_REPORT_S if _gov is not None else 5.0
+# WARNING: the fallbacks must match SERVER_CLOCK_CHECK_EVERY_SECONDS, SERVER_CLOCK_SAMPLES and SERVER_TIME_ASK_GAP_SECONDS in performance_governor.py; they are used only when that module fails to import.
+TIME_CHECK_EVERY_S = getattr(_gov, "SERVER_CLOCK_CHECK_EVERY_SECONDS", 120.0) if _gov is not None else 120.0
+TIME_ASKS_PER_CHECK = getattr(_gov, "SERVER_CLOCK_SAMPLES", 5) if _gov is not None else 5
+TIME_ASK_GAP_S = getattr(_gov, "SERVER_TIME_ASK_GAP_SECONDS", 0.2) if _gov is not None else 0.2
 WATCHING_FRESH_S = _gov.WATCHING_FRESH_S if _gov is not None else 30.0
 WATCHING_NEXT_FILES = _gov.WATCHING_NEXT_FILES if _gov is not None else 12
 WATERMARK_SERVER_MAX_BYTES = _gov.WATERMARK_SERVER_MAX_BYTES if _gov is not None else 131072
@@ -397,9 +401,13 @@ class ScheduleBroadcaster:
             self._pending_clock_clients.clear()
         for client in clients:
             try: client.shutdown(socket.SHUT_RDWR)
-            except (OSError, ValueError): pass
+            except (OSError, ValueError):
+                # WARNING: the normal end: the link was already closed.
+                pass
             try: client.close()
-            except (OSError, ValueError): pass
+            except (OSError, ValueError):
+                # WARNING: the normal end: the link was already closed.
+                pass
         if self._thread: self._thread.join(timeout=2.0)
         self._thread = None
 
@@ -455,7 +463,12 @@ class ScheduleBroadcaster:
                     self._watching.pop(client, None)
                     self._live_caption_keys.pop(client, None)
                 try: client.close()
-                except OSError: pass
+                except OSError:
+                    # WARNING: the normal end: the link was already closed.
+                    pass
+                continue
+            if message.get("type") == "time_ask":
+                self._answer_time(client, message, station_clock.now_epoch())
                 continue
             if message.get("type") == "captions_have":
                 self._take_captions_have(client, message)
@@ -487,6 +500,36 @@ class ScheduleBroadcaster:
                                               str(message["channel"]).zfill(2), time.monotonic(), files)
                     self._live_caption_keys[client] = (time.monotonic(), [str(k) for k in live if isinstance(k, str) and k][:WATCHING_NEXT_FILES]
                                                        if isinstance(live, list) else [])
+
+    def _answer_time(self, client, message, read_at):
+        """Answers a User's question for the server's time at once: the User's own send time back, the server's time when the question was read and when the answer goes out."""
+        # WARNING: owner 2026-12-13 ("why would you have started with my very accurate clock being a prediction ... instead of an accurate read of the clock"): the ping's time was taken when the User got round to reading it, seconds late behind a big schedule message; a question timed at both ends lets the time on the way cancel out.
+        try:
+            _send_message(client, {"protocol": PROTOCOL, "type": "time_answer", "t0": message.get("t0"),
+                                   "t1": read_at, "t2": station_clock.now_epoch()})
+        except (OSError, ConnectionError, ValueError) as send_error:
+            _log_swallowed("server_sync: answering a User's question for the time", send_error)
+
+    def _wait_answering(self, seconds):
+        """The pause between two passes of the loop, during which a User's message (its question for the time above all) is read the moment it arrives instead of at the next pass."""
+        end = time.monotonic() + float(seconds)
+        while not self._stop.is_set():
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            with self._lock:
+                clients = list(self._clients)
+            if not clients:
+                self._stop.wait(left)
+                return
+            try:
+                ready, _w, _x = select.select(clients, [], [], left)
+            except (OSError, ValueError) as caught_error:
+                _log_swallowed("server_sync: waiting for the connected computers' messages", caught_error)
+                self._stop.wait(left)
+                return
+            if ready:
+                self._read_watching()
 
     def live_caption_keys(self):
         """The content keys of the files the watching Users are captioning live right now (reported within WATCHING_FRESH_S seconds); the server's caption scan leaves them to those Users."""
@@ -677,7 +720,9 @@ class ScheduleBroadcaster:
         except (OSError, ConnectionError, ValueError, json.JSONDecodeError) as hello_error:
             log.info("[SERVER SYNC] a computer's connection ended before its hello was read; it is closed: %s: %s", type(hello_error).__name__, hello_error)
             try: client.close()
-            except OSError: pass
+            except OSError:
+                # WARNING: the normal end: the link was already closed.
+                pass
 
     def _send_files(self, slot_id, channels):
         """Sends a slot's file facts to every User when they changed and to a User that has not had them yet; the facts always go out before the schedule they describe."""
@@ -927,7 +972,7 @@ class ScheduleBroadcaster:
                 if _now - self._last_ping >= SERVER_KEEPALIVE_S:
                     self._last_ping = _now
                     self._broadcast({"protocol": PROTOCOL, "type": "ping", "utc_offset_s": local_utc_offset_s(), "server_time": station_clock.now_epoch()})
-                self._stop.wait(self.poll_interval)
+                self._wait_answering(self.poll_interval)
         except OSError as exc:
             _server_breadcrumb(
                 log, logging.ERROR, f"schedule-listener:{self.host}:{self.port}",
@@ -966,7 +1011,7 @@ class ScheduleClient:
         self.next_files_provider = next_files_provider
         self.on_files = on_files
         self.on_clock = on_clock
-        # WARNING: on_server_time(server epoch, this computer's epoch when it arrived): the server's own clock, sent with every ping.
+        # WARNING: on_server_time(seconds the server's clock is ahead of this computer's, round trip in seconds): one reading of the server's clock from a question timed at both ends (_ask_time, time_answer).
         self.on_server_time = on_server_time
         # WARNING: on_clocks({"slot_id", "sent_at", "received_at", "channels"}) gets the server's channel clocks; received_at is this computer's own monotonic time, so the seconds left can be counted down here.
         self.on_clocks = on_clocks
@@ -1019,19 +1064,7 @@ class ScheduleClient:
                 )
 
     def _take_clock(self, message):
-        """Hands the server's zone offset, sent with every schedule and ping, to on_clock, and the server's own time to on_server_time."""
-        # WARNING: this one stays on this computer's own clock: it is how far that clock is from the server's station clock (the skew the station clock then adds), so it must never read the station clock itself.
-        arrived = time.time()
-        if self.on_server_time:
-            # WARNING: only the small ping is timed; a schedule message can take seconds to arrive, which would read as the server's clock being behind.
-            stamp = message.get("server_time") if message.get("type") == "ping" else None
-            if isinstance(stamp, (int, float)) and not isinstance(stamp, bool):
-                try:
-                    self.on_server_time(float(stamp), arrived)
-                except Exception as exc:
-                    _server_breadcrumb(
-                        log, logging.WARNING, f"schedule-server-time-callback:{self.host}:{self.port}",
-                        "[SERVER DIAG] Server time callback failed host=%s port=%s: %s", self.host, self.port, exc)
+        """Hands the server's zone offset, sent with every schedule and ping, to on_clock."""
         if not self.on_clock:
             return
         offset = None
@@ -1054,6 +1087,39 @@ class ScheduleClient:
         """Sends one message; the watching thread and the reading thread share the socket, so one frame is never written in the middle of another."""
         with self._send_lock:
             _send_message(sock, message)
+
+    def _ask_time(self, sock):
+        """The 2-minute clock check's questions: at the link and every TIME_CHECK_EVERY_S seconds after it while this connection lasts, TIME_ASKS_PER_CHECK questions TIME_ASK_GAP_S apart, each stamped with this computer's time as it leaves."""
+        # WARNING: owner 2026-12-13: "I could of sworn i already told you to do the check every 2 mins and learn from each one to prevent future drift"; nothing is asked between two checks.
+        while not self._stop.is_set() and self.sock is sock:
+            for _ask in range(max(1, int(TIME_ASKS_PER_CHECK))):
+                try:
+                    with self._send_lock:
+                        _send_message(sock, {"protocol": PROTOCOL, "type": "time_ask", "t0": time.time()})
+                except (OSError, ConnectionError, ValueError):
+                    # WARNING: the normal end: the connection dropped; the worker's next read notices and connects again.
+                    return
+                if self._stop.wait(TIME_ASK_GAP_S):
+                    return
+            self._stop.wait(TIME_CHECK_EVERY_S)
+
+    def _take_time_answer(self, message, arrived):
+        """One reading of the server's clock from its answer: how far it is ahead of this computer's (the server's two times against the middle of this computer's send and arrival) and the round trip less the server's own time between its two stamps."""
+        # WARNING: both of this computer's times are its own clock (time.time()), never the station clock: the reading is how far this computer's clock is from the server's, the gap the station clock then adds.
+        try:
+            t0, t1, t2 = float(message["t0"]), float(message["t1"]), float(message["t2"])
+        except (KeyError, TypeError, ValueError) as read_error:
+            _log_swallowed("server_sync: reading the server's answer for the time", read_error)
+            return
+        offset = ((t1 - t0) + (t2 - arrived)) / 2.0
+        round_trip = max(0.0, (arrived - t0) - (t2 - t1))
+        if self.on_server_time:
+            try:
+                self.on_server_time(offset, round_trip)
+            except Exception as exc:
+                _server_breadcrumb(
+                    log, logging.WARNING, f"schedule-server-time-callback:{self.host}:{self.port}",
+                    "[SERVER DIAG] Server time callback failed host=%s port=%s: %s", self.host, self.port, exc)
 
     def _wanted_slot(self, message):
         return self.slot_id is None or str(message.get("slot_id")) == self.slot_id
@@ -1236,9 +1302,13 @@ class ScheduleClient:
         sock = self.sock
         if sock is not None:
             try: sock.shutdown(socket.SHUT_RDWR)
-            except (OSError, ValueError): pass
+            except (OSError, ValueError):
+                # WARNING: the normal end: the link was already closed.
+                pass
             try: sock.close()
-            except (OSError, ValueError): pass
+            except (OSError, ValueError):
+                # WARNING: the normal end: the link was already closed.
+                pass
         if self._thread: self._thread.join(timeout=2.0)
 
     def _handshake(self, sock):
@@ -1309,9 +1379,13 @@ class ScheduleClient:
                              self.host, self.port, self.slot_id)
                 connection_state = "connected"
                 threading.Thread(target=self._report_watching, args=(self.sock,), daemon=True, name="retro-tv-watching-report").start()
+                threading.Thread(target=self._ask_time, args=(self.sock,), daemon=True, name="retro-tv-time-ask").start()
                 self._tell_captions_held(self.sock)
                 while not self._stop.is_set():
                     message = recv_message(self.sock)
+                    if message.get("type") == "time_answer":
+                        self._take_time_answer(message, time.time())
+                        continue
                     self._take_clock(message)
                     if message.get("type") in ("files", "files_delta"):
                         self._take_files(message)
@@ -1342,7 +1416,9 @@ class ScheduleClient:
             finally:
                 if self.sock:
                     try: self.sock.close()
-                    except OSError: pass
+                    except OSError:
+                        # WARNING: the normal end: the link was already closed.
+                        pass
                 self.sock = None
             if not self._stop.is_set():
                 self._stop.wait(self.retry_interval)

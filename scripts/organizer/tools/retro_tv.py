@@ -19,13 +19,21 @@ How the emulator reads a library (from its README and scripts/media/media.py):
   - The guide drops years, release tags and episode markers from what it shows, but clean names work best.
 """
 import os, re
-import logs                                   # (logs.failed: a failure carried past is written down once)
+import logging
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 
 NAME = "Retro TV Emulator"
 VIDEO_OK = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".m2ts"}
 MUSIC_OK = {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".wma"}
 CAPTIONS_OK = {".srt", ".vtt", ".ass", ".ssa", ".sub", ".smi"}
-COMMERCIAL_MAX_SECONDS = 5 * 60
+try:
+    import performance_governor as _gov
+except Exception as _gov_error:
+    logging.getLogger(__name__).warning("[MEDIA ORGANIZER] %s could not load performance_governor, its own values are used: %s", __name__, _gov_error)
+    _gov = None
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_RETRO_TV_*, COMMERCIAL_MAX_SECONDS); they are used only when that module fails to import.
+COMMERCIAL_MAX_SECONDS = getattr(_gov, "COMMERCIAL_MAX_SECONDS", 300) if _gov is not None else 300
 SKIPPED_WORDS = re.compile(r"(?i)(?:^|[ ._()\[\]-])(?:unaired[ ._-]*pilot|unaired|bonus|extras?|featurette|trailer|sample)(?:$|[ ._()\[\]-])")
 
 
@@ -52,9 +60,12 @@ def episode_name(show, season, episodes, title="", segment=None, extra=None):
     """'The Simpsons S01E02 - Bart the Genius' (two-parters: S01E01E02); a half-episode (segment 1 or 2, the a and b of a
     half-hour): 'Rugrats S01E01 Part 1 - Tommy's First Birthday', or 'Rugrats S01E01A - …' (Naming: Half-episodes)"""
     eps = list(episodes) if isinstance(episodes, (list, tuple)) else ([episodes] if episodes is not None else [])
-    if len(eps) > 1 and _naming("multi_episode", "both") == "first": eps = eps[:1]   # a two-episode file: S05E21E22 (or
-    eps = "".join(f"E{int(e):02d}" for e in eps)                                     # its first number, Naming)
-    if extra: eps += f"X{int(extra):02d}"                                            # an extra: S01X01, S07E17X01
+    # WARNING: a two-episode file: S05E21E22 (or
+    if len(eps) > 1 and _naming("multi_episode", "both") == "first": eps = eps[:1]
+    # WARNING: its first number, Naming)
+    eps = "".join(f"E{int(e):02d}" for e in eps)
+    # WARNING: an extra: S01X01, S07E17X01
+    if extra: eps += f"X{int(extra):02d}"
     seg = ""
     if segment:
         n = int(segment[0] if isinstance(segment, (list, tuple)) else segment)
@@ -67,7 +78,7 @@ def season_movie_name(show, season, number, after_episode=None, title=""):
            f"S{int(season):02d}M{int(number):02d}" if season else f"M{int(number):02d}")
     return f"{show} {tag}" + (f" - {title}" if title else "")
 
-# ---------------------------------------------------------------- a movie's name: the year only when it's needed
+# WARNING: ---------------------------------------------------------------- a movie's name: the year only when it's needed
 SHARED_NAMES = {"the lion king", "the fly", "dune", "total recall", "robocop", "the thing", "scarface", "psycho", "halloween",
                 "the little mermaid", "aladdin", "mulan", "the jungle book", "cinderella", "beauty and the beast", "pinocchio"}
 
@@ -78,7 +89,8 @@ def year_wanted(title, year=None, others=()):
     if mode == "always": return bool(year)
     if mode == "never" or not year: return False
     t = title.strip().lower()
-    if sum(1 for o in others if o.strip().lower() == t) >= 2: return True          # two in your library
+    # WARNING: two in your library
+    if sum(1 for o in others if o.strip().lower() == t) >= 2: return True
     try:
         from tools import title_index as TI
         if TI.ready():

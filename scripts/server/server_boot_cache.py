@@ -38,7 +38,8 @@ def cache_path_for(server_root, name):
 
 
 def _whole_files(entries):
-    """The server's file list as it came, so its digest still matches the server's and the next connection is not sent it again (owner 2026-11-27: "i dont want unnecessary transfer of information")."""
+    """The server's file list as it came, so its digest still matches the server's and the next connection is not sent it again."""
+    # WARNING: owner 2026-11-27: "i dont want unnecessary transfer of information"
     return [entry for entry in entries or [] if isinstance(entry, dict) and entry.get("p")]
 
 

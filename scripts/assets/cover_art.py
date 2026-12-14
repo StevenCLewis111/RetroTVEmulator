@@ -388,9 +388,29 @@ def _words(text):
     return _WORD_RE.findall(_fold(text))
 
 
+# WARNING: owner 2026-12-13 ("the image scraper is for english cover art only and they are all the same size. this image does not belong": Donkey Kong's Japanese Famicom box among the NES boxes): a box art is English when its name carries an English region or an En language tag; one tagged only with other regions or languages is never matched. A name with no tag at all is kept.
+ENGLISH_REGIONS = ("usa", "europe", "world", "uk", "australia", "canada", "ireland", "new zealand", "en")
+_TAG_RE = re.compile(r"\(([^)]*)\)")
+
+
+def is_english_box_art(name):
+    """True when a Libretro box art's name is for an English release: one of its tags (the parts in round brackets) names an English region or the En language, or it has no tags."""
+    tags = _TAG_RE.findall(str(name))
+    if not tags:
+        return True
+    parts = [p.strip().lower() for tag in tags for p in tag.split(",")]
+    return any(p in ENGLISH_REGIONS for p in parts)
+
+
+def _title_only(name):
+    """A game's name without its tags in round or square brackets ((Japan), (Rev 1), [!]), so a ROM named for one region finds the English box of the same game."""
+    return re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", str(name)).strip() or str(name)
+
+
 def best_matches(names, search, limit=None):
-    """The names that best match the search words, best first: the most search words found whole, then the most found as part of a word (zeld in zelda), then the fewest words left over, then the shortest; accents do not count; [] for an empty search."""
+    """The English box art names (is_english_box_art) that best match the search words, best first: the most search words found whole, then the most found as part of a word (zeld in zelda), then the fewest words left over, then the shortest; accents do not count; [] for an empty search."""
     limit = SEARCH_RESULTS if limit is None else limit
+    names = [n for n in names if is_english_box_art(n)]
     wanted = _words(search)
     if not wanted:
         return []
@@ -409,11 +429,13 @@ def best_matches(names, search, limit=None):
 
 
 def sure_match(names, game):
-    """(name, []) when one box art surely is the game's: the same name as the game, or the only one holding every word of the game's name with the fewest words left over; (None, the closest names) when more than one could be it; (None, []) when none is near."""
+    """Only English box art counts (is_english_box_art), and the game's own tags are left out of its words. (name, []) when one box art surely is the game's: the same name as the game, or the only one holding every word of the game's name with the fewest words left over; (None, the closest names) when more than one could be it; (None, []) when none is near."""
+    names = [n for n in names if is_english_box_art(n)]
     target = libretro_file_name(game).lower()
     for name in names:
         if libretro_file_name(name).lower() == target:
             return name, []
+    game = _title_only(game)
     found = best_matches(names, game)
     if not found:
         return None, []
@@ -486,5 +508,5 @@ def clear_all(main_dir):
     return count
 
 
-__all__ = ["picture_file", "fit_picture", "keep_picture", "move_picture", "keep_all_small", "prune_shared", "SHARED_FOLDER", "POINTER_EXT", "cover_path", "video_cover_path", "move_old_covers", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
+__all__ = ["picture_file", "fit_picture", "keep_picture", "move_picture", "keep_all_small", "prune_shared", "SHARED_FOLDER", "POINTER_EXT", "cover_path", "video_cover_path", "move_old_covers", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "is_english_box_art", "ENGLISH_REGIONS", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
            "LIBRETRO_SYSTEMS", "COVER_FILE"]

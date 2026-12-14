@@ -4,7 +4,7 @@ import config as C
 from tools import retro_tv_link as L
 
 def _emulator(tmp_path):
-    base = tmp_path / "RetroTVEmulator"; data = base / "main" / "data"; (data / ".json" / "Steve").mkdir(parents=True); (data / "media_library").mkdir()
+    base = tmp_path / "RetroTVEmulator"; data = base / "assets" / "data"; (data / ".json" / "Steve").mkdir(parents=True); (data / "media_library").mkdir()
     (base / "retro_config.json").write_text(json.dumps({"folders": ["F:\\Videos\\Cartoons\\Real Monsters"], "other": "F:\\Videos\\Cartoons\\Real Monsters2"}))
     (data / ".json" / "Steve" / "channel 3.json").write_text(json.dumps({"slots": [{"file": "F:\\Videos\\Cartoons\\Real Monsters\\aarm_101.avi"},
                                                                                      {"file": "f:\\videos\\cartoons\\real monsters\\aarm_102.avi"}]}))
@@ -23,10 +23,10 @@ def test_channels_schedules_and_hub_follow_the_moves(isolated, tmp_path):
     assert "Updated" in msg
     cfg = json.loads((base / "retro_config.json").read_text())
     assert cfg["folders"] == ["F:\\Videos\\TV Shows\\RM"] and cfg["other"] == "F:\\Videos\\Cartoons\\Real Monsters2"   # only whole names
-    ch = json.loads((base / "main" / "data" / ".json" / "Steve" / "channel 3.json").read_text())
+    ch = json.loads((base / "assets" / "data" / ".json" / "Steve" / "channel 3.json").read_text())
     assert ch["slots"][0]["file"] == "F:\\Videos\\TV Shows\\RM\\RM Season 1\\RM S01E01.mp4"
     assert ch["slots"][1]["file"] == "f:\\videos\\tv shows\\rm\\rm season 1\\rm s01e02.avi"                    # a lower-case HUB key stays lower-case
-    db = sqlite3.connect(base / "main" / "data" / "media_library" / "library.sqlite3")
+    db = sqlite3.connect(base / "assets" / "data" / "media_library" / "library.sqlite3")
     assert db.execute("SELECT path FROM files").fetchone()[0] == "F:\\Videos\\TV Shows\\RM\\RM Season 1\\RM S01E01.mp4"
     assert db.execute("SELECT key FROM hub").fetchone()[0] == "f:\\videos\\tv shows\\rm\\rm season 1\\rm s01e01.mp4"
 
@@ -96,7 +96,7 @@ def test_old_copies_from_earlier_versions_go_to_the_delete_folder(isolated, tmp_
     assert not old.exists() and (vids / "Delete" / "Cartoons" / "aarm_101.avi").exists() and "Moved 1 old file" in said[0]
 
 def _hub(base):
-    db = sqlite3.connect(base / "main" / "data" / "media_library" / "library.sqlite3")
+    db = sqlite3.connect(base / "assets" / "data" / "media_library" / "library.sqlite3")
     db.executescript("""
     CREATE TABLE IF NOT EXISTS path_keys (norm_path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL, content_key TEXT NOT NULL, updated_at REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS library (content_key TEXT PRIMARY KEY, size INTEGER, duration REAL, width INTEGER, height INTEGER,
@@ -118,11 +118,11 @@ def test_a_converted_file_keeps_its_hub_results_in_every_profile(isolated, tmp_p
     db.execute("INSERT INTO context_gain VALUES (?, 'profile:2', -1.0, 0)", (k,))
     db.execute("INSERT INTO hub_schedule_row VALUES ('05','4-8pm',1,?,?,'episode')", (L._hub_path(str(old)), str(old)))
     db.commit(); db.close()
-    srv = base / "main" / "data" / ".json" / "server" / "Kids"; srv.mkdir(parents=True)      # a server profile's channels
+    srv = base / "assets" / "data" / ".json" / "server" / "Kids"; srv.mkdir(parents=True)      # a server profile's channels
     (srv / "retro.config.json").write_text(json.dumps({"channels": {"05": {"files": [str(old)]}}}))
     new.write_bytes(b"b" * 200000); old.unlink()                                             # converted, original gone
     assert "Updated" in L.follow([(str(old), str(new))])
-    db = sqlite3.connect(base / "main" / "data" / "media_library" / "library.sqlite3")
+    db = sqlite3.connect(base / "assets" / "data" / "media_library" / "library.sqlite3")
     nk = L.identity_key(str(new))
     assert db.execute("SELECT content_key, size FROM path_keys WHERE norm_path=?", (L._hub_path(str(new)),)).fetchone() == (nk, 200000)
     dur, gain, mine, box, probed = db.execute("SELECT duration, gain, manual_gain_db, picture_box, header_probed_at FROM library WHERE content_key=?", (nk,)).fetchone()
@@ -142,7 +142,7 @@ def test_a_file_converted_in_place_points_to_the_new_type_everywhere(isolated, t
     subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=5", "-f", "lavfi", "-i", "sine", "-t", "3",
                     "-pix_fmt", "yuv420p", "-shortest", str(old)], check=True)
     (base / "retro_config.json").write_text(json.dumps({"channels": {"05": {"files": [str(old)]}}}))
-    srv = base / "main" / "data" / ".json" / "server" / "Kids"; srv.mkdir(parents=True)
+    srv = base / "assets" / "data" / ".json" / "server" / "Kids"; srv.mkdir(parents=True)
     (srv / "retro.config.json").write_text(json.dumps({"channels": {"07": {"files": [str(old).lower()]}}}))
     p = {"id": "t", "root": str(root), "library": str(root),
          "opts": dict(tidy.OPTIONS, recycle=True, delete_to=str(isolated / "Videos" / "Delete"), height=720),
@@ -162,7 +162,7 @@ _HEADER = """Input #0, avi, from 'x.avi':
 """
 
 def _hub_base(tmp_path, monkeypatch):
-    base = tmp_path / "RetroTVEmulator"; (base / "main" / "data" / "media_library").mkdir(parents=True)
+    base = tmp_path / "RetroTVEmulator"; (base / "assets" / "data" / "media_library").mkdir(parents=True)
     monkeypatch.setattr(L, "project", lambda: str(base)); L._hub_open.clear()
     return base
 

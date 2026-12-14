@@ -1051,7 +1051,8 @@ GAMES_SUB_CD_LEFT = (GAMES_SUB_COVER_ART, "cd_screen", "cd_song_end", "cd_title"
 GAMES_SUB_CD_SHUFFLE = "cd_shuffle"
 DISC_COVER_CELLS = ("cover_art_switch", "cover_folder", "open_scraper")
 # WARNING: owner 2026-12-10: the MENU's Customize sub menu, one under the other; TEXT COLOR's swatch sits right of CONSOLE MENU STYLE, as it sat beside Scroll Style.
-MENU_CUSTOMIZE_CELLS = ("rom_images_toggle", "console_menu_style", "open_scraper")        # (owner 2026-12-12 ("remove the option to change the rom picker page. just allow it to change the console picker. the second page is a list with the cover art off, and a grid with cover art on"): no FILE MENU STYLE)
+# WARNING: (owner 2026-12-12 ("remove the option to change the rom picker page. just allow it to change the console picker. the second page is a list with the cover art off, and a grid with cover art on"): no FILE MENU STYLE)
+MENU_CUSTOMIZE_CELLS = ("rom_images_toggle", "console_menu_style", "open_scraper")
 MENU_CUSTOMIZE_SWATCH = "text_color"
 
 _games_sub_tables = {}
@@ -1170,7 +1171,8 @@ def _build_games_dvd(t, rows, last_console):
 
 
 def _build_games_cd(t, rows, last_console):
-    """The CD sub menu (owner 2026-12-09): On/Off, then COVER ART, SCREEN, SONG END and TITLE down the left, Shuffle: right of SCREEN, Close."""
+    """The CD sub menu: On/Off, then COVER ART, SCREEN, SONG END and TITLE down the left, Shuffle: right of SCREEN, Close."""
+    # WARNING: owner 2026-12-09
     status, shuffle = GAMES_SUB_STATUS, GAMES_SUB_CD_SHUFFLE
     cover, screen, song_end, title = GAMES_SUB_CD_LEFT
     above = None if last_console else status

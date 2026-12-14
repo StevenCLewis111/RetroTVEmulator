@@ -16,6 +16,7 @@ organize_page.py: the Organize tab. Your folder, always open, like File Explorer
   original, put the copy in its place. Undo last puts the last batch of moves back.
 """
 import os, json, time, queue, threading, tkinter as tk
+import logging
 from tkinter import ttk
 import config as C, logs, jobs
 import theme as T, skin, sheet
@@ -25,14 +26,20 @@ import popup_menu as PM
 
 log = logs.get(__name__)
 ASSETS = C.bundled("ui", "assets")
-# (name, heading, width, narrowest, stretches): the stretchy ones give way so every column fits the window
+# WARNING: (name, heading, width, narrowest, stretches): the stretchy ones give way so every column fits the window
 CONVERT_CHOICES = (("off", "Off"), ("unplayable", "Only what can't play"), ("bigger", "Bigger than size"),
                    ("smaller", "Size or smaller"), ("all", "All"))
 
 COLS = (("will", "Name Changes", 163, 150, True), ("res", "Resolution", 96, 96, False), ("res2", "Res. Changes", 105, 104, False),
         ("len", "Length", 65, 65, False), ("size", "Size", 76, 76, False), ("type", "Type", 92, 92, False),
         ("type2", "Type Changes", 156, 132, False), ("note", "Note", 107, 60, True))
-NAME_WIDTH = 330                                                     # the first column ("Name"); these are the starting widths, yours are kept after you drag
+try:
+    import performance_governor as _gov
+except Exception as _gov_error:
+    logging.getLogger(__name__).warning("[MEDIA ORGANIZER] %s could not load performance_governor, its own values are used: %s", __name__, _gov_error)
+    _gov = None
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_ORGANIZE_PAGE_*); they are used only when that module fails to import.
+NAME_WIDTH = getattr(_gov, "ORGANIZER_ORGANIZE_PAGE_NAME_WIDTH", 330) if _gov is not None else 330
 
 def _mix(a, b, t):
     """color a with a share t of color b ('#rrggbb')"""
@@ -51,7 +58,8 @@ def _len(s):
     return (f"{h}:{m:02d}:{s % 60:02d}" if h else f"{m}:{s % 60:02d}") if s else ""
 def _hidden(name): return name.startswith((".", "$")) or name.lower() in ("system volume information", "recycler", "desktop.ini", "thumbs.db")
 
-DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")          # (the files a row shows with the disc picture)
+# WARNING: the files a row shows with the disc picture
+DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")
 
 def _is_dvd_backup(path):
     """True when the folder is a DVD backup: it holds a VIDEO_TS folder (or is one)."""
@@ -72,11 +80,16 @@ class OrganizePage:
     def __init__(self, page, win):
         self.page, self.win = page, win
         self.root_dir = ""
-        self.changes = {}                 # normcase(src) -> new full path (files and folders)
-        self._named = set()               # the ones whose name you typed yourself (a correction stays yours)
-        self.src_of = {}                  # normcase(src) -> src as written
-        self.plan = {}                    # normcase(src) -> her plan item (dest, convert, height, label, tags)
-        self.info = {}                    # normcase(path) -> {"res", "len"}
+        # WARNING: normcase(src) -> new full path (files and folders)
+        self.changes = {}
+        # WARNING: the ones whose name you typed yourself (a correction stays yours)
+        self._named = set()
+        # WARNING: normcase(src) -> src as written
+        self.src_of = {}
+        # WARNING: normcase(src) -> her plan item (dest, convert, height, label, tags)
+        self.plan = {}
+        # WARNING: normcase(path) -> {"res", "len"}
+        self.info = {}
         self._probe_q, self._editor, self._drag, self._busy = queue.Queue(), None, None, False
         self._icons = {}
         # WARNING: owner 2026-12-12 ("these are the new icons. replace the orange cone icon for video files with the icon on the left and the music symbol is now for music files"): video.png (the clapper) for a video, music.png (the note) for music; media.png (the cone) is removed.
@@ -84,40 +97,49 @@ class OrganizePage:
         for k, f in (("folder", "folder.png"), ("video", "video.png"), ("music", "music.png"), ("disc", "disc.png"), ("file", "file.png")):
             self._icons[k] = skin.icon(os.path.join(ASSETS, f))
         o = C.get("organize") or {}
-        # ---- top bar
-        places = tk.Frame(page); places.pack(fill="x"); win._bg(places)          # the three places share one grid: names, boxes and right edges line up
+        # WARNING: ---- top bar
+        # WARNING: the three places share one grid: names, boxes and right edges line up
+        places = tk.Frame(page); places.pack(fill="x"); win._bg(places)
         places.grid_columnconfigure(1, weight=1)
         T.Label(places, "Folder:", kind="small", width=17, anchor="w").grid(row=0, column=0, sticky="w")
-        row0 = tk.Frame(places); row0._noflow = True; win._bg(row0); row0.grid(row=0, column=1, sticky="ew")        # (the box stretches up to its buttons, whatever the width)
-        T.Button(row0, "Open…", self._browse).pack(side="right")                                                    # (Refresh sits up with the tabs)
+        # WARNING: the box stretches up to its buttons, whatever the width
+        row0 = tk.Frame(places); row0._noflow = True; win._bg(row0); row0.grid(row=0, column=1, sticky="ew")
+        # WARNING: Refresh sits up with the tabs
+        T.Button(row0, "Open…", self._browse).pack(side="right")
         self.folder_e = tk.Entry(row0, width=10); T.style_text(self.folder_e); self.folder_e.pack(side="left", fill="x", expand=True, padx=(6, 6))
         row0.grid_configure(pady=(0, 0))
         self.folder_e.bind("<Return>", lambda e: self.open_folder(self.folder_e.get()))
-        # ---- the three steps: each has its own questions, and a step that is off does nothing
+        # WARNING: ---- the three steps: each has its own questions, and a step that is off does nothing
         st = o.get("steps") or {}
         self.steps = {"rename": bool(C.get("media.rename", False)), "convert": bool(st.get("convert", False)), "sort": bool(C.get("media.sort", False)),
                       "cleanup": bool(st.get("cleanup", False))}
         steprow = tk.Frame(page); steprow.pack(fill="x", pady=(8, 0)); win._bg(steprow)
-        rights = tk.Frame(steprow); rights._noflow = True; rights.pack(side="right", anchor="n"); win._bg(rights)                      # the green buttons sit at the right
+        # WARNING: the green buttons sit at the right
+        rights = tk.Frame(steprow); rights._noflow = True; rights.pack(side="right", anchor="n"); win._bg(rights)
         self.suggest_btn = T.Button(rights, "Scan", self.suggest, kind="go"); self.suggest_btn.pack(side="left", padx=(0, 6))
         self.do_btn = T.Button(rights, "Start", self.do_it, kind="go"); self.do_btn.pack(side="left")
         from flow import Flow
-        flow = Flow(steprow); flow.pack(side="left", fill="x", expand=True); win._bg(flow)                      # (the rest wrap onto a second line when the window is narrow)
+        # WARNING: the rest wrap onto a second line when the window is narrow
+        flow = Flow(steprow); flow.pack(side="left", fill="x", expand=True); win._bg(flow)
         flow.add(T.Label(flow, "What to do:", kind="small"))
         self.step_btns = {}
         for k in SP.STEPS:
             b = T.Button(flow, "", lambda k=k: self._open_step(k), kind="tab"); flow.add(b); self.step_btns[k] = b
         flow.add(T.Button(flow, "Undo last", self._undo))
         self.step_flow = flow
-        # ---- the choices: one line that says what's set, and a panel that opens to change them
-        sumrow = tk.Frame(page); win._bg(sumrow)                      # (not shown: no hint rows; the buttons say On / Off themselves)
+        # WARNING: ---- the choices: one line that says what's set, and a panel that opens to change them
+        # WARNING: not shown: no hint rows; the buttons say On / Off themselves
+        sumrow = tk.Frame(page); win._bg(sumrow)
         self.summary = T.Label(sumrow, "", kind="small", anchor="w", justify="left", wraplength=1100)
         self.summary.pack(side="left", fill="x", expand=True)
-        self._hidden = tk.Frame(page)                                      # (never shown: the Convert and Sort steps ask these)
+        # WARNING: never shown: the Convert and Sort steps ask these
+        self._hidden = tk.Frame(page)
         opts = tk.Frame(self._hidden); opts.pack(fill="x", pady=(0, 0)); win._bg(opts)
         T.Label(opts, "Convert", kind="small", width=8, anchor="w").pack(side="left")
-        self.conv_which = "all"                                                    # (the one way: every video becomes the type, big ones shrink)
-        if self.conv_which == "off": self.conv_which = "unplayable"               # (whether to convert at all is the Convert step's switch)
+        # WARNING: the one way: every video becomes the type, big ones shrink
+        self.conv_which = "all"
+        # WARNING: whether to convert at all is the Convert step's switch
+        if self.conv_which == "off": self.conv_which = "unplayable"
         self._conv_btns = {}
         for v, text in CONVERT_CHOICES:
             b = T.Button(opts, text, lambda v=v: self._pick_conv(v), kind="tab"); b.pack(side="left", padx=(0, 4)); self._conv_btns[v] = b
@@ -134,11 +156,13 @@ class OrganizePage:
         for v, text in (("in_place", "Keep each show where it is"), ("sorted", "Sort into TV Shows and Movies")):
             b = T.Button(optsl, text, lambda v=v: self._pick_layout(v), kind="tab"); b.pack(side="left", padx=(0, 4)); self._layout_btns[v] = b
         self._pick_layout(self.layout, save=False)
-        optsb = tk.Frame(self._hidden); win._bg(optsb)                  # (these two live in the Sort settings now)
+        # WARNING: these two live in the Sort settings now
+        optsb = tk.Frame(self._hidden); win._bg(optsb)
         self.dups_v = tk.BooleanVar(value=o.get("duplicates", True))
         T.Label(optsb, "Move extra copies to the delete folder", kind="small").pack(side="left", padx=(0, 6))
         T.Toggle(optsb, self.dups_v, command=self._save_opts).pack(side="left", padx=(0, 20))
-        self.genres_v = tk.BooleanVar(value=False)                                   # (kept for older saves: Sort asks about genres now)
+        # WARNING: kept for older saves: Sort asks about genres now
+        self.genres_v = tk.BooleanVar(value=False)
         self.only_v = tk.BooleanVar(value=False)
         T.Label(optsb, "Only show changes", kind="small").pack(side="left", padx=(0, 6))
         T.Toggle(optsb, self.only_v, command=self.reload).pack(side="left")
@@ -149,33 +173,47 @@ class OrganizePage:
                 if d: self.del_e.delete(0, "end"); self.del_e.insert(0, d); self._save_opts()
             sheet.choose_folder(self.win, "Where should deleted files go?", got, start=self.del_e.get() or self.root_dir or None)
         self.keep_v = tk.BooleanVar(value=bool((C.get("organize") or {}).get("keep_originals", False)))
-        T.Button(row1, "Open…", pick_del).pack(side="right")                                                    # (lines up with the Folder's Open…)
-        T.Toggle(row1, self.keep_v, command=self._save_opts).pack(side="right", padx=(8, 10))                    # on: converted originals go to the delete folder
+        # WARNING: lines up with the Folder's Open…
+        T.Button(row1, "Open…", pick_del).pack(side="right")
+        # WARNING: on: converted originals go to the delete folder
+        T.Toggle(row1, self.keep_v, command=self._save_opts).pack(side="right", padx=(8, 10))
         T.Label(row1, "Keep deleted files here", kind="small").pack(side="right", padx=(10, 0))
         self.del_e = tk.Entry(row1, width=10); T.style_text(self.del_e); self.del_e.pack(side="left", fill="x", expand=True, padx=(6, 6))
         saved = (o.get("delete_to") or "").strip()
-        self._del_auto = ""                                                       # the Delete folder follows the folder you open, until you type another place
-        if saved and _n(saved) != _n("F:\\Videos\\Delete"): self.del_e.insert(0, saved)     # (the old built-in default doesn't count as your choice)
-        self.lib_e = tk.Entry(self._hidden, width=30); self.lib_e.insert(0, o.get("library", ""))      # (where Sort puts things: the folder you opened)
+        # WARNING: the Delete folder follows the folder you open, until you type another place
+        self._del_auto = ""
+        # WARNING: the old built-in default doesn't count as your choice
+        if saved and _n(saved) != _n("F:\\Videos\\Delete"): self.del_e.insert(0, saved)
+        # WARNING: where Sort puts things: the folder you opened
+        self.lib_e = tk.Entry(self._hidden, width=30); self.lib_e.insert(0, o.get("library", ""))
         # WARNING: owner 2026-12-10: "remove the retro tv folder spot bc its linked to the project now": the Organizer opens only from the program's tray, which names the program's folder (RTVE_PROJECT, kept in retro_tv.project by main.py), so there is no folder to pick or to ask for.
         for e in (self.lib_e, self.del_e): e.bind("<FocusOut>", lambda ev: self._save_opts())
-        self.status = T.Label(page, "", kind="small", anchor="w", justify="left", wraplength=1100)   # (only there while it has something to say)
-        page.bind("<Configure>", lambda e: self.status.configure(wraplength=max(200, e.width - 20)), add="+")   # (the message wraps to whatever width there is)
+        # WARNING: only there while it has something to say
+        self.status = T.Label(page, "", kind="small", anchor="w", justify="left", wraplength=1100)
+        # WARNING: the message wraps to whatever width there is
+        page.bind("<Configure>", lambda e: self.status.configure(wraplength=max(200, e.width - 20)), add="+")
         self.bar = ttk.Progressbar(page, style="Load.Horizontal.TProgressbar", mode="determinate", maximum=100)
-        self.bar.pack(fill="x", pady=(6, 4))                               # how far Scan / Start has got (all the files)
-        # ---- the tree
+        # WARNING: how far Scan / Start has got (all the files)
+        self.bar.pack(fill="x", pady=(6, 4))
+        # WARNING: ---- the tree
         box = T.Panel(page, pad=0, inner=True); box.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(box, columns=[c[0] for c in COLS], style="Organize.Treeview", selectmode="extended")
-        self._run_state, self._run_now, self._run_pct, self._seen, self._run_iid, self._run_opened = {}, None, {}, set(), {}, set()                      # row -> what's happening to it while Start runs
-        self.sort_col, self.sort_rev = None, False                    # click a heading to sort by it, like File Explorer
+        # WARNING: row -> what's happening to it while Start runs
+        self._run_state, self._run_now, self._run_pct, self._seen, self._run_iid, self._run_opened = {}, None, {}, set(), {}, set()
+        # WARNING: click a heading to sort by it, like File Explorer
+        self.sort_col, self.sort_rev = None, False
         self.tree.heading("#0", text="Name", anchor="w", command=lambda: self._heading_click("#0")); self.tree.column("#0", width=NAME_WIDTH, minwidth=40, stretch=False)
         for c, text, w, least, grows in COLS:
-            self.tree.heading(c, text=text, anchor="w", command=lambda c=c: self._heading_click(c)); self.tree.column(c, width=w, minwidth=40, stretch=False)      # (each column keeps exactly the width you gave it: nothing else grows or shrinks to make room; the side slider takes the rest)
+            # WARNING: each column keeps exactly the width you gave it: nothing else grows or shrinks to make room; the side slider takes the rest
+            self.tree.heading(c, text=text, anchor="w", command=lambda c=c: self._heading_click(c)); self.tree.column(c, width=w, minwidth=40, stretch=False)
         sb = skin.scrollbar(box, self.tree.yview); self.tree.configure(yscrollcommand=sb.set)
-        hsb = skin.scrollbar(box, self.tree.xview, orient="horizontal")                 # side to side, so every column fits
+        # WARNING: side to side, so every column fits
+        hsb = skin.scrollbar(box, self.tree.xview, orient="horizontal")
         self.tree.configure(xscrollcommand=lambda a, b: (hsb.set(a, b), self._lines_soon()))
-        self._dividers = []                                                           # the lines between the columns (the frame color)
-        box.grid_rowconfigure(0, weight=1); box.grid_columnconfigure(0, weight=1)           # the bottom slider stops before the side slider
+        # WARNING: the lines between the columns (the frame color)
+        self._dividers = []
+        # WARNING: the bottom slider stops before the side slider
+        box.grid_rowconfigure(0, weight=1); box.grid_columnconfigure(0, weight=1)
         self.tree.grid(row=0, column=0, sticky="nsew"); sb.grid(row=0, column=1, sticky="ns"); hsb.grid(row=1, column=0, sticky="ew")
         self.hsb = hsb
         self.tree.bind("<<TreeviewOpen>>", self._opened)
@@ -188,7 +226,8 @@ class OrganizePage:
         self.tree.bind("<B1-Motion>", self._motion, add="+")
         self.tree.bind("<ButtonRelease-1>", self._release, add="+")
         self.tree.bind("<ButtonPress-1>", self._separator_grab, add="+")
-        tag = f"ColumnEdges{id(self)}"                                           # (first in line, so a grab near a line is a resize, not a row click)
+        # WARNING: first in line, so a grab near a line is a resize, not a row click
+        tag = f"ColumnEdges{id(self)}"
         self.tree.bindtags((tag,) + tuple(self.tree.bindtags()))
         self.tree.bind_class(tag, "<Motion>", self._edge_hover)
         self.tree.bind_class(tag, "<ButtonPress-1>", self._edge_press)
@@ -207,19 +246,23 @@ class OrganizePage:
         threading.Thread(target=self._prober, name="file info", daemon=True).start()
         if o.get("folder"): page.after(600, lambda: self.open_folder(o["folder"]))
         self._scanned = False; self._update_scan(); self._update_start()
-        self._restoring = True                                                    # (nothing is written down until last time's changes are back)
+        # WARNING: nothing is written down until last time's changes are back
+        self._restoring = True
         page.after(1500, self._restore_draft)
         page.after(2200, self.carry_on_unfinished)
 
-    # ---------------------------------------------------------------- look
+    # WARNING: ---------------------------------------------------------------- look
     def _style(self):
         s = ttk.Style()
         try: s.theme_use("clam")
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
         P = T.PALETTE
         s.configure("Organize.Treeview", background=P["panel2"], fieldbackground=P["panel2"], foreground=P["text"], rowheight=26,
                     font=T.f(10), borderwidth=0)
-        s.configure("Organize.Treeview.Heading", background=_mix(P["panel"], P["border"], 0.22), foreground=P["title"], font=T.f(10, "bold"), relief="flat")        # (a lighter shade of the theme, so the headings stand out)
+        # WARNING: a lighter shade of the theme, so the headings stand out
+        s.configure("Organize.Treeview.Heading", background=_mix(P["panel"], P["border"], 0.22), foreground=P["title"], font=T.f(10, "bold"), relief="flat")
         s.map("Organize.Treeview", background=[("selected", P["button_hi"])], foreground=[("selected", "#ffffff")])
         load_bar_style()
         for d in getattr(self, "_dividers", []): d.configure(bg=P["border"])
@@ -227,8 +270,10 @@ class OrganizePage:
         self.tree.tag_configure("inherited", foreground=P["border"])
         self.tree.tag_configure("deleted", foreground=P.get("danger_hi", "#e06060"))
         self.tree.tag_configure("plain", foreground=P["text"])
-        self.tree.tag_configure("convert", foreground=P.get("go_hi", P["title"]))                 # a file that will be converted (new type)
-        self.tree.tag_configure("running", foreground=P.get("go_hi", P["title"]))                  # the row being worked on / just finished
+        # WARNING: a file that will be converted (new type)
+        self.tree.tag_configure("convert", foreground=P.get("go_hi", P["title"]))
+        # WARNING: the row being worked on / just finished
+        self.tree.tag_configure("running", foreground=P.get("go_hi", P["title"]))
         self.tree.tag_configure("drop", background=P["button_hi"], foreground="#ffffff")
 
     def _lines_soon(self):
@@ -244,28 +289,36 @@ class OrganizePage:
             widths = [int(self.tree.column(c, "width")) for c in ids]
             total = max(1, sum(widths)); x0 = self.tree.xview()[0] * total
             head = getattr(self, "_head", 26)
-            try:                                                      # where the heading really ends (found by asking the list, so an empty list is right too)
+            # WARNING: where the heading really ends (found by asking the list, so an empty list is right too)
+            try:
                 if self.tree.winfo_height() > 80:
                     y = 0
                     while y < 80 and self.tree.identify_region(6, y) != "heading": y += 1
                     if y < 40:
                         while y < 80 and self.tree.identify_region(6, y) == "heading": y += 1
                         if 10 < y < 80: head = self._head = y
-            except tk.TclError: pass
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
             xs, acc = [], 0
             for w in widths[:-1]:
                 acc += w; xs.append(int(acc - x0) + getattr(self, "_edge_pad", 0))
-            try:                                                      # where the list really draws its columns (it has a border of its own)
+            # WARNING: where the list really draws its columns (it has a border of its own)
+            try:
                 row = self.tree.identify_row(head + 3) or next(iter(self.tree.get_children("")), "")
                 real = [self.tree.bbox(row, c) for c in ids[:-1]] if row else []
                 if real and all(real):
                     xs = [bb[0] + bb[2] for bb in real]
                     self._edge_pad = xs[0] - (int(widths[0] - x0))
-            except tk.TclError: pass
-            while len(self._dividers) < len(xs) + 1:                        # (the last one is the line under the headings)
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
+            # WARNING: the last one is the line under the headings
+            while len(self._dividers) < len(xs) + 1:
                 k = len(self._dividers)
                 d = tk.Frame(self.tree, bg=T.PALETTE["border"], width=1, bd=0, highlightthickness=0)
-                if k < len(xs):                                              # a line between columns is the column's new end: drag it to resize
+                # WARNING: a line between columns is the column's new end: drag it to resize
+                if k < len(xs):
                     import cursor as _cur
                     try: d.configure(cursor=_cur.resize())
                     except tk.TclError: d.configure(cursor="sb_h_double_arrow")
@@ -277,9 +330,12 @@ class OrganizePage:
             under = self._dividers[len(xs)]
             if self.tree.winfo_width() > 1: under.place(x=2, y=max(2, head), width=max(1, self.tree.winfo_width() - 4), height=1); under.lift()
             for d, x in zip(self._dividers[:len(xs)], xs):
-                if 0 < x < self.tree.winfo_width() and H > 4: d.place(x=x - 1, y=2, width=1, height=H - 4)         # (through the headings too)
+                # WARNING: through the headings too
+                if 0 < x < self.tree.winfo_width() and H > 4: d.place(x=x - 1, y=2, width=1, height=H - 4)
                 else: d.place_forget()
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def _fit_last(self):
         """the last column (Note) reaches the list's right edge, so the space past it is its own background and its words run on into it"""
@@ -291,9 +347,12 @@ class OrganizePage:
             if W <= 4: return
             want = max(least, W - 4 - getattr(self, "_edge_pad", 0) - others)
             if abs(int(self.tree.column(last, "width")) - want) > 1: self.tree.column(last, width=want, minwidth=min(want, 40), stretch=False)
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
-    GRAB = 7                                                                       # pixels either side of a line that count as "on" it
+    # WARNING: pixels either side of a line that count as "on" it
+    GRAB = 7
 
     def _edge_at(self, x):
         """which column's right edge is within reach of x (None if none): the lines are only 1 pixel wide, so the zone around them is wider"""
@@ -313,7 +372,8 @@ class OrganizePage:
     def _edge_press(self, e):
         k = self._edge_at(e.x)
         if k is None: return
-        self._drag_start(k, e); return "break"                                     # (not a click on a row)
+        # WARNING: not a click on a row
+        self._drag_start(k, e); return "break"
 
     def _edge_move(self, e):
         d = getattr(self, "_col_drag", None)
@@ -332,7 +392,9 @@ class OrganizePage:
             if cid == COLS[-1][0]: return "break"
             self.tree.column(cid, minwidth=40, stretch=False)
             self._widths_dirty = True
-        except (tk.TclError, ValueError, IndexError): pass
+        except (tk.TclError, ValueError, IndexError):
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
 
     def _drag_start(self, k, e):
         c = (["#0"] + [c[0] for c in COLS])[k]
@@ -343,7 +405,8 @@ class OrganizePage:
         if not d or d[0] != k: return
         _, c, x0, w0 = d
         w = max(40, w0 + e.x_root - x0)
-        self.tree.column(c, width=w, minwidth=min(w, 40), stretch=False)       # (it stays where you put it, even when the window changes)
+        # WARNING: it stays where you put it, even when the window changes
+        self.tree.column(c, width=w, minwidth=min(w, 40), stretch=False)
         self._lines()
 
     def _drag_end(self):
@@ -356,7 +419,9 @@ class OrganizePage:
         except Exception as _failed: logs.failed("organize_page.OrganizePage._restore_widths", _failed); saved = {}
         for c, w in saved.items():
             try: self.tree.column(c, width=int(w), minwidth=min(int(w), 40), stretch=False)
-            except (tk.TclError, ValueError): pass
+            except (tk.TclError, ValueError):
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
 
     def _converting(self): return self.steps["convert"] and self.conv_which != "off"
 
@@ -364,7 +429,7 @@ class OrganizePage:
         """this plan item converts: the Convert step chose it, or you chose a type for it in the right-click menu"""
         return bool(it.get("convert") and (it.get("manual") or self._converting()))
 
-    # ---------------------------------------------------------------- the three steps
+    # WARNING: ---------------------------------------------------------------- the three steps
     def _get_choice(self, key):
         if key == "organize.convert_which": return self.conv_which
         if key == "organize.size": return self.size_v
@@ -456,13 +521,14 @@ class OrganizePage:
 
     def _say(self, text, pct=None):
         self.status.configure(text=text); self._restack()
-        searching = self._busy and not pct                      # working, but nothing counted yet (none, or 0%): the bar cycles until there is
+        # WARNING: working, but nothing counted yet (none, or 0%): the bar cycles until there is
+        searching = self._busy and not pct
         if hasattr(self, "bar"): loadbar.sweep(self.bar) if searching else loadbar.fill(self.bar, pct or 0)
 
 
 
 
-    # ---------------------------------------------------------------- the folder
+    # WARNING: ---------------------------------------------------------------- the folder
     def _browse(self):
         sheet.choose_folder(self.win, "Pick the folder to organize", lambda d: d and self.open_folder(d), start=self.root_dir or None)
 
@@ -472,11 +538,13 @@ class OrganizePage:
         if _n(d) != _n(self.root_dir or "."): self.changes.clear(); self.plan.clear(); self.src_of.clear(); self._named.clear()
         self.root_dir = d; self._scanned = False
         self.folder_e.delete(0, "end"); self.folder_e.insert(0, d)
-        auto = os.path.join(d, "Delete")                                         # made when something first goes there
+        # WARNING: made when something first goes there
+        auto = os.path.join(d, "Delete")
         if not self.del_e.get().strip() or self.del_e.get().strip() == self._del_auto:
             self.del_e.delete(0, "end"); self.del_e.insert(0, auto); self._del_auto = auto
         if not self.lib_e.get().strip():
-            self.lib_e.insert(0, d)                                                 # sorted films and shows go inside the folder being tidied
+            # WARNING: sorted films and shows go inside the folder being tidied
+            self.lib_e.insert(0, d)
         self._save_opts(); self.reload()
 
     def refresh_all(self):
@@ -489,14 +557,18 @@ class OrganizePage:
 
     def _refresh_now(self):
         from tools import tidy
-        j = getattr(self, "_job", None); self._job = None              # (so its ending doesn't pop up a result)
+        # WARNING: so its ending doesn't pop up a result
+        j = getattr(self, "_job", None); self._job = None
         for job in jobs.recent(50):
             if job.status in ("waiting", "running"): jobs.cancel(job.id)
         try:
             p = json.load(open(tidy.pending_path(), encoding="utf-8")) if os.path.exists(tidy.pending_path()) else None
-        except (OSError, ValueError): p = None
+        except (OSError, ValueError) as _caught:
+            logs.failed("organize_page._refresh_now: p = json.load(open(tidy.pending_path(), encoding='utf-8')) if os.path.", _caught)
+            p = None
         if j and p:
-            jobs.wait(j, 8)                                            # (it stops between files; the copy being written is dropped)
+            # WARNING: it stops between files; the copy being written is dropped
+            jobs.wait(j, 8)
             tidy.discard_partials(p)
         tidy.clear_pending(); tidy.clear_draft()
         self._restoring = False
@@ -532,7 +604,8 @@ class OrganizePage:
             with os.scandir(folder) as it: es = [e for e in it if not _hidden(e.name) or (e.is_dir() and e.name.lower() in tidy.METADATA_DIRS)]
         except OSError as e:
             log.info("can't list %s: %s", folder, e); return []
-        return sorted(es, key=lambda e: (not e.is_dir(), natural(e.name)))         # folders first; 2 before 10, like File Explorer
+        # WARNING: folders first; 2 before 10, like File Explorer
+        return sorted(es, key=lambda e: (not e.is_dir(), natural(e.name)))
 
     def _fill(self, parent, folder):
         for e in self._entries(folder): self._insert(parent, e.path, e.is_dir())
@@ -545,7 +618,8 @@ class OrganizePage:
         kw = {"image": icon} if icon else {}
         self.tree.insert(parent, index, iid=path, text="  " + os.path.basename(path), values=self._values(path, is_dir), **kw)
         self._tag(path)
-        if is_dir: self.tree.insert(path, "end", iid=path + "|dummy", text="")                  # (filled when opened)
+        # WARNING: filled when opened
+        if is_dir: self.tree.insert(path, "end", iid=path + "|dummy", text="")
         elif _kind(path) in ("video", "audio") and _n(path) not in self.info: self._probe_q.put(path)
         return path
 
@@ -557,7 +631,7 @@ class OrganizePage:
         self.tree.delete(iid + "|dummy"); self._fill(iid, iid)
         self._resort(iid)
 
-    # ---------------------------------------------------------------- sorting by a heading (folders stay first, as in File Explorer)
+    # WARNING: ---------------------------------------------------------------- sorting by a heading (folders stay first, as in File Explorer)
     def _heading_click(self, col):
         self.sort_col, self.sort_rev = (col, not self.sort_rev) if self.sort_col == col else (col, False)
         self.tree.heading("#0", text="Name" + self._arrow("#0"))
@@ -571,13 +645,17 @@ class OrganizePage:
         v = self.tree.set(iid, col)
         if col == "size":
             try: return os.path.getsize(iid)
-            except OSError: return 0
+            except OSError as _caught:
+                logs.failed("organize_page._sort_value: return os.path.getsize(iid)", _caught)
+                return 0
         if col in ("res", "res2"):
             import re
             m = re.search(r"\d+", v or ""); return int(m.group(0)) if m else 0
         if col == "len":
             try: return sum(int(x) * 60 ** i for i, x in enumerate(reversed((v or "0").split(":"))))
-            except ValueError: return 0
+            except ValueError:
+                # WARNING: the normal end: the value is not a time.
+                return 0
         return natural((v or "").lower())
 
     def _resort(self, parent=""):
@@ -586,7 +664,8 @@ class OrganizePage:
         dirs = [c for c in kids if os.path.isdir(c)]; files = [c for c in kids if c not in dirs]
         def key(i):
             v = self._sort_value(i, self.sort_col)
-            return (0, v) if v not in ("", 0) and not (isinstance(v, tuple) and not any(v)) else (1, v)      # empty ones go last
+            # WARNING: empty ones go last
+            return (0, v) if v not in ("", 0) and not (isinstance(v, tuple) and not any(v)) else (1, v)
         for group in (dirs, files):
             group.sort(key=key, reverse=self.sort_rev)
         for n, iid in enumerate(dirs + files): self.tree.move(iid, parent, n)
@@ -610,26 +689,33 @@ class OrganizePage:
                 parent = d
             self._insert(parent, src, os.path.isdir(src))
 
-    # ---------------------------------------------------------------- what each row says
+    # WARNING: ---------------------------------------------------------------- what each row says
     def _values(self, path, is_dir):
         will, note = self._will_text(path), self._note(path, is_dir)
         if is_dir:
             try: n = sum(1 for e in os.scandir(path) if not _hidden(e.name))
-            except OSError: n = 0
+            except OSError as _caught:
+                logs.failed("organize_page._values: n = sum((1 for e in os.scandir(path) if not _hidden(e.name)))", _caught)
+                n = 0
             under = _n(path) + os.sep
             k = sum(1 for key in self.plan if key.startswith(under) and self._conv(key))
             return (will, "", "", "", "", "Folder", "", note or (f"{n} item{'s' * (n != 1)}" + (f" · {k} to convert" if k else "")))
         try: size = _size(os.path.getsize(path))
-        except OSError: size = ""
+        except OSError as _caught:
+            logs.failed("organize_page._values: size = _size(os.path.getsize(path))", _caught)
+            size = ""
         i = self.info.get(_n(path), {})
         cv = self._conv(path)
-        res2 = f"{cv['height']}p" if cv and cv.get("height") else ""                 # what the resolution becomes
+        # WARNING: what the resolution becomes
+        res2 = f"{cv['height']}p" if cv and cv.get("height") else ""
         ext = os.path.splitext(path)[1].lstrip(".").upper() or "File"
         k = _kind(path)
         what = {"video": " video", "audio": " audio", "subtitles": " captions"}.get(k, "")
-        type2 = (cv["convert"].upper() + what) if cv and cv.get("convert") else ""     # what the type becomes
+        # WARNING: what the type becomes
+        type2 = (cv["convert"].upper() + what) if cv and cv.get("convert") else ""
         pct = self._run_pct.get(_n(path))
-        if pct is not None:                                                            # being converted now: a load bar in this column
+        # WARNING: being converted now: a load bar in this column
+        if pct is not None:
             full = int(round(max(0.0, min(100.0, pct)) / 100 * 8))
             type2 = "▰" * full + "▱" * (8 - full) + f" {pct:.0f}%"
         return (will, i.get("res", ""), res2, i.get("len", ""), size, ext + what, type2, note)
@@ -676,13 +762,16 @@ class OrganizePage:
 
     def _will_text(self, path):
         live = self._run_state.get(_n(path))
-        if live: return live                                              # while it runs: what is happening to this row
+        # WARNING: while it runs: what is happening to this row
+        if live: return live
         dest, own = self.dest_of(path)
         cv = self._conv(path)
-        if not dest:                                                     # not renamed or moved: say what the conversion makes
+        # WARNING: not renamed or moved: say what the conversion makes
+        if not dest:
             if cv and cv.get("convert"):
                 return os.path.splitext(os.path.basename(path))[0] + "." + cv["convert"] + "   " + self._conv_suffix(path, cv)
-            if cv: return os.path.basename(path) + "   " + self._conv_suffix(path, cv)      # (same type, made smaller)
+            # WARNING: same type, made smaller
+            if cv: return os.path.basename(path) + "   " + self._conv_suffix(path, cv)
             return ""
         final = self._final(path, dest)
         text = self._typed_text(path, final)
@@ -711,12 +800,14 @@ class OrganizePage:
         self.tree.item(path, tags=(tag,))
 
     def _repaint(self, path=None):
-        if path: path = self._run_iid.get(path, path)            # (a normalised key from the running list -> the row's real path)
+        # WARNING: a normalised key from the running list -> the row's real path
+        if path: path = self._run_iid.get(path, path)
         nodes = [path] if path else list(self._all_nodes())
         for p in nodes:
             if not p or p.endswith("|dummy") or not self.tree.exists(p): continue
             self.tree.item(p, values=self._values(p, os.path.isdir(p))); self._tag(p)
-            if path and os.path.isdir(p):                        # its files follow it
+            # WARNING: its files follow it
+            if path and os.path.isdir(p):
                 for c in self._all_nodes(p):
                     if not c.endswith("|dummy"): self.tree.item(c, values=self._values(c, os.path.isdir(c))); self._tag(c)
         self._count()
@@ -777,12 +868,13 @@ class OrganizePage:
             self._say(f"{moves} change{'s' * (moves != 1)}" + (f", {conv} to convert" if conv else "") +
                       ". Change anything in the Changes column (double-click), then press Start.")
 
-    # ---------------------------------------------------------------- resolution and length, read in the background
+    # WARNING: ---------------------------------------------------------------- resolution and length, read in the background
     def _prober(self):
         from tools import convert as V, media as M
         while True:
             path = self._probe_q.get()
-            while getattr(self, "_job", None): time.sleep(0.5)              # the disk is Start's while it works
+            # WARNING: the disk is Start's while it works
+            while getattr(self, "_job", None): time.sleep(0.5)
             key = _n(path)
             if key in self.info: continue
             try:
@@ -799,7 +891,7 @@ class OrganizePage:
             self.win.q.put(("call", (lambda p=path: self.tree.exists(p) and self.tree.item(p, values=self._values(p, False)),)))
             time.sleep(0.01)
 
-    # ---------------------------------------------------------------- her suggestions
+    # WARNING: ---------------------------------------------------------------- her suggestions
     def suggest(self):
         if not self.root_dir or self._busy: return
         if not any(self.steps.values()):
@@ -834,11 +926,14 @@ class OrganizePage:
         threading.Thread(target=work, name="suggest", daemon=True).start()
 
     def _got_plan(self, p, err):
-        self._busy = False; self._scanned = bool(p) and not err; self._update_scan()                     # (Scan stays grey until a choice changes)
+        # WARNING: Scan stays grey until a choice changes
+        self._busy = False; self._scanned = bool(p) and not err; self._update_scan()
         if err or not p: self._say(f"The suggestions didn't work: {err}"); self._count(); return
         log.info("suggestions ready: %d items, %d unknown", len(p["items"]), len(p["unknown"]))
-        mine = {k for k in self.changes if k not in self.plan} | (self._named & set(self.changes))                        # your own edits stay yours
-        manual = {k: v for k, v in self.plan.items() if v.get("manual")}              # so do the types you picked for files
+        # WARNING: your own edits stay yours
+        mine = {k for k in self.changes if k not in self.plan} | (self._named & set(self.changes))
+        # WARNING: so do the types you picked for files
+        manual = {k: v for k, v in self.plan.items() if v.get("manual")}
         self.plan.clear(); OrganizePage.unknown = {_n(u) for u in p["unknown"]}
         same = 0
         for it in p["items"]:
@@ -847,7 +942,8 @@ class OrganizePage:
             if it.get("kind") == "junk":
                 self.changes[key] = self._delete_path(it["src"]); continue
             if it.get("dest") and _n(it["dest"]) != key: self.changes[key] = it["dest"]
-            elif not (self._cv(it) or it.get("height")): same += 1         # (converted in place: not "already right")
+            # WARNING: converted in place: not "already right"
+            elif not (self._cv(it) or it.get("height")): same += 1
         for k, v in manual.items(): self.plan[k] = dict(self.plan[k], convert=v["convert"], manual=True) if k in self.plan else v
         self.reload()
         cleaned = sum(1 for it in p["items"] if it.get("cleanup"))
@@ -872,11 +968,12 @@ class OrganizePage:
 
 
 
-    # ---------------------------------------------------------------- your edits
+    # WARNING: ---------------------------------------------------------------- your edits
     def _double(self, e):
         iid = self.tree.identify_row(e.y)
         if not iid or iid.endswith("|dummy"): return
-        if os.path.isdir(iid) and self.tree.identify_column(e.x) == "#0": return       # double-click a folder's name opens it
+        # WARNING: double-click a folder's name opens it
+        if os.path.isdir(iid) and self.tree.identify_column(e.x) == "#0": return
         self.edit(iid); return "break"
 
     def edit(self, iid, first=None, at=None):
@@ -903,14 +1000,18 @@ class OrganizePage:
             self._editor = None
             val = e.get()
             try: e.destroy()
-            except tk.TclError: pass
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
             if keep and val.strip() and val.strip() != was: self._set_typed(iid, val, offer)
             if refocus: self.tree.focus_set()
         e.bind("<Return>", lambda ev: done(True)); e.bind("<KP_Enter>", lambda ev: done(True))
         e.bind("<Escape>", lambda ev: done(False))
         e.bind("<FocusOut>", lambda ev: done(True, refocus=False))
-        e.bind("<Tab>", lambda ev: (done(True, offer=False), self._edit_neighbour(iid, 1), "break")[2])             # Tab keeps this one and drops to the next name
-        e.bind("<ISO_Left_Tab>", lambda ev: (done(True, offer=False), self._edit_neighbour(iid, -1), "break")[2])    # Shift+Tab goes back up
+        # WARNING: Tab keeps this one and drops to the next name
+        e.bind("<Tab>", lambda ev: (done(True, offer=False), self._edit_neighbour(iid, 1), "break")[2])
+        # WARNING: Shift+Tab goes back up
+        e.bind("<ISO_Left_Tab>", lambda ev: (done(True, offer=False), self._edit_neighbour(iid, -1), "break")[2])
 
     def _visible_rows(self, parent=""):
         out = []
@@ -932,12 +1033,17 @@ class OrganizePage:
     def _close_editor(self):
         e = self._editor
         if e is not None:
-            try: e.event_generate("<FocusOut>")                      # (keeps what was typed)
-            except tk.TclError: pass
+            # WARNING: keeps what was typed
+            try: e.event_generate("<FocusOut>")
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
             if self._editor is e:
                 self._editor = None
                 try: e.destroy()
-                except tk.TclError: pass
+                except tk.TclError:
+                    # WARNING: the normal end: the window or the part of it is already closed.
+                    pass
 
     def _typed(self, ev):
         """a row is selected and you start typing: the Changes box opens with what you typed"""
@@ -957,11 +1063,13 @@ class OrganizePage:
         elif "\\" in text or "/" in text: new = os.path.join(self.lib_e.get().strip() or self.root_dir, text)
         else: new = os.path.join(os.path.dirname(cur or src), text)
         new = os.path.normpath(new)
-        if not os.path.isdir(src) and not os.path.splitext(new)[1]:                     # no type given: it keeps its own
+        # WARNING: no type given: it keeps its own
+        if not os.path.isdir(src) and not os.path.splitext(new)[1]:
             new += os.path.splitext(src)[1]
         it = self.plan.get(_n(src))
         if it and it.get("convert") and os.path.splitext(new)[1].lower() == "." + it["convert"]:
-            new = os.path.splitext(new)[0] + os.path.splitext(src)[1]                   # (converting changes the type itself)
+            # WARNING: converting changes the type itself
+            new = os.path.splitext(new)[0] + os.path.splitext(src)[1]
         return new
 
     def _learn_name(self, src, new):
@@ -972,8 +1080,10 @@ class OrganizePage:
         m = re.match(r"(.+?)\s+S\d{1,2}E\d", base, re.I)
         try: p = M.parse(src)
         except Exception as _failed: logs.failed("organize_page.OrganizePage._learn_name", _failed); p = None
-        if m: typed = m.group(1).strip()                                           # a show: "Show S01E05"
-        elif p and p.get("kind") == "movie" and _kind(src) == "video":            # a movie: "Title (2016) [Drama]" -> Title
+        # WARNING: a show: "Show S01E05"
+        if m: typed = m.group(1).strip()
+        # WARNING: a movie: "Title (2016) [Drama]" -> Title
+        elif p and p.get("kind") == "movie" and _kind(src) == "video":
             typed = re.sub(r"(?:\s*\[[^\]]*\])+$", "", base).strip()
             typed = re.sub(r"\s*\((?:19|20)\d{2}\)$", "", typed).strip()
         else: return
@@ -981,7 +1091,8 @@ class OrganizePage:
         if theirs and typed and typed.lower() != theirs:
             mine = dict(C.get("media.my_names") or {}); mine[theirs] = typed; C.set("media.my_names", mine)
 
-    def _set_typed(self, src, text, offer=True):      # (Tab moving on to the next file doesn't stop to ask)
+    # WARNING: Tab moving on to the next file doesn't stop to ask
+    def _set_typed(self, src, text, offer=True):
         new = self._parse_typed(src, text)
         if new and not os.path.isdir(src): self._learn_name(src, new); self._named.add(_n(src))
         old_dest, _ = self.dest_of(src)
@@ -1001,7 +1112,9 @@ class OrganizePage:
         """captions, covers and .nfo files named after a video go where it goes, with its new name"""
         stem, d = os.path.splitext(os.path.basename(src))[0], os.path.dirname(src)
         try: names = os.listdir(d)
-        except OSError: return
+        except OSError as _caught:
+            logs.failed("organize_page._companions_follow: names = os.listdir(d)", _caught)
+            return
         for n in names:
             p = os.path.join(d, n)
             if _n(p) == _n(src) or not n.lower().startswith(stem.lower()) or _kind(p) in ("video", "audio") or os.path.isdir(p): continue
@@ -1020,7 +1133,7 @@ class OrganizePage:
         for i in iids:
             if not i.endswith("|dummy"): self.set_change(i, self._delete_path(i))
 
-    # ---------------------------------------------------------------- rename one episode: the rest the same way
+    # WARNING: ---------------------------------------------------------------- rename one episode: the rest the same way
     def _offer_same_way(self, src, new, ask=True):
         from tools import rename_like as R, learn_names as LN
         pat = R.pattern_of(src, new)
@@ -1031,17 +1144,19 @@ class OrganizePage:
             for d, dirs, files in os.walk(folder):
                 for f in sorted(files):
                     p = os.path.join(d, f)
-                    if _n(p) == _n(src) or _kind(p) != "video" or _n(p) in self._named: continue    # (captions follow their video; ones you typed yourself stay)
+                    # WARNING: captions follow their video; ones you typed yourself stay
+                    if _n(p) == _n(src) or _kind(p) != "video" or _n(p) in self._named: continue
                     out.append(p)
                 if not deep: break
             return out
         from tools import in_place as IP, media as M
-        # the show's own folder: the season folder's parent, or the folder the episode is in. Never a genre folder ("Disaster
-        # and Horror and Thriller" holds many shows: renaming 'the whole show' there renamed iZombie to Marvel Zombies)
+        # WARNING: the show's own folder: the season folder's parent, or the folder the episode is in. Never a genre folder ("Disaster
+        # WARNING: and Horror and Thriller" holds many shows: renaming 'the whole show' there renamed iZombie to Marvel Zombies)
         show_dir = os.path.dirname(here) if IP.season_of(os.path.basename(here)) else here
         if IP.is_category(show_dir) or _n(show_dir) == _n(self.root_dir): show_dir = here
         mine = IP._norm(IP.clean_show(os.path.basename(show_dir)))
-        def same_show(p):                                  # each one must be this show's episode, by its name or its folder
+        # WARNING: each one must be this show's episode, by its name or its folder
+        def same_show(p):
             t = (M.parse(p) or {}).get("title") or ""
             return not t or IP._like(t, os.path.basename(show_dir)) or IP._like(t, R.show_in(new) or "") or \
                    IP._norm(IP.clean_show(os.path.basename(os.path.dirname(p)))).startswith(mine)
@@ -1054,10 +1169,12 @@ class OrganizePage:
             return (R.title_in(it["dest"]) if it and it.get("dest") else None) or R.title_in(p)
         learner = self.__dict__.setdefault("_learners", {}).setdefault(_n(show_dir), LN.Learner())
         learner.teach(src, new)
-        if not ask: return                                                                 # (Tab on to the next: learns now, asks when you stop)
+        # WARNING: Tab on to the next: learns now, asks when you stop
+        if not ask: return
         def plan_for(paths):
             out = []
-            fresh, left = learner.propose_all(paths, {p: title_for(p) for p in paths})        # what your renames so far have shown
+            # WARNING: what your renames so far have shown
+            fresh, left = learner.propose_all(paths, {p: title_for(p) for p in paths})
             out += [(p, os.path.normpath(n)) for p, n, _ in fresh]
             paths = [p for p, _ in left if R.code_of(p)]
             for p in paths:
@@ -1065,7 +1182,8 @@ class OrganizePage:
                 if not n: continue
                 if not os.path.isabs(n): n = os.path.join(os.path.dirname(p), n)
                 out.append((p, os.path.normpath(n)))
-            return [(p, n) for p, n in out if _n(self.changes.get(_n(p)) or "") != _n(n)]      # only what would change from what's planned now
+            # WARNING: only what would change from what's planned now
+            return [(p, n) for p, n in out if _n(self.changes.get(_n(p)) or "") != _n(n)]
         a, b = plan_for(near), plan_for(whole)
         if not a and not b: return
         # WARNING: owner 2026-12-11: "make the pop up that suggests names be a sub menu not a pop up. a lot of long names get cut off and you never see the fixed names when its in that pop up"
@@ -1103,13 +1221,16 @@ class OrganizePage:
         if not pat: return
         parent = os.path.dirname(src)
         try: sibs = sorted((e.path for e in os.scandir(parent) if e.is_dir() and _n(e.path) != _n(src)), key=lambda p: natural(os.path.basename(p)))
-        except OSError: return
+        except OSError as _caught:
+            logs.failed("organize_page._offer_folders_same_way: sibs = sorted((e.path for e in os.scandir(parent) if e.is_dir() and _n", _caught)
+            return
         todo = []
         for p in sibs:
             nn = R.folder_rename_like(pat, os.path.basename(p))
             if nn and nn != os.path.basename(p) and _n(p) not in self.changes: todo.append((p, os.path.join(os.path.dirname(new), nn)))
         if not todo: return
-        s = sheet.Sheet(self.win, "Rename the other folders the same way?", width=720, inline=True)     # (a sub-menu, like the files' one)
+        # WARNING: a sub-menu, like the files' one
+        s = sheet.Sheet(self.win, "Rename the other folders the same way?", width=720, inline=True)
         self._same_way_list(s, f"You named it:  {os.path.basename(new)}\nThe other folders here can follow the same pattern, each keeping its own number:", todo)
         def go():
             s.close()
@@ -1117,7 +1238,7 @@ class OrganizePage:
             self._say(f"Renamed {len(todo)} more folder{'s' * (len(todo) != 1)} the same way. Check them, then press Start.")
         s.add_button(f"Rename all {len(todo)}", go, kind="go"); s.add_button("Just this one", s.close)
 
-    # ---------------------------------------------------------------- folders, dragging, the menu
+    # WARNING: ---------------------------------------------------------------- folders, dragging, the menu
     def _target_folder(self, iid):
         if not iid: return self.root_dir
         return iid if os.path.isdir(iid) else os.path.dirname(iid)
@@ -1136,14 +1257,17 @@ class OrganizePage:
         sheet.ask_text(self.win, "New folder", f"A new folder inside {where}:", made, initial="New folder", ok="Make it")
 
     def _press(self, e):
-        if self._locked(say=False): self._drag = None; return                     # (looking is fine; dragging isn't)
+        # WARNING: looking is fine; dragging isn't
+        if self._locked(say=False): self._drag = None; return
         iid = self.tree.identify_row(e.y)
         if not iid or iid.endswith("|dummy"): self._drag = None; return
         sel = list(self.tree.selection())
         d = self._drag = {"from": iid, "y": e.y, "on": None, "moved": False, "x": e.x, "col": self.tree.identify_column(e.x),
-                          "sel": sel, "kept": False, "plain": not (e.state & 0x5)}      # (0x1 Shift, 0x4 Ctrl)
+                          # WARNING: 0x1 Shift, 0x4 Ctrl
+                          "sel": sel, "kept": False, "plain": not (e.state & 0x5)}
         if iid in sel and len(sel) > 1 and d["plain"]:
-            d["kept"] = True                                   # pressing one of several selected rows must not drop the others: they all drag
+            # WARNING: pressing one of several selected rows must not drop the others: they all drag
+            d["kept"] = True
             self.tree.focus_set(); self.tree.focus(iid)
             return "break"
 
@@ -1152,30 +1276,35 @@ class OrganizePage:
         if not d or abs(e.y - d["y"]) < 6: return
         d["moved"] = True
         h = self.tree.winfo_height()
-        if e.y < 18: self.tree.yview_scroll(-1, "units")                                 # near an edge: the list scrolls
+        # WARNING: near an edge: the list scrolls
+        if e.y < 18: self.tree.yview_scroll(-1, "units")
         elif e.y > h - 18: self.tree.yview_scroll(1, "units")
         over = self.tree.identify_row(e.y)
         if d["on"] and self.tree.exists(d["on"]): self._tag(d["on"])
         d["on"] = over if over and not over.endswith("|dummy") and os.path.isdir(over) else None
         if d["on"]: self.tree.item(d["on"], tags=("drop",))
         self.tree.configure(cursor="")
-        return "break"                                         # (the list's own dragging would select every row passed over)
+        # WARNING: the list's own dragging would select every row passed over
+        return "break"
 
     def _release(self, e):
         d, self._drag = self._drag, None
         self.tree.configure(cursor="")
         if not d: return
         if not d["moved"]:
-            if d["kept"]: self.tree.selection_set(d["from"])                 # a plain click on one of several: now just that one
+            # WARNING: a plain click on one of several: now just that one
+            if d["kept"]: self.tree.selection_set(d["from"])
             if d["plain"] and d["col"] == "#1" and d["from"] in self.tree.selection() and len(self.tree.selection()) == 1:
                 named = self.dest_of(d["from"])[0] is not None
-                self.edit(d["from"], at=d["x"] if named else None)           # a name was suggested: click where you want to type; none yet: its name is highlighted, ready to type over
+                # WARNING: a name was suggested: click where you want to type; none yet: its name is highlighted, ready to type over
+                self.edit(d["from"], at=d["x"] if named else None)
             return
         target = d["on"]
         if target and self.tree.exists(target): self._tag(target)
         if not target: return
         raw = [i for i in (d["sel"] if d["kept"] else self.tree.selection() or (d["from"],)) if not i.endswith("|dummy")]
-        sel = [i for i in raw if not any(_n(i).startswith(_n(o) + os.sep) for o in raw if o != i)]     # (a folder carries what's in it)
+        # WARNING: a folder carries what's in it
+        sel = [i for i in raw if not any(_n(i).startswith(_n(o) + os.sep) for o in raw if o != i)]
         into, _ = self.dest_of(target); into = into or target
         moved = 0
         for i in sel:
@@ -1203,7 +1332,8 @@ class OrganizePage:
             dest, _ = self.dest_of(iid)
             if dest: m.add_command(label="Rename the others the same way…", command=lambda: self._offer_same_way(iid, dest))
         kinds = self._media_kinds(sel)
-        if kinds:                                                              # Convert ▸ a type to click
+        # WARNING: Convert ▸ a type to click
+        if kinds:
             sub = PM.PopupMenu(self.tree)
             names = {"mp4": "MP4  (plays on Retro TV)", "mp3": "MP3  (plays on Retro TV)"}
             for k, exts in (("video", ("mp4", "mkv", "m4v", "mov", "avi", "webm")), ("audio", ("mp3", "m4a", "aac", "flac", "wav", "ogg"))):
@@ -1219,7 +1349,7 @@ class OrganizePage:
         try: m.tk_popup(e.x_root, e.y_root)
         finally: m.grab_release()
 
-    # ---------------------------------------------------------------- Convert ▸ (right-click)
+    # WARNING: ---------------------------------------------------------------- Convert ▸ (right-click)
     def _media_under(self, iids, cap=5000):
         """the videos and songs in what's selected (a folder means everything inside it)"""
         out = []
@@ -1276,9 +1406,11 @@ class OrganizePage:
             else:
                 it = self.plan.get(key)
                 if it and it.get("manual"): self.plan.pop(key)
-                elif it: it.update(convert=None, height=None)                       # (the Organizer's own idea: switched off for this one)
+                # WARNING: the Organizer's own idea: switched off for this one
+                elif it: it.update(convert=None, height=None)
             if self.tree.exists(f): self._repaint(f)
-        for d in {os.path.dirname(f) for f in files}:                                # folder rows count what's under them
+        # WARNING: folder rows count what's under them
+        for d in {os.path.dirname(f) for f in files}:
             q = d
             while q and _n(q).startswith(_n(self.root_dir)) and _n(q) != _n(self.root_dir):
                 if self.tree.exists(q): self.tree.item(q, values=self._values(q, True))
@@ -1295,7 +1427,8 @@ class OrganizePage:
         C.set("media.leave_alone", cur)
         keep = {_n(i) for i in iids}
         if on:
-            for k in list(self.changes):                                          # anything planned inside them is dropped
+            # WARNING: anything planned inside them is dropped
+            for k in list(self.changes):
                 if any(k == n or k.startswith(n + os.sep) for n in keep): self.changes.pop(k, None)
         self._say(f"{len(iids)} item{'s' * (len(iids) != 1)} " + ("will be left alone: never renamed or moved." if on else "no longer left alone."))
         self.reload()
@@ -1307,7 +1440,7 @@ class OrganizePage:
             self.win.q.put(("call", (lambda: (self._say(msg), self.win.note(msg), self.reload()),)))
         threading.Thread(target=work, name="undo", daemon=True).start()
 
-    # ---------------------------------------------------------------- Start
+    # WARNING: ---------------------------------------------------------------- Start
     def build(self):
         """the whole batch: every file that moves (a folder's change carries its files along), plus what converts"""
         from tools import tidy, convert as V
@@ -1315,11 +1448,13 @@ class OrganizePage:
         for key, new in self.changes.items():
             src = self.src_of.get(key) or (self.plan.get(key) or {}).get("src")
             if not src or not os.path.exists(src): continue
-            if os.path.isdir(src): folders.append((src, new))           # a folder is renamed as one folder: never file by file
+            # WARNING: a folder is renamed as one folder: never file by file
+            if os.path.isdir(src): folders.append((src, new))
             else: moves[key] = (src, new)
         dt = self.del_e.get().strip()
         items = [{"src": a, "dest": b, "kind": "dir", "label": os.path.basename(b),
-                  **({"cleanup": True} if (self.plan.get(_n(a)) or {}).get("cleanup") else {})}            # outermost folders first
+                  # WARNING: outermost folders first
+                  **({"cleanup": True} if (self.plan.get(_n(a)) or {}).get("cleanup") else {})}
                  for a, b in sorted(folders, key=lambda f: len(f[0]))]
         for key, (src, dest) in moves.items():
             it = dict(self.plan.get(key) or {"kind": "other", "label": os.path.basename(src)})
@@ -1327,7 +1462,8 @@ class OrganizePage:
             if dt and _n(dest).startswith(_n(dt)): it.update(convert=None, height=None, kind="other")
             elif not self._cv(it) and not it.get("height"): it["convert"] = None
             items.append(it)
-        for key, it in self.plan.items():                                 # converted where it is
+        # WARNING: converted where it is
+        for key, it in self.plan.items():
             if key in moves or not os.path.exists(it["src"]): continue
             if self._cv(it) or it.get("height"): items.append(dict(it, dest=it["src"]))
         o = dict(tidy.OPTIONS, recycle=True, delete_to=dt, originals="move" if self.keep_v.get() else "delete",
@@ -1345,10 +1481,12 @@ class OrganizePage:
         if not p["items"]:
             self._say("Nothing to do yet: the Changes column is empty. Press Scan, or double-click a row and type "
                       "what it should be (or drag it onto a folder), then press Start."); return
-        p["keep_dirs"] = sorted(getattr(self, "_made_dirs", set()))               # new folders you made stay, even empty
+        # WARNING: new folders you made stay, even empty
+        p["keep_dirs"] = sorted(getattr(self, "_made_dirs", set()))
         conv = sum(1 for i in p["items"] if i.get("convert"))
         clean = sum(1 for i in p["items"] if i.get("cleanup"))
-        if conv or clean:                                                           # converting and cleaning up delete files: ask first
+        # WARNING: converting and cleaning up delete files: ask first
+        if conv or clean:
             what = "moved to the delete folder" if self.keep_v.get() else "deleted"
             lines = []
             if conv: lines.append(f"{conv} file{'s' * (conv != 1)} will be converted. Any file converted will be {what} after the new copy is confirmed good.")
@@ -1361,7 +1499,8 @@ class OrganizePage:
         root = p.get("root") or self.root_dir
         log.info("do it: %d items in %s%s", len(p["items"]), root, " (carrying on after a shut-down)" if resumed else "")
         from tools import tidy
-        tidy.save_pending(p); tidy.clear_draft()                                  # (so a shut-down part way can carry on)
+        # WARNING: so a shut-down part way can carry on
+        tidy.save_pending(p); tidy.clear_draft()
         self._busy = True; self.do_btn.set_enabled(False); self.suggest_btn.set_enabled(False)
         n = len(p["items"]); conv = sum(1 for i in p["items"] if i.get("convert"))
         # WARNING: owner 2026-12-11: "when i hit start. it started the load bar at 14% and then dropped to 2% before anything started. it should just start on 1% so it shows a little bit of the green load bar started, as it works on the first %": the bar starts at 1% and never goes back; with conversions to do, it shows the conversions (the renames and clean up before them are quick, and hold it at 1%).
@@ -1369,14 +1508,16 @@ class OrganizePage:
         self._say(f"Doing it: {n} item{'s' * (n != 1)}" + (f", {conv} converted (each copy checked before its original is deleted)" if conv else "") + "…", 1)
         self.win.note(f"Organizing {root}: {n} items" + (f", {conv} to convert" if conv else "") + ". Progress shows here.")
         self._job = jobs.submit(f"Organize {os.path.basename(root) or root}", lambda job: tidy.run(p, job), kind="tidy",
-                                now=not conv)                                     # just moving: starts at once
+                                # WARNING: just moving: starts at once
+                                now=not conv)
         self.do_btn.set_enabled(False); self._n_items = n
         self.page.after(800, self._progress)
 
     def carry_on_unfinished(self):
         """a Start that was cut off by a shut-down or the tray's Stop: it carries on by itself"""
         from tools import tidy
-        p, total = tidy.load_pending(check=False)                   # (quick: looking inside every file would freeze the window)
+        # WARNING: quick: looking inside every file would freeze the window
+        p, total = tidy.load_pending(check=False)
         if not p or getattr(self, "_job", None) or self._busy: return
         if getattr(self, "_checking_pending", False): return
         if any(i.get("convert") for i in p["items"]):
@@ -1416,19 +1557,24 @@ class OrganizePage:
             n = getattr(self, "_n_items", 0)
             msg = j.message or ""
             self._mark_running(j, msg)
-            if msg.startswith("converting"):                      # the renames are done; now one film after another
+            # WARNING: the renames are done; now one film after another
+            if msg.startswith("converting"):
                 sp = getattr(j, "speed", None); fp = getattr(j, "file_pct", None) or 0.0
                 name, _, rest = msg[len("converting "):].partition(" · ")
                 import re
                 m = re.match(r"\s*(\d+) of (\d+)", rest)
-                overall = ((int(m.group(1)) - 1 + fp / 100.0) / max(1, int(m.group(2))) * 100) if m else j.percent     # (the file being made counts too)
-                if m and "about" not in rest and getattr(j, "file_started", None) and fp >= 3:       # no finished file to go by yet: guess from this one
+                # WARNING: the file being made counts too
+                overall = ((int(m.group(1)) - 1 + fp / 100.0) / max(1, int(m.group(2))) * 100) if m else j.percent
+                # WARNING: no finished file to go by yet: guess from this one
+                if m and "about" not in rest and getattr(j, "file_started", None) and fp >= 3:
                     each = (time.time() - j.file_started) / (fp / 100.0)
                     left = each * (int(m.group(2)) - int(m.group(1)) + 1 - fp / 100.0)
                     from tools import tidy as _t
                     rest += _t._time_left([each], 1).replace("about", "about", 1).rsplit(", about", 1)[0] + f", about {self._span(left)} left (a first guess)"
-                if getattr(j, "overall", None) is not None: overall = j.overall          # (several at once: counted by the lane scheduler)
-                overall = self._start_bar = max(overall, getattr(self, "_start_bar", 1.0), 1.0)      # (1% the moment it starts, and never back)
+                # WARNING: several at once: counted by the lane scheduler
+                if getattr(j, "overall", None) is not None: overall = j.overall
+                # WARNING: 1% the moment it starts, and never back
+                overall = self._start_bar = max(overall, getattr(self, "_start_bar", 1.0), 1.0)
                 self._say(f"Renames done. Converting: {overall:.0f}% of all the conversions · {rest}"
                           + (f" · {len(j.active)} at once" if len(getattr(j, "active", None) or []) > 1 else "")
                           + (f" · {sp:.0f}× real time" if sp and sp >= 1 else ""), overall)
@@ -1436,7 +1582,8 @@ class OrganizePage:
                 bar = 1.0 if getattr(self, "_start_conv", 0) else max(j.percent, getattr(self, "_start_bar", 1.0), 1.0)
                 self._start_bar = bar
                 self._say(f"Doing it… {j.percent:.0f}% of {n} item{'s' * (n != 1)}   now: {msg}", bar)
-        self.page.after(1000, self._progress)                               # (every time: the bar and the rows keep moving the whole way)
+        # WARNING: every time: the bar and the rows keep moving the whole way
+        self.page.after(1000, self._progress)
 
     @staticmethod
     def _span(s): return f"{s / 3600:.0f} h" if s >= 5400 else f"{s / 60:.0f} min" if s >= 60 else "under a minute"
@@ -1468,7 +1615,8 @@ class OrganizePage:
             iid, parent = None, ""
             root = _n(self.root_dir) if self.root_dir else ""
             rel = [x for x in os.path.relpath(src, self.root_dir).split(os.sep) if x] if root and _n(src).startswith(root) else []
-            for part in rel:                                           # down from the folder shown, one level at a time
+            # WARNING: down from the folder shown, one level at a time
+            for part in rel:
                 if parent: self._open_for_run(parent)
                 nxt = next((c for c in self.tree.get_children(parent) if not c.endswith("|dummy") and _n(os.path.basename(c)) == _n(part)), None)
                 if nxt is None: return None
@@ -1485,7 +1633,8 @@ class OrganizePage:
     def _mark_running(self, j, msg):
         """the file explorer shows it as it goes: the row being worked on says what's happening, the ones before it say done"""
         active = getattr(j, "active", None)
-        if active:                                                  # several films at once: each row shows its own percent
+        # WARNING: several films at once: each row shows its own percent
+        if active:
             now = {_n(a["src"]): a["pct"] for a in active}
             for a in active:
                 if _n(a["src"]) not in self._seen: self._seen.add(_n(a["src"])); self._reveal(a["src"])
@@ -1496,7 +1645,8 @@ class OrganizePage:
                 self._run_state[k] = f"⏳ converting {pct:.0f}%"; self._run_pct[k] = pct; self._repaint(k)
             for k in list(self._run_pct):
                 if k not in now:
-                    self._run_pct.pop(k, None); self._run_state[k] = "✓ done"; self._repaint(k)      # (its bar goes the moment it's finished)
+                    # WARNING: its bar goes the moment it's finished
+                    self._run_pct.pop(k, None); self._run_state[k] = "✓ done"; self._repaint(k)
             self._run_now = next(iter(now)); self._close_finished(now)
             return
         cur = getattr(j, "now_src", None)
@@ -1524,13 +1674,15 @@ class OrganizePage:
         self._busy = False; self._scanned = False; self._update_scan(); self._job = None; self._update_start()
         self._run_state.clear(); self._close_finished([]); self._run_pct.clear(); self._seen.clear(); self._run_iid.clear(); self._run_now = None
         if j.status in ("done", "cancelled"):
-            from tools import tidy; tidy.clear_pending()                           # (finished, or you stopped it: nothing to carry on)
+            # WARNING: finished, or you stopped it: nothing to carry on
+            from tools import tidy; tidy.clear_pending()
         log.info("do it finished (%s): %s", j.status, (j.message or "")[:300])
         if j.status == "done":
             self.changes.clear(); self.plan.clear(); self.src_of.clear(); self._named.clear(); OrganizePage.unknown = set()
             msg = j.message or "Done."
         else: msg = f"It stopped part way: {j.message}. What's done is done; press Scan to see what's left."
-        self.reload(); self._say(msg, 100 if j.status == "done" else None)   # (after reload, so the result stays on screen)
+        # WARNING: after reload, so the result stays on screen
+        self.reload(); self._say(msg, 100 if j.status == "done" else None)
         self.show_done(j.status == "done", msg)
 
     def show_done(self, ok, msg):
@@ -1573,11 +1725,13 @@ def _open_folder(path):
     try:
         if sys.platform == "win32": os.startfile(os.path.normpath(path))
         else: subprocess.Popen(["xdg-open", path])
-    except OSError: pass
+    except OSError as _caught:
+        logs.failed("organize_page._open_folder: if sys.platform == 'win32':", _caught)
 
 def _reveal(path):
     import subprocess, sys
     try:
         if sys.platform == "win32": subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
         else: subprocess.Popen(["xdg-open", os.path.dirname(path)])
-    except OSError: pass
+    except OSError as _caught:
+        logs.failed("organize_page._reveal: if sys.platform == 'win32':", _caught)

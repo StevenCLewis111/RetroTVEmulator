@@ -14,9 +14,11 @@ Two kinds of tag:
           name once a strong tag or the year showed it's a release name. "Live Free or Die Hard" and "Cam" stay whole.
 """
 import re
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 
-S = r"[\s._\-]?"                       # what sits between the parts of a tag: "WEB-DL", "WEB.DL", "WEB DL", "WEBDL"
+# WARNING: what sits between the parts of a tag: "WEB-DL", "WEB.DL", "WEB DL", "WEBDL"
+S = r"[\s._\-]?"
 def _alt(*parts): return "(?:" + "|".join(parts) + ")"
 
 SOURCE = _alt(rf"web{S}dl", rf"web{S}rip", rf"blu{S}ray", "bluray", r"bd(?:rip|remux|r)?(?=\b|[\s._-])", "brrip", "bdmv", rf"dvd{S}rip",
@@ -35,7 +37,8 @@ LANG = _alt(rf"dual{S}audio", "dual", rf"multi(?:{S}subs?)?", "dubbed", "subbed"
 MUSIC = _alt(r"\d{2,3}" + S + "kbps", "cbr", "vbr", r"\d{2,3}(?:\.\d)?" + S + "khz", "cdrip", "sacd", "vinyl(?:rip)?",
              r"\d{2,3}" + S + "bit")
 STRONG = re.compile(r"(?<![a-z0-9])" + _alt(SOURCE, RES, VCODEC, RANGE, ACODEC, EDITION, LANG, MUSIC) + r"(?![a-z0-9])", re.I)
-TECH = re.compile(r"(?<![a-z0-9])" + _alt(SOURCE, RES, VCODEC, RANGE, ACODEC, MUSIC) + r"(?![a-z0-9])", re.I)   # never a word
+# WARNING: never a word
+TECH = re.compile(r"(?<![a-z0-9])" + _alt(SOURCE, RES, VCODEC, RANGE, ACODEC, MUSIC) + r"(?![a-z0-9])", re.I)
 
 WEAK_WORDS = _alt("web", "cam", "ts", "scr", "hd", "sd", "dv", "hc", "eng(?:lish)?", "spa(?:nish)?", "fre(?:nch)?", "ger(?:man)?",
                   "ita(?:lian)?", "jap(?:anese)?", "rus", "kor", "chi", "por", "subs?", "theatrical", "limited", "internal", "festival",
@@ -43,7 +46,7 @@ WEAK_WORDS = _alt("web", "cam", "ts", "scr", "hd", "sd", "dv", "hc", "eng(?:lish
                   "complete", "retail", "hq", "lq", "rip", "full")
 WEAK = re.compile(r"(?<![a-z0-9])" + WEAK_WORDS + r"(?![a-z0-9])", re.I)
 
-# versions of a song (or edition notes): removed only in brackets or after a final " - "
+# WARNING: versions of a song (or edition notes): removed only in brackets or after a final " - "
 VERSION = re.compile(r"(?:remix|radio\s*edit|extended\s*(?:mix|version)|original\s*mix|club\s*mix|dub\s*mix|instrumental|"
                      r"a\s*cappella|acapella|acoustic(?:\s*version)?|live(?:\s+(?:version|at\b.*|from\b.*|in\b.*))?|demo(?:\s*version)?|"
                      r"explicit(?:\s*version)?|clean(?:\s*version)?|clean|remaster(?:ed)?(?:\s*\d{4})?|\d{4}\s*remaster(?:ed)?|"
@@ -74,16 +77,18 @@ def _cut_point(s):
     if boxed: cut = min(cut, boxed[0].start())
     elif years:
         last = years[-1]
-        r = re.search(r"(?<![0-9])(?:19|20)\d\d\s*[-–]\s*$", s[:last.start()])  # "1940-1958": the range starts it
+        # WARNING: "1940-1958": the range starts it
+        r = re.search(r"(?<![0-9])(?:19|20)\d\d\s*[-–]\s*$", s[:last.start()])
         cut = min(cut, r.start() if r and re.search(r"[A-Za-z0-9]", s[:r.start()]) else last.start())
-    for o, c in ("()", "[]", "{}"):                                        # never stop inside brackets: "(Official 4K Video)"
+    # WARNING: never stop inside brackets: "(Official 4K Video)"
+    for o, c in ("()", "[]", "{}"):
         if s[:cut].count(o) > s[:cut].count(c): cut = s.rfind(o, 0, cut)
     return cut
 
-# ---------------------------------------------------------------- uploaders and tags she learns
-# What comes after a release tag is the uploader or more tags, even when she doesn't know the word. Words that clearly
-# aren't English (RARBG, xXMovieKingXx, Gigglebox99, JoeBob) are remembered, so the next name that ends with one loses it
-# even with no tag in front ("Up JoeBob" -> "Up"). Plain words (Movies, Collection, Uploads…) are never learned.
+# WARNING: ---------------------------------------------------------------- uploaders and tags she learns
+# WARNING: What comes after a release tag is the uploader or more tags, even when she doesn't know the word. Words that clearly
+# WARNING: aren't English (RARBG, xXMovieKingXx, Gigglebox99, JoeBob) are remembered, so the next name that ends with one loses it
+# WARNING: even with no tag in front ("Up JoeBob" -> "Up"). Plain words (Movies, Collection, Uploads…) are never learned.
 _learned = None
 
 def _known():
@@ -127,7 +132,9 @@ def fix_mojibake(s):
     if not s or not MOJIBAKE.search(s): return s
     for page in ("cp1252", "mac_roman", "latin-1"):
         try: fixed = s.encode(page).decode("utf-8")
-        except (UnicodeEncodeError, UnicodeDecodeError): continue
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            # WARNING: the normal end: the text is not in that code page.
+            continue
         if not MOJIBAKE.search(fixed): return fixed
     return s
 
@@ -136,17 +143,22 @@ ACRONYM = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]\.){2,}(?:[A-Za-z](?![A-Za-z0-
 def strip_release(name, kind="video"):
     """the title, without release tags. kind='music' also drops song versions ('(Radio Edit)', '- Live')."""
     s = fix_mojibake(name.strip())
-    if kind == "music":                                                   # "(Official 4K Video)", "[Lyric Video]"
+    # WARNING: "(Official 4K Video)", "[Lyric Video]"
+    if kind == "music":
         s = re.sub(r"\s*[\[(][^\[\]()]*\b(?:official|lyrics?|visuali[sz]er|music\s*video|audio\s*only)\b[^\[\]()]*[\])]", " ", s, flags=re.I)
     s = re.sub(r"^\s*[\[(][^\[\]()]*[\])]\s*", lambda m: "" if _is_tag_text(m.group(0)[1:-1]) or "[" in m.group(0) else m.group(0), s)
-    if kind != "music":                                                   # "Shrek (DVDrip) Gigglebox Uploads": the name ends at the
-        for m in BRACKETS.finditer(s):                                    # first tag, even in brackets; what follows is the
-            inner = m.group(1).strip()                                    # uploader or more tags, recognised or not
+    # WARNING: "Shrek (DVDrip) Gigglebox Uploads": the name ends at the
+    if kind != "music":
+        # WARNING: first tag, even in brackets; what follows is the
+        for m in BRACKETS.finditer(s):
+            # WARNING: uploader or more tags, recognised or not
+            inner = m.group(1).strip()
             if inner and re.search(r"[A-Za-z0-9]", s[:m.start()]) and _is_tag_text(inner) and \
                     (STRONG.search(inner) or YEAR.fullmatch(inner) or WEAK.search(inner)):
                 _learn_tail(s[m.end():]); s = s[:m.start()]; break
     s = BRACKETS.sub(lambda m: " " if _is_tag_text(m.group(1)) else m.group(0), s)
-    if STRONG.search(name) or YEAR.search(name):                          # a release group in brackets at the end: [YTS.MX]
+    # WARNING: a release group in brackets at the end: [YTS.MX]
+    if STRONG.search(name) or YEAR.search(name):
         s = re.sub(r"\s*[\[(][A-Za-z0-9.\-]{2,15}[\])]\s*$", "", s)
     tagged = bool(STRONG.search(s)) or bool(re.search(r"[._]", s) and YEAR.search(s))
     cut = _cut_point(s)
@@ -154,24 +166,31 @@ def strip_release(name, kind="video"):
     if found_cut and kind != "music": _learn_tail(s[cut:])
     s = s[:cut]
     if kind != "music": s = _drop_known_tail(s)
-    keep = {}                                                             # S.W.A.T / S.H.I.E.L.D keep their dots
+    # WARNING: S.W.A.T / S.H.I.E.L.D keep their dots
+    keep = {}
     def hold(m):
         k = f"\x00{len(keep)}\x00"; keep[k] = m.group(0).rstrip("."); return k + "."
     s = ACRONYM.sub(hold, s) if re.search(r"\w\.\w", s) and " " not in s.strip() else s
-    if " " not in s.strip():                                              # The.Matrix -> The Matrix, Fast.&.Furious -> Fast & Furious
+    # WARNING: The.Matrix -> The Matrix, Fast.&.Furious -> Fast & Furious
+    if " " not in s.strip():
         s = re.sub(r"(?<=\S)[._](?=\S)", " ", s)
-    s = re.sub(r"(?<=[A-Za-z0-9])[._](?=[A-Za-z0-9])|_", " ", s)            # (5.1 already gone)
+    # WARNING: 5.1 already gone
+    s = re.sub(r"(?<=[A-Za-z0-9])[._](?=[A-Za-z0-9])|_", " ", s)
     for k, v in keep.items(): s = s.replace(k, v)
-    s = TECH.sub(" ", s) if not found_cut else s                          # ("Extended Family" keeps "Extended")
+    # WARNING: "Extended Family" keeps "Extended"
+    s = TECH.sub(" ", s) if not found_cut else s
     if kind == "music":
         s = re.sub(r"\s+[-–—]\s+(" + VERSION.pattern + r")\s*$", "", s, flags=re.I)
-    if found_cut or tagged:                                               # trailing weak tags of a release name
+    # WARNING: trailing weak tags of a release name
+    if found_cut or tagged:
         while True:
             t = re.sub(r"[\s.\-–_,]+$", "", s)
             m = re.search(r"(?<![a-z0-9])" + WEAK_WORDS + r"$", t, re.I)
             if not m or not t[:m.start()].strip(): break
             s = t[:m.start()]
-    s = re.sub(r"\s+-[A-Za-z0-9]*[a-z][A-Z][A-Za-z0-9]*$|\s+-[A-Z0-9]{3,}$", "", s)   # a release group: " -DEPRiVED", " -FLUX"
-    s = re.sub(r"\s+M\d{2}$", "", s)                                           # "The Brave Little Toaster M01": movie 01
+    # WARNING: a release group: " -DEPRiVED", " -FLUX"
+    s = re.sub(r"\s+-[A-Za-z0-9]*[a-z][A-Z][A-Za-z0-9]*$|\s+-[A-Z0-9]{3,}$", "", s)
+    # WARNING: "The Brave Little Toaster M01": movie 01
+    s = re.sub(r"\s+M\d{2}$", "", s)
     s = re.sub(r"\s+", " ", s).strip(" -–.,_+&")
     return s or name.strip()

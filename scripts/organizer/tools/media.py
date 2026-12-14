@@ -35,7 +35,7 @@ BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 _cache, _cache_lock, _last_call = None, threading.Lock(), [0.0]
 
-# ---------------------------------------------------------------- cache + web
+# WARNING: ---------------------------------------------------------------- cache + web
 def _cache_path(): return C.path("logs", "media_cache.json")
 
 def cache():
@@ -43,14 +43,17 @@ def cache():
     if _cache is None:
         try:
             with open(_cache_path(), encoding="utf-8") as f: _cache = json.load(f)
-        except (OSError, ValueError): _cache = {}
+        except (OSError, ValueError) as _caught:
+            logs.failed("media.cache: with open(_cache_path(), encoding='utf-8') as f:", _caught)
+            _cache = {}
     return _cache
 
 def save_cache():
     with _cache_lock:
         os.makedirs(os.path.dirname(_cache_path()), exist_ok=True)
         tmp = _cache_path() + ".tmp"
-        snap = dict(cache())                                  # a copy: other threads keep adding while it's written
+        # WARNING: a copy: other threads keep adding while it's written
+        snap = dict(cache())
         with open(tmp, "w", encoding="utf-8") as f: json.dump(snap, f)
         os.replace(tmp, _cache_path())
 
@@ -61,7 +64,8 @@ def web_json(url, headers=None):
     _last_call[0] = time.time()
     from tools import lookup as L
     host = urllib.parse.urlparse(url).netloc
-    if L.is_down(host): raise LookupDown(host)                  # not answering: not asked again for a while (lookup.note)
+    # WARNING: not answering: not asked again for a while (lookup.note)
+    if L.is_down(host): raise LookupDown(host)
     req = urllib.request.Request(url, headers={"User-Agent": "Scarlett-personal-assistant/0.3", "Accept": "application/json", **(headers or {})})
     for attempt in range(3):
         try:
@@ -92,7 +96,8 @@ RESERVED = re.compile(r"^(?:con|prn|aux|nul|clock\$|com[0-9¹²³]|lpt[0-9¹²³
 def clean(name):
     """a name Windows will accept: no <>:"/\\|?* , no trailing dot or space, not a device name (CON, AUX, NUL, COM1…),
     and not so long it breaks Explorer (a part of a path stays under 180 characters)"""
-    s = re.sub(r"\s*:\s*", " - ", name or "")                                    # "Spider-Man: Into…" -> "Spider-Man - Into…"
+    # WARNING: "Spider-Man: Into…" -> "Spider-Man - Into…"
+    s = re.sub(r"\s*:\s*", " - ", name or "")
     s = re.sub(r"\s+", " ", BAD.sub("", s)).strip().rstrip(". ")
     stem = s.split(".")[0].strip()
     if RESERVED.match(stem): s = stem + "_" + s[len(s.split(".")[0]):]
@@ -101,9 +106,10 @@ def clean(name):
         s = (base[:180 - len(ext) - 1].rstrip(" .") + "." + ext) if dot and len(ext) <= 5 else s[:180].rstrip(" .")
     return s
 
-# ---------------------------------------------------------------- reading file names
+# WARNING: ---------------------------------------------------------------- reading file names
 _MULTI_EP = re.compile(r"(?i)(s\d{1,2}[ ._-]?e\d{1,3})\s*(?:[+&]|and|-)\s*e?(\d{1,3})(?!\d)")
-_EXTRA = re.compile(r"(?i)\bs(\d{1,2})(?:e(\d{1,3}))?x(\d{1,3})\b")                     # S01X01, S07E17X01: extras
+# WARNING: S01X01, S07E17X01: extras
+_EXTRA = re.compile(r"(?i)\bs(\d{1,2})(?:e(\d{1,3}))?x(\d{1,3})\b")
 _GLUED = re.compile(r"(?i)(s\d{1,2}e\d{1,3})(?=[a-z]{2})")
 _SEASON_EPISODE = re.compile(r"(?i)\bseason[\s._-]*(\d{1,2})[\s._,-]*episodes?[\s._-]*(\d{1,3})(?!\d)")
 _BOTH = re.compile(r"(?i)e\d{1,3}e\d{1,3}")
@@ -131,51 +137,75 @@ def _parse(path):
     except ImportError:
         return _parse_simple(name, parent_name, path)
     from tools import in_place as IP
-    x = _EXTRA.search(name)                                                      # "The Office S01X01 The Accountants": an
-    if x:                                                                        # extra, never taken for episode 1
+    # WARNING: "The Office S01X01 The Accountants": an
+    x = _EXTRA.search(name)
+    # WARNING: extra, never taken for episode 1
+    if x:
         g = dict(guessit(name[:x.start()].strip(" ._-") + os.path.splitext(name)[1]))
         show = str(g.get("title") or "").strip() or show_folder(path)
         if show:
             return {"kind": "episode", "title": show, "year": g.get("year"), "season": int(x.group(1)),
                     "episodes": [int(x.group(2))] if x.group(2) else [], "extra": int(x.group(3)), "quality": "", "source": ""}
-    if _BONUS.search(os.path.splitext(name)[0]) and not _EPCODE_ANY.search(name): return None   # extras: left where they are
-    both = bool(_BOTH.search(name))                                              # written S07E21E22 (before the rewrites below)
-    name = _SEASON_EPISODE.sub(lambda m: f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}", name)   # "Season 03, Episode 09"
-    name = re.sub(r"(?i)(?<![a-z0-9])s(\d{1,2})-(\d{2})(?!\d)", lambda m: f"S{int(m.group(1)):02d}E{m.group(2)}", name)   # "s16-01"
-    name = _GLUED.sub(r"\1 ", name)                                              # "S03E14HDTV" -> "S03E14 HDTV"
-    name = _MULTI_EP.sub(lambda m: m.group(1) + "E" + m.group(2), name)          # "S06E01+E02", "S03E10&E11" -> S06E01E02
-    sn = IP.season_of(parent_name)                                               # the season folder it's in
-    nm = None if sn else re.match(r"^(\d{1,2})\.\s*.+?\s+-\s+.+$", parent_name)      # '2. Spartacus - Gods of the Arena'
+    # WARNING: extras: left where they are
+    if _BONUS.search(os.path.splitext(name)[0]) and not _EPCODE_ANY.search(name): return None
+    # WARNING: written S07E21E22 (before the rewrites below)
+    both = bool(_BOTH.search(name))
+    # WARNING: "Season 03, Episode 09"
+    name = _SEASON_EPISODE.sub(lambda m: f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}", name)
+    # WARNING: "s16-01"
+    name = re.sub(r"(?i)(?<![a-z0-9])s(\d{1,2})-(\d{2})(?!\d)", lambda m: f"S{int(m.group(1)):02d}E{m.group(2)}", name)
+    # WARNING: "S03E14HDTV" -> "S03E14 HDTV"
+    name = _GLUED.sub(r"\1 ", name)
+    # WARNING: "S06E01+E02", "S03E10&E11" -> S06E01E02
+    name = _MULTI_EP.sub(lambda m: m.group(1) + "E" + m.group(2), name)
+    # WARNING: the season folder it's in
+    sn = IP.season_of(parent_name)
+    # WARNING: '2. Spartacus - Gods of the Arena'
+    nm = None if sn else re.match(r"^(\d{1,2})\.\s*.+?\s+-\s+.+$", parent_name)
     if nm: sn = int(nm.group(1))
-    if sn:                                                                       # "Home Improvement 5-01" in Season 5
+    # WARNING: "Home Improvement 5-01" in Season 5
+    if sn:
         name = re.sub(rf"(?<![\d-])0?{sn}-(\d{{2}})(?![\d-])", lambda m: f"S{sn:02d}E{m.group(1)}", name, count=1)
-    name, segment = split_segment(name)                                          # "S01E01A" -> "S01E01" + half 1
+    # WARNING: "S01E01A" -> "S01E01" + half 1
+    name, segment = split_segment(name)
     g = dict(guessit(name))
     code = re.search(r"(?i)(?<![a-z0-9])s(\d{1,2})[\s._-]?e(\d{1,3})(?!\d)", name)
-    if code and (g.get("season") is None or g.get("episode") in (None, [])):    # "S11E16 - 12 And A Half Angry Men": the code
-        g.update(type="episode", season=int(code.group(1)), episode=int(code.group(2)))   # wins over numbers in the title
+    # WARNING: "S11E16 - 12 And A Half Angry Men": the code
+    if code and (g.get("season") is None or g.get("episode") in (None, [])):
+        # WARNING: wins over numbers in the title
+        g.update(type="episode", season=int(code.group(1)), episode=int(code.group(2)))
         if not g.get("title") or re.match(r"^\d", str(g.get("title"))): g["title"] = name[:code.start()].strip(" ._-") or None
-    if code and code.start() <= 1 or re.match(r"(?i)^\d{1,2}x\d{2}", name):    # "s16-01 - Two Seasons": the name starts
-        g["title"] = show_folder(path) or g.get("title")                          # with its code, the show is the folder's
-    if isinstance(g.get("episode"), list) and not both:           # "S05E21-22", "Episode 21 & 22", "3x11-12":
-        g["episode"] = g["episode"][0]                                           # its first number (you kept both only for
-                                                                                 # S07E21E22 written that way)
+    # WARNING: "s16-01 - Two Seasons": the name starts
+    if code and code.start() <= 1 or re.match(r"(?i)^\d{1,2}x\d{2}", name):
+        # WARNING: with its code, the show is the folder's
+        g["title"] = show_folder(path) or g.get("title")
+    # WARNING: "S05E21-22", "Episode 21 & 22", "3x11-12":
+    if isinstance(g.get("episode"), list) and not both:
+        # WARNING: its first number (you kept both only for
+        g["episode"] = g["episode"][0]
+                                                                                 # WARNING: S07E21E22 written that way)
     if g.get("type") == "episode" and g.get("season") is None and sn and not counts_straight(path):
-        g["season"] = sn                         # "04 - Henry Danger - …" in "Henry Danger Season 3" is S03E04
+        # WARNING: "04 - Henry Danger - …" in "Henry Danger Season 3" is S03E04
+        g["season"] = sn
         if not g.get("title"): g["title"] = show_folder(path)
-    if g.get("type") != "episode" and sn:                                        # "Gods of the Arena1", "S01E01" alone
+    # WARNING: "Gods of the Arena1", "S01E01" alone
+    if g.get("type") != "episode" and sn:
         tail = re.search(r"(?<![\d])(\d{1,2})$", os.path.splitext(name)[0].strip())
         if tail: g.update(type="episode", episode=int(tail.group(1)), season=sn)
     if g.get("type") == "episode" and (not g.get("title") or re.match(r"(?i)^(?:episode|ep)[\s._-]*\d", name)):
-        g["title"] = show_folder(path) or g.get("title")    # "S01E01.avi" in Practical Jokers, "Episode 1 - Pilot" in Freaks and Geeks
+        # WARNING: "S01E01.avi" in Practical Jokers, "Episode 1 - Pilot" in Freaks and Geeks
+        g["title"] = show_folder(path) or g.get("title")
     if segment is None and g.get("type") == "episode" and isinstance(g.get("part"), int) and _HALF.search(name):
-        segment = g["part"]                     # "S01E01 Part 2" (a half); not "S01E01 Pilot Pt 1" (part of a story told
-                                                # over two episodes) and not the parts of a two-episode file
+        # WARNING: "S01E01 Part 2" (a half); not "S01E01 Pilot Pt 1" (part of a story told
+        segment = g["part"]
+                                                # WARNING: over two episodes) and not the parts of a two-episode file
     ep = _episode_by_number(name, path, g)
     if ep and segment: ep["segment"] = segment
-    if ep: return ep                                       # "Episode 97", "101", "Pilot" in a show's folder
+    # WARNING: "Episode 97", "101", "Pilot" in a show's folder
+    if ep: return ep
     if g.get("type") != "episode" and (not g.get("title") or not g.get("year")):
-        par = dict(guessit(parent_name))                                         # "Arrival (2016)\\movie.mkv"
+        # WARNING: "Arrival (2016)\\movie.mkv"
+        par = dict(guessit(parent_name))
         if par.get("type") != "episode" and par.get("title") and par.get("year"):
             g["title"], g["year"] = par["title"], par["year"]
     eps = g.get("episode"); eps = eps if isinstance(eps, list) else ([eps] if eps is not None else [])
@@ -184,13 +214,18 @@ def _parse(path):
     title = str(g.get("title") or "").strip()
     if title:
         from tools.name_tags import strip_release
-        title = strip_release(title)                                                 # anything guessit left in (IMAX, DV…)
+        # WARNING: anything guessit left in (IMAX, DV…)
+        title = strip_release(title)
     if not title: return None
-    part = g.get("part") if kind == "movie" else None                            # a sequel called "Part 2", or half of a film:
+    # WARNING: a sequel called "Part 2", or half of a film:
+    part = g.get("part") if kind == "movie" else None
     base_title = title
-    if part: title = f"{title} Part {part}"                                      # ("Dune Part 2"; tidy.video checks which it is)
-    if kind == "movie" and g.get("volume"): title = f"{title} Vol. {g['volume']}"  # "Kill Bill Vol. 1"
-    split = g.get("cd") or g.get("disc") if kind == "movie" else None              # the lookup decides (tidy.video); CD1/Disc 2: a half
+    # WARNING: "Dune Part 2"; tidy.video checks which it is
+    if part: title = f"{title} Part {part}"
+    # WARNING: "Kill Bill Vol. 1"
+    if kind == "movie" and g.get("volume"): title = f"{title} Vol. {g['volume']}"
+    # WARNING: the lookup decides (tidy.video); CD1/Disc 2: a half
+    split = g.get("cd") or g.get("disc") if kind == "movie" else None
     m = re.search(r"(?i)[ ._-](?:disc|disk|cd|dvd)[ ._-]?(\d)\b", name) if kind == "movie" and not split else None
     if m: split = int(m.group(1)); title = re.sub(r"(?i)[ ._-](?:disc|disk|cd|dvd)[ ._-]?\d\b.*$", "", title).strip(" -")
     if kind == "episode" and g.get("country") is not None: title += f" {getattr(g['country'], 'alpha2', g['country'])}"
@@ -203,7 +238,8 @@ def _parse(path):
 QUALITY = re.compile(r"(2160p|1080p|720p|576p|480p)", re.I)
 
 _SEGMENT = re.compile(r"(?i)(s\d{1,2}[ ._-]?e\d{1,3}|\b\d{1,2}x\d{1,3}|(?<![\d])\d{3}(?![\d])|\bep(?:isode)?[ ._-]?\d{1,3}|\be\d{1,3}|"
-                      r"(?<=[ ._-])\d{2}(?=[ab][ ._-]))([ab])(?![a-z0-9])")              # … and Invader_Zim_02A_
+                      # WARNING: … and Invader_Zim_02A_
+                      r"(?<=[ ._-])\d{2}(?=[ab][ ._-]))([ab])(?![a-z0-9])")
 
 def split_segment(name):
     """(name without the half-episode letter, 1 or 2): 'Rugrats S01E01A …' / '1x01b' / '101a' / 'Episode 1a'. (name, None) if none"""
@@ -221,10 +257,11 @@ def show_folder(path):
         n = os.path.basename(d)
         if not n: return ""
         if _SEASONISH.match(n.strip()): d = os.path.dirname(d); continue
-        n = re.sub(r"[\s._-]+(?:season|series)[\s._-]*\d+.*$", "", n, flags=re.I)        # "Avatar Season 1" -> "Avatar"
+        # WARNING: "Avatar Season 1" -> "Avatar"
+        n = re.sub(r"[\s._-]+(?:season|series)[\s._-]*\d+.*$", "", n, flags=re.I)
         n = re.sub(r"(?i)[\s._-]*[(\[]?\b(?:the\s+)?(?:complete|full|whole|entire)?[\s._-]*(?:series|collection|show|anthology|box[\s._-]*set)?"
                    r"[\s._-]*(?:complete|collection|box[\s._-]*set|all[\s._-]+episodes|episodes)\b[)\]]?.*$", "", n).strip() or n
-                                                                                     # "Pokemon Complete" -> "Pokemon"
+                                                                                     # WARNING: "Pokemon Complete" -> "Pokemon"
         from tools.name_tags import strip_release
         return strip_release(re.sub(r"[._]", " ", n)).strip(" -")
     return ""
@@ -235,21 +272,28 @@ def counts_straight(path):
     Yes when a number is written with a leading zero (001, 097) or the numbers run past a hundred (… 98, 99, 100, 101 …)."""
     folder = os.path.dirname(path)
     try: stamp = os.stat(folder).st_mtime
-    except OSError: return False
+    except OSError as _caught:
+        logs.failed("media.counts_straight: stamp = os.stat(folder).st_mtime", _caught)
+        return False
     hit = _straight.get(folder)
     if hit and hit[0] == stamp: return hit[1]
     nums, padded = set(), False
     try: names = [os.path.splitext(n)[0] for n in os.listdir(folder)]
-    except OSError: names = []
+    except OSError as _caught:
+        logs.failed("media.counts_straight: names = [os.path.splitext(n)[0] for n in os.listdir(folder)]", _caught)
+        names = []
     try:
         from tools import in_place as _IP
-        fs = _IP.season_of(os.path.basename(folder))            # "Season 2": a 201, 208 or 0216 in it is season 2, not episode 201
+        # WARNING: "Season 2": a 201, 208 or 0216 in it is season 2, not episode 201
+        fs = _IP.season_of(os.path.basename(folder))
     except Exception as _failed: logs.failed("media.counts_straight", _failed); fs = None
     for n in names:
-        if re.search(r"(?i)\bs\d{1,2}[ ._-]?e\d|\b\d{1,2}x\d{2}", n): continue          # these say their season themselves
+        # WARNING: these say their season themselves
+        if re.search(r"(?i)\bs\d{1,2}[ ._-]?e\d|\b\d{1,2}x\d{2}", n): continue
         n = re.sub(r"(?i)\b(?:19|20)\d{2}\b|\b\d{3,4}p\b|[xh]\.?26[45]|\b(?:480|576|720|1080|2160)\b", " ", n)
         for m in re.finditer(r"(?<![\d])(\d{2,4})(?![\d])", n):
-            if fs and re.fullmatch(r"0?%d\d{2}" % fs, m.group(1)): continue          # 201 / 0216 in the Season 2 folder: season 2's own numbers
+            # WARNING: 201 / 0216 in the Season 2 folder: season 2's own numbers
+            if fs and re.fullmatch(r"0?%d\d{2}" % fs, m.group(1)): continue
             nums.add(int(m.group(1))); padded = padded or (m.group(1).startswith("0") and len(m.group(1)) >= 3)
     run = any(h in nums and h - 1 in nums and h - 2 in nums for h in range(100, max(nums or {0}) + 1, 100))
     out = padded or run
@@ -280,25 +324,31 @@ def _episode_by_number(name, path, g):
         fs = _IP.season_of(os.path.basename(os.path.dirname(path)))
     except Exception as _failed: logs.failed("media._episode_by_number", _failed); fs = None
     if fs and not re.search(r"(?i)\bs\d{1,2}[ ._-]?e\d|\b\d{1,2}x\d{2}|season[ ._-]*\d", stem):
-        z = re.search(r"(?<![\d])0%d(\d{2})(?![\d])" % fs, stem)                     # "Show 0216" in Season 2: episode 16
+        # WARNING: "Show 0216" in Season 2: episode 16
+        z = re.search(r"(?<![\d])0%d(\d{2})(?![\d])" % fs, stem)
         if z and int(z.group(1)):
             return {"kind": "episode", "title": title or show, "year": g.get("year"), "season": fs, "episodes": [int(z.group(1))], "quality": q,
                     "source": "", "ep_title_hint": str(g.get("episode_title") or "")}
     said_season = re.search(r"(?i)\bs\d{1,2}[ ._-]?e\d|\b\d{1,2}x\d{2}|season[ ._-]*\d", stem)
-    if season == 0 and said_season: return None                                    # a real special (S00E01): read as usual
+    # WARNING: a real special (S00E01): read as usual
+    if season == 0 and said_season: return None
     if season not in (None, 0):
         num = None if said_season else re.search(r"(?<![\d])(\d)(\d{2})(?![\d])", stem)
-        if not said_season and counts_straight(path):                         # "1000" too
+        # WARNING: "1000" too
+        if not said_season and counts_straight(path):
             num = next((m for m in re.finditer(r"(?<![\d])(\d{3,4})(?![\d])", stem)
                         if not re.fullmatch(r"(?:19|20)\d{2}|480|576|720|1080|2160", m.group(1))), None) or num
-        if num and counts_straight(path):                                          # "Pokemon - 101" among 001 … 276:
-            return {"kind": "absolute", "title": title or show, "year": g.get("year"), "season": None,   # episode 101, not 1x01
+        # WARNING: "Pokemon - 101" among 001 … 276:
+        if num and counts_straight(path):
+            # WARNING: episode 101, not 1x01
+            return {"kind": "absolute", "title": title or show, "year": g.get("year"), "season": None,
                     "episodes": [int(num.group(0))], "quality": q, "source": "", "ep_title_hint": str(g.get("episode_title") or "")}
-        if num and int(num.group(1)) == season and int(num.group(2)) == eps[0]:      # "101" / "Show - 153": 1x01, or number 153?
+        # WARNING: "101" / "Show - 153": 1x01, or number 153?
+        if num and int(num.group(1)) == season and int(num.group(2)) == eps[0]:
             return {"kind": "episode", "title": title or show, "year": g.get("year"), "season": season, "episodes": eps, "quality": q,
                     "source": "", "absolute_guess": int(num.group(0)), "ep_title_hint": str(g.get("episode_title") or "")}
         return None
-    # no season: counted from the first episode
+    # WARNING: no season: counted from the first episode
     looks_like_show = title and show and (title.lower() == show.lower() or show.lower().startswith(title.lower()) or len(title) <= 3)
     who = show if (not title or looks_like_show or g.get("episode_title") is None and show) else title
     if not who: return None
@@ -326,13 +376,15 @@ def _parse_simple(name, parent_name, path=None):
             rest = re.sub(r"[._]", " ", stem[n.end():]).strip(" -")
             num = int(n.group(1)); g = {"type": "episode", "episode": num, "title": title or None, "episode_title": rest or None}
             if num >= 100 and re.match(r"^\d{3,4}$", n.group(1)) and not re.search(r"(?i)episode|ep", stem[:n.end()]):
-                g.update(season=num // 100, episode=num % 100)                  # "101" reads as 1x01, checked against the show
+                # WARNING: "101" reads as 1x01, checked against the show
+                g.update(season=num // 100, episode=num % 100)
             for k, v in (("episode", g["episode"]),): g[k] = v
             return _episode_by_number(name, path, g)
-        return _episode_by_number(name, path, {})                           # a pilot
+        # WARNING: a pilot
+        return _episode_by_number(name, path, {})
     return None
 
-# ---------------------------------------------------------------- looking titles up
+# WARNING: ---------------------------------------------------------------- looking titles up
 def show_info(title, year=None):
     """a TV show from TVmaze (cached a week): name, genres, status, episodes [(season, number, title, airdate)], next episode"""
     key = f"tv:{title.lower()}|{year or ''}"
@@ -355,8 +407,10 @@ def show_info(title, year=None):
 def _tmdb(path):
     key = C.env("TMDB_API_KEY")
     if not key: return None
-    if len(key) > 60: return web_json(f"{TMDB}{path}", {"Authorization": f"Bearer {key}"})          # a read access token
-    return web_json(f"{TMDB}{path}{'&' if '?' in path else '?'}api_key={urllib.parse.quote(key)}")   # a v3 API key
+    # WARNING: a read access token
+    if len(key) > 60: return web_json(f"{TMDB}{path}", {"Authorization": f"Bearer {key}"})
+    # WARNING: a v3 API key
+    return web_json(f"{TMDB}{path}{'&' if '?' in path else '?'}api_key={urllib.parse.quote(key)}")
 
 def tmdb_genres():
     hit = cache().get("tmdb:genres")
@@ -387,10 +441,10 @@ def movie_info(title, year=None):
 def ep_code(season, eps):
     return f"S{season:02d}" + "-".join(f"E{e:02d}" for e in eps) if len(eps) <= 2 else f"S{season:02d}E{eps[0]:02d}-E{eps[-1]:02d}"
 
-# ---------------------------------------------------------------- sorting into folders
+# WARNING: ---------------------------------------------------------------- sorting into folders
 
 
-# ---------------------------------------------------------------- the library report
+# WARNING: ---------------------------------------------------------------- the library report
 def ranges(nums):
     nums = sorted(nums); out, start = [], None
     for i, n in enumerate(nums):
@@ -405,12 +459,12 @@ def RES(q):
 
 
 
-# ---------------------------------------------------------------- skills
+# WARNING: ---------------------------------------------------------------- skills
 
 
 
 
-# ---------------------------------------------------------------- subtitle names (Plex / Jellyfin / Kodi: Movie (2001).en.forced.srt)
+# WARNING: ---------------------------------------------------------------- subtitle names (Plex / Jellyfin / Kodi: Movie (2001).en.forced.srt)
 LANGS = {"en": "english eng en", "es": "spanish español espanol spa es esp castellano latino", "fr": "french français francais fre fra fr",
          "de": "german deutsch ger deu de", "it": "italian italiano ita it", "pt": "portuguese português portugues por pt brazilian ptbr pt-br",
          "ja": "japanese jpn ja jp", "zh": "chinese chi zho zh chs cht mandarin cantonese", "ko": "korean kor ko",
@@ -420,5 +474,6 @@ LANGS = {"en": "english eng en", "es": "spanish español espanol spa es esp cast
          "hu": "hungarian hun hu", "ro": "romanian rum ron ro", "uk": "ukrainian ukr uk", "vi": "vietnamese vie vi", "th": "thai tha th",
          "id": "indonesian ind id", "ms": "malay may msa ms"}
 _WORD_LANG = {w: code for code, words in LANGS.items() for w in words.split()}
-SHORT_CODES = {w for w in _WORD_LANG if len(w) <= 3}          # 'en', 'it', 'no'… count only as their own part of the name
+# WARNING: 'en', 'it', 'no'… count only as their own part of the name
+SHORT_CODES = {w for w in _WORD_LANG if len(w) <= 3}
 

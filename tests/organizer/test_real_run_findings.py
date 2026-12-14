@@ -156,7 +156,7 @@ def test_a_folder_holding_only_an_extra_copy_follows_the_kept_copy(tmp_path):
 
 def test_an_extra_copys_schedule_rows_play_the_kept_copy(tmp_path, monkeypatch):
     from tools import retro_tv_link as R
-    emu = tmp_path / "RetroTV"; data = emu / "main" / "data" / "media_library"; data.mkdir(parents=True)
+    emu = tmp_path / "RetroTV"; data = emu / "assets" / "data" / "media_library"; data.mkdir(parents=True)
     (emu / "retro_tv_emulator.py").write_text("")
     v = tmp_path / "Videos"
     kept_old, kept_new = str(v / "Avatar" / "101.mkv"), str(v / "TV" / "Av S01E01.mkv")

@@ -30,7 +30,8 @@ import numpy as np
 import pygame
 try:
     import cv2 as _cv2_fx
-except Exception:
+except Exception as _caught:
+    logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "module: import cv2 as _cv2_fx", type(_caught).__name__, _caught)
     _cv2_fx = None
 
 
@@ -49,8 +50,8 @@ try:
     from performance_governor import log_swallowed as _log_swallowed
 except Exception:
     def _log_swallowed(where, error):
-        """Fallback used only when performance_governor cannot be imported: the failure line is lost, nothing else changes."""
-        return None
+        """Fallback used only when performance_governor cannot be imported: writes the failure line through this module's own logger."""
+        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", where, type(error).__name__, error)
 
 try:
     import performance_governor as _perf_governor
@@ -104,13 +105,14 @@ CONFIG_REPLACE_RETRY_DELAY_S = _perf_governor.CONFIG_REPLACE_RETRY_DELAY_S if _p
 
 
 def _server_data_places(base_dir):
-    """(main/data/.json, [the places earlier versions kept the channel files: <install>/_internal/server/.json, <base>/server/.json])."""
+    """(assets/data/.json, [the places earlier versions kept the channel files: <install>/_internal/server/.json, <base>/server/.json])."""
     return (os.path.join(main_dir_for_base(base_dir), SCAN_DATA_FOLDER_NAME, SERVER_DATA_FOLDER_NAME),
             [os.path.join(base_dir, "_internal", "server", SERVER_DATA_FOLDER_NAME), os.path.join(base_dir, "server", SERVER_DATA_FOLDER_NAME)])
 
 
 def server_data_dir(base_dir):
-    """The folder holding every server's and user's channel files: main/data/.json (owner 2026-11-26). The places earlier versions used are moved in on first use; while Windows will not let one move, that old folder is used."""
+    """The folder holding every server's and user's channel files: assets/data/.json. The places earlier versions used are moved in on first use; while Windows will not let one move, that old folder is used."""
+    # WARNING: owner 2026-11-26
     new_dir, old_dirs = _server_data_places(base_dir)
     use = new_dir
     for old_dir in old_dirs:
@@ -120,7 +122,7 @@ def server_data_dir(base_dir):
 
 
 def server_data_dir_in_use(base_dir):
-    """The same folder as server_data_dir without moving anything, for the server service, which only reads: main/data/.json, or an old place while the program has not moved it yet."""
+    """The same folder as server_data_dir without moving anything, for the server service, which only reads: assets/data/.json, or an old place while the program has not moved it yet."""
     new_dir, old_dirs = _server_data_places(base_dir)
     if os.path.isdir(new_dir):
         return new_dir
@@ -155,7 +157,8 @@ def _warn_once_per_while(message, *args):
     """Writes a warning, but the same words (the same file included) only once every _MEDIA_WARNING_REPEAT_SECONDS; a failure that repeats on every pass (3,700 lines about one missing file in one test log) says so once and again later, and a different file or reason still writes at once."""
     try:
         _text = message % args if args else message
-    except Exception:
+    except Exception as _caught:
+        _log_swallowed("_warn_once_per_while: _text = message % args if args else message", _caught)
         _text = message
     _now = time.monotonic()
     if _now - _media_warning_last.get(_text, -1e9) < _MEDIA_WARNING_REPEAT_SECONDS:
@@ -1182,7 +1185,8 @@ def _check_folder_paths(folder, paths, now_ms):
         try:
             names = {os.path.normcase(n) for n in os.listdir(long_form(folder))}
             found = {q: PATH_PRESENT if os.path.normcase(os.path.basename(q)) in names else PATH_MISSING for q in targets}
-        except (FileNotFoundError, NotADirectoryError):
+        except (FileNotFoundError, NotADirectoryError) as _caught:
+            _log_swallowed("_check_folder_paths: names = {os.path.normcase(n) for n in os.listdir(long_form(folder))}", _caught)
             found = {q: PATH_MISSING for q in targets}
         except OSError:
             found = {q: PATH_PRESENT if os.path.exists(long_form(q)) else PATH_MISSING for q in paths}
@@ -1210,7 +1214,8 @@ def _http_relay():
 
 
 def _on_server_share(path):
-    """True for a path on a server's share (two backslashes, not a \\\\?\\ form): owner 2026-11-30, "yes we are moving over to HTTP fully", so such a path is never opened, listed or looked at over the share."""
+    """True for a path on a server's share (two backslashes, not a \\\\?\\ form); such a path is never opened, listed or looked at over the share."""
+    # WARNING: owner 2026-11-30: "yes we are moving over to HTTP fully".
     text = str(path or "")
     return text.startswith("\\\\") and not text.startswith("\\\\?\\") and not text.startswith("\\\\.\\")
 
@@ -1469,7 +1474,8 @@ def _slow_path_check(p, timeout_ms):
 
 
 def _drive_slow_probe_is_second_strike(root):
-    """True when this slow existence check on `root` is the second within DRIVE_SLOW_STRIKE_WINDOW_SECONDS; the first only notes the time and the check answers 'unknown' (owner 2026-11-15: one share that was slow for 2.5 s was marked unresponsive 902 times in a CRT log and recovered about 3 s later each time, and each mark made a failing open give up on the share at once)."""
+    """True when this slow existence check on `root` is the second within DRIVE_SLOW_STRIKE_WINDOW_SECONDS; the first only notes the time and the check answers 'unknown'."""
+    # WARNING: owner 2026-11-15: one share that was slow for 2.5 s was marked unresponsive 902 times in a CRT log and recovered about 3 s later each time, and each mark made a failing open give up on the share at once
     now = time.monotonic()
     first = _drive_slow_strikes.get(root)
     if first is not None and now - first <= DRIVE_SLOW_STRIKE_WINDOW_SECONDS:
@@ -1694,7 +1700,8 @@ def _drive_root_of(path):
 
 
 def _purge_stale_negative_cache_for_root(root):
-    """After a drive answers again: drops the cached "not found" verdicts of its paths so the next look-up checks them, and queues the "unknown" ones for the background re-check a few at a time instead of dropping them (owner 2026-11-15: dropping every one made the screen, the guide and the channel changes all look at the recovering share at once)."""
+    """After a drive answers again: drops the cached "not found" verdicts of its paths so the next look-up checks them, and queues the "unknown" ones for the background re-check a few at a time instead of dropping them."""
+    # WARNING: owner 2026-11-15: dropping every one made the screen, the guide and the channel changes all look at the recovering share at once
     with _path_exists_cache_lock:
         missing = []
         unknown = []
@@ -2327,7 +2334,8 @@ def _get_volume_label_raw(drive_root):
 
 
 # WARNING: owner 2026-12-11: "why is the dvd player registering a ps2 game as a video": a PS2 (or PS1, or any data) disc image is an .iso like a video DVD's. The DVD player lists an .iso only when it holds a video DVD (its VIDEO_TS folder); a game's has SYSTEM.CNF instead.
-ISO_SECTOR = 0x800                                                     # 2048 bytes: the ISO 9660 sector size, a fixed fact of the disc format
+# WARNING: 2048 bytes: the ISO 9660 sector size, a fixed fact of the disc format
+ISO_SECTOR = 0x800
 ISO_LOOK_BYTES = 8 * 1024 * 1024
 _iso_kinds = {}
 _iso_kinds_lock = threading.Lock()
@@ -3137,12 +3145,6 @@ def get_duration_hub():
     return _duration_hub
 
 
-def whole_seconds_up(seconds):
-    """A file's length as the whole seconds its slot needs: rounded up, so the slot is never shorter than the file."""
-    # WARNING: owner log 2026-11-03: lengths rounded down gave every 30.1 to 30.6 s commercial a 30 s slot; each ran past it, the next started late and was opened part way in, and those opens went silent near the end.
-    return int(math.ceil(float(seconds) - 1e-6))
-
-
 def read_file_rows_ahead(paths):
     """Has the length and facts hubs read every listed file they do not hold yet in a few turns of the library, before a background thread asks about the files one by one; the screen thread and the playback thread read nothing ahead."""
     if _time_critical():
@@ -3401,7 +3403,8 @@ def _build_raw_tracks_uncached(items, path_exists, keep_gain=False, include_unkn
                 continue
             if not estimated and is_intro_clip(p, resolved_duration):
                 continue
-            track = {"path": p, "duration": int(resolved_duration or 0)}
+            # WARNING: owner 2026-12-13 ("yes make it exact"): a show's slot is its file's exact length; cut down to the whole second every show's slot was up to a second shorter than its file, and it ran past it.
+            track = {"path": p, "duration": float(resolved_duration or 0)}
             if estimated:
                 track["_duration_estimated"] = True
             if keep_gain and isinstance(item, dict) and "gain" in item:
@@ -3419,7 +3422,7 @@ def _build_pending_tracks_uncached(items, path_exists):
     pending = []
     for item in items:
         p = item.get("path", item.get("file", "")) if isinstance(item, dict) else str(item)
-        if p and path_exists(p):
+        if p and path_exists(p) and not file_is_confirmed_bad(p):
             stored = item.get("duration", 0) if isinstance(item, dict) else 0
             if track_duration_is_estimated(p, stored):
                 pending.append({"path": p})
@@ -3444,11 +3447,12 @@ def aired_ledger_upsert(playback_log, block_name, block_key, cycle_start_abs, ti
     if not timeline or not total or total <= 0:
         return
     ledger = playback_log.setdefault(GUIDE_AIRED_LEDGER_KEY, {})
-    start = int(round(cycle_start_abs))
-    rec_id = "%s@%d" % (block_key, start)
+    # WARNING: owner 2026-12-13 ("make it exact"): the cycle's start is kept to the fraction of a second, as the plan has it (a block after an overrun starts where the overrun ended); the record's name keeps the whole second.
+    start = float(cycle_start_abs)
+    rec_id = "%s@%d" % (block_key, int(start))
     stored = ledger.get(rec_id)
     fresh = list(timeline)
-    if stored is None or stored.get("total") != total or stored.get("timeline") != fresh:
+    if stored is None or stored.get("start") != start or stored.get("total") != total or stored.get("timeline") != fresh:
         ledger[rec_id] = {"block": block_name, "start": start, "total": total,
                           "timeline": copy.deepcopy(fresh)}
     floor_abs = (now.toordinal() - 1) * 86400
@@ -3487,13 +3491,15 @@ def aired_entry_at(playback_log, today_ordinal, now_seconds, block_name=None):
 
 
 BLOCK_OVERRUN_KEY = "block_overrun_ends"
+# WARNING: owner 2026-12-13 ("i would prefer more accurate readings over rounding"; "make it exact ... it should recover and adjust bc it sees its off, finish the show completely, and use our slow down speed up to get back on track"): a block that runs past its end by any amount ends where its last entry ends, to the fraction of a second, and the next block starts there; this is only the arithmetic's own noise, never a rule (it was 0.5 s, and the end was rounded up to the whole second).
+OVERRUN_NOISE_S = 1e-6
 
 
 def note_block_overrun(playback_log, block_key, cycle_start_abs, kept_total, cutoff_seconds):
-    """Saves the absolute second at which the last entry of a block ends when it runs past the block end, and clears it when the cycle no longer runs past."""
+    """Saves the exact absolute time at which the last entry of a block ends when it runs past the block end, and clears it when the cycle no longer runs past."""
     ends = playback_log.setdefault(BLOCK_OVERRUN_KEY, {})
-    if cutoff_seconds is not None and kept_total is not None and kept_total > cutoff_seconds + 0.5:
-        ends[block_key] = int(math.ceil(int(round(cycle_start_abs)) + kept_total - 1e-6))
+    if cutoff_seconds is not None and kept_total is not None and kept_total > cutoff_seconds + OVERRUN_NOISE_S:
+        ends[block_key] = float(cycle_start_abs) + float(kept_total)
         for old_key in sorted(ends.keys())[:-12]:
             ends.pop(old_key, None)
     else:
@@ -3598,7 +3604,7 @@ def catch_up_overrun_end(channel_key, ch_info, show_pos, prev_block_key, block_k
     result = _catch_up_replay(channel_key, ch_info, show_pos, prev_block_key, block_key, path_exists,
                               commercial_tracks, order_seed_for, is_holiday_date)
     carry_end = (ch_info.get("playback_log", {}).get(BLOCK_OVERRUN_KEY) or {}).get(prev_block_key) if result is None else result[4]
-    return carry_end if carry_end is not None and carry_end > cur_start + 0.5 else None
+    return carry_end if carry_end is not None and carry_end > cur_start + OVERRUN_NOISE_S else None
 
 
 # WARNING: the fallback number below must match CATCH_UP_REUSE_SECONDS in performance_governor.py; it is used only when that module fails to import.
@@ -3702,8 +3708,8 @@ def _catch_up_walk(channel_key, ch_info, show_pos, prev_block_key, block_key, pa
                 show_orders.get(name), order_seed, lineup, timeline, total,
                 block_end - cursor, sim_pos, pending_tracks=pending_tracks)
             _kept_timeline, kept_total = timeline_through_block_end(timeline, total, block_end - cursor)
-            if kept_total > block_end - cursor + 0.5:
-                overrun_end = int(math.ceil(int(round(origin_abs + cursor)) + kept_total - 1e-6))
+            if kept_total > block_end - cursor + OVERRUN_NOISE_S:
+                overrun_end = float(origin_abs + cursor) + float(kept_total)
             cursor += total
             if cursor >= block_end:
                 break
@@ -3794,8 +3800,8 @@ def replay_missed_blocks(channel_key, ch_info, show_pos, prev_block_key, block_k
                 show_orders.get(name), order_seed, lineup, timeline, total,
                 block_span - counted, sim_pos, pending_tracks=pending_tracks)
             record_timeline, record_total = timeline_through_block_end(timeline, total, block_span - counted)
-            if record_total > block_span - counted + 0.5:
-                overrun_end = int(math.ceil(int(round(cursor_abs)) + record_total - 1e-6))
+            if record_total > block_span - counted + OVERRUN_NOISE_S:
+                overrun_end = float(cursor_abs) + float(record_total)
             if record and cursor_abs + record_total > floor_abs:
                 records.append((name, "%d_%d_%s" % (date.year, date.timetuple().tm_yday, name), cursor_abs, record_timeline, record_total))
             cursor_abs += total
@@ -3872,7 +3878,7 @@ def holiday_day_tracks(ch_info, holiday_key, path_exists):
 def active_block_overrun_end(playback_log, now_epoch):
     """The latest saved block overrun that is still airing at now, or None."""
     ends = (playback_log or {}).get(BLOCK_OVERRUN_KEY, {}) or {}
-    active = [float(end) for end in ends.values() if float(end) > float(now_epoch) + 0.5]
+    active = [float(end) for end in ends.values() if float(end) > float(now_epoch) + OVERRUN_NOISE_S]
     return max(active) if active else None
 
 
@@ -4023,7 +4029,8 @@ def reconcile_cached_lineup(cached_paths, raw_tracks, folder_items, broken_files
 
 
 def _scheduler_transient_due(log_label, paths):
-    """True when the kept-entries warning for this channel should be written: SCHEDULER_TRANSIENT_WARN_GAP_SECONDS passed since it was last written for it, whatever paths it names now (a set that changed every pass wrote 408 lines in one kids PC log) (owner 2026-11-15: the same line was written 360 times in one server log)."""
+    """True when the kept-entries warning for this channel should be written: SCHEDULER_TRANSIENT_WARN_GAP_SECONDS passed since it was last written for it, whatever paths it names now (a set that changed every pass wrote 408 lines in one kids PC log)."""
+    # WARNING: owner 2026-11-15: the same line was written 360 times in one server log
     import time as _time
     _key = str(log_label)
     _sig = tuple(sorted(str(p) for p in paths))
@@ -6307,7 +6314,8 @@ def commercial_bundle_ceiling(duration):
 
 
 def build_commercial_tracks(items, path_exists, max_seconds=COMMERCIAL_MAX_SECONDS):
-    """Turns the Commercials schedule entries into tracks with a whole-second duration (rounded up, see whole_seconds_up); entries whose path does not exist, or that run longer than max_seconds (None keeps every length), are left out."""
+    """Turns the Commercials schedule entries into tracks with their exact duration; entries whose path does not exist, or that run longer than max_seconds (None keeps every length), are left out."""
+    # WARNING: owner 2026-12-13 ("i would prefer more accurate readings over rounding", "yes make it exact"): a commercial's slot is its exact length; rounded up to the whole second (owner log 2026-11-03, when lengths rounded down gave 30.1 to 30.6 s commercials 30 s slots) every commercial ended up to a second before its slot.
     tracks = []
     for asset in items:
         path = asset.get("path", asset.get("file", "")) if isinstance(asset, dict) else str(asset)
@@ -6318,7 +6326,7 @@ def build_commercial_tracks(items, path_exists, max_seconds=COMMERCIAL_MAX_SECON
                 continue
             if max_seconds is not None and duration > max_seconds:
                 continue
-            tracks.append({"path": path, "duration": whole_seconds_up(duration)})
+            tracks.append({"path": path, "duration": float(duration)})
     return tracks
 
 
@@ -6579,12 +6587,14 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
         return _append_break(picked, t_block_content)
 
     def _interior_cut_count(show_dur):
-        """How many cuts at 30, 60, 90 ... minutes of show time a show gets: a cut only where at least 15 minutes of the show are still left after it (owner 2026-11-06, 14.6)."""
+        """How many cuts at 30, 60, 90 ... minutes of show time a show gets: a cut only where at least 15 minutes of the show are still left after it."""
+        # WARNING: owner 2026-11-06, 14.6
         # WARNING: an 80-minute show cuts at 30 and 60 and its third break is at its end; a 70-minute show cuts at 30 only, because 10 minutes is too short a last part to cut again.
         return max(0, (int(show_dur) - 900) // HALF_HOUR)
 
     def _breaks_for_show(show_dur):
-        """How many breaks a show of 30 minutes or more gets: one at every 30 minutes of show time that leaves at least 15 minutes after it, plus one at its end, and never fewer than 2 (owner 2026-11-06; before that, one for every half hour it ran into, 2026-11-03)."""
+        """How many breaks a show of 30 minutes or more gets: one at every 30 minutes of show time that leaves at least 15 minutes after it, plus one at its end, and never fewer than 2."""
+        # WARNING: owner 2026-11-06; before that, one for every half hour it ran into, 2026-11-03
         return max(2, _interior_cut_count(show_dur) + 1)
 
     def _cut_points(show_dur, num_breaks, first_cut=None):
@@ -7409,26 +7419,35 @@ def resolve_main_dir():
         candidates = []
         meipass = getattr(sys, "_MEIPASS", None)
         if meipass:
-            candidates.append(os.path.join(meipass, "main"))
-        candidates.append(os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "main"))
+            candidates.append(os.path.join(meipass, "assets"))
+        candidates.append(os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "assets"))
         for candidate in candidates:
             if os.path.isdir(candidate):
                 _resolved_main_dir = candidate
-                log.info("[MAIN DIR] Found existing 'main' folder at: %s", candidate)
+                log.info("[MAIN DIR] Found existing 'assets' folder at: %s", candidate)
+                return _resolved_main_dir
+        for candidate in candidates:
+            old = os.path.join(os.path.dirname(candidate), "main")
+            if os.path.isdir(old):
+                _resolved_main_dir = old
+                log.error("[MAIN DIR] the folder was not renamed to assets, the old main folder is used: %s", old)
                 return _resolved_main_dir
         _resolved_main_dir = candidates[0]
-        log.warning("[MAIN DIR] No existing 'main' folder found in any candidate "
+        log.warning("[MAIN DIR] No existing 'assets' folder found in any candidate "
                     "location; defaulting to %s", _resolved_main_dir)
         return _resolved_main_dir
 
-    _resolved_main_dir = os.path.join(_project_root(), "main")
+    _resolved_main_dir = os.path.join(_project_root(), "assets")
+    if not os.path.isdir(_resolved_main_dir) and os.path.isdir(os.path.join(_project_root(), "main")):
+        _resolved_main_dir = os.path.join(_project_root(), "main")
+        log.error("[MAIN DIR] the folder was not renamed to assets, the old main folder is used: %s", _resolved_main_dir)
     return _resolved_main_dir
 
 
 # ============================================================================
-# SECTION: Saved data folder (main/data)
+# SECTION: Saved data folder (assets/data)
 # ============================================================================
-# WARNING: owner 2026-11-26: "Move all folders that hold scans to a folder called data root/main/data/media_library and loudness and .json/server and user, have the next update clear the rest of the old folders and move that data to the new folder"; "all the moved files and folders going to data will move the already saved schedule/loudness/server .json/ etc with it so it dont get lost or deleted". Every folder of scan results, the server and user channel files, the saved station positions and the measured drive and scan-speed results live under main/data; the old places are moved in by the program itself, so nothing saved is lost, and the logs folder holds only logs.
+# WARNING: owner 2026-11-26: "Move all folders that hold scans to a folder called data root/assets/data/media_library and loudness and .json/server and user, have the next update clear the rest of the old folders and move that data to the new folder"; "all the moved files and folders going to data will move the already saved schedule/loudness/server .json/ etc with it so it dont get lost or deleted". Every folder of scan results, the server and user channel files, the saved station positions and the measured drive and scan-speed results live under assets/data; the old places are moved in by the program itself, so nothing saved is lost, and the logs folder holds only logs.
 
 # VALUES CHANGE HERE: the data folder's name inside main, the channel-file folder, and the saved files that once lived in the logs folder (the scan-result folders moved into it are named in DATA_FOLDERS_FROM_MAIN in update_helper.py).
 SCAN_DATA_FOLDER_NAME = "data"
@@ -7439,7 +7458,7 @@ _scan_data_adopted = set()
 
 
 def adopt_into_data_folder(old_path, new_path, label):
-    """Moves one old data folder or file to its place in main/data: the whole of it when the new place is empty, else (a folder) each entry the new place does not have yet; a clashing entry stays where it was, never overwritten. Returns the place to use now: the new one, or the old one when Windows would not let it move (a file held open) and the new place does not exist yet, so nothing reads an empty folder; the move is tried again next time. Never raises."""
+    """Moves one old data folder or file to its place in assets/data: the whole of it when the new place is empty, else (a folder) each entry the new place does not have yet; a clashing entry stays where it was, never overwritten. Returns the place to use now: the new one, or the old one when Windows would not let it move (a file held open) and the new place does not exist yet, so nothing reads an empty folder; the move is tried again next time. Never raises."""
     if os.path.normcase(os.path.abspath(old_path)) == os.path.normcase(os.path.abspath(new_path)) or not os.path.exists(old_path):
         return new_path
     try:
@@ -7476,21 +7495,25 @@ def adopt_into_data_folder(old_path, new_path, label):
 
 
 def main_dir_for_base(base_dir):
-    """The main folder of the install or source copy at base_dir: <base>/_internal/main in an installed build, else <base>/main; the same folder resolve_main_dir finds for the running program."""
-    for candidate in (os.path.join(base_dir, "_internal", "main"), os.path.join(base_dir, "main")):
+    """The assets folder of the install or source copy at base_dir: <base>/_internal/assets in an installed build, else <base>/assets; the same folder resolve_main_dir finds for the running program."""
+    for candidate in (os.path.join(base_dir, "_internal", "assets"), os.path.join(base_dir, "assets")):
         if os.path.isdir(candidate):
             return candidate
+    for candidate in (os.path.join(base_dir, "_internal", "main"), os.path.join(base_dir, "main")):
+        if os.path.isdir(candidate):
+            log.error("[MAIN DIR] the folder was not renamed to assets, the old main folder is used: %s", candidate)
+            return candidate
     internal = os.path.join(base_dir, "_internal")
-    return os.path.join(internal if os.path.isdir(internal) else base_dir, "main")
+    return os.path.join(internal if os.path.isdir(internal) else base_dir, "assets")
 
 
 def resolve_data_dir():
-    """main/data, the home of everything the program saves."""
+    """assets/data, the home of everything the program saves."""
     return os.path.join(resolve_main_dir(), SCAN_DATA_FOLDER_NAME)
 
 
 def resolve_scan_folder(name, main_dir=None):
-    """The folder of one kind of scan result (media_library, loudness, captions, visualizer_analysis, saved captions) in main/data, moving the old main/<name> folder in on first use."""
+    """The folder of one kind of scan result (media_library, loudness, captions, visualizer_analysis, saved captions) in assets/data, moving the old assets/<name> folder in on first use."""
     main = main_dir or resolve_main_dir()
     new_dir = os.path.join(main, SCAN_DATA_FOLDER_NAME, name)
     old_dir = os.path.join(main, name)
@@ -7504,18 +7527,19 @@ def resolve_scan_folder(name, main_dir=None):
 
 
 def data_file_for_base(base_dir, name):
-    """One saved file that once lived in <base>/logs (station positions, drive profiles, scan speed): its place in main/data, moving the old copy in on first use; the old copy while Windows will not let it move."""
+    """One saved file that once lived in <base>/logs (station positions, drive profiles, scan speed): its place in assets/data, moving the old copy in on first use; the old copy while Windows will not let it move."""
     new_path = os.path.join(main_dir_for_base(base_dir), SCAN_DATA_FOLDER_NAME, name)
     return adopt_into_data_folder(os.path.join(base_dir, "logs", name), new_path, name)
 
 
 def saved_captions_root():
-    """The folder that holds the saved captions folder (saved_captions joins "saved captions" on): main/data, with the old main/saved captions moved in first (owner 2026-11-26: every folder of scan results lives in main/data)."""
+    """The folder that holds the saved captions folder (saved_captions joins "saved captions" on): assets/data, with the old assets/saved captions moved in first."""
+    # WARNING: owner 2026-11-26: every folder of scan results lives in assets/data
     return os.path.dirname(resolve_scan_folder("saved captions"))
 
 
 def visualizer_cache_root():
-    """The folder that holds visualizer_analysis (audio_analysis joins the name on): main/data, with the old main/visualizer_analysis moved in first."""
+    """The folder that holds visualizer_analysis (audio_analysis joins the name on): assets/data, with the old assets/visualizer_analysis moved in first."""
     return os.path.dirname(resolve_scan_folder("visualizer_analysis"))
 
 
@@ -8229,7 +8253,7 @@ def _whisper_dir_has_model(path):
 
 
 def resolve_whisper_model_dir():
-    """Return the folder holding the faster-whisper model weights: main/models/whisper (inside _internal in a build)."""
+    """Return the folder holding the faster-whisper model weights: assets/models/whisper (inside _internal in a build)."""
     global _asr_model_dir_ready, _asr_model_dir_choice
     if _asr_model_dir_choice is not None:
         return _asr_model_dir_choice
@@ -8237,7 +8261,7 @@ def resolve_whisper_model_dir():
     if getattr(sys, "frozen", False):
         meipass = getattr(sys, "_MEIPASS", None)
         if meipass:
-            candidates.append(os.path.join(meipass, "main", "models", "whisper"))
+            candidates.append(os.path.join(meipass, "assets", "models", "whisper"))
     candidates.append(os.path.join(resolve_main_dir(), "models", "whisper"))
     candidates = list(dict.fromkeys(candidates))
     chosen = next((c for c in candidates if _whisper_dir_has_model(c)), None)
@@ -8677,7 +8701,8 @@ def _start_caption_model_process(threads, size=None, essential=True):
             if link[0].poll(0.5):
                 try:
                     reply = link[0].recv()
-                except (EOFError, OSError):
+                except (EOFError, OSError) as _caught:
+                    _log_swallowed("_start_caption_model_process: reply = link[0].recv()", _caught)
                     reply = None
                 break
     if reply is not None and reply[0] == "ready":
@@ -9377,7 +9402,8 @@ def _asr_split_segment(seg, offset=0.0):
 
 
 def _asr_finalize_cue_timing(cues):
-    """Puts the cues in time order and nothing else: each cue keeps the exact start and end the model heard (owner 2026-11-16); how long it stays on screen is the display's rule, not baked into the cue."""
+    """Puts the cues in time order and nothing else: each cue keeps the exact start and end the model heard; how long it stays on screen is the display's rule, not baked into the cue."""
+    # WARNING: owner 2026-11-16
     cues.sort(key=lambda c: c.start)
 
 
@@ -9386,7 +9412,8 @@ _ASR_SYNC_LATE_SEC = _perf_governor.ASR_SYNC_LATE_SEC if _perf_governor is not N
 
 
 def _asr_sync_stats(cues, spans, sampling_rate):
-    """Compares where the first cue of each detected speech stretch starts with where the speech itself starts (owner 2026-11-15: captions show early and late); returns (stretches, median_ms, min_ms, max_ms, early, late) or None when nothing can be compared."""
+    """Compares where the first cue of each detected speech stretch starts with where the speech itself starts; returns (stretches, median_ms, min_ms, max_ms, early, late) or None when nothing can be compared."""
+    # WARNING: owner 2026-11-15: captions show early and late
     offsets = []
     for sp in spans:
         sp_start = sp["start"] / float(sampling_rate)
@@ -9575,7 +9602,7 @@ def _asked_to_stop(should_stop):
 # ============================================================================
 # SECTION: Sound tags between the speech (YAMNet)
 # ============================================================================
-# WARNING: owner 2026-11-24: "is there a way to add on sound or something so it recongnizes more sounds like barking, meowing, whistling"; Google's YAMNet sound model (main/models/yamnet, converted to ONNX so it runs on the onnxruntime the caption process already has) names the sounds, and a tag is written only where no kept caption of speech is, so speech always wins.
+# WARNING: owner 2026-11-24: "is there a way to add on sound or something so it recongnizes more sounds like barking, meowing, whistling"; Google's YAMNet sound model (assets/models/yamnet, converted to ONNX so it runs on the onnxruntime the caption process already has) names the sounds, and a tag is written only where no kept caption of speech is, so speech always wins.
 # WARNING: the fallback values below must match CAPTION_SOUND_TAGS, CAPTION_SOUND_MIN_SCORE and CAPTION_SOUND_MIN_FRAMES in performance_governor.py; they are used only when that module fails to import.
 _CAPTION_SOUND_TAGS = _perf_governor.CAPTION_SOUND_TAGS if _perf_governor is not None else {"lite": False, "standard": True, "performance": True}
 _CAPTION_SOUND_MIN_SCORE = _perf_governor.CAPTION_SOUND_MIN_SCORE if _perf_governor is not None else 0.5
@@ -9615,7 +9642,7 @@ def caption_sound_tags(mode=None):
 
 
 def _sound_model_files():
-    """(model path, [class columns], [caption text per column]) of the sound model beside the whisper models (main/models/yamnet), or None when its files are not there (noted in the log once)."""
+    """(model path, [class columns], [caption text per column]) of the sound model beside the whisper models (assets/models/yamnet), or None when its files are not there (noted in the log once)."""
     if _sound_classes["columns"] is not None:
         return _sound_classes["path"], _sound_classes["columns"], _sound_classes["texts"]
     folder = os.path.join(os.path.dirname(resolve_whisper_model_dir()), SOUND_MODEL_FOLDER)
@@ -10177,7 +10204,8 @@ _burned_in_check_gate = [None]
 
 
 def set_burned_in_check_gate(fn):
-    """Takes the app's check for the burned-in caption check: fn() is True while it may run (Live Captions or Server Captions runs, owner 2026-11-29)."""
+    """Takes the app's check for the burned-in caption check: fn() is True while it may run (Live Captions or Server Captions runs)."""
+    # WARNING: owner 2026-11-29.
     _burned_in_check_gate[0] = fn
 
 
@@ -10199,7 +10227,8 @@ def set_live_captions_gate(fn):
 
 
 def live_captions_allowed():
-    """True when this PC may caption live from the audio: the Live Captions scan is not held, the caption model can load, and neither memory, a crash nor the speed test stopped live captioning (owner 2026-11-24 and 2026-11-28: caption files and saved captions still show when it may not)."""
+    """True when this PC may caption live from the audio: the Live Captions scan is not held, the caption model can load, and neither memory, a crash nor the speed test stopped live captioning."""
+    # WARNING: owner 2026-11-24 and 2026-11-28: caption files and saved captions still show when it may not
     if _whisper_model_load_failed:
         return False
     _gate = _live_captions_gate[0]
@@ -10958,7 +10987,8 @@ def _live_caption_full_beam(mode=None):
 
 
 def _live_chunk_beam(light, lead, mode=None):
-    """The beam for the next live chunk: the full beam in a full-beam mode (owner 2026-11-29: Performance's stricter read), else the quick one in the light way after a catch-up, else _live_caption_beam(lead)."""
+    """The beam for the next live chunk: the full beam in a full-beam mode, else the quick one in the light way after a catch-up, else _live_caption_beam(lead)."""
+    # WARNING: owner 2026-11-29: Performance's stricter read
     if _live_caption_full_beam(mode):
         return _ASR_BEAM_SIZE
     return _ASR_LIVE_BEAM_SIZE_BEHIND if light else _live_caption_beam(lead)
@@ -11040,7 +11070,8 @@ def _caption_running_hot(now):
 
 
 def _caption_catchup_note_due(now):
-    """True when the catch-up note may show now: it shows at most once every CAPTION_CATCHUP_NOTE_EVERY_SEC on this PC (owner 2026-11-24: "i dont want constant buffing text")."""
+    """True when the catch-up note may show now: it shows at most once every CAPTION_CATCHUP_NOTE_EVERY_SEC on this PC."""
+    # WARNING: owner 2026-11-24: "i dont want constant buffing text"
     with _caption_hot_lock:
         last = _caption_hot["note_at"]
         if last is not None and now - last < _CAPTION_CATCHUP_NOTE_EVERY_SEC:
@@ -11274,7 +11305,8 @@ class LiveCaptionSession:
         return new_pos
 
     def _pause_after_failures(self, base_name, pauses, reason):
-        """After _LIVE_CAPTION_MAX_FAILURES windows in a row failed, waits _LIVE_CAPTION_FAILURE_PAUSE_SECONDS and lets the caller go on from where playback is by then, up to _LIVE_CAPTION_FAILURE_RETRIES times; False means give up (owner 2026-11-15: a damaged stretch ended the captions of a whole show at 4,004 s)."""
+        """After _LIVE_CAPTION_MAX_FAILURES windows in a row failed, waits _LIVE_CAPTION_FAILURE_PAUSE_SECONDS and lets the caller go on from where playback is by then, up to _LIVE_CAPTION_FAILURE_RETRIES times; False means give up."""
+        # WARNING: owner 2026-11-15: a damaged stretch ended the captions of a whole show at 4,004 s
         if pauses >= _LIVE_CAPTION_FAILURE_RETRIES:
             return False
         log.warning("[LIVE ASR] %s: %d windows in a row failed (%s); captions pause for %.0fs and try again from where the picture is (try %d of %d)",
@@ -12007,7 +12039,8 @@ TRUE_PEAK_CONFIRM_TIMEOUT_SECONDS = _perf_governor.TRUE_PEAK_CONFIRM_TIMEOUT_SEC
 
 
 def _peak_cap_applies(music, duration_sec):
-    """True when the true-peak ceiling limits a file's gain: music, and files short enough to be measured whole (commercials, bumpers). Shows and movies, measured in sample windows, are levelled on their speech and their loud moments play as far above it as they were made (owner 2026-11-24: "if the dialogue is the same volume as the tv series, the explosions will be as loud as they are meant to be")."""
+    """True when the true-peak ceiling limits a file's gain: music, and files short enough to be measured whole (commercials, bumpers). Shows and movies, measured in sample windows, are levelled on their speech and their loud moments play as far above it as they were made."""
+    # WARNING: owner 2026-11-24: "if the dialogue is the same volume as the tv series, the explosions will be as loud as they are meant to be"
     # WARNING: owner logs 2026-11-24: the ceiling held movies back 8 to 20 dB (their explosions peak near full scale while their speech is quiet) and series only 1 to 3 dB, so movies played far quieter than the series; MediaLibrary._clear_peak_held_content_gains cleared the gains it had held back.
     return bool(music) or _lufs_sample_windows(duration_sec) is None
 
@@ -12705,7 +12738,8 @@ def _paired_subtitle_paths(file_path):
 def _read_subtitle_text(path):
     try:
         return read_text_file(path, DIALOGUE_SUBTITLE_MAX_BYTES)
-    except ValueError:
+    except ValueError as _caught:
+        _log_swallowed("_read_subtitle_text: return read_text_file(path, DIALOGUE_SUBTITLE_MAX_BYTES)", _caught)
         return ""
     except OSError as _swallowed_error:
         _log_swallowed("_read_subtitle_text: if os.path.getsize(path) > DIALOGUE_SUBTITLE_MAX_BYTES:", _swallowed_error)
@@ -13764,7 +13798,7 @@ class RetroDatabase:
         # WARNING: the config and channels writers must never target the same physical file.
         # WARNING: the runtime file and the settings save's temporary file live in root/logs (LOGS_FOLDER_NAME in retro_tv_emulator.py), so nothing pops up beside the exe while the app saves.
         self.logs_dir = os.path.join(self.base_dir, "logs")
-        # WARNING: owner 2026-11-26: the saved station positions are kept data, so they live in main/data, not in the logs folder an update clears.
+        # WARNING: owner 2026-11-26: the saved station positions are kept data, so they live in assets/data, not in the logs folder an update clears.
         self.runtime_path = data_file_for_base(self.base_dir, "playback_runtime.json")
         self._runtime_lock = threading.Lock()
         self._runtime_save_generation = 0
@@ -14122,6 +14156,7 @@ class RetroDatabase:
                 if self._remote_channel_has_content(channel)
             }
             remote_channels = self._build_channels_db(normalized)
+            live_records = self.channels_db if isinstance(self.channels_db, dict) else {}
             merged = {}
 
             for channel_num in range(5, 45):
@@ -14162,6 +14197,13 @@ class RetroDatabase:
                     if not isinstance(_log.get("intro_seed"), int) or isinstance(_log.get("intro_seed"), bool):
                         # WARNING: a server that has not drawn this channel's start number yet gives every User the same one, worked out from the server and the channel, so none draws its own.
                         _log["intro_seed"] = int(hashlib.md5(("%s|%s" % (server_host or "", channel_key)).encode("utf-8")).hexdigest()[:12], 16)
+                    # WARNING: owner 2026-12-13 (send_logs18 and 21, "cant i just watch a movie from beginning to end"): the record of what is on screen (playback_anchor) lives only in the streamed copy; built again from the copy kept at connect time it was lost every time the server sent its schedule (14:33:56 and 23:56:54), so the movie part on screen had no cut for its break and played on through it. A channel that stays the server's keeps its record.
+                    _live = live_records.get(channel_key) or {}
+                    if _live.get("server_locked") and isinstance(_live.get("playback_anchor"), dict):
+                        local_record["playback_anchor"] = copy.deepcopy(_live["playback_anchor"])
+                    else:
+                        # WARNING: the record kept at connect time is this PC's own channel's (another file); a channel that just became the server's has none until its first open.
+                        local_record.pop("playback_anchor", None)
                     merged[channel_key] = local_record
                     merged[channel_key]["server_locked"] = True
                 else:

@@ -46,7 +46,7 @@ FACT_COLUMNS = (
     "gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db",
     "manual_gain_db", "gain_checked", "track_gains",
     "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason",
-    "captions_source", "captions_reason",
+    "captions_source", "captions_reason", "real_end_checked",
 )
 
 _MEDIA_SUFFIXES = (
@@ -57,7 +57,7 @@ _MEDIA_SUFFIXES = (
 
 
 def library_db_path(base_dir):
-    """The media library file the program really writes: its 'main' folder (inside the program's own folder when installed), not the program folder itself."""
+    """The media library file the program really writes: its 'assets' folder (inside the program's own folder when installed), not the program folder itself."""
     # WARNING: owner 2026-11-10: the server read <program folder>/media_library, where the library never is (the program keeps it under its main folder), so no server ever sent a file fact and every User saw `facts_saved=0` and unknown lengths; the same path must be used by the program, the service and the background scan.
     try:
         import media_library
@@ -155,13 +155,13 @@ _served_lock = __import__("threading").Lock()
 
 
 def served_folders_path(base_dir):
-    """The server's own list of the folders it serves, in the program's data folder (main/data/.json)."""
+    """The server's own list of the folders it serves, in the program's data folder (assets/data/.json)."""
     try:
         import media as _data_media
         folder = _data_media.server_data_dir_in_use(base_dir)
     except Exception as caught_error:
         _log_swallowed("server_files: finding the data folder for the served folder list", caught_error)
-        folder = os.path.join(str(base_dir or ""), "main", "data", ".json")
+        folder = os.path.join(str(base_dir or ""), "assets", "data", ".json")
     return os.path.join(folder, SERVED_FOLDERS_FILE)
 
 
@@ -406,6 +406,7 @@ def plan_share_roots(paths, max_roots=20):
         try:
             common = ntpath.commonpath(folders)
         except ValueError:
+            # WARNING: the normal end: the paths are on different drives.
             common = ""
         if common and ntpath.normpath(common).strip("\\").lower() != drive.strip("\\"):
             roots.append(common)

@@ -35,8 +35,8 @@ try:
     from performance_governor import log_swallowed as _log_swallowed
 except Exception:
     def _log_swallowed(where, error):
-        """Fallback used only when performance_governor cannot be imported: the failure line is lost, nothing else changes."""
-        return None
+        """Fallback used only when performance_governor cannot be imported: writes the failure line through this module's own logger."""
+        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", where, type(error).__name__, error)
 
 
 # ============================================================================
@@ -700,6 +700,7 @@ def _send_live(conn, data, stream):
         try:
             sent = conn.send(view)
         except socket.timeout:
+            # WARNING: the normal end: nothing arrived within the wait; it is read again on the next pass.
             continue
         view = view[sent:]
 
@@ -1056,7 +1057,8 @@ class _HttpHandle:
         known, self._check = self._check, None
         try:
             total = int(str(answer.getheader("Content-Range") or "").rsplit("/", 1)[-1])
-        except ValueError:
+        except ValueError as _caught:
+            _log_swallowed("_check_answer: total = int(str(answer.getheader('Content-Range') or '').rsplit('/', 1", _caught)
             total = None
         mtime_ns = int(answer.getheader(HTTP_MTIME_HEADER) or 0)
         # WARNING: owner logs 2026-12-01 (send_logs6, Ben 10 "changed on the server ... (214386618 bytes, now 214386618)"): a kept copy made from the server's file list holds the list's time, which is to the second, so its time is never compared closer than that; a copy held to the nanosecond was thrown away for a file that had not changed, and the show and its guide preview opened cold (7 s).
@@ -1449,6 +1451,7 @@ def _load_meta(cache_path):
             return None
         return size, mtime_ns, head_len, tail_len
     except FileNotFoundError:
+        # WARNING: the normal end: the file is not there (yet); it is treated as empty.
         return None
     except OSError as _swallowed_error:
         _log_swallowed("_load_meta: reading a kept index copy", _swallowed_error)
@@ -1508,7 +1511,8 @@ _PIECE_ENTRY = struct.Struct("<qq")
 
 
 def _wants_pieces(path, size):
-    """True for an AVI, MP4, M4V or MOV bigger than its kept start and end: the pieces VLC reads from through the file at the open are kept too (an AVI's header pieces, owner 2026-11-30, send_logs110; an MP4's chapter and caption samples, send_logs8)."""
+    """True for an AVI, MP4, M4V or MOV bigger than its kept start and end: the pieces VLC reads from through the file at the open are kept too (an AVI's header pieces, an MP4's chapter and caption samples)."""
+    # WARNING: owner 2026-11-30, send_logs110 (an AVI's header pieces) and send_logs8 (an MP4's chapter and caption samples).
     return ntpath.splitext(str(path or ""))[1].lower() in (".avi",) + MP4_PIECE_EXTENSIONS and int(size or 0) > HEAD_CACHE_BYTES + TAIL_CACHE_BYTES
 
 
@@ -1700,7 +1704,8 @@ def _mp4_text_track_samples(trak):
 
 
 def _avi_pieces_blob(path, head, size, head_len, tail_len, read_at, tail=b""):
-    """The piece list kept after the start and end of a big AVI's or MP4's copy (owner 2026-11-30, send_logs110: VLC read 13 places of a 1.2 GB AVI over HTTP before its first picture, 28 s; send_logs8: an MP4's 42 chapter titles, read from through the file at its open, kept it from opening over Wi-Fi); an empty list when the file has no such pieces."""
+    """The piece list kept after the start and end of a big AVI's or MP4's copy; an empty list when the file has no such pieces."""
+    # WARNING: owner 2026-11-30, send_logs110: VLC read 13 places of a 1.2 GB AVI over HTTP before its first picture, 28 s; send_logs8: an MP4's 42 chapter titles, read from through the file at its open, kept it from opening over Wi-Fi
     name = os.path.basename(str(path))
     kind = "MP4" if ntpath.splitext(str(path or ""))[1].lower() in MP4_PIECE_EXTENSIONS else "AVI"
     if ntpath.splitext(str(path or ""))[1].lower() in MP4_PIECE_EXTENSIONS:
@@ -2170,6 +2175,7 @@ def _mp4_track_keyframes(trak):
         else:
             sync = list(range(count))
     except (KeyError, struct.error):
+        # WARNING: the normal end: the file has no such table.
         return None
     want = set(sync)
     sample_offset = {}
@@ -2235,6 +2241,7 @@ def _mp4_track_chunk_table(trak):
         n_chunks = struct.unpack_from(">I", chunk_box, 4)[0]
         offsets = struct.unpack_from(">%d%s" % (n_chunks, "Q" if wide else "I"), chunk_box, 8)
     except (KeyError, struct.error):
+        # WARNING: the normal end: the file has no such table.
         return None
     out = []
     run_i, run_left, t_units = 0, (runs[0][0] if runs else 0), 0
@@ -2590,7 +2597,8 @@ def snapshot_span(path):
 
 
 def drop_snapshot(path):
-    """Frees one file's snapshot (the file just went off the air, owner 2026-11-26); True when one was held."""
+    """Frees one file's snapshot when the file goes off the air; True when one was held."""
+    # WARNING: owner 2026-11-26.
     with _lock:
         return _snapshots.pop(_key(path), None) is not None
 
@@ -2656,7 +2664,8 @@ def _segments(start, end, size, head_len, tail_len, pieces=None):
 
 
 def _note_share_read(path, offset, from_memory, lasted, waited):
-    """One [SHARE TIMING] line for each stretch the player asked for that lies on the share (owner 2026-11-27: "add in the recommended time each share read"), written when the request ends: how much was ready in memory (the commercial cache or the file's buffer) and how long in all the player waited for bytes still on their way; a WARNING when a wait came to SLOW_ANSWER_SECONDS or more."""
+    """One [SHARE TIMING] line for each stretch the player asked for that lies on the share, written when the request ends: how much was ready in memory (the commercial cache or the file's buffer) and how long in all the player waited for bytes still on their way; a WARNING when a wait came to SLOW_ANSWER_SECONDS or more."""
+    # WARNING: owner 2026-11-27: "add in the recommended time each share read"
     line = "[SHARE TIMING] %s at byte %d: %d KB ready in memory over %.1fs, the player waited %d ms in all for bytes still on their way"
     args = (ntpath.basename(path), offset, from_memory // 1024, lasted, waited * 1000.0)
     if waited >= SLOW_ANSWER_SECONDS:
@@ -2864,7 +2873,8 @@ def note_length(path, seconds):
     """Tells the relay a streamed file's length in seconds (the player's own answer), so its buffer counts seconds at the file's own bytes per second."""
     try:
         seconds = float(seconds or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as _caught:
+        _log_swallowed("note_length: seconds = float(seconds or 0)", _caught)
         return
     if seconds <= 0:
         return
@@ -3005,7 +3015,8 @@ def _drop(buf, why):
 
 
 def _kept_seconds(buf):
-    """Seconds a buffer the player left is kept: as long as what it holds ahead would have played (owner 2026-11-29: "if its buffered for 5 mins it will stay in memory for 5 mins. if its buffered one min, it will stay in memory 1 min"), and never less than BUFFER_IDLE_DROP_SECONDS."""
+    """Seconds a buffer the player left is kept: as long as what it holds ahead would have played, and never less than BUFFER_IDLE_DROP_SECONDS."""
+    # WARNING: owner 2026-11-29: "if its buffered for 5 mins it will stay in memory for 5 mins. if its buffered one min, it will stay in memory 1 min"
     return max(float(BUFFER_IDLE_DROP_SECONDS), _held_bytes(buf) / _bytes_per_second(buf))
 
 
@@ -3072,12 +3083,20 @@ def _start_buffer(path, offset, size, mtime_ns, role, why, reader=False, reading
     victims = []
     with _lock:
         windows = _buffers.setdefault(buf.key, [])
+        if role == "next":
+            # WARNING: owner logs 2026-12-13 (send_logs23, ch07 06:05): the next item's read was asked for from more than one place at once, each found no stretch and started one, so Father Stu held two stretches at 1800 s; with the part left behind that was three, and each new ask freed one. The look for a stretch already there and the start of a new one are one step.
+            for held in windows:
+                if held.start <= offset <= held.end + BUFFER_JOIN_BYTES:
+                    return held
         windows.append(buf)
         if reader:
             _claim(buf, reading)
         # WARNING: owner logs 2026-11-29 (send_logs100): an .m4v read at three places at once freed a stretch another request was still reading; that request started it again and freed the next one, about 23,500 times in two minutes, and none of them got its bytes. A stretch a request is reading is never freed for another; the file holds more than BUFFER_WINDOWS_PER_FILE while they are all read, and the extra ones go once no request reads them.
         while len(windows) > BUFFER_WINDOWS_PER_FILE:
-            idle = [w for w in windows if w is not buf and w.readers <= 0]
+            # WARNING: owner logs 2026-12-13 (send_logs23, ch07 06:05, "fix it so it dont have to recover"): Father Stu's second part was read 300 s ahead through the whole break, and as it opened its stretch was freed for another one, so the player read it cold from the server; the stretch read for the next item is never freed for another stretch while its item is still to come.
+            _now_m = time.monotonic()
+            idle = [w for w in windows if w is not buf and w.readers <= 0
+                    and not (w.role == "next" and getattr(w, "next_until", None) is not None and _now_m < w.next_until)]
             if not idle:
                 break
             # WARNING: owner logs 2026-12-01 (send_logs2, Goosebumps in the guide): the stretch used longest ago was freed, which was the one next to where the player went back to, and the show was read cold again for 2.5 s; the stretch farthest from the new one goes.
@@ -3089,7 +3108,7 @@ def _start_buffer(path, offset, size, mtime_ns, role, why, reader=False, reading
     for old in victims:
         _drop(old, "a third stretch of the file was asked for")
     if over:
-        log.info("[STREAM BUFFER] %s: the player reads %d stretches of the file at once; all are kept while they are read", ntpath.basename(path), held)
+        log.info("[STREAM BUFFER] %s: %d stretches of the file are held at once; the ones being read and the next item's are all kept", ntpath.basename(path), held)
     threading.Thread(target=_fill, args=(buf,), daemon=True, name="ShareRelayBuffer").start()
     return buf
 
@@ -3220,7 +3239,7 @@ def _run_prepare_next(path, seconds, until):
     buf = _window_holding(_key(path), start)
     if buf is None:
         buf = _start_buffer(path, start, size, mtime_ns, "next", "next item at %.1fs" % seconds)
-    elif buf.role != "next":
+    if buf is not None and buf.role != "next":
         # WARNING: a show paused for its break still holds its buffer from where it stopped; it waits as the next item, and the player's first read of it makes it the show on screen again.
         buf.role = "next"
         with buf.cond:
@@ -3491,6 +3510,7 @@ def _put(out_queue, item, cancel):
             out_queue.put(item, timeout=WAIT_STEP_SECONDS)
             return
         except queue.Full:
+            # WARNING: the normal end: the queue is full; this item waits for the next turn.
             continue
 
 
@@ -3679,6 +3699,7 @@ def _serve(conn, head_only, target, request_headers):
             while True:
                 out_queue.get_nowait()
         except queue.Empty:
+            # WARNING: the normal end: nothing was waiting in the queue; it is looked at again on the next pass.
             pass
 
 
@@ -3702,6 +3723,7 @@ class _Server:
             try:
                 conn, _addr = self.sock.accept()
             except socket.timeout:
+                # WARNING: the normal end: nothing arrived within the wait; it is read again on the next pass.
                 continue
             except OSError as exc:
                 log.warning("[SHARE RELAY] the loopback address stopped taking connections; the next file opened starts it again: %s", exc)

@@ -6,7 +6,7 @@ already in a folder thats on the list, is added to the list, not replacing the l
 the app unless you hide or unhide them"; "picking there adds to the folder in organizer adding limiting all media across all drives to
 what you added. adding more does not remove media".
 
-One file, main/data/media_folders.json:
+One file, assets/data/media_folders.json:
     {"DVD": ["<folder>", ...], "CD": [...], "GAMES": [...], "GAME_ROMS": {"<CONSOLE>": ["<ROM path>", ...]}}
 An empty DVD or CD list is every drive. The Organizer's ADD FOLDER and REMOVE FOLDER (each part of its Scrapers tab) and the program's
 DVD FOLDER and CD FOLDER (they only add) write the lists; GAME_ROMS is what the Organizer sorted out of the GAMES folders, the way
@@ -37,7 +37,7 @@ def walk_skips(name):
 
 
 def file_for(main_dir):
-    """main/data/media_folders.json of the install whose main folder is main_dir."""
+    """assets/data/media_folders.json of the install whose main folder is main_dir."""
     return os.path.join(main_dir, "data", FILE_NAME)
 
 

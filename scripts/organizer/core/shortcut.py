@@ -16,7 +16,8 @@ def _ps(cmd):
                           creationflags=0x08000000).stdout.strip()
 
 def ensure():
-    if sys.platform != "win32" or C.FROZEN or C.get("organizer.shortcut_done_rtve"): return      # (the .exe is its own icon)
+    # WARNING: the .exe is its own icon
+    if sys.platform != "win32" or C.FROZEN or C.get("organizer.shortcut_done_rtve"): return
     try:
         desk = _ps("[Environment]::GetFolderPath('Desktop')")
         if not desk: return
@@ -25,7 +26,8 @@ def ensure():
         if os.path.exists(old):
             target = _ps(f"(New-Object -ComObject WScript.Shell).CreateShortcut('{old}').Arguments")
             if os.path.normcase(app) in os.path.normcase(target.replace('"', "")): os.remove(old)
-        older = os.path.join(desk, OLD_NAME + ".lnk")                                    # the shortcut under its old name: replaced
+        # WARNING: the shortcut under its old name: replaced
+        older = os.path.join(desk, OLD_NAME + ".lnk")
         if os.path.exists(older):
             target = _ps(f"(New-Object -ComObject WScript.Shell).CreateShortcut('{older}').Arguments")
             if os.path.normcase(app) in os.path.normcase(target.replace('"', "")): os.remove(older)

@@ -29,7 +29,7 @@ ABOUT = {
 }
 YES_NO = lambda yes, no: ((True, yes), (False, no))
 
-# (section, key, label, choices, hint). Choices are (value, text).
+# WARNING: (section, key, label, choices, hint). Choices are (value, text).
 QUESTIONS = {
     "rename": [
         ("Movies", "media.movie_years", "Year in the name?", (("remakes", "Only when two share a name"), ("always", "Always"), ("never", "Never")),
@@ -72,9 +72,11 @@ QUESTIONS["cleanup"] = [
     ("", "cleanup.captions", "Captions", YES_NO("Clean up: srt, ass, sub, vtt…", "Leave them"), "These also stop following their video."),
     ("", "cleanup.metadata", "Metadata", YES_NO("Clean up: metadata folders and .nfo files", "Leave them"), "Folders like metadata, extrafanart and .actors."),
     ("", "cleanup.text", "Text files", YES_NO("Clean up: .txt", "Leave them"), ""),
-    ("", "cleanup.duplicates", "Duplicates", YES_NO("Clean up: the extra copies (the best one stays)", "Leave them"), ""),     # (the owner's words, 2026-12-11)
+    # WARNING: the owner's words, 2026-12-11
+    ("", "cleanup.duplicates", "Duplicates", YES_NO("Clean up: the extra copies (the best one stays)", "Leave them"), ""),
 ]
-DEFAULTS = {"media.music_name": "song"}                     # shown as chosen when the setting says "auto"
+# WARNING: shown as chosen when the setting says "auto"
+DEFAULTS = {"media.music_name": "song"}
 
 
 def describe(step, get):
@@ -100,7 +102,7 @@ def describe(step, get):
            ", TV " + {"flat": "all together", "genre": "by genre"}.get(tv, tv)
 
 
-# ---------------------------------------------------------------- windows
+# WARNING: ---------------------------------------------------------------- windows
 def _shown(get, key):
     v = get(key)
     return DEFAULTS.get(key, v) if v == "auto" else v
@@ -137,7 +139,8 @@ def step_sheet(win, step, get, set_, is_on, set_on, button="Done", on_next=None,
         for v, text in ((True, "Yes"), (False, "No")):
             b = T.Button(row, text, lambda v=v: flip(v), kind="tab"); b.pack(side="left", padx=(0, 6)); b.set_active(v == is_on(step)); sw[v] = b
     _choice_rows(s, step, get, set_)
-    tk.Frame(s.body, bg=T.PALETTE["panel"], height=14).pack()                   # (room under the last row)
+    # WARNING: room under the last row
+    tk.Frame(s.body, bg=T.PALETTE["panel"], height=14).pack()
     def go():
         s.close()
         if on_next: on_next()

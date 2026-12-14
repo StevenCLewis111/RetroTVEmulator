@@ -203,7 +203,7 @@ def test_clean_ups_duplicates_finds_copies_by_name_and_makes_them_clean_up_files
     junk = [i for i in on["items"] if i["kind"] == "junk"]
     assert len(junk) == 1 and junk[0]["src"].endswith("Monk S04E11.avi") and junk[0]["cleanup"] and junk[0]["copy_of"].endswith(".mkv")
     src = open(T.__file__, encoding="utf-8").read()
-    assert 'cleaned += 1\n                if i.get("copy_of"): copies.append((src, i["copy_of"]))' in src, "a copy deleted for good still sends its channels to the kept one"
+    assert 'cleaned += 1\n                # WARNING: an extra copy: the emulator plays the kept one\n                if i.get("copy_of"): copies.append((src, i["copy_of"]))' in src, "a copy deleted for good still sends its channels to the kept one"
 
 
 def test_clean_up_and_every_one_of_its_settings_start_off():
@@ -233,6 +233,6 @@ def test_a_starts_conversions_are_passed_on_as_they_finish_and_after_a_shut_down
     assert p["finished_before"] == [[str(src), str(done)]], "the conversion finished before the shut-down is kept to be passed on"
     src_text = open(T.__file__, encoding="utf-8").read()
     assert 'converted += 1; recycled += 1; went[src] = out\n            follow_now()' in src_text, "each finished conversion is passed on (every ORGANIZER_FOLLOW_EVERY_S)"
-    assert 'if p.get("finished_before"):' in src_text and "follow_now(force=True)                                                  # (the renames and moves" in src_text
+    assert 'if p.get("finished_before"):' in src_text and "# WARNING: the renames and moves, before the conversions start\n    follow_now(force=True)" in src_text
     import performance_governor as G
     assert G.ORGANIZER_FOLLOW_EVERY_S == 30.0

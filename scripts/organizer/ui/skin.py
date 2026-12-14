@@ -10,14 +10,17 @@ rounded ends: the ends keep their shape and only the middle stretches.
 Needs Pillow (it comes with the tray icon add-on); without it they fall back to plain Tk ones.
 """
 import os, logging, tkinter as tk
-log = logging.getLogger("assistant." + __name__.split(".")[-1])          # (under "assistant", so its lines reach logs/assistant.log and the program's media_organizer.log; logs.get names them the same way)
+# WARNING: under "assistant", so its lines reach logs/assistant.log and the program's media_organizer.log; logs.get names them the same way
+log = logging.getLogger("assistant." + __name__.split(".")[-1])
 
 import config as _C
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 HERE = _C.bundled("ui", "assets")
 try:
     from PIL import Image, ImageTk
-except ImportError:
+except ImportError as _caught:
+    logs.failed("skin.module: from PIL import Image, ImageTk", _caught)
     Image = None
 
 _src, _cache = {}, {}
@@ -55,7 +58,13 @@ def photo(key, make):
         _cache[key] = ImageTk.PhotoImage(make())
     return _cache[key]
 
-ICON_PX = 20                    # (the list rows' pictures are drawn this size: folder.png, file.png, video.png, music.png and disc.png are 64 x 64)
+try:
+    import performance_governor as _gov
+except Exception as _gov_error:
+    logging.getLogger(__name__).warning("[MEDIA ORGANIZER] %s could not load performance_governor, its own values are used: %s", __name__, _gov_error)
+    _gov = None
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_SKIN_*); they are used only when that module fails to import.
+ICON_PX = getattr(_gov, "ORGANIZER_SKIN_ICON_PX", 20) if _gov is not None else 20
 _icons = {}
 
 def icon(path, px=ICON_PX):
@@ -67,13 +76,15 @@ def icon(path, px=ICON_PX):
             log.warning("[ORGANIZER] the picture %s could not be read, its rows have none: %s", path, e); _icons[key] = None
     return _icons[key]
 
-# ---------------------------------------------------------------- scroll bar
+# WARNING: ---------------------------------------------------------------- scroll bar
 class Scrollbar(tk.Canvas):
     """a scroll bar made of the pictures: arrows at each end, a glowing track, and a thumb you can drag"""
     def __init__(self, master, command, orient="vertical", width=22):
         self.vertical = orient == "vertical"
         try: bg = master.cget("bg")
-        except tk.TclError: bg = "#141a2a"
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            bg = "#141a2a"
         super().__init__(master, highlightthickness=0, bd=0, bg=bg, **({"width": width} if self.vertical else {"height": width}))
         self.command, self.thick, self.first, self.last = command, width, 0.0, 1.0
         self._drag, self._repeat = None, None
@@ -89,7 +100,8 @@ class Scrollbar(tk.Canvas):
 
     def _geometry(self):
         L, a = self._len(), self._arrow()
-        t0, t1 = a + 1, max(a + 2, L - a - 1)                         # the track between the arrows
+        # WARNING: the track between the arrows
+        t0, t1 = a + 1, max(a + 2, L - a - 1)
         span = t1 - t0
         size = max(int(self.thick * 1.6), int(span * (self.last - self.first)))
         size = min(size, span)
@@ -143,16 +155,16 @@ def scrollbar(master, command, orient="vertical"):
     if ok(): return Scrollbar(master, command, orient)
     return tk.Scrollbar(master, command=command, orient=orient)
 
-# ---------------------------------------------------------------- slider
+# WARNING: ---------------------------------------------------------------- slider
 
 
-# ---------------------------------------------------------------- buttons
+# WARNING: ---------------------------------------------------------------- buttons
 # WARNING: owner 2026-12-10: "update the buttons to match the retro tv emulator": every button is the glowing bar picture turned to the program's own button colours (performance_governor: the menu blue, its green, its red, its greyed), the same way the program's menu does it (menu_skin.recolour: the colour's hue, its saturation and brightness against the picture's own); the picked tab is the near-black button inside a ring of the theme's border colour, as the program's picked tab.
 _FALLBACK_COLOURS = {"button": (40, 78, 145), "tab": (40, 78, 145), "nav": (40, 78, 145), "go": (40, 167, 69), "danger": (220, 53, 69),
                      "off": (32, 32, 40), "picked": (0, 0, 0)}
-DARKEST_SHARE = 0.1
-HOVER_BRIGHTER = 1.25
-RING_PX = 3
+DARKEST_SHARE = getattr(_gov, "ORGANIZER_SKIN_DARKEST_SHARE", 0.1) if _gov is not None else 0.1
+HOVER_BRIGHTER = getattr(_gov, "ORGANIZER_SKIN_HOVER_BRIGHTER", 1.25) if _gov is not None else 1.25
+RING_PX = getattr(_gov, "ORGANIZER_SKIN_RING_PX", 3) if _gov is not None else 3
 
 def emulator_colours():
     """the program's button colours (its performance_governor.py), else the same numbers kept here"""
@@ -206,8 +218,8 @@ def _tint(im, look):
         d.rounded_rectangle((1, 1, w - 2, h - 2), radius=max(2, int(h * 0.22)), outline=look[-1], width=RING_PX)
     return out
 
-# WARNING: owner 2026-12-10: "those left and right arrows should be our arrows from the retro tv emulator. see the channels tab, the button that reveals more channels": the program's own page arrow (ui.draw_page_arrow): its Channel 03 chrome arrow (main/images/controls/console_arrow.png) turned left or right, MENU_PAGE_ARROW_SHARE of the button's height, in the middle of the glowing button.
-ARROW_SHARE = 0.6
+# WARNING: owner 2026-12-10: "those left and right arrows should be our arrows from the retro tv emulator. see the channels tab, the button that reveals more channels": the program's own page arrow (ui.draw_page_arrow): its Channel 03 chrome arrow (assets/images/controls/console_arrow.png) turned left or right, MENU_PAGE_ARROW_SHARE of the button's height, in the middle of the glowing button.
+ARROW_SHARE = getattr(_gov, "ORGANIZER_SKIN_ARROW_SHARE", 0.6) if _gov is not None else 0.6
 _arrow_raw = []
 
 def arrow_picture():
@@ -222,7 +234,7 @@ def arrow_picture():
         _arrow_raw.append(pic)
     return _arrow_raw[0]
 
-# WARNING: owner 2026-12-10: "use our buffer circle from the retro tv emulator": the program's buffer wheel (main/images/controls/BUFFER_WHEEL_FILE), 12 pictures, each lighting one bar in the theme's highlight colour, turned every BUFFER_WHEEL_STEP_MS as the program's.
+# WARNING: owner 2026-12-10: "use our buffer circle from the retro tv emulator": the program's buffer wheel (assets/images/controls/BUFFER_WHEEL_FILE), 12 pictures, each lighting one bar in the theme's highlight colour, turned every BUFFER_WHEEL_STEP_MS as the program's.
 try:
     import performance_governor as _G
     BUFFER_WHEEL_FILE, BUFFER_WHEEL_STEP_MS = _G.BUFFER_WHEEL_FILE, int(_G.BUFFER_WHEEL_STEP_MS)
@@ -278,9 +290,9 @@ def button_image(look, w, h):
             pass
     return photo(("btn", look, w, h), lambda: _tint(stretch(src("button"), w, h, False, 0.42), look))
 
-# ---------------------------------------------------------------- the mouse wheel
-# One handler for the whole window: the wheel scrolls whichever scroll area the pointer is over, including when the
-# pointer is on a button or label inside it. (Text boxes scroll themselves.)
+# WARNING: ---------------------------------------------------------------- the mouse wheel
+# WARNING: One handler for the whole window: the wheel scrolls whichever scroll area the pointer is over, including when the
+# WARNING: pointer is on a button or label inside it. (Text boxes scroll themselves.)
 _areas = {}
 
 def scroll_area(canvas, horizontal=False):
@@ -293,7 +305,8 @@ def install_wheel(root):
     def on_wheel(e, steps):
         w = root.winfo_containing(e.x_root, e.y_root)
         while w is not None:
-            if isinstance(w, (tk.Text, tk.Listbox, tk.Entry)): return            # they scroll themselves
+            # WARNING: they scroll themselves
+            if isinstance(w, (tk.Text, tk.Listbox, tk.Entry)): return
             hit = _areas.get(str(w))
             if hit:
                 cv, horiz = hit
@@ -301,4 +314,5 @@ def install_wheel(root):
             w = w.master
     root.bind_all("<MouseWheel>", lambda e: on_wheel(e, -3 if e.delta > 0 else 3) if e.delta else None)
     root.bind_all("<Shift-MouseWheel>", lambda e: on_wheel(e, -3 if e.delta > 0 else 3) if e.delta else None)
-    root.bind_all("<Button-4>", lambda e: on_wheel(e, -3)); root.bind_all("<Button-5>", lambda e: on_wheel(e, 3))      # Linux
+    # WARNING: Linux
+    root.bind_all("<Button-4>", lambda e: on_wheel(e, -3)); root.bind_all("<Button-5>", lambda e: on_wheel(e, 3))

@@ -17,22 +17,29 @@ The Organizer's own "Start" uses run_phase(); the rest of this file is plain log
 import collections, logging, threading, time
 
 import config as C
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 import jobs
 
 log = logging.getLogger("assistant.lanes")
 
-TRY_AFTER = 20.0          # seconds a lane must run steadily before one more film is tried
-JUDGE_AFTER = 25.0        # seconds after adding one before its total speed is compared
-MAX_LOAD = 0.87           # share of the whole processor converting may keep busy (always on)
-LOAD_TOO_LONG = 20.0      # seconds above the processor cap before one film fewer runs
-LOAD_STEP = 15.0          # seconds between each film fewer while it stays over the cap
-CALM_FOR = 20.0           # seconds the computer must stay calm before more than one film runs again (stops start/stop flapping)
-RATE_WINDOW = 12.0        # seconds of real progress a film's speed is measured over
-MIN_AGE = 12.0            # seconds a film must have been running before its speed is trusted
-GAIN = 1.12               # the extra film has to add at least this much to the lane's total speed
-DEEP_QUEUE = 8           # with this many films still waiting, the processor lane helps with any film (the smallest first)
-EASY_HEIGHT = 480         # the processor only takes pictures this small (or smaller)
+try:
+    import performance_governor as _gov
+except Exception as _gov_error:
+    logging.getLogger(__name__).warning("[MEDIA ORGANIZER] %s could not load performance_governor, its own values are used: %s", __name__, _gov_error)
+    _gov = None
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_LANES_*); they are used only when that module fails to import.
+TRY_AFTER = getattr(_gov, "ORGANIZER_LANES_TRY_AFTER", 20.0) if _gov is not None else 20.0
+JUDGE_AFTER = getattr(_gov, "ORGANIZER_LANES_JUDGE_AFTER", 25.0) if _gov is not None else 25.0
+MAX_LOAD = getattr(_gov, "ORGANIZER_LANES_MAX_LOAD", 0.87) if _gov is not None else 0.87
+LOAD_TOO_LONG = getattr(_gov, "ORGANIZER_LANES_LOAD_TOO_LONG", 20.0) if _gov is not None else 20.0
+LOAD_STEP = getattr(_gov, "ORGANIZER_LANES_LOAD_STEP", 15.0) if _gov is not None else 15.0
+CALM_FOR = getattr(_gov, "ORGANIZER_LANES_CALM_FOR", 20.0) if _gov is not None else 20.0
+RATE_WINDOW = getattr(_gov, "ORGANIZER_LANES_RATE_WINDOW", 12.0) if _gov is not None else 12.0
+MIN_AGE = getattr(_gov, "ORGANIZER_LANES_MIN_AGE", 12.0) if _gov is not None else 12.0
+GAIN = getattr(_gov, "ORGANIZER_LANES_GAIN", 1.12) if _gov is not None else 1.12
+DEEP_QUEUE = getattr(_gov, "ORGANIZER_LANES_DEEP_QUEUE", 8) if _gov is not None else 8
+EASY_HEIGHT = getattr(_gov, "ORGANIZER_LANES_EASY_HEIGHT", 480) if _gov is not None else 480
 
 
 class Lane:
@@ -42,11 +49,13 @@ class Lane:
         self.target, self.locked, self.trial, self.changed = 1, cap <= 1, None, 0.0
         self.fails = self.ok = 0
         self.disabled = False
-        self.paused = False                          # eased off to keep the computer from running flat out: no new films here (the running ones finish)
+        # WARNING: eased off to keep the computer from running flat out: no new films here (the running ones finish)
+        self.paused = False
         self.subs = []
 
     @property
-    def spec(self):                                  # what convert.replace_one(lane=…) wants
+    # WARNING: what convert.replace_one(lane=…) wants
+    def spec(self):
         return {"gpu": self.gpu, "device": self.device, "only_card": self.only_card}
 
     def __repr__(self): return f"<Lane {self.name} target={self.target}/{self.cap}{' locked' if self.locked else ''}>"
@@ -70,12 +79,14 @@ class Sub:
     def __init__(self, parent, lane, item, src, dest, started):
         self.parent, self.lane, self.item, self.src0, self.dest0, self.started = parent, lane, item, src, dest, started
         self.proc, self.speed, self.how, self.percent, self.file_pct, self.message = None, None, "", 0.0, 0.0, ""
-        self._stop = False                           # this film only (backing off / a lane that didn't pay off)
+        # WARNING: this film only (backing off / a lane that didn't pay off)
+        self._stop = False
         self.lane_threads = lane.threads
         self.thread = None
         self.result = None
         self.duration = None
-        self.samples = collections.deque(maxlen=60)    # (time, percent): the real progress, to measure how fast it truly goes
+        # WARNING: (time, percent): the real progress, to measure how fast it truly goes
+        self.samples = collections.deque(maxlen=60)
 
     @property
     def cancelled(self): return self._stop or bool(self.parent.cancelled)
@@ -102,7 +113,7 @@ class Sub:
         return max(0.0, (self.file_pct - old[1]) / 100.0 * dur / (now - old[0]))
 
 
-# ---------------------------------------------------------------- which lanes this computer has
+# WARNING: ---------------------------------------------------------------- which lanes this computer has
 def _learned(): return dict(C.get("convert.lane_caps") or {})
 
 def _remember(lane):
@@ -111,23 +122,27 @@ def _remember(lane):
     except Exception: log.debug("couldn't keep what the lane learned", exc_info=True)
 
 def discover():
-    """the lanes for this computer, main lane first. Always as many as the computer can take: owner 2026-12-10, "it will be smart throttled by the retro tv app. if it has the room it scans one more, and if it still has room it scans one more, if it even comes close to the point that would effect playback it backs off" (the program's load level, core/speed.py with_program)"""
+    """the lanes for this computer, main lane first."""
+    # WARNING: Always as many as the computer can take: owner 2026-12-10, "it will be smart throttled by the retro tv app. if it has the room it scans one more, and if it still has room it scans one more, if it even comes close to the point that would effect playback it backs off" (the program's load level, core/speed.py with_program)
     from tools import gpu as G
     import speed
     try: fam = G.best()
     except Exception as _failed: logs.failed("lanes.discover", _failed); fam = None
     if not fam:
-        return [Lane("main", cap=1)]                 # the processor alone gains nothing from two films at once (each uses it all)
+        # WARNING: the processor alone gains nothing from two films at once (each uses it all)
+        return [Lane("main", cap=1)]
     lanes = []
     devs = []
     try: devs = G.devices() if fam == "qsv" else []
     except Exception: log.exception("listing graphics adapters")
-    if len(devs) >= 2:                               # e.g. an Arc card and the processor's own graphics: each is a lane
+    # WARNING: e.g. an Arc card and the processor's own graphics: each is a lane
+    if len(devs) >= 2:
         for d in devs:
             lanes.append(Lane(d["name"], gpu="qsv", device=d["index"], cap=4, only_card=bool(lanes), threads=max(2, speed.cores() // 4)))
     else:
         lanes.append(Lane(((G.caps().get("families") or {}).get(fam) or {}).get("card") or "graphics card", cap=4, threads=max(2, speed.cores() // 4)))
-    if speed.cores() >= 8:                           # the processor lane is always offered; the scheduler keeps it only while it pays off
+    # WARNING: the processor lane is always offered; the scheduler keeps it only while it pays off
+    if speed.cores() >= 8:
         lanes.append(Lane("processor", gpu="cpu", cap=1, easy_only=True, threads=max(2, speed.cores() // 3)))
     learned = _learned()
     for l in lanes:
@@ -136,7 +151,7 @@ def discover():
     return lanes
 
 
-# ---------------------------------------------------------------- the scheduler
+# WARNING: ---------------------------------------------------------------- the scheduler
 def _fmt(s):
     return f"{s / 3600:.0f} h" if s >= 5400 else f"{s / 60:.0f} min" if s >= 60 else "under a minute"
 
@@ -160,7 +175,8 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
     parent.proc = _Procs(subs)
     parent.done_srcs = []
     lock = threading.RLock()
-    wake = threading.Event()                          # a film finished: look at the line again at once (not after the next tick)
+    # WARNING: a film finished: look at the line again at once (not after the next tick)
+    wake = threading.Event()
     seen_h = {}
     t0 = clock()
 
@@ -175,11 +191,14 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
         item, dest, lane = sub.item, sub.dest0, sub.lane
         try:
             res = work(sub, item, dest, lane.spec if lane else None)
-        except jobs.Cancelled:
+        except jobs.Cancelled as _caught:
+            logs.failed("lanes.runner: res = work(sub, item, dest, lane.spec if lane else None)", _caught)
             sub.result = "stopped"
-        except Exception as e:                       # ConvertError and anything unexpected
+        # WARNING: ConvertError and anything unexpected
+        except Exception as e:
             with lock:
-                if lane.only_card or lane.easy_only:           # a helper lane failed: the main lane gets this film, and the lane is doubted
+                # WARNING: a helper lane failed: the main lane gets this film, and the lane is doubted
+                if lane.only_card or lane.easy_only:
                     lane.fails += 1
                     if lane.fails >= 2 and lane.ok == 0:
                         lane.disabled = True; log.warning("%s didn't work for two films in a row: not used again this run", lane.name)
@@ -199,7 +218,8 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
         finally:
             wake.set()
 
-    last_bad = [float("-inf")]                        # when the computer was last busy: films only multiply again after it's been calm a while
+    # WARNING: when the computer was last busy: films only multiply again after it's been calm a while
+    last_bad = [float("-inf")]
     def allowed():
         lv = level()
         # WARNING: owner 2026-12-11: while the throttle holds the films back (part of each second, or paused), no more start; one runs, slowed.
@@ -218,13 +238,15 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
     def pick(lane):
         """the next film this lane may take (None if there isn't one)"""
         if lane.easy_only:
-            near = range(min(len(queue), 12))                                       # the first few in line: it works right beside the cards' films, so they sit together in the list
+            # WARNING: the first few in line: it works right beside the cards' films, so they sit together in the list
+            near = range(min(len(queue), 12))
             for k in near:
                 it, src, dest = queue[k]
                 if it.get("_main_only"): continue
                 h = height_of(dest)
                 if 0 < h <= EASY_HEIGHT: del queue[k]; return (it, src, dest)
-            if len(queue) >= DEEP_QUEUE:                                           # a long line: the processor takes the next one that isn't tied to a card, even a big one
+            # WARNING: a long line: the processor takes the next one that isn't tied to a card, even a big one
+            if len(queue) >= DEEP_QUEUE:
                 for k in near:
                     if not queue[k][0].get("_main_only"):
                         entry = queue[k]; del queue[k]; return entry
@@ -244,7 +266,8 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
         for sub in [s for s in subs if s.result is not None]:
             subs.remove(sub); sub.lane.subs.remove(sub)
             if sub.result in ("stopped", "retry") and not parent.cancelled:
-                queue.appendleft((sub.item, sub.src0, sub.dest0))                 # back in line, first
+                # WARNING: back in line, first
+                queue.appendleft((sub.item, sub.src0, sub.dest0))
 
     over_since, last_shed = [None], [float("-inf")]
     def keep_cool(now):

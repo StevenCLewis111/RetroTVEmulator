@@ -136,10 +136,10 @@ def item_size(text_width, text_height):
 
 
 def icon_candidates(base_dir):
-    """Where the Retro TV icon file may be: main/images/loading/icon.ico inside the install folder (a built copy keeps main under _internal), beside the app's other icons."""
-    # WARNING: owner 2026-11-25: "icon.ico is in main/images/loading"; the tray looked in main/images and found no icon.
-    return [os.path.join(base_dir, "_internal", "main", "images", "loading", "icon.ico"),
-            os.path.join(base_dir, "main", "images", "loading", "icon.ico")]
+    """Where the Retro TV icon file may be: assets/images/loading/icon.ico inside the install folder (a built copy keeps main under _internal), beside the app's other icons."""
+    # WARNING: owner 2026-11-25: "icon.ico is in assets/images/loading"; the tray looked in assets/images and found no icon.
+    return [os.path.join(base_dir, "_internal", "assets", "images", "loading", "icon.ico"),
+            os.path.join(base_dir, "assets", "images", "loading", "icon.ico")]
 
 
 # ============================================================================

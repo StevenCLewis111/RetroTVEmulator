@@ -223,8 +223,36 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-12, README notes V641 (app V2.8.3); newest item 522lk
-(522lk: the Scrapers rows in two named, evenly spaced rows, bigger gold
+<p>Updated 2026-12-13, README notes V649 (app V2.8.5); newest item 522mb
+(522mb: the owner’s four answers: each file’s real length read before it
+airs, the clock asked only at its 2-minute check, one rule for an end,
+broken files confirmed by the server scan too; 522ma: the main folder is
+now assets and scripts/assets is scripts/modules, an older build is
+corrected at its first start; 522lz: the audit’s fixes: an error line at
+every failure point, the Organizer’s numbers in the settings table,
+comments to the rule, every channel logged the same; 522ly: a block or
+day ends where its last show ends, to the fraction of a second, any
+overrun counts; 522lx: every slot is its file’s exact length; 522lw: a
+small move of the Windows clock is taken up at 2% by the clock and the
+show together, never a jump or a freeze; 522lv: the Scrapers list’s line
+runs up through the name row, SCRAPE at the CHANGE buttons’ size beside
+it, the name box lighter than the background; 522lu: version 2.8.5;
+522lt: the next item’s read-ahead is kept and never started twice;
+522ls: an end counts for the file that ended, the item the clock moved
+to opens at its own start; 522lr: the server’s clock read by a question
+timed at both ends, checked every 2 minutes, the drift learned and
+followed, the 2% speed takes the rest; 522lq: a picture that stops in a
+file’s last seconds is the file’s end and the next item opens, and the
+picture is never moved back twice to the same place; 522lp: the server
+keeps where each block ended, so its midnight plan never starts a new
+day under the show on air, a pass never cuts the show the HUB has on
+air, and the on-air move line compares with the HUB; 522lo: version
+2.8.4; 522ln: the Scrapers list’s edge drags with the double arrow, the
+big picture keeps its room; 522lm: the Organizer window comes up on top,
+the covers stand centred, English box art only; 522ll: a streamed
+channel keeps its record of what is on screen when the server sends its
+schedule, the cause of the movies that played through their breaks;
+522lk: the Scrapers rows in two named, evenly spaced rows, bigger gold
 names, one more column of covers, CLOSE red; 522lj: version 2.8.3;
 522li: an edited file’s new length is used by the next plan, the rows
 already planned stay and the catch-up hides the gap meanwhile; 522lh: a
@@ -563,6 +591,17 @@ lines across the server code; then the length-estimate test fixed;
 holds every file changed since the owner’s last push to GitHub and the
 whole Readme folder. The owner pushes to GitHub himself after
 testing.</p>
+<p><strong>Owner 2026-12-13, first beta build (waits for the owner to
+say “we are doing the first beta build”):</strong> remove from the
+updater (<code>update_helper.py</code>, <code>auto_updater.py</code>)
+and the app every step that brings an older build up to date: the folder
+moves (<code>main</code> to <code>assets</code>,
+<code>scripts/assets</code> to <code>scripts/modules</code>), renamed
+files and settings, and old-stamp and old-layout checks. The beta then
+starts fresh with none of them. An alpha build must never update to the
+beta: from the first beta on, the update site the alpha builds read
+offers them nothing newer, so alpha updates stop there and the beta is a
+fresh install. CHANGE_LIST Unfinished row “Beta clean-up”.</p>
 <p><strong>Owner 2026-12-09, the Media Organizer plan (stages 1 to 5,
 one zip each, every zip V2.6.9):</strong> the owner’s GitHub is on
 2.6.8, so every zip of this plan is RetroTV_V2.6.9.zip, opens straight
@@ -15864,16 +15903,570 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522lk. The Scrapers rows as the owner’s picture (owner
-2026-12-13: “make close button red. make the buttons in the order you
-see in the image. make the text bigger to match the image for the
-Source:, Consoles:, type title text for the options. after making all
-the console, source, location, etc 2 rows instead of 3, move the border
-and load bar up some … and give the image area the extra room. if you
-look in the middle image box, i shifted the images left enough to add
-another column of image”). Each part’s choices are named groups in the
-title’s gold at the new HEADING size (theme.Label kind “heading”, 14,
-bigger than a button’s 11), two to a row and evenly spaced in each row
+2.3.7. 522mb. The owner’s four answers (owner 2026-12-13). 1. The right
+length before a file airs (“make sure it has the right length measured,
+scheduled properly, and we are staying on schedule. if for some reason
+it still stops short, we start the next show and slow it down by 2%
+until it catches up”). When a file’s header is read, the end of its last
+packet is read too (<code>media_library.read_real_end</code>: ffmpeg
+copies the file’s last <code>REAL_END_READ_SECONDS</code> (60) of
+packets with nothing decoded; <code>parse_real_end</code> takes the
+latest packet end, counted from the file’s own start). A header that
+overstates the length by <code>REAL_END_MIN_GAP_SECONDS</code> (0.5 s)
+or more is corrected to the real end (Timeline.mp4: header 6672 s, real
+end 6663.7 s), so every plan schedules the real length. The check is
+written down (<code>real_end_checked</code>, a new library column the
+server also sends to Users), so it runs once per file. Files whose
+header was read before are checked once by the scan; the screen and
+playback threads never wait for it. The shared checklist counts a header
+as read only once the real end has been read. If a file still stops
+short, the picture-end rule opens the next show and the 2% slow-down
+takes it back onto the clock, as before. 2. The clock is asked only at
+its 2-minute check (“I could of sworn i already told you to do the check
+every 2 mins and learn from each one to prevent future drift”). The ask
+every 5 seconds is gone. At the link, and every
+<code>SERVER_CLOCK_CHECK_EVERY_SECONDS</code> (120) after it, the User
+asks <code>SERVER_CLOCK_SAMPLES</code> (5) times,
+<code>SERVER_TIME_ASK_GAP_SECONDS</code> (0.2) apart, and the answer
+with the shortest round trip is used. The 2-minute check then adjusts
+and learns the drift as before. The check reports no time from the
+server only when no answer has come for 2 minutes plus
+<code>SERVER_CLOCK_ANSWER_LATE_SECONDS</code> (30). 3. One rule for an
+end (“there should be no case that is playing the wrong show”). An end
+counts only for the file that ended. When that is not the show the
+schedule names, the named show opens where the clock is. The 522ls rule
+(open at its own start and count the seconds as behind) is gone. 4.
+Broken files (“once it confirms its broken, cant be scanned, its removed
+before its put on any list”). The server’s scan now uses the program’s
+own rule. Each failed length read of a file that is there is a strike
+saved in the library (<code>add_unplayable_strike</code>,
+<code>UNPLAYABLE_STRIKE_THRESHOLD</code> 3), so a restart does not start
+the count over. A file confirmed broken is never read again, is left off
+every list and plan, and never counts as waiting to be measured, so it
+can never hold a new round (<code>_build_pending_tracks_uncached</code>
+skips it).</p>
+<p>New log lines: -
+<code>[LENGTH FIXED] &lt;file&gt;: it ends at X s, not the Y s its header gives; the real length is kept</code>
+-
+<code>[LENGTH CHECK] the end of &lt;file&gt; could not be read in N s</code>
+-
+<code>[LENGTH CHECK] the end of &lt;file&gt; could not be read: &lt;error&gt;</code>
+-
+<code>[SERVER SCAN] the length of &lt;file&gt; could not be read (try N of 3)</code>
+-
+<code>[SERVER SCAN] &lt;file&gt; could not be read N times; it is confirmed broken and left off every list</code>
+-
+<code>[SERVER SCAN] the failed read of &lt;file&gt; could not be saved: &lt;error&gt;</code></p>
+<p>Changed log line:
+<code>[PLAY AHEAD] chNN: &lt;file&gt; ended while the schedule names &lt;file&gt;; that one has not aired, so it opens where the clock is and nothing is played ahead</code>
+(now for every such end, not only under a Static). Tests:
+TestOwnersFourAnswersOfDecember13 (new),
+TestAnEndIsCountedForTheFileThatEnded (rewritten); the checklist,
+header-count and clock tests moved to the new rules.</p>
+<p>522ma. The main folder is now assets, and scripts/assets is now
+scripts/modules (owner 2026-12-13: “changing the name of the folder in
+root/scripts/assets to root/scripts/modules so that i can change the
+main folder to assets folder so that it shows up at the top of the
+_internal folder list”; “im gonna correct mine … you make sure when
+project is updated, it corrects the build that is being updated”). Every
+path in the program, the server, the updater, the Media Organizer and
+the tests uses the new names: <code>SCRIPT_FOLDERS</code> lists
+<code>modules</code>, and every <code>main</code> path (images, audio,
+data, cores, roms, BIOS, banners, models, licenses) is
+<code>assets</code>. The tutorial (README.txt and Readme.txt) and
+.gitignore use the new names. The README’s older items keep the names of
+their time.</p>
+<p>How an older build is corrected: the build before this one installs
+it with its own helper. That helper keeps the old
+<code>_internal/main</code> (protected) and lays the new build’s
+<code>_internal/assets</code> and <code>_internal/scripts/modules</code>
+beside it. - At the program’s first start, and at the server service’s
+start, before anything opens a saved file,
+<code>update_helper.move_main_to_assets</code> moves <code>main</code>
+into <code>assets</code>. An entry in a folder an update writes
+(<code>UPDATABLE_MAIN_FOLDERS</code>: licenses, models, banners, bezel,
+controls, loading, logos, screensaver, wireframes) keeps the build’s new
+copy. Every other entry (the owner’s data, roms, cores, BIOS, covers,
+saves and scans) replaces what the build put there, because the old
+update never wrote into main. The emptied main folder is then removed.
+With no assets folder yet, main is simply renamed. -
+<code>remove_renamed_script_folders</code> clears the program files and
+<code>__pycache__</code> that are left in <code>scripts/assets</code>
+once <code>scripts/modules</code> is there. A file that is not a program
+file is kept. - The move leaves the note
+<code>assets/data/folder_rename_pending.json</code>. The program’s start
+then rewrites every saved path that began with the old main folder
+(settings, channel files, saved data, the media library and its HUB)
+through <code>project_move.rewrite_saved_paths</code>, under the shared
+path lock, and deletes the note. The note is needed because the server
+service may be the copy that moved the folder, and the service never
+reaches the rewrite. - The new helper does the same after each later
+swap. Both names stay protected from an update
+(<code>PROTECTED_RELATIVE_DIRS</code>). - A copy that still has only
+<code>main</code> keeps working: <code>resolve_main_dir</code> and
+<code>main_dir_for_base</code> use it and write an error line. - The old
+top-level <code>assets</code> script folder (gone since 2.2.7) is no
+longer looked for, because <code>assets</code> is now the data
+folder.</p>
+<p>New log lines: -
+<code>[FOLDER RENAME] main moved into assets at &lt;folder&gt;: N entries moved, N could not be moved</code>
+- <code>[FOLDER RENAME] &lt;old&gt; renamed to &lt;new&gt;</code> -
+<code>[FOLDER RENAME] could not move &lt;file&gt; into &lt;assets&gt;: &lt;error&gt;</code>
+-
+<code>[FOLDER RENAME] the move of &lt;main&gt; into &lt;assets&gt; stopped: &lt;error&gt;</code>
+-
+<code>[FOLDER RENAME] the old scripts/assets folder could not be cleared: &lt;error&gt;</code>
+-
+<code>[FOLDER RENAME] N saved path(s) moved from &lt;old&gt; to &lt;new&gt;</code>
+-
+<code>[FOLDER RENAME] the saved paths were not rewritten: another copy (the server service) holds the path lock and rewrites them</code>
+-
+<code>[FOLDER RENAME] the saved paths under the old main folder could not be rewritten: &lt;error&gt;</code>
+-
+<code>[FOLDER RENAME] the note of the move could not be written, the saved paths keep the old main folder: &lt;error&gt;</code>
+(printed at start) -
+<code>[MAIN DIR] the folder was not renamed to assets, the old main folder is used: &lt;folder&gt;</code></p>
+<p>These moves come out of the updater at the first beta build
+(CHANGE_LIST Unfinished “Beta clean-up”). Tests:
+TestTheOldMainFolderMovesIntoAssets (new); TestOldFoldersAreRemoved, the
+audit and governor checks and the Organizer’s tests moved to the new
+names.</p>
+<p>522lz. The audit’s fixes (owner 2026-12-13: “audit my whole program
+based on the rules … i want all fixed that are an issue for what we are
+going for”). 1. Stay on schedule (R16, R18). The server’s hole check
+(<code>_held_rows_for_holes</code>) now counts the row on air
+(<code>planned_rows_between(..., with_airing=True)</code>), so a hole is
+never seen under the show airing (the possible cause of S711’s OFF AIR).
+<code>ScheduleHub.show_on_air</code> reads the on-air show the same way.
+2. All channels behave the same (R11). The <code>[RESOLVE chNN]</code>
+line is written for every channel, each at its own
+<code>RESOLVE_LOG_EVERY_SECONDS</code> (15 s) pace or when its block or
+file changes; it was channel 05 only. A typed channel number is checked
+against the channels that are on (<code>_surf_allowed_channels</code>);
+the fixed 04 to 07 fallback is gone. 3. An error line at every failure
+point (R24). 106 handlers that carried a failure on in silence now write
+<code>[FAILURE] &lt;where&gt;: &lt;type&gt;: &lt;error&gt;</code>,
+through the module’s own <code>_log_swallowed</code>,
+<code>logs.failed</code> in the Organizer, or the module logger. 102
+handlers where the “failure” is a normal end (a link already closed, a
+process not running, paths on different drives, an empty queue, a value
+that is not a number) carry a
+<code># WARNING: the normal end: ...</code> line instead. The 16
+modules’ <code>_log_swallowed</code> fallbacks, used when the settings
+table cannot be loaded, now write the line through the module’s logger;
+they lost it before. <code>broadcast_clock</code> writes
+<code>[BROADCAST CLOCK] the settings table could not be loaded, the clock uses its own values: &lt;error&gt;</code>.
+23 handlers stay quiet by rule (log writers, crash writers). 4. One
+pipeline (R27). Not changed, with reasons: <code>_pid_alive</code> and
+the updater’s path helpers are kept in <code>update_helper.py</code>
+because the helper exe runs on its own and loads only the standard
+library. <code>_project_root</code> in <code>server_service.py</code> is
+kept because the service finds its folder from it before
+<code>media</code> can load (a test compares the two).
+<code>_time_critical</code> in <code>media.py</code> and
+<code>media_library.py</code> both ask the settings table, and differ
+only when it cannot be loaded. 5. Every number in the settings table
+(R7). The Media Organizer’s 50 numbers in 12 files are now in
+<code>performance_governor.py</code> (section “Media Organizer values”,
+<code>ORGANIZER_&lt;FILE&gt;_&lt;NAME&gt;</code>), each read with the
+same fallback and a WARNING line. A module that cannot load the table
+writes
+<code>[MEDIA ORGANIZER] &lt;module&gt; could not load performance_governor, its own values are used: &lt;error&gt;</code>.
+Kept in the scripts as facts: <code>SCALE</code> (set at run time),
+<code>VERSION</code> (the title index’s format) and <code>PORT</code>.
+New test <code>test_organizer_numbers_live_in_the_governor.py</code>. 6.
+Comments (R4). 652 comments after code and 139 comments on their own
+line are now <code># WARNING:</code> lines, and the reasons and history
+in 115 one-line docstrings moved into <code># WARNING:</code> lines
+under them (the program’s own code is unchanged, checked by comparing
+each file’s code before and after). The 13 longer docstrings that held
+history were done by hand the same way; the 7 the check still finds only
+name <code>send_logs_finisher</code> or say “used to look up” or “before
+that pass”, which are not history. The two <code># noqa</code> markers
+stay (they are for the code checker).</p>
+<p>522ly. Exact block and day ends (owner 2026-12-13: “i would prefer
+more accurate readings over rounding”; “make it exact bc our fixes now
+should prevent stuff like this from happening again and if it does, it
+will adjust bc of it, and report its happening. it should not crash or
+hurt anything … it should recover and adjust bc it sees its off, finish
+the show completely, and use our slow down speed up to get back on
+track”). A block that ran past its end was rounded up to the next whole
+second, and an overrun under 0.5 s did not count (the next block started
+on time over the last half second). Now <code>note_block_overrun</code>,
+<code>_catch_up_walk</code> and <code>replay_missed_blocks</code> keep
+the exact time the last entry ends, any overrun counts (OVERRUN_NOISE_S,
+a millionth of a second, is only the arithmetic’s noise), and
+<code>catch_up_overrun_end</code> and
+<code>active_block_overrun_end</code> read them without their own half
+second. The record of what aired (<code>aired_ledger_upsert</code>, the
+guide’s and the server’s cycle on air) keeps a cycle’s exact start (it
+was rounded to the second), and a record saved with the rounded start is
+written again. A show that still runs over as it plays is handled as it
+was: it plays to its own end
+(<code>[CLOCK SWITCH] ... it plays to its own end first</code>), the
+next item opens at its own start, and the 2% speed takes the seconds up
+(<code>[KEEP ON TIME]</code>). No new log lines. Tests:
+TestABlockEndsWhereItsLastShowEnds; the stored scheduler records
+(tests/scheduler_record.json, scheduler_scan_record.json) written again:
+every answer they hold is the same, the saved state differs only in
+lengths now written as 2640.0 where they were 2640.</p>
+<p>522lx. Every slot is its file’s exact length (owner 2026-12-13: “yes
+make it exact”). The library gave every measured length rounded up to
+the whole second (<code>DurationHub.read</code>), and a commercial’s
+track was rounded up again (<code>whole_seconds_up</code>, owner log
+2026-11-03); so every file’s slot was up to a second longer than the
+file, and each commercial ended up to a second before its slot (the many
+“[PLAY AHEAD] … ended 0.5 s before its slot” lines). (A correction of
+what was said in the conversation: the whole-second cut in
+<code>_build_raw_tracks_uncached</code> did not make shows short,
+because the length it cut was already rounded up.) Now
+<code>DurationHub.read</code> gives the exact measured length,
+<code>build_commercial_tracks</code> and
+<code>_build_raw_tracks_uncached</code> keep it, and
+<code>_patch_probed_gain</code> stores the exact length in the schedule
+entries (a single file, both episodes of a pair, and the record of a
+whole file on air). <code>whole_seconds_up</code> is no longer used and
+is removed (R5). Not changed: an unmeasured episode’s placeholder length
+(its season’s typical length, to the second) until it is measured. No
+log lines. Tests: TestSlotsHoldTheWholeFile rewritten; the commercial
+track, duration hub, gain hub and hub correction checks give exact
+lengths.</p>
+<p>522lw. The clock and the show take up a move of the Windows clock
+together (owner 2026-12-13: “wouldnt it make more sense to slow down the
+clock and video together by 2% to catch up together vs one freezing and
+the other adjusted”). <code>broadcast_clock</code> re-read the Windows
+clock every BROADCAST_CLOCK_RESYNC_SECONDS (60) and jumped to it, and a
+step back of up to 0.25 s froze the clock until time caught up. Now the
+clock counts on the computer’s steady counter and a move it finds is
+taken up at CATCH_UP_SPEED_PERCENT (2%): it runs that much faster or
+slower until it is on the Windows clock again (a 0.2 s move takes 10 s),
+and <code>slew_rate()</code> says that speed, which
+<code>_keep_on_time_by_speed</code> gives the show on screen, so the
+picture and the clock move together; those seconds are not counted as
+seconds gained or lost. A move under BROADCAST_CLOCK_SLEW_MIN_SECONDS
+(0.05 s, under two pictures; the minute’s usual difference is
+thousandths of a second) joins the clock at once, unseen, so the
+player’s speed is not flipped every minute; a move of
+BROADCAST_CLOCK_STEP_TOLERANCE_SECONDS (2 s) or more (a clock that was
+set, a time zone or daylight saving change) still moves it at once.
+Removed: BROADCAST_CLOCK_JITTER_TOLERANCE_SECONDS and the freeze. The 60
+s re-read itself is unchanged (owner: “as long as the show is staying on
+track with our speed up and slow down”). Log lines, new:
+<code>[BROADCAST CLOCK] the Windows clock moved +N s; the airing clock takes it up at 2% faster/slower over N s, the show with it</code>;
+<code>[BROADCAST CLOCK] the Windows clock moved +N s at once (it was set, or the time zone or daylight saving changed); the airing clock moves with it</code>.
+Tests: TestTheClockTakesAMoveUpWithTheShow,
+test_the_show_plays_at_the_clocks_speed_while_it_takes_up_a_move; the
+governor table check names BROADCAST_CLOCK_SLEW_MIN_SECONDS.</p>
+<p>522lv. The Scrapers name row (owner 2026-12-13, a screenshot marking
+the gap above the line left of the CHANGE buttons: “see image to extend
+the border, see red mark”, “and make scrape button smaller to fit”,
+“make the text box to the left of the scrape button lighter then the
+background not darker, so we can see it”). The line left of the CHANGE
+buttons now runs up through the name row to the top, on the same pixel
+as the list’s line (<code>name_vline</code>; the SCRAPE cell is one
+pixel narrower than the CHANGE column, <code>_change_column_px</code>,
+so the line takes that pixel); SCRAPE sits in the CHANGE column at the
+CHANGE buttons’ size (<code>theme.Button(..., small=True)</code>:
+SMALL_BUTTON_FONT 10, SMALL_BUTTON_PAD_PX 22 wider than its words,
+SMALL_BUTTON_PX 24 high; GAME_BUTTON_PX is SMALL_BUTTON_PX); the name
+box is <code>field_lit</code> (#2a3452), lighter than the panels round
+it (the other text boxes keep <code>field</code>). No log lines. Test:
+test_the_lists_line_runs_up_through_the_name_row_and_scrape_fits_beside_it.</p>
+<p>522lu. Version 2.8.5 (owner 2026-12-13: “and we are on V2.8.5”):
+scripts/updater/build_info.py says 2.8.5, so the updater offers it to
+the PCs on 2.8.3 and 2.8.4; it carries 522lp to 522lt and everything of
+2.8.4 (522ll to 522lo). Both PCs need it: the server answers the time
+questions of 522lr.</p>
+<p>522lt. The next item’s read-ahead is kept and never started twice
+(owner 2026-12-13, send_logs23, ch07 06:05: “fix it so it dont have to
+recover but we know it can if it needs to”). Father Stu’s second part
+(from 1800 s) was read 300 s ahead through the whole break, but the read
+was asked for from more than one place at once (the next-item
+read-ahead, the break cache, the prime snapshot); each looked for a
+stretch at that place, found none and started one, so the file held two
+stretches at 1800 s and, with the part left behind, three; every new ask
+then freed one (the “freed (a third stretch of the file was asked for)”
+lines all through the break), and as the second part opened both 202 s
+stretches were freed and the player read it cold from the server (4 s
+without a new picture). <code>share_relay._start_buffer</code>: for the
+next item the look for a stretch already at that place and the start of
+a new one are one step under the relay’s lock, so a second ask uses the
+first stretch; a next item’s stretch is never freed for another stretch
+while its item is still to come (<code>next_until</code>); the old rule
+stays for the rest (a stretch being read is never freed; of the others
+the one farthest from the new one goes, the show on screen’s last).
+<code>_run_prepare_next</code> makes a stretch found there the next
+item’s. Log line changed:
+<code>[STREAM BUFFER] &lt;file&gt;: N stretches of the file are held at once; the ones being read and the next item's are all kept</code>
+(was “the player reads N stretches of the file at once; all are kept
+while they are read”). Tests: TestTheNextItemsReadAheadIsKept.</p>
+<p>522ls. An end counts for the file that ended (send_logs23: ch05 ran
+47 minutes ahead at 14:40). At 14:40:13 commercial S02.E42 reached its
+own end a moment after the clock had moved to Sofia The First; the
+watchdog counted the end as Sofia’s
+(<code>_note_ended_before_its_slot</code> with the state the clock
+named), so the film was passed over and ch05 played 2866 s ahead of its
+rows; at 14:28:17 a film’s end was counted as commercial S01.E18’s (31 s
+ahead). The rule that an end is the end of the file the player had
+loaded held only while the channel was on Static. Now, whenever the file
+that ended is not the one the schedule names, that item has not aired:
+it opens at its own start, as a clock switch opens it, nothing is passed
+over and nothing is played ahead; on a server channel the seconds of its
+slot already gone are counted as behind its rows, for the 2% speed to
+take up. Log line, new:
+<code>[PLAY AHEAD] chNN: &lt;file&gt; ended after the clock had moved N s into &lt;file&gt;; that one has not aired, so it opens at its own start, nothing is passed over and nothing is played ahead</code>.
+Tests: TestAnEndIsCountedForTheFileThatEnded.</p>
+<p>522lr. The server’s clock read accurately, checked every 2 minutes,
+its drift learned (owner 2026-12-13: “add in a clock check every 2 mins
+to check the servers clocks, so that our speed up and slow down by 2%
+will actual manage keeping it on schedule … make it count the same so
+they stay on track”; “this 2 min clock should measure and adjust drift,
+use the speed up and slow down to fix playback, and learn from that
+drift adjustments so that it stops drifting”; “why would you have
+started with my very accurate clock being a prediction to fix it instead
+of an accurate read of the clock”). The reading: the server stamped its
+time on a ping as it sent it, and the User took the moment it got round
+to reading the ping as the same moment; a ping waiting behind a big
+schedule message, or read after one was handled, made the server’s clock
+look seconds behind (send_logs23: this PC was “2 to 3 s from the server”
+for hours). Now the User asks the server for its time every
+SERVER_TIME_ASK_EVERY_SECONDS (5) on its link
+(<code>ScheduleClient._ask_time</code>, its own time as the question
+leaves), the server answers at once with the time it read the question
+and the time it answers (<code>ScheduleBroadcaster._answer_time</code>;
+between its passes it now reads a User’s message the moment it arrives,
+<code>_wait_answering</code>), and the User times the answer the moment
+it is read (<code>_take_time_answer</code>): the gap is the server’s two
+times against the middle of the User’s two, so the time on the way
+cancels, and of the last SERVER_CLOCK_SAMPLES (now 12) readings the one
+with the shortest round trip, the newest of those, is the gap
+(<code>_on_server_time</code>, which now takes a reading, gap and round
+trip). Run over real sockets here: the readings agree with the clock to
+a tenth of a millisecond; one held up 0.75 s on the way was off 0.375 s
+and is passed over. The ping no longer gives a reading. The check: every
+SERVER_CLOCK_CHECK_EVERY_SECONDS (120) while a server channel plays
+(<code>_server_clock_check</code>), one line with the gap, the round
+trip of the reading used, the learned drift, what the airing clock still
+has to go and how far the channel is from the server’s time in all, or a
+warning when no time came from the server in that while. The drift: each
+check keeps its reading; once they span
+SERVER_CLOCK_DRIFT_MIN_SPAN_SECONDS (360) the straight line through the
+last SERVER_CLOCK_DRIFT_POINTS (15) is the drift
+(<code>_learn_server_clock_drift</code>; one faster than
+SERVER_CLOCK_DRIFT_MAX_PPM, 500 millionths, is a clock that was set and
+the readings start again); the airing clock follows it by itself at
+every look of the speed (<code>_server_time_follow_drift</code>), it is
+kept per server (<code>server_clock_drifts</code> in the settings) and
+used from the start of the next link. The speed: every second the 2%
+speed takes up now moves the airing clock toward the server’s, however
+small the gap (<code>_server_time_gap</code>; it moved the clock only
+while the gap was 2 s or more, so under that the seconds went to the
+rows count and the clock never reached the server’s); breaks and channel
+changes still correct by a jump only from SERVER_CLOCK_DRIFT_TOLERANCE_S
+(2). Log lines, new:
+<code>[SERVER CLOCK CHECK] chNN: the server's clock is +N s from this computer's (the reading with the shortest round trip, N s, of the last N, the newest N s old) and drifts +N ms a minute against it, learned from N reading(s) and followed by the airing clock by itself (or: an amount not known yet ...); the airing clock has +N s still to go and the channel is +N s ahead of its rows, N s behind/ahead of the server's time in all; on time / the show plays 2% faster/slower until it is on time / the speed starts at its next look</code>;
+<code>[SERVER CLOCK CHECK] chNN: no time came from the server in the last 120 s; this computer keeps airing on the gap it last had (N s)</code>;
+<code>[SERVER CLOCK CHECK] the gap to the server's clock moved N millionths of a second a second over the last readings, too fast to be drift (a clock was set); the readings start again</code>;
+<code>[SERVER CLOCK CHECK] the drift of &lt;server&gt;'s clock learned last time is used from the start: +N ms a minute against this computer's</code>.
+Changed:
+<code>[SERVER TIME] linked to the server's clock: it is N s from this computer's (round trip N s)</code>
+and, with a show on screen, “… so the clock keeps going and the 2% speed
+takes the gap up”. Tests: TestTheAiringClockFollowsTheServersClock,
+test_the_user_reads_the_servers_clock_with_a_question_timed_at_both_ends,
+test_the_reading_with_the_shortest_round_trip_is_the_gap; the older
+clock tests give readings.</p>
+<p>522lq. A picture that stops at a file’s real end no longer freezes
+the channel (owner 2026-12-13, send_logs23 and 24 from the streaming PC
+and the server, both on 2.8.3: “over night and today there was freeze
+issues, its repeating the same movies in the same order over and over”).
+The repeats are what 522lp fixes (2.8.4 was not installed yet): the
+server library shows 12/12 and 12/13 planned with the same movies in the
+same order (Ghost, Little Miss Sunshine, Bernie …), and ch06’s profile
+run here day by day on 2.8.4 airs all 200 movies once before any comes
+back, the second round in a new order with no movie at the spot it had
+in the first. The freeze: from 09:57 to 10:04 ch07 stood at 6663.7 s of
+Timeline.mp4 until the channel was changed. VLC’s own log says “EOF
+reached” at 09:57:11: the file’s picture ends at 6663.7 s while VLC
+gives it 6672 s. The picture resync
+(<code>_resync_stopped_picture</code>) moved the player back to the
+place it stood at, VLC played the last key frame’s seconds and reached
+its end again, the watch took those pictures as the picture moving
+again, and the next stop moved it back once more: 141 moves in 7
+minutes, so the stall rules never came, and the clock switch waited for
+the file to “play to its own end first”, which never came because VLC
+still said Playing. Two changes in <code>_note_pictures_stopped</code>,
+before any move: <code>_picture_stop_is_file_end</code> takes a picture
+that stops within PICTURE_END_TAIL_SECONDS (15, governor) of the length
+VLC gives, with the player not waiting on the share for bytes, as the
+end of what the file holds; it is not moved back and the watchdog ends
+the item as if VLC had reported its end (the same finish,
+<code>_finish_reason</code> “ended”, so the next item opens and the
+catch-up takes the seconds up). <code>_picture_stop_is_same_spot</code>:
+a picture that stops again within PICTURE_RESYNC_SAME_SPOT_MS (3000,
+governor) of where the player was last moved for the same file is not
+moved again; the stall rules decide. The other stops in the logs were
+the share holding bytes back for a few seconds (06:05, ch07, put right
+by itself) and the midnight cut of 522lp (00:54 to 01:04). Log lines,
+new:
+<code>[PICTURE END] chNN: the picture of &lt;file&gt; stopped at N s, N s before the N s VLC gives for the file, N ms ago; the file holds no more picture, so it is not moved back and it ends here</code>;
+<code>[PICTURE RESYNC] chNN: the picture stopped again at N s, where the player was moved to before; moving it again would show the same seconds over, so it is not moved and the stall rules decide</code>.
+Tests: TestAPictureThatStopsAtTheFilesEndEndsTheItem;
+test_a_picture_that_stops_while_vlc_plays_counts_as_stopped given the
+two new checks.</p>
+<p>522lp. The server’s midnight plan no longer cuts the show on air
+(owner 2026-12-13, send_logs22 from the server and the server’s profile
+file, after “cant i just watch a movie from beginning to end … check
+chrismas vacation”; the fix “do recommended”). The cause: ch06’s profile
+holds no built block and no show positions (its saved record was emptied
+on 12/11, and only a program running on a PC fills it in again; the
+service never did). So <code>plan_channel</code> started every pass over
+from “the block before the one on air, at its own start, from the
+profile’s positions”. Within a day every pass agreed, because that block
+stayed the same; at midnight it became the next day. At 14:09 the passes
+worked 12/12 out from 12/11 and 12/12’s long run of movies pushed 12/13
+to 01:27; at 00:00:07 the pass worked from 12/12 at its own start, so
+12/13 began at 23:59:58, the 12/12 sets were put aside and The Interview
+was cut with about 54 minutes left. The night before was the same
+(12/11’s rows ran to 01:55, 12/12 began at 00:00:00), and the guide’s
+days ahead changed at every midnight too. Run here on the profile with
+the server’s library, the old way gives 12/13 Christmas Vacation at
+00:00, as on the night; the new way gives the 14:09 plan’s 12/13. Three
+parts: - Where each block ended is kept in the HUB
+(<code>hub_plan_state</code>, name <code>day_progress</code>, per
+channel), only for a channel whose profile holds no built block (a
+profile a program keeps is planned from its own block, as before). For
+every block from the one a pass starts from to the one on air it keeps
+the show positions, the commercial place, the show orders and how far
+the block ran past its end, worked out by
+<code>schedule_planner.state_at_block_start</code> with the catch-up’s
+own step (<code>media.catch_up_state</code>,
+<code>media.catch_up_overrun_end</code>) from the same inputs as the
+plan (<code>schedule_planner._station_inputs</code>, now shared with
+<code>project_station</code>). A block that has ended keeps what was
+first kept for it; the block on air is worked out again each pass, so an
+edit still changes the days ahead. A pass starts from the last kept
+block that has fully aired (<code>_kept_progress_start</code>), so the
+block still running past midnight stays in its plan with its show on
+air. With nothing kept yet it starts as before, from the block before
+the one on air with the profile’s positions, which is what the HUB holds
+now, so the first pass after the update changes nothing on air. - A pass
+never cuts the show on air (<code>_keep_show_on_air</code>):
+<code>ScheduleHub.show_on_air</code> reads the show the HUB has on air
+(planned or airing, from a set not put aside) and its end, the end of
+its last part in its set with the breaks between. When the pass would
+put another show there or move it, the HUB’s rows from that show to its
+end are kept as they are (set <code>on_air@&lt;now&gt;</code>), nothing
+of the pass airs before that end, and the pass’s row across it is cut to
+start there. - The on-air move line compares with the HUB itself, read
+before the pass writes, so it is written after a restart too (it
+compared only with a pass held in memory, and the service had restarted
+at 21:55). The memory (<code>_on_air_last</code>), the HUB scope lookup
+and its line are removed. Log lines, new:
+<code>[SERVER PLAN] chNN: no saved progress in the HUB yet, the plan starts from &lt;block&gt; (the block before the one on air) with the profile's saved positions; where each block ends is kept from now on</code>;
+<code>[SERVER PLAN] chNN: kept where &lt;block&gt; ended (the next block starts at HH:MM:SS, N show position(s)); every later pass starts from there</code>
+(or “at its own start”);
+<code>[SERVER PLAN] chNN: where the blocks end could not be kept in the HUB (&lt;block&gt;); the next pass starts from what is kept there now: &lt;error&gt;</code>;
+<code>[SERVER PLAN] chNN: this pass would have cut the show on air &lt;file&gt; (the HUB has it until HH:MM:SS, set &lt;set&gt;); its N row(s) to that end are kept and this pass's plan starts at HH:MM:SS</code>;
+<code>[SERVER PLAN] chNN: this pass has no show on air where the HUB has &lt;file&gt; (until HH:MM:SS, the HUB's set &lt;set&gt;); worked from: ...</code>.
+Changed: the two on-air move lines end “from the HH:MM:SS the HUB holds
+(set <set>, the HUB’s set <set>)” and “changed from <file> (the HUB has
+it until HH:MM:SS) to <file> from HH:MM:SS before its slot ended (set
+<set>, the HUB’s set <set>)”; “worked from: block <block> (kept by the
+server), …” when the block is the server’s; the failure line says
+“comparing the show on air with the HUB”. Removed:
+<code>[SERVER PLAN] the HUB's schedule scope could not be read, the on-air move lines go without it</code>.
+Tests: TestTheServersMidnightPlanNeverCutsTheShowOnAir (the pass after
+midnight starts the day where the 14:09 pass did, on a movie channel
+whose day runs past midnight, while nothing kept starts it at midnight;
+an older kept day stepped forward; the profile’s own block still wins;
+the guard; the HUB’s show on air with its parts and breaks),
+TestTheServerWritesWhenTheShowOnAirMoves rewritten for the HUB, the 223
+test updated.</p>
+<p>522lo. Version 2.8.4 (owner 2026-12-13: “V2.8.4”):
+scripts/updater/build_info.py says 2.8.4, so the updater offers it to
+the PCs on 2.8.3; it carries 522ll to 522ln.</p>
+<p>522ln. The list’s edge drags with the double arrow, the big picture
+keeps its room (owner 2026-12-13, a picture marking the line right of
+the list’s slider: “i cant see the rest of the titles and i cant adjust
+the spot i should be able too to make it longer. make the line im
+pointing at, use the double arrow i can use to drag this left and right
+to resize the middle images and the file explorer spot. the right image
+does not change”). The grip right of the list’s slider is GRIP_PX (12,
+was 6) wide and shows the double arrow over all of it; dragging it makes
+the list wider or narrower (180 to 760 px, kept in
+scrapers.view_widths). The big picture is now packed before the covers,
+at the right, so it keeps its room and the covers give way when the list
+widens (packed after them, it was the one squeezed). The covers’ own
+slider keeps its old room (LINE_ROOM_PX, 6) and does not drag. Not tried
+on a PC yet. Tests:
+tests/organizer/unit/test_row_icons_and_big_area.py.</p>
+<p>522lm. The Organizer window comes up on top, the covers stand
+centred, English box art only (owner 2026-12-13: “when i open the
+windowed version of the organizer it should pop up on top of everything
+and not hide behind everything”; “you need better spacing for the middle
+image in the scraper area. they are pushed to the left with a bigger gap
+to the right”; “the image scraper is for english cover art only and they
+are all the same size. this image does not belong”, a picture of the NES
+covers with Donkey Kong’s Japanese Famicom box). The window: each time
+it is shown (from the tray, the program’s OPEN SCRAPER, or at a start
+that is not in the background) it is held on top of every window for
+TOP_HOLD_MS (400 ms) and given the keys
+(<code>AppWindow.bring_to_front</code>), then it is an ordinary window
+again (on top only as the program’s menu or with Always on top set);
+Windows does not let a program in the background bring its window
+forward with a plain raise. The covers: the columns stand centred in the
+covers area, the room left over shared equally at the left and the
+right. The box art (Libretro Thumbnails, through the one
+<code>cover_art</code> module): only an English box is matched or listed
+(<code>cover_art.is_english_box_art</code>: one of its name’s tags is
+USA, Europe, World, UK, Australia, Canada, Ireland, New Zealand or the
+En language; a name with no tag is kept), and a ROM’s own tags ((Japan),
+(Rev 1), [!]) are left out of its words, so Donkey Kong (Japan).nes gets
+Donkey Kong (USA); a game with no English box gets none and shows Not
+Found. Covers already kept are not changed: a wrong one is changed with
+its CHANGE. Not tried on a PC yet (a test screen has no window manager
+to keep a window on top, so that part was checked by the calls made).
+Tests: TestOnlyEnglishBoxArtIsMatched;
+tests/organizer/unit/test_row_icons_and_big_area.py.</p>
+<p>522ll. A streamed channel keeps its record of what is on screen when
+the server sends its schedule (owner 2026-12-13, send_logs21 from the
+streaming PC on 2.8.2: “WTF is happening now, cant i just watch a movie
+from beginning to end … its jumping around again. check chrismas
+vacation”). The cause of the movie that played on through its break,
+found at last: the record of the item on screen
+(<code>playback_anchor</code>) of a streamed channel lives only in the
+streamed copy of the channel, and
+<code>RetroDatabase.apply_remote_schedule</code> built that copy again
+from the copy kept at connect time each time the server sent its
+schedule, so the record was lost every time: in send_logs18 at 14:33:56,
+two minutes before Jeepers Creepers III’s 14:35:39 break; here at
+23:56:54 (the link to the server dropped and came back), so at 00:00:10
+the clock switch read “its record: none” and The Interview (2014) played
+on as a whole film to 00:53:52, through the first half of National
+Lampoon’s Christmas Vacation and its 00:30 break, and Christmas Vacation
+then opened at its second part (1800 s); the channel change at 01:04 put
+it where the clock was (3497 s). Now a channel that stays the server’s
+keeps its live record through every schedule sent; a channel that just
+became the server’s starts with none (the copy kept at connect time is
+this PC’s own channel’s, another file). The cut point from the schedule
+(522lg) needed the record of the file and could not help while it was
+gone. Still open (Unfinished sheet): at 00:00:10 the server’s rows
+changed at midnight and Christmas Vacation started at 23:59:58 while The
+Interview still had about 54 minutes of film to go (its next break was
+due at 00:01:48), so the server’s midnight plan cut the show on air; the
+server PC’s server_service.log from 23:55 to 00:05 is needed to see why.
+Not tried on a PC yet. Tests:
+TestTheRecordOfWhatIsOnScreenSurvivesTheServersSchedule.</p>
+<p>522lk. The Scrapers rows as the owner’s picture (owner 2026-12-13:
+“make close button red. make the buttons in the order you see in the
+image. make the text bigger to match the image for the Source:,
+Consoles:, type title text for the options. after making all the
+console, source, location, etc 2 rows instead of 3, move the border and
+load bar up some … and give the image area the extra room. if you look
+in the middle image box, i shifted the images left enough to add another
+column of image”). Each part’s choices are named groups in the title’s
+gold at the new HEADING size (theme.Label kind “heading”, 14, bigger
+than a button’s 11), two to a row and evenly spaced in each row
 (<code>_place_spread</code>, the rule of 2026-12-12, now for any number
 of groups): Games: Location: ADD FOLDER, REMOVE FOLDER and Consoles: ALL
 CONSOLES, ONE CONSOLE, the arrows and the console; then Source: LIBRETRO

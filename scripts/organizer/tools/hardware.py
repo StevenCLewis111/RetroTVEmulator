@@ -1,11 +1,12 @@
 """What this computer is: its graphics cards (straight from DirectX, the way Windows' own graphics system lists them), what
 each card family can play in hardware, its processor and its memory. Read when the Organizer starts.
 
-Borrowed from the Retro TV Emulator (retro_tv_emulator.py _detect_gpu_tier and scripts/assets/performance_governor.py:
+Borrowed from the Retro TV Emulator (retro_tv_emulator.py _detect_gpu_tier and scripts/modules/performance_governor.py:
 BOOT_SCAN_GPU_TABLE, rate_gpu, _read_cpu_name, the memory read, make_hardware_fingerprint), so both programs see the
 same machine the same way. Nothing here can stop the Organizer starting: every read fails soft to "not known"."""
 import ctypes, hashlib, logging, os, re, subprocess, sys
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 
 log = logging.getLogger("assistant.hardware")
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -14,8 +15,8 @@ VENDOR_IDS = {0x10DE: "nvidia", 0x8086: "intel", 0x1002: "amd", 0x1022: "amd", 0
 _VENDOR_NAMES = (("nvidia", r"nvidia|geforce|quadro|titan"), ("intel", r"intel"),
                  ("amd", r"\bamd\b|radeon|\bati\b|firepro"), ("microsoft", r"microsoft"))
 
-# (the emulator's BOOT_SCAN_GPU_TABLE) each chip name matched top to bottom, first match wins:
-# (pattern, vendor, family, about the year it came out, the video formats its decoder plays)
+# WARNING: (the emulator's BOOT_SCAN_GPU_TABLE) each chip name matched top to bottom, first match wins:
+# WARNING: pattern, vendor, family, about the year it came out, the video formats its decoder plays
 GPU_TABLE = (
     (r"basic render|basic display", "microsoft", "software", 0, ()),
     (r"rtx\s*50\d\d", "nvidia", "rtx 50", 2025, ("h264", "hevc", "vp9", "av1")),
@@ -47,10 +48,11 @@ GPU_TABLE = (
     (r"hd\s*[56]\d{3}", "amd", "hd 5000-6000", 2010, ("h264",)),
     (r"radeon|firepro|ati ", "amd", "older radeon", 2008, ("h264",)),
 )
-DECODER_NAMES = {"h264": {"h264"}, "hevc": {"hevc", "h265"}, "vp9": {"vp9"}, "av1": {"av1"}}   # (FFmpeg's codec names)
+# WARNING: FFmpeg's codec names
+DECODER_NAMES = {"h264": {"h264"}, "hevc": {"hevc", "h265"}, "vp9": {"vp9"}, "av1": {"av1"}}
 
 
-# ---------------------------------------------------------------- the graphics cards (DirectX, as the emulator does it)
+# WARNING: ---------------------------------------------------------------- the graphics cards (DirectX, as the emulator does it)
 class _GUID(ctypes.Structure):
     _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16), ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_uint8 * 8)]
 
@@ -143,7 +145,7 @@ def decodes(card, codec):
     return any(codec in DECODER_NAMES.get(d, {d}) for d in card["decoders"])
 
 
-# ---------------------------------------------------------------- the processor and the memory
+# WARNING: ---------------------------------------------------------------- the processor and the memory
 def cpu_name():
     if sys.platform == "win32":
         try:
@@ -155,7 +157,9 @@ def cpu_name():
         with open("/proc/cpuinfo") as f:
             m = re.search(r"model name\s*:\s*(.+)", f.read())
             return " ".join(m.group(1).split()) if m else ""
-    except OSError: return ""
+    except OSError:
+        # WARNING: the normal end: this system does not have it.
+        return ""
 
 
 def ram_gb():
@@ -171,7 +175,9 @@ def ram_gb():
         except Exception as _failed: logs.failed("hardware.ram_gb", _failed)
         return 0.0
     try: return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)
-    except (ValueError, OSError, AttributeError): return 0.0
+    except (ValueError, OSError, AttributeError):
+        # WARNING: the normal end: this system does not have it.
+        return 0.0
 
 
 def read():

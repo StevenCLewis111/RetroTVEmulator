@@ -20,7 +20,8 @@ import config as C, logs
 from tools.safe_paths import resolve, NotAllowed
 
 log = logs.get(__name__)
-MOVES_LOG = None                      # set lazily, so tests can point it elsewhere
+# WARNING: set lazily, so tests can point it elsewhere
+MOVES_LOG = None
 TO_DELETE = "To delete"
 SKIP_NAMES = {"desktop.ini", "thumbs.db", ".ds_store"}
 PARTIAL = (".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload", "!qb", ".!ut")
@@ -42,13 +43,16 @@ EXT_TO_TYPE = {ext: folder for folder, exts in TYPES.items() for ext in exts.spl
 MONTHS = ["01 January", "02 February", "03 March", "04 April", "05 May", "06 June", "07 July", "08 August",
           "09 September", "10 October", "11 November", "12 December"]
 
-_plans = {}                           # (how, folder) -> plan, so what runs is exactly what you were shown
+# WARNING: (how, folder) -> plan, so what runs is exactly what you were shown
+_plans = {}
 
-# ---------------------------------------------------------------- plans
+# WARNING: ---------------------------------------------------------------- plans
 
 def _rel(root, p):
     try: r = os.path.relpath(p, root)
-    except ValueError: return p
+    except ValueError:
+        # WARNING: the normal end: the paths are on different drives.
+        return p
     return p if r.startswith("..") else r
 
 
@@ -66,7 +70,8 @@ def execute(plan):
     done, skipped, touched = [], [], set()
     for src, dst in plan["moves"]:
         try:
-            resolve(src); resolve(dst)                                   # both ends must still be in allowed folders
+            # WARNING: both ends must still be in allowed folders
+            resolve(src); resolve(dst)
             if not os.path.exists(src): skipped.append(f"{os.path.basename(src)} (gone)"); continue
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             final = unique(dst)
@@ -75,12 +80,15 @@ def execute(plan):
         except PermissionError: skipped.append(f"{os.path.basename(src)} (in use, or Windows said no)")
         except OSError as e: skipped.append(f"{os.path.basename(src)} ({e.strerror or e})")
     removed = []
-    for d in sorted(touched, key=len, reverse=True):                     # tidy folders this left empty (never the root)
+    # WARNING: tidy folders this left empty (never the root)
+    for d in sorted(touched, key=len, reverse=True):
         while d and os.path.normcase(d) != os.path.normcase(plan["root"]) and _rel(plan["root"], d) != d:
             try:
                 if os.listdir(d): break
                 os.rmdir(d); removed.append(d); d = os.path.dirname(d)
-            except OSError: break
+            except OSError as _caught:
+                logs.failed("organize.execute: if os.listdir(d):", _caught)
+                break
     if done:
         os.makedirs(os.path.dirname(_log_path()), exist_ok=True)
         with open(_log_path(), "a", encoding="utf-8") as f:
@@ -99,17 +107,22 @@ def batches():
     with open(p, encoding="utf-8") as f:
         for line in f:
             try: r = json.loads(line)
-            except ValueError: continue
+            except ValueError as _caught:
+                logs.failed("organize.batches: r = json.loads(line)", _caught)
+                continue
             if "undo" in r: undone.add(r["undo"])
             else: rows.append(r)
     return [dict(r, undone=r["batch"] in undone) for r in reversed(rows)]
 
-# ---------------------------------------------------------------- scanning
+# WARNING: ---------------------------------------------------------------- scanning
 def _skip(name, path):
     low = name.lower()
     if low in SKIP_NAMES or name.startswith(".") or name.startswith("~$") or low.endswith(PARTIAL): return True
-    try: return time.time() - os.path.getmtime(path) < 120          # still downloading or being saved
-    except OSError: return True
+    # WARNING: still downloading or being saved
+    try: return time.time() - os.path.getmtime(path) < 120
+    except OSError as _caught:
+        logs.failed("organize._skip: return time.time() - os.path.getmtime(path) < 120", _caught)
+        return True
 
 
 def all_files(folder, skip_dirs=()):
@@ -127,7 +140,7 @@ def all_files(folder, skip_dirs=()):
 
 
 
-# ---------------------------------------------------------------- skills
+# WARNING: ---------------------------------------------------------------- skills
 HOW = {"type": "object", "properties": {
     "folder": {"type": "string", "description": "The folder to tidy: a word like downloads, documents, videos, or a full path"},
     "how": {"type": "string", "enum": ["type", "date", "media", "duplicates", "rules"],
@@ -147,12 +160,15 @@ def undo_last_organize():
             if not os.path.exists(dst): problems.append(f"{os.path.basename(dst)} isn't there any more"); continue
             os.makedirs(os.path.dirname(src), exist_ok=True); shutil.move(dst, unique(src)); back += 1
         except OSError as e: problems.append(f"{os.path.basename(dst)}: {e.strerror or e}")
-    for d in {os.path.dirname(dst) for _, dst in todo["moves"]}:       # remove folders the tidy-up made, if now empty
+    # WARNING: remove folders the tidy-up made, if now empty
+    for d in {os.path.dirname(dst) for _, dst in todo["moves"]}:
         while d and os.path.normcase(d) != os.path.normcase(todo["root"]) and d.startswith(todo["root"]):
             try:
                 if os.listdir(d): break
                 os.rmdir(d); d = os.path.dirname(d)
-            except OSError: break
+            except OSError as _caught:
+                logs.failed("organize.undo_last_organize: if os.listdir(d):", _caught)
+                break
     with open(_log_path(), "a", encoding="utf-8") as f: f.write(json.dumps({"undo": todo["batch"], "at": time.strftime("%Y-%m-%d %H:%M:%S")}) + "\n")
     msg = f"Undid \"{todo['title']}\" from {todo['at']}: put {back} item{'s' * (back != 1)} back."
     return msg + (" Problems: " + "; ".join(problems) if problems else "")

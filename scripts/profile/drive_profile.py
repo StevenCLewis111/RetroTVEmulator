@@ -17,8 +17,8 @@ try:
     from performance_governor import log_swallowed as _log_swallowed
 except Exception:
     def _log_swallowed(where, error):
-        """Fallback used only when performance_governor cannot be imported: the failure line is lost, nothing else changes."""
-        return None
+        """Fallback used only when performance_governor cannot be imported: writes the failure line through this module's own logger."""
+        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", where, type(error).__name__, error)
 
 
 # ============================================================================
@@ -56,7 +56,8 @@ class DriveProfiles:
                 loaded = json.load(fh)
             if isinstance(loaded, dict):
                 self._data = {str(k): dict(v) for k, v in loaded.items() if isinstance(v, dict)}
-        except FileNotFoundError:
+        except FileNotFoundError as _caught:
+            _log_swallowed("_load: with open(self._path, 'r', encoding='utf-8') as fh:", _caught)
             self._data = {}
         except (OSError, ValueError) as exc:
             log.warning("[DRIVE PROFILE] could not read %s, every drive is measured again: %s", self._path, exc)

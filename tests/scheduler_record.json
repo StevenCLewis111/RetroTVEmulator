@@ -4,7 +4,7 @@
    "at": "2026-10-13T00:00:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -63,13 +63,13 @@
      }
     }
    },
-   "state_sha": "62fca60dfef03755"
+   "state_sha": "739e0eb5eb94c471"
   },
   {
    "at": "2026-10-13T00:37:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -128,13 +128,13 @@
      }
     }
    },
-   "state_sha": "62fca60dfef03755"
+   "state_sha": "739e0eb5eb94c471"
   },
   {
    "at": "2026-10-13T01:14:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -193,13 +193,13 @@
      }
     }
    },
-   "state_sha": "99cb15e3f45642a4"
+   "state_sha": "8e80d291ff311c6f"
   },
   {
    "at": "2026-10-13T01:51:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -258,13 +258,13 @@
      }
     }
    },
-   "state_sha": "13ae02d741df8245"
+   "state_sha": "437c6bda9a46285c"
   },
   {
    "at": "2026-10-13T02:28:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -323,13 +323,13 @@
      }
     }
    },
-   "state_sha": "13ae02d741df8245"
+   "state_sha": "437c6bda9a46285c"
   },
   {
    "at": "2026-10-13T03:05:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -388,17 +388,17 @@
      }
     }
    },
-   "state_sha": "13ae02d741df8245"
+   "state_sha": "437c6bda9a46285c"
   },
   {
    "at": "2026-10-13T03:42:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Night",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -453,13 +453,13 @@
      }
     }
    },
-   "state_sha": "13ae02d741df8245"
+   "state_sha": "437c6bda9a46285c"
   },
   {
    "at": "2026-10-13T03:59:30",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -518,13 +518,13 @@
      }
     }
    },
-   "state_sha": "c3f019f7602082ea"
+   "state_sha": "7913a4fb03b607a9"
   },
   {
    "at": "2026-10-13T04:00:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Morning",
@@ -583,7 +583,7 @@
      }
     }
    },
-   "state_sha": "e3970fb3405ecf53"
+   "state_sha": "33ea7d6357aa886d"
   },
   {
    "at": "2026-10-13T04:19:05",
@@ -665,7 +665,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -729,7 +729,7 @@
      }
     }
    },
-   "state_sha": "44c7d46f76c65cf8"
+   "state_sha": "5ddff333fa1a3ab4"
   },
   {
    "at": "2026-10-13T04:56:05",
@@ -811,7 +811,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -875,7 +875,7 @@
      }
     }
    },
-   "state_sha": "44c7d46f76c65cf8"
+   "state_sha": "5ddff333fa1a3ab4"
   },
   {
    "at": "2026-10-13T05:33:05",
@@ -957,11 +957,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -1021,7 +1021,7 @@
      }
     }
    },
-   "state_sha": "56bc51ef3cdd5b67"
+   "state_sha": "e752358342411507"
   },
   {
    "at": "2026-10-13T06:10:05",
@@ -1103,7 +1103,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -1167,7 +1167,7 @@
      }
     }
    },
-   "state_sha": "2867e5a357c09dc5"
+   "state_sha": "50aae94d6f31b72a"
   },
   {
    "at": "2026-10-13T06:47:05",
@@ -1249,7 +1249,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -1313,7 +1313,7 @@
      }
     }
    },
-   "state_sha": "2867e5a357c09dc5"
+   "state_sha": "50aae94d6f31b72a"
   },
   {
    "at": "2026-10-13T07:24:05",
@@ -1395,7 +1395,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -1459,7 +1459,7 @@
      }
     }
    },
-   "state_sha": "2867e5a357c09dc5"
+   "state_sha": "50aae94d6f31b72a"
   },
   {
    "at": "2026-10-13T08:01:05",
@@ -1541,7 +1541,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -1605,7 +1605,7 @@
      }
     }
    },
-   "state_sha": "23932a3565047fbe"
+   "state_sha": "0d0e2aa881fee57b"
   },
   {
    "at": "2026-10-13T08:38:05",
@@ -1688,7 +1688,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -1754,7 +1754,7 @@
      }
     }
    },
-   "state_sha": "6eb87ceee551fcdb"
+   "state_sha": "41803de8458bd7f2"
   },
   {
    "at": "2026-10-13T09:15:05",
@@ -1837,7 +1837,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -1903,7 +1903,7 @@
      }
     }
    },
-   "state_sha": "b588c5c813f38037"
+   "state_sha": "e93c69db078c2843"
   },
   {
    "at": "2026-10-13T09:52:05",
@@ -1986,7 +1986,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -2052,7 +2052,7 @@
      }
     }
    },
-   "state_sha": "7af12dae909c5015"
+   "state_sha": "21528441336675f8"
   },
   {
    "at": "2026-10-13T10:29:05",
@@ -2135,7 +2135,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -2201,7 +2201,7 @@
      }
     }
    },
-   "state_sha": "7af12dae909c5015"
+   "state_sha": "21528441336675f8"
   },
   {
    "at": "2026-10-13T11:06:05",
@@ -2284,7 +2284,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -2350,7 +2350,7 @@
      }
     }
    },
-   "state_sha": "7af12dae909c5015"
+   "state_sha": "21528441336675f8"
   },
   {
    "at": "2026-10-13T11:43:05",
@@ -2433,11 +2433,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -2499,7 +2499,7 @@
      }
     }
    },
-   "state_sha": "7af12dae909c5015"
+   "state_sha": "21528441336675f8"
   },
   {
    "at": "2026-10-13T12:20:05",
@@ -2582,11 +2582,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 3,
    "result": {
     "block": "Evening",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -2648,7 +2648,7 @@
      }
     }
    },
-   "state_sha": "f502e2590042f19e"
+   "state_sha": "4308a5919f3bcf0f"
   },
   {
    "at": "2026-10-13T12:57:05",
@@ -2731,11 +2731,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14040,
+   "cycle_total": 14040.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -2802,7 +2802,7 @@
      }
     }
    },
-   "state_sha": "b89ccf309fe6699a"
+   "state_sha": "74e2f885af43d3f7"
   },
   {
    "at": "2026-10-13T13:34:05",
@@ -2885,7 +2885,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14040,
+   "cycle_total": 14040.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -2956,7 +2956,7 @@
      }
     }
    },
-   "state_sha": "202b9846c75608bb"
+   "state_sha": "277fd7424ecbba1b"
   },
   {
    "at": "2026-10-13T14:11:05",
@@ -3039,7 +3039,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14040,
+   "cycle_total": 14040.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -3110,7 +3110,7 @@
      }
     }
    },
-   "state_sha": "36f150e84d19d83b"
+   "state_sha": "fccff33722e0dffd"
   },
   {
    "at": "2026-10-13T14:48:05",
@@ -3193,7 +3193,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14040,
+   "cycle_total": 14040.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -3264,7 +3264,7 @@
      }
     }
    },
-   "state_sha": "36f150e84d19d83b"
+   "state_sha": "fccff33722e0dffd"
   },
   {
    "at": "2026-10-13T15:25:05",
@@ -3347,7 +3347,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14040,
+   "cycle_total": 14040.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -3418,7 +3418,7 @@
      }
     }
    },
-   "state_sha": "36f150e84d19d83b"
+   "state_sha": "fccff33722e0dffd"
   },
   {
    "at": "2026-10-13T16:02:05",
@@ -3501,7 +3501,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14040,
+   "cycle_total": 14040.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -3572,7 +3572,7 @@
      }
     }
    },
-   "state_sha": "10487d06c06ee02f"
+   "state_sha": "5ee296044c48e008"
   },
   {
    "at": "2026-10-13T16:39:05",
@@ -3655,7 +3655,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -3728,7 +3728,7 @@
      }
     }
    },
-   "state_sha": "6910b1ea494348d5"
+   "state_sha": "7899719ee0ecb764"
   },
   {
    "at": "2026-10-13T17:16:05",
@@ -3811,7 +3811,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -3884,7 +3884,7 @@
      }
     }
    },
-   "state_sha": "fde1a2cf5313ef04"
+   "state_sha": "780abf0b925f72dc"
   },
   {
    "at": "2026-10-13T17:53:05",
@@ -3967,7 +3967,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -4040,7 +4040,7 @@
      }
     }
    },
-   "state_sha": "153be403ce1366de"
+   "state_sha": "1cdf1d0ffbdc50bb"
   },
   {
    "at": "2026-10-13T18:30:05",
@@ -4123,7 +4123,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -4196,7 +4196,7 @@
      }
     }
    },
-   "state_sha": "153be403ce1366de"
+   "state_sha": "1cdf1d0ffbdc50bb"
   },
   {
    "at": "2026-10-13T19:07:05",
@@ -4279,7 +4279,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -4352,7 +4352,7 @@
      }
     }
    },
-   "state_sha": "153be403ce1366de"
+   "state_sha": "1cdf1d0ffbdc50bb"
   },
   {
    "at": "2026-10-13T19:44:05",
@@ -4435,7 +4435,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -4508,7 +4508,7 @@
      }
     }
    },
-   "state_sha": "153be403ce1366de"
+   "state_sha": "1cdf1d0ffbdc50bb"
   },
   {
    "at": "2026-10-13T19:59:50",
@@ -4591,7 +4591,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -4664,7 +4664,7 @@
      }
     }
    },
-   "state_sha": "4e070e436ec7a864"
+   "state_sha": "fee73017a82ecb8e"
   },
   {
    "at": "2026-10-13T20:00:05",
@@ -4747,7 +4747,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Night",
@@ -4820,7 +4820,7 @@
      }
     }
    },
-   "state_sha": "bbe2a189f417d1b9"
+   "state_sha": "349fe550e959fc91"
   },
   {
    "at": "2026-10-13T20:21:05",
@@ -4903,11 +4903,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Night",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -4976,7 +4976,7 @@
      }
     }
    },
-   "state_sha": "bbe2a189f417d1b9"
+   "state_sha": "349fe550e959fc91"
   },
   {
    "at": "2026-10-13T20:58:05",
@@ -5062,7 +5062,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -5135,7 +5135,7 @@
      }
     }
    },
-   "state_sha": "61f521c1b62dee03"
+   "state_sha": "b986db00ec0312fc"
   },
   {
    "at": "2026-10-13T21:35:05",
@@ -5221,7 +5221,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -5294,7 +5294,7 @@
      }
     }
    },
-   "state_sha": "d8935dadf5c5ee84"
+   "state_sha": "23a35814a9ee449d"
   },
   {
    "at": "2026-10-13T22:12:05",
@@ -5380,7 +5380,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -5453,7 +5453,7 @@
      }
     }
    },
-   "state_sha": "5ff0e07bab4106cd"
+   "state_sha": "23e44e43a939a257"
   },
   {
    "at": "2026-10-13T22:49:05",
@@ -5539,7 +5539,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -5612,7 +5612,7 @@
      }
     }
    },
-   "state_sha": "5ff0e07bab4106cd"
+   "state_sha": "23e44e43a939a257"
   },
   {
    "at": "2026-10-13T23:26:05",
@@ -5698,7 +5698,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -5771,7 +5771,7 @@
      }
     }
    },
-   "state_sha": "5ff0e07bab4106cd"
+   "state_sha": "23e44e43a939a257"
   },
   {
    "at": "2026-10-13T23:59:59",
@@ -5857,7 +5857,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -5930,7 +5930,7 @@
      }
     }
    },
-   "state_sha": "8cd391014c756382"
+   "state_sha": "33d8c4f20ac93e1c"
   },
   {
    "at": "2026-10-14T00:00:05",
@@ -6016,7 +6016,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -6089,7 +6089,7 @@
      }
     }
    },
-   "state_sha": "8cd391014c756382"
+   "state_sha": "33d8c4f20ac93e1c"
   },
   {
    "at": "2026-10-14T00:03:05",
@@ -6175,7 +6175,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -6248,7 +6248,7 @@
      }
     }
    },
-   "state_sha": "8cd391014c756382"
+   "state_sha": "33d8c4f20ac93e1c"
   },
   {
    "at": "2026-10-14T00:40:05",
@@ -6330,7 +6330,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 9900,
+   "cycle_total": 9900.0,
    "refresh": 7,
    "result": {
     "block": "Night",
@@ -6405,7 +6405,7 @@
      }
     }
    },
-   "state_sha": "4e9dfe5e213f0711"
+   "state_sha": "4365342652d213c7"
   },
   {
    "at": "2026-10-14T01:17:05",
@@ -6487,7 +6487,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 9900,
+   "cycle_total": 9900.0,
    "refresh": 7,
    "result": {
     "block": "Night",
@@ -6562,7 +6562,7 @@
      }
     }
    },
-   "state_sha": "060bb2bbd5d933d0"
+   "state_sha": "4d7b535b72e1beef"
   },
   {
    "at": "2026-10-14T01:54:05",
@@ -6644,7 +6644,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 9900,
+   "cycle_total": 9900.0,
    "refresh": 7,
    "result": {
     "block": "Night",
@@ -6719,7 +6719,7 @@
      }
     }
    },
-   "state_sha": "060bb2bbd5d933d0"
+   "state_sha": "4d7b535b72e1beef"
   },
   {
    "at": "2026-10-14T02:31:05",
@@ -6801,7 +6801,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 9900,
+   "cycle_total": 9900.0,
    "refresh": 7,
    "result": {
     "block": "Night",
@@ -6876,7 +6876,7 @@
      }
     }
    },
-   "state_sha": "060bb2bbd5d933d0"
+   "state_sha": "4d7b535b72e1beef"
   },
   {
    "at": "2026-10-14T03:08:05",
@@ -6960,7 +6960,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -7035,7 +7035,7 @@
      }
     }
    },
-   "state_sha": "71b0a05fa76524a6"
+   "state_sha": "4914c25684389a19"
   },
   {
    "at": "2026-10-14T03:45:05",
@@ -7119,7 +7119,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -7194,7 +7194,7 @@
      }
     }
    },
-   "state_sha": "71b0a05fa76524a6"
+   "state_sha": "4914c25684389a19"
   },
   {
    "at": "2026-10-14T03:59:30",
@@ -7278,7 +7278,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -7353,7 +7353,7 @@
      }
     }
    },
-   "state_sha": "c71bb3667a48b0df"
+   "state_sha": "067a892950befc73"
   },
   {
    "at": "2026-10-14T04:00:05",
@@ -7437,7 +7437,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 8,
    "result": {
     "block": "Morning",
@@ -7512,7 +7512,7 @@
      }
     }
    },
-   "state_sha": "07b28d914b45bcd4"
+   "state_sha": "3cde22612ba06a6e"
   },
   {
    "at": "2026-10-14T04:22:05",
@@ -7594,7 +7594,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 8700,
+   "cycle_total": 8700.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -7669,7 +7669,7 @@
      }
     }
    },
-   "state_sha": "8864b1a2a04d5b9c"
+   "state_sha": "b53fbf2bb9a5d078"
   },
   {
    "at": "2026-10-14T04:59:05",
@@ -7751,7 +7751,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 8700,
+   "cycle_total": 8700.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -7826,7 +7826,7 @@
      }
     }
    },
-   "state_sha": "3fb3ed64b033b320"
+   "state_sha": "85d8eca919433bbe"
   },
   {
    "at": "2026-10-14T05:36:05",
@@ -7908,7 +7908,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 8700,
+   "cycle_total": 8700.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -7983,7 +7983,7 @@
      }
     }
    },
-   "state_sha": "3fb3ed64b033b320"
+   "state_sha": "85d8eca919433bbe"
   },
   {
    "at": "2026-10-14T06:13:05",
@@ -8065,7 +8065,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 8700,
+   "cycle_total": 8700.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -8140,7 +8140,7 @@
      }
     }
    },
-   "state_sha": "3fb3ed64b033b320"
+   "state_sha": "85d8eca919433bbe"
   },
   {
    "at": "2026-10-14T06:50:05",
@@ -8222,7 +8222,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 11820,
+   "cycle_total": 11820.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -8299,7 +8299,7 @@
      }
     }
    },
-   "state_sha": "c67aa282e11f16ea"
+   "state_sha": "f5f6b184f4cd503a"
   },
   {
    "at": "2026-10-14T07:27:05",
@@ -8381,7 +8381,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 11820,
+   "cycle_total": 11820.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -8458,7 +8458,7 @@
      }
     }
    },
-   "state_sha": "605871d213357a3d"
+   "state_sha": "8430068a5cf8ebb6"
   },
   {
    "at": "2026-10-14T08:04:05",
@@ -8540,7 +8540,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 11820,
+   "cycle_total": 11820.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -8617,7 +8617,7 @@
      }
     }
    },
-   "state_sha": "605871d213357a3d"
+   "state_sha": "8430068a5cf8ebb6"
   },
   {
    "at": "2026-10-14T08:41:05",
@@ -8699,7 +8699,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 11820,
+   "cycle_total": 11820.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -8776,7 +8776,7 @@
      }
     }
    },
-   "state_sha": "605871d213357a3d"
+   "state_sha": "8430068a5cf8ebb6"
   },
   {
    "at": "2026-10-14T09:18:05",
@@ -8858,7 +8858,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 11820,
+   "cycle_total": 11820.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -8935,7 +8935,7 @@
      }
     }
    },
-   "state_sha": "605871d213357a3d"
+   "state_sha": "8430068a5cf8ebb6"
   },
   {
    "at": "2026-10-14T09:55:05",
@@ -9017,11 +9017,11 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 11820,
+   "cycle_total": 11820.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad0.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -9094,7 +9094,7 @@
      }
     }
    },
-   "state_sha": "ace46d117598f533"
+   "state_sha": "c2cfed403c24f291"
   },
   {
    "at": "2026-10-14T10:32:05",
@@ -9177,7 +9177,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -9254,7 +9254,7 @@
      }
     }
    },
-   "state_sha": "9c4bd75d9ca8e030"
+   "state_sha": "1ccd7600220eb02b"
   },
   {
    "at": "2026-10-14T11:09:05",
@@ -9337,7 +9337,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -9414,7 +9414,7 @@
      }
     }
    },
-   "state_sha": "24762504c7c54527"
+   "state_sha": "608e88467329894d"
   },
   {
    "at": "2026-10-14T19:59:50",
@@ -9491,7 +9491,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 13740,
+   "cycle_total": 13740.0,
    "refresh": 13,
    "result": {
     "block": "Evening",
@@ -9568,7 +9568,7 @@
      }
     }
    },
-   "state_sha": "3b3ea580e4d03345"
+   "state_sha": "444a6f6271e19517"
   },
   {
    "at": "2026-10-14T20:00:05",
@@ -9645,7 +9645,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 13740,
+   "cycle_total": 13740.0,
    "refresh": 13,
    "result": {
     "block": "Night",
@@ -9722,7 +9722,7 @@
      }
     }
    },
-   "state_sha": "4338fd60e350bb69"
+   "state_sha": "1f4ccb8aec60017a"
   },
   {
    "at": "2026-10-14T23:59:59",
@@ -9808,7 +9808,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 12240,
+   "cycle_total": 12240.0,
    "refresh": 15,
    "result": {
     "block": "Night",
@@ -9885,7 +9885,7 @@
      }
     }
    },
-   "state_sha": "20874d5dd4ff44dc"
+   "state_sha": "c178164045c4e41e"
   }
  ],
  "eight_hour_end_of_show_random/gappy": [
@@ -9893,7 +9893,7 @@
    "at": "2026-10-13T09:00:00",
    "block_key": "2026_286_Morning",
    "commercial_pos": {},
-   "cycle_total": 15360,
+   "cycle_total": 15360.0,
    "refresh": 1,
    "result": {
     "block": "Morning",
@@ -9948,7 +9948,7 @@
      }
     }
    },
-   "state_sha": "f4694b2452e748ba"
+   "state_sha": "f715c0d9cd7ad042"
   },
   {
    "at": "2026-10-13T21:00:00",
@@ -10031,7 +10031,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 13740,
+   "cycle_total": 13740.0,
    "refresh": 2,
    "result": {
     "block": "Night",
@@ -10102,7 +10102,7 @@
      }
     }
    },
-   "state_sha": "8d96bcdb40cc899f"
+   "state_sha": "e6f1d7b55c329c4b"
   },
   {
    "at": "2026-10-16T03:00:00",
@@ -10187,11 +10187,11 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14160,
+   "cycle_total": 14160.0,
    "refresh": 4,
    "result": {
     "block": "Night",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -10264,7 +10264,7 @@
      }
     }
    },
-   "state_sha": "8383fd6b12e688ce"
+   "state_sha": "0901dc4d8ff79b5b"
   },
   {
    "at": "2026-10-16T10:00:00",
@@ -10347,11 +10347,11 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 10620,
+   "cycle_total": 10620.0,
    "refresh": 6,
    "result": {
     "block": "Morning",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -10424,7 +10424,7 @@
      }
     }
    },
-   "state_sha": "3bafee422118bd5a"
+   "state_sha": "1886d9f50a866d8c"
   },
   {
    "at": "2026-10-16T10:20:00",
@@ -10506,7 +10506,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 12600,
+   "cycle_total": 12600.0,
    "refresh": 7,
    "result": {
     "block": "Morning",
@@ -10584,7 +10584,7 @@
      }
     }
    },
-   "state_sha": "b3ff4cdab3cdaed9"
+   "state_sha": "00de976df40dcd07"
   },
   {
    "at": "2026-10-18T22:00:00",
@@ -10667,7 +10667,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 12660,
+   "cycle_total": 12660.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -10745,7 +10745,7 @@
      }
     }
    },
-   "state_sha": "a3b9cbcc2368a0a8"
+   "state_sha": "982e78820001cf93"
   },
   {
    "at": "2026-10-19T02:00:00",
@@ -10832,7 +10832,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 8700,
+   "cycle_total": 8700.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -10909,7 +10909,7 @@
      }
     }
    },
-   "state_sha": "57ebc8b7dd3c5a25"
+   "state_sha": "abf22233792fe4fa"
   },
   {
    "at": "2026-10-19T13:00:00",
@@ -10996,7 +10996,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 8700,
+   "cycle_total": 8700.0,
    "refresh": 9,
    "result": {
     "block": "Evening",
@@ -11073,7 +11073,7 @@
      }
     }
    },
-   "state_sha": "0c4928066afa1acf"
+   "state_sha": "ab7c40a4ece12fe7"
   }
  ],
  "eight_hour_interrupt_random/continuous": [
@@ -11081,7 +11081,7 @@
    "at": "2026-10-13T00:00:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -11136,13 +11136,13 @@
      }
     }
    },
-   "state_sha": "bc61ac1d7c068b42"
+   "state_sha": "66097f8fb8457099"
   },
   {
    "at": "2026-10-13T00:37:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -11197,17 +11197,17 @@
      }
     }
    },
-   "state_sha": "5e8c40de2eb91bdd"
+   "state_sha": "b883818f3db76453"
   },
   {
    "at": "2026-10-13T01:14:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Night",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -11258,13 +11258,13 @@
      }
     }
    },
-   "state_sha": "d8b9b853e89474f7"
+   "state_sha": "7e96a7c7734c5dc5"
   },
   {
    "at": "2026-10-13T01:51:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -11319,13 +11319,13 @@
      }
     }
    },
-   "state_sha": "efd43699e3a4376e"
+   "state_sha": "72c1d2ba79d006d2"
   },
   {
    "at": "2026-10-13T02:28:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -11380,13 +11380,13 @@
      }
     }
    },
-   "state_sha": "efd43699e3a4376e"
+   "state_sha": "72c1d2ba79d006d2"
   },
   {
    "at": "2026-10-13T03:05:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -11441,13 +11441,13 @@
      }
     }
    },
-   "state_sha": "efd43699e3a4376e"
+   "state_sha": "72c1d2ba79d006d2"
   },
   {
    "at": "2026-10-13T03:42:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -11502,17 +11502,17 @@
      }
     }
    },
-   "state_sha": "efd43699e3a4376e"
+   "state_sha": "72c1d2ba79d006d2"
   },
   {
    "at": "2026-10-13T03:59:30",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Night",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -11563,7 +11563,7 @@
      }
     }
    },
-   "state_sha": "efd43699e3a4376e"
+   "state_sha": "72c1d2ba79d006d2"
   },
   {
    "at": "2026-10-13T04:00:05",
@@ -11641,7 +11641,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -11705,7 +11705,7 @@
      }
     }
    },
-   "state_sha": "d2987e5584de716d"
+   "state_sha": "54880f6cb735c2f1"
   },
   {
    "at": "2026-10-13T04:19:05",
@@ -11783,7 +11783,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -11847,7 +11847,7 @@
      }
     }
    },
-   "state_sha": "67460cab5389d02f"
+   "state_sha": "fdc32bfaacfbb71e"
   },
   {
    "at": "2026-10-13T04:56:05",
@@ -11925,7 +11925,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -11989,7 +11989,7 @@
      }
     }
    },
-   "state_sha": "99993a4958c06d77"
+   "state_sha": "46a7621c2bf7a0d4"
   },
   {
    "at": "2026-10-13T05:33:05",
@@ -12067,11 +12067,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -12131,7 +12131,7 @@
      }
     }
    },
-   "state_sha": "f437fe5d547bb45e"
+   "state_sha": "d61645c038ea5385"
   },
   {
    "at": "2026-10-13T06:10:05",
@@ -12209,7 +12209,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -12273,7 +12273,7 @@
      }
     }
    },
-   "state_sha": "f437fe5d547bb45e"
+   "state_sha": "d61645c038ea5385"
   },
   {
    "at": "2026-10-13T06:47:05",
@@ -12351,7 +12351,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -12415,7 +12415,7 @@
      }
     }
    },
-   "state_sha": "f437fe5d547bb45e"
+   "state_sha": "d61645c038ea5385"
   },
   {
    "at": "2026-10-13T07:24:05",
@@ -12501,11 +12501,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -12567,7 +12567,7 @@
      }
     }
    },
-   "state_sha": "05135e19a2495158"
+   "state_sha": "cd924e5e8e75dbf7"
   },
   {
    "at": "2026-10-13T08:01:05",
@@ -12653,7 +12653,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -12719,7 +12719,7 @@
      }
     }
    },
-   "state_sha": "a4fc57ba597a432a"
+   "state_sha": "3f5704ac6814a2c8"
   },
   {
    "at": "2026-10-13T08:38:05",
@@ -12805,7 +12805,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -12871,7 +12871,7 @@
      }
     }
    },
-   "state_sha": "04c6e41c64e0c3b3"
+   "state_sha": "ddc25f8d8f759d0c"
   },
   {
    "at": "2026-10-13T09:15:05",
@@ -12957,7 +12957,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -13023,7 +13023,7 @@
      }
     }
    },
-   "state_sha": "04c6e41c64e0c3b3"
+   "state_sha": "ddc25f8d8f759d0c"
   },
   {
    "at": "2026-10-13T09:52:05",
@@ -13109,7 +13109,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -13175,7 +13175,7 @@
      }
     }
    },
-   "state_sha": "04c6e41c64e0c3b3"
+   "state_sha": "ddc25f8d8f759d0c"
   },
   {
    "at": "2026-10-13T10:29:05",
@@ -13261,7 +13261,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -13327,7 +13327,7 @@
      }
     }
    },
-   "state_sha": "04c6e41c64e0c3b3"
+   "state_sha": "ddc25f8d8f759d0c"
   },
   {
    "at": "2026-10-13T11:06:05",
@@ -13413,7 +13413,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -13479,7 +13479,7 @@
      }
     }
    },
-   "state_sha": "d6c9c8d3f8b0832a"
+   "state_sha": "39be1847d00af999"
   },
   {
    "at": "2026-10-13T11:43:05",
@@ -13564,7 +13564,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 4,
    "result": {
     "block": "Morning",
@@ -13630,7 +13630,7 @@
      }
     }
    },
-   "state_sha": "5fa7877c94740bbf"
+   "state_sha": "3a9ab16bd8b08d4e"
   },
   {
    "at": "2026-10-13T12:20:05",
@@ -13714,7 +13714,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -13785,7 +13785,7 @@
      }
     }
    },
-   "state_sha": "803b1be1939fa2b8"
+   "state_sha": "092296e0ee98d936"
   },
   {
    "at": "2026-10-13T12:57:05",
@@ -13869,7 +13869,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -13940,7 +13940,7 @@
      }
     }
    },
-   "state_sha": "93b224a60d465054"
+   "state_sha": "13c2abbf991ab5fe"
   },
   {
    "at": "2026-10-13T13:34:05",
@@ -14024,7 +14024,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -14095,7 +14095,7 @@
      }
     }
    },
-   "state_sha": "f38861089e1efe23"
+   "state_sha": "fc2abba286db27f5"
   },
   {
    "at": "2026-10-13T14:11:05",
@@ -14179,7 +14179,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -14250,7 +14250,7 @@
      }
     }
    },
-   "state_sha": "f38861089e1efe23"
+   "state_sha": "fc2abba286db27f5"
   },
   {
    "at": "2026-10-13T14:48:05",
@@ -14334,11 +14334,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -14405,7 +14405,7 @@
      }
     }
    },
-   "state_sha": "f38861089e1efe23"
+   "state_sha": "fc2abba286db27f5"
   },
   {
    "at": "2026-10-13T15:25:05",
@@ -14487,7 +14487,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -14560,7 +14560,7 @@
      }
     }
    },
-   "state_sha": "03b862738d743921"
+   "state_sha": "0bb94e9400679ea6"
   },
   {
    "at": "2026-10-13T16:02:05",
@@ -14642,11 +14642,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -14715,7 +14715,7 @@
      }
     }
    },
-   "state_sha": "8e1f2dd15594b45a"
+   "state_sha": "d851810b83902556"
   },
   {
    "at": "2026-10-13T16:39:05",
@@ -14797,7 +14797,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -14870,7 +14870,7 @@
      }
     }
    },
-   "state_sha": "8b299fae99280b20"
+   "state_sha": "3881cbabcab8979f"
   },
   {
    "at": "2026-10-13T17:16:05",
@@ -14952,7 +14952,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -15025,7 +15025,7 @@
      }
     }
    },
-   "state_sha": "8b299fae99280b20"
+   "state_sha": "3881cbabcab8979f"
   },
   {
    "at": "2026-10-13T17:53:05",
@@ -15107,7 +15107,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -15180,7 +15180,7 @@
      }
     }
    },
-   "state_sha": "8b299fae99280b20"
+   "state_sha": "3881cbabcab8979f"
   },
   {
    "at": "2026-10-13T18:30:05",
@@ -15262,7 +15262,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -15335,7 +15335,7 @@
      }
     }
    },
-   "state_sha": "8b299fae99280b20"
+   "state_sha": "3881cbabcab8979f"
   },
   {
    "at": "2026-10-13T19:07:05",
@@ -15417,7 +15417,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -15490,7 +15490,7 @@
      }
     }
    },
-   "state_sha": "964c4b93399339f5"
+   "state_sha": "7695edd80b176cdd"
   },
   {
    "at": "2026-10-13T19:44:05",
@@ -15572,11 +15572,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -15645,7 +15645,7 @@
      }
     }
    },
-   "state_sha": "964c4b93399339f5"
+   "state_sha": "7695edd80b176cdd"
   },
   {
    "at": "2026-10-13T19:59:50",
@@ -15728,7 +15728,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "Evening",
@@ -15801,7 +15801,7 @@
      }
     }
    },
-   "state_sha": "e709f53635ab0aed"
+   "state_sha": "c4ac505f2a11b8e3"
   },
   {
    "at": "2026-10-13T20:00:05",
@@ -15884,7 +15884,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "Night",
@@ -15957,7 +15957,7 @@
      }
     }
    },
-   "state_sha": "488a9f6c57ec5ba2"
+   "state_sha": "5c63f88fcf886a72"
   },
   {
    "at": "2026-10-13T20:21:05",
@@ -16041,7 +16041,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -16114,7 +16114,7 @@
      }
     }
    },
-   "state_sha": "0144f6b03a0de4b8"
+   "state_sha": "f12d5372b1e9c910"
   },
   {
    "at": "2026-10-13T20:58:05",
@@ -16198,7 +16198,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -16271,7 +16271,7 @@
      }
     }
    },
-   "state_sha": "ab556232e9f1ea0d"
+   "state_sha": "28ab691cc79059a6"
   },
   {
    "at": "2026-10-13T21:35:05",
@@ -16355,7 +16355,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -16428,7 +16428,7 @@
      }
     }
    },
-   "state_sha": "35e832a430b71ef2"
+   "state_sha": "12b2d5ba4d611e98"
   },
   {
    "at": "2026-10-13T22:12:05",
@@ -16512,7 +16512,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -16585,7 +16585,7 @@
      }
     }
    },
-   "state_sha": "0159992e4036f14e"
+   "state_sha": "4451ea8c2942453f"
   },
   {
    "at": "2026-10-13T22:49:05",
@@ -16669,7 +16669,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -16742,7 +16742,7 @@
      }
     }
    },
-   "state_sha": "0159992e4036f14e"
+   "state_sha": "4451ea8c2942453f"
   },
   {
    "at": "2026-10-13T23:26:05",
@@ -16826,11 +16826,11 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -16899,7 +16899,7 @@
      }
     }
    },
-   "state_sha": "0159992e4036f14e"
+   "state_sha": "4451ea8c2942453f"
   },
   {
    "at": "2026-10-13T23:59:59",
@@ -16983,11 +16983,11 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -17056,7 +17056,7 @@
      }
     }
    },
-   "state_sha": "f005a2ad6c36a353"
+   "state_sha": "3222e58167ea6d33"
   },
   {
    "at": "2026-10-14T00:00:05",
@@ -17140,11 +17140,11 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -17213,7 +17213,7 @@
      }
     }
    },
-   "state_sha": "f005a2ad6c36a353"
+   "state_sha": "3222e58167ea6d33"
   },
   {
    "at": "2026-10-14T00:03:05",
@@ -17297,7 +17297,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -17370,7 +17370,7 @@
      }
     }
    },
-   "state_sha": "f005a2ad6c36a353"
+   "state_sha": "3222e58167ea6d33"
   },
   {
    "at": "2026-10-14T00:40:05",
@@ -17449,11 +17449,11 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Night",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad2.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -17524,7 +17524,7 @@
      }
     }
    },
-   "state_sha": "711826d5c3052b1e"
+   "state_sha": "a0cd132f03d1e1db"
   },
   {
    "at": "2026-10-14T01:17:05",
@@ -17603,11 +17603,11 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Night",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -17678,7 +17678,7 @@
      }
     }
    },
-   "state_sha": "0c26fdbd9747c56d"
+   "state_sha": "8fa4b44b561d4376"
   },
   {
    "at": "2026-10-14T01:54:05",
@@ -17757,7 +17757,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -17832,7 +17832,7 @@
      }
     }
    },
-   "state_sha": "8ad9b11e681d8793"
+   "state_sha": "b9ab4ee759411249"
   },
   {
    "at": "2026-10-14T02:31:05",
@@ -17911,7 +17911,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -17986,7 +17986,7 @@
      }
     }
    },
-   "state_sha": "8ad9b11e681d8793"
+   "state_sha": "b9ab4ee759411249"
   },
   {
    "at": "2026-10-14T03:08:05",
@@ -18065,7 +18065,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -18140,7 +18140,7 @@
      }
     }
    },
-   "state_sha": "8ad9b11e681d8793"
+   "state_sha": "b9ab4ee759411249"
   },
   {
    "at": "2026-10-14T03:45:05",
@@ -18219,7 +18219,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -18294,7 +18294,7 @@
      }
     }
    },
-   "state_sha": "8ad9b11e681d8793"
+   "state_sha": "b9ab4ee759411249"
   },
   {
    "at": "2026-10-14T03:59:30",
@@ -18373,7 +18373,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -18448,7 +18448,7 @@
      }
     }
    },
-   "state_sha": "8ad9b11e681d8793"
+   "state_sha": "b9ab4ee759411249"
   },
   {
    "at": "2026-10-14T04:00:05",
@@ -18527,7 +18527,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -18602,7 +18602,7 @@
      }
     }
    },
-   "state_sha": "789dd9e1c12b652e"
+   "state_sha": "4136ee311aa6f7da"
   },
   {
    "at": "2026-10-14T04:22:05",
@@ -18681,11 +18681,11 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -18756,7 +18756,7 @@
      }
     }
    },
-   "state_sha": "822454b8b5aa6ca0"
+   "state_sha": "3c1d5df2d66e7cf1"
   },
   {
    "at": "2026-10-14T04:59:05",
@@ -18835,7 +18835,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -18910,7 +18910,7 @@
      }
     }
    },
-   "state_sha": "2002793afab5d124"
+   "state_sha": "7f75fb965a5baab6"
   },
   {
    "at": "2026-10-14T05:36:05",
@@ -18989,7 +18989,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -19064,7 +19064,7 @@
      }
     }
    },
-   "state_sha": "2002793afab5d124"
+   "state_sha": "7f75fb965a5baab6"
   },
   {
    "at": "2026-10-14T06:13:05",
@@ -19143,7 +19143,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -19218,7 +19218,7 @@
      }
     }
    },
-   "state_sha": "2002793afab5d124"
+   "state_sha": "7f75fb965a5baab6"
   },
   {
    "at": "2026-10-14T06:50:05",
@@ -19305,7 +19305,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -19382,7 +19382,7 @@
      }
     }
    },
-   "state_sha": "ed42d8cf7f4fc38c"
+   "state_sha": "cd988c61729f4c66"
   },
   {
    "at": "2026-10-14T07:27:05",
@@ -19469,7 +19469,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -19546,7 +19546,7 @@
      }
     }
    },
-   "state_sha": "a01eedd244a13704"
+   "state_sha": "3feaab5b79ddf7f0"
   },
   {
    "at": "2026-10-14T08:04:05",
@@ -19633,7 +19633,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -19710,7 +19710,7 @@
      }
     }
    },
-   "state_sha": "bbfa300a6d36264d"
+   "state_sha": "4c7b992b6e628c4f"
   },
   {
    "at": "2026-10-14T08:41:05",
@@ -19797,7 +19797,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -19874,7 +19874,7 @@
      }
     }
    },
-   "state_sha": "bbfa300a6d36264d"
+   "state_sha": "4c7b992b6e628c4f"
   },
   {
    "at": "2026-10-14T09:18:05",
@@ -19961,7 +19961,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -20038,7 +20038,7 @@
      }
     }
    },
-   "state_sha": "bbfa300a6d36264d"
+   "state_sha": "4c7b992b6e628c4f"
   },
   {
    "at": "2026-10-14T09:55:05",
@@ -20125,7 +20125,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -20202,7 +20202,7 @@
      }
     }
    },
-   "state_sha": "bbfa300a6d36264d"
+   "state_sha": "4c7b992b6e628c4f"
   },
   {
    "at": "2026-10-14T10:32:05",
@@ -20289,7 +20289,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -20366,7 +20366,7 @@
      }
     }
    },
-   "state_sha": "238001ed9d7bed1c"
+   "state_sha": "cf7235385c7695d8"
   },
   {
    "at": "2026-10-14T11:09:05",
@@ -20443,11 +20443,11 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 12,
    "result": {
     "block": "Morning",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad1.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -20520,7 +20520,7 @@
      }
     }
    },
-   "state_sha": "73e72e18678777ed"
+   "state_sha": "bcf1c333e6490052"
   },
   {
    "at": "2026-10-14T19:59:50",
@@ -20602,7 +20602,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 14,
    "result": {
     "block": "Evening",
@@ -20679,7 +20679,7 @@
      }
     }
    },
-   "state_sha": "249e841e51e03afc"
+   "state_sha": "a872b8c01e17d5da"
   },
   {
    "at": "2026-10-14T20:00:05",
@@ -20761,7 +20761,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 14,
    "result": {
     "block": "Night",
@@ -20838,7 +20838,7 @@
      }
     }
    },
-   "state_sha": "184b8578b879260d"
+   "state_sha": "fe0b59f34a34839f"
   },
   {
    "at": "2026-10-14T23:59:59",
@@ -20922,7 +20922,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 15,
    "result": {
     "block": "Night",
@@ -21000,7 +21000,7 @@
      }
     }
    },
-   "state_sha": "d1fc0b9ec2a799cf"
+   "state_sha": "fc75248cabe32222"
   }
  ],
  "eight_hour_interrupt_random/gappy": [
@@ -21008,7 +21008,7 @@
    "at": "2026-10-13T09:00:00",
    "block_key": "2026_286_Morning",
    "commercial_pos": {},
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 1,
    "result": {
     "block": "Morning",
@@ -21063,7 +21063,7 @@
      }
     }
    },
-   "state_sha": "be4a740b215cec6d"
+   "state_sha": "0b4ca81da767d67d"
   },
   {
    "at": "2026-10-13T21:00:00",
@@ -21146,7 +21146,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 12600,
+   "cycle_total": 12600.0,
    "refresh": 2,
    "result": {
     "block": "Night",
@@ -21217,7 +21217,7 @@
      }
     }
    },
-   "state_sha": "60a4768f2c957d1e"
+   "state_sha": "136ca1babf64befd"
   },
   {
    "at": "2026-10-16T03:00:00",
@@ -21299,7 +21299,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 4,
    "result": {
     "block": "Night",
@@ -21377,7 +21377,7 @@
      }
     }
    },
-   "state_sha": "3c483f91a6bfed63"
+   "state_sha": "3cbfa9b45ec311dd"
   },
   {
    "at": "2026-10-16T10:00:00",
@@ -21458,11 +21458,11 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 12600,
+   "cycle_total": 12600.0,
    "refresh": 6,
    "result": {
     "block": "Morning",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -21536,7 +21536,7 @@
      }
     }
    },
-   "state_sha": "5fc9a620922e69d1"
+   "state_sha": "5707a2fdfef73c25"
   },
   {
    "at": "2026-10-16T10:20:00",
@@ -21615,7 +21615,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "Morning",
@@ -21692,7 +21692,7 @@
      }
     }
    },
-   "state_sha": "5f5e42d022efa405"
+   "state_sha": "11d0067f8c6ffc29"
   },
   {
    "at": "2026-10-18T22:00:00",
@@ -21775,7 +21775,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -21853,7 +21853,7 @@
      }
     }
    },
-   "state_sha": "1d3fae32504afbf8"
+   "state_sha": "a903e54067d7ba42"
   },
   {
    "at": "2026-10-19T02:00:00",
@@ -21937,7 +21937,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 12600,
+   "cycle_total": 12600.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -22014,7 +22014,7 @@
      }
     }
    },
-   "state_sha": "cc5dfe0ce8895186"
+   "state_sha": "c6843c43c9b3b1df"
   },
   {
    "at": "2026-10-19T13:00:00",
@@ -22098,7 +22098,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 12600,
+   "cycle_total": 12600.0,
    "refresh": 9,
    "result": {
     "block": "Evening",
@@ -22175,7 +22175,7 @@
      }
     }
    },
-   "state_sha": "3d7ff43c5cd09a7c"
+   "state_sha": "b44caae5a5b19cdd"
   }
  ],
  "eight_hour_no_ads_one_slot/continuous": [
@@ -22183,7 +22183,7 @@
    "at": "2026-10-13T00:00:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -22238,13 +22238,13 @@
      }
     }
    },
-   "state_sha": "8baf5248459cd856"
+   "state_sha": "1a666d02fda4e283"
   },
   {
    "at": "2026-10-13T00:37:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -22299,13 +22299,13 @@
      }
     }
    },
-   "state_sha": "8baf5248459cd856"
+   "state_sha": "1a666d02fda4e283"
   },
   {
    "at": "2026-10-13T01:14:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -22360,13 +22360,13 @@
      }
     }
    },
-   "state_sha": "9d467ff46e987dcb"
+   "state_sha": "513a845206314665"
   },
   {
    "at": "2026-10-13T01:51:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -22421,13 +22421,13 @@
      }
     }
    },
-   "state_sha": "9d467ff46e987dcb"
+   "state_sha": "513a845206314665"
   },
   {
    "at": "2026-10-13T02:28:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -22482,13 +22482,13 @@
      }
     }
    },
-   "state_sha": "9d467ff46e987dcb"
+   "state_sha": "513a845206314665"
   },
   {
    "at": "2026-10-13T03:05:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -22543,7 +22543,7 @@
      }
     }
    },
-   "state_sha": "9d467ff46e987dcb"
+   "state_sha": "513a845206314665"
   },
   {
    "at": "2026-10-13T03:42:05",
@@ -22553,7 +22553,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 2,
    "result": {
     "block": "Night",
@@ -22608,7 +22608,7 @@
      }
     }
    },
-   "state_sha": "29ac42ed88c35721"
+   "state_sha": "7df20aada37f6777"
   },
   {
    "at": "2026-10-13T03:59:30",
@@ -22618,7 +22618,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 2,
    "result": {
     "block": "Night",
@@ -22673,7 +22673,7 @@
      }
     }
    },
-   "state_sha": "29ac42ed88c35721"
+   "state_sha": "7df20aada37f6777"
   },
   {
    "at": "2026-10-13T04:00:05",
@@ -22683,7 +22683,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -22738,7 +22738,7 @@
      }
     }
    },
-   "state_sha": "30bc3fa67aa78766"
+   "state_sha": "22d3bf43cecfb5d4"
   },
   {
    "at": "2026-10-13T04:19:05",
@@ -22748,7 +22748,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -22803,7 +22803,7 @@
      }
     }
    },
-   "state_sha": "30bc3fa67aa78766"
+   "state_sha": "22d3bf43cecfb5d4"
   },
   {
    "at": "2026-10-13T04:56:05",
@@ -22813,7 +22813,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 9120,
+   "cycle_total": 9120.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -22873,7 +22873,7 @@
      }
     }
    },
-   "state_sha": "4e34b6c1c85d8a42"
+   "state_sha": "059076e6522de5c8"
   },
   {
    "at": "2026-10-13T05:33:05",
@@ -22883,7 +22883,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 9120,
+   "cycle_total": 9120.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -22943,7 +22943,7 @@
      }
     }
    },
-   "state_sha": "93cd08fada3d2b5d"
+   "state_sha": "eeef10d48872a299"
   },
   {
    "at": "2026-10-13T06:10:05",
@@ -22953,7 +22953,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 9120,
+   "cycle_total": 9120.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -23013,7 +23013,7 @@
      }
     }
    },
-   "state_sha": "93cd08fada3d2b5d"
+   "state_sha": "eeef10d48872a299"
   },
   {
    "at": "2026-10-13T06:47:05",
@@ -23023,7 +23023,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 9120,
+   "cycle_total": 9120.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -23083,7 +23083,7 @@
      }
     }
    },
-   "state_sha": "93cd08fada3d2b5d"
+   "state_sha": "eeef10d48872a299"
   },
   {
    "at": "2026-10-13T07:24:05",
@@ -23093,7 +23093,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 4,
    "result": {
     "block": "Morning",
@@ -23155,7 +23155,7 @@
      }
     }
    },
-   "state_sha": "dddb0107055236bc"
+   "state_sha": "91639eb61560f9a7"
   },
   {
    "at": "2026-10-13T08:01:05",
@@ -23165,7 +23165,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 4,
    "result": {
     "block": "Morning",
@@ -23227,7 +23227,7 @@
      }
     }
    },
-   "state_sha": "b09ffbdc51412493"
+   "state_sha": "1d3ee45fea2707e9"
   },
   {
    "at": "2026-10-13T08:38:05",
@@ -23237,7 +23237,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 4,
    "result": {
     "block": "Morning",
@@ -23299,7 +23299,7 @@
      }
     }
    },
-   "state_sha": "b09ffbdc51412493"
+   "state_sha": "1d3ee45fea2707e9"
   },
   {
    "at": "2026-10-13T09:15:05",
@@ -23309,7 +23309,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 4,
    "result": {
     "block": "Morning",
@@ -23371,7 +23371,7 @@
      }
     }
    },
-   "state_sha": "b09ffbdc51412493"
+   "state_sha": "1d3ee45fea2707e9"
   },
   {
    "at": "2026-10-13T09:52:05",
@@ -23381,7 +23381,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 4,
    "result": {
     "block": "Morning",
@@ -23443,7 +23443,7 @@
      }
     }
    },
-   "state_sha": "b09ffbdc51412493"
+   "state_sha": "1d3ee45fea2707e9"
   },
   {
    "at": "2026-10-13T10:29:05",
@@ -23453,7 +23453,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 5,
    "result": {
     "block": "Morning",
@@ -23515,7 +23515,7 @@
      }
     }
    },
-   "state_sha": "c55a082c21180c08"
+   "state_sha": "d46d759286ad2eda"
   },
   {
    "at": "2026-10-13T11:06:05",
@@ -23525,7 +23525,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 5,
    "result": {
     "block": "Morning",
@@ -23587,7 +23587,7 @@
      }
     }
    },
-   "state_sha": "c55a082c21180c08"
+   "state_sha": "d46d759286ad2eda"
   },
   {
    "at": "2026-10-13T11:43:05",
@@ -23597,7 +23597,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 5,
    "result": {
     "block": "Morning",
@@ -23659,7 +23659,7 @@
      }
     }
    },
-   "state_sha": "020c2d9cd985a20c"
+   "state_sha": "a1d37a6d0fac120f"
   },
   {
    "at": "2026-10-13T12:20:05",
@@ -23669,7 +23669,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -23731,7 +23731,7 @@
      }
     }
    },
-   "state_sha": "5ac0d8bc216a94c3"
+   "state_sha": "8615a7764475deba"
   },
   {
    "at": "2026-10-13T12:57:05",
@@ -23741,7 +23741,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
@@ -23803,7 +23803,7 @@
      }
     }
    },
-   "state_sha": "5ac0d8bc216a94c3"
+   "state_sha": "8615a7764475deba"
   },
   {
    "at": "2026-10-13T13:34:05",
@@ -23813,7 +23813,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -23882,7 +23882,7 @@
      }
     }
    },
-   "state_sha": "37f59852be7d150f"
+   "state_sha": "95c7caf0efbf8cdb"
   },
   {
    "at": "2026-10-13T14:11:05",
@@ -23892,7 +23892,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -23961,7 +23961,7 @@
      }
     }
    },
-   "state_sha": "918a37358f2c591c"
+   "state_sha": "520b474ca6152e7e"
   },
   {
    "at": "2026-10-13T14:48:05",
@@ -23971,7 +23971,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -24040,7 +24040,7 @@
      }
     }
    },
-   "state_sha": "918a37358f2c591c"
+   "state_sha": "520b474ca6152e7e"
   },
   {
    "at": "2026-10-13T15:25:05",
@@ -24050,7 +24050,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 6,
    "result": {
     "block": "Evening",
@@ -24119,7 +24119,7 @@
      }
     }
    },
-   "state_sha": "918a37358f2c591c"
+   "state_sha": "520b474ca6152e7e"
   },
   {
    "at": "2026-10-13T16:02:05",
@@ -24129,7 +24129,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 7,
    "result": {
     "block": "Evening",
@@ -24198,7 +24198,7 @@
      }
     }
    },
-   "state_sha": "4a66281917eacfe8"
+   "state_sha": "5383680545797ffe"
   },
   {
    "at": "2026-10-13T16:39:05",
@@ -24208,7 +24208,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 7,
    "result": {
     "block": "Evening",
@@ -24277,7 +24277,7 @@
      }
     }
    },
-   "state_sha": "bdde93d57e1bb860"
+   "state_sha": "1e1c779b7d80affc"
   },
   {
    "at": "2026-10-13T17:16:05",
@@ -24287,7 +24287,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 7,
    "result": {
     "block": "Evening",
@@ -24356,7 +24356,7 @@
      }
     }
    },
-   "state_sha": "bdde93d57e1bb860"
+   "state_sha": "1e1c779b7d80affc"
   },
   {
    "at": "2026-10-13T17:53:05",
@@ -24366,7 +24366,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 7,
    "result": {
     "block": "Evening",
@@ -24435,7 +24435,7 @@
      }
     }
    },
-   "state_sha": "bdde93d57e1bb860"
+   "state_sha": "1e1c779b7d80affc"
   },
   {
    "at": "2026-10-13T18:30:05",
@@ -24445,7 +24445,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 7,
    "result": {
     "block": "Evening",
@@ -24514,7 +24514,7 @@
      }
     }
    },
-   "state_sha": "3f64f62970e830d6"
+   "state_sha": "2c0bb0a1e5476a2a"
   },
   {
    "at": "2026-10-13T19:07:05",
@@ -24524,7 +24524,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 8,
    "result": {
     "block": "Evening",
@@ -24595,7 +24595,7 @@
      }
     }
    },
-   "state_sha": "3d262bd5c5c705e9"
+   "state_sha": "924a191b6759596d"
   },
   {
    "at": "2026-10-13T19:44:05",
@@ -24605,7 +24605,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 8,
    "result": {
     "block": "Evening",
@@ -24676,7 +24676,7 @@
      }
     }
    },
-   "state_sha": "adc4843c85f6b1a5"
+   "state_sha": "21b1c0c1cae1c2e7"
   },
   {
    "at": "2026-10-13T19:59:50",
@@ -24686,7 +24686,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 8,
    "result": {
     "block": "Evening",
@@ -24757,7 +24757,7 @@
      }
     }
    },
-   "state_sha": "f2e12d4af0339c0c"
+   "state_sha": "06f6e845580869b5"
   },
   {
    "at": "2026-10-13T20:00:05",
@@ -24767,7 +24767,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -24838,7 +24838,7 @@
      }
     }
    },
-   "state_sha": "746d6dd0c3b6cbe3"
+   "state_sha": "98603bbaf8db1e17"
   },
   {
    "at": "2026-10-13T20:21:05",
@@ -24848,7 +24848,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -24919,7 +24919,7 @@
      }
     }
    },
-   "state_sha": "746d6dd0c3b6cbe3"
+   "state_sha": "98603bbaf8db1e17"
   },
   {
    "at": "2026-10-13T20:58:05",
@@ -24929,7 +24929,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -25000,7 +25000,7 @@
      }
     }
    },
-   "state_sha": "746d6dd0c3b6cbe3"
+   "state_sha": "98603bbaf8db1e17"
   },
   {
    "at": "2026-10-13T21:35:05",
@@ -25010,7 +25010,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 8,
    "result": {
     "block": "Night",
@@ -25081,7 +25081,7 @@
      }
     }
    },
-   "state_sha": "746d6dd0c3b6cbe3"
+   "state_sha": "98603bbaf8db1e17"
   },
   {
    "at": "2026-10-13T22:12:05",
@@ -25091,7 +25091,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -25162,7 +25162,7 @@
      }
     }
    },
-   "state_sha": "d95806f5803081f6"
+   "state_sha": "8dc2b1b8c4974cc3"
   },
   {
    "at": "2026-10-13T22:49:05",
@@ -25172,7 +25172,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -25243,7 +25243,7 @@
      }
     }
    },
-   "state_sha": "8fffbf88f7c02206"
+   "state_sha": "9ed6522640f13879"
   },
   {
    "at": "2026-10-13T23:26:05",
@@ -25253,7 +25253,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -25324,7 +25324,7 @@
      }
     }
    },
-   "state_sha": "8fffbf88f7c02206"
+   "state_sha": "9ed6522640f13879"
   },
   {
    "at": "2026-10-13T23:59:59",
@@ -25334,7 +25334,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -25405,7 +25405,7 @@
      }
     }
    },
-   "state_sha": "8fffbf88f7c02206"
+   "state_sha": "9ed6522640f13879"
   },
   {
    "at": "2026-10-14T00:00:05",
@@ -25415,7 +25415,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -25486,7 +25486,7 @@
      }
     }
    },
-   "state_sha": "8fffbf88f7c02206"
+   "state_sha": "9ed6522640f13879"
   },
   {
    "at": "2026-10-14T00:03:05",
@@ -25496,7 +25496,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -25567,7 +25567,7 @@
      }
     }
    },
-   "state_sha": "8fffbf88f7c02206"
+   "state_sha": "9ed6522640f13879"
   },
   {
    "at": "2026-10-14T00:40:05",
@@ -25577,7 +25577,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 9,
    "result": {
     "block": "Night",
@@ -25648,7 +25648,7 @@
      }
     }
    },
-   "state_sha": "615637d8b5757496"
+   "state_sha": "0ff9856a02d4f46a"
   },
   {
    "at": "2026-10-14T01:17:05",
@@ -25658,7 +25658,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 10,
    "result": {
     "block": "Night",
@@ -25731,7 +25731,7 @@
      }
     }
    },
-   "state_sha": "e60bf1493084e226"
+   "state_sha": "87544f89a83605eb"
   },
   {
    "at": "2026-10-14T01:54:05",
@@ -25741,7 +25741,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 10,
    "result": {
     "block": "Night",
@@ -25814,7 +25814,7 @@
      }
     }
    },
-   "state_sha": "ee00589ffd418b58"
+   "state_sha": "bebd1cdaa8a51c64"
   },
   {
    "at": "2026-10-14T02:31:05",
@@ -25824,7 +25824,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 10,
    "result": {
     "block": "Night",
@@ -25897,7 +25897,7 @@
      }
     }
    },
-   "state_sha": "257e3de4a8c9592d"
+   "state_sha": "5155b60ab46c1d5e"
   },
   {
    "at": "2026-10-14T03:08:05",
@@ -25907,7 +25907,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 10,
    "result": {
     "block": "Night",
@@ -25980,7 +25980,7 @@
      }
     }
    },
-   "state_sha": "257e3de4a8c9592d"
+   "state_sha": "5155b60ab46c1d5e"
   },
   {
    "at": "2026-10-14T03:45:05",
@@ -25990,7 +25990,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 10,
    "result": {
     "block": "Night",
@@ -26063,7 +26063,7 @@
      }
     }
    },
-   "state_sha": "257e3de4a8c9592d"
+   "state_sha": "5155b60ab46c1d5e"
   },
   {
    "at": "2026-10-14T03:59:30",
@@ -26073,7 +26073,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 10,
    "result": {
     "block": "Night",
@@ -26146,7 +26146,7 @@
      }
     }
    },
-   "state_sha": "257e3de4a8c9592d"
+   "state_sha": "5155b60ab46c1d5e"
   },
   {
    "at": "2026-10-14T04:00:05",
@@ -26156,7 +26156,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 10,
    "result": {
     "block": "Morning",
@@ -26229,7 +26229,7 @@
      }
     }
    },
-   "state_sha": "ab9194703af77b9b"
+   "state_sha": "775a97a9231298e7"
   },
   {
    "at": "2026-10-14T04:22:05",
@@ -26239,7 +26239,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 7620,
+   "cycle_total": 7620.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -26312,7 +26312,7 @@
      }
     }
    },
-   "state_sha": "f28433a976cb3381"
+   "state_sha": "fddb19058f71ebca"
   },
   {
    "at": "2026-10-14T04:59:05",
@@ -26322,7 +26322,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 7620,
+   "cycle_total": 7620.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -26395,7 +26395,7 @@
      }
     }
    },
-   "state_sha": "e8201f4d042ad529"
+   "state_sha": "42628a711566b98e"
   },
   {
    "at": "2026-10-14T05:36:05",
@@ -26405,7 +26405,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 7620,
+   "cycle_total": 7620.0,
    "refresh": 11,
    "result": {
     "block": "Morning",
@@ -26478,7 +26478,7 @@
      }
     }
    },
-   "state_sha": "e8201f4d042ad529"
+   "state_sha": "42628a711566b98e"
   },
   {
    "at": "2026-10-14T06:13:05",
@@ -26488,7 +26488,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320,
+   "cycle_total": 10320.0,
    "refresh": 12,
    "result": {
     "block": "Morning",
@@ -26562,7 +26562,7 @@
      }
     }
    },
-   "state_sha": "ce2f2c6d5d535553"
+   "state_sha": "8e39f69b8e79d004"
   },
   {
    "at": "2026-10-14T06:50:05",
@@ -26572,7 +26572,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320,
+   "cycle_total": 10320.0,
    "refresh": 12,
    "result": {
     "block": "Morning",
@@ -26646,7 +26646,7 @@
      }
     }
    },
-   "state_sha": "4b4c080083a7aea5"
+   "state_sha": "8bd6fa6a9ec86d24"
   },
   {
    "at": "2026-10-14T07:27:05",
@@ -26656,7 +26656,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320,
+   "cycle_total": 10320.0,
    "refresh": 12,
    "result": {
     "block": "Morning",
@@ -26730,7 +26730,7 @@
      }
     }
    },
-   "state_sha": "8f5f990e396ebbe1"
+   "state_sha": "37ec6c3078243624"
   },
   {
    "at": "2026-10-14T08:04:05",
@@ -26740,7 +26740,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320,
+   "cycle_total": 10320.0,
    "refresh": 12,
    "result": {
     "block": "Morning",
@@ -26814,7 +26814,7 @@
      }
     }
    },
-   "state_sha": "8f5f990e396ebbe1"
+   "state_sha": "37ec6c3078243624"
   },
   {
    "at": "2026-10-14T08:41:05",
@@ -26824,7 +26824,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320,
+   "cycle_total": 10320.0,
    "refresh": 12,
    "result": {
     "block": "Morning",
@@ -26898,7 +26898,7 @@
      }
     }
    },
-   "state_sha": "8f5f990e396ebbe1"
+   "state_sha": "37ec6c3078243624"
   },
   {
    "at": "2026-10-14T09:18:05",
@@ -26908,7 +26908,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 13,
    "result": {
     "block": "Morning",
@@ -26981,7 +26981,7 @@
      }
     }
    },
-   "state_sha": "e7eda65aad5c1f8e"
+   "state_sha": "40a6ec8894e1d752"
   },
   {
    "at": "2026-10-14T09:55:05",
@@ -26991,7 +26991,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 13,
    "result": {
     "block": "Morning",
@@ -27064,7 +27064,7 @@
      }
     }
    },
-   "state_sha": "f0c7823587d0116b"
+   "state_sha": "5acedadbfa5ce61c"
   },
   {
    "at": "2026-10-14T10:32:05",
@@ -27074,7 +27074,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 13,
    "result": {
     "block": "Morning",
@@ -27147,7 +27147,7 @@
      }
     }
    },
-   "state_sha": "3793a7801db21be8"
+   "state_sha": "78f3015f9f8a5398"
   },
   {
    "at": "2026-10-14T11:09:05",
@@ -27157,7 +27157,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760,
+   "cycle_total": 11760.0,
    "refresh": 13,
    "result": {
     "block": "Morning",
@@ -27230,7 +27230,7 @@
      }
     }
    },
-   "state_sha": "3793a7801db21be8"
+   "state_sha": "78f3015f9f8a5398"
   },
   {
    "at": "2026-10-14T19:59:50",
@@ -27240,7 +27240,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 15,
    "result": {
     "block": "Evening",
@@ -27314,7 +27314,7 @@
      }
     }
    },
-   "state_sha": "68d67ab8ed1f1a5d"
+   "state_sha": "b3a885da267e8edd"
   },
   {
    "at": "2026-10-14T20:00:05",
@@ -27324,7 +27324,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 15,
    "result": {
     "block": "Night",
@@ -27398,7 +27398,7 @@
      }
     }
    },
-   "state_sha": "0c44bf6247519cc4"
+   "state_sha": "68580cf3436d889a"
   },
   {
    "at": "2026-10-14T23:59:59",
@@ -27408,7 +27408,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 16,
    "result": {
     "block": "Night",
@@ -27481,7 +27481,7 @@
      }
     }
    },
-   "state_sha": "43864d213fda71db"
+   "state_sha": "391e0b8bd7b58214"
   }
  ],
  "eight_hour_no_ads_one_slot/gappy": [
@@ -27489,7 +27489,7 @@
    "at": "2026-10-13T09:00:00",
    "block_key": "2026_286_Morning",
    "commercial_pos": {},
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 1,
    "result": {
     "block": "Morning",
@@ -27540,13 +27540,13 @@
      }
     }
    },
-   "state_sha": "e84ae3011a3c6153"
+   "state_sha": "021f7660448dcbb5"
   },
   {
    "at": "2026-10-13T21:00:00",
    "block_key": "2026_286_Morning",
    "commercial_pos": {},
-   "cycle_total": 12960,
+   "cycle_total": 12960.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -27597,7 +27597,7 @@
      }
     }
    },
-   "state_sha": "8851cdeadb27f1d1"
+   "state_sha": "4cc09e3f36f2cc8c"
   },
   {
    "at": "2026-10-16T03:00:00",
@@ -27607,7 +27607,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 3,
    "result": {
     "block": "Night",
@@ -27680,7 +27680,7 @@
      }
     }
    },
-   "state_sha": "551830abf167d784"
+   "state_sha": "700c45607f8f4b81"
   },
   {
    "at": "2026-10-16T10:00:00",
@@ -27690,7 +27690,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320,
+   "cycle_total": 10320.0,
    "refresh": 5,
    "result": {
     "block": "Morning",
@@ -27764,7 +27764,7 @@
      }
     }
    },
-   "state_sha": "e58284875075652d"
+   "state_sha": "bdce7c3deeb17a4b"
   },
   {
    "at": "2026-10-16T10:20:00",
@@ -27774,7 +27774,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320,
+   "cycle_total": 10320.0,
    "refresh": 5,
    "result": {
     "block": "Morning",
@@ -27848,7 +27848,7 @@
      }
     }
    },
-   "state_sha": "5aebe129b8a8376f"
+   "state_sha": "24f2f207b111263b"
   },
   {
    "at": "2026-10-18T22:00:00",
@@ -27858,7 +27858,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440,
+   "cycle_total": 10440.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -27931,7 +27931,7 @@
      }
     }
    },
-   "state_sha": "4da591c04c48d52e"
+   "state_sha": "9a30617dc788a493"
   },
   {
    "at": "2026-10-19T02:00:00",
@@ -27941,7 +27941,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11640,
+   "cycle_total": 11640.0,
    "refresh": 7,
    "result": {
     "block": "Night",
@@ -28015,7 +28015,7 @@
      }
     }
    },
-   "state_sha": "2ed4d7229fb40c1e"
+   "state_sha": "010bdeb7bb2d3593"
   },
   {
    "at": "2026-10-19T13:00:00",
@@ -28025,7 +28025,7 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 7800,
+   "cycle_total": 7800.0,
    "refresh": 8,
    "result": {
     "block": "Evening",
@@ -28098,7 +28098,7 @@
      }
     }
    },
-   "state_sha": "47b35ccdc7d5ab07"
+   "state_sha": "58c918d05deedbc4"
   }
  ],
  "eight_hour_two_slots/continuous": [
@@ -28106,7 +28106,7 @@
    "at": "2026-10-13T00:00:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -28157,13 +28157,13 @@
      }
     }
    },
-   "state_sha": "2fe6b87589d22a98"
+   "state_sha": "42e2b146adef2eaf"
   },
   {
    "at": "2026-10-13T00:37:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -28214,13 +28214,13 @@
      }
     }
    },
-   "state_sha": "aeb248fdf1a8abce"
+   "state_sha": "ec194116fa942dbc"
   },
   {
    "at": "2026-10-13T01:14:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -28271,17 +28271,17 @@
      }
     }
    },
-   "state_sha": "177807cc23b5ec04"
+   "state_sha": "e5aaf0bb01bfd63c"
   },
   {
    "at": "2026-10-13T01:51:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -28328,17 +28328,17 @@
      }
     }
    },
-   "state_sha": "177807cc23b5ec04"
+   "state_sha": "e5aaf0bb01bfd63c"
   },
   {
    "at": "2026-10-13T02:28:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -28385,17 +28385,17 @@
      }
     }
    },
-   "state_sha": "a82b64b44620efb8"
+   "state_sha": "056a85fb070dc76f"
   },
   {
    "at": "2026-10-13T03:05:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -28442,13 +28442,13 @@
      }
     }
    },
-   "state_sha": "abd23d89efae0079"
+   "state_sha": "147cea7d230c40b6"
   },
   {
    "at": "2026-10-13T03:42:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -28499,13 +28499,13 @@
      }
     }
    },
-   "state_sha": "abd23d89efae0079"
+   "state_sha": "147cea7d230c40b6"
   },
   {
    "at": "2026-10-13T03:59:30",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
@@ -28556,13 +28556,13 @@
      }
     }
    },
-   "state_sha": "abd23d89efae0079"
+   "state_sha": "147cea7d230c40b6"
   },
   {
    "at": "2026-10-13T04:00:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Morning",
@@ -28613,13 +28613,13 @@
      }
     }
    },
-   "state_sha": "317ebca1041553b8"
+   "state_sha": "fac72595eba51e45"
   },
   {
    "at": "2026-10-13T04:19:05",
    "block_key": "2026_285_Night",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Morning",
@@ -28670,7 +28670,7 @@
      }
     }
    },
-   "state_sha": "317ebca1041553b8"
+   "state_sha": "fac72595eba51e45"
   },
   {
    "at": "2026-10-13T04:56:05",
@@ -28757,7 +28757,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -28817,7 +28817,7 @@
      }
     }
    },
-   "state_sha": "4b7d69436f863cbd"
+   "state_sha": "ee1fea5fec342e8f"
   },
   {
    "at": "2026-10-13T05:33:05",
@@ -28904,7 +28904,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -28964,7 +28964,7 @@
      }
     }
    },
-   "state_sha": "7ae0ca3b65084be9"
+   "state_sha": "727f74ba91d941f6"
   },
   {
    "at": "2026-10-13T06:10:05",
@@ -29051,7 +29051,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -29111,7 +29111,7 @@
      }
     }
    },
-   "state_sha": "4f67eec345d7e2ce"
+   "state_sha": "4b170d377e4698be"
   },
   {
    "at": "2026-10-13T06:47:05",
@@ -29198,7 +29198,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -29258,7 +29258,7 @@
      }
     }
    },
-   "state_sha": "8a505f46d2cd62ed"
+   "state_sha": "b6de129e6799ac37"
   },
   {
    "at": "2026-10-13T07:24:05",
@@ -29345,7 +29345,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -29405,7 +29405,7 @@
      }
     }
    },
-   "state_sha": "8a505f46d2cd62ed"
+   "state_sha": "b6de129e6799ac37"
   },
   {
    "at": "2026-10-13T08:01:05",
@@ -29492,11 +29492,11 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -29552,7 +29552,7 @@
      }
     }
    },
-   "state_sha": "8a505f46d2cd62ed"
+   "state_sha": "b6de129e6799ac37"
   },
   {
    "at": "2026-10-13T08:38:05",
@@ -29639,7 +29639,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 2,
    "result": {
     "block": "Morning",
@@ -29699,7 +29699,7 @@
      }
     }
    },
-   "state_sha": "1cc8b8f12f3a79bf"
+   "state_sha": "b1574b8b8adc705b"
   },
   {
    "at": "2026-10-13T09:15:05",
@@ -29783,11 +29783,11 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -29845,7 +29845,7 @@
      }
     }
    },
-   "state_sha": "593a9b952838989a"
+   "state_sha": "948a6a849025139a"
   },
   {
    "at": "2026-10-13T09:52:05",
@@ -29929,11 +29929,11 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -29991,7 +29991,7 @@
      }
     }
    },
-   "state_sha": "657ad8e44b7ee525"
+   "state_sha": "371d2fda189d4fd2"
   },
   {
    "at": "2026-10-13T10:29:05",
@@ -30075,7 +30075,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -30137,7 +30137,7 @@
      }
     }
    },
-   "state_sha": "79b00fb511909380"
+   "state_sha": "40ac2cfd10986327"
   },
   {
    "at": "2026-10-13T11:06:05",
@@ -30221,11 +30221,11 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad1.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -30283,7 +30283,7 @@
      }
     }
    },
-   "state_sha": "448a9b1985661008"
+   "state_sha": "43b6f7e76931910f"
   },
   {
    "at": "2026-10-13T11:43:05",
@@ -30367,7 +30367,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Morning",
@@ -30429,7 +30429,7 @@
      }
     }
    },
-   "state_sha": "f3a498c048c07eaa"
+   "state_sha": "d18d0e7cd4107540"
   },
   {
    "at": "2026-10-13T12:20:05",
@@ -30513,7 +30513,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Evening",
@@ -30575,7 +30575,7 @@
      }
     }
    },
-   "state_sha": "93be01aff3540c1b"
+   "state_sha": "f10b2578576577a2"
   },
   {
    "at": "2026-10-13T12:57:05",
@@ -30659,7 +30659,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Evening",
@@ -30721,7 +30721,7 @@
      }
     }
    },
-   "state_sha": "93be01aff3540c1b"
+   "state_sha": "f10b2578576577a2"
   },
   {
    "at": "2026-10-13T13:34:05",
@@ -30805,7 +30805,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Evening",
@@ -30867,7 +30867,7 @@
      }
     }
    },
-   "state_sha": "93be01aff3540c1b"
+   "state_sha": "f10b2578576577a2"
   },
   {
    "at": "2026-10-13T14:11:05",
@@ -30946,7 +30946,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -31013,7 +31013,7 @@
      }
     }
    },
-   "state_sha": "c49d4e41b0fb83b9"
+   "state_sha": "f8f0e1c3a7172602"
   },
   {
    "at": "2026-10-13T14:48:05",
@@ -31092,7 +31092,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -31159,7 +31159,7 @@
      }
     }
    },
-   "state_sha": "b914d0823903738c"
+   "state_sha": "546d8b1f1ed2b469"
   },
   {
    "at": "2026-10-13T15:25:05",
@@ -31238,7 +31238,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -31305,7 +31305,7 @@
      }
     }
    },
-   "state_sha": "bba38ec6bfd17a58"
+   "state_sha": "eec23e8b465115b2"
   },
   {
    "at": "2026-10-13T16:02:05",
@@ -31384,7 +31384,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -31451,7 +31451,7 @@
      }
     }
    },
-   "state_sha": "bbea9c3c99d09c39"
+   "state_sha": "2404cce49f3f02f8"
   },
   {
    "at": "2026-10-13T16:39:05",
@@ -31530,7 +31530,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -31597,7 +31597,7 @@
      }
     }
    },
-   "state_sha": "bbea9c3c99d09c39"
+   "state_sha": "2404cce49f3f02f8"
   },
   {
    "at": "2026-10-13T17:16:05",
@@ -31676,7 +31676,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -31743,7 +31743,7 @@
      }
     }
    },
-   "state_sha": "bbea9c3c99d09c39"
+   "state_sha": "2404cce49f3f02f8"
   },
   {
    "at": "2026-10-13T17:53:05",
@@ -31822,7 +31822,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -31889,7 +31889,7 @@
      }
     }
    },
-   "state_sha": "7fa2fc1d82499845"
+   "state_sha": "0d33762bad79679e"
   },
   {
    "at": "2026-10-13T18:30:05",
@@ -31968,7 +31968,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -32035,7 +32035,7 @@
      }
     }
    },
-   "state_sha": "7fa2fc1d82499845"
+   "state_sha": "0d33762bad79679e"
   },
   {
    "at": "2026-10-13T19:07:05",
@@ -32114,7 +32114,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
@@ -32181,7 +32181,7 @@
      }
     }
    },
-   "state_sha": "d8a35c6ea081b245"
+   "state_sha": "17dc8180dc95b28f"
   },
   {
    "at": "2026-10-13T19:44:05",
@@ -32260,11 +32260,11 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 4,
    "result": {
     "block": "Evening",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -32327,7 +32327,7 @@
      }
     }
    },
-   "state_sha": "d8a35c6ea081b245"
+   "state_sha": "17dc8180dc95b28f"
   },
   {
    "at": "2026-10-13T19:59:50",
@@ -32411,11 +32411,11 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Evening",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad2.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -32478,7 +32478,7 @@
      }
     }
    },
-   "state_sha": "6f1a53f4d9862007"
+   "state_sha": "b43dda472c369f55"
   },
   {
    "at": "2026-10-13T20:00:05",
@@ -32562,11 +32562,11 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Night",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -32629,7 +32629,7 @@
      }
     }
    },
-   "state_sha": "2adc29a6613a6a3f"
+   "state_sha": "93a81c2ed50bfc24"
   },
   {
    "at": "2026-10-13T20:21:05",
@@ -32711,7 +32711,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -32780,7 +32780,7 @@
      }
     }
    },
-   "state_sha": "8f5035be76c5d9fe"
+   "state_sha": "3762862e5b46ff87"
   },
   {
    "at": "2026-10-13T20:58:05",
@@ -32862,7 +32862,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -32931,7 +32931,7 @@
      }
     }
    },
-   "state_sha": "2ed020c0c9dc4bee"
+   "state_sha": "833bd440279ce7bc"
   },
   {
    "at": "2026-10-13T21:35:05",
@@ -33013,7 +33013,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -33082,7 +33082,7 @@
      }
     }
    },
-   "state_sha": "6a0808529a2f7fdf"
+   "state_sha": "639083db92ad432a"
   },
   {
    "at": "2026-10-13T22:12:05",
@@ -33164,11 +33164,11 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -33233,7 +33233,7 @@
      }
     }
    },
-   "state_sha": "6a0808529a2f7fdf"
+   "state_sha": "639083db92ad432a"
   },
   {
    "at": "2026-10-13T22:49:05",
@@ -33315,7 +33315,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -33384,7 +33384,7 @@
      }
     }
    },
-   "state_sha": "32f6f00a09a4327b"
+   "state_sha": "9bd9aaa37b52a277"
   },
   {
    "at": "2026-10-13T23:26:05",
@@ -33466,7 +33466,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -33535,7 +33535,7 @@
      }
     }
    },
-   "state_sha": "32f6f00a09a4327b"
+   "state_sha": "9bd9aaa37b52a277"
   },
   {
    "at": "2026-10-13T23:59:59",
@@ -33617,7 +33617,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -33686,7 +33686,7 @@
      }
     }
    },
-   "state_sha": "32f6f00a09a4327b"
+   "state_sha": "9bd9aaa37b52a277"
   },
   {
    "at": "2026-10-14T00:00:05",
@@ -33768,7 +33768,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -33837,7 +33837,7 @@
      }
     }
    },
-   "state_sha": "32f6f00a09a4327b"
+   "state_sha": "9bd9aaa37b52a277"
   },
   {
    "at": "2026-10-14T00:03:05",
@@ -33919,7 +33919,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -33988,7 +33988,7 @@
      }
     }
    },
-   "state_sha": "32f6f00a09a4327b"
+   "state_sha": "9bd9aaa37b52a277"
   },
   {
    "at": "2026-10-14T00:40:05",
@@ -34070,7 +34070,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -34139,7 +34139,7 @@
      }
     }
    },
-   "state_sha": "32f6f00a09a4327b"
+   "state_sha": "9bd9aaa37b52a277"
   },
   {
    "at": "2026-10-14T01:17:05",
@@ -34221,7 +34221,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -34290,7 +34290,7 @@
      }
     }
    },
-   "state_sha": "cd887c6cba9b5f37"
+   "state_sha": "1c532c63ed14abbb"
   },
   {
    "at": "2026-10-14T01:54:05",
@@ -34372,7 +34372,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -34441,7 +34441,7 @@
      }
     }
    },
-   "state_sha": "a84cea4e75b37d98"
+   "state_sha": "20fb0583897227ff"
   },
   {
    "at": "2026-10-14T02:31:05",
@@ -34523,7 +34523,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -34592,7 +34592,7 @@
      }
     }
    },
-   "state_sha": "4f4bb1ae209fe63a"
+   "state_sha": "b086e48dfa54cbb8"
   },
   {
    "at": "2026-10-14T03:08:05",
@@ -34670,11 +34670,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 7,
    "result": {
     "block": "Night",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -34739,7 +34739,7 @@
      }
     }
    },
-   "state_sha": "4920259891bc7ac4"
+   "state_sha": "84f06f3a0dbe3a96"
   },
   {
    "at": "2026-10-14T03:45:05",
@@ -34817,7 +34817,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 7,
    "result": {
     "block": "Night",
@@ -34886,7 +34886,7 @@
      }
     }
    },
-   "state_sha": "28f432c925c9f225"
+   "state_sha": "8c3da261a0e9c50f"
   },
   {
    "at": "2026-10-14T03:59:30",
@@ -34964,7 +34964,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 7,
    "result": {
     "block": "Night",
@@ -35033,7 +35033,7 @@
      }
     }
    },
-   "state_sha": "28f432c925c9f225"
+   "state_sha": "8c3da261a0e9c50f"
   },
   {
    "at": "2026-10-14T04:00:05",
@@ -35111,7 +35111,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 7,
    "result": {
     "block": "Morning",
@@ -35180,7 +35180,7 @@
      }
     }
    },
-   "state_sha": "10789aff5019ef45"
+   "state_sha": "5ee91123cff0b532"
   },
   {
    "at": "2026-10-14T04:22:05",
@@ -35258,7 +35258,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 21600,
+   "cycle_total": 21600.0,
    "refresh": 7,
    "result": {
     "block": "Morning",
@@ -35327,7 +35327,7 @@
      }
     }
    },
-   "state_sha": "10789aff5019ef45"
+   "state_sha": "5ee91123cff0b532"
   },
   {
    "at": "2026-10-14T04:59:05",
@@ -35408,7 +35408,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Morning",
@@ -35477,7 +35477,7 @@
      }
     }
    },
-   "state_sha": "2afe3017ee493e8e"
+   "state_sha": "4e87dfec10508094"
   },
   {
    "at": "2026-10-14T05:36:05",
@@ -35558,7 +35558,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Morning",
@@ -35627,7 +35627,7 @@
      }
     }
    },
-   "state_sha": "22304282c3980e17"
+   "state_sha": "4fd310e66cd706a4"
   },
   {
    "at": "2026-10-14T06:13:05",
@@ -35708,7 +35708,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Morning",
@@ -35777,7 +35777,7 @@
      }
     }
    },
-   "state_sha": "0690ed069b8427d7"
+   "state_sha": "2ac295be8ab0c683"
   },
   {
    "at": "2026-10-14T06:50:05",
@@ -35858,7 +35858,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Morning",
@@ -35927,7 +35927,7 @@
      }
     }
    },
-   "state_sha": "0690ed069b8427d7"
+   "state_sha": "2ac295be8ab0c683"
   },
   {
    "at": "2026-10-14T07:27:05",
@@ -36008,7 +36008,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Morning",
@@ -36077,7 +36077,7 @@
      }
     }
    },
-   "state_sha": "0690ed069b8427d7"
+   "state_sha": "2ac295be8ab0c683"
   },
   {
    "at": "2026-10-14T08:04:05",
@@ -36158,7 +36158,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "Morning",
@@ -36227,7 +36227,7 @@
      }
     }
    },
-   "state_sha": "01f6beedad7981b5"
+   "state_sha": "6fa79ed4837be54a"
   },
   {
    "at": "2026-10-14T08:41:05",
@@ -36313,7 +36313,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -36384,7 +36384,7 @@
      }
     }
    },
-   "state_sha": "8cd642ff66ce20df"
+   "state_sha": "f08ae71f86fcb249"
   },
   {
    "at": "2026-10-14T09:18:05",
@@ -36470,11 +36470,11 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad2.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -36541,7 +36541,7 @@
      }
     }
    },
-   "state_sha": "67a1d4225269c195"
+   "state_sha": "e524aacc6bd3f227"
   },
   {
    "at": "2026-10-14T09:55:05",
@@ -36627,7 +36627,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -36698,7 +36698,7 @@
      }
     }
    },
-   "state_sha": "c8a9c39d8174d43d"
+   "state_sha": "923c4c5f9f31bb83"
   },
   {
    "at": "2026-10-14T10:32:05",
@@ -36784,7 +36784,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -36855,7 +36855,7 @@
      }
     }
    },
-   "state_sha": "62ea51e4f09dca55"
+   "state_sha": "190779b0f72bc0de"
   },
   {
    "at": "2026-10-14T11:09:05",
@@ -36941,7 +36941,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "Morning",
@@ -37012,7 +37012,7 @@
      }
     }
    },
-   "state_sha": "62ea51e4f09dca55"
+   "state_sha": "190779b0f72bc0de"
   },
   {
    "at": "2026-10-14T19:59:50",
@@ -37095,7 +37095,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 11,
    "result": {
     "block": "Evening",
@@ -37166,7 +37166,7 @@
      }
     }
    },
-   "state_sha": "37b18a183e976f2e"
+   "state_sha": "e69bf7b372718b91"
   },
   {
    "at": "2026-10-14T20:00:05",
@@ -37249,7 +37249,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 11,
    "result": {
     "block": "Night",
@@ -37320,7 +37320,7 @@
      }
     }
    },
-   "state_sha": "0d714216980e35ba"
+   "state_sha": "91f55d9b55bca7ae"
   },
   {
    "at": "2026-10-14T23:59:59",
@@ -37403,7 +37403,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 19800,
+   "cycle_total": 19800.0,
    "refresh": 12,
    "result": {
     "block": "Night",
@@ -37476,7 +37476,7 @@
      }
     }
    },
-   "state_sha": "5d4bbf32f1efa38f"
+   "state_sha": "1b4b680d5b6368d4"
   }
  ],
  "eight_hour_two_slots/gappy": [
@@ -37484,7 +37484,7 @@
    "at": "2026-10-13T09:00:00",
    "block_key": "2026_286_Morning",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Morning",
@@ -37535,17 +37535,17 @@
      }
     }
    },
-   "state_sha": "9af722b8d43b75d9"
+   "state_sha": "398363f582591d29"
   },
   {
    "at": "2026-10-13T21:00:00",
    "block_key": "2026_286_Morning",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Night",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad1.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -37592,7 +37592,7 @@
      }
     }
    },
-   "state_sha": "c503a60f75d23a3c"
+   "state_sha": "7950b1fa06f22f13"
   },
   {
    "at": "2026-10-16T03:00:00",
@@ -37671,11 +37671,11 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Night",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -37744,7 +37744,7 @@
      }
     }
    },
-   "state_sha": "f8c12e039c67d6e1"
+   "state_sha": "f9ec96bf3682c0cd"
   },
   {
    "at": "2026-10-16T10:00:00",
@@ -37823,7 +37823,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Morning",
@@ -37896,7 +37896,7 @@
      }
     }
    },
-   "state_sha": "e3898c108aae9622"
+   "state_sha": "610f2e5954361bdb"
   },
   {
    "at": "2026-10-16T10:20:00",
@@ -37975,7 +37975,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "Morning",
@@ -38048,7 +38048,7 @@
      }
     }
    },
-   "state_sha": "e3898c108aae9622"
+   "state_sha": "610f2e5954361bdb"
   },
   {
    "at": "2026-10-18T22:00:00",
@@ -38129,7 +38129,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 19800,
+   "cycle_total": 19800.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -38203,7 +38203,7 @@
      }
     }
    },
-   "state_sha": "e64a066ec85ca094"
+   "state_sha": "7053686fe0f2f0d4"
   },
   {
    "at": "2026-10-19T02:00:00",
@@ -38284,7 +38284,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 19800,
+   "cycle_total": 19800.0,
    "refresh": 6,
    "result": {
     "block": "Night",
@@ -38358,7 +38358,7 @@
      }
     }
    },
-   "state_sha": "4ca7258a2627e7a5"
+   "state_sha": "67ae7a1e90a4c744"
   },
   {
    "at": "2026-10-19T13:00:00",
@@ -38440,7 +38440,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 7,
    "result": {
     "block": "Evening",
@@ -38513,7 +38513,7 @@
      }
     }
    },
-   "state_sha": "0879304702c4c2f3"
+   "state_sha": "4d4ae113a2d64569"
   }
  ],
  "full_day_random/continuous": [
@@ -38521,7 +38521,7 @@
    "at": "2026-10-13T00:00:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -38580,13 +38580,13 @@
      }
     }
    },
-   "state_sha": "19c8b76ed9b31770"
+   "state_sha": "b416c31d7aa88043"
   },
   {
    "at": "2026-10-13T00:37:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -38645,13 +38645,13 @@
      }
     }
    },
-   "state_sha": "154fc60f6fdbded6"
+   "state_sha": "e7379cb5e8a92ee5"
   },
   {
    "at": "2026-10-13T01:14:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -38710,13 +38710,13 @@
      }
     }
    },
-   "state_sha": "154fc60f6fdbded6"
+   "state_sha": "e7379cb5e8a92ee5"
   },
   {
    "at": "2026-10-13T01:51:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -38775,13 +38775,13 @@
      }
     }
    },
-   "state_sha": "99960b22ef2c1017"
+   "state_sha": "c795be02b5b3073c"
   },
   {
    "at": "2026-10-13T02:28:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -38840,13 +38840,13 @@
      }
     }
    },
-   "state_sha": "99960b22ef2c1017"
+   "state_sha": "c795be02b5b3073c"
   },
   {
    "at": "2026-10-13T03:05:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -38905,13 +38905,13 @@
      }
     }
    },
-   "state_sha": "99960b22ef2c1017"
+   "state_sha": "c795be02b5b3073c"
   },
   {
    "at": "2026-10-13T03:42:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -38970,17 +38970,17 @@
      }
     }
    },
-   "state_sha": "99960b22ef2c1017"
+   "state_sha": "c795be02b5b3073c"
   },
   {
    "at": "2026-10-13T03:59:30",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -39035,13 +39035,13 @@
      }
     }
    },
-   "state_sha": "99960b22ef2c1017"
+   "state_sha": "c795be02b5b3073c"
   },
   {
    "at": "2026-10-13T04:00:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -39100,13 +39100,13 @@
      }
     }
    },
-   "state_sha": "c97a62cab7b5d0a5"
+   "state_sha": "937c7d82b5e00a51"
   },
   {
    "at": "2026-10-13T04:19:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -39165,13 +39165,13 @@
      }
     }
    },
-   "state_sha": "c97a62cab7b5d0a5"
+   "state_sha": "937c7d82b5e00a51"
   },
   {
    "at": "2026-10-13T04:56:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -39230,13 +39230,13 @@
      }
     }
    },
-   "state_sha": "67f7a701e5616c31"
+   "state_sha": "c74f1afd19740a80"
   },
   {
    "at": "2026-10-13T05:33:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -39295,17 +39295,17 @@
      }
     }
    },
-   "state_sha": "67f7a701e5616c31"
+   "state_sha": "c74f1afd19740a80"
   },
   {
    "at": "2026-10-13T06:10:05",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -39360,7 +39360,7 @@
      }
     }
    },
-   "state_sha": "67f7a701e5616c31"
+   "state_sha": "c74f1afd19740a80"
   },
   {
    "at": "2026-10-13T06:47:05",
@@ -39445,7 +39445,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -39506,7 +39506,7 @@
      }
     }
    },
-   "state_sha": "941d867a1f1a7762"
+   "state_sha": "df5872fe5a8917ed"
   },
   {
    "at": "2026-10-13T07:24:05",
@@ -39591,11 +39591,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad1.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -39652,7 +39652,7 @@
      }
     }
    },
-   "state_sha": "163e86daeadd10ff"
+   "state_sha": "d52d8807b4820cad"
   },
   {
    "at": "2026-10-13T08:01:05",
@@ -39737,7 +39737,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -39798,7 +39798,7 @@
      }
     }
    },
-   "state_sha": "3418679e1dde50ca"
+   "state_sha": "da623edd61227f53"
   },
   {
    "at": "2026-10-13T08:38:05",
@@ -39883,7 +39883,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -39944,7 +39944,7 @@
      }
     }
    },
-   "state_sha": "3418679e1dde50ca"
+   "state_sha": "da623edd61227f53"
   },
   {
    "at": "2026-10-13T09:15:05",
@@ -40029,7 +40029,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -40090,7 +40090,7 @@
      }
     }
    },
-   "state_sha": "3418679e1dde50ca"
+   "state_sha": "da623edd61227f53"
   },
   {
    "at": "2026-10-13T09:52:05",
@@ -40175,7 +40175,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -40236,7 +40236,7 @@
      }
     }
    },
-   "state_sha": "3418679e1dde50ca"
+   "state_sha": "da623edd61227f53"
   },
   {
    "at": "2026-10-13T10:29:05",
@@ -40321,11 +40321,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -40382,7 +40382,7 @@
      }
     }
    },
-   "state_sha": "3418679e1dde50ca"
+   "state_sha": "da623edd61227f53"
   },
   {
    "at": "2026-10-13T11:06:05",
@@ -40467,7 +40467,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -40528,7 +40528,7 @@
      }
     }
    },
-   "state_sha": "d25256b0854a2c5a"
+   "state_sha": "edf0ec2a6f373908"
   },
   {
    "at": "2026-10-13T11:43:05",
@@ -40613,7 +40613,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -40674,7 +40674,7 @@
      }
     }
    },
-   "state_sha": "d25256b0854a2c5a"
+   "state_sha": "edf0ec2a6f373908"
   },
   {
    "at": "2026-10-13T12:20:05",
@@ -40759,7 +40759,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -40820,7 +40820,7 @@
      }
     }
    },
-   "state_sha": "d25256b0854a2c5a"
+   "state_sha": "edf0ec2a6f373908"
   },
   {
    "at": "2026-10-13T12:57:05",
@@ -40905,11 +40905,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad2.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -40966,7 +40966,7 @@
      }
     }
    },
-   "state_sha": "d25256b0854a2c5a"
+   "state_sha": "edf0ec2a6f373908"
   },
   {
    "at": "2026-10-13T13:34:05",
@@ -41046,7 +41046,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -41109,7 +41109,7 @@
      }
     }
    },
-   "state_sha": "cf3b63562ed68367"
+   "state_sha": "7dc925c25b6c5ed8"
   },
   {
    "at": "2026-10-13T14:11:05",
@@ -41189,7 +41189,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -41252,7 +41252,7 @@
      }
     }
    },
-   "state_sha": "cf3b63562ed68367"
+   "state_sha": "7dc925c25b6c5ed8"
   },
   {
    "at": "2026-10-13T14:48:05",
@@ -41332,7 +41332,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -41395,7 +41395,7 @@
      }
     }
    },
-   "state_sha": "88d270f183acfd89"
+   "state_sha": "38036ba4bf4b63e8"
   },
   {
    "at": "2026-10-13T15:25:05",
@@ -41475,7 +41475,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -41538,7 +41538,7 @@
      }
     }
    },
-   "state_sha": "88d270f183acfd89"
+   "state_sha": "38036ba4bf4b63e8"
   },
   {
    "at": "2026-10-13T16:02:05",
@@ -41618,7 +41618,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -41681,7 +41681,7 @@
      }
     }
    },
-   "state_sha": "88d270f183acfd89"
+   "state_sha": "38036ba4bf4b63e8"
   },
   {
    "at": "2026-10-13T16:39:05",
@@ -41761,7 +41761,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -41824,7 +41824,7 @@
      }
     }
    },
-   "state_sha": "88d270f183acfd89"
+   "state_sha": "38036ba4bf4b63e8"
   },
   {
    "at": "2026-10-13T17:16:05",
@@ -41904,7 +41904,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -41967,7 +41967,7 @@
      }
     }
    },
-   "state_sha": "9ac81f217b5af058"
+   "state_sha": "90dd5fcc8676ecbd"
   },
   {
    "at": "2026-10-13T17:53:05",
@@ -42047,7 +42047,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -42110,7 +42110,7 @@
      }
     }
    },
-   "state_sha": "ad886a6e14a85ac7"
+   "state_sha": "c71da76b8cf97267"
   },
   {
    "at": "2026-10-13T18:30:05",
@@ -42190,7 +42190,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -42253,7 +42253,7 @@
      }
     }
    },
-   "state_sha": "ad886a6e14a85ac7"
+   "state_sha": "c71da76b8cf97267"
   },
   {
    "at": "2026-10-13T19:07:05",
@@ -42333,7 +42333,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -42396,7 +42396,7 @@
      }
     }
    },
-   "state_sha": "ad886a6e14a85ac7"
+   "state_sha": "c71da76b8cf97267"
   },
   {
    "at": "2026-10-13T19:44:05",
@@ -42481,11 +42481,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -42546,7 +42546,7 @@
      }
     }
    },
-   "state_sha": "115bb7f035686b9a"
+   "state_sha": "c010a609e8bc1661"
   },
   {
    "at": "2026-10-13T19:59:50",
@@ -42631,11 +42631,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad0.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -42696,7 +42696,7 @@
      }
     }
    },
-   "state_sha": "37940ab96744ae27"
+   "state_sha": "23941362a9eb6de3"
   },
   {
    "at": "2026-10-13T20:00:05",
@@ -42781,7 +42781,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
@@ -42846,7 +42846,7 @@
      }
     }
    },
-   "state_sha": "4b6721de37a68c9a"
+   "state_sha": "2d8e789c944258e6"
   },
   {
    "at": "2026-10-13T20:21:05",
@@ -42931,7 +42931,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
@@ -42996,7 +42996,7 @@
      }
     }
    },
-   "state_sha": "4b6721de37a68c9a"
+   "state_sha": "2d8e789c944258e6"
   },
   {
    "at": "2026-10-13T20:58:05",
@@ -43081,11 +43081,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -43146,7 +43146,7 @@
      }
     }
    },
-   "state_sha": "4b6721de37a68c9a"
+   "state_sha": "2d8e789c944258e6"
   },
   {
    "at": "2026-10-13T21:35:05",
@@ -43231,11 +43231,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -43296,7 +43296,7 @@
      }
     }
    },
-   "state_sha": "ff416aefaa388cc8"
+   "state_sha": "a8acb7f77dbf038a"
   },
   {
    "at": "2026-10-13T22:12:05",
@@ -43381,7 +43381,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
@@ -43446,7 +43446,7 @@
      }
     }
    },
-   "state_sha": "ff416aefaa388cc8"
+   "state_sha": "a8acb7f77dbf038a"
   },
   {
    "at": "2026-10-13T22:49:05",
@@ -43531,7 +43531,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
@@ -43596,7 +43596,7 @@
      }
     }
    },
-   "state_sha": "ff416aefaa388cc8"
+   "state_sha": "a8acb7f77dbf038a"
   },
   {
    "at": "2026-10-13T23:26:05",
@@ -43681,11 +43681,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -43746,7 +43746,7 @@
      }
     }
    },
-   "state_sha": "ff416aefaa388cc8"
+   "state_sha": "a8acb7f77dbf038a"
   },
   {
    "at": "2026-10-13T23:59:59",
@@ -43831,11 +43831,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -43896,7 +43896,7 @@
      }
     }
    },
-   "state_sha": "04f789eec305045f"
+   "state_sha": "7e665b887bcf98a0"
   },
   {
    "at": "2026-10-14T00:00:05",
@@ -43976,7 +43976,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -44043,7 +44043,7 @@
      }
     }
    },
-   "state_sha": "80e6d5ea44bbcd6f"
+   "state_sha": "d7a2d6c6f11fe047"
   },
   {
    "at": "2026-10-14T00:03:05",
@@ -44123,7 +44123,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -44190,7 +44190,7 @@
      }
     }
    },
-   "state_sha": "80e6d5ea44bbcd6f"
+   "state_sha": "d7a2d6c6f11fe047"
   },
   {
    "at": "2026-10-14T00:40:05",
@@ -44270,7 +44270,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -44337,7 +44337,7 @@
      }
     }
    },
-   "state_sha": "31c0a2e23ae8d781"
+   "state_sha": "c5f45aebe364f613"
   },
   {
    "at": "2026-10-14T01:17:05",
@@ -44417,7 +44417,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -44484,7 +44484,7 @@
      }
     }
    },
-   "state_sha": "31c0a2e23ae8d781"
+   "state_sha": "c5f45aebe364f613"
   },
   {
    "at": "2026-10-14T01:54:05",
@@ -44564,7 +44564,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -44631,7 +44631,7 @@
      }
     }
    },
-   "state_sha": "500e631f7dbe5271"
+   "state_sha": "7d7d7edc88124f5b"
   },
   {
    "at": "2026-10-14T02:31:05",
@@ -44711,7 +44711,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -44778,7 +44778,7 @@
      }
     }
    },
-   "state_sha": "500e631f7dbe5271"
+   "state_sha": "7d7d7edc88124f5b"
   },
   {
    "at": "2026-10-14T03:08:05",
@@ -44858,11 +44858,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -44925,7 +44925,7 @@
      }
     }
    },
-   "state_sha": "500e631f7dbe5271"
+   "state_sha": "7d7d7edc88124f5b"
   },
   {
    "at": "2026-10-14T03:45:05",
@@ -45005,7 +45005,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -45072,7 +45072,7 @@
      }
     }
    },
-   "state_sha": "89ee9ed6634310fe"
+   "state_sha": "fc12a6e1cd4bab62"
   },
   {
    "at": "2026-10-14T03:59:30",
@@ -45152,11 +45152,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -45219,7 +45219,7 @@
      }
     }
    },
-   "state_sha": "89ee9ed6634310fe"
+   "state_sha": "fc12a6e1cd4bab62"
   },
   {
    "at": "2026-10-14T04:00:05",
@@ -45299,7 +45299,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -45366,7 +45366,7 @@
      }
     }
    },
-   "state_sha": "6ddefea9d52f8b2d"
+   "state_sha": "d02748dcb48cc4f6"
   },
   {
    "at": "2026-10-14T04:22:05",
@@ -45446,7 +45446,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -45513,7 +45513,7 @@
      }
     }
    },
-   "state_sha": "6ddefea9d52f8b2d"
+   "state_sha": "d02748dcb48cc4f6"
   },
   {
    "at": "2026-10-14T04:59:05",
@@ -45593,7 +45593,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -45660,7 +45660,7 @@
      }
     }
    },
-   "state_sha": "6ddefea9d52f8b2d"
+   "state_sha": "d02748dcb48cc4f6"
   },
   {
    "at": "2026-10-14T05:36:05",
@@ -45740,7 +45740,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -45807,7 +45807,7 @@
      }
     }
    },
-   "state_sha": "6ddefea9d52f8b2d"
+   "state_sha": "d02748dcb48cc4f6"
   },
   {
    "at": "2026-10-14T06:13:05",
@@ -45887,7 +45887,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 5,
    "result": {
     "block": "Full Day",
@@ -45954,7 +45954,7 @@
      }
     }
    },
-   "state_sha": "6ddefea9d52f8b2d"
+   "state_sha": "d02748dcb48cc4f6"
   },
   {
    "at": "2026-10-14T06:50:05",
@@ -46037,7 +46037,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
@@ -46105,7 +46105,7 @@
      }
     }
    },
-   "state_sha": "049d6eefd0e09c1c"
+   "state_sha": "fdc7d3c5229fbfbd"
   },
   {
    "at": "2026-10-14T07:27:05",
@@ -46188,11 +46188,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -46256,7 +46256,7 @@
      }
     }
    },
-   "state_sha": "35e599659774230b"
+   "state_sha": "74e4286ff06880d0"
   },
   {
    "at": "2026-10-14T08:04:05",
@@ -46339,7 +46339,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
@@ -46407,7 +46407,7 @@
      }
     }
    },
-   "state_sha": "a76386f899bfdf6e"
+   "state_sha": "04421c7ace795168"
   },
   {
    "at": "2026-10-14T08:41:05",
@@ -46490,7 +46490,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
@@ -46558,7 +46558,7 @@
      }
     }
    },
-   "state_sha": "a76386f899bfdf6e"
+   "state_sha": "04421c7ace795168"
   },
   {
    "at": "2026-10-14T09:18:05",
@@ -46641,7 +46641,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
@@ -46709,7 +46709,7 @@
      }
     }
    },
-   "state_sha": "a76386f899bfdf6e"
+   "state_sha": "04421c7ace795168"
   },
   {
    "at": "2026-10-14T09:55:05",
@@ -46792,7 +46792,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
@@ -46860,7 +46860,7 @@
      }
     }
    },
-   "state_sha": "a76386f899bfdf6e"
+   "state_sha": "04421c7ace795168"
   },
   {
    "at": "2026-10-14T10:32:05",
@@ -46943,7 +46943,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
@@ -47011,7 +47011,7 @@
      }
     }
    },
-   "state_sha": "8c382e0e5a9d75fb"
+   "state_sha": "d65466961fed65e1"
   },
   {
    "at": "2026-10-14T11:09:05",
@@ -47094,7 +47094,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
@@ -47162,7 +47162,7 @@
      }
     }
    },
-   "state_sha": "8c382e0e5a9d75fb"
+   "state_sha": "d65466961fed65e1"
   },
   {
    "at": "2026-10-14T19:59:50",
@@ -47244,11 +47244,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 7,
    "result": {
     "block": "Full Day",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad2.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -47312,7 +47312,7 @@
      }
     }
    },
-   "state_sha": "51e7216a5cd4a0b8"
+   "state_sha": "6dc6cd5e83d85248"
   },
   {
    "at": "2026-10-14T20:00:05",
@@ -47394,7 +47394,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 7,
    "result": {
     "block": "Full Day",
@@ -47462,7 +47462,7 @@
      }
     }
    },
-   "state_sha": "5295e2545b5e5540"
+   "state_sha": "9ab2aeffdbed4b6b"
   },
   {
    "at": "2026-10-14T23:59:59",
@@ -47544,7 +47544,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 7,
    "result": {
     "block": "Full Day",
@@ -47612,7 +47612,7 @@
      }
     }
    },
-   "state_sha": "cffa8912f16e2737"
+   "state_sha": "f57b2f42e4570476"
   }
  ],
  "full_day_random/gappy": [
@@ -47620,7 +47620,7 @@
    "at": "2026-10-13T09:00:00",
    "block_key": "2026_286_Full Day",
    "commercial_pos": {},
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 1,
    "result": {
     "block": "Full Day",
@@ -47679,7 +47679,7 @@
      }
     }
    },
-   "state_sha": "ab034ecd6ee35534"
+   "state_sha": "3bead38244c7005a"
   },
   {
    "at": "2026-10-13T21:00:00",
@@ -47764,7 +47764,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 2,
    "result": {
     "block": "Full Day",
@@ -47825,7 +47825,7 @@
      }
     }
    },
-   "state_sha": "790f51f4d6cc0e00"
+   "state_sha": "9c10ae3d40538c55"
   },
   {
    "at": "2026-10-16T03:00:00",
@@ -47905,7 +47905,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 3,
    "result": {
     "block": "Full Day",
@@ -47972,7 +47972,7 @@
      }
     }
    },
-   "state_sha": "3e9b56cbd08f22fe"
+   "state_sha": "ba2d8ee03cd014f9"
   },
   {
    "at": "2026-10-16T10:00:00",
@@ -48057,7 +48057,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 19800,
+   "cycle_total": 19800.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
@@ -48124,7 +48124,7 @@
      }
     }
    },
-   "state_sha": "f762a9fb04e9a283"
+   "state_sha": "81029f8acc53ac03"
   },
   {
    "at": "2026-10-16T10:20:00",
@@ -48209,7 +48209,7 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 19800,
+   "cycle_total": 19800.0,
    "refresh": 4,
    "result": {
     "block": "Full Day",
@@ -48276,7 +48276,7 @@
      }
     }
    },
-   "state_sha": "f762a9fb04e9a283"
+   "state_sha": "81029f8acc53ac03"
   },
   {
    "at": "2026-10-18T22:00:00",
@@ -48357,7 +48357,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 6,
    "result": {
     "block": "Full Day",
@@ -48424,7 +48424,7 @@
      }
     }
    },
-   "state_sha": "e77fe3443851784e"
+   "state_sha": "1dfcb0d79a7d7a1e"
   },
   {
    "at": "2026-10-19T02:00:00",
@@ -48505,7 +48505,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 18000,
+   "cycle_total": 18000.0,
    "refresh": 7,
    "result": {
     "block": "Full Day",
@@ -48572,7 +48572,7 @@
      }
     }
    },
-   "state_sha": "72f9aed04e6dce65"
+   "state_sha": "501453fcdb07f7c7"
   },
   {
    "at": "2026-10-19T13:00:00",
@@ -48656,7 +48656,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 23400,
+   "cycle_total": 23400.0,
    "refresh": 8,
    "result": {
     "block": "Full Day",
@@ -48723,7 +48723,7 @@
      }
     }
    },
-   "state_sha": "37546079fe13d287"
+   "state_sha": "7c36599187279b8b"
   }
  ],
  "marathon/continuous": [
@@ -48773,7 +48773,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -48811,7 +48811,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -48868,7 +48868,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -48925,7 +48925,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49001,7 +49001,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49077,7 +49077,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad1.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49115,7 +49115,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49381,7 +49381,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49400,7 +49400,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49457,7 +49457,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49533,7 +49533,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49647,7 +49647,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49761,7 +49761,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad1.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49799,7 +49799,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 15,
+    "duration": 15.0,
     "file": "/m/Ads/ad6.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -49989,7 +49989,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad2.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -50086,7 +50086,7 @@
    "refresh": 0,
    "result": {
     "block": "Marathon",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -50198,7 +50198,7 @@
    "at": "2026-10-13T00:00:05",
    "block_key": "2026_286_12-4am",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "12-4am",
@@ -50257,13 +50257,13 @@
      }
     }
    },
-   "state_sha": "9a04dabfb3e46815"
+   "state_sha": "4c20f6517b09c902"
   },
   {
    "at": "2026-10-13T00:37:05",
    "block_key": "2026_286_12-4am",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "12-4am",
@@ -50322,17 +50322,17 @@
      }
     }
    },
-   "state_sha": "8ea4e902e518b0ba"
+   "state_sha": "18c32e41e576660c"
   },
   {
    "at": "2026-10-13T01:14:05",
    "block_key": "2026_286_12-4am",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "12-4am",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -50387,13 +50387,13 @@
      }
     }
    },
-   "state_sha": "8960666aba5213f7"
+   "state_sha": "b8aae28e8145f68c"
   },
   {
    "at": "2026-10-13T01:51:05",
    "block_key": "2026_286_12-4am",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "12-4am",
@@ -50452,13 +50452,13 @@
      }
     }
    },
-   "state_sha": "fe6a665546cbff7e"
+   "state_sha": "6ea47b2e8466d7db"
   },
   {
    "at": "2026-10-13T02:28:05",
    "block_key": "2026_286_12-4am",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "12-4am",
@@ -50517,13 +50517,13 @@
      }
     }
    },
-   "state_sha": "fe6a665546cbff7e"
+   "state_sha": "6ea47b2e8466d7db"
   },
   {
    "at": "2026-10-13T03:05:05",
    "block_key": "2026_286_12-4am",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "12-4am",
@@ -50582,17 +50582,17 @@
      }
     }
    },
-   "state_sha": "fe6a665546cbff7e"
+   "state_sha": "6ea47b2e8466d7db"
   },
   {
    "at": "2026-10-13T03:42:05",
    "block_key": "2026_286_12-4am",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "12-4am",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -50647,17 +50647,17 @@
      }
     }
    },
-   "state_sha": "2976530942077c1b"
+   "state_sha": "119dcf7f07c43c31"
   },
   {
    "at": "2026-10-13T03:59:30",
    "block_key": "2026_286_12-4am",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "12-4am",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad1.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -50712,7 +50712,7 @@
      }
     }
    },
-   "state_sha": "2976530942077c1b"
+   "state_sha": "119dcf7f07c43c31"
   },
   {
    "at": "2026-10-13T04:00:05",
@@ -50796,7 +50796,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 2,
    "result": {
     "block": "4-8am",
@@ -50860,7 +50860,7 @@
      }
     }
    },
-   "state_sha": "daf0aad3f438c51a"
+   "state_sha": "1ffc07c21b906a5e"
   },
   {
    "at": "2026-10-13T04:19:05",
@@ -50944,7 +50944,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 2,
    "result": {
     "block": "4-8am",
@@ -51008,7 +51008,7 @@
      }
     }
    },
-   "state_sha": "daf0aad3f438c51a"
+   "state_sha": "1ffc07c21b906a5e"
   },
   {
    "at": "2026-10-13T04:56:05",
@@ -51092,11 +51092,11 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 2,
    "result": {
     "block": "4-8am",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -51156,7 +51156,7 @@
      }
     }
    },
-   "state_sha": "4fd26c0afae24760"
+   "state_sha": "c0caa31fb11d542c"
   },
   {
    "at": "2026-10-13T05:33:05",
@@ -51240,7 +51240,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 2,
    "result": {
     "block": "4-8am",
@@ -51304,7 +51304,7 @@
      }
     }
    },
-   "state_sha": "b3244f2d43220ada"
+   "state_sha": "9d7804bf37af2f8f"
   },
   {
    "at": "2026-10-13T06:10:05",
@@ -51388,7 +51388,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 2,
    "result": {
     "block": "4-8am",
@@ -51452,7 +51452,7 @@
      }
     }
    },
-   "state_sha": "b3244f2d43220ada"
+   "state_sha": "9d7804bf37af2f8f"
   },
   {
    "at": "2026-10-13T06:47:05",
@@ -51536,7 +51536,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 2,
    "result": {
     "block": "4-8am",
@@ -51600,7 +51600,7 @@
      }
     }
    },
-   "state_sha": "b3244f2d43220ada"
+   "state_sha": "9d7804bf37af2f8f"
   },
   {
    "at": "2026-10-13T07:24:05",
@@ -51684,7 +51684,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 2,
    "result": {
     "block": "4-8am",
@@ -51748,7 +51748,7 @@
      }
     }
    },
-   "state_sha": "b3244f2d43220ada"
+   "state_sha": "9d7804bf37af2f8f"
   },
   {
    "at": "2026-10-13T08:01:05",
@@ -51829,7 +51829,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 3,
    "result": {
     "block": "8-12pm",
@@ -51900,7 +51900,7 @@
      }
     }
    },
-   "state_sha": "d5dfd7869065ef32"
+   "state_sha": "b1a53468b8074364"
   },
   {
    "at": "2026-10-13T08:38:05",
@@ -51981,7 +51981,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 3,
    "result": {
     "block": "8-12pm",
@@ -52052,7 +52052,7 @@
      }
     }
    },
-   "state_sha": "899a87325dac85a7"
+   "state_sha": "20f0cf3fd0076817"
   },
   {
    "at": "2026-10-13T09:15:05",
@@ -52133,7 +52133,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 3,
    "result": {
     "block": "8-12pm",
@@ -52204,7 +52204,7 @@
      }
     }
    },
-   "state_sha": "d1a83c6f85d6858a"
+   "state_sha": "89c8014f5d720d0a"
   },
   {
    "at": "2026-10-13T09:52:05",
@@ -52285,7 +52285,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 3,
    "result": {
     "block": "8-12pm",
@@ -52356,7 +52356,7 @@
      }
     }
    },
-   "state_sha": "d1a83c6f85d6858a"
+   "state_sha": "89c8014f5d720d0a"
   },
   {
    "at": "2026-10-13T10:29:05",
@@ -52437,7 +52437,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 3,
    "result": {
     "block": "8-12pm",
@@ -52508,7 +52508,7 @@
      }
     }
    },
-   "state_sha": "d1a83c6f85d6858a"
+   "state_sha": "89c8014f5d720d0a"
   },
   {
    "at": "2026-10-13T11:06:05",
@@ -52587,7 +52587,7 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 4,
    "result": {
     "block": "8-12pm",
@@ -52658,7 +52658,7 @@
      }
     }
    },
-   "state_sha": "7eabed99cbcbf571"
+   "state_sha": "77008a033fcf72b4"
   },
   {
    "at": "2026-10-13T11:43:05",
@@ -52737,11 +52737,11 @@
     "last": "/m/Ads/ad5.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 4,
    "result": {
     "block": "8-12pm",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -52808,7 +52808,7 @@
      }
     }
    },
-   "state_sha": "b2a76a5fdd59b7c8"
+   "state_sha": "6d9bac6d71827cb9"
   },
   {
    "at": "2026-10-13T12:20:05",
@@ -52892,7 +52892,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "12-4pm",
@@ -52968,7 +52968,7 @@
      }
     }
    },
-   "state_sha": "a0d62a5c408641e4"
+   "state_sha": "cc817003281dc7cb"
   },
   {
    "at": "2026-10-13T12:57:05",
@@ -53052,11 +53052,11 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "12-4pm",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad1.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -53128,7 +53128,7 @@
      }
     }
    },
-   "state_sha": "79e19958522490ad"
+   "state_sha": "cf786dc13f44d07f"
   },
   {
    "at": "2026-10-13T13:34:05",
@@ -53212,11 +53212,11 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "12-4pm",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -53288,7 +53288,7 @@
      }
     }
    },
-   "state_sha": "fb8163e643fa01c7"
+   "state_sha": "9c3c4cdebebe0958"
   },
   {
    "at": "2026-10-13T14:11:05",
@@ -53372,11 +53372,11 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "12-4pm",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -53448,7 +53448,7 @@
      }
     }
    },
-   "state_sha": "fb8163e643fa01c7"
+   "state_sha": "9c3c4cdebebe0958"
   },
   {
    "at": "2026-10-13T14:48:05",
@@ -53532,7 +53532,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "12-4pm",
@@ -53608,7 +53608,7 @@
      }
     }
    },
-   "state_sha": "fb8163e643fa01c7"
+   "state_sha": "9c3c4cdebebe0958"
   },
   {
    "at": "2026-10-13T15:25:05",
@@ -53692,11 +53692,11 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 5,
    "result": {
     "block": "12-4pm",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -53768,7 +53768,7 @@
      }
     }
    },
-   "state_sha": "fb8163e643fa01c7"
+   "state_sha": "9c3c4cdebebe0958"
   },
   {
    "at": "2026-10-13T16:02:05",
@@ -53850,7 +53850,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 6,
    "result": {
     "block": "4-8pm",
@@ -53933,7 +53933,7 @@
      }
     }
    },
-   "state_sha": "5c77767c4fa60d19"
+   "state_sha": "5ee104d7c2298519"
   },
   {
    "at": "2026-10-13T16:39:05",
@@ -54015,7 +54015,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 6,
    "result": {
     "block": "4-8pm",
@@ -54098,7 +54098,7 @@
      }
     }
    },
-   "state_sha": "7551b5e323540ace"
+   "state_sha": "69b8ff88e5b8d14b"
   },
   {
    "at": "2026-10-13T17:16:05",
@@ -54180,7 +54180,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 6,
    "result": {
     "block": "4-8pm",
@@ -54263,7 +54263,7 @@
      }
     }
    },
-   "state_sha": "b59dba7335bddac6"
+   "state_sha": "57e5c9c329d9f65d"
   },
   {
    "at": "2026-10-13T17:53:05",
@@ -54345,7 +54345,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 6,
    "result": {
     "block": "4-8pm",
@@ -54428,7 +54428,7 @@
      }
     }
    },
-   "state_sha": "f953ea3ce19f2d30"
+   "state_sha": "6766efa2121fce14"
   },
   {
    "at": "2026-10-13T18:30:05",
@@ -54510,7 +54510,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 6,
    "result": {
     "block": "4-8pm",
@@ -54593,7 +54593,7 @@
      }
     }
    },
-   "state_sha": "f953ea3ce19f2d30"
+   "state_sha": "6766efa2121fce14"
   },
   {
    "at": "2026-10-13T19:07:05",
@@ -54675,7 +54675,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 6,
    "result": {
     "block": "4-8pm",
@@ -54758,7 +54758,7 @@
      }
     }
    },
-   "state_sha": "f953ea3ce19f2d30"
+   "state_sha": "6766efa2121fce14"
   },
   {
    "at": "2026-10-13T19:44:05",
@@ -54840,11 +54840,11 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 6,
    "result": {
     "block": "4-8pm",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -54923,7 +54923,7 @@
      }
     }
    },
-   "state_sha": "81d36482ca4ea79c"
+   "state_sha": "1495ef5fa0152039"
   },
   {
    "at": "2026-10-13T19:59:50",
@@ -55005,11 +55005,11 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 6,
    "result": {
     "block": "4-8pm",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad4.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -55088,7 +55088,7 @@
      }
     }
    },
-   "state_sha": "81d36482ca4ea79c"
+   "state_sha": "1495ef5fa0152039"
   },
   {
    "at": "2026-10-13T20:00:05",
@@ -55167,7 +55167,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "8-12am",
@@ -55255,7 +55255,7 @@
      }
     }
    },
-   "state_sha": "3dddc69023b916e0"
+   "state_sha": "365368c5723ded39"
   },
   {
    "at": "2026-10-13T20:21:05",
@@ -55334,7 +55334,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "8-12am",
@@ -55422,7 +55422,7 @@
      }
     }
    },
-   "state_sha": "16308f867175f527"
+   "state_sha": "237134fefaed0f67"
   },
   {
    "at": "2026-10-13T20:58:05",
@@ -55501,7 +55501,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "8-12am",
@@ -55589,7 +55589,7 @@
      }
     }
    },
-   "state_sha": "8a9b27182678a97b"
+   "state_sha": "22db1d022ba12048"
   },
   {
    "at": "2026-10-13T21:35:05",
@@ -55668,7 +55668,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "8-12am",
@@ -55756,7 +55756,7 @@
      }
     }
    },
-   "state_sha": "22863940d9c4f781"
+   "state_sha": "a0cbf07fe8bf6de5"
   },
   {
    "at": "2026-10-13T22:12:05",
@@ -55835,7 +55835,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "8-12am",
@@ -55923,7 +55923,7 @@
      }
     }
    },
-   "state_sha": "22863940d9c4f781"
+   "state_sha": "a0cbf07fe8bf6de5"
   },
   {
    "at": "2026-10-13T22:49:05",
@@ -56002,7 +56002,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "8-12am",
@@ -56090,7 +56090,7 @@
      }
     }
    },
-   "state_sha": "22863940d9c4f781"
+   "state_sha": "a0cbf07fe8bf6de5"
   },
   {
    "at": "2026-10-13T23:26:05",
@@ -56169,7 +56169,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "8-12am",
@@ -56257,7 +56257,7 @@
      }
     }
    },
-   "state_sha": "22863940d9c4f781"
+   "state_sha": "a0cbf07fe8bf6de5"
   },
   {
    "at": "2026-10-13T23:59:59",
@@ -56336,11 +56336,11 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 7,
    "result": {
     "block": "8-12am",
-    "duration": 60,
+    "duration": 60.0,
     "file": "/m/Ads/ad7.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -56424,7 +56424,7 @@
      }
     }
    },
-   "state_sha": "22863940d9c4f781"
+   "state_sha": "a0cbf07fe8bf6de5"
   },
   {
    "at": "2026-10-14T00:00:05",
@@ -56506,7 +56506,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
@@ -56596,7 +56596,7 @@
      }
     }
    },
-   "state_sha": "460de499cb523bd6"
+   "state_sha": "c443212d43bf8453"
   },
   {
    "at": "2026-10-14T00:03:05",
@@ -56678,7 +56678,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
@@ -56768,7 +56768,7 @@
      }
     }
    },
-   "state_sha": "460de499cb523bd6"
+   "state_sha": "c443212d43bf8453"
   },
   {
    "at": "2026-10-14T00:40:05",
@@ -56850,7 +56850,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
@@ -56940,7 +56940,7 @@
      }
     }
    },
-   "state_sha": "a3f7f754e0059856"
+   "state_sha": "a9f5695242a84a90"
   },
   {
    "at": "2026-10-14T01:17:05",
@@ -57022,7 +57022,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
@@ -57112,7 +57112,7 @@
      }
     }
    },
-   "state_sha": "a2856ce0b0120ee5"
+   "state_sha": "45811ecf839a6a71"
   },
   {
    "at": "2026-10-14T01:54:05",
@@ -57194,7 +57194,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
@@ -57284,7 +57284,7 @@
      }
     }
    },
-   "state_sha": "a2856ce0b0120ee5"
+   "state_sha": "45811ecf839a6a71"
   },
   {
    "at": "2026-10-14T02:31:05",
@@ -57366,7 +57366,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
@@ -57456,7 +57456,7 @@
      }
     }
    },
-   "state_sha": "a2856ce0b0120ee5"
+   "state_sha": "45811ecf839a6a71"
   },
   {
    "at": "2026-10-14T03:08:05",
@@ -57538,7 +57538,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
@@ -57628,7 +57628,7 @@
      }
     }
    },
-   "state_sha": "3a70f1f73250dbdf"
+   "state_sha": "46a1134d2d94b524"
   },
   {
    "at": "2026-10-14T03:45:05",
@@ -57710,7 +57710,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
@@ -57800,7 +57800,7 @@
      }
     }
    },
-   "state_sha": "3a70f1f73250dbdf"
+   "state_sha": "46a1134d2d94b524"
   },
   {
    "at": "2026-10-14T03:59:30",
@@ -57882,11 +57882,11 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 8,
    "result": {
     "block": "12-4am",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -57972,7 +57972,7 @@
      }
     }
    },
-   "state_sha": "3a70f1f73250dbdf"
+   "state_sha": "46a1134d2d94b524"
   },
   {
    "at": "2026-10-14T04:00:05",
@@ -58056,7 +58056,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "4-8am",
@@ -58146,7 +58146,7 @@
      }
     }
    },
-   "state_sha": "615ace9ab5c52126"
+   "state_sha": "8f92f25b869387f7"
   },
   {
    "at": "2026-10-14T04:22:05",
@@ -58230,7 +58230,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "4-8am",
@@ -58320,7 +58320,7 @@
      }
     }
    },
-   "state_sha": "51788d72eed69357"
+   "state_sha": "8bfd697846b5bacd"
   },
   {
    "at": "2026-10-14T04:59:05",
@@ -58404,7 +58404,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "4-8am",
@@ -58494,7 +58494,7 @@
      }
     }
    },
-   "state_sha": "93c93b9def7904c8"
+   "state_sha": "a93b1218b5de6e2c"
   },
   {
    "at": "2026-10-14T05:36:05",
@@ -58578,7 +58578,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "4-8am",
@@ -58668,7 +58668,7 @@
      }
     }
    },
-   "state_sha": "60d6d5de204f0800"
+   "state_sha": "0d486cf17340ba64"
   },
   {
    "at": "2026-10-14T06:13:05",
@@ -58752,7 +58752,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "4-8am",
@@ -58842,7 +58842,7 @@
      }
     }
    },
-   "state_sha": "60d6d5de204f0800"
+   "state_sha": "0d486cf17340ba64"
   },
   {
    "at": "2026-10-14T06:50:05",
@@ -58926,7 +58926,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "4-8am",
@@ -59016,7 +59016,7 @@
      }
     }
    },
-   "state_sha": "60d6d5de204f0800"
+   "state_sha": "0d486cf17340ba64"
   },
   {
    "at": "2026-10-14T07:27:05",
@@ -59100,7 +59100,7 @@
     "last": "/m/Ads/ad3.mkv",
     "turn_ceiling": 60
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 9,
    "result": {
     "block": "4-8am",
@@ -59190,7 +59190,7 @@
      }
     }
    },
-   "state_sha": "60d6d5de204f0800"
+   "state_sha": "0d486cf17340ba64"
   },
   {
    "at": "2026-10-14T08:04:05",
@@ -59275,7 +59275,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 10,
    "result": {
     "block": "8-12pm",
@@ -59367,7 +59367,7 @@
      }
     }
    },
-   "state_sha": "7270f733ca38b6fb"
+   "state_sha": "3a8d875f149a2038"
   },
   {
    "at": "2026-10-14T08:41:05",
@@ -59452,7 +59452,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 10,
    "result": {
     "block": "8-12pm",
@@ -59544,7 +59544,7 @@
      }
     }
    },
-   "state_sha": "f43a56e1b3ebe2bd"
+   "state_sha": "45ba06fbefcd607c"
   },
   {
    "at": "2026-10-14T09:18:05",
@@ -59629,7 +59629,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 10,
    "result": {
     "block": "8-12pm",
@@ -59721,7 +59721,7 @@
      }
     }
    },
-   "state_sha": "608930bf90c96a13"
+   "state_sha": "0d665c27d2cfaf36"
   },
   {
    "at": "2026-10-14T09:55:05",
@@ -59806,7 +59806,7 @@
     "last": "/m/Ads/ad7.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 9000,
+   "cycle_total": 9000.0,
    "refresh": 10,
    "result": {
     "block": "8-12pm",
@@ -59898,7 +59898,7 @@
      }
     }
    },
-   "state_sha": "608930bf90c96a13"
+   "state_sha": "0d665c27d2cfaf36"
   },
   {
    "at": "2026-10-14T10:32:05",
@@ -59975,7 +59975,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 11,
    "result": {
     "block": "8-12pm",
@@ -60067,7 +60067,7 @@
      }
     }
    },
-   "state_sha": "4815f52c95b53a34"
+   "state_sha": "51338f71b9529c6e"
   },
   {
    "at": "2026-10-14T11:09:05",
@@ -60144,7 +60144,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 11,
    "result": {
     "block": "8-12pm",
@@ -60236,7 +60236,7 @@
      }
     }
    },
-   "state_sha": "3a4b90ace942870a"
+   "state_sha": "5288898bdad3fb33"
   },
   {
    "at": "2026-10-14T19:59:50",
@@ -60320,11 +60320,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 12,
    "result": {
     "block": "4-8pm",
-    "duration": 30,
+    "duration": 30.0,
     "file": "/m/Ads/ad5.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -60412,7 +60412,7 @@
      }
     }
    },
-   "state_sha": "5fdce09822bca086"
+   "state_sha": "834b756367f1e031"
   },
   {
    "at": "2026-10-14T20:00:05",
@@ -60496,11 +60496,11 @@
     "last": "/m/Ads/ad0.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 16200,
+   "cycle_total": 16200.0,
    "refresh": 12,
    "result": {
     "block": "8-12am",
-    "duration": 45,
+    "duration": 45.0,
     "file": "/m/Ads/ad3.mkv",
     "interior_cut": false,
     "mode": "Commercial",
@@ -60588,7 +60588,7 @@
      }
     }
    },
-   "state_sha": "6055642d0d04f9db"
+   "state_sha": "b80beb96bd39712a"
   },
   {
    "at": "2026-10-14T23:59:59",
@@ -60667,7 +60667,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 13,
    "result": {
     "block": "8-12am",
@@ -60760,7 +60760,7 @@
      }
     }
    },
-   "state_sha": "fdec0a54d6d16135"
+   "state_sha": "f7b60787e093c9c2"
   }
  ],
  "six_block_random/gappy": [
@@ -60768,7 +60768,7 @@
    "at": "2026-10-13T09:00:00",
    "block_key": "2026_286_8-12pm",
    "commercial_pos": {},
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 1,
    "result": {
     "block": "8-12pm",
@@ -60823,7 +60823,7 @@
      }
     }
    },
-   "state_sha": "3e99992502cdb8a7"
+   "state_sha": "1ab7a8073c1ec3eb"
   },
   {
    "at": "2026-10-13T21:00:00",
@@ -60903,7 +60903,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 2,
    "result": {
     "block": "8-12am",
@@ -60979,7 +60979,7 @@
      }
     }
    },
-   "state_sha": "2523638ae09de537"
+   "state_sha": "7fcd2affdc2d1eae"
   },
   {
    "at": "2026-10-16T03:00:00",
@@ -61062,7 +61062,7 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 12600,
+   "cycle_total": 12600.0,
    "refresh": 3,
    "result": {
     "block": "12-4am",
@@ -61154,7 +61154,7 @@
      }
     }
    },
-   "state_sha": "43f80b35f178b97f"
+   "state_sha": "e00376d118f31d81"
   },
   {
    "at": "2026-10-16T10:00:00",
@@ -61241,7 +61241,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 4,
    "result": {
     "block": "8-12pm",
@@ -61333,7 +61333,7 @@
      }
     }
    },
-   "state_sha": "32f72a2051a05b2b"
+   "state_sha": "c679d8a38c1ad958"
   },
   {
    "at": "2026-10-16T10:20:00",
@@ -61420,7 +61420,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 14400,
+   "cycle_total": 14400.0,
    "refresh": 4,
    "result": {
     "block": "8-12pm",
@@ -61512,7 +61512,7 @@
      }
     }
    },
-   "state_sha": "32f72a2051a05b2b"
+   "state_sha": "c679d8a38c1ad958"
   },
   {
    "at": "2026-10-18T22:00:00",
@@ -61596,7 +61596,7 @@
     "last": "/m/Ads/ad1.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 12600,
+   "cycle_total": 12600.0,
    "refresh": 5,
    "result": {
     "block": "8-12am",
@@ -61689,7 +61689,7 @@
      }
     }
    },
-   "state_sha": "6e46bb50e5f47aa9"
+   "state_sha": "f8b7c2742ac245a1"
   },
   {
    "at": "2026-10-19T02:00:00",
@@ -61773,7 +61773,7 @@
     "last": "/m/Ads/ad2.mkv",
     "turn_ceiling": 45
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 6,
    "result": {
     "block": "12-4am",
@@ -61865,7 +61865,7 @@
      }
     }
    },
-   "state_sha": "e4b588f482435c47"
+   "state_sha": "60529bef95f1b29c"
   },
   {
    "at": "2026-10-19T13:00:00",
@@ -61942,7 +61942,7 @@
     "last": "/m/Ads/ad6.mkv",
     "turn_ceiling": 30
    },
-   "cycle_total": 10800,
+   "cycle_total": 10800.0,
    "refresh": 7,
    "result": {
     "block": "12-4pm",
@@ -62034,7 +62034,7 @@
      }
     }
    },
-   "state_sha": "bf79e7118c151f93"
+   "state_sha": "7fc52822a9cd4aa8"
   }
  ]
 }

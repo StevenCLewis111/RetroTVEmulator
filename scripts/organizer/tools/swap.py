@@ -47,7 +47,9 @@ def check(orig, copy, max_height=None):
 
 def M_size(p):
     try: n = os.path.getsize(p)
-    except OSError: return "?"
+    except OSError as _caught:
+        logs.failed("swap.M_size: n = os.path.getsize(p)", _caught)
+        return "?"
     return f"{n / 2**30:.1f} GB" if n >= 2**30 else f"{n / 2**20:.0f} MB"
 
 

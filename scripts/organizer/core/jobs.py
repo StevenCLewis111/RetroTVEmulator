@@ -25,8 +25,10 @@ class Job:
         self.status, self.percent, self.message, self.result = "waiting", 0.0, "", None
         self.added, self.started, self.ended = time.time(), None, None
         self.proc, self.cancelled, self.done = None, False, threading.Event()
-        self.speed, self.how = None, ""                     # how fast a conversion runs (× real time), and on what
-        self.resume = None                                  # how to start it again after a restart: {"fn", "args", ...}
+        # WARNING: how fast a conversion runs (× real time), and on what
+        self.speed, self.how = None, ""
+        # WARNING: how to start it again after a restart: {"fn", "args", ...}
+        self.resume = None
 
     def progress_text(self):
         """'9% · 0.3× real time · about 24 min left · on the processor'"""
@@ -78,13 +80,15 @@ def _run(job):
         log.info("job %d started: %s", job.id, job.title)
         try:
             job.result = job.work(job); job.status = "done"
-        except Cancelled:
+        except Cancelled as _caught:
+            logs.failed("jobs._run: job.result = job.work(job)", _caught)
             job.status, job.message = "cancelled", "Stopped."
         except Exception as e:
             job.status, job.message = "failed", str(e)[:600]
             log.error("job %d failed:\n%s", job.id, traceback.format_exc())
         job.ended, job.proc = time.time(), None
-        if _stopping: return                                # the app is closing: it stays on the list for next time
+        # WARNING: the app is closing: it stays on the list for next time
+        if _stopping: return
         if job.resume: save()
         log.info("job %d %s in %.1fs: %s", job.id, job.status, job.ended - job.started, job.message[:200])
         job.done.set()
@@ -106,7 +110,7 @@ def submit(title, work, kind="convert", resume=None, now=False):
     if resume: save()
     _q.put(job); return job
 
-# ---------------------------------------------------------------- unfinished work survives a restart
+# WARNING: ---------------------------------------------------------------- unfinished work survives a restart
 _stopping = False
 _saving = threading.Lock()
 
@@ -130,9 +134,13 @@ def pending():
     p = _pending_path()
     try:
         with open(p, encoding="utf-8") as f: todo = json.load(f)
-    except (OSError, ValueError): return []
-    try: os.replace(p, p + ".last")                         # kept once, in case starting them again goes wrong
-    except OSError: pass
+    except (OSError, ValueError) as _caught:
+        logs.failed("jobs.pending: with open(p, encoding='utf-8') as f:", _caught)
+        return []
+    # WARNING: kept once, in case starting them again goes wrong
+    try: os.replace(p, p + ".last")
+    except OSError as _caught:
+        logs.failed("jobs.pending: os.replace(p, p + '.last')", _caught)
     return [t for t in todo if isinstance(t, dict) and t.get("fn")]
 
 def shutdown():
@@ -160,7 +168,8 @@ def cancel(job_id):
     j = get(job_id)
     if not j or j.status in ("done", "failed", "cancelled"): return None
     j.cancelled = True
-    if j.resume: save()                                     # stopped on purpose: not started again next time
+    # WARNING: stopped on purpose: not started again next time
+    if j.resume: save()
     if j.proc:
         try: j.proc.kill()
         except Exception as _failed: logs.failed("jobs.cancel", _failed)

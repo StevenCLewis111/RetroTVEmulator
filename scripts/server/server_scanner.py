@@ -55,6 +55,8 @@ SERVER_SCAN_BUSY_WAIT_S = _gov.SERVER_SCAN_BUSY_WAIT_S if _gov is not None else 
 SERVER_SCAN_BUSY_MAX_WAIT_S = _gov.SERVER_SCAN_BUSY_MAX_WAIT_S if _gov is not None else 120.0
 SERVER_SCAN_STREAMING_PAUSE_FACTOR = _gov.SERVER_SCAN_STREAMING_PAUSE_FACTOR if _gov is not None else 3.0
 SERVER_SCAN_MAX_TRIES = _gov.SERVER_SCAN_MAX_TRIES if _gov is not None else 3
+# WARNING: the 3 fallback must match UNPLAYABLE_STRIKE_THRESHOLD in performance_governor.py; it is used only when that module fails to import.
+UNPLAYABLE_STRIKE_THRESHOLD = _gov.UNPLAYABLE_STRIKE_THRESHOLD if _gov is not None else 3
 # WARNING: the fallback number below must match LENGTH_CHANGE_FORGET_SECONDS in performance_governor.py; it is used only when that module fails to import.
 LENGTH_CHANGE_FORGET_SECONDS = _gov.LENGTH_CHANGE_FORGET_SECONDS if _gov is not None else 1.0
 WATCHING_FRESH_S = _gov.WATCHING_FRESH_S if _gov is not None else 30.0
@@ -238,7 +240,7 @@ def server_files_paths(entry):
 def read_anchors(base_dir):
     """{channel: anchor} the program saved for what each channel was airing, or {} when it has not run."""
     try:
-        # WARNING: owner 2026-11-26: the saved station positions live in main/data; the program moves the old logs copy there, and until it has, the old copy is read.
+        # WARNING: owner 2026-11-26: the saved station positions live in assets/data; the program moves the old logs copy there, and until it has, the old copy is read.
         import media as _data_media
         _runtime = os.path.join(_data_media.main_dir_for_base(base_dir), _data_media.SCAN_DATA_FOLDER_NAME, "playback_runtime.json")
         if not os.path.isfile(_runtime):
@@ -275,7 +277,8 @@ def read_program_scan_state(base_dir, now=None):
     # WARNING: owner 2026-11-24: the caption scan never hurts the program's playback; the program reports its throttle level, its performance mode and whether it is captioning live, and the scan reads them.
     try:
         level = int(data.get("level") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as _caught:
+        _log_swallowed("read_program_scan_state: level = int(data.get('level') or 0)", _caught)
         level = 0
     return {"mode": mode, "caught_up": caught_up, "level": level, "perf_mode": str(data.get("perf_mode") or ""),
             "live_captions": bool(data.get("live_captions")), "regular_done": bool(data.get("regular_done"))}
@@ -379,7 +382,8 @@ def scan_fraction(progress):
 
 
 def write_service_scan_state(base_dir, profiles_done, progress=None):
-    """Tells the program on this computer whether every server profile file is scanned and captioned; while it is not, the open program keeps to its quick scans (what airs now and next) and leaves its future scans for later (owner 2026-11-25)."""
+    """Tells the program on this computer whether every server profile file is scanned and captioned; while it is not, the open program keeps to its quick scans (what airs now and next) and leaves its future scans for later."""
+    # WARNING: owner 2026-11-25
     path = os.path.join(base_dir, "logs", "temp", SERVICE_STATE_FILE)
     tmp = path + ".tmp"
     try:
@@ -590,6 +594,9 @@ def missing_items(probe, path, want_gain=True):
     if not os.path.isfile(path):
         return []
     entry = probe.get_cached(path) or {}
+    if entry.get("confirmed_unplayable"):
+        # WARNING: the normal end: a file confirmed broken is never read again and is left off every list.
+        return []
     audio = path.lower().endswith(AUDIO_SUFFIXES)
     # WARNING: owner 2026-11-14: the burned-in caption verdict is a file fact like the picture box; the server reads it once so a User PC never decodes a server file's picture to decide it. A file with caption text of its own is never searched.
     try:
@@ -623,7 +630,8 @@ def missing_items(probe, path, want_gain=True):
 
 
 def remove_avi_copies():
-    """Deletes main/data/AVI, where 2.4.3 kept an MKV copy of each AVI of a server profile (owner 2026-11-30: "delete the stuff you saved for the last version so i dont have a 52gb build"); AVIs are repackaged as they are sent now (server_http_files /live/). Returns the bytes freed."""
+    """Deletes assets/data/AVI, where 2.4.3 kept an MKV copy of each AVI of a server profile; AVIs are repackaged as they are sent now (server_http_files /live/). Returns the bytes freed."""
+    # WARNING: owner 2026-11-30: "delete the stuff you saved for the last version so i dont have a 52gb build"
     import media
     folder = media.resolve_scan_folder("AVI")
     if not os.path.isdir(folder):
@@ -894,6 +902,21 @@ class FactsScanner:
             log.warning("[SERVER SCAN] the channel clocks could not be read: %s", exc)
             return []
 
+    def _strike_unreadable(self, probe, path):
+        """One failed length read of a file that is there: a strike saved in the library, the same rule as the program's; at UNPLAYABLE_STRIKE_THRESHOLD the file is confirmed broken and left off every list and plan."""
+        # WARNING: owner 2026-12-13: "if the file cant get a length, its tried again, once it confirms its broken, cant be scanned, its removed before its put on any list"; the strikes are kept in the library, so a restart does not start the count over.
+        try:
+            count = probe.add_unplayable_strike(path, "the length could not be read", UNPLAYABLE_STRIKE_THRESHOLD)
+        except Exception as strike_error:
+            log.error("[SERVER SCAN] the failed read of %s could not be saved: %s", os.path.basename(path), strike_error)
+            return
+        if count is None:
+            log.error("[SERVER SCAN] the failed read of %s could not be saved: the library cannot key the file", os.path.basename(path))
+        elif count >= UNPLAYABLE_STRIKE_THRESHOLD:
+            log.warning("[SERVER SCAN] %s could not be read %d times; it is confirmed broken and left off every list", os.path.basename(path), count)
+        else:
+            log.info("[SERVER SCAN] the length of %s could not be read (try %d of %d)", os.path.basename(path), count, UNPLAYABLE_STRIKE_THRESHOLD)
+
     def _scan_file(self, probe, path):
         """Reads whatever the file still lacks; True when something was stored."""
         need = self._needs(probe, path)
@@ -913,6 +936,8 @@ class FactsScanner:
                     self._tries.pop((path, "header"), None)
                     log.info("[SERVER SCAN] read %s", os.path.basename(path))
                     forget_changed_length(path, held_before, float(facts["duration"]))
+                elif facts is not None and os.path.isfile(path):
+                    self._strike_unreadable(probe, path)
             else:
                 if "box" in need:
                     self._tries[(path, "box")] = self._tries.get((path, "box"), 0) + 1

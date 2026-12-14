@@ -8,7 +8,7 @@ for sub in ("", "core", "ui"):
 
 # the Retro TV Emulator's own scripts the Organizer shares (project_move, media_library, server_service), after its own
 APP_ROOT = os.path.dirname(os.path.dirname(ROOT))
-for sub in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media"):
+for sub in ("server", "updater", "modules", "GPU", "pipeline", "profile", "media"):
     p = os.path.join(APP_ROOT, "scripts", sub)
     if p not in sys.path: sys.path.append(p)
 p = os.path.join(APP_ROOT, "tests")

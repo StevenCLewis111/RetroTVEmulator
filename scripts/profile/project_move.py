@@ -18,8 +18,8 @@ try:
     from performance_governor import log_swallowed as _log_swallowed
 except Exception:
     def _log_swallowed(where, error):
-        """Fallback used only when performance_governor cannot be imported: the failure line is lost, nothing else changes."""
-        return None
+        """Fallback used only when performance_governor cannot be imported: writes the failure line through this module's own logger."""
+        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", where, type(error).__name__, error)
 
 
 # ============================================================================
@@ -268,7 +268,7 @@ def _rewrite_library(path, moves, skip_tables=()):
 
 
 def _saved_files(base_dir):
-    """(JSON files, library files) that hold saved paths: retro_config.json, the files in main/data, the server and user channel files, and the media library."""
+    """(JSON files, library files) that hold saved paths: retro_config.json, the files in assets/data, the server and user channel files, and the media library."""
     import media
     main_dir = media.main_dir_for_base(base_dir)
     data_dir = os.path.join(main_dir, media.SCAN_DATA_FOLDER_NAME)

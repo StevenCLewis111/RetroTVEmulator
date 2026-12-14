@@ -9,19 +9,23 @@ app_info.py: which program this copy is. Scarlett and the Retro TV Emulator Orga
     PORT        the local port the running copy listens on (so the two can run side by side)
 """
 NAME = "Retro TV Emulator Organizer"
-TITLE = "R.TV.E Media Organizer"                  # what the window and its heading say (NAME stays: it names the folder, zip and updates)
+# WARNING: what the window and its heading say (NAME stays: it names the folder, zip and updates)
+TITLE = "R.TV.E Media Organizer"
 REPO_DIR = "Retro TV Emulator Organizer"
 TAG = "organizer-v"
-ZIP = "R.TV.E Media Organizer"                       # the download's name from now on
-OLD_ZIPS = ("Retro TV Emulator Organizer",)       # (zips with the old name still update it)
+# WARNING: the download's name from now on
+ZIP = "R.TV.E Media Organizer"
+# WARNING: zips with the old name still update it
+OLD_ZIPS = ("Retro TV Emulator Organizer",)
 PORT = 47822
 import os as _os
 if _os.environ.get("RTVE_ORGANIZER_HOME"):
     # WARNING: owner 2026-12-10: the Media Organizer inside the Retro TV Emulator listens on a port of its own, so a standalone Organizer left open no longer takes its start (both said "already running" to each other and the tray's copy closed without a window).
     PORT = 47824
 APP_ID = "StevenCLewis.RetroTVOrganizer"
-OLD_TAGS = False                    # the plain v0.x.y tags are Scarlett's
+# WARNING: the plain v0.x.y tags are Scarlett's
+OLD_TAGS = False
 
-# both programs in the repo: tag prefix -> (folder, zip name). The release workflow builds whichever was tagged.
+# WARNING: both programs in the repo: tag prefix -> (folder, zip name). The release workflow builds whichever was tagged.
 ALL = {"scarlett-v": ("Scarlett", "Scarlett"),
        "organizer-v": ("Retro TV Emulator Organizer", "Retro TV Emulator Organizer")}

@@ -1,7 +1,7 @@
 """ignored_media.py: the games, videos and CDs the Media Organizer was told to IGNORE.
 
 They are left out of the Organizer's Scrapers lists and out of the program's own lists (the Games tab's ROM lists, the DVD
-player's and the CD player's lists). One file, main/data/ignored_media.json:
+player's and the CD player's lists). One file, assets/data/ignored_media.json:
     {"games": {"<CONSOLE>": ["<game name>", ...]}, "paths": ["<video, DVD backup folder, CD folder, game file or any folder>", ...]}
 A folder in "paths" hides everything in it (under_ignored).
 Game names are matched without regard to capital letters; paths by their normalised form.
@@ -19,7 +19,7 @@ _cache = {"path": None, "stamp": None, "games": {}, "paths": set()}
 
 
 def file_for(main_dir):
-    """main/data/ignored_media.json of the install whose main folder is main_dir."""
+    """assets/data/ignored_media.json of the install whose main folder is main_dir."""
     return os.path.join(main_dir, "data", FILE_NAME)
 
 
@@ -69,7 +69,8 @@ def path_ignored(main_dir, path):
 
 
 def under_ignored(main_dir, path):
-    """True when the path, or a folder it is in, was hidden (owner 2026-12-12: "click on a folder or file and hide it")."""
+    """True when the path, or a folder it is in, was hidden."""
+    # WARNING: owner 2026-12-12: "click on a folder or file and hide it"
     _games, paths = _load(main_dir)
     if not paths or not path:
         return False

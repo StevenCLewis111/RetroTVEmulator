@@ -28,11 +28,11 @@ def test_a_backed_up_cd_is_named_from_its_folder_and_takes_the_one_sure_album(tm
     assert found[0] == {"title": "A Night at the Opera", "artist": "Queen", "year": 1975, "picture": "https://coverartarchive.org/release-group/rg1/front-500"}
     assert S.sure_cd(found, "Queen", "A Night at the Opera") is found[0]
     assert S.sure_cd(found, "Queen", "Jazz") is None
-    monkeypatch.setattr(S, "main_dir", lambda: str(tmp_path / "main"))
+    monkeypatch.setattr(S, "main_dir", lambda: str(tmp_path / "assets"))
     monkeypatch.setattr(S, "cd_picture", lambda r: _png())
     assert S.give_cd_cover(folder, found[0])
     import cover_art
-    assert cover_art.picture_file(str(tmp_path / "main" / "images" / "boxart" / "CDs" / "A Night at the Opera.png")), "kept once in boxart/shared, the CD's name pointing at it"
+    assert cover_art.picture_file(str(tmp_path / "assets" / "images" / "boxart" / "CDs" / "A Night at the Opera.png")), "kept once in boxart/shared, the CD's name pointing at it"
 
 
 def test_a_real_cd_is_looked_up_by_its_disc_id_and_written_down(tmp_path, monkeypatch):
@@ -45,12 +45,12 @@ def test_a_real_cd_is_looked_up_by_its_disc_id_and_written_down(tmp_path, monkey
                                                                          "tracks": [{"position": 2, "title": "Second"}, {"position": 1, "title": "First"}]}]}]})
     found = S.lookup_disc("D:\\")
     assert [(r["artist"], r["title"], r["year"]) for r in found] == [("Artist", "Album", 1999)]
-    monkeypatch.setattr(S, "main_dir", lambda: str(tmp_path / "main"))
+    monkeypatch.setattr(S, "main_dir", lambda: str(tmp_path / "assets"))
     monkeypatch.setattr(S, "cd_picture", lambda r: _png())
     assert S.give_cd_cover("D:\\", found[0])
     assert found[0]["tracks"] == ["First", "Second"], "the song names, for the CD player's title"
-    assert cd_audio.read_discs(str(tmp_path / "main")) == {"nljDXdC8B_pDwbdY1vZJvdrAZI4-": {"name": "Artist - Album", "artist": "Artist", "album": "Album", "tracks": ["First", "Second"]}}
-    assert cd_audio.cover_path_for(str(tmp_path / "main"), "D:") == str(tmp_path / "main" / "images" / "boxart" / "CDs" / "Artist - Album.png")
+    assert cd_audio.read_discs(str(tmp_path / "assets")) == {"nljDXdC8B_pDwbdY1vZJvdrAZI4-": {"name": "Artist - Album", "artist": "Artist", "album": "Album", "tracks": ["First", "Second"]}}
+    assert cd_audio.cover_path_for(str(tmp_path / "assets"), "D:") == str(tmp_path / "assets" / "images" / "boxart" / "CDs" / "Artist - Album.png")
 
 
 def test_a_cds_cover_follows_its_songs_to_a_renamed_folder(tmp_path, monkeypatch):

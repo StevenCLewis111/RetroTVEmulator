@@ -10,7 +10,8 @@ A widget can have its own paste (e.g. pasting a picture attaches it): set widget
 A widget can add its own items: widget.menu_extra = fn(menu, event).
 """
 import tkinter as tk
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 
 def _palette():
     try:
@@ -19,21 +20,29 @@ def _palette():
 
 def _editable(w):
     try: return str(w.cget("state")) not in ("disabled", "readonly")
-    except tk.TclError: return False
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        return False
 
 def _secret(w):
     try: return bool(w.cget("show"))
-    except tk.TclError: return False
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        return False
 
 def _has_selection(w):
     try:
         if isinstance(w, tk.Text): return bool(w.tag_ranges("sel"))
         return w.selection_present()
-    except tk.TclError: return False
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        return False
 
 def _clipboard(w):
     try: return w.clipboard_get()
-    except tk.TclError: return ""
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        return ""
 
 def select_all(w):
     try:
@@ -42,7 +51,9 @@ def select_all(w):
         else:
             w.selection_range(0, "end"); w.icursor("end")
         w.focus_set()
-    except tk.TclError: pass
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        pass
     return "break"
 
 
@@ -55,11 +66,15 @@ def _delete(w):
     try:
         if isinstance(w, tk.Text): w.delete("sel.first", "sel.last")
         else: w.delete("sel.first", "sel.last")
-    except tk.TclError: pass
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        pass
 
 def _undo(w, redo=False):
     try: w.edit_redo() if redo else w.edit_undo()
-    except tk.TclError: pass
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        pass
 
 def build(w, event=None):
     """the menu for this widget, right now (what's greyed out depends on the selection and the clipboard)"""
@@ -69,7 +84,8 @@ def build(w, event=None):
                 disabledforeground=P.get("muted", None) or None, bd=1, relief="solid", font=font)
     edit, sel, secret = _editable(w), _has_selection(w), _secret(w)
     on = lambda ok: "normal" if ok else "disabled"
-    first = getattr(w, "menu_first", None)                     # e.g. spelling fixes for the word under the mouse
+    # WARNING: e.g. spelling fixes for the word under the mouse
+    first = getattr(w, "menu_first", None)
     if first:
         try:
             if first(m, event): m.add_separator()
@@ -95,7 +111,9 @@ def build(w, event=None):
 def show(event):
     w = event.widget
     try: w.focus_set()
-    except tk.TclError: pass
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        pass
     m = build(w, event)
     try: m.tk_popup(event.x_root, event.y_root)
     finally: m.grab_release()
@@ -105,13 +123,17 @@ def install(root):
     """never stops the window opening: a key this system doesn't have is just skipped"""
     def bind(cls, seq, fn):
         try: root.bind_class(cls, seq, fn, add="+")
-        except tk.TclError: pass
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
     for cls in ("Text", "Entry", "TEntry", "Spinbox", "TCombobox"):
         bind(cls, "<Button-3>", show)
         bind(cls, "<Control-a>", lambda e: select_all(e.widget))
         bind(cls, "<Control-A>", lambda e: select_all(e.widget))
-    bind("Text", "<Shift-F10>", lambda e: show_at_cursor(e.widget))               # the keyboard's menu key, too
-    bind("Text", "<App>", lambda e: show_at_cursor(e.widget))                     # (Windows only)
+    # WARNING: the keyboard's menu key, too
+    bind("Text", "<Shift-F10>", lambda e: show_at_cursor(e.widget))
+    # WARNING: Windows only
+    bind("Text", "<App>", lambda e: show_at_cursor(e.widget))
 
 def show_at_cursor(w):
     class E: pass

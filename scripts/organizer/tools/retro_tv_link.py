@@ -4,10 +4,10 @@ channels, schedules and HUB keep playing it without being set up again.
 
 The emulator saves file paths in (see its scripts/profile/project_move.py, which does the same when its own folder moves):
     <project>/retro_config.json                         the Regular profile's channels and their file lists
-    <project>/main/data/*.json                          saved positions and the guide
-    <project>/main/data/.json/**                        every server profile (server/<name>/retro.config.json) and user channel file
-    <project>/main/data/media_library/library.sqlite3   (file facts, the HUB's played record and planned rows)
-    (an installed build has main/ inside _internal/)
+    <project>/assets/data/*.json                          saved positions and the guide
+    <project>/assets/data/.json/**                        every server profile (server/<name>/retro.config.json) and user channel file
+    <project>/assets/data/media_library/library.sqlite3   (file facts, the HUB's played record and planned rows)
+    (an installed build has assets/ inside _internal/)
 Every saved path that starts with a moved file or folder is rewritten to its new place by the emulator's own
 project_move.py (either slash, any case; a lower-case HUB key stays lower-case), holding its lock (logs/project_move.lock).
 
@@ -19,10 +19,10 @@ size and picture size. Only what really changed (the picture box, the header fac
 
 While the emulator is open (its running marker, server_service._app_is_open):
     1. the saved paths are rewritten at once, as above
-    2. the moves are written to the emulator's inbox, main/data/organizer_moves.json  {"moves": [[old, new], ...], "written": t}
+    2. the moves are written to the emulator's inbox, assets/data/organizer_moves.json  {"moves": [[old, new], ...], "written": t}
        (tell_open_emulator) and kept in logs/retro_tv_pending.json
     3. the emulator reads the inbox, switches the channels it has loaded to the new places (so it never saves the old places
-       back) and lists the old places it let go of in main/data/organizer_moves_done.json  {"released": [old, ...]}
+       back) and lists the old places it let go of in assets/data/organizer_moves_done.json  {"released": [old, ...]}
     4. when the emulator is closed, the pending moves are made again and every old file still waiting goes to the
        delete folder (checked every minute)
 """
@@ -44,9 +44,9 @@ def live():
     """never copy instead of move (a copy fills the drive): files are always renamed or moved in place. Kept for old callers."""
     return False
 
-# ---------------------------------------------------------------- the emulator's own path rules
+# WARNING: ---------------------------------------------------------------- the emulator's own path rules
 # WARNING: owner 2026-12-09 (R27): the Organizer is part of the Retro TV Emulator now, so it rewrites the emulator's saved paths
-# with the emulator's own module (scripts/profile/project_move.py), the same code that follows a moved project folder.
+# WARNING: with the emulator's own module (scripts/profile/project_move.py), the same code that follows a moved project folder.
 import project_move
 
 Moves = project_move.MoveIndex
@@ -69,7 +69,7 @@ def saved_files(base):
     """(json files, library files) of the emulator at base"""
     return project_move._saved_files(base)
 
-# ---------------------------------------------------------------- the HUB: a converted file takes over its original's scan results
+# WARNING: ---------------------------------------------------------------- the HUB: a converted file takes over its original's scan results
 def identity_key(path):
     """the HUB's content key for a file: the emulator's own media_library.compute_identity_key"""
     import media_library
@@ -77,7 +77,7 @@ def identity_key(path):
 
 def _hub_path(p): return os.path.normpath(os.path.abspath(p)).lower()
 
-# what a new copy can't keep from its original: facts about the old bytes, found again by the emulator
+# WARNING: what a new copy can't keep from its original: facts about the old bytes, found again by the emulator
 _RESCAN = ("picture_box", "picture_box_detector_version", "header_probed_at", "unplayable_strikes", "unplayable_reason",
            "confirmed_unplayable", "share_index_kept", "share_index_at", "remux_file", "remux_size", "remux_version", "remux_reason")
 
@@ -96,7 +96,8 @@ def carry_hub(lib, moves):
                 row = conn.execute("SELECT size, mtime, content_key FROM path_keys WHERE norm_path=?", (key_path,)).fetchone()
                 if not row: continue
                 st = os.stat(new)
-                if row[0] == st.st_size and abs(float(row[1]) - st.st_mtime) <= 2: continue          # same bytes: nothing to do
+                # WARNING: same bytes: nothing to do
+                if row[0] == st.st_size and abs(float(row[1]) - st.st_mtime) <= 2: continue
                 old_key, new_key = row[2], identity_key(new)
                 if new_key != old_key and not conn.execute("SELECT 1 FROM library WHERE content_key=?", (new_key,)).fetchone():
                     src = conn.execute("SELECT * FROM library WHERE content_key=?", (old_key,)).fetchone()
@@ -111,7 +112,8 @@ def carry_hub(lib, moves):
                             if i.get("height") and "height" in rec: rec["width"], rec["height"] = i.get("width"), i["height"]
                         except Exception as _failed: logs.failed("retro_tv_link.carry_hub", _failed)
                         conn.execute('INSERT INTO library (%s) VALUES (%s)' % (", ".join('"%s"' % c for c in rec), ", ".join("?" * len(rec))), list(rec.values()))
-                    for t in ("context_gain", "context_off_gain"):                    # server profiles' own volume choices
+                    # WARNING: server profiles' own volume choices
+                    for t in ("context_gain", "context_off_gain"):
                         if conn.execute("SELECT 1 FROM sqlite_master WHERE name=?", (t,)).fetchone():
                             tc = [r[1] for r in conn.execute('PRAGMA table_info("%s")' % t)]
                             for r in conn.execute('SELECT * FROM "%s" WHERE content_key=?' % t, (old_key,)).fetchall():
@@ -124,7 +126,7 @@ def carry_hub(lib, moves):
     finally: conn.close()
     return n
 
-# ---------------------------------------------------------------- the HUB: what a Scan read about a file, kept for the program
+# WARNING: ---------------------------------------------------------------- the HUB: what a Scan read about a file, kept for the program
 # WARNING: owner 2026-12-11: "just add in what we learn the hub already is looking for and save it where it is needed so we dont have to do it again later": a Scan's file reads go into the HUB's own columns (length, size, picture size and shape, audio and caption tracks), and a file the HUB already read is not read again.
 _hub_lock, _hub_open = __import__("threading").Lock(), {}
 
@@ -179,14 +181,15 @@ def save_scan_facts(facts):
                 if not key: continue
                 lib.store_path_key(norm, st.st_size, st.st_mtime, key)
             known = lib.get_entry(key)
-            if known and known.get("header_probed_at"): continue                     # (the program read it already)
+            # WARNING: the program read it already
+            if known and known.get("header_probed_at"): continue
             lib.upsert_fields(key, size=st.st_size, **media_library.header_fields(path, result))
             saved += 1
         except Exception as e: log.warning("HUB save for %s: %s", path, e)
     log.info("Scan: %d of %d videos' lengths and sizes saved to the HUB (%.0f s)", saved, len(facts), time.time() - started)
     return saved
 
-# ---------------------------------------------------------------- is it running?
+# WARNING: ---------------------------------------------------------------- is it running?
 def running():
     """the emulator is open: its running marker and process number (the tray's own check, server_service._app_is_open); the
     Organizer runs as the same exe, so a look at the process list would always find it"""
@@ -195,11 +198,13 @@ def running():
     import server_service
     return server_service._app_is_open(base)
 
-# ---------------------------------------------------------------- the job
+# WARNING: ---------------------------------------------------------------- the job
 def _load_pending():
     try:
         with open(_pending_path(), encoding="utf-8") as f: return json.load(f)
-    except (OSError, ValueError): return []
+    except (OSError, ValueError) as _caught:
+        logs.failed("retro_tv_link._load_pending: with open(_pending_path(), encoding='utf-8') as f:", _caught)
+        return []
 
 def _save_pending(moves):
     os.makedirs(os.path.dirname(_pending_path()), exist_ok=True)
@@ -209,16 +214,20 @@ def apply(moves, base=None):
     """rewrite the emulator's saved paths now: how many paths changed (None if its lock couldn't be had)"""
     base = base or project()
     mv = ordered([m[:2] for m in moves if len(m) < 3 or m[2] != "copy"])
-    cp = ordered([m[:2] for m in moves if len(m) > 2 and m[2] == "copy"])   # an extra copy that went to the delete folder:
-    if not base or not (mv or cp): return 0                                  # its channels and schedule play the kept copy
+    # WARNING: an extra copy that went to the delete folder:
+    cp = ordered([m[:2] for m in moves if len(m) > 2 and m[2] == "copy"])
+    # WARNING: its channels and schedule play the kept copy
+    if not base or not (mv or cp): return 0
     lk = project_move.take_lock(base)
     if lk is None: return None
     try:
         _js, libs = saved_files(base)
         fast = Moves(mv)
         n = 0
-        if cp:                                   # first: an extra copy's channels and schedule rows play the kept copy (not the
-            n += project_move.rewrite_saved_paths(base, Moves(cp), library_skip_tables=("path_keys",))   # HUB's own path keys)
+        # WARNING: first: an extra copy's channels and schedule rows play the kept copy (not the
+        if cp:
+            # WARNING: HUB's own path keys)
+            n += project_move.rewrite_saved_paths(base, Moves(cp), library_skip_tables=("path_keys",))
         n += project_move.rewrite_saved_paths(base, fast)
         _last_hit.clear(); _last_hit.update(fast.hit)
         n += sum(carry_hub(p, mv) for p in libs)
@@ -230,7 +239,9 @@ def apply(moves, base=None):
 def _read(path, default):
     try:
         with open(path, encoding="utf-8") as f: return json.load(f)
-    except (OSError, ValueError): return default
+    except (OSError, ValueError) as _caught:
+        logs.failed("retro_tv_link._read: with open(path, encoding='utf-8') as f:", _caught)
+        return default
 
 def _write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -242,7 +253,7 @@ def _inbox(base): return os.path.join(_main_dir(base), "data", "organizer_moves.
 def _done_box(base): return os.path.join(_main_dir(base), "data", "organizer_moves_done.json")
 
 def tell_open_emulator(moves, base=None):
-    """while the emulator is open: the moves go into its inbox (main/data/organizer_moves.json), which it reads and uses to
+    """while the emulator is open: the moves go into its inbox (assets/data/organizer_moves.json), which it reads and uses to
     switch the channels it has loaded to the new places, so it never saves the old places back over them"""
     # WARNING: owner 2026-12-09: "it should also update the HUB for regular mode and server profiles when names, locations or file types are changed".
     base = base or project()
@@ -284,7 +295,8 @@ def _put_away(entries):
                 dest = os.path.join(e["delete_to"], rel); os.makedirs(os.path.dirname(dest), exist_ok=True)
                 if os.path.exists(dest): base, ext = os.path.splitext(dest); dest = f"{base} (old){ext}"
                 shutil.move(p, dest)
-                if e.get("then"):                                         # a converted copy takes the original's place
+                # WARNING: a converted copy takes the original's place
+                if e.get("then"):
                     copy, final = e["then"]
                     if os.path.exists(copy) and os.path.normcase(copy) != os.path.normcase(final):
                         if os.path.exists(final): shutil.move(final, dest + ".replaced" + os.path.splitext(final)[1])
@@ -310,7 +322,7 @@ def release(paths=None):
     return n
 
 def follow_covers(moves, base=None):
-    """a renamed or moved video's cover (main/images/boxart/DVDs/<video name>.png) takes the video's new name; never over a cover
+    """a renamed or moved video's cover (assets/images/boxart/DVDs/<video name>.png) takes the video's new name; never over a cover
     already there. Returns how many were renamed."""
     # WARNING: owner 2026-12-09: "the organizer app will need to be responsible for updating those names if they are changed in the organizer".
     base = base or project()
@@ -318,7 +330,8 @@ def follow_covers(moves, base=None):
     import cover_art
     main = _main_dir(base); n = 0
     for old, new in moves:
-        if os.path.splitext(str(old))[0] == str(old) or os.path.isdir(new): continue          # folders keep their files' names
+        # WARNING: folders keep their files' names
+        if os.path.splitext(str(old))[0] == str(old) or os.path.isdir(new): continue
         a, b = cover_art.video_cover_path(main, old), cover_art.video_cover_path(main, new)
         if os.path.normcase(a) == os.path.normcase(b): continue
         try: n += 1 if cover_art.move_picture(a, b) else 0
@@ -350,11 +363,16 @@ def follow(moves):
     n = apply(allm)
     if n is None:
         _save_pending(allm); return " The Retro TV Emulator was busy, so its saved paths get updated in a minute."
-    if running():                                                       # checked again once it's closed: only the moves the
-        keep = [m for m in allm                                          # emulator had saved (13,000 moves of files it never
-                if str(m[0]).replace("/", "\\").rstrip("\\").lower() in _last_hit]   # knew piled up for Steve and were all
-        _save_pending(keep)                                              # made again after every Do it)
-        tell_open_emulator(keep)                                         # the open emulator switches its loaded channels now
+    # WARNING: checked again once it's closed: only the moves the
+    if running():
+        # WARNING: emulator had saved (13,000 moves of files it never
+        keep = [m for m in allm
+                # WARNING: knew piled up for Steve and were all
+                if str(m[0]).replace("/", "\\").rstrip("\\").lower() in _last_hit]
+        # WARNING: made again after every Do it)
+        _save_pending(keep)
+        # WARNING: the open emulator switches its loaded channels now
+        tell_open_emulator(keep)
     else: _save_pending([])
     return f" Updated {n} saved path{'s' * (n != 1)} in the Retro TV Emulator, so its channels and schedules keep playing them." if n else ""
 
@@ -365,19 +383,24 @@ def _watch(notify):
             base = project()
             if not base: continue
             done = _read(_done_box(base), {})
-            if done.get("released"):                                     # the emulator switched over and let go of these
+            # WARNING: the emulator switched over and let go of these
+            if done.get("released"):
                 n = release(done["released"])
                 try: os.remove(_done_box(base))
-                except OSError: pass
+                except OSError as _caught:
+                    logs.failed("retro_tv_link._watch: os.remove(_done_box(base))", _caught)
                 if n: notify(f"The Retro TV Emulator switched to the new places: {n} old file{'s' * (n != 1)} went to the delete folder.")
             pend = _load_pending()
             if not running() and (pend or _read(_held_path(), [])):
-                k = release()                                            # first the files (copies into place)…
-                n = apply(pend) if pend else 0                           # …then the emulator's paths
+                # WARNING: first the files (copies into place)…
+                k = release()
+                # WARNING: …then the emulator's paths
+                n = apply(pend) if pend else 0
                 if n is not None:
                     _save_pending([])
                     try: os.remove(_inbox(base))
-                    except OSError: pass
+                    except OSError as _caught:
+                        logs.failed("retro_tv_link._watch: os.remove(_inbox(base))", _caught)
                     if n or k: notify(f"The Retro TV Emulator is closed now: updated {n} saved path{'s' * (n != 1)} so its channels "
                                       f"play the new places" + (f", and {k} old file{'s' * (k != 1)} went to the delete folder." if k else "."))
         except Exception: log.exception("retro tv pending")

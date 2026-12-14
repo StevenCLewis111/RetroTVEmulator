@@ -78,7 +78,8 @@ def address_allowed(address):
     """True for an address on this network (private, link-local or this PC); every other address is refused."""
     try:
         ip = ipaddress.ip_address(str(address).split("%")[0])
-    except ValueError:
+    except ValueError as _caught:
+        _log_swallowed("address_allowed: ip = ipaddress.ip_address(str(address).split('%')[0])", _caught)
         return False
     if getattr(ip, "ipv4_mapped", None) is not None:
         ip = ip.ipv4_mapped
@@ -111,6 +112,7 @@ def resolve_parts(parts, shares):
         if os.path.commonpath([os.path.normcase(root), os.path.normcase(target)]) != os.path.normcase(root):
             return None
     except ValueError:
+        # WARNING: the normal end: the paths are on different drives.
         return None
     target = long_path(target)
     if os.path.splitext(target)[1].lower() not in SERVED_EXTENSIONS or not os.path.isfile(target):
@@ -202,7 +204,8 @@ def parse_range(header, size):
             return max(0, size - count), size - 1
         first = int(first)
         last = int(last) if last else size - 1
-    except ValueError:
+    except ValueError as _caught:
+        _log_swallowed("parse_range: if first == '':", _caught)
         return False
     if first < 0 or first >= size or last < first:
         return False

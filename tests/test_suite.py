@@ -106,7 +106,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 # WARNING: owner 2026-11-25: the script folders (assets, GPU, media, pipeline, profile, server, updater) live in scripts.
 SCRIPTS = os.path.join(ROOT, "scripts")
-ASSETS_DIR = os.path.join(SCRIPTS, "assets")
+ASSETS_DIR = os.path.join(SCRIPTS, "modules")
 MAIN_SCRIPT = os.path.join(ROOT, "retro_tv_emulator.py")
 
 
@@ -119,15 +119,15 @@ TEMP_DIR = os.path.join(ROOT, "logs", "temp")
 
 
 def _script(name):
-    """Where one of the app's scripts is in the project: the root, or one of the script folders (assets, media, pipeline, profile, server, updater, GPU, tests); the root path when it is in none."""
-    for folder in ("", "scripts", "scripts/assets", "scripts/media", "scripts/pipeline", "scripts/profile", "scripts/server", "scripts/updater", "scripts/GPU", "tests"):
+    """Where one of the app's scripts is in the project: the root, or one of the script folders (modules, media, pipeline, profile, server, updater, GPU, tests); the root path when it is in none."""
+    for folder in ("", "scripts", "scripts/modules", "scripts/media", "scripts/pipeline", "scripts/profile", "scripts/server", "scripts/updater", "scripts/GPU", "tests"):
         path = os.path.join(ROOT, *folder.split("/"), name) if folder else os.path.join(ROOT, name)
         if os.path.isfile(path):
             return path
     return os.path.join(ROOT, name)
 
 sys.path.insert(0, os.path.join(ROOT, "tests"))
-for _sub in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media"):
+for _sub in ("server", "updater", "modules", "GPU", "pipeline", "profile", "media"):
     sys.path.insert(0, os.path.join(SCRIPTS, _sub))
 # WARNING: owner 2026-11-26: the program's code calls cache_manager for every bounded memo; the pieces of it the tests run on their own see the same module.
 import builtins as _builtins
@@ -286,7 +286,7 @@ PLANNER_ALIASES = {"_hub_future_snapshot": "snapshot", "_broadcast_epoch_of": "b
 
 
 def _planner_alias_source(name):
-    path = os.path.join(SCRIPTS, "assets", "schedule_planner.py")
+    path = os.path.join(SCRIPTS, "modules", "schedule_planner.py")
     text = open(path, encoding="utf-8").read()
     tree = ast.parse(text)
     node = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == PLANNER_ALIASES[name]][0]
@@ -879,6 +879,9 @@ class TestDoneWhenDeleteAndReAdd(unittest.TestCase):
     """A deleted and re-added file triggers no probe and gives a library hit."""
 
     def setUp(self):
+        _end_read = mock.patch.object(ml, "read_real_end", return_value=None)
+        _end_read.start()
+        self.addCleanup(_end_read.stop)
         self.tmp = tempfile.mkdtemp()
         self.db_path = os.path.join(self.tmp, "lib.sqlite3")
         self.library = ml.MediaLibrary(self.db_path)
@@ -914,6 +917,9 @@ class TestNewFileSpawnsOneHeaderProcess(unittest.TestCase):
     """A new file spawns one header process."""
 
     def setUp(self):
+        _end_read = mock.patch.object(ml, "read_real_end", return_value=None)
+        _end_read.start()
+        self.addCleanup(_end_read.stop)
         self.tmp = tempfile.mkdtemp()
         self.db_path = os.path.join(self.tmp, "lib.sqlite3")
         self.library = ml.MediaLibrary(self.db_path)
@@ -1242,6 +1248,9 @@ class TestPictureBoxSampleTimes(unittest.TestCase):
 class TestPictureBoxInLibrary(unittest.TestCase):
 
     def setUp(self):
+        _end_read = mock.patch.object(ml, "read_real_end", return_value=None)
+        _end_read.start()
+        self.addCleanup(_end_read.stop)
         self.tmp = tempfile.mkdtemp()
         self.library = ml.MediaLibrary(os.path.join(self.tmp, "lib.sqlite3"))
         self.probe_library = ml.ProbeLibrary(self.library, ffmpeg_path="ffmpeg", use_vlc_fallback=False)
@@ -1312,7 +1321,7 @@ class TestPictureBoxInLibrary(unittest.TestCase):
     def test_older_detector_version_is_rescanned(self):
         self.probe_library.library.upsert_fields(
             self.probe_library.keys.resolve(self.file_path), picture_box={"rect": [0, 0, 720, 576]},
-            picture_box_detector_version=0, header_probed_at=time.time(), duration=1400.0)
+            picture_box_detector_version=0, real_end_checked=1, header_probed_at=time.time(), duration=1400.0)
         with self._detect_with(self.box) as det:
             self.probe_library.detect_picture_box_if_needed(self.file_path)
         self.assertEqual(det.call_count, 1)
@@ -1320,7 +1329,7 @@ class TestPictureBoxInLibrary(unittest.TestCase):
 
     def test_rescan_touches_only_the_picture_box_field(self):
         key = self.probe_library.keys.resolve(self.file_path)
-        self.probe_library.library.upsert_fields(key, header_probed_at=time.time(), duration=1400.0, gain=0.9)
+        self.probe_library.library.upsert_fields(key, real_end_checked=1, header_probed_at=time.time(), duration=1400.0, gain=0.9)
         with self._detect_with(self.box):
             self.probe_library.detect_picture_box_if_needed(self.file_path)
         entry = self.probe_library.get_cached(self.file_path)
@@ -2786,7 +2795,7 @@ def clock_table_case():
     import broadcast_clock as bc
     names = (("_RESYNC_SECONDS", "BROADCAST_CLOCK_RESYNC_SECONDS"),
              ("_STEP_TOLERANCE_SECONDS", "BROADCAST_CLOCK_STEP_TOLERANCE_SECONDS"),
-             ("_JITTER_TOLERANCE_SECONDS", "BROADCAST_CLOCK_JITTER_TOLERANCE_SECONDS"))
+             ("_SLEW_MIN_SECONDS", "BROADCAST_CLOCK_SLEW_MIN_SECONDS"))
     for clock_name, table_name in names:
         check(hasattr(gov, table_name), "%s is in the governor table" % table_name)
         check(getattr(bc, clock_name) == float(getattr(gov, table_name)), "%s follows %s" % (clock_name, table_name))
@@ -4527,7 +4536,7 @@ def suite_media_numbers_in_governor():
                                  fact_names=("DRIVE_CDROM", "DRIVE_REMOTE", "HOLIDAY_DAY_SECONDS", "HALF_HOUR", "LOUDNESS_CONVERGENCE_DB", "COMPRESSOR_BAKE_VERSION",
                                              "LINEUP_GROUPS_VERSION", "LOUDNESS_GAIN_SCAN_VERSION", "OWNER_GAIN_SCAN_VERSION",
                                              "RANDOM_STATE_VERSION", "SERVER_SLOT_SCHEMA_VERSION", "SHORT_EPISODE_PAIRING_VERSION",
-                                             "_ASR_META_VERSION", "SOUND_FRAME_SEC", "SOUND_HOP_SEC"),
+                                             "_ASR_META_VERSION", "SOUND_FRAME_SEC", "SOUND_HOP_SEC", "OVERRUN_NOISE_S"),
                                  fact_prefixes=())
     check(reads >= 150, "media.py reads its settings from the governor table (%d reads)" % reads)
     src = read(path)
@@ -4638,7 +4647,7 @@ def suite_visualizers_numbers_in_governor():
 
 def suite_audio_analysis_numbers_in_governor():
     path = _script("audio_analysis.py")
-    reads = script_numbers_check(path, "assets/audio_analysis.py", fact_names=("ANALYSIS_VERSION",))
+    reads = script_numbers_check(path, "modules/audio_analysis.py", fact_names=("ANALYSIS_VERSION",))
     check(reads >= 29, "audio_analysis.py reads its settings from the governor table (%d reads)" % reads)
     src = read(path)
     body = src[src.index("# SECTION: Analysis maths"):]
@@ -4875,10 +4884,10 @@ def suite_audit2_libretro_core():
 
 def suite_audit2_rest():
     scripts = {name: read(_script(name)) for name in (
-        "media.py", "menu_nav.py", "libretro_core.py", "ui.py", "media_library.py", "visualizers.py", "assets/audio_analysis.py",
-        "game_deck.py", "retro_tv_emulator.py", "assets/performance_governor.py")}
+        "media.py", "menu_nav.py", "libretro_core.py", "ui.py", "media_library.py", "visualizers.py", "modules/audio_analysis.py",
+        "game_deck.py", "retro_tv_emulator.py", "modules/performance_governor.py")}
     for name, tag in (("media.py", "[MEDIA]"), ("menu_nav.py", "[MENU NAV]"), ("libretro_core.py", "[LIBRETRO]"), ("ui.py", "[UI]"),
-                      ("media_library.py", "[MEDIA LIBRARY]"), ("visualizers.py", "[VISUALIZER]"), ("assets/audio_analysis.py", "[VISUALIZER ANALYSIS]")):
+                      ("media_library.py", "[MEDIA LIBRARY]"), ("visualizers.py", "[VISUALIZER]"), ("modules/audio_analysis.py", "[VISUALIZER ANALYSIS]")):
         src = scripts[name]
         check(("%s could not import performance_governor" % tag) in src, "%s writes a line of its own when the governor fails to load" % name)
     media_src = scripts["media.py"]
@@ -4892,7 +4901,7 @@ def suite_audit2_rest():
         "game_deck.py": ("dvd_hud_until", "_dvd_skip_dir", "dvd_was_in_menu_on_leave", "_gba_wf_", "_mapping_reassign_wait_started", "_perm_denied ="),
         "retro_tv_emulator.py": ("def _hot_patch_live_gain", "def _is_usa_bios_filename", "def resize_canvas", "flash_intensity", "galaxy_glow", "playback_active_check"),
         "media.py": ("playback_active_check", "self.audio_files"),
-        "assets/performance_governor.py": ("last_reason",),
+        "modules/performance_governor.py": ("last_reason",),
         "visualizers.py": ("Kaleidoscope",),
     }
     gone["retro_tv_emulator.py"] = gone["retro_tv_emulator.py"] + ("def _poll_dvd_menu_signals", "def _enter_title_when_ready", "def _process_pending_dvd_events",
@@ -5494,7 +5503,7 @@ def suite_logs_folder():
     media_src = read(_script("media.py"))
     check('self.runtime_path = data_file_for_base(self.base_dir, "playback_runtime.json")' in media_src
           and media_src.count('os.path.join(self.logs_dir, "retro_config.json.tmp")') == 3 and 'self.config_path + ".tmp"' not in media_src,
-          "the settings save's temporary file is written in root/logs and the saved station positions in main/data (owner 2026-11-26)")
+          "the settings save's temporary file is written in root/logs and the saved station positions in assets/data (owner 2026-11-26)")
     check('os.path.join(root_dir, "logs", "controllers")' in read(_script("game_deck.py")), "the controller setup is kept in root/logs/controllers")
     check('os.path.join(os.path.abspath(base_dir), "logs", UPDATE_DIR_NAME)' in read(os.path.join(SCRIPTS, "updater", "auto_updater.py")),
           "update downloads are made in root/logs")
@@ -6246,14 +6255,14 @@ def suite_commercial_tracks():
     exists = lambda p: "missing" not in p
     out = media.build_commercial_tracks(items, exists)
     got = {t["path"]: t["duration"] for t in out}
-    check(got.get("/c/probed.mp4") == 46, "a probed duration wins over the stored one and is a whole number, rounded up so the slot holds the whole file (owner log 2026-11-03)")
+    check(got.get("/c/probed.mp4") == 45.7, "a probed duration wins over the stored one and is its exact length (owner 2026-12-13: \"yes make it exact\")")
     check(got.get("/c/stored.mp4") == 62, "the stored duration is used when nothing was probed")
     check("/c/nostore.mp4" not in got and "/c/zero.mp4" not in got, "a commercial with no known length, or a zero length, is left out and never given a guessed length")
     check("/c/long.mp4" not in got, "a commercial over the longest allowed length is left out")
     check("/c/missing.mp4" not in got, "a path that does not exist is left out")
     check("/c/plain.mp4" not in got and got.get("/c/viafile.mp4") == 15, "a plain string has no known length so it is left out, and a file key is read")
     check(len(out) == 3 and [t["path"] for t in out] == ["/c/probed.mp4", "/c/stored.mp4", "/c/viafile.mp4"], "order is kept and nothing else is added")
-    check(all(set(t) == {"path", "duration"} and isinstance(t["duration"], int) for t in out), "each track holds only a path and an int duration")
+    check(all(set(t) == {"path", "duration"} and isinstance(t["duration"], float) for t in out), "each track holds only a path and its exact duration")
     uncapped = media.build_commercial_tracks(items, exists, max_seconds=None)
     check(any(t["path"] == "/c/long.mp4" and t["duration"] == 301 for t in uncapped), "with no cap the long commercial is kept")
     check(media.COMMERCIAL_MAX_SECONDS == 300, "the maximum commercial length is 300 seconds")
@@ -6884,7 +6893,7 @@ SCHED_RECORD_GLOBALS = [
     "_duration_precache_inflight", "_intro_seed_lock", "_ondemand_duration_probe_next", "_probe_block_timeline_cache",
     "_probe_library_lock",
     "SCHEDULER_REPEAT_GUARD_SECONDS", "SCHEDULER_REPEAT_GUARD_WINDOW_SECONDS", "SLOT_END_SKIP_SECONDS", "BLOCK_ROTATION_CACHE_MAX_BLOCKS",
-    "_probe_library_singleton", "_LAYOUT_LISTS", "_PENDING_SCHEDULE_PROBE_PARALLEL", "_PENDING_PROBE_RESTORE_HOLD_SECONDS", "_PENDING_PROBE_RETRY_SECONDS", "_PENDING_PROBE_REQUEST_STALE_SECONDS", "_PENDING_PROBE_URGENT_COUNT", "_PENDING_PROBE_STORE_BATCH_S", "_app_shutting_down", "_pending_probe_state", "_resolve_log_state", "_visualizer_lineup_lock",
+    "_probe_library_singleton", "_LAYOUT_LISTS", "_PENDING_SCHEDULE_PROBE_PARALLEL", "_PENDING_PROBE_RESTORE_HOLD_SECONDS", "_PENDING_PROBE_RETRY_SECONDS", "_PENDING_PROBE_REQUEST_STALE_SECONDS", "_PENDING_PROBE_URGENT_COUNT", "_PENDING_PROBE_STORE_BATCH_S", "_app_shutting_down", "_pending_probe_state", "_resolve_log_state", "RESOLVE_LOG_EVERY_S", "_visualizer_lineup_lock",
     "FIRST_SHOW_LEAD_KEY", "FIRST_SHOW_LEAD_HOLD_SECONDS", "AD_HOLD_KEY",
 ]
 
@@ -8699,12 +8708,12 @@ def suite_duration_hub():
             exists = lambda p: True
             hub.note_measured(shows[0], 1200.6)
             raw = media.build_raw_tracks(items, exists)
-            check([t["duration"] for t in raw if t["path"] == shows[1]] == [1201], "with one scanned episode the others are placed at its length (owner 2026-12-05)")
+            check([t["duration"] for t in raw if t["path"] == shows[1]] == [1201], "with one scanned episode the others are placed at its length to the second, a placeholder until they are measured (owner 2026-12-05)")
             check([t["duration"] for t in raw if t["path"] == movie] == [5400], "an unscanned movie is placed at the movie estimate")
             hub.note_measured(shows[1], 1260)
             raw = {t["path"]: t["duration"] for t in media.build_raw_tracks(items, exists)}
-            check(raw.get(shows[2]) == 1230 and raw.get(shows[3]) == 1230 and raw[shows[0]] == 1201,
-                  "with two scanned episodes the unscanned ones take their average (1200.6 and 1260 give 1230) and a measured one keeps its own length, rounded up (1201)")
+            check(raw.get(shows[2]) == 1230 and raw.get(shows[3]) == 1230 and raw[shows[0]] == 1200.6,
+                  "with two scanned episodes the unscanned ones take their average (1200.6 and 1260 give 1230) and a measured one keeps its own exact length (1200.6)")
 
             hub.note_measured(shows[2], 1290)
             again = {t["path"]: t["duration"] for t in media.build_raw_tracks(items, exists)}
@@ -8714,7 +8723,7 @@ def suite_duration_hub():
             hub2 = open_hub()
             media.set_duration_hub(hub2)
             restarted = {t["path"]: t["duration"] for t in media.build_raw_tracks(items, exists)}
-            check(restarted[shows[3]] == 1250 and restarted[movie] == 5400 and restarted[shows[0]] == 1201,
+            check(restarted[shows[3]] == 1250 and restarted[movie] == 5400 and restarted[shows[0]] == 1200.6,
                   "after a restart the saved estimates and measured lengths read back the same")
 
             hub2.note_measured(shows[3], 1420)
@@ -9038,7 +9047,7 @@ def suite_gain_hub():
         patch_ns["db"].channels_db = {"07": {"playback_anchor": part}, "08": {"playback_anchor": whole}}
         patch_ns["_patch_probed_gain"]("channel", "07", "Morning", d, duration=7091.3)
         patch_ns["_patch_probed_gain"]("channel", "08", "Morning", e, duration=1312.4)
-        check(part["duration"] == 1800 and whole["duration"] == 1313,
+        check(part["duration"] == 1800 and whole["duration"] == 1312.4,
               "owner 2026-12-12 (send_logs12): a measured length never replaces the length of a part cut for a break (the Hitmans Bodyguard played on through its break), only a whole file's")
         check('setdefault("dvd_gain_cache"' not in MAIN_SRC and 'entry["pair_ep1_gain"] = gain' not in MAIN_SRC
               and 'entry["gain"] = gain\n                    entry["pair' not in MAIN_SRC,
@@ -12974,7 +12983,7 @@ def suite_holiday_boot_loading_image():
         os.remove(os.path.join(tmp, "retro_tv_loadingChristmas.png"))
         check(pick() == "retro_tv_loading.png", "a holiday with no picture falls back to the normal image")
         shutil.rmtree(cfg_dir, ignore_errors=True)
-        check('img_path = _boot_loading_image_path(os.path.join(base_dir, "main", "images", "loading"))' in MAIN_SRC,
+        check('img_path = _boot_loading_image_path(os.path.join(base_dir, "assets", "images", "loading"))' in MAIN_SRC,
               "the boot code asks for the image through the holiday-aware function")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -13846,7 +13855,7 @@ class TestResetIsAFreshStart(unittest.TestCase):
         import json as _json
         ns = self._ns()
         with tempfile.TemporaryDirectory() as root:
-            logs, main = os.path.join(root, "logs"), os.path.join(root, "main")
+            logs, main = os.path.join(root, "logs"), os.path.join(root, "assets")
             wiped = [os.path.join(root, "retro_config.json"), os.path.join(logs, "playback_runtime.json"),
                      os.path.join(logs, "controllers", "emulator_config.json"), os.path.join(main, "media_library", "library.sqlite3"),
                      os.path.join(main, "media_library", "library.sqlite3-wal"), os.path.join(main, "loudness", "compressor_cache", "a.wav"),
@@ -13869,7 +13878,7 @@ class TestResetIsAFreshStart(unittest.TestCase):
             for path in wiped:
                 self.assertFalse(os.path.exists(path), path)
             for path in kept:
-                self.assertTrue(os.path.exists(path), "%s must stay (the user's own file, a shipped file, a log or a file outside main\\cores)" % path)
+                self.assertTrue(os.path.exists(path), "%s must stay (the user's own file, a shipped file, a log or a file outside assets\\cores)" % path)
             self.assertTrue(os.path.isdir(os.path.join(main, "roms", "SNES")), "the rom folders stay, only their saves go")
             self.assertFalse(os.path.exists(marker), "the wipe runs once")
             self.assertIsNone(ns["_wipe_saved_data_for_fresh_start"](root, logs, main), "no marker, no wipe")
@@ -13878,7 +13887,7 @@ class TestResetIsAFreshStart(unittest.TestCase):
         """Owner 2026-11-05 (14.1): no retro_config.json beside the exe builds a new default one and clears the old scans, guide, hub, captions and analysis, like Clear All Settings; cores and BIOS stay; no backup is restored."""
         ns = self._ns()
         with tempfile.TemporaryDirectory() as root:
-            logs, main = os.path.join(root, "logs"), os.path.join(root, "main")
+            logs, main = os.path.join(root, "logs"), os.path.join(root, "assets")
             wiped = [os.path.join(logs, "playback_runtime.json"), os.path.join(main, "media_library", "library.sqlite3"),
                      os.path.join(main, "loudness", "a.wav"), os.path.join(main, "captions", "x.srt"),
                      os.path.join(main, "visualizer_analysis", "v.npz")]
@@ -13899,7 +13908,7 @@ class TestResetIsAFreshStart(unittest.TestCase):
     def test_a_failed_delete_is_one_line_and_the_wipe_goes_on(self):
         ns = self._ns()
         with tempfile.TemporaryDirectory() as root:
-            logs, main = os.path.join(root, "logs"), os.path.join(root, "main")
+            logs, main = os.path.join(root, "logs"), os.path.join(root, "assets")
             self._make(os.path.join(logs, ns["FRESH_START_MARKER_NAME"]), "not json")
             self._make(os.path.join(root, "retro_config.json"))
             removed, failed = ns["_wipe_saved_data_for_fresh_start"](root, logs, main)
@@ -14016,19 +14025,20 @@ class TestLog1103ScanFixes(unittest.TestCase):
 
 
 class TestSlotsHoldTheWholeFile(unittest.TestCase):
-    """Owner 2026-11-03 11:13 ("its not the videos its the commercial setup"): lengths are rounded up to whole seconds, so no file runs past its slot and the next is never opened part way in for being late"""
+    """Owner 2026-11-03 11:13 ("its not the videos its the commercial setup"): no file runs past its slot; owner 2026-12-13 ("i would prefer more accurate readings over rounding", "yes make it exact"): the slot is the file's exact length, no longer rounded up to the whole second."""
 
-    def test_lengths_round_up(self):
-        self.assertEqual(media.whole_seconds_up(30.1), 31)
-        self.assertEqual(media.whole_seconds_up(30.638), 31)
-        self.assertEqual(media.whole_seconds_up(30.0), 30)
-        self.assertEqual(media.whole_seconds_up(30.0000004), 30, "a float hair over a whole second is that second")
+    def test_a_slot_is_the_files_exact_length(self):
+        self.assertFalse(hasattr(media, "whole_seconds_up"), "the rounding is gone")
         lib = read(_script("media_library.py"))
-        self.assertIn("return int(math.ceil(float(measured) - 1e-6)), DURATION_KIND_MEASURED", lib)
-        self.assertIn('tracks.append({"path": path, "duration": whole_seconds_up(duration)})', read(_script("media.py")))
-        patch = get_function_source("_patch_probed_gain")
-        self.assertNotIn("int(duration)\n", patch.replace("int(duration) >", ""), "the schedule entries store the rounded-up length")
-        self.assertEqual(patch.count("media.whole_seconds_up(duration)"), 4)
+        self.assertIn("return float(measured), DURATION_KIND_MEASURED", lib)
+        self.assertNotIn("int(math.ceil(float(measured)", lib)
+        src = read(_script("media.py"))
+        self.assertIn('tracks.append({"path": path, "duration": float(duration)})', src)
+        self.assertIn('track = {"path": p, "duration": float(resolved_duration or 0)}', src)
+        gain_src = get_function_source("_patch_probed_gain")
+        self.assertEqual(gain_src.count("= float(duration)\n"), 4, "the schedule entries store the exact length")
+        with patch.object(media, "resolve_track_duration", lambda p, stored, default=0: 30.638):
+            self.assertEqual(media.build_commercial_tracks([{"path": "/c/a.mp4"}], lambda p: True), [{"path": "/c/a.mp4", "duration": 30.638}])
 
 
 class TestV365FixesFromTheTesterLogs(unittest.TestCase):
@@ -14036,7 +14046,7 @@ class TestV365FixesFromTheTesterLogs(unittest.TestCase):
 
     def test_copying_a_core_or_bios_needs_no_filecmp_and_every_script_is_free_of_it(self):
         import game_deck as gd
-        for _folder in (ROOT, os.path.join(SCRIPTS, "assets")):
+        for _folder in (ROOT, os.path.join(SCRIPTS, "modules")):
             for _name in sorted(os.listdir(_folder)):
                 if _name.endswith(".py") and _name != "test_suite.py":
                     self.assertNotIn("import filecmp", read(os.path.join(_folder, _name)), _name)
@@ -14048,7 +14058,7 @@ class TestV365FixesFromTheTesterLogs(unittest.TestCase):
                 os.makedirs(os.path.dirname(src))
                 with open(src, "wb") as fh:
                     fh.write(b"A" * 3000000)
-                dest_dir = os.path.join(tmp, "main", "cores", "PSX", "system")
+                dest_dir = os.path.join(tmp, "assets", "cores", "PSX", "system")
                 kept, made = gd.copy_tool_into(src, dest_dir)
                 self.assertTrue(made)
                 self.assertEqual(gd.copy_tool_into(src, dest_dir), (kept, False), "the identical file is recognised without filecmp")
@@ -15128,13 +15138,13 @@ class TestF6TheMouseOnEveryMenuPage(unittest.TestCase):
 
     def test_the_owners_pointer_picture_is_used_with_its_tip_at_the_top_left(self):
         """Owner 2026-11-29: "for the mouse cursor"."""
-        path = os.path.join(ROOT, "main", "images", "controls", "Glossy_Chrome_Cursor_Arrow.png")
+        path = os.path.join(ROOT, "assets", "images", "controls", "Glossy_Chrome_Cursor_Arrow.png")
         self.assertTrue(os.path.isfile(path))
         pic = pygame.image.load(path)
         self.assertEqual(pic.get_at((0, 0))[3], 0, "the black around the arrow is see-through")
         self.assertEqual(gov.MOUSE_CURSOR_HEIGHT_PX, 40)
         calls = []
-        ns = {"_mouse_pointer": {"cursor": None}, "os": os, "media": types.SimpleNamespace(resolve_main_dir=lambda: os.path.join(ROOT, "main")),
+        ns = {"_mouse_pointer": {"cursor": None}, "os": os, "media": types.SimpleNamespace(resolve_main_dir=lambda: os.path.join(ROOT, "assets")),
               "pygame": types.SimpleNamespace(image=types.SimpleNamespace(load=lambda pth: types.SimpleNamespace(convert_alpha=lambda: pygame.image.load(pth))), transform=pygame.transform, cursors=types.SimpleNamespace(Cursor=lambda tip, surf: ("cursor", tip, surf.get_height())),
                                               mouse=types.SimpleNamespace(set_cursor=calls.append)),
               "MOUSE_CURSOR_HEIGHT_PX": 40, "MOUSE_CURSOR_FILE": "Glossy_Chrome_Cursor_Arrow.png", "log": logging.getLogger("cursor_test")}
@@ -16098,7 +16108,7 @@ class TestCoresAndBiosAreCopiedIntoConsoleFolders(unittest.TestCase):
         cfg_path = os.path.join(tmp, "emulator_config.json")
         with open(cfg_path, "w", encoding="utf-8") as fh:
             _json.dump(cfg, fh)
-        return gd, types.SimpleNamespace(config_path=cfg_path, cores_dir=os.path.join(tmp, "main", "cores"))
+        return gd, types.SimpleNamespace(config_path=cfg_path, cores_dir=os.path.join(tmp, "assets", "cores"))
 
     def test_a_missing_remembered_core_is_replaced_by_the_next_scan(self):
         import json as _json
@@ -16114,7 +16124,7 @@ class TestCoresAndBiosAreCopiedIntoConsoleFolders(unittest.TestCase):
     def test_remembered_paths_and_old_copies_both_resolve(self):
         import game_deck as gd
         with tempfile.TemporaryDirectory() as tmp:
-            cores = os.path.join(tmp, "main", "cores")
+            cores = os.path.join(tmp, "assets", "cores")
             os.makedirs(os.path.join(cores, "GBA"))
             open(os.path.join(cores, "GBA", "mgba_libretro.dll"), "wb").close()
             outside = os.path.join(tmp, "mine.dll")
@@ -16151,7 +16161,7 @@ class TestCoresAndBiosAreCopiedIntoConsoleFolders(unittest.TestCase):
         self.assertIn('"change_bios"', MAIN_SRC[MAIN_SRC.index("_FE_SINGLE_PICK_MODES = {"):MAIN_SRC.index("}", MAIN_SRC.index("_FE_SINGLE_PICK_MODES = {"))])
 
     def _tool_ns(self, tmp, config):
-        main = os.path.join(tmp, "main")
+        main = os.path.join(tmp, "assets")
         saved = []
         db = types.SimpleNamespace(config=config, save_settings=lambda: saved.append(1), save_settings_async=lambda: saved.append(1))
         ns = {"os": os, "re": re, "log": types.SimpleNamespace(warning=lambda *a: None, info=lambda *a: None), "game_deck": None, "db": db,
@@ -16168,7 +16178,7 @@ class TestCoresAndBiosAreCopiedIntoConsoleFolders(unittest.TestCase):
             os.makedirs(os.path.dirname(src))
             with open(src, "wb") as fh:
                 fh.write(b"ONE")
-            dest_dir = os.path.join(tmp, "main", "cores", "SNES")
+            dest_dir = os.path.join(tmp, "assets", "cores", "SNES")
             kept, made = gd.copy_tool_into(src, dest_dir)
             self.assertEqual((kept, made), (os.path.join(dest_dir, "snes9x_libretro.dll"), True))
             with open(kept, "rb") as fh:
@@ -16193,7 +16203,7 @@ class TestCoresAndBiosAreCopiedIntoConsoleFolders(unittest.TestCase):
             with open(src, "wb") as fh:
                 fh.write(b"BIOS")
             os.chmod(src, stat.S_IREAD)
-            kept, made = gd.copy_tool_into(src, os.path.join(tmp, "main", "cores", "PSX", "system"))
+            kept, made = gd.copy_tool_into(src, os.path.join(tmp, "assets", "cores", "PSX", "system"))
             self.assertTrue(made)
             self.assertTrue(os.stat(kept).st_mode & stat.S_IWRITE, "the copy is writable even when the original is read-only")
             os.chmod(src, stat.S_IWRITE)
@@ -16265,7 +16275,7 @@ class TestCoresAndBiosAreCopiedIntoConsoleFolders(unittest.TestCase):
             self.assertFalse(os.path.exists(made), "the core the app copied is deleted")
             self.assertTrue(os.path.isfile(by_hand), "a core placed in the folder by hand is not")
             self.assertTrue(os.path.isfile(elsewhere), "a core kept anywhere else is not")
-            self.assertTrue(os.path.isfile(outside), "a listed file outside main/cores is never deleted")
+            self.assertTrue(os.path.isfile(outside), "a listed file outside assets/cores is never deleted")
             self.assertEqual(db.config["old_tool_copies"], [outside])
             with open(cfg_path, encoding="utf-8") as fh:
                 self.assertEqual(_json.load(fh), {"SNES_mapping": {"A": 1}, "PSX_xinput_map": {"X": "A"}}, "controller maps survive Clear Cores")
@@ -16370,7 +16380,7 @@ class TestCoresAndBiosAreCopiedIntoConsoleFolders(unittest.TestCase):
         import json as _json
         import game_deck as gd
         with tempfile.TemporaryDirectory() as tmp:
-            main = os.path.join(tmp, "main")
+            main = os.path.join(tmp, "assets")
             os.makedirs(os.path.join(main, "cores", "NES"))
             os.makedirs(os.path.join(main, "cores", "PSX", "system"))
             open(os.path.join(main, "cores", "NES", "fceumm_libretro.dll"), "wb").close()
@@ -16480,7 +16490,7 @@ class TestPortableTools(unittest.TestCase):
             self.assertEqual(found, exe)
             self.assertEqual(ran[0][0], exe, "the app's own copy is tried first, before any installed 7-Zip")
         self.assertNotIn(os.path.join(os.path.dirname(os.path.abspath(gd.__file__)), "tools", "7zip", "7z.exe"),
-                         gd._bundled_7zip_candidates(), "owner 2026-11-26: tools sit in the app's own tools folder, never beside game_deck.py in scripts/assets")
+                         gd._bundled_7zip_candidates(), "owner 2026-11-26: tools sit in the app's own tools folder, never beside game_deck.py in scripts/modules")
 
     def test_7za_from_7zip_extra_is_used_but_never_for_rar(self):
         import game_deck as gd
@@ -19048,7 +19058,7 @@ def _load_updater_script(name, keep_build_number=False):
             log.log(level, message, *args)
         stub.breadcrumb = _breadcrumb
         sys.modules["server_diagnostics"] = stub
-    for folder in (ROOT, os.path.join(SCRIPTS, "updater"), os.path.join(SCRIPTS, "assets")):
+    for folder in (ROOT, os.path.join(SCRIPTS, "updater"), os.path.join(SCRIPTS, "modules")):
         path = os.path.join(folder, name + ".py")
         if os.path.isfile(path):
             spec = importlib.util.spec_from_file_location("_t_" + name, path)
@@ -21604,7 +21614,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.8.3", "build_info.py says 2.8.3 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.8.5", "build_info.py says 2.8.5 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -22098,7 +22108,7 @@ class TestClipEndingBeforeItsSlotWaits(unittest.TestCase):
         start = text.index('_stall_retry = _finish_reason == "stalled"')
         block = text[start:text.index("snap_internal_advance=is_video_finished and not _stall_retry)\n", start)]
         self.assertIn("_ended_file = _ended_loaded_file(vlc_engine)", block)
-        self.assertIn("and _ended_file != _scheduled_file and _under_static:", block)
+        self.assertIn("and _ended_file != _scheduled_file:", block)
         self.assertIn('_finish_reason = "other_file_ended"', block)
         self.assertIn("that one has not aired, so it opens where the clock is and nothing is played ahead", block)
         self.assertIn('if _finish_reason not in ("error", "stalled", "other_file_ended") and not _break_hold_just_ended and _break_hold is None', block)
@@ -22148,7 +22158,7 @@ class TestEveryGovernorNameIsDefined(unittest.TestCase):
         names = set(_re.findall(r"^([A-Za-z_]\w*)\s*=|^def (\w+)|^class (\w+)", open(_script("performance_governor.py"), encoding="utf-8").read(), _re.M))
         defined = {n for group in names for n in group if n}
         missing = []
-        for folder in ("", "assets", "GPU", "server", "updater", "pipeline", "profile", "media"):
+        for folder in ("", "modules", "GPU", "server", "updater", "pipeline", "profile", "media"):
             path = os.path.join(ROOT, folder)
             for name in (sorted(os.listdir(path)) if os.path.isdir(path) else []):
                 if not name.endswith(".py") or name == "performance_governor.py":
@@ -22671,9 +22681,9 @@ class TestPictureEndsEarly(unittest.TestCase):
             self.assertFalse(hub.correct_measured(movie, 7500.0))
             self.assertEqual(hub.read(movie)[0], 7077)
             self.assertTrue(hub.correct_measured(movie, 6713.456))
-            self.assertEqual(hub.read(movie), (6714, ml.DURATION_KIND_MEASURED))
+            self.assertEqual(hub.read(movie), (6713.456, ml.DURATION_KIND_MEASURED))
             hub2 = ml.DurationHub(ml.ProbeLibrary(lib, use_vlc_fallback=False))
-            self.assertEqual(hub2.read(movie)[0], 6714)
+            self.assertEqual(hub2.read(movie)[0], 6713.456)
         finally:
             if lib is not None:
                 try:
@@ -23460,8 +23470,8 @@ class TestServerTray(unittest.TestCase):
 
     def test_the_icon_file_is_looked_for_in_main_images_loading(self):
         paths = self.tray.icon_candidates("C:\\App")
-        self.assertEqual([os.path.normpath(p) for p in paths], [os.path.normpath("C:\\App/_internal/main/images/loading/icon.ico"), os.path.normpath("C:\\App/main/images/loading/icon.ico")])
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "loading", "icon.ico")))
+        self.assertEqual([os.path.normpath(p) for p in paths], [os.path.normpath("C:\\App/_internal/assets/images/loading/icon.ico"), os.path.normpath("C:\\App/assets/images/loading/icon.ico")])
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "loading", "icon.ico")))
 
     def test_the_menu_offers_open_program_and_stop_and_no_folder_item(self):
         src = inspect.getsource(self.tray.ServerTray._loop)
@@ -23617,7 +23627,7 @@ class TestServerMenuFlow(unittest.TestCase):
         try:
             self.assertEqual(rdb.create_server_slot("Den", "server2"), "server2")
             folder = os.path.dirname(rdb.get_server_slot_path("server2"))
-            self.assertEqual(folder, os.path.join(tmp, "main", "data", ".json", "server", "Den"))
+            self.assertEqual(folder, os.path.join(tmp, "assets", "data", ".json", "server", "Den"))
             self.assertEqual(sorted(os.listdir(folder)), ["retro.config.json"])
             saved = json.load(open(os.path.join(folder, "retro.config.json")))
             self.assertTrue(set(saved) <= {"schema_version", "channels"})
@@ -23638,7 +23648,7 @@ class TestServerMenuFlow(unittest.TestCase):
         try:
             rdb.create_server_slot("Den", "server1")
             self.assertTrue(rdb.rename_server_slot("server1", "Garage: Main?"))
-            root = os.path.join(tmp, "main", "data", ".json", "server")
+            root = os.path.join(tmp, "assets", "data", ".json", "server")
             self.assertEqual(os.listdir(root), ["Garage Main"])
             os.makedirs(os.path.join(root, "Garage Main", "loudness"))
             self.assertTrue(rdb.delete_server_slot("server1"))
@@ -23667,9 +23677,9 @@ class TestServerMenuFlow(unittest.TestCase):
             open(os.path.join(old_dir, "retro.config.json"), "w").write('{"channels": {}}')
             rdb.config["server_slots"] = {"server1": "Steven"}
             rdb._adopt_old_server_folder("server1")
-            # WARNING: owner 2026-11-26: the old server/.json folder of an earlier build is moved into main/data first, then the slot into its named folder.
-            old_dir = os.path.join(tmp, "main", "data", ".json", "server1")
-            new_dir = os.path.join(tmp, "main", "data", ".json", "server", "Steven")
+            # WARNING: owner 2026-11-26: the old server/.json folder of an earlier build is moved into assets/data first, then the slot into its named folder.
+            old_dir = os.path.join(tmp, "assets", "data", ".json", "server1")
+            new_dir = os.path.join(tmp, "assets", "data", ".json", "server", "Steven")
             self.assertEqual(os.listdir(new_dir), ["retro.config.json"])
             self.assertFalse(os.path.exists(old_dir))
         finally:
@@ -23681,7 +23691,7 @@ class TestServerMenuFlow(unittest.TestCase):
         rdb, restore = _settings_writer_db(tmp, 0.4)
         try:
             self.assertTrue(rdb.enter_user_profile("Steven"))
-            path = os.path.join(tmp, "main", "data", ".json", "user", "Steven", "retro.config.json")
+            path = os.path.join(tmp, "assets", "data", ".json", "user", "Steven", "retro.config.json")
             self.assertTrue(os.path.isfile(path))
             self.assertEqual(rdb.channels_path, path)
             rdb.save_channels(force=True)
@@ -24136,7 +24146,7 @@ class TestServerLinkStaysUpAndFilesLiveInLogs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             code = ("import sys, logging; sys.path[:0] = %r; import server_service as ss; ss._configure_logging(%r); "
                     "logging.getLogger('server_captions').info('[CAPTION SCAN] hello'); ss.log.info('[SERVER SERVICE] hi'); "
-                    "logging.shutdown()") % ([os.path.join(SCRIPTS, d) for d in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media")] + [os.path.join(ROOT, "tests")], tmp)
+                    "logging.shutdown()") % ([os.path.join(SCRIPTS, d) for d in ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")] + [os.path.join(ROOT, "tests")], tmp)
             subprocess.run([sys.executable, "-c", code], check=True, timeout=60, cwd=tmp)
             text = open(os.path.join(tmp, "logs", "server_service.log"), encoding="utf-8").read()
         self.assertIn("server_captions: [CAPTION SCAN] hello", text)
@@ -25695,7 +25705,7 @@ class TestTheArcadeGameCubeAndDreamcastHaveTheirOwnLayouts(unittest.TestCase):
             self.assertTrue(set(d["xinput_map"].values()) <= set(d["buttons"]), console)
             for b in d["buttons"]:
                 self.assertIsNotNone(lc.lr_id_for(console, b), (console, b))
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "Wireframes", console + "_wireframe.png")), console)
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "Wireframes", console + "_wireframe.png")), console)
         self.assertLess(gd.CONSOLE_BUTTON_DEFS["ARCADE"]["hotspots"]["Y"][1], gd.CONSOLE_BUTTON_DEFS["ARCADE"]["hotspots"]["B"][1])
 
     def test_the_cores_read_the_gamecube_and_dreamcast_buttons_where_they_expect_them(self):
@@ -25712,7 +25722,7 @@ class TestTheArcadeGameCubeAndDreamcastHaveTheirOwnLayouts(unittest.TestCase):
 
     def test_the_arcade_and_lynx_logos_are_in_the_logos_folder(self):
         for key in ("ARCADE", "LYNX"):
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "logos", key + ".png")), key)
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "logos", key + ".png")), key)
 
 
 class TestVersion237ConsolesFromTheList(unittest.TestCase):
@@ -25757,37 +25767,37 @@ class TestVersion237ConsolesFromTheList(unittest.TestCase):
             self.assertIn("change_bios", rows, c)
             self.assertEqual("disc" in rows, c == "PSX", c)
         self.assertNotIn("change_bios", ui.get_games_sub_menu_rows(None, {}, "JAGUAR", True))
-        self.assertEqual(gd.get_bios_dir_for_console("X", "DREAMCAST"), os.path.join("X", "main", "cores", "DREAMCAST", "system", "dc"))
+        self.assertEqual(gd.get_bios_dir_for_console("X", "DREAMCAST"), os.path.join("X", "assets", "cores", "DREAMCAST", "system", "dc"))
 
     def test_missing_console_folders_are_made_and_nothing_there_is_touched(self):
         import game_deck as gd
         with tempfile.TemporaryDirectory() as tmp:
-            keep = os.path.join(tmp, "main", "roms", "NES")
+            keep = os.path.join(tmp, "assets", "roms", "NES")
             os.makedirs(keep)
             made = gd.ensure_console_folders(tmp)
             self.assertNotIn(keep, made)
             self.assertEqual(os.listdir(keep), [], "a folder already there is left alone")
-            self.assertTrue(os.path.isfile(os.path.join(tmp, "main", "cores", "PS2", "system", "pcsx2", "bios", "Add PS2 BIOS Here (scph#####.bin).txt")))
-            self.assertTrue(os.path.isfile(os.path.join(tmp, "main", "roms", "LYNX", "bezel", "Add bezel.png Here.txt")))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "assets", "cores", "PS2", "system", "pcsx2", "bios", "Add PS2 BIOS Here (scph#####.bin).txt")))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "assets", "roms", "LYNX", "bezel", "Add bezel.png Here.txt")))
             self.assertEqual(gd.ensure_console_folders(tmp), [], "a second start makes nothing")
 
     def test_each_bios_folder_names_the_bios_files_it_needs_until_one_is_there(self):
         """Owner 2026-12-01: "at a text files to each system folder named after the needed bios"."""
         import game_deck as gd
         with tempfile.TemporaryDirectory() as tmp:
-            sat = os.path.join(tmp, "main", "cores", "SATURN", "system")
+            sat = os.path.join(tmp, "assets", "cores", "SATURN", "system")
             os.makedirs(sat)
             open(os.path.join(sat, "Add Bios Here.txt"), "a").close()
-            lynx = os.path.join(tmp, "main", "cores", "LYNX", "system")
+            lynx = os.path.join(tmp, "assets", "cores", "LYNX", "system")
             os.makedirs(lynx)
             open(os.path.join(lynx, "lynxboot.img"), "wb").write(b"x")
             gd.ensure_console_folders(tmp)
             self.assertEqual(sorted(os.listdir(sat)), ["Add mpr-17933.bin Here.txt", "Add sega_101.bin Here.txt"], "the old general hint goes")
             self.assertEqual(os.listdir(lynx), ["lynxboot.img"], "a folder that holds its BIOS gets no hint")
-            dc = os.listdir(os.path.join(tmp, "main", "cores", "DREAMCAST", "system", "dc"))
+            dc = os.listdir(os.path.join(tmp, "assets", "cores", "DREAMCAST", "system", "dc"))
             self.assertEqual(sorted(dc), ["Add dc_boot.bin Here.txt", "Add dc_flash.bin Here.txt"])
-            self.assertTrue(os.path.isfile(os.path.join(tmp, "main", "cores", "GAMECUBE", "system", "dolphin-emu", "Add Dolphin Sys Folder Here.txt")))
-            self.assertTrue(os.path.isfile(os.path.join(tmp, "main", "cores", "PSX", "system", "Add scph5501.bin Here.txt")))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "assets", "cores", "GAMECUBE", "system", "dolphin-emu", "Add Dolphin Sys Folder Here.txt")))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "assets", "cores", "PSX", "system", "Add scph5501.bin Here.txt")))
             for name, console in (("sega_101.bin", "SATURN"), ("MPR-17933.BIN", "SATURN"), ("saturn_bios.bin", "SATURN"), ("mpr-18811-mx.ic1", "SATURN"),
                                   ("SCPH-70012.bin", "PS2"), ("scph39001.bin", "PS2"), ("ps2-0200a-20040614.bin", "PS2"), ("PS2 Bios 30004R V6 Pal.bin", "PS2"),
                                   ("scph5501.bin", "PSX"), ("bios_CD_U.bin", "SEGACD"), ("lynxboot.img", "LYNX"), ("dc_boot.bin", "DREAMCAST"), ("dc_flash.bin", "DREAMCAST")):
@@ -25801,10 +25811,10 @@ class TestVersion237ConsolesFromTheList(unittest.TestCase):
     def test_a_handhelds_bezel_row_waits_for_a_picture(self):
         import game_deck as gd
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(gd, "resolve_main_dir", lambda: os.path.join(tmp, "main")):
-                os.makedirs(os.path.join(tmp, "main", "roms", "LYNX", "bezel"))
+            with mock.patch.object(gd, "resolve_main_dir", lambda: os.path.join(tmp, "assets")):
+                os.makedirs(os.path.join(tmp, "assets", "roms", "LYNX", "bezel"))
                 self.assertFalse(gd.border_available_for_console("LYNX"))
-                open(os.path.join(tmp, "main", "roms", "LYNX", "bezel", "bezel.png"), "wb").close()
+                open(os.path.join(tmp, "assets", "roms", "LYNX", "bezel", "bezel.png"), "wb").close()
                 self.assertTrue(gd.border_available_for_console("LYNX"))
                 self.assertTrue(gd.border_available_for_console("SATURN"), "home consoles keep the CRT TV bezels")
 
@@ -25816,7 +25826,7 @@ class TestVersion237ConsolesFromTheList(unittest.TestCase):
 
     def test_the_console_arrows_are_the_chrome_picture(self):
         import game_deck as gd
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "controls", "console_arrow.png")))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "controls", "console_arrow.png")))
         body = inspect.getsource(gd.ExternalGameDeck._draw_console_switch_arrow)
         self.assertIn("self._console_arrow_picture(direction,", body)
         self.assertEqual(gov.GAME_NAV_ARROW_IMAGE_LONG_PX, 46)
@@ -26330,7 +26340,7 @@ class TestVersion237HeavyWorkOffThePlaybackCores(unittest.TestCase):
         self.assertNotIn("_dialogue_popen_kwargs", src)
         lib = inspect.getsource(media_library)
         self.assertNotIn("BELOW_NORMAL_PRIORITY_CLASS", lib)
-        self.assertEqual(lib.count("_media._heavy_run("), 4, "the header probe, both picture-box decodes and the burned-in frame")
+        self.assertEqual(lib.count("_media._heavy_run("), 5, "the header probe, the read of the real end, both picture-box decodes and the burned-in frame")
         self.assertIn("_governor.run_heavy_work(command", inspect.getsource(audio_analysis.decode_samples))
         self.assertIn("stderr=subprocess.PIPE, playing=True)", inspect.getsource(media._LiveAudioStream.start), "live captions of the show on screen")
         self.assertIn("playing=live", inspect.getsource(media._asr_extract_chunk))
@@ -27339,10 +27349,10 @@ class TestVersion237AMovedProjectFolderIsFollowed(unittest.TestCase):
     def test_a_path_start_moves_on_a_path_boundary_and_keeps_the_hub_key_lower_case(self):
         moves = self.pm.ordered_moves([("E:", "G:"), (r"E:\RetroTV", r"F:\Apps\RetroTV")])
         self.assertEqual(moves[0][0], r"E:\RetroTV", "the project folder wins over its drive")
-        self.assertEqual(self.pm.rebase_text(r"E:\RetroTV\_internal\main\videos\a.mkv", moves), r"F:\Apps\RetroTV\_internal\main\videos\a.mkv")
-        self.assertEqual(self.pm.rebase_text(r"e:\retrotv\_internal\main\videos\a.mkv", moves), r"f:\apps\retrotv\_internal\main\videos\a.mkv",
+        self.assertEqual(self.pm.rebase_text(r"E:\RetroTV\_internal\assets\videos\a.mkv", moves), r"F:\Apps\RetroTV\_internal\assets\videos\a.mkv")
+        self.assertEqual(self.pm.rebase_text(r"e:\retrotv\_internal\assets\videos\a.mkv", moves), r"f:\apps\retrotv\_internal\assets\videos\a.mkv",
                          "a HUB key stays lower case")
-        self.assertEqual(self.pm.rebase_text("E:/RetroTV/main/b.mkv", moves), r"F:\Apps\RetroTV/main/b.mkv")
+        self.assertEqual(self.pm.rebase_text("E:/RetroTV/assets/b.mkv", moves), r"F:\Apps\RetroTV/assets/b.mkv")
         self.assertEqual(self.pm.rebase_text(r"E:\RetroTV2\x.mkv", moves), r"G:\RetroTV2\x.mkv", "another folder on that drive follows the drive, not the project")
         self.assertEqual(self.pm.rebase_text(r"e:\retrotv\movies::part", moves), r"f:\apps\retrotv\movies::part", "a multi-part key")
         self.assertEqual(self.pm.rebase_text(r"D:\Shows\x.mkv", moves), r"D:\Shows\x.mkv")
@@ -27368,7 +27378,7 @@ class TestVersion237AMovedProjectFolderIsFollowed(unittest.TestCase):
 
     def _project(self, root, name):
         base = os.path.join(root, name)
-        data = os.path.join(base, "main", "data")
+        data = os.path.join(base, "assets", "data")
         os.makedirs(os.path.join(data, "media_library"))
         os.makedirs(os.path.join(data, ".json", "My Server"))
         return base, data
@@ -27377,10 +27387,10 @@ class TestVersion237AMovedProjectFolderIsFollowed(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             old_base = os.path.join(tmp, "Old", "RetroTV")
             base, data = self._project(tmp, "New")
-            video = os.path.join(old_base, "main", "videos", "Show S01E01.mkv")
+            video = os.path.join(old_base, "assets", "videos", "Show S01E01.mkv")
             other = os.path.join(tmp, "Elsewhere", "Movie.mkv")
             with open(os.path.join(base, "retro_config.json"), "w", encoding="utf-8") as fh:
-                json.dump({"config": {"watermark": os.path.join(old_base, "main", "images", "wm.png")},
+                json.dump({"config": {"watermark": os.path.join(old_base, "assets", "images", "wm.png")},
                            "channels": {"05": {"files": [video, other], "playback_log": {video: {"aired": 1}}}}}, fh)
             with open(os.path.join(data, "playback_runtime.json"), "w", encoding="utf-8") as fh:
                 json.dump({"05": {"file": video}}, fh)
@@ -27395,19 +27405,19 @@ class TestVersion237AMovedProjectFolderIsFollowed(unittest.TestCase):
             conn.execute("CREATE TABLE library (content_key TEXT PRIMARY KEY, caption_srt_path TEXT, duration REAL)")
             conn.execute("INSERT INTO path_keys VALUES (?, ?)", (os.path.normcase(video), "k1"))
             conn.execute("INSERT INTO hub_play_order VALUES (?, ?, ?, 1)", ("05:full_day", video.lower(), video))
-            conn.execute("INSERT INTO library VALUES (?, ?, 1200.0)", ("k1", os.path.join(old_base, "main", "data", "captions", "tv_1.srt")))
+            conn.execute("INSERT INTO library VALUES (?, ?, 1200.0)", ("k1", os.path.join(old_base, "assets", "data", "captions", "tv_1.srt")))
             conn.execute("INSERT INTO hub_play_order VALUES (?, ?, ?, 0)", ("05:full_day", other.lower(), other))
             conn.commit()
             conn.close()
             with mock.patch.object(self.pm, "drive_volume_serials", return_value={}):
                 moves = self.pm.follow_moved_project_folder(base)
                 self.assertEqual(moves, [(os.path.normpath(old_base), os.path.normpath(base))])
-                new_video = os.path.join(base, "main", "videos", "Show S01E01.mkv")
+                new_video = os.path.join(base, "assets", "videos", "Show S01E01.mkv")
                 with open(os.path.join(base, "retro_config.json"), encoding="utf-8") as fh:
                     cfg = json.load(fh)
                 self.assertEqual(cfg["channels"]["05"]["files"], [new_video, other], "a video outside the folder is left where it is")
                 self.assertIn(new_video, cfg["channels"]["05"]["playback_log"])
-                self.assertEqual(cfg["config"]["watermark"], os.path.join(base, "main", "images", "wm.png"))
+                self.assertEqual(cfg["config"]["watermark"], os.path.join(base, "assets", "images", "wm.png"))
                 with open(os.path.join(data, "playback_runtime.json"), encoding="utf-8") as fh:
                     self.assertEqual(json.load(fh)["05"]["file"], new_video)
                 with open(os.path.join(data, ".json", "My Server", "slot.json"), encoding="utf-8") as fh:
@@ -27418,7 +27428,7 @@ class TestVersion237AMovedProjectFolderIsFollowed(unittest.TestCase):
                 self.assertEqual(rows[1][1], other)
                 self.assertEqual(conn.execute("SELECT norm_path FROM path_keys").fetchone()[0], os.path.normcase(new_video))
                 self.assertEqual(conn.execute("SELECT caption_srt_path, duration FROM library").fetchone(),
-                                 (os.path.join(base, "main", "data", "captions", "tv_1.srt"), 1200.0))
+                                 (os.path.join(base, "assets", "data", "captions", "tv_1.srt"), 1200.0))
                 conn.close()
                 with open(os.path.join(data, self.pm.RECORD_FILE_NAME), encoding="utf-8") as fh:
                     self.assertEqual(json.load(fh)["folder"], os.path.normpath(base))
@@ -27625,7 +27635,7 @@ class TestVersion237BackgroundScansUngreyedAndCaptionDefaults(unittest.TestCase)
 
         class _Probe:
             def get_cached(self, path):
-                return {"header_probed_at": 1, "duration": 60.0, "picture_box": [0, 0, 1, 1], "picture_box_detector_version": 10 ** 6,
+                return {"header_probed_at": 1, "real_end_checked": 1, "duration": 60.0, "picture_box": [0, 0, 1, 1], "picture_box_detector_version": 10 ** 6,
                         "gain": 1.0, "gain_scan_version": 0}
             def get_burned_in_verdict(self, path):
                 return None
@@ -27863,7 +27873,7 @@ class TestEachServerHasItsOwnCopyAndNothingIsLeftBehind(unittest.TestCase):
     def test_a_reset_and_a_first_boot_delete_the_server_data_folders(self):
         tmp = tempfile.mkdtemp()
         try:
-            logs, main = os.path.join(tmp, "logs"), os.path.join(tmp, "main")
+            logs, main = os.path.join(tmp, "logs"), os.path.join(tmp, "assets")
             os.makedirs(logs)
             os.makedirs(main)
             for rel in (os.path.join("_internal", "server", ".json", "user", "A"), os.path.join("server", ".json", "server", "B")):
@@ -28076,7 +28086,7 @@ class TestTwoPcsOnAServerBuildTheSameBlocks(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         rdb, restore = _settings_writer_db(tmp, 0.4)
         try:
-            root = os.path.join(tmp, "main", "data", ".json")
+            root = os.path.join(tmp, "assets", "data", ".json")
             old = os.path.join(root, "user", "Steven", "retro.config.json")
             os.makedirs(os.path.dirname(old))
             open(old, "w").write('{"channels": {"09": {"active": true}}}')
@@ -28218,7 +28228,7 @@ class TestServerKeepsScanningWithTheProgramClosed(unittest.TestCase):
 
     def _probe(self, known=()):
         probe = MagicMock()
-        probe.get_cached.side_effect = lambda p: {"header_probed_at": 1, "duration": 60, "picture_box": {"frame": [1, 1]}, "picture_box_detector_version": 99} if p in known else None
+        probe.get_cached.side_effect = lambda p: {"header_probed_at": 1, "real_end_checked": 1, "duration": 60, "picture_box": {"frame": [1, 1]}, "picture_box_detector_version": 99} if p in known else None
         probe.header_facts.return_value = {"ok": True, "duration": 60}
         return probe
 
@@ -28272,7 +28282,7 @@ class TestServerKeepsScanningWithTheProgramClosed(unittest.TestCase):
             m = os.path.join(tmp, "a.mp4")
             open(m, "w").close()
             probe = self._probe()
-            probe.get_cached.side_effect = lambda p: {"header_probed_at": 1, "duration": 60, "picture_box": {"frame": [1, 1]}, "picture_box_detector_version": 1}
+            probe.get_cached.side_effect = lambda p: {"header_probed_at": 1, "real_end_checked": 1, "duration": 60, "picture_box": {"frame": [1, 1]}, "picture_box_detector_version": 1}
             with patch.object(server_scanner.server_files, "collect_paths", lambda ch: [m]):
                 sc = server_scanner.FactsScanner(lambda: self._slot(tmp, [m]), lambda: False, lambda: probe)
                 with patch.object(server_scanner, "SERVER_SCAN_PAUSE_S", 0):
@@ -28286,7 +28296,7 @@ class TestServerKeepsScanningWithTheProgramClosed(unittest.TestCase):
             a, b, c = (os.path.join(tmp, n) for n in ("a.mp4", "b.mp4", "c.mp4"))
             for m in (a, b, c):
                 open(m, "w").close()
-            base = {"header_probed_at": 1, "duration": 60, "picture_box": {"frame": [1, 1]},
+            base = {"header_probed_at": 1, "real_end_checked": 1, "duration": 60, "picture_box": {"frame": [1, 1]},
                     "picture_box_detector_version": media_library.PICTURE_BOX_DETECTOR_VERSION}
             rows = {a: dict(base), b: dict(base, gain=1.5, gain_scan_version=0),
                     c: dict(base, gain=1.5, gain_scan_version=media.LOUDNESS_GAIN_SCAN_VERSION)}
@@ -28350,7 +28360,7 @@ class TestServerReadsTheLibraryTheProgramWrites(unittest.TestCase):
     def test_the_library_path_is_the_one_the_program_uses(self):
         import server_files, tempfile, media_library
         with tempfile.TemporaryDirectory() as tmp:
-            real = os.path.join(tmp, "main", "media_library", "library.sqlite3")
+            real = os.path.join(tmp, "assets", "media_library", "library.sqlite3")
             os.makedirs(os.path.dirname(real))
             open(real, "w").close()
             with patch.object(media_library, "default_db_path", lambda *a, **k: real):
@@ -28433,7 +28443,7 @@ class TestServerFilesAreDecidedByTheServer(unittest.TestCase):
             clip = os.path.join(tmp, "a.mkv")
             open(clip, "w").close()
             probe = MagicMock()
-            probe.get_cached.return_value = {"header_probed_at": 1.0, "duration": 100.0}
+            probe.get_cached.return_value = {"header_probed_at": 1.0, "real_end_checked": 1, "duration": 100.0}
             probe.get_burned_in_verdict.return_value = None
             probe.detect_burned_in_if_needed.return_value = False
             sc = server_scanner.FactsScanner(lambda: {}, lambda: False, lambda: probe)
@@ -28825,10 +28835,10 @@ class TestOpenServerShowsTheBanner(unittest.TestCase):
 
     def test_the_picture_is_kept_under_its_own_name_and_scales_to_a_box(self):
         import ui
-        path = os.path.join(ROOT, "main", "images", "banners", "ConstructionBanner.png")
+        path = os.path.join(ROOT, "assets", "images", "banners", "ConstructionBanner.png")
         self.assertTrue(os.path.isfile(path))
         pygame.display.set_mode((64, 64))
-        with patch.object(ui.media, "resolve_main_dir", lambda: os.path.join(ROOT, "main")):
+        with patch.object(ui.media, "resolve_main_dir", lambda: os.path.join(ROOT, "assets")):
             ui._manage_banner_raw.clear()
             ui._manage_banner_scaled.clear()
             banner = ui._manage_banner(300, 56)
@@ -28840,7 +28850,7 @@ class TestOpenServerShowsTheBanner(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = os.path.join(tmp, "images", "banners")
             os.makedirs(folder)
-            shutil.copy(os.path.join(ROOT, "main", "images", "banners", "ConstructionBanner.png"), os.path.join(folder, "my banner.PNG"))
+            shutil.copy(os.path.join(ROOT, "assets", "images", "banners", "ConstructionBanner.png"), os.path.join(folder, "my banner.PNG"))
             with patch.object(ui.media, "resolve_main_dir", lambda: tmp):
                 ui._manage_banner_raw.clear()
                 ui._manage_banner_scaled.clear()
@@ -28853,7 +28863,7 @@ class TestOpenServerShowsTheBanner(unittest.TestCase):
         self.assertIn("menu_canvas.blit(_banner, (_sx + MANAGE_BANNER_GAP_PX, _sy + MANAGE_BANNER_GAP_PX))", src)
         import ui
         pygame.display.set_mode((64, 64))
-        with patch.object(ui.media, "resolve_main_dir", lambda: os.path.join(ROOT, "main")):
+        with patch.object(ui.media, "resolve_main_dir", lambda: os.path.join(ROOT, "assets")):
             ui._manage_banner_raw.clear()
             ui._manage_banner_scaled.clear()
             ui._manage_banner(226, 32)
@@ -30419,7 +30429,7 @@ class TestRainbowAndThemeStaticMatchTheWhiteStatic(unittest.TestCase):
 
 
 class TestTheStructureLooksOnlyWhereThingsAre(unittest.TestCase):
-    """Owner 2026-11-26: "do a full look over of the structure, we moved scripts, logs, temp files, scans, and more" and "plz fix this stuff": the saved captions live in main/data with the other scan results, each rule about a place is written once, and nothing looks in the places the move left behind."""
+    """Owner 2026-11-26: "do a full look over of the structure, we moved scripts, logs, temp files, scans, and more" and "plz fix this stuff": the saved captions live in assets/data with the other scan results, each rule about a place is written once, and nothing looks in the places the move left behind."""
 
     def _src(self, *parts):
         with open(os.path.join(ROOT, *parts), encoding="utf-8") as fh:
@@ -30428,7 +30438,7 @@ class TestTheStructureLooksOnlyWhereThingsAre(unittest.TestCase):
     def test_saved_captions_move_into_main_data(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            main = os.path.join(tmp, "main")
+            main = os.path.join(tmp, "assets")
             os.makedirs(os.path.join(main, "saved captions"))
             with open(os.path.join(main, "saved captions", "abc.json"), "w") as fh:
                 fh.write("{}")
@@ -30457,7 +30467,7 @@ class TestTheStructureLooksOnlyWhereThingsAre(unittest.TestCase):
         for parts in (("scripts", "updater", "auto_updater.py"), ("scripts", "updater", "update_helper.py")):
             self.assertNotIn('os.path.join(_base, "server"), ', self._src(*parts))
         self.assertNotIn('os.path.join(root, "updater")', self._src("scripts", "server", "server_service.py"))
-        deck = self._src("scripts", "assets", "game_deck.py")
+        deck = self._src("scripts", "modules", "game_deck.py")
         self.assertNotIn('"main", "image", "bezel"', deck)
         self.assertNotIn("roots.append(os.path.dirname(os.path.abspath(__file__)))", deck)
         src = self._src("scripts", "media", "media.py")
@@ -30471,12 +30481,12 @@ class TestTheStructureLooksOnlyWhereThingsAre(unittest.TestCase):
 
 
 class TestServerDataLivesInsideInternal(unittest.TestCase):
-    """Owner 2026-11-26: the server and user channel files, the scan results and the saved station, drive and scan-speed files live in main/data; the places earlier builds used are moved in by the program, nothing is lost."""
+    """Owner 2026-11-26: the server and user channel files, the scan results and the saved station, drive and scan-speed files live in assets/data; the places earlier builds used are moved in by the program, nothing is lost."""
 
     def test_new_data_goes_into_main_data_and_both_old_folders_are_moved(self):
         import tempfile, media
         with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "_internal", "main"))
+            os.makedirs(os.path.join(tmp, "_internal", "assets"))
             os.makedirs(os.path.join(tmp, "server", ".json", "server", "Den"))
             with open(os.path.join(tmp, "server", ".json", "server", "Den", "retro.config.json"), "w") as fh:
                 fh.write("{}")
@@ -30484,7 +30494,7 @@ class TestServerDataLivesInsideInternal(unittest.TestCase):
             with open(os.path.join(tmp, "_internal", "server", ".json", "user", "Steven", "retro.config.json"), "w") as fh:
                 fh.write("{}")
             folder = media.server_data_dir(tmp)
-            self.assertEqual(folder, os.path.join(tmp, "_internal", "main", "data", ".json"))
+            self.assertEqual(folder, os.path.join(tmp, "_internal", "assets", "data", ".json"))
             self.assertTrue(os.path.isfile(os.path.join(folder, "server", "Den", "retro.config.json")))
             self.assertTrue(os.path.isfile(os.path.join(folder, "user", "Steven", "retro.config.json")))
             self.assertFalse(os.path.exists(os.path.join(tmp, "server", ".json")))
@@ -30493,24 +30503,24 @@ class TestServerDataLivesInsideInternal(unittest.TestCase):
     def test_a_source_copy_uses_main_data(self):
         import tempfile, media
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(media.server_data_dir(tmp), os.path.join(tmp, "main", "data", ".json"))
+            self.assertEqual(media.server_data_dir(tmp), os.path.join(tmp, "assets", "data", ".json"))
 
     def test_the_service_finds_the_same_folder(self):
         import tempfile, sys, media
         sys.path.insert(0, os.path.join(SCRIPTS, "server"))
         import server_service
         with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "_internal", "main"))
-            self.assertEqual(server_service._server_data_dir(tmp), os.path.join(tmp, "_internal", "main", "data", ".json"))
+            os.makedirs(os.path.join(tmp, "_internal", "assets"))
+            self.assertEqual(server_service._server_data_dir(tmp), os.path.join(tmp, "_internal", "assets", "data", ".json"))
             os.makedirs(os.path.join(tmp, "_internal", "server", ".json"))
             self.assertEqual(server_service._server_data_dir(tmp), os.path.join(tmp, "_internal", "server", ".json"), "the service reads the old folder until the program has moved it")
-            self.assertEqual(media.server_data_dir(tmp), os.path.join(tmp, "_internal", "main", "data", ".json"))
-            self.assertEqual(server_service._server_data_dir(tmp), os.path.join(tmp, "_internal", "main", "data", ".json"))
+            self.assertEqual(media.server_data_dir(tmp), os.path.join(tmp, "_internal", "assets", "data", ".json"))
+            self.assertEqual(server_service._server_data_dir(tmp), os.path.join(tmp, "_internal", "assets", "data", ".json"))
 
     def test_scan_folders_move_into_main_data_and_merge_without_overwriting(self):
         import tempfile, media
         with tempfile.TemporaryDirectory() as tmp:
-            main = os.path.join(tmp, "main")
+            main = os.path.join(tmp, "assets")
             for name in ("media_library", "loudness", "captions", "visualizer_analysis"):
                 os.makedirs(os.path.join(main, name))
                 with open(os.path.join(main, name, "old.txt"), "w") as fh:
@@ -30535,7 +30545,7 @@ class TestServerDataLivesInsideInternal(unittest.TestCase):
                 with open(os.path.join(tmp, "logs", name), "w") as fh:
                     fh.write('{"kept": true}')
                 path = media.data_file_for_base(tmp, name)
-                self.assertEqual(path, os.path.join(tmp, "main", "data", name))
+                self.assertEqual(path, os.path.join(tmp, "assets", "data", name))
                 with open(path) as fh:
                     self.assertEqual(fh.read(), '{"kept": true}')
                 self.assertFalse(os.path.exists(os.path.join(tmp, "logs", name)))
@@ -30692,6 +30702,9 @@ class _PlanHub:
     def set_plan_state(self, channel, name, value):
         self.state[(channel, name)] = copy.deepcopy(value)
 
+    def show_on_air(self, channel, now_epoch):
+        return None
+
 
 class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
     """Owner 2026-11-24: "the profile created by the server is one .json, one schedule. all is shared and all is the same. the only time it should be building its own scheduling is if you are not using there server building your own channels with local media, or you build the profile with your local media to share." """
@@ -30801,7 +30814,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump({"channels": channels, "config": {}}, fh)
         hub = _PlanHub()
-        hub.planned_rows_between = lambda key, a, b: [None] * held_after
+        hub.planned_rows_between = lambda key, a, b, with_airing=False: [None] * held_after
         armed = []
         planner = server_planner.ProfilePlanner(lambda: {"server1": path}, lambda: types.SimpleNamespace(library=None))
         lines = []
@@ -30818,7 +30831,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         """Owner 2026-12-11: "make sure what you did is fixing the playback failure bc its not updating the HUB information as new media is added most likely" """
         import server_planner
         hub = _PlanHub()
-        hub.planned_rows_between = lambda key, a, b: []
+        hub.planned_rows_between = lambda key, a, b, with_airing=False: []
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         path = os.path.join(tmp, "slot.json")
@@ -30954,7 +30967,8 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
               "playback_log": {"intro_seed": 41518807077619, "sched_block_key": "2026_329_Full Day", "show_pos": {}}}
         placed = []
         hub = types.SimpleNamespace(place_rows=lambda key, block, rows, now_epoch=None: (placed.append(len(rows)), (block, len(rows), 0, False))[1],
-                                    set_aside_other_sets=lambda key, keep, now_epoch: 0, planned_rows_between=lambda key, a, b: [])
+                                    set_aside_other_sets=lambda key, keep, now_epoch: 0, planned_rows_between=lambda key, a, b, with_airing=False: [],
+                                    show_on_air=lambda key, now_epoch: None)
         now = datetime.datetime(2026, 11, 25, 13, 30)
         held = media.get_duration_hub()
         self.addCleanup(media.set_duration_hub, held)
@@ -31033,6 +31047,9 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
 
             def set_aside_other_sets(self, channel, keep, now_epoch):
                 return 0
+
+            def show_on_air(self, channel, now_epoch):
+                return None
         now = datetime.datetime.now()
         with patch.object(media, "_cached_path_exists", lambda p: True):
             written = server_planner.plan_channel(_Hub(), "05", self._channel(2), {}, now, lambda p: True)
@@ -31174,7 +31191,7 @@ class TestTheWindowHasTheProgramsIconFromTheStart(unittest.TestCase):
         self.assertEqual(src.count("pygame.display.set_icon("), 1, "set once, as the window is made")
 
     def test_the_picture_is_the_programs_own(self):
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "loading", "icon.png")))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "loading", "icon.png")))
 
 
 class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
@@ -31198,12 +31215,12 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
                 return desk
             open(os.path.join(desk, "Retro TV Emulator.lnk"), "w").close()
             return ""
-        ns = self._ns(desk, ("C:/RTV/Retro TV Emulator.exe", "", "C:/RTV", "C:/RTV/_internal/main/images/loading/icon.ico"))
+        ns = self._ns(desk, ("C:/RTV/Retro TV Emulator.exe", "", "C:/RTV", "C:/RTV/_internal/assets/images/loading/icon.ico"))
         self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps))
         made = asked[-1]
         self.assertIn("Retro TV Emulator.lnk", made)
         self.assertNotIn("shortcut", os.path.basename(made.split("CreateShortcut('")[1].split("')")[0]).lower())
-        self.assertIn("$s.IconLocation='C:/RTV/_internal/main/images/loading/icon.ico'", made)
+        self.assertIn("$s.IconLocation='C:/RTV/_internal/assets/images/loading/icon.ico'", made)
         os.remove(os.path.join(desk, "Retro TV Emulator.lnk"))
         asked.clear()
         self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "owner 2026-12-12: one that is gone is made again at the next start")
@@ -32945,11 +32962,11 @@ class TestScriptsLiveInTheirJobFolder(unittest.TestCase):
     """The script folders live in scripts (owner 2026-11-25), are found on the import path, the scripts folder first, and older copies left in the old folders are cleared at start in a source copy."""
 
     def test_the_program_clears_older_copies_and_lists_the_folders(self):
-        self.assertIn('SCRIPT_FOLDERS = ("server", "updater", "assets", "GPU", "pipeline", "profile", "media")', MAIN_SRC)
+        self.assertIn('SCRIPT_FOLDERS = ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")', MAIN_SRC)
         self.assertIn('sys.path.insert(0, os.path.join(_here, "scripts", _subfolder))', MAIN_SRC)
         self.assertNotIn('sys.path.insert(0, os.path.join(_here, _subfolder))', MAIN_SRC, "the old folders are no longer on the import path")
         self.assertIn("_update_helper_for_cleanup.remove_moved_folders_once(_here)", MAIN_SRC)
-        for folder in ("assets", "GPU", "media", "pipeline", "profile", "server", "updater"):
+        for folder in ("modules", "GPU", "media", "pipeline", "profile", "server", "updater"):
             self.assertTrue(os.path.isdir(os.path.join(SCRIPTS, folder)), folder)
             self.assertFalse(os.path.isdir(os.path.join(ROOT, folder)) and any(n.endswith(".py") for n in os.listdir(os.path.join(ROOT, folder))), "no scripts left in the old " + folder)
 
@@ -32963,7 +32980,7 @@ class TestOldFoldersAreRemoved(unittest.TestCase):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(text)
-        for rel in ("scripts/assets/ui.py", "scripts/server/server_sync.py", "scripts/updater/auto_updater.py",
+        for rel in ("scripts/modules/ui.py", "scripts/server/server_sync.py", "scripts/updater/auto_updater.py",
                     "scripts/media/media.py", "tests/test_suite.py", "tests/log_manager.py", "retro_tv_emulator.py"):
             put(rel)
         for rel in ("assets/ui.py", "assets/__pycache__/ui.cpython-312.pyc", "assets/media.py",
@@ -32978,7 +32995,7 @@ class TestOldFoldersAreRemoved(unittest.TestCase):
         try:
             self._layout(root)
             removed, kept = h.remove_moved_folders(root)
-            self.assertFalse(os.path.exists(os.path.join(root, "assets")), "assets, its __pycache__ and the earlier-moved media.py are gone")
+            self.assertTrue(os.path.isfile(os.path.join(root, "assets", "ui.py")), "owner 2026-12-13: assets is the renamed main folder now, never an old script folder")
             self.assertFalse(os.path.exists(os.path.join(root, "updater")), "the old helper exe and cacert.pem go with the folder")
             self.assertTrue(os.path.isfile(os.path.join(root, "server", ".json", "server_settings.json")), "the server's saved settings stay")
             self.assertFalse(os.path.exists(os.path.join(root, "server", "server_sync.py")))
@@ -32989,7 +33006,7 @@ class TestOldFoldersAreRemoved(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(root, "tests", "test_suite.py")))
             self.assertTrue(os.path.isfile(os.path.join(root, "tests", "log_manager.py")))
             self.assertTrue(os.path.isfile(os.path.join(root, "GPU", "d3d11_gpu_core.py")), "a folder with no scripts copy is never touched")
-            for rel in ("scripts/assets/ui.py", "scripts/server/server_sync.py", "scripts/updater/auto_updater.py", "scripts/media/media.py", "retro_tv_emulator.py"):
+            for rel in ("scripts/modules/ui.py", "scripts/server/server_sync.py", "scripts/updater/auto_updater.py", "scripts/media/media.py", "retro_tv_emulator.py"):
                 self.assertTrue(os.path.isfile(os.path.join(root, *rel.split("/"))), rel)
             self.assertTrue(any("still holds" in line for line in kept))
             self.assertTrue(removed)
@@ -33147,13 +33164,13 @@ class TestOneTimeStepsAndCleanStart(unittest.TestCase):
         import update_helper as h
         root = tempfile.mkdtemp()
         try:
-            os.makedirs(os.path.join(root, "main"))
+            os.makedirs(os.path.join(root, "assets"))
             calls = []
             self.assertEqual(h.run_one_time_step(root, "s", lambda: calls.append(1) or False), "not finished")
             self.assertEqual(h.run_one_time_step(root, "s", lambda: calls.append(1) or True), "finished")
             self.assertEqual(h.run_one_time_step(root, "s", lambda: calls.append(1) or True), "done before")
             self.assertEqual(len(calls), 2)
-            self.assertTrue(os.path.isfile(os.path.join(root, "main", "data", "upgrade_steps.json")))
+            self.assertTrue(os.path.isfile(os.path.join(root, "assets", "data", "upgrade_steps.json")))
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
@@ -33161,7 +33178,7 @@ class TestOneTimeStepsAndCleanStart(unittest.TestCase):
         import update_helper as h
         root = tempfile.mkdtemp()
         try:
-            for rel in ("scripts/server/server_sync.py", "server/server_sync.py", "server/.json/user/Steven/retro.config.json", "main/README.md"):
+            for rel in ("scripts/server/server_sync.py", "server/server_sync.py", "server/.json/user/Steven/retro.config.json", "assets/README.md"):
                 path = os.path.join(root, *rel.split("/"))
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 open(path, "w").close()
@@ -33188,7 +33205,7 @@ class TestOneTimeStepsAndCleanStart(unittest.TestCase):
                 path = os.path.join(logs, *rel.split("/"))
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 open(path, "w").close()
-            os.makedirs(os.path.join(root, "main"))
+            os.makedirs(os.path.join(root, "assets"))
             removed, busy = h.clean_start_for_version(root, "2.2.7")
             self.assertEqual(busy, [])
             self.assertTrue(os.path.isfile(os.path.join(logs, "temp", "app_log.txt")) and os.path.isfile(os.path.join(logs, "last_boot", "app_log.txt")),
@@ -33996,7 +34013,7 @@ class TestOneScanPipelineForEveryPlace(unittest.TestCase):
 
     def _probe(self, done=()):
         probe = MagicMock()
-        probe.get_cached.side_effect = lambda p: ({"header_probed_at": 1, "duration": 60, "picture_box": {"frame": [1, 1]},
+        probe.get_cached.side_effect = lambda p: ({"header_probed_at": 1, "real_end_checked": 1, "duration": 60, "picture_box": {"frame": [1, 1]},
                                                   "picture_box_detector_version": 99, "gain": 1.0, "gain_scan_version": 0}
                                                  if os.path.basename(p) in done else {})
         return probe
@@ -34633,7 +34650,7 @@ class TestOneMusicScanOrderForEveryPlace(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             slots, tv, music = self._slot(tmp, songs=3, episodes=1)
             probe = MagicMock()
-            done = {"header_probed_at": 1, "duration": 60, "gain": 1.0, "gain_scan_version": 0,
+            done = {"header_probed_at": 1, "real_end_checked": 1, "duration": 60, "gain": 1.0, "gain_scan_version": 0,
                     "picture_box": {"frame": [1, 1]}, "picture_box_detector_version": 99}
             probe.get_cached.side_effect = lambda p: done if p.endswith("m_0.mp3") else {}
             sc = server_scanner.FactsScanner(lambda: slots, lambda: False, lambda: probe)
@@ -35357,7 +35374,7 @@ class TestSleepDoesNotKillTheProgram(unittest.TestCase):
 
     def test_a_watchdog_relaunch_forgives_captions_only_with_enough_memory(self):
         import tempfile
-        from assets import performance_governor as pg
+        import performance_governor as pg
         with tempfile.TemporaryDirectory() as folder:
             pg.set_caption_load_marker(folder)
             marker = os.path.join(folder, pg.CAPTION_LOAD_MARKER_NAME)
@@ -36426,7 +36443,7 @@ class TestClosedCaptionsLabelFillsWithTheScan(unittest.TestCase):
     def test_the_count_is_made_by_the_caption_worker_and_drawn_on_the_label(self):
         worker = get_function_source("_caption_precache_worker")
         self.assertIn("_publish_caption_progress(candidates)", worker)
-        src = open(os.path.join(SCRIPTS, "assets", "ui.py"), encoding="utf-8").read()
+        src = open(os.path.join(SCRIPTS, "modules", "ui.py"), encoding="utf-8").read()
         self.assertIn("caption_label_fill_width(app_state.get(\"_caption_scan_progress\"), row_label.get_width())", src)
         self.assertIn("app_state.get(\"_caption_scan_progress\"),", src[src.index("def _compute_settings_menu_cache_key"):])
         self.assertIn('if row_id == "captions_toggle" and _row_label_col == TEXT_WHITE:', src, "owner 2026-11-25: the fill shows with the captions switched off too")
@@ -38041,7 +38058,7 @@ class TestCaptionFileIsLookedForOnce(unittest.TestCase):
             open(path, "wb").close()
             with mock.patch("media._find_sidecar_caption_file", side_effect=AssertionError("looked")):
                 server_scanner._sidecar_answers.clear()
-                server_scanner.missing_items(self._probe({"header_probed_at": 1, "duration": 9}, verdict="none"), path)
+                server_scanner.missing_items(self._probe({"header_probed_at": 1, "real_end_checked": 1, "duration": 9}, verdict="none"), path)
                 server_scanner.missing_items(self._probe({}), path)
 
     def test_looked_for_once_per_file(self):
@@ -38053,7 +38070,7 @@ class TestCaptionFileIsLookedForOnce(unittest.TestCase):
             server_scanner._sidecar_answers.clear()
             with mock.patch("media._find_sidecar_caption_file", side_effect=lambda p: calls.append(p) or None):
                 for _ in range(5):
-                    need = server_scanner.missing_items(self._probe({"header_probed_at": 1, "duration": 9}), path)
+                    need = server_scanner.missing_items(self._probe({"header_probed_at": 1, "real_end_checked": 1, "duration": 9}), path)
             self.assertEqual(len(calls), 1)
             self.assertIn("burned", need)
 
@@ -38149,21 +38166,35 @@ class TestUserKeepsTheServersTime(unittest.TestCase):
         self.bc.set_server_skew(None)
         self.assertAlmostEqual((self.bc.now() - base).total_seconds(), 0.0, delta=1.0)
 
-    def test_the_server_stamps_its_time_on_every_ping_and_the_user_reads_it(self):
+    def test_the_user_reads_the_servers_clock_with_a_question_timed_at_both_ends(self):
+        """Owner 2026-12-13 ("an accurate read of the clock"): the ping's time was taken when the User got round to reading it, seconds late behind a big schedule message; the time on the way cancels out of a question timed at both ends."""
         import server_sync
         got = []
-        c = server_sync.ScheduleClient("127.0.0.1", on_server_time=lambda s_, a: got.append((s_, a)))
+        c = server_sync.ScheduleClient("127.0.0.1", on_server_time=lambda o, rt: got.append((o, rt)))
+        c._take_time_answer({"type": "time_answer", "t0": 1000.0, "t1": 1003.05, "t2": 1003.15}, 1000.30)
+        self.assertAlmostEqual(got[0][0], 2.95, places=6, msg="server read it at 3.05 s and answered at 3.15 s; this PC asked at 0 and heard at 0.30")
+        self.assertAlmostEqual(got[0][1], 0.20, places=6, msg="0.30 s in all, less the server's 0.10 s")
         c._take_clock({"type": "ping", "server_time": 1000.0, "utc_offset_s": 0})
-        c._take_clock({"type": "schedule", "clock": {"utc_offset_s": 0}, "slot_id": "x"})
-        self.assertEqual(len(got), 1)
-        self.assertEqual(got[0][0], 1000.0)
-        self.assertIn('"server_time": station_clock.now_epoch()', inspect.getsource(server_sync.ScheduleBroadcaster._run))
+        self.assertEqual(len(got), 1, "a ping's stamp is no longer a reading")
+        sent = []
+        b = server_sync.ScheduleBroadcaster(lambda: {}, port=0)
+        with patch.object(server_sync, "_send_message", lambda client, message: sent.append(message)):
+            b._answer_time("c", {"t0": 1000.0}, 1003.05)
+        self.assertEqual((sent[0]["type"], sent[0]["t0"], sent[0]["t1"]), ("time_answer", 1000.0, 1003.05))
+        self.assertIn('self._take_time_answer(message, time.time())', inspect.getsource(server_sync.ScheduleClient._run))
+        self.assertLess(inspect.getsource(server_sync.ScheduleClient._run).index("_take_time_answer("), inspect.getsource(server_sync.ScheduleClient._run).index("self._take_clock(message)"),
+                        "timed the moment it is read, before anything else is handled")
+        self.assertIn("self._wait_answering(self.poll_interval)", inspect.getsource(server_sync.ScheduleBroadcaster._run))
+        self.assertEqual((gov.SERVER_CLOCK_SAMPLES, gov.SERVER_TIME_ASK_GAP_SECONDS, gov.SERVER_CLOCK_CHECK_EVERY_SECONDS), (5, 0.2, 120.0))
+        ask = inspect.getsource(server_sync.ScheduleClient._ask_time)
+        self.assertIn("for _ask in range(max(1, int(TIME_ASKS_PER_CHECK))):", ask)
+        self.assertIn("self._stop.wait(TIME_CHECK_EVERY_S)", ask, "owner 2026-12-13: asked only at each 2-minute check")
 
     def _ns(self, locked=True):
         moves = []
         state = {}
         opened = []
-        ns = {"collections": collections, "threading": threading, "SERVER_CLOCK_SAMPLES": 5, "SERVER_CLOCK_DRIFT_TOLERANCE_S": 2.0, "SERVER_CLOCK_MISMATCH_WARN_S": 60.0,
+        ns = {"collections": collections, "threading": threading, "SERVER_CLOCK_SAMPLES": 5, "SERVER_CLOCK_DRIFT_POINTS": 15, "time": time, "SERVER_CLOCK_DRIFT_TOLERANCE_S": 2.0, "SERVER_CLOCK_MISMATCH_WARN_S": 60.0,
               "post_status_notice": lambda text, good=False: None, "time": time,
               "SLOT_END_SKIP_SECONDS": 3.0, "SERVER_BREAK_RECENT_ADS_S": 3600.0,
               "broadcast_clock": types.SimpleNamespace(set_server_skew=lambda v: moves.append(v),
@@ -38183,21 +38214,31 @@ class TestUserKeepsTheServersTime(unittest.TestCase):
 
     def test_the_first_ping_links_and_later_drift_waits_for_a_safe_moment(self):
         ns, moves, _s, _o = self._ns()
-        ns["_on_server_time"](1010.0, 1000.0)
+        ns["_on_server_time"](10.0, 0.01)
         self.assertEqual(moves, [10.0])
         for _ in range(4):
-            ns["_on_server_time"](1016.0, 1000.0)
+            ns["_on_server_time"](16.0, 0.01)
         self.assertEqual(moves, [10.0], "drift found while a show plays moves nothing")
         self.assertAlmostEqual(ns["_server_time_pending"](), 6.0)
         ns["_server_time_settle_at_channel_change"]()
         self.assertEqual(moves[-1], 16.0)
         self.assertEqual(ns["_server_time_pending"](), 0.0)
 
+    def test_the_reading_with_the_shortest_round_trip_is_the_gap(self):
+        ns, moves, _s, _o = self._ns()
+        ns["_on_server_time"](-2.6, 2.4)
+        ns["_on_server_time"](0.31, 0.012)
+        ns["_on_server_time"](-1.9, 1.1)
+        st = ns["_server_time_state"]
+        self.assertEqual((st["target"], st["round_trip"]), (0.31, 0.012), "a reading held up on the way is not the gap")
+        ns["_on_server_time"](0.33, 0.012)
+        self.assertEqual(st["target"], 0.33, "the newest of the shortest")
+
     def test_a_small_stray_is_left_alone(self):
         ns, moves, _s, _o = self._ns()
-        ns["_on_server_time"](1000.0, 1000.0)
+        ns["_on_server_time"](0.0, 0.01)
         for _ in range(5):
-            ns["_on_server_time"](1001.5, 1000.0)
+            ns["_on_server_time"](1.5, 0.01)
         self.assertEqual(ns["_server_time_pending"](), 0.0)
 
     def test_behind_the_server_whole_commercials_are_dropped_and_the_next_item_opens_at_its_start(self):
@@ -38252,7 +38293,7 @@ class TestUserKeepsTheServersTime(unittest.TestCase):
 
     def test_applying_moves_the_clock_only_by_whole_items(self):
         ns, moves, state, opened = self._ns()
-        ns["_on_server_time"](1000.0, 1000.0)
+        ns["_on_server_time"](0.0, 0.01)
         self.assertFalse(ns["_server_break_apply"]("07", {"drop": 30.0, "count": 1}))
         self.assertEqual(moves[-1], 30.0)
         self.assertTrue(ns["_server_break_apply"]("07", {"add": ("d.mkv", 12.0)}))
@@ -38269,9 +38310,9 @@ class TestUserKeepsTheServersTime(unittest.TestCase):
 
     def test_a_channel_of_this_pc_never_moves_the_clock_in_a_break(self):
         ns, moves, _s, _o = self._ns(locked=False)
-        ns["_on_server_time"](1000.0, 1000.0)
+        ns["_on_server_time"](0.0, 0.01)
         for _ in range(5):
-            ns["_on_server_time"](1010.0, 1000.0)
+            ns["_on_server_time"](10.0, 0.01)
         self.assertIsNone(ns["_server_time_settle_in_break"]("07", {"file": "ad.mkv"}))
         self.assertEqual(moves, [0.0])
 
@@ -40103,7 +40144,7 @@ class TestSharedFileChecklist(unittest.TestCase):
         return file_profile
 
     def _entry(self, **extra):
-        entry = {"header_probed_at": 1.0, "duration": 1300.0, "picture_box": {"rect": [0, 0, 1, 1]},
+        entry = {"header_probed_at": 1.0, "real_end_checked": 1, "duration": 1300.0, "picture_box": {"rect": [0, 0, 1, 1]},
                  "picture_box_detector_version": 9, "gain": 1.0, "gain_scan_version": 3, "subtitle_streams": []}
         entry.update(extra)
         return entry
@@ -41682,7 +41723,7 @@ class _SavedCaptionsRoot:
 
 
 class TestSavedCaptionsKeepTheFirstCopy(_SavedCaptionsRoot, unittest.TestCase):
-    """Owner 2026-11-24: "the server accepts what ever copy it receives first and ignores the second"; the text lives in main/saved captions, never beside a media file."""
+    """Owner 2026-11-24: "the server accepts what ever copy it receives first and ignores the second"; the text lives in assets/saved captions, never beside a media file."""
 
     def test_a_copy_is_kept_in_the_apps_folder_under_the_files_content_key(self):
         self.assertTrue(self.sc.add("abc123", [[1.0, 2.0, "Hello."]], [[0.0, 30.0]], 100.0, "live"))
@@ -42372,11 +42413,11 @@ class TestTheServerRescansWhatItCanMakeBetter(_SavedCaptionsRoot, unittest.TestC
 
 
 class TestTinyShipsWithTheProjectAndTheUpdate(unittest.TestCase):
-    """Owner 2026-11-24: "this goes in the project and is downloaded in the update"; the language model's folder sits beside small.en under main/models/whisper, where an update may write."""
+    """Owner 2026-11-24: "this goes in the project and is downloaded in the update"; the language model's folder sits beside small.en under assets/models/whisper, where an update may write."""
 
     def test_an_update_writes_the_tiny_model_folder(self):
         import update_helper as h
-        tiny = "_internal/main/models/whisper/models--Systran--faster-whisper-tiny/snapshots/x/model.bin"
+        tiny = "_internal/assets/models/whisper/models--Systran--faster-whisper-tiny/snapshots/x/model.bin"
         self.assertFalse(h._is_protected(tiny))
         self.assertFalse(h._is_protected(tiny.replace("/", "\\")))
 
@@ -43150,7 +43191,7 @@ class TestMediaFolderAudit(unittest.TestCase):
     FACTS = {
         "media.py": ("COMPRESSOR_BAKE_VERSION", "DRIVE_CDROM", "DRIVE_REMOTE", "HALF_HOUR", "HOLIDAY_DAY_SECONDS", "LINEUP_GROUPS_VERSION", "LOUDNESS_CONVERGENCE_DB",
                      "LOUDNESS_GAIN_SCAN_VERSION", "OWNER_GAIN_SCAN_VERSION", "RANDOM_STATE_VERSION", "SERVER_SLOT_SCHEMA_VERSION",
-                     "SHORT_EPISODE_PAIRING_VERSION", "SOUND_FRAME_SEC", "SOUND_HOP_SEC", "_ASR_META_VERSION"),
+                     "SHORT_EPISODE_PAIRING_VERSION", "SOUND_FRAME_SEC", "SOUND_HOP_SEC", "_ASR_META_VERSION", "OVERRUN_NOISE_S"),
         "media_library.py": ("BURNED_IN_DETECTOR_VERSION", "PICTURE_BOX_DETECTOR_VERSION", "_OWNER_GAIN_SCAN_VERSION"),
         "menu_nav.py": ("CHANNELS_CLOSE_SELECTION", "CHANNELS_COLS", "CHANNELS_FIRST_NUMBER", "CHANNELS_PAGE_BUTTON_SELECTION", "CHANNELS_ROWS_PER_PAGE",
                         "CHANNELS_SETTINGS_SELECTION", "CHANNELS_TOTAL", "CHANNEL_SUB_MAX_COL", "COMMERCIALS_ROWS", "DIGIT_ENTRY_MAX", "DVD_CANON_FAST_FORWARD",
@@ -43211,7 +43252,7 @@ class TestAssetsFolderAudit(unittest.TestCase):
     SCRIPTS = ("audio_analysis.py", "game_deck.py", "libretro_core.py", "performance_governor.py", "schedule_planner.py", "station_clock.py", "ui.py", "visualizers.py")
 
     def _src(self, name):
-        with open(os.path.join(SCRIPTS, "assets", name), encoding="utf-8") as fh:
+        with open(os.path.join(SCRIPTS, "modules", name), encoding="utf-8") as fh:
             return fh.read()
 
     def test_numbers_live_in_the_governor(self):
@@ -43222,7 +43263,7 @@ class TestAssetsFolderAudit(unittest.TestCase):
         _before = len(_FAILED)
         for name in self.SCRIPTS:
             if name != "performance_governor.py":
-                script_numbers_check(os.path.join(SCRIPTS, "assets", name), "assets/" + name, fact_names=facts.get(name, ()))
+                script_numbers_check(os.path.join(SCRIPTS, "modules", name), "modules/" + name, fact_names=facts.get(name, ()))
         self.assertEqual(_FAILED[_before:], [])
 
     def test_sections_and_comments(self):
@@ -43565,7 +43606,8 @@ class TestVersion221Fixes(unittest.TestCase):
         player = types.SimpleNamespace(get_state=lambda: _vlc.State.Playing)
         ns = {"app_state": state, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: ticks[0])),
               "log": logging.getLogger("t"), "_log_swallowed": lambda *a: None, "PICTURE_STOPPED_CONFIRM_MS": 1500,
-              "PICTURE_RESYNC_WAIT_MS": 2000, "_resync_stopped_picture": lambda e, ms: resyncs.append(ms)}
+              "PICTURE_RESYNC_WAIT_MS": 2000, "_resync_stopped_picture": lambda e, ms: resyncs.append(ms),
+              "_picture_stop_is_file_end": lambda e, k, ms: False, "_picture_stop_is_same_spot": lambda e, k: False}
         resyncs = []
         exec(get_function_source("_note_pictures_stopped"), ns)
         f = {}; eng = types.SimpleNamespace(player=player)
@@ -43819,6 +43861,270 @@ class TestABootChannelWithMediaStartsOnTheBlackScreen(unittest.TestCase):
         self.assertIn('app_state["_boot_tune_ticks"] = None', get_function_source("_note_fresh_live_video_frame"))
 
 
+class TestTheClockTakesAMoveUpWithTheShow(unittest.TestCase):
+    """Owner 2026-12-13 ("wouldnt it make more sense to slow down the clock and video together by 2% to catch up together vs one freezing and the other adjusted"): a small move of the Windows clock is taken up at 2% by the clock and the show together; the freeze of a backward step is gone; a clock that was set still moves at once."""
+
+    def setUp(self):
+        import broadcast_clock as bc
+        self.bc = bc
+        self.t = {"mono": 1000.0, "raw": 5000.0}
+        fake = types.SimpleNamespace(monotonic=lambda: self.t["mono"], time=lambda: self.t["raw"],
+                                     localtime=lambda raw=None: types.SimpleNamespace(tm_gmtoff=0))
+        self.enterContext(patch.object(bc, "_time", fake))
+        self.enterContext(patch.object(bc, "_wall_now", lambda: datetime.datetime.fromtimestamp(self.t["raw"], tz=datetime.timezone.utc)))
+        self.enterContext(patch.object(bc, "_server_skew_s", None))
+        self.enterContext(patch.object(bc, "_server_utc_offset", None))
+        bc.force_resync()
+        self.addCleanup(bc.force_resync)
+
+    def _step(self, seconds, windows_extra=0.0):
+        self.t["mono"] += seconds
+        self.t["raw"] += seconds + windows_extra
+        return self.bc.now().timestamp()
+
+    def test_a_small_move_is_taken_up_at_two_percent_never_jumped(self):
+        bc = self.bc
+        with self.assertLogs("broadcast_clock", level="INFO") as logs:
+            at = self._step(60.0, 0.2)
+        self.assertAlmostEqual(at, 5060.0, places=6, msg="no jump when it is found")
+        self.assertIn("[BROADCAST CLOCK] the Windows clock moved +0.200 s; the airing clock takes it up at 2% faster over 10.0 s, the show with it", logs.output[0])
+        self.assertEqual(bc.slew_rate(), 1.02)
+        self.assertAlmostEqual(self._step(5.0), 5065.1, places=6)
+        self.assertAlmostEqual(self._step(10.0), 5075.2, places=6, msg="all of it taken up after 10 s")
+        self.assertEqual(bc.slew_rate(), 1.0)
+
+    def test_a_step_back_slows_the_clock_and_never_freezes_it(self):
+        bc = self.bc
+        before = self._step(60.0, -0.2)
+        self.assertEqual(bc.slew_rate(), 0.98)
+        seen = [before]
+        for _ in range(12):
+            seen.append(self._step(1.0))
+        self.assertTrue(all(b > a for a, b in zip(seen, seen[1:])), "it always moves forward")
+        self.assertAlmostEqual(seen[-1], 5060.0 + 12.0 - 0.2, places=6)
+        self.assertFalse(hasattr(bc, "_JITTER_TOLERANCE_SECONDS") or hasattr(gov, "BROADCAST_CLOCK_JITTER_TOLERANCE_SECONDS"), "the freeze is gone")
+
+    def test_a_tiny_move_joins_at_once_and_a_set_clock_moves_at_once(self):
+        bc = self.bc
+        self.assertAlmostEqual(self._step(60.0, 0.01), 5060.01, places=6)
+        self.assertEqual(bc.slew_rate(), 1.0)
+        with self.assertLogs("broadcast_clock", level="INFO") as logs:
+            self.assertAlmostEqual(self._step(1.0, 5.0), 5066.01, places=6)
+        self.assertIn("[BROADCAST CLOCK] the Windows clock moved +5.0 s at once (it was set, or the time zone or daylight saving changed); the airing clock moves with it", logs.output[0])
+        self.assertEqual((gov.BROADCAST_CLOCK_SLEW_MIN_SECONDS, gov.BROADCAST_CLOCK_STEP_TOLERANCE_SECONDS), (0.05, 2.0))
+
+
+class TestABlockEndsWhereItsLastShowEnds(unittest.TestCase):
+    """Owner 2026-12-13 ("i would prefer more accurate readings over rounding"; "make it exact ... it should recover and adjust bc it sees its off, finish the show completely, and use our slow down speed up to get back on track"): a block that runs past its end by any amount ends where its last entry ends, to the fraction of a second, and the next block starts there."""
+
+    def test_any_overrun_is_kept_to_the_fraction(self):
+        log_ = {}
+        media.note_block_overrun(log_, "2026_347_Full Day", 1000.25, 86400.3, 86400.0)
+        self.assertAlmostEqual(log_[media.BLOCK_OVERRUN_KEY]["2026_347_Full Day"], 1000.25 + 86400.3, places=6, msg="0.3 s counts, not rounded")
+        media.note_block_overrun(log_, "2026_347_Full Day", 1000.25, 86400.0, 86400.0)
+        self.assertNotIn("2026_347_Full Day", log_[media.BLOCK_OVERRUN_KEY], "exactly on time is no overrun")
+        self.assertEqual(media.OVERRUN_NOISE_S, 1e-6)
+        self.assertIsNone(media.active_block_overrun_end({media.BLOCK_OVERRUN_KEY: {"k": 100.3}}, 100.3))
+        self.assertEqual(media.active_block_overrun_end({media.BLOCK_OVERRUN_KEY: {"k": 100.3}}, 100.0), 100.3)
+        src = read(_script("media.py"))
+        self.assertIn("overrun_end = float(origin_abs + cursor) + float(kept_total)", src)
+        self.assertIn("overrun_end = float(cursor_abs) + float(record_total)", src)
+        self.assertIn("carry_end > cur_start + OVERRUN_NOISE_S else None", src)
+        self.assertNotIn("int(math.ceil(int(round(", src)
+
+    def test_the_record_of_what_aired_keeps_the_exact_start(self):
+        log_ = {}
+        now = datetime.datetime(2026, 12, 13, 12, 0)
+        tl = [{"path": "/m/a.mp4", "start_time": 0.0, "duration": 100.5}]
+        media.aired_ledger_upsert(log_, "Full Day", "2026_347_Full Day", now.toordinal() * 86400 + 1356.4, tl, 100.5, now)
+        rec = list(log_[media.GUIDE_AIRED_LEDGER_KEY].values())[0]
+        self.assertEqual(rec["start"], now.toordinal() * 86400 + 1356.4)
+
+    def test_a_show_that_runs_over_finishes_reports_and_catches_up(self):
+        """The show plays to its own end, the clock switch says so, the next item opens at its own start, and the 2% speed takes the seconds up."""
+        body = MAIN_SRC
+        self.assertIn('"it plays to its own end first" if _finish_first else "the file on screen is cut and the next one opens now"', body)
+        self.assertIn("_resume_seek = float(current_playback_state.get(\"seek_slot_offset\", 0) or 0)", body)
+        speed = get_function_source("_keep_on_time_by_speed")
+        self.assertIn("# WARNING: the clock has moved on to the next row while this file plays to its own end: the seconds the speed took up are counted against the rows here.", speed)
+
+
+class TestTheAiringClockFollowsTheServersClock(unittest.TestCase):
+    """Owner 2026-12-13 ("add in a clock check every 2 mins to check the servers clocks ... make it count the same so they stay on track"): send_logs23 showed this PC 2 to 3 s from the server's clock for hours; the seconds the speed took up moved the clock only while the gap was 2 s or more, so under it they went to the rows count and the clock never reached the server's."""
+
+    def _ns(self, target, applied, heard_ago, rate=1.02, ahead=0.0):
+        lines = []
+        mono = {"t": 1000.0}
+        state = {"samples": collections.deque([target] * 5, maxlen=5), "target": target, "applied": applied, "heard_at": mono["t"] - heard_ago}
+        state.update(drift_points=collections.deque(maxlen=15), drift_ppm=0.0, drift_at=None, server="family")
+        self.mono = mono
+        self.skews = []
+        self.config = {}
+        ns = {"app_state": {}, "_server_time_state": state, "_server_time_lock": threading.Lock(), "time": types.SimpleNamespace(monotonic=lambda: mono["t"]),
+              "SERVER_CLOCK_DRIFT_MIN_SPAN_S": 360.0, "SERVER_CLOCK_DRIFT_MAX_PPM": 500.0,
+              "broadcast_clock": types.SimpleNamespace(set_server_skew=lambda v: self.skews.append(v)),
+              "db": types.SimpleNamespace(config=self.config, save_settings_async=lambda: None),
+              "_server_rows_ahead": {"06": ahead} if ahead else {}, "SERVER_CLOCK_CHECK_EVERY_S": 120.0, "SERVER_CLOCK_ANSWER_LATE_S": 30.0, "KEEP_ON_TIME_STOP_S": 0.15, "CATCH_UP_SPEED_PERCENT": 2.0,
+              "vlc_engine": types.SimpleNamespace(player=types.SimpleNamespace(get_rate=lambda: rate)), "_log_swallowed": lambda *a: None,
+              "log": types.SimpleNamespace(info=lambda f, *a: lines.append(f % a), warning=lambda f, *a: lines.append(f % a))}
+        for name in ("_server_time_gap", "_seconds_off_schedule", "_server_clock_check", "_learn_server_clock_drift", "_server_time_follow_drift"):
+            exec(get_function_source(name), ns)
+        return ns, lines
+
+    def test_the_gap_to_the_servers_clock_counts_however_small(self):
+        ns, lines = self._ns(target=-1.2, applied=0.0, heard_ago=8)
+        self.assertAlmostEqual(ns["_server_time_gap"](), -1.2, msg="under the 2 s that breaks and channel changes wait for")
+        body = get_function_source("_keep_on_time_by_speed")
+        self.assertIn("_pending = _server_time_gap()\n                    if (gained > 0 and _pending > 0) or (gained < 0 and _pending < 0):", body)
+        ns["_server_time_state"]["applied"] = None
+        self.assertEqual(ns["_server_time_gap"](), 0.0, "not linked")
+
+    def test_every_two_minutes_the_clock_is_checked_against_the_servers(self):
+        ns, lines = self._ns(target=-2.3, applied=-1.0, heard_ago=8)
+        ns["_server_clock_check"]("06", 5000)
+        ns["_server_clock_check"]("06", 5000 + 60000)
+        self.assertEqual(len(lines), 1, "once every 2 minutes")
+        self.assertEqual(lines[0], "[SERVER CLOCK CHECK] ch06: the server's clock is -2.30 s from this computer's (the reading with the shortest round trip, 0.000 s, of the last 5, the newest 8 s old) and drifts an amount not known yet (1 reading(s) of the 3 it needs over 360 s); the airing clock has -1.30 s still to go and the channel is +0.00 s ahead of its rows, 1.30 s ahead of the server's time in all; the show plays 2% slower until it is on time")
+        ns["_server_clock_check"]("06", 5000 + 120000)
+        self.assertEqual(len(lines), 2)
+        ns, lines = self._ns(target=0.4, applied=0.4, heard_ago=300)
+        ns["_server_clock_check"]("06", 5000)
+        self.assertIn("[SERVER CLOCK CHECK] ch06: no time came from the server in the last 120 s", lines[0])
+        self.assertIn("_server_clock_check(ch_key, now_ticks)", get_function_source("_keep_on_time_by_speed"))
+        self.assertIn('_server_time_state["heard_at"] = time.monotonic()', get_function_source("_on_server_time"))
+        self.assertEqual(gov.SERVER_CLOCK_CHECK_EVERY_SECONDS, 120.0)
+
+
+    def test_the_drift_is_learned_and_the_airing_clock_follows_it(self):
+        """Owner 2026-12-13: "this 2 min clock should measure and adjust drift, use the speed up and slow down to fix playback, and learn from that drift adjustments so that it stops drifting"."""
+        ns, lines = self._ns(target=-2.0, applied=-2.0, heard_ago=5)
+        st = ns["_server_time_state"]
+        for i in range(4):
+            st["target"] = -2.0 + 0.012 * i
+            st["heard_at"] = self.mono["t"] - 5
+            ns["_server_clock_check"]("06", 5000 + i * 120000)
+            self.mono["t"] += 120.0
+        self.assertAlmostEqual(st["drift_ppm"], 100.0, places=3, msg="12 ms every 2 minutes is 100 millionths")
+        self.assertEqual(self.config["server_clock_drifts"], {"family": 100.0}, "kept for the next start")
+        self.assertIn("drifts +6.0 ms a minute against it, learned from 4 reading(s) and followed by the airing clock by itself", lines[-1])
+        st["drift_at"] = self.mono["t"]
+        before = st["applied"]
+        self.mono["t"] += 600.0
+        ns["_server_time_follow_drift"]()
+        self.assertAlmostEqual(st["applied"] - before, 0.06, places=6, msg="10 minutes at 100 millionths")
+        self.assertAlmostEqual(self.skews[-1], st["applied"])
+
+    def test_a_clock_that_was_set_is_not_taken_as_drift(self):
+        ns, lines = self._ns(target=0.0, applied=0.0, heard_ago=5)
+        learn = ns["_learn_server_clock_drift"]
+        self.assertIsNone(learn(0.0, 0.0))
+        self.assertIsNone(learn(120.0, 0.0))
+        self.assertIsNone(learn(240.0, 30.0), "too short a span yet")
+        self.assertIsNone(learn(480.0, 60.0), "60 s in 8 minutes is a clock that was set")
+        self.assertIn("too fast to be drift (a clock was set); the readings start again", lines[-1])
+        self.assertEqual(len(ns["_server_time_state"]["drift_points"]), 1)
+        self.assertEqual((gov.SERVER_CLOCK_DRIFT_POINTS, gov.SERVER_CLOCK_DRIFT_MIN_SPAN_SECONDS, gov.SERVER_CLOCK_DRIFT_MAX_PPM), (15, 360.0, 500.0))
+        self.assertIn('db.config.get("server_clock_drifts")', get_function_source("_server_time_restore_saved"))
+        self.assertIn("_server_time_follow_drift()\n            _server_clock_check(ch_key, now_ticks)", get_function_source("_keep_on_time_by_speed"))
+
+
+class TestAnEndIsCountedForTheFileThatEnded(unittest.TestCase):
+    """Owner logs 2026-12-13 (send_logs23): at 14:40:13 commercial S02.E42 ended a moment after the clock moved to Sofia The First; its end was counted as Sofia's, the film was passed over and ch05 ran 2866 s ahead of its rows. Owner 2026-12-13: one rule, the end counts for the file that ended and the scheduled show opens where the clock is."""
+
+    def test_one_rule_the_scheduled_show_opens_where_the_clock_is(self):
+        src = MAIN_SRC
+        i = src.index("if _ended_file and current_playback_state.get(\"file\") and _ended_file != _scheduled_file:")
+        branch = src[i:i + 1200]
+        self.assertIn("so it opens where the clock is and nothing is played ahead", branch)
+        self.assertIn('_finish_reason = "other_file_ended"', branch)
+        self.assertIn("_stall_retry = True", branch)
+        self.assertNotIn("_into", branch, "no count of seconds behind and no open at its own start")
+        self.assertNotIn("elif _ended_file and current_playback_state.get(\"file\") and _ended_file != _scheduled_file:", src)
+        self.assertLess(i, src.index("_left_in_slot = _note_ended_before_its_slot(_wd_ch_key, current_playback_state)"),
+                        "decided before an early end is counted, which other_file_ended skips")
+
+
+class TestTheNextItemsReadAheadIsKept(unittest.TestCase):
+    """Owner logs 2026-12-13 (send_logs23, ch07 06:05, "fix it so it dont have to recover"): Father Stu's second part was read 300 s ahead through the break, held twice by two asks at once, and freed as it opened, so the player read it cold from the server."""
+
+    def setUp(self):
+        import share_relay
+        self.r = share_relay
+        self.enterContext(patch.object(share_relay, "_fill", lambda buf: None))
+        self.enterContext(patch.object(share_relay, "_snapshot_covering", lambda *a: None))
+        self.enterContext(patch.object(share_relay, "_buffers", {}))
+
+    def test_a_second_ask_for_the_next_item_uses_the_stretch_already_there(self):
+        r = self.r
+        a = r._start_buffer(r"\\srv\v\Father Stu.mp4", 5_000_000, 900_000_000, 1, "next", "next item at 1800.0s")
+        b = r._start_buffer(r"\\srv\v\Father Stu.mp4", 5_000_000, 900_000_000, 1, "next", "next item at 1800.0s")
+        self.assertIs(a, b)
+        self.assertEqual(len(r._buffers[a.key]), 1)
+
+    def test_the_next_items_and_the_screens_stretches_are_never_freed_for_another(self):
+        r = self.r
+        path = r"\\srv\v\Father Stu.mp4"
+        nxt = r._start_buffer(path, 390_000_000, 900_000_000, 1, "next", "next item at 1800.0s")
+        nxt.next_until = time.monotonic() + 60
+        left = r._start_buffer(path, 300_000_000, 900_000_000, 1, "previous", "left")
+        left.role = "previous"
+        dropped = []
+        with patch.object(r, "_drop", lambda buf, why: dropped.append((buf, why))):
+            head = r._start_buffer(path, 5_000_000, 900_000_000, 1, "screen", "right after the kept head")
+        self.assertEqual([d[0] for d in dropped], [left], "the part left behind goes, not the next item's 1800 s")
+        self.assertIn(nxt, r._buffers[nxt.key])
+        with patch.object(r, "_drop", lambda buf, why: dropped.append((buf, why))):
+            r._start_buffer(path, 700_000_000, 900_000_000, 1, "screen", "another place")
+        self.assertIn(nxt, r._buffers[nxt.key], "kept while it is the next item, even over the two stretches")
+
+
+class TestAPictureThatStopsAtTheFilesEndEndsTheItem(unittest.TestCase):
+    """Owner logs 2026-12-13 (send_logs23, "over night and today there was freeze issues"): Timeline.mp4's picture ends at 6663.7 s while VLC gives the file 6672 s; VLC reached its end of stream, the picture resync moved the player back to 6663.7 s 141 times in 7 minutes and the clock switch waited for the file to play to its own end, until the channel was changed. A picture that stops in the file's last seconds is its end, and a move never repeats at the same place."""
+
+    def _ns(self, pos, length, waiting=False):
+        lines = []
+        state = {"current_channel": "07"}
+        engine = types.SimpleNamespace(current_filepath=r"\\srv\Videos2\Movies\Timeline.mp4",
+                                       player=types.SimpleNamespace(get_time=lambda: pos[0], get_length=lambda: length))
+        ns = {"app_state": state, "os": os, "_log_swallowed": lambda *a: None, "PICTURE_END_TAIL_S": 15.0, "PICTURE_RESYNC_SAME_SPOT_MS": 3000,
+              "share_relay": types.SimpleNamespace(wants=lambda p: True, player_waiting=lambda p: waiting),
+              "_ended_loaded_file": lambda e: r"\\srv\videos2\movies\timeline.mp4",
+              "log": types.SimpleNamespace(warning=lambda f, *a: lines.append(f % a))}
+        exec(get_function_source("_picture_stop_is_file_end"), ns)
+        exec(get_function_source("_picture_stop_is_same_spot"), ns)
+        return ns, engine, state, lines
+
+    def test_a_picture_that_stops_in_the_files_last_seconds_is_its_end(self):
+        ns, engine, state, lines = self._ns([6663670], 6672042)
+        self.assertTrue(ns["_picture_stop_is_file_end"](engine, "k", 1600))
+        self.assertEqual(state["_picture_end_of_file"], {"key": "k", "file": r"\\srv\videos2\movies\timeline.mp4", "pos_ms": 6663670, "len_ms": 6672042})
+        self.assertEqual(lines, ["[PICTURE END] ch07: the picture of Timeline.mp4 stopped at 6663.7 s, 8.4 s before the 6672.0 s VLC gives for the file, 1600 ms ago; the file holds no more picture, so it is not moved back and it ends here"])
+        ns, engine, state, lines = self._ns([3000000], 6672042)
+        self.assertFalse(ns["_picture_stop_is_file_end"](engine, "k", 1600), "in the middle of the file the picture is moved as before")
+        ns, engine, state, lines = self._ns([6663670], 6672042, waiting=True)
+        self.assertFalse(ns["_picture_stop_is_file_end"](engine, "k", 1600), "a player waiting on the share for bytes has not reached the end")
+        self.assertNotIn("_picture_end_of_file", state)
+
+    def test_a_move_never_repeats_at_the_same_place(self):
+        pos = [6663670]
+        ns, engine, state, lines = self._ns(pos, 6672042)
+        self.assertFalse(ns["_picture_stop_is_same_spot"](engine, "k"), "the first move is made")
+        pos[0] = 6663700
+        self.assertTrue(ns["_picture_stop_is_same_spot"](engine, "k"))
+        self.assertIn("the picture stopped again at 6663.7 s, where the player was moved to before", lines[0])
+        pos[0] = 6700000
+        self.assertFalse(ns["_picture_stop_is_same_spot"](engine, "k"), "a stop somewhere else is moved")
+        self.assertFalse(ns["_picture_stop_is_same_spot"](engine, "other"), "and so is another file")
+
+    def test_the_stopped_picture_watch_and_the_watchdog_use_them(self):
+        watch = get_function_source("_note_pictures_stopped")
+        self.assertIn("if not _picture_stop_is_file_end(engine, key, _now_t - fr[\"moved_at\"]) and not _picture_stop_is_same_spot(engine, key):", watch)
+        self.assertLess(watch.index("_picture_stop_is_file_end("), watch.index("_resync_stopped_picture(engine"))
+        self.assertIn('if not _finished and vlc_state == "playing" and isinstance(_pic_end, dict):', MAIN_SRC)
+        self.assertIn('_finish_reason = "ended"\n                    _finish_pos_ms, _finish_len_ms = _pic_end.get("pos_ms"), _pic_end.get("len_ms")', MAIN_SRC)
+        self.assertEqual((gov.PICTURE_END_TAIL_SECONDS, gov.PICTURE_RESYNC_SAME_SPOT_MS), (15.0, 3000))
+
+
 class TestAStreamWaitingOnTheShareIsNotMovedBack(unittest.TestCase):
     """Owner logs 2026-11-29 (send_logs104 and 105): ch09 froze 5 s at 19:29, 19:37 and 19:50; each time the picture resync moved the player back to bytes the relay no longer held."""
 
@@ -43953,14 +44259,14 @@ class TestTheBufferWheel(unittest.TestCase):
         self.assertIn('_wheel_label = BUFFER_NO_SERVER_LABEL if app_state.get("_buffer_wheel_failed") == "server" else BUFFER_FAILED_LABEL', MAIN_SRC)
         self.assertIn('BUFFER_FAILED_LABEL = "BUFFER FAILED, RETRYING"', MAIN_SRC)
         self.assertIn('BUFFER_NO_SERVER_LABEL = "CAN\'T CONNECT TO SERVER, RETRYING"', MAIN_SRC)
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "controls", gov.BUFFER_WHEEL_FILE)))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "controls", gov.BUFFER_WHEEL_FILE)))
 
     def test_the_wheel_has_twelve_pictures_each_lighting_one_bar(self):
         import pygame as _pg
         _pg.display.init()
         _pg.display.set_mode((8, 8))
         ns = {"_buffer_wheel_art": {"key": None, "frames": [], "missing": False}, "pygame": _pg, "math": math, "os": os, "COLOR_BUFFER_WHEEL_WEDGE": gov.COLOR_BUFFER_WHEEL_WEDGE,
-              "media": types.SimpleNamespace(resolve_main_dir=lambda: os.path.join(ROOT, "main")), "BUFFER_WHEEL_FILE": gov.BUFFER_WHEEL_FILE,
+              "media": types.SimpleNamespace(resolve_main_dir=lambda: os.path.join(ROOT, "assets")), "BUFFER_WHEEL_FILE": gov.BUFFER_WHEEL_FILE,
               "log": types.SimpleNamespace(warning=lambda *a: None)}
         exec(get_function_source("_buffer_wheel_frames"), ns)
         ns["COLOR_BUFFER_WHEEL_WEDGE"] = gov.COLOR_BUFFER_WHEEL_WEDGE
@@ -44043,7 +44349,8 @@ class TestVersion223Fixes(unittest.TestCase):
         import server_planner
         self.assertEqual(server_planner._block_before("full_day", datetime.datetime(2026, 11, 25, 15, 0)), "2026_328_Full Day")
         src = inspect.getsource(server_planner.plan_channel)
-        self.assertIn('snap["playback_log"]["sched_block_key"] = _block_before(', src)
+        self.assertIn("base, days = _kept_progress_start(hub, channel_key, snap, now)", src)
+        self.assertIn("before = _block_before(mode, now)", inspect.getsource(server_planner._kept_progress_start))
         self.assertIn("hub.set_aside_other_sets(channel_key, kept, now_epoch)", src)
 
     def test_the_cycle_on_air_comes_from_the_programs_ledger(self):
@@ -44104,7 +44411,7 @@ class TestVersion223Fixes(unittest.TestCase):
         with mock.patch.object(media.os, "name", "nt"):
             self.assertEqual(media.long_form(long_unc), "\\\\?\\UNC\\" + long_unc[2:])
             self.assertEqual(media.long_form("\\\\srv\\v\\a.mkv"), "\\\\srv\\v\\a.mkv")
-        for rel in ("scripts/media/media.py", "scripts/media/media_library.py", "scripts/assets/audio_analysis.py"):
+        for rel in ("scripts/media/media.py", "scripts/media/media_library.py", "scripts/modules/audio_analysis.py"):
             text = open(os.path.join(ROOT, rel), encoding="utf-8").read()
             # WARNING: owner 2026-11-30 (522n): probe_target is the long form for this PC's files and the HTTP address for a server's.
             plain = [m.group(0) for m in re.finditer(r'"-i", ([A-Za-z_.]+)', text) if m.group(1) not in ("long_form", "_long_form", "probe_target", "_probe_target", "_media.probe_target")]
@@ -44228,18 +44535,18 @@ class TestVersion223Fixes(unittest.TestCase):
         saved = {}
         ns = {"_server_time_lock": threading.Lock(), "collections": collections, "log": logging.getLogger("t"),
               "_server_time_state": {"samples": collections.deque(maxlen=5), "target": None, "applied": None, "server": "srv"},
-              "app_state": {"is_playing_video": True}, "SERVER_CLOCK_SAMPLES": 5, "SERVER_CLOCK_DRIFT_TOLERANCE_S": 2.0,
+              "app_state": {"is_playing_video": True}, "SERVER_CLOCK_SAMPLES": 5, "SERVER_CLOCK_DRIFT_POINTS": 15, "time": time, "SERVER_CLOCK_DRIFT_TOLERANCE_S": 2.0,
               "broadcast_clock": types.SimpleNamespace(set_server_skew=lambda v: skews.append(v)),
               "_warn_if_clock_differs_from_server": lambda **k: None, "_log_swallowed": lambda *a: None,
               "db": types.SimpleNamespace(config={"server_clock_skews": saved}, save_settings_async=lambda: None)}
         for name in ("_server_time_save", "_on_server_time", "_server_time_restore_saved"):
             exec(main_function_code(name), ns)
-        ns["_on_server_time"](1000.0 - 55.1, 1000.0)
+        ns["_on_server_time"](-55.1, 0.01)
         self.assertEqual(skews, [0.0], "a show on screen: the clock stays where it is")
         self.assertAlmostEqual(ns["_server_time_state"]["target"], -55.1)
         ns["_server_time_state"].update(samples=collections.deque(maxlen=5), target=None, applied=None)
         ns["app_state"]["is_playing_video"] = False
-        ns["_on_server_time"](1000.0 - 55.1, 1000.0)
+        ns["_on_server_time"](-55.1, 0.01)
         self.assertAlmostEqual(skews[-1], -55.1, msg="nothing on screen yet: applied at once")
         saved["srv"] = -55.0
         ns["_server_time_state"].update(applied=None)
@@ -45829,7 +46136,7 @@ class TestThePspHasItsOwnControllerLayout(unittest.TestCase):
             x, y = cdef["hotspots"][button]
             self.assertTrue(0 < x < 1 and 0 < y < 1)
         self.assertEqual((lc.lr_id_for("PSP", "L"), lc.lr_id_for("PSP", "R")), (lc.RETRO_DEVICE_ID_JOYPAD_L, lc.RETRO_DEVICE_ID_JOYPAD_R))
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "Wireframes", "PSP_wireframe.png")))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "Wireframes", "PSP_wireframe.png")))
 
     def test_the_lynx_layout_and_wireframe(self):
         import game_deck as gd
@@ -45845,7 +46152,7 @@ class TestThePspHasItsOwnControllerLayout(unittest.TestCase):
     def test_the_wireframes_are_dark_lines_on_see_through_like_the_others(self):
         from PIL import Image
         for name in ("PSP", "LYNX"):
-            pixels = Image.open(os.path.join(ROOT, "main", "images", "Wireframes", "%s_wireframe.png" % name)).convert("RGBA").getdata()
+            pixels = Image.open(os.path.join(ROOT, "assets", "images", "Wireframes", "%s_wireframe.png" % name)).convert("RGBA").getdata()
             drawn = [p for p in pixels if p[3] > 128]
             self.assertTrue(drawn and len(drawn) < 0.5 * len(pixels), name)
             self.assertTrue(all(p[0] < 60 and p[1] < 60 and p[2] < 60 for p in drawn[::97]), "%s: the program tints dark lines" % name)
@@ -47055,7 +47362,7 @@ class TestTheOneTimeServerPermissionPopup(unittest.TestCase):
         self.assertNotIn('"server_share_permission"] = "no"', MAIN_SRC[MAIN_SRC.index("def _give_server_share_permission"):][:2000])
 
     def test_the_popup_shows_the_approved_words(self):
-        src = open(os.path.join(SCRIPTS, "assets", "ui.py"), encoding="utf-8").read()
+        src = open(os.path.join(SCRIPTS, "modules", "ui.py"), encoding="utf-8").read()
         self.assertIn('"server_share_permission": "SHARE YOUR MEDIA ON YOUR NETWORK?"', src)
         self.assertIn('"You can stop this at any time with Stop Server,",', src)
         self.assertIn('"found in the Taskbar Tray."]', src)
@@ -47500,7 +47807,7 @@ class TestTheServerPlansAgainWhenALengthArrives(unittest.TestCase):
     def _pass(self, planner, waiting, only=None, lengths_only=False):
         import server_planner
         hub = _PlanHub()
-        hub.planned_rows_between = lambda key, a, b: [None] * 5
+        hub.planned_rows_between = lambda key, a, b, with_airing=False: [None] * 5
         planned, armed, lines = [], [], []
         with patch("media_library.ScheduleHub", lambda library: hub), \
                 patch.object(server_planner.server_clock, "_slot_scope", lambda slot: contextlib.nullcontext()), \
@@ -47748,7 +48055,7 @@ class TestKioskKeepsItsPinWhenTurnedOff(unittest.TestCase):
         ns, lines, path = self._kiosk()
         ns["_set_kiosk_mode"](True, "1234")
         with open(path, encoding="utf-8") as fh:
-            self.assertEqual(fh.read(), "1234\n", "the PIN can be read in main/Kiosk Password.txt")
+            self.assertEqual(fh.read(), "1234\n", "the PIN can be read in assets/Kiosk Password.txt")
         ns["_set_kiosk_mode"](False)
         self.assertEqual(ns["db"].config, {"kiosk_mode_enabled": False, "kiosk_pin": "1234", "kiosk_pin_file_written": True})
         ns["_set_kiosk_mode"](True)
@@ -47826,7 +48133,7 @@ class TestASongTunedInTheMiddleIsReadAtItsPlace(unittest.TestCase):
         self.assertIn('share_relay.tune_read(os.path.normpath(str(hl_state["file"])), float(hl_state.get("seek", 0) or 0), hl_state.get("duration"))', MAIN_SRC)
 
 
-_GL_DRIVER = 'import sys, os, ctypes, json, tempfile, threading, logging\nroot = sys.argv[1]; so = sys.argv[2]\nfor sub in ("assets", "media", "pipeline", "server", "updater", "profile", "GPU"):\n    sys.path.insert(0, os.path.join(root, "scripts", sub))\nlines = []\nclass H(logging.Handler):\n    def emit(self, r): lines.append(r.getMessage())\nlogging.getLogger().addHandler(H()); logging.getLogger().setLevel(logging.INFO)\nimport pygame; pygame.display.init(); pygame.display.set_mode((64, 64))\nimport libretro_core as lc\nout = {}\ntmp = tempfile.mkdtemp(); rom = os.path.join(tmp, "a.gltest"); open(rom, "wb").write(b"x")\nout["read_alone"] = lc.read_core_options(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\nout["dll"] = core.load_dll()\nout["options"] = core.option_info()\nloaded = []\nt = threading.Thread(target=lambda: loaded.append(core.load_rom(rom))); t.start(); t.join()\nout["loaded_on_other_thread"] = loaded[0]; out["uses_gpu"] = core.uses_gpu()\ndef px(s, x, y): return list(s.get_at((x, y)))[:3]\nsurfs = []\nfor i in range(5):\n    s = core.run_frame(); surfs.append((s.get_size(), px(s, 0, 0), px(s, s.get_width() - 1, s.get_height() - 1), px(s, s.get_width() // 2, s.get_height() // 2)))\nout["frames"] = surfs\nst = core._serialize_state(); out["state"] = list(st) if st else None\nth = []\nthreading.Thread(target=lambda: th.append(core._serialize_state())).start()\nimport time; time.sleep(0.5); out["state_other_thread"] = list(th[0]) if th and th[0] else None\ncounts = (ctypes.c_int * 4)(); core._dll.gl_test_counts(counts); out["counts_running"] = list(counts)\ncore.unload_game(); core._dll.gl_test_counts(counts); out["counts_after_unload_game"] = list(counts); out["gl_after"] = core._hw_ctx is None\nloaded2 = core.load_rom(rom); s = core.run_frame(); out["reload"] = [loaded2, s.get_size(), px(s, 0, 0)]\ncore._dll.gl_test_counts(counts); out["counts_reload"] = list(counts)\ncore.unload()\nout["log"] = [l for l in lines if "GAME GPU" in l]\nout["core_log"] = [l for l in lines if "CORE LOG" in l or "LIBRETRO ENV" in l]\nprint("RESULT" + json.dumps(out))\nimport libretro_d3d11 as d3\nlines.clear()\nd3.available = lambda: True\ndef _fail(self):\n    d3.mark_failed("a test device that cannot be made"); return False\nd3.D3D11Context.create = _fail\ncore2 = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore2.load_dll(); ok = core2.load_rom(rom); asked = type(core2._hw_ctx).__name__\ns = core2.run_frame()\nout2 = {"loaded": ok, "first_ask": asked, "after": type(core2._hw_ctx).__name__, "picture": [s.get_size(), px(s, 0, 0)] if s else None,\n        "failed": core2.gpu_failed(), "log": [l for l in lines if "GAME GPU" in l]}\ncore2.unload()\nprint("FALLBACK" + json.dumps(out2))\n'
+_GL_DRIVER = 'import sys, os, ctypes, json, tempfile, threading, logging\nroot = sys.argv[1]; so = sys.argv[2]\nfor sub in ("modules", "media", "pipeline", "server", "updater", "profile", "GPU"):\n    sys.path.insert(0, os.path.join(root, "scripts", sub))\nlines = []\nclass H(logging.Handler):\n    def emit(self, r): lines.append(r.getMessage())\nlogging.getLogger().addHandler(H()); logging.getLogger().setLevel(logging.INFO)\nimport pygame; pygame.display.init(); pygame.display.set_mode((64, 64))\nimport libretro_core as lc\nout = {}\ntmp = tempfile.mkdtemp(); rom = os.path.join(tmp, "a.gltest"); open(rom, "wb").write(b"x")\nout["read_alone"] = lc.read_core_options(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\nout["dll"] = core.load_dll()\nout["options"] = core.option_info()\nloaded = []\nt = threading.Thread(target=lambda: loaded.append(core.load_rom(rom))); t.start(); t.join()\nout["loaded_on_other_thread"] = loaded[0]; out["uses_gpu"] = core.uses_gpu()\ndef px(s, x, y): return list(s.get_at((x, y)))[:3]\nsurfs = []\nfor i in range(5):\n    s = core.run_frame(); surfs.append((s.get_size(), px(s, 0, 0), px(s, s.get_width() - 1, s.get_height() - 1), px(s, s.get_width() // 2, s.get_height() // 2)))\nout["frames"] = surfs\nst = core._serialize_state(); out["state"] = list(st) if st else None\nth = []\nthreading.Thread(target=lambda: th.append(core._serialize_state())).start()\nimport time; time.sleep(0.5); out["state_other_thread"] = list(th[0]) if th and th[0] else None\ncounts = (ctypes.c_int * 4)(); core._dll.gl_test_counts(counts); out["counts_running"] = list(counts)\ncore.unload_game(); core._dll.gl_test_counts(counts); out["counts_after_unload_game"] = list(counts); out["gl_after"] = core._hw_ctx is None\nloaded2 = core.load_rom(rom); s = core.run_frame(); out["reload"] = [loaded2, s.get_size(), px(s, 0, 0)]\ncore._dll.gl_test_counts(counts); out["counts_reload"] = list(counts)\ncore.unload()\nout["log"] = [l for l in lines if "GAME GPU" in l]\nout["core_log"] = [l for l in lines if "CORE LOG" in l or "LIBRETRO ENV" in l]\nprint("RESULT" + json.dumps(out))\nimport libretro_d3d11 as d3\nlines.clear()\nd3.available = lambda: True\ndef _fail(self):\n    d3.mark_failed("a test device that cannot be made"); return False\nd3.D3D11Context.create = _fail\ncore2 = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore2.load_dll(); ok = core2.load_rom(rom); asked = type(core2._hw_ctx).__name__\ns = core2.run_frame()\nout2 = {"loaded": ok, "first_ask": asked, "after": type(core2._hw_ctx).__name__, "picture": [s.get_size(), px(s, 0, 0)] if s else None,\n        "failed": core2.gpu_failed(), "log": [l for l in lines if "GAME GPU" in l]}\ncore2.unload()\nprint("FALLBACK" + json.dumps(out2))\n'
 
 
 class TestGameCoresDrawWithTheGraphicsCard(unittest.TestCase):
@@ -48089,7 +48396,7 @@ class TestCoreOptionsForTheGraphicsCardConsoles(unittest.TestCase):
         change = get_function_source("_core_opts_change")
         self.assertIn('post_status_notice("CHANGE APPLIES WHEN THE NEXT GAME STARTS")', change, "notes go to the banner bar")
         self.assertIn('post_status_notice(f"No core set up for {console_key} yet — use Download Cores".upper())', MAIN_SRC)
-        self.assertIn("_core_opts.apply_to_core(core, console, _main.db.config, adapters=getattr(_main.db, \"_detected_gpu_adapters\", None))", inspect.getsource(sys.modules["game_deck"].ExternalGameDeck._launch_libretro_worker) if "game_deck" in sys.modules else open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read())
+        self.assertIn("_core_opts.apply_to_core(core, console, _main.db.config, adapters=getattr(_main.db, \"_detected_gpu_adapters\", None))", inspect.getsource(sys.modules["game_deck"].ExternalGameDeck._launch_libretro_worker) if "game_deck" in sys.modules else open(os.path.join(ROOT, "scripts", "modules", "game_deck.py")).read())
 
     def test_the_page_answers_the_mouse(self):
         import game_deck
@@ -48158,9 +48465,9 @@ class TestTheRomListAsCovers(unittest.TestCase):
         rows = ui.get_games_sub_menu_rows(types.SimpleNamespace(config={}), {}, "MENU", True)
         self.assertIn("customize", rows)
         self.assertEqual(menu_nav.MENU_CUSTOMIZE_CELLS[0], "rom_images_toggle")
-        self.assertIn('"SHOW ROM IMAGES", focus == "rom_images_toggle"', open(os.path.join(ROOT, "scripts", "assets", "ui.py")).read())
+        self.assertIn('"SHOW ROM IMAGES", focus == "rom_images_toggle"', open(os.path.join(ROOT, "scripts", "modules", "ui.py")).read())
         self.assertIn('if cell == "rom_images_toggle":', main_function_source("_disc_cover_press"))
-        self.assertIn('self.show_rom_images = bool(db_config.get("rom_images_enabled", False))', open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read())
+        self.assertIn('self.show_rom_images = bool(db_config.get("rom_images_enabled", False))', open(os.path.join(ROOT, "scripts", "modules", "game_deck.py")).read())
 
 
 class TestTheCarouselCoversCycleAndTheConsoleArrowsFollowThePicture(unittest.TestCase):
@@ -48247,7 +48554,7 @@ class TestTheAuditOfDecember4(unittest.TestCase):
         self.assertEqual(len(written), 2, "a steady window is written once the quiet time has passed")
 
     def test_only_game_controllers_are_asked_for_their_serial(self):
-        src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read()
+        src = open(os.path.join(ROOT, "scripts", "modules", "game_deck.py")).read()
         self.assertIn('entry["vid"] is not None and _hid_is_game_controller(hid, handle) and hid.HidD_GetSerialNumberString(', src)
         self.assertIn("return caps.UsagePage == _HID_USAGE_PAGE_GENERIC_DESKTOP and caps.Usage in _HID_GAME_CONTROLLER_USAGES", src)
 
@@ -48272,7 +48579,7 @@ class TestTheAuditOfDecember4(unittest.TestCase):
         self.assertNotIn("bsnes_jg", gov.CORE_DOWNLOAD_CORES["SNES"])
 
     def test_the_licences_folder_credits_every_shipped_and_downloaded_part(self):
-        folder = os.path.join(ROOT, "main", "licenses")
+        folder = os.path.join(ROOT, "assets", "licenses")
         credits = open(os.path.join(folder, "CREDITS.txt"), encoding="utf-8").read()
         for name in ("PYTHON", "PYGAME", "NUMPY", "CV2", "PSUTIL", "CERTIFI", "VLC", "python-vlc", "FFMPEG", "7zip", "Faster Whisper", "YAMNET", "MUSIC", "LIBRETRO"):
             self.assertTrue(os.path.isdir(os.path.join(folder, name)), name)
@@ -48286,7 +48593,7 @@ class TestTheAuditOfDecember4(unittest.TestCase):
     def test_the_tutorial_lists_the_bios_and_system_files(self):
         text = open(os.path.join(ROOT, "README.txt"), encoding="utf-8").read()
         for needed in ("scph5501.bin", "bios_CD_U.bin", "mpr-17933.bin", "pcsx2/bios", "lynxboot.img", "dc_boot.bin",
-                       "main/cores/GAMECUBE/system/dolphin-emu/Sys", "main/cores/PSP/system/PPSSPP", "neogeo.zip"):
+                       "assets/cores/GAMECUBE/system/dolphin-emu/Sys", "assets/cores/PSP/system/PPSSPP", "neogeo.zip"):
             self.assertIn(needed, text)
         self.assertEqual(text, open(os.path.join(ROOT, "Readme.txt"), encoding="utf-8").read())
 
@@ -48334,7 +48641,7 @@ class TestTheOwnersAnswersOfDecember4(unittest.TestCase):
 
     def test_the_psp_folder_gets_its_hint(self):
         import game_deck as gd
-        self.assertTrue(gd.bios_hint_dir("B", "PSP").replace("\\", "/").endswith("main/cores/PSP/system/PPSSPP"))
+        self.assertTrue(gd.bios_hint_dir("B", "PSP").replace("\\", "/").endswith("assets/cores/PSP/system/PPSSPP"))
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         gd._ensure_bios_hints(tmp, "PSP")
@@ -48364,7 +48671,7 @@ class TestTheOwnersAnswersOfDecember4(unittest.TestCase):
         self.assertTrue(lc._is_hle_bios_trouble(2, "[REIOS] Unknown SYS_MISC call: 5"))
         self.assertFalse(lc._is_hle_bios_trouble(2, "[REIOS] Can't read system settings from flash"))
         self.assertFalse(lc._is_hle_bios_trouble(3, "[PVR] something else"))
-        src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read()
+        src = open(os.path.join(ROOT, "scripts", "modules", "game_deck.py")).read()
         self.assertIn("console not in _gov.GAME_BIOS_BUILT_IN_CONSOLES", src)
         self.assertIn("_main_module.post_status_notice(_gov.GAME_HLE_BIOS_BANNER)", src)
 
@@ -48430,7 +48737,7 @@ class TestTheArrowKeysAreOnlyVolumeAndChannels(unittest.TestCase):
         self.assertEqual(menu_nav.pressed_actions(Pressed()), set(), "the game's exit prompt reads no arrow")
 
     def test_nothing_asks_for_the_arrows_any_more(self):
-        for path in (os.path.join(ROOT, "retro_tv_emulator.py"), os.path.join(ROOT, "scripts", "assets", "game_deck.py"), os.path.join(ROOT, "scripts", "media", "menu_nav.py")):
+        for path in (os.path.join(ROOT, "retro_tv_emulator.py"), os.path.join(ROOT, "scripts", "modules", "game_deck.py"), os.path.join(ROOT, "scripts", "media", "menu_nav.py")):
             self.assertNotIn("arrows=True", open(path, encoding="utf-8").read(), path)
 
     def test_the_arrows_keep_volume_and_channels(self):
@@ -48604,10 +48911,10 @@ class TestSaveAndLoadNowAreGreyedUntilAGameRuns(unittest.TestCase):
         d._libretro_core, d._libretro_console = object(), "GENESIS"
         self.assertFalse(d.profile_actions_ready("SNES"))
         self.assertTrue(d.profile_actions_ready("GENESIS"))
-        src = open(os.path.join(ROOT, "scripts", "assets", "ui.py")).read()
+        src = open(os.path.join(ROOT, "scripts", "modules", "ui.py")).read()
         self.assertIn('_no_game = _gd is None or not _gd.profile_actions_ready(console_key)', src)
         self.assertEqual(src.count("greyed=(not is_active) or _no_game)"), 2)
-        self.assertNotIn("NO GAME IS RUNNING", open(os.path.join(ROOT, "scripts", "assets", "game_deck.py")).read())
+        self.assertNotIn("NO GAME IS RUNNING", open(os.path.join(ROOT, "scripts", "modules", "game_deck.py")).read())
         self.assertIn("and game_deck.profile_actions_ready(console_key)):", MAIN_SRC)
 
 
@@ -49022,10 +49329,10 @@ class TestThePs2SaveStatesMadeWhileItDrewNoPictureAreDeletedOnce(unittest.TestCa
 
     def _layout(self, root):
         made = {}
-        for rel in ("main/roms/PS2/saves/profile1/Kingdom Hearts_slot5.state", "main/roms/PS2/saves/profile1/Kingdom Hearts_slot1.state.tmp",
-                    "main/roms/PS2/saves/profile2/Other_slot0.state", "main/roms/PS2/saves/profile1/Kingdom Hearts.srm",
-                    "main/roms/PS2/saves/profile1/pcsx2/memcards/Mcd001.ps2", "main/roms/PSX/saves/profile1/Crash_slot1.state",
-                    "main/data/keep.json"):
+        for rel in ("assets/roms/PS2/saves/profile1/Kingdom Hearts_slot5.state", "assets/roms/PS2/saves/profile1/Kingdom Hearts_slot1.state.tmp",
+                    "assets/roms/PS2/saves/profile2/Other_slot0.state", "assets/roms/PS2/saves/profile1/Kingdom Hearts.srm",
+                    "assets/roms/PS2/saves/profile1/pcsx2/memcards/Mcd001.ps2", "assets/roms/PSX/saves/profile1/Crash_slot1.state",
+                    "assets/data/keep.json"):
             path = os.path.join(root, *rel.split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as fh:
@@ -49042,20 +49349,20 @@ class TestThePs2SaveStatesMadeWhileItDrewNoPictureAreDeletedOnce(unittest.TestCa
         self.assertEqual(state, "finished")
         self.assertEqual(sorted(os.path.basename(p) for p in removed), ["Kingdom Hearts_slot1.state.tmp", "Kingdom Hearts_slot5.state", "Other_slot0.state"])
         self.assertEqual(kept, [])
-        for rel in ("main/roms/PS2/saves/profile1/Kingdom Hearts.srm", "main/roms/PS2/saves/profile1/pcsx2/memcards/Mcd001.ps2",
-                    "main/roms/PSX/saves/profile1/Crash_slot1.state"):
+        for rel in ("assets/roms/PS2/saves/profile1/Kingdom Hearts.srm", "assets/roms/PS2/saves/profile1/pcsx2/memcards/Mcd001.ps2",
+                    "assets/roms/PSX/saves/profile1/Crash_slot1.state"):
             self.assertTrue(os.path.isfile(made[rel]), "%s stays" % rel)
-        with open(os.path.join(root, "main", "roms", "PS2", "saves", "profile1", "New_slot0.state"), "w") as fh:
+        with open(os.path.join(root, "assets", "roms", "PS2", "saves", "profile1", "New_slot0.state"), "w") as fh:
             fh.write("new")
         state, removed, kept = h.remove_old_ps2_states_once(root)
         self.assertEqual((state, removed, kept), ("done before", [], []))
-        self.assertTrue(os.path.isfile(os.path.join(root, "main", "roms", "PS2", "saves", "profile1", "New_slot0.state")), "a state made after the step is never touched")
+        self.assertTrue(os.path.isfile(os.path.join(root, "assets", "roms", "PS2", "saves", "profile1", "New_slot0.state")), "a state made after the step is never touched")
 
     def test_a_copy_with_no_ps2_saves_finishes_the_step(self):
         import update_helper as h
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root, True)
-        os.makedirs(os.path.join(root, "main"))
+        os.makedirs(os.path.join(root, "assets"))
         self.assertEqual(h.remove_old_ps2_states_once(root)[0], "finished")
 
     def test_the_app_runs_it_at_start_and_names_it_in_the_log(self):
@@ -49631,7 +49938,7 @@ class TestEveryPadHasItsButtonsAndPicture(unittest.TestCase):
                 if spot is not None:
                     self.assertTrue(0 < spot[0] < 1 and 0 < spot[1] < 1, (console, name))
             picture = "PSX" if console == "MENU" else gd.CONSOLE_LAYOUT_FROM.get(console, console)
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "Wireframes", picture + "_wireframe.png")), console)
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "Wireframes", picture + "_wireframe.png")), console)
 
     def test_every_page_draws(self):
         import game_deck as gd
@@ -50195,7 +50502,7 @@ class TestTheDvdListShowsOnlyVideos(unittest.TestCase):
 
     def test_the_new_dvd_and_cd_logos_are_clear_sheets_like_the_others(self):
         for key in ("DVD", "CD"):
-            pic = pygame.image.load(os.path.join(ROOT, "main", "images", "logos", key + ".png"))
+            pic = pygame.image.load(os.path.join(ROOT, "assets", "images", "logos", key + ".png"))
             self.assertEqual(pic.get_size(), (1024, 1024), key)
             self.assertEqual(pic.get_at((0, 0)).a, 0, key)
             box = pic.get_bounding_rect()
@@ -50283,7 +50590,7 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         folder = os.path.join(SCRIPTS, "organizer")
         for rel in ("main.py", "VERSION", os.path.join("core", "config.py"), os.path.join("tools", "retro_tv_link.py"), os.path.join("ui", "assets", "organizer.ico")):
             self.assertTrue(os.path.isfile(os.path.join(folder, rel)), rel)
-        self.assertNotIn("organizer", 'SCRIPT_FOLDERS = ("server", "updater", "assets", "GPU", "pipeline", "profile", "media")')
+        self.assertNotIn("organizer", 'SCRIPT_FOLDERS = ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")')
         self.assertIn('MEDIA_ORGANIZER_FLAG = "--media-organizer"', MAIN_SRC)
         self.assertLess(MAIN_SRC.index("if MEDIA_ORGANIZER_FLAG in sys.argv:"), MAIN_SRC.index("import numpy as np"), "before the TV is loaded")
         self.assertIn('os.path.join(_organizer_code_root, "scripts", "organizer")', MAIN_SRC)
@@ -50382,7 +50689,7 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         self.assertIn('8: ("Media Organizer", "item")', inspect.getsource(server_tray.ServerTray._loop))
         self.assertIn("on_media_organizer=lambda: _open_media_organizer(base_dir)", inspect.getsource(server_service.run_service))
         with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "main"))
+            os.makedirs(os.path.join(tmp, "assets"))
             started = []
             class _Proc:
                 pid = 4242
@@ -50392,7 +50699,7 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
                 server_service._open_media_organizer(tmp)
             cmd, env = started[0]
             self.assertEqual(cmd[-1], "--media-organizer")
-            home = os.path.join(tmp, "main", "data", "organizer")
+            home = os.path.join(tmp, "assets", "data", "organizer")
             self.assertEqual(env["RTVE_ORGANIZER_HOME"], home)
             self.assertEqual(env["RTVE_PROJECT"], tmp)
             self.assertEqual(env["RTVE_FFMPEG"], "/x/ffmpeg.exe")
@@ -50422,14 +50729,14 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
                 fh.write("abc123")
             embedded, app, bundle, ok = run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})
             self.assertTrue(embedded and ok is True)
-            self.assertEqual((app, bundle), (home, folder), "settings in main/data/organizer, its pictures beside its code")
+            self.assertEqual((app, bundle), (home, folder), "settings in assets/data/organizer, its pictures beside its code")
             self.assertFalse(os.path.exists(os.path.join(home, "launch.key")), "the key is used up")
             self.assertIn("could not be read", run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})[3], "the same key does not open it twice")
             self.assertEqual(run({})[0], False)
             self.assertIn("not started inside the Retro TV Emulator", run({})[3])
         main_src = open(os.path.join(folder, "main.py"), encoding="utf-8").read()
         self.assertLess(main_src.index("why = launched_by_tray()"), main_src.index("import instance"))
-        self.assertIn("if not C.EMBEDDED:\n            import shortcut", open(os.path.join(folder, "ui", "app_window.py"), encoding="utf-8").read(), "no desktop shortcut")
+        self.assertRegex(open(os.path.join(folder, "ui", "app_window.py"), encoding="utf-8").read(), r"if not C\.EMBEDDED:\n(\s*# WARNING:[^\n]*\n)?\s*import shortcut", "no desktop shortcut")
         self.assertIn('os.environ.get("RTVE_FFMPEG")', open(os.path.join(folder, "tools", "convert.py"), encoding="utf-8").read(), "the program's own ffmpeg")
 
     def test_one_path_rewriter_for_a_moved_project_and_the_organizers_moves(self):
@@ -50527,7 +50834,7 @@ class TestTheProgramAndTheMediaOrganizerShareOneThrottle(unittest.TestCase):
 
     def test_the_organizer_works_as_hard_as_the_programs_level_allows_and_below_its_picture(self):
         folder = os.path.join(SCRIPTS, "organizer")
-        code = ("import sys, json\nsys.path[:0] = [%r, %r]\nsys.path += [%r]\nimport speed\n" % (os.path.join(folder, "core"), folder, os.path.join(SCRIPTS, "assets")) +
+        code = ("import sys, json\nsys.path[:0] = [%r, %r]\nsys.path += [%r]\nimport speed\n" % (os.path.join(folder, "core"), folder, os.path.join(SCRIPTS, "modules")) +
                 "out = [speed.with_program('full', 'r', {'level': l})[0] for l in range(5)]\n"
                 "out.append(speed.with_program('gentle', 'r', {'level': 0})[0])\n"
                 "out.append(speed.with_program('full', 'r', None)[0])\n"
@@ -50543,7 +50850,7 @@ class TestTheProgramAndTheMediaOrganizerShareOneThrottle(unittest.TestCase):
 
 
 class TestCoversAreKeptByNameAndFollowTheirFile(unittest.TestCase):
-    """Owner 2026-12-09: "cover art holds games folder, dvd folder and cd folder and inside those we will build a way to store images to link to each video, music file, and game. im fine with game name.png video name.png ... but the organizer app will need to be responsible for updating those names if they are changed in the organizer" and "for games it would be main/images/boxart/gba/<game name>.png"."""
+    """Owner 2026-12-09: "cover art holds games folder, dvd folder and cd folder and inside those we will build a way to store images to link to each video, music file, and game. im fine with game name.png video name.png ... but the organizer app will need to be responsible for updating those names if they are changed in the organizer" and "for games it would be assets/images/boxart/gba/<game name>.png"."""
 
     def test_a_game_cover_is_its_console_folder_and_its_name_and_a_video_cover_is_in_dvds(self):
         import cover_art
@@ -50574,7 +50881,7 @@ class TestCoversAreKeptByNameAndFollowTheirFile(unittest.TestCase):
         folder = os.path.join(SCRIPTS, "organizer")
         with tempfile.TemporaryDirectory() as tmp:
             base = os.path.join(tmp, "RetroTV")
-            dvds = os.path.join(base, "main", "images", "boxart", "DVDs")
+            dvds = os.path.join(base, "assets", "images", "boxart", "DVDs")
             os.makedirs(dvds)
             open(os.path.join(dvds, "aarm_101.png"), "wb").close()
             open(os.path.join(dvds, "kept.png"), "wb").close()
@@ -50583,7 +50890,7 @@ class TestCoversAreKeptByNameAndFollowTheirFile(unittest.TestCase):
                      [os.path.join(tmp, "a", "kept.mkv"), os.path.join(tmp, "a", "taken.mkv")],
                      [os.path.join(tmp, "a"), os.path.join(tmp, "b")]]
             code = ("import sys, json\nsys.path[:0] = [%r, %r, %r]\n" % (folder, os.path.join(folder, "core"), os.path.join(folder, "ui")) +
-                    "sys.path += [%s]\n" % ", ".join(repr(os.path.join(SCRIPTS, f)) for f in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media")) +
+                    "sys.path += [%s]\n" % ", ".join(repr(os.path.join(SCRIPTS, f)) for f in ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")) +
                     "import config as C\nC.SETTINGS_FILE = %r\nC.load()\nfrom tools import retro_tv_link as L\n" % os.path.join(tmp, "settings.json") +
                     "print(L.follow_covers(json.loads(%r), %r))\n" % (json.dumps(moves), base))
             out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
@@ -50597,7 +50904,7 @@ class TestTheMenusAreDrawnFromTheGlowingPictures(unittest.TestCase):
     def setUp(self):
         import menu_skin
         self.skin = menu_skin
-        self.patch = patch.object(sys.modules["media"], "resolve_main_dir", lambda: os.path.join(ROOT, "main"))
+        self.patch = patch.object(sys.modules["media"], "resolve_main_dir", lambda: os.path.join(ROOT, "assets"))
         self.patch.start()
         menu_skin._raw.clear()
 
@@ -50607,9 +50914,9 @@ class TestTheMenusAreDrawnFromTheGlowingPictures(unittest.TestCase):
 
     def test_every_picture_is_in_the_controls_folder(self):
         for name in self.skin.PICTURES:
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "controls", name + ".png")), name)
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "controls", name + ".png")), name)
         for name in ("toggle_off", "toggle_on"):
-            pic = pygame.image.load(os.path.join(ROOT, "main", "images", "controls", name + ".png"))
+            pic = pygame.image.load(os.path.join(ROOT, "assets", "images", "controls", name + ".png"))
             self.assertEqual(pic.get_at((0, 0)).a, 0, "the drawn checkerboard of the sent sheet is cut away")
 
     def test_a_button_shape_is_the_picture_in_its_own_colour_and_anything_else_is_drawn_as_before(self):
@@ -50989,7 +51296,7 @@ class TestTheCdPlayerOnChannel03(unittest.TestCase):
         self.assertIn('getattr(game_deck, "cd_screen", "cover") != "cover"', MAIN_SRC, "a still cover lets the screen saver come")
         import game_deck as gd
         self.assertEqual(gd.CONSOLE_ORDER[:3], ["MENU", "DVD", "CD"])
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "logos", "CD.png")))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "logos", "CD.png")))
 
 
 class TestTheConsoleTileHighlightHasTheBiggerCorner(unittest.TestCase):
@@ -51151,7 +51458,7 @@ class TestTheExeBuildPacksWhatTheMediaOrganizerImports(unittest.TestCase):
         for d, _dirs, files in os.walk(root):
             own |= {f[:-3] for f in files if f.endswith(".py")}
             own.add(os.path.basename(d))
-        for sub in ("server", "updater", "assets", "GPU", "pipeline", "profile", "media"):
+        for sub in ("server", "updater", "modules", "GPU", "pipeline", "profile", "media"):
             for d, _dirs, files in os.walk(os.path.join(ROOT, "scripts", sub)):
                 own |= {f[:-3] for f in files if f.endswith(".py")}
         for d, _dirs, files in os.walk(os.path.join(ROOT, "tests")):
@@ -51282,7 +51589,7 @@ class TestAMovedFileKeepsWhatTheLibraryKnew(unittest.TestCase):
             fh.write(b"y" * 33)
         lib.store_path_key(os.path.normpath(os.path.abspath(old_path)).lower(), 10, 1.0, "old-monk")
         lib.upsert_fields("old-monk", size=10, duration=2640.0, gain=-3.5, manual_gain_db=2.0, audio_track_index=1,
-                          picture_box='{"rect": [0, 0, 1, 1]}', header_probed_at=5.0)
+                          picture_box='{"rect": [0, 0, 1, 1]}', real_end_checked=1, header_probed_at=5.0)
         lib.set_context_off_gain("old-monk", "profile:Family", 4.0)
         self.assertTrue(lib.carry_converted(new_path, "old-monk", "new-monk"))
         row = lib.get_entry("new-monk")
@@ -51364,7 +51671,7 @@ class TestScrollStyleIsCarouselOrOneCover(unittest.TestCase):
         self.assertIn("self.scroll_style = scroll_style_of(_scroll_style)", src)
         self.assertIn('db_config["console_scroll_style"] = self.scroll_style', src)
         self.assertIn("return migration_changed or style_changed", src)
-        deck_src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+        deck_src = open(os.path.join(ROOT, "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
         self.assertNotIn('self.scroll_style == "side"', deck_src)
         self.assertNotIn("_render_console_side", deck_src)
 
@@ -51382,7 +51689,7 @@ class TestOpenScraperOpensTheOrganizerOnTheTabAskedFor(unittest.TestCase):
         self.assertEqual(t.cells["cover_folder"].get(menu_nav.DOWN), "open_scraper")
         rects = ui.disc_cover_page_rects(0, 0, 900, 600)
         self.assertGreater(rects["open_scraper"].top, rects["cover_folder"].bottom + 40, "below SELECT FOLDER and the folder written under it")
-        ui_src = open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read()
+        ui_src = open(os.path.join(ROOT, "scripts", "modules", "ui.py"), encoding="utf-8").read()
         self.assertEqual(ui_src.count('"OPEN SCRAPER", focus == "open_scraper"'), 2, "the MENU's and the DVD and CD players' Customize pages")
 
     def test_each_button_asks_for_its_own_tab(self):
@@ -51473,7 +51780,7 @@ class TestTheDiscPickersFollowTheScrollStyle(unittest.TestCase):
 
     def test_kiosk_greys_open_scraper(self):
         self.assertIn("open_scraper", ui.KIOSK_GREYED_GAMES_ROWS)
-        self.assertIn('greyed=kiosk_greys_games_row(db, "open_scraper"))', open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read())
+        self.assertIn('greyed=kiosk_greys_games_row(db, "open_scraper"))', open(os.path.join(ROOT, "scripts", "modules", "ui.py"), encoding="utf-8").read())
         guard = main_function_source("_open_media_organizer_on")
         self.assertLess(guard.index('ui.kiosk_greys_games_row(db, "open_scraper")'), guard.index("server_service.open_media_organizer("), "in Kiosk the press does nothing")
 
@@ -51496,7 +51803,7 @@ class TestTheGridScrollStyle(unittest.TestCase):
     def test_grid_is_the_file_menus_and_never_the_consoles(self):
         import game_deck as gd
         self.assertNotIn("grid", gd.CONSOLE_SCROLL_STYLES)
-        deck_src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+        deck_src = open(os.path.join(ROOT, "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
         for gone in ("_render_console_grid", "_console_grid_top", "GAME_GRID_CONSOLE_", "GAME_GRID_MIN_ROWS", "GAME_ROM_CARD_SINGLE_FRACTION",
                      "FILE_SCROLL_STYLES", "_rom_list_cycles", "GAME_ROM_CARD_GAP_FRACTION", "GAME_ROM_CARD_SIDE_SCALE"):
             self.assertNotIn(gone, deck_src)
@@ -51654,7 +51961,7 @@ class TestADiscThatAnswersLateJoinsTheList(unittest.TestCase):
     def test_windows_own_folders_are_passed_over_quietly(self):
         import media_folders, game_deck as gd
         self.assertTrue(media_folders.walk_skips("Windows.old"))
-        src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+        src = open(os.path.join(ROOT, "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
         self.assertIn('log.debug("[DVD LIST] %s is Windows\' own (access denied), passed over: %s", folder, denied)', src)
         self.assertIn("if console in DISC_CONSOLES and _media_folders.walk_skips(entry.name):\n                        continue", src)
 
@@ -51798,7 +52105,7 @@ class TestTheDiscCoverListIsAFolderGrid(unittest.TestCase):
             self.assertEqual(d.current_browse_dir, self.tmp)
             self.assertEqual(d._cover_parent("DVD", self.tmp), "", "an added folder goes back to the top")
             self.assertEqual(d._cover_parent("DVD", ""), self.gd.COVER_LEAVE, "the top's back card leaves the list")
-        self.assertIn("self._cover_back(self._cover_parent(self.active_console, self.current_browse_dir or \"\"))", open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read(), "Back inside a folder goes up too")
+        self.assertIn("self._cover_back(self._cover_parent(self.active_console, self.current_browse_dir or \"\"))", open(os.path.join(ROOT, "scripts", "modules", "game_deck.py"), encoding="utf-8").read(), "Back inside a folder goes up too")
 
     def test_a_folder_of_songs_is_a_cd_and_a_folder_of_cds_a_folder(self):
         d = self.d
@@ -51819,7 +52126,7 @@ class TestTheDiscCoverListIsAFolderGrid(unittest.TestCase):
         light = tuple(int(c + (255 - c) * gov.GAME_COVER_CARD_LIGHTEN) for c in d.ui_color)
         self.assertEqual(tuple(surf.get_at((50, 75))[:3]), light, "the theme colour made lighter")
         self.assertEqual(tuple(surf.get_at((300 - 60 - 2, 150))[:3]), d.ui_color, "the highlight still shows round it")
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "main", "images", "controls", gov.GAME_COVER_BACK_ARROW_FILE)), "the owner's back arrow")
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "controls", gov.GAME_COVER_BACK_ARROW_FILE)), "the owner's back arrow")
 
     def test_the_grid_is_the_middle_of_the_page(self):
         self.assertEqual((gov.GAME_GRID_LEFT_SHARE, gov.GAME_GRID_RIGHT_SHARE), (0.26, 0.74))
@@ -52018,7 +52325,7 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         self.assertTrue(d._rom_list_is_grid(), "covers on: the Grid")
         d.show_rom_images = False
         self.assertFalse(d._rom_list_is_grid(), "covers off: the text list")
-        src = open(os.path.join(ROOT, "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+        src = open(os.path.join(ROOT, "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
         self.assertIn('if db_config.pop("file_scroll_style", None) is not None:', src, "an older copy's FILE MENU STYLE is forgotten")
         db = types.SimpleNamespace(config={"console_scroll_style": "grid"}, save_settings=lambda: None)
         ns = {"db": db, "game_deck": None, "log": types.SimpleNamespace(info=lambda *a: None)}
@@ -52046,7 +52353,7 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
             self.assertIn(words, press)
         self.assertNotIn("file_menu_style", press)
         self.assertIn('if _console == "MENU":', main_function_source("_leave_disc_cover_menu"))
-        ui_src = open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read()
+        ui_src = open(os.path.join(ROOT, "scripts", "modules", "ui.py"), encoding="utf-8").read()
         for words in ('f"CONSOLE MENU STYLE:  {console_style}"', '"customize":    "CUSTOMIZE",'):
             self.assertIn(words, ui_src)
         self.assertNotIn("FILE MENU STYLE:", ui_src, "owner 2026-12-12: \"the second page is a list with the cover art off, and a grid with cover art on\"")
@@ -52131,7 +52438,7 @@ class TestTheCdPlayerStartsOff(unittest.TestCase):
         self.assertNotIn("CD", d.consoles, "nothing saved: the CD player is off")
         d._refresh_consoles({"CD": True})
         self.assertIn("CD", d.consoles, "switched on, it shows")
-        for src in (MAIN_SRC, open(os.path.join(ROOT, "scripts", "assets", "ui.py"), encoding="utf-8").read()):
+        for src in (MAIN_SRC, open(os.path.join(ROOT, "scripts", "modules", "ui.py"), encoding="utf-8").read()):
             self.assertNotIn('in ("DVD", "CD"))', src.replace('c not in ("DVD", "CD")]', ""), "every switch uses console_on_by_default")
 
 
@@ -52243,6 +52550,8 @@ class TestAUserLeavesAProfileItsServerNoLongerHas(unittest.TestCase):
 class TestAShowIsKeptOnItsClockBySpeed(unittest.TestCase):
     """owner 2026-12-11: "running the show on a countdown timer, keeping it sped up and slowed down to keep track on that countdown timer ... it shouldnt be off by a sec or two at any time" """
 
+    clock_rate = 1.0
+
     def _ns(self, rows_ahead=None, pending=0.0, server=True):
         moved = []
         player = types.SimpleNamespace(rate=1.0, pos=0, mrl="file:///m/show.mp4")
@@ -52255,7 +52564,9 @@ class TestAShowIsKeptOnItsClockBySpeed(unittest.TestCase):
               "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "log": types.SimpleNamespace(info=lambda *a: None),
               "_vlc_mrl_path": lambda m: m.replace("file://", ""), "_vlc_get_time_safe": lambda: player.pos,
               "_is_server_channel": lambda ch: server, "_server_rows_ahead": dict(rows_ahead or {}),
-              "_server_time_pending": lambda: pending, "_server_time_move": lambda step, why: moved.append(step),
+              "_server_time_pending": lambda: pending, "_server_time_gap": lambda: pending, "_server_time_move": lambda step, why: moved.append(step),
+              "_server_clock_check": lambda ch, t: None, "_server_time_follow_drift": lambda: None,
+              "broadcast_clock": types.SimpleNamespace(slew_rate=lambda: self.clock_rate),
               "_log_swallowed": lambda *a: (_ for _ in ()).throw(a[1]), "KEEP_ON_TIME_CHECK_MS": 2000, "KEEP_ON_TIME_STOP_S": 0.15,
               "CATCH_UP_SPEED_PERCENT": 2.0, "CATCH_UP_SPEED_MIN_SECONDS": 0.5, "KEEP_ON_TIME_TRUST_S": 120.0, "KEEP_ON_TIME_COUNT_LOG_S": 5.0}
         ns["_seconds_off_schedule"] = lambda ch: pending - ns["_server_rows_ahead"].get(ch, 0.0)
@@ -52291,6 +52602,31 @@ class TestAShowIsKeptOnItsClockBySpeed(unittest.TestCase):
         clock["t"] += 2.0
         step("07", self._state(ns, 100.0), 14500)
         self.assertEqual(player.rate, 1.0)
+
+    def test_the_show_plays_at_the_clocks_speed_while_it_takes_up_a_move(self):
+        """Owner 2026-12-13: "slow down the clock and video together by 2%"."""
+        ns, player, clock, moved = self._ns()
+        lines = []
+        ns["log"] = types.SimpleNamespace(info=lambda *a: lines.append(a[0] % a[1:]))
+        ns["_keep_on_time_by_speed"] = load_function("_keep_on_time_by_speed", ns)
+        step = ns["_keep_on_time_by_speed"]
+        player.pos = 100000
+        step("07", self._state(ns, 100.0), 4000)
+        self.clock_rate = 0.98
+        clock["t"] += 2.0
+        step("07", self._state(ns, 100.0), 6100)
+        self.assertAlmostEqual(player.rate, 0.98, msg="the show slows with the clock")
+        clock["t"] += 2.0
+        player.pos = 101960
+        step("07", self._state(ns, 101.96), 8200)
+        self.assertAlmostEqual(player.rate, 0.98)
+        self.assertEqual(ns["_server_rows_ahead"].get("07", 0.0), 0.0, "playing with the clock is not seconds gained or lost")
+        self.clock_rate = 1.0
+        clock["t"] += 2.0
+        player.pos = 103950
+        step("07", self._state(ns, 103.95), 10300)
+        self.assertEqual(player.rate, 1.0, "back to normal speed with the clock")
+        self.assertEqual(lines, [], "the [BROADCAST CLOCK] line says it; no catch-up lines")
 
     def test_a_misread_never_moves_the_channel_into_its_break(self):
         """Owner 2026-12-11 (send_logs10, ch07 22:27:10 to 22:27:25): the player read 0 s just after Ocean's 11 opened at 1637 s; the count was set to the whole lag at each look and swung 1642 s behind, 1641 s ahead, 1232 ... until a channel change took it 411 s ahead, into the commercial break, and the next visit played that break's first commercial again."""
@@ -52344,54 +52680,175 @@ class TestAShowIsKeptOnItsClockBySpeed(unittest.TestCase):
 
 
 class TestTheServerWritesWhenTheShowOnAirMoves(unittest.TestCase):
-    """Owner 2026-12-11 ("add some logs in case it happens again we can track it"): before 19:40 the server moved ch07's Day of the Dead start back again and again, about every 3 minutes, and the update deleted the service log that would say why. The planner now writes a warning when the show on air moves between two passes, and an update keeps server_service.log."""
+    """Owner 2026-12-11 ("add some logs in case it happens again we can track it"): before 19:40 the server moved ch07's Day of the Dead start back again and again, about every 3 minutes, and the update deleted the service log that would say why. The planner writes a warning when the show on air of a pass is not the one the HUB has on air (owner logs 2026-12-13, send_logs22: compared with a pass held in memory, the midnight cut after a restart wrote nothing), and an update keeps server_service.log."""
 
     def setUp(self):
         import server_planner
         self.p = server_planner
-        self.p._on_air_last.clear()
 
-    def _row(self, path, start, length):
-        return {"path": path, "planned_start": start, "used_length": length}
+    def _row(self, path, start, length, kind="episode"):
+        return {"path": path, "planned_start": start, "used_length": length, "kind": kind}
+
+    def _held(self, path, start, end, slot="2026_345_Full Day@100"):
+        return {"path": path, "slot_key": slot, "planned_start": start, "show_end": end, "rows": []}
 
     def test_a_show_that_moves_back_is_written_with_what_the_pass_worked_from(self):
         p, base = self.p, 1_800_000_000.0
+        held = self._held("/m/Day of the Dead.mp4", base - 600, base + 4800)
         sets = [("2026_345_Full Day@100", [self._row("/m/Day of the Dead.mp4", base - 600, 5400.0)])]
-        self.assertIsNone(p.note_on_air_move("profile:server1:", "07", sets, base, "worked from: x"), "the first pass has nothing to compare with")
-        self.assertIsNone(p.note_on_air_move("profile:server1:", "07", sets, base + 180, "worked from: x"), "the same start writes nothing")
+        self.assertIsNone(p.note_on_air_move("07", sets, base, "worked from: x", None), "nothing on air in the HUB: nothing to compare with")
+        self.assertIsNone(p.note_on_air_move("07", sets, base + 180, "worked from: x", held), "the same start writes nothing")
         moved = [("2026_345_Full Day@90", [self._row("/m/Day of the Dead.mp4", base - 790, 5400.0)])]
         with self.assertLogs(p.log, level="WARNING") as logs:
-            line = p.note_on_air_move("profile:server1:", "07", moved, base + 360, "worked from: block 2026_345_Full Day, start number 5")
+            line = p.note_on_air_move("07", moved, base + 360, "worked from: block 2026_345_Full Day, start number 5", held)
         self.assertIn("[SERVER PLAN] ch07: the show on air Day of the Dead.mp4 starts at", line)
         self.assertIn("-190 s from the", line)
-        self.assertIn("(set 2026_345_Full Day@90, before 2026_345_Full Day@100); worked from: block 2026_345_Full Day, start number 5", line)
+        self.assertIn("the HUB holds (set 2026_345_Full Day@90, the HUB's set 2026_345_Full Day@100); worked from: block 2026_345_Full Day, start number 5", line)
         self.assertEqual(len(logs.output), 1)
-        self.assertIsNone(p.note_on_air_move("profile:server2:", "07", moved, base + 360, "x"), "another profile is its own channel")
 
-    def test_a_different_show_before_the_slot_ended_is_written_and_a_show_that_ended_is_not(self):
+    def test_a_different_show_or_no_show_is_written(self):
         p, base = self.p, 1_800_000_000.0
-        p.note_on_air_move("", "05", [("a", [self._row("/m/one.mkv", base - 100, 1000.0)])], base, "x")
-        line = p.note_on_air_move("", "05", [("b", [self._row("/m/two.mkv", base + 50, 1000.0)])], base + 60, "x")
-        self.assertIn("the show on air changed from one.mkv", line)
-        self.assertIn("to two.mkv", line)
-        self.assertIsNone(p.note_on_air_move("", "05", [("c", [self._row("/m/three.mkv", base + 1050, 1000.0)])], base + 1060, "x"),
-                          "two.mkv's slot ended: the next show is no move")
+        held = self._held("/m/The Interview (2014).mp4", base - 3500, base + 3240)
+        line = p.note_on_air_move("06", [("2026_347_Full Day@1", [self._row("/m/Christmas Vacation.mp4", base - 9, 1800.0)])], base, "x", held)
+        self.assertIn("the show on air changed from The Interview (2014).mp4 (the HUB has it until", line)
+        self.assertIn("to Christmas Vacation.mp4 from", line)
+        line = p.note_on_air_move("06", [("s", [self._row("/m/ad.mp4", base - 9, 30.0, "commercial")])], base, "x", held)
+        self.assertIn("this pass has no show on air where the HUB has The Interview (2014).mp4", line)
 
     def test_the_planner_calls_it_and_the_update_keeps_the_service_log(self):
         import update_helper
         src = inspect.getsource(self.p.plan_channel)
-        self.assertIn("note_on_air_move(_scope, channel_key, placed_sets, now_epoch,", src)
+        self.assertIn("held_on_air = hub.show_on_air(channel_key, now_epoch)", src)
+        self.assertLess(src.index("held_on_air = hub.show_on_air("), src.index("note_on_air_move(channel_key, sets, now_epoch,"))
+        self.assertLess(src.index("note_on_air_move("), src.index("hub.place_rows("), "read before this pass writes")
         self.assertLess(src.index("note_on_air_move("), src.index("put_aside = hub.set_aside_other_sets("))
+        self.assertFalse(hasattr(self.p, "_on_air_last"), "nothing held in memory")
         for name in ("server_service.log", "server_service.log.1", "server_service.log.2"):
             self.assertIn(name, update_helper.CLEAN_START_KEEP)
         self.assertEqual(gov.SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS, 2.0)
+
+
+class TestTheServersMidnightPlanNeverCutsTheShowOnAir(unittest.TestCase):
+    """Owner 2026-12-13 ("cant i just watch a movie from beginning to end ... check chrismas vacation", send_logs22 and the server's profile): ch06's profile holds no built block and no positions, so each pass started over from the day before; at midnight that became another day, 12/13 started at 23:59:58 and The Interview was cut with about 54 minutes left. The server keeps where each block ended in its HUB, and a pass never cuts the show the HUB has on air."""
+
+    def _channel(self):
+        ch = _sched_record_channel("full_day", "interrupt_half_hour", "random_slots", True)
+        ch["playback_log"].pop("sched_block_key", None)
+        ch["name"] = "Movies"
+        ch["schedules"]["Full Day"] = [{"path": "/m/Movies/Movie %02d.mkv" % i, "duration": 5400 + 437 * i} for i in range(14)]
+        return ch
+
+    def _first_rows_of(self, hub, day_key):
+        rows = [r for _c, k, rows in hub.calls if k.startswith(day_key + "@") for r in rows]
+        return sorted((round(r["planned_start"]), r["path"]) for r in rows if r.get("planned_start") is not None)
+
+    def test_the_pass_after_midnight_starts_the_day_where_the_pass_before_it_did(self):
+        import server_planner
+        day = datetime.datetime(2026, 12, 12, 14, 9, 0)
+        after = datetime.datetime(2026, 12, 13, 0, 0, 7)
+        key13 = "2026_347_Full Day"
+        hub = _PlanHub()
+        with patch.object(media, "_cached_path_exists", lambda p: True):
+            self.assertGreater(server_planner.plan_channel(hub, "06", self._channel(), {}, day, lambda p: True) or 0, 0)
+            planned_at_day = self._first_rows_of(hub, key13)
+            kept = hub.state[("06", server_planner.DAY_PROGRESS)]["days"]
+            self.assertEqual(sorted(kept), ["2026_345_Full Day", "2026_346_Full Day"], "the day before and the day on air")
+            hub.calls.clear()
+            server_planner.plan_channel(hub, "06", self._channel(), {}, after, lambda p: True)
+            planned_after = self._first_rows_of(hub, key13)
+            fresh = _PlanHub()
+            server_planner.plan_channel(fresh, "06", self._channel(), {}, after, lambda p: True)
+        self.assertTrue(planned_at_day and planned_after)
+        self.assertEqual(planned_after[:40], planned_at_day[:40], "12/13 starts at the same second with the same files as the 14:09 pass planned")
+        self.assertEqual(sorted(hub.state[("06", server_planner.DAY_PROGRESS)]["days"]), ["2026_345_Full Day", "2026_346_Full Day", "2026_347_Full Day"],
+                         "12/12 still runs past midnight, so the pass starts from 12/11 and the movie on air is in its plan")
+        on_air = [r for _c, _k, rows in hub.calls for r in rows if r.get("kind") != "commercial" and r["planned_start"] <= after.timestamp() < r["planned_start"] + r["used_length"]]
+        self.assertTrue(on_air, "the pass after midnight plans the show on air itself")
+        fresh_rows = self._first_rows_of(fresh, key13)
+        self.assertEqual(fresh_rows[0][0], round(schedule_planner_epoch(after.toordinal() * 86400)),
+                         "with nothing kept the day starts at its own midnight, as before")
+        self.assertGreater(planned_at_day[0][0], fresh_rows[0][0] + 60, "12/12 runs past midnight here, so the old way cut it (%s)" % ((planned_at_day[0][0] - fresh_rows[0][0]),))
+
+    def test_a_kept_older_day_is_stepped_forward_once_and_the_profiles_own_block_still_wins(self):
+        import server_planner
+        hub = _PlanHub()
+        with patch.object(media, "_cached_path_exists", lambda p: True):
+            server_planner.plan_channel(hub, "06", self._channel(), {}, datetime.datetime(2026, 12, 10, 14, 0), lambda p: True)
+            with self.assertLogs(server_planner.log, level="INFO") as logs:
+                server_planner.plan_channel(hub, "06", self._channel(), {}, datetime.datetime(2026, 12, 12, 14, 0), lambda p: True)
+        self.assertEqual(sorted(hub.state[("06", server_planner.DAY_PROGRESS)]["days"]), ["2026_344_Full Day", "2026_345_Full Day", "2026_346_Full Day"],
+                         "stepped from 12/10, the last block kept, through 12/11 to the day on air")
+        self.assertTrue(any("kept where 2026_345_Full Day ended (the next block starts at" in line for line in logs.output))
+        own = self._channel()
+        own["playback_log"]["sched_block_key"] = "2026_345_Full Day"
+        hub2 = _PlanHub()
+        with patch.object(media, "_cached_path_exists", lambda p: True):
+            server_planner.plan_channel(hub2, "06", own, {}, datetime.datetime(2026, 12, 12, 14, 0), lambda p: True)
+        self.assertNotIn(("06", server_planner.DAY_PROGRESS), hub2.state, "a profile a program keeps is planned from its own block")
+
+    def test_a_pass_that_would_cut_the_show_on_air_keeps_the_hubs_rows_to_its_end(self):
+        import server_planner
+        base = 1_800_000_000.0
+        entry = {"path": "/m/new.mp4", "seek_offset": 0.0, "duration": 3600.0}
+        held = {"path": "/m/The Interview.mp4", "slot_key": "2026_346_Full Day@9", "planned_start": base - 3500, "show_end": base + 1900,
+                "rows": [{"path": "/m/The Interview.mp4", "kind": "episode", "planned_start": base - 3500, "used_length": 3600.0, "guide_entry": {"seek_offset": 1800.0}},
+                         {"path": "/m/ad.mp4", "kind": "commercial", "planned_start": base + 100, "used_length": 30.0, "guide_entry": None},
+                         {"path": "/m/The Interview.mp4", "kind": "episode", "planned_start": base + 130, "used_length": 1770.0, "guide_entry": {"seek_offset": 5400.0}}]}
+        sets = [("2026_347_Full Day@1", [{"position": 0, "path": "/m/Christmas Vacation.mp4", "kind": "episode", "planned_start": base - 9, "used_length": 1800.0, "guide_entry": None},
+                                         {"position": 1, "path": "/m/new.mp4", "kind": "episode", "planned_start": base + 1791, "used_length": 3600.0, "guide_entry": dict(entry)},
+                                         {"position": 2, "path": "/m/later.mp4", "kind": "episode", "planned_start": base + 5391, "used_length": 600.0, "guide_entry": None}])]
+        with self.assertLogs(server_planner.log, level="WARNING") as logs:
+            out, kept = server_planner._keep_show_on_air("06", sets, base, held)
+        self.assertEqual([r["path"] for r in kept], ["/m/The Interview.mp4", "/m/ad.mp4", "/m/The Interview.mp4"])
+        self.assertEqual([r["planned_start"] for r in kept], [base - 3500, base + 100, base + 130], "kept as the HUB has them")
+        rows = out[0][1]
+        self.assertEqual([r["path"] for r in rows], ["/m/new.mp4", "/m/later.mp4"], "nothing of the new plan airs before The Interview ends")
+        self.assertEqual((rows[0]["planned_start"], rows[0]["used_length"]), (base + 1900, 3491.0))
+        self.assertEqual((rows[0]["guide_entry"]["seek_offset"], rows[0]["guide_entry"]["duration"]), (109.0, 3491.0))
+        self.assertIn("[SERVER PLAN] ch06: this pass would have cut the show on air The Interview.mp4 (the HUB has it until", logs.output[0])
+        self.assertIn("its 3 row(s) to that end are kept", logs.output[0])
+        same = [("x", [{"path": "/m/The Interview.mp4", "kind": "episode", "planned_start": base - 3500, "used_length": 5400.0}])]
+        self.assertEqual(server_planner._keep_show_on_air("06", same, base, held), (same, []), "the same show at the same start: nothing changes")
+        self.assertEqual(server_planner._keep_show_on_air("06", sets, base, None), (sets, []))
+
+    def test_the_hub_reads_the_show_on_air_with_its_parts_and_breaks(self):
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
+        try:
+            hub = ml.ScheduleHub(lib)
+            base = 1_800_000_000.0
+            rows = [{"position": 0, "path": "/m/a.mp4", "kind": "episode", "planned_start": base - 4000, "used_length": 2000.0, "length_source": "measured"},
+                    {"position": 1, "path": "/m/movie.mp4", "kind": "episode", "planned_start": base - 2000, "used_length": 1800.0, "length_source": "measured"},
+                    {"position": 2, "path": "/m/ad.mp4", "kind": "commercial", "planned_start": base - 200, "used_length": 30.0, "length_source": "measured"},
+                    {"position": 3, "path": "/m/movie.mp4", "kind": "episode", "planned_start": base - 170, "used_length": 1800.0, "length_source": "measured",
+                     "guide_entry": {"seek_offset": 1800.0, "duration": 1800.0}},
+                    {"position": 4, "path": "/m/ad.mp4", "kind": "commercial", "planned_start": base + 1630, "used_length": 30.0, "length_source": "measured"},
+                    {"position": 5, "path": "/m/movie.mp4", "kind": "episode", "planned_start": base + 1660, "used_length": 900.0, "length_source": "measured"},
+                    {"position": 6, "path": "/m/ad.mp4", "kind": "commercial", "planned_start": base + 2560, "used_length": 30.0, "length_source": "measured"},
+                    {"position": 7, "path": "/m/next.mp4", "kind": "episode", "planned_start": base + 2590, "used_length": 900.0, "length_source": "measured"}]
+            hub.place_rows("06", "2026_346_Full Day@5", rows, now_epoch=base)
+            found = hub.show_on_air("06", base)
+            self.assertEqual((found["path"], found["planned_start"], found["show_end"]), ("/m/movie.mp4", base - 170, base + 2560))
+            self.assertEqual([r["position"] for r in found["rows"]], [3, 4, 5], "the part on air, the break and the last part; not the break after it")
+            self.assertEqual(found["rows"][0]["guide_entry"]["seek_offset"], 1800.0)
+            hub.set_aside_other_sets("06", [], base)
+            self.assertIsNone(hub.show_on_air("06", base), "a set put aside is not on air")
+            self.assertIsNone(hub.show_on_air("07", base))
+        finally:
+            lib.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def schedule_planner_epoch(abs_second):
+    import schedule_planner
+    return schedule_planner.broadcast_epoch_of(abs_second)
 
 
 class TestAGuideRowFromTheTableIsNotMovedByTheShowOnAir(unittest.TestCase):
     """Owner 2026-12-11 ("fix the tv guide"; send_logs7): ch07's next show was drawn at 19:59:46, then 20:00:00, then 21:00:00 as the highlight moved, with the guide table unchanged (version 3). The anchor and live passes set the on-air show's end from its file's length, rounded up to the half hour, and moved every later cell; a row read from the table already holds the hub's airing row, so they run only on a row the guide worked out itself."""
 
     def test_the_anchor_and_live_passes_skip_a_table_row(self):
-        src = open(os.path.join(SCRIPTS, "assets", "ui.py"), encoding="utf-8").read()
+        src = open(os.path.join(SCRIPTS, "modules", "ui.py"), encoding="utf-8").read()
         body = src[src.index("_from_table = _tl_hit is not None"):]
         self.assertIn("if _anchor_file and not _from_table and media._cached_path_exists(str(_anchor_file)) and not _anchor_is_commercial:", body)
         live = body.index("_guide_live_state = None")
@@ -52566,7 +53023,7 @@ class TestARowCutShorterKeepsAnEntryThatAgrees(unittest.TestCase):
 
     def test_the_held_row_and_the_cycle_on_air_carry_their_cut(self):
         import server_planner
-        hub = types.SimpleNamespace(planned_rows_between=lambda ch, a, b: [
+        hub = types.SimpleNamespace(planned_rows_between=lambda ch, a, b, with_airing=False: [
             {"planned_start": 900.0, "used_length": 6084.0, "path": "/m/a.mp4", "kind": "episode", "length_source": "measured",
              "guide_entry": {"path": "/m/a.mp4", "duration": 6084.0, "seek_offset": 0}}])
         held = server_planner._held_rows_for_holes(hub, "07", [{"planned_start": 4500.0, "used_length": 300.0}], 1000.0, 4800.0)
@@ -52630,3 +53087,207 @@ class TestAnEditedFilesNewLengthIsUsedByTheNextPlan(unittest.TestCase):
         self.assertNotIn(("/m/got milk.mp4", "header"), sc._tries, "a later edit of the same file is read again")
         src = open(_script("server_scanner.py"), encoding="utf-8").read()
         self.assertNotIn("plan_all", src[src.index("def forget_changed_length"):src.index("def missing_items")], "the rows already planned are left as they are")
+
+
+class TestTheRecordOfWhatIsOnScreenSurvivesTheServersSchedule(unittest.TestCase):
+    """owner 2026-12-13 (send_logs21, "cant i just watch a movie from beginning to end"): each time the server sent its schedule (14:33:56 in send_logs18, 23:56:54 here) the streamed channel's record of what was on screen was built again from the copy kept at connect time and lost, so The Interview's part had no cut for its break and played on through it."""
+
+    def test_a_streamed_channel_keeps_its_playback_anchor(self):
+        import threading, media
+        db = object.__new__(media.RetroDatabase)
+        db._remote_schedule_lock = threading.RLock()
+        db._remote_schedule_active = False
+        db._remote_local_channels_snapshot = None
+        db._remote_locked_channels = set()
+        db.remote_playback = {}
+        db.config = {}
+        db.channels_db = db._build_channels_db({})
+        db.channels_db["06"]["playback_anchor"] = {"file": "C:\\own.mp4"}
+        sched = {"Full Day": [{"path": "C:\\interview.mp4"}]}
+        db.apply_remote_schedule({"06": {"active": True, "schedules": sched}}, server_host="srv")
+        self.assertNotEqual(db.channels_db["06"].get("playback_anchor"), {"file": "C:\\own.mp4"}, "this PC's own record never becomes the server channel's")
+        anchor = {"file": "C:\\interview.mp4", "slot_start_seek": 1800.0, "duration": 1800.0, "interior_cut": True}
+        db.channels_db["06"]["playback_anchor"] = dict(anchor)
+        db.apply_remote_schedule({"06": {"active": True, "schedules": sched}}, server_host="srv")
+        self.assertEqual(db.channels_db["06"]["playback_anchor"], anchor, "the part on screen keeps its cut for the break")
+        self.assertTrue(db.channels_db["06"]["server_locked"])
+
+
+class TestOnlyEnglishBoxArtIsMatched(unittest.TestCase):
+    """owner 2026-12-13 (a picture of the NES covers with Donkey Kong's Japanese Famicom box): "the image scraper is for english cover art only and they are all the same size. this image does not belong"."""
+
+    def test_english_regions_and_languages(self):
+        import cover_art
+        self.assertTrue(cover_art.is_english_box_art("Donkey Kong (USA)"))
+        self.assertTrue(cover_art.is_english_box_art("Donkey Kong (World) (Rev 1)"))
+        self.assertTrue(cover_art.is_english_box_art("Zelda (Europe) (En,Fr,De)"))
+        self.assertTrue(cover_art.is_english_box_art("Pong"), "a name with no tag is kept")
+        self.assertFalse(cover_art.is_english_box_art("Donkey Kong (Japan)"))
+        self.assertFalse(cover_art.is_english_box_art("Zelda (France)"))
+
+    def test_a_rom_named_for_japan_gets_the_english_box(self):
+        import cover_art
+        names = ["Donkey Kong (Japan)", "Donkey Kong (USA)", "Donkey Kong 3 (USA)", "Dragon Quest III (Japan)", "Dragon Warrior III (USA)"]
+        self.assertEqual(cover_art.sure_match(names, "Donkey Kong (Japan)"), ("Donkey Kong (USA)", []))
+        self.assertEqual(cover_art.sure_match(names, "Dragon Warrior III (USA)"), ("Dragon Warrior III (USA)", []))
+        self.assertEqual(cover_art.sure_match(names, "Dragon Quest III (Japan)")[0], None, "a game with no English box gets none")
+        self.assertNotIn("Donkey Kong (Japan)", cover_art.best_matches(names, "donkey kong"), "the search by hand lists English boxes only")
+
+
+class TestTheOldMainFolderMovesIntoAssets(unittest.TestCase):
+    """Owner 2026-12-13: main renamed assets and scripts/assets renamed scripts/modules; an update corrects the build it updates."""
+
+    def _write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def _read(self, path):
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_the_owners_files_win_and_the_builds_art_stays_new(self):
+        import update_helper
+        with tempfile.TemporaryDirectory() as root:
+            self._write(os.path.join(root, "main", "data", "settings.json"), "owner")
+            self._write(os.path.join(root, "main", "roms", "SNES", "game.sfc"), "rom")
+            self._write(os.path.join(root, "main", "images", "logos", "SNES.png"), "old art")
+            self._write(os.path.join(root, "assets", "images", "logos", "SNES.png"), "new art")
+            self._write(os.path.join(root, "assets", "data", "settings.json"), "shipped")
+            self._write(os.path.join(root, "assets", "cores", "SNES", "Add Core Here.txt"), "hint")
+            moved, kept = update_helper.move_main_to_assets(root)
+            self.assertEqual((moved, kept), (2, []))
+            self.assertFalse(os.path.exists(os.path.join(root, "main")), "the emptied main folder is gone")
+            self.assertEqual(self._read(os.path.join(root, "assets", "data", "settings.json")), "owner", "the owner's saved data replaces the build's")
+            self.assertEqual(self._read(os.path.join(root, "assets", "roms", "SNES", "game.sfc")), "rom")
+            self.assertEqual(self._read(os.path.join(root, "assets", "images", "logos", "SNES.png")), "new art", "an updated folder keeps the build's new copy")
+            self.assertTrue(os.path.isfile(os.path.join(root, "assets", "cores", "SNES", "Add Core Here.txt")))
+            self.assertEqual(update_helper.move_main_to_assets(root), (0, []), "a second start finds nothing to move")
+
+    def test_with_no_assets_folder_main_is_renamed_whole(self):
+        import update_helper
+        with tempfile.TemporaryDirectory() as root:
+            self._write(os.path.join(root, "main", "data", "x.json"), "x")
+            self.assertEqual(update_helper.move_main_to_assets(root), (1, []))
+            self.assertEqual(self._read(os.path.join(root, "assets", "data", "x.json")), "x")
+
+    def test_the_old_scripts_assets_folder_is_cleared_once_modules_is_there(self):
+        import update_helper
+        with tempfile.TemporaryDirectory() as root:
+            self._write(os.path.join(root, "scripts", "assets", "ui.py"), "old")
+            self._write(os.path.join(root, "scripts", "assets", "__pycache__", "ui.cpython-312.pyc"), "old")
+            self._write(os.path.join(root, "scripts", "modules", "ui.py"), "new")
+            removed, kept = update_helper.remove_renamed_script_folders(root)
+            self.assertEqual(kept, [])
+            self.assertFalse(os.path.exists(os.path.join(root, "scripts", "assets")))
+            self.assertTrue(os.path.isfile(os.path.join(root, "scripts", "modules", "ui.py")))
+            self._write(os.path.join(root, "scripts", "assets", "owner note.txt"), "mine")
+            self._write(os.path.join(root, "scripts", "assets", "ui.py"), "old")
+            update_helper.remove_renamed_script_folders(root)
+            self.assertTrue(os.path.isfile(os.path.join(root, "scripts", "assets", "owner note.txt")), "a file that is not a program file is kept")
+
+    def test_both_names_stay_protected_from_an_update(self):
+        import update_helper
+        for relative in ("_internal/assets/data/x.json", "_internal/main/data/x.json", "assets/roms/a.sfc", "main/roms/a.sfc"):
+            self.assertTrue(update_helper._is_protected(relative), relative)
+        self.assertFalse(update_helper._is_protected("_internal/assets/images/logos/SNES.png"))
+
+    def test_a_copy_not_yet_renamed_falls_back_to_main_with_an_error_line(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "main", "data"))
+            with self.assertLogs(media.log, level="ERROR") as logged:
+                self.assertEqual(media.main_dir_for_base(root), os.path.join(root, "main"))
+            self.assertIn("[MAIN DIR] the folder was not renamed to assets", logged.output[0])
+            os.makedirs(os.path.join(root, "assets"))
+            self.assertEqual(media.main_dir_for_base(root), os.path.join(root, "assets"))
+
+    def test_the_program_moves_the_folder_before_anything_opens_a_saved_file(self):
+        self.assertLess(MAIN_SRC.index("_update_helper_for_cleanup.move_main_to_assets(_here)"), MAIN_SRC.index("move_saved_data_now(_app_root_dir(), _here)"))
+        self.assertLess(MAIN_SRC.index("project_move.rewrite_saved_paths(_app_root_dir(), [_BOOT_FOLDER_RENAME])"), MAIN_SRC.index("project_move.follow_moved_project_folder(_app_root_dir())"))
+        self.assertIn('SCRIPT_FOLDERS = ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")', MAIN_SRC)
+
+
+class TestOwnersFourAnswersOfDecember13(unittest.TestCase):
+    """Owner 2026-12-13: the real length is measured before a file airs; the clock is asked only at its 2-minute check; a confirmed-broken file never holds a list."""
+
+    def setUp(self):
+        _off_screen = mock.patch.object(ml, "_time_critical", return_value=False)
+        _off_screen.start()
+        self.addCleanup(_off_screen.stop)
+
+    def test_the_real_end_is_read_from_the_last_packet_from_the_files_start(self):
+        text = "  Duration: 00:00:12.10, start: 1.456778, bitrate: 178 kb/s\n#tb 0: 1/90000\n#tb 1: 1/90000\n0, 1000, 1000, 3000, 9, 0x1\n1, 1100000, 1100000, 3600, 9, 0x2\n"
+        self.assertAlmostEqual(ml.parse_real_end(text), (1100000 + 3600) / 90000 - 1.456778, places=6)
+        self.assertIsNone(ml.parse_real_end("no packets here"))
+
+    def test_a_header_that_overstates_the_length_is_corrected_once(self):
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "lib.sqlite3"))
+        probe = ml.ProbeLibrary(lib, ffmpeg_path="ffmpeg")
+        path = os.path.join(tmp, "Timeline.mp4")
+        _write_file(path, os.urandom(50_000))
+        key = probe.keys.resolve(path)
+        lib.upsert_fields(key, duration=6672.0, header_probed_at=time.time())
+        with mock.patch.object(ml, "read_real_end", return_value=6663.7) as read_mock, \
+             self.assertLogs(ml.log, level="WARNING") as logged:
+            entry = probe.ensure_header(path)
+        self.assertEqual(read_mock.call_count, 1)
+        self.assertAlmostEqual(entry["duration"], 6663.7)
+        self.assertEqual(entry["real_end_checked"], 1)
+        self.assertIn("[LENGTH FIXED] Timeline.mp4: it ends at 6663.70 s, not the 6672.00 s its header gives", logged.output[0])
+        with mock.patch.object(ml, "read_real_end") as again:
+            probe.ensure_header(path)
+        again.assert_not_called()
+
+    def test_a_length_within_the_gap_is_kept_and_a_failed_read_is_not_retried_forever(self):
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "lib.sqlite3"))
+        probe = ml.ProbeLibrary(lib, ffmpeg_path="ffmpeg")
+        for name, real in (("a.mp4", 1199.8), ("b.mp4", None)):
+            path = os.path.join(tmp, name)
+            _write_file(path, os.urandom(20_000) + name.encode())
+            key = probe.keys.resolve(path)
+            lib.upsert_fields(key, duration=1200.0, header_probed_at=time.time())
+            with mock.patch.object(ml, "read_real_end", return_value=real):
+                entry = probe.ensure_header(path)
+            self.assertEqual((entry["duration"], entry["real_end_checked"]), (1200.0, 1))
+
+    def test_the_screen_thread_never_waits_for_the_end_read(self):
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "lib.sqlite3"))
+        probe = ml.ProbeLibrary(lib, ffmpeg_path="ffmpeg")
+        path = os.path.join(tmp, "c.mp4")
+        _write_file(path, os.urandom(20_000))
+        lib.upsert_fields(probe.keys.resolve(path), duration=100.0, header_probed_at=time.time())
+        with mock.patch.object(ml, "_time_critical", return_value=True), mock.patch.object(ml, "read_real_end") as read_mock:
+            probe.ensure_header(path)
+        read_mock.assert_not_called()
+
+    def test_the_checklist_counts_the_header_once_the_real_end_is_read(self):
+        import file_profile
+        entry = {"header_probed_at": 1.0, "duration": 60.0}
+        self.assertEqual(file_profile.missing(entry, is_audio=True, want_gain=False, want_burned=False), [file_profile.HEADER])
+        entry["real_end_checked"] = 1
+        self.assertEqual(file_profile.missing(entry, is_audio=True, want_gain=False, want_burned=False), [])
+        import server_files
+        self.assertIn("real_end_checked", server_files.FACT_COLUMNS)
+
+    def test_the_server_scan_confirms_a_broken_file_with_the_programs_three_strikes(self):
+        import server_scanner
+        src = inspect.getsource(server_scanner)
+        self.assertIn("elif facts is not None and os.path.isfile(path):\n                    self._strike_unreadable(probe, path)", src)
+        strike = inspect.getsource(server_scanner.FactsScanner._strike_unreadable)
+        self.assertIn("probe.add_unplayable_strike(path, \"the length could not be read\", UNPLAYABLE_STRIKE_THRESHOLD)", strike)
+        self.assertIn("it is confirmed broken and left off every list", strike)
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "lib.sqlite3"))
+        probe = ml.ProbeLibrary(lib, ffmpeg_path="ffmpeg")
+        path = os.path.join(tmp, "broken.mkv")
+        _write_file(path, os.urandom(10_000))
+        for _try in range(3):
+            probe.add_unplayable_strike(path, "the length could not be read", 3)
+        self.assertEqual(server_scanner.missing_items(probe, path), [], "a confirmed-broken file is never read again")
+
+    def test_a_confirmed_broken_file_never_counts_as_waiting(self):
+        src = inspect.getsource(media._build_pending_tracks_uncached)
+        self.assertIn("if p and path_exists(p) and not file_is_confirmed_bad(p):", src)

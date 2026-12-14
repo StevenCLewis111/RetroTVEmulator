@@ -32,7 +32,8 @@ def missing(entry, *, is_audio, box_version=None, gain_version=None, burned_verd
     """The items of ITEMS the file still lacks, in reading order; entry is the library row (or {}), the versions are the newest picture-box detector and loudness scan versions (None skips that item)."""
     entry = entry or {}
     need = []
-    header_done = bool(entry.get("header_probed_at") and entry.get("duration"))
+    # WARNING: owner 2026-12-13 ("make sure it has the right length measured"): a header counts as read once the file's real end was read too.
+    header_done = bool(entry.get("header_probed_at") and entry.get("duration") and entry.get("real_end_checked"))
     if not header_done:
         return [HEADER]
     if not is_audio and box_version is not None:

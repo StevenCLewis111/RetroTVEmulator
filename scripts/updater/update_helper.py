@@ -185,8 +185,8 @@ def _pid_alive(pid):
 # ============================================================================
 
 
-# WARNING: PyInstaller 6 onedir builds bundle add-data under _internal and the app finds its 'main' folder there first, so that copy holds user data too.
-PROTECTED_RELATIVE_DIRS = ("main", "_internal/main")
+# WARNING: PyInstaller 6 onedir builds bundle add-data under _internal and the app finds its 'assets' folder there first, so that copy holds user data too; the old name main stays protected until the start moves it into assets.
+PROTECTED_RELATIVE_DIRS = ("assets", "_internal/assets", "main", "_internal/main")
 
 
 # VALUES CHANGE HERE: the owner's saved setup. A zip file with one of these paths never replaces the file already in the install folder; it is copied only when the install folder has none. Paths are relative to the install folder, lower case, forward slashes; a folder name covers everything under it. The same paths under _internal/ are covered too.
@@ -205,15 +205,15 @@ UPDATE_WRITABLE_FOLDERS = ("_internal",)
 
 # VALUES CHANGE HERE: folders inside the protected main folder that an update may still write (the program's own art, licenses and models; the owner's scans, roms, videos, audio, loudness and media library stay protected). Lower case, forward slashes; a folder name covers everything under it.
 UPDATABLE_MAIN_FOLDERS = (
-    "_internal/main/licenses",
-    "_internal/main/models",
-    "_internal/main/images/banners",
-    "_internal/main/images/bezel",
-    "_internal/main/images/controls",
-    "_internal/main/images/loading",
-    "_internal/main/images/logos",
-    "_internal/main/images/screensaver",
-    "_internal/main/images/wireframes",
+    "_internal/assets/licenses",
+    "_internal/assets/models",
+    "_internal/assets/images/banners",
+    "_internal/assets/images/bezel",
+    "_internal/assets/images/controls",
+    "_internal/assets/images/loading",
+    "_internal/assets/images/logos",
+    "_internal/assets/images/screensaver",
+    "_internal/assets/images/wireframes",
 )
 
 
@@ -254,7 +254,7 @@ def _payload_files(staged_path, install_dir=None):
         for name in sorted(names):
             source = os.path.join(root, name)
             relative = os.path.relpath(source, base)
-            # WARNING: the 'main' folder holds user data (scan data, images, videos, bios, roms), so an update must never write into it.
+            # WARNING: the 'assets' folder holds user data (scan data, images, videos, bios, roms), so an update must never write into it.
             if _is_protected(relative):
                 continue
             # WARNING: only the exe at the top of the install folder and the files under _internal may be written; every other top-level file (settings, logs, device id) and folder belongs to the owner's install and must never be touched by an update.
@@ -358,7 +358,8 @@ VLC_PLUGIN_CACHE_NAME = "plugins.dat"
 
 
 def _vlc_plugin_files_to_keep(install_dir, files):
-    """The relative paths of VLC plugin files an update must leave alone: each plugin file already installed with the same bytes, and the plugin cache too when every plugin file is unchanged (owner 2026-11-15: VLC took 18 s to start after an update; copying the plugins gives them new modified times, VLC's cache goes stale and it reads every plugin again)."""
+    """The relative paths of VLC plugin files an update must leave alone: each plugin file already installed with the same bytes, and the plugin cache too when every plugin file is unchanged."""
+    # WARNING: owner 2026-11-15: VLC took 18 s to start after an update; copying the plugins gives them new modified times, VLC's cache goes stale and it reads every plugin again
     plugin_files = []
     cache_relative = None
     for source, relative in files:
@@ -488,7 +489,7 @@ def _remove_stale_files(install_dir, stale, backup_dir, copied):
 # WARNING: owner 2026-11-26: "updates should have deleted the old folders and it did not. we moved around alot of folders and i dont want those doubled up in the project". The stale-file list removed the old scripts, but Python's __pycache__ folders (never on the list) kept every old folder alive, and the app's own boot clean-up only ran in a source copy and only took .py files. This one function is called by the helper after each swap and by the app at every start (the helper that installs a build is the one from the build before, so the app's start is what reaches an install the first time).
 
 # VALUES CHANGE HERE: the folders that moved into scripts (owner 2026-11-25), and the endings of the program files an old copy of one may hold; anything else in an old folder (the server's saved .json folder, a file the owner put there) is kept, and so is the folder.
-MOVED_SCRIPT_FOLDERS = ("server", "updater", "assets", "GPU", "pipeline", "profile", "media")
+MOVED_SCRIPT_FOLDERS = ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")
 MOVED_PROGRAM_FILE_ENDINGS = (".py", ".pyc", ".pyo", ".exe", ".pem")
 # VALUES CHANGE HERE: scripts that moved earlier still have an old copy looked for in these places: the top of the code folder, assets, and tests for the ones once kept there.
 SCRIPTS_ONCE_IN_TESTS = ("share_relay", "scan_capacity", "scan_pipeline", "loudness_pipeline", "music_pipeline", "drive_profile", "file_profile", "media", "media_library", "menu_nav")
@@ -525,7 +526,7 @@ def remove_moved_folders(code_root):
             if not os.path.isdir(_long(new_dir)):
                 continue
             new_names = [name for name in os.listdir(_long(new_dir)) if name.endswith(".py")]
-            places = [os.path.join(code_root, folder), code_root, os.path.join(code_root, "assets")]
+            places = [os.path.join(code_root, folder), code_root]
             for name in new_names:
                 extra = [os.path.join(code_root, "tests")] if name[:-3] in SCRIPTS_ONCE_IN_TESTS else []
                 for place in places[1:] + extra:
@@ -551,9 +552,100 @@ def remove_moved_folders(code_root):
 
 
 # ============================================================================
+# SECTION: The main folder renamed assets, scripts/assets renamed scripts/modules
+# ============================================================================
+# WARNING: owner 2026-12-13: "changing the name of the folder in root/scripts/assets to root/scripts/modules so that i can change the main folder to assets folder"; "you make sure when project is updated, it corrects the build that is being updated". The build before this one installs it with its own helper, which keeps the old main folder (protected) and lays the new build's assets folder beside it, so the program's start moves main into assets before anything opens a saved file.
+# WARNING: owner 2026-12-13: these moves come out of the updater at the first beta build (CHANGE_LIST Unfinished "Beta clean-up").
+
+# VALUES CHANGE HERE: the old and new name of each renamed folder, relative to the code folder.
+RENAMED_DATA_FOLDER = ("main", "assets")
+RENAMED_SCRIPT_FOLDERS = (("scripts/assets", "scripts/modules"),)
+
+
+def _updatable_in_assets(relative):
+    """True when relative (a path inside the assets folder, forward slashes) is in a folder an update writes (UPDATABLE_MAIN_FOLDERS), so the build's own copy is the newer one."""
+    normalized = relative.replace("\\", "/").lower()
+    for folder in UPDATABLE_MAIN_FOLDERS:
+        inside = folder.split("/", 2)[-1].lower() if folder.lower().startswith("_internal/assets/") else folder.lower()
+        if normalized == inside or normalized.startswith(inside + "/"):
+            return True
+    return False
+
+
+def move_main_to_assets(code_root):
+    """Moves the old main folder at code_root into its assets folder: an entry in a folder an update writes keeps the build's new copy in assets and the old one is dropped; every other entry (the owner's data, roms, cores, BIOS, covers, saves and scans) replaces what the build put there, as the old update never wrote into main; the emptied main folder is removed. Returns (moved, kept): the count of entries moved and the lines of what could not be moved; never raises."""
+    old_root = os.path.join(code_root, RENAMED_DATA_FOLDER[0])
+    new_root = os.path.join(code_root, RENAMED_DATA_FOLDER[1])
+    moved, kept = 0, []
+    if not os.path.isdir(_long(old_root)):
+        # WARNING: the normal end: this copy has no main folder (already moved, or a new copy).
+        return moved, kept
+    try:
+        if not os.path.exists(_long(new_root)):
+            os.replace(_long(old_root), _long(new_root))
+            log.info("[FOLDER RENAME] %s renamed to %s", old_root, new_root)
+            return 1, kept
+        for folder, dirs, names in os.walk(_long(old_root), topdown=True):
+            relative_folder = os.path.relpath(folder, _long(old_root))
+            for name in names:
+                relative = os.path.normpath(os.path.join(relative_folder, name))
+                old = os.path.join(old_root, relative)
+                new = os.path.join(new_root, relative)
+                try:
+                    if os.path.exists(_long(new)) and _updatable_in_assets(relative):
+                        os.unlink(_long(old))
+                        continue
+                    os.makedirs(_long(os.path.dirname(new)), exist_ok=True)
+                    os.replace(_long(old), _long(new))
+                    moved += 1
+                except FileNotFoundError:
+                    # WARNING: the normal end: the other copy starting at the same time (the program or the server service) moved it first.
+                    continue
+                except OSError as move_error:
+                    kept.append("%s (%s)" % (old, move_error))
+                    log.error("[FOLDER RENAME] could not move %s into %s: %s", old, new_root, move_error)
+        for folder, _dirs, _names in sorted(os.walk(_long(old_root)), key=lambda entry: -len(entry[0])):
+            try:
+                os.rmdir(folder)
+            except OSError:
+                # WARNING: the normal end: the folder still holds a file that could not be moved; that file is in the kept lines.
+                continue
+    except OSError as walk_error:
+        kept.append("%s (%s)" % (old_root, walk_error))
+        log.error("[FOLDER RENAME] the move of %s into %s stopped: %s", old_root, new_root, walk_error)
+    log.info("[FOLDER RENAME] main moved into assets at %s: %d entries moved, %d could not be moved", code_root, moved, len(kept))
+    return moved, kept
+
+
+def remove_renamed_script_folders(code_root):
+    """Removes the program files and __pycache__ an old scripts/assets folder still holds once scripts/modules is there, then the folder when nothing else is in it. Returns (removed, kept) lists of paths; never raises."""
+    removed, kept = [], []
+    for old_name, new_name in RENAMED_SCRIPT_FOLDERS:
+        old_dir = os.path.join(code_root, *old_name.split("/"))
+        new_dir = os.path.join(code_root, *new_name.split("/"))
+        if not (os.path.isdir(_long(old_dir)) and os.path.isdir(_long(new_dir))):
+            continue
+        try:
+            for name in sorted(os.listdir(_long(old_dir))):
+                path = os.path.join(old_dir, name)
+                if name == "__pycache__" and os.path.isdir(_long(path)):
+                    for cached in sorted(os.listdir(_long(path))):
+                        if cached.lower().endswith((".pyc", ".pyo")):
+                            _remove_file(os.path.join(path, cached), removed, kept)
+                    _remove_folder_if_empty(path, removed, kept)
+                elif os.path.isfile(_long(path)) and name.lower().endswith(MOVED_PROGRAM_FILE_ENDINGS):
+                    _remove_file(path, removed, kept)
+            _remove_folder_if_empty(old_dir, removed, kept)
+        except OSError as remove_error:
+            kept.append("%s (%s)" % (old_dir, remove_error))
+            log.error("[FOLDER RENAME] the old %s folder could not be cleared: %s", old_name, remove_error)
+    return removed, kept
+
+
+# ============================================================================
 # SECTION: One-time steps and the clean start of each version
 # ============================================================================
-# WARNING: owner 2026-11-26: "if we are adding stuff to the update helper that deletes specific files or folders on boot or when updating we need to make sure we are removing those so they dont later delete something we need. if the update happened, those things are gone ...". A one-time step runs until it has nothing left to do, is then written in main/data/upgrade_steps.json and never runs again on that copy; the README lists each step and the version its code is taken out in.
+# WARNING: owner 2026-11-26: "if we are adding stuff to the update helper that deletes specific files or folders on boot or when updating we need to make sure we are removing those so they dont later delete something we need. if the update happened, those things are gone ...". A one-time step runs until it has nothing left to do, is then written in assets/data/upgrade_steps.json and never runs again on that copy; the README lists each step and the version its code is taken out in.
 
 UPGRADE_RECORD_NAME = "upgrade_steps.json"
 # VALUES CHANGE HERE: the one-time steps of this build (README 507h, "One-time steps").
@@ -561,7 +653,7 @@ UPGRADE_RECORD_NAME = "upgrade_steps.json"
 STEP_SCRIPTS_MOVE = "2.2.7 old script folders removed"
 # WARNING: owner 2026-12-03: "make it to where the updates dont clear out logs, restarting app does but it keeps a backup from last boot"; the logs (temp) and the last boot's logs (last_boot) are kept, and the app's start by hand moves them on (retro_tv_emulator._keep_last_boot_logs).
 # WARNING: owner 2026-12-11 ("add some logs in case it happens again we can track it"): the 2.7.7 update deleted server_service.log, so the server's ch07 loop before it could not be traced; the service's log and its two older parts are kept like the program's.
-# VALUES CHANGE HERE: what a new version's clean start keeps in the logs folder: the app's logs and the last boot's logs, the updater's own list and this update's log, the computer's identity, the controller setup, the server's start-with-Windows choice, a pending Reset All Settings, the running copies' pid files, and the saved files the program moves to main/data on its first start (kept here until they are moved). Everything else there (logs, crash logs, temp files, caches written before this version) goes.
+# VALUES CHANGE HERE: what a new version's clean start keeps in the logs folder: the app's logs and the last boot's logs, the updater's own list and this update's log, the computer's identity, the controller setup, the server's start-with-Windows choice, a pending Reset All Settings, the running copies' pid files, and the saved files the program moves to assets/data on its first start (kept here until they are moved). Everything else there (logs, crash logs, temp files, caches written before this version) goes.
 CLEAN_START_KEEP = ("installed_files.json", "update_helper.log", "update_helper.log.1", ".retro_tv_updates", ".retro_tv_device_id",
                     "controllers", "server_launch_on_boot.json", "fresh_start_pending.json", ".retro_tv_program.pid",
                     ".retro_tv_server_service.pid", "playback_runtime.json", "drive_profiles.json", "scan_capacity.json", "_probe_inflight.json", "airing_at_close.json", "share_index",
@@ -569,11 +661,11 @@ CLEAN_START_KEEP = ("installed_files.json", "update_helper.log", "update_helper.
 
 
 def _main_dir_of(root):
-    """The main folder beside the code at root: <root>/_internal/main for an install folder, <root>/main for the code folder or a source copy."""
-    for candidate in (os.path.join(root, "_internal", "main"), os.path.join(root, "main")):
+    """The assets folder beside the code at root: <root>/_internal/assets for an install folder, <root>/assets for the code folder or a source copy."""
+    for candidate in (os.path.join(root, "_internal", "assets"), os.path.join(root, "assets")):
         if os.path.isdir(candidate):
             return candidate
-    return os.path.join(root, "main")
+    return os.path.join(root, "assets")
 
 
 def _upgrade_record_path(root):
@@ -698,7 +790,7 @@ def clean_start_for_version(install_root, version):
     return removed, busy
 
 
-# VALUES CHANGE HERE: the saved folders and files moved into main/data at start (owner 2026-11-26, V2.2.8: "loudness was not moved to data ... .json/server and user ... was not moved").
+# VALUES CHANGE HERE: the saved folders and files moved into assets/data at start (owner 2026-11-26, V2.2.8: "loudness was not moved to data ... .json/server and user ... was not moved").
 DATA_FOLDERS_FROM_MAIN = ("media_library", "loudness", "captions", "visualizer_analysis", "saved captions")
 DATA_FILES_FROM_LOGS = ("playback_runtime.json", "drive_profiles.json", "scan_capacity.json")
 
@@ -726,9 +818,9 @@ def _move_into(old, new, moved, kept):
 
 
 def move_saved_data_now(app_root, code_root):
-    """Moves every saved folder and file into main/data at start, before anything opens them: the scan folders from main, the server and user channel files (.json) from every place a build kept them, and the saved files from logs; then removes the emptied old folders (an old server folder holding only __pycache__ included). Returns (moved, kept); never raises."""
+    """Moves every saved folder and file into assets/data at start, before anything opens them: the scan folders from main, the server and user channel files (.json) from every place a build kept them, and the saved files from logs; then removes the emptied old folders (an old server folder holding only __pycache__ included). Returns (moved, kept); never raises."""
     moved, kept = [], []
-    main = os.path.join(code_root, "main")
+    main = os.path.join(code_root, "assets")
     data = os.path.join(main, "data")
     for name in DATA_FOLDERS_FROM_MAIN:
         _move_into(os.path.join(main, name), os.path.join(data, name), moved, kept)
@@ -754,7 +846,10 @@ def move_saved_data_now(app_root, code_root):
 def _remove_moved_folders_after_swap(install_dir):
     """The helper's call after a swap: the install's _internal folder, and the install folder itself for a build without one; each removal and each folder kept is logged."""
     for code_root in (os.path.join(install_dir, "_internal"), install_dir):
+        move_main_to_assets(code_root)
+        renamed_removed, renamed_kept = remove_renamed_script_folders(code_root)
         _state, removed, kept = remove_moved_folders_once(code_root)
+        removed, kept = renamed_removed + removed, renamed_kept + kept
         for path in removed:
             log.info("[UPDATE DIAG] Removed the old copy left by the scripts move: %s", path)
         for reason in kept:
@@ -866,7 +961,8 @@ def _remove_with_retry(path, attempts=40, delay=0.25):
         try:
             os.unlink(path)
             return True
-        except FileNotFoundError:
+        except FileNotFoundError as _caught:
+            _log_swallowed("_remove_with_retry: os.unlink(path)", _caught)
             return True
         except OSError:
             if attempt == attempts - 1:
@@ -1133,7 +1229,8 @@ ASK_PRESSED_MS = _governor_value("UPDATE_HELPER_ASK_PRESSED_MS", 150)
 
 
 def _pressed_button(root, draw, done):
-    """The press of a box button (owner 2026-12-11: "maybe disappear on the release of the click vs the click"): press(index) draws it pushed in, release(index) answers with done(index) once it has shown pushed in for ASK_PRESSED_MS, and release(None), let go off the button, puts it back with no answer."""
+    """The press of a box button: press(index) draws it pushed in, release(index) answers with done(index) once it has shown pushed in for ASK_PRESSED_MS, and release(None), let go off the button, puts it back with no answer."""
+    # WARNING: owner 2026-12-11: "maybe disappear on the release of the click vs the click"
     import time as _time
     state = {"index": None, "at": 0.0}
 
@@ -1614,7 +1711,8 @@ def _processes_running_from(install_dir):
 
 
 def _close_other_programs_of(install_dir, parent_pid, lister=None, alive=None, run=None, clock=time.monotonic, nap=time.sleep):
-    """Closes every other program running an exe from install_dir's top folder (owner 2026-12-10: "so make it close it during an update"; the Media Organizer opened from the tray runs the program's own exe and held it open, so the install stopped with "another program still has it open"): each is asked to close, given PROGRAM_CLOSE_WAIT_SECONDS, then ended. This helper and the process that started the update are left alone. Returns the pids it closed. Never raises."""
+    """Closes every other program running an exe from install_dir's top folder: each is asked to close, given PROGRAM_CLOSE_WAIT_SECONDS, then ended. This helper and the process that started the update are left alone. Returns the pids it closed. Never raises."""
+    # WARNING: owner 2026-12-10: "so make it close it during an update"; the Media Organizer opened from the tray runs the program's own exe and held it open, so the install stopped with "another program still has it open"
     lister = lister or _processes_running_from
     alive = alive or _pid_alive
     run = run or (lambda args: subprocess.run(args, capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
@@ -1726,7 +1824,8 @@ def _follow_tray_download(progress, progress_path, parent_pid):
     while True:
         try:
             state = _read_json(progress_path)
-        except Exception:
+        except Exception as _caught:
+            _log_swallowed("_follow_tray_download: state = _read_json(progress_path)", _caught)
             state = {}
         stage = str(state.get("stage", "")) if isinstance(state, dict) else ""
         if stage == "staged" and state.get("staged_path"):
@@ -1738,7 +1837,8 @@ def _follow_tray_download(progress, progress_path, parent_pid):
             # WARNING: the service writes "staged" before it ends, so the file is read once more before the end counts as a failure.
             try:
                 state = _read_json(progress_path)
-            except Exception:
+            except Exception as _caught:
+                _log_swallowed("_follow_tray_download: state = _read_json(progress_path)", _caught)
                 state = {}
             if isinstance(state, dict) and state.get("stage") == "staged" and state.get("staged_path"):
                 return os.path.abspath(str(state["staged_path"]))
@@ -1755,7 +1855,8 @@ def _follow_tray_download(progress, progress_path, parent_pid):
         else:
             try:
                 fraction = max(0.0, min(1.0, float(state.get("fraction", 0.0))))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError) as _caught:
+                _log_swallowed("_follow_tray_download: fraction = max(0.0, min(1.0, float(state.get('fraction', 0.0))))", _caught)
                 fraction = 0.0
             progress.download("DOWNLOADING UPDATE...", TRAY_DOWNLOAD_BAR * fraction)
         time.sleep(TRAY_FOLLOW_POLL_SECONDS)
@@ -2079,7 +2180,7 @@ def main(argv=None):
 # ============================================================================
 # SECTION: Exports & entry point
 # ============================================================================
-__all__ = ["apply_update", "main", "remove_moved_folders", "move_saved_data_now", "remove_moved_folders_once", "remove_old_ps2_states_once", "clean_start_for_version", "run_one_time_step"]
+__all__ = ["apply_update", "main", "move_main_to_assets", "remove_renamed_script_folders", "remove_moved_folders", "move_saved_data_now", "remove_moved_folders_once", "remove_old_ps2_states_once", "clean_start_for_version", "run_one_time_step"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

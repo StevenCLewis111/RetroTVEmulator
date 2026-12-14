@@ -188,7 +188,8 @@ def _stored(value):
     if isinstance(value, str):
         try:
             value = json.loads(value)
-        except ValueError:
+        except ValueError as _caught:
+            _log_swallowed("_stored: value = json.loads(value)", _caught)
             return value
     return json.dumps(value, sort_keys=True)
 

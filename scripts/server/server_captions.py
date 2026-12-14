@@ -1,4 +1,4 @@
-"""The server's caption scan: once the media scan is done, the server captions the files its channels air soonest (today, then tomorrow), each file once, and saves the text in main/data/saved captions, where the program's live captions and every User find it.
+"""The server's caption scan: once the media scan is done, the server captions the files its channels air soonest (today, then tomorrow), each file once, and saves the text in assets/data/saved captions, where the program's live captions and every User find it.
 
 Owns: the order of files to caption, captioning one file in short pieces, and the pacing that keeps the scan from ever hurting playback on this computer.
 Does not own: the caption model and its helpers (media.py), the saved text (saved_captions.py) or sending it to Users (server_sync.py).

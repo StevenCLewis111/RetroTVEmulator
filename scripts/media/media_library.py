@@ -16,7 +16,8 @@ import os
 import re as _re
 try:
     import sqlite3
-except ImportError:
+except ImportError as _caught:
+    logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "module: import sqlite3", type(_caught).__name__, _caught)
     sqlite3 = None
 import subprocess
 import random
@@ -35,8 +36,8 @@ try:
     from performance_governor import log_swallowed as _log_swallowed
 except Exception:
     def _log_swallowed(where, error):
-        """Fallback used only when performance_governor cannot be imported: the failure line is lost, nothing else changes."""
-        return None
+        """Fallback used only when performance_governor cannot be imported: writes the failure line through this module's own logger."""
+        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", where, type(error).__name__, error)
 
 try:
     import performance_governor as _governor
@@ -136,7 +137,7 @@ CREATE TABLE IF NOT EXISTS library (
 
     caption_kind        TEXT,       -- where the overlay captions come from: "embedded" | "sidecar"
     caption_srt_path    TEXT,       -- the .srt file those captions are read from
-    saved_captions_file TEXT,       -- the file in main/data/saved captions holding this file's saved captions (saved_captions.py)
+    saved_captions_file TEXT,       -- the file in assets/data/saved captions holding this file's saved captions (saved_captions.py)
     saved_captions_covered REAL,    -- seconds of the file those saved captions cover
     saved_captions_complete INTEGER, -- 1 once they cover the whole file
     unplayable_strikes  INTEGER,    -- playability probe failures so far
@@ -148,6 +149,7 @@ CREATE TABLE IF NOT EXISTS library (
     loudness_next_retry_ts  REAL,
     share_index_kept    INTEGER,    -- 1 once the file's header and index are kept on this PC by the share relay (a file on a share)
     share_index_at      REAL,       -- when that was last confirmed
+    real_end_checked    INTEGER,    -- 1 once the end of the file's last packet was read and the length set to it when the header overstated it
 
     created_at          REAL,
     updated_at          REAL
@@ -274,7 +276,7 @@ SCAN_FACT_COLUMNS = (
     "captions_blob", "captions_source", "captions_reason", "caption_kind", "caption_srt_path",
     "unplayable_strikes", "unplayable_reason", "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason",
     "loudness_timeout_streak", "loudness_next_retry_ts", "share_index_kept", "share_index_at",
-    "remux_file", "remux_size", "remux_version", "remux_reason")
+    "remux_file", "remux_size", "remux_version", "remux_reason", "real_end_checked")
 OWNER_COLUMNS = (
     "manual_gain_db", "loudness_off_gain_db", "audio_track_id", "audio_track_name", "audio_track_index",
     "learn_series_key", "learn_change_db", "learn_change_at", "learn_baseline_db", "learn_applied_db", "learn_slider_db",
@@ -318,11 +320,12 @@ _LIBRARY_ADDED_COLUMNS = (
     ("loudness_next_retry_ts", "REAL"),
     ("share_index_kept", "INTEGER"),
     ("share_index_at", "REAL"),
-    # WARNING: owner 2026-11-30: an AVI of a server profile has an MKV copy in the server's main/data/AVI; the HUB holds its file name, size (0 when there is none), the copy's version and why it could not be made.
+    # WARNING: owner 2026-11-30: an AVI of a server profile has an MKV copy in the server's assets/data/AVI; the HUB holds its file name, size (0 when there is none), the copy's version and why it could not be made.
     ("remux_file", "TEXT"),
     ("remux_size", "INTEGER"),
     ("remux_version", "INTEGER"),
     ("remux_reason", "TEXT"),
+    ("real_end_checked", "INTEGER"),
 )
 
 # WARNING: FileFactsHub reads and names these fields in this order; change the library schema, _LIBRARY_ADDED_COLUMNS and this tuple together.
@@ -395,7 +398,8 @@ class MediaLibrary:
                 _log_swallowed("_clear_music_gains_once: rollback", _rollback_error)
 
     def _clear_guesses_of_measured_files(self):
-        """Once per library (owner 2026-11-27: "make sure those guessed lengths are going in that videos HUB info and then being replaced" and "is everything getting the right reset in order for an update"): a record that already holds its measured length loses the guess an older build kept beside it; from then on the measured length replaces the guess as it is saved (upsert_fields)."""
+        """Once per library: a record that already holds its measured length loses the guess an older build kept beside it; from then on the measured length replaces the guess as it is saved (upsert_fields)."""
+        # WARNING: owner 2026-11-27: "make sure those guessed lengths are going in that videos HUB info and then being replaced" and "is everything getting the right reset in order for an update"
         name = "guesses_of_measured_files_cleared"
         try:
             if self._conn.execute("SELECT 1 FROM library_once WHERE name=?", (name,)).fetchone():
@@ -413,7 +417,8 @@ class MediaLibrary:
                 _log_swallowed("_clear_guesses_of_measured_files: rollback", _rollback_error)
 
     def _clear_peak_held_content_gains(self):
-        """Once per library (owner 2026-11-24: "if the dialogue is the same volume as the tv series, the explosions will be as loud as they are meant to be"): shows and movies are no longer held under the true-peak ceiling, so every stored show or movie gain the ceiling held back more than 1 dB is cleared and measured again by the new rule; the file plays with its season's guess or unity until then. Gains it did not hold back, commercials, music and the owner's own gains are kept."""
+        """Once per library: shows and movies are no longer held under the true-peak ceiling, so every stored show or movie gain the ceiling held back more than 1 dB is cleared and measured again by the new rule; the file plays with its season's guess or unity until then. Gains it did not hold back, commercials, music and the owner's own gains are kept."""
+        # WARNING: owner 2026-11-24: "if the dialogue is the same volume as the tv series, the explosions will be as loud as they are meant to be"
         # WARNING: version 10 is the scan version these held-back gains were written under; the row's sample windows say what the station level wanted, as the GAIN APPLIED line reports it. A failure leaves every gain as it was and tries again on the next start.
         name = "peak_held_content_gains_cleared"
         try:
@@ -1020,7 +1025,8 @@ PATH_KEY_MTIME_SLACK_SECONDS = getattr(_governor, "PATH_KEY_MTIME_SLACK_SECONDS"
 
 
 def _same_mtime(a, b):
-    """True when two modified times are the same time: a server keys its files by os.stat's st_mtime and a User reads the time over HTTP in nanoseconds, so the two floats can differ in their last digit (owner 2026-11-30, send_logs111: the Visualizer songs found no gain and played at the -6 dB fallback)."""
+    """True when two modified times are the same time: a server keys its files by os.stat's st_mtime and a User reads the time over HTTP in nanoseconds, so the two floats can differ in their last digit."""
+    # WARNING: owner 2026-11-30, send_logs111: the Visualizer songs found no gain and played at the -6 dB fallback
     try:
         return abs(float(a) - float(b)) <= PATH_KEY_MTIME_SLACK_SECONDS
     except (TypeError, ValueError):
@@ -1029,7 +1035,8 @@ def _same_mtime(a, b):
 
 
 def _stat_any(path):
-    """os.stat of a file of this PC; for a server's file the same two fields asked over its HTTP file server (owner 2026-11-30: "yes we are moving over to HTTP fully")."""
+    """os.stat of a file of this PC; for a server's file the same two fields asked over its HTTP file server."""
+    # WARNING: owner 2026-11-30: "yes we are moving over to HTTP fully"
     import media as _media
     if _media._on_server_share(path):
         return _media._StatView(*_media.file_stat_key(path))
@@ -1287,6 +1294,66 @@ def picture_length_from_header(err: str) -> Optional[float]:
             return total if total > 0 else None
         return None
     return None
+
+
+# WARNING: the fallback numbers below must match REAL_END_READ_SECONDS, REAL_END_MIN_GAP_SECONDS and REAL_END_TIMEOUT_SECONDS in performance_governor.py; they are used only when that module fails to import.
+REAL_END_READ_SECONDS = getattr(_governor, "REAL_END_READ_SECONDS", 60.0) if _governor is not None else 60.0
+REAL_END_MIN_GAP_SECONDS = getattr(_governor, "REAL_END_MIN_GAP_SECONDS", 0.5) if _governor is not None else 0.5
+REAL_END_TIMEOUT_SECONDS = getattr(_governor, "REAL_END_TIMEOUT_SECONDS", 60.0) if _governor is not None else 60.0
+_START_RE = _re.compile(r"start:\s*(-?[0-9.]+)")
+
+
+def parse_real_end(text):
+    """The time the last packet in ffmpeg's framecrc text ends, from the file's own start (the "start:" of its header lines); None when the text holds no packet."""
+    bases = {}
+    end = None
+    start = 0.0
+    m = _START_RE.search(text or "")
+    if m:
+        start = float(m.group(1))
+    for line in (text or "").splitlines():
+        if line.startswith("#tb"):
+            key, _sep, value = line[3:].partition(":")
+            num, _sep, den = value.strip().partition("/")
+            try:
+                bases[int(key)] = int(num) / int(den)
+            except (ValueError, ZeroDivisionError) as base_error:
+                _log_swallowed("parse_real_end: a time base line", base_error)
+            continue
+        if not line or line.startswith("#"):
+            continue
+        fields = [f.strip() for f in line.split(",")]
+        try:
+            stream, pts, length = int(fields[0]), int(fields[2]), int(fields[3])
+        except (IndexError, ValueError):
+            # WARNING: the normal end: a line that is not a packet (ffmpeg's own header and progress lines share the text).
+            continue
+        if stream in bases:
+            at = (pts + length) * bases[stream] - start
+            end = at if end is None else max(end, at)
+    return end
+
+
+def read_real_end(file_path: str, stated: float, ffmpeg_path: Optional[str] = None) -> Optional[float]:
+    """Where a file really ends: the end of its last packet, read from its last REAL_END_READ_SECONDS without decoding; None when it could not be read."""
+    # WARNING: owner 2026-12-13 ("make sure it has the right length measured, scheduled properly"): Timeline.mp4's header says 6672 s while its last picture is at 6663.7 s; the header's number is what the schedule used.
+    import media as _media
+    seek = max(0.0, float(stated) - REAL_END_READ_SECONDS)
+    try:
+        with _media._fast_disk_io_slot(f"real_end({os.path.basename(file_path)})"):
+            result = _media._heavy_run(
+                [_resolve_ffmpeg(ffmpeg_path), "-nostdin", "-hide_banner", "-copyts", "-ss", "%.3f" % seek, "-i", _media.probe_target(file_path),
+                 "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "framecrc", "-"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=REAL_END_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL,
+            )
+    except subprocess.TimeoutExpired:
+        log.error("[LENGTH CHECK] the end of %s could not be read in %.0f s", os.path.basename(file_path), REAL_END_TIMEOUT_SECONDS)
+        return None
+    except Exception as run_error:
+        log.error("[LENGTH CHECK] the end of %s could not be read: %s", os.path.basename(file_path), run_error)
+        return None
+    return parse_real_end((result.stderr or "") + "\n" + (result.stdout or ""))
 
 
 def combined_header_probe(file_path: str, ffmpeg_path: Optional[str] = None,
@@ -2140,7 +2207,7 @@ class ProbeLibrary:
         if content_key is None:
             return None
         entry = self.library.get_entry(content_key)
-        if entry is not None and entry.get("header_probed_at"):
+        if entry is not None and entry.get("header_probed_at") and (entry.get("real_end_checked") or not entry.get("duration") or _time_critical()):
             return entry
         with self._header_locks_guard:
             slot = self._header_locks.get(content_key)
@@ -2153,6 +2220,9 @@ class ProbeLibrary:
                 entry = self.library.get_entry(content_key)
                 if entry is None or not entry.get("header_probed_at"):
                     self._probe_header_into(file_path, content_key)
+                    entry = self.library.get_entry(content_key)
+                elif not entry.get("real_end_checked") and entry.get("duration"):
+                    self._check_real_end(file_path, content_key, entry)
                     entry = self.library.get_entry(content_key)
         finally:
             with self._header_locks_guard:
@@ -2222,6 +2292,20 @@ class ProbeLibrary:
         else:
             duration, source = result.duration, "ffmpeg"
         self.library.upsert_fields(content_key, size=size, **header_fields(file_path, result, duration, source))
+        entry = self.library.get_entry(content_key)
+        if entry and entry.get("duration"):
+            self._check_real_end(file_path, content_key, entry)
+
+    def _check_real_end(self, file_path: str, content_key: str, entry: dict):
+        """Reads where the file really ends and keeps that as its length when the header gave REAL_END_MIN_GAP_SECONDS or more beyond it; the check is written down either way, so it runs once per file."""
+        stated = float(entry.get("duration") or 0)
+        real = read_real_end(file_path, stated, ffmpeg_path=self.ffmpeg_path)
+        fields = {"real_end_checked": 1}
+        if real is not None and 0 < real < stated - REAL_END_MIN_GAP_SECONDS:
+            fields["duration"] = round(real, 3)
+            log.warning("[LENGTH FIXED] %s: it ends at %.2f s, not the %.2f s its header gives; the real length is kept",
+                        os.path.basename(file_path), real, stated)
+        self.library.upsert_fields(content_key, **fields)
 
     def detect_picture_box_if_needed(self, file_path: str, diag: Optional[dict] = None, parallel: int = 1) -> Optional[dict]:
         """The picture-box hook for any caller that wants the answer now; diag, if given, receives why there was no answer."""
@@ -2785,11 +2869,11 @@ class DurationHub(_PathMemoHub):
             return {k: t for k, t in self._length_changed_at.items() if t > since}
 
     def read(self, path):
-        """Returns (whole seconds, kind) for a file: its measured length, else its saved estimate, else (None, None)."""
+        """Returns (seconds, kind) for a file: its exact measured length, else its saved estimate in whole seconds, else (None, None)."""
         measured, estimate, _at = self._lookup(_hub_key(path), path)
         if measured and measured > 0:
-            # WARNING: rounded up, never down: a slot shorter than its file makes the file run past it and the next one start late, opened part way in (owner log 2026-11-03: every 30.1 to 30.6 s commercial had a 30 s slot).
-            return int(math.ceil(float(measured) - 1e-6)), DURATION_KIND_MEASURED
+            # WARNING: owner 2026-12-13 ("i would prefer more accurate readings over rounding", "yes make it exact"): the slot is the file's exact length; rounded up to the whole second (owner log 2026-11-03, when lengths rounded down gave 30.1 to 30.6 s commercials 30 s slots) every file ended up to a second before its slot.
+            return float(measured), DURATION_KIND_MEASURED
         if estimate and estimate > 0:
             return int(estimate), DURATION_KIND_ESTIMATED
         return None, None
@@ -3869,10 +3953,10 @@ class ScheduleHub:
             note_schedule_change(SCHEDULE_CHANGE_ALL, "plan")
         return changed
 
-    def planned_rows_between(self, channel, start_epoch, end_epoch):
-        """The channel's planned rows (episodes, movies and commercials) that overlap a time span, from sets that were not put aside, in start order; each carries guide_entry like rows_between with full."""
+    def planned_rows_between(self, channel, start_epoch, end_epoch, with_airing=False):
+        """The channel's planned rows (episodes, movies and commercials) that overlap a time span, from sets that were not put aside, in start order, with the row on air too when with_airing is set; each carries guide_entry like rows_between with full."""
         sql = ("SELECT channel, slot_key, position, path, kind, pass_no, planned_start, used_length, length_source, state, guide_entry "
-               "FROM hub_schedule_row WHERE channel = ? AND kind IN ('episode', 'movie', 'commercial') AND state = 'planned' "
+               "FROM hub_schedule_row WHERE channel = ? AND kind IN ('episode', 'movie', 'commercial') AND state IN (%s) " % ("'planned', 'airing'" if with_airing else "'planned'") +
                "AND planned_start IS NOT NULL AND planned_start < ? AND planned_start + COALESCE(used_length, 0) > ? "
                "AND NOT EXISTS (SELECT 1 FROM hub_schedule_set s WHERE s.channel = hub_schedule_row.channel "
                "AND s.slot_key = hub_schedule_row.slot_key AND s.state = 'set_aside') "
@@ -3885,6 +3969,33 @@ class ScheduleHub:
             row["guide_entry"] = self._decode_guide_entry(record[10])
             rows.append(row)
         return rows
+
+    def show_on_air(self, channel, now_epoch):
+        """The show (episode or movie) the HUB has on air at now_epoch, planned or airing, from a set that was not put aside: {"path", "slot_key", "planned_start", "show_end", "rows"}, where show_end is the end of the show's last part in its set and rows are the set's rows (commercials included) from the one on air to show_end, each with its guide_entry; None when the HUB holds no show at that moment."""
+        moment = float(now_epoch)
+        shows = [r for r in self.planned_rows_between(channel, moment, moment + 0.001, with_airing=True)
+                 if r["kind"] != "commercial" and float(r["planned_start"]) <= moment]
+        if not shows:
+            return None
+        on_air = max(shows, key=lambda r: float(r["planned_start"]))
+        slot_key, position, path, start = on_air["slot_key"], on_air["position"], on_air["path"], on_air["planned_start"]
+        with self.library._lock:
+            conn = self.library._conn
+            later = conn.execute(
+                "SELECT channel, slot_key, position, path, kind, pass_no, planned_start, used_length, length_source, state, guide_entry "
+                "FROM hub_schedule_row WHERE channel = ? AND slot_key = ? AND position >= ? AND planned_start IS NOT NULL "
+                "ORDER BY position", (channel, slot_key, int(position))).fetchall()
+        rows, show_end = [], float(start)
+        for record in later:
+            row = self._as_dict(record[:10])
+            if row["kind"] != "commercial" and row["path"] != path:
+                break
+            row["guide_entry"] = self._decode_guide_entry(record[10])
+            rows.append(row)
+            if row["kind"] != "commercial":
+                show_end = float(row["planned_start"]) + float(row.get("used_length") or 0)
+        rows = [r for r in rows if float(r["planned_start"]) < show_end - 0.5]
+        return {"path": path, "slot_key": str(slot_key), "planned_start": float(start), "show_end": show_end, "rows": rows}
 
     @staticmethod
     def _decode_guide_entry(raw):
@@ -4370,7 +4481,7 @@ for _noted_name, _noted_kind in _SCHEDULE_CHANGE_KINDS.items():
 for _scoped_name in ("buffer_rows", "place_rows", "set_aside_other_sets", "put_aired_rows", "rows", "rows_between", "planned_rows_between", "replace_future_rows", "future_rows_between",
                      "future_signature", "past_signature", "remember_show_facts", "forget_show_facts", "show_facts", "upcoming", "at", "mark",
                      "mark_airing_static", "restore_static_to_airing", "close_passed_rows", "counts", "clear_channel", "plan_state", "set_plan_state",
-                     "end_planned_airing"):
+                     "end_planned_airing", "show_on_air"):
     setattr(ScheduleHub, _scoped_name, _scoped_to_setup(getattr(ScheduleHub, _scoped_name)))
 
 

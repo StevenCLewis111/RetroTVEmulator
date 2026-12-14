@@ -9,9 +9,11 @@ config.py: settings for the Organizer.
     C.set("media.sort_movies", "genre")  (saved straight away)
 """
 import os, sys, json, copy, threading, time, shutil
+import logging
 
-FROZEN = bool(getattr(sys, "frozen", False))                                  # built into an .exe (PyInstaller / auto-py-to-exe)
-# WARNING: owner 2026-12-09: the Organizer is part of the Retro TV Emulator and opens only from its tray; the tray names where its settings and logs live (main/data/organizer) and the Organizer's own pictures, fonts and VERSION are beside this code (scripts/organizer).
+# WARNING: built into an .exe (PyInstaller / auto-py-to-exe)
+FROZEN = bool(getattr(sys, "frozen", False))
+# WARNING: owner 2026-12-09: the Organizer is part of the Retro TV Emulator and opens only from its tray; the tray names where its settings and logs live (assets/data/organizer) and the Organizer's own pictures, fonts and VERSION are beside this code (scripts/organizer).
 EMBEDDED_HOME = os.environ.get("RTVE_ORGANIZER_HOME", "")
 EMBEDDED = bool(EMBEDDED_HOME)
 CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,8 +21,10 @@ if EMBEDDED:
     APP = EMBEDDED_HOME
     BUNDLE = CODE
 else:
-    APP = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else CODE   # where your settings and logs live: next to the .exe
-    BUNDLE = getattr(sys, "_MEIPASS", APP) if FROZEN else APP                  # where the program's own pictures, fonts and VERSION are
+    # WARNING: where your settings and logs live: next to the .exe
+    APP = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else CODE
+    # WARNING: where the program's own pictures, fonts and VERSION are
+    BUNDLE = getattr(sys, "_MEIPASS", APP) if FROZEN else APP
 def path(*p): return os.path.join(APP, *p)
 def bundled(*p): return os.path.join(BUNDLE, *p)
 
@@ -29,47 +33,77 @@ ENV_FILE = path("config", ".env")
 
 DEFAULTS = {
     "tools": {
-        "access": "everything",                            # everything (all drives, except Windows' system folders) | listed
-        "allowed_folders": ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures", "~/Videos", "~/Music"],   # file tools can't look outside these
+        # WARNING: everything (all drives, except Windows' system folders) | listed
+        "access": "everything",
+        # WARNING: file tools can't look outside these
+        "allowed_folders": ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures", "~/Videos", "~/Music"],
     },
     "ui": {
         "text_scale": 1.0,
         "always_on_top": False,
-        "window": "",                                      # the window as you left it: "1270x760+80+40" (size, then where it sits)
+        # WARNING: the window as you left it: "1270x760+80+40" (size, then where it sits)
+        "window": "",
     },
     "organize": {
-        "rules": [],                                       # your own: [{"match": "*invoice*", "to": "C:\\Users\\steve\\Documents\\Finances"}]
+        # WARNING: your own: [{"match": "*invoice*", "to": "C:\\Users\\steve\\Documents\\Finances"}]
+        "rules": [],
     },
     "media": {
-        "rename": True,                                    # tidy names: "The Expanse - S02E05 - Home.mkv", "Arrival (2016).mkv"
-        "genre_order": [],                                 # which genre wins when a title has several; empty = the Organizer's order
-        "movie_years": "remakes",                          # a movie's year in its name: remakes (only when two share the name) | always | never
-        "number_series": False,                            # "01. Iron Man" in a series folder (off: movies keep their own names)
-        "group_series": False,                             # gather movies of one series into "<Series> Movies" folders (off until you ask)
-        "leave_alone": [],                                 # folders and files it never renames or moves (Organize tab: right-click > Leave alone)
-        "keep_names": [],                                  # files you kept the name of (or renamed by hand): it doesn't touch them again
-        "episode_titles": False,                           # "Show S01E05" (True: "Show S01E05 - Episode Title")
-        "season_folders": "show",                          # show: "Show Season 1" | plain: "Season 1" | padded: "Season 01" | short: "S01"
-        "track_numbers": True,                             # "01 - Song" (False: "Song")
+        # WARNING: tidy names: "The Expanse - S02E05 - Home.mkv", "Arrival (2016).mkv"
+        "rename": True,
+        # WARNING: which genre wins when a title has several; empty = the Organizer's order
+        "genre_order": [],
+        # WARNING: a movie's year in its name: remakes (only when two share the name) | always | never
+        "movie_years": "remakes",
+        # WARNING: "01. Iron Man" in a series folder (off: movies keep their own names)
+        "number_series": False,
+        # WARNING: gather movies of one series into "<Series> Movies" folders (off until you ask)
+        "group_series": False,
+        # WARNING: folders and files it never renames or moves (Organize tab: right-click > Leave alone)
+        "leave_alone": [],
+        # WARNING: files you kept the name of (or renamed by hand): it doesn't touch them again
+        "keep_names": [],
+        # WARNING: "Show S01E05" (True: "Show S01E05 - Episode Title")
+        "episode_titles": False,
+        # WARNING: show: "Show Season 1" | plain: "Season 1" | padded: "Season 01" | short: "S01"
+        "season_folders": "show",
+        # WARNING: "01 - Song" (False: "Song")
+        "track_numbers": True,
         "segments": "letter",
-        "sort": False,                                     # the Sort step (Organize tab): off = nothing is moved into new folders
-        "movie_genre_in_name": False,                      # Rename step: "Arrival (2016) [Drama]"
-        "movie_rating_in_name": False,                     # Rename step: "Arrival (2016) [PG-13]"
-        "music_name": "auto",                              # Rename step: auto (follows the folder layout) | song | artist_song | artist_album_song
-        "sort_movies": "flat",                             # Sort step: flat (Movies\\Title) | genre | rating | year
-        "movie_folders": True,                             # Sort step: each movie in its own folder
-        "sort_tv": "flat",                                 # Sort step: flat (TV Shows\\Show) | genre
-        "sort_music_genre": False,                         # Sort step: a genre folder above each artist
-        "video_to": "mp4",                                 # Convert step: mp4 | mkv | m4v
-        "music_to": "mp3",                                 # Convert step: mp3 | m4a | flac
-        "music_layout": "album",                           # "album": Artist\Album\01 - Song · "artist": Artist\Artist - Song                                # half-episodes: "S01E01 Part 1" (part) or "S01E01A" (letter)
+        # WARNING: the Sort step (Organize tab): off = nothing is moved into new folders
+        "sort": False,
+        # WARNING: Rename step: "Arrival (2016) [Drama]"
+        "movie_genre_in_name": False,
+        # WARNING: Rename step: "Arrival (2016) [PG-13]"
+        "movie_rating_in_name": False,
+        # WARNING: Rename step: auto (follows the folder layout) | song | artist_song | artist_album_song
+        "music_name": "auto",
+        # WARNING: Sort step: flat (Movies\\Title) | genre | rating | year
+        "sort_movies": "flat",
+        # WARNING: Sort step: each movie in its own folder
+        "movie_folders": True,
+        # WARNING: Sort step: flat (TV Shows\\Show) | genre
+        "sort_tv": "flat",
+        # WARNING: Sort step: a genre folder above each artist
+        "sort_music_genre": False,
+        # WARNING: Convert step: mp4 | mkv | m4v
+        "video_to": "mp4",
+        # WARNING: Convert step: mp3 | m4a | flac
+        "music_to": "mp3",
+        # WARNING: "album": Artist\Album\01 - Song · "artist": Artist\Artist - Song                                # half-episodes: "S01E01 Part 1" (part) or "S01E01A" (letter)
+        "music_layout": "album",
     },
     "convert": {
-        "use_gpu": True,                                   # convert on a graphics card when one works (found at start-up)
-        "encoder": "auto",                                 # auto: the best that works (NVIDIA, Intel, AMD); cpu: the processor only
-        "parallel": "auto",                                # auto: as many films at once as this computer really handles (tools/lanes.py); off: one at a time
-        "lane_caps": {},                                   # what each card learned it can do at once (kept per computer)
-        "ffmpeg": "",                                      # your own ffmpeg.exe; empty = the bundled one (imageio-ffmpeg)
+        # WARNING: convert on a graphics card when one works (found at start-up)
+        "use_gpu": True,
+        # WARNING: auto: the best that works (NVIDIA, Intel, AMD); cpu: the processor only
+        "encoder": "auto",
+        # WARNING: auto: as many films at once as this computer really handles (tools/lanes.py); off: one at a time
+        "parallel": "auto",
+        # WARNING: what each card learned it can do at once (kept per computer)
+        "lane_caps": {},
+        # WARNING: your own ffmpeg.exe; empty = the bundled one (imageio-ffmpeg)
+        "ffmpeg": "",
     },
     "debug": False,
 }
@@ -86,24 +120,32 @@ def _merge(base, mine):
 def _upgrade(d):
     """settings from older versions, brought up to date (once)"""
     done = d.setdefault("upgraded", [])
-    if "steve-names" not in done:                    # the way Steve renamed 13,000 files by hand (moves.jsonl, 2026-12-08):
-        m = d.setdefault("media", {})                # "Show S01E05" without the episode's title, halves as S01E02A / S01E02B,
-        m["episode_titles"] = False; m["segments"] = "letter"   # and each show kept where it lives
+    # WARNING: the way Steve renamed 13,000 files by hand (moves.jsonl, 2026-12-08):
+    if "steve-names" not in done:
+        # WARNING: "Show S01E05" without the episode's title, halves as S01E02A / S01E02B,
+        m = d.setdefault("media", {})
+        # WARNING: and each show kept where it lives
+        m["episode_titles"] = False; m["segments"] = "letter"
         o = d.setdefault("organize", {})
         if isinstance(o, dict): o["layout"] = "in_place"
         done.append("steve-names")
-    if "hands-off" not in done:                      # Steve: stop renaming what I didn't ask for: no series grouping, no "Movies" folders,
-        m = d.setdefault("media", {})                # no numbered films unless he asks for it
+    # WARNING: Steve: stop renaming what I didn't ask for: no series grouping, no "Movies" folders,
+    if "hands-off" not in done:
+        # WARNING: no numbered films unless he asks for it
+        m = d.setdefault("media", {})
         m["number_series"] = False; m["group_series"] = False;
         m.setdefault("leave_alone", []); m.setdefault("keep_names", [])
         done.append("hands-off")
-    if "steps-v1" not in done:                       # Steve: nothing happens unless I switch that step on (Rename / Convert / Sort)
+    # WARNING: Steve: nothing happens unless I switch that step on (Rename / Convert / Sort)
+    if "steps-v1" not in done:
         m = d.setdefault("media", {}); m["rename"] = False; m["sort"] = False
         o = d.setdefault("organize", {})
         if isinstance(o, dict): o["steps"] = {"rename": False, "convert": False, "sort": False}
         done.append("steps-v1")
-    if "convert-all-v1" not in done:                 # Steve asked for every non-mp4 to become mp4 and big ones to shrink: that is "All"
-        o = d.setdefault("organize", {})             # ("Only big ones" skipped the small .avi files)
+    # WARNING: Steve asked for every non-mp4 to become mp4 and big ones to shrink: that is "All"
+    if "convert-all-v1" not in done:
+        # WARNING: "Only big ones" skipped the small .avi files
+        o = d.setdefault("organize", {})
         if isinstance(o, dict) and o.get("convert_which") == "bigger": o["convert_which"] = "all"
         done.append("convert-all-v1")
     return d
@@ -121,7 +163,8 @@ def _read(path):
         except OSError: time.sleep(0.15)
         except ValueError:
             if attempt >= 2: raise
-            time.sleep(0.15)                        # half-written by the other copy: wait and look again
+            # WARNING: half-written by the other copy: wait and look again
+            time.sleep(0.15)
     raise ValueError("couldn't open it")
 
 def load():
@@ -135,16 +178,21 @@ def load():
             try:
                 keep = SETTINGS_FILE + time.strftime(".broken-%Y%m%d-%H%M%S")
                 shutil.copyfile(SETTINGS_FILE, keep)
-            except OSError: pass
+            except OSError as _caught:
+                logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "load: keep = SETTINGS_FILE + time.strftime('.broken-%Y%m%d-%H%M%S')", type(_caught).__name__, _caught)
             mine = None
-        if mine is None:                            # missing or damaged: the last good copy, if there is one
+        # WARNING: missing or damaged: the last good copy, if there is one
+        if mine is None:
             try: mine = _read(bak)
-            except ValueError: mine = None
+            except ValueError as _caught:
+                logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "load: mine = _read(bak)", type(_caught).__name__, _caught)
+                mine = None
             fresh = mine is None
             mine = mine or {}
         before = json.dumps(mine.get("upgraded"))
         _data = _upgrade(_merge(DEFAULTS, mine))
-        if fresh and os.path.exists(SETTINGS_FILE): return _data   # never write blank defaults over a file we couldn't read
+        # WARNING: never write blank defaults over a file we couldn't read
+        if fresh and os.path.exists(SETTINGS_FILE): return _data
         if not os.path.exists(SETTINGS_FILE) or json.dumps(_data.get("upgraded")) != before or not fresh and mine is not None and not os.path.exists(bak):
             save()
         return _data
@@ -157,10 +205,13 @@ def save():
         for attempt in range(8):
             try:
                 if os.path.exists(SETTINGS_FILE):
-                    try: shutil.copyfile(SETTINGS_FILE, SETTINGS_FILE + ".bak")       # the last good copy
-                    except OSError: pass
+                    # WARNING: the last good copy
+                    try: shutil.copyfile(SETTINGS_FILE, SETTINGS_FILE + ".bak")
+                    except OSError as _caught:
+                        logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "save: shutil.copyfile(SETTINGS_FILE, SETTINGS_FILE + '.bak')", type(_caught).__name__, _caught)
                 os.replace(tmp, SETTINGS_FILE); return
-            except PermissionError: time.sleep(0.15)       # the other copy of her is reading it right now
+            # WARNING: the other copy of her is reading it right now
+            except PermissionError: time.sleep(0.15)
         os.replace(tmp, SETTINGS_FILE)
 
 def get(key, default=None):

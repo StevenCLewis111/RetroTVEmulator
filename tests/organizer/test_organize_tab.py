@@ -865,7 +865,7 @@ def test_the_scrapers_tab_shows_the_covers_of_the_part_picked(isolated, tk_root,
     # owner 2026-12-10: "space out the scraper buttons some and add a viewing window to see the images"
     import scrapers_page as SP, queue, theme as T, tkinter as tk
     from PIL import Image
-    main = tmp_path / "main" / "images" / "boxart"
+    main = tmp_path / "assets" / "images" / "boxart"
     for d, n in (("DVDs", 3), ("CDs", 2)):
         (main / d).mkdir(parents=True)
         for i in range(n): Image.new("RGB", (60, 90), (40 * i, 80, 120)).save(main / d / ("c%d.png" % i))
@@ -876,7 +876,7 @@ def test_the_scrapers_tab_shows_the_covers_of_the_part_picked(isolated, tk_root,
     f = tk.Frame(tk_root); f.pack(fill="both", expand=True)
     try:
         pg = SP.ScrapersPage(f, Win())
-        monkeypatch.setattr(pg.sc, "main_dir", lambda: str(tmp_path / "main"))
+        monkeypatch.setattr(pg.sc, "main_dir", lambda: str(tmp_path / "assets"))
         pg.show("Videos"); _settle(pg, tk_root)
         assert len(pg.viewer.paths) == 3 and pg.viewer.winfo_manager()
         assert pg.viewer._sel in pg.viewer.paths and pg.viewer._big is not None
@@ -894,8 +894,8 @@ def test_the_scrapers_tab_shows_the_covers_of_the_part_picked(isolated, tk_root,
 def test_add_folder_sorts_the_folders_roms_at_once_and_scrape_fetches_the_covers(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "it only shows consoles for the roms it finds ... so if a console is off but it finds roms for it, they will show up", "add folder should be first option", "adding a folder would scrap roms for each console to scrape for images. should use the same as when add roms sorts the roms", then "if we have a start scan to scan the folder for roms, which should be greyed out if the folder is preselected bc it has that info, where is the scrap button"; owner 2026-12-12: "make add folder scan, make on open scan"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, sheet
-    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
-    (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
+    (tmp_path / "assets" / "roms" / "A2600").mkdir(parents=True)
+    (tmp_path / "assets" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
     old = tmp_path / "old roms"; old.mkdir()
     (tmp_path / "retro_config.json").write_text(json.dumps({"config": {"consoles_enabled": {"SNES": True}, "fe_last_cwd": {"scan_for_roms": str(old)}}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
@@ -938,7 +938,7 @@ def test_add_folder_sorts_the_folders_roms_at_once_and_scrape_fetches_the_covers
 
 def test_add_folder_and_scan_for_roms_sort_with_the_same_code():
     import game_library, inspect
-    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "assets", "game_deck.py"), encoding="utf-8").read()
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
     assert "_game_library.find_roms_by_console(" in src and "def _iter_matched_folders" not in src
     from tools import scrapers as SC
     assert "game_library.find_roms_by_console(" in inspect.getsource(SC.sort_folder)
@@ -1003,7 +1003,7 @@ def test_the_left_and_right_buttons_are_the_retro_tv_emulators_page_arrow(isolat
     import skin, theme as T, glob
     app = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     monkeypatch.setenv("RTVE_PROJECT", app); skin._arrow_raw.clear()
-    assert skin.arrow_picture() is not None, "main/images/controls/console_arrow.png"
+    assert skin.arrow_picture() is not None, "assets/images/controls/console_arrow.png"
     b = T.Button(tk_root, "", arrow="right"); assert b.arrow == "right" and b.cget("image")
     plain = skin.button_image(("button",), 60, 38); arrowed = skin.arrow_button_image(("button",), 60, 38, "right")
     assert plain is not arrowed
@@ -1016,8 +1016,8 @@ def test_the_left_and_right_buttons_are_the_retro_tv_emulators_page_arrow(isolat
 def test_a_game_not_found_is_tagged_and_can_be_scraped_again_by_a_name_typed_above_the_list(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "add a spot above the list where the name selected or being scrapped lives. with a tag next to it in the list below that says to the right of it in red text not found. you can click on it and rename it right above the list and hit a button to the right of that name that says scrape"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json
-    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
-    for n in ("Pitfall", "Adventure"): (tmp_path / "main" / "roms" / "A2600" / (n + ".a26")).write_text("x")
+    (tmp_path / "assets" / "roms" / "A2600").mkdir(parents=True)
+    for n in ("Pitfall", "Adventure"): (tmp_path / "assets" / "roms" / "A2600" / (n + ".a26")).write_text("x")
     (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
     class Win:
@@ -1078,9 +1078,9 @@ def test_a_game_not_found_is_tagged_and_can_be_scraped_again_by_a_name_typed_abo
         _settle(pg, top)
         cover = pg.sc.game_cover("A2600", "Adventure")
         assert cover and os.path.dirname(cover).endswith(os.path.join("boxart", "shared")), "kept once in boxart/shared (owner 2026-12-12)"
-        assert os.path.isfile(str(tmp_path / "main" / "images" / "boxart" / "A2600" / "Adventure.same")), "the game's cover folder points at it"
+        assert os.path.isfile(str(tmp_path / "assets" / "images" / "boxart" / "A2600" / "Adventure.same")), "the game's cover folder points at it"
         assert not pg.sc.not_found("A2600", "Adventure")
-        assert pg.viewer._flags.get(("A2600", "Adventure", str(tmp_path / "main" / "roms" / "A2600" / "Adventure.a26"))), "a green CHANGE button once it has a cover"
+        assert pg.viewer._flags.get(("A2600", "Adventure", str(tmp_path / "assets" / "roms" / "A2600" / "Adventure.a26"))), "a green CHANGE button once it has a cover"
     finally:
         top.destroy()
 
@@ -1089,7 +1089,7 @@ def test_a_game_not_found_is_tagged_and_can_be_scraped_again_by_a_name_typed_abo
 def test_videos_and_music_list_what_they_find_and_hide_hides_it_here_and_in_retro_tv(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "it should list all those videos it finds in the scrapper automaticly. you can then ignore the ones you dont want to show up in your dvd list", "music will work the same way", "the hide is to hide it from this list and the retro tv emulator list", found on "Every drive"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, ignored_media
-    (tmp_path / "main").mkdir(); (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    (tmp_path / "assets").mkdir(); (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
     vids = tmp_path / "vids"
     for rel in ("Show/Season 1/Show S01E01.mp4", "Flubber (1997).mkv", "Old Movie/VIDEO_TS/VTS_01_1.VOB", "Old Movie/VIDEO_TS/VTS_01_2.VOB", "notes.txt", "Music/Album/01 Song.mp3", "Music/Album/02 Song.mp3"):
@@ -1116,18 +1116,18 @@ def test_videos_and_music_list_what_they_find_and_hide_hides_it_here_and_in_retr
         assert "Flubber (1997)" not in [i[1] for i in pg.sc.video_items()], "and SCRAPE passes it over"
         pg.show("Videos"); _settle(pg, top)
         assert flubber in pg.viewer._hidden, "opening Videos looks again and leaves it hidden"
-        assert ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Flubber (1997).mkv")), "and Retro TV's DVD list reads the same list"
+        assert ignored_media.path_ignored(str(tmp_path / "assets"), str(vids / "Flubber (1997).mkv")), "and Retro TV's DVD list reads the same list"
         pg.show("Music"); _settle(pg, top)
         pg.viewer.pick_named("CD", "Album"); pg._hide(); _settle(pg, top)
-        assert pg.viewer._hidden == set(pg.viewer._games) and ignored_media.path_ignored(str(tmp_path / "main"), str(vids / "Music" / "Album"))
+        assert pg.viewer._hidden == set(pg.viewer._games) and ignored_media.path_ignored(str(tmp_path / "assets"), str(vids / "Music" / "Album"))
     finally:
         top.destroy()
 
 
 def test_hide_in_games_hides_the_game_here_and_from_retro_tvs_game_list(isolated, tk_root, tmp_path, monkeypatch):
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, game_library
-    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
-    for n in ("Pitfall", "Adventure"): (tmp_path / "main" / "roms" / "A2600" / (n + ".a26")).write_text("x")
+    (tmp_path / "assets" / "roms" / "A2600").mkdir(parents=True)
+    for n in ("Pitfall", "Adventure"): (tmp_path / "assets" / "roms" / "A2600" / (n + ".a26")).write_text("x")
     (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
     class Win:
@@ -1139,7 +1139,7 @@ def test_hide_in_games_hides_the_game_here_and_from_retro_tvs_game_list(isolated
         pg = SP.ScrapersPage(f, Win()); _settle(pg, top)
         pg.viewer.pick_named("A2600", "Pitfall"); pg.game_hide_btn._click(); _settle(pg, top)
         assert [g[1] for g in pg.viewer._games if g not in pg.viewer._hidden] == ["Adventure"], "owner 2026-12-12: it stays in this list, greyed"
-        assert [g[1] for g in game_library.games(str(tmp_path / "main"), ["A2600"])] == ["Adventure"], "Retro TV's list leaves it out too"
+        assert [g[1] for g in game_library.games(str(tmp_path / "assets"), ["A2600"])] == ["Adventure"], "Retro TV's list leaves it out too"
     finally:
         top.destroy()
 
@@ -1147,7 +1147,7 @@ def test_hide_in_games_hides_the_game_here_and_from_retro_tvs_game_list(isolated
 def test_the_sliders_have_borders_the_name_row_a_line_under_it_and_the_list_a_line_by_its_buttons(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "did you add the border lines from my image to border he sliders, so you can adjust the second slider not to go so low or so high going outside its border", "and border in where you type in the name and its button"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json
-    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True); (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
+    (tmp_path / "assets" / "roms" / "A2600").mkdir(parents=True); (tmp_path / "assets" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
     (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
     class Win:
@@ -1196,8 +1196,8 @@ def test_only_the_list_is_dragged_wider_or_narrower_by_the_line_right_of_its_sli
     # owner 2026-12-12: "make it not be able to be dragged. only the left side can be dragged"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, config as C
     from PIL import Image
-    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True); (tmp_path / "main" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
-    box = tmp_path / "main" / "images" / "boxart" / "A2600"; box.mkdir(parents=True)
+    (tmp_path / "assets" / "roms" / "A2600").mkdir(parents=True); (tmp_path / "assets" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
+    box = tmp_path / "assets" / "images" / "boxart" / "A2600"; box.mkdir(parents=True)
     for i in range(9): Image.new("RGB", (60, 90), (20 * i, 80, 120)).save(box / ("c%d.png" % i))
     (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
@@ -1234,7 +1234,7 @@ def test_only_the_list_is_dragged_wider_or_narrower_by_the_line_right_of_its_sli
 def test_the_games_videos_music_and_captions_tabs_are_centred(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "center the game, videos, music, and captions tabs"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json
-    (tmp_path / "main").mkdir(); (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
+    (tmp_path / "assets").mkdir(); (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
     class Win:
         def __init__(self): self.root, self.q = tk_root, queue.Queue()
@@ -1260,7 +1260,7 @@ def _look_in(monkeypatch, *roots):
 
 def _page(tk_root, tmp_path, monkeypatch, geometry="1400x760", config=None):
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json
-    (tmp_path / "main").mkdir(exist_ok=True)
+    (tmp_path / "assets").mkdir(exist_ok=True)
     (tmp_path / "retro_config.json").write_text(json.dumps({"config": config or {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path))
     _look_in(monkeypatch)
@@ -1361,8 +1361,8 @@ def test_one_console_and_the_arrows(isolated, tk_root, tmp_path, monkeypatch):
     # owner 2026-12-10: "add a button next to all consoles named one console. make the console names a button to select if that one console is selected. so you can still navigate and look at other consoles with the arrows and not stop the scrapping process", "the middle area with the images in them, should not be ever image, just the images of the console listed above"
     from PIL import Image
     for console, game in (("NES", "Zelda.nes"), ("SNES", "Mario.sfc")):
-        (tmp_path / "main" / "roms" / console).mkdir(parents=True); (tmp_path / "main" / "roms" / console / game).write_text("x")
-        box = tmp_path / "main" / "images" / "boxart" / console; box.mkdir(parents=True)
+        (tmp_path / "assets" / "roms" / console).mkdir(parents=True); (tmp_path / "assets" / "roms" / console / game).write_text("x")
+        box = tmp_path / "assets" / "images" / "boxart" / console; box.mkdir(parents=True)
         Image.new("RGB", (60, 90), (10, 80, 120)).save(box / (os.path.splitext(game)[0] + ".png"))
     pg, top = _page(tk_root, tmp_path, monkeypatch)
     try:
@@ -1386,8 +1386,8 @@ def test_scrape_one_shows_the_wheel_then_the_ones_found_to_pick_from(isolated, t
     # owner 2026-12-10: "if more then one show up there, it adds our left and right arrows from above to each side of the image and a select button below the image so you can pick one", "while it scraps that single image. use our buffer circle from the retro tv emulator on the black image before it shows not found"
     import io, cover_art
     from PIL import Image
-    (tmp_path / "main" / "roms" / "NES").mkdir(parents=True); (tmp_path / "main" / "roms" / "NES" / "Zelda.nes").write_text("x")
-    ctrl = tmp_path / "main" / "images" / "controls"; ctrl.mkdir(parents=True)
+    (tmp_path / "assets" / "roms" / "NES").mkdir(parents=True); (tmp_path / "assets" / "roms" / "NES" / "Zelda.nes").write_text("x")
+    ctrl = tmp_path / "assets" / "images" / "controls"; ctrl.mkdir(parents=True)
     Image.new("RGBA", (64, 64), (200, 200, 200, 255)).save(ctrl / "Glossy_Chrome_Loading_Spinner.png")
     def png(c):
         out = io.BytesIO(); Image.new("RGB", (60, 90), c).save(out, "PNG"); return out.getvalue()
@@ -1557,8 +1557,8 @@ def test_unhide_is_lit_only_for_a_row_hidden_itself_and_runs_never_move_the_list
     # owner 2026-12-12: "replace it with a hind and unhide button"; "click on a folder or file and hide it. it will become greyed out with a hidden tag instead of change button";
     # "i cant actually adjust anything in the list bc it keeps jumping around to what its working on"
     import scrapers_page as SP, queue, theme as T, tkinter as tk, json, config as C
-    (tmp_path / "main" / "roms" / "A2600").mkdir(parents=True)
-    for n in ("Pitfall", "Adventure"): (tmp_path / "main" / "roms" / "A2600" / (n + ".a26")).write_text("x")
+    (tmp_path / "assets" / "roms" / "A2600").mkdir(parents=True)
+    for n in ("Pitfall", "Adventure"): (tmp_path / "assets" / "roms" / "A2600" / (n + ".a26")).write_text("x")
     (tmp_path / "retro_config.json").write_text(json.dumps({"config": {}}))
     monkeypatch.setenv("RTVE_PROJECT", str(tmp_path)); _look_in(monkeypatch)
     class Win:

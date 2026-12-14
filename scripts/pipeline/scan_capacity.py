@@ -65,7 +65,8 @@ class CapacityStore:
                 loaded = json.load(fh)
             if isinstance(loaded, dict):
                 self._data = {str(k): dict(v) for k, v in loaded.items() if isinstance(v, dict) and v.get("v") == CAPACITY_METHOD_VERSION}
-        except FileNotFoundError:
+        except FileNotFoundError as _caught:
+            logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "__init__: with open(path, 'r', encoding='utf-8') as fh:", type(_caught).__name__, _caught)
             self._data = {}
         except (OSError, ValueError) as exc:
             log.warning("[SCAN CAPACITY] could not read %s, the capacity is measured again: %s", path, exc)

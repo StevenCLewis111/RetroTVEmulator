@@ -25,25 +25,35 @@ from tools import media as M, in_place as IP, organize as O, lookup as L, retro_
 log = logs.get(__name__)
 MUSIC = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".wma", ".aac", ".aiff", ".aif", ".ape", ".alac", ".wv", ".mka"}
 OPTIONS = {"videos": True, "music": True, "genres": True, "video_to_mp4": True, "music_to_mp3": True, "recycle": True,
-           "only_unplayable": True,                       # convert only what the Retro TV Emulator can't play (retro_tv.py)
+           # WARNING: convert only what the Retro TV Emulator can't play (retro_tv.py)
+           "only_unplayable": True,
            "keep_quality": False, "library": "",
-           "height": None,                                # 720 etc.: videos bigger than this are made this size (never bigger)
-           "convert_which": "",                           # off | unplayable | bigger | smaller | all ("" = the old switches decide)
-           "duplicates": True,                            # extra copies of the same episode or film: the best is kept, the rest
-           "delete_to": "", "originals": "delete",         # after a checked conversion: delete the original, or move it to the delete folder
-           "cleanup": None,                               # the Clean up step: {"images","captions","metadata","text"} each True/False (None: off)
-           "rename": None, "sort": None,                  # the Rename and Sort steps: True/False from the Organize tab; None = the settings decide
-           "sort_movies": None, "sort_tv": None, "sort_music_genre": None, "movie_folders": None,    # None = the settings decide
-           "video_to": "mp4", "music_to": "mp3",          # what the Convert step makes
-           "layout": "in_place"}                          # in_place: shows stay where they live, names made tidy around them
-                                                          # (tools/in_place.py); sorted: into TV Shows\… and Movies\…                               #   go to the delete folder                               # originals go to this folder instead of the Recycle Bin
+           # WARNING: 720 etc.: videos bigger than this are made this size (never bigger)
+           "height": None,
+           # WARNING: off | unplayable | bigger | smaller | all ("" = the old switches decide)
+           "convert_which": "",
+           # WARNING: extra copies of the same episode or film: the best is kept, the rest
+           "duplicates": True,
+           # WARNING: after a checked conversion: delete the original, or move it to the delete folder
+           "delete_to": "", "originals": "delete",
+           # WARNING: the Clean up step: {"images","captions","metadata","text"} each True/False (None: off)
+           "cleanup": None,
+           # WARNING: the Rename and Sort steps: True/False from the Organize tab; None = the settings decide
+           "rename": None, "sort": None,
+           # WARNING: None = the settings decide
+           "sort_movies": None, "sort_tv": None, "sort_music_genre": None, "movie_folders": None,
+           # WARNING: what the Convert step makes
+           "video_to": "mp4", "music_to": "mp3",
+           # WARNING: in_place: shows stay where they live, names made tidy around them
+           "layout": "in_place"}
+                                                          # WARNING: (tools/in_place.py); sorted: into TV Shows\… and Movies\…                               #   go to the delete folder                               # originals go to this folder instead of the Recycle Bin
 SERIES_MOVIE = re.compile(r"^(.*?)[ ._-]+S(\d{1,2})[ ._-]?M(\d{1,3})(?![0-9])", re.I)
 JUNKWORDS = re.compile(r"[\[(](?:official\s*(?:music\s*)?video|official\s*audio|lyrics?(?:\s*video)?|audio|hd|hq|4k|\d{3}\s*kbps|"
                        r"explicit|clean|visualizer|remaster(?:ed)?(?:\s*\d{4})?|\d{4}\s*remaster(?:ed)?)[\])]", re.I)
 
 def opts_of(o): return dict(OPTIONS, **(o or {}))
 
-# ---------------------------------------------------------------- hands off: what she must never rename or move
+# WARNING: ---------------------------------------------------------------- hands off: what she must never rename or move
 def _np(p): return os.path.normcase(os.path.normpath(p))
 
 def _on(o, key, setting, default):
@@ -111,10 +121,10 @@ def _kept_item(path, ext, o, kind="movie"):
     return {"src": path, "kind": kind, "dest": path, "final": (os.path.splitext(path)[0] + "." + conv) if conv else path,
             "convert": conv, "label": os.path.basename(path), "height": shrink, "kept": True}
 
-# ---------------------------------------------------------------- what is this video?
+# WARNING: ---------------------------------------------------------------- what is this video?
 def _show(title, year=None):
-    """TVmaze's show (from the cache when it has it), or None when it can't be reached: the file is then named from its own
-    name and folder (while TVmaze was down, every lookup that failed used to leave the file with no suggestion at all)"""
+    """TVmaze's show (from the cache when it has it), or None when it can't be reached: the file is then named from its own name and folder."""
+    # WARNING: while TVmaze was down, every lookup that failed left the file with no suggestion at all.
     try: return M.show_info(title, year)
     except Exception as e:
         log.info("show lookup for %r didn't work (%s): named from the file and its folder", title, e); return None
@@ -134,7 +144,8 @@ def _title_is_episode_title(path, p):
             d = os.path.dirname(d)
         folder = M.show_folder(path)
         if not folder or IP.is_category(d) or IP._like(folder, p["title"]) or IP._like(p["title"], folder): return p
-        if IP._norm(folder) in IP._norm(os.path.splitext(os.path.basename(path))[0]): return p       # the name carries the show's name
+        # WARNING: the name carries the show's name
+        if IP._norm(folder) in IP._norm(os.path.splitext(os.path.basename(path))[0]): return p
         return dict(p, title=folder, ep_title_hint=p.get("ep_title_hint") or p["title"])
     except Exception as _failed: logs.failed("tidy._title_is_episode_title", _failed); return p
 
@@ -148,27 +159,35 @@ def video(path):
     else:
         p = M.parse(path)
         if not p: return None
-        if p["kind"] == "movie": p = dict(p, title=re.sub(r"^0\d[\s.]+(?=[^\d\s])", "", p["title"]))     # "02 Iron Man 2": the folder's number isn't the title
+        # WARNING: "02 Iron Man 2": the folder's number isn't the title
+        if p["kind"] == "movie": p = dict(p, title=re.sub(r"^0\d[\s.]+(?=[^\d\s])", "", p["title"]))
         if p["kind"] == "episode" and not re.search(r"(?i)(?<![a-z0-9])s\d{1,2}[ ._-]?e\d|(?<!\d)\d{1,2}x\d{2}", base):
-            p = _title_is_episode_title(path, p)                         # "104 - Title Four": numbered only, so "Title Four" isn't the show
-    mine = (C.get("media.my_names") or {}).get(str(p.get("title") or "").lower())     # a name you typed for it before
+            # WARNING: "104 - Title Four": numbered only, so "Title Four" isn't the show
+            p = _title_is_episode_title(path, p)
+    # WARNING: a name you typed for it before
+    mine = (C.get("media.my_names") or {}).get(str(p.get("title") or "").lower())
     if mine: p = dict(p, title=mine, yours=True)
-    if p["kind"] == "absolute" or p.get("absolute_guess"):               # only a number: the show's own seasons decide
+    # WARNING: only a number: the show's own seasons decide
+    if p["kind"] == "absolute" or p.get("absolute_guess"):
         s = _show(p["title"], p["year"])
         p = dict(p, kind="episode")
         if s:
-            order = sorted([e for e in s["episodes"] if e[0] and e[1]], key=lambda e: (e[0], e[1]))      # (season 0 = specials: left out)
+            # WARNING: season 0 = specials: left out
+            order = sorted([e for e in s["episodes"] if e[0] and e[1]], key=lambda e: (e[0], e[1]))
             have = {(e[0], e[1]) for e in order}
-            if p.get("absolute_guess") and (p["season"], p["episodes"][0]) in have: pass               # "101" really is 1x01
+            # WARNING: "101" really is 1x01
+            if p.get("absolute_guess") and (p["season"], p["episodes"][0]) in have: pass
             else:
                 n = p["absolute_guess"] if p.get("absolute_guess") else p["episodes"][0]
                 if 1 <= n <= len(order): p["season"], p["episodes"] = order[n - 1][0], [order[n - 1][1]] + \
                     [order[min(len(order), n - 1 + k)][1] for k in range(1, len(p["episodes"])) if n - 1 + k < len(order)]
                 elif p["season"] is None: return None
-        elif p["season"] is None: p["season"] = 1                          # unknown show: one long season, numbered as found
+        # WARNING: unknown show: one long season, numbered as found
+        elif p["season"] is None: p["season"] = 1
     if p["kind"] in ("episode", "seriesmovie"):
         s = _show(p["title"], p["year"])
-        if not s:                                                        # "aarm_101": the file's own name is too short to say
+        # WARNING: "aarm_101": the file's own name is too short to say
+        if not s:
             folder = M.show_folder(path)
             if folder and folder.lower() != p["title"].lower():
                 s = _show(folder)
@@ -177,33 +196,42 @@ def video(path):
             ep = ""
             if p["kind"] == "episode" and len(p["episodes"]) == 1:
                 ep = next((e[2] for e in s["episodes"] if e[0] == p["season"] and e[1] == p["episodes"][0]), "") or ""
-            ep = (p.get("ep_title_hint") if p.get("segment") else "") or ep or p.get("ep_title_hint") or ""   # a half's own title wins
+            # WARNING: a half's own title wins
+            ep = (p.get("ep_title_hint") if p.get("segment") else "") or ep or p.get("ep_title_hint") or ""
             return dict(p, name=p["title"] if p.get("yours") else s["name"], genre=M.nice_genre(s["genres"]), show=s, ep_title=ep, related=[])
         w = L.series(p["title"])
-        if not w and in_movies(path): return None                        # a film in a Movies folder that only looks like an episode: never made a season
+        # WARNING: a film in a Movies folder that only looks like an episode: never made a season
+        if not w and in_movies(path): return None
         name = (w or {}).get("name") or (p["title"].title() if p["title"].islower() else p["title"])
         return dict(p, name=name, genre=M.nice_genre((w or {}).get("genres")), show=None, ep_title=p.get("ep_title_hint") or "", related=[], unknown=not w)
-    if p.get("part"):                                                    # "Part 2": a sequel with that title, or half of the film?
+    # WARNING: "Part 2": a sequel with that title, or half of the film?
+    if p.get("part"):
         b, n = p.get("base_title") or p["title"], p["part"]
         for t2 in (f"{b} Part {n}", f"{b} Part {ROMAN.get(n, n)}", f"{b}: Part {n}", f"{b} Part {WORDS.get(n, n)}"):
             if M.movie_info(t2, p["year"]) or L.film(t2, p["year"]): p = dict(p, title=t2); break
-        else: p = dict(p, title=b, split=n)                              # no film by that name: the film comes in parts
-    t = M.movie_info(p["title"], p["year"])                              # TMDB, if there's a key
-    w = L.film(p["title"], p["year"])                                    # Wikidata: genres and the rest of its series
+        # WARNING: no film by that name: the film comes in parts
+        else: p = dict(p, title=b, split=n)
+    # WARNING: TMDB, if there's a key
+    t = M.movie_info(p["title"], p["year"])
+    # WARNING: Wikidata: genres and the rest of its series
+    w = L.film(p["title"], p["year"])
     if not t and not w:
-        folder = M.show_folder(path)                                     # the folder may say what the file doesn't
+        # WARNING: the folder may say what the file doesn't
+        folder = M.show_folder(path)
         if folder and folder.lower() != p["title"].lower():
             fy = re.search(r"\b(19|20)\d{2}\b", os.path.basename(os.path.dirname(path)))
             t = M.movie_info(folder, p["year"]); w = L.film(folder, p["year"] or (int(fy.group(0)) if fy else None))
             if t or w: p = dict(p, title=folder)
-    if not t and not w:                                                  # no key, no net: the offline title list still knows it
+    # WARNING: no key, no net: the offline title list still knows it
+    if not t and not w:
         w = _indexed_film(p["title"], p["year"])
         if not w:
             folder = M.show_folder(path)
             if folder and folder.lower() != p["title"].lower():
                 w = _indexed_film(folder, p["year"])
                 if w: p = dict(p, title=folder)
-    if not t and not w: return None                                      # not a movie anyone knows: a home video
+    # WARNING: not a movie anyone knows: a home video
+    if not t and not w: return None
     genres = (t or {}).get("genres") or (w or {}).get("genres")
     return dict(p, name=p["title"] if p.get("yours") else (t["title"] if t else w["name"]), year=(t or {}).get("year") or (w or {}).get("year") or p["year"],
                 genre=M.nice_genre(genres), show=None, ep_title="", related=(w or {}).get("related") or [], series=(w or {}).get("series"))
@@ -213,13 +241,15 @@ def _indexed_film(title, year):
     try:
         from tools import title_index as TI
         how, top = TI.decide(TI.match(title, year, kind="movie"), year)
-        if how != "sure":                                                # "Iron Man 1": the first film is just "Iron Man"
+        # WARNING: "Iron Man 1": the first film is just "Iron Man"
+        if how != "sure":
             m = re.match(r"^(.+?)\s+(?:1|i)$", title, re.I)
             if m: how, top = TI.decide(TI.match(m.group(1), year, kind="movie"), year)
         if how == "sure" and top.get("kind") == "movie":
             related, series = [], None
             base = top["title"]
-            if not re.search(r"\s(?:\d+|[ivx]+)$", base, re.I):         # the first film: are "<name> 2", "<name> 3" there too?
+            # WARNING: the first film: are "<name> 2", "<name> 3" there too?
+            if not re.search(r"\s(?:\d+|[ivx]+)$", base, re.I):
                 subs = [c for c in TI.starting(base, kind="movie") if re.match(r"^(?:[2-9]|1\d)$", c["rest"])]
                 if subs: series, related = base, [(top["title"], top.get("year"))] + [(c["title"], c.get("year")) for c in sorted(subs, key=lambda c: c["rest"])]
             else:
@@ -232,7 +262,7 @@ def _indexed_film(title, year):
     except Exception as _failed: logs.failed("tidy._indexed_film", _failed)
     return None
 
-# ---------------------------------------------------------------- what is this song?
+# WARNING: ---------------------------------------------------------------- what is this song?
 def _tags(path):
     """the song's own tags (artist, title, album, genre): mutagen first, FFmpeg for anything it can't read (wav, wma…)"""
     try:
@@ -260,9 +290,12 @@ def _from_name(path):
     base = os.path.splitext(os.path.basename(path))[0].replace("_", " ")
     base = JUNKWORDS.sub("", base); base = re.sub(r"\s+", " ", base).strip(" -.")
     from tools.name_tags import strip_release
-    base = strip_release(base, kind="music")                                          # 320kbps, FLAC, 24bit, (Radio Edit)…
-    base = re.sub(r"^\d{1,2}\s*[-.]\s*\d{1,3}\s*[-.)]\s*(?=\D)", "", base)                    # disc-track: "1-05 - "
-    base = re.sub(r"^\d{1,3}\s*[-.)]\s*|^\d{1,3}\s+(?=\D)", "", base).strip()            # track numbers
+    # WARNING: 320kbps, FLAC, 24bit, (Radio Edit)…
+    base = strip_release(base, kind="music")
+    # WARNING: disc-track: "1-05 - "
+    base = re.sub(r"^\d{1,2}\s*[-.]\s*\d{1,3}\s*[-.)]\s*(?=\D)", "", base)
+    # WARNING: track numbers
+    base = re.sub(r"^\d{1,3}\s*[-.)]\s*|^\d{1,3}\s+(?=\D)", "", base).strip()
     parts = [x.strip() for x in re.split(r"\s+[-–—]\s+", base) if x.strip()]
     if len(parts) >= 2: return parts[0], " - ".join(parts[1:])
     parent = os.path.basename(os.path.dirname(path)); grand = os.path.basename(os.path.dirname(os.path.dirname(path)))
@@ -280,7 +313,8 @@ def song(path):
            {"artist": artist or "Unknown Artist", "title": title, "album": t.get("album"),
             "genre": L.music_genre([t.get("genre", "")]) or "Unsorted", "sure": False})
     alb = None
-    if out.get("album"):                                               # the album's proper name and this song's number on it
+    # WARNING: the album's proper name and this song's number on it
+    if out.get("album"):
         try: alb = L.album_details(out["artist"], out["album"])
         except Exception as _failed: logs.failed("tidy.song", _failed); alb = None
     if alb:
@@ -304,7 +338,7 @@ def _track_no(tag, path):
     m = re.match(r"\s*(?:\d-)?(\d{1,3})\s*[-.)\s]", os.path.basename(path))
     return int(m.group(1)) if m and 0 < int(m.group(1)) < 200 else None
 
-# ---------------------------------------------------------------- a film series: which number is this one (release order)
+# WARNING: ---------------------------------------------------------------- a film series: which number is this one (release order)
 SERIES_WORDS = re.compile(r"\s*(?:\((?:film\s+series|franchise|series|films)\)|film\s+series|franchise|trilogy|tetralogy|"
                           r"saga|collection|series|films|cinematic\s+universe)\s*$", re.I)
 
@@ -332,11 +366,16 @@ def mark_duplicates(items, progress=lambda text, pct: None, cleanup=False):
     if twice:
         # WARNING: owner 2026-12-11 ("it never finishes"): every copy's length and size were read one at a time with nothing shown; they are read several at once first, with how far it is.
         log.info("Scan: %d videos look like the same episode or film as another; their lengths and sizes are read", len(twice))
-        _read_sizes(twice, progress, says="checking for duplicates: ")       # (the owner's words, 2026-12-11)
-    real = {}                                                        # never copies of each other: another part, half, disc
-    for key, its in groups.items():                                  # or episode by the file's own name; two files in one
-        if len(its) < 2: continue                                    # folder whose names carry other numbers; or another
-        for it in its:                                               # length (more than a tenth apart)
+        # WARNING: the owner's words, 2026-12-11
+        _read_sizes(twice, progress, says="checking for duplicates: ")
+    # WARNING: never copies of each other: another part, half, disc
+    real = {}
+    # WARNING: or episode by the file's own name; two files in one
+    for key, its in groups.items():
+        # WARNING: folder whose names carry other numbers; or another
+        if len(its) < 2: continue
+        # WARNING: length (more than a tenth apart)
+        for it in its:
             ln, bucket = _length(it["src"]), real.setdefault((key, _part_mark(it["src"])), [])
             same = next((b for b in bucket if (not ln or not b[0] or abs(ln - b[0]) <= 0.1 * max(ln, b[0]))
                          and not any(_other_number(it["src"], x["src"]) or _other_title(it["src"], x["src"]) for x in b[1])), None)
@@ -347,21 +386,26 @@ def mark_duplicates(items, progress=lambda text, pct: None, cleanup=False):
         if len(its) < 2: continue
         def score(it):
             try: size = os.path.getsize(it["src"])
-            except OSError: size = 0
+            except OSError as _caught:
+                logs.failed("tidy.score: size = os.path.getsize(it['src'])", _caught)
+                size = 0
             return (_height(it["src"]), size)
         its.sort(key=score, reverse=True)
         keep = its[0]
         keep["dest"] = next((i["dest"] for i in its if isinstance(key, str) and os.path.normcase(os.path.splitext(i["dest"])[0]) == key), keep["dest"])
         if isinstance(key, str) and os.path.normcase(os.path.splitext(keep["dest"])[0]) == key and os.path.splitext(keep["dest"])[1].lower() != os.path.splitext(keep["src"])[1].lower():
-            keep["dest"] = os.path.splitext(keep["dest"])[0] + os.path.splitext(keep["src"])[1]          # (its own type)
+            # WARNING: its own type
+            keep["dest"] = os.path.splitext(keep["dest"])[0] + os.path.splitext(keep["src"])[1]
         keep["final"] = os.path.splitext(keep["dest"])[0] + "." + keep["convert"] if keep.get("convert") else keep["dest"]
         for extra in its[1:]:
             stem = os.path.splitext(extra["src"])[0].lower()
-            for it in items:                                             # its captions go with it
+            # WARNING: its captions go with it
+            for it in items:
                 if it is extra or (it["kind"] == "subtitle" and it["src"].lower().startswith(stem)):
                     it.update(kind="junk", label=f"extra copy of {os.path.basename(keep['src'])}", dest=None, convert=None, height=None,
                               copy_of=keep["src"] if it is extra else None)
-                    if cleanup: it["cleanup"] = True                 # (Clean Up's Duplicates: counted and deleted as Clean Up files)
+                    # WARNING: Clean Up's Duplicates: counted and deleted as Clean Up files
+                    if cleanup: it["cleanup"] = True
             notes.append(f"duplicate: kept {os.path.basename(keep['src'])}, {os.path.basename(extra['src'])} goes to the delete folder")
     return notes
 
@@ -376,7 +420,8 @@ def _part_mark(path):
     return ",".join(marks)
 
 def _numbers(path):
-    n = re.sub(r"\s*[(\[]\d{1,2}[)\]]$", "", os.path.splitext(os.path.basename(path))[0])   # "… (2)": a copy, not a number
+    # WARNING: "… (2)": a copy, not a number
+    n = re.sub(r"\s*[(\[]\d{1,2}[)\]]$", "", os.path.splitext(os.path.basename(path))[0])
     n = re.sub(r"(?i)\b(?:19|20)\d{2}\b|\b\d{3,4}p\b|[xh]\.?26[45]|\b(?:480|576|720|1080|2160)\b|\b[25]\.1\b|\b(?:10|8)bit\b|\bac3\b", " ", n)
     return {int(x) for x in re.findall(r"\d+", n)}
 
@@ -425,9 +470,11 @@ def _other_number(a, b):
     na, nb = _numbers(a), _numbers(b)
     return bool(na and nb and na != nb)
 
-_probed, _probed_lock = {}, __import__("threading").Lock()        # one read per file per Scan (plan clears it)
+# WARNING: one read per file per Scan (plan clears it)
+_probed, _probed_lock = {}, __import__("threading").Lock()
 
-_hub_facts = {}                                                         # path -> the HUB's reading of what this Scan read (saved after it)
+# WARNING: path -> the HUB's reading of what this Scan read (saved after it)
+_hub_facts = {}
 
 def _probe_once(path):
     """what convert.probe found in the file, read once per Scan; {} when it could not be read. A file the HUB already read is
@@ -502,7 +549,8 @@ def convert_note(c):
     if not c or c["which"] == "off" or not c["videos"]: return ""
     n, other, to, H = c["videos"], c["other"], c["to"], c["height"]
     k, skipped = c["converting"], c.get("skipped", 0)
-    if k:                                                    # something converts: still say what is being left alone, and why
+    # WARNING: something converts: still say what is being left alone, and why
+    if k:
         if not skipped or c["which"] == "all": return ""
         why = {"unplayable": "Retro TV can already play them",
                "bigger": f"they are {H}p or smaller, and \"Only big ones\" only converts videos bigger than {H}p" if H else "\"Only big ones\" needs a size",
@@ -532,8 +580,10 @@ def convert_choice(path, ext, o):
         all         every video becomes mp4; bigger ones are made the size you picked; none is ever made bigger"""
     which = convert_which(o)
     if which == "off": return None, None
-    to = (o.get("video_to") or "mp4").lower().lstrip(".")                 # what it becomes (Convert step: mp4 | mkv | m4v)
-    must = RT.needs_converting(path)                                     # Retro TV can't play it at all
+    # WARNING: what it becomes (Convert step: mp4 | mkv | m4v)
+    to = (o.get("video_to") or "mp4").lower().lstrip(".")
+    # WARNING: Retro TV can't play it at all
+    must = RT.needs_converting(path)
     H = o.get("height")
     if which == "unplayable": return (to if must else None), None
     h = _height(path) if H else 0
@@ -543,7 +593,8 @@ def convert_choice(path, ext, o):
     if which == "smaller":
         if H and h > H: return None, None
         return (to if (ext != "." + to or must) else None), None
-    return (to if ext != "." + to or (H and h > H) else None), (H if H and h > H else None)     # all
+    # WARNING: all
+    return (to if ext != "." + to or (H and h > H) else None), (H if H and h > H else None)
 
 ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII", 9: "IX", 10: "X"}
 WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five"}
@@ -560,7 +611,7 @@ def series_number(info):
             return i, name
     return None, None
 
-# ---------------------------------------------------------------- the plan
+# WARNING: ---------------------------------------------------------------- the plan
 def _unique(dest, taken):
     root, ext = os.path.splitext(dest); n, d = 2, dest
     while os.path.normcase(d) in taken or (os.path.exists(d)):
@@ -575,15 +626,18 @@ def _companions(path, d, base, taken, claimed, root, lib, is_movie):
     here = os.path.dirname(path)
     stem = os.path.splitext(os.path.basename(path))[0].lower()
     try: entries = list(os.scandir(here))
-    except OSError: return out
+    except OSError as _caught:
+        logs.failed("tidy._companions: entries = list(os.scandir(here))", _caught)
+        return out
     vids = [e for e in entries if e.is_file() and os.path.splitext(e.name)[1].lower() in M.VIDEO]
     vstems = [os.path.splitext(e.name)[0].lower() for e in vids]
     def mine(e):
         cs = os.path.splitext(e.name)[0].lower()
         if cs.startswith(stem) and (cs == stem or cs[len(stem)] in ". -_[(") and not [v for v in vstems if len(v) > len(stem) and cs.startswith(v)]:
             return len(stem)
+        # WARNING: 'Shrek.2001.nfo' by 'Shrek.2001.DVDRip.mkv'
         if len(cs) >= 3 and stem.startswith(cs) and stem[len(cs):len(cs) + 1] in (".", " ", "-", "_") and \
-           not [v for v in vstems if v != stem and v.startswith(cs)]: return len(cs)       # 'Shrek.2001.nfo' by 'Shrek.2001.DVDRip.mkv'
+           not [v for v in vstems if v != stem and v.startswith(cs)]: return len(cs)
         return 0
     for e in entries:
         if not e.is_file() or os.path.splitext(e.name)[1].lower() in M.VIDEO or e.name.lower().endswith((".part", ".partial")): continue
@@ -598,7 +652,8 @@ def _companions(path, d, base, taken, claimed, root, lib, is_movie):
     top = (norm(root), norm(os.path.join(lib, "Movies")), norm(os.path.join(lib, "TV Shows")))
     if is_movie and len(vids) == 1 and norm(here) not in top and norm(d) != norm(here) \
        and os.path.basename(here).lower() not in ("movies", "films", "downloads", "videos", "tv shows"):
-        for e in entries:                                                  # the rest of its own folder goes with it
+        # WARNING: the rest of its own folder goes with it
+        for e in entries:
             if os.path.normcase(e.path) in claimed or e.path == path: continue
             if e.is_file() and os.path.splitext(e.name)[1].lower() not in M.VIDEO:
                 claimed.add(os.path.normcase(e.path))
@@ -612,46 +667,57 @@ def _companions(path, d, base, taken, claimed, root, lib, is_movie):
     return out
 
 def plan(folder, opts=None, progress=lambda text, pct: None):
-    M.forget_parsed()                                                    # names read fresh each time you ask
-    with _probed_lock: _probed.clear(); _hub_facts.clear()              # (and the files' sizes and lengths)
-    IP.forget()                                                          # (and the folders' shapes)
+    # WARNING: names read fresh each time you ask
+    M.forget_parsed()
+    # WARNING: and the files' sizes and lengths
+    with _probed_lock: _probed.clear(); _hub_facts.clear()
+    # WARNING: and the folders' shapes
+    IP.forget()
     started = time.time()
     o = opts_of(opts)
     folder = resolve(folder)
     lib = resolve(o["library"]) if o["library"] else folder
-    renaming = _on(o, "rename", "media.rename", True)                    # the Rename step
-    sorting = o.get("sort")                                              # the Sort step (None: the old layout option decides)
+    # WARNING: the Rename step
+    renaming = _on(o, "rename", "media.rename", True)
+    # WARNING: the Sort step (None: the old layout option decides)
+    sorting = o.get("sort")
     if sorting is None: sorting = o.get("layout") == "sorted"
     else: o["layout"] = "sorted" if sorting else "in_place"
     sorting = bool(sorting)
-    mv_mode = o.get("sort_movies") or ("genre" if o["genres"] else "flat")          # Movies: flat | genre | rating | year
-    tv_mode = o.get("sort_tv") or ("genre" if o["genres"] else "flat")              # TV Shows: flat | genre
+    # WARNING: Movies: flat | genre | rating | year
+    mv_mode = o.get("sort_movies") or ("genre" if o["genres"] else "flat")
+    # WARNING: TV Shows: flat | genre
+    tv_mode = o.get("sort_tv") or ("genre" if o["genres"] else "flat")
     mu_genre = o["genres"] if o.get("sort_music_genre") is None else o["sort_music_genre"]
     mv_folders = C.get("media.movie_folders", True) if o.get("movie_folders") is None else o["movie_folders"]
     want_rating = mv_mode == "rating" or (renaming and C.get("media.movie_rating_in_name", False))
     mto = (o.get("music_to") or "mp3").lower().lstrip(".")
     def hands(path): return kept_by_you(path) or not (renaming or sorting)
     items, notes, unknown, taken, claimed = [], [], [], set(), set()
-    files = [f for f in O.all_files(folder, skip_dirs=(O.TO_DELETE,)) if ".converting." not in os.path.basename(f).lower()]   # (half-made by a conversion)
+    # WARNING: half-made by a conversion
+    files = [f for f in O.all_files(folder, skip_dirs=(O.TO_DELETE,)) if ".converting." not in os.path.basename(f).lower()]
     vids = [f for f in files if os.path.splitext(f)[1].lower() in M.VIDEO] if o["videos"] else []
     songs = [f for f in files if os.path.splitext(f)[1].lower() in MUSIC] if o["music"] else []
     total = max(1, len(vids) + len(songs)); done = 0
     log.info("Scan: %d videos and %d songs in %s", len(vids), len(songs), folder)
     every = max(1, int(_gov("ORGANIZER_SCAN_LOG_EVERY", 100)))
     shows, movies, series_genre = {}, [], {}
-    seen_films = set()                                                   # every different movie here (two the same name: years)
+    # WARNING: every different movie here (two the same name: years)
+    seen_films = set()
     for path in vids:
         try:
             g = M.parse(path)
             if g and g["kind"] == "movie": seen_films.add((g["title"].lower(), g.get("year")))
         except Exception as _failed: logs.failed("tidy.plan", _failed)
-    plan_titles = [t for t, _ in seen_films]                             # (two halves of one film count once)
-    # every file is looked up at the same time (several at once; each show or film only once, it's remembered), then named
+    # WARNING: two halves of one film count once
+    plan_titles = [t for t, _ in seen_films]
+    # WARNING: every file is looked up at the same time (several at once; each show or film only once, it's remembered), then named
     from concurrent.futures import ThreadPoolExecutor
     infos, count, lock = {}, [0], __import__("threading").Lock()
     def look(path):
         if "sample" in os.path.basename(path).lower() and os.path.getsize(path) < 300 * 2**20: return path, "sample"
-        if hands(path): return path, "kept"                               # keeps its name and place: nothing to look up
+        # WARNING: keeps its name and place: nothing to look up
+        if hands(path): return path, "kept"
         try:
             r = video(path)
             if r and want_rating and r["kind"] == "movie": r["rating"] = _rating_of(r)
@@ -660,7 +726,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
             count[0] += 1; progress(f"looking up {os.path.basename(path)}", 100 * count[0] / total)
             if count[0] % every == 0: log.info("Scan: %d of %d videos looked up (%.0f s)", count[0], len(vids), time.time() - started)
         return path, r
-    by_show = {}                                                         # one file per show first, so its lookup is shared
+    # WARNING: one file per show first, so its lookup is shared
+    by_show = {}
     for v in vids:
         g = None
         try: g = M.parse(v)
@@ -673,7 +740,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     done = len(vids)
     if renaming or sorting: log.info("Scan: every video looked up (%.0f s)", time.time() - started)
     else: log.info("Scan: Rename and Sort are off, so no video is looked up; each keeps its name and place (%.0f s)", time.time() - started)
-    if o.get("height") and convert_which(o) not in ("off", "unplayable"):      # the size picked in Convert: every video's own size is read first
+    # WARNING: the size picked in Convert: every video's own size is read first
+    if o.get("height") and convert_which(o) not in ("off", "unplayable"):
         # WARNING: owner 2026-12-11 ("naming and sorting was off"): the videos that keep their names were left out here, so with Rename and Sort off all 13114 sizes were read one at a time, with nothing shown.
         _read_sizes([v for v in vids if isinstance(infos.get(v), dict) or infos.get(v) == "kept"], progress)
     for n_named, path in enumerate(vids, 1):
@@ -691,10 +759,13 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         conv, shrink = convert_choice(path, ext, o)
         q = f" [{info['quality']}]" if o["keep_quality"] and info.get("quality") else ""
         genre = [M.clean(info["genre"] or "Unsorted")] if tv_mode == "genre" else []
-        own = os.path.splitext(os.path.basename(path))[0]                  # the file's own name (kept when Rename is off)
-        if info["kind"] in ("episode", "seriesmovie"):                 # the emulator's layout: Show\Show Season 1\Show S01E05 - Title
+        # WARNING: the file's own name (kept when Rename is off)
+        own = os.path.splitext(os.path.basename(path))[0]
+        # WARNING: the emulator's layout: Show\Show Season 1\Show S01E05 - Title
+        if info["kind"] in ("episode", "seriesmovie"):
             show = M.clean(info["name"]); season = info["season"]
-            if not renaming:                                              # Sort alone never renames a show's folder ("Pokemon" stays, not "Pokémon")
+            # WARNING: Sort alone never renames a show's folder ("Pokemon" stays, not "Pokémon")
+            if not renaming:
                 own_folder = M.show_folder(path)
                 if own_folder and IP._like(own_folder, show): show = M.clean(own_folder)
             code = f"S{season:02d}M{info['episodes'][0]:02d}" if info["kind"] == "seriesmovie" else M.ep_code(season, info["episodes"]) + (f"X{info['extra']:02d}" if info.get("extra") else "")
@@ -708,30 +779,38 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
                         else RT.episode_name(show, season, info["episodes"], ep_title, info.get("segment"), info.get("extra"))) + q
             else:
                 d = os.path.join(lib, "TV Shows", *genre, show, RT.season_folder(show, season))
-            if not renaming: base = own                                   # Sort alone: only where it goes, never what it's called
+            # WARNING: Sort alone: only where it goes, never what it's called
+            if not renaming: base = own
             sh = shows.setdefault(show.lower(), {"name": show, "info": info.get("show"), "have": set(), "movies": [], "genre": info["genre"]})
             if info["kind"] == "seriesmovie": sh["movies"].append((season, info["episodes"][0]))
             else: sh["have"].update((season, e) for e in info["episodes"])
             label = f"{show} {code}"
         else:
-            title = RT.movie_name(info["name"], info.get("year"), plan_titles)      # the year only when two share the name
+            # WARNING: the year only when two share the name
+            title = RT.movie_name(info["name"], info.get("year"), plan_titles)
             n, series = series_number(info)
             mdirs = _movie_dirs(mv_mode, info)
-            if n:                                                       # a film series: '<Series> Movies\01. Title (Year)', in release order
-                g = series_genre.setdefault(series.lower(), mdirs)       # (the whole series in one genre folder)
+            # WARNING: a film series: '<Series> Movies\01. Title (Year)', in release order
+            if n:
+                # WARNING: the whole series in one genre folder
+                g = series_genre.setdefault(series.lower(), mdirs)
                 d = os.path.join(lib, "Movies", *g, M.clean(f"{series} Movies")); base = RT.numbered(n, M.clean(title)) + q
             else:
                 base = M.clean(title) + _movie_tags(info) + q
                 d = os.path.join(lib, "Movies", *mdirs, *([M.clean(title)] if mv_folders else []))
-            if not renaming: base = own                                  # Sort alone: only where it goes, never what it's called
-            if o.get("layout") == "in_place":                           # a film stays in its own folder too
+            # WARNING: Sort alone: only where it goes, never what it's called
+            if not renaming: base = own
+            # WARNING: a film stays in its own folder too
+            if o.get("layout") == "in_place":
                 d = os.path.dirname(path)
             label = title
-            if info.get("split") and renaming: base += f" Part {int(info['split'])}"; label = f"{title} Part {int(info['split'])}"   # one film in parts
+            # WARNING: one film in parts
+            if info.get("split") and renaming: base += f" Part {int(info['split'])}"; label = f"{title} Part {int(info['split'])}"
             movies.append(info)
         dest = os.path.join(d, base + ext)
         final = os.path.join(d, base + "." + conv) if conv else dest
-        key = os.path.normcase(os.path.join(d, base))                    # two files that would get this name are the same thing
+        # WARNING: two files that would get this name are the same thing
+        key = os.path.normcase(os.path.join(d, base))
         if os.path.normcase(dest) != os.path.normcase(path): dest = _unique(dest, taken)
         items.append({"src": path, "kind": info["kind"], "dest": dest, "final": final, "convert": conv, "label": label, "height": shrink,
                       "_key": key})
@@ -739,7 +818,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     artists = {}
     for path in songs:
         done += 1; progress(f"looking up {os.path.basename(path)}", 100 * done / total)
-        if hands(path):                                                  # keeps its name and place: only converted, if you asked
+        # WARNING: keeps its name and place: only converted, if you asked
+        if hands(path):
             ext = os.path.splitext(path)[1].lower()
             conv = mto if o["music_to_mp3"] and ext != "." + mto and (not o["only_unplayable"] or RT.needs_converting(path)) else None
             items.append({"src": path, "kind": "song", "dest": path, "final": (os.path.splitext(path)[0] + "." + conv) if conv else path,
@@ -755,10 +835,13 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         gdir = [M.clean(s["genre"])] if mu_genre else []
         own = os.path.splitext(os.path.basename(path))[0]
         base = _song_name(s, artist, album, title, layout) if renaming else own
-        if o.get("sort") is False and renaming:                          # Rename alone: the song stays in its own folder
+        # WARNING: Rename alone: the song stays in its own folder
+        if o.get("sort") is False and renaming:
             d = os.path.dirname(path)
-        elif layout == "artist": d = os.path.join(lib, "Music", *gdir, artist)           # Artist\Song (no album folders)
-        else: d = os.path.join(lib, "Music", *gdir, artist, album)                        # Artist\Album\Song
+        # WARNING: Artist\Song (no album folders)
+        elif layout == "artist": d = os.path.join(lib, "Music", *gdir, artist)
+        # WARNING: Artist\Album\Song
+        else: d = os.path.join(lib, "Music", *gdir, artist, album)
         dest = os.path.join(d, base + ext)
         if os.path.normcase(dest) != os.path.normcase(path): dest = _unique(dest, taken)
         items.append({"src": path, "kind": "song", "dest": dest, "convert": conv, "label": f"{artist} - {title}", "tags": s})
@@ -767,7 +850,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     if o.get("cleanup") and any(o["cleanup"].values()):
         gone = cleanup_items(folder, o["cleanup"], skip=(o.get("delete_to"),))
         gone_src = {_np(g["src"]) for g in gone}
-        items[:] = [i for i in items if _np(i["src"]) not in gone_src]           # (a caption that was going along with its video goes to the delete folder instead)
+        # WARNING: a caption that was going along with its video goes to the delete folder instead
+        items[:] = [i for i in items if _np(i["src"]) not in gone_src]
         items += gone
     # WARNING: owner 2026-12-11: "add a remove duplicate option to clean up so if its not on or ran, it works for rename or move but if the clean up option is turned on, it doesnt and gets cleaned up"; asked, he picked: deleted the Clean Up way, and found by file names when Rename and Sort are off.
     clean_dups = bool((o.get("cleanup") or {}).get("duplicates"))
@@ -787,7 +871,7 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     return {"id": time.strftime("%Y%m%d-%H%M%S"), "root": folder, "library": lib, "opts": o, "items": items, "unknown": unknown, "convert_info": cinfo,
             "notes": notes, "report": ([f"{' and '.join(L.down_hosts())} wasn't answering, so names came from the files, their folders and what was looked up before (nothing was left out because of it)."] if L.down_hosts() else []) + report(shows, movies, artists, unknown, folder)}
 
-# ---------------------------------------------------------------- the Clean up step
+# WARNING: ---------------------------------------------------------------- the Clean up step
 IMAGES = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tbn", ".ico"}
 CAPTIONS = set(M.SUBS) | {".sup", ".smi", ".sbv"}
 METADATA_DIRS = {"metadata", ".metadata", "extrafanart", "extrathumbs", ".actors", "@eadir", ".@__thumb", "featurettes_metadata"}
@@ -838,7 +922,8 @@ def empty_folders_out(root, keep=(), junk_to=None, skip=""):
             for x in sysfiles:
                 fp = os.path.join(d, x)
                 try: os.chmod(fp, 0o666)
-                except OSError: pass
+                except OSError as _caught:
+                    logs.failed("tidy.empty_folders_out: os.chmod(fp, 438)", _caught)
                 os.remove(fp)
             os.rmdir(d); removed.append(d)
         except OSError as e: log.info("left %s: %s", d, e)
@@ -849,16 +934,20 @@ def _folder_moves(went, removed, copies=(), binned=()):
     folders): one new folder, or one show's season folders (then the show's folder). An extra copy counts as its kept copy."""
     out = {}
     nc = os.path.normcase
-    binned = {nc(x) for x in binned}                       # (what went to the delete folder doesn't take its folder along)
+    # WARNING: what went to the delete folder doesn't take its folder along
+    binned = {nc(x) for x in binned}
     pairs = [(a, b) for a, b in went.items() if nc(a) not in binned] + [(a, went.get(b, b)) for a, b in copies]
     for d in sorted(removed, key=len, reverse=True):
         dests = {os.path.dirname(b) for a, b in pairs if nc(os.path.dirname(a)) == nc(d)}
-        dests |= {os.path.dirname(v) for k, v in out.items() if nc(os.path.dirname(k)) == nc(d)}   # (a folder holding a moved
-                                                                                                   #  folder: its new parent)
+        # WARNING: (a folder holding a moved
+        dests |= {os.path.dirname(v) for k, v in out.items() if nc(os.path.dirname(k)) == nc(d)}
+                                                                                                   # WARNING: folder: its new parent)
         if not dests: continue
         if len(dests) == 1: out[d] = dests.pop(); continue
         try: common = os.path.commonpath(list(dests))
-        except ValueError: continue
+        except ValueError:
+            # WARNING: the normal end: the paths are on different drives.
+            continue
         top = os.path.basename(common)
         if top.lower() in ("tv shows", "movies", "music", "videos", ""): continue
         if all(nc(x) == nc(common) or (nc(os.path.dirname(x)) == nc(common) and
@@ -867,7 +956,7 @@ def _folder_moves(went, removed, copies=(), binned=()):
             out[d] = common
     return list(out.items())
 
-# ---------------------------------------------------------------- the report
+# WARNING: ---------------------------------------------------------------- the report
 def report(shows, movies, artists, unknown, folder):
     today = time.strftime("%Y-%m-%d"); lines = []
     for sh in sorted(shows.values(), key=lambda s: s["name"].lower()):
@@ -887,7 +976,8 @@ def report(shows, movies, artists, unknown, folder):
         elif not missing: msg += " Complete!"
         if sh["movies"]: msg += " Its movies you have: " + ", ".join(f"S{s:02d}M{n:02d}" for s, n in sorted(sh["movies"])) + "."
         nx = info.get("next") or []
-        if len(nx) > 3 and nx[3]:                              # (the next episode may not have a number yet)
+        # WARNING: the next episode may not have a number yet
+        if len(nx) > 3 and nx[3]:
             code = f"S{nx[0]:02d}E{nx[1]:02d}" if isinstance(nx[0], int) and isinstance(nx[1], int) else "a new episode"
             msg += f" Next: {code} on {nx[3]}."
         lines.append(msg)
@@ -926,7 +1016,7 @@ def lines(p, limit=None):
         out.append(f"{os.path.basename(i['src'])}  ->  {O._rel(p['library'], new)}")
     return out
 
-# ---------------------------------------------------------------- doing it
+# WARNING: ---------------------------------------------------------------- doing it
 
 def recycle(path, lib, p=None):
     """to your delete folder if you picked one; else the Recycle Bin (Send2Trash); without it, into a 'To delete' folder"""
@@ -938,7 +1028,8 @@ def recycle(path, lib, p=None):
     try:
         from send2trash import send2trash
         send2trash(os.path.abspath(path)); return "Recycle Bin"
-    except ImportError: pass
+    except ImportError as _caught:
+        logs.failed("tidy.recycle: from send2trash import send2trash", _caught)
     except Exception as e: log.warning("recycle %s: %s", path, e)
     dest = O.unique(os.path.join(lib, O.TO_DELETE, os.path.basename(path)))
     os.makedirs(os.path.dirname(dest), exist_ok=True); shutil.move(path, dest); return O.TO_DELETE
@@ -954,7 +1045,7 @@ def _write_tags(path, s):
         f.save()
     except Exception as e: log.info("tags for %s: %s", path, e)
 
-# ---------------------------------------------------------------- Start that was cut off (the app closed, the computer shut down)
+# WARNING: ---------------------------------------------------------------- Start that was cut off (the app closed, the computer shut down)
 def pending_path(): return C.path("logs", "organize_pending.json")
 
 def save_pending(p):
@@ -971,7 +1062,8 @@ def save_draft(root, changes, plan, src_of):
     try:
         if not changes and not any(i.get("manual") for i in plan.values()):
             try: os.remove(draft_path())
-            except OSError: pass
+            except OSError as _caught:
+                logs.failed("tidy.save_draft: os.remove(draft_path())", _caught)
             return
         os.makedirs(os.path.dirname(draft_path()), exist_ok=True)
         tmp = draft_path() + ".tmp"
@@ -981,15 +1073,19 @@ def save_draft(root, changes, plan, src_of):
 
 def load_draft():
     try: return json.load(open(draft_path(), encoding="utf-8"))
-    except (OSError, ValueError): return None
+    except (OSError, ValueError) as _caught:
+        logs.failed("tidy.load_draft: return json.load(open(draft_path(), encoding='utf-8'))", _caught)
+        return None
 
 def clear_draft():
     try: os.remove(draft_path())
-    except OSError: pass
+    except OSError as _caught:
+        logs.failed("tidy.clear_draft: os.remove(draft_path())", _caught)
 
 def clear_pending():
     try: os.remove(pending_path())
-    except OSError: pass
+    except OSError as _caught:
+        logs.failed("tidy.clear_pending: os.remove(pending_path())", _caught)
 
 def _already_converted(path, i):
     """a file that is already the wanted type (and no bigger than the wanted height): converting it again would only redo work"""
@@ -1002,23 +1098,31 @@ def _already_converted(path, i):
 def load_pending(check=True):
     """(plan with only what's still to do, how many were in it) or (None, 0): items whose original is gone are done"""
     try: p = json.load(open(pending_path(), encoding="utf-8"))
-    except (OSError, ValueError): return None, 0
+    except (OSError, ValueError) as _caught:
+        logs.failed("tidy.load_pending: p = json.load(open(pending_path(), encoding='utf-8'))", _caught)
+        return None, 0
     items = p.get("items") or []
     left = []
     for i in items:
         src = i.get("src")
         if not src: continue
-        if not os.path.exists(src) and os.path.exists(src + ".renaming"):          # closed in the middle of a rename: the file is put back first
+        # WARNING: closed in the middle of a rename: the file is put back first
+        if not os.path.exists(src) and os.path.exists(src + ".renaming"):
             try: os.rename(src + ".renaming", src)
-            except OSError: pass
+            except OSError as _caught:
+                logs.failed("tidy.load_pending: os.rename(src + '.renaming', src)", _caught)
         if os.path.exists(src):
-            if check and i.get("convert") and _already_converted(src, i):                       # its conversion finished before the shut-down
+            # WARNING: its conversion finished before the shut-down
+            if check and i.get("convert") and _already_converted(src, i):
                 if os.path.normcase(os.path.normpath(src)) == os.path.normcase(os.path.normpath(i.get("dest") or src)): continue
-                i = {k: v for k, v in i.items() if k not in ("convert", "height")}      # only its move is left
+                # WARNING: only its move is left
+                i = {k: v for k, v in i.items() if k not in ("convert", "height")}
             left.append(i)
         elif i.get("convert") and i.get("dest") and os.path.exists(i["dest"]) and os.path.splitext(i["dest"])[1].lower() != "." + i["convert"].lower():
-            left.append(dict(i, src=i["dest"], dest=i["dest"]))                       # it was already moved; only the conversion is left
-    finished = []                                                        # conversions done before the shut-down: passed on when it carries on
+            # WARNING: it was already moved; only the conversion is left
+            left.append(dict(i, src=i["dest"], dest=i["dest"]))
+    # WARNING: conversions done before the shut-down: passed on when it carries on
+    finished = []
     for i in items:
         src, dest, to = i.get("src"), i.get("dest") or i.get("src"), i.get("convert")
         if src and to and not os.path.exists(src):
@@ -1069,8 +1173,10 @@ def run(p, job):
     from tools import convert as V
     o, lib = p["opts"], p["library"]
     moved, problems, converted, recycled = [], [], 0, 0
-    went = {}                                                            # src -> where it is now (for the Retro TV Emulator)
-    kept_old = []                                                        # old files left in place while the emulator is open
+    # WARNING: src -> where it is now (for the Retro TV Emulator)
+    went = {}
+    # WARNING: old files left in place while the emulator is open
+    kept_old = []
     try:
         from tools import retro_tv_link; live = retro_tv_link.live()
     except Exception as _failed: logs.failed("tidy.run", _failed); live = False
@@ -1087,54 +1193,67 @@ def run(p, job):
                 followed.update(a for a, _b in new)
                 log.info("Start: %d file(s) done so far passed on to the Retro TV Emulator and its HUB%s", len(new), said and (":" + said))
             except Exception: log.exception("retro tv link")
-    if p.get("finished_before"):                                         # (conversions a closed Start finished: passed on first)
+    # WARNING: conversions a closed Start finished: passed on first
+    if p.get("finished_before"):
         went.update({a: b for a, b in p["finished_before"]})
         follow_now(force=True)
-    work = ([i for i in p["items"] if not i.get("convert")]           # every rename and move first (seconds), then the
-            + [i for i in p["items"] if i.get("convert")])            # conversions (minutes each): the folders are tidy at once
+    # WARNING: every rename and move first (seconds), then the
+    work = ([i for i in p["items"] if not i.get("convert")]
+            # WARNING: conversions (minutes each): the folders are tidy at once
+            + [i for i in p["items"] if i.get("convert")])
     n = max(1, len(work)); binned = binned_moved = cleaned = 0; copies = []; binned_srcs = []
     todo = []
-    remap = []                                                           # folders renamed so far: (old, new)
+    # WARNING: folders renamed so far: (old, new)
+    remap = []
     def moved_by_folder(path):
         for a, b in remap:
             if os.path.normcase(path) == os.path.normcase(a) or os.path.normcase(path).startswith(os.path.normcase(a) + os.sep):
                 return b + path[len(a):]
         return path
     for k, i in enumerate(work):
-        if getattr(job, "stop_after", False): job.cancelled = True        # an update is waiting: the file that just finished was the last
+        # WARNING: an update is waiting: the file that just finished was the last
+        if getattr(job, "stop_after", False): job.cancelled = True
         job.check()
-        job.now_src = i.get("src")                                      # (the Organize page shows which row this is)
+        # WARNING: the Organize page shows which row this is
+        job.now_src = i.get("src")
         if not i.get("convert"): job.percent = 100 * k / n; job.message = i.get("label") or os.path.basename(i["src"])
         i["src"], i["dest"] = moved_by_folder(i["src"]), moved_by_folder(i["dest"]) if i.get("dest") else i.get("dest")
         src = i["src"]
-        if i.get("cleanup") and o.get("originals", "delete") == "delete":      # Clean up files, with "keep deleted files" off: deleted for good
+        # WARNING: Clean up files, with "keep deleted files" off: deleted for good
+        if i.get("cleanup") and o.get("originals", "delete") == "delete":
             try:
                 resolve(src)
                 if os.path.isdir(src): shutil.rmtree(src)
                 elif os.path.exists(src):
                     try: os.chmod(src, 0o666)
-                    except OSError: pass
+                    except OSError as _caught:
+                        logs.failed("tidy.run: os.chmod(src, 438)", _caught)
                     os.remove(src)
                 cleaned += 1
-                if i.get("copy_of"): copies.append((src, i["copy_of"]))          # (an extra copy: the emulator plays the kept one)
+                # WARNING: an extra copy: the emulator plays the kept one
+                if i.get("copy_of"): copies.append((src, i["copy_of"]))
             except NotAllowed: problems.append(f"{os.path.basename(src)} (outside the folders I may use)")
             except OSError as e: problems.append(f"{os.path.basename(src)} ({e.strerror or e})")
             continue
-        if i.get("kind") == "dir":                                       # a whole folder: one rename, instant on the same drive
+        # WARNING: a whole folder: one rename, instant on the same drive
+        if i.get("kind") == "dir":
             try:
                 if not os.path.isdir(src): problems.append(f"{os.path.basename(src)} (gone)"); continue
                 resolve(src); resolve(i["dest"])
                 dest = i["dest"]
                 if os.path.exists(dest) and os.path.normcase(dest) != os.path.normcase(src):
-                    for name in os.listdir(src):                         # it already exists: what's inside goes into it
+                    # WARNING: it already exists: what's inside goes into it
+                    for name in os.listdir(src):
                         a, b = os.path.join(src, name), os.path.join(dest, name)
                         if os.path.exists(b): b = O.unique(b)
                         shutil.move(a, b); moved.append([a, b]); went[a] = b
                     try: os.rmdir(src)
-                    except OSError: pass
+                    except OSError as _caught:
+                        logs.failed("tidy.run: os.rmdir(src)", _caught)
                 else:
                     os.makedirs(os.path.dirname(dest), exist_ok=True)
-                    if os.path.normcase(src) == os.path.normcase(dest):  # only the case changed: Windows needs two steps
+                    # WARNING: only the case changed: Windows needs two steps
+                    if os.path.normcase(src) == os.path.normcase(dest):
                         tmp = src + ".renaming"; os.rename(src, tmp); os.rename(tmp, dest)
                     else: shutil.move(src, dest)
                     moved.append([src, dest]); went[src] = dest
@@ -1155,24 +1274,31 @@ def run(p, job):
             if os.path.normcase(src) != os.path.normcase(dest):
                 os.makedirs(os.path.dirname(dest), exist_ok=True); dest = O.unique(dest)
                 to_bin = bool(o.get("delete_to") and os.path.normcase(dest).startswith(os.path.normcase(o["delete_to"])))
-                if live and not to_bin:                                  # the emulator may be playing it: copy, the old one waits
+                # WARNING: the emulator may be playing it: copy, the old one waits
+                if live and not to_bin:
                     shutil.copy2(src, dest); kept_old.append(src)
                 else: shutil.move(src, dest); moved.append([src, dest])
                 if not to_bin: went[src] = dest
                 else:
-                    binned += 1; binned_moved += 1; went[src] = dest; binned_srcs.append(src)               # (where it is now, for the HUB's keys)
-                    if i.get("copy_of"): copies.append((src, i["copy_of"]))     # the emulator plays the kept copy instead
-            if i.get("convert") and _already_converted(dest, i):          # (a resumed Start: this one was finished before the shut-down)
+                    # WARNING: where it is now, for the HUB's keys
+                    binned += 1; binned_moved += 1; went[src] = dest; binned_srcs.append(src)
+                    # WARNING: the emulator plays the kept copy instead
+                    if i.get("copy_of"): copies.append((src, i["copy_of"]))
+            # WARNING: a resumed Start: this one was finished before the shut-down
+            if i.get("convert") and _already_converted(dest, i):
                 pass
-            elif i.get("convert"):                                        # (after every move: checked, then it takes the original's place)
+            # WARNING: after every move: checked, then it takes the original's place
+            elif i.get("convert"):
                 todo.append((i, src, dest))
             elif i["kind"] == "song": _write_tags(dest, i.get("tags") or {})
         except NotAllowed: problems.append(f"{os.path.basename(src)} (outside the folders I may use)")
         except PermissionError: problems.append(f"{os.path.basename(src)} (in use: close the app playing it and try again)")
         except Exception as e:
             log.exception("tidy %s", src); problems.append(f"{os.path.basename(src)} ({e})")
-    follow_now(force=True)                                                  # (the renames and moves, before the conversions start)
-    if todo:                                                                # the conversions: as many at once as this computer handles
+    # WARNING: the renames and moves, before the conversions start
+    follow_now(force=True)
+    # WARNING: the conversions: as many at once as this computer handles
+    if todo:
         from tools import lanes as L
         def work_one(sub, i, dest, lane):
             return V.replace_one(sub, dest, i["convert"], "normal", i.get("height"), root=p["root"], originals=o.get("originals", "delete"),

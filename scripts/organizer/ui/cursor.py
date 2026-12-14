@@ -1,5 +1,5 @@
 """
-cursor.py: the mouse pointer: the Retro TV Emulator's own (main/images/controls/Glossy_Chrome_Cursor_Arrow.png).
+cursor.py: the mouse pointer: the Retro TV Emulator's own (assets/images/controls/Glossy_Chrome_Cursor_Arrow.png).
 
 install(root) makes it into a Windows pointer file (cursor.cur beside the Organizer's settings, made again only when the
 picture changes) and sets it on the main window; every part that doesn't choose its own pointer (the text bar in a box)
@@ -8,14 +8,15 @@ shows it. Windows only (a .cur file); anywhere else, or when the picture is miss
 import os, io, sys, struct, tkinter as tk
 
 import config as _C
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 # WARNING: owner 2026-12-10: "remove the media organizers cursor if its still in there, retro tv emulator uses the same one, just use that one": the pointer is made from the program's own picture; the Organizer keeps no pointer picture of its own (the column edge's double arrow, resize.cur, stays: the program has none).
 EMULATOR_PICTURE = ("images", "controls", "Glossy_Chrome_Cursor_Arrow.png")
 SIZES = (32, 48)
 FILE = _C.path("cursor.cur")
 
 def emulator_control_picture(name):
-    """one of the program's own pictures in main/images/controls, or "" when the Organizer was not opened from a program that has it"""
+    """one of the program's own pictures in assets/images/controls, or "" when the Organizer was not opened from a program that has it"""
     project = os.environ.get("RTVE_PROJECT", "") or (_C.get("retro_tv.project") or "")
     if not project: return ""
     try:
@@ -23,7 +24,7 @@ def emulator_control_picture(name):
         main = media.main_dir_for_base(project)
     except Exception as _failed:
         logs.failed("cursor.emulator_control_picture", _failed)
-        main = os.path.join(project, "main")
+        main = os.path.join(project, "assets")
     p = os.path.join(main, "images", "controls", name)
     return p if os.path.isfile(p) else ""
 
@@ -91,4 +92,6 @@ def install(root):
     f = pointer_file()
     if not f: return False
     try: root.configure(cursor=_spec(f)); return True
-    except tk.TclError: return False
+    except tk.TclError:
+        # WARNING: the normal end: the window or the part of it is already closed.
+        return False

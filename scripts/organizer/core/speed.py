@@ -18,14 +18,17 @@ much of the time it runs follows the PC's temperature and the whole PC's load (F
 the PC is too hot, short of memory, or the drive it writes to is nearly full, and carries on by itself once it has room again.
 """
 import os, sys, time, threading, logging, shutil, subprocess
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 
 log = logging.getLogger("scarlett.speed")
 LEVELS = ("gentle", "balanced", "full")
 NAMES = {"gentle": "Gentle", "balanced": "Balanced", "full": "Full speed"}
 _auto = {"level": "full", "why": "starting up", "since": 0.0, "load": 0.0, "guard": False, "watching": False}
-_tracked = []                     # FFmpeg and other heavy helpers she started: their priority follows the level
-_dests = {}                       # pid -> the file it writes (its drive's free space can pause it)
+# WARNING: FFmpeg and other heavy helpers she started: their priority follows the level
+_tracked = []
+# WARNING: pid -> the file it writes (its drive's free space can pause it)
+_dests = {}
 
 
 def _g(name, fallback):
@@ -37,7 +40,7 @@ def _g(name, fallback):
         return fallback
 
 # WARNING: the fallback numbers below must match the ORGANIZER_HEAT_*, ORGANIZER_LOAD_TARGET*, ORGANIZER_DUTY_*, ORGANIZER_MEMORY_*,
-# ORGANIZER_DISK_* and ORGANIZER_THROTTLE_REPORT_SECONDS values in performance_governor.py; they are used only when that module fails to import.
+# WARNING: ORGANIZER_DISK_* and ORGANIZER_THROTTLE_REPORT_SECONDS values in performance_governor.py; they are used only when that module fails to import.
 HEAT_TARGET_C = _g("ORGANIZER_HEAT_TARGET_C", 80.0)
 HEAT_PAUSE_C = _g("ORGANIZER_HEAT_PAUSE_C", 90.0)
 HEAT_RESUME_C = _g("ORGANIZER_HEAT_RESUME_C", 75.0)
@@ -81,7 +84,8 @@ def process_flags():
     """Windows priority for the programs she starts (FFmpeg): above normal, normal, or below normal; always below normal while
     the Retro TV Emulator is open, so its picture comes first"""
     if sys.platform != "win32": return 0
-    if _auto.get("watching"): return 0x00000040                  # idle: its disk reads and writes wait for the channels' too
+    # WARNING: idle: its disk reads and writes wait for the channels' too
+    if _auto.get("watching"): return 0x00000040
     if _auto.get("guard"): return 0x00004000
     return {"full": 0x00008000, "balanced": 0x00000020, "gentle": 0x00004000}[level()]
 
@@ -108,7 +112,7 @@ def run_clock():
     return time.time() - _throttle["held_total"]
 
 
-# ---------------------------------------------------------------- the throttle: how much of each second FFmpeg may run
+# WARNING: ---------------------------------------------------------------- the throttle: how much of each second FFmpeg may run
 def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb):
     """one look (every few seconds): works out the new share of each second the conversions run and whether they are paused, from the
     PC's hottest temperature (None when it can't be read), the whole PC's load (0..1, FFmpeg included), the load the PC is kept under,
@@ -117,7 +121,8 @@ def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb)
     events = []
     was = state.get("paused")
     why = None
-    if was:                                                  # once paused, it waits until the PC really has room again
+    # WARNING: once paused, it waits until the PC really has room again
+    if was:
         if was.startswith("heat") and heat is not None and heat > HEAT_RESUME_C: why = was
         elif was.startswith("memory") and memory_free_pct is not None and memory_free_pct < MEMORY_RESUME_PCT: why = was
         elif was.startswith("disk") and disk_free_gb is not None and disk_free_gb < DISK_RESUME_GB: why = was
@@ -135,7 +140,8 @@ def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb)
         return events
     state["paused"] = None
     if was:
-        state["duty"] = DUTY_MIN                             # carries on gently, and speeds up from the next look as the PC allows
+        # WARNING: carries on gently, and speeds up from the next look as the PC allows
+        state["duty"] = DUTY_MIN
         events.append(("resumed", was.split(":")[0]))
         return events
     over_heat = (heat - HEAT_TARGET_C) / 5.0 if heat is not None else -1.0
@@ -156,7 +162,8 @@ def _set_suspended(pid, stop):
         if sys.platform == "win32":
             import ctypes
             k, nt = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
-            h = k.OpenProcess(0x0800, False, pid)            # PROCESS_SUSPEND_RESUME
+            # WARNING: PROCESS_SUSPEND_RESUME
+            h = k.OpenProcess(0x0800, False, pid)
             if not h: return False
             try: return (nt.NtSuspendProcess(h) if stop else nt.NtResumeProcess(h)) == 0
             finally: k.CloseHandle(h)
@@ -219,7 +226,9 @@ def _heat_reader():
     for line in proc.stdout:
         line = line.strip()
         try: t = float(line)
-        except ValueError: t = None
+        except ValueError as _caught:
+            logs.failed("speed._heat_reader: t = float(line)", _caught)
+            t = None
         if t is not None and 0 < t < 150:
             _throttle["heat"], _throttle["heat_at"] = t, time.time()
         elif not _throttle["no_heat_said"]:
@@ -240,7 +249,9 @@ def _disk_free_gb():
         d = _dests.get(p.pid)
         if not d: continue
         try: free = shutil.disk_usage(os.path.dirname(os.path.abspath(d)) or ".").free / 1e9
-        except OSError: continue
+        except OSError as _caught:
+            logs.failed("speed._disk_free_gb: free = shutil.disk_usage(os.path.dirname(os.path.abspath(d)) or '.').f", _caught)
+            continue
         least = free if least is None else min(least, free)
     return least
 
@@ -276,7 +287,7 @@ def lookup_gap():
 
 
 
-# ---------------------------------------------------------------- watching the PC (Windows), to decide on her own
+# WARNING: ---------------------------------------------------------------- watching the PC (Windows), to decide on her own
 class _Win:
     def __init__(self):
         import ctypes
@@ -306,7 +317,8 @@ class _Win:
         return total - self._n(i), total
 
     def proc_cpu(self, pid):
-        h = self.k.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+        # WARNING: PROCESS_QUERY_LIMITED_INFORMATION
+        h = self.k.OpenProcess(0x1000, False, pid)
         if not h: return 0
         try:
             a, b, k, u = self.FT(), self.FT(), self.FT(), self.FT()
@@ -316,7 +328,8 @@ class _Win:
 
 
     def set_priority(self, pid, flag):
-        h = self.k.OpenProcess(0x0200, False, pid)            # PROCESS_SET_INFORMATION
+        # WARNING: PROCESS_SET_INFORMATION
+        h = self.k.OpenProcess(0x0200, False, pid)
         if h:
             try: self.k.SetPriorityClass(h, flag)
             finally: self.k.CloseHandle(h)
@@ -328,7 +341,8 @@ class _Win:
         pid = self.w.DWORD(); self.u.GetWindowThreadProcessId(h, self.c.byref(pid))
         if pid.value == os.getpid(): return False
         buf = self.c.create_unicode_buffer(64); self.u.GetClassNameW(h, buf, 64)
-        if buf.value in ("Progman", "WorkerW", "Shell_TrayWnd"): return False          # the desktop itself
+        # WARNING: the desktop itself
+        if buf.value in ("Progman", "WorkerW", "Shell_TrayWnd"): return False
         r = self.w.RECT(); self.u.GetWindowRect(h, self.c.byref(r))
         class MI(self.c.Structure):
             _fields_ = [("cbSize", self.w.DWORD), ("rcMonitor", self.w.RECT), ("rcWork", self.w.RECT), ("dwFlags", self.w.DWORD)]
@@ -368,11 +382,11 @@ def decide(others, fullscreen, idle, battery):
     if idle >= 300: return "full", "you've stepped away"
     return "full", "nothing else is busy"
 
-# ---------------------------------------------------------------- inside the Retro TV Emulator: its playback comes first
+# WARNING: ---------------------------------------------------------------- inside the Retro TV Emulator: its playback comes first
 # WARNING: owner 2026-12-09: "video playback is still most important and should not get bogged down by that app converting stuff in the back
-# ground but should run as many scans as it can at a time as it can"; the program's own smart throttle (its load level, written every few
-# seconds to logs/temp/program_scan_state.json) decides how hard the Organizer may work, and the Organizer's word that it is working tells the
-# program to keep to its quick scans (what airs now and next).
+# WARNING: ground but should run as many scans as it can at a time as it can"; the program's own smart throttle (its load level, written every few
+# WARNING: seconds to logs/temp/program_scan_state.json) decides how hard the Organizer may work, and the Organizer's word that it is working tells the
+# WARNING: program to keep to its quick scans (what airs now and next).
 def _project():
     return os.environ.get("RTVE_PROJECT", "")
 
@@ -459,7 +473,8 @@ def _watch():
             tell_program()
             state = program_state()
             if _auto["guard"] != (state is not None):
-                _auto["guard"] = state is not None; _apply_priority()          # a conversion already running takes the new priority
+                # WARNING: a conversion already running takes the new priority
+                _auto["guard"] = state is not None; _apply_priority()
             busy, total = w.system()
             mine = {os.getpid(), *(p.pid for p in list(_tracked) if p.poll() is None)}
             if state is not None and program_pid(): mine.add(program_pid())
@@ -481,7 +496,8 @@ def _watch():
             except Exception as _failed: logs.failed("speed._watch", _failed); mem = None
             throttle_look(_auto["load"], mem)
             if want != _auto["level"]:
-                if pending == want or LEVELS.index(want) < LEVELS.index(_auto["level"]):   # slow down at once, speed up when it lasts
+                # WARNING: slow down at once, speed up when it lasts
+                if pending == want or LEVELS.index(want) < LEVELS.index(_auto["level"]):
                     old = _auto["level"]; _auto.update(level=want, why=reason, since=time.time()); pending = None
                     log.info("speed: %s -> %s (%s)", old, want, reason)
                     _apply_priority()

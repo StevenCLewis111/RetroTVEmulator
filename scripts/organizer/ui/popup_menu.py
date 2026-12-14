@@ -7,12 +7,14 @@ The native menu can't be colored on Windows, which is why it looked out of place
 Closes on a click anywhere else, Escape, or after choosing.
 """
 import tkinter as tk
-import logs                                   # (logs.failed: a failure carried past is written down once)
+# WARNING: logs.failed: a failure carried past is written down once
+import logs
 
 try: import theme as T
 except Exception as _failed: logs.failed("popup_menu.module", _failed); T = None
 
-_open = []                                # the menus showing now (outermost first)
+# WARNING: the menus showing now (outermost first)
+_open = []
 _hooked = set()
 
 def _P():
@@ -30,7 +32,9 @@ def _inside(w):
     while w is not None:
         if any(w is m.top for m in _open): return True
         try: w = w.master
-        except AttributeError: return False
+        except AttributeError:
+            # WARNING: the normal end: the top window was reached.
+            return False
     return False
 
 def _hook(root):
@@ -50,15 +54,18 @@ class PopupMenu:
         menu.parent = self; self.items.append(("sub", label, menu, state))
     def grab_release(self): pass
 
-    # ------------------------------------------------------------------ showing
+    # WARNING: ------------------------------------------------------------------ showing
     def tk_popup(self, x, y):
         close_all(); self._show(x, y)
 
     def _show(self, x, y):
         P, fnt = _P(), _font()
         try: _hook(self.master.winfo_toplevel())
-        except tk.TclError: pass
-        root = self.master.winfo_toplevel()                  # (drawn inside her window, like every other pop-up)
+        except tk.TclError:
+            # WARNING: the normal end: the window or the part of it is already closed.
+            pass
+        # WARNING: drawn inside her window, like every other pop-up
+        root = self.master.winfo_toplevel()
         top = self.top = tk.Frame(root, bg=P["border"])
         body = tk.Frame(top, bg=P["panel"]); body.pack(fill="both", expand=True, padx=2, pady=2)
         self.rows = []
@@ -93,7 +100,8 @@ class PopupMenu:
     def _pick(self, kind, what, row):
         if kind == "sub": self._hover(row, kind, what); return
         close_all()
-        if what: self.master.after(10, what)                  # (after it's gone, so a sheet it opens isn't under it)
+        # WARNING: after it's gone, so a sheet it opens isn't under it
+        if what: self.master.after(10, what)
 
     def _close_branch(self):
         if self.child: self.child._close_branch(); self.child = None
@@ -102,6 +110,8 @@ class PopupMenu:
     def _hide(self):
         if self.top is not None:
             try: self.top.destroy()
-            except tk.TclError: pass
+            except tk.TclError:
+                # WARNING: the normal end: the window or the part of it is already closed.
+                pass
             self.top = None
         if self in _open: _open.remove(self)

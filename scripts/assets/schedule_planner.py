@@ -73,8 +73,8 @@ def missed_block_day_seeds(prev_block_key, block_name, channel_num, block_offset
     return seeds
 
 
-def project_station(channel_key, snap, now, path_exists, order_seed_for, forced_holiday_key, hours_ahead, require_block_on_air=True):
-    """(records, holiday_today): the (block name, key, start second, timeline, length) records of what a Full Day or block station airs until hours_ahead hours from now, holiday days included, in start order, and whether today is one of its holiday days; with require_block_on_air, None when the block on air is not the last block the scheduler built (the program leaves that channel to its scheduler). Without it (the server service, where no scheduler runs the profile), the records start from the last block built, so the blocks since then and the one on air are worked out the same way the catch-up does."""
+def _station_inputs(snap, now, path_exists, forced_holiday_key):
+    """(commercial tracks, the holiday key of a day or None, whether a day is a holiday day) that a station's projection reads, the same for every step worked out from it."""
     _items = snap.get("schedules", {}).get("Commercials", [])
     _commercials = media.build_commercial_tracks(_items, path_exists) if snap.get("commercials_enabled", False) and _items else []
     _playable = {}
@@ -87,7 +87,29 @@ def project_station(channel_key, snap, now, path_exists, order_seed_for, forced_
             _playable[_k] = bool(media.holiday_day_tracks(snap, _k, path_exists)[0])
         return _k if _playable[_k] else None
 
-    _is_holiday = lambda _d: _holiday_of(_d) is not None
+    return _commercials, _holiday_of, (lambda _d: _holiday_of(_d) is not None)
+
+
+def state_at_block_start(channel_key, snap, now, path_exists, order_seed_for, forced_holiday_key, block_key):
+    """What a station has saved when block_key starts, stepped from the snapshot's saved block exactly as the projection steps through the blocks between (media.catch_up_state): {"show_pos", "commercial_next_pos", "show_order", "overrun_end"}, overrun_end being the second the block before block_key runs past its end to, or None. Nothing saved is changed (R16, R18)."""
+    _commercials, _holiday_of, _is_holiday = _station_inputs(snap, now, path_exists, forced_holiday_key)
+    _log = snap.get("playback_log", {}) or {}
+    _built = _log.get("sched_block_key") or ""
+    _pos = _log.get("show_pos") or {}
+    _orders = copy.deepcopy(_log.get("show_order") or {})
+    _stepped = media.catch_up_state(channel_key, snap, _pos, _built, block_key, path_exists, _commercials, order_seed_for, _is_holiday)
+    if _stepped is None:
+        _pos, _commercial = copy.deepcopy(_pos), copy.deepcopy(media.carried_commercial_state(_log))
+    else:
+        _pos, _commercial, _new_orders = _stepped[:3]
+        _orders.update(_new_orders or {})
+    _overrun = media.catch_up_overrun_end(channel_key, snap, _log.get("show_pos") or {}, _built, block_key, path_exists, _commercials, order_seed_for, _is_holiday)
+    return {"show_pos": _pos, "commercial_next_pos": _commercial, "show_order": _orders, "overrun_end": _overrun}
+
+
+def project_station(channel_key, snap, now, path_exists, order_seed_for, forced_holiday_key, hours_ahead, require_block_on_air=True):
+    """(records, holiday_today): the (block name, key, start second, timeline, length) records of what a Full Day or block station airs until hours_ahead hours from now, holiday days included, in start order, and whether today is one of its holiday days; with require_block_on_air, None when the block on air is not the last block the scheduler built (the program leaves that channel to its scheduler). Without it (the server service, where no scheduler runs the profile), the records start from the last block built, so the blocks since then and the one on air are worked out the same way the catch-up does."""
+    _commercials, _holiday_of, _is_holiday = _station_inputs(snap, now, path_exists, forced_holiday_key)
     _log = snap.get("playback_log", {}) or {}
     _mode = snap.get("block_mode", "full_day")
     _holiday_today = _is_holiday(now.date())

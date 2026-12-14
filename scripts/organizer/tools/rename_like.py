@@ -15,7 +15,8 @@ import os, re
 _SE = re.compile(r"(?<![A-Za-z0-9])S(\d{1,2})[ ._-]?E(\d{1,3})((?:[ ._-]?-?[ ._-]?E\d{1,3})*)(?![0-9])", re.I)
 _X = re.compile(r"(?<![0-9])(\d{1,2})x(\d{2,3})(?![0-9])", re.I)
 _WORDS = re.compile(r"season[ ._-]*(\d{1,2})[ ._-]*(?:episode|ep)[ ._-]*(\d{1,3})", re.I)
-_NUM = re.compile(r"(?<![0-9])(\d)(\d{2})(?![0-9])")                  # 101 = season 1 episode 1 (not 720, 1080, years)
+# WARNING: 101 = season 1 episode 1 (not 720, 1080, years)
+_NUM = re.compile(r"(?<![0-9])(\d)(\d{2})(?![0-9])")
 _SEASON_DIR = re.compile(r"(season[ ._-]*)(\d+)", re.I)
 
 def code_of(name):
@@ -52,17 +53,20 @@ def pattern_of(old, new):
     m = _SE.search(stem)
     if not m or not code_of(old): return None
     after = stem[m.end():]
-    seg = re.match(r"([A-Za-z])(?=[\s._-]|$)", after)                  # "S01E01A": half of an episode
+    # WARNING: "S01E01A": half of an episode
+    seg = re.match(r"([A-Za-z])(?=[\s._-]|$)", after)
     if seg: after = after[1:]
     titled = bool(re.match(r"\s*[-–]\s*\S", after))
     tsep = " - "
     old_after = _SE.split(os.path.splitext(os.path.basename(old))[0])[-1] if _SE.search(os.path.splitext(os.path.basename(old))[0]) else os.path.splitext(os.path.basename(old))[0]
     if not titled and after.strip() and _norm_words(after) and _norm_words(after) in _norm_words(old_after):
-        titled, tsep, after = True, " ", after.strip()                  # you typed its title without a dash: still the title, not a tag for the rest
+        # WARNING: you typed its title without a dash: still the title, not a tag for the rest
+        titled, tsep, after = True, " ", after.strip()
     p = {"before": stem[:m.start()], "s_width": len(m.group(1)), "e_width": len(m.group(2)),
          "sep": "E", "titled": titled, "after": "" if titled else after, "tsep": tsep, "seg": bool(seg),
          "dir": os.path.dirname(new), "old_dir": os.path.dirname(old), "season": code_of(old)[0]}
-    n = _plain_number(old)                                              # "Pokemon - 002": the number is the episode, in the season you typed
+    # WARNING: "Pokemon - 002": the number is the episode, in the season you typed
+    n = _plain_number(old)
     if n is not None and int(m.group(2)) == n:
         p["abs_season"] = int(m.group(1)); p["season"] = int(m.group(1))
     return p
@@ -81,7 +85,8 @@ def rename_like(p, path, title=None):
         if sl: code += sl.group(1).upper()
     name = p["before"] + code + (p.get("tsep", " - ") + title if p["titled"] and title else p["after"]) + os.path.splitext(path)[1]
     folder = p["dir"] if p["dir"] else os.path.dirname(path)
-    if p["dir"] and season != p["season"]:                         # "Show Season 1" -> "Show Season 2" for season 2's episodes
+    # WARNING: "Show Season 1" -> "Show Season 2" for season 2's episodes
+    if p["dir"] and season != p["season"]:
         parts = re.split(r"([\\/])", folder)
         parts = [_SEASON_DIR.sub(lambda m: m.group(1) + f"{season:0{len(m.group(2))}d}", x) if x not in ("\\", "/") else x for x in parts]
         folder = "".join(parts)
@@ -95,7 +100,7 @@ def title_in(name):
     t = re.sub(r"^\s*[-–]\s*", "", stem[m.end():]).strip()
     return t or None
 
-# ---------------------------------------------------------------- folders in a row: "Season 1" -> "Avatar Season 1", then the rest
+# WARNING: ---------------------------------------------------------------- folders in a row: "Season 1" -> "Avatar Season 1", then the rest
 _FOLDER_NUM = re.compile(r"(?i)(?:season|series|staffel|saison|temporada|vol(?:ume)?|disc|disk|part|s)[ ._-]*(\d{1,3})(?!\d)|(?<![\d])(\d{1,3})(?![\d])")
 
 def folder_number(name):
