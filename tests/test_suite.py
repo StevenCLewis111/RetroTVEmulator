@@ -21623,7 +21623,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.9.3", "build_info.py says 2.9.3 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.9.2", "build_info.py says 2.9.2 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -53719,6 +53719,35 @@ class TestAStoppedPlayersAskEndsWhenItHangsUp(unittest.TestCase):
         self.assertIn("item = out_queue.get(timeout=HANGUP_CHECK_SECONDS)", src)
         self.assertIn("if _player_hung_up(conn):", src)
         self.assertIn("the player hung up while it waited for bytes at %d", src)
+
+
+class TestAPeekAtKeptBytesReadsNothingFromTheServer(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs36): "channel changing is still utter shit ... going static for almost every channel with stalled playback"; the player's peeks at Encino Man's chapter titles (kept on this PC) each started a read from the server, and the 11 reads starved the picture's own for 20 s."""
+
+    def test_the_gate_waits_for_the_player_to_stay_and_ends_when_it_lets_go(self):
+        import share_relay, queue as _queue
+        import performance_governor as pg
+        self.assertEqual(pg.SHARE_RELAY_KEPT_STAY_CHECKS, 2)
+        q, cancel, stay = _queue.Queue(), threading.Event(), {"checks": 0}
+        def checks():
+            for _ in range(3):
+                time.sleep(0.05)
+                stay["checks"] += 1
+        threading.Thread(target=checks).start()
+        self.assertTrue(share_relay._player_stays(q, cancel, stay), "still there after the checks: the server is read")
+        q2, cancel2 = _queue.Queue(), threading.Event()
+        q2.put(b"kept bytes")
+        threading.Timer(0.1, cancel2.set).start()
+        self.assertFalse(share_relay._player_stays(q2, cancel2, {"checks": 0}), "it let go: nothing is read")
+
+    def test_the_producer_reads_nothing_after_kept_bytes_a_peek_let_go_of(self):
+        import share_relay
+        src = inspect.getsource(share_relay._produce)
+        self.assertIn("if length > 0 and kept_handed and stay is not None and not _player_stays(out_queue, cancel, stay):", src)
+        self.assertLess(src.index("_player_stays(out_queue, cancel, stay)"), src.index("buf = _buffer_for_player("), "before any stretch is started")
+        self.assertIn('_drop(reading, "the player let go before it took anything from it")', src)
+        self.assertIn('stay["checks"] += 1', inspect.getsource(share_relay._serve))
+        self.assertIn("buf.asked_by_player = True", inspect.getsource(share_relay._buffer_for_player))
 
 
 class TestHeldLiveCaptionsSayWhy(unittest.TestCase):

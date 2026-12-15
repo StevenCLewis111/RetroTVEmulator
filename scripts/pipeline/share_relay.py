@@ -90,6 +90,8 @@ HELD_FILES_MAX = _governor.SHARE_RELAY_HELD_FILES_MAX if _governor is not None e
 STALL_SECONDS = _governor.SHARE_RELAY_STALL_SECONDS if _governor is not None else 30.0
 # WARNING: the fallback number below must match SHARE_RELAY_HANGUP_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
 HANGUP_CHECK_SECONDS = getattr(_governor, "SHARE_RELAY_HANGUP_CHECK_SECONDS", 0.25) if _governor is not None else 0.25
+# WARNING: the fallback number below must match SHARE_RELAY_KEPT_STAY_CHECKS in performance_governor.py; it is used only when that module fails to import.
+KEPT_STAY_CHECKS = getattr(_governor, "SHARE_RELAY_KEPT_STAY_CHECKS", 2) if _governor is not None else 2
 SLOW_ANSWER_SECONDS = _governor.SHARE_RELAY_SLOW_ANSWER_SECONDS if _governor is not None else 1.0
 SLOW_WARN_REPEAT_SECONDS = _governor.SHARE_RELAY_SLOW_WARN_REPEAT_SECONDS if _governor is not None else 60.0
 INDEX_WARN_REPEAT_SECONDS = _governor.SHARE_RELAY_INDEX_WARN_REPEAT_SECONDS if _governor is not None else 600.0
@@ -2737,7 +2739,7 @@ def _run_verify(path, pieces, why):
             src.release(handle, ok=True)
 
 
-def _produce(src, cache_path, meta, start, end, out_queue, cancel):
+def _produce(src, cache_path, meta, start, end, out_queue, cancel, stay=None):
     """Hands the player the range: the kept copy for the ends, the commercial cache's memory, then the file's rolling buffer for the rest of a share file (a file on this PC is read straight from its disk); ends with None or an exception."""
     handle = None
     handle_ok = False
@@ -2746,6 +2748,7 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
         mtime_ns = meta[1] if meta else 0
         on_share = str(src.path).startswith("\\\\")
         pieces = (_load_pieces(cache_path, meta, src.path) or []) if meta and cache_path and _wants_pieces(src.path, size) else []
+        kept_handed = 0
         for kind, offset, length in _segments(start, end, size, head_len, tail_len, pieces):
             done = 0
             if kind == "share":
@@ -2764,6 +2767,7 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
                     offset += take
                     length -= take
                     _from_memory += take
+                    kept_handed += take
                 if not on_share:
                     if length > 0 and not cancel.is_set():
                         if handle is None:
@@ -2776,8 +2780,14 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
                             done += len(chunk)
                             _put(out_queue, (True, chunk), cancel)
                     continue
+                # WARNING: owner 2026-12-14 (send_logs36, ch23 Encino Man to Static): the player peeks at a file's chapter titles, kept on this PC, at about 11 places as it opens, then lets go; each peek started a read from the server there, and the 11 reads starved the one the picture needed on a 0.3 MB/s link for 20 s. An ask the kept copy began answering reads from the server only once the player has taken those bytes and stays for more.
+                if length > 0 and kept_handed and stay is not None and not _player_stays(out_queue, cancel, stay):
+                    log.info("[SHARE RELAY] %s: the player let go after the %d kept bytes it peeked at (byte %d); nothing is read from the server for it",
+                             ntpath.basename(str(src.path)), kept_handed, offset)
+                    return
                 # WARNING: owner 2026-11-28 (plan step B1): everything else of a share file comes from its rolling buffer, which outlives this request; the player's wait for bytes still on their way is never paced.
                 reading = None
+                from_share = 0
                 try:
                     while length > 0 and not cancel.is_set():
                         buf = _buffer_for_player(src.path, offset, size, mtime_ns, reading)
@@ -2796,10 +2806,15 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
                             _from_memory += len(piece)
                         offset += len(piece)
                         length -= len(piece)
+                        from_share += len(piece)
                         _put(out_queue, (True, piece, buf, offset), cancel)
                 finally:
                     with _lock:
                         _claim(None, reading)
+                        _unwanted = (reading is not None and cancel.is_set() and not from_share and reading.readers <= 0
+                                     and getattr(reading, "asked_by_player", False) and reading.taken == reading.start)
+                    if _unwanted:
+                        _drop(reading, "the player let go before it took anything from it")
                 if _from_memory:
                     _truth_add(src.path, from_memory_bytes=_from_memory)
                 _note_share_read(src.path, _asked_offset, _from_memory, time.monotonic() - _asked_at, _waited)
@@ -2812,6 +2827,7 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel):
                         base = _META.size + (0 if kind == "head" else head_len)
                         inner = offset if kind == "head" else offset - (size - tail_len)
                         fh.seek(base + inner)
+                    kept_handed += length
                     while done < length and not cancel.is_set():
                         chunk = fh.read(min(BLOCK_BYTES, length - done))
                         if not chunk:
@@ -3143,6 +3159,8 @@ def _buffer_for_player(path, offset, size, mtime_ns, reading=None):
     left = _left_by_tune(_key(path))
     if buf is None:
         buf = _start_buffer(path, offset, size, mtime_ns, "previous" if left else "screen", "the player asked at byte %d" % offset, reader=True, reading=reading)
+        if buf is not None:
+            buf.asked_by_player = True
     if buf is not None and not left:
         _make_screen(buf)
     return buf
@@ -3490,6 +3508,18 @@ def _player_hung_up(conn):
         return True
 
 
+def _player_stays(out_queue, cancel, stay):
+    """True once the player has been handed everything queued for it and is still connected after KEPT_STAY_CHECKS more of the request's hang-up checks; False when it let go first (the request ended)."""
+    while not cancel.is_set() and not out_queue.empty():
+        cancel.wait(HANGUP_CHECK_SECONDS / 5.0)
+    base = stay["checks"]
+    while not cancel.is_set():
+        if stay["checks"] >= base + KEPT_STAY_CHECKS:
+            return True
+        cancel.wait(HANGUP_CHECK_SECONDS / 5.0)
+    return False
+
+
 def _take(buf, offset, length, cancel):
     """(bytes, waited seconds) from the buffer at offset, at most HANDOFF_BYTES and `length`, waiting while the bytes are still on their way; None when the buffer was freed, the offset was trimmed away or the request was cancelled. Raises OSError when the buffer's read failed. The bytes count as taken only once they are sent (_mark_taken)."""
     began = time.monotonic()
@@ -3681,7 +3711,8 @@ def _serve(conn, head_only, target, request_headers):
     _truth_add(path, requests=1)
     cancel = threading.Event()
     out_queue = queue.Queue(maxsize=HANDOFF_BLOCKS)
-    producer = threading.Thread(target=_produce, args=(src, cache_path, meta, start, end, out_queue, cancel),
+    stay = {"checks": 0}
+    producer = threading.Thread(target=_produce, args=(src, cache_path, meta, start, end, out_queue, cancel, stay),
                                 daemon=True, name="ShareRelayRead")
     producer.start()
     conn.settimeout(STALL_SECONDS)
@@ -3698,6 +3729,7 @@ def _serve(conn, head_only, target, request_headers):
                     if _player_hung_up(conn):
                         _hung_up = True
                         break
+                    stay["checks"] += 1
                     if time.monotonic() - _quiet_since >= STALL_SECONDS:
                         break
             if _hung_up:

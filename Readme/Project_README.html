@@ -223,27 +223,28 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-14, README notes V664 (app V2.9.3); newest item 522nk
-(522nk: version 2.9.3 with every change since a15f241; 522nj: a song’s
-name is Artist - Song or Artist - Album - Song, no track number; 522ni:
-the Media Organizer is one of the program’s menus: no window, no
-process, no files of its own app left, burn-in close, back to the menu
-it came from, the double arrow a fifth smaller; 522nh: version 2.9.2
-with every change since a15f241; 522ng: the pointer a fifth smaller;
-522nf: each build checks at boot that its script files are the build’s;
-522ne: an update asks the tray service to close before forcing it, so no
-tray icons are left behind; 522nd: still version 2.9.1, 522mz to 522nc
-join it; 522nc: the Organizer opened in the program is its menu: menus
-cleared, the menu’s place, follows the window, the pointer, owned by the
-program; 522nb: scans and transfers pause while channels change, here
-and on the server; 522na: a server file’s caption tracks come from the
-server, not the network; 522mz: a streamed open counts its open-ahead
-once; 522my: version 2.9.1; 522mx: the tray’s load bar is the program’s
-green, taller, centred on the line; 522mw: version 2.9.0; 522mv: held
-live captions say why in the log; 522mu: a channel change reads where
-the player opens, and a stopped player’s last ask ends; 522mt: the
-tray’s line is a load bar for the caption scan too; 522ms: one gap above
-and below the menu on every screen, squeezed side to side only when the
+<p>Updated 2026-12-14, README notes V665 (app V2.9.2); newest item 522nl
+(522nl: a peek at kept bytes (the chapter titles) reads nothing from the
+server, so the picture’s own read is not starved; 522nj: a song’s name
+is Artist - Song or Artist - Album - Song, no track number; 522ni: the
+Media Organizer is one of the program’s menus: no window, no process, no
+files of its own app left, burn-in close, back to the menu it came from,
+the double arrow a fifth smaller; 522nh: version 2.9.2 with every change
+since a15f241; 522ng: the pointer a fifth smaller; 522nf: each build
+checks at boot that its script files are the build’s; 522ne: an update
+asks the tray service to close before forcing it, so no tray icons are
+left behind; 522nd: still version 2.9.1, 522mz to 522nc join it; 522nc:
+the Organizer opened in the program is its menu: menus cleared, the
+menu’s place, follows the window, the pointer, owned by the program;
+522nb: scans and transfers pause while channels change, here and on the
+server; 522na: a server file’s caption tracks come from the server, not
+the network; 522mz: a streamed open counts its open-ahead once; 522my:
+version 2.9.1; 522mx: the tray’s load bar is the program’s green,
+taller, centred on the line; 522mw: version 2.9.0; 522mv: held live
+captions say why in the log; 522mu: a channel change reads where the
+player opens, and a stopped player’s last ask ends; 522mt: the tray’s
+line is a load bar for the caption scan too; 522ms: one gap above and
+below the menu on every screen, squeezed side to side only when the
 sides would have less, and every sub menu sized through the menu’s own
 scaling; 522mr: version 2.8.9; 522mq: a channel change is judged once
 its picture is up, never sought again from 0 while the server is slow;
@@ -16014,12 +16015,36 @@ lose the number. artist - song or artist - album - song”). Rename’s
 question has those two choices (Artist - Song the default),
 <code>tidy._song_name</code> writes no number, and the Track number
 first question and its setting are gone.</p>
-<p>522nk. Version 2.9.3: <code>BUILD_VERSION = "2.9.3"</code>; every
-change since a15f241 is in it, 522mo to 522nj among them.</p>
+<p>522nl. A peek at kept bytes reads nothing from the server (owner
+2026-12-14, send_logs36 and 37: “channel changing is still utter shit …
+its also going static for almost every channel with stalled playback”).
+Both PCs ran the old 2.9.1 install (its exe says 2.9.0), so the
+double-counted open-ahead (522mz) and the server scans not pausing for
+channel changes (522nb) were still in it; those are fixed in 2.9.2. New:
+the player opens some movies (Encino Man, Cars 3: chapter titles stored
+through the file) by peeking at about 11 places, and lets go of each
+within a quarter second; the relay answered each from the copy kept on
+this PC and then started a read from the server there, and those reads,
+kept as the show’s own, took the 0.2 to 0.4 MB/s link: Encino Man’s real
+read got its first 1 MB after 20.7 s and ch23, ch18 and ch17 fell to
+Static. Now (<code>share_relay._produce</code>,
+<code>_player_stays</code>) an ask the kept copy began answering reads
+from the server only once the player has been handed those bytes and is
+still connected after SHARE_RELAY_KEPT_STAY_CHECKS (2) of its hang-up
+checks (each SHARE_RELAY_HANGUP_CHECK_SECONDS, 0.25 s); a stretch an ask
+of the player started and the player let go of before taking anything
+from it is freed at once. Nothing is read ahead that was not before. New
+log lines:
+<code>[SHARE RELAY] %s: the player let go after the %d kept bytes it peeked at (byte %d); nothing is read from the server for it</code>
+and
+<code>[STREAM BUFFER] %s: freed (the player let go before it took anything from it), it held %.0fs ahead</code>.
+<code>TestAPeekAtKeptBytesReadsNothingFromTheServer</code> covers
+it.</p>
 <p>522nh. Version 2.9.2 (owner 2026-12-14: “renumber the full build to
-2.9.2 so the updater offers it”, “yes add it to 2.9.2”):
+2.9.2 so the updater offers it”, “yes add it to 2.9.2”; “i have not
+updated to V2.9.2 yet and i wanna stay on that version”):
 <code>BUILD_VERSION = "2.9.2"</code>; every change since a15f241 is in
-it, 522mo to 522ng among them.</p>
+it, 522mo to 522nl among them.</p>
 <p>522ng. The program’s pointer is a fifth smaller (owner 2026-12-14:
 “make our mouse pointer and its double arrow divider drag icon, smaller
 by 20%”): <code>MOUSE_CURSOR_HEIGHT_PX</code> 40 -&gt; 32. The double

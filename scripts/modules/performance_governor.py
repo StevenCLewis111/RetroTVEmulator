@@ -1724,6 +1724,8 @@ SHARE_RELAY_HELD_FILES_MAX = 1024
 SHARE_RELAY_STALL_SECONDS = 30.0
 # VALUES CHANGE HERE (owner 2026-12-14 send_logs30, share_relay.py: how often, in seconds, a player's request that waits for bytes looks whether the player hung up (a channel change stopped it), so its wait ends and its buffer reads nothing more for it)
 SHARE_RELAY_HANGUP_CHECK_SECONDS = 0.25
+# VALUES CHANGE HERE (owner 2026-12-14 send_logs36, share_relay.py: an ask the copy kept on this PC began answering (a header, the index, chapter titles) reads from the server only once the player is still connected after this many hang-up checks past those bytes; a peek it lets go of sooner reads nothing from the server)
+SHARE_RELAY_KEPT_STAY_CHECKS = 2
 # VALUES CHANGE HERE (share relay: an answer to the player that took this many seconds is written to the log; the same file's slow-answer line and its could-not-keep-the-index line are written at most once per these many seconds; how many files each of those two notes remembers)
 SHARE_RELAY_SLOW_ANSWER_SECONDS = 1.0
 SHARE_RELAY_SLOW_WARN_REPEAT_SECONDS = 60.0

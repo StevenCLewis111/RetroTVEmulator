@@ -30,7 +30,7 @@
   "modules/organizer_menu.py": "15f57aee8d511f3a7dccd2013a04cd0421e051c9e1e0e9aa089e2e2e0344f9ac",
   "modules/organizer_organize.py": "31bbf9cca0358afa3665d697ac7e1771eaab3a03b43a58935e03535d5a0c59da",
   "modules/organizer_scrapers.py": "84138eebb0f5f331fd9b822eb993a92792de88dbc57dd7ba4de9a4ef2da654f2",
-  "modules/performance_governor.py": "d72ab27d9bad0095a7cbbcf2af5b48fe8d74f7b3663d0419946351af3e53ee1c",
+  "modules/performance_governor.py": "9bce31d56b708aafbcb579851b2379ac4730dde97550a2f51287a36ae49b710d",
   "modules/schedule_planner.py": "21951c85738d6915e7227e800320f1369725ed167e6b019db8d69d8e9f621678",
   "modules/station_clock.py": "a83486494468b0d07acbf5a1849ce1e70cef0193d4ae7a8c094297933a61d2cd",
   "modules/ui.py": "b95d5350eb34c3e7326967a3a9e701d81fc8e52b7d7bb123f5622f750b84f0a8",
@@ -65,7 +65,7 @@
   "pipeline/music_pipeline.py": "82fbe89feddca40927f4591e2d72838057e048f691c5d7fdc41a5907bcbe26ce",
   "pipeline/scan_capacity.py": "a92c858f93fc1110f9627ca8bc28804516eabfe6f43d9f24ffdca2ebd404793f",
   "pipeline/scan_pipeline.py": "4ad8aa1ffcedc0666e686cd0abb37207f20ef7a40849e8a16322a53153deab27",
-  "pipeline/share_relay.py": "a7508c9e0622bce5ac01d13e47628927df84e1bbf0b69fc6c67d19de1cdb7bba",
+  "pipeline/share_relay.py": "a47d389ab2c343fe9b81e348b920ea427e91fe142ad11742fa6358fea06eeb28",
   "profile/drive_profile.py": "b95ad92902d89803ee2fc7adb61a88ae3d7cb2ea9d6dd3a7c6c8ae6e32955de4",
   "profile/file_profile.py": "0c7c2745d248cebf963a6107c22b9d6865162d2f0162d3318185c3c062e07b6c",
   "profile/project_move.py": "24eac9e58dae00a734d66c4384454a327701c6d7557f71ba4a138726bdbad22a",
@@ -87,10 +87,10 @@
   "updater/RetroTVUpdateHelper.exe": "2dafe1f2ddd88eb28ee3194531c5b3212aea0520869785c884a226a72048c578",
   "updater/auto_updater.py": "788c7cf464bdc661e4c42cf8b5cd52e6147ec6e93b2497abe3de14d9b91d75d2",
   "updater/build_check.py": "c2bbcf4ca03f2969b61caf2a45c083f0dde8bf8acb78183624affcd473a80f33",
-  "updater/build_info.py": "70b7385cede7d56c4072961b1572f961fcc5125fc9ecd0bfdb056c0d6ba2afd2",
+  "updater/build_info.py": "75e7a31a1b56b0f353aa691f6cff81c8356bc7a2e47d6a8b96eac227e2becdd9",
   "updater/cacert.pem": "d87887200c9a705dccc937b9b83b5e67e47024c4a4b7f9dd15700c72e0f55453",
   "updater/update_helper.py": "85b7ab05544a7cfd51857b3c93ad00132661d23ecbaba81146725a553f5039f3",
   "updater/write_build_info.py": "d07a1f617808cb605230941931240f876446a731af3218e178bac5089ef3255d"
  },
- "stamp": "2.9.3-abe19ff14431"
+ "stamp": "2.9.2-959ffc564157"
 }
