@@ -185,12 +185,43 @@ def _hold_all(stop):
     _suspended.difference_update(gone)
 
 
+_change_hold = {"on": False}
+
+
+def channel_change_holds():
+    """True while a channel change in the program holds background work (performance_governor.tune_in_progress: 30 s after the last change)"""
+    try:
+        import performance_governor as G
+        return bool(G.tune_in_progress())
+    except Exception as _failed:
+        logs.failed("speed.channel_change_holds", _failed)
+        return False
+
+
+def wait_for_channel_changes(what):
+    """holds a lookup (Wikipedia, the scrapers' sources) while a channel change holds background work; never on the program's own screen or playback threads"""
+    try:
+        import performance_governor as G
+        G.wait_while_tuning(None, what)
+    except Exception as _failed:
+        logs.failed("speed.wait_for_channel_changes", _failed)
+
+
 def _duty_loop(sleep=time.sleep, rounds=None):
-    """runs FFmpeg for duty() of each DUTY_PERIOD_S and pauses it for the rest; at 1 it is never paused, at 0 it stays paused"""
+    """runs FFmpeg for duty() of each DUTY_PERIOD_S and pauses it for the rest; at 1 it is never paused, at 0 it stays paused; a channel change pauses it outright until the change settles"""
     n = 0
     while rounds is None or n < rounds:
         n += 1
         d = duty()
+        # WARNING: owner 2026-12-15 ("loudness scans and the rest like ... organizing scans, scraper scans, conversion scans, all of them slowing for top priority, playback and channel changing"): a running conversion is paused, never restarted, while a channel change holds background work.
+        held = channel_change_holds()
+        if held != _change_hold["on"]:
+            _change_hold["on"] = held
+            busy = [p for p in list(_tracked) if p.poll() is None]
+            if busy:
+                log.info("[ORGANIZER THROTTLE] %s", "conversions paused for a channel change" if held else "conversions carry on after the channel change")
+        if held:
+            d = 0.0
         if not [p for p in list(_tracked) if p.poll() is None]:
             _suspended.clear(); sleep(DUTY_PERIOD_S); continue
         if d >= 0.999:

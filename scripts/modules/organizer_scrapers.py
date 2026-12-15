@@ -854,7 +854,8 @@ def _pictures(folders, order=()):
                         continue
                     seen.add(os.path.normcase(pic))
                     out.append((e.stat().st_mtime, pic))
-        except OSError:
+        except OSError as exc:
+            log.warning("[ORGANIZER] the cover folder %s could not be read while listing its pictures; its covers are left out: %s", d, exc)
             continue
     place = {}
     for k, pic in enumerate(order or ()):

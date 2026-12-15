@@ -240,7 +240,8 @@ RELAX_COOLDOWN_MAX_SECONDS = 120.0
 # VALUES CHANGE HERE (owner 2026-11-25: after a tune, live captions, loudness scans and every other background job wait until the picture has run steady TUNE_STEADY_SECONDS with a streamed show's buffer filled, or TUNE_STEADY_MAX_SECONDS at most; captions from a file, baked in or saved, and a loudness gain already known, are used at once) (owner 2026-11-15, staged release after a tune: live captions start TUNE_CAPTION_START_DELAY_SECONDS after the new channel's first picture, and every other background job when the picture has run TUNE_STEADY_SECONDS (5 s, so 4 s after the captions start), counted from the first picture and never before it) (after a tuned channel's show starts, background work stays held until the picture has run TUNE_STEADY_SECONDS with no frames over their time and no lost pictures, and at most TUNE_STEADY_MAX_SECONDS; a tuned channel's first loudness scan starts only once the channel has stayed on screen TUNE_LOUDNESS_SETTLE_SECONDS, so flipping through channels does not start a scan on each one passed)
 TUNE_STEADY_SECONDS = 5.0
 TUNE_STEADY_MAX_SECONDS = 30.0
-TUNE_CAPTION_START_DELAY_SECONDS = 1.0
+# VALUES CHANGE HERE (owner 2026-12-15, the owner's 2026-11-15 order brought back: "settle on channel for more then 5s, it buffers the next 5 secs ahead so by the time it reaches 10 secs, it starts a 5 sec buffer while it starts buffering the next sample. this only does not apply if you have the captions file"; live captions with no caption file start this many seconds after the new channel's first picture, and their first piece is the stretch LIVE_CAPTION_FIRST_CHUNK_AHEAD_SEC ahead of the picture)
+TUNE_CAPTION_START_DELAY_SECONDS = 5.0
 TUNE_LOUDNESS_SETTLE_SECONDS = 1.5
 # VALUES CHANGE HERE (owner logs 2026-11-25, send_logs68: "having our video playback thread/cores maxing out on channel change, only running one thing ... after building up both buffers throttles down and juggles"; while a streamed show is still short of its buffer the hold is kept past TUNE_STEADY_MAX_SECONDS, up to TUNE_BUFFERS_MAX_SECONDS after the show started, and the hold ends early only once the picture holds its buffer, the live captions are JUGGLE_CAPTION_COMFORT_SECONDS ahead and no pictures were lost for TUNE_STEADY_SECONDS; 215 of 215 holds had run out on the clock with the old frame-time test)
 TUNE_BUFFERS_MAX_SECONDS = 60.0
@@ -279,10 +280,6 @@ SCHEDULE_KEEPER_CHECK_SECONDS = 5.0
 SCHEDULE_KEEPER_TOLERANCE_SECONDS = 2.5
 SCHEDULE_KEEPER_COOLDOWN_SECONDS = 30.0
 SCHEDULE_KEEPER_GRACE_SECONDS = 8.0
-# VALUES CHANGE HERE (owner 2026-11-14: a TV station never jumps its show forward to get back on time, so the schedule keeper only writes a log line when the picture is behind the schedule and never moves it; True brings the old forward jump back)
-SCHEDULE_KEEPER_MOVES_PICTURE = False
-# VALUES CHANGE HERE (owner 2026-11-14: when a frozen channel is re-tuned from the clock, the show reopens this many seconds ahead of where the clock says it is now, so the picture is on time when it appears instead of a second or two behind it and being jumped later)
-STALL_RETUNE_LEAD_SECONDS = 1.5
 
 # VALUES CHANGE HERE (burn-in idle close: seconds with no input before the controls splash, the settings menu with every sub-menu in it, the file explorer and the TV guide close (the guide goes to the channel it was previewing); seconds before every popup closes by itself as if No or Cancel was picked: Quit, the shared Yes/No popup (clear media, reset, burn-in warnings, update), Restart, DVD exit, DVD back to menu, game exit, the controller Pick Layout popup and the wait for a controller button)
 MENU_IDLE_CLOSE_SECONDS = 60.0
@@ -416,12 +413,12 @@ ADVANCED_MENU_SCROLL_STEPS_PER_SECOND = 20
 # VALUES CHANGE HERE (Step 8 gates: how often a job waiting at a gate looks again)
 GATE_POLL_SECONDS = 0.25
 
-# VALUES CHANGE HERE (owner 2026-11-15, tuning to a channel: from the channel button, background work that has not started yet (scans, schedule rows, probes, warm-ahead reads and live captions) waits until the channel's show is playing and its picture has run TUNE_STEADY_SECONDS, so the tune gets the PC to itself; this is only the longest the wait may last when the show never starts)
-TUNE_BACKGROUND_HOLD_SECONDS = 20.0
+# VALUES CHANGE HERE (owner 2026-12-15: "are scans not pausing/slowing to a crawl and waiting for the channel changing to stop for more the 30 secs"; from the channel button, background work that has not started yet (scans, schedule rows, probes, warm-ahead reads) waits until this many seconds after the last channel change, and longer while the new show's picture is not steady yet (TUNE_STEADY_SECONDS, TUNE_STEADY_MAX_SECONDS); every new change starts the seconds again)
+TUNE_BACKGROUND_HOLD_SECONDS = 30.0
 # VALUES CHANGE HERE (owner 2026-12-14: "if a caption or any other scan or transfer is happening when a channel change happens, it slows drastically or even pauses if needed to get good channel changing right away. the scans hold to check if your done changing channels before proceeding": the background helper programs already running (ffmpeg scans) are paused at a tune and go on once the tune hold ends, or after this many seconds at most; how often the pause looks whether the hold ended; and on the server, how many seconds after a User last changed channel its scans stay paused)
 TUNE_PAUSE_HELPERS_MAX_SECONDS = 45.0
 TUNE_PAUSE_CHECK_SECONDS = 0.25
-SERVER_TUNE_SETTLE_SECONDS = 8.0
+SERVER_TUNE_SETTLE_SECONDS = 30.0
 BOOT_PREWARM_GATE_WAIT_SECONDS = 5.0
 WHISPER_GATE_KEEP_LEAD_SECONDS = 10.0
 WHISPER_GATE_MAX_HOLD_SECONDS = 30.0
@@ -4990,7 +4987,7 @@ class LossTracker:
         self._grace_until = 0.0
         self._events = collections.deque()
 
-    def update(self, media_key, pictures, audio, now, in_event=False):
+    def update(self, media_key, pictures, audio, now, in_event=False, ignore_audio=False):
         if media_key != self._key:
             self._key = media_key
             self._last_pictures = int(pictures)
@@ -5005,6 +5002,9 @@ class LossTracker:
         if d_pictures < 0 or d_audio < 0:
             self._events.clear()
             return 0, 0
+        # WARNING: owner 2026-12-15 audit ("Sound lost by the change itself is blamed on background work"): sound lost while a channel change settles (ignore_audio, tune_sound_settling) is the change's own and never counted.
+        if ignore_audio:
+            d_audio = 0
         if not in_event and now >= self._grace_until and (d_pictures or d_audio):
             self._events.append((now, d_pictures, d_audio))
         cutoff = now - self.window_seconds
@@ -5150,7 +5150,7 @@ class ActivityTracker:
 
 _activity = ActivityTracker()
 _gate_tls = threading.local()
-_gate_state = {"throttle": None, "enabled": True, "waits": 0, "last_wait_log": 0.0, "tune_until": 0.0, "caption_until": 0.0, "tune_picture_at": None, "cpu_decoding": False}
+_gate_state = {"throttle": None, "enabled": True, "waits": 0, "last_wait_log": 0.0, "tune_until": 0.0, "tune_floor_until": 0.0, "caption_until": 0.0, "tune_picture_at": None, "cpu_decoding": False}
 
 
 @contextlib.contextmanager
@@ -5192,6 +5192,17 @@ SHARE_RELAY_KEPT_AFTER_HEAD_BYTES = 4194304
 
 # VALUES CHANGE HERE (share_relay.py, owner 2026-12-01 "channel loading and clean video playback is top priority": from a channel's open until its first picture, the background asks to the server (the next shows, folder checks, caption files) wait, for this many seconds at most)
 SHARE_RELAY_TUNE_HOLD_SECONDS = 8.0
+# VALUES CHANGE HERE (share_relay.py and retro_tv_emulator.py, owner 2026-12-15 (A): a streamed open whose buffer already holds this many seconds from its place opens right at the clock, with no open-ahead)
+SHARE_RELAY_HELD_PLACE_SECONDS = 2.0
+# VALUES CHANGE HERE (server_sync.py, owner 2026-12-15 (B): a kept copy too big for one message (a big file's is about 13 MB, a message carries 11.9 MB) is sent in parts; at most this many parts make one copy, and a copy that would need more is answered as missing)
+INDEX_COPY_MAX_PARTS = 8
+# VALUES CHANGE HERE (main script and server_scanner.py, owner 2026-12-15: "neither the server nor streaming computer saves them all. just whats live and the 3 shows after that, 4 total per channel, all commercials for the next breaks across all channels, and up to 10 songs if songs need an index"; the kept copies (header, index, the 4 MB past them, end) on both PCs are only those of this window, the commercials of the next HUB_BUFFER_BREAKS breaks too; a copy that leaves it is deleted, the HUB's facts stay)
+KEPT_COPY_SHOWS_AFTER_LIVE = 3
+KEPT_COPY_SONGS = 10
+# VALUES CHANGE HERE (main script, owner 2026-12-15: "we need to do more of that starting in the boot load bar when the app starts bc the server load bar finishes and has a 20 sec timer to go static if it dont finish by then"; on the loading bar, the longest the boot channel's streamed show waits for its whole kept copy from the server before it is read over the share instead)
+BOOT_STREAM_COPY_WAIT_SECONDS = 8.0
+# VALUES CHANGE HERE (main script, owner 2026-12-15: an open VLC started far from its place is opened again fresh at the clock; the same file missing again within this many seconds is moved inside its open instead, so it never loops)
+REOPEN_AT_CLOCK_REPEAT_SECONDS = 60.0
 STREAM_BUFFER_FALLBACK_BYTES_PER_SECOND = 262144
 # VALUES CHANGE HERE (owner 2026-11-28, the User PC is on Wi-Fi: a refill that read at least STREAM_BUFFER_SLOW_LINK_MIN_BYTES from the share slower than the file plays writes one warning per file at most every STREAM_BUFFER_SLOW_LINK_WARN_SECONDS, saying the link cannot keep that file ahead)
 STREAM_BUFFER_SLOW_LINK_MIN_BYTES = 8388608
@@ -5332,11 +5343,32 @@ def stream_buffer_state():
         return dict(_stream_buffer)
 
 
+_tune_hooks = []
+
+
+def on_channel_change(fn):
+    """Registers fn(), called at every channel button (hold_background_for_tune) on this program's thread; it must not wait."""
+    if fn not in _tune_hooks:
+        _tune_hooks.append(fn)
+
+
+def pause_with_background_helpers(process):
+    """A background program started outside start_heavy_work (the server's caption scan model) is paused with the other helper programs at a channel change and goes on when it settles."""
+    _note_pausable(process)
+
+
 def hold_background_for_tune():
-    """Holds every background gate that has not admitted its work yet while a channel is being tuned, for at most TUNE_BACKGROUND_HOLD_SECONDS, and pauses the background helper programs already running (pause_background_helpers)."""
+    """Holds every background gate that has not admitted its work yet while a channel is being tuned, until TUNE_BACKGROUND_HOLD_SECONDS after this channel button at least, and pauses the background helper programs already running (pause_background_helpers)."""
     now = time.monotonic()
     pause_background_helpers("a channel change")
+    for _hook in list(_tune_hooks):
+        try:
+            _hook()
+        except Exception as _hook_error:
+            log.warning("[GOVERNOR] a channel change step failed (%s): %s", getattr(_hook, "__name__", "?"), _hook_error)
     _gate_state["tune_until"] = now + TUNE_BACKGROUND_HOLD_SECONDS
+    _gate_state["tune_floor_until"] = now + TUNE_BACKGROUND_HOLD_SECONDS
+    _gate_state["tune_sound_settled"] = False
     _gate_state["caption_until"] = now + TUNE_BACKGROUND_HOLD_SECONDS
     _gate_state["tune_began"] = now
     _gate_state["tune_settling_since"] = None
@@ -5344,9 +5376,9 @@ def hold_background_for_tune():
 
 
 def release_tune_hold(now=None):
-    """The new channel's show is playing: background work stays held until the picture has been steady TUNE_STEADY_SECONDS (as the throttle measures it on this PC), or TUNE_STEADY_MAX_SECONDS at most."""
+    """The new channel's show is playing: background work stays held until the picture has been steady TUNE_STEADY_SECONDS (as the throttle measures it on this PC), or TUNE_STEADY_MAX_SECONDS at most, and never before TUNE_BACKGROUND_HOLD_SECONDS after the last channel button."""
     now = time.monotonic() if now is None else now
-    _gate_state["tune_until"] = now + TUNE_STEADY_MAX_SECONDS
+    _gate_state["tune_until"] = max(now + TUNE_STEADY_MAX_SECONDS, _gate_state.get("tune_floor_until", 0.0))
     _gate_state["tune_settling_since"] = now
     _gate_state["tune_steady_since"] = None
 
@@ -5391,10 +5423,11 @@ def note_tune_steady(steady, now=None):
         if _short and now - started < TUNE_BUFFERS_MAX_SECONDS:
             _gate_state["tune_until"] = now + 1.0
             return
-        _gate_state["tune_until"] = 0.0
+        _gate_state["tune_until"] = _gate_state.get("tune_floor_until", 0.0) if now < _gate_state.get("tune_floor_until", 0.0) else 0.0
         _gate_state["tune_settling_since"] = None
-        log.info("[GOVERNOR] tune hold ended after %.0fs before both buffers were built (%s); background work goes on",
-                 now - started, _buffers_text(_short, _lead))
+        _gate_state["tune_sound_settled"] = True
+        log.info("[GOVERNOR] tune hold ended after %.0fs before both buffers were built (%s); background work goes on%s",
+                 now - started, _buffers_text(_short, _lead), _floor_text(now))
         return
     # WARNING: owner 2026-11-25: "hold scans until video has a steady buffer"; a streamed show still short of its buffer is not steady yet, however smooth its first pictures, and live captions still short of their lead keep the hold too.
     if not steady or _short or _captions_behind:
@@ -5403,10 +5436,18 @@ def note_tune_steady(steady, now=None):
     if _gate_state.get("tune_steady_since") is None:
         _gate_state["tune_steady_since"] = now
     elif now - _gate_state["tune_steady_since"] >= TUNE_STEADY_SECONDS:
-        _gate_state["tune_until"] = 0.0
+        # WARNING: owner 2026-12-15 ("waiting for the channel changing to stop for more the 30 secs"): a steady picture never lets background work go before TUNE_BACKGROUND_HOLD_SECONDS after the last channel button.
+        _gate_state["tune_until"] = _gate_state.get("tune_floor_until", 0.0) if now < _gate_state.get("tune_floor_until", 0.0) else 0.0
         _gate_state["tune_settling_since"] = None
-        log.info("[GOVERNOR] both buffers built and the picture steady for %.0fs after the tune (%.1fs after the show started, %s); background work goes on",
-                 TUNE_STEADY_SECONDS, now - started, _buffers_text(_short, _lead))
+        _gate_state["tune_sound_settled"] = True
+        log.info("[GOVERNOR] both buffers built and the picture steady for %.0fs after the tune (%.1fs after the show started, %s); background work goes on%s",
+                 TUNE_STEADY_SECONDS, now - started, _buffers_text(_short, _lead), _floor_text(now))
+
+
+def _floor_text(now):
+    """For the tune hold's log lines: when the hold still waits for TUNE_BACKGROUND_HOLD_SECONDS after the last channel button, how many seconds are left."""
+    left = _gate_state.get("tune_floor_until", 0.0) - now
+    return " in %.0fs, %.0fs after the last channel change" % (left, TUNE_BACKGROUND_HOLD_SECONDS) if left > 0 else ""
 
 
 def _buffers_text(short, lead):
@@ -5450,6 +5491,14 @@ def tune_loudness_settle_seconds():
 def loudness_parallel_windows(windows):
     """How many of one loudness scan's sample windows are measured at once: never more than the threads this PC's mode affords."""
     return max(1, min(max(1, int(windows)), affordable_threads()))
+
+
+def tune_sound_settling(now=None):
+    """True from the channel button until the new show's picture is steady (or TUNE_BUFFERS_MAX_SECONDS at most): sound lost then is the channel change's own, not background work's."""
+    if _gate_state.get("tune_sound_settled", True):
+        return False
+    now = time.monotonic() if now is None else now
+    return now - _gate_state.get("tune_began", 0.0) < TUNE_BUFFERS_MAX_SECONDS
 
 
 def tune_in_progress():

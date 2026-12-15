@@ -22,6 +22,7 @@ import concurrent.futures
 import time
 import types
 import zlib
+import weakref
 import logging
 import math
 import random
@@ -8351,7 +8352,7 @@ def _live_caption_yields_to_picture(lead):
 
 
 def _wait_out_tune_hold(stream_too=True):
-    """Owner 2026-11-15: a caption chunk does not start while a channel is being tuned: from the channel button until TUNE_CAPTION_START_DELAY_SECONDS after the new channel's first picture (the other background work follows 4 s later); the governor's own limit ends the hold if no picture ever comes."""
+    """Owner 2026-11-15: a caption chunk does not start while a channel is being tuned: from the channel button until TUNE_CAPTION_START_DELAY_SECONDS after the new channel's first picture; the governor's own limit ends the hold if no picture ever comes."""
     if _perf_governor is None:
         return
     try:
@@ -8518,6 +8519,9 @@ class _RemoteWhisperModel:
         self._link = link
         self._call_lock = threading.Lock()
         self.dead = False
+        self.asking = None
+        self._paused_at = None
+        _CAPTION_MODELS.add(self)
         # WARNING: essential: the caption model itself; a helper (the language model) that dies only stops its own help and never switches Live Captions off.
         self.essential = essential
 
@@ -8530,6 +8534,7 @@ class _RemoteWhisperModel:
                 raise RuntimeError("the caption model process is not running")
             try:
                 self._link.send(request)
+                self.asking = request[0]
                 while not self._link.poll(1.0):
                     if self._process.poll() is not None:
                         raise EOFError
@@ -8544,10 +8549,27 @@ class _RemoteWhisperModel:
                 _caption_model_process_died()
                 raise RuntimeError("the caption model process died")
         finally:
+            self.asking = None
             self._call_lock.release()
         if reply[0] != "ok":
             raise RuntimeError(reply[1])
         return reply
+
+    def pause_for_channel_change(self):
+        """A channel change: the work on its way in this model's process belongs to the channel left, so the process is paused at once (it keeps the model loaded); True when it was paused."""
+        if self.dead or self.asking is None or self._paused_at is not None or _perf_governor is None:
+            return False
+        if _perf_governor._set_paused(self._process, True):
+            self._paused_at = time.monotonic()
+            return True
+        return False
+
+    def go_on(self):
+        """Lets a process paused for a channel change go on; the answer it was making for the channel left is not used."""
+        if self._paused_at is None or _perf_governor is None:
+            return
+        _perf_governor._set_paused(self._process, False)
+        self._paused_at = None
 
     def transcribe(self, audio, **kwargs):
         """Same call and answer as WhisperModel.transcribe, with the segments already read out; raises RuntimeError when the other process failed or died."""
@@ -8583,6 +8605,34 @@ class _RemoteWhisperModel:
         except Exception as _swallowed_error:
             _log_swallowed("_RemoteWhisperModel.close: self._process.wait(timeout=5)", _swallowed_error)
             self._process.kill()
+
+
+# WARNING: every caption and language model process of this program, so a channel change can pause the one at work (_pause_caption_models_for_tune).
+_CAPTION_MODELS = weakref.WeakSet()
+
+
+def _pause_caption_models_for_tune():
+    """At every channel button: a caption or language model process working on an ask (the live captions of the channel left, a loudness scan's voice detector) is paused at once, and let go on once the new channel's live captions may start (performance_governor.caption_tune_hold), TUNE_PAUSE_HELPERS_MAX_SECONDS at most."""
+    # WARNING: owner 2026-12-15 audit (the old show's captions kept working on all 4 cores for 5 s after it was left, one piece 11.9 s): the piece on its way is never used (the session was stopped, and an unfinished piece is never saved), so its process gets no time while the channel changes.
+    paused = [m for m in list(_CAPTION_MODELS) if m.pause_for_channel_change()]
+    if not paused:
+        return
+    log.info("[ASR] the caption model's piece for the channel left is paused at the channel change; it is never saved, and the gap is captioned later")
+
+    def _go_on_when_settled():
+        began = time.monotonic()
+        try:
+            while _perf_governor.caption_tune_hold(stream_too=False) and time.monotonic() - began < _perf_governor.TUNE_PAUSE_HELPERS_MAX_SECONDS:
+                time.sleep(_perf_governor.TUNE_PAUSE_CHECK_SECONDS)
+        except Exception as _settle_error:
+            _log_swallowed("_pause_caption_models_for_tune: asking whether the channel change settled", _settle_error)
+        for m in paused:
+            m.go_on()
+    threading.Thread(target=_go_on_when_settled, name="CaptionModelPause", daemon=True).start()
+
+
+if _perf_governor is not None:
+    _perf_governor.on_channel_change(_pause_caption_models_for_tune)
 
 
 def _caption_model_process_died():

@@ -696,9 +696,13 @@ class FactsScanner:
     """Reads the missing facts of the scheduled files in the order the program scans in (airing now on every channel, then commercials, the next shows, the deeper lineup; a channel a User is watching first): the header, the picture box (also when it came from an older detector) and, when a loudness function is given, the loudness gain. It runs while the program is open too, slowly, because the program scans only the profile it shows."""
 
     def __init__(self, slots_fn, program_open_fn, probe_library_fn, loudness_fn=None, watched_fn=None, anchors_fn=None,
-                 cpu_percent_fn=None, streaming_fn=None, program_state_fn=None, should_stop_fn=None, clocks=None, next_files_fn=None, regular_fn=None):
+                 cpu_percent_fn=None, streaming_fn=None, program_state_fn=None, should_stop_fn=None, clocks=None, next_files_fn=None, regular_fn=None,
+                 kept_copy_fns=None):
         """next_files_fn(slot_id) -> [(channel, [file paths])] the watching Users named (the show on air first, the next shows, the files their schedule waits to have measured). cpu_percent_fn() -> how busy the whole PC is (0-100) or None; streaming_fn() -> True while a User is watching one of this server's channels. program_state_fn() -> read_program_scan_state(): what the open program is showing and whether its own quick scans are done. should_stop_fn() -> True when the owner of this scanner wants it to stop after the file it is on (the program's own idle scan stops when regular mode has work again). clocks: server_clock.ChannelClocks; the show on air and the next shows of every channel are read first."""
         self.slots_fn = slots_fn
+        # WARNING: owner 2026-12-15 (B): kept_copy_fns = (missing(path) -> bool, make(path) -> bool): the whole kept copy (header, index, the 4 MB past them, the end) of a server profile's video, made by this scan like its other facts and sent to the streaming PCs; never for the regular channels' files.
+        self.kept_copy_fns = kept_copy_fns
+        self._copy_window = set()
         self.program_open_fn = program_open_fn
         self.probe_library_fn = probe_library_fn
         self.loudness_fn = loudness_fn
@@ -740,6 +744,13 @@ class FactsScanner:
     def _needs(self, probe, path):
         """The kinds of facts ('header', 'box', 'gain', 'burned') this file still lacks and has tries left for."""
         need = missing_items(probe, path, want_gain=self.loudness_fn is not None)
+        if (self.kept_copy_fns is not None and (self._path_place.get(path) or ("",))[0] != "regular"
+                and os.path.normcase(os.path.normpath(path)) in self._copy_window):
+            try:
+                if self.kept_copy_fns[0](path):
+                    need = list(need) + ["index"]
+            except Exception as copy_error:
+                _log_swallowed("server_scanner: asking whether a kept copy is missing", copy_error)
         return [kind for kind in need if self._tries.get((path, kind), 0) < SERVER_SCAN_MAX_TRIES]
 
     def _hub(self, probe):
@@ -972,13 +983,68 @@ class FactsScanner:
                     self._tries[(path, "burned")] = self._tries.get((path, "burned"), 0) + 1
                     if probe.detect_burned_in_if_needed(path) is not None:
                         read = True
+            if "index" in need and not self._stop.is_set():
+                self._tries[(path, "index")] = self._tries.get((path, "index"), 0) + 1
+                if self.kept_copy_fns[1](path):
+                    read = True
+                    self._tries.pop((path, "index"), None)
+                    log.info("[SERVER SCAN] kept the start, index and end of %s for the streaming PCs", os.path.basename(path))
+                else:
+                    log.warning("[SERVER SCAN] the kept copy of %s could not be made (try %d of %d)", os.path.basename(path),
+                                self._tries[(path, "index")], SERVER_SCAN_MAX_TRIES)
         except Exception as exc:
             log.warning("[SERVER SCAN] could not read %s: %s", path, exc)
         return read
 
+    def refresh_copy_window(self, probe, boot=False):
+        """Works out the kept copy window of every server profile's channels from the HUB (the show on air and the KEPT_COPY_SHOWS_AFTER_LIVE after it, the commercials of the next HUB_BUFFER_BREAKS breaks, up to KEPT_COPY_SONGS songs) and deletes this server's copies of the files that left it."""
+        # WARNING: owner 2026-12-15: "neither the server nor streaming computer saves them all. just whats live and the 3 shows after that ... when the live show ends ... it also gets deleted, the cache from the HUB does not".
+        if self.kept_copy_fns is None:
+            return
+        try:
+            import performance_governor as gov
+            shows, breaks, songs = gov.KEPT_COPY_SHOWS_AFTER_LIVE, gov.HUB_BUFFER_BREAKS, gov.KEPT_COPY_SONGS
+        except Exception as gov_error:
+            _log_swallowed("server_scanner: reading the kept copy window's sizes", gov_error)
+            shows, breaks, songs = 3, 2, 10
+        try:
+            hub = self._hub(probe)
+            now = station_clock.now_epoch()
+            paths = set()
+            empty = []
+            for slot_id, channels, _config in read_slots(self.slots_fn()):
+                for ch, info in channels.items():
+                    if not isinstance(info, dict) or not info.get("active", True):
+                        continue
+                    with server_clock._slot_scope(slot_id):
+                        rows = [r for r in hub.buffer_rows(str(ch).zfill(2), now, shows, breaks, songs) if r.get("path")]
+                    if not rows:
+                        empty.append("%s/ch%s" % (slot_id, str(ch).zfill(2)))
+                    paths.update(os.path.normcase(os.path.normpath(str(r["path"]))) for r in rows)
+        except Exception as exc:
+            log.warning("[SERVER SCAN] the kept copy window could not be read (%s); no copy is made or deleted this pass", exc)
+            return
+        self._copy_window = paths
+        # WARNING: owner 2026-12-15 (the next-day start): a channel with nothing on the HUB for now (its schedule not built for today yet) would make every copy look out of the window; nothing is deleted until every channel has its rows.
+        if empty:
+            log.info("[SERVER SCAN] %s: no rows on the HUB for now yet; no kept copy is deleted this pass", ", ".join(empty[:8]))
+            return
+        if len(self.kept_copy_fns) > 2:
+            try:
+                removed = self.kept_copy_fns[2](paths)
+            except Exception as drop_error:
+                _log_swallowed("server_scanner: deleting the kept copies past the window", drop_error)
+                return
+            if boot:
+                log.info("[SERVER SCAN] start: %d kept cop%s deleted (no longer in any channel's window); %d files in today's windows get theirs made by this scan",
+                         removed, "y" if removed == 1 else "ies", len(paths))
+            elif removed:
+                log.info("[SERVER SCAN] %d kept cop%s deleted: their shows left every channel's window; the HUB keeps their facts", removed, "y" if removed == 1 else "ies")
+
     def scan_once(self):
         """One pass in scan order; returns how many files were read. The order is made again every SERVER_SCAN_REORDER_S seconds, so a channel a User turns to, or a block that comes on air, is scanned next."""
         probe = self.probe_library_fn()
+        self.refresh_copy_window(probe)
         done = 0
         started = time.monotonic()
         whole_pass = True
@@ -1077,6 +1143,11 @@ class FactsScanner:
 
     def _run(self):
         worked = False
+        # WARNING: owner 2026-12-15: "checking it on boot and clearing and starting the new cache"; the window is worked out and yesterday's copies deleted as soon as the service starts, before the first wait.
+        try:
+            self.refresh_copy_window(self.probe_library_fn(), boot=True)
+        except Exception:
+            log.exception("[SERVER SCAN] the start's kept copy check failed")
         while not self._stop.wait(0 if worked else SERVER_SCAN_LOOK_S):
             worked = False
             try:

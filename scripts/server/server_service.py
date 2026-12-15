@@ -1275,21 +1275,69 @@ def run_service(base_dir):
                 except Exception as exc:
                     log.warning("[AVI COPY] the MKV copies of 2.4.3 could not be deleted: %s", exc)
 
-                def _index_copy(content_key):
-                    """The kept header and index copy of one video, made from this server's own drive, or None when no shared file of that video is here."""
-                    # WARNING: owner 2026-11-27: "do the server build it change"
+                def _index_relay_ready():
+                    """The share relay, pointed at this server's stream index folder."""
                     import media as _index_media
                     import share_relay as _index_relay
                     if not _index_store["ready"]:
                         _index_relay.set_cache_dir(_index_media.resolve_scan_folder("stream index"))
                         _index_store["ready"] = True
+                        # WARNING: owner 2026-12-15: at start, copies left half written when the service last stopped are deleted.
+                        _half = _index_relay.clear_unfinished()
+                        if _half:
+                            log.info("[SERVER SCAN] start: %d half-written kept cop%s from when the service last stopped deleted", _half, "y" if _half == 1 else "ies")
+                    return _index_relay
+
+                def _index_copy(content_key):
+                    """The whole kept copy of one video (header, index, the bytes past them, end), made from this server's own drive, or None when no shared file of that video is here; sent in parts when it is bigger than one message."""
+                    # WARNING: owner 2026-11-27: "do the server build it change"; owner 2026-12-15 (B): sent whole, never cut to fit one message.
+                    _index_relay = _index_relay_ready()
                     for path in _probe_library().library.paths_for_key(content_key):
                         if path.startswith("\\\\") or not _index_allowed(path) or not os.path.isfile(path):
                             continue
                         _index_relay.note_content_key(path, content_key)
                         if _index_relay.ensure_index(path) is not None:
-                            return _index_relay.kept_copy_bytes(path, max_bytes=server_sync.INDEX_COPY_MAX_BYTES)
+                            return _index_relay.kept_copy_bytes(path)
                     return None
+
+                def _kept_copy_missing(path):
+                    """True for a video of a server profile, shared with the streaming PCs, that has no whole kept copy here yet."""
+                    if path.startswith("\\\\") or not _index_allowed(path) or not os.path.isfile(path):
+                        return False
+                    return not _index_relay_ready().has_whole_copy(path)
+
+                def _note_copy_key(path):
+                    """Tells the relay a file's record key, so its kept copy is named by the video, the same name the Users ask by."""
+                    try:
+                        key = _probe_library().keys.resolve(path)
+                    except Exception as key_error:
+                        _log_swallowed("server_service: reading a file's record key for its kept copy", key_error)
+                        return None
+                    if key:
+                        _index_relay_ready().note_content_key(path, key)
+                    return key
+
+                def _keep_only_window(paths):
+                    """Deletes this server's kept copies of the files that left every channel's window; the window's own keys are told to the relay first."""
+                    for path in paths:
+                        _note_copy_key(path)
+                    return _index_relay_ready().keep_only(paths)
+
+                def _make_kept_copy(path):
+                    """Makes the whole kept copy of one profile video from this server's own drive, as the file scan's 'index' fact; True when it is whole."""
+                    _index_relay = _index_relay_ready()
+                    _note_copy_key(path)
+                    if _index_relay.ensure_index(path) is None:
+                        return False
+                    if _index_relay.has_whole_copy(path):
+                        try:
+                            key = _note_copy_key(path)
+                            if key:
+                                _probe_library().library.note_share_index(key, True)
+                        except Exception as note_error:
+                            _log_swallowed("server_service: noting a kept copy in the HUB", note_error)
+                        return True
+                    return False
                 broadcaster = server_sync.ScheduleBroadcaster(
                     _current_slots, remote_id=device_id, on_slot_changed=profile_planner.wake, rows_provider=profile_planner.rows_for,
                     playback_provider=_current_playback,
@@ -1338,6 +1386,7 @@ def run_service(base_dir):
                     program_state_fn=lambda: server_scanner.read_program_scan_state(base_dir),
                     clocks=_channel_clocks,
                     next_files_fn=broadcaster.watching_next, regular_fn=lambda: _config_path(base_dir),
+                    kept_copy_fns=(_kept_copy_missing, _make_kept_copy, _keep_only_window),
                     cpu_percent_fn=_scan_cpu_percent, streaming_fn=lambda: bool(broadcaster.watching()) or server_scanner.read_local_watching(base_dir) is not None)
                 scanner.start()
                 try:

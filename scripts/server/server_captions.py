@@ -357,6 +357,12 @@ class CaptionScanner:
             return None
         model = media._start_caption_model_process(want, size=size)
         if model is not None:
+            # WARNING: owner 2026-12-15: a User's channel change pauses this scan's caption model at once, mid-piece, with the server's other helper programs; the piece goes on where it was once the change settles.
+            try:
+                if _gov is not None:
+                    _gov.pause_with_background_helpers(model._process)
+            except Exception as pause_error:
+                _log_swallowed("server_captions: letting a channel change pause the caption model", pause_error)
             self._model, self._model_threads, self._model_size = model, want, size
             # WARNING: the language model is started and waited for (up to CAPTION_SCAN_LANGUAGE_WAIT_S) before the first piece, so the scan's first pieces are made at its full grade instead of being made twice.
             media.start_language_model(self.scan_check() if self.scan_check() != "off" else CAPTION_SCAN_LANGUAGE_CHECK)

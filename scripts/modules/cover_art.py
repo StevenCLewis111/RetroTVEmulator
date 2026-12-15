@@ -326,6 +326,9 @@ def _picture_url(console, file_name):
 
 
 def _read_url(url, timeout):
+    # WARNING: owner 2026-12-15: cover downloads wait while a channel change holds background work, like every other scan.
+    if _gov is not None:
+        _gov.wait_while_tuning(None, "a cover art download")
     request = urllib.request.Request(url, headers={"User-Agent": "RetroTVEmulator"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()

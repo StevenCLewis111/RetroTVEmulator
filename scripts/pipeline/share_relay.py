@@ -129,6 +129,8 @@ AFTER_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_AFTER_HEAD_BYTES", 4194304) i
 # WARNING: the fallback number below must match SHARE_RELAY_KEPT_AFTER_HEAD_BYTES in performance_governor.py; it is used only when that module fails to import.
 KEPT_AFTER_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_KEPT_AFTER_HEAD_BYTES", 4194304) if _governor is not None else 4194304
 TUNE_HOLD_SECONDS = getattr(_governor, "SHARE_RELAY_TUNE_HOLD_SECONDS", 8.0) if _governor is not None else 8.0
+# WARNING: the fallback number below must match SHARE_RELAY_HELD_PLACE_SECONDS in performance_governor.py; it is used only when that module fails to import.
+HELD_PLACE_SECONDS = getattr(_governor, "SHARE_RELAY_HELD_PLACE_SECONDS", 2.0) if _governor is not None else 2.0
 BUFFER_FALLBACK_BYTES_PER_SECOND = _governor.STREAM_BUFFER_FALLBACK_BYTES_PER_SECOND if _governor is not None else 262144
 BUFFER_SLOW_LINK_MIN_BYTES = _governor.STREAM_BUFFER_SLOW_LINK_MIN_BYTES if _governor is not None else 8388608
 BUFFER_SLOW_LINK_WARN_SECONDS = _governor.STREAM_BUFFER_SLOW_LINK_WARN_SECONDS if _governor is not None else 600.0
@@ -998,6 +1000,7 @@ class _HttpHandle:
         self._answer = None
         self._answer_pos = None
         self._check = None
+        self.cut = False
         t0 = time.monotonic()
         self.address = _host_address(host)
         if known is not None:
@@ -1088,8 +1091,13 @@ class _HttpHandle:
             if self._answer is None or self._answer_pos != self.pos:
                 self._ask()
             chunk = self._answer.read(int(count))
+            if self.cut:
+                raise _ReadCut("the read was cut")
         except (OSError, http.client.HTTPException) as exc:
             self._drop_answer()
+            # WARNING: a read cut on purpose (cut_read, a channel change) says nothing about the server; it is never counted as the server failing.
+            if self.cut:
+                raise _ReadCut("HTTP read of %s was cut at a channel change" % self.url)
             if not isinstance(exc, (_HttpRefused, _HttpChanged)):
                 _forget_address(self.host)
                 _http_mark_down(self.host, "a read failed: %s" % exc)
@@ -1105,6 +1113,17 @@ class _HttpHandle:
                 conn.close()
             except OSError as _swallowed_error:
                 _log_swallowed("_HttpHandle: closing an HTTP read", _swallowed_error)
+
+    def cut_read(self):
+        """Ends a read on its way from another thread at once (a channel change left its file): the connection is shut, so the reading thread gets _ReadCut instead of the rest of its bytes."""
+        self.cut = True
+        conn = self._conn
+        sock = getattr(conn, "sock", None) if conn is not None else None
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError as _cut_error:
+                _log_swallowed("_HttpHandle.cut_read: shutting the connection of a read the channel change left", _cut_error)
 
     def close(self):
         self._drop_answer()
@@ -1122,6 +1141,10 @@ class _HttpRefused(OSError):
 
 class _HttpChanged(OSError):
     """The server's file is not the size or time this PC held for it (it changed on the server)."""
+
+
+class _ReadCut(OSError):
+    """A read cut on purpose because a channel change left its file (_HttpHandle.cut_read)."""
 
 
 def _switch_to_address(path):
@@ -1470,6 +1493,68 @@ def _kept_after_head(cache_path):
     except OSError:
         # WARNING: the normal end: no kept copy of this file (or it was just replaced): the head is read from the server as before.
         return False
+
+
+def has_whole_copy(path):
+    """True when this PC's kept copy of the file is current and whole: its header and index, the KEPT_AFTER_HEAD_BYTES past them (RIX2) and its end, so an open reads nothing from the server before its place."""
+    cache_path = _cache_file(path)
+    return bool(cache_path) and has_index(path) and _kept_after_head(cache_path)
+
+
+def copies_held():
+    """How many kept copies this PC holds now."""
+    if not _cache_dir:
+        return 0
+    try:
+        return sum(1 for name in os.listdir(_cache_dir) if name.endswith(".rix"))
+    except OSError as _swallowed_error:
+        _log_swallowed("copies_held: counting the kept copies", _swallowed_error)
+        return 0
+
+
+def clear_unfinished():
+    """At start: deletes every copy left half written when the program or the PC last stopped (a part-way download or build); returns how many."""
+    # WARNING: owner 2026-12-15: "some other kinda protection for when the program is shut down and turned on the next day. checking it on boot and clearing and starting the new cache and download indexes".
+    if not _cache_dir:
+        return 0
+    removed = 0
+    try:
+        names = os.listdir(_cache_dir)
+    except OSError as _swallowed_error:
+        _log_swallowed("clear_unfinished: listing the kept copies folder", _swallowed_error)
+        return 0
+    for name in names:
+        if ".tmp" not in name:
+            continue
+        try:
+            os.remove(os.path.join(_cache_dir, name))
+            removed += 1
+        except OSError as _swallowed_error:
+            _log_swallowed("clear_unfinished: deleting a half-written copy", _swallowed_error)
+    return removed
+
+
+def keep_only(paths):
+    """Deletes every kept copy on this PC but those of `paths` (the channels' window: the show on air, the shows after it, the next breaks' commercials, the next songs); returns how many were deleted. The HUB's facts of a file stay; its copy is made again when it comes back into a window."""
+    # WARNING: owner 2026-12-15: "when the live show ends, just like the cache files from that channel, its dropped from the channel but it also gets deleted, the cache from the HUB does not, its reused later".
+    if not _cache_dir:
+        return 0
+    keep = {os.path.basename(c) for c in (_cache_file(p) for p in paths) if c}
+    removed = 0
+    try:
+        names = os.listdir(_cache_dir)
+    except OSError as exc:
+        log.warning("[SHARE RELAY] the kept copies folder could not be listed to drop the copies past the window: %s", exc)
+        return 0
+    for name in names:
+        if not name.endswith(".rix") or name in keep:
+            continue
+        try:
+            os.remove(os.path.join(_cache_dir, name))
+            removed += 1
+        except OSError as _swallowed_error:
+            _log_swallowed("keep_only: deleting a kept copy that left the window", _swallowed_error)
+    return removed
 
 
 def _add_after_head(path, cache_path, meta, read_at):
@@ -2885,6 +2970,7 @@ class _Buffer:
         self.first_byte = None
         self.capped_logged = False
         self.limit = None
+        self.reading = None
 
 
 def note_length(path, seconds):
@@ -3085,6 +3171,23 @@ def leave_buffers(path, why="it left the screen"):
     return kept
 
 
+def holds_place(path, seconds):
+    """True when this PC already holds the bytes of `path` from the key frame at `seconds` on, HELD_PLACE_SECONDS of them at least (a kept buffer, or the commercial cache), so an open there needs no open-ahead."""
+    start = locate(path, max(0.0, float(seconds or 0.0)))
+    if start is None:
+        return False
+    with _lock:
+        windows = list(_buffers.get(_key(path)) or [])
+    for buf in windows:
+        if not buf.dropped and buf.start <= start and buf.end >= start + int(HELD_PLACE_SECONDS * _bytes_per_second(buf)):
+            return True
+    kept = _read_kept(path)
+    if kept is None:
+        return False
+    snap = _snapshot_covering(path, start, kept[1], kept[2])
+    return snap is not None and snap[0] + len(snap[1]) > start
+
+
 def _window_holding(key, offset):
     with _lock:
         for buf in _buffers.get(key) or []:
@@ -3215,6 +3318,21 @@ def tune_read(path, seconds, length=None):
     return True
 
 
+def _cut_left_reads(bufs):
+    """Cuts at once every read on its way for the buffers of the files a channel change left, so their bytes stop sharing the link with the channel tuned; returns how many were cut."""
+    cut = 0
+    for buf in bufs:
+        handle = buf.reading
+        if handle is None or not hasattr(handle, "cut_read"):
+            continue
+        try:
+            handle.cut_read()
+            cut += 1
+        except Exception as _cut_error:
+            _log_swallowed("_cut_left_reads: cutting the read of %s" % ntpath.basename(buf.path), _cut_error)
+    return cut
+
+
 def _run_tune_read(path, seconds, length=None):
     """ShareRelayTuneRead thread: works out where the tune opens and starts the buffer there."""
     # WARNING: owner 2026-11-29 (522k): "dont throw away a good buffer we already have if it cost nothing to keep it"; send_logs108 showed every channel change freeing them all ("freed (the channel changed)"), so a buffer that holds seconds ahead is kept as left behind (it reads no more) and only the empty ones are freed.
@@ -3222,10 +3340,12 @@ def _run_tune_read(path, seconds, length=None):
         other.role = "previous" if _held_bytes(other) / _bytes_per_second(other) >= 1.0 else other.role
         if other.role == "next":
             _drop(other, "the channel changed")
-    _left_paths = {b.path for b in _all_buffers() if b.key != _key(path)}
+    _left_bufs = [b for b in _all_buffers() if b.key != _key(path)]
+    _left_paths = {b.path for b in _left_bufs}
     _tune_left.update(keys=frozenset(_key(p) for p in _left_paths), until=time.monotonic() + TUNE_HOLD_SECONDS)
     for other_path in _left_paths:
         leave_buffers(other_path, why="the channel changed")
+    _cut_left_reads(_left_bufs)
     found = _locate_start(path, seconds, length)
     if found is None:
         return
@@ -3406,15 +3526,26 @@ def _fill(buf):
                         handle_at = None
                     if handle_at != pos:
                         handle.seek(pos)
+                    buf.reading = handle
                     chunk = handle.read(want)
+                except _ReadCut:
+                    lost = "cut"
                 except OSError as exc:
                     # WARNING: owner 2026-11-30: "if it loses server connection during buffering it counts down and falls back to static if it dont reconnect and start buffering in that time"; a server's video that lost its server asks again until RECONNECT_SECONDS pass with no bytes, then the read fails.
                     if not str(buf.path).startswith("\\\\") or time.monotonic() - buf.bytes_at >= RECONNECT_SECONDS:
                         raise
                     lost = exc
                 finally:
+                    buf.reading = None
                     took = time.monotonic() - t0
                     _give_turn(buf, took)
+                if lost == "cut":
+                    # WARNING: owner 2026-12-15 audit (Cat Ballou pulled 8 MB during the ch17 change): the read of a file the channel change left is cut at once; what the buffer holds stays, and coming back reads on from where it stopped.
+                    src.release(handle, ok=False)
+                    handle = None
+                    log.info("[SHARE RELAY] %s: its read of up to %.1f MB from byte %d was cut at the channel change, so the channel tuned has the link; the %.0fs it holds are kept",
+                             name, want / 1048576.0, pos, _held_bytes(buf) / _bytes_per_second(buf))
+                    continue
                 if lost is not None:
                     if handle is not None:
                         src.release(handle, ok=False)

@@ -134,3 +134,33 @@ def test_no_more_films_start_while_they_are_held_back(fresh, monkeypatch):
     assert 'if lv != "full" or speed.duty() < 1.0: last_bad[0] = clock(); return 1' in src
     import performance_governor as G
     assert (G.ORGANIZER_HEAT_TARGET_C, G.ORGANIZER_HEAT_PAUSE_C, G.ORGANIZER_HEAT_RESUME_C) == (80.0, 90.0, 75.0)
+
+
+def test_a_channel_change_pauses_the_conversions_and_the_lookups_wait(fresh, monkeypatch, caplog):
+    # owner 2026-12-15: "organizing scans, scraper scans, conversion scans, all of them slowing for top priority, playback and channel changing"
+    import inspect
+    import performance_governor as G
+    def state(pid):
+        with open("/proc/%d/stat" % pid) as fh:
+            return fh.read().split(")")[-1].split()[0]
+    p = subprocess.Popen([sys.executable, "-c", "import time\nwhile True: time.sleep(0.01)"])
+    try:
+        speed.track(p, os.path.join(os.getcwd(), "out.mp4"))
+        monkeypatch.setattr(G, "tune_in_progress", lambda: True)
+        with caplog.at_level(logging.INFO, logger="scarlett.speed"):
+            speed._duty_loop(sleep=lambda s: None, rounds=1)
+        time.sleep(0.1)
+        assert state(p.pid) == "T", "paused while the channel change holds background work"
+        assert fresh["held_total"] == speed.DUTY_PERIOD_S, "the paused time is kept off the no-progress clock"
+        assert any("paused for a channel change" in r.getMessage() for r in caplog.records)
+        monkeypatch.setattr(G, "tune_in_progress", lambda: False)
+        speed._duty_loop(sleep=lambda s: None, rounds=1)
+        time.sleep(0.1)
+        assert state(p.pid) != "T" and p.poll() is None, "it carries on, the same program, never started over"
+    finally:
+        speed.let_all_go(); p.kill(); p.wait()
+    from tools import scrapers, lookup
+    import cover_art
+    assert 'speed.wait_for_channel_changes("a scraper lookup")' in inspect.getsource(scrapers._get)
+    assert 'speed.wait_for_channel_changes("an Organizer lookup")' in inspect.getsource(lookup._get)
+    assert '_gov.wait_while_tuning(None, "a cover art download")' in inspect.getsource(cover_art._read_url)

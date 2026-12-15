@@ -64,6 +64,7 @@ def app_settings():
         log.info("the emulator's settings could not be read: %s", e); return {}
 
 def _get(url, headers=None, raw=False):
+    import speed; speed.wait_for_channel_changes("a scraper lookup")
     req = urllib.request.Request(url, headers=dict({"User-Agent": UA, "Accept": "application/json"}, **(headers or {})))
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
         data = r.read()

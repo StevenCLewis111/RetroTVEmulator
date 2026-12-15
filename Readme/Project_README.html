@@ -223,8 +223,30 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-14, README notes V666 (app V2.9.3); newest item 522nn
-(522nn: version 2.9.3, the build check fix on top of the 2.9.2 the owner
+<p>Updated 2026-12-15, README notes V684 (app V2.9.3); newest item 522of
+(522of: an open VLC started far from its place is opened again fresh at
+the clock, once; 522oe: the loading bar readies the streamed boot
+channel (whole copy, buffer at the clock) and checks the kept copies;
+522od: kept copies checked at every start on both PCs; nothing deleted
+while a channel has no rows yet; 522oc: kept copies only for each
+channel’s window (on air and 3 after, next breaks, 10 songs), deleted
+when they leave it, on both PCs; 522ob: the screen saver covers the
+whole canvas like the game channel; 522oa: the server’s scan makes each
+profile video’s whole kept copy and sends it whole, in parts; 522nz:
+nothing seeks a playing picture; the 2% speed and the breaks keep it on
+schedule; 522ny: the .gitignore lists the Organizer’s real fallback
+folder, not the old app’s; 522nx: caption gaps filled by the scan and
+each mode improving the ones below, checked and held by a test; 522nw: a
+streamed open whose buffer holds its place opens right at the clock;
+522nv: leaving a channel stops its caption work at once; the cut piece
+stays a gap; 522nu: leaving a channel cuts its read from the server at
+once; 522nt: the Organizer’s conversions and lookups pause for a channel
+change; 522ns: the scan bar rebuild waits while channels change; 522nr:
+a channel change’s own lost sound is not counted by the governor; 522nq:
+live captions start 5 s after the first picture again; 522np: background
+work waits 30 s after the last channel change, on both PCs; 522no: the
+Scrapers page writes an error line when a cover folder cannot be read;
+522nn: version 2.9.3, the build check fix on top of the 2.9.2 the owner
 installed; 522nm: the build check never compares the update helper the
 owner builds himself; 522nl: a peek at kept bytes (the chapter titles)
 reads nothing from the server, so the picture’s own read is not starved;
@@ -16017,6 +16039,454 @@ lose the number. artist - song or artist - album - song”). Rename’s
 question has those two choices (Artist - Song the default),
 <code>tidy._song_name</code> writes no number, and the Track number
 first question and its setting are gone.</p>
+<p>522of. An open VLC started far from its place is opened again fresh
+at the clock, not moved (owner 2026-12-15, asked whether the one move
+left by 522nz was wasted time: “if its more reliable lets do it”). When
+VLC ignores the start time it was given and leaves the file near its
+start (more than <code>KEEP_ON_TIME_TRUST_SECONDS</code>, 120 s, from
+the clock; 522nz leaves every smaller miss where it landed),
+<code>_seek_when_ready</code> used to move the player inside that same
+open. Now the channel on screen is opened again, fresh, at the clock’s
+place (<code>_reopen_channel_at_clock</code>:
+<code>change_channel(..., force_reload=True)</code> on the screen
+thread, the path the freeze re-tune uses). Guards: a guide preview and a
+disc are moved as before; the same file missing again within
+<code>REOPEN_AT_CLOCK_REPEAT_SECONDS</code> (60 s, new in the governor)
+is moved inside its open, so it never loops. Log lines:
+<code>[SEEK LANDED] chNN: VLC opened &lt;file&gt; Ns ahead/behind its place; the channel is opened again fresh at the clock's place</code>;
+<code>[SEEK LANDED] chNN: VLC missed the place again on the open made fresh; this time the open is moved to the clock</code>;
+<code>[SEEK LANDED] chNN: opening the channel again at the clock failed</code>,
+the failure point. A file named in these lines is one VLC cannot open at
+a time; the next fix is for that file or format. Owner 2026-12-15, after
+the change list.</p>
+<p>522oe. The loading bar readies the streamed boot channel and checks
+the kept copies, so the first picture comes from this PC (owner
+2026-12-15: “we need to do more of that starting in the boot load bar
+when the app starts bc the server load bar finishes and has a 20 sec
+timer to go static if it dont finish by then. it always goes static.
+eventually comes up but not a good look”). The bar’s boot-channel step
+(<code>_prewarm_boot_channel_ready</code>) only read the show’s facts
+and, for every file, started a loudness scan and a picture box scan; on
+a streaming PC that read a server file’s whole sound over the network
+while the boot channel was opening, and the open after the bar started
+cold (no kept copy for a new day’s show, no buffer), so it often ran
+past <code>BOOT_WAIT_FOR_PLAYBACK_SECONDS</code> (20 s) to static. Now,
+on the bar, a streamed boot channel
+(<code>_boot_ready_streamed_channel</code>): gets its whole kept copy,
+asked of the server first and waited for
+<code>BOOT_STREAM_COPY_WAIT_SECONDS</code> (8 s, new in the governor) at
+most, else read over the share; then starts its buffer at the clock’s
+place plus the open-ahead (<code>share_relay.tune_read</code>), so the
+open after the bar finds its bytes on this PC. A server file’s picture
+box and loudness are no longer scanned on the bar (they come from the
+server). The kept copies’ start check (522od: half-written copies out,
+today’s window, yesterday’s copies deleted) now runs on the bar too,
+first in the airing-shows step (<code>_boot_prime_airing_start</code>),
+before every channel’s airing show is readied. The 20 s timer is
+unchanged. Log lines:
+<code>[BOOT PREWARM] chNN: kept copy already here / from the server / read over the share, buffer started at the clock's place on the loading bar in Ns: file</code>;
+<code>[BOOT PREWARM] chNN plays a server file; its picture box and loudness come from the server, nothing is scanned here: file</code>;
+<code>[BOOT PREWARM] chNN: the buffer at the clock's place could not be started on the loading bar: error</code>,
+the failure point. Owner 2026-12-15, after the change list.</p>
+<p>522od. The kept copies are checked at every start, on both PCs (owner
+2026-12-15: “need to add some other kinda protection for when the
+program is shut down and turned on the next day. checking it on boot and
+clearing and starting the new cache and download indexes”). Streaming
+PC: the first whole buffer pass after a start
+(<code>_update_kept_copy_window</code>, marked “boot”) deletes the
+copies left half written when the program last stopped
+(<code>share_relay.clear_unfinished</code>), works today’s window out
+from the HUB, deletes every copy no longer in any channel’s window, and
+writes what it found; the files in today’s windows without a copy get
+theirs asked for at once by the same pass. Server:
+<code>FactsScanner._run</code> does the same check as soon as the
+service starts, before its first wait
+(<code>refresh_copy_window(..., boot=True)</code>), and the server’s
+half-written copies are deleted the first time its copy folder is used
+(<code>_index_relay_ready</code>). Guard, on both PCs and on every pass,
+not only at start: when any channel has no rows on the HUB for now yet
+(its schedule not built for today after a day off), nothing is deleted
+that pass, so a late-built schedule never makes every copy look outside
+the window; the deleting runs on the next pass that has every channel’s
+rows. Copies whose file changed on the server were already made again
+(their size and time are checked). Log lines:
+<code>[STREAM INDEX] start: N kept copies were here, N deleted (no longer in any channel's window), N of the N files in today's windows held, N to make or download now</code>;
+<code>[STREAM INDEX] start: N half-written copies from when the program last stopped deleted</code>;
+<code>[STREAM INDEX] chNN, ...: no rows on the HUB for now yet; no kept copy is deleted this pass</code>;
+on the server
+<code>[SERVER SCAN] start: N kept copies deleted ...; N files in today's windows get theirs made by this scan</code>,
+<code>[SERVER SCAN] start: N half-written kept copies ... deleted</code>
+and
+<code>[SERVER SCAN] slot/chNN: no rows on the HUB for now yet; no kept copy is deleted this pass</code>.
+Owner 2026-12-15, after the change list.</p>
+<p>522oc. Kept copies are made and kept only for each channel’s window,
+on the server and on every streaming PC, and deleted when they leave it
+(owner 2026-12-15, after the size of keeping one for every file was
+worked out (about 115 GB for 800 movies and 8000 episodes): “if its
+cached, it gets the indexed copied over in advance. neither the server
+nor streaming computer saves them all. just whats live and the 3 shows
+after that, 4 total per channel, all commercials for the next breaks
+across all channels, and up to 10 songs if songs need an index … when
+the live show ends, just like the cache files from that channel, its
+dropped from the channel but it also gets deleted, the cache from the
+HUB does not, its reused later. a new show grabs the next cache/index,
+starts up quick, and the show forth show out, that replaced old forth
+show, gets its cache and downloads its index. this keeps data low”).
+This changes 522oa, which made a copy of every profile video. The
+window, per channel, read from the HUB (<code>buffer_rows</code>): the
+show on air and the <code>KEPT_COPY_SHOWS_AFTER_LIVE</code> (3) after
+it, the commercials of the next <code>HUB_BUFFER_BREAKS</code> (2)
+breaks, up to <code>KEPT_COPY_SONGS</code> (10) songs (both new in the
+governor). Streaming PC: each whole buffer pass works the window out
+(<code>_update_kept_copy_window</code>), tells the relay every window
+file’s record key first, then deletes every other copy
+(<code>share_relay.keep_only</code>); <code>_record_gaps</code> asks for
+a copy only for a file in the window
+(<code>_in_kept_copy_window</code>), so as a show ends the 4th one
+coming gets its copy. Server:
+<code>FactsScanner.refresh_copy_window</code> works out the window of
+every channel of every profile at the start of each pass; its “index”
+fact is listed only for a file in it, and copies of files that left it
+are deleted (<code>_keep_only_window</code>). The file facts in the HUB
+(length, picture box, loudness, captions) are never deleted; a file’s
+copy is made again when it comes back into a window.
+<code>share_relay.keep_in_use</code> (522oa) is gone. Size: about 13 MB
+a file, so 20 channels are about 80 shows plus their breaks’
+commercials, roughly 1 to 1.5 GB on each PC. Log lines:
+<code>[STREAM INDEX] N kept copies deleted: their shows left every channel's window ...</code>
+(streaming PC);
+<code>[SERVER SCAN] N kept copies deleted: their shows left every channel's window; the HUB keeps their facts</code>
+(server);
+<code>[STREAM INDEX] chNN: the kept copy window could not be read ...; no copy is deleted this pass</code>
+and
+<code>[SERVER SCAN] the kept copy window could not be read ...</code>,
+the failure points. Owner 2026-12-15, after the change list.</p>
+<p>522ob. The screen saver covers the whole canvas again (owner
+2026-12-15: “fix the screen saver. its suppose to always cover the whole
+canvas like the game channel background but its picture boxed for some
+reason”). The Channel 03 screen saver filled black and bounced its logo
+inside <code>content_rect</code>, the picture rect
+<code>_compute_content_rect</code> boxes to 4:3 when the selected
+package is 4:3 (<code>_package_pillarbox_active</code>), so it showed
+with bars at the sides. It now uses the game channel’s own canvas,
+<code>_compute_game_content_rect</code>, the whole window, for its
+black, its logo’s size (40% of the width) and its bounce edges. Log
+lines: none new. Asked 2026-12-15 after the change list was done.</p>
+<p>522oa. The server’s file scan makes each profile video’s whole kept
+copy, sends it whole (in parts when it is big), and every streaming PC
+keeps it (owner 2026-12-15, (B): “from my understanding there should be
+a server scan that is added to the letter boxing, duration, etc that
+saves this index beginning and end, 4mb read, that is saved as HUB info
+and we just keep it for every file, its always there and ready and
+cached to the channel with the other info, so it never has a first time
+read”; and “this is not for regular mode, this is not for all media on
+my drives, this is not for profile/edit mode … its for what the server
+added to a profile to be given to and used by streaming computers”;
+send_logs38 and 39: Shang-Chi, Cat Ballou and Lilo And Stitch read the 4
+MB right after their header from the server at every change, competing
+with the read that brings up the picture). Server:
+<code>FactsScanner</code> takes <code>kept_copy_fns</code> and lists
+“index” among a file’s missing facts for every server profile video
+shared with the streaming PCs that has no whole copy yet (never for the
+regular channels’ files); <code>_scan_file</code> makes it
+(<code>_make_kept_copy</code>: <code>share_relay.ensure_index</code>,
+which also adds the 4 MB past the header to an older copy) and notes it
+in the HUB (<code>note_share_index</code>). <code>_index_copy</code>
+sends the whole copy (<code>kept_copy_bytes(path)</code>), no longer cut
+to fit one message (RIX1).
+<code>ScheduleBroadcaster._send_index_copy</code> sends a copy over
+<code>INDEX_COPY_MAX_BYTES</code> (11.9 MB) in numbered parts, at most
+<code>INDEX_COPY_MAX_PARTS</code> (8, governor), and waits while a
+User’s channel change settles. User:
+<code>ScheduleClient._take_index_part</code> holds the parts until all
+are here, checks the size and gives the whole copy to
+<code>_on_server_index_copy</code>, which installs it as before (size
+and file time checked). <code>_record_gaps</code> asks the server again
+for a server file whose copy lacks the 4 MB
+(<code>share_relay.has_whole_copy</code>), and marks the copy of every
+file coming up in a channel’s schedule as used
+(<code>share_relay.keep_in_use</code>), so the cap’s trimming never
+takes it. Regular mode, the media on your own drives and the server PC
+watching its own profile never use these copies (they read their files
+straight from the drive). Log lines:
+<code>[SERVER SCAN] kept the start, index and end of &lt;file&gt; for the streaming PCs</code>;
+<code>[SERVER SCAN] the kept copy of &lt;file&gt; could not be made (try n of m)</code>;
+<code>[STREAM INDEX] &lt;key&gt;: N MB sent whole to a User in n parts in s</code>;
+<code>[STREAM INDEX] the server's copy of &lt;key&gt; arrived whole in n parts (N MB)</code>;
+failure lines when a part cannot be sent, read or does not fit. Item 12
+of the 2026-12-15 change list.</p>
+<p>522nz. Nothing seeks a playing picture; keep-on-time’s 2% and the
+breaks keep the channel on schedule (owner 2026-12-15: “seriously, what
+part of stay on schedule no matter what without skipping, jumping,
+restarting, backtracking or any other form of skipping/seeking that a tv
+station cant do, do you not understand … it will continue to 2% slow
+down or speed up as needed until a commercial break … or when a channel
+changes”; then “for the last time, nothing should be interrupting a
+playing video. if the schedule is off, its slowly caught up using our 2%
+speed up or slow down or use commercials to add or remove commercials if
+commercials are on, or to start fresh with a channel change”; and “stall
+retune, not it should not be opening ahead of the clock … it retries for
+the spot that countdown timer now reads”). Three seeks went. (1) The
+open’s landing check (<code>_seek_when_ready</code>): an open that
+landed more than <code>START_TIME_ACCEPT_MS</code> /
+<code>START_TIME_ACCEPT_INDEXED_MS</code> (1.5 s for .mp4 and .mkv) from
+the clock was sought to it, and the checks after it could seek again;
+ch17 opened 3.9 s ahead, was sought back to a place its buffer did not
+hold and froze 10 s. Now a picture that landed within
+<code>KEEP_ON_TIME_TRUST_SECONDS</code> (120 s) of the clock is left
+where it is and none of the checks after it run; keep-on-time plays it
+2% faster or slower until it is on time, and on a server channel the
+next break adds or drops a commercial when that brings it closer
+(<code>_server_time_settle_in_break</code>, 522ef). Only an open that
+never reached its place at all (VLC left the file at its first seconds,
+further off than that) is finished by moving it to the clock; a file
+that cannot be opened at a time at all is opened and moved as before,
+both part of the open. (2) The stall re-tune’s open-ahead
+(<code>STALL_RETUNE_LEAD_SECONDS</code>, 1.5 s, gone from the governor)
+and, on a streamed file, the open-ahead of a channel change are no
+longer added to a re-tune after a freeze: each retry opens at the place
+the countdown timer reads when it starts (<code>_seek_at_open</code>).
+(3) The schedule keeper’s switch to jump the picture
+(<code>SCHEDULE_KEEPER_MOVES_PICTURE</code>, off since 2026-11-14) and
+its move code are gone; it only logs. Leaving a channel ends its drift:
+coming back opens fresh at the clock (522nw). Left as they were:
+<code>[PICTURE RESYNC]</code> moves a frozen picture to the time it is
+already at (no skip, to start its frames again), and a music channel’s
+song that VLC cannot open at a time starts muted and is moved before it
+is heard. Log lines:
+<code>[SEEK LANDED] ... left where it is, keep-on-time brings it to the clock</code>
+or
+<code>... the open never reached its place, so it is moved to where the clock is</code>;
+<code>[ATTEMPT n][STALL RETUNE] chNN reopens at Ns, where the countdown timer reads now; keep-on-time's 2% takes up any gap</code>.
+Item 11 of the 2026-12-15 change list.</p>
+<p>522ny. The .gitignore lists the Organizer’s real fallback folder, not
+the old app’s (owner 2026-12-14: “i would like the organizer finally
+properly merged into our project with no leftovers or sign it use to be
+its own app”; owner 2026-12-15: “which ever one is the correct, best
+practice way to do it”). <code>.gitignore</code> still ignored
+<code>scripts/organizer/config/</code> and
+<code>scripts/organizer/logs/</code>, the folders the Organizer wrote to
+when it was its own app; nothing writes there now. Its settings and logs
+live in assets/data/organizer (<code>RTVE_ORGANIZER_HOME</code>), and a
+run with no program around it falls back to
+<code>scripts/organizer/home</code> (<code>config.APP</code>), so that
+folder is ignored instead. This makes the layout test
+(<code>test_its_files_live_in_scripts_organizer_and_it_is_one_of_the_programs_menus</code>)
+pass again. The other Organizer tests that failed on the check PC
+(renaming, tidy) failed only because guessit and mutagen were not
+installed there; the program requires both (its start-up check names
+them) and they pass with them. Log lines: none. Found while checking the
+full test suite on 2026-12-15.</p>
+<p>522nx. Caption gaps and the passes by mode checked against the
+owner’s rule (owner 2026-12-15: “if a channel is changed while live
+captions is one, and only part of the show is scanned … i started the
+show 20 mins in, left for 10 mins after watching for 10 mins and caught
+the last 15 mins. when (if its on) background captions scans, scans the
+file, it should fill in the gaps. this is how it always should have
+worked to complete the files captions. each mode improves on the one
+below it as well”). Read through, the code already works this way, and a
+test now holds it: each live stretch a User saves goes to the server
+(<code>_send_saved_captions_to_server</code>), which merges it by grade
+(<code>saved_captions.add_item</code>: a stretch is taken where nothing
+is saved or a lower grade is); the caption scan’s first pass makes only
+what has no captions (<code>CaptionScanner.caption_file</code>:
+<code>missing_stretches</code> against every saved stretch), so the live
+parts are kept and nothing is doubled; once every file is captioned the
+improving pass runs: Standard reads again the unsure captions of the
+stretches Lite made (<code>_improve_unsure</code>), Performance makes
+every stretch Lite or Standard made again in full, and no mode redoes a
+stretch of its own level. A piece cut by a channel change is never saved
+and is a gap like the others (522nv). Lite has no mode below it to
+improve; a live stretch made at the quick beam while the captions caught
+up ranks below Lite and is improved by Standard and Performance.
+Changed: only the description of
+<code>_send_saved_captions_to_server</code>, which said the server
+“keeps the first copy it gets”; it merges by grade. Log lines: none new.
+Item 10 of the 2026-12-15 change list.</p>
+<p>522nw. A streamed open whose buffer already holds its place opens
+right at the clock (owner 2026-12-15, (A) and the rule “nothing should
+be interrupting a playing video … or to start fresh with a channel
+change”; send_logs38 and 39: going back to ch17, whose buffer was still
+kept, opened in about half a second but 3.9 s ahead of the clock, was
+sought back 3.9 s to a place its buffer did not hold, and froze 10 s).
+The new <code>share_relay.holds_place(path, seconds)</code> says whether
+this PC already holds the bytes from the key frame at that place on,
+<code>SHARE_RELAY_HELD_PLACE_SECONDS</code> (2 s) of them at least, in a
+kept buffer or the commercial cache. <code>_buffer_holds_place</code>
+asks it; <code>_tune_read_seconds</code> (the tune read of a channel
+change and a guide preview) and <code>_seek_at_open</code> give such an
+open no open-ahead, and its quick wait is not added to
+<code>_streamed_open_waits</code>, so the open-ahead of the cold opens
+that need it stays true. A streamed open with nothing held keeps its
+open-ahead so it lands on time; regular mode and every local-media mode
+never had one and open at the clock. Once the picture is up nothing
+seeks it (item 11). Log lines:
+<code>[ATTEMPT n][OPEN AHEAD] no lead: the buffer holds this place, so a channel (or a guide preview) opens at the clock: file</code>;
+<code>[OPEN AHEAD] could not ask the relay whether it holds the place of file</code>,
+the failure point. Item 9 of the 2026-12-15 change list.</p>
+<p>522nv. Leaving a channel stops its caption work at once, and the
+piece cut off is left as a gap for the caption scan to fill (owner
+2026-12-15 audit: the old show’s captions (Hair) kept working on all 4
+cores for 5 s after it was left, one piece 11.9 s; owner: “make sure
+here your adding some safety to pick up where you left off, or remove
+and rescan that spot if its unreliable or broken if cut off in the
+middle of a scan so when the captions scans come back through they can
+cleanly fill in the gaps”). The live session’s stop already stopped
+between speech clips, but the clip on its way in the caption model’s own
+process ran to its end. Each <code>_RemoteWhisperModel</code> now notes
+the ask on its way (<code>asking</code>); the governor calls the hooks
+registered with the new
+<code>performance_governor.on_channel_change</code> at every channel
+button (<code>hold_background_for_tune</code>), and media’s
+<code>_pause_caption_models_for_tune</code> pauses at once every caption
+or language model process that is working on an ask (it keeps its model
+loaded, so nothing is loaded again), then lets it go on once the new
+channel’s live captions may start (<code>caption_tune_hold</code>,
+522nq), <code>TUNE_PAUSE_HELPERS_MAX_SECONDS</code> at most; the answer
+for the channel left is not used. The safety was checked and holds: a
+piece is typed as unfinished while it is made
+(<code>saved_captions.type_piece</code>, done=False) and
+<code>save_typed</code> saves only finished pieces, so a piece cut in
+the middle is never saved and stays a gap
+(<code>missing_stretches</code>) that the live captions or the server’s
+caption scan fill whole later; the chunked file scan keeps its own
+finished ranges. On the server, the caption scan’s model process is
+paused with the other helper programs at a User’s channel change
+(<code>performance_governor.pause_with_background_helpers</code>),
+mid-piece, and goes on where it was 30 s after the last change (522np).
+Log lines:
+<code>[ASR] the caption model's piece for the channel left is paused at the channel change; it is never saved, and the gap is captioned later</code>;
+<code>[GOVERNOR] a channel change step failed (name): error</code>, the
+failure point of the hooks. Item 8 of the 2026-12-15 change list.</p>
+<p>522nu. Leaving a channel cuts its read from the server at once (owner
+2026-12-15 audit of send_logs38 and 39: Cat Ballou kept pulling 8 MB
+from the server during the ch17 change; owner: “is it fully stopping the
+playback, buffering and processing of the previous channels, the
+millisecond its told to close”). A channel change already stopped new
+reads for the channel left (<code>_left_by_tune</code>,
+<code>_left_reads</code>), but a read already on its way ran to its end
+(up to <code>SHARE_RELAY_BLOCK_BYTES</code>, 4 MB, a turn). Each buffer
+now notes the HTTP read it is on (<code>_Buffer.reading</code>);
+<code>_run_tune_read</code> collects the buffers of the files left and,
+after <code>leave_buffers</code>, calls <code>_cut_left_reads</code>,
+which shuts each read’s connection (<code>_HttpHandle.cut_read</code>).
+The reading thread gets <code>_ReadCut</code>, closes that handle and
+goes on: a left-behind buffer keeps everything it holds and reads on
+from where it stopped if the channel comes back. A cut read never marks
+the server down (<code>_http_mark_down</code> is not called for it). Log
+lines:
+<code>[SHARE RELAY] &lt;file&gt;: its read of up to N MB from byte B was cut at the channel change, so the channel tuned has the link; the Ns it holds are kept</code>,
+to show the old channel stopped reading;
+<code>_HttpHandle.cut_read</code> and <code>_cut_left_reads</code> write
+the shared failure line when a cut fails. Item 7 of the 2026-12-15
+change list.</p>
+<p>522nt. The Organizer’s conversions and lookups pause for a channel
+change (owner 2026-12-15: “loudness scans and the rest like duration and
+picutureboxing, captions scans, organizing scans, scraper scans,
+conversion scans, all of them slowing for top priority, playback and
+channel changing”). The channel change’s pause
+(<code>pause_background_helpers</code>) only reached programs started
+through <code>start_heavy_work</code>; the Organizer’s FFmpeg
+conversions (<code>speed._tracked</code>) and its lookups were never
+paused. <code>speed._duty_loop</code> now asks the new
+<code>speed.channel_change_holds()</code>
+(<code>performance_governor.tune_in_progress</code>, 30 s after the last
+change, 522np) each round and holds the running conversions paused while
+it is true; they are paused, never restarted, and the paused time stays
+off the no-progress clock (<code>held_total</code>). Lookups wait
+through <code>speed.wait_for_channel_changes</code>
+(<code>wait_while_tuning</code>): the scrapers’ requests
+(<code>tools/scrapers._get</code>), the Organizer’s Wikipedia and other
+lookups (<code>tools/lookup._get</code>) and the cover art downloads
+(<code>cover_art._read_url</code>). Log lines:
+<code>[ORGANIZER THROTTLE] conversions paused for a channel change</code>
+and <code>... carry on after the channel change</code>, written only
+while a conversion runs; the lookups’ waits use the existing
+<code>[GOVERNOR] ... waited Ns for the channel change to settle</code>
+line with their names (a scraper lookup, an Organizer lookup, a cover
+art download). Item 6 of the 2026-12-15 change list.</p>
+<p>522ns. The scan bar rebuild waits while channels change (owner
+2026-12-15 audit: “The channel-progress rebuild (it walks every
+channel’s schedule) and the changed-file sweep … both keep going”).
+<code>_scan_snapshot_worker</code> calls the new
+<code>_wait_out_channel_change_hold</code> before each rebuild, so it
+waits while <code>performance_governor.tune_in_progress()</code> holds
+background work (30 s after the last change, 522np); before, only its
+library look-ups were skipped. The changed-file sweep
+(<code>_forget_changed_files</code>) already asks
+<code>_python_heavy_should_pause()</code> before every file, and that
+question already includes the tune hold
+(<code>_background_scan_should_pause</code>), so with 522np it now waits
+the full 30 s; the audit’s “it only checks before it starts” was not
+right, no change there. Log lines:
+<code>[GOVERNOR] the scan bar rebuild waited Ns for the channel changes to settle</code>,
+to show it held;
+<code>[GOVERNOR] ... could not ask whether a channel change holds background work</code>,
+the failure point. Item 5 of the 2026-12-15 change list.</p>
+<p>522nr. Sound lost by a channel change itself no longer slows the PC
+down (owner 2026-12-15 audit of send_logs38 and 39: after the ch36 and
+ch18 changes the change’s own lost sound sent the governor from level 0
+to 3 at once, <code>LOST_AUDIO_IMMEDIATE_LEVEL</code>).
+<code>hold_background_for_tune</code> marks the change as settling and
+<code>note_tune_steady</code> marks it settled when the new picture is
+steady (or the hold runs out); <code>tune_sound_settling</code> answers
+in between (at most <code>TUNE_BUFFERS_MAX_SECONDS</code>).
+<code>_governor_read_vlc_loss</code> passes <code>ignore_audio</code> to
+<code>LossTracker.update</code>, which leaves that sound out of the
+count; lost pictures still count, and sound lost mid-show counts as
+before. Log lines:
+<code>[GOVERNOR] sound lost while the channel change settles is the change's own and is not counted (file)</code>,
+once per file, to show a throttle that did not happen;
+<code>[GOVERNOR] could not ask whether a channel change is settling</code>,
+the failure point. Item 4 of the 2026-12-15 change list.</p>
+<p>522nq. Live captions with no caption file start 5 s after the new
+channel’s first picture again (owner 2026-12-15: “its already suppose to
+do this so it does not prematurely start working before you settle on a
+channel … settle on channel for more then 5s, it buffers the next 5 secs
+ahead so by the time it reaches 10 secs, it starts a 5 sec buffer while
+it starts buffering the next sample. this only does not apply if you
+have the captions file and it is no cost to run it. then it starts right
+away”). <code>TUNE_CAPTION_START_DELAY_SECONDS</code> 1 -&gt; 5, the
+owner’s 2026-11-15 order; the first piece is the stretch
+<code>LIVE_CAPTION_FIRST_CHUNK_AHEAD_SEC</code> (5 s) ahead of the
+picture, at most 5 s long in every mode (<code>CAPTION_CADENCE</code>:
+Lite and Standard 5 s, Performance 4 s), so the captions show by about
+10 s while the next piece is made. A caption file, baked in or saved, is
+still used at once (<code>caption_tune_hold</code> holds only live
+work). Stopping a caption job already running at a channel change is
+item 8. Log lines: none new. Item 3 of the 2026-12-15 change list.</p>
+<p>522np. Background work waits until 30 s after the last channel
+change, on both PCs (owner 2026-12-15: “are scans not pausing/slowing to
+a crawl and waiting for the channel changing to stop for more the 30
+secs”). On the User PC the hold lasted 20 s at most and a steady picture
+could end it about 5 s after the new show started; on the server a
+User’s change paused the scans for 8 s.
+<code>TUNE_BACKGROUND_HOLD_SECONDS</code> 20 -&gt; 30 and
+<code>SERVER_TUNE_SETTLE_SECONDS</code> 8 -&gt; 30 in the governor;
+<code>hold_background_for_tune</code> notes
+<code>tune_floor_until</code> (30 s after this channel button, started
+again by every change) and <code>release_tune_hold</code> and
+<code>note_tune_steady</code> never end the hold before it, while a
+picture that is still not steady keeps holding past it as before. The
+helper programs already running stay paused through it
+(<code>TUNE_PAUSE_HELPERS_MAX_SECONDS</code> 45). Live captions keep
+their own start rule (522nq) and the show’s own buffer reads are never
+held. Log lines: the two <code>[GOVERNOR]</code> tune hold lines end
+with “in Ns, 30s after the last channel change” when the picture is
+steady before the 30 s are up, to show the scans still waiting. Item 2
+of the 2026-12-15 change list.</p>
+<p>522no. The Scrapers page writes an error line when a cover folder
+cannot be read (owner 2026-12-14 audit, R24: “double check our simple
+error messages at failure points”).
+<code>organizer_scrapers._pictures</code> read each cover folder with
+<code>os.scandir</code> and passed over a failed read with nothing
+written; it now writes one <code>[ORGANIZER]</code> warning naming the
+folder and the error, and the other folders’ covers still list. Log
+lines:
+<code>[ORGANIZER] the cover folder ... could not be read while listing its pictures; its covers are left out</code>,
+for spotting a cover folder that is locked or unreachable. Item 1 of the
+2026-12-15 change list; the version stays 2.9.3 until that list is done
+(owner 2026-12-15).</p>
 <p>522nn. Version 2.9.3 (owner 2026-12-14: “i already updated. make it
 V2.9.3”): <code>BUILD_VERSION = "2.9.3"</code>; it holds every change
 since a15f241, and over the 2.9.2 the owner installed it adds 522nm.</p>

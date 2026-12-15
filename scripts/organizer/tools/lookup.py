@@ -48,6 +48,7 @@ def _get(url, accept="application/json", wait=0.0, last=None):
         last[0] = time.time()
     host = urllib.parse.urlparse(url).netloc
     if is_down(host): failed[0] += 1; return None
+    import speed; speed.wait_for_channel_changes("an Organizer lookup")
     # WARNING: be polite: Wikimedia slows down anyone in a hurry
     if "wikidata" in host or "wikipedia" in host:
         with _host_lock:

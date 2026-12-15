@@ -49,6 +49,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import base64
 import time
 import tokenize
 import types
@@ -5025,11 +5026,12 @@ def suite_v277_quiet_logs():
 
 def suite_tune_priority():
     import performance_governor as pg
-    check(gov.TUNE_BACKGROUND_HOLD_SECONDS == 20.0 and gov.TUNE_STEADY_SECONDS == 5.0 and gov.TUNE_CAPTION_START_DELAY_SECONDS == 1.0, "the tune hold lasts until the picture has run 5 s steady, 20 s at most before a show starts, and lives in the governor")
+    check(gov.TUNE_BACKGROUND_HOLD_SECONDS == 30.0 and gov.TUNE_STEADY_SECONDS == 5.0 and gov.TUNE_CAPTION_START_DELAY_SECONDS == 5.0, "the tune hold lasts 30 s after the last channel change and until the picture has run 5 s steady, and lives in the governor")
     pg._gate_state["tune_until"] = 0.0
     pg._gate_state["tune_settling_since"] = None
     check(not pg.tune_in_progress(), "no hold until a channel is tuned")
     pg.hold_background_for_tune()
+    pg._gate_state["tune_floor_until"] = 0.0
     check(pg.tune_in_progress(), "tuning a channel holds background work")
     t0 = time.monotonic()
     pg.release_tune_hold(now=t0)
@@ -5044,6 +5046,7 @@ def suite_tune_priority():
     check(not pg.tune_in_progress(), "TUNE_STEADY_SECONDS of steady picture end the hold")
     t1 = time.monotonic()
     pg.hold_background_for_tune()
+    pg._gate_state["tune_floor_until"] = 0.0
     pg.release_tune_hold(now=t1)
     pg.note_tune_first_picture(now=t1)
     pg.note_tune_steady(False, t1 + pg.TUNE_STEADY_MAX_SECONDS)
@@ -14194,7 +14197,7 @@ class TestV365FixesFromTheTesterLogs(unittest.TestCase):
               "_publish_channel_scan_progress": lambda fresh: None, "log": types.SimpleNamespace(warning=lambda *a: None),
               "_scan_idle_wait": lambda seconds, generation: (idle.append(round(seconds, 3)), False)[1], "SCAN_SNAPSHOT_INTERVAL_S": gov.SCAN_SNAPSHOT_INTERVAL_S,
               "SCAN_SNAPSHOT_DUTY_FACTOR": gov.SCAN_SNAPSHOT_DUTY_FACTOR, "SCAN_SNAPSHOT_MAX_REST_S": gov.SCAN_SNAPSHOT_MAX_REST_S, "_scan_snapshot": None,
-              "_scan_snapshot_inputs": lambda: None, "_snapshot_inputs_seen": [None, 0.0], "SCAN_SNAPSHOT_MAX_SKIP_S": gov.SCAN_SNAPSHOT_MAX_SKIP_S, "app_state": {}}
+              "_scan_snapshot_inputs": lambda: None, "_snapshot_inputs_seen": [None, 0.0], "SCAN_SNAPSHOT_MAX_SKIP_S": gov.SCAN_SNAPSHOT_MAX_SKIP_S, "app_state": {}, "_wait_out_channel_change_hold": lambda what: False}
         exec(compile(get_function_source("_scan_snapshot_worker"), "w", "exec"), ns)
         ns["_scan_snapshot_worker"]()
         self.assertEqual(waits[0], round(min(gov.SCAN_SNAPSHOT_MAX_REST_S, 1.5 * gov.SCAN_SNAPSHOT_DUTY_FACTOR), 3), "a slow rebuild is followed by a long rest, whatever wakes the thread")
@@ -21277,8 +21280,8 @@ def suite_open_wait_joins_the_clock():
     check("follow_clock=not _plays_from_its_start" in MAIN_SRC, "owner 2026-11-27: a channel change follows the clock; an item after one that ended on its own opens at its own start")
     check("on_confirmed=_cb, follow_clock=False)" in MAIN_SRC, "owner 2026-11-27: the item the clock moved to opens at its own start")
     check("follow_clock" not in read(_script("game_deck.py")), "the DVD player and the splash videos play from where they were asked")
-    ns = {"time": time, "log": types.SimpleNamespace(info=lambda *a, **k: None), "os": os, "OPEN_WAIT_JOIN_CLOCK_MIN_S": 0.5, "app_state": {}, "STALL_RETUNE_LEAD_S": 1.5, "_tune_stage": lambda name: None,
-          "_guide_open": lambda: ns["app_state"].get("current_channel") == "04", "_stream_open_lead": lambda: 3.0}
+    ns = {"time": time, "log": types.SimpleNamespace(info=lambda *a, **k: None), "os": os, "OPEN_WAIT_JOIN_CLOCK_MIN_S": 0.5, "app_state": {}, "_tune_stage": lambda name: None,
+          "_guide_open": lambda: ns["app_state"].get("current_channel") == "04", "_stream_open_lead": lambda: 3.0, "_buffer_holds_place": lambda path, seconds: False}
     import textwrap as _tw
     src = "def _make(follow_clock, is_dvd_iso, _requested_seek, _requested_at, self, _attempt_id=1, filepath='a.mp4'):\n" + _tw.indent(_tw.dedent(joiner), "    ") + "\n    return _seek_at_open\n"
     exec(compile(src, "<join>", "exec"), ns)
@@ -21289,7 +21292,7 @@ def suite_open_wait_joins_the_clock():
     check(ns["_make"](False, False, 10.0, time.monotonic() - 3.0, eng)() == 10.0, "a file that does not follow the clock keeps its start")
     check(ns["_make"](True, True, 10.0, time.monotonic() - 3.0, eng)() == 10.0, "a DVD disc keeps its start")
     ns["app_state"].update({"_stall_retune_lead_until": time.monotonic() + 20.0, "_stall_retune_lead_ch": "05", "current_channel": "05"})
-    check(abs(ns["_make"](True, False, 10.0, time.monotonic() - 0.2, eng)() - 11.5) < 0.05, "a freeze's re-tune opens 1.5 s ahead of the clock")
+    check(ns["_make"](True, False, 10.0, time.monotonic() - 0.2, eng)() == 10.0, "owner 2026-12-15: a freeze's re-tune opens where the clock is, with no lead")
     ns["app_state"]["current_channel"] = "06"
     check(ns["_make"](True, False, 10.0, time.monotonic() - 0.2, eng)() == 10.0, "another channel gets no lead")
     ns["app_state"]["current_channel"] = "04"
@@ -28756,7 +28759,7 @@ class TestTheKeptCopyHoldsTheStartOfTheVideo(unittest.TestCase):
             r.ensure_index(self.src)
         self.assertEqual(share.bytes, r.KEPT_AFTER_HEAD_BYTES, "the User adds them itself at its warm")
         self.assertTrue(r._kept_after_head(r._cache_file(self.src)))
-        self.assertIn("kept_copy_bytes(path, max_bytes=server_sync.INDEX_COPY_MAX_BYTES)", open(os.path.join(SCRIPTS, "server", "server_service.py"), encoding="utf-8").read())
+        self.assertIn("return _index_relay.kept_copy_bytes(path)\n", open(os.path.join(SCRIPTS, "server", "server_service.py"), encoding="utf-8").read(), "owner 2026-12-15 (B): the server now sends the copy whole, in parts; the cut copy is still read right if an older server sends one")
         self.assertLess(r.HEAD_CACHE_BYTES + r.TAIL_CACHE_BYTES, server_sync.INDEX_COPY_MAX_BYTES)
 
     def test_the_tune_reads_past_the_head_only_for_an_old_copy(self):
@@ -29565,11 +29568,12 @@ class TestTuneHoldPausesEverythingUntilTheChannelHasPlayed(unittest.TestCase):
         pg.note_caption_lead(None)
         pg.note_tune_steady(True, pic + 6.0)
         pg.note_tune_steady(True, pic + 6.0 + pg.TUNE_STEADY_SECONDS)
-        self.assertFalse(pg.tune_in_progress(), "steady with its buffer: the other work goes on")
+        self.assertIsNone(pg._gate_state["tune_settling_since"], "steady with its buffer")
+        self.assertEqual(pg._gate_state["tune_until"], pg._gate_state["tune_floor_until"], "owner 2026-12-15: the other work goes on only 30 s after the last channel change")
         self.assertFalse(pg.caption_tune_hold(now=pic + 6.0 + pg.TUNE_STEADY_SECONDS), "and the live captions start")
         pg.hold_background_for_tune()
         self.assertTrue(pg.caption_tune_hold() and pg.tune_in_progress(), "the next channel change holds both again")
-        pg._gate_state.update(tune_until=0.0, caption_until=0.0, tune_settling_since=None, tune_picture_at=None, tune_steady_since=None)
+        pg._gate_state.update(tune_until=0.0, tune_floor_until=0.0, caption_until=0.0, tune_settling_since=None, tune_picture_at=None, tune_steady_since=None)
 
     def test_the_caption_lane_is_not_held_by_the_other_work_hold(self):
         import inspect
@@ -33884,24 +33888,207 @@ class TestWeakPcScansYieldToCpuDecoding(unittest.TestCase):
         self.assertIn("performance_governor.set_cpu_decoding(value)", src)
 
 
-class TestNoForwardJumpAfterAFreeze(unittest.TestCase):
-    """Owner 2026-11-14: a TV station never seeks to get back on time; the schedule keeper only logs, and a freeze's re-tune reopens a little ahead of the clock."""
+class TestTheKeptCopiesAreCheckedAtStart(unittest.TestCase):
+    """Owner 2026-12-15: "some other kinda protection for when the program is shut down and turned on the next day. checking it on boot and clearing and starting the new cache and download indexes"."""
 
-    def test_the_keeper_never_moves_the_picture_unless_the_governor_says_so(self):
+    def test_half_written_copies_go_and_nothing_is_deleted_before_every_channel_has_its_rows(self):
+        import share_relay
+        with tempfile.TemporaryDirectory() as folder:
+            old = share_relay._cache_dir
+            share_relay.set_cache_dir(folder)
+            try:
+                for name in ("a.rix", "b.rix", "c.rix.tmp123"):
+                    open(os.path.join(folder, name), "wb").close()
+                self.assertEqual(share_relay.clear_unfinished(), 1)
+                self.assertEqual(share_relay.copies_held(), 2)
+            finally:
+                share_relay._cache_dir = old
+        win = get_function_source("_update_kept_copy_window")
+        self.assertLess(win.index("if empty:"), win.index("share_relay.keep_only(paths)"), "a channel with no rows yet stops the deleting")
+        self.assertIn("share_relay.clear_unfinished()", win)
+        self.assertIn('"boot": True', MAIN_SRC)
+
+    def test_the_server_checks_at_start_and_guards_the_same_way(self):
+        import server_scanner
+        deleted = []
+        sc = object.__new__(server_scanner.FactsScanner)
+        sc.kept_copy_fns = (None, None, lambda paths: (deleted.append(set(paths)), 0)[1])
+        sc.slots_fn = lambda: {}
+        hub = types.SimpleNamespace(buffer_rows=lambda ch, now, a, b, c: [] if ch == "06" else [{"path": "/m/a.mkv"}])
+        sc._hub = lambda probe: hub
+        with patch.object(server_scanner, "read_slots", lambda paths: [("1", {"05": {"active": True}, "06": {"active": True}}, {})]):
+            sc.refresh_copy_window(None, boot=True)
+        self.assertEqual(deleted, [], "ch06 has no rows yet: nothing is deleted")
+        hub.buffer_rows = lambda ch, now, a, b, c: [{"path": "/m/%s.mkv" % ch}]
+        with patch.object(server_scanner, "read_slots", lambda paths: [("1", {"05": {"active": True}, "06": {"active": True}}, {})]):
+            sc.refresh_copy_window(None, boot=True)
+        self.assertEqual(len(deleted), 1)
+        run = inspect.getsource(server_scanner.FactsScanner._run)
+        self.assertLess(run.index("self.refresh_copy_window(self.probe_library_fn(), boot=True)"), run.index("while not self._stop.wait("))
+
+
+class TestTheLoadingBarReadiesTheStreamedBootChannel(unittest.TestCase):
+    """Owner 2026-12-15: "we need to do more of that starting in the boot load bar when the app starts bc the server load bar finishes and has a 20 sec timer to go static if it dont finish by then. it always goes static"."""
+
+    def test_the_boot_channel_gets_its_copy_and_its_buffer_on_the_bar(self):
+        calls = []
+        relay = types.SimpleNamespace(has_whole_copy=lambda p: False, has_index=lambda p: bool(calls),
+                                      ensure_index=lambda p, max_seconds=None: calls.append(("ensure", p)) or (1, 2, 3, 4),
+                                      tune_read=lambda p, s: calls.append(("tune", p, s)))
+        lib = types.SimpleNamespace(keys=types.SimpleNamespace(resolve=lambda p: "key1"), library=types.SimpleNamespace(note_share_index=lambda k, v: calls.append(("noted", k))))
+        ns = {"time": time, "os": os, "log": logging.getLogger("t"), "share_relay": relay, "_get_probe_library": lambda: lib,
+              "server_remote_files": types.SimpleNamespace(server_owns=lambda p: True), "_ask_server_for_index": lambda p, r: False,
+              "_index_asks": {}, "_index_asks_lock": threading.Lock(), "_app_shutting_down": threading.Event(), "BOOT_STREAM_COPY_WAIT_S": 0.2,
+              "SERVER_CHANNEL_WARM_MAX_SECONDS": 5.0, "_stream_open_lead": lambda: 2.0, "_log_swallowed": lambda *a: None}
+        exec(get_function_source("_boot_ready_streamed_channel"), ns)
+        ns["_boot_ready_streamed_channel"]("05", "\\\\srv\\v\\a.mkv", {"seek": 100.0})
+        self.assertEqual(calls[0][0], "ensure", "with no answer from the server the copy is read over the share")
+        self.assertEqual(calls[-1], ("tune", "\\\\srv\\v\\a.mkv", 102.0), "the buffer starts at the clock's place on the bar")
+
+    def test_the_bar_skips_local_scans_of_a_server_file_and_checks_the_copies_first(self):
+        ready = get_function_source("_prewarm_boot_channel_ready")
+        self.assertLess(ready.index("_boot_ready_streamed_channel(boot_ch, norm_p, state)"), ready.index("cached = _read_file_probe_facts(norm_p)"))
+        self.assertLess(ready.index("if _streamed and server_remote_files.server_owns(norm_p):"), ready.index("_boot_channel_loudness"), "no loudness scan of a server file over the network")
+        prime = get_function_source("_boot_prime_airing_start")
+        self.assertLess(prime.index("_update_kept_copy_window("), prime.index("_hub_boot_airing_pass(unit)"))
+        self.assertEqual(gov.BOOT_STREAM_COPY_WAIT_SECONDS, 8.0)
+
+
+class TestTheScreenSaverCoversTheWholeCanvas(unittest.TestCase):
+    """Owner 2026-12-15: "fix the screen saver. its suppose to always cover the whole canvas like the game channel background but its picture boxed for some reason"."""
+
+    def test_it_uses_the_game_channels_canvas(self):
+        block = MAIN_SRC[MAIN_SRC.index("_ss_rect = _compute_game_content_rect(*screen.get_size())"):MAIN_SRC.index('_ch03_screensaver_wake("a menu, the DVD player or the screen saver switch")')]
+        self.assertNotIn("content_rect", block.replace("_compute_game_content_rect", ""), "never the picture-boxed content rect")
+        self.assertIn("screen.fill((0, 0, 0), _ss_rect)", block)
+        self.assertIn("_screensaver_step(", block)
+        self.assertEqual(get_function_source("_compute_game_content_rect").count("pygame.Rect(0, 0, win_w, win_h)"), 1, "the whole window")
+
+
+class TestTheServerMakesEachStreamedFilesWholeKeptCopy(unittest.TestCase):
+    """Owner 2026-12-15 (B): "there should be a server scan that is added to the letter boxing, duration, etc that saves this index beginning and end, 4mb read, that is saved as HUB info and we just keep it for every file ... it never has a first time read"; only for what the server added to a profile, for the streaming PCs."""
+
+    def test_a_copy_too_big_for_one_message_goes_whole_in_parts(self):
+        import server_sync
+        sent = []
+        data = bytes(range(256)) * ((server_sync.INDEX_COPY_MAX_BYTES * 2 + 1000) // 256)
+        b = object.__new__(server_sync.ScheduleBroadcaster)
+        b._lock, b._index_queue, b._clients = threading.Lock(), [("c", "k1")], {"c"}
+        b.index_provider = lambda key: data
+        b._broadcast = lambda message, clients: (sent.append(message), True)[1]
+        with patch.object(server_sync._gov, "tune_in_progress", lambda: True):
+            b._send_index_copy()
+        self.assertEqual(sent, [], "nothing goes while a User's channel change settles")
+        b._send_index_copy()
+        self.assertEqual([m["part"] for m in sent], [0, 1, 2])
+        self.assertTrue(all(len(base64.b64decode(m["data"])) <= server_sync.INDEX_COPY_MAX_BYTES for m in sent), "each part fits one message")
+        got = []
+        c = object.__new__(server_sync.ScheduleClient)
+        c._index_parts, c.host, c.port = {}, "h", 1
+        c.on_index_copy = lambda key, d: got.append((key, d))
+        for m in sent[:2]:
+            c._take_index_copy(m)
+        self.assertEqual(got, [], "held until every part is here")
+        c._take_index_copy(sent[2])
+        self.assertEqual(got, [("k1", data)], "put back together byte for byte")
+        bad = dict(sent[1], part=9)
+        c._take_index_copy(bad)
+        self.assertEqual(c._index_parts, {}, "a part that does not fit is dropped")
+
+    def test_the_server_scan_makes_the_copy_of_profile_files_only(self):
+        import server_scanner
+        made = []
+        sc = object.__new__(server_scanner.FactsScanner)
+        sc._tries, sc.loudness_fn, sc._stop = {}, None, threading.Event()
+        sc._path_place = {"/m/a.mkv": ("1", "05"), "/m/r.mkv": ("regular", "05"), "/m/later.mkv": ("1", "05")}
+        sc._copy_window = {os.path.normcase(os.path.normpath(p)) for p in ("/m/a.mkv", "/m/r.mkv")}
+        sc.kept_copy_fns = (lambda p: True, lambda p: (made.append(p), True)[1])
+        with patch.object(server_scanner, "missing_items", lambda probe, path, want_gain=True: []):
+            self.assertEqual(sc._needs(None, "/m/a.mkv"), ["index"])
+            self.assertEqual(sc._needs(None, "/m/r.mkv"), [], "never for the regular channels' files")
+            self.assertEqual(sc._needs(None, "/m/later.mkv"), [], "owner 2026-12-15: only the files in a channel's window, not every profile video")
+            self.assertTrue(sc._scan_file(None, "/m/a.mkv"))
+        self.assertEqual(made, ["/m/a.mkv"])
+        svc = read(os.path.join(SCRIPTS, "server", "server_service.py"))
+        self.assertIn("kept_copy_fns=(_kept_copy_missing, _make_kept_copy, _keep_only_window)", svc)
+        self.assertIn("return _index_relay.kept_copy_bytes(path)\n", svc, "sent whole, never cut to fit one message")
+
+    def test_a_whole_copy_is_kept_and_a_user_asks_again_for_one_without_the_4_mb(self):
+        import share_relay
+        with tempfile.TemporaryDirectory() as folder:
+            video = os.path.join(folder, "show.mkv")
+            with open(video, "wb") as fh:
+                fh.write(os.urandom(24 * 1048576))
+            old = share_relay._cache_dir
+            share_relay.set_cache_dir(os.path.join(folder, "index"))
+            try:
+                self.assertFalse(share_relay.has_whole_copy(video))
+                self.assertIsNotNone(share_relay.ensure_index(video))
+                self.assertTrue(share_relay.has_whole_copy(video), "header, index, the 4 MB past them and the end")
+                other = os.path.join(folder, "gone.mkv")
+                with open(other, "wb") as fh:
+                    fh.write(os.urandom(2 * 1048576))
+                share_relay.ensure_index(other)
+                self.assertEqual(share_relay.keep_only([video]), 1, "owner 2026-12-15: a copy that left the window is deleted")
+                self.assertTrue(share_relay.has_whole_copy(video), "the window's copy stays")
+                self.assertFalse(share_relay.has_index(other))
+            finally:
+                share_relay._cache_dir = old
+        gaps = get_function_source("_record_gaps")
+        self.assertIn("share_relay.has_whole_copy(path) if server_remote_files.server_owns(path) else share_relay.has_index(path)", gaps)
+        self.assertIn("and _in_kept_copy_window(path):", gaps, "only a file in a channel's window gets a copy")
+        win = get_function_source("_update_kept_copy_window")
+        self.assertIn("hub.buffer_rows(ch, now, KEPT_COPY_SHOWS_AFTER_LIVE, HUB_BUFFER_BREAKS, KEPT_COPY_SONGS)", win)
+        self.assertLess(win.index("_note_relay_keys(window_rows"), win.index("share_relay.keep_only(paths)"), "the keys are known before anything is deleted")
+        self.assertEqual((gov.KEPT_COPY_SHOWS_AFTER_LIVE, gov.KEPT_COPY_SONGS), (3, 10), "on air and 3 after it, 4 a channel; up to 10 songs")
+        self.assertIn("_update_kept_copy_window(hub, lib, order, now)", get_function_source("_hub_buffer_pass"))
+        self.assertIn("self.refresh_copy_window(probe)", inspect.getsource(__import__("server_scanner").FactsScanner.scan_once))
+
+
+class TestNoForwardJumpAfterAFreeze(unittest.TestCase):
+    """Owner 2026-11-14 and 2026-12-15 ("for the last time, nothing should be interrupting a playing video"): nothing seeks a playing picture; the schedule keeper only logs, a freeze's re-tune opens at the clock with no lead, and an open that landed off the clock is left where it is for keep-on-time's 2%."""
+
+    def test_the_keeper_never_moves_the_picture(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         body = src[src.index("def _keep_playback_on_schedule"):src.index("def _vlc_get_time_safe")]
-        self.assertIn("if not SCHEDULE_KEEPER_MOVES_PICTURE:", body)
-        self.assertLess(body.index("if not SCHEDULE_KEEPER_MOVES_PICTURE:"), body.index("set_time(_ms)"))
-        self.assertIs(gov.SCHEDULE_KEEPER_MOVES_PICTURE, False)
+        self.assertNotIn("set_time(", body)
+        self.assertFalse(hasattr(gov, "SCHEDULE_KEEPER_MOVES_PICTURE"), "no switch brings the jump back")
 
-    def test_a_freeze_retune_opens_ahead_of_the_clock_on_that_channel_only(self):
+    def test_a_freeze_retune_opens_at_the_clock_with_no_lead(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        self.assertEqual(gov.STALL_RETUNE_LEAD_SECONDS, 1.5)
+        self.assertFalse(hasattr(gov, "STALL_RETUNE_LEAD_SECONDS"))
         rec = src[src.index("def _recover_from_playback_stall"):][:1200]
         self.assertIn('app_state["_stall_retune_lead_ch"] = stalled_str', rec)
-        seek = src[src.index("def _seek_at_open"):][:1400]
-        self.assertIn("STALL_RETUNE_LEAD_S", seek)
-        self.assertIn('app_state.get("_stall_retune_lead_ch") == str(app_state.get("current_channel", "")).zfill(2)', seek)
+        seek = src[src.index("def _seek_at_open"):][:4000]
+        self.assertNotIn("STALL_RETUNE_LEAD_S", seek)
+        self.assertIn("if not _stall_retune and str(filepath).startswith(", seek, "no open-ahead for a re-tune either")
+        self.assertIn("[STALL RETUNE] ch%s reopens at %.1fs, where the countdown timer reads now", seek)
+
+    def test_an_open_vlc_started_far_from_its_place_is_opened_again_fresh_once(self):
+        """Owner 2026-12-15: "if its more reliable lets do it"; a missed open is opened again at the clock, never in a loop."""
+        jobs = []
+        engine = object()
+        ns = {"app_state": {"current_channel": "05"}, "vlc_engine": engine, "_guide_open": lambda: False, "is_dvd_disc_source": lambda p: False,
+              "time": time, "os": os, "log": logging.getLogger("t"), "REOPEN_AT_CLOCK_REPEAT_S": 60.0,
+              "_run_on_screen_thread": lambda fn: jobs.append(fn), "change_channel": lambda *a, **k: jobs.append("tuned")}
+        exec(get_function_source("_reopen_channel_at_clock"), ns)
+        self.assertTrue(ns["_reopen_channel_at_clock"](engine, "a.mkv", -1400000))
+        jobs[0]()
+        self.assertEqual(jobs[1], "tuned", "the channel's own fresh open, on the screen thread")
+        self.assertFalse(ns["_reopen_channel_at_clock"](engine, "a.mkv", -1400000), "a second miss of the same file is moved, never reopened in a loop")
+        self.assertFalse(ns["_reopen_channel_at_clock"](object(), "b.mkv", 0), "a guide preview's player is moved as before")
+        land = MAIN_SRC[MAIN_SRC.index("def _seek_when_ready"):]
+        self.assertLess(land.index("_reopen_channel_at_clock(self,"), land.index("self.player.set_time(_target_now())"))
+        self.assertEqual(gov.REOPEN_AT_CLOCK_REPEAT_SECONDS, 60.0)
+
+    def test_an_open_that_landed_off_the_clock_is_never_sought(self):
+        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
+        land = src[src.index("def _seek_when_ready"):src.index("def stop(self, block=True):")]
+        self.assertIn("abs(_landed_ms - _clock_ms) <= KEEP_ON_TIME_TRUST_S * 1000.0", land)
+        self.assertLess(land.index("_opened_there = _within_keep_on_time"), land.index("self.player.set_time(_target_now())"))
+        cut = land[land.index("_opened_there = _within_keep_on_time"):]
+        self.assertLess(cut.index("return"), cut.index("set_time("), "a picture left where it landed is never sought, not even by the checks after")
+        self.assertNotIn("_start_time_accept_ms(getattr(self, \"current_filepath\", \"\"))):\n                            _opened_there = False", land)
 
 
 class TestVolumeIsKeptUntilThePlayerReportsIt(unittest.TestCase):
@@ -37618,7 +37805,7 @@ class TestThePulseReadsTheFileVlcIsPlaying(unittest.TestCase):
         player = types.SimpleNamespace(get_media=lambda: handed["now"])
         engine = types.SimpleNamespace(player=player, _closed=False, _wedged=False, _current_attempt_id=9, _media_handed=(9, 1.0))
         f = {"vlc_media": None, "vlc_media_key": None, "vlc_stats_logged": True,
-             "loss": types.SimpleNamespace(update=lambda *a: (0, 0))}
+             "loss": types.SimpleNamespace(update=lambda *a, **k: (0, 0))}
         self._run(engine, f)
         self.assertEqual(f["vlc_media"].name, "old")
         engine._current_attempt_id = 10
@@ -38734,7 +38921,7 @@ class TestScanSnapshotIsRebuiltOnlyWhenSomethingChanged(unittest.TestCase):
               "_publish_channel_scan_progress": lambda fresh: None, "log": types.SimpleNamespace(warning=lambda *a: None), "_scan_idle_wait": idle,
               "SCAN_SNAPSHOT_INTERVAL_S": 5.0, "SCAN_SNAPSHOT_DUTY_FACTOR": 0.0, "SCAN_SNAPSHOT_MAX_REST_S": 0.0, "_scan_snapshot": {"built_at": 0.0, "channels": {}},
               "_scan_snapshot_inputs": lambda: seq.pop(0) if len(seq) > 1 else seq[0], "_snapshot_inputs_seen": [None, 0.0],
-              "SCAN_SNAPSHOT_MAX_SKIP_S": gov.SCAN_SNAPSHOT_MAX_SKIP_S, "app_state": {}}
+              "SCAN_SNAPSHOT_MAX_SKIP_S": gov.SCAN_SNAPSHOT_MAX_SKIP_S, "app_state": {}, "_wait_out_channel_change_hold": lambda what: False}
         exec(compile(get_function_source("_scan_snapshot_worker"), "w", "exec"), ns)
         ns["_scan_snapshot_worker"]()
         return builds, ns, clock
@@ -44904,7 +45091,7 @@ class TestVersion228Fixes(unittest.TestCase):
         exec(get_function_source("_start_time_accept_ms"), ns)
         self.assertEqual(ns["_start_time_accept_ms"]("\\\\s\\Bones.mp4"), 1500, "Bones landed 9.8 s early and was left there")
         self.assertEqual(ns["_start_time_accept_ms"]("x.avi"), 10000, "an .avi still lands on its key frame and is left there")
-        self.assertIn("abs(_landed_ms - _clock_ms) > _start_time_accept_ms(", MAIN_SRC, "the landing is judged again once the picture has really landed, against where the clock is now")
+        self.assertIn("abs(_landed_ms - _clock_ms) <= KEEP_ON_TIME_TRUST_S * 1000.0", MAIN_SRC, "owner 2026-12-15: the landing is judged again once the picture has really landed; one that landed early is left there and keep-on-time's 2% brings it to the clock")
 
     def test_the_other_channels_keep_their_snapshots_through_a_break(self):
         body = get_function_source("_prime_should_wait")
@@ -45129,7 +45316,8 @@ class TestSendLogs70StaticCaptionsAndCaching(unittest.TestCase):
     def test_every_channel_in_every_mode_goes_through_one_priming_pipeline(self):
         for gone in ("def _prime_channels_pass(", "def _prime_channels_pass_inner(", "def _prepared_next_files(", "def _prime_countdown_ran_out(", "_prime_next_due"):
             self.assertNotIn(gone, MAIN_SRC, "one pipeline: the HUB buffer manager readies every channel")
-        self.assertIn("share_relay.wants(path) and not share_relay.live_remux(path) and not (record.get(\"share_index_kept\") and share_relay.has_index(path))", get_function_source("_record_gaps"), "each file is decided by where it is")
+        self.assertIn("share_relay.wants(path) and not share_relay.live_remux(path) and _in_kept_copy_window(path):", get_function_source("_record_gaps"), "each file is decided by where it is")
+        self.assertIn('if not (record.get("share_index_kept") and _whole):', get_function_source("_record_gaps"))
         self.assertIn('threading.Thread(target=_hub_buffer_worker, daemon=True, name="HubBuffer").start()', MAIN_SRC)
         self.assertNotIn("_prime_channels_pass()", get_function_source("_server_channel_warm_worker"), "the server worker no longer primes on its own")
         self.assertIn("_fill_record_gap(ch, row, records.get(row[\"path_key\"]), gap, budget)", get_function_source("_hub_buffer_pass"))
@@ -45464,8 +45652,9 @@ class TestVersion233UpdatesNeverLoseTheShowOnAir(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(folder, "logs", "share_index", "a.rix")), "the kept copies are not logs")
         self.assertFalse(os.path.exists(os.path.join(folder, "logs", "app_log.txt")), "the old log still goes")
         held = {"yes": True}
-        relay = types.SimpleNamespace(wants=lambda p: True, live_remux=lambda p: False, has_index=lambda p: held["yes"])
-        ns = {"os": os, "media": types.SimpleNamespace(VIDEO_DISPLAY_EXTS=set()), "share_relay": relay, "_share_relay_on": lambda: True}
+        relay = types.SimpleNamespace(wants=lambda p: True, live_remux=lambda p: False, has_index=lambda p: held["yes"], keep_in_use=lambda p: None)
+        ns = {"os": os, "media": types.SimpleNamespace(VIDEO_DISPLAY_EXTS=set()), "share_relay": relay, "_share_relay_on": lambda: True,
+              "server_remote_files": types.SimpleNamespace(server_owns=lambda path: False), "_in_kept_copy_window": lambda path: True}
         exec(main_function_code("_record_gaps"), ns)
         record = {"duration": 100.0, "gain": 1.0, "share_index_kept": 1}
         self.assertEqual(ns["_record_gaps"]({"path": "\\\\s\\a.mp4"}, record), [])
@@ -51081,6 +51270,17 @@ class TestTheScrapersLiveInTheMediaOrganizer(unittest.TestCase):
         self.assertNotIn('"SEARCH BY HAND"', page)
         self.assertIn("M.post(back)", page, "the work's answers come back through the menu's queue, taken in by tick on the screen's thread")
 
+    def test_a_cover_folder_that_cannot_be_read_writes_its_error_line(self):
+        """Owner 2026-12-14 audit (R24): the Scrapers page's cover folder read wrote nothing when it failed; it names the folder and the error, and the other folders' covers still list."""
+        import organizer_scrapers
+        with tempfile.TemporaryDirectory() as good:
+            open(os.path.join(good, "Game.png"), "wb").close()
+            missing = os.path.join(good, "gone")
+            with self.assertLogs("retro_tv.organizer_menu", level="WARNING") as seen:
+                found = organizer_scrapers._pictures([missing, good])
+        self.assertTrue(any("could not be read" in line and "gone" in line for line in seen.output))
+        self.assertEqual([os.path.basename(p) for p, _t in found], ["Game.png"])
+
 
 class TestTheProgramsModulesNameNothingTheyDoNotHave(unittest.TestCase):
     """Owner 2026-12-09: the Organizer's renames were never followed by the program: _follow_organizer_moves used json, which the program never imports at the top (its test handed it in). Every name each of the program's files uses must be one it has."""
@@ -53681,7 +53881,7 @@ class TestTheTuneReadStartsWhereTheOpenLands(unittest.TestCase):
     """Owner 2026-12-14 (send_logs30): "6 second channel changes. why"; the tune read began at the scheduled place while the open asked seconds further on."""
 
     def test_a_streamed_tune_reads_from_the_place_plus_the_open_ahead(self):
-        fn = {"_streamed_open_waits": [3.0, 3.0, 3.0], "STREAM_OPEN_LEAD_MAX_S": 8.0}
+        fn = {"_streamed_open_waits": [3.0, 3.0, 3.0], "STREAM_OPEN_LEAD_MAX_S": 8.0, "_buffer_holds_place": lambda path, seconds: False}
         for name in ("_stream_open_lead", "_tune_read_seconds"):
             exec(get_function_source(name), fn)
         self.assertEqual(fn["_tune_read_seconds"]({"file": "\\\\server\\Drive F\\a.mp4", "seek": 100.0}), 103.0)
@@ -53829,8 +54029,220 @@ class TestScansPauseWhileChannelsChange(unittest.TestCase):
         src = inspect.getsource(pg.start_heavy_work)
         self.assertIn("if not (heavy_work_is_playing() if playing is None else bool(playing)):", src)
         self.assertIn('pause_background_helpers("a channel change")', inspect.getsource(pg.hold_background_for_tune))
-        self.assertEqual((pg.TUNE_PAUSE_HELPERS_MAX_SECONDS, pg.TUNE_PAUSE_CHECK_SECONDS, pg.SERVER_TUNE_SETTLE_SECONDS, pg.WATCHING_CHANGE_CHECK_S), (45.0, 0.25, 8.0, 0.25))
+        self.assertEqual((pg.TUNE_PAUSE_HELPERS_MAX_SECONDS, pg.TUNE_PAUSE_CHECK_SECONDS, pg.SERVER_TUNE_SETTLE_SECONDS, pg.WATCHING_CHANGE_CHECK_S), (45.0, 0.25, 30.0, 0.25))
         self.assertIn("timeout + paused_seconds(process)", inspect.getsource(pg.run_heavy_work))
+
+    def test_a_show_captioned_live_in_parts_is_completed_by_the_scan_and_each_mode_improves_the_ones_below(self):
+        """Owner 2026-12-15: "i started the show 20 mins in, left for 10 mins after watching for 10 mins and caught the last 15 mins. when (if its on) background captions scans, scans the file, it should fill in the gaps ... each mode improves on the one below it as well"."""
+        import saved_captions as sc
+        import server_captions
+        with tempfile.TemporaryDirectory() as folder:
+            old_root = sc._root[0]
+            sc.set_root(folder)
+            try:
+                length = 3000.0
+                sc.add("show", [[1300.0, 1302.0, "live one"], [2200.0, 2202.0, "live two"]], [[1200.0, 1800.0], [2100.0, 3000.0]], length, "user", grade=sc.grade_for("unsure"))
+                gaps = sc.missing_stretches([[0.0, length]], sc.read("show")["covered"])
+                self.assertEqual(gaps, [[0.0, 1200.0], [1800.0, 2100.0]], "the scan's work is the gaps only")
+                sc.add("show", [[10.0, 12.0, "scan one"], [1900.0, 1902.0, "scan two"], [1300.0, 1302.0, "a second copy"]], gaps, length, "server", grade=sc.grade_for("off"))
+                data = sc.read("show")
+                self.assertTrue(sc.is_complete(data["covered"], length), "the file's captions are complete")
+                self.assertEqual([c[2] for c in data["cues"]], ["scan one", "live one", "scan two", "live two"], "the live parts are kept, nothing doubled")
+                self.assertEqual(sc.below_grade(data, sc.grade_for("unsure")), gaps, "Standard improves what Lite made")
+                self.assertEqual(sc.below_grade(data, sc.grade_for("every")), [[0.0, length]], "Performance improves what Lite and Standard made")
+                self.assertEqual(sc.below_grade(data, sc.grade_for("off")), [], "a mode never redoes its own level")
+            finally:
+                sc._root[0] = old_root
+                sc._index.clear()
+        planner = inspect.getsource(server_captions.CaptionScanner.caption_file) if hasattr(server_captions, "CaptionScanner") else read(os.path.join(SCRIPTS, "server", "server_captions.py"))
+        self.assertIn("held = saved_captions.covered_at_least(saved, saved_captions.LOWEST_GRADE)", planner, "before the improving pass only what has no captions is made")
+        self.assertIn("todo = saved_captions.missing_stretches([[0.0, duration]], held)", planner)
+        self.assertIn('.add_item(item, "user")', read(os.path.join(SCRIPTS, "server", "server_sync.py")), "a User's live parts reach the server and are merged by grade")
+
+    def test_a_place_the_buffer_holds_opens_right_at_the_clock(self):
+        """Owner 2026-12-15 (A, the ch17 freeze): going back to a channel whose buffer holds its place opened 3.9 s ahead and was sought back; it opens at the clock, and that quick open is not counted in the open-ahead of the opens that need it."""
+        import share_relay
+        buf = types.SimpleNamespace(dropped=False, start=1000, end=1000 + 3 * 500000, key="k")
+        with patch.object(share_relay, "locate", lambda p, s: 1200), patch.object(share_relay, "_bytes_per_second", lambda b: 500000), \
+                patch.object(share_relay, "_key", lambda p: "k"), patch.dict(share_relay._buffers, {"k": [buf]}), patch.object(share_relay, "_read_kept", lambda p: None):
+            self.assertTrue(share_relay.holds_place("\\\\srv\\v\\a.mkv", 60.0), "2 s and more held from the place")
+            buf.end = 1200 + 500000
+            self.assertFalse(share_relay.holds_place("\\\\srv\\v\\a.mkv", 60.0), "too little held: the open-ahead stays")
+        with patch.object(share_relay, "locate", lambda p, s: None):
+            self.assertFalse(share_relay.holds_place("x", 1.0), "no key frame table, no answer")
+        ns = {"globals": lambda: {"share_relay": types.SimpleNamespace(holds_place=lambda p, s: True)}, "os": os, "_log_warn_throttled": lambda *a, **k: None,
+              "_stream_open_lead": lambda: 3.9}
+        exec(get_function_source("_buffer_holds_place") + "\n" + get_function_source("_tune_read_seconds"), ns)
+        self.assertEqual(ns["_tune_read_seconds"]({"file": "\\\\srv\\v\\a.mkv", "seek": 100.0}), 100.0, "the tune read starts at the clock")
+        ns["globals"] = lambda: {"share_relay": types.SimpleNamespace(holds_place=lambda p, s: False)}
+        self.assertAlmostEqual(ns["_tune_read_seconds"]({"file": "\\\\srv\\v\\a.mkv", "seek": 100.0}), 103.9, msg="a cold streamed open keeps its lead")
+        self.assertEqual(ns["_tune_read_seconds"]({"file": "D:\\v\\a.mkv", "seek": 100.0}), 100.0, "a local file never has a lead")
+        self.assertIn('if not getattr(self, "_open_from_buffer", False):\n                                _streamed_open_waits.append', MAIN_SRC)
+        self.assertIn("_lead = 0.0 if self._open_from_buffer else _stream_open_lead()", MAIN_SRC)
+
+    def test_the_channel_left_stops_its_caption_work_at_once_and_its_piece_is_a_gap(self):
+        """Owner 2026-12-15: the old show's captions kept 4 cores busy 5 s after it was left; the caption model working on an ask is paused at the channel button, let go once the new channel's captions may start, and the cut piece is never saved, so a later scan fills it ("make sure ... when the captions scans come back through they can cleanly fill in the gaps")."""
+        import media
+        import performance_governor as pg
+        import saved_captions
+        self.assertIn(media._pause_caption_models_for_tune, pg._tune_hooks, "every channel button pauses the caption models at work")
+        paused = []
+        with patch.object(pg, "_set_paused", lambda proc, on: (paused.append(on), True)[1]):
+            busy = object.__new__(media._RemoteWhisperModel)
+            busy.dead, busy.asking, busy._paused_at, busy._process = False, "transcribe", None, object()
+            idle = object.__new__(media._RemoteWhisperModel)
+            idle.dead, idle.asking, idle._paused_at, idle._process = False, None, None, object()
+            self.assertTrue(busy.pause_for_channel_change())
+            self.assertFalse(idle.pause_for_channel_change(), "a model with no ask on its way is left alone")
+            busy.go_on()
+        self.assertEqual(paused, [True, False], "paused at once, then let go on")
+        ask = inspect.getsource(media._RemoteWhisperModel._ask)
+        self.assertIn("self.asking = request[0]", ask)
+        self.assertIn("self.asking = None", ask)
+        self.assertIn("caption_tune_hold(stream_too=False)", inspect.getsource(media._pause_caption_models_for_tune))
+        import server_captions
+        self.assertIn("_gov.pause_with_background_helpers(model._process)", read(os.path.join(SCRIPTS, "server", "server_captions.py")), "a User's change pauses the server's caption scan model mid-piece too")
+        with tempfile.TemporaryDirectory() as folder:
+            old_root = saved_captions._root[0]
+            saved_captions.set_root(folder)
+            try:
+                saved_captions.type_piece("k", 0.0, 30.0, [[1.0, 2.0, "kept"]], True, grade=saved_captions.grade_for("unsure"), length=600.0)
+                saved_captions.type_piece("k", 30.0, 60.0, [[31.0, 32.0, "half"]], False)
+                saved_captions.save_typed("k", "live")
+                data = saved_captions.read("k")
+                self.assertEqual(saved_captions.merge_spans(data["covered"]), [[0.0, 30.0]], "the piece cut in the middle is not saved")
+                self.assertEqual(saved_captions.missing_stretches([[0.0, 600.0]], data["covered"])[0], [30.0, 600.0], "it stays a gap for the scan to fill")
+                self.assertNotIn("half", " ".join(c[2] for c in data["cues"]))
+            finally:
+                saved_captions._root[0] = old_root
+                saved_captions._index.clear()
+
+    def test_the_channel_left_stops_reading_from_the_server_at_once(self):
+        """Owner 2026-12-15 audit: Cat Ballou kept pulling 8 MB during the ch17 change; a read on its way for a file the change left is cut at once, the server is not marked down for it, and the buffer keeps what it holds."""
+        import socket as _socket
+        import share_relay
+        shut = []
+
+        class Sock:
+            def shutdown(self, how):
+                shut.append(how)
+
+        class Answer:
+            def read(self, n):
+                raise OSError("connection shut")
+        handle = object.__new__(share_relay._HttpHandle)
+        handle.pos, handle.size, handle.url, handle.host = 0, 100, "/v/Cat Ballou.mkv", "server"
+        handle._answer, handle._answer_pos, handle._spare, handle._check = Answer(), 0, None, None
+        handle._conn = types.SimpleNamespace(sock=Sock(), close=lambda: None)
+        handle.cut = False
+        handle.cut_read()
+        self.assertEqual(shut, [_socket.SHUT_RDWR], "the connection is shut from the tune's thread")
+        downs = []
+        with patch.object(share_relay, "_http_mark_down", lambda *a: downs.append(a)), patch.object(share_relay, "_forget_address", lambda h: downs.append(h)):
+            with self.assertRaises(share_relay._ReadCut):
+                handle.read(4194304)
+        self.assertEqual(downs, [], "a cut read says nothing about the server")
+        cut = []
+        bufs = [types.SimpleNamespace(reading=types.SimpleNamespace(cut_read=lambda: cut.append(1)), path="a"),
+                types.SimpleNamespace(reading=None, path="b"), types.SimpleNamespace(reading=object(), path="c")]
+        self.assertEqual(share_relay._cut_left_reads(bufs), 1, "only reads on their way over HTTP are cut")
+        tune = inspect.getsource(share_relay._run_tune_read)
+        self.assertLess(tune.index('leave_buffers(other_path, why="the channel changed")'), tune.index("_cut_left_reads(_left_bufs)"))
+        fill = inspect.getsource(share_relay._fill)
+        self.assertIn("except _ReadCut:", fill)
+        self.assertLess(fill.index('if lost == "cut":'), fill.index("if lost is not None:"))
+
+    def test_the_scan_bar_rebuild_and_the_changed_file_sweep_wait_for_channel_changes(self):
+        """Owner 2026-12-15 audit: the channel-progress rebuild and the changed-file sweep kept going during channel changes; both wait while a change holds background work (30 s after the last one)."""
+        worker = get_function_source("_scan_snapshot_worker")
+        self.assertLess(worker.index('_wait_out_channel_change_hold("the scan bar rebuild")'), worker.index("_build_scan_snapshot()"))
+        self.assertIn("performance_governor.tune_in_progress()", get_function_source("_background_scan_should_pause"))
+        self.assertIn("_background_scan_should_pause()", get_function_source("_python_heavy_should_pause"))
+        sweep = get_function_source("_forget_changed_files")
+        self.assertLess(sweep.index("while _python_heavy_should_pause():"), sweep.index("library.file_changed_on_disk(_path)"), "the sweep asks before every file")
+        src = get_function_source("_wait_out_channel_change_hold")
+        held = [True, True, False]
+        ns = {"performance_governor": types.SimpleNamespace(tune_in_progress=lambda: held.pop(0), TUNE_PAUSE_CHECK_SECONDS=0.25), "time": time,
+              "_app_shutting_down": types.SimpleNamespace(wait=lambda s: False), "log": logging.getLogger("t"), "_log_warn_throttled": lambda *a, **k: None}
+        exec(src, ns)
+        self.assertFalse(ns["_wait_out_channel_change_hold"]("x"))
+        self.assertEqual(held, [], "it waited until the hold ended")
+
+    def test_sound_lost_by_the_channel_change_itself_is_not_counted(self):
+        """Owner 2026-12-15 audit: after the ch36 and ch18 changes the change's own lost sound sent the PC from level 0 to 3; sound lost while the change settles is never counted, sound lost mid-show still is."""
+        import performance_governor as pg
+        saved = dict(pg._gate_state)
+        old_pause = pg.pause_background_helpers
+        pg.pause_background_helpers = lambda why: None
+        try:
+            tracker = pg.LossTracker(grace_seconds=0.0)
+            tracker.update("show", 0, 0, 100.0)
+            self.assertEqual(tracker.update("show", 0, 40, 101.0, ignore_audio=True), (0, 0), "the change's own sound is left out")
+            self.assertEqual(tracker.update("show", 0, 45, 102.0), (0, 5), "sound lost mid-show still counts")
+            pg._gate_state["tune_sound_settled"] = True
+            self.assertFalse(pg.tune_sound_settling(), "no change, nothing settling")
+            pg.hold_background_for_tune()
+            self.assertTrue(pg.tune_sound_settling(), "from the channel button")
+            pg._gate_state["tune_sound_settled"] = True
+            self.assertFalse(pg.tune_sound_settling(), "until the picture is steady")
+            src = inspect.getsource(pg.note_tune_steady)
+            self.assertEqual(src.count('_gate_state["tune_sound_settled"] = True'), 2, "both ends of the settling mark it")
+            self.assertIn("ignore_audio=_change_sound", get_function_source("_governor_read_vlc_loss"))
+        finally:
+            pg.pause_background_helpers = old_pause
+            pg._gate_state.clear()
+            pg._gate_state.update(saved)
+
+    def test_live_captions_start_5_seconds_after_the_first_picture(self):
+        """Owner 2026-12-15 (the 2026-11-15 order): "settle on channel for more then 5s, it buffers the next 5 secs ahead so by the time it reaches 10 secs"; a caption file is not held at all."""
+        import performance_governor as pg
+        saved = dict(pg._gate_state)
+        old_pause = pg.pause_background_helpers
+        pg.pause_background_helpers = lambda why: None
+        try:
+            self.assertEqual((pg.TUNE_CAPTION_START_DELAY_SECONDS, pg.LIVE_CAPTION_FIRST_CHUNK_AHEAD_SEC), (5.0, 5.0))
+            for mode, cadence in pg.CAPTION_CADENCE.items():
+                self.assertLessEqual(cadence["first_chunk_sec"], 5.0, "the first piece of %s is at most the 5 s ahead" % mode)
+            pg.hold_background_for_tune()
+            pic = time.monotonic()
+            pg.note_tune_first_picture(now=pic)
+            with patch.object(pg, "stream_needs_the_link", lambda path=None: False):
+                self.assertTrue(pg.caption_tune_hold(now=pic + 4.9), "live captions wait the first 5 s on the channel")
+                self.assertFalse(pg.caption_tune_hold(now=pic + 5.1), "and start once the channel has stayed 5 s")
+            self.assertIn("Captions from a file, baked in or saved need no live work and are not held", inspect.getsource(pg.caption_tune_hold))
+        finally:
+            pg.pause_background_helpers = old_pause
+            pg._gate_state.clear()
+            pg._gate_state.update(saved)
+
+    def test_background_work_waits_30_seconds_after_the_last_channel_change(self):
+        """Owner 2026-12-15: "are scans not pausing/slowing to a crawl and waiting for the channel changing to stop for more the 30 secs"; a steady picture never ends the hold before 30 s after the last change, a new change starts the 30 s again, and the server waits 30 s after a User's last change."""
+        import performance_governor as pg
+        saved = dict(pg._gate_state)
+        old_pause = pg.pause_background_helpers
+        pg.pause_background_helpers = lambda why: None
+        try:
+            self.assertEqual((pg.TUNE_BACKGROUND_HOLD_SECONDS, pg.SERVER_TUNE_SETTLE_SECONDS), (30.0, 30.0))
+            self.assertGreater(pg.TUNE_PAUSE_HELPERS_MAX_SECONDS, pg.TUNE_BACKGROUND_HOLD_SECONDS, "paused helper programs are not let go before the hold ends")
+            pg.hold_background_for_tune()
+            t0 = pg._gate_state["tune_began"]
+            pg.release_tune_hold(now=t0 + 1.0)
+            pg.note_tune_first_picture(now=t0 + 1.0)
+            old_short, old_lead = pg.stream_needs_the_link, pg.caption_lead
+            pg.stream_needs_the_link, pg.caption_lead = (lambda path=None: False), (lambda: None)
+            try:
+                pg.note_tune_steady(True, t0 + 1.5)
+                pg.note_tune_steady(True, t0 + 1.5 + pg.TUNE_STEADY_SECONDS)
+            finally:
+                pg.stream_needs_the_link, pg.caption_lead = old_short, old_lead
+            self.assertIsNone(pg._gate_state["tune_settling_since"], "the picture counts as steady")
+            self.assertAlmostEqual(pg._gate_state["tune_until"], t0 + 30.0, places=3, msg="the hold lasts until 30 s after the channel button")
+            pg.hold_background_for_tune()
+            self.assertGreater(pg._gate_state["tune_floor_until"], t0 + 30.0 - 0.001, "a second change starts the 30 s again")
+        finally:
+            pg.pause_background_helpers = old_pause
+            pg._gate_state.clear()
+            pg._gate_state.update(saved)
 
     def test_the_server_pauses_its_scans_when_a_user_changes_channel(self):
         import server_sync

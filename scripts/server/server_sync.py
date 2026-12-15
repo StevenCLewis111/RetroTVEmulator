@@ -84,6 +84,8 @@ SERVER_CAPTIONS_TUNE_QUIET_S = getattr(_gov, "SERVER_CAPTIONS_TUNE_QUIET_S", 15.
 INDEX_WANT_MAX_KEYS = getattr(_gov, "INDEX_WANT_MAX_KEYS", 40) if _gov is not None else 40
 # WARNING: a copy is sent only when it fits one message once written out as text (MAX_FRAME); a bigger one (a long MP4's index) is answered as missing and the User reads it over HTTP itself.
 INDEX_COPY_MAX_BYTES = (MAX_FRAME - 65536) * 3 // 4
+# WARNING: the fallback number below must match INDEX_COPY_MAX_PARTS in performance_governor.py; it is used only when that module fails to import.
+INDEX_COPY_MAX_PARTS = getattr(_gov, "INDEX_COPY_MAX_PARTS", 8) if _gov is not None else 8
 
 
 def _rewrite_remote(value, remote_id: str):
@@ -580,8 +582,11 @@ class ScheduleBroadcaster:
             log.info("[SERVER CAPTIONS] kept %d file(s) of captions a User made live", taken)
 
     def _send_index_copy(self):
-        """Sends one asked-for kept header and index copy per pass, to the User that asked; one it cannot make is answered as missing, so the User reads it over HTTP itself."""
+        """Sends one asked-for kept copy per pass, to the User that asked, whole: in numbered parts when it is bigger than one message; one it cannot make is answered as missing, so the User reads it over HTTP itself."""
         if self.index_provider is None:
+            return
+        # WARNING: owner 2026-12-15: these transfers wait while a User's channel change settles (the server's tune hold), so they never share the link with a channel's first read.
+        if _gov is not None and _gov.tune_in_progress():
             return
         with self._lock:
             if not self._index_queue:
@@ -597,9 +602,21 @@ class ScheduleBroadcaster:
             log.warning("[STREAM INDEX] the copy of %s could not be made here: %s", key, exc)
             data = None
         message = {"protocol": PROTOCOL, "type": "index_copy", "key": key}
+        # WARNING: owner 2026-12-15 (B, send_logs38 and 39: Shang-Chi, Cat Ballou and Lilo And Stitch read the 4 MB past their header from the server at every change, because their copy went without them): a copy bigger than one message goes whole, in numbered parts the User puts back together.
         if data and len(data) > INDEX_COPY_MAX_BYTES:
-            log.warning("[STREAM INDEX] %s: the copy is %.1f MB, over the %.1f MB one message can carry; the User is told there is no copy and reads it itself", key, len(data) / 1048576.0, INDEX_COPY_MAX_BYTES / 1048576.0)
-            data = None
+            parts = -(-len(data) // INDEX_COPY_MAX_BYTES)
+            if parts > INDEX_COPY_MAX_PARTS:
+                log.warning("[STREAM INDEX] %s: the copy is %.1f MB, more than %d parts; the User is told there is no copy and reads it itself", key, len(data) / 1048576.0, INDEX_COPY_MAX_PARTS)
+                data = None
+            else:
+                for number in range(parts):
+                    chunk = data[number * INDEX_COPY_MAX_BYTES:(number + 1) * INDEX_COPY_MAX_BYTES]
+                    piece = dict(message, part=number, parts=parts, total=len(data), data=base64.b64encode(chunk).decode("ascii"))
+                    if not self._broadcast(piece, [client]):
+                        log.warning("[STREAM INDEX] %s: part %d of %d could not be sent; the User asks again", key, number + 1, parts)
+                        return
+                log.info("[STREAM INDEX] %s: %.1f MB sent whole to a User in %d parts in %.1f s", key, len(data) / 1048576.0, parts, time.monotonic() - started)
+                return
         if data:
             message["data"] = base64.b64encode(data).decode("ascii")
         else:
@@ -1015,6 +1032,7 @@ class ScheduleClient:
         self.on_captions = on_captions
         # WARNING: on_index_copy(content key, bytes or None): a kept header and index copy the server made from its own drive, or None when it could not.
         self.on_index_copy = on_index_copy
+        self._index_parts = {}
         self.live_captions_provider = live_captions_provider
         # WARNING: watching_provider() -> the channel this User is watching on the picked server ("07") or None; the server scans that channel's files first.
         self.watching_provider = watching_provider
@@ -1240,6 +1258,35 @@ class ScheduleClient:
                 log, logging.WARNING, f"schedule-captions-callback:{self.host}:{self.port}",
                 "[SERVER DIAG] Captions callback failed host=%s port=%s: %s", self.host, self.port, exc)
 
+    def _take_index_part(self, message):
+        """One numbered part of a kept copy too big for one message: held until every part is here, then the whole copy is returned (bytes); None while parts are missing or when a part does not fit the ones before it."""
+        key = str(message["key"])
+        try:
+            number, parts, total = int(message["part"]), int(message["parts"]), int(message["total"])
+            chunk = base64.b64decode(message.get("data") or "")
+        except (KeyError, ValueError, TypeError) as exc:
+            log.warning("[STREAM INDEX] a part of the server's copy of %s could not be read: %s", key, exc)
+            self._index_parts.pop(key, None)
+            return None
+        if not (0 <= number < parts <= INDEX_COPY_MAX_PARTS) or total <= 0:
+            log.warning("[STREAM INDEX] the server's copy of %s came as part %d of %d, which does not fit; it is dropped and asked for again later", key, number + 1, parts)
+            self._index_parts.pop(key, None)
+            return None
+        held = self._index_parts.get(key)
+        if number == 0 or held is None or held["parts"] != parts or held["total"] != total:
+            held = {"parts": parts, "total": total, "got": {}}
+            self._index_parts[key] = held
+        held["got"][number] = chunk
+        if len(held["got"]) < parts:
+            return None
+        self._index_parts.pop(key, None)
+        data = b"".join(held["got"][n] for n in range(parts))
+        if len(data) != total:
+            log.warning("[STREAM INDEX] the server's copy of %s came to %d bytes in %d parts, not the %d it said; it is dropped and asked for again later", key, len(data), parts, total)
+            return None
+        log.info("[STREAM INDEX] the server's copy of %s arrived whole in %d parts (%.1f MB)", key, parts, total / 1048576.0)
+        return data
+
     def want_index(self, keys):
         """Asks the server for the kept header and index copies of these videos (by record key); False when there is no connection to ask over."""
         sock = self.sock
@@ -1254,6 +1301,16 @@ class ScheduleClient:
 
     def _take_index_copy(self, message):
         if self.on_index_copy is None or not message.get("key"):
+            return
+        if "parts" in message:
+            data = self._take_index_part(message)
+            if data is None:
+                return
+            try:
+                self.on_index_copy(str(message["key"]), data)
+            except Exception as exc:
+                _server_breadcrumb(log, logging.WARNING, f"schedule-index-callback:{self.host}:{self.port}",
+                                   "[SERVER DIAG] Index copy callback failed host=%s port=%s: %s", self.host, self.port, exc)
             return
         data = None
         if message.get("data"):
