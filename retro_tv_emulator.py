@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "2.9.2-959ffc564157"
+BUILD_STAMP = "2.9.3-c0776dd61a2d"
 import io
 import ntpath
 import os

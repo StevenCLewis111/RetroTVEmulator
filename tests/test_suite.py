@@ -21623,7 +21623,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.9.2", "build_info.py says 2.9.2 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.9.3", "build_info.py says 2.9.3 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -53947,6 +53947,21 @@ class TestTheBuildChecksItsFilesAtBoot(unittest.TestCase):
             fh.write("y = 1\n")
         stamp, differ, missing, main_ok = build_check.compare(tmp, "2.9.1-old")
         self.assertEqual((differ, main_ok), (["b.py"], False))
+
+    def test_the_update_helper_the_owner_builds_is_never_compared(self):
+        """owner 2026-12-14: the box named updater/RetroTVUpdateHelper.exe, which he builds himself each time"""
+        import build_check
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "updater"))
+        with open(os.path.join(tmp, "updater", "RetroTVUpdateHelper.exe"), "wb") as fh:
+            fh.write(b"his own build")
+        with open(os.path.join(tmp, "build_manifest.json"), "w") as fh:
+            json.dump({"stamp": "s", "files": {"updater/RetroTVUpdateHelper.exe": "0" * 64}}, fh)
+        self.assertEqual(build_check.compare(tmp, "s"), ("s", [], [], True))
+        self.assertFalse(build_check.compared("updater/RetroTVUpdateHelper.exe"))
+        self.assertTrue(build_check.compared("updater/update_helper.py"))
+        manifest = json.load(open(os.path.join(SCRIPTS, "build_manifest.json"), encoding="utf-8"))
+        self.assertFalse([f for f in manifest["files"] if f.lower().endswith(".exe")], "the manifest names no program file")
 
     def test_the_program_runs_it_at_start_with_its_stamp(self):
         self.assertIn("_build_check.check_at_boot(BUILD_STAMP)", MAIN_SRC)

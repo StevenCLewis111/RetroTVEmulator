@@ -84,13 +84,12 @@
   "server/server_stream_check.py": "d2587ca00860137964b7ee5f434509e47402ef9c84b389d4a7421e2373f06e32",
   "server/server_sync.py": "b170de1eb3b29adb5655038523b0ed2e740a1d856b2f91581f356551255a9ec0",
   "server/server_tray.py": "7488f1310c0450336fb895ef077dbc88e189e6a90c36605c19421b8564ca0582",
-  "updater/RetroTVUpdateHelper.exe": "2dafe1f2ddd88eb28ee3194531c5b3212aea0520869785c884a226a72048c578",
   "updater/auto_updater.py": "788c7cf464bdc661e4c42cf8b5cd52e6147ec6e93b2497abe3de14d9b91d75d2",
-  "updater/build_check.py": "c2bbcf4ca03f2969b61caf2a45c083f0dde8bf8acb78183624affcd473a80f33",
-  "updater/build_info.py": "75e7a31a1b56b0f353aa691f6cff81c8356bc7a2e47d6a8b96eac227e2becdd9",
+  "updater/build_check.py": "65cffc5eba9c5af016fcc9899e79f0e8c2f543e0648da2dd1b9f9478f18369d7",
+  "updater/build_info.py": "70b7385cede7d56c4072961b1572f961fcc5125fc9ecd0bfdb056c0d6ba2afd2",
   "updater/cacert.pem": "d87887200c9a705dccc937b9b83b5e67e47024c4a4b7f9dd15700c72e0f55453",
   "updater/update_helper.py": "85b7ab05544a7cfd51857b3c93ad00132661d23ecbaba81146725a553f5039f3",
   "updater/write_build_info.py": "d07a1f617808cb605230941931240f876446a731af3218e178bac5089ef3255d"
  },
- "stamp": "2.9.2-959ffc564157"
+ "stamp": "2.9.3-c0776dd61a2d"
 }

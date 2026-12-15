@@ -18,6 +18,15 @@ MANIFEST_NAME = "build_manifest.json"
 _TEXT_ENDINGS = (".py", ".json", ".txt", ".md", ".cfg", ".ini")
 
 
+# WARNING: owner 2026-12-14 (the build check's box named updater/RetroTVUpdateHelper.exe): a program file in scripts is one the owner builds himself (the update helper, its own Auto PY to EXE build), so it differs on every build and is never compared.
+OWNER_BUILT_ENDINGS = (".exe",)
+
+
+def compared(rel):
+    """True for a file of scripts the build check compares: not one the owner builds himself"""
+    return not str(rel).lower().endswith(OWNER_BUILT_ENDINGS)
+
+
 def fingerprint(path):
     """sha256 of a file; text files with Windows line ends read as the same file with plain ones"""
     with open(path, "rb") as fh:
@@ -34,6 +43,8 @@ def compare(scripts_dir, main_stamp):
         manifest = json.load(fh)
     differ, missing = [], []
     for rel, want in sorted((manifest.get("files") or {}).items()):
+        if not compared(rel):
+            continue
         full = os.path.join(scripts_dir, *rel.split("/"))
         if not os.path.isfile(full):
             missing.append(rel)

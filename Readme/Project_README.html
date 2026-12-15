@@ -223,63 +223,65 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-14, README notes V665 (app V2.9.2); newest item 522nl
-(522nl: a peek at kept bytes (the chapter titles) reads nothing from the
-server, so the picture’s own read is not starved; 522nj: a song’s name
-is Artist - Song or Artist - Album - Song, no track number; 522ni: the
-Media Organizer is one of the program’s menus: no window, no process, no
-files of its own app left, burn-in close, back to the menu it came from,
-the double arrow a fifth smaller; 522nh: version 2.9.2 with every change
-since a15f241; 522ng: the pointer a fifth smaller; 522nf: each build
-checks at boot that its script files are the build’s; 522ne: an update
-asks the tray service to close before forcing it, so no tray icons are
-left behind; 522nd: still version 2.9.1, 522mz to 522nc join it; 522nc:
-the Organizer opened in the program is its menu: menus cleared, the
-menu’s place, follows the window, the pointer, owned by the program;
-522nb: scans and transfers pause while channels change, here and on the
-server; 522na: a server file’s caption tracks come from the server, not
-the network; 522mz: a streamed open counts its open-ahead once; 522my:
-version 2.9.1; 522mx: the tray’s load bar is the program’s green,
-taller, centred on the line; 522mw: version 2.9.0; 522mv: held live
-captions say why in the log; 522mu: a channel change reads where the
-player opens, and a stopped player’s last ask ends; 522mt: the tray’s
-line is a load bar for the caption scan too; 522ms: one gap above and
-below the menu on every screen, squeezed side to side only when the
-sides would have less, and every sub menu sized through the menu’s own
-scaling; 522mr: version 2.8.9; 522mq: a channel change is judged once
-its picture is up, never sought again from 0 while the server is slow;
-522mp: the channel just left reads nothing during a channel change;
-522mo: the server caption scan takes 2 threads while anyone watches;
-522mn: version 2.8.8; 522mm: one shared list of the videos and CDs on
-the drives, kept by the server service, read by the Organizer at once;
-522ml: the Organizer’s background as see-through as the menus when it is
-the program’s menu; 522mk: the Video tab settings leave Static and snow
-alone; 522mj: Grey static is 176; 522mi: a User keeps the server’s first
-rows through the retune that follows them; 522mh: the guide reads a
-profile’s schedule as soon as the server service writes it; 522mg: a
-channel that is off moves up to the next channel that is on, never onto
-the guide, and the server draws a missing start number itself; 522mf:
-the controller mapping page opens again, and a controller holds off
-Channel 03’s screen saver; 522me: every helper program (ffmpeg, the
-caption model, the Organizer’s conversions) ends with the program that
-started it; 522md: the tray’s Stop Server is named Close Tray; 522mc: a
-set menu size for every screen size, every menu and pop-up scaled with
-it, and whole renamed folders in the zip after 2.8.5 went out without
-station_clock.py; 522mb: the owner’s four answers: each file’s real
-length read before it airs, the clock asked only at its 2-minute check,
-one rule for an end, broken files confirmed by the server scan too;
-522ma: the main folder is now assets and scripts/assets is
-scripts/modules, an older build is corrected at its first start; 522lz:
-the audit’s fixes: an error line at every failure point, the Organizer’s
-numbers in the settings table, comments to the rule, every channel
-logged the same; 522ly: a block or day ends where its last show ends, to
-the fraction of a second, any overrun counts; 522lx: every slot is its
-file’s exact length; 522lw: a small move of the Windows clock is taken
-up at 2% by the clock and the show together, never a jump or a freeze;
-522lv: the Scrapers list’s line runs up through the name row, SCRAPE at
-the CHANGE buttons’ size beside it, the name box lighter than the
-background; 522lu: version 2.8.5; 522lt: the next item’s read-ahead is
-kept and never started twice; 522ls: an end counts for the file that
+<p>Updated 2026-12-14, README notes V666 (app V2.9.3); newest item 522nn
+(522nn: version 2.9.3, the build check fix on top of the 2.9.2 the owner
+installed; 522nm: the build check never compares the update helper the
+owner builds himself; 522nl: a peek at kept bytes (the chapter titles)
+reads nothing from the server, so the picture’s own read is not starved;
+522nj: a song’s name is Artist - Song or Artist - Album - Song, no track
+number; 522ni: the Media Organizer is one of the program’s menus: no
+window, no process, no files of its own app left, burn-in close, back to
+the menu it came from, the double arrow a fifth smaller; 522nh: version
+2.9.2 with every change since a15f241; 522ng: the pointer a fifth
+smaller; 522nf: each build checks at boot that its script files are the
+build’s; 522ne: an update asks the tray service to close before forcing
+it, so no tray icons are left behind; 522nd: still version 2.9.1, 522mz
+to 522nc join it; 522nc: the Organizer opened in the program is its
+menu: menus cleared, the menu’s place, follows the window, the pointer,
+owned by the program; 522nb: scans and transfers pause while channels
+change, here and on the server; 522na: a server file’s caption tracks
+come from the server, not the network; 522mz: a streamed open counts its
+open-ahead once; 522my: version 2.9.1; 522mx: the tray’s load bar is the
+program’s green, taller, centred on the line; 522mw: version 2.9.0;
+522mv: held live captions say why in the log; 522mu: a channel change
+reads where the player opens, and a stopped player’s last ask ends;
+522mt: the tray’s line is a load bar for the caption scan too; 522ms:
+one gap above and below the menu on every screen, squeezed side to side
+only when the sides would have less, and every sub menu sized through
+the menu’s own scaling; 522mr: version 2.8.9; 522mq: a channel change is
+judged once its picture is up, never sought again from 0 while the
+server is slow; 522mp: the channel just left reads nothing during a
+channel change; 522mo: the server caption scan takes 2 threads while
+anyone watches; 522mn: version 2.8.8; 522mm: one shared list of the
+videos and CDs on the drives, kept by the server service, read by the
+Organizer at once; 522ml: the Organizer’s background as see-through as
+the menus when it is the program’s menu; 522mk: the Video tab settings
+leave Static and snow alone; 522mj: Grey static is 176; 522mi: a User
+keeps the server’s first rows through the retune that follows them;
+522mh: the guide reads a profile’s schedule as soon as the server
+service writes it; 522mg: a channel that is off moves up to the next
+channel that is on, never onto the guide, and the server draws a missing
+start number itself; 522mf: the controller mapping page opens again, and
+a controller holds off Channel 03’s screen saver; 522me: every helper
+program (ffmpeg, the caption model, the Organizer’s conversions) ends
+with the program that started it; 522md: the tray’s Stop Server is named
+Close Tray; 522mc: a set menu size for every screen size, every menu and
+pop-up scaled with it, and whole renamed folders in the zip after 2.8.5
+went out without station_clock.py; 522mb: the owner’s four answers: each
+file’s real length read before it airs, the clock asked only at its
+2-minute check, one rule for an end, broken files confirmed by the
+server scan too; 522ma: the main folder is now assets and scripts/assets
+is scripts/modules, an older build is corrected at its first start;
+522lz: the audit’s fixes: an error line at every failure point, the
+Organizer’s numbers in the settings table, comments to the rule, every
+channel logged the same; 522ly: a block or day ends where its last show
+ends, to the fraction of a second, any overrun counts; 522lx: every slot
+is its file’s exact length; 522lw: a small move of the Windows clock is
+taken up at 2% by the clock and the show together, never a jump or a
+freeze; 522lv: the Scrapers list’s line runs up through the name row,
+SCRAPE at the CHANGE buttons’ size beside it, the name box lighter than
+the background; 522lu: version 2.8.5; 522lt: the next item’s read-ahead
+is kept and never started twice; 522ls: an end counts for the file that
 ended, the item the clock moved to opens at its own start; 522lr: the
 server’s clock read by a question timed at both ends, checked every 2
 minutes, the drift learned and followed, the 2% speed takes the rest;
@@ -16015,6 +16017,18 @@ lose the number. artist - song or artist - album - song”). Rename’s
 question has those two choices (Artist - Song the default),
 <code>tidy._song_name</code> writes no number, and the Track number
 first question and its setting are gone.</p>
+<p>522nn. Version 2.9.3 (owner 2026-12-14: “i already updated. make it
+V2.9.3”): <code>BUILD_VERSION = "2.9.3"</code>; it holds every change
+since a15f241, and over the 2.9.2 the owner installed it adds 522nm.</p>
+<p>522nm. The build check never compares the update helper the owner
+builds himself (owner 2026-12-14, a screenshot of the build check’s box:
+“1 file(s) differ: updater/RetroTVUpdateHelper.exe”). The helper is its
+own Auto PY to EXE build made fresh each time, so its bytes never match
+the manifest. <code>build_check.compared</code> leaves out every program
+file (.exe) in scripts: the manifest names none and <code>compare</code>
+skips any it finds.
+<code>TestTheBuildChecksItsFilesAtBoot.test_the_update_helper_the_owner_builds_is_never_compared</code>
+covers it. No new log lines.</p>
 <p>522nl. A peek at kept bytes reads nothing from the server (owner
 2026-12-14, send_logs36 and 37: “channel changing is still utter shit …
 its also going static for almost every channel with stalled playback”).
