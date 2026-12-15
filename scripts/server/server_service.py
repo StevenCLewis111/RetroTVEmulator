@@ -1280,7 +1280,8 @@ def run_service(base_dir):
                     import media as _index_media
                     import share_relay as _index_relay
                     if not _index_store["ready"]:
-                        _index_relay.set_cache_dir(_index_media.resolve_scan_folder("stream index"))
+                        # WARNING: owner 2026-12-15 (send_logs40 and 41: the streaming PC's own server service, with no profile channels, deleted the 28 copies the program kept for today's shows, then every copy it fetched after): the service keeps its copies in a folder of its own, so its window never touches the program's copies on the same PC.
+                        _index_relay.set_cache_dir(_index_media.resolve_scan_folder("stream index server"))
                         _index_store["ready"] = True
                         # WARNING: owner 2026-12-15: at start, copies left half written when the service last stopped are deleted.
                         _half = _index_relay.clear_unfinished()

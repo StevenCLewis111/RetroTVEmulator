@@ -1012,10 +1012,12 @@ class FactsScanner:
             now = station_clock.now_epoch()
             paths = set()
             empty = []
+            channels_seen = 0
             for slot_id, channels, _config in read_slots(self.slots_fn()):
                 for ch, info in channels.items():
                     if not isinstance(info, dict) or not info.get("active", True):
                         continue
+                    channels_seen += 1
                     with server_clock._slot_scope(slot_id):
                         rows = [r for r in hub.buffer_rows(str(ch).zfill(2), now, shows, breaks, songs) if r.get("path")]
                     if not rows:
@@ -1025,9 +1027,9 @@ class FactsScanner:
             log.warning("[SERVER SCAN] the kept copy window could not be read (%s); no copy is made or deleted this pass", exc)
             return
         self._copy_window = paths
-        # WARNING: owner 2026-12-15 (the next-day start): a channel with nothing on the HUB for now (its schedule not built for today yet) would make every copy look out of the window; nothing is deleted until every channel has its rows.
-        if empty:
-            log.info("[SERVER SCAN] %s: no rows on the HUB for now yet; no kept copy is deleted this pass", ", ".join(empty[:8]))
+        # WARNING: owner 2026-12-15 (the next-day start; send_logs40: ch05 never has rows, which held every pass): nothing is deleted when no channel has rows for now, or when more than half of them have none yet (today's schedule not built after a day off).
+        if not paths or len(empty) * 2 > channels_seen:
+            log.info("[SERVER SCAN] %s: no rows on the HUB for now yet; no kept copy is deleted this pass", ", ".join(empty[:8]) or "no channel")
             return
         if len(self.kept_copy_fns) > 2:
             try:

@@ -85,7 +85,9 @@ INDEX_WANT_MAX_KEYS = getattr(_gov, "INDEX_WANT_MAX_KEYS", 40) if _gov is not No
 # WARNING: a copy is sent only when it fits one message once written out as text (MAX_FRAME); a bigger one (a long MP4's index) is answered as missing and the User reads it over HTTP itself.
 INDEX_COPY_MAX_BYTES = (MAX_FRAME - 65536) * 3 // 4
 # WARNING: the fallback number below must match INDEX_COPY_MAX_PARTS in performance_governor.py; it is used only when that module fails to import.
-INDEX_COPY_MAX_PARTS = getattr(_gov, "INDEX_COPY_MAX_PARTS", 8) if _gov is not None else 8
+INDEX_COPY_MAX_PARTS = getattr(_gov, "INDEX_COPY_MAX_PARTS", 64) if _gov is not None else 64
+# WARNING: the fallback number below must match INDEX_COPY_PART_BYTES in performance_governor.py; it is used only when that module fails to import.
+INDEX_COPY_PART_BYTES = getattr(_gov, "INDEX_COPY_PART_BYTES", 1048576) if _gov is not None else 1048576
 
 
 def _rewrite_remote(value, remote_id: str):
@@ -585,9 +587,7 @@ class ScheduleBroadcaster:
         """Sends one asked-for kept copy per pass, to the User that asked, whole: in numbered parts when it is bigger than one message; one it cannot make is answered as missing, so the User reads it over HTTP itself."""
         if self.index_provider is None:
             return
-        # WARNING: owner 2026-12-15: these transfers wait while a User's channel change settles (the server's tune hold), so they never share the link with a channel's first read.
-        if _gov is not None and _gov.tune_in_progress():
-            return
+        # WARNING: owner 2026-12-15 (send_logs40: while the User changed channels the server held every copy for minutes, so each change read the start of its file from the server): a copy is what makes a change quick, so it is never held for a channel change; it goes in small parts that never fill the link.
         with self._lock:
             if not self._index_queue:
                 return
@@ -603,14 +603,14 @@ class ScheduleBroadcaster:
             data = None
         message = {"protocol": PROTOCOL, "type": "index_copy", "key": key}
         # WARNING: owner 2026-12-15 (B, send_logs38 and 39: Shang-Chi, Cat Ballou and Lilo And Stitch read the 4 MB past their header from the server at every change, because their copy went without them): a copy bigger than one message goes whole, in numbered parts the User puts back together.
-        if data and len(data) > INDEX_COPY_MAX_BYTES:
-            parts = -(-len(data) // INDEX_COPY_MAX_BYTES)
+        if data and len(data) > INDEX_COPY_PART_BYTES:
+            parts = -(-len(data) // INDEX_COPY_PART_BYTES)
             if parts > INDEX_COPY_MAX_PARTS:
                 log.warning("[STREAM INDEX] %s: the copy is %.1f MB, more than %d parts; the User is told there is no copy and reads it itself", key, len(data) / 1048576.0, INDEX_COPY_MAX_PARTS)
                 data = None
             else:
                 for number in range(parts):
-                    chunk = data[number * INDEX_COPY_MAX_BYTES:(number + 1) * INDEX_COPY_MAX_BYTES]
+                    chunk = data[number * INDEX_COPY_PART_BYTES:(number + 1) * INDEX_COPY_PART_BYTES]
                     piece = dict(message, part=number, parts=parts, total=len(data), data=base64.b64encode(chunk).decode("ascii"))
                     if not self._broadcast(piece, [client]):
                         log.warning("[STREAM INDEX] %s: part %d of %d could not be sent; the User asks again", key, number + 1, parts)

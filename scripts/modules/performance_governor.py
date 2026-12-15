@@ -5194,8 +5194,9 @@ SHARE_RELAY_KEPT_AFTER_HEAD_BYTES = 4194304
 SHARE_RELAY_TUNE_HOLD_SECONDS = 8.0
 # VALUES CHANGE HERE (share_relay.py and retro_tv_emulator.py, owner 2026-12-15 (A): a streamed open whose buffer already holds this many seconds from its place opens right at the clock, with no open-ahead)
 SHARE_RELAY_HELD_PLACE_SECONDS = 2.0
-# VALUES CHANGE HERE (server_sync.py, owner 2026-12-15 (B): a kept copy too big for one message (a big file's is about 13 MB, a message carries 11.9 MB) is sent in parts; at most this many parts make one copy, and a copy that would need more is answered as missing)
-INDEX_COPY_MAX_PARTS = 8
+# VALUES CHANGE HERE (server_sync.py, owner 2026-12-15 (B), send_logs40: a 13.7 MB copy sent as two 9 MB parts timed the schedule link out (each send has 2 s) and dropped it; a kept copy is sent in parts of this many bytes, each sent in well under the link's 2 s over Wi-Fi, and at most INDEX_COPY_MAX_PARTS parts make one copy (a copy that would need more is answered as missing))
+INDEX_COPY_PART_BYTES = 1048576
+INDEX_COPY_MAX_PARTS = 64
 # VALUES CHANGE HERE (main script and server_scanner.py, owner 2026-12-15: "neither the server nor streaming computer saves them all. just whats live and the 3 shows after that, 4 total per channel, all commercials for the next breaks across all channels, and up to 10 songs if songs need an index"; the kept copies (header, index, the 4 MB past them, end) on both PCs are only those of this window, the commercials of the next HUB_BUFFER_BREAKS breaks too; a copy that leaves it is deleted, the HUB's facts stay)
 KEPT_COPY_SHOWS_AFTER_LIVE = 3
 KEPT_COPY_SONGS = 10

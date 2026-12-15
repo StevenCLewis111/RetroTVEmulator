@@ -21626,7 +21626,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.9.3", "build_info.py says 2.9.3 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.9.4", "build_info.py says 2.9.4 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -33904,9 +33904,21 @@ class TestTheKeptCopiesAreCheckedAtStart(unittest.TestCase):
             finally:
                 share_relay._cache_dir = old
         win = get_function_source("_update_kept_copy_window")
-        self.assertLess(win.index("if empty:"), win.index("share_relay.keep_only(paths)"), "a channel with no rows yet stops the deleting")
+        self.assertLess(win.index("if not paths or len(empty) * 2 > len(order):"), win.index("share_relay.keep_only(paths)"), "no rows yet for most channels stops the deleting")
         self.assertIn("share_relay.clear_unfinished()", win)
         self.assertIn('"boot": True', MAIN_SRC)
+
+    def test_the_server_service_keeps_its_copies_apart_from_the_programs(self):
+        """send_logs41: the streaming PC's own server service deleted the 28 copies the program kept for today's shows."""
+        svc = read(os.path.join(SCRIPTS, "server", "server_service.py"))
+        self.assertIn('resolve_scan_folder("stream index server")', svc)
+        self.assertNotIn('resolve_scan_folder("stream index"))', svc)
+        self.assertIn('relay.set_cache_dir(media.resolve_scan_folder("stream index"))', MAIN_SRC, "the program keeps its own folder")
+
+    def test_a_stalled_open_resumes_where_the_clock_is(self):
+        """send_logs41: Zathura on ch36 stalled while opening and was resumed 6 s into the movie."""
+        cut = MAIN_SRC[MAIN_SRC.index("if _resume_spurious:\n                        # WARNING: owner 2026-12-15"):]
+        self.assertLess(cut.index("_resume_pos = float(_clock_now.get(\"seek\", 0) or 0)"), cut.index("vlc_engine.play_file_segmented("))
 
     def test_the_server_checks_at_start_and_guards_the_same_way(self):
         import server_scanner
@@ -33914,11 +33926,14 @@ class TestTheKeptCopiesAreCheckedAtStart(unittest.TestCase):
         sc = object.__new__(server_scanner.FactsScanner)
         sc.kept_copy_fns = (None, None, lambda paths: (deleted.append(set(paths)), 0)[1])
         sc.slots_fn = lambda: {}
-        hub = types.SimpleNamespace(buffer_rows=lambda ch, now, a, b, c: [] if ch == "06" else [{"path": "/m/a.mkv"}])
+        hub = types.SimpleNamespace(buffer_rows=lambda ch, now, a, b, c: [] if ch in ("06", "07") else [{"path": "/m/a.mkv"}])
         sc._hub = lambda probe: hub
-        with patch.object(server_scanner, "read_slots", lambda paths: [("1", {"05": {"active": True}, "06": {"active": True}}, {})]):
+        with patch.object(server_scanner, "read_slots", lambda paths: [("1", {"05": {"active": True}, "06": {"active": True}, "07": {"active": True}}, {})]):
             sc.refresh_copy_window(None, boot=True)
-        self.assertEqual(deleted, [], "ch06 has no rows yet: nothing is deleted")
+        self.assertEqual(deleted, [], "most channels have no rows yet: nothing is deleted")
+        with patch.object(server_scanner, "read_slots", lambda paths: [("1", {}, {})]):
+            sc.refresh_copy_window(None, boot=True)
+        self.assertEqual(deleted, [], "send_logs41: a service with no channels of its own deletes nothing")
         hub.buffer_rows = lambda ch, now, a, b, c: [{"path": "/m/%s.mkv" % ch}]
         with patch.object(server_scanner, "read_slots", lambda paths: [("1", {"05": {"active": True}, "06": {"active": True}}, {})]):
             sc.refresh_copy_window(None, boot=True)
@@ -33971,17 +33986,17 @@ class TestTheServerMakesEachStreamedFilesWholeKeptCopy(unittest.TestCase):
     def test_a_copy_too_big_for_one_message_goes_whole_in_parts(self):
         import server_sync
         sent = []
-        data = bytes(range(256)) * ((server_sync.INDEX_COPY_MAX_BYTES * 2 + 1000) // 256)
+        data = bytes(range(256)) * ((server_sync.INDEX_COPY_PART_BYTES * 2 + 1000) // 256)
         b = object.__new__(server_sync.ScheduleBroadcaster)
         b._lock, b._index_queue, b._clients = threading.Lock(), [("c", "k1")], {"c"}
         b.index_provider = lambda key: data
         b._broadcast = lambda message, clients: (sent.append(message), True)[1]
         with patch.object(server_sync._gov, "tune_in_progress", lambda: True):
             b._send_index_copy()
-        self.assertEqual(sent, [], "nothing goes while a User's channel change settles")
-        b._send_index_copy()
+        self.assertEqual(len(sent), 3, "send_logs40: a copy is never held for a channel change")
         self.assertEqual([m["part"] for m in sent], [0, 1, 2])
-        self.assertTrue(all(len(base64.b64decode(m["data"])) <= server_sync.INDEX_COPY_MAX_BYTES for m in sent), "each part fits one message")
+        self.assertTrue(all(len(base64.b64decode(m["data"])) <= server_sync.INDEX_COPY_PART_BYTES for m in sent), "each part is small enough to go well within the link's 2 s")
+        self.assertEqual(server_sync.INDEX_COPY_PART_BYTES, 1048576)
         got = []
         c = object.__new__(server_sync.ScheduleClient)
         c._index_parts, c.host, c.port = {}, "h", 1
@@ -43250,7 +43265,7 @@ class TestHelpersFolderAudit(unittest.TestCase):
             if os.sep + "organizer" in folder:
                 continue
             for name in files:
-                if name.endswith(".py") and name not in ("test_suite.py", "__init__.py", "write_build_info.py"):
+                if name.endswith(".py") and name not in ("test_suite.py", "__init__.py", "write_build_info.py", "make_manifest.py"):
                     stems.add(name[:-3])
         self.assertEqual(sorted(stems - set(health_monitor._APP_MODULES)), [])
 

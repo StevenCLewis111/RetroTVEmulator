@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "2.9.3-c0776dd61a2d"
+BUILD_STAMP = "2.9.4-7182fc841527"
 import io
 import ntpath
 import os
@@ -11914,8 +11914,8 @@ def _update_kept_copy_window(hub, lib, order, now):
         _half = share_relay.clear_unfinished()
         if _half:
             log.info("[STREAM INDEX] start: %d half-written cop%s from when the program last stopped deleted", _half, "y" if _half == 1 else "ies")
-    # WARNING: owner 2026-12-15 (the next-day start): a channel with nothing on the HUB for now (its schedule not built for today yet) would make every copy look out of the window; nothing is deleted until every channel has its rows.
-    if empty:
+    # WARNING: owner 2026-12-15 (the next-day start): nothing is deleted when no channel has rows for now, or when more than half of them have none yet (today's schedule not built after a day off).
+    if not paths or len(empty) * 2 > len(order):
         log.info("[STREAM INDEX] %s: no rows on the HUB for now yet; no kept copy is deleted this pass", ", ".join("ch%s" % ch for ch in empty[:8]))
         if _boot:
             _kept_copy_window["boot"] = True
@@ -44341,7 +44341,14 @@ while True:
                               f"on ch{ch} ignored -- not the file VLC just ended; advancing via fresh schedule instead.")
 
                     if _resume_spurious:
-                        _resume_pos = _anchor.get("seek_offset", 0) + _elapsed
+                        # WARNING: owner 2026-12-15 (send_logs41: Zathura on ch36 "had a movie started from beginning bug instead of where it should have started, unacceptable"): an open that stalled before it reached its place left the anchor at its start, so the anchor's offset plus the time since was 6 s into the movie; the resume opens where the clock is now, as a fresh tune does.
+                        _clock_now = calculate_slotted_playback_state(ch) or {}
+                        if os.path.normcase(os.path.normpath(str(_clock_now.get("file", "")))) == os.path.normcase(os.path.normpath(str(_anchor["file"]))):
+                            _resume_pos = float(_clock_now.get("seek", 0) or 0)
+                        else:
+                            _resume_pos = _anchor.get("seek_offset", 0) + _elapsed
+                        log.info("[WATCHDOG] ch%s: %s resumes at %.1fs, where the clock is (the anchor said %.1fs)", ch, os.path.basename(str(_anchor["file"])),
+                                 _resume_pos, _anchor.get("seek_offset", 0) + _elapsed)
                         _resume_ok = False
 
                         _resume_ch_key = str(ch).zfill(2)
