@@ -45,6 +45,8 @@ from server_tray import ServerTray, icon_candidates
 # ============================================================================
 
 SERVICE_PID_FILENAME = ".retro_tv_server_service.pid"
+# WARNING: owner 2026-12-14 (send_logs33: 15 tray icons left behind on the streaming PC, every update ended the service by force): the update helper writes this file to ask the service to close itself; it closes as Close Tray does, its icon taken off, and the file is removed.
+SERVICE_STOP_FILENAME = ".retro_tv_server_service.stop"
 AUTOSTART_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 AUTOSTART_REG_NAME = "RetroTVServerService"
 try:
@@ -215,6 +217,14 @@ def _write_pid(base_dir):
     with open(tmp, "w", encoding="ascii") as fh:
         fh.write(str(os.getpid()))
     os.replace(tmp, path)
+    # WARNING: a close request left from before this start (its service was ended before it read it) would close this new one at once.
+    stale = os.path.join(_logs_dir(base_dir), SERVICE_STOP_FILENAME)
+    if os.path.exists(stale):
+        try:
+            os.remove(stale)
+            log.info("[SERVER SERVICE] an old close request was left from before this start; it is removed")
+        except OSError as stale_error:
+            log.warning("[SERVER SERVICE] an old close request %s could not be removed: %s", stale, stale_error)
 
 
 def _heartbeat_path(base_dir):
@@ -752,97 +762,61 @@ def _open_app(base_dir):
         log.warning("[SERVER TRAY] could not open the program: %s", exc)
 
 
-def open_media_organizer(base_dir, tab):
-    """The program's OPEN SCRAPER buttons: the Media Organizer opened (or, open already, brought up) on the tab asked for ("Scrapers:Games", "Scrapers:Videos", "Scrapers:Music")."""
-    # WARNING: owner 2026-12-10: "add a second button to open the organizer to each menu, games, videos, and music to the cover art sub menu to open scraper button. that opens the organizer to the tab you needed ... but once open you have access to all of it".
-    _open_media_organizer(base_dir, tab=tab, asked_by="the program's OPEN SCRAPER")
+ORGANIZER_REQUEST_FILENAME = "open_organizer.request"
+ORGANIZER_CARRY_ON_CHECK_SECONDS = _gov.ORGANIZER_CARRY_ON_CHECK_SECONDS if _gov is not None else 30.0
 
 
-MEDIA_ORGANIZER_PORT = _gov.MEDIA_ORGANIZER_PORT if _gov is not None else 47824
-MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS = _gov.MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS if _gov is not None else 3.0
+def organizer_request_path(base_dir):
+    """logs/temp/open_organizer.request: the tray's ask for the program to open its Organizer menu."""
+    return os.path.join(_logs_dir(base_dir), "temp", ORGANIZER_REQUEST_FILENAME)
 
 
-def close_media_organizer():
-    """The tray's Stop: a Media Organizer left working in the background (its window closed) is asked to close; unfinished conversions carry on next time. True when one answered."""
-    # WARNING: owner 2026-12-11: "if i close the organizer it will run in the background using the tray": closing its window only hides it, so the tray's Stop closes it, or it would run on with no window and no tray to bring it back.
-    import socket
+def open_organizer_menu(base_dir):
+    """The tray's Media Organizer item: the program opens its Organizer menu on Organize (the program is started first when it is not open)."""
+    # WARNING: owner 2026-12-14 ("i would like the organizer finally properly merged into our project with no leftovers or sign it use to be its own app"): the Organizer is the program's menu, so the tray asks the program for it.
+    path = organizer_request_path(base_dir)
     try:
-        with socket.create_connection(("127.0.0.1", MEDIA_ORGANIZER_PORT), timeout=MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS) as conn:
-            conn.sendall(b"quit\n")
-            answer = conn.recv(64).decode("utf-8", "replace").strip()
-        log.info("[MEDIA ORGANIZER] asked to close with the tray (%s)", answer or "no answer")
-        return True
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="ascii") as fh:
+            fh.write(str(time.time()))
     except OSError as exc:
-        log.debug("[MEDIA ORGANIZER] none open to close with the tray: %s", exc)
-        return False
-
-
-def carry_on_media_organizer(base_dir):
-    """At the tray's start: a Media Organizer Start or conversion that a restart or the tray's Stop cut off is picked up again, the Organizer started in the background (its window stays hidden until the tray's Media Organizer shows it)."""
-    # WARNING: owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm. we no longer need to ask to confirm bc we are automating it".
-    import media
-    logs_dir = os.path.join(media.main_dir_for_base(base_dir), media.SCAN_DATA_FOLDER_NAME, "organizer", "logs")
-    left = [name for name in ("organize_pending.json", "pending_jobs.json") if os.path.isfile(os.path.join(logs_dir, name))]
-    if not left:
-        return False
-    log.info("[MEDIA ORGANIZER] unfinished work from before the last close (%s): started in the background to carry on", ", ".join(left))
-    _open_media_organizer(base_dir, asked_by="the tray's start, to carry on its unfinished work", hidden=True)
-    return True
-
-
-def _open_media_organizer(base_dir, tab="", asked_by="the tray", hidden=False):
-    """Start the Media Organizer from the tray menu (or the program's OPEN SCRAPER, on the tab asked for): this same exe (or the source copy's retro_tv_emulator.py) with --media-organizer, told where its settings live (assets/data/organizer), which program it belongs to, the program's own ffmpeg and a one-time key it checks, so it opens only from Retro TV's own buttons."""
-    # WARNING: owner 2026-12-09: "it has to launch from the tray"; the key file is written here and used up by the Organizer, so starting the exe with the flag by hand opens nothing.
-    import secrets
-    import media
-    if getattr(sys, "frozen", False):
-        command = [sys.executable, "--media-organizer"]
+        log.warning("[ORGANIZER] the tray's ask for the Organizer menu could not be written to %s: %s", path, exc)
+        return
+    if _app_is_open(base_dir):
+        log.info("[ORGANIZER] the tray asked the open program for its Organizer menu")
     else:
-        script = os.path.join(_project_root(), "retro_tv_emulator.py")
-        if not os.path.isfile(script):
-            log.warning("[MEDIA ORGANIZER] not opened: the program script is not at %s", script)
-            return
-        command = [sys.executable, script, "--media-organizer"]
-    home = os.path.join(media.main_dir_for_base(base_dir), media.SCAN_DATA_FOLDER_NAME, "organizer")
-    key = secrets.token_hex(16)
+        log.info("[ORGANIZER] the tray started the program to open its Organizer menu")
+        _open_app(base_dir)
+
+
+def _organizer_engine(base_dir):
+    """The Organizer's engine (scripts/organizer/engine.py), its code put on the path; None when it cannot be loaded (one error line says why)."""
+    folder = os.path.join(_project_root(), "scripts", "organizer")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
     try:
-        os.makedirs(home, exist_ok=True)
-        with open(os.path.join(home, "launch.key"), "w", encoding="ascii") as fh:
-            fh.write(key)
-    except OSError as exc:
-        log.warning("[MEDIA ORGANIZER] not opened: its launch key could not be written in %s: %s", home, exc)
-        return
-    env = dict(os.environ, RTVE_ORGANIZER_HOME=home, RTVE_PROJECT=base_dir, RTVE_ORGANIZER_KEY=key)
-    env.pop("RTVE_ORGANIZER_TAB", None)
-    env.pop("RTVE_ORGANIZER_HIDDEN", None)
-    if hidden:
-        env["RTVE_ORGANIZER_HIDDEN"] = "1"
-    if tab:
-        env["RTVE_ORGANIZER_TAB"] = str(tab)
-    try:
-        ffmpeg = media._resolve_ffmpeg_path()
-        if ffmpeg:
-            env["RTVE_FFMPEG"] = ffmpeg
+        import engine
+        return engine
     except Exception as exc:
-        log.warning("[MEDIA ORGANIZER] the program's ffmpeg could not be found, the Organizer looks for its own: %s", exc)
-    try:
-        proc = subprocess.Popen(command, cwd=base_dir, close_fds=True, env=env)
-        log.info("[MEDIA ORGANIZER] opened from %s%s (pid %s, settings in %s); its start is written in logs/media_organizer.log", asked_by, (" on " + tab) if tab else "", proc.pid, home)
-    except OSError as exc:
-        log.warning("[MEDIA ORGANIZER] could not be opened: %s", exc)
-        return
-    # WARNING: owner 2026-12-10: "when i clicked on it, it would not launch ... if its not posting to the logs yet, make it do that so we can see whats wrong"; a Media Organizer that closes again soon after it was started is written down here with its exit code.
-    def _watch():
-        waited = float(_gov.MEDIA_ORGANIZER_WATCH_SECONDS if _gov is not None else 20.0)
+        log.error("[ORGANIZER] its engine could not be loaded from %s: %s", folder, exc)
+        return None
+
+
+def _carry_on_organizer_work(base_dir, stop_event):
+    """An Organize run a shut-down, the tray's close or the program's close cut off carries on here while the program is not open (the program carries it on itself while it is); looked at every ORGANIZER_CARRY_ON_CHECK_SECONDS."""
+    # WARNING: owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm"; owner 2026-12-11: "if i close the organizer it will run in the background using the tray".
+    engine = None
+    while True:
         try:
-            code = proc.wait(timeout=waited)
-        except subprocess.TimeoutExpired:
-            log.info("[MEDIA ORGANIZER] pid %s is still running after %.0f s (its window is open)", proc.pid, waited)
+            if not _app_is_open(base_dir):
+                engine = engine or _organizer_engine(base_dir)
+                if engine is not None and engine.has_unfinished(base_dir) and not engine.busy():
+                    engine.start(base_dir, watch_link=True)
+                    engine.carry_on_unfinished(base_dir)
+        except Exception as exc:
+            log.error("[ORGANIZER] carrying on its unfinished work failed; it is looked at again: %s", exc, exc_info=True)
+        if stop_event.wait(ORGANIZER_CARRY_ON_CHECK_SECONDS):
             return
-        log.warning("[MEDIA ORGANIZER] pid %s closed again %.0f s or less after it was started (exit code %s: %s); see logs/media_organizer.log",
-                    proc.pid, waited, code, {0: "it ended by itself, or handed over to a copy already open", 1: "it stopped on an error",
-                                              2: "it refused: not started by the tray's key"}.get(code, "it stopped on an error"))
-    threading.Thread(target=_watch, name="MediaOrganizerWatch", daemon=True).start()
 
 
 # ============================================================================
@@ -1120,7 +1094,6 @@ def run_service(base_dir):
     def _stop_from_tray():
         try:
             note_quit_from_tray(base_dir)
-            close_media_organizer()
             if _http_holder["files"] is not None:
                 _http_holder["files"].stop()
                 _http_holder["files"] = None
@@ -1131,7 +1104,7 @@ def run_service(base_dir):
         title="Retro TV Server",
         on_stop=_stop_from_tray,
         on_open_app=lambda: _open_app(base_dir),
-        on_media_organizer=lambda: _open_media_organizer(base_dir),
+        on_media_organizer=lambda: open_organizer_menu(base_dir),
         on_check_updates=lambda: threading.Thread(
             target=check_for_updates_from_tray, args=(base_dir, stop_event), daemon=True, name="TrayUpdateCheck").start(),
         on_send_logs=lambda: threading.Thread(
@@ -1141,10 +1114,7 @@ def run_service(base_dir):
         icon_paths=icon_candidates(base_dir),
         menu_colors=lambda: _tray_menu_colors(base_dir),
     )
-    try:
-        carry_on_media_organizer(base_dir)
-    except Exception as _carry_on_error:
-        log.warning("[MEDIA ORGANIZER] the check for unfinished Media Organizer work failed: %s", _carry_on_error)
+    threading.Thread(target=_carry_on_organizer_work, args=(base_dir, stop_event), name="OrganizerCarryOn", daemon=True).start()
     announcer = None
     broadcaster = None
     scanner = None
@@ -1153,6 +1123,7 @@ def run_service(base_dir):
     keep_awake = None
     profile_planner = None
     http_files = None
+    found_keeper = None
     device_id = server_discovery.get_or_create_device_id(base_dir)
     try:
         tray.start()
@@ -1328,6 +1299,9 @@ def run_service(base_dir):
                     captions=saved_captions, index_provider=_index_copy)
                 announcer.start()
                 profile_planner.start()
+                # WARNING: owner 2026-12-14 ("the scans hold to check if your done changing channels before proceeding"): a User's channel change pauses this server's scans until SERVER_TUNE_SETTLE_SECONDS after the last one.
+                if _gov is not None:
+                    broadcaster.on_user_tuned = lambda: _gov.hold_background_for_seconds(_gov.SERVER_TUNE_SETTLE_SECONDS, "a User's channel change")
                 broadcaster.start()
                 # WARNING: owner 2026-12-11 ("is it the converter slowing down the server, bc it needs to prioritize playback and streaming"): the Media Organizer reads this word (logs/temp/watching_now.json) and gives the drive and the processor to the channels while anyone watches.
                 def _tell_organizer_watching(stop=stop_event, held=broadcaster):
@@ -1409,10 +1383,17 @@ def run_service(base_dir):
                 caption_scanner.start()
                 # WARNING: owner 2026-11-30: "remove scans text on tray" and "i asked for the border line to be a load bar on top of it and disappear when done"; the tray shows the scan as the line under its title filling up, and a disk warning when there is one.
                 tray.scan_status = lambda: _disk_warning[0]
-                tray.scan_fraction = lambda: server_scanner.scan_fraction(scanner.progress)
+                # WARNING: owner 2026-12-14 (send_logs28 and "put a R for regular, S for server and C for captions"): the line is the load bar of the scan running now, its letter beside it.
+                tray.scan_fraction = lambda: server_scanner.scans_bar(scanner.progress, caption_scanner.caption_fraction)
                 tray.organizer_fraction = lambda: server_scanner.organizer_fraction(base_dir)
                 keep_awake = server_scanner.DriveKeepAwake(_current_slots, os.path.join(_logs_dir(base_dir), "temp"))
                 keep_awake.start()
+                # WARNING: owner 2026-12-14 ("the organizer is part of the app now. it should pipeline that stuff in. share a list"): the one list of the videos and CDs on the drives is kept here, so the Organizer opens its Videos, Captions and Music at once.
+                import found_media
+                import media as _found_media_dirs
+                found_keeper = found_media.FoundMediaKeeper(lambda: _found_media_dirs.main_dir_for_base(base_dir),
+                                                            lambda held=broadcaster: bool(held.watching()) or server_scanner.read_local_watching(base_dir) is not None)
+                found_keeper.start()
                 log.info("[SERVER SERVICE] discovery and schedule "
                          "broadcasting started for %d slot(s)", len(slots))
 
@@ -1422,6 +1403,15 @@ def run_service(base_dir):
                 if _profiles_done != _scan_state_written["value"] or time.monotonic() - _scan_state_written["at"] >= SERVER_SCAN_STATE_WRITE_S:
                     server_scanner.write_service_scan_state(base_dir, _profiles_done, scanner.progress)
                     _scan_state_written.update(value=_profiles_done, at=time.monotonic())
+            _stop_asked = os.path.join(_logs_dir(base_dir), SERVICE_STOP_FILENAME)
+            if os.path.exists(_stop_asked):
+                try:
+                    os.remove(_stop_asked)
+                except OSError as _stop_remove_error:
+                    log.warning("[SERVER SERVICE] the close request %s could not be removed: %s", _stop_asked, _stop_remove_error)
+                log.info("[SERVER SERVICE] asked to close (by the update helper); closing, the tray icon taken off")
+                stop_event.set()
+                break
             stop_event.wait(SERVICE_POLL_INTERVAL)
     except KeyboardInterrupt:
         log.info("[SERVER SERVICE] interrupted")
@@ -1438,6 +1428,8 @@ def run_service(base_dir):
             scanner.stop()
         if caption_scanner is not None:
             caption_scanner.stop()
+        if found_keeper is not None:
+            found_keeper.stop()
         if keep_awake is not None:
             keep_awake.stop()
         if profile_planner is not None:

@@ -77,13 +77,11 @@ def _song(monkeypatch):
 
 def test_song_names_follow_the_rename_questions(tmp_path, monkeypatch):
     d = _docs(tmp_path); _song(monkeypatch); a = _make(d, "Mix/track05.mp3")
-    for mode, name in (("song", "05 - Around the World.mp3"), ("artist_song", "05 - Daft Punk - Around the World.mp3"),
-                       ("artist_album_song", "05 - Daft Punk - Homework - Around the World.mp3")):
+    # owner 2026-12-14: "the song options are only two and lose the number. artist - song or artist - album - song"
+    for mode, name in (("artist_song", "Daft Punk - Around the World.mp3"), ("artist_album_song", "Daft Punk - Homework - Around the World.mp3")):
         C.set("media.music_name", mode)
         p = _plan(d, rename=True, sort=False)
         assert p["items"][0]["dest"] == os.path.join(str(d), "Mix", name)          # Rename alone: the song stays in its folder
-    C.set("media.track_numbers", False); C.set("media.music_name", "song")
-    assert os.path.basename(_plan(d, rename=True, sort=False)["items"][0]["dest"]) == "Around the World.mp3"
 
 
 def test_sort_alone_puts_songs_in_artist_and_album_folders_with_their_own_name(tmp_path, monkeypatch):
@@ -102,8 +100,7 @@ def test_the_new_settings_start_switched_off():
 
 
 def test_the_questions_are_all_real_settings():
-    import sys; sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "organizer", "ui"))
-    import steps_panel as SP
+    import steps as SP
     for step, qs in SP.QUESTIONS.items():
         for section, key, label, choices, hint in qs:
             assert len(choices) >= 2 and label

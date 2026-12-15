@@ -1,7 +1,7 @@
 """
 config.py: settings for the Organizer.
 
-    config/settings.json   your choices (made on first run from the defaults below; edit it or use the Settings menu)
+    config/settings.json   the choices made in the Organizer menu (made on first use from the defaults below)
     config/.env            keys, one per line: TMDB_API_KEY=...  (never shared, never committed)
 
     import config as C
@@ -11,22 +11,9 @@ config.py: settings for the Organizer.
 import os, sys, json, copy, threading, time, shutil
 import logging
 
-# WARNING: built into an .exe (PyInstaller / auto-py-to-exe)
-FROZEN = bool(getattr(sys, "frozen", False))
-# WARNING: owner 2026-12-09: the Organizer is part of the Retro TV Emulator and opens only from its tray; the tray names where its settings and logs live (assets/data/organizer) and the Organizer's own pictures, fonts and VERSION are beside this code (scripts/organizer).
-EMBEDDED_HOME = os.environ.get("RTVE_ORGANIZER_HOME", "")
-EMBEDDED = bool(EMBEDDED_HOME)
-CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if EMBEDDED:
-    APP = EMBEDDED_HOME
-    BUNDLE = CODE
-else:
-    # WARNING: where your settings and logs live: next to the .exe
-    APP = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else CODE
-    # WARNING: where the program's own pictures, fonts and VERSION are
-    BUNDLE = getattr(sys, "_MEIPASS", APP) if FROZEN else APP
+# WARNING: owner 2026-12-14 ("i would like the organizer finally properly merged into our project with no leftovers or sign it use to be its own app"): its settings and logs live in the program's assets/data/organizer, named by engine.start (RTVE_ORGANIZER_HOME) before this is first imported; the tests name their own folder the same way.
+APP = os.environ.get("RTVE_ORGANIZER_HOME", "") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "home")
 def path(*p): return os.path.join(APP, *p)
-def bundled(*p): return os.path.join(BUNDLE, *p)
 
 SETTINGS_FILE = path("config", "settings.json")
 ENV_FILE = path("config", ".env")
@@ -37,12 +24,6 @@ DEFAULTS = {
         "access": "everything",
         # WARNING: file tools can't look outside these
         "allowed_folders": ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures", "~/Videos", "~/Music"],
-    },
-    "ui": {
-        "text_scale": 1.0,
-        "always_on_top": False,
-        # WARNING: the window as you left it: "1270x760+80+40" (size, then where it sits)
-        "window": "",
     },
     "organize": {
         # WARNING: your own: [{"match": "*invoice*", "to": "C:\\Users\\steve\\Documents\\Finances"}]
@@ -67,8 +48,7 @@ DEFAULTS = {
         "episode_titles": False,
         # WARNING: show: "Show Season 1" | plain: "Season 1" | padded: "Season 01" | short: "S01"
         "season_folders": "show",
-        # WARNING: "01 - Song" (False: "Song")
-        "track_numbers": True,
+        # WARNING: half-episodes: "S01E01A" (letter) or "S01E01 Part 1" (part)
         "segments": "letter",
         # WARNING: the Sort step (Organize tab): off = nothing is moved into new folders
         "sort": False,
@@ -76,8 +56,8 @@ DEFAULTS = {
         "movie_genre_in_name": False,
         # WARNING: Rename step: "Arrival (2016) [PG-13]"
         "movie_rating_in_name": False,
-        # WARNING: Rename step: auto (follows the folder layout) | song | artist_song | artist_album_song
-        "music_name": "auto",
+        # WARNING: Rename step: artist_song | artist_album_song
+        "music_name": "artist_song",
         # WARNING: Sort step: flat (Movies\\Title) | genre | rating | year
         "sort_movies": "flat",
         # WARNING: Sort step: each movie in its own folder
@@ -90,7 +70,7 @@ DEFAULTS = {
         "video_to": "mp4",
         # WARNING: Convert step: mp3 | m4a | flac
         "music_to": "mp3",
-        # WARNING: "album": Artist\Album\01 - Song · "artist": Artist\Artist - Song                                # half-episodes: "S01E01 Part 1" (part) or "S01E01A" (letter)
+        # WARNING: "album": Artist\Album\Artist - Song · "artist": Artist\Artist - Song
         "music_layout": "album",
     },
     "convert": {

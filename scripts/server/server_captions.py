@@ -59,6 +59,8 @@ CAPTION_SCAN_CHECK_S = _gov.CAPTION_SCAN_CHECK_S if _gov is not None else 5.0
 CAPTION_SCAN_MIN_LEAD_SECONDS = _gov.CAPTION_SCAN_MIN_LEAD_SECONDS if _gov is not None else 1800.0
 CAPTION_SCAN_THREADS_APP_OPEN = _gov.CAPTION_SCAN_THREADS_APP_OPEN if _gov is not None else 1
 CAPTION_SCAN_THREADS_CLOSED_RESERVED = _gov.CAPTION_SCAN_THREADS_CLOSED_RESERVED if _gov is not None else 1
+# WARNING: the fallback number below must match CAPTION_SCAN_THREADS_WHILE_WATCHED in performance_governor.py; it is used only when that module fails to import.
+CAPTION_SCAN_THREADS_WHILE_WATCHED = getattr(_gov, "CAPTION_SCAN_THREADS_WHILE_WATCHED", 2) if _gov is not None else 2
 CAPTION_SCAN_LANGUAGE_CHECK = _gov.CAPTION_SCAN_LANGUAGE_CHECK if _gov is not None else "every"
 CAPTION_SCAN_LANGUAGE_WAIT_S = _gov.CAPTION_SCAN_LANGUAGE_WAIT_S if _gov is not None else 120.0
 CAPTION_SCAN_SOUND_TAGS = _gov.CAPTION_SCAN_SOUND_TAGS if _gov is not None else True
@@ -151,6 +153,9 @@ class CaptionPacer:
 
     def before_piece(self, stop_event):
         """Holds the next piece while the PC struggles: every CAPTION_SCAN_CHECK_S of struggling counts as a struggling piece (the rest doubles, and at the slowest pace it counts toward the stop). Returns False when the scan is to stop."""
+        # WARNING: owner 2026-12-14 ("the scans hold to check if your done changing channels before proceeding"): the next piece waits while a User's channel change settles.
+        if _gov is not None:
+            _gov.wait_while_tuning(stop_event, "the server's caption scan")
         while not stop_event.is_set() and not self.stopped and self.strained():
             self.after_piece(CAPTION_SCAN_CHECK_S, strained=True)
             if not self.stopped:
@@ -175,9 +180,12 @@ class CaptionPacer:
             stop_event.wait(CAPTION_SCAN_CHECK_S)
 
     def threads(self):
-        """Caption model threads for now: CAPTION_SCAN_THREADS_APP_OPEN while the program is open; all logical cores but CAPTION_SCAN_THREADS_CLOSED_RESERVED while it is closed."""
+        """Caption model threads for now: CAPTION_SCAN_THREADS_APP_OPEN while the program is open; at most CAPTION_SCAN_THREADS_WHILE_WATCHED while a User streams from this PC; otherwise all logical cores but CAPTION_SCAN_THREADS_CLOSED_RESERVED."""
         if self.program_open():
             return max(1, int(CAPTION_SCAN_THREADS_APP_OPEN))
+        # WARNING: owner 2026-12-14 (send_logs27, "video playback and staying on schedule is top priority, this includes channel changing"): with the program closed the scan took 11 of 12 threads while a User streamed, and the server took up to 2.5 s to start sending each channel change.
+        if self._call(self.streaming_fn, False):
+            return max(1, int(CAPTION_SCAN_THREADS_WHILE_WATCHED))
         return max(1, (os.cpu_count() or 2) - int(CAPTION_SCAN_THREADS_CLOSED_RESERVED))
 
 
@@ -305,6 +313,20 @@ class CaptionScanner:
         self.improving = False
         self._model_size = None
         self._improve_logged = False
+        # WARNING: owner 2026-12-14 (send_logs28, "are scans still happening, if so why is the line in the image not acting like a load bar like i asked it to"): the tray's line counted only the file scan, so it showed done while the caption scan worked on; the profiles' files to caption, and those still waiting, are kept here for it.
+        # WARNING: owner 2026-12-14 ("they are all different load bars and some take priority over others"): the profiles' captions and the regular channels' captions are counted apart, each its own bar.
+        self.caption_counts = {"profiles": (0, set()), "regular": (0, set())}
+
+    def _count_for_bar(self, part, order, still_needed):
+        """Keeps how many files of order (part "profiles" or "regular") there are and which still need captions, for the tray's load bar."""
+        self.caption_counts[part] = (len(order), {os.path.normcase(os.path.normpath(path)) for _at, path in order if still_needed(path)})
+
+    def caption_fraction(self, part="profiles"):
+        """How much of the part's captions ("profiles": the server profiles' look-ahead, "regular": the regular channels') are done (0 to 1), or None before its first pass or when it has nothing to caption."""
+        total, waiting = self.caption_counts.get(part, (0, set()))
+        if total <= 0:
+            return None
+        return max(0.0, min(1.0, 1.0 - len(waiting) / float(total)))
 
     def start(self):
         self._thread = threading.Thread(target=self._run, daemon=True, name="ServerCaptionScan")
@@ -339,7 +361,7 @@ class CaptionScanner:
             # WARNING: the language model is started and waited for (up to CAPTION_SCAN_LANGUAGE_WAIT_S) before the first piece, so the scan's first pieces are made at its full grade instead of being made twice.
             media.start_language_model(self.scan_check() if self.scan_check() != "off" else CAPTION_SCAN_LANGUAGE_CHECK)
             media.wait_for_language_model(CAPTION_SCAN_LANGUAGE_WAIT_S)
-            log.info("[CAPTION SCAN] caption model '%s' ready with %d thread(s) (the program is %s, this PC is in %s mode)", size, want, "open" if self.pacer.program_open() else "closed", self.scan_mode())
+            log.info("[CAPTION SCAN] caption model '%s' ready with %d thread(s) (the program is %s, %s, this PC is in %s mode)", size, want, "open" if self.pacer.program_open() else "closed", "someone is watching a channel" if self.pacer._call(self.pacer.streaming_fn, False) else "no one is watching a channel", self.scan_mode())
         return model
 
     def _wants(self, probe, path, live_keys):
@@ -482,7 +504,7 @@ class CaptionScanner:
                         self._passed_over[path] = os.path.getmtime(_long_form(path))
                         return done
                     if status == "ok":
-                        # WARNING: a piece in progress is given up the moment the program opens (its thread count changes), so the scan never holds the cores the program's start and playback need.
+                        # WARNING: a piece in progress is given up the moment the program opens or someone starts or stops watching (its thread count changes), so the scan never holds the cores the program's start and playback need.
                         def _give_up(_threads=threads_now):
                             return self._stop.is_set() or self.pacer.threads() != _threads
                         # WARNING: owner 2026-11-24: the title words (prompt) only drop captions that echo them, they are not a hint to the caption model; the server checks every stretch's language (CAPTION_SCAN_LANGUAGE_CHECK) because its captions are shared with every PC whatever its mode.
@@ -491,7 +513,7 @@ class CaptionScanner:
                                                                language_check=self.scan_check(), sound_tags=CAPTION_SCAN_SOUND_TAGS,
                                                                thin_recheck=CAPTION_SCAN_THIN_RECHECK)
                         if _give_up():
-                            log.info("[CAPTION SCAN] %s: the piece at %.0fs was given up (the program opened or the service is stopping)", name, pos)
+                            log.info("[CAPTION SCAN] %s: the piece at %.0fs was given up (the program opened, someone started or stopped watching a channel, or the service is stopping)", name, pos)
                             return done
                         cues, _drops = media._asr_filter_cues(segments, pos, piece_end, at_end, prompt=prompt)
                 except Exception as exc:
@@ -546,6 +568,7 @@ class CaptionScanner:
                 _log_swallowed("server_captions: checking whether %s still needs captions" % os.path.basename(str(path)), need_error)
                 return False
         order, caught_up = scan_plan(airing_order(hub, slots, now, watched=self._watched()), now, _needed)
+        self._count_for_bar("profiles", order, _needed)
         if caught_up and not self._caught_up:
             log.info("[CAPTION SCAN] the schedule has caught up with the caption scan: what airs before midnight is left to live captions and the scan jumps to tomorrow")
         self._caught_up = caught_up
@@ -555,6 +578,7 @@ class CaptionScanner:
             self._regular_logged = False
             return done
         regular = self._regular_order(hub, now, _needed)
+        self._count_for_bar("regular", regular, _needed)
         if regular and not self._regular_logged:
             self._regular_logged = True
             log.info("[CAPTION SCAN] every server profile file is captioned and the regular channels' files are scanned: the regular channels' files are captioned now")
@@ -662,6 +686,14 @@ class CaptionScanner:
                 continue
             wanted_any = True
             done += self.caption_file(path, wanted[0], wanted[1], air_at)
+            norm = os.path.normcase(os.path.normpath(path))
+            if any(norm in waiting for _total, waiting in self.caption_counts.values()):
+                try:
+                    if self._wants(probe, path, set()) is None:
+                        for _total, waiting in self.caption_counts.values():
+                            waiting.discard(norm)
+                except Exception as recheck_error:
+                    _log_swallowed("server_captions: checking whether %s is captioned whole for the tray's load bar" % os.path.basename(str(path)), recheck_error)
         return done, True, wanted_any
 
     def _regular_order(self, hub, now, still_needed):

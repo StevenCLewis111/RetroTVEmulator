@@ -68,8 +68,8 @@ def test_a_cds_cover_follows_its_songs_to_a_renamed_folder(tmp_path, monkeypatch
 
 
 def test_the_music_part_is_on_the_scrapers_page():
-    page = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "organizer", "ui", "scrapers_page.py"), encoding="utf-8").read()
-    assert '("Music", self._music)' in page
-    for words in ('"MUSICBRAINZ"', 'self._find(name)', 'self._scrape_list("Music")'):
+    page = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "modules", "organizer_scrapers.py"), encoding="utf-8").read()
+    assert 'PARTS = ("Games", "Videos", "Music", "Captions")' in page
+    for words in ('"MUSICBRAINZ"', 'self._find(name)', 'self.sc.cd_items'):
         assert words in page
     assert '"CD:"' not in page, "Search By Hand's CD: row went with it (owner 2026-12-10: \"remove search by hand button\", README 522hv)"

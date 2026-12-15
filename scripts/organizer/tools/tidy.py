@@ -107,13 +107,10 @@ def _movie_tags(info):
     return t
 
 def _song_name(s, artist, album, title, layout):
-    """the file name (no extension): '01 - Song', 'Artist - Song' or 'Artist - Album - Song' (Rename step: Music)"""
-    mode = C.get("media.music_name", "auto")
-    if mode == "auto": mode = "artist_song" if layout == "artist" else "song"
-    track = f"{int(s['track']):02d} - " if s.get("track") and C.get("media.track_numbers", True) else ""
-    if mode == "artist_album_song": return f"{track}{artist} - {album} - {title}" if album != "Singles" else f"{track}{artist} - {title}"
-    if mode == "artist_song": return f"{track}{artist} - {title}"
-    return f"{track}{title}"
+    """the file name (no extension): 'Artist - Song' or 'Artist - Album - Song' (Rename step: Music)"""
+    # WARNING: owner 2026-12-14 ("the song options are only two and lose the number. artist - song or artist - album - song"): no track number, and no name of the song alone.
+    if C.get("media.music_name") == "artist_album_song" and album != "Singles": return f"{artist} - {album} - {title}"
+    return f"{artist} - {title}"
 
 def _kept_item(path, ext, o, kind="movie"):
     """a file that keeps its name: only converted (and the original replaced) when you asked for conversion"""

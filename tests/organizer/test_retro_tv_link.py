@@ -50,30 +50,10 @@ def test_folders_that_moved_whole_are_found(isolated):
     fm = dict(tidy._folder_moves(went, [j("C", "RM", "S1"), j("C", "RM")]))
     assert fm[j("C", "RM", "S1")] == j("TV", "RM", "RM Season 1") and fm[j("C", "RM")] == j("TV", "RM")
 
-def test_there_is_no_retro_tv_folder_to_pick_or_ask_for(isolated, tmp_path, tk_root):
+def test_there_is_no_retro_tv_folder_to_pick_or_ask_for():
     # owner 2026-12-10: "remove the retro tv folder spot bc its linked to the project now"
-    import tkinter as tk, queue, theme as T, sheet, organize_page
-    root = tk_root
-    class Win:
-        def __init__(self): self.root, self.q, self.visible = root, queue.Queue(), True
-        def _bg(self, w, inner=False): w.configure(bg=T.PALETTE["panel"])
-        def say(self, *a): pass
-        def show(self): pass
-    try:
-        n = len(list(sheet._stack))
-        f = tk.Frame(root); pg = organize_page.OrganizePage(f, Win())
-        for _ in range(30): root.update(); time.sleep(0.05)
-        assert not hasattr(pg, "rtv_e") and not hasattr(pg, "ask_for_emulator")
-        assert len(list(sheet._stack)) == n                                      # nothing asks where the emulator is
-        def texts(w):
-            for c in w.winfo_children():
-                try: yield str(c.cget("text"))
-                except tk.TclError: pass
-                yield from texts(c)
-        assert not any("Retro TV folder" in t for t in texts(f))
-    finally:
-        for x in list(sheet._stack): x.close()
-        f.destroy()
+    page = open(os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "modules", "organizer_organize.py"), encoding="utf-8").read()
+    assert "Retro TV folder" not in page and "rtv_" not in page and "ask_for_emulator" not in page
 
 def test_files_are_moved_never_copied_even_while_it_is_open(isolated, tmp_path, monkeypatch):
     base = _emulator(tmp_path); C.set("retro_tv.project", str(base))

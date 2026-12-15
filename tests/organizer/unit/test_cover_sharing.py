@@ -122,6 +122,6 @@ def test_a_shared_cover_follows_a_rename_and_the_grid_shows_it_once(tmp_path):
     cover_art.keep_picture(old, _png())
     assert cover_art.move_picture(old, new) and cover_art.picture_file(new) and not cover_art.picture_file(old)
     cover_art.keep_picture(cover_art.video_cover_path(main, "/tv/Monk 2.mkv"), _png())
-    import scrapers_page as SP
-    pics = SP.Viewer.pictures([os.path.join(_box(tmp_path), "DVDs")])
+    import organizer_scrapers as SP
+    pics = SP._pictures([os.path.join(_box(tmp_path), "DVDs")])
     assert len(pics) == 1, "two episodes, one picture shown"

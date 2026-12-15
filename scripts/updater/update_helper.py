@@ -1646,6 +1646,10 @@ def _stop_server_service(install_dir):
     try:
         if pid == os.getpid() or not _pid_alive(pid):
             return
+        # WARNING: owner 2026-12-14 (send_logs33: 15 tray icons left behind; every update ended the service by force, so it never took its icon off): the service is asked to close first, and ended by force only when it has not after SERVER_SERVICE_CLOSE_WAIT_SECONDS.
+        if _ask_server_service_to_close(install_dir, pid):
+            return
+        log.info("[UPDATE DIAG] The server service (pid=%s) did not close when asked within %.0f s; it is ended (its tray icon may stay until the mouse passes over it)", pid, SERVER_SERVICE_CLOSE_WAIT_SECONDS)
         subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         deadline = time.monotonic() + 5.0
@@ -1653,6 +1657,33 @@ def _stop_server_service(install_dir):
             time.sleep(0.2)
     except Exception as exc:
         log.info("[UPDATE DIAG] Server service not stopped (%s)", exc)
+
+
+# VALUES CHANGE HERE: seconds the update helper waits for the server service to close itself when asked, before it ends it by force.
+SERVER_SERVICE_CLOSE_WAIT_SECONDS = _governor_value("UPDATE_HELPER_SERVICE_CLOSE_WAIT_SECONDS", 15.0)
+SERVER_SERVICE_STOP_NAME = ".retro_tv_server_service.stop"
+
+
+def _ask_server_service_to_close(install_dir, pid):
+    """Writes the service's close request (server_service.SERVICE_STOP_FILENAME) and waits up to SERVER_SERVICE_CLOSE_WAIT_SECONDS for it to close; True when it closed. Never raises."""
+    path = os.path.join(install_dir, "logs", SERVER_SERVICE_STOP_NAME)
+    try:
+        with open(path, "w", encoding="ascii") as fh:
+            fh.write(str(pid))
+    except OSError as exc:
+        log.info("[UPDATE DIAG] The server service could not be asked to close (%s)", exc)
+        return False
+    deadline = time.monotonic() + SERVER_SERVICE_CLOSE_WAIT_SECONDS
+    while _pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    if not _pid_alive(pid):
+        log.info("[UPDATE DIAG] The server service (pid=%s) closed when asked; its tray icon is gone", pid)
+        return True
+    try:
+        os.remove(path)
+    except OSError as exc:
+        log.info("[UPDATE DIAG] The close request for the server service could not be removed (%s)", exc)
+    return False
 
 
 # VALUES CHANGE HERE: shell-mode updates end by restarting the whole computer; the seconds the "restarting" bar is held before the restart command runs, and the seconds the helper keeps the bar up waiting for Windows to take the PC down before it gives up and starts the new build itself.

@@ -320,7 +320,7 @@ def read_watching_state(base_dir, now=None):
 
 
 def write_organizer_state(base_dir, working, progress=None):
-    """The Media Organizer's word to the program (logs/temp/organizer_state.json): whether it is converting, renaming or looking things up now; written every few seconds while its window is open."""
+    """The Media Organizer's word to the program (logs/temp/organizer_state.json): whether it is converting, renaming or looking things up now; written every few seconds while its work runs."""
     # WARNING: owner 2026-12-09: "that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next".
     path = os.path.join(base_dir, "logs", "temp", ORGANIZER_STATE_FILE)
     tmp = path + ".tmp"
@@ -379,6 +379,22 @@ def scan_fraction(progress):
     if total <= 0:
         return None
     return min(1.0, done / float(total))
+
+
+def scans_bar(progress, caption_fraction_fn=None):
+    """(letter, how much is done 0 to 1) of the scan the tray's line shows, or None when every scan is done: S the server profiles' file scan, then C their captions, then R the regular channels' file scan, then C their captions; caption_fraction_fn(part) gives the captions' share ("profiles" or "regular")."""
+    # WARNING: owner 2026-12-14 ("they are all different load bars and some take priority over others so put an indicator so we know which bar it is and have each one load there separate from the others"): one bar at a time, in the order the scans run, each from empty to full.
+    server = scan_fraction({k: v for k, v in (progress or {}).items() if k != "regular"})
+    regular = scan_fraction({k: v for k, v in (progress or {}).items() if k == "regular"})
+
+    def captions(part):
+        if caption_fraction_fn is None:
+            return None
+        return caption_fraction_fn(part)
+    for letter, fraction in (("S", server), ("C", captions("profiles")), ("R", regular), ("C", captions("regular"))):
+        if fraction is not None and fraction < 1.0:
+            return letter, fraction
+    return None
 
 
 def write_service_scan_state(base_dir, profiles_done, progress=None):
@@ -1041,7 +1057,10 @@ class FactsScanner:
             return False
 
     def _wait_while_busy(self):
-        """Waits (never longer than SERVER_SCAN_BUSY_MAX_WAIT_S) while the whole PC is busier than SERVER_SCAN_BUSY_CPU_PERCENT."""
+        """Waits while a User's channel change settles (performance_governor.wait_while_tuning), then (never longer than SERVER_SCAN_BUSY_MAX_WAIT_S) while the whole PC is busier than SERVER_SCAN_BUSY_CPU_PERCENT."""
+        # WARNING: owner 2026-12-14 ("the scans hold to check if your done changing channels before proceeding"): the next file waits while a User's channel change settles.
+        if _gov is not None:
+            _gov.wait_while_tuning(self._stop, "the server's file scan")
         if self.cpu_percent_fn is None:
             return
         waited = 0.0

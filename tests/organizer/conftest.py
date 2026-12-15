@@ -1,8 +1,11 @@
 """Shared test set-up: the project's folders on the path, and settings/history kept in a temporary folder."""
-import os, sys, pytest
+import os, sys, tempfile, pytest
+
+# the Organizer's own folder (settings, logs) for the tests: never the program's, never beside its code
+os.environ["RTVE_ORGANIZER_HOME"] = tempfile.mkdtemp(prefix="organizer_tests_")
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "organizer")
-for sub in ("", "core", "ui"):
+for sub in ("", "core"):
     p = os.path.join(ROOT, sub)
     if p not in sys.path: sys.path.insert(0, p)
 
@@ -39,15 +42,3 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(_tidy, "draft_path", lambda: str(tmp_path / "organize_draft.json"))
     yield home
     media._cache = None
-
-
-@pytest.fixture(scope="session")
-def tk_root():
-    tk = pytest.importorskip("tkinter")
-    try: root = tk.Tk()
-    except tk.TclError: pytest.skip("no screen")
-    root.withdraw()
-    import theme as T; T.init_fonts(root, 1.0)
-    yield root
-    root.destroy()
-

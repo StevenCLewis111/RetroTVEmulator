@@ -1,4 +1,4 @@
-"""window_shape.py: the one window size the Retro TV Emulator and the Media Organizer's window both keep.
+"""window_shape.py: the one window size the Retro TV Emulator keeps.
 
 Owner 2026-12-12: "make the windowed version of the organizer to work the same way my app does. share/pipeline the locked size, how it
 full screens". The window is a fixed size that is not dragged bigger or smaller: 1280 x 720 on a wide screen, 1024 x 768 on a 4:3 one,

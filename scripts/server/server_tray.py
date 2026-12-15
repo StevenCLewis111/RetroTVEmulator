@@ -36,7 +36,7 @@ TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_BOTTOMALIGN = 0x2, 0x100, 0x
 WM_MEASUREITEM, WM_DRAWITEM = 0x002C, 0x002B
 ODS_SELECTED = 0x1
 MIM_BACKGROUND = 0x2
-DT_LEFT, DT_VCENTER, DT_SINGLELINE, DT_NOPREFIX = 0x0, 0x4, 0x20, 0x800
+DT_LEFT, DT_RIGHT, DT_VCENTER, DT_SINGLELINE, DT_NOPREFIX = 0x0, 0x2, 0x4, 0x20, 0x800
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
 SM_CXSMICON, SM_CYSMICON = 49, 50
 IDI_APPLICATION = 32512
@@ -74,7 +74,17 @@ TRAY_MENU_PAD_Y_PX = _gov.TRAY_MENU_PAD_Y_PX if _gov is not None else 5
 TRAY_MENU_GAP_PX = _gov.TRAY_MENU_GAP_PX if _gov is not None else 6
 TRAY_MENU_FALLBACK_LIFT_PX = _gov.TRAY_MENU_FALLBACK_LIFT_PX if _gov is not None else 28
 TRAY_MENU_CHECKBOX_PX = _gov.TRAY_MENU_CHECKBOX_PX if _gov is not None else 12
-TRAY_MENU_LOAD_BAR_PX = getattr(_gov, "TRAY_MENU_LOAD_BAR_PX", 3) if _gov is not None else 3
+TRAY_MENU_LOAD_BAR_PX = getattr(_gov, "TRAY_MENU_LOAD_BAR_PX", 7) if _gov is not None else 7
+# WARNING: the fallback colour below must match COLOR_LOADING_GREEN in performance_governor.py; it is used only when that module fails to import.
+COLOR_LOAD_BAR = tuple(getattr(_gov, "COLOR_LOADING_GREEN", (0, 255, 128))) if _gov is not None else (0, 255, 128)
+
+
+def load_bar_rows(title_bottom, next_top, height=None):
+    """((top, bottom) of the load bar inside the title row, (top, bottom) inside the row under it): `height` pixels with the title's last pixel row, the line, in the middle; the row under the title paints its share."""
+    height = TRAY_MENU_LOAD_BAR_PX if height is None else height
+    above = height // 2
+    below = height - above - 1
+    return (title_bottom - 1 - above, title_bottom), (next_top, next_top + below)
 
 
 def label_lit_width(label_width, fraction):
@@ -82,6 +92,13 @@ def label_lit_width(label_width, fraction):
     if fraction is None:
         return 0
     return max(0, min(int(label_width), int(round(int(label_width) * max(0.0, min(1.0, float(fraction)))))))
+
+
+def bar_letter_and_fraction(value):
+    """(letter, fraction) of what the tray's scan_fraction gave: a (letter, fraction) pair as it is, a bare fraction with no letter, None as (None, None)."""
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        return value[0], value[1]
+    return None, value
 
 
 def load_bar_width(row_width, fraction):
@@ -168,7 +185,7 @@ class ServerTray:
         self.on_check_updates = on_check_updates
         self.on_stop = on_stop
         self.on_open_app = on_open_app
-        # WARNING: owner 2026-12-09: "there is only one new tray item. Media Organizer is its name"; on_media_organizer() opens the Organizer's window.
+        # WARNING: owner 2026-12-09: "there is only one new tray item. Media Organizer is its name"; on_media_organizer() asks the program for its Organizer menu.
         self.on_media_organizer = on_media_organizer
         self.icon_paths = tuple(icon_paths)
         self._thread = None
@@ -375,6 +392,9 @@ class ServerTray:
             width, height = item_size(size.cx, size.cy)
             if rows.get(info.itemData, ("", ""))[1] == "checkbox":
                 width += checkbox_span
+            if rows.get(info.itemData, ("", ""))[1] == "title":
+                # WARNING: owner 2026-12-14 ("to the right side above the border line, put a R for regular, S for server and C for captions"): the title row keeps room on its right for the letter of the scan its line loads.
+                width += checkbox_span
             info.itemWidth, info.itemHeight = width, height
 
         def draw_row(info):
@@ -389,10 +409,20 @@ class ServerTray:
             if kind == "title":
                 line = wintypes.RECT(rect.left, rect.bottom - 1, rect.right, rect.bottom)
                 user32.FillRect(hdc, ctypes.byref(line), edge_brush)
-                filled = load_bar_width(rect.right - rect.left, draw.get("scan_fraction"))
+                letter, fraction = bar_letter_and_fraction(draw.get("scan_fraction"))
+                filled = load_bar_width(rect.right - rect.left, fraction)
                 if filled:
-                    bar = wintypes.RECT(rect.left, rect.bottom - TRAY_MENU_LOAD_BAR_PX, rect.left + filled, rect.bottom)
-                    user32.FillRect(hdc, ctypes.byref(bar), brush(colors["title"]))
+                    top, bottom = load_bar_rows(rect.bottom, rect.bottom)[0]
+                    bar = wintypes.RECT(rect.left, top, rect.left + filled, bottom)
+                    user32.FillRect(hdc, ctypes.byref(bar), brush(COLOR_LOAD_BAR))
+            elif info.itemData == draw.get("under_title"):
+                # WARNING: owner 2026-12-14 ("with the line in the center of the load bar"): the row under the title paints the lower half of the load bar at its top.
+                _letter, fraction = bar_letter_and_fraction(draw.get("scan_fraction"))
+                filled = load_bar_width(rect.right - rect.left, fraction)
+                if filled:
+                    top, bottom = load_bar_rows(rect.top, rect.top)[1]
+                    bar = wintypes.RECT(rect.left, top, rect.left + filled, bottom)
+                    user32.FillRect(hdc, ctypes.byref(bar), brush(COLOR_LOAD_BAR))
             # WARNING: Windows gives an owner-drawn popup menu no border of its own, so each row paints its share: a strip down both sides, the top strip on the first row and the bottom strip on the last row (Stop Server).
             for strip in (wintypes.RECT(rect.left, rect.top, rect.left + 1, rect.bottom), wintypes.RECT(rect.right - 1, rect.top, rect.right, rect.bottom)):
                 user32.FillRect(hdc, ctypes.byref(strip), edge_brush)
@@ -408,6 +438,11 @@ class ServerTray:
             text_right = rect.right - checkbox_span if kind == "checkbox" else rect.right
             text_rect = wintypes.RECT(rect.left + TRAY_MENU_PAD_X_PX, rect.top, text_right, rect.bottom)
             user32.DrawTextW(hdc, label, -1, ctypes.byref(text_rect), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
+            if kind == "title":
+                letter, fraction = bar_letter_and_fraction(draw.get("scan_fraction"))
+                if letter and load_bar_width(rect.right - rect.left, fraction):
+                    letter_rect = wintypes.RECT(rect.left, rect.top, rect.right - TRAY_MENU_PAD_X_PX, load_bar_rows(rect.bottom, rect.bottom)[0][0])
+                    user32.DrawTextW(hdc, letter, -1, ctypes.byref(letter_rect), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
             label_size = SIZE()
             gdi32.GetTextExtentPoint32W(hdc, label, len(label), ctypes.byref(label_size))
             if info.itemData == MENU_MEDIA_ORGANIZER:
@@ -444,6 +479,13 @@ class ServerTray:
             info.hbrBack = brush(colors["back"])
             user32.SetMenuInfo(menu, ctypes.byref(info))
             user32.AppendMenuW(menu, MF_GRAYED | MF_OWNERDRAW, 0, 1)
+            draw["under_title"] = None
+
+            def _append(flags, command, data):
+                # WARNING: owner 2026-12-14: the row right under the title paints the lower half of the scan load bar, whichever row that is.
+                if draw["under_title"] is None:
+                    draw["under_title"] = data
+                user32.AppendMenuW(menu, flags, command, data)
             draw["organizer_fraction"] = None
             if self.organizer_fraction:
                 try:
@@ -464,21 +506,21 @@ class ServerTray:
                     log.warning("[SERVER TRAY] the disk warning line could not be made", exc_info=True)
             if _status:
                 rows[7] = (str(_status), "status")
-                user32.AppendMenuW(menu, MF_GRAYED | MF_OWNERDRAW, 0, 7)
+                _append(MF_GRAYED | MF_OWNERDRAW, 0, 7)
             if self.on_open_app:
-                user32.AppendMenuW(menu, MF_OWNERDRAW, MENU_OPEN_APP, 2)
+                _append(MF_OWNERDRAW, MENU_OPEN_APP, 2)
             if self.on_media_organizer:
-                user32.AppendMenuW(menu, MF_OWNERDRAW, MENU_MEDIA_ORGANIZER, 8)
+                _append(MF_OWNERDRAW, MENU_MEDIA_ORGANIZER, 8)
             # WARNING: owner 2026-11-18: Launch on boot sits above Check for updates; its tick is a square on the right of the row so every label starts at the same left edge.
             if self.on_toggle_launch_on_boot:
                 ticked = bool(self.launch_on_boot()) if self.launch_on_boot else False
                 rows[6] = ("Launch on boot", "checkbox", ticked)
-                user32.AppendMenuW(menu, MF_OWNERDRAW, MENU_LAUNCH_ON_BOOT, 6)
+                _append(MF_OWNERDRAW, MENU_LAUNCH_ON_BOOT, 6)
             if self.on_check_updates:
-                user32.AppendMenuW(menu, MF_OWNERDRAW, MENU_CHECK_UPDATES, 4)
+                _append(MF_OWNERDRAW, MENU_CHECK_UPDATES, 4)
             if self.on_send_logs:
-                user32.AppendMenuW(menu, MF_OWNERDRAW, MENU_SEND_LOGS, 5)
-            user32.AppendMenuW(menu, MF_OWNERDRAW, MENU_STOP, 3)
+                _append(MF_OWNERDRAW, MENU_SEND_LOGS, 5)
+            _append(MF_OWNERDRAW, MENU_STOP, 3)
             point = wintypes.POINT()
             user32.GetCursorPos(ctypes.byref(point))
             user32.SetForegroundWindow(hwnd)

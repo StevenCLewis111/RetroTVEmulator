@@ -7803,9 +7803,31 @@ def _shared_header_probe(file_path, timeout):
     return result
 
 
+def _server_owned_file(file_path):
+    """True when this User PC plays the file from its server (server_remote_files.server_owns)."""
+    try:
+        import server_remote_files
+        return server_remote_files.server_owns(file_path)
+    except Exception as owns_error:
+        _log_swallowed("_server_owned_file: asking whether the server owns %s" % os.path.basename(str(file_path)), owns_error)
+        return False
+
+
 def _probe_embedded_subtitle_streams(file_path):
-    """List the subtitle streams in a video file's container (header read only)."""
-    if not file_path or not _cached_path_exists(file_path):
+    """List the subtitle streams in a video file's container (header read only); for a file the server owns, the streams the server sent with its facts, never read over the network."""
+    if not file_path:
+        return []
+    # WARNING: owner 2026-12-14 (send_logs32: 27 caption track looks of the server's files timed out after 6 to 15 s, each read over the network as a channel loaded; "caption checks not reading over the network during a change"): the server already read the file's header and sent its subtitle streams.
+    if _server_owned_file(file_path):
+        try:
+            import media_library as _ml
+            entry = _ml.shared_probe_library().get_cached_known(file_path) or {}
+        except Exception as facts_error:
+            _log_swallowed("_probe_embedded_subtitle_streams: reading what the server sent for %s" % os.path.basename(str(file_path)), facts_error)
+            entry = {}
+        streams = entry.get("subtitle_streams")
+        return list(streams) if isinstance(streams, list) else []
+    if not _cached_path_exists(file_path):
         return []
     result = _shared_header_probe(file_path, 15)
     if not result.ok:
@@ -10226,6 +10248,22 @@ def set_live_captions_gate(fn):
     _live_captions_gate[0] = fn
 
 
+def live_captions_held_reason():
+    """Why this PC may not caption live from the audio now, in words, or '' when it may (live_captions_allowed)."""
+    if _whisper_model_load_failed:
+        return "the caption model could not load on this PC"
+    _gate = _live_captions_gate[0]
+    if _gate is not None:
+        try:
+            if _gate():
+                return "the Live Captions scan is off or held (Advanced Settings, Scans)"
+        except Exception as _gate_error:
+            _log_swallowed("live_captions_held_reason: asking whether the Live Captions scan is held", _gate_error)
+    if _perf_governor is not None and _perf_governor.live_captions_blocked():
+        return "live captioning is locked on this PC (%s)" % _perf_governor.caption_lock_reason()
+    return ""
+
+
 def live_captions_allowed():
     """True when this PC may caption live from the audio: the Live Captions scan is not held, the caption model can load, and neither memory, a crash nor the speed test stopped live captioning."""
     # WARNING: owner 2026-11-24 and 2026-11-28: caption files and saved captions still show when it may not
@@ -11858,6 +11896,11 @@ class CaptionFeed:
             log.info("[CAPTION FEED] %s: live captioning is off on this PC; only caption files and saved captions show", os.path.basename(self.file_path))
             live.stop()
             live = None
+        if need_live and live is None and not live_captions_allowed() and not getattr(self, "_held_said", False):
+            # WARNING: owner 2026-12-14 (send_logs29, "why are my captions not working"): with no caption file and no saved captions where the picture is, captions waited for live ones that were held and the log said nothing.
+            self._held_said = True
+            log.info("[CAPTION FEED] %s: %s at %.0fs and live captions are held: %s; no captions show until saved ones cover the picture",
+                     os.path.basename(self.file_path), "saved captions end at %.0fs" % end if end is not None else "no saved captions", pos, live_captions_held_reason())
         if need_live and live is None and live_captions_allowed():
             _from = end if end is not None else pos
             log.info("[CAPTION FEED] %s: %s; live captions start at %.1fs", os.path.basename(self.file_path),
@@ -13589,7 +13632,9 @@ def _run_ffmpeg_interruptible(cmd, timeout, should_abort=None, poll_interval=0.4
                     proc.kill()
                     proc.communicate()
                 return None, True
-            if (time.monotonic() - _start) >= timeout:
+            # WARNING: owner 2026-12-14: time paused for a channel change (performance_governor.pause_background_helpers) does not count against the limit.
+            _paused = _perf_governor.paused_seconds(proc) if _perf_governor is not None else 0.0
+            if (time.monotonic() - _start) >= timeout + _paused:
                 proc.kill()
                 try:
                     proc.communicate(timeout=3.0)

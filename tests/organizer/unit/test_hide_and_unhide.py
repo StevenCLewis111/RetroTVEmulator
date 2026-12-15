@@ -43,12 +43,12 @@ def test_a_hidden_folder_hides_everything_in_it_until_it_is_unhidden(tmp_path, m
 
 
 def test_the_page_has_hide_and_unhide_and_looks_on_open_and_on_add_folder():
-    page = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "organizer", "ui", "scrapers_page.py"), encoding="utf-8").read()
+    page = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "modules", "organizer_scrapers.py"), encoding="utf-8").read()
     assert '"START SCAN"' not in page and '"IGNORE"' not in page
-    assert page.count('("HIDE", self._hide, "button"), ("UNHIDE", self._unhide, "button")') == 3 and page.count('"SCRAPE ALL"') == 4, "Games, Videos and Music"
-    show = page[page.index("    def show(self, name):"):page.index("    def cover_folders(self):")]
+    assert page.count('("HIDE", self._hide, "button", hide_on), ("UNHIDE", self._unhide, "button", unhide_on)') == 1 and page.count('"SCRAPE ALL"') == 2, "one Scrape group for Games, Videos and Music; Captions its own"
+    show = page[page.index("    def show(self, name):"):page.index("    def arrived(self):")]
     assert "self._look_on_open(name)" in show
-    add = page[page.index("    def _add_folder(self, part):"):page.index("    def _remove_folder(self, part):")]
+    add = page[page.index("    def _add_folder(self):"):page.index("    def _remove_folder(self):")]
     assert "self.sc.sort_folder(p, progress, stop)" in add and "self._find(part)" in add
 
 

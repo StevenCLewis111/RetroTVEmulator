@@ -1,32 +1,14 @@
 """
-logs.py: one log file for everything, logs/assistant.log (rotates at 2 MB, keeps 3 old ones).
+logs.py: the Organizer's log lines, written in the log of the process it runs in (the program's app_log.txt, the tray's
+server_service.log): its loggers pass every line up to the program's own.
 
     import logs; log = logs.get(__name__)
-    log.info("ready"); log.debug("full prompt: %s", prompt)   (DEBUG lines only with --debug or "debug": true)
+    log.info("ready")
 """
-import os, logging, logging.handlers
-import config as C
+import logging
 
-_done = False
+logging.getLogger("assistant").setLevel(logging.INFO)
 
-def setup(debug=False):
-    global _done
-    if _done: return
-    os.makedirs(C.path("logs"), exist_ok=True)
-    root = logging.getLogger("assistant"); root.setLevel(logging.DEBUG if debug else logging.INFO)
-    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S")
-    fh = logging.handlers.RotatingFileHandler(C.path("logs", "assistant.log"), maxBytes=2_000_000, backupCount=3, encoding="utf-8")
-    fh.setFormatter(fmt); root.addHandler(fh)
-    app_log = os.environ.get("RTVE_ORGANIZER_APP_LOG", "")
-    # WARNING: inside the Retro TV Emulator: the same lines also go to its logs/media_organizer.log (owner 2026-12-10: "make it do that so we can see whats wrong")
-    if app_log:
-        try:
-            ah = logging.FileHandler(app_log, encoding="utf-8"); ah.setFormatter(fmt); root.addHandler(ah)
-            logging.getLogger("scarlett").addHandler(ah); logging.getLogger("scarlett").setLevel(logging.INFO)
-        except OSError as e: root.warning("the program's logs/media_organizer.log could not be opened: %s", e)
-    if debug:
-        sh = logging.StreamHandler(); sh.setFormatter(fmt); root.addHandler(sh)
-    _done = True
 
 def get(name):
     return logging.getLogger("assistant." + name.split(".")[-1])

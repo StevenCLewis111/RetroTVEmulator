@@ -258,10 +258,10 @@ def _draw_highlight_rect(surface, color, rect, width, border_radius=0):
 
 
 # ============================================================================
-# SECTION: Folder and file pictures (the Media Organizer's)
+# SECTION: Folder and file pictures
 # ============================================================================
 
-# WARNING: owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using": the Organizer's own pictures (scripts/organizer/ui/assets), so both programs show folders and files alike.
+# WARNING: owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using": the blue folder and the file pictures (assets/images/browser), shown alike in the File Explorer, the DVD picker and the Organizer menu.
 # WARNING: owner 2026-12-12 ("these are the new icons. replace the orange cone icon for video files with the icon on the left and the music symbol is now for music files"): a video gets video.png (the clapper), music music.png (the note); the cone (media.png) is removed.
 # WARNING: owner 2026-12-12 ("the disc to the left side can be used for optical drive CD or DVD or DVD and CD backup files like .iso"): disc.png for a disc image and for a CD or DVD in a drive.
 BROWSER_ICON_FILES = {"folder": "folder.png", "video": "video.png", "music": "music.png", "disc": "disc.png", "file": "file.png"}
@@ -272,13 +272,8 @@ _browser_icons = {}
 
 
 def _browser_icon_dir():
-    """The Media Organizer's picture folder: beside the program's code (inside the build once it is built)."""
-    import sys
-    if getattr(sys, "frozen", False):
-        root = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-    else:
-        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return os.path.join(root, "scripts", "organizer", "ui", "assets")
+    """The folder and file pictures' folder: assets/images/browser of the program's main folder."""
+    return os.path.join(media.resolve_main_dir(), "images", "browser")
 
 
 
@@ -297,7 +292,7 @@ def browser_icon_kind(name, is_dir):
 
 
 def browser_icon(kind, size, tint=None):
-    """The Organizer's folder, video, music, disc or file picture `size` pixels square (kept once made), or None when it cannot be read; with tint, a copy washed in that colour (a folder holding something you added)."""
+    """The folder, video, music, disc or file picture `size` pixels square (kept once made), or None when it cannot be read; with tint, a copy washed in that colour (a folder holding something you added)."""
     key = (kind, int(size), tuple(tint) if tint else None)
     if key in _browser_icons:
         return _browser_icons[key]
@@ -495,7 +490,7 @@ def _mouse_menu(rect, layer, selection, **state):
 
 
 def _mouse_add_menu(targets, surface, pos, scale):
-    """Puts the menu canvas's buttons on the screen: scaled with the canvas and moved to where it is drawn."""
+    """Puts the menu canvas's buttons on the screen: scaled with the canvas (scale, or (across, down) when the screen's glass stretches the picture) and moved to where it is drawn."""
     try:
         ox, oy = surface.get_abs_offset()
     except Exception as _swallowed_error:
@@ -504,10 +499,11 @@ def _mouse_add_menu(targets, surface, pos, scale):
     for t in targets or ():
         x, y, w, h = t["rect"]
         placed = dict(t)
-        placed["rect"] = (ox + pos[0] + x * scale, oy + pos[1] + y * scale, w * scale, h * scale)
+        sx, sy = scale if isinstance(scale, tuple) else (scale, scale)
+        placed["rect"] = (ox + pos[0] + x * sx, oy + pos[1] + y * sy, w * sx, h * sy)
         if t.get("track") is not None:
             tr = dict(t["track"])
-            tr.update(x=ox + pos[0] + tr["x"] * scale, y=oy + pos[1] + tr["y"] * scale, w=tr["w"] * scale, h=tr["h"] * scale, grab=tr["grab"] * scale)
+            tr.update(x=ox + pos[0] + tr["x"] * sx, y=oy + pos[1] + tr["y"] * sy, w=tr["w"] * sx, h=tr["h"] * sy, grab=tr["grab"] * sx)
             placed["track"] = tr
         _MOUSE["frame"].append(placed)
 
@@ -694,37 +690,46 @@ MENU_CANVAS_W = performance_governor.MENU_CANVAS_W if performance_governor is no
 MENU_CANVAS_H = performance_governor.MENU_CANVAS_H if performance_governor is not None else 680
 
 
-# WARNING: the fallbacks below must match MENU_SIZE_BY_SCREEN and MENU_ROOM_OF_HEIGHT in performance_governor.py; they are used only when that module fails to import.
-MENU_SIZE_BY_SCREEN = getattr(performance_governor, "MENU_SIZE_BY_SCREEN", None) if performance_governor is not None else None
-if MENU_SIZE_BY_SCREEN is None:
-    MENU_SIZE_BY_SCREEN = {"1280x720": (928, 609), "1360x768": (992, 651), "1366x768": (992, 651), "1600x900": (1168, 766),
-                           "1920x1080": (1408, 924), "2560x1440": (1888, 1239), "3840x2160": (2848, 1869)}
-MENU_ROOM_OF_HEIGHT = getattr(performance_governor, "MENU_ROOM_OF_HEIGHT", 0.067) if performance_governor is not None else 0.067
+# WARNING: the fallback numbers below must match MENU_GAP_OF_HEIGHT and MENU_SQUEEZE_TOLERANCE in performance_governor.py; they are used only when that module fails to import.
+MENU_GAP_OF_HEIGHT = getattr(performance_governor, "MENU_GAP_OF_HEIGHT", 78.0 / 1080.0) if performance_governor is not None else 78.0 / 1080.0
+MENU_SQUEEZE_TOLERANCE = getattr(performance_governor, "MENU_SQUEEZE_TOLERANCE", 0.01) if performance_governor is not None else 0.01
 _MENU_SIZE_LOGGED = set()
-_SIXTEEN_NINE_SCREENS = ("1280x720", "1360x768", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160")
 
 
 def menu_size_for_screen(real_w, real_h):
-    """(w, h) of the Main Menu on a screen of real_w by real_h with the Bezel off: the size MENU_SIZE_BY_SCREEN sets for it; for a size not in it, the biggest 16:9 menu of the table that leaves MENU_ROOM_OF_HEIGHT free on every side, or the 1280x720 menu shrunk until it does."""
-    key = "%dx%d" % (int(real_w), int(real_h))
-    held = MENU_SIZE_BY_SCREEN.get(key)
-    if held:
-        return int(held[0]), int(held[1])
-    room = real_h * MENU_ROOM_OF_HEIGHT
-    wide = [tuple(MENU_SIZE_BY_SCREEN[k]) for k in _SIXTEEN_NINE_SCREENS if k in MENU_SIZE_BY_SCREEN]
-    fits = [m for m in wide if m[0] <= real_w - 2 * room and m[1] <= real_h - 2 * room]
-    if fits:
-        size = max(fits)
-        how = "the biggest 16:9 menu that fits"
-    else:
-        smallest = min(wide) if wide else (MENU_CANVAS_W, MENU_CANVAS_H)
-        scale = max(0.05, min((real_w - 2 * room) / float(smallest[0]), (real_h - 2 * room) / float(smallest[1])))
-        size = (max(1, int(smallest[0] * scale)), max(1, int(smallest[1] * scale)))
-        how = "the smallest 16:9 menu shrunk to fit"
+    """(w, h) of the Main Menu on a screen of real_w by real_h with the Bezel off: MENU_GAP_OF_HEIGHT of the height free above and below, the menu's own shape across; squeezed side to side to leave that same gap on each side when the full width would leave less, or would not fit."""
+    # WARNING: owner 2026-12-14 ("top and bottom gap are the same gap across all resolution sizes ... if that gap is smaller then the top and bottom gap or if the menu is going off screen, then it gets squeezed side to side to match the top and bottom gap"): one rule for every screen, no table of sizes.
+    gap = int(round(real_h * MENU_GAP_OF_HEIGHT))
+    h = max(1, int(real_h) - 2 * gap)
+    full_w = max(1, int(round(h * MENU_CANVAS_W / float(MENU_CANVAS_H))))
+    side = (int(real_w) - full_w) / 2.0
+    w = full_w if side >= gap else max(1, int(real_w) - 2 * gap)
+    key = (int(real_w), int(real_h))
     if key not in _MENU_SIZE_LOGGED:
         _MENU_SIZE_LOGGED.add(key)
-        log.warning("[MENU SIZE] the screen %s is not in MENU_SIZE_BY_SCREEN; the menu is %dx%d (%s); add the size to the table to set it", key, size[0], size[1], how)
-    return size
+        log.info("[MENU SIZE] the screen %dx%d: %d px free above and below; the menu is %dx%d, %s", key[0], key[1], gap, w, h,
+                 "full size, %d px free on each side" % int(side) if w == full_w else "squeezed side to side from %d to leave %d px on each side" % (full_w, gap))
+    return w, h
+
+
+def menu_scales(real_w, real_h, db=None):
+    """(across, down): screen pixels per menu design pixel on a surface of real_w by real_h, the Main Menu's width over MENU_CANVAS_W and its height over MENU_CANVAS_H; both the across scale when the menu has its own shape (within MENU_SQUEEZE_TOLERANCE)."""
+    _x, _y, w, h = menu_panel_rect(real_w, real_h, db)
+    across, down = w / float(MENU_CANVAS_W), h / float(MENU_CANVAS_H)
+    if abs(across - down) <= MENU_SQUEEZE_TOLERANCE * down:
+        return across, across
+    return across, down
+
+
+def canvas_scale(stamp_w, canvas_w, stamp_h=None, canvas_h=None):
+    """The scale to put a canvas's mouse buttons on the screen with: stamp_w / canvas_w, or (across, down) when the canvas was squeezed to a shape of its own."""
+    across = stamp_w / float(canvas_w)
+    if stamp_h is None or not canvas_h:
+        return across
+    down = stamp_h / float(canvas_h)
+    if abs(across - down) <= MENU_SQUEEZE_TOLERANCE * down:
+        return across
+    return across, down
 
 
 def menu_panel_rect(real_w, real_h, db=None):
@@ -750,27 +755,35 @@ def menu_panel_rect(real_w, real_h, db=None):
 
 
 def menu_scale_for(real_w, real_h, db=None):
-    """How many screen pixels one design pixel of the menus is on a surface of real_w by real_h: the Main Menu's width there over its design width (MENU_CANVAS_W)."""
-    return menu_panel_rect(real_w, real_h, db)[2] / float(MENU_CANVAS_W)
+    """How many screen pixels one design pixel of the menus is on a surface of real_w by real_h, down the screen (menu_scales)."""
+    return menu_scales(real_w, real_h, db)[1]
 
 
 def design_factor(real_w, real_h, db=None):
-    """Screen pixels per pixel of the design surface draw_at_menu_scale draws on for a surface of real_w by real_h (1.0 when it draws straight on the surface)."""
-    scale = menu_scale_for(real_w, real_h, db)
-    if real_w <= 0 or real_h <= 0 or abs(scale - 1.0) < 0.001:
-        return 1.0
-    return real_w / float(max(1, int(round(real_w / scale))))
+    """Screen pixels per pixel of the design surface draw_at_menu_scale draws on, down the screen, for a surface of real_w by real_h (1.0 when it draws straight on the surface)."""
+    return design_factors(real_w, real_h, db)[1]
+
+
+def design_factors(real_w, real_h, db=None):
+    """(across, down): screen pixels per pixel of the design surface draw_at_menu_scale draws on for a surface of real_w by real_h; (1.0, 1.0) when it draws straight on the surface."""
+    across, down = menu_scales(real_w, real_h, db)
+    if real_w <= 0 or real_h <= 0 or (abs(across - 1.0) < 0.001 and abs(down - 1.0) < 0.001):
+        return 1.0, 1.0
+    if across == down:
+        factor = real_w / float(max(1, int(round(real_w / across))))
+        return factor, factor
+    design_w, design_h = max(1, int(round(real_w / across))), max(1, int(round(real_h / down)))
+    return real_w / float(design_w), real_h / float(design_h)
 
 
 def draw_at_menu_scale(surface, db, draw):
-    """Runs draw(design) on a clear surface the size of this one divided by the menus' scale, then lays it over this one at that scale, its mouse buttons moved with it; returns what draw returned."""
-    # WARNING: owner 2026-12-13 ("make sure this translates to all other menus ... yes no pop ups, controls menu, esc pop up, etc"): every pop-up takes its size from the one menu table, so it grows and shrinks with the Main Menu on every screen.
+    """Runs draw(design) on a clear surface the size of this one divided by the menus' scales, then lays it over this one at those scales, its mouse buttons moved with it; returns what draw returned. Every menu page and pop-up drawn outside the Main Menu's own canvas is drawn through here."""
+    # WARNING: owner 2026-12-13 ("make sure this translates to all other menus ... yes no pop ups, controls menu, esc pop up, etc") and 2026-12-14 ("so we dont ever have to chase resizing stuff across the menu again"): every pop-up and sub menu takes its size and its squeeze from the Main Menu on every screen.
     real_w, real_h = surface.get_size()
-    scale = menu_scale_for(real_w, real_h, db)
-    if real_w <= 0 or real_h <= 0 or abs(scale - 1.0) < 0.001:
+    fx, fy = design_factors(real_w, real_h, db)
+    if real_w <= 0 or real_h <= 0 or (fx == 1.0 and fy == 1.0):
         return draw(surface)
-    factor = design_factor(real_w, real_h, db)
-    design_w, design_h = max(1, int(round(real_w / factor))), max(1, int(round(real_h / factor)))
+    design_w, design_h = max(1, int(round(real_w / fx))), max(1, int(round(real_h / fy)))
     design = pygame.Surface((design_w, design_h), pygame.SRCALPHA)
     held_building, held_canvas = _MOUSE["building"], _MOUSE["canvas"]
     _MOUSE["building"], _MOUSE["canvas"] = [], design
@@ -780,7 +793,7 @@ def draw_at_menu_scale(surface, db, draw):
         targets = _MOUSE["building"]
         _MOUSE["building"], _MOUSE["canvas"] = held_building, held_canvas
     surface.blit(pygame.transform.smoothscale(design, (real_w, real_h)), (0, 0))
-    _mouse_add_menu(targets, surface, (0, 0), real_w / float(design_w))
+    _mouse_add_menu(targets, surface, (0, 0), canvas_scale(real_w, design_w, real_h, design_h))
     return result
 
 
@@ -2696,7 +2709,7 @@ def _render_controls_splash_unskinned(surface, theme, db=None, app_state=None):
     else:
         scaled = pygame.transform.smoothscale(canvas, (dest_w, dest_h))
         surface.blit(scaled, (dest_x, dest_y))
-    _mouse_add_menu(_splash_targets, surface, (dest_x, dest_y), dest_w / float(CANVAS_W))
+    _mouse_add_menu(_splash_targets, surface, (dest_x, dest_y), canvas_scale(dest_w, CANVAS_W, dest_h, CANVAS_H))
 
 
 # ============================================================================
@@ -4641,7 +4654,7 @@ def render_settings_overlay_menu(surface, theme, app_state, db):
     cached = _settings_menu_frame_cache
     if cached["key"] == cache_key and cached["stamp"] is not None:
         surface.blit(cached["stamp"], cached["pos"])
-        _mouse_add_menu(cached.get("targets"), surface, cached["pos"], cached["stamp"].get_width() / float(MENU_CANVAS_W))
+        _mouse_add_menu(cached.get("targets"), surface, cached["pos"], canvas_scale(cached["stamp"].get_width(), MENU_CANVAS_W, cached["stamp"].get_height(), MENU_CANVAS_H))
         return
 
     _MOUSE["building"] = []
@@ -4658,7 +4671,7 @@ def render_settings_overlay_menu(surface, theme, app_state, db):
     _settings_menu_frame_cache["stamp"] = stamp
     _settings_menu_frame_cache["pos"] = pos
     surface.blit(stamp, pos)
-    _mouse_add_menu(_settings_menu_frame_cache["targets"], surface, pos, stamp.get_width() / float(MENU_CANVAS_W))
+    _mouse_add_menu(_settings_menu_frame_cache["targets"], surface, pos, canvas_scale(stamp.get_width(), MENU_CANVAS_W, stamp.get_height(), MENU_CANVAS_H))
 
 
 # WARNING: the fallback numbers below must match OPTIONS_TOGGLE_BOX_W_PX, REMOTE_REMAP_LABEL_COL_W_PX, REMOTE_REMAP_KEY_BOX_W_PX, REMOTE_REMAP_KEY_BOX_H_PX, REMOTE_REMAP_COL_GAP_PX, CHANNEL_SETTINGS_HEADER_GAP_PX, CHANNEL_SETTINGS_BOTTOM_RESERVED_PX, CHANNEL_SETTINGS_MIN_TOP_PX, CHANNEL_SETTINGS_TITLE_TOP_PX, HOLIDAY_ROWS_TOP_PX, HOLIDAY_ROWS_BOTTOM_PX, HOLIDAY_ROW_MIN_H_PX, HOLIDAY_ROW_MAX_H_PX, HOLIDAY_ROW_SLOT_PAD_PX, HOLIDAY_TOGGLE_W_PX, HOLIDAY_TOGGLE_GAP_PX, SUB_MENU_ROW_WIDTH_SHARE, SUB_MENU_ROW_GAP_PX, VIDEO_SLIDER_ROW_RESERVE_PX, VIDEO_SLIDER_SPACING_MAX_PX, VIDEO_SLIDER_SPACING_MIN_PX, THEME_SLIDER_LAST_BLOCK_RESERVE_PX, THEME_SLIDER_SPACING_MAX_PX, THEME_SLIDER_SPACING_MIN_PX, THEME_SLIDER_FIRST_GAP_MIN_PX, THEME_SLIDER_FIRST_GAP_TRIM_PX in performance_governor.py; they are used only when that module fails to import.

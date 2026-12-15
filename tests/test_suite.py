@@ -15142,20 +15142,29 @@ class TestF6TheMouseOnEveryMenuPage(unittest.TestCase):
         self.assertTrue(os.path.isfile(path))
         pic = pygame.image.load(path)
         self.assertEqual(pic.get_at((0, 0))[3], 0, "the black around the arrow is see-through")
-        self.assertEqual(gov.MOUSE_CURSOR_HEIGHT_PX, 40)
+        self.assertEqual(gov.MOUSE_CURSOR_HEIGHT_PX, 32, "owner 2026-12-14: 20% smaller")
         calls = []
-        ns = {"_mouse_pointer": {"cursor": None}, "os": os, "media": types.SimpleNamespace(resolve_main_dir=lambda: os.path.join(ROOT, "assets")),
+        ns = {"_mouse_pointer": {"cursor": None, "arrow": None, "divider": None}, "os": os, "media": types.SimpleNamespace(resolve_main_dir=lambda: os.path.join(ROOT, "assets")),
               "pygame": types.SimpleNamespace(image=types.SimpleNamespace(load=lambda pth: types.SimpleNamespace(convert_alpha=lambda: pygame.image.load(pth))), transform=pygame.transform, cursors=types.SimpleNamespace(Cursor=lambda tip, surf: ("cursor", tip, surf.get_height())),
-                                              mouse=types.SimpleNamespace(set_cursor=calls.append)),
-              "MOUSE_CURSOR_HEIGHT_PX": 40, "MOUSE_CURSOR_FILE": "Glossy_Chrome_Cursor_Arrow.png", "log": logging.getLogger("cursor_test")}
+                                              mouse=types.SimpleNamespace(set_cursor=calls.append), SYSTEM_CURSOR_SIZEWE=1, SYSTEM_CURSOR_ARROW=0),
+              "MOUSE_CURSOR_HEIGHT_PX": 32, "MOUSE_CURSOR_FILE": "Glossy_Chrome_Cursor_Arrow.png", "MOUSE_DIVIDER_CURSOR_PX": 26,
+              "MOUSE_DIVIDER_CURSOR_FILE": "Glossy_Chrome_Divider_Arrow.png", "log": logging.getLogger("cursor_test")}
+        exec(get_function_source("_mouse_cursor_made"), ns)
         exec(get_function_source("_mouse_cursor_apply"), ns)
         ns["_mouse_cursor_apply"]()
         ns["_mouse_cursor_apply"]()
         self.assertEqual(len(calls), 1, "set once")
         _kind, tip, height = calls[0]
-        self.assertEqual(height, 40)
+        self.assertEqual(height, 32)
         self.assertLess(tip[0] + tip[1], 4, "the tip is the picture's top left point")
-        self.assertIn("_mouse_cursor_apply()", get_function_source("_mouse_pointer_sync"))
+        self.assertEqual(gov.MOUSE_DIVIDER_CURSOR_PX, 26, 'owner 2026-12-14: "make our mouse pointer and its double arrow divider drag icon, smaller by 20%"')
+        ns["_mouse_cursor_apply"](True)
+        _kind, tip, height = calls[1]
+        self.assertEqual(height, 26, "the double arrow a fifth smaller than its 32")
+        self.assertGreater(tip[0], 5, "it points from its middle")
+        ns["_mouse_cursor_apply"](False)
+        self.assertEqual(len(calls), 3, "back to the arrow off a divider")
+        self.assertIn("_mouse_cursor_apply(organizer_menu.divider_pointer_wanted()", get_function_source("_mouse_pointer_sync"))
 
     def test_the_controls_menu_footer_answers(self):
         for page, focuses in ((0, [1]), (1, [1, 0])):
@@ -21614,7 +21623,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "2.8.7", "build_info.py says 2.8.7 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "2.9.3", "build_info.py says 2.9.3 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -23745,8 +23754,8 @@ class TestServerMenuFlow(unittest.TestCase):
             def __getattr__(self, name):
                 return None
 
-        # WARNING: the spots below were measured on the 1120x735 menu this screen had before the per-screen menu table (owner 2026-12-13).
-        _held_size = mock.patch.dict(ui.MENU_SIZE_BY_SCREEN, {"1152x864": (1120, 735)})
+        # WARNING: the spots below were measured on the 1120x735 menu this screen had before the per-screen menu sizes (owner 2026-12-13); the menu is held at that size here.
+        _held_size = mock.patch.object(ui, "menu_size_for_screen", lambda w, h: (1120, 735))
         _held_size.start()
         self.addCleanup(_held_size.stop)
 
@@ -29020,7 +29029,7 @@ class TestGuideHighlightStaysInsideTheGrid(unittest.TestCase):
 
         import datetime as _dt
         ns = {"_log_warn_throttled": lambda *a, **k: None, "app_state": state, "db": object(), "performance_governor": None, "get_guide_num_cols": lambda d: 4,
-              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
+              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_server_rows_scope_key": lambda: "s", "_rows_held_scope": ["s"], "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
               "broadcast_clock": types.SimpleNamespace(now=lambda: _dt.datetime(2026, 11, 15, 12, 0)),
               "clamp_guide_time_idx": lambda idx, n: max(0, idx), "_refresh_guide_row_stops_offscreen": refresh}
         exec(src, ns)
@@ -29063,7 +29072,7 @@ class TestAnOpenedGuideStartsOnTheShowOnNow(unittest.TestCase):
         stops = [{"col": 0, "abs": 16200.0 - 900, "key": ("show", 1), "vis": 0.6, "cut": "left"},
                  {"col": 0, "abs": 17160.0, "key": ("show", 2), "vis": 99.0, "cut": None},
                  {"col": 1, "abs": 18000.0, "key": ("show", 3), "vis": 99.0, "cut": None}]
-        ns = {"app_state": state, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "db": object(), "log": MagicMock(),
+        ns = {"app_state": state, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_server_rows_scope_key": lambda: "s", "_rows_held_scope": ["s"], "db": object(), "log": MagicMock(),
               "get_current_guide_time_idx": lambda a, d: 9, "get_cached_row_stops": lambda ch, expected_time_idx=None: ([0, 1], stops),
               "_refresh_guide_row_stops_offscreen": lambda **k: None, "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
               "get_guide_num_cols": lambda d: 4,
@@ -29133,7 +29142,7 @@ class TestGuideWindowMovesOncePerPress(unittest.TestCase):
             state["guide_current_row_stops"] = stops
         refresh()
         ns = {"_log_warn_throttled": lambda *a, **k: None, "app_state": state, "db": object(), "performance_governor": None,
-              "get_guide_num_cols": lambda d: columns, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None,
+              "get_guide_num_cols": lambda d: columns, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_server_rows_scope_key": lambda: "s", "_rows_held_scope": ["s"],
               "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
               "broadcast_clock": types.SimpleNamespace(now=lambda: now),
               "clamp_guide_time_idx": ui.clamp_guide_time_idx, "_refresh_guide_row_stops_offscreen": refresh}
@@ -29239,7 +29248,7 @@ class TestGuideRowsAndSpotsAreNeverLost(unittest.TestCase):
             state["guide_current_row_stops"] = stops
         refresh()
         ns = {"_log_warn_throttled": lambda *a, **k: None, "app_state": state, "db": object(), "performance_governor": None,
-              "get_guide_num_cols": lambda d: columns, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
+              "get_guide_num_cols": lambda d: columns, "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_server_rows_scope_key": lambda: "s", "_rows_held_scope": ["s"], "_GUIDE_MIN_VISIBLE_COLUMNS": 0.4,
               "broadcast_clock": types.SimpleNamespace(now=lambda: now), "clamp_guide_time_idx": ui.clamp_guide_time_idx,
               "_refresh_guide_row_stops_offscreen": refresh}
         exec(get_function_source("_guide_jump_col"), ns)
@@ -30384,7 +30393,7 @@ class TestLeavingAServerNeverReturnsToAChannelThatIsOff(unittest.TestCase):
 
         ns = {"_clear_last_video_frame": lambda: None, "SERVER_PICK_BLANK_MAX_SECONDS": 10.0, "pygame": pygame, "app_state": state, "log": __import__("logging").getLogger("t_leave"), "vlc_engine": None,
               "db": types.SimpleNamespace(channels_db={k: {"active": True} for k in active_channels}),
-              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None,
+              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_server_rows_scope_key": lambda: "s", "_rows_held_scope": ["s"],
               "_allowed_channel_keys": lambda: allowed, "_nearest_allowed_channel": _nearest,
               "change_channel": lambda ch, **kw: tuned.append(ch)}
         exec(body, ns)
@@ -30741,6 +30750,7 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
         fake_ml.shared_schedule_hub = lambda: hub
         fake_ml.schedule_scope_of_slot = media_library.schedule_scope_of_slot
         fake_ml.schedule_scope_for = lambda prefix: contextlib.nullcontext()
+        fake_ml.note_schedule_change = lambda channel, kind: None
         for name in ("_local_profile_raw_rows", "_hub_server_raw_rows", "_forget_local_profile_rows", "_local_profile_rows_step", "_server_channel_has_no_media"):
             exec(get_function_source(name), ns)
         return ns, taken, logged, fake_ml
@@ -31873,7 +31883,7 @@ class TestChannelFileLoadedAfterStartProbesTheFirstFileLikeTheStart(unittest.Tes
         for current, expect in (("05", ["prime05", "tune05"]), ("04", ["tune04"])):
             calls = []
             ns = {"_clear_last_video_frame": lambda: None, "SERVER_PICK_BLANK_MAX_SECONDS": 10.0, "pygame": pygame, "app_state": {"current_channel": current}, "log": logging.getLogger("t"), "vlc_engine": None,
-                  "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "db": types.SimpleNamespace(channels_db={current: {"active": True}}),
+                  "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_server_rows_scope_key": lambda: "s", "_rows_held_scope": ["s"], "db": types.SimpleNamespace(channels_db={current: {"active": True}}),
                   "_nearest_allowed_channel": lambda c, keys: c, "_allowed_channel_keys": lambda: {current},
                   "_prime_channel_block_durations": lambda ch, synchronous=False: calls.append("prime" + ch),
                   "change_channel": lambda ch, **kw: calls.append("tune" + ch)}
@@ -41709,7 +41719,8 @@ class TestAStreamedOpenIsNotSoughtTwice(unittest.TestCase):
         src = get_function_source("_seek_when_ready") if "def _seek_when_ready" in MAIN_SRC.split("class VLCEngineWrapper")[0] else MAIN_SRC[MAIN_SRC.index("def _seek_when_ready"):]
         src = src[:src.index("[SEEK LANDED]")]
         self.assertIn('_START_TIME_CONFIRM_STREAM_MS if str(getattr(self, "current_filepath", "") or "").startswith("\\\\\\\\")', src)
-        self.assertIn("if pygame.time.get_ticks() - _open_poll_t0 >= _confirm_ms:", src)
+        self.assertIn("_poll_ms = pygame.time.get_ticks() - _open_poll_t0", src)
+        self.assertIn("if _poll_ms >= _confirm_ms and (self._frame_ready or _poll_ms >= _START_TIME_NO_PICTURE_MS):", src)
         self.assertIn("if _cur_at_open is not None and _cur_at_open > 0:\n                                break", src, "a clock still at 0 is not a landing")
 
 
@@ -43048,7 +43059,7 @@ class TestHelpersFolderAudit(unittest.TestCase):
         for folder, _dirs, files in os.walk(ROOT):
             if "__pycache__" in folder or os.sep + "." in folder:
                 continue
-            # WARNING: owner 2026-12-09: the Media Organizer (scripts/organizer, its tests in tests/organizer) runs in its own process, so the program's health monitor never sees its scripts.
+            # WARNING: owner 2026-12-14: the Organizer's menu files are the program's (scripts/modules); its work in scripts/organizer and its tests in tests/organizer are its own engine's.
             if os.sep + "organizer" in folder:
                 continue
             for name in files:
@@ -45017,8 +45028,8 @@ class TestOneLoadBarEverywhere(unittest.TestCase):
         self.assertEqual(server_tray.load_bar_width(200, 1.0), 0, "the bar is gone once the scan is done")
         self.assertEqual(server_tray.load_bar_width(200, None), 0)
         svc = open(_script("server_service.py"), encoding="utf-8").read()
-        self.assertIn("tray.scan_fraction = lambda: server_scanner.scan_fraction(scanner.progress)", svc)
-        self.assertEqual(gov.TRAY_MENU_LOAD_BAR_PX, 3)
+        self.assertIn("tray.scan_fraction = lambda: server_scanner.scans_bar(scanner.progress, caption_scanner.caption_fraction)", svc)
+        self.assertEqual(gov.TRAY_MENU_LOAD_BAR_PX, 7, "owner 2026-12-14: bigger above and below the line")
 
     def test_the_service_writes_and_sends_its_progress(self):
         import server_scanner
@@ -45338,10 +45349,10 @@ class TestVersion232TheTuneReadsItsPlaceFirst(unittest.TestCase):
     def test_the_tune_read_starts_when_the_channel_change_begins_and_the_player_starts_on_half_a_second(self):
         import performance_governor as pg
         body = get_function_source("change_channel")
-        self.assertIn('share_relay.tune_read(os.path.normpath(str(t_state["file"])), float(t_state.get("seek", 0) or 0), t_state.get("duration"))', body)
+        self.assertIn('share_relay.tune_read(os.path.normpath(str(t_state["file"])), _tune_read_seconds(t_state), t_state.get("duration"))', body)
         self.assertLess(body.index("share_relay.tune_read("), body.index("def _content_activate("), "before the old channel stops and the player opens")
         preview = get_function_source("_start_guide_preview_load")
-        self.assertIn('share_relay.tune_read(os.path.normpath(str(hl_state["file"])), float(hl_state.get("seek", 0) or 0), hl_state.get("duration"))', preview, "owner 2026-12-01: a guide preview is the same tune")
+        self.assertIn('share_relay.tune_read(os.path.normpath(str(hl_state["file"])), _tune_read_seconds(hl_state), hl_state.get("duration"))', preview, "owner 2026-12-01: a guide preview is the same tune")
         self.assertLess(preview.index("share_relay.tune_read("), preview.index("vlc_engine.stop("), "before the old picture stops and the player opens")
         self.assertEqual(pg.SHARE_RELAY_VLC_CACHING_MS, 500)
         self.assertGreater(pg.START_TIME_CONFIRM_STREAM_MS, pg.SHARE_RELAY_VLC_CACHING_MS)
@@ -45642,8 +45653,8 @@ class TestSendLogs71ScheduleFfmpegAndFreezes(unittest.TestCase):
 
     def test_a_slow_open_is_sought_to_where_the_clock_is_now(self):
         """Owner 2026-11-27: "when it comes back it needs to come back on schedule ... not ... repeat a few seconds before the stall" """
-        src = MAIN_SRC[MAIN_SRC.index("                def _seek_when_ready("):][:9000]
-        self.assertIn("return target_ms + int(max(0.0, time.monotonic() - asked_at) * 1000)", src)
+        src = MAIN_SRC[MAIN_SRC.index("                def _seek_when_ready("):][:12000]
+        self.assertIn("return max(0, target_ms + int((time.monotonic() - asked_at) * 1000))", src)
         self.assertIn("self.player.set_time(_target_now())", src)
         self.assertNotIn("self.player.set_time(target_ms)", src)
         self.assertIn('"follow_clock": bool(follow_clock and not is_dvd_iso)', MAIN_SRC)
@@ -47096,7 +47107,7 @@ class TestSendLogs113ChannelChanges(unittest.TestCase):
         import share_relay as sr
         src = inspect.getsource(sr._fill)
         i = src.index("if not _take_turn(buf):")
-        self.assertLess(i, src.index('if buf.role == "previous" and not buf.player_waiting:\n                    # WARNING: owner logs 2026-11-30 (send_logs113, 22:13:12)'))
+        self.assertLess(i, src.index('if buf.role == "previous" and not _left_reads(buf):\n                    # WARNING: owner logs 2026-11-30 (send_logs113, 22:13:12)'))
         self.assertIn("_give_turn(buf, 0.0)", src)
 
     def test_the_server_name_is_found_once(self):
@@ -47911,9 +47922,10 @@ class TestALateAskOfTheChannelLeftKeepsOffTheScreen(unittest.TestCase):
         tune = inspect.getsource(sr._run_tune_read)
         self.assertIn("_tune_left.update(keys=frozenset(_key(p) for p in _left_paths), until=time.monotonic() + TUNE_HOLD_SECONDS)", tune)
         fill = inspect.getsource(sr._fill)
-        self.assertIn('(buf.role == "previous" and buf.player_waiting)', fill)
-        self.assertIn('if (buf.role == "previous" and not buf.player_waiting) or (buf.role == "next" and tune_holding()):', fill)
-        self.assertIn('if buf.role == "previous" and not buf.player_waiting:\n', fill)
+        self.assertIn('(buf.role == "previous" and _left_reads(buf))', fill)
+        self.assertIn('if (buf.role == "previous" and not _left_reads(buf)) or (buf.role == "next" and tune_holding()):', fill)
+        self.assertIn("return bool(buf.player_waiting) and not _left_by_tune(buf.key)", inspect.getsource(sr._left_reads))
+        self.assertIn('if buf.role == "previous" and not _left_reads(buf):\n', fill)
 
 
 class TestAKeyFrameTableOfAFileWithOneEntryPerChunkIsQuick(unittest.TestCase):
@@ -48141,8 +48153,8 @@ class TestASongTunedInTheMiddleIsReadAtItsPlace(unittest.TestCase):
         self.assertEqual(gov.SHARE_RELAY_SONG_TUNE_BACK_SECONDS, 10.0)
 
     def test_both_tunes_hand_the_relay_the_songs_length(self):
-        self.assertIn('share_relay.tune_read(os.path.normpath(str(t_state["file"])), float(t_state.get("seek", 0) or 0), t_state.get("duration"))', MAIN_SRC)
-        self.assertIn('share_relay.tune_read(os.path.normpath(str(hl_state["file"])), float(hl_state.get("seek", 0) or 0), hl_state.get("duration"))', MAIN_SRC)
+        self.assertIn('share_relay.tune_read(os.path.normpath(str(t_state["file"])), _tune_read_seconds(t_state), t_state.get("duration"))', MAIN_SRC)
+        self.assertIn('share_relay.tune_read(os.path.normpath(str(hl_state["file"])), _tune_read_seconds(hl_state), hl_state.get("duration"))', MAIN_SRC)
 
 
 _GL_DRIVER = 'import sys, os, ctypes, json, tempfile, threading, logging\nroot = sys.argv[1]; so = sys.argv[2]\nfor sub in ("modules", "media", "pipeline", "server", "updater", "profile", "GPU"):\n    sys.path.insert(0, os.path.join(root, "scripts", sub))\nlines = []\nclass H(logging.Handler):\n    def emit(self, r): lines.append(r.getMessage())\nlogging.getLogger().addHandler(H()); logging.getLogger().setLevel(logging.INFO)\nimport pygame; pygame.display.init(); pygame.display.set_mode((64, 64))\nimport libretro_core as lc\nout = {}\ntmp = tempfile.mkdtemp(); rom = os.path.join(tmp, "a.gltest"); open(rom, "wb").write(b"x")\nout["read_alone"] = lc.read_core_options(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\nout["dll"] = core.load_dll()\nout["options"] = core.option_info()\nloaded = []\nt = threading.Thread(target=lambda: loaded.append(core.load_rom(rom))); t.start(); t.join()\nout["loaded_on_other_thread"] = loaded[0]; out["uses_gpu"] = core.uses_gpu()\ndef px(s, x, y): return list(s.get_at((x, y)))[:3]\nsurfs = []\nfor i in range(5):\n    s = core.run_frame(); surfs.append((s.get_size(), px(s, 0, 0), px(s, s.get_width() - 1, s.get_height() - 1), px(s, s.get_width() // 2, s.get_height() // 2)))\nout["frames"] = surfs\nst = core._serialize_state(); out["state"] = list(st) if st else None\nth = []\nthreading.Thread(target=lambda: th.append(core._serialize_state())).start()\nimport time; time.sleep(0.5); out["state_other_thread"] = list(th[0]) if th and th[0] else None\ncounts = (ctypes.c_int * 4)(); core._dll.gl_test_counts(counts); out["counts_running"] = list(counts)\ncore.unload_game(); core._dll.gl_test_counts(counts); out["counts_after_unload_game"] = list(counts); out["gl_after"] = core._hw_ctx is None\nloaded2 = core.load_rom(rom); s = core.run_frame(); out["reload"] = [loaded2, s.get_size(), px(s, 0, 0)]\ncore._dll.gl_test_counts(counts); out["counts_reload"] = list(counts)\ncore.unload()\nout["log"] = [l for l in lines if "GAME GPU" in l]\nout["core_log"] = [l for l in lines if "CORE LOG" in l or "LIBRETRO ENV" in l]\nprint("RESULT" + json.dumps(out))\nimport libretro_d3d11 as d3\nlines.clear()\nd3.available = lambda: True\ndef _fail(self):\n    d3.mark_failed("a test device that cannot be made"); return False\nd3.D3D11Context.create = _fail\ncore2 = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore2.load_dll(); ok = core2.load_rom(rom); asked = type(core2._hw_ctx).__name__\ns = core2.run_frame()\nout2 = {"loaded": ok, "first_ask": asked, "after": type(core2._hw_ctx).__name__, "picture": [s.get_size(), px(s, 0, 0)] if s else None,\n        "failed": core2.gpu_failed(), "log": [l for l in lines if "GAME GPU" in l]}\ncore2.unload()\nprint("FALLBACK" + json.dumps(out2))\n'
@@ -50387,7 +50399,7 @@ class TestRemovingTheWatchedProfileGoesBackToTheRegularChannels(unittest.TestCas
         ns = {"_clear_last_video_frame": lambda: None, "SERVER_PICK_BLANK_MAX_SECONDS": 10.0, "pygame": pygame,
               "app_state": {"current_channel": "09"}, "log": logging.getLogger("t_leave_regular"), "vlc_engine": None,
               "db": types.SimpleNamespace(channels_db={"05": {"active": True}, "09": {"active": True}}),
-              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_prime_channel_block_durations": lambda ch: None,
+              "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_server_rows_scope_key": lambda: "s", "_rows_held_scope": ["s"], "_prime_channel_block_durations": lambda ch: None,
               "_allowed_channel_keys": lambda: allowed, "_nearest_allowed_channel": lambda off, keys: None,
               "_regular_file_open": lambda: True, "_regular_return_channel": lambda: "05",
               "change_channel": lambda ch, **kw: tuned.append(ch)}
@@ -50598,64 +50610,57 @@ import subprocess
 class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
     """Owner 2026-12-09: "we need to add the new .exe i created as a tray option to launch it ... find out best place in the project to store it, i wanna add a safety that it wont launch if removed from its app folder ... it has to launch from the tray", "there is only one new tray item. Media Organizer is its name", and "it should also update the HUB for regular mode and server profiles when names, locations or file types are changed"."""
 
-    def test_its_files_live_in_scripts_organizer_and_the_program_starts_it_first_thing(self):
+    def test_its_files_live_in_scripts_organizer_and_it_is_one_of_the_programs_menus(self):
+        """owner 2026-12-14: "i would like the organizer finally properly merged into our project with no leftovers or sign it use to be its own app" """
         folder = os.path.join(SCRIPTS, "organizer")
-        for rel in ("main.py", "VERSION", os.path.join("core", "config.py"), os.path.join("tools", "retro_tv_link.py"), os.path.join("ui", "assets", "organizer.ico")):
+        for rel in ("engine.py", "steps.py", os.path.join("core", "config.py"), os.path.join("tools", "retro_tv_link.py")):
             self.assertTrue(os.path.isfile(os.path.join(folder, rel)), rel)
-        self.assertNotIn("organizer", 'SCRIPT_FOLDERS = ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")')
-        self.assertIn('MEDIA_ORGANIZER_FLAG = "--media-organizer"', MAIN_SRC)
-        self.assertLess(MAIN_SRC.index("if MEDIA_ORGANIZER_FLAG in sys.argv:"), MAIN_SRC.index("import numpy as np"), "before the TV is loaded")
-        self.assertIn('os.path.join(_organizer_code_root, "scripts", "organizer")', MAIN_SRC)
+        for rel in ("main.py", "VERSION", "CHANGELOG.md", "README.md", "ui", os.path.join("core", "instance.py"), os.path.join("core", "app_info.py"),
+                    os.path.join("core", "clip.py"), os.path.join("core", "shortcut.py")):
+            self.assertFalse(os.path.exists(os.path.join(folder, rel)), "a leftover of its own app: " + rel)
+        self.assertNotIn("--media-organizer", MAIN_SRC)
+        self.assertNotIn("MEDIA_ORGANIZER_FLAG", MAIN_SRC)
+        for name in ("organizer_menu.py", "organizer_scrapers.py", "organizer_organize.py"):
+            src = open(os.path.join(SCRIPTS, "modules", name), encoding="utf-8").read()
+            self.assertNotIn("tkinter", src, name + ": drawn by the program with pygame")
         ignored = open(os.path.join(ROOT, ".gitignore"), encoding="utf-8").read()
-        self.assertIn("scripts/organizer/config/", ignored, "no one's own settings ship")
-        self.assertIn("scripts/organizer/logs/", ignored)
+        self.assertNotIn("scripts/organizer/config/", ignored)
 
-    def test_the_trays_stop_closes_an_organizer_left_in_the_background(self):
-        """owner 2026-12-11: "make it to where if i close the organizer it will run in the background using the tray." """
-        import server_service, socket, threading
-        self.assertIn("close_media_organizer()", inspect.getsource(server_service.run_service))
-        organizer_app_info = open(os.path.join(ROOT, "scripts", "organizer", "core", "app_info.py"), encoding="utf-8").read()
-        self.assertIn("PORT = %d" % gov.MEDIA_ORGANIZER_PORT, organizer_app_info, "the tray asks the port the Organizer listens on")
-        listener = socket.socket(); listener.bind(("127.0.0.1", 0)); listener.listen(1)
-        heard = []
-        def answer():
-            conn, _ = listener.accept(); heard.append(conn.recv(64)); conn.sendall(b"ok 1 1 x\n"); conn.close()
-        threading.Thread(target=answer, daemon=True).start()
-        with patch.object(server_service, "MEDIA_ORGANIZER_PORT", listener.getsockname()[1]):
-            self.assertTrue(server_service.close_media_organizer())
-        listener.close()
-        self.assertEqual(heard, [b"quit\n"])
-        free = socket.socket(); free.bind(("127.0.0.1", 0)); port = free.getsockname()[1]; free.close()
-        with patch.object(server_service, "MEDIA_ORGANIZER_PORT", port):
-            self.assertFalse(server_service.close_media_organizer(), "none open: nothing to close")
+    def test_the_trays_stop_has_no_organizer_process_to_close(self):
+        """owner 2026-12-14: the Organizer runs inside the program (and the tray, for work a close cut off); there is no process of its own to ask to close."""
+        import server_service
+        self.assertNotIn("close_media_organizer", inspect.getsource(server_service))
+        self.assertFalse(hasattr(gov, "MEDIA_ORGANIZER_PORT"))
 
-    def test_the_trays_start_carries_on_the_organizers_unfinished_work_in_the_background(self):
+    def test_the_tray_carries_on_an_organize_run_a_close_cut_off_while_the_program_is_closed(self):
         """owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm" """
         import server_service, media
-        self.assertIn("carry_on_media_organizer(base_dir)", inspect.getsource(server_service.run_service))
+        self.assertIn('target=_carry_on_organizer_work, args=(base_dir, stop_event), name="OrganizerCarryOn"', inspect.getsource(server_service.run_service))
+        self.assertEqual(gov.ORGANIZER_CARRY_ON_CHECK_SECONDS, 30.0)
+        calls = []
+        class Engine:
+            @staticmethod
+            def has_unfinished(base): return True
+            @staticmethod
+            def busy(): return False
+            @staticmethod
+            def start(base, watch_link=False): calls.append(("start", watch_link))
+            @staticmethod
+            def carry_on_unfinished(base): calls.append(("carry",))
+        stop = threading.Event()
         with tempfile.TemporaryDirectory() as base:
-            opened = []
-            with patch.object(server_service, "_open_media_organizer", lambda b, tab="", asked_by="", hidden=False: opened.append(hidden)):
-                self.assertFalse(server_service.carry_on_media_organizer(base), "nothing left: not started")
-                logs_dir = os.path.join(media.main_dir_for_base(base), media.SCAN_DATA_FOLDER_NAME, "organizer", "logs")
-                os.makedirs(logs_dir)
-                open(os.path.join(logs_dir, "organize_pending.json"), "w").close()
-                self.assertTrue(server_service.carry_on_media_organizer(base))
-            self.assertEqual(opened, [True], "started with its window hidden")
-        window = open(os.path.join(ROOT, "scripts", "organizer", "ui", "app_window.py"), encoding="utf-8").read()
-        self.assertIn('hidden = bool(os.environ.pop("RTVE_ORGANIZER_HIDDEN", ""))\n    root = tk.Tk()\n    if hidden: root.withdraw()\n    w = AppWindow(root)', window,
-                      "owner 2026-12-12: hidden before it is built, so it never flashes up")
-        organizer = os.path.join(ROOT, "scripts", "organizer")
-        instance_src = open(os.path.join(organizer, "core", "instance.py"), encoding="utf-8").read()
-        self.assertIn("if BACKGROUND:\n                    log.info(\"already running (pid %s): it carries on its own work", instance_src,
-                      "owner 2026-12-12: a start in the background never asks the copy already running to show its window")
-        self.assertIn("    if BACKGROUND:\n        log.warning(\"[ORGANIZER] (started in the background, no box shown) %s\", text); return", instance_src)
-        sheet_src = open(os.path.join(organizer, "ui", "sheet.py"), encoding="utf-8").read()
-        self.assertIn('if self.root.state() == "iconic" and getattr(win, "visible", True): win.show()', sheet_src, "a box never brings up the hidden window")
-        main_src = open(os.path.join(organizer, "main.py"), encoding="utf-8").read()
-        self.assertIn('if os.environ.get("RTVE_ORGANIZER_HIDDEN", ""):', main_src, "no error box in the background")
-        page = open(os.path.join(ROOT, "scripts", "organizer", "ui", "organize_page.py"), encoding="utf-8").read()
-        self.assertNotIn("Pick up where it left off?", page.replace('no "Pick up where it left off?" question', ""))
+            with patch.object(server_service, "_organizer_engine", lambda b: Engine), patch.object(server_service, "_app_is_open", lambda b: True), \
+                    patch.object(server_service, "ORGANIZER_CARRY_ON_CHECK_SECONDS", 0.01):
+                t = threading.Thread(target=server_service._carry_on_organizer_work, args=(base, stop)); t.start(); time.sleep(0.05); stop.set(); t.join(2)
+            self.assertEqual(calls, [], "the program open carries it on itself")
+            stop.clear()
+            with patch.object(server_service, "_organizer_engine", lambda b: Engine), patch.object(server_service, "_app_is_open", lambda b: False), \
+                    patch.object(server_service, "ORGANIZER_CARRY_ON_CHECK_SECONDS", 5):
+                t = threading.Thread(target=server_service._carry_on_organizer_work, args=(base, stop)); t.start(); time.sleep(0.2); stop.set(); t.join(2)
+            self.assertEqual(calls, [("start", True), ("carry",)])
+        engine_src = open(os.path.join(SCRIPTS, "organizer", "engine.py"), encoding="utf-8").read()
+        self.assertIn("if not claim_run():\n            return None", engine_src, "one process carries out a run")
+        self.assertIn("threading.Thread(target=_organizer_carry_on", get_function_source("_organizer_tray_request_tick"), "the program carries it on at its start")
 
     def test_the_service_tells_the_organizer_when_someone_is_watching(self):
         """owner 2026-12-11: "is it the converter slowing down the server, bc it needs to prioritize playback and streaming" """
@@ -50689,67 +50694,32 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         self.assertIn('draw["organizer_fraction"] = self.organizer_fraction()', tray_src)
         self.assertIn("tray.organizer_fraction = lambda: server_scanner.organizer_fraction(base_dir)", inspect.getsource(server_service.run_service))
 
-    def test_closing_the_organizers_window_only_hides_it(self):
-        src = open(os.path.join(ROOT, "scripts", "organizer", "ui", "app_window.py"), encoding="utf-8").read()
-        close = src[src.index("    def close(self):"):src.index("    def quit(self):")]
-        self.assertIn("self.root.withdraw()", close)
-        self.assertNotIn("self.quit()", close)
-        self.assertNotIn("jobs.shutdown()", close)
-
-    def test_the_tray_has_one_new_item_and_it_starts_the_organizer_with_a_one_time_key(self):
+    def test_the_trays_media_organizer_item_opens_the_programs_organizer_menu(self):
         import server_tray, server_service
         self.assertIn('8: ("Media Organizer", "item")', inspect.getsource(server_tray.ServerTray._loop))
-        self.assertIn("on_media_organizer=lambda: _open_media_organizer(base_dir)", inspect.getsource(server_service.run_service))
+        self.assertIn("on_media_organizer=lambda: open_organizer_menu(base_dir)", inspect.getsource(server_service.run_service))
         with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "assets"))
-            started = []
-            class _Proc:
-                pid = 4242
-                def wait(self, timeout=None): raise server_service.subprocess.TimeoutExpired("organizer", timeout)
-            with patch.object(server_service.subprocess, "Popen", lambda cmd, cwd=None, close_fds=None, env=None: started.append((cmd, env)) or _Proc()), \
-                    patch.object(sys.modules["media"], "_resolve_ffmpeg_path", lambda: "/x/ffmpeg.exe"):
-                server_service._open_media_organizer(tmp)
-            cmd, env = started[0]
-            self.assertEqual(cmd[-1], "--media-organizer")
-            home = os.path.join(tmp, "assets", "data", "organizer")
-            self.assertEqual(env["RTVE_ORGANIZER_HOME"], home)
-            self.assertEqual(env["RTVE_PROJECT"], tmp)
-            self.assertEqual(env["RTVE_FFMPEG"], "/x/ffmpeg.exe")
-            with open(os.path.join(home, "launch.key"), encoding="ascii") as fh:
-                self.assertEqual(fh.read(), env["RTVE_ORGANIZER_KEY"])
+            opened = []
+            with patch.object(server_service, "_app_is_open", lambda b: False), patch.object(server_service, "_open_app", lambda b: opened.append(b)):
+                server_service.open_organizer_menu(tmp)
+            self.assertTrue(os.path.isfile(server_service.organizer_request_path(tmp)), "the ask is written for the program")
+            self.assertEqual(opened, [tmp], "the program is started when it is not open")
+            with patch.object(server_service, "_app_is_open", lambda b: True), patch.object(server_service, "_open_app", lambda b: opened.append(b)):
+                server_service.open_organizer_menu(tmp)
+            self.assertEqual(opened, [tmp], "an open program is only asked")
+        tick = get_function_source("_organizer_tray_request_tick")
+        self.assertIn("os.remove(path)", tick)
+        self.assertIn('_organizer_open("Organize")', tick)
+        self.assertIn("_organizer_tray_request_tick()", get_function_source("_advance_status_banner_streaks"))
 
-    def test_the_organizer_opens_only_with_the_trays_key(self):
-        import importlib.util
-        folder = os.path.join(SCRIPTS, "organizer")
-        with tempfile.TemporaryDirectory() as home:
-            code = ("import os, sys, json\n"
-                    "sys.path[:0] = [%r, %r, %r]\n" % (folder, os.path.join(folder, "core"), os.path.join(folder, "ui")) +
-                    "import config as C\n"
-                    "spec = __import__('importlib.util').util.spec_from_file_location('m', %r)\n" % os.path.join(folder, "main.py") +
-                    "m = __import__('importlib.util').util.module_from_spec(spec); spec.loader.exec_module(m)\n"
-                    "C.load()\n"
-                    "print(json.dumps([C.EMBEDDED, C.APP, C.BUNDLE, m.launched_by_tray()]))\n")
-            def run(env_extra):
-                env = {k: v for k, v in os.environ.items() if not k.startswith("RTVE_")}
-                env.update(env_extra)
-                out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, env=env, timeout=60)
-                return json.loads(out.stdout.strip().splitlines()[-1])
-            with open(os.path.join(home, "launch.key"), "w", encoding="ascii") as fh:
-                fh.write("abc123")
-            self.assertIn("does not match", run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "wrong"})[3], "the reason is told (owner 2026-12-10)")
-            with open(os.path.join(home, "launch.key"), "w", encoding="ascii") as fh:
-                fh.write("abc123")
-            embedded, app, bundle, ok = run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})
-            self.assertTrue(embedded and ok is True)
-            self.assertEqual((app, bundle), (home, folder), "settings in assets/data/organizer, its pictures beside its code")
-            self.assertFalse(os.path.exists(os.path.join(home, "launch.key")), "the key is used up")
-            self.assertIn("could not be read", run({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "abc123"})[3], "the same key does not open it twice")
-            self.assertEqual(run({})[0], False)
-            self.assertIn("not started inside the Retro TV Emulator", run({})[3])
-        main_src = open(os.path.join(folder, "main.py"), encoding="utf-8").read()
-        self.assertLess(main_src.index("why = launched_by_tray()"), main_src.index("import instance"))
-        self.assertRegex(open(os.path.join(folder, "ui", "app_window.py"), encoding="utf-8").read(), r"if not C\.EMBEDDED:\n(\s*# WARNING:[^\n]*\n)?\s*import shortcut", "no desktop shortcut")
-        self.assertIn('os.environ.get("RTVE_FFMPEG")', open(os.path.join(folder, "tools", "convert.py"), encoding="utf-8").read(), "the program's own ffmpeg")
+    def test_the_organizer_uses_the_programs_folder_and_ffmpeg(self):
+        engine = open(os.path.join(SCRIPTS, "organizer", "engine.py"), encoding="utf-8").read()
+        self.assertIn('os.environ["RTVE_ORGANIZER_HOME"] = home', engine)
+        self.assertIn('os.environ["RTVE_FFMPEG"] = ffmpeg', engine)
+        self.assertIn('os.environ.get("RTVE_FFMPEG")', open(os.path.join(SCRIPTS, "organizer", "tools", "convert.py"), encoding="utf-8").read(), "the program's own ffmpeg")
+        config = open(os.path.join(SCRIPTS, "organizer", "core", "config.py"), encoding="utf-8").read()
+        self.assertNotIn("EMBEDDED", config)
+        self.assertNotIn("_MEIPASS", config)
 
     def test_one_path_rewriter_for_a_moved_project_and_the_organizers_moves(self):
         import project_move
@@ -51101,16 +51071,15 @@ class TestTheScrapersLiveInTheMediaOrganizer(unittest.TestCase):
         self.assertIn("cover_art.move_old_covers(", MAIN_SRC, "the covers the app shows are still read from boxart")
 
     def test_the_organizer_has_a_scrapers_tab_with_the_three_parts(self):
-        page = read(os.path.join(SCRIPTS, "organizer", "ui", "scrapers_page.py"))
-        win = read(os.path.join(SCRIPTS, "organizer", "ui", "app_window.py"))
-        self.assertIn('("Scrapers", self._scrapers_page)', win)
-        self.assertIn('for name, build in (("Games", self._games), ("Videos", self._videos), ("Music", self._music), ("Captions", self._captions)):', page)
-        # WARNING: owner 2026-12-10: "remove search by hand button" (its panel's words went with it, README 522hv); a cover is looked up from the name box's SCRAPE and picked with SELECT.
+        page = read(os.path.join(SCRIPTS, "modules", "organizer_scrapers.py"))
+        menu = read(os.path.join(SCRIPTS, "modules", "organizer_menu.py"))
+        self.assertIn('for name in ("Organize", "Scrapers"):', menu)
+        self.assertIn('PARTS = ("Games", "Videos", "Music", "Captions")', page)
         for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"ONE CONSOLE"', '"SCRAPE"', '"SCRAPE ALL"', '"ADD FOLDER"', '"REMOVE FOLDER"', '"HIDDEN"', '"HIDE"', '"UNHIDE"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
                       '"CHANGE"', '"SELECT"', '"Not Found"', '"TMDB"', '"TVMAZE"', '"SUBDL"'):
             self.assertIn(words, page)
         self.assertNotIn('"SEARCH BY HAND"', page)
-        self.assertIn('self.win.q.put(("call", (fn,)))', page, "the work's answers come back through the window's queue")
+        self.assertIn("M.post(back)", page, "the work's answers come back through the menu's queue, taken in by tick on the screen's thread")
 
 
 class TestTheProgramsModulesNameNothingTheyDoNotHave(unittest.TestCase):
@@ -51384,32 +51353,15 @@ class TestTheConsoleLogosStayInsideTheTileBorder(unittest.TestCase):
         self.assertIn("logo_raw, _logo_box.w, _logo_box.h", src)
 
 
-class TestTheMediaOrganizersStartIsWrittenInTheLogs(unittest.TestCase):
-    """Owner 2026-12-10: "when i clicked on it, it would not launch, i only know it needed the other fix bc i opened the stand alone version first before trying the one in the app"; "if its not posting to the logs yet, make it do that so we can see whats wrong"."""
+class TestTheOrganizersLinesGoInTheProgramsOwnLog(unittest.TestCase):
+    """Owner 2026-12-10: "if its not posting to the logs yet, make it do that so we can see whats wrong"; owner 2026-12-14: no sign it was its own app, so its lines go in the log of the process it runs in."""
 
-    def test_a_refused_start_writes_its_reason_to_logs_media_organizer_log(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            home = os.path.join(tmp, "organizer")
-            os.makedirs(home)
-            log_path = os.path.join(tmp, "logs", "media_organizer.log")
-            env = {k: v for k, v in os.environ.items() if not k.startswith("RTVE_")}
-            env.update({"RTVE_ORGANIZER_HOME": home, "RTVE_ORGANIZER_KEY": "nope", "RTVE_ORGANIZER_APP_LOG": log_path})
-            out = subprocess.run([sys.executable, MAIN_SCRIPT, "--media-organizer"], capture_output=True, text=True, env=env, timeout=120, cwd=tmp)
-            self.assertEqual(out.returncode, 2, out.stderr[-2000:])
-            text = open(log_path, encoding="utf-8").read()
-            self.assertIn("[START] pid", text)
-            self.assertIn("tray key given", text)
-            self.assertIn("not opened: the Media Organizer opens only from the Retro TV Emulator's tray (Media Organizer): the key file", text, "the Organizer's own line, with its reason")
-            self.assertIn("stopped with exit code 2", text)
-
-    def test_the_in_app_copy_has_its_own_port_and_the_tray_watches_it(self):
-        info = read(os.path.join(SCRIPTS, "organizer", "core", "app_info.py"))
-        self.assertIn('if _os.environ.get("RTVE_ORGANIZER_HOME"):\n', info)
-        self.assertIn("    PORT = 47824\n", info, "a standalone Organizer left open (47822) no longer takes the tray's start")
-        service = read(os.path.join(SCRIPTS, "server", "server_service.py"))
-        self.assertIn('threading.Thread(target=_watch, name="MediaOrganizerWatch", daemon=True).start()', service)
-        self.assertIn("closed again %.0f s or less after it was started (exit code %s: %s)", service)
-        self.assertEqual(gov.MEDIA_ORGANIZER_WATCH_SECONDS, 20.0)
+    def test_its_loggers_pass_their_lines_to_the_programs_log(self):
+        logs_src = read(os.path.join(SCRIPTS, "organizer", "core", "logs.py"))
+        self.assertNotIn("FileHandler", logs_src, "no log file of its own")
+        self.assertNotIn("media_organizer.log", logs_src)
+        self.assertNotIn("media_organizer.log", MAIN_SRC)
+        self.assertIn('log.info("[ORGANIZER] ready in this process; its settings are in %s", home)', read(os.path.join(SCRIPTS, "organizer", "engine.py")))
 
 
 class TestThreadsStartedWhileTheScriptLoadsUseOnlyWhatIsDefined(unittest.TestCase):
@@ -51460,7 +51412,7 @@ class TestTheExeBuildPacksWhatTheMediaOrganizerImports(unittest.TestCase):
     def _named_in_the_start(self):
         import ast
         tree = ast.parse(MAIN_SRC)
-        block = next(n for n in tree.body if isinstance(n, ast.If) and "MEDIA_ORGANIZER_FLAG" in ast.unparse(n.test))
+        block = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_organizer_modules_missing")
         return {a.name for n in ast.walk(block) if isinstance(n, ast.Import) for a in n.names}
 
     def test_every_outside_module_the_organizer_imports_is_named_in_its_start(self):
@@ -51492,11 +51444,12 @@ class TestTheExeBuildPacksWhatTheMediaOrganizerImports(unittest.TestCase):
                             missing.add("%s (%s)" % (m, os.path.relpath(os.path.join(d, f), root)))
         self.assertEqual(sorted(missing), [])
 
-    def test_tk_parts_and_the_outside_libraries_are_named(self):
+    def test_the_outside_libraries_are_named_and_no_window_parts(self):
         named = self._named_in_the_start()
-        for m in ("tkinter", "tkinter.font", "tkinter.ttk", "tkinter.messagebox", "PIL.ImageTk", "PIL._tkinter_finder", "guessit", "mutagen", "send2trash"):
+        for m in ("guessit", "mutagen", "send2trash", "PIL.Image"):
             self.assertIn(m, named)
-        self.assertIn('_organizer_note("pid %d: not in this build: %s"', MAIN_SRC)
+        self.assertFalse([m for m in named if m.startswith("tkinter") or "Tk" in m], "owner 2026-12-14: no window of its own, so no window parts packed")
+        self.assertIn('log.warning("[ORGANIZER] not in this build (the parts that use them are off): %s"', get_function_source("_organizer_open"))
 
 
 class TestTheDiscPickersShowOnlyWhatTheyPlayAndNothingIgnored(unittest.TestCase):
@@ -51706,28 +51659,24 @@ class TestOpenScraperOpensTheOrganizerOnTheTabAskedFor(unittest.TestCase):
 
     def test_each_button_asks_for_its_own_tab(self):
         press = main_function_source("_disc_cover_press")
-        self.assertIn('_open_media_organizer_on("Music" if _console == "CD" else "Videos")', press)
-        self.assertIn('elif cell == "open_scraper":\n            _open_media_organizer_on("Games")', press)
-        src = main_function_source("_open_media_organizer_on")
-        self.assertIn('_tab = "Scrapers:" + part + (', src)
-        self.assertIn("server_service.open_media_organizer(_update_base_dir(), _tab)", src)
+        self.assertIn('_organizer_open("Music" if _console == "CD" else "Videos")', press)
+        self.assertIn('elif cell == "open_scraper":\n            _organizer_open("Games")', press)
+        self.assertIn("if not organizer_menu.open(part, _update_base_dir(), db):", main_function_source("_organizer_open"))
 
-    def test_the_tab_goes_to_the_organizer_with_its_key(self):
-        sys.path.insert(0, os.path.join(SCRIPTS, "server"))
-        import server_service as ss
-        started = []
-
-        class _Proc:
-            pid = 7
-            def wait(self, timeout=None): raise ss.subprocess.TimeoutExpired("x", timeout)
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp, True)
-        with patch.object(ss.subprocess, "Popen", lambda cmd, **k: started.append(k["env"]) or _Proc()):
-            ss.open_media_organizer(tmp, "Scrapers:Music")
-            ss._open_media_organizer(tmp)
-        self.assertEqual(started[0]["RTVE_ORGANIZER_TAB"], "Scrapers:Music")
-        self.assertNotIn("RTVE_ORGANIZER_TAB", started[1], "the tray's own item opens where it was")
-        self.assertTrue(started[0]["RTVE_ORGANIZER_KEY"])
+    def test_the_menu_opens_on_the_part_asked_for_and_all_of_it_is_there(self):
+        import organizer_menu as M
+        shown = []
+        page = types.SimpleNamespace(show=shown.append)
+        engine = types.SimpleNamespace(start=lambda base: "home")
+        held = dict(M._menu)
+        try:
+            with patch.object(M, "engine", lambda: engine), patch.object(M, "_page", lambda tab: page):
+                self.assertTrue(M.open("Music", "/base", None))
+                self.assertEqual((M._menu["tab"], shown), ("Scrapers", ["Music"]))
+                self.assertTrue(M.open("Organize", "/base", None))
+                self.assertEqual((M._menu["tab"], shown), ("Organize", ["Music"]))
+        finally:
+            M._menu.clear(); M._menu.update(held)
 
 
 class TestAMovedFileKeepsItsAiredLengthAndHolidayPlace(unittest.TestCase):
@@ -51793,8 +51742,8 @@ class TestTheDiscPickersFollowTheScrollStyle(unittest.TestCase):
     def test_kiosk_greys_open_scraper(self):
         self.assertIn("open_scraper", ui.KIOSK_GREYED_GAMES_ROWS)
         self.assertIn('greyed=kiosk_greys_games_row(db, "open_scraper"))', open(os.path.join(ROOT, "scripts", "modules", "ui.py"), encoding="utf-8").read())
-        guard = main_function_source("_open_media_organizer_on")
-        self.assertLess(guard.index('ui.kiosk_greys_games_row(db, "open_scraper")'), guard.index("server_service.open_media_organizer("), "in Kiosk the press does nothing")
+        guard = main_function_source("_organizer_open")
+        self.assertLess(guard.index('ui.kiosk_greys_games_row(db, "open_scraper")'), guard.index("organizer_menu.open("), "in Kiosk the press does nothing")
 
 
 
@@ -52361,7 +52310,7 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         rects = ui.disc_cover_page_rects(0, 0, 900, 600, "MENU")
         self.assertLess(rects["console_menu_style"].right, rects["text_color"].left)
         press = main_function_source("_disc_cover_press")
-        for words in ('_cycle_games_style()', "_cycle_games_text_color()", '_open_media_organizer_on("Games")'):
+        for words in ('_cycle_games_style()', "_cycle_games_text_color()", '_organizer_open("Games")'):
             self.assertIn(words, press)
         self.assertNotIn("file_menu_style", press)
         self.assertIn('if _console == "MENU":', main_function_source("_leave_disc_cover_menu"))
@@ -52389,39 +52338,33 @@ class TestTheCustomizeSubMenusAndTheDiscFolders(unittest.TestCase):
         self.assertIn("This PC picked for the %s FOLDER: nothing added", MAIN_SRC)
 
 
-class TestTheProgramAndTheOrganizerShareOneWindowSize(unittest.TestCase):
+class TestTheProgramKeepsOneWindowSize(unittest.TestCase):
     """Owner 2026-12-12: "make the windowed version of the organizer to work the same way my app does. share/pipeline the locked size, how it full screens"."""
 
-    def test_one_rule_for_both_windows(self):
+    def test_one_rule_for_the_window(self):
         import window_shape
         self.assertEqual(window_shape.locked_size(1920, 1080, window_shape.aspect_of(1920, 1080)), (1280, 720))
         self.assertEqual(window_shape.locked_size(1280, 1024, window_shape.aspect_of(1280, 1024)), (1024, 768))
         self.assertEqual(window_shape.locked_size(1280, 720, "16:9"), (1137, 640), "a small screen: the same shape, smaller")
         self.assertIn("return window_shape.locked_size(native_w, native_h, aspect)", main_function_source("_compute_boot_window_size"))
         self.assertIn("DETECTED_ASPECT_RATIO = _window_shape.aspect_of(NATIVE_WIDTH, NATIVE_HEIGHT)", MAIN_SRC)
-        organizer = open(os.path.join(SCRIPTS, "organizer", "ui", "app_window.py"), encoding="utf-8").read()
-        self.assertIn("window_shape.locked_size(sw * scale, sh * scale, window_shape.aspect_of(sw, sh))", organizer)
 
 
 class TestTheOrganizerOpensAsTheProgramsMenu(unittest.TestCase):
     """Owner 2026-12-12: "if you select open organizer in the app, it opens like a full canvas menu that lets the app play in the background, pausing games if on the game channel and a game is launched"; "so in app button makes it a menu and tray button makes it a window"."""
 
-    def test_open_scraper_sends_the_window_place_and_pauses_a_game(self):
-        src = main_function_source("_open_media_organizer_on")
-        self.assertIn('_tab = "Scrapers:" + part + ("@menu=%d,%d,%d,%d" % _rect if _rect else "")', src)
-        self.assertIn('game_deck.set_paused(True, reason="organizer")', src)
-        self.assertIn("_organizer_menu_tick()", main_function_source("_advance_status_banner_streaks"))
-
-    def test_the_game_plays_on_once_the_menu_is_closed(self):
+    def test_open_scraper_pauses_a_game_and_closing_plays_it_on_once(self):
+        opened = main_function_source("_organizer_open")
+        self.assertIn('game_deck.set_paused(True, reason="organizer")', opened)
+        self.assertIn('_organizer_menu["from"] = {"show_menu": app_state.get("show_menu", False)', opened, "the menu it came from is kept as it was")
         resumed = []
         deck = types.SimpleNamespace(set_paused=lambda paused, **k: resumed.append((paused, k.get("reason"))))
-        state = {"open": True, "since": 0.0, "seen": True, "asking": False, "showing": False, "last_ask": 0.0}
-        ns = {"_organizer_menu": state, "game_deck": deck, "time": types.SimpleNamespace(monotonic=lambda: 5.0),
-              "log": types.SimpleNamespace(info=lambda *a: None, debug=lambda *a: None)}
-        exec(main_function_code("_organizer_menu_tick"), ns)
-        ns["_organizer_menu_tick"]()
-        self.assertEqual((resumed, state["open"]), ([(False, "organizer")], False))
-        ns["_organizer_menu_tick"]()
+        state = {"paused_game": True, "from": {"show_menu": True}}
+        ns = {"_organizer_menu": state, "game_deck": deck, "app_state": {}, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 9)),
+              "log": types.SimpleNamespace(info=lambda *a: None)}
+        exec(main_function_code("_organizer_closed"), ns)
+        ns["_organizer_closed"]()
+        ns["_organizer_closed"]()
         self.assertEqual(resumed, [(False, "organizer")], "once")
 
 
@@ -53306,33 +53249,53 @@ class TestOwnersFourAnswersOfDecember13(unittest.TestCase):
 
 
 class TestEachScreenHasItsSetMenuSize(unittest.TestCase):
-    """Owner 2026-12-13: each screen size has a set menu size; 16:9 keeps the menu it had, every other size reuses the biggest 16:9 menu with room on every side."""
+    """Owner 2026-12-14: "top and bottom gap are the same gap across all resolution sizes"; full size while the side gap is that gap or more, squeezed side to side to match it when it is smaller or the menu would go off screen."""
 
     def _ui(self):
         import ui as _ui
         return _ui
 
-    def test_the_16_9_menus_are_the_ones_they_had(self):
-        ui_mod = self._ui()
-        for screen, rect in {(1280, 720): (176, 55, 928, 609), (1366, 768): (187, 58, 992, 651), (1920, 1080): (256, 78, 1408, 924),
-                             (2560, 1440): (336, 100, 1888, 1239), (3840, 2160): (496, 145, 2848, 1869)}.items():
-            self.assertEqual(ui_mod.menu_panel_rect(*screen), rect, screen)
+    def test_the_1920x1080_menu_is_the_one_it_had(self):
+        self.assertEqual(self._ui().menu_panel_rect(1920, 1080), (256, 78, 1408, 924))
 
-    def test_other_screens_reuse_a_16_9_menu_with_room_on_every_side(self):
+    def test_the_gap_above_and_below_is_the_same_share_on_every_screen(self):
         ui_mod = self._ui()
-        for screen, size in {(1920, 1200): (1408, 924), (1680, 1050): (1168, 766), (1280, 1024): (992, 651), (640, 480): (575, 377), (720, 480): (633, 415)}.items():
+        for screen in ((1280, 720), (1366, 768), (2560, 1440), (3840, 2160), (1920, 1200), (1176, 664), (1024, 768), (640, 480), (1280, 1024), (2560, 1080)):
             x, y, w, h = ui_mod.menu_panel_rect(*screen)
-            self.assertEqual((w, h), size, screen)
-            room = screen[1] * ui_mod.MENU_ROOM_OF_HEIGHT
-            self.assertTrue(min(x, y, screen[0] - x - w, screen[1] - y - h) >= room - 1, screen)
+            gap = int(round(screen[1] * ui_mod.MENU_GAP_OF_HEIGHT))
+            self.assertEqual(h, screen[1] - 2 * gap, screen)
+            self.assertEqual(y, gap, screen)
 
-    def test_a_size_not_in_the_table_follows_the_same_rule_and_says_so(self):
+    def test_full_size_while_the_sides_have_room_and_squeezed_to_the_gap_when_not(self):
         ui_mod = self._ui()
-        ui_mod._MENU_SIZE_LOGGED.discard("1234x567")
-        with self.assertLogs(ui_mod.log, level="WARNING") as logged:
-            x, y, w, h = ui_mod.menu_panel_rect(1234, 567)
-        self.assertIn("[MENU SIZE] the screen 1234x567 is not in MENU_SIZE_BY_SCREEN", logged.output[0])
-        self.assertTrue(min(x, y) >= 567 * ui_mod.MENU_ROOM_OF_HEIGHT - 1)
+        for screen in ((1280, 720), (1920, 1200), (2560, 1080), (1176, 664)):
+            x, y, w, h = ui_mod.menu_panel_rect(*screen)
+            self.assertEqual(w, int(round(h * ui_mod.MENU_CANVAS_W / float(ui_mod.MENU_CANVAS_H))), screen)
+            self.assertGreaterEqual(x, y, screen)
+        for screen in ((1024, 768), (640, 480), (1280, 1024), (800, 600)):
+            x, y, w, h = ui_mod.menu_panel_rect(*screen)
+            self.assertLess(w, int(round(h * ui_mod.MENU_CANVAS_W / float(ui_mod.MENU_CANVAS_H))), screen)
+            self.assertEqual(w, screen[0] - 2 * y, screen)
+
+    def test_each_screen_size_is_logged_once(self):
+        ui_mod = self._ui()
+        ui_mod._MENU_SIZE_LOGGED.discard((1024, 768))
+        with self.assertLogs(ui_mod.log, level="INFO") as logged:
+            ui_mod.menu_panel_rect(1024, 768)
+        self.assertIn("[MENU SIZE] the screen 1024x768: 55 px free above and below; the menu is 914x658, squeezed side to side from 1002 to leave 55 px on each side", logged.output[0])
+
+    def test_a_squeezed_menu_draws_every_page_squeezed_the_same(self):
+        ui_mod = self._ui()
+        x, y, w, h = ui_mod.menu_panel_rect(1024, 768)
+        sx, sy = ui_mod.menu_scales(1024, 768)
+        self.assertAlmostEqual(sx, w / float(ui_mod.MENU_CANVAS_W))
+        self.assertAlmostEqual(sy, h / float(ui_mod.MENU_CANVAS_H))
+        fx, fy = ui_mod.design_factors(1024, 768)
+        self.assertLess(fx, fy)
+        self.assertEqual(ui_mod.canvas_scale(w, ui_mod.MENU_CANVAS_W, h, ui_mod.MENU_CANVAS_H), (sx, sy))
+        fx, fy = ui_mod.design_factors(1920, 1080)
+        self.assertEqual(fx, fy)
+        self.assertEqual(ui_mod.canvas_scale(1408, ui_mod.MENU_CANVAS_W, 924, ui_mod.MENU_CANVAS_H), 1408 / float(ui_mod.MENU_CANVAS_W))
 
 
 class TestEveryProgramModuleIsInTheScriptsFolders(unittest.TestCase):
@@ -53371,7 +53334,7 @@ class TestEveryPopUpGrowsWithTheMenu(unittest.TestCase):
         self.assertIn("draw_at_menu_scale(_overlay_target(screen), db, _draw_restart_popup)", MAIN_SRC)
         self.assertIn("draw_at_menu_scale(screen, db, lambda _fe_design: _fe_render(_fe_design, active_theme,", MAIN_SRC)
         self.assertEqual(MAIN_SRC.count("_fe_design_pos(_real_to_virtual_pos("), 5, "every mouse read of the File Explorer is turned into its design surface")
-        self.assertEqual(MAIN_SRC.count("draw_at_menu_scale(") - MAIN_SRC.count("def draw_at_menu_scale("), 4)
+        self.assertEqual(MAIN_SRC.count("draw_at_menu_scale(") - MAIN_SRC.count("def draw_at_menu_scale("), 8, "the four before, the three Games pages and the Organizer menu (owner 2026-12-14)")
 
     def test_a_popup_and_its_mouse_buttons_scale_with_the_menu(self):
         import ui as ui_mod
@@ -53387,12 +53350,14 @@ class TestEveryPopUpGrowsWithTheMenu(unittest.TestCase):
 
             ui_mod.mouse_frame_begin()
             self.assertEqual(ui_mod.draw_at_menu_scale(surf, None, draw), "done")
-            factor = ui_mod.design_factor(*size)
-            self.assertAlmostEqual(seen["size"][0] * factor, size[0], delta=1.0)
-            self.assertAlmostEqual(factor, ui_mod.menu_panel_rect(*size)[2] / float(ui_mod.MENU_CANVAS_W), delta=0.01)
+            fx, fy = ui_mod.design_factors(*size)
+            self.assertAlmostEqual(seen["size"][0] * fx, size[0], delta=1.0)
+            self.assertAlmostEqual(seen["size"][1] * fy, size[1], delta=1.0)
+            self.assertAlmostEqual(fx, ui_mod.menu_panel_rect(*size)[2] / float(ui_mod.MENU_CANVAS_W), delta=0.01)
             rect = ui_mod._MOUSE["frame"][-1]["rect"]
-            self.assertAlmostEqual(rect[2], 100 * factor, delta=0.5)
-            self.assertGreater(surf.get_at((int(30 * factor), int(30 * factor)))[0], 240)
+            self.assertAlmostEqual(rect[2], 100 * fx, delta=0.5)
+            self.assertAlmostEqual(rect[3], 50 * fy, delta=0.5)
+            self.assertGreater(surf.get_at((int(30 * fx), int(30 * fy)))[0], 240)
 
 
 class TestHelperProgramsEndWithTheirProgram(unittest.TestCase):
@@ -53500,3 +53465,575 @@ class TestTheServerDrawsAMissingStartNumber(unittest.TestCase):
         src = inspect.getsource(self.sp.ProfilePlanner.plan_all)
         self.assertIn("not has_start_number(ch_info)", src)
         self.assertLess(src.index("save_start_number(slot_paths[slot_id]"), src.index("got = plan_channel("))
+
+
+class TestTheGuideReadsTheServicesRowsWhenTheyCome(unittest.TestCase):
+    """Owner 2026-12-14: the guide showed OFF-AIR on every channel of the profile while each channel played; the service's rows come from its own process, so the guide is told here."""
+
+    def test_new_or_longer_rows_tell_the_guide_and_the_same_rows_do_not(self):
+        import media_library
+        noted = []
+        raw = {"15": [(100.0, 1, 2, "a"), (200.0, 1, 2, "a")]}
+        seen = {"slot": "server1", "signature": None, "empty_noted": set(), "reach": {}}
+        ns = {"_local_profile_rows_seen": seen, "_editing_slot": lambda: None, "app_state": {"active_local_profile": "server1"},
+              "db": types.SimpleNamespace(channels_db={"15": {"server_locked": True, "active": True}}),
+              "_local_profile_raw_rows": lambda hub, slot, chans, now: raw, "_server_channel_has_no_media": lambda ch: False,
+              "_server_rows_local": {}, "_take_server_rows": lambda r: None, "_forget_local_profile_rows": lambda: None,
+              "station_clock": types.SimpleNamespace(now_epoch=lambda: 150.0), "log": logging.getLogger("t"), "time": time,
+              "LOCAL_PROFILE_ROWS_LOG_S": 600}
+        step = load_function("_local_profile_rows_step", ns)
+        with patch.object(media_library, "note_schedule_change", lambda ch, kind: noted.append((ch, kind))), \
+                patch.object(media_library, "shared_schedule_hub", lambda: None):
+            step()
+            self.assertEqual(noted, [("15", "plan")], "the first rows of a channel")
+            raw["15"] = [(200.0, 1, 2, "a")]
+            step()
+            self.assertEqual(noted, [("15", "plan")], "a show that passed changes nothing the guide shows")
+            raw["15"] = [(200.0, 1, 2, "a"), (300.0, 1, 2, "a")]
+            step()
+            self.assertEqual(noted, [("15", "plan"), ("15", "plan")], "rows that reach further")
+
+
+class TestARetuneInTheSameSetupKeepsTheServersRows(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs25): the retune for the server's first schedule dropped the rows taken 10 ms before, and every channel stayed Static."""
+
+    def test_the_rows_are_dropped_only_when_the_setup_changes(self):
+        src = get_function_source("_restart_playback_after_source_change")
+        self.assertIn("if _scope_now != _rows_held_scope[0]:", src)
+        self.assertLess(src.index("if _scope_now != _rows_held_scope[0]:"), src.index("_forget_rows_of_the_setup_left()"))
+        self.assertLess(src.index("_forget_rows_of_the_setup_left()"), src.index("vlc_engine.stop(block=False)"))
+        self.assertIn("_rows_held_scope = [None]", MAIN_SRC)
+
+
+class TestStaticKeepsItsOwnLookWhateverTheVideoSettings(unittest.TestCase):
+    """Owner 2026-12-14: "make the grey static the color grey if i added two notches of brightness to it in video settings" and "make video settings not effect the static"."""
+
+    def test_the_grey_is_two_brightness_notches_up(self):
+        self.assertEqual(gov.STATIC_GREY_GRAIN_LEVEL, int(round(150 + 2 * gov.SLIDER_STEP * 2.55)))
+        self.assertIn("else 176", MAIN_SRC)
+
+    def _ns(self, gpu=True, neutral=False, panel=False):
+        import pygame
+        st = {"surf": None, "rect": None, "taken": False, "cpu_adjusted": False, "static_rects": [], "early": False}
+        ns = {"pygame": pygame, "_picture_layer_state": st, "_picture_layer_rect": lambda w, h: (0, 0, w, h),
+              "_picture_settings_neutral": lambda: neutral, "_gpu_draws_picture_settings": lambda: gpu,
+              "_ui_layer_expected_this_frame": lambda: False, "_translucent_panel_up": lambda: panel,
+              "_get_video_effects": lambda d: (80, 50, 50, 50, 50, True), "db": None, "_log_warn_throttled": lambda *a: None}
+        import media
+        ns["apply_video_effects"] = media.apply_video_effects
+        for name in ("_note_static_drawn", "_hold_picture_before_static", "_adjust_picture_only", "_take_picture_layer"):
+            exec(get_function_source(name), ns)
+        return ns, st
+
+    def test_a_picture_static_fills_gets_no_settings(self):
+        import pygame
+        ns, st = self._ns()
+        surf = pygame.Surface((16, 9), 0, 32)
+        ns["_note_static_drawn"](pygame.Rect(0, 0, 16, 9))
+        ns["_take_picture_layer"](surf)
+        self.assertIsNone(st["rect"], "Static fills the picture: nothing to set")
+        ns["_take_picture_layer"](surf)
+        self.assertEqual(st["rect"], (0, 0, 16, 9), "the next frame without Static is the picture again")
+
+    def test_snow_over_a_show_is_left_out_of_the_settings(self):
+        import pygame
+        ns, st = self._ns()
+        surf = pygame.Surface((16, 9), 0, 32)
+        surf.fill((60, 60, 60))
+        ns["_hold_picture_before_static"](surf)
+        surf.set_at((3, 3), (200, 200, 200))
+        ns["_take_picture_layer"](surf)
+        self.assertTrue(st["taken"], "the graphics card gets the show as it was before the snow")
+        self.assertEqual(tuple(st["surf"].get_at((3, 3)))[:3], (60, 60, 60))
+
+    def test_behind_a_menu_only_the_show_is_adjusted(self):
+        import pygame
+        ns, st = self._ns(panel=True)
+        surf = pygame.Surface((16, 9), 0, 32)
+        surf.fill((60, 60, 60))
+        ns["_hold_picture_before_static"](surf)
+        surf.set_at((3, 3), (200, 200, 200))
+        ns["_take_picture_layer"](surf)
+        self.assertTrue(st["cpu_adjusted"])
+        self.assertEqual(tuple(surf.get_at((3, 3)))[:3], (200, 200, 200), "the snow is left as drawn")
+        self.assertGreater(surf.get_at((8, 5))[0], 60, "the show got the brighter setting")
+
+    def test_static_and_snow_mark_themselves(self):
+        self.assertIn("_note_static_drawn(rect)", get_function_source("_render_transition_static"))
+        snow = get_function_source("_apply_static_noise_effect")
+        self.assertLess(snow.index("_hold_picture_before_static(screen)"), snow.index("screen.blit(_static_noise_baked_frame("))
+
+
+class TestChannelChangesComeFirstOverTheServerScansAndTheChannelLeft(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs26/27): "channel changing is absolute garbage" and "video playback and staying on schedule is top priority, this includes channel changing"."""
+
+    def test_the_caption_scan_takes_two_threads_while_anyone_watches(self):
+        import server_captions
+        load = {"open": False, "streaming": False}
+        p = server_captions.CaptionPacer(program_open_fn=lambda: load["open"], streaming_fn=lambda: load["streaming"])
+        self.assertEqual(p.threads(), max(1, (os.cpu_count() or 2) - server_captions.CAPTION_SCAN_THREADS_CLOSED_RESERVED))
+        load["streaming"] = True
+        self.assertEqual(p.threads(), server_captions.CAPTION_SCAN_THREADS_WHILE_WATCHED)
+        self.assertEqual(server_captions.CAPTION_SCAN_THREADS_WHILE_WATCHED, 2)
+        load["open"] = True
+        self.assertEqual(p.threads(), server_captions.CAPTION_SCAN_THREADS_APP_OPEN)
+
+    def test_the_channel_left_reads_nothing_while_the_change_is_on(self):
+        import share_relay
+        buf = types.SimpleNamespace(key="k", player_waiting=1)
+        saved = dict(share_relay._tune_left)
+        try:
+            share_relay._tune_left.update(keys=frozenset({"k"}), until=time.monotonic() + 30.0)
+            self.assertFalse(share_relay._left_reads(buf))
+            share_relay._tune_left.update(keys=frozenset({"other"}))
+            self.assertTrue(share_relay._left_reads(buf))
+            buf.player_waiting = 0
+            self.assertFalse(share_relay._left_reads(buf))
+        finally:
+            share_relay._tune_left.clear()
+            share_relay._tune_left.update(saved)
+        body = inspect.getsource(share_relay._fill)
+        self.assertEqual(body.count("_left_reads(buf)"), 3)
+        self.assertIn('buf.role != "previous"', body)
+
+    def test_a_streamed_open_with_no_picture_yet_is_never_sought_again(self):
+        import performance_governor
+        self.assertEqual(performance_governor.START_TIME_NO_PICTURE_MS, 15000)
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "retro_tv_emulator.py"), encoding="utf-8").read()
+        self.assertIn("if _poll_ms >= _confirm_ms and (self._frame_ready or _poll_ms >= _START_TIME_NO_PICTURE_MS):", src)
+
+
+class TestEverySubMenuSizesWithTheMenu(unittest.TestCase):
+    """Owner 2026-12-14: "make the controller remapping sub menu, the dead zone sub menu, file explorer and any other sub menu that does not resize with the menu like ever other sub menu already does, work the same as those other sub menus so we dont ever have to chase resizing stuff across the menu again"."""
+
+    def test_the_games_pages_are_drawn_through_the_menus_scaling(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "retro_tv_emulator.py"), encoding="utf-8").read()
+        for page in ("render_core_options_ui(", "render_stick_deadzone_ui(", "render_controller_mapping_ui("):
+            line = [l for l in src.splitlines() if page in l and "def " not in l]
+            self.assertEqual(len(line), 1, page)
+            self.assertIn("draw_at_menu_scale(", line[0], page)
+            self.assertIn("_menu_page_region_in_design(", src[src.index(line[0]):src.index(line[0]) + 400], page)
+
+    def test_no_menu_page_works_out_its_own_size_from_the_screen(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "retro_tv_emulator.py"), encoding="utf-8").read()
+        callers = [m.start() for m in re.finditer(r"menu_panel_rect\(", src)]
+        owners = set()
+        for at in callers:
+            head = src.rfind("\ndef ", 0, at)
+            owners.add(src[head + 5:src.index("(", head + 5)])
+        owners.discard("menu_panel_rect")
+        self.assertEqual(owners, {"_menu_panel_rect_on", "_menu_page_region_in_design"})
+
+    def test_the_screen_size_check_is_gone(self):
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "scripts", "modules", "screen_glass.py")))
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "retro_tv_emulator.py"), encoding="utf-8").read()
+        self.assertNotIn("screen_glass", src)
+
+
+class TestTheTraysLineIsALoadBarForEveryServerScan(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs28): "are scans still happening ... why is the line ... not acting like a load bar"; "they are all different load bars and some take priority over others so put an indicator so we know which bar it is and have each one load there separate from the others. to the right side above the border line, put a R for regular, S for server and C for captions"."""
+
+    def test_each_scan_has_its_own_bar_in_the_order_they_run(self):
+        import server_scanner
+        caps = {"profiles": 0.25, "regular": 0.5}
+        fn = lambda part: caps[part]
+        self.assertEqual(server_scanner.scans_bar({"server1": {"05": [1, 2]}, "regular": {"05": [0, 4]}}, fn), ("S", 0.5))
+        self.assertEqual(server_scanner.scans_bar({"server1": {"05": [2, 2]}, "regular": {"05": [0, 4]}}, fn), ("C", 0.25))
+        caps["profiles"] = 1.0
+        self.assertEqual(server_scanner.scans_bar({"server1": {"05": [2, 2]}, "regular": {"05": [1, 4]}}, fn), ("R", 0.25))
+        self.assertEqual(server_scanner.scans_bar({"server1": {"05": [2, 2]}, "regular": {"05": [4, 4]}}, fn), ("C", 0.5))
+        caps["regular"] = 1.0
+        self.assertIsNone(server_scanner.scans_bar({"server1": {"05": [2, 2]}, "regular": {"05": [4, 4]}}, fn))
+        self.assertIsNone(server_scanner.scans_bar({}, None))
+
+    def test_the_caption_scan_counts_profiles_and_regular_apart(self):
+        import server_captions
+        sc = server_captions.CaptionScanner(lambda: {}, lambda: None, types.SimpleNamespace(idle=True), server_captions.CaptionPacer())
+        self.assertIsNone(sc.caption_fraction("profiles"))
+        sc._count_for_bar("profiles", [(1.0, "a"), (2.0, "b"), (3.0, "c"), (4.0, "d")], lambda p: p != "a")
+        self.assertEqual(sc.caption_fraction("profiles"), 0.25)
+        self.assertIsNone(sc.caption_fraction("regular"))
+        self.assertIn('self._count_for_bar("regular", regular, _needed)', inspect.getsource(server_captions.CaptionScanner.scan_once))
+
+    def test_the_bar_is_the_programs_green_with_the_line_in_its_middle(self):
+        import server_tray
+        import performance_governor as pg
+        self.assertEqual(server_tray.COLOR_LOAD_BAR, tuple(pg.COLOR_LOADING_GREEN))
+        self.assertEqual(pg.TRAY_MENU_LOAD_BAR_PX, 7)
+        (t1, b1), (t2, b2) = server_tray.load_bar_rows(100, 100)
+        self.assertEqual((t1, b1, t2, b2), (96, 100, 100, 103))
+        self.assertEqual(99 - t1, b2 - 100, "as many pixels above the line as below it")
+        src = inspect.getsource(server_tray)
+        self.assertIn('elif info.itemData == draw.get("under_title"):', src)
+        self.assertNotIn('brush(colors["title"]))\n            # WARNING: Windows gives', src)
+
+    def test_the_tray_draws_the_letter_right_of_the_title_above_the_line(self):
+        import server_tray
+        self.assertEqual(server_tray.bar_letter_and_fraction(("C", 0.4)), ("C", 0.4))
+        self.assertEqual(server_tray.bar_letter_and_fraction(0.4), (None, 0.4))
+        src = inspect.getsource(server_tray)
+        self.assertIn("letter_rect = wintypes.RECT(rect.left, rect.top, rect.right - TRAY_MENU_PAD_X_PX, load_bar_rows(rect.bottom, rect.bottom)[0][0])", src)
+        import server_service
+        self.assertIn("tray.scan_fraction = lambda: server_scanner.scans_bar(scanner.progress, caption_scanner.caption_fraction)", inspect.getsource(server_service))
+
+
+class TestTheTuneReadStartsWhereTheOpenLands(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs30): "6 second channel changes. why"; the tune read began at the scheduled place while the open asked seconds further on."""
+
+    def test_a_streamed_tune_reads_from_the_place_plus_the_open_ahead(self):
+        fn = {"_streamed_open_waits": [3.0, 3.0, 3.0], "STREAM_OPEN_LEAD_MAX_S": 8.0}
+        for name in ("_stream_open_lead", "_tune_read_seconds"):
+            exec(get_function_source(name), fn)
+        self.assertEqual(fn["_tune_read_seconds"]({"file": "\\\\server\\Drive F\\a.mp4", "seek": 100.0}), 103.0)
+        self.assertEqual(fn["_tune_read_seconds"]({"file": "F:\\a.mp4", "seek": 100.0}), 100.0)
+        self.assertEqual(fn["_tune_read_seconds"]({"file": "\\\\server\\a.mp4"}), 3.0)
+
+    def test_the_channel_change_and_the_guide_preview_both_use_it(self):
+        self.assertEqual(MAIN_SRC.count("_tune_read_seconds(t_state)"), 1)
+        self.assertEqual(MAIN_SRC.count("_tune_read_seconds(hl_state)"), 1)
+        self.assertNotIn('share_relay.tune_read(os.path.normpath(str(t_state["file"])), float(t_state.get("seek", 0) or 0)', MAIN_SRC)
+
+
+class TestAStoppedPlayersAskEndsWhenItHangsUp(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs30): "confirm no other issues accursed like a build up of each channel still trying to buffer"; Flushed Away was read again 9 s after it was left, for a player that was gone."""
+
+    def test_a_closed_connection_counts_as_hung_up_and_an_open_one_does_not(self):
+        import socket as _socket
+        import share_relay
+        a, b = _socket.socketpair()
+        try:
+            self.assertFalse(share_relay._player_hung_up(a))
+            b.sendall(b"x")
+            self.assertFalse(share_relay._player_hung_up(a))
+            b.close()
+            a.recv(1)
+            self.assertTrue(share_relay._player_hung_up(a))
+        finally:
+            a.close()
+
+    def test_the_wait_looks_for_a_hang_up_and_drops_the_ask(self):
+        import share_relay
+        import performance_governor as pg
+        self.assertEqual(pg.SHARE_RELAY_HANGUP_CHECK_SECONDS, 0.25)
+        src = inspect.getsource(share_relay)
+        self.assertIn("item = out_queue.get(timeout=HANGUP_CHECK_SECONDS)", src)
+        self.assertIn("if _player_hung_up(conn):", src)
+        self.assertIn("the player hung up while it waited for bytes at %d", src)
+
+
+class TestHeldLiveCaptionsSayWhy(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs29): "why are my captions not working"; the Live Captions switch was off and the log said nothing."""
+
+    def test_the_reason_names_the_switch(self):
+        import media
+        held = media._live_captions_gate[0]
+        try:
+            media.set_live_captions_gate(lambda: True)
+            self.assertIn("Live Captions scan is off or held", media.live_captions_held_reason())
+            self.assertFalse(media.live_captions_allowed())
+        finally:
+            media._live_captions_gate[0] = held
+
+    def test_the_feed_says_it_once(self):
+        import media
+        src = inspect.getsource(media.CaptionFeed._step)
+        self.assertIn('live captions are held: %s; no captions show until saved ones cover the picture', src)
+        self.assertIn("self._held_said = True", src)
+
+
+class TestTheOpenAheadIsCountedOnce(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs32, "channel changing is worse now"): every streamed open landed on time and was sought again by its open-ahead."""
+
+    def test_the_clock_reaches_the_joined_place_after_the_lead(self):
+        self.assertIn("self._pending_seek_at = time.monotonic() + _lead", MAIN_SRC)
+        self.assertIn("return max(0, target_ms + int((time.monotonic() - asked_at) * 1000))", MAIN_SRC)
+        self.assertNotIn("return target_ms + int(max(0.0, time.monotonic() - asked_at) * 1000)", MAIN_SRC)
+        self.assertIn("seek_seconds = max(0.0, seek_seconds + time.monotonic() - _stash_at)", MAIN_SRC)
+
+
+class TestAServersCaptionTracksAreNotReadOverTheNetwork(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs32): 27 caption track looks of the server's files timed out as channels loaded."""
+
+    def test_a_server_file_takes_the_streams_the_server_sent(self):
+        import media
+        import media_library
+        lib = types.SimpleNamespace(get_cached_known=lambda path: {"subtitle_streams": [{"index": 2, "is_text": True}]})
+        with mock.patch.object(media, "_server_owned_file", lambda path: True), \
+             mock.patch.object(media_library, "shared_probe_library", lambda: lib), \
+             mock.patch.object(media, "_shared_header_probe", side_effect=AssertionError("read over the network")):
+            self.assertEqual(media._probe_embedded_subtitle_streams("\\\\server\\a.mp4"), [{"index": 2, "is_text": True}])
+        lib = types.SimpleNamespace(get_cached_known=lambda path: None)
+        with mock.patch.object(media, "_server_owned_file", lambda path: True), \
+             mock.patch.object(media_library, "shared_probe_library", lambda: lib), \
+             mock.patch.object(media, "_shared_header_probe", side_effect=AssertionError("read over the network")):
+            self.assertEqual(media._probe_embedded_subtitle_streams("\\\\server\\a.mp4"), [])
+
+
+class TestScansPauseWhileChannelsChange(unittest.TestCase):
+    """Owner 2026-12-14: "if a caption or any other scan or transfer is happening when a channel change happens, it slows drastically or even pauses if needed to get good channel changing right away. the scans hold to check if your done changing channels before proceeding"."""
+
+    def test_a_running_background_helper_pauses_and_goes_on(self):
+        import subprocess as _sp
+        import performance_governor as pg
+        if os.name == "nt":
+            self.skipTest("POSIX pause here; Windows uses NtSuspendProcess")
+        proc = _sp.Popen([sys.executable, "-c", "import time\nfor i in range(400):\n    print(i, flush=True); time.sleep(0.01)"], stdout=_sp.PIPE, text=True)
+        held = dict(pg._gate_state)
+        try:
+            pg._note_pausable(proc)
+            pg._gate_state["tune_until"] = time.monotonic() + 1.0
+            pg.pause_background_helpers("a test")
+            time.sleep(0.4)
+            state = open("/proc/%d/stat" % proc.pid).read().split()[2]
+            self.assertEqual(state, "T", "paused")
+            time.sleep(1.2)
+            state = open("/proc/%d/stat" % proc.pid).read().split()[2]
+            self.assertNotEqual(state, "T", "goes on once the hold ends")
+            self.assertGreater(pg.paused_seconds(proc), 0.5)
+        finally:
+            pg._gate_state.update(held)
+            proc.kill()
+            proc.communicate()
+
+    def test_only_background_helpers_are_paused_and_values(self):
+        import performance_governor as pg
+        src = inspect.getsource(pg.start_heavy_work)
+        self.assertIn("if not (heavy_work_is_playing() if playing is None else bool(playing)):", src)
+        self.assertIn('pause_background_helpers("a channel change")', inspect.getsource(pg.hold_background_for_tune))
+        self.assertEqual((pg.TUNE_PAUSE_HELPERS_MAX_SECONDS, pg.TUNE_PAUSE_CHECK_SECONDS, pg.SERVER_TUNE_SETTLE_SECONDS, pg.WATCHING_CHANGE_CHECK_S), (45.0, 0.25, 8.0, 0.25))
+        self.assertIn("timeout + paused_seconds(process)", inspect.getsource(pg.run_heavy_work))
+
+    def test_the_server_pauses_its_scans_when_a_user_changes_channel(self):
+        import server_sync
+        import server_scanner
+        import server_captions
+        import server_service
+        self.assertIn("self.on_user_tuned()", inspect.getsource(server_sync))
+        self.assertIn('broadcaster.on_user_tuned = lambda: _gov.hold_background_for_seconds(_gov.SERVER_TUNE_SETTLE_SECONDS, "a User\'s channel change")', inspect.getsource(server_service))
+        self.assertIn('_gov.wait_while_tuning(self._stop, "the server\'s file scan")', inspect.getsource(server_scanner))
+        self.assertIn('_gov.wait_while_tuning(stop_event, "the server\'s caption scan")', inspect.getsource(server_captions.CaptionPacer.before_piece))
+        self.assertIn("self.watching_provider() != _sent_channel", inspect.getsource(server_sync))
+
+    def test_wait_while_tuning_holds_and_lets_go(self):
+        import performance_governor as pg
+        held = dict(pg._gate_state)
+        try:
+            pg._gate_state["tune_until"] = time.monotonic() + 0.6
+            got = []
+            t = threading.Thread(target=lambda: got.append(pg.wait_while_tuning(None, "")), name="ServerFactsScan")
+            t.start(); t.join(5)
+            self.assertGreaterEqual(got[0], 0.5)
+            t = threading.Thread(target=lambda: got.append(pg.wait_while_tuning(None, "")), name="ServerFactsScan")
+            t.start(); t.join(5)
+            self.assertEqual(got[1], 0.0)
+        finally:
+            pg._gate_state.update(held)
+
+
+class TestTheOrganizerIsTheProgramsMenu(unittest.TestCase):
+    """Owner 2026-12-14: the Organizer opened in the program showed the menu behind it, did not shrink or centre with the window, sat over other programs, and the pointer showed only over its buttons; "make sure when you back out you go back to the menu you came from and that menu is not sitting behind the new opened menu. should see the video playing behind it like other menus if its transparent"; "your missing the burn in protection"."""
+
+    def test_the_program_draws_it_in_place_of_its_menus_and_shows_the_pointer(self):
+        self.assertIn("_menus_cleared_for_organizer = organizer_menu.is_open()", MAIN_SRC)
+        self.assertIn('if app_state.get("show_menu", False) and not _fe_will_draw_over_menu and not _menus_cleared_for_organizer:', MAIN_SRC)
+        self.assertIn("    elif _menus_cleared_for_organizer:\n        _draw_organizer_menu(screen)", MAIN_SRC, "drawn where the File Explorer is, which comes over it")
+        self.assertIn("organizer_menu.is_open()", get_function_source("_mouse_pointer_sync"))
+        self.assertIn("or organizer_menu.is_open())", get_function_source("_translucent_panel_up"), "drawn see-through over the picture like every menu")
+
+    def test_it_is_drawn_on_the_menu_panels_place_at_the_menus_scale(self):
+        self.assertIn("draw_at_menu_scale(screen, db, lambda design: organizer_menu.render(design, region))", get_function_source("_draw_organizer_menu"))
+        self.assertIn("px, py, pw, ph = _menu_panel_rect_on(surface)", get_function_source("_organizer_region_in_design"))
+        self.assertIn("pos = (event.pos[0] / fx, event.pos[1] / fy)", get_function_source("_organizer_handle_event"))
+        import organizer_menu
+        col = organizer_menu.colours.__code__.co_consts
+        self.assertIn("menu_opacity", col, "the Menu Transparency of every menu")
+
+    def test_its_events_come_before_the_programs_and_the_explorer_it_opens_comes_over_it(self):
+        self.assertIn("if organizer_menu.is_open() and not app_state.get(\"file_explorer_active\", False) and event.type in _ORGANIZER_EVENT_TYPES:\n            _organizer_handle_event(event)\n            continue", MAIN_SRC)
+
+    def test_the_burn_in_shield_closes_it_with_the_menu_under_it(self):
+        self.assertIn('log.warning("[ANTI-BURN-IN SHIELD] The Organizer menu timed out from inactivity -- closing it and the menu under it; its running work carries on.")', MAIN_SRC)
+        i = MAIN_SRC.index("elif organizer_menu.is_open() and not app_state.get(\"file_explorer_active\", False) and elapsed_ms >= MENU_IDLE_CLOSE_MS:")
+        self.assertLess(i, MAIN_SRC.index('    elif app_state.get("show_menu", False) and elapsed_ms >= MENU_IDLE_CLOSE_MS:'), "before the hidden menu under it could close alone")
+        self.assertIn("organizer_menu.close()", MAIN_SRC[i:i + 900])
+
+
+class TestAnUpdateAsksTheTrayToClose(unittest.TestCase):
+    """Owner 2026-12-14 (send_logs33): 15 tray icons were left behind on the streaming PC; every update ended the service by force."""
+
+    def test_the_helper_asks_first_and_forces_only_after_the_wait(self):
+        import update_helper
+        import performance_governor as pg
+        self.assertEqual(pg.UPDATE_HELPER_SERVICE_CLOSE_WAIT_SECONDS, 15.0)
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "logs"))
+        alive = {"v": True}
+        with mock.patch.object(update_helper, "_pid_alive", lambda pid: alive["v"]), \
+             mock.patch.object(update_helper, "SERVER_SERVICE_CLOSE_WAIT_SECONDS", 0.5):
+            def _closes():
+                time.sleep(0.2)
+                self.assertTrue(os.path.exists(os.path.join(tmp, "logs", ".retro_tv_server_service.stop")))
+                alive["v"] = False
+            t = threading.Thread(target=_closes); t.start()
+            self.assertTrue(update_helper._ask_server_service_to_close(tmp, 4321))
+            t.join()
+            alive["v"] = True
+            self.assertFalse(update_helper._ask_server_service_to_close(tmp, 4321))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "logs", ".retro_tv_server_service.stop")), "the request is taken back before the force")
+        src = inspect.getsource(update_helper._stop_server_service)
+        self.assertLess(src.index("_ask_server_service_to_close(install_dir, pid)"), src.index('"/F"'))
+
+    def test_the_service_closes_when_asked_and_drops_an_old_request(self):
+        import server_service
+        self.assertEqual(server_service.SERVICE_STOP_FILENAME, ".retro_tv_server_service.stop")
+        src = inspect.getsource(server_service.run_service)
+        self.assertIn('log.info("[SERVER SERVICE] asked to close (by the update helper); closing, the tray icon taken off")', src)
+        self.assertIn("stop_event.set()", src)
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "logs"), exist_ok=True)
+        with mock.patch.object(server_service, "_logs_dir", lambda base: os.path.join(tmp, "logs")):
+            open(os.path.join(tmp, "logs", ".retro_tv_server_service.stop"), "w").close()
+            server_service._write_pid(tmp)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "logs", ".retro_tv_server_service.stop")))
+
+
+class TestTheBuildChecksItsFilesAtBoot(unittest.TestCase):
+    """Owner 2026-12-14: the 2.9.1 install had its zip's new files but ran old code; "yes add it to 2.9.2"."""
+
+    def test_a_matching_install_passes_and_a_skipped_file_is_named(self):
+        import build_check
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "ui"))
+        with open(os.path.join(tmp, "ui", "a.py"), "w", newline="") as fh:
+            fh.write("x = 1\r\n")
+        with open(os.path.join(tmp, "b.py"), "w") as fh:
+            fh.write("y = 2\n")
+        import hashlib
+        prints = {"ui/a.py": hashlib.sha256(b"x = 1\n").hexdigest(), "b.py": build_check.fingerprint(os.path.join(tmp, "b.py")), "c.py": "0" * 64}
+        with open(os.path.join(tmp, "build_manifest.json"), "w") as fh:
+            json.dump({"stamp": "2.9.2-abc", "files": prints}, fh)
+        stamp, differ, missing, main_ok = build_check.compare(tmp, "2.9.2-abc")
+        self.assertEqual((stamp, differ, missing, main_ok), ("2.9.2-abc", [], ["c.py"], True), "Windows line ends count as the same file")
+        with open(os.path.join(tmp, "b.py"), "w") as fh:
+            fh.write("y = 1\n")
+        stamp, differ, missing, main_ok = build_check.compare(tmp, "2.9.1-old")
+        self.assertEqual((differ, main_ok), (["b.py"], False))
+
+    def test_the_program_runs_it_at_start_with_its_stamp(self):
+        self.assertIn("_build_check.check_at_boot(BUILD_STAMP)", MAIN_SRC)
+        self.assertRegex(MAIN_SRC, r'(?m)^BUILD_STAMP = "[^"]*"$')
+        import build_check
+        self.assertIsNone(build_check.check_at_boot("x"), "a program run from its scripts is not checked")
+
+
+class TestTheOrganizersWorkRunsInsideTheProgram(unittest.TestCase):
+    """Owner 2026-12-14 (ORGANIZER_MERGE_PLAN.md step 1): the Organizer's settings, jobs and carry-on run in the program and the tray, with no window and no log of its own."""
+
+    def test_the_engine_starts_once_with_its_settings_in_the_programs_data_folder(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer"))
+        import engine
+        import media
+        tmp = tempfile.mkdtemp()
+        held = dict(engine._state)
+        try:
+            engine._state.update(started=False, home="")
+            with mock.patch.object(media, "main_dir_for_base", lambda base: os.path.join(tmp, "assets")), \
+                 mock.patch.object(media, "_resolve_ffmpeg_path", lambda: ""), \
+                 mock.patch.dict(os.environ, {}, clear=False):
+                home = engine.start(tmp)
+                self.assertEqual(home, os.path.join(tmp, "assets", media.SCAN_DATA_FOLDER_NAME, "organizer"))
+                self.assertTrue(os.path.isdir(home))
+                self.assertEqual(engine.start(tmp), home, "started once")
+                self.assertFalse([h for h in logging.getLogger("assistant").handlers if isinstance(h, logging.FileHandler)], "no log file of its own")
+                self.assertTrue(logging.getLogger("assistant").propagate)
+        finally:
+            engine._state.update(held)
+
+    def test_carry_on_submits_the_unfinished_run(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer"))
+        import engine
+        src = inspect.getsource(engine.carry_on_unfinished)
+        self.assertIn("tidy.load_pending(check=False)", src)
+        self.assertIn("lambda job: _run_and_release(p, job)", src)
+
+
+class TestTheProgramSharesOneListOfFoundMedia(unittest.TestCase):
+    """Owner 2026-12-14: "the organizer is part of the app now. it should pipeline that stuff in. share a list"."""
+
+    def setUp(self):
+        import found_media
+        self.fm = found_media
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def test_a_part_is_saved_and_read_back_and_the_other_part_kept(self):
+        self.assertIsNone(self.fm.read(self.dir))
+        self.assertIsNone(self.fm.age(self.dir, "videos"))
+        self.fm.save(self.dir, "videos", ["a.mkv"])
+        self.fm.save(self.dir, "cds", ["Album"])
+        data = self.fm.read(self.dir)
+        self.assertEqual((data["videos"], data["cds"]), (["a.mkv"], ["Album"]))
+        self.assertLess(self.fm.age(self.dir, "videos"), 5)
+        self.assertTrue(self.fm.path_in(self.dir).endswith(os.path.join("found_media.json")))
+
+    def test_the_list_lives_in_assets_data_so_moves_follow_it(self):
+        import project_move
+        self.assertTrue(self.fm.data_folder("/x/assets").endswith(os.path.join("assets", "data")))
+        self.assertIn('name.lower().endswith(".json")', inspect.getsource(project_move._saved_files))
+
+    def test_the_look_finds_videos_and_dvd_backups_and_moves_on_inside_a_drive(self):
+        root = os.path.join(self.dir, "drive")
+        for rel in ("Movies/Hook.mkv", "Movies/notes.txt", "Shows/Monk/S01E01.mp4", "Backup/VIDEO_TS/VTS_01_1.VOB", "Windows/skip.mkv", "top.avi"):
+            os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+            open(os.path.join(root, rel), "w").close()
+        steps = []
+        found = self.fm.find_videos([root], progress=lambda done, total: steps.append((done, total)))
+        names = sorted(os.path.relpath(p, root) for p in found)
+        self.assertEqual(names, sorted(["Backup", os.path.join("Movies", "Hook.mkv"), os.path.join("Shows", "Monk", "S01E01.mp4"), "top.avi"]))
+        self.assertGreater(len(steps), 2, "the look says how far it is inside the drive, not once per drive")
+
+    def test_look_saves_each_part_where_every_part_reads_it(self):
+        main = os.path.join(self.dir, "assets")
+        with patch.object(self.fm, "search_roots", lambda m, player: ([], [])), patch.object(self.fm, "audio_cd_drives", lambda: []):
+            out = self.fm.look(main)
+        self.assertEqual(out, {"videos": [], "cds": []})
+        self.assertEqual(sorted(k for k in self.fm.read(self.fm.data_folder(main)) if k != "at"), ["cds", "videos"])
+
+    def test_the_service_keeps_it_and_the_organizer_reads_it(self):
+        svc = open(os.path.join(ROOT, "scripts", "server", "server_service.py"), encoding="utf-8").read()
+        self.assertIn("found_keeper = found_media.FoundMediaKeeper(", svc)
+        self.assertIn("found_keeper.stop()", svc)
+        sc = open(os.path.join(ROOT, "scripts", "organizer", "tools", "scrapers.py"), encoding="utf-8").read()
+        self.assertNotIn("os.walk(root)", sc[sc.index("def find_videos"):sc.index("def _found(")], "the Organizer has no drive walk of its own")
+        page = open(os.path.join(ROOT, "scripts", "modules", "organizer_scrapers.py"), encoding="utf-8").read()
+        find = page[page.index("    def _find(self, part):"):page.index("    def _shown_console(")]
+        self.assertLess(find.index("made < found_media.STALE_S"), find.index("self._run("), "a fresh list is shown at once, no look")
+
+    def test_the_keeper_looks_at_its_start(self):
+        looked = []
+        keeper = self.fm.FoundMediaKeeper(lambda: "/m")
+
+        def fake_look(main_dir, stop=None, watched=None):
+            looked.append(main_dir)
+            keeper.stop()
+        with patch.object(self.fm, "look", fake_look), patch.object(keeper, "_folders_stamp", lambda m: None):
+            keeper._run()
+        self.assertEqual(looked, ["/m"])
+
+
+class TestTheOrganizersBackgroundIsAsSeeThroughAsTheMenus(unittest.TestCase):
+    """Owner 2026-12-14: "its A, the background of the organizer matches menu transparency"."""
+
+    def test_its_background_is_the_menu_transparency_over_the_picture(self):
+        import organizer_menu as M, pygame
+        pygame.init()
+        held = M._menu.get("db")
+        try:
+            M._menu["db"] = types.SimpleNamespace(config={"theme_bg_hue": 220, "menu_opacity": 40})
+            self.assertEqual(M.colours()["alpha"], min(255, int(0.40 * 255) + 90), "the File Explorer's own rule")
+            design = pygame.Surface((200, 100), pygame.SRCALPHA)
+            M._menu.update(tab="Organize", pages={"Organize": types.SimpleNamespace(draw=lambda s, body: None, foot_left=lambda: None)})
+            M.render(design, (0, 0, 200, 100))
+            self.assertEqual(design.get_at((100, 90)).a, min(255, int(0.40 * 255) + 90), "see-through: the picture plays behind it")
+        finally:
+            M._menu.update(db=held, pages={})

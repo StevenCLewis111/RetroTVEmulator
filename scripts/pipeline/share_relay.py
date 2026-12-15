@@ -88,6 +88,8 @@ MAX_IDLE_HANDLES_PER_FILE = _governor.SHARE_RELAY_MAX_IDLE_HANDLES_PER_FILE if _
 MAX_REGISTERED_FILES = _governor.SHARE_RELAY_MAX_REGISTERED_FILES if _governor is not None else 256
 HELD_FILES_MAX = _governor.SHARE_RELAY_HELD_FILES_MAX if _governor is not None else 1024
 STALL_SECONDS = _governor.SHARE_RELAY_STALL_SECONDS if _governor is not None else 30.0
+# WARNING: the fallback number below must match SHARE_RELAY_HANGUP_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+HANGUP_CHECK_SECONDS = getattr(_governor, "SHARE_RELAY_HANGUP_CHECK_SECONDS", 0.25) if _governor is not None else 0.25
 SLOW_ANSWER_SECONDS = _governor.SHARE_RELAY_SLOW_ANSWER_SECONDS if _governor is not None else 1.0
 SLOW_WARN_REPEAT_SECONDS = _governor.SHARE_RELAY_SLOW_WARN_REPEAT_SECONDS if _governor is not None else 60.0
 INDEX_WARN_REPEAT_SECONDS = _governor.SHARE_RELAY_INDEX_WARN_REPEAT_SECONDS if _governor is not None else 600.0
@@ -2945,6 +2947,12 @@ def _left_by_tune(key):
     return key in _tune_left["keys"] and time.monotonic() < _tune_left["until"]
 
 
+def _left_reads(buf):
+    """True when a left-behind buffer reads: a player waits on it and its file was not just left by a channel change (_left_by_tune); the player of the channel left is being stopped, so for TUNE_HOLD_SECONDS its late asks get nothing from the share."""
+    # WARNING: owner 2026-12-14 (send_logs26, "channel changing is absolute garbage"; "video playback and staying on schedule is top priority, this includes channel changing"): the stopped player's late asks read Chicken Little and Dawn Of The Dead over the link while the tuned channel waited 3 to 5 s for its first bytes.
+    return bool(buf.player_waiting) and not _left_by_tune(buf.key)
+
+
 def _cover_seconds(buf, now=None):
     """Seconds until this buffer runs out: what it holds ahead, plus for a next item the seconds before it starts; -1 while the player is waiting on it."""
     if buf.player_waiting:
@@ -3332,19 +3340,20 @@ def _fill(buf):
                 if buf.refilling and held >= allow and not buf.player_waiting:
                     buf.refilling = False
                     _note_refill_done(buf, refill, rate, "full")
-                    if allow < int(BUFFER_CEILING_SECONDS * rate) and not buf.capped_logged:
+                    # WARNING: owner 2026-12-14 (send_logs26): a left-behind buffer's allowance is what it already holds, so this warning said "0s of the 300s ceiling" after every channel change though memory was not short; it is said only for the show on screen and the next items.
+                    if allow < int(BUFFER_CEILING_SECONDS * rate) and not buf.capped_logged and buf.role != "previous":
                         buf.capped_logged = True
                         log.warning("[STREAM BUFFER] %s holds what fits: %.0fs of the %.0fs ceiling (the buffers may use %d MB of this PC's memory)",
                                     name, allow / rate, BUFFER_CEILING_SECONDS, _budget_bytes() // 1048576)
                 if not buf.refilling:
-                    if (buf.role in ("screen", "next") and (held < floor or buf.player_waiting)) or (buf.role == "previous" and buf.player_waiting):
+                    if (buf.role in ("screen", "next") and (held < floor or buf.player_waiting)) or (buf.role == "previous" and _left_reads(buf)):
                         buf.refilling = True
                         refill.update(bytes=0, read_s=0.0, from_s=held / rate, began=time.monotonic())
                     else:
                         buf.cond.wait(WAIT_STEP_SECONDS)
                         continue
                 # WARNING: owner logs 2026-12-02 (send_logs15): a left-behind buffer a player is waiting on reads (taking its turn); before, it read nothing while the player waited.
-                if (buf.role == "previous" and not buf.player_waiting) or (buf.role == "next" and tune_holding()):
+                if (buf.role == "previous" and not _left_reads(buf)) or (buf.role == "next" and tune_holding()):
                     buf.cond.wait(WAIT_STEP_SECONDS)
                     continue
                 pos = buf.end
@@ -3367,7 +3376,7 @@ def _fill(buf):
                                 return
                 if not _take_turn(buf):
                     return
-                if buf.role == "previous" and not buf.player_waiting:
+                if buf.role == "previous" and not _left_reads(buf):
                     # WARNING: owner logs 2026-11-30 (send_logs113, 22:13:12): the channel was left while this buffer waited for its turn; a buffer left behind reads no more, so the channel tuned now has the link.
                     _give_turn(buf, 0.0)
                     continue
@@ -3466,6 +3475,19 @@ def _check_slow_link(buf, refill, rate):
     _slow_link_warned[buf.key] = now
     log.warning("[STREAM BUFFER] %s plays %.2f MB/s but the share gives this PC only %.2f MB/s: the link cannot keep it ahead and it will stall (a wired link or a smaller copy of the file is needed)",
                 ntpath.basename(buf.path), rate / 1048576.0, speed / 1048576.0)
+
+
+def _player_hung_up(conn):
+    """True when the player closed its end of this request's connection (it was stopped); never waits."""
+    import select
+    try:
+        readable, _w, _x = select.select([conn], [], [], 0)
+        if not readable:
+            return False
+        return conn.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError) as exc:
+        log.info("[SHARE RELAY] the player's connection could not be looked at (%s); it counts as hung up", exc)
+        return True
 
 
 def _take(buf, offset, length, cancel):
@@ -3666,9 +3688,23 @@ def _serve(conn, head_only, target, request_headers):
     _upto = start
     try:
         while True:
-            try:
-                item = out_queue.get(timeout=STALL_SECONDS)
-            except queue.Empty:
+            # WARNING: owner 2026-12-14 (send_logs30): a stopped player's last ask waited on for ever, so 8 s after the channel change its buffer read Flushed Away again for nobody while Free Guy was on screen; the wait looks every HANGUP_CHECK_SECONDS whether the player hung up and ends when it has.
+            item, _quiet_since, _hung_up = None, time.monotonic(), False
+            while True:
+                try:
+                    item = out_queue.get(timeout=HANGUP_CHECK_SECONDS)
+                    break
+                except queue.Empty:
+                    if _player_hung_up(conn):
+                        _hung_up = True
+                        break
+                    if time.monotonic() - _quiet_since >= STALL_SECONDS:
+                        break
+            if _hung_up:
+                log.info("[SHARE RELAY] %s: the player hung up while it waited for bytes at %d (a channel change stopped it); its ask is dropped and nothing more is read for it",
+                         ntpath.basename(path), _upto)
+                break
+            if item is None and time.monotonic() - _quiet_since >= STALL_SECONDS:
                 _mark_failed(path, "the share gave no data for %.0f s" % STALL_SECONDS, gone=True)
                 break
             if item is None:

@@ -78,8 +78,8 @@ def test_plan_then_run(library, isolated):
     assert os.path.exists(ep1) and V.probe(ep1)["duration"] > 1.8
     assert os.path.exists(os.path.join(lib, "TV Shows", "Anime", "Pokémon", "Pokémon Season 1", "Pokémon S01E01 - Pokémon - I Choose You!.srt"))
     assert os.path.exists(os.path.join(lib, "Movies", "Sci-Fi", "The Matrix Movies", "01. The Matrix.mp4"))
-    song = os.path.join(lib, "Music", "Electronic", "Daft Punk", "Discovery", "01 - One More Time.mp3")
-    assert os.path.exists(song) and os.path.exists(os.path.join(lib, "Music", "Rock", "Queen", "A Night at the Opera", "Bohemian Rhapsody.mp3"))
+    song = os.path.join(lib, "Music", "Electronic", "Daft Punk", "Discovery", "Daft Punk - One More Time.mp3")
+    assert os.path.exists(song) and os.path.exists(os.path.join(lib, "Music", "Rock", "Queen", "A Night at the Opera", "Queen - Bohemian Rhapsody.mp3"))
     import mutagen; tags = mutagen.File(song, easy=True).tags
     assert tags["artist"] == ["Daft Punk"] and tags["genre"] == ["Electronic"]
     assert "Pokemon S01M01.avi" not in os.listdir(d) and os.path.exists(d / "kids birthday party.avi")      # unknown stays
@@ -208,11 +208,11 @@ def test_clean_ups_duplicates_finds_copies_by_name_and_makes_them_clean_up_files
 
 def test_clean_up_and_every_one_of_its_settings_start_off():
     # owner 2026-12-11: "clean up is default off and all its settings are default leave it"
-    import steps_panel as SP
+    import steps as SP
     assert any(k == "cleanup.duplicates" and label == "Duplicates" for _, k, label, _, _ in SP.QUESTIONS["cleanup"])
     assert dict(next(c for _, k, _, c, _ in SP.QUESTIONS["cleanup"] if k == "cleanup.duplicates"))[True] == "Clean up: the extra copies (the best one stays)"
-    page = open(os.path.join(os.path.dirname(SP.__file__), "organize_page.py"), encoding="utf-8").read()
-    assert 'if key.startswith("cleanup."): return C.get(key, False)' in page and 'C.get("cleanup." + k, False)' in page
+    page = open(os.path.join(os.path.dirname(SP.__file__), "..", "modules", "organizer_organize.py"), encoding="utf-8").read()
+    assert 'if key.startswith("cleanup."):\n            return self.C.get(key, False)' in page and 'C.get("cleanup." + k, False)' in page
     assert '"cleanup": bool(st.get("cleanup", False))' in page
 
 

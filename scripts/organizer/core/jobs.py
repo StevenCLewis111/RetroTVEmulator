@@ -1,11 +1,11 @@
 """
-jobs.py: long tasks (like converting a video) run in the background, so the window stays usable.
+jobs.py: long tasks (like converting a video) run in the background, so the program and its menus stay usable.
 
     job = jobs.submit("Convert Holiday.mkv to mp4", work)      work(job) does the task; it can set job.percent / job.proc
     jobs.wait(job, 20)          wait up to 20 s (handy for quick ones: answer straight away if it's already done)
     jobs.recent()               the last jobs, newest first
     jobs.cancel(id)             stop one (its half-made file is removed by the work function)
-    jobs.listeners.append(fn)   fn(job) is called when a job finishes (the PC window and the phone show a message)
+    jobs.listeners.append(fn)   fn(job) is called when a job finishes (the Organizer menu shows what happened)
 """
 import itertools, queue, threading, time, traceback, os, json
 import logs

@@ -582,72 +582,40 @@ def sure_caption(results, path):
 # WARNING: owner 2026-12-10: "it should list all those videos it finds in the scrapper automaticly. you can then ignore the ones you dont want to show up in your dvd list. you can scrape them and then if you turn on cover art in the tv app, it will show those covers", "music will work the same way", and, asked where: "Every drive" (the places the DVD and CD players' This PC shows). An item is (kind, name, target): a game ("<CONSOLE>", game name, ROM path), a video ("DVD", name, file or DVD backup folder or disc drive), a CD ("CD", name, CD folder or disc drive).
 def drives():
     """the drives of this computer that answer, optical ones apart: (fixed and other drives, optical drives)"""
-    import string, media as app_media
-    fixed, optical = [], []
-    for letter in string.ascii_uppercase[2:]:
-        root = letter + ":\\"
-        if not os.path.exists(root): continue
-        (optical if app_media.is_optical_drive_root(root) else fixed).append(root)
-    return fixed, optical
+    import found_media
+    return found_media.drives()
 
-# WARNING: owner 2026-12-10: "the movies and music are not filling up ... and im 100% sure the scraper is broken. it went not responding and never recovered": START SCAN walked every folder of every drive, Windows and the programs' folders on C:\ included. These folders never hold a viewer's videos or CDs and are not walked (with SCAN_SKIP_FOLDERS and the folders whose name starts with . or $); the list is shared with the program's Cover Art list (media_folders.py).
-from media_folders import walk_skips as _walk_skips
+# WARNING: owner 2026-12-14 ("the organizer is part of the app now. it should pipeline that stuff in. share a list"): the videos and CDs on the drives are one list the whole program shares (found_media, assets/data/found_media.json), kept by the server service; the Organizer reads it at once and looks itself only when it is missing or old, with the same look, saving what it found for every part.
+def _found_folder():
+    """the data folder the shared list is kept in (the program's assets/data; the Organizer's own logs folder when it belongs to no program)"""
+    import found_media
+    main = main_dir()
+    return found_media.data_folder(main) if main else C.path("logs")
 
-def _search_roots(player):
-    """(folders to look through, optical drives to read) for the look: the folders added to the part, else every drive; the discs in the drives always"""
-    # WARNING: owner 2026-12-11: "my dvd in the optical drive no longer shows up"
-    import media_folders
-    added = media_folders.folders(main_dir(), player)
-    fixed, optical = drives()
-    if not added: return fixed, optical
-    there = [f for f in added if os.path.isdir(f)]
-    for f in added:
-        if f not in there: log.warning("the added %s folder %s is not there; it is not looked through until it is back", player, f)
-    return there, optical
+def found_age(part):
+    """seconds since the shared list of videos or CDs was made, or None when there is none yet"""
+    import found_media
+    return found_media.age(_found_folder(), "videos" if part in ("Videos", "Captions") else "cds")
 
 def find_videos(progress=lambda done, total: None, stop=lambda: False, roots=None):
-    """the look for Videos (each time Videos or Captions is opened): every video the DVD player plays in its DVD FOLDER, or on every drive with none picked (a DVD backup's VIDEO_TS folder is one video: the folder it is in), and the video DVDs in the drives; kept for the list (scrapers.found_videos)"""
-    import media as app_media
-    # WARNING: the DVD player's types, game_deck ROM_EXTENSIONS["DVD"]
-    exts = set(app_media.VIDEO_DISPLAY_EXTS) | {".iso", ".vob"}
-    fixed, optical = _search_roots("DVD") if roots is None else (list(roots), [])
-    found = []
-    for n, root in enumerate(fixed):
-        if stop(): break
-        progress(n, len(fixed))
-        for folder, dirs, files in os.walk(root):
-            if stop(): break
-            if os.path.basename(folder).upper() == "VIDEO_TS":
-                found.append(os.path.dirname(folder)); dirs[:] = []; continue
-            dirs[:] = [d for d in dirs if not _walk_skips(d)]
-            if any(d.upper() == "VIDEO_TS" for d in dirs): continue
-            # WARNING: owner 2026-12-11: "why is the dvd player registering a ps2 game as a video": an .iso that is a game disc is left off (media.dvd_player_plays).
-            found += [os.path.join(folder, f) for f in files if os.path.splitext(f)[1].lower() in exts and not f.startswith((".", "$"))
-                      and app_media.dvd_player_plays(os.path.join(folder, f))]
-    for root in optical:
-        try:
-            if app_media.get_disc_info(root).get("has_video_ts"): found.append(root)
-        except Exception as e: log.info("the disc in %s could not be read: %s", root, e)
-    progress(len(fixed), len(fixed))
-    found = sorted(set(found), key=lambda p: os.path.basename(p.rstrip("\\/")).lower())
-    if not stop(): C.set("scrapers.found_videos", found)
+    """the look for Videos: every video the DVD player plays in its DVD FOLDER, or on every drive with none picked (a DVD backup's VIDEO_TS folder is one video: the folder it is in), and the video DVDs in the drives; kept in the shared list"""
+    import found_media
+    fixed, optical = found_media.search_roots(main_dir(), "DVD") if roots is None else (list(roots), [])
+    found = found_media.find_videos(fixed, optical, progress, stop)
+    if not stop(): found_media.save(_found_folder(), "videos", found)
     return found
 
 def find_cds(progress=lambda done, total: None, stop=lambda: False, roots=None):
-    """the look for Music (each time Music is opened): every backed-up CD (a folder of songs) in the CD FOLDER, or on every drive with none picked, and the audio CDs in the drives; kept for the list (scrapers.found_cds)"""
-    import cd_audio
-    fixed, _optical = _search_roots("CD") if roots is None else (list(roots), [])
-    found = []
-    for n, root in enumerate(fixed):
-        if stop(): break
-        progress(n, len(fixed))
-        try: found += list(cd_audio.albums_under(root, skip=_walk_skips))
-        except Exception as e: log.info("the CDs on %s could not be listed: %s", root, e)
-    if roots is None: found += disc_drives()
-    progress(len(fixed), len(fixed))
-    found = sorted(set(found), key=lambda p: cd_label(p).lower())
-    if not stop(): C.set("scrapers.found_cds", found)
+    """the look for Music: every backed-up CD (a folder of songs) in the CD FOLDER, or on every drive with none picked, and the audio CDs in the drives; kept in the shared list"""
+    import found_media
+    fixed, _optical = found_media.search_roots(main_dir(), "CD") if roots is None else (list(roots), [])
+    found = found_media.find_cds(fixed, roots is None, progress, stop)
+    if not stop(): found_media.save(_found_folder(), "cds", found)
     return found
+
+def _found(part):
+    import found_media
+    return (found_media.read(_found_folder()) or {}).get(part) or []
 
 def _ignored_path(path):
     import ignored_media
@@ -656,14 +624,14 @@ def _ignored_path(path):
 def video_items(with_hidden=False):
     """the Videos list: what the look found that is still there; the hidden ones (or those in a hidden folder) only with with_hidden"""
     out = []
-    for p in C.get("scrapers.found_videos") or []:
+    for p in _found("videos"):
         if os.path.exists(p) and (with_hidden or not _ignored_path(p)):
             out.append(("DVD", os.path.splitext(os.path.basename(p.rstrip("\\/")))[0] or p, p))
     return out
 
 def cd_items(with_hidden=False):
     """the Music list: the CDs the look found that are still there; the hidden ones only with with_hidden"""
-    return [("CD", cd_label(p), p) for p in C.get("scrapers.found_cds") or [] if os.path.exists(p) and (with_hidden or not _ignored_path(p))]
+    return [("CD", cd_label(p), p) for p in _found("cds") if os.path.exists(p) and (with_hidden or not _ignored_path(p))]
 
 def item_cover(item):
     """the cover an item has now, or "" """

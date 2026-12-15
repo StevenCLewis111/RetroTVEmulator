@@ -418,6 +418,10 @@ GATE_POLL_SECONDS = 0.25
 
 # VALUES CHANGE HERE (owner 2026-11-15, tuning to a channel: from the channel button, background work that has not started yet (scans, schedule rows, probes, warm-ahead reads and live captions) waits until the channel's show is playing and its picture has run TUNE_STEADY_SECONDS, so the tune gets the PC to itself; this is only the longest the wait may last when the show never starts)
 TUNE_BACKGROUND_HOLD_SECONDS = 20.0
+# VALUES CHANGE HERE (owner 2026-12-14: "if a caption or any other scan or transfer is happening when a channel change happens, it slows drastically or even pauses if needed to get good channel changing right away. the scans hold to check if your done changing channels before proceeding": the background helper programs already running (ffmpeg scans) are paused at a tune and go on once the tune hold ends, or after this many seconds at most; how often the pause looks whether the hold ended; and on the server, how many seconds after a User last changed channel its scans stay paused)
+TUNE_PAUSE_HELPERS_MAX_SECONDS = 45.0
+TUNE_PAUSE_CHECK_SECONDS = 0.25
+SERVER_TUNE_SETTLE_SECONDS = 8.0
 BOOT_PREWARM_GATE_WAIT_SECONDS = 5.0
 WHISPER_GATE_KEEP_LEAD_SECONDS = 10.0
 WHISPER_GATE_MAX_HOLD_SECONDS = 30.0
@@ -812,8 +816,8 @@ STATIC_NOISE_BAKED_MAX = 24
 
 # VALUES CHANGE HERE (Static Noise snow: how thick the snow is, as a share of full strength; it stays at this one level, so its speed and thickness never change; the speck count of each snow picture follows STATIC_HEAVY)
 STATIC_NOISE_FIXED_SEVERITY = 0.30
-# VALUES CHANGE HERE (Static Noise Color Grey: the grey level, 0 to 255, of the grains of the snow and the reception lines; White uses full white)
-STATIC_GREY_GRAIN_LEVEL = 150
+# VALUES CHANGE HERE (Static Noise Color Grey: the grey level, 0 to 255, of the grains of the snow and the reception lines; White uses full white. Owner 2026-12-14: the grey the old 150 showed with the Video tab's Brightness two notches up, 150 + 10 x 2.55)
+STATIC_GREY_GRAIN_LEVEL = 176
 # VALUES CHANGE HERE (Static Noise Color Rainbow and Theme: how see-through the coloured specks of the snow are, from 0 (not there) to 255 (solid), picked at random in this range per speck; the reception lines use 180 to 255, and the snow's own strength is applied on top)
 STATIC_NOISE_TINT_SPECK_ALPHA = (35, 115)
 STATIC_HEAVY = 0.62
@@ -862,6 +866,8 @@ CAPTION_SCAN_MIN_LEAD_SECONDS = 1800.0
 # VALUES CHANGE HERE (server_captions.py: caption model threads while the program is open, and the logical cores left free while it is closed)
 CAPTION_SCAN_THREADS_APP_OPEN = 1
 CAPTION_SCAN_THREADS_CLOSED_RESERVED = 1
+# VALUES CHANGE HERE (server_captions.py, owner 2026-12-14 send_logs27: caption model threads while anyone watches a channel, this PC's program or a User streaming from it; playback and channel changes come first)
+CAPTION_SCAN_THREADS_WHILE_WATCHED = 2
 
 # VALUES CHANGE HERE
 GAME_CORE_FPS_FALLBACK = 60.0
@@ -887,6 +893,8 @@ WATCHDOG_SPURIOUS_RESUME_WINDOW_MS = 20000
 START_TIME_CONFIRM_MS = 800
 # VALUES CHANGE HERE (owner log 2026-11-23 14:05 and 14:25, streaming PC: milliseconds a file streamed from a server's share may report its clock as 0 after it starts playing (VLC fills its network caching, SHARE_RELAY_VLC_CACHING_MS, before its clock starts) before the open is judged to have missed the start asked for; the 800 ms of START_TIME_CONFIRM_MS ran out while VLC was still filling, and the second seek it made was the skip and flicker on every channel change)
 START_TIME_CONFIRM_STREAM_MS = 5000
+# VALUES CHANGE HERE (owner 2026-12-14 send_logs26: milliseconds an open whose clock still reads 0 with no picture shown yet is waited on before it is judged to have missed its start; a slow server ran out the 5000 ms of START_TIME_CONFIRM_STREAM_MS before VLC's first picture, so it was sought from 0 a second time and came up seconds behind the schedule)
+START_TIME_NO_PICTURE_MS = 15000
 
 # VALUES CHANGE HERE (a picture that opens within this many milliseconds of the start asked for is left where it is and never sought again: a file with few keyframes (an .avi) lands a little before the time asked, and a seek only takes it back to the same keyframe, which is a visible skip)
 START_TIME_ACCEPT_MS = 10000
@@ -1429,6 +1437,8 @@ UPDATE_HELPER_ASK_PRESSED_PX = 3
 UPDATE_HELPER_ASK_PRESSED_MS = 150
 UPDATE_HELPER_SHORTCUT_REPAIR_TIMEOUT_SECONDS = 60
 UPDATE_HELPER_REBOOT_HOLD_SECONDS = 1.5
+# VALUES CHANGE HERE (update_helper.py, owner 2026-12-14 send_logs33: seconds the update helper waits for the server service to close itself when asked, so it takes its tray icon off, before it ends it by force)
+UPDATE_HELPER_SERVICE_CLOSE_WAIT_SECONDS = 15.0
 # VALUES CHANGE HERE (owner 2026-11-27: an update needs this many bytes of free disk for every byte of its package (the package, its unpacked files and the copies of the old files), plus this margin; updater/auto_updater.py checks before the download, updater/update_helper.py before it stops anything)
 UPDATE_SPACE_PER_PACKAGE_BYTE = 3.5
 UPDATE_HELPER_SPACE_MARGIN_BYTES = 536870912
@@ -1464,17 +1474,9 @@ CHANNEL_SCAN_BAR_MIN_PX = 12
 MENU_FIT_SHRINK_FACTOR = 0.94
 MENU_CANVAS_W = 1036
 MENU_CANVAS_H = 680
-# VALUES CHANGE HERE (owner 2026-12-13, ui.py menu_panel_rect: "i want each screen resolutions to have a set menu that appropriately sized per canvas"; "make sure that 16:9 has the menu it has now, and that you resue that same size on every screen you can"; "shrink them a little more so they have some room around the edges like the others": the Main Menu, File Explorer and Controls size in pixels for each screen size while the Bezel is off; the 16:9 sizes are the ones they had, every other size reuses the biggest 16:9 menu that leaves MENU_ROOM_OF_HEIGHT free on every side, or the 1280x720 menu shrunk to leave it)
-MENU_SIZE_BY_SCREEN = {
-    "1280x720": (928, 609), "1360x768": (992, 651), "1366x768": (992, 651), "1600x900": (1168, 766),
-    "1920x1080": (1408, 924), "2560x1440": (1888, 1239), "3840x2160": (2848, 1869),
-    "640x480": (575, 377), "720x480": (633, 415), "720x576": (642, 421), "800x600": (719, 472),
-    "1024x768": (921, 604), "1152x864": (992, 651), "1280x960": (992, 651), "1280x1024": (992, 651),
-    "1280x800": (992, 651), "1440x900": (1168, 766), "1680x1050": (1168, 766), "1920x1200": (1408, 924),
-    "2560x1080": (1408, 924), "3440x1440": (1888, 1239),
-}
-# VALUES CHANGE HERE (owner 2026-12-13, ui.py: the least room a menu leaves on every side, as a share of the screen's height; 0.067 is the least any 16:9 menu had, at 3840x2160)
-MENU_ROOM_OF_HEIGHT = 0.067
+# VALUES CHANGE HERE (owner 2026-12-14, ui.py menu_size_for_screen: "top and bottom gap are the same gap across all resolution sizes"; the share of the screen's height left free above and below the Main Menu on every screen (78 of 1080, the 1920x1080 menu's gap); a side gap smaller than it squeezes the menu side to side to match it. And how far a menu's shape may differ from MENU_CANVAS_W by MENU_CANVAS_H, as a share, and still count as unsqueezed)
+MENU_GAP_OF_HEIGHT = 78.0 / 1080.0
+MENU_SQUEEZE_TOLERANCE = 0.01
 
 # VALUES CHANGE HERE (ui.py, TV guide: half hours the guide spans (336 = 7 days) and half hours before today's midnight it may scroll back; side padding of a channel name cell; seconds a drawn channel row stays valid and most rows kept)
 # WARNING: owner 2026-11-23: "you only see today and 6 future days. the only past you see is the past of today, back to midnight"; the guide never scrolls before today's midnight.
@@ -1544,6 +1546,8 @@ CLIENT_READ_TIMEOUT_S = 15.0
 SERVER_FILES_REFRESH_S = 30.0
 # VALUES CHANGE HERE (server_sync.py, owner 2026-11-14: a User tells the server which channel it is watching every WATCHING_REPORT_S seconds, and the server treats a report as current for WATCHING_FRESH_S seconds; the server scans a watched channel's files first)
 WATCHING_REPORT_S = 5.0
+# VALUES CHANGE HERE (server_sync.py, owner 2026-12-14: how often, in seconds, a User looks whether it changed channel between its reports, so a channel change reaches the server at once and its scans pause)
+WATCHING_CHANGE_CHECK_S = 0.25
 # VALUES CHANGE HERE (retro_tv_emulator.py _write_program_scan_state and server_scanner.py read_program_scan_state, owner 2026-11-14: while the program shows regular mode it tells the tray every WATCHING_REPORT_S seconds whether its own quick scans (airing now, commercials, next shows) are done, re-checking that every PROGRAM_CAUGHT_UP_CHECK_S seconds; the tray scans a server profile at full pace once they are done, and holds back until then; a report older than PROGRAM_STATE_FRESH_S seconds counts as unknown, which holds the tray back)
 PROGRAM_CAUGHT_UP_CHECK_S = 15.0
 PROGRAM_STATE_FRESH_S = 45.0
@@ -1570,6 +1574,11 @@ SERVER_LIVE_REMUX_MAX_FILES = 8
 SERVER_LIVE_REMUX_PROBE_SECONDS = 5.0
 # VALUES CHANGE HERE (owner 2026-11-30: "servers should avoid the first media on a channel being added to be an AVI file. if you can start a different series or movie do it": how many start numbers a server profile's new channel tries for one whose first show is not an AVI)
 INTRO_SEED_AVI_TRIES = 24
+# VALUES CHANGE HERE (found_media.py, owner 2026-12-14 "the organizer is part of the app now. it should pipeline that stuff in. share a list": the server service looks for the videos and CDs on the drives again every FOUND_MEDIA_LOOK_EVERY_SECONDS, and at once when the DVD or CD FOLDER changes, which it checks every FOUND_MEDIA_KEEPER_CHECK_SECONDS; a list older than FOUND_MEDIA_STALE_SECONDS is looked for again by the Organizer when it opens the part (the service was not running); while someone watches a channel the look waits FOUND_MEDIA_WATCHED_PAUSE_SECONDS between folders)
+FOUND_MEDIA_LOOK_EVERY_SECONDS = 3600.0
+FOUND_MEDIA_KEEPER_CHECK_SECONDS = 60.0
+FOUND_MEDIA_STALE_SECONDS = 7200.0
+FOUND_MEDIA_WATCHED_PAUSE_SECONDS = 0.05
 # VALUES CHANGE HERE (owner 2026-11-30, the on the fly remux: seconds a User waits for the server to say which key frame an AVI's stream starts on before the tune fails)
 SHARE_RELAY_LIVE_PROBE_SECONDS = 6.0
 # VALUES CHANGE HERE (owner 2026-11-30: "1 sec of buffer is obviously not enough": a server's repackaged AVI is read into the relay's memory like any other stream, up to STREAM_BUFFER_CEILING_SECONDS ahead; bytes per read of it, and bytes kept behind what the player has taken)
@@ -1611,8 +1620,8 @@ TRAY_MENU_GAP_PX = 6
 TRAY_MENU_FALLBACK_LIFT_PX = 28
 # VALUES CHANGE HERE (server tray icon's menu, mirrored in server/server_tray.py: the side in pixels of the Launch on boot checkbox drawn at the right of its row; its unticked centre is COLOR_MENU_BUTTON_GREYED and a tick fills it with the theme's border colour)
 TRAY_MENU_CHECKBOX_PX = 12
-# VALUES CHANGE HERE (owner 2026-11-30: "i asked for the border line to be a load bar on top of it and disappear when done": pixels high of the load bar drawn over the line under the tray menu's title while the server's file scan is not done)
-TRAY_MENU_LOAD_BAR_PX = 3
+# VALUES CHANGE HERE (owner 2026-11-30: "i asked for the border line to be a load bar on top of it and disappear when done", and 2026-12-14: "the tray load bar should be the same color as other load bars which are green, with the line in the center of the load bar, load bar being bigger on the top and bottom to be noticeable": pixels high of the load bar drawn across the line under the tray menu's title while a server scan runs, the line in its middle; its colour is COLOR_LOADING_GREEN, the program's own load bar)
+TRAY_MENU_LOAD_BAR_PX = 7
 # VALUES CHANGE HERE (owner 2026-11-18, a User keeping time with its server; mirrored in retro_tv_emulator.py: seconds the two clocks may differ before a break or a channel change corrects them by a jump; and, owner 2026-12-13 ("an accurate read of the clock"; "do the check every 2 mins"), how many times the User asks the server for its time at each 2-minute check, the answer with the shortest round trip, the most accurate, being the one used)
 SERVER_CLOCK_DRIFT_TOLERANCE_S = 2.0
 SERVER_CLOCK_SAMPLES = 5
@@ -1713,6 +1722,8 @@ SHARE_RELAY_MAX_IDLE_HANDLES_PER_FILE = 2
 SHARE_RELAY_MAX_REGISTERED_FILES = 256
 SHARE_RELAY_HELD_FILES_MAX = 1024
 SHARE_RELAY_STALL_SECONDS = 30.0
+# VALUES CHANGE HERE (owner 2026-12-14 send_logs30, share_relay.py: how often, in seconds, a player's request that waits for bytes looks whether the player hung up (a channel change stopped it), so its wait ends and its buffer reads nothing more for it)
+SHARE_RELAY_HANGUP_CHECK_SECONDS = 0.25
 # VALUES CHANGE HERE (share relay: an answer to the player that took this many seconds is written to the log; the same file's slow-answer line and its could-not-keep-the-index line are written at most once per these many seconds; how many files each of those two notes remembers)
 SHARE_RELAY_SLOW_ANSWER_SECONDS = 1.0
 SHARE_RELAY_SLOW_WARN_REPEAT_SECONDS = 60.0
@@ -2019,8 +2030,8 @@ COVER_ART_MAX_PX = 1000
 COVER_ART_JPEG_QUALITY = 92
 # VALUES CHANGE HERE (cover_art.py, owner 2026-12-06: the fewest letters a search word needs to be found as part of a longer word, zeld in zelda)
 COVER_ART_PART_WORD_MIN = 2
-# VALUES CHANGE HERE (main script, F6 owner 2026-11-29: "for the mouse cursor", the owner's picture assets/images/controls/Glossy_Chrome_Cursor_Arrow.png: its height on screen in pixels; the pointer's tip is the picture's top left point)
-MOUSE_CURSOR_HEIGHT_PX = 40
+# VALUES CHANGE HERE (main script, F6 owner 2026-11-29: "for the mouse cursor", the owner's picture assets/images/controls/Glossy_Chrome_Cursor_Arrow.png: its height on screen in pixels; the pointer's tip is the picture's top left point; owner 2026-12-14: "make our mouse pointer and its double arrow divider drag icon, smaller by 20%", 40 -> 32)
+MOUSE_CURSOR_HEIGHT_PX = 32
 # VALUES CHANGE HERE (owner 2026-11-29: "sliders must work with the mouse: click and drag side to side, or hover and use the scroll wheel (scroll up = right, scroll down = left)": pixels the pointer moves side to side while the button is held for the slider under it to take one step, as one press of D or A)
 MOUSE_SLIDER_DRAG_STEP_PX = 8
 # VALUES CHANGE HERE (owner 2026-12-02: "if you click on the slider on either side of the slider circle, it will jump in the direction you click. and grab and slide needs to be a little smoother": pixels either side of a slider's knob (on the menu's own canvas, before it is scaled to the screen) where a press grabs the knob instead of jumping; the share of the slider's whole range one press beside the knob jumps toward the press (never past it); a slider with a bar follows the pointer while dragged, value for pixel, and MOUSE_SLIDER_DRAG_STEP_PX above is only for the Stick Deadzone rows, which have no bar to follow)
@@ -4578,14 +4589,8 @@ CD_END_CHECK_AFTER_MS = 800
 CD_ANALYZE_AHEAD_SONGS = 4
 # VALUES CHANGE HERE (game_deck.py, owner 2026-12-09 the CD player's title "same as visualizer channel does": how long the title card shows at the start of each song, the music stations' 15 seconds)
 CD_TITLE_SHOWN_MS = 15000
-# VALUES CHANGE HERE (server_service.py, owner 2026-12-10 "make it do that so we can see whats wrong": seconds the tray watches a Media Organizer it started, and writes down if it closes again within them)
-MEDIA_ORGANIZER_WATCH_SECONDS = 20.0
 # VALUES CHANGE HERE (main script, owner 2026-12-11 "do that to retro tv emulator" (the Media Organizer's desktop icon): seconds the desktop icon's PowerShell call may take)
 DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS = 30.0
-# VALUES CHANGE HERE (server_service.py, owner 2026-12-11 "if i close the organizer it will run in the background using the tray": the port the Media Organizer inside the program listens on, so the tray's Stop can close it too; it must match PORT in scripts/organizer/core/app_info.py)
-MEDIA_ORGANIZER_PORT = 47824
-# VALUES CHANGE HERE (server_service.py: seconds the tray's Stop waits for the Media Organizer to answer its close)
-MEDIA_ORGANIZER_CLOSE_WAIT_SECONDS = 3.0
 # VALUES CHANGE HERE (the Media Organizer's tools/scrapers.py: how many SubDL caption files are tried, and checked, for one video before it waits for Search By Hand)
 CAPTION_CHECK_TRIES = 3
 # VALUES CHANGE HERE (owner 2026-11-29: "the captions toggle in the system tabs, and both captions scan toggles in the advanced settings/scans/ are both default off"; owner 2026-11-29 later: "captions scans are only off by default on lite mode"): the Background Scans switches that start off, and the performance modes they start off in (in the other modes they start on like every other switch; every switch starts off on a PC under the WEAK_PC_SCANS_* floor)
@@ -5326,8 +5331,9 @@ def stream_buffer_state():
 
 
 def hold_background_for_tune():
-    """Holds every background gate that has not admitted its work yet while a channel is being tuned, for at most TUNE_BACKGROUND_HOLD_SECONDS."""
+    """Holds every background gate that has not admitted its work yet while a channel is being tuned, for at most TUNE_BACKGROUND_HOLD_SECONDS, and pauses the background helper programs already running (pause_background_helpers)."""
     now = time.monotonic()
+    pause_background_helpers("a channel change")
     _gate_state["tune_until"] = now + TUNE_BACKGROUND_HOLD_SECONDS
     _gate_state["caption_until"] = now + TUNE_BACKGROUND_HOLD_SECONDS
     _gate_state["tune_began"] = now
@@ -5447,6 +5453,114 @@ def loudness_parallel_windows(windows):
 def tune_in_progress():
     """True while a channel tune holds background work."""
     return time.monotonic() < _gate_state["tune_until"]
+
+
+def hold_background_for_seconds(seconds, why):
+    """The server: a User changed channel; background work that has not started waits, and the helper programs already running pause, until `seconds` after the last such change."""
+    now = time.monotonic()
+    _gate_state["tune_until"] = max(_gate_state.get("tune_until", 0.0), now + float(seconds))
+    pause_background_helpers(why)
+
+
+def wait_while_tuning(stop_event=None, what=""):
+    """Holds the calling background work at its next step while a tune holds background work (tune_in_progress), at most TUNE_PAUSE_HELPERS_MAX_SECONDS; returns the seconds it waited."""
+    if is_time_critical_thread() or not tune_in_progress():
+        return 0.0
+    began = time.monotonic()
+    while tune_in_progress() and time.monotonic() - began < TUNE_PAUSE_HELPERS_MAX_SECONDS:
+        if stop_event is not None and stop_event.is_set():
+            break
+        time.sleep(TUNE_PAUSE_CHECK_SECONDS)
+    waited = time.monotonic() - began
+    if waited >= 1.0 and what:
+        log.info("[GOVERNOR] %s waited %.1fs for the channel change to settle", what, waited)
+    return waited
+
+
+# ============================================================================
+# SECTION: Pausing background helper programs for a channel change
+# ============================================================================
+
+
+# WARNING: owner 2026-12-14 ("it slows drastically or even pauses if needed to get good channel changing right away"): the gates hold work that has not started; a background ffmpeg already running is paused here and goes on where it was once the hold ends.
+_pausable = {"procs": [], "paused": {}, "paused_total": {}, "lock": threading.Lock(), "watcher": None}
+
+
+def _note_pausable(process):
+    """Remembers a background helper program started through start_heavy_work so a channel change can pause it."""
+    with _pausable["lock"]:
+        _pausable["procs"] = [p for p in _pausable["procs"] if p.poll() is None] + [process]
+
+
+def paused_seconds(process):
+    """Seconds a helper program spent paused for channel changes so far (run_heavy_work adds them to its time limit)."""
+    with _pausable["lock"]:
+        total = _pausable["paused_total"].get(process.pid, 0.0)
+        since = _pausable["paused"].get(process.pid)
+    return total + (time.monotonic() - since[1] if since else 0.0)
+
+
+def pause_background_helpers(why):
+    """Pauses every background helper program still running and starts the watcher that lets them go on once the tune hold ends; never raises."""
+    with _pausable["lock"]:
+        running = [p for p in _pausable["procs"] if p.poll() is None]
+        _pausable["procs"] = running
+        fresh = [p for p in running if p.pid not in _pausable["paused"]]
+        for p in fresh:
+            if _set_paused(p, True):
+                _pausable["paused"][p.pid] = (p, time.monotonic())
+        if fresh and _pausable["paused"]:
+            log.info("[GOVERNOR] %d background helper program(s) paused for %s; they go on once it settles", len(fresh), why)
+        if _pausable["paused"] and (_pausable["watcher"] is None or not _pausable["watcher"].is_alive()):
+            _pausable["watcher"] = threading.Thread(target=_resume_when_settled, name="HelperPauseWatch", daemon=True)
+            _pausable["watcher"].start()
+
+
+def _resume_when_settled():
+    """HelperPauseWatch thread: lets the paused helper programs go on once the tune hold ends, or TUNE_PAUSE_HELPERS_MAX_SECONDS after the first was paused."""
+    began = time.monotonic()
+    while tune_in_progress() and time.monotonic() - began < TUNE_PAUSE_HELPERS_MAX_SECONDS:
+        time.sleep(TUNE_PAUSE_CHECK_SECONDS)
+    with _pausable["lock"]:
+        held = list(_pausable["paused"].items())
+        _pausable["paused"].clear()
+        for pid, (p, at) in held:
+            _pausable["paused_total"][pid] = _pausable["paused_total"].get(pid, 0.0) + time.monotonic() - at
+            if p.poll() is None:
+                _set_paused(p, False)
+        if len(_pausable["paused_total"]) > 256:
+            _pausable["paused_total"].clear()
+    if held:
+        log.info("[GOVERNOR] %d background helper program(s) go on after %.1fs paused for the channel change", len(held), time.monotonic() - began)
+
+
+def _set_paused(process, paused):
+    """Pauses or lets go on one helper program; False with one error line when the system refuses."""
+    try:
+        if os.name == "nt":
+            return _windows_set_paused(process, paused)
+        import signal
+        os.kill(process.pid, signal.SIGSTOP if paused else signal.SIGCONT)
+        return True
+    except Exception as exc:
+        log.warning("[GOVERNOR] helper program pid %s could not be %s: %s", getattr(process, "pid", "?"), "paused" if paused else "let go on", exc)
+        return False
+
+
+# ============================================================================
+# SECTION: Windows-only: pausing a helper program (R28)
+# ============================================================================
+
+
+def _windows_set_paused(process, paused):
+    """NtSuspendProcess / NtResumeProcess on the helper program's own handle."""
+    ntdll = ctypes.WinDLL("ntdll")
+    call = ntdll.NtSuspendProcess if paused else ntdll.NtResumeProcess
+    call.argtypes = [ctypes.c_void_p]
+    status = call(ctypes.c_void_p(int(process._handle)))
+    if status != 0:
+        raise OSError("NTSTATUS 0x%08x" % (status & 0xFFFFFFFF))
+    return True
 
 
 # ============================================================================
@@ -6254,6 +6368,8 @@ def start_heavy_work(command, playing=None, **kwargs):
     process = subprocess.Popen(command, **kwargs)
     keep_off_playback_cores(process)
     end_with_this_program(process)
+    if not (heavy_work_is_playing() if playing is None else bool(playing)):
+        _note_pausable(process)
     return process
 
 
@@ -6266,11 +6382,21 @@ def run_heavy_work(command, playing=None, timeout=None, input=None, check=False,
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
     with start_heavy_work(command, playing=playing, **kwargs) as process:
+        began = time.monotonic()
         try:
-            stdout, stderr = process.communicate(input, timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
-            process.kill()
-            exc.stdout, exc.stderr = process.communicate()
+            while True:
+                try:
+                    stdout, stderr = process.communicate(input, timeout=None if timeout is None else max(0.1, timeout + paused_seconds(process) - (time.monotonic() - began)))
+                    break
+                except subprocess.TimeoutExpired as exc:
+                    # WARNING: time a helper program spent paused for a channel change does not count against its time limit.
+                    if time.monotonic() - began < timeout + paused_seconds(process):
+                        input = None
+                        continue
+                    process.kill()
+                    exc.stdout, exc.stderr = process.communicate()
+                    raise
+        except subprocess.TimeoutExpired:
             raise
         except BaseException:
             process.kill()
@@ -6499,8 +6625,6 @@ CORE_OPTS_VISIBLE_ROWS = 12
 ORGANIZER_PROBE_TIMEOUT_S = 60
 ORGANIZER_PROBE_WORKERS = 4
 ORGANIZER_SCAN_LOG_EVERY = 100
-# VALUES CHANGE HERE (owner 2026-12-11 "organizer scan buffer bar is laggy": the Scan's bar and line show its newest step at most this often, in ms)
-ORGANIZER_PROGRESS_SHOW_MS = 150
 
 # VALUES CHANGE HERE (game_deck.py, the ROM list's Grid (its covers, SHOW ROM IMAGES on), owner 2026-12-10 "we are going to need a grid choice": the columns its moves use before the grid is first drawn (after that, the columns drawn); the space between cells as a share of the page width; the ROM, DVD and CD covers' grid from and to these shares of the page width, owner 2026-12-12 "remove 2 on the left side ... one on the right side ... then center the arrows": the middle of the page, so the grid and its arrows are centred)
 GAME_GRID_COLUMNS = 5
@@ -6551,70 +6675,6 @@ GAME_END_CHECK_SECONDS = 5.0
 # ============================================================================
 # SECTION: Media Organizer values
 # ============================================================================
-# VALUES CHANGE HERE (Media Organizer, app_window.py: owner 2026-12-13: how long the window is held on top of every window when it opens, so it comes up in front)
-ORGANIZER_APP_WINDOW_TOP_HOLD_MS = 400
-# VALUES CHANGE HERE (Media Organizer, loadbar.py: how fast the cycling block moves)
-ORGANIZER_LOADBAR_SPEED_MS = 14
-# VALUES CHANGE HERE (Media Organizer, organize_page.py: the first column ("Name"); these are the starting widths, yours are kept after you drag)
-ORGANIZER_ORGANIZE_PAGE_NAME_WIDTH = 330
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: button gap)
-ORGANIZER_SCRAPERS_PAGE_BUTTON_GAP = 12
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: row gap)
-ORGANIZER_SCRAPERS_PAGE_ROW_GAP = 8
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: thumb px)
-ORGANIZER_SCRAPERS_PAGE_THUMB_PX = 120
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: thumbs max)
-ORGANIZER_SCRAPERS_PAGE_THUMBS_MAX = 600
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: big px)
-ORGANIZER_SCRAPERS_PAGE_BIG_PX = 420
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: the gap round the big picture's area)
-ORGANIZER_SCRAPERS_PAGE_BIG_GAP_PX = 10
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: the widest the big picture's area may be, as a share of the viewer)
-ORGANIZER_SCRAPERS_PAGE_BIG_SHARE = 0.45
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: the room right of a slider that does not drag: the covers')
-ORGANIZER_SCRAPERS_PAGE_LINE_ROOM_PX = 6
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: owner 2026-12-13: the room right of the list's slider that drags the list wider or narrower; was 6, too thin to find)
-ORGANIZER_SCRAPERS_PAGE_GRIP_PX = 12
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: owner 2026-12-12: "default start the file explorer part area pulled further to the right so it has more room", then "bring the right image area back over some so each one has similar space"; was 300; a width dragged to is kept and wins)
-ORGANIZER_SCRAPERS_PAGE_LIST_PX = 380
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: owner 2026-12-12, the same: the covers area starts this many covers wide, was GRID_COLUMNS (4), so the list, the covers and the big picture start with similar room)
-ORGANIZER_SCRAPERS_PAGE_COVERS_COLUMNS = 3
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: owner 2026-12-12: "give the change button area a little more space": the room either side of a CHANGE button, was 6)
-ORGANIZER_SCRAPERS_PAGE_CHANGE_GAP_PX = 12
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: game row px)
-ORGANIZER_SCRAPERS_PAGE_GAME_ROW_PX = 28
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: look again ms)
-ORGANIZER_SCRAPERS_PAGE_LOOK_AGAIN_MS = 3000
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: wheel px)
-ORGANIZER_SCRAPERS_PAGE_WHEEL_PX = 120
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: indent px)
-ORGANIZER_SCRAPERS_PAGE_INDENT_PX = 18
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: the same gap above and below the load bar)
-ORGANIZER_SCRAPERS_PAGE_BAR_GAP_PX = 12
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: the room inside the border round the part's rows)
-ORGANIZER_SCRAPERS_PAGE_PARTS_PAD_PX = 10
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: owner 2026-12-12: the list rows' pictures, folder.png, video.png, music.png, disc.png and file.png)
-ORGANIZER_SCRAPERS_PAGE_ROW_ICON_PX = 16
-# VALUES CHANGE HERE (Media Organizer, scrapers_page.py: owner 2026-12-11: the list runs to the window's edge, so its names start this far in)
-ORGANIZER_SCRAPERS_PAGE_NAME_LEFT_PX = 12
-# VALUES CHANGE HERE (Media Organizer, skin.py: the list rows' pictures are drawn this size: folder.png, file.png, video.png, music.png and disc.png are 64 x 64)
-ORGANIZER_SKIN_ICON_PX = 20
-# VALUES CHANGE HERE (Media Organizer, skin.py: darkest share)
-ORGANIZER_SKIN_DARKEST_SHARE = 0.1
-# VALUES CHANGE HERE (Media Organizer, skin.py: hover brighter)
-ORGANIZER_SKIN_HOVER_BRIGHTER = 1.25
-# VALUES CHANGE HERE (Media Organizer, skin.py: ring px)
-ORGANIZER_SKIN_RING_PX = 3
-# VALUES CHANGE HERE (Media Organizer, skin.py: arrow share)
-ORGANIZER_SKIN_ARROW_SHARE = 0.6
-# VALUES CHANGE HERE (Media Organizer, theme.py: follow every ms)
-ORGANIZER_THEME_FOLLOW_EVERY_MS = 2000
-# VALUES CHANGE HERE (Media Organizer, theme.py: small button font)
-ORGANIZER_THEME_SMALL_BUTTON_FONT = 10
-# VALUES CHANGE HERE (Media Organizer, theme.py: small button pad px)
-ORGANIZER_THEME_SMALL_BUTTON_PAD_PX = 22
-# VALUES CHANGE HERE (Media Organizer, theme.py: small button px)
-ORGANIZER_THEME_SMALL_BUTTON_PX = 24
 # VALUES CHANGE HERE (Media Organizer, convert.py: stall seconds)
 ORGANIZER_CONVERT_STALL_SECONDS = 150
 # VALUES CHANGE HERE (Media Organizer, gpu.py: recheck days)
@@ -6651,3 +6711,43 @@ ORGANIZER_SCRAPERS_CHOICES_MAX = 10
 ORGANIZER_TITLE_INDEX_MIN_VOTES = 20
 # VALUES CHANGE HERE (Media Organizer, title_index.py: straight-to-video films (Bambi II, Cinderella II, Recess: All Growed Down…), without the music videos)
 ORGANIZER_TITLE_INDEX_MIN_VOTES_VIDEO = 200
+# VALUES CHANGE HERE (organizer_menu.py, the Organizer menu on the Main Menu panel's 1036 x 680 design canvas: title text, tab and button heights, small button height, text sizes, list row height, scroll bar width, a divider's grab width, rows a mouse wheel step moves, the gap between parts, and the most seconds between the two clicks of a double click)
+ORGANIZER_MENU_TITLE_PX = 30
+ORGANIZER_MENU_TAB_H = 34
+ORGANIZER_MENU_BUTTON_H = 30
+ORGANIZER_MENU_SMALL_BUTTON_H = 22
+ORGANIZER_MENU_FONT_PX = 15
+ORGANIZER_MENU_SMALL_FONT_PX = 13
+ORGANIZER_MENU_HEADING_FONT_PX = 17
+ORGANIZER_MENU_ROW_PX = 26
+ORGANIZER_MENU_SCROLL_W = 14
+ORGANIZER_MENU_GRIP_PX = 10
+ORGANIZER_MENU_WHEEL_ROWS = 3
+ORGANIZER_MENU_GAP = 10
+ORGANIZER_MENU_DOUBLE_CLICK_S = 0.4
+# VALUES CHANGE HERE (organizer_scrapers.py: a cover thumbnail's size, the most covers shown, the list's starting width and its narrowest and widest when dragged, the widest share of the viewer the big picture takes, seconds between looks at the list while work runs, a folder level's indent, a row picture's size, seconds per step of the buffer wheel)
+ORGANIZER_SCRAPERS_THUMB_PX = 92
+ORGANIZER_SCRAPERS_THUMBS_MAX = 600
+ORGANIZER_SCRAPERS_LIST_PX = 330
+ORGANIZER_SCRAPERS_LIST_MIN_PX = 180
+ORGANIZER_SCRAPERS_LIST_MAX_PX = 640
+ORGANIZER_SCRAPERS_BIG_SHARE = 0.40
+ORGANIZER_SCRAPERS_LOOK_AGAIN_S = 3.0
+ORGANIZER_SCRAPERS_INDENT_PX = 16
+ORGANIZER_SCRAPERS_ROW_ICON_PX = 16
+ORGANIZER_SCRAPERS_WHEEL_STEP_S = 0.08
+# VALUES CHANGE HERE (organizer_organize.py: the Name column's starting width, the narrowest a column is dragged, seconds before the changes are written down after one, seconds between looks at a running Start, pixels a row is dragged before it moves, the Name Changes box's least width, a folder level's indent, a row picture's size, pixels either side of a column divider that grab it)
+ORGANIZER_ORGANIZE_NAME_W = 250
+ORGANIZER_ORGANIZE_COL_MIN_W = 40
+ORGANIZER_ORGANIZE_DRAFT_SAVE_S = 0.8
+ORGANIZER_ORGANIZE_PROGRESS_LOOK_S = 1.0
+ORGANIZER_ORGANIZE_DRAG_START_PX = 6
+ORGANIZER_ORGANIZE_EDITOR_MIN_W = 300
+ORGANIZER_ORGANIZE_INDENT_PX = 16
+ORGANIZER_ORGANIZE_ROW_ICON_PX = 16
+ORGANIZER_ORGANIZE_DIVIDER_GRAB_PX = 5
+# VALUES CHANGE HERE (main script: seconds between looks for the tray's ask to open the Organizer menu; server_service.py: seconds between the tray's looks for an Organize run a close cut off, while the program is closed)
+ORGANIZER_TRAY_REQUEST_CHECK_SECONDS = 0.5
+ORGANIZER_CARRY_ON_CHECK_SECONDS = 30.0
+# VALUES CHANGE HERE (main script, owner 2026-12-14 "make our mouse pointer and its double arrow divider drag icon, smaller by 20%": the double arrow's height in pixels while the pointer is on a column divider, was 32)
+MOUSE_DIVIDER_CURSOR_PX = 26

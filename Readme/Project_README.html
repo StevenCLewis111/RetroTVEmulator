@@ -223,30 +223,62 @@ if a standing rule changes.</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-14, README notes V654 (app V2.8.7); newest item 522mg
-(522mg: a channel that is off moves up to the next channel that is on,
-never onto the guide, and the server draws a missing start number
-itself; 522mf: the controller mapping page opens again, and a controller
-holds off Channel 03’s screen saver; 522me: every helper program
-(ffmpeg, the caption model, the Organizer’s conversions) ends with the
-program that started it; 522md: the tray’s Stop Server is named Close
-Tray; 522mc: a set menu size for every screen size, every menu and
-pop-up scaled with it, and whole renamed folders in the zip after 2.8.5
-went out without station_clock.py; 522mb: the owner’s four answers: each
-file’s real length read before it airs, the clock asked only at its
-2-minute check, one rule for an end, broken files confirmed by the
-server scan too; 522ma: the main folder is now assets and scripts/assets
-is scripts/modules, an older build is corrected at its first start;
-522lz: the audit’s fixes: an error line at every failure point, the
-Organizer’s numbers in the settings table, comments to the rule, every
-channel logged the same; 522ly: a block or day ends where its last show
-ends, to the fraction of a second, any overrun counts; 522lx: every slot
-is its file’s exact length; 522lw: a small move of the Windows clock is
-taken up at 2% by the clock and the show together, never a jump or a
-freeze; 522lv: the Scrapers list’s line runs up through the name row,
-SCRAPE at the CHANGE buttons’ size beside it, the name box lighter than
-the background; 522lu: version 2.8.5; 522lt: the next item’s read-ahead
-is kept and never started twice; 522ls: an end counts for the file that
+<p>Updated 2026-12-14, README notes V664 (app V2.9.3); newest item 522nk
+(522nk: version 2.9.3 with every change since a15f241; 522nj: a song’s
+name is Artist - Song or Artist - Album - Song, no track number; 522ni:
+the Media Organizer is one of the program’s menus: no window, no
+process, no files of its own app left, burn-in close, back to the menu
+it came from, the double arrow a fifth smaller; 522nh: version 2.9.2
+with every change since a15f241; 522ng: the pointer a fifth smaller;
+522nf: each build checks at boot that its script files are the build’s;
+522ne: an update asks the tray service to close before forcing it, so no
+tray icons are left behind; 522nd: still version 2.9.1, 522mz to 522nc
+join it; 522nc: the Organizer opened in the program is its menu: menus
+cleared, the menu’s place, follows the window, the pointer, owned by the
+program; 522nb: scans and transfers pause while channels change, here
+and on the server; 522na: a server file’s caption tracks come from the
+server, not the network; 522mz: a streamed open counts its open-ahead
+once; 522my: version 2.9.1; 522mx: the tray’s load bar is the program’s
+green, taller, centred on the line; 522mw: version 2.9.0; 522mv: held
+live captions say why in the log; 522mu: a channel change reads where
+the player opens, and a stopped player’s last ask ends; 522mt: the
+tray’s line is a load bar for the caption scan too; 522ms: one gap above
+and below the menu on every screen, squeezed side to side only when the
+sides would have less, and every sub menu sized through the menu’s own
+scaling; 522mr: version 2.8.9; 522mq: a channel change is judged once
+its picture is up, never sought again from 0 while the server is slow;
+522mp: the channel just left reads nothing during a channel change;
+522mo: the server caption scan takes 2 threads while anyone watches;
+522mn: version 2.8.8; 522mm: one shared list of the videos and CDs on
+the drives, kept by the server service, read by the Organizer at once;
+522ml: the Organizer’s background as see-through as the menus when it is
+the program’s menu; 522mk: the Video tab settings leave Static and snow
+alone; 522mj: Grey static is 176; 522mi: a User keeps the server’s first
+rows through the retune that follows them; 522mh: the guide reads a
+profile’s schedule as soon as the server service writes it; 522mg: a
+channel that is off moves up to the next channel that is on, never onto
+the guide, and the server draws a missing start number itself; 522mf:
+the controller mapping page opens again, and a controller holds off
+Channel 03’s screen saver; 522me: every helper program (ffmpeg, the
+caption model, the Organizer’s conversions) ends with the program that
+started it; 522md: the tray’s Stop Server is named Close Tray; 522mc: a
+set menu size for every screen size, every menu and pop-up scaled with
+it, and whole renamed folders in the zip after 2.8.5 went out without
+station_clock.py; 522mb: the owner’s four answers: each file’s real
+length read before it airs, the clock asked only at its 2-minute check,
+one rule for an end, broken files confirmed by the server scan too;
+522ma: the main folder is now assets and scripts/assets is
+scripts/modules, an older build is corrected at its first start; 522lz:
+the audit’s fixes: an error line at every failure point, the Organizer’s
+numbers in the settings table, comments to the rule, every channel
+logged the same; 522ly: a block or day ends where its last show ends, to
+the fraction of a second, any overrun counts; 522lx: every slot is its
+file’s exact length; 522lw: a small move of the Windows clock is taken
+up at 2% by the clock and the show together, never a jump or a freeze;
+522lv: the Scrapers list’s line runs up through the name row, SCRAPE at
+the CHANGE buttons’ size beside it, the name box lighter than the
+background; 522lu: version 2.8.5; 522lt: the next item’s read-ahead is
+kept and never started twice; 522ls: an end counts for the file that
 ended, the item the clock moved to opens at its own start; 522lr: the
 server’s clock read by a question timed at both ends, checked every 2
 minutes, the drift learned and followed, the 2% speed takes the rest;
@@ -15911,19 +15943,479 @@ then give me V2.3.9 so i can try to update again”).
 to every copy on 2.3.8, including the first V2.3.8 that crashed at every
 start. The build is V2.3.8 with the start-up crash fix (519h) and 520a;
 it carries README items 519a to 519h, 520a to 520g and everything of
-2.3.7. 522mg. Two fixes from the first run of the project moved onto the
-Windows drive (owner 2026-12-14). (1) Opening the profile Steven, whose
-channel 05 is off, started on the TV guide: the move away from an off
-channel took the closest number either way, and 04 (the guide) is one
-below 05. Owner: “at no point should anything start on the tv guide.
-channel 05 is off so it starts on the channel closest to that number
-going up.” <code>_nearest_allowed_channel</code> now takes the first
-channel that is on above the off one, goes round to the lowest when none
-is above, and takes 03 or 04 only when no channel 05 to 44 is on; it is
-the one rule for opening a profile or server, a channel turned off on
-screen, a remembered channel that is off and the start. (2) Channels 18,
-23, 27, 31 and 36 of that profile stayed Static on the server PC (not
-the folder move): the server’s planner skipped them with
+2.3.7. 522ni. The Media Organizer is one of the program’s menus (owner
+2026-12-14: “i would like the organizer finally properly merged into our
+project with no leftovers or sign it use to be its own app. and work as
+it should like very other menu. (it is mouse only bc its more like a
+file explorer)”; “your missing the burn in protection and make sure when
+you back out you go back to the menu you came from and that menu is not
+sitting behind the new opened menu. should see the video playing behind
+it like other menus if its transparent”; “make our mouse pointer and its
+double arrow divider drag icon, smaller by 20%”; plan and method map in
+Readme/ORGANIZER_MERGE_PLAN.md). New
+<code>scripts/modules/organizer_menu.py</code> (the frame, ORGANIZE and
+SCRAPERS tabs, buttons in the menu skin, sub menus for every question
+and note, the text box, scroll bars, the pointer and keys),
+<code>organizer_scrapers.py</code> (Games, Videos, Music, Captions: the
+list, the covers, the big picture, Not Found, the buffer wheel, the
+choices with SELECT, HIDE and UNHIDE, ADD and REMOVE FOLDER, CLEAR COVER
+ART) and <code>organizer_organize.py</code> (the folder like File
+Explorer with its nine columns, sorting, dragged dividers, the four
+steps’ questions, SCAN, typing a new name, Tab to the next, the same-way
+offers, dragging onto a folder, the right-click menu, Convert to, Leave
+alone, New folder, UNDO LAST, START, its progress on each row, REFRESH,
+the changes kept between openings). Drawn with pygame on the Main Menu
+panel’s place through <code>draw_at_menu_scale</code>, where the File
+Explorer is drawn; the menu it came from is not drawn while it is up and
+shows again as it was when it closes (CLOSE or ESC); the picture plays
+behind it through the Menu Transparency; a game running is paused until
+it closes. Folders and pictures are picked in the program’s File
+Explorer (new modes organizer_folder and organizer_file). Burn-in: after
+MENU_IDLE_CLOSE_SECONDS with no input it closes with the menu under it,
+its work carries on. The pointer shows while it is up; on a column
+divider the double arrow
+(assets/images/controls/Glossy_Chrome_Divider_Arrow.png) is drawn
+MOUSE_DIVIDER_CURSOR_PX = 26, a fifth under its 32. The tray’s Media
+Organizer item writes logs/temp/open_organizer.request and starts the
+program when it is not open; the program opens the menu on Organize. Its
+work: <code>scripts/organizer/engine.py</code> starts it in the program
+or the tray (settings in assets/data/organizer, the program’s ffmpeg,
+its lines in the process’s own log, the PC-load watch), and an Organize
+run a close cut off carries on in the program at its start or in the
+tray every ORGANIZER_CARRY_ON_CHECK_SECONDS while the program is closed,
+one process at a time (organize_run.lock). Removed: the Tk window and
+its files (scripts/organizer/ui, main.py, core/instance.py, clip.py,
+app_info.py, shortcut.py, VERSION, CHANGELOG.md, README.md), the
+–media-organizer start and its launch key, the port 47824, the program’s
+place/front/backing glue, the tray’s separate launch, close and watch,
+38 governor values only the window used, the Tk tests; the steps’
+questions moved to <code>scripts/organizer/steps.py</code>, the row
+pictures to assets/images/browser. Two right-click items that opened
+Windows’ own Explorer outside the program (Show in File Explorer, Open
+the folder) are not in the menu. New log lines:
+<code>[ORGANIZER] opened on %s</code>, <code>[ORGANIZER] closed</code>,
+<code>[ORGANIZER] the menu is up on %s; the menu it came from waits under it</code>,
+<code>[ORGANIZER] the menu closed; %s shows again</code>,
+<code>[ORGANIZER] the tray asked for the Organizer menu</code>,
+<code>[ORGANIZER] the tray asked the open program for its Organizer menu</code>,
+<code>[ORGANIZER] the tray started the program to open its Organizer menu</code>,
+<code>[ANTI-BURN-IN SHIELD] The Organizer menu timed out from inactivity -- closing it and the menu under it; its running work carries on.</code>,
+<code>[ORGANIZER] not in this build (the parts that use them are off): %s</code>,
+<code>[ORGANIZER] process %d is carrying out the Organize run; this one leaves it to that one</code>,
+<code>[ORGANIZER] START: %d items in %s</code>,
+<code>[ORGANIZER] SCAN: %s</code>,
+<code>[ORGANIZER] %s failed and was carried past: %s: %s</code>, and an
+error line at each failure point of the new files. Tests:
+tests/organizer/test_organizer_menu.py (the menu headless), the main
+suite’s Organizer classes rewritten.</p>
+<p>522nj. A song’s name is Artist - Song or Artist - Album - Song, never
+a track number (owner 2026-12-14: “the song options are only two and
+lose the number. artist - song or artist - album - song”). Rename’s
+question has those two choices (Artist - Song the default),
+<code>tidy._song_name</code> writes no number, and the Track number
+first question and its setting are gone.</p>
+<p>522nk. Version 2.9.3: <code>BUILD_VERSION = "2.9.3"</code>; every
+change since a15f241 is in it, 522mo to 522nj among them.</p>
+<p>522nh. Version 2.9.2 (owner 2026-12-14: “renumber the full build to
+2.9.2 so the updater offers it”, “yes add it to 2.9.2”):
+<code>BUILD_VERSION = "2.9.2"</code>; every change since a15f241 is in
+it, 522mo to 522ng among them.</p>
+<p>522ng. The program’s pointer is a fifth smaller (owner 2026-12-14:
+“make our mouse pointer and its double arrow divider drag icon, smaller
+by 20%”): <code>MOUSE_CURSOR_HEIGHT_PX</code> 40 -&gt; 32. The double
+arrow drawn on a column divider belongs to the Media Organizer’s pages;
+it is made a fifth smaller when those pages become program menus. Log
+lines: none new.</p>
+<p>522nf. Each build checks at boot that its script files are the
+build’s (owner 2026-12-14: the 2.9.1 install had its zip’s new files,
+window_owner.py among them, but ran old code: the Organizer’s old
+placement text, the program’s old four-number place, the yellow tray
+bar; the likely cause is a zip copied over the code folder with Windows’
+“skip” for files that already existed; “yes add it to 2.9.2”). Every
+delivered zip carries <code>scripts/build_manifest.json</code>: the
+build’s stamp and a sha256 fingerprint of every file under scripts/
+(Windows line ends read as plain ones), and the main script carries the
+same stamp as <code>BUILD_STAMP</code>. New
+<code>scripts/updater/build_check.py</code> runs at app start in a built
+program (<code>check_at_boot</code>, thread <code>BuildCheck</code>),
+compares the install’s <code>_internal/scripts</code> with the list, and
+names any file that differs or is missing and a main script with another
+stamp, in the log and once in a warning box on screen (Windows-only
+part: <code>MessageBoxW</code>). A program run from its scripts is not
+checked. Delivery step:
+<code>python3 notes/make_manifest.py &lt;repo&gt; &lt;version&gt;</code>
+writes the stamp and the list just before the zip is made. Log lines:
+<code>[BUILD CHECK] every script file matches build &lt;stamp&gt;</code>,
+<code>[BUILD CHECK] this install is not build &lt;stamp&gt;: ... The zip was likely copied without replacing older files; copy it again choosing Replace, then build again</code>,
+<code>[BUILD CHECK] this install has no build_manifest.json; ...</code>,
+<code>[BUILD CHECK] the install's files could not be checked: ...</code>,
+<code>[BUILD CHECK] could not start: ...</code>,
+<code>[BUILD CHECK] the on-screen warning could not be shown: ...</code>.</p>
+<p>522ne. An update asks the tray service to close before it is ended by
+force (owner 2026-12-14, send_logs33: about 15 tray icons were left on
+the streaming PC and vanished one by one under the mouse; “cool fix
+it”). The tray log showed no crash loop: 11 starts that day, each with
+an update or a program start, two per update, and one clean
+<code>stopped</code> (the owner’s Close Tray);
+<code>update_helper._stop_server_service</code> ended the service with
+<code>taskkill /F</code>, so it never took its icon off and Windows kept
+a dead icon until the mouse passed over it. Now the helper writes
+<code>logs/.retro_tv_server_service.stop</code>
+(<code>_ask_server_service_to_close</code>) and waits up to
+<code>UPDATE_HELPER_SERVICE_CLOSE_WAIT_SECONDS</code> (15, new in
+performance_governor.py); the service sees it at its next poll, removes
+it and closes as Close Tray does (its icon taken off,
+<code>stopped</code> in its log); only a service that has not closed by
+then is ended by force. A request left from before a start is removed
+when the service writes its pid. The Windows 11 server PC likely holds
+the same dead icons in the tray’s hidden area. Log lines:
+<code>[UPDATE DIAG] The server service (pid=N) closed when asked; its tray icon is gone</code>,
+<code>[UPDATE DIAG] The server service (pid=N) did not close when asked within N s; it is ended (its tray icon may stay until the mouse passes over it)</code>,
+<code>[UPDATE DIAG] The server service could not be asked to close (...)</code>,
+<code>[SERVER SERVICE] asked to close (by the update helper); closing, the tray icon taken off</code>,
+<code>[SERVER SERVICE] an old close request was left from before this start; it is removed</code>.</p>
+<p>522nd. Still version 2.9.1 (owner 2026-12-14: “sorry i think we are
+on V2.9.1”): <code>BUILD_VERSION = "2.9.1"</code>; 522mz to 522nc join
+522mx in it.</p>
+<p>522nc. The Media Organizer opened in the program is the program’s
+menu (owner 2026-12-14: “when the organizer is open, you can see the
+menu you left behind it … when you close the organizer, it will take you
+back to the menu you came from”; “when in windowed mode it does not
+shrink with the screen, so its too big and not centered”; “its not a
+full screen menu (or without changing its size as big as it can be with
+a gap before the edges)”; “the mouse freaks out bc it only wants to show
+up for the buttons”; “it even sits on top of other apps like its not
+really a part of my app”). (a) While it is up the program does not draw
+its own menus, the File Explorer or the Controls splash
+(<code>_menus_cleared_for_organizer</code>); their state is kept, so
+closing the Organizer shows the menu it was opened from. (b) It opens at
+the Main Menu panel’s own place and size
+(<code>_organizer_menu_rect</code>, from the one menu rule of 522ms),
+not over the whole window; the program looks every
+<code>ORGANIZER_MENU_PLACE_CHECK_SECONDS</code> (0.25, new) whether its
+window moved, changed size or went between windowed and full screen and
+sends <code>place x,y,w,h,window</code>
+(<code>_organizer_menu_follow</code>); the Organizer takes it at once
+(<code>instance.place_wanted</code>,
+<code>AppWindow.move_to_place</code>, polled every 100 ms). (c) The
+program shows its pointer everywhere while the Organizer is its menu:
+the Organizer’s see-through background lets the pointer through to the
+program, which showed it only over buttons. (d) The program passes its
+window handle and the Organizer’s window is owned by it (new
+<code>scripts/organizer/ui/window_owner.py</code>, Windows-only:
+<code>SetWindowLongPtrW(GWLP_HWNDPARENT)</code>), so it stays above the
+program only and other programs come in front of both; it is set on top
+of everything only when the owner cannot be set. Log lines:
+<code>[MEDIA ORGANIZER] the program's window changed; the Organizer moves to the menu's place WxH at x,y</code>
+(program), <code>moved to the program's menu place (WxH at x,y)</code>
+and
+<code>[MEDIA ORGANIZER] the program's window owns the Organizer while it is the program's menu</code>
+(Organizer).</p>
+<p>522nb. Scans and transfers pause while channels change, on this PC
+and on the server (owner 2026-12-14: “if a caption or any other scan or
+transfer is happening when a channel change happens, it slows
+drastically or even pauses if needed to get good channel changing right
+away. the scans hold to check if your done changing channels before
+proceeding”). The tune hold kept background work that had not started
+from starting; work already running went on. Now
+<code>hold_background_for_tune</code> also pauses every background
+helper program already running (ffmpeg scans started through
+<code>start_heavy_work</code> at background priority, never the show on
+screen’s own work or the caption model) with
+<code>pause_background_helpers</code> (Windows-only part:
+<code>NtSuspendProcess</code>/<code>NtResumeProcess</code>), and a
+watcher lets them go on once the hold ends (the picture steady, as
+before), at most <code>TUNE_PAUSE_HELPERS_MAX_SECONDS</code> (45) later;
+time paused does not count against their time limits
+(<code>paused_seconds</code>). <code>wait_while_tuning</code> holds a
+scan at its next step. On the server: a User now reports a new channel
+at once (<code>WATCHING_CHANGE_CHECK_S</code> 0.25, new) instead of
+within 5 s, the broadcaster calls <code>on_user_tuned</code>, and the
+service holds the server’s background work and pauses its helper
+programs until <code>SERVER_TUNE_SETTLE_SECONDS</code> (8) after the
+last change (<code>hold_background_for_seconds</code>); the server’s
+file scan waits between files and its caption scan between pieces. Log
+lines:
+<code>[GOVERNOR] N background helper program(s) paused for a channel change (or a User's channel change); they go on once it settles</code>,
+<code>[GOVERNOR] N background helper program(s) go on after Ns paused for the channel change</code>,
+<code>[GOVERNOR] the server's file scan (or caption scan) waited Ns for the channel change to settle</code>,
+<code>[SERVER SYNC] the server's scans could not be paused for a User's channel change: ...</code>.</p>
+<p>522na. A server file’s caption tracks are taken from what the server
+sent, never read over the network (owner 2026-12-14, send_logs32: 27
+caption track looks of the server’s files timed out after 6 to 15 s
+each, every one as a channel loaded, once with the server going quiet
+for 10 s and Life.mp4 falling to Static).
+<code>_probe_embedded_subtitle_streams</code> reads the
+<code>subtitle_streams</code> the server sent with its file facts for a
+file it owns (<code>_server_owned_file</code>); the burned-in check
+already took the server’s verdict. Log lines: none new.</p>
+<p>522mz. A streamed open counts its open-ahead once (owner 2026-12-14,
+send_logs32: “channel changing is worse now”). Since 522be (2026-12-01)
+a streamed channel change opened ahead of the clock by the wait of the
+last opens, then judged where it landed against a clock counted from the
+open, so every open that landed on time looked that many seconds behind
+and was sought a second time (a second wait), and each slow open made
+the open-ahead longer (7.8 s in send_logs32). The clock now reaches the
+joined place when the open-ahead has passed
+(<code>_pending_seek_at = now + _lead</code>); <code>_target_now</code>
+and the screen-mode reopen count from there. Log lines: none new;
+<code>[SEEK LANDED]</code> now says <code>left where it is</code> for an
+open that landed on time.</p>
+<p>522my. Version 2.9.1 (owner 2026-12-14: “for V2.9.1”):
+<code>BUILD_VERSION = "2.9.1"</code>; 522mx is in it.</p>
+<p>522mx. The tray’s scan load bar is the program’s green, taller, with
+the line under the title in its middle (owner 2026-12-14: “the tray load
+bar should be the same color as other load bars which are green, with
+the line in the center of the load bar, load bar being bigger on the top
+and bottom to be noticeable. right now its sitting on top of the line
+and yellow”). <code>server_tray.py</code> (Windows-only) draws it in
+<code>COLOR_LOADING_GREEN</code> (the loading screen’s bar) as
+<code>COLOR_LOAD_BAR</code>, <code>TRAY_MENU_LOAD_BAR_PX</code> 7 high
+(was 3): 3 pixels above the line, the line, 3 below;
+<code>load_bar_rows</code> gives each row its share, and whichever row
+sits right under the title (<code>draw["under_title"]</code>, set as the
+rows are added) paints the lower half. The S/C/R letter sits above the
+bar. Log lines: none new.</p>
+<p>522mw. Version 2.9.0 (owner 2026-12-14: “we are on V2.9.0”):
+<code>BUILD_VERSION = "2.9.0"</code>; 522ms to 522mv are in it, and
+522mo to 522mq of 2.8.9.</p>
+<p>522mv. Live captions that are held say why (owner 2026-12-14,
+send_logs29: “why are my captions not working”). On the streaming PC
+(Lite) the Live Captions scan switch was off, as Lite starts it (owner
+2026-11-29); Captain Marvel had no caption file and no saved captions
+where the picture was, so nothing showed and the log said nothing.
+<code>media.live_captions_held_reason()</code> names the cause and
+<code>CaptionFeed._step</code> says it once per file. Log line:
+<code>[CAPTION FEED] &lt;file&gt;: no saved captions (or saved captions end at Ns) at Ns and live captions are held: &lt;why&gt;; no captions show until saved ones cover the picture</code>.</p>
+<p>522mu. A channel change reads where the player opens, and a stopped
+player’s last ask ends (owner 2026-12-14, send_logs30: “6 second channel
+changes. why”; “compare the quick change one to the longer ones and
+confirm no other issues accursed like a build up of each channel still
+trying to buffer further”). (a) The relay’s tune read started at the
+scheduled place, but a streamed open asks up to 5 s further on (OPEN
+AHEAD) and on the next key frame, so the first bytes were the wrong ones
+and the player waited 2 to 3.5 s more for its own (Free Guy: bytes in
+1.6 s, picture at 5.6 s); each slow open made the open-ahead longer.
+<code>_tune_read_seconds</code> gives the channel change and the guide
+preview the scheduled place plus <code>_stream_open_lead()</code>. The
+quick change in the same log (ch15, 0.5 s) had its show loaded by a
+guide preview a second before. (b) A stopped player’s last request
+waited for ever on its buffer, so once the 8 s tune hold of 522mp ended
+the channel left read again for nobody (Flushed Away, 9 s after it was
+left, while Free Guy was on screen); with many channels surfed these
+pile up. <code>_serve</code> now looks every
+<code>SHARE_RELAY_HANGUP_CHECK_SECONDS</code> (0.25, new in
+performance_governor.py) whether the player hung up
+(<code>_player_hung_up</code>) and ends the request. Nothing new is
+buffered. Log line:
+<code>[SHARE RELAY] &lt;file&gt;: the player hung up while it waited for bytes at N (a channel change stopped it); its ask is dropped and nothing more is read for it</code>.</p>
+<p>522mt. The tray’s line under its title is the load bar of whichever
+server scan runs now, each from empty to full on its own, with its
+letter at the right of the title row above the line (owner 2026-12-14,
+send_logs28: “are scans still happening, if so why is the line in the
+image not acting like a load bar like i asked it to”; “they are all
+different load bars and some take priority over others so put an
+indicator so we know which bar it is and have each one load there
+separate from the others. to the right side above the border line, put a
+R for regular, S for server and C for captions”). It counted only the
+file scan, which was done, while the caption scan worked on Logan and
+the rest, so the line stayed full. Now
+<code>server_scanner.scans_bar</code> gives the tray, in the order the
+scans run: S the server profiles’ file scan, C their captions, R the
+regular channels’ file scan, C their captions; a plain line once all are
+done. <code>CaptionScanner</code> counts the profiles’ look-ahead files
+and the regular channels’ files apart (<code>_count_for_bar</code>,
+<code>caption_fraction(part)</code>), and takes each file off as it is
+captioned whole. <code>server_tray.py</code> (Windows-only) draws the
+letter (<code>bar_letter_and_fraction</code>, <code>DT_RIGHT</code>) and
+gives the title row room for it. New airings that come into the
+look-ahead bring the C bar back until they are captioned. Log lines:
+none new.</p>
+<p>522ms. One rule sizes the menu on every screen, and every sub menu
+sizes with it (owner 2026-12-14). (a) The rule (owner: “top and bottom
+gap are the same gap across all resolution sizes … if the gap is bigger
+then the top and bottom gap, menu is full size … if that gap is smaller
+then the top and bottom gap or if the menu is going off screen, then it
+gets squeezed side to side to match the top and bottom gap”):
+<code>ui.menu_size_for_screen</code> leaves
+<code>MENU_GAP_OF_HEIGHT</code> (78/1080 of the height, the 1920x1080
+menu’s gap; new in performance_governor.py) free above and below; the
+menu’s width follows its own shape (<code>MENU_CANVAS_W</code> by
+<code>MENU_CANVAS_H</code>) while each side keeps at least that gap,
+else it is the screen’s width less that gap on each side. The
+per-resolution table <code>MENU_SIZE_BY_SCREEN</code> and
+<code>MENU_ROOM_OF_HEIGHT</code> are removed (the owner was told first,
+R5). 1920x1080 keeps 1408x924; other 16:9 sizes move by 1% or less; 4:3
+and 5:4 screens are squeezed side to side (1024x768: 914x658 in place of
+1002x658). (b) One way for every sub menu (owner: “so we dont ever have
+to chase resizing stuff across the menu again”): Core Options (a
+console’s emulator settings under Games), Stick Deadzone and Controller
+Mapping are drawn through <code>draw_at_menu_scale</code> like the
+pop-ups and the File Explorer
+(<code>_menu_page_region_in_design</code>); <code>menu_scales</code>,
+<code>design_factors</code> and <code>canvas_scale</code> give each page
+and its mouse buttons the menu’s across and down scales, so a squeezed
+menu squeezes them the same;
+<code>TestEverySubMenuSizesWithTheMenu</code> fails if a page works out
+its own size from the screen again. (c) The screen-size check of the
+version before (screen_glass.py, reading the screen’s size in cm from
+its EDID) is removed: the owner’s CRT reports no size (owner told first,
+R5). Log line:
+<code>[MENU SIZE] the screen WxH: N px free above and below; the menu is WxH, full size, N px free on each side</code>
+or
+<code>..., squeezed side to side from W to leave N px on each side</code>,
+once per screen size (it was a warning for a size not in the table).</p>
+<p>522mr. Version 2.8.9: <code>BUILD_VERSION = "2.8.9"</code>; 522mo to
+522mq are in it.</p>
+<p>522mq. A channel change no longer seeks a second time when the server
+is slow (owner 2026-12-14, send_logs26: “channel changing is absolute
+garbage”; “video playback and staying on schedule is top priority, this
+includes channel changing”). The open’s start check said a clock still
+at 0 is never a miss, but it only waited
+<code>START_TIME_CONFIRM_STREAM_MS</code> (5000 ms). The server was
+slow, so Dawn Of The Dead, Harry Potter and Phantom Of The Opera were
+judged before their first picture, sought again from 0, and came up 5 to
+7 s behind. Now <code>_seek_when_ready</code> judges the open once the
+picture is up, or after <code>START_TIME_NO_PICTURE_MS</code> (15000 ms,
+new in performance_governor.py). Log line: <code>[SEEK LANDED]</code> is
+unchanged and is now written once the picture is up.</p>
+<p>522mp. The channel just left reads nothing during a channel change
+(send_logs26). A 2026-12-02 change (send_logs15) let a left-behind
+buffer read while a player waited on it. The player of the channel left
+is being stopped, but its late asks still read Chicken Little and Dawn
+Of The Dead over the link while the tuned channel waited 3 to 5 s for
+its first bytes. Now share_relay <code>_left_reads(buf)</code> lets a
+left-behind buffer read only when its file was not just left by a change
+(<code>_left_by_tune</code>,
+<code>SHARE_RELAY_TUNE_HOLD_SECONDS</code>). Nothing new is buffered or
+read ahead, for any channel. The
+<code>[STREAM BUFFER] ... holds what fits</code> warning is no longer
+written for a left-behind buffer: its allowance is what it already
+holds, so the warning read “0s of the 300s ceiling” after every change
+though memory was not short.</p>
+<p>522mo. The server’s caption scan takes
+<code>CAPTION_SCAN_THREADS_WHILE_WATCHED</code> (2, new in
+performance_governor.py) threads while anyone watches a channel (owner
+2026-12-14, send_logs27: “might be the scans bc i had to redownload the
+project”). With the program closed on the server PC, the scan took 11 of
+12 threads while a User streamed: someone watching only lengthened its
+rests. The server’s first bytes of each change took 0.5 to 2.5 s instead
+of 0.5 s. <code>CaptionPacer.threads()</code> now reads
+<code>streaming_fn</code>; a piece in progress is given up and the model
+started again with 2 threads the moment someone starts watching. Log
+lines:
+<code>[CAPTION SCAN] caption model '%s' ready with %d thread(s) (the program is %s, someone is watching a channel / no one is watching a channel, this PC is in %s mode)</code>
+and
+<code>[CAPTION SCAN] %s: the piece at %.0fs was given up (the program opened, someone started or stopped watching a channel, or the service is stopping)</code>.</p>
+<p>522mn. Version 2.8.8 (owner 2026-12-14: “no V2.8.8”):
+<code>BUILD_VERSION = "2.8.8"</code>; 522mj to 522mm are in it. 522mm.
+One shared list of the videos and CDs on the drives (owner 2026-12-14:
+the Videos scraper’s load bar stood still for a minute looking for the
+list; “the organizer is part of the app now. it should pipeline that
+stuff in. share a list”). New <code>scripts/media/found_media.py</code>
+keeps the list in <code>assets/data/found_media.json</code> (so a moved
+file or a moved project follows it through project_move like every saved
+path). The server service keeps it (<code>FoundMediaKeeper</code>: at
+its start, every <code>FOUND_MEDIA_LOOK_EVERY_SECONDS</code> (3600) and
+at once when the DVD or CD FOLDER changes, checked every
+<code>FOUND_MEDIA_KEEPER_CHECK_SECONDS</code> (60); while someone
+watches it waits <code>FOUND_MEDIA_WATCHED_PAUSE_SECONDS</code> (0.05)
+between folders). The Organizer’s Videos, Captions and Music show that
+list at once; only when it is missing or older than
+<code>FOUND_MEDIA_STALE_SECONDS</code> (7200, the service was not
+running) does the Organizer look itself, with the same look, and save
+what it found for every part. The look moves its bar after each top
+folder of a drive, not once per drive. The Organizer’s own drive walk
+(<code>scrapers._search_roots</code> and the walks in
+<code>find_videos</code> and <code>find_cds</code>) is replaced by
+found_media’s; <code>scrapers.drives</code> now asks found_media. New
+log lines:
+<code>[FOUND MEDIA] videos: N found in &lt;folders&gt; in S s; every part of the program reads this list</code>
+(and <code>cds:</code>),
+<code>[FOUND MEDIA] the look for videos and CDs failed; tried again in 3600 s: &lt;reason&gt;</code>,
+<code>[FOUND MEDIA] &lt;folder&gt; could not be read: &lt;reason&gt;</code>,
+<code>[FOUND MEDIA] the added DVD folder &lt;folder&gt; is not there ...</code>;
+in media_organizer.log
+<code>the shared video list is missing; it is looked for here</code> (or
+<code>N minutes old</code>). 522ml. The Media Organizer’s background is
+as see-through as the program’s menus when it is open as the program’s
+menu (owner 2026-12-14: “its A, the background of the organizer matches
+menu transparency”). A Tk window cannot be partly see-through by itself,
+so in menu mode its background and panels are one colour Windows draws
+clear (<code>theme.see_through</code>, <code>-transparentcolor</code>),
+and the program draws its own menu background behind it
+(<code>_draw_organizer_menu_backing</code>: the theme’s background
+colour at the Menu Transparency setting, the same fill as its menus);
+frames, text, buttons, fields and covers stay solid. Opened from the
+tray as its window it stays solid. A click on the clear background
+reaches the program behind it, so while the Organizer is the program’s
+menu the program takes no key or click and asks the Organizer to the
+front again (a new <code>front</code> message on its one-copy port, at
+most every <code>ORGANIZER_MENU_FRONT_ASK_SECONDS</code> (1.0)); the
+program’s picture settings treat the Organizer as a see-through panel.
+New log lines: in media_organizer.log
+<code>[MEDIA ORGANIZER] background clear over the program's menu background (its Menu Transparency)</code>
+and <code>... solid (its own window)</code>; in app_log
+<code>[MEDIA ORGANIZER] could not be brought to the front over the program: &lt;reason&gt;</code>.
+Not tried on Windows: text edges may show a thin dark rim against the
+clear colour. 522mk. The Video tab’s Brightness, Contrast, Color and
+Tint leave Static alone (owner 2026-12-14: “make video settings not
+effect the static. so my static dont become too bright or dark”). They
+are put on the picture by the graphics card; a picture area Static fills
+(no show, a failed show, the channel change burst, the guide’s preview)
+gets no settings (<code>_note_static_drawn</code>), and the snow over a
+playing show is drawn after a copy of the show is kept
+(<code>_hold_picture_before_static</code>), so the settings reach only
+the pixels that are still the show (behind a see-through menu the same
+is done on the CPU, <code>_adjust_picture_only</code>). With VLC
+applying the settings (no graphics card step) Static was never touched.
+No log line is new. 522mj. Grey Static is 176 (owner 2026-12-14: “make
+the grey static the color grey if i added two notches of brightness to
+it in video settings”): one notch is <code>SLIDER_STEP</code> (5), and
+two notches of Brightness lift a grey by 10 x 2.55, so
+<code>STATIC_GREY_GRAIN_LEVEL</code> 150 is now 176. 522mi. A User keeps
+the server’s rows through the retune that follows them (owner
+2026-12-14, send_logs25: “streaming computer is getting no videos coming
+from the server”). The User took the server’s rows for all 7 channels at
+02:09:52.953; 10 ms later the retune for “the server’s first schedule
+arrived” ran <code>_restart_playback_after_source_change</code>, which
+since 2026-12-11 drops the rows held for the setup left
+(<code>_forget_rows_of_the_setup_left</code>), so it dropped the rows
+just taken; the server sends its rows again only when they change, so
+every channel said
+<code>no rows of the server's schedule are kept in this computer's HUB yet</code>
+and stayed Static (<code>server_schedule_gap</code>). The rows are now
+dropped only when the setup itself changed (the HUB scope,
+<code>_rows_held_scope</code>); a retune within the same setup keeps
+them. The owner’s 2026-12-11 case (leaving edit mode for Regular)
+changes the setup and still drops them. No log line is new. 522mh. The
+guide shows a profile’s schedule as soon as the server service writes it
+(owner 2026-12-14, a screenshot: every channel of the profile OFF-AIR in
+the guide while each channel played). The guide’s table is read again
+for a channel only when this program is told its rows changed, and the
+server service writes the profile’s rows into the HUB from its own
+process, so the program was never told: the guide kept the empty table
+it read back at the start, before the service’s rows came (the 522mg
+start numbers let every channel be planned for the first time, which
+showed it). <code>_local_profile_rows_step</code>, which takes the
+service’s rows every look, now tells the guide
+(<code>note_schedule_change(channel, "plan")</code>) for each channel
+whose rows are new or reach further; a show that only passed tells it
+nothing. No log line is new: the guide’s own
+<code>[GUIDE TABLE] chNN: its schedule changed (plan), only those rows were read again</code>
+line shows it. 522mg. Two fixes from the first run of the project moved
+onto the Windows drive (owner 2026-12-14). (1) Opening the profile
+Steven, whose channel 05 is off, started on the TV guide: the move away
+from an off channel took the closest number either way, and 04 (the
+guide) is one below 05. Owner: “at no point should anything start on the
+tv guide. channel 05 is off so it starts on the channel closest to that
+number going up.” <code>_nearest_allowed_channel</code> now takes the
+first channel that is on above the off one, goes round to the lowest
+when none is above, and takes 03 or 04 only when no channel 05 to 44 is
+on; it is the one rule for opening a profile or server, a channel turned
+off on screen, a remembered channel that is off and the start. (2)
+Channels 18, 23, 27, 31 and 36 of that profile stayed Static on the
+server PC (not the folder move): the server’s planner skipped them with
 <code>not planned: no start number saved yet (the program has not aired it)</code>,
 and the program draws a start number only while it edits the profile, so
 a profile opened as a profile waited on both sides for ever. The

@@ -66,6 +66,8 @@ SERVER_CLOCKS_REFRESH_S = _gov.SERVER_CLOCKS_REFRESH_S if _gov is not None else 
 SERVER_CLOCKS_RESEND_S = _gov.SERVER_CLOCKS_RESEND_S if _gov is not None else 10.0
 CLIENT_RESYNC_MAX_PER_MIN = _gov.CLIENT_RESYNC_MAX_PER_MIN if _gov is not None else 3
 WATCHING_REPORT_S = _gov.WATCHING_REPORT_S if _gov is not None else 5.0
+# WARNING: the fallback number below must match WATCHING_CHANGE_CHECK_S in performance_governor.py; it is used only when that module fails to import.
+WATCHING_CHANGE_CHECK_S = getattr(_gov, "WATCHING_CHANGE_CHECK_S", 0.25) if _gov is not None else 0.25
 # WARNING: the fallbacks must match SERVER_CLOCK_CHECK_EVERY_SECONDS, SERVER_CLOCK_SAMPLES and SERVER_TIME_ASK_GAP_SECONDS in performance_governor.py; they are used only when that module fails to import.
 TIME_CHECK_EVERY_S = getattr(_gov, "SERVER_CLOCK_CHECK_EVERY_SECONDS", 120.0) if _gov is not None else 120.0
 TIME_ASKS_PER_CHECK = getattr(_gov, "SERVER_CLOCK_SAMPLES", 5) if _gov is not None else 5
@@ -349,6 +351,8 @@ class ScheduleBroadcaster:
         self._captions_queue = []
         self._captions_last_sent = {}
         self._tuned_at = {}
+        # WARNING: owner 2026-12-14: on_user_tuned() is called each time a User reports a new channel, so the server's scans pause while it settles; set by the service.
+        self.on_user_tuned = None
         self._live_caption_keys = {}
         # WARNING: The profile each connected computer said it watches (None: every profile); a message about one profile goes only to the computers watching it.
         self._slot_of = {}
@@ -492,14 +496,21 @@ class ScheduleBroadcaster:
                 files = message.get("next")
                 files = [f for f in files if isinstance(f, str) and f][:WATCHING_NEXT_FILES] if isinstance(files, list) else []
                 live = message.get("live_captions")
+                _tuned = False
                 with self._lock:
                     _before = self._watching.get(client)
                     if _before is None or _before[1] != str(message["channel"]).zfill(2):
                         self._tuned_at[client] = time.monotonic()
+                        _tuned = True
                     self._watching[client] = (None if slot in (None, "") else str(slot),
                                               str(message["channel"]).zfill(2), time.monotonic(), files)
                     self._live_caption_keys[client] = (time.monotonic(), [str(k) for k in live if isinstance(k, str) and k][:WATCHING_NEXT_FILES]
                                                        if isinstance(live, list) else [])
+                if _tuned and self.on_user_tuned is not None:
+                    try:
+                        self.on_user_tuned()
+                    except Exception as tuned_error:
+                        log.warning("[SERVER SYNC] the server's scans could not be paused for a User's channel change: %s", tuned_error)
 
     def _answer_time(self, client, message, read_at):
         """Answers a User's question for the server's time at once: the User's own send time back, the server's time when the question was read and when the answer goes out."""
@@ -1359,7 +1370,17 @@ class ScheduleClient:
                 except (OSError, ConnectionError, ValueError):
                     # WARNING: the normal end: the connection dropped; the worker's next read notices and connects again.
                     return
-            self._stop.wait(WATCHING_REPORT_S)
+            # WARNING: owner 2026-12-14 (the server's scans pause while a User changes channel): a new channel is reported at once, the same channel every WATCHING_REPORT_S.
+            _sent_channel, _waited = channel, 0.0
+            while _waited < WATCHING_REPORT_S and not self._stop.is_set() and self.sock is sock:
+                self._stop.wait(WATCHING_CHANGE_CHECK_S)
+                _waited += WATCHING_CHANGE_CHECK_S
+                try:
+                    if self.watching_provider is not None and self.watching_provider() != _sent_channel:
+                        break
+                except Exception as recheck_error:
+                    _log_swallowed("server_sync: looking whether this User changed channel", recheck_error)
+                    break
 
     def _run(self):
         connection_state = None
