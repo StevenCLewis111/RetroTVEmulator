@@ -127,7 +127,8 @@ def _shareable_state(value):
 
 # WARNING: set by the program that runs the broadcaster (the app or the server service) to its WATERMARK folder; empty means only a channel's own remembered pick can be sent.
 WATERMARK_ROOT = ""
-WATERMARK_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif")
+# WARNING: owner 2026-12-15 ("you see all other image files it can use"): every picture type the screen can draw as a watermark (pygame's image loader); the Add button's picker lists exactly these.
+WATERMARK_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tga", ".tif", ".tiff")
 
 
 def watermark_file_for(channel_key: str, picked: str, root: str):

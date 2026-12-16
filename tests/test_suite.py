@@ -6710,7 +6710,12 @@ def suite_unscanned_not_placed():
         lineup, state, _o = media.build_show_rotation(known, "one_slot", state, 40 + i, episode_order_mode="random", channel_id="05", pending_tracks=[])
         after.append(names(lineup))
     flat_after = [n for block in after for n in block]
-    check(flat_after[0] == "Show R S01E05" and len(set(flat_after[:5])) == 5, "the file scanned late airs once before any file repeats: %s" % after)
+    # WARNING: owner 2026-12-15 (522ol): the late file ends its round; the next round holds every file once and the last played are shuffled in past its front, so the late file never opens it.
+    for i in range(5, 6):
+        lineup, state, _o = media.build_show_rotation(known, "one_slot", state, 40 + i, episode_order_mode="random", channel_id="05", pending_tracks=[])
+        after.append(names(lineup))
+    flat_after = [n for block in after for n in block]
+    check(flat_after[0] == "Show R S01E05" and len(set(flat_after[1:6])) == 5 and flat_after[1] != "Show R S01E05", "the file scanned late airs once before any file repeats, then a whole round follows that it does not open: %s" % after)
 
     out, _st, _k = run_random([1], [2], 4)
     check([n for block in out for n in block] == ["Show R S01E01"], "a one-file random show airs it once and holds while another file is not scanned: %s" % out)
@@ -8078,7 +8083,7 @@ def _suite_visualizer_guide_admission_body():
         ns["_visualizer_unseekable_paths"] = lambda u=unseek: u
         ns["_mixer_seekable_formats"] = lambda e=exts: {x: False for x in e}
         track_list, total, _origin = ns["_visualizer_frozen_lineup"]("08", channels["08"], clock[0])
-        station = sorted(t["path"] for t in track_list)
+        station = sorted(set(t["path"] for t in track_list))
         guide = sorted(p for p, _a in media.admit_visualizer_assets(channels["08"]["schedules"]["Music Tracks"], unseek, exts))
         check(station == guide, "%s: the guide admits exactly the songs the station airs" % label)
         check(bool(guide) == bool(track_list) and (total > 0) == bool(track_list), "%s: the guide shows music exactly when the station airs music" % label)
@@ -12910,12 +12915,17 @@ class TestHubLoopChannelRows(unittest.TestCase):
         self.assertTrue(changed)
         same, changed = schedule_planner.visualizer_lineup("05", assets, first, now, lambda p: 600)
         self.assertFalse(changed)
-        tracks, total, origin = schedule_planner.visualizer_tracks(first)
+        tracks, total, origin = schedule_planner.visualizer_tracks(first, now)
         pos = (10 * 3600 + 300 - origin) % total
-        on_air = tracks[0]["path"] if pos < 600 else tracks[1]["path"]
+        walked, on_air = 0, None
+        for t in tracks:
+            if walked + t["duration"] > pos:
+                on_air = t["path"]
+                break
+            walked += t["duration"]
         grown, changed = schedule_planner.visualizer_lineup("05", assets + [("c", {"duration": 300})], first, now, lambda p: 600 if p != "c" else 300)
         self.assertTrue(changed)
-        tracks, total, origin = schedule_planner.visualizer_tracks(grown)
+        tracks, total, origin = schedule_planner.visualizer_tracks(grown, now)
         pos = (10 * 3600 + 300 - origin) % total
         walked = 0
         for t in tracks:
@@ -24927,7 +24937,7 @@ class TestSharedFilesGetANetworkReadAhead(unittest.TestCase):
         self.assertIn('media.add_option(":file-caching=%d" % _cache_ms)', src)
         self.assertIn("_cache_ms = _file_caching_ms_for(media_source)", src)
         self.assertIn("if performance_governor is not None else %d" % int(pg.NETWORK_FILE_CACHING_MS), src)
-        self.assertGreater(pg.NETWORK_FILE_CACHING_MS, 1000)
+        self.assertGreaterEqual(pg.NETWORK_FILE_CACHING_MS, 1000)
 
 
 class TestResetServerRemovesTheServerAndNeverOpensEditing(unittest.TestCase):
@@ -30130,8 +30140,8 @@ class TestStreamedVisualizerStyleIsShared(unittest.TestCase):
 class TestOtherDrivesGetATenSecondReadAhead(unittest.TestCase):
     def test_values_and_choice(self):
         import performance_governor as pg
-        self.assertEqual(pg.NETWORK_FILE_CACHING_MS, 10000)
-        self.assertEqual(pg.LOCAL_DISK_FILE_CACHING_MS, 10000)
+        self.assertEqual(pg.NETWORK_FILE_CACHING_MS, 1000)
+        self.assertEqual(pg.LOCAL_DISK_FILE_CACHING_MS, 1000)
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         body = src.split("def _file_caching_ms_for(path):", 1)[1].split("_share_files_lock", 1)[0]
         ns = {"ntpath": __import__("ntpath"), "os": os, "NETWORK_FILE_CACHING_MS": 111, "LOCAL_DISK_FILE_CACHING_MS": 222}
@@ -41922,7 +41932,7 @@ class TestAStreamedOpenIsNotSoughtTwice(unittest.TestCase):
         src = src[:src.index("[SEEK LANDED]")]
         self.assertIn('_START_TIME_CONFIRM_STREAM_MS if str(getattr(self, "current_filepath", "") or "").startswith("\\\\\\\\")', src)
         self.assertIn("_poll_ms = pygame.time.get_ticks() - _open_poll_t0", src)
-        self.assertIn("if _poll_ms >= _confirm_ms and (self._frame_ready or _poll_ms >= _START_TIME_NO_PICTURE_MS):", src)
+        self.assertIn("if _poll_ms >= _START_TIME_NO_PICTURE_MS or (_cur_at_open is None and _poll_ms >= _confirm_ms and self._frame_ready):", src)
         self.assertIn("if _cur_at_open is not None and _cur_at_open > 0:\n                                break", src, "a clock still at 0 is not a landing")
 
 
@@ -43484,7 +43494,8 @@ class TestAssetsFolderAudit(unittest.TestCase):
         libretro_facts = tuple(re.findall(r"^\s*(RETRO_[A-Z0-9_]+)\s*=", self._src("libretro_core.py"), re.M)) + ("CHANNEL_ID",)
         facts = {"audio_analysis.py": ("ANALYSIS_VERSION",), "libretro_core.py": libretro_facts,
                  "game_deck.py": ("STICK_MAX", "_JOYERR_NOERROR", "_JS_HAT_X_AXIS", "_JS_HAT_Y_AXIS", "_OPEN_EXISTING"),
-                 "ui.py": ("AUTO_LOAD_ROW", "AUTO_SAVE_ROW", "CAPTIONS_COLOR_BOX_SEL", "LOAD_ROW", "SAVE_ROW", "SERVER_MENU_BTN_SEL", "_DAY_SPAN")}
+                 "ui.py": ("AUTO_LOAD_ROW", "AUTO_SAVE_ROW", "CAPTIONS_COLOR_BOX_SEL", "LOAD_ROW", "SAVE_ROW", "SERVER_MENU_BTN_SEL", "_DAY_SPAN"),
+                 "schedule_planner.py": ("VISUALIZER_LINEUP_VERSION",)}
         _before = len(_FAILED)
         for name in self.SCRIPTS:
             if name != "performance_governor.py":
@@ -47866,13 +47877,13 @@ class TestAddedMediaFindsItsPlace(unittest.TestCase):
 
     def test_added_songs_go_among_the_songs_still_to_air_after_the_one_on_now(self):
         import schedule_planner
-        now = datetime.datetime(2026, 12, 2, 1, 0, 0)
+        now = datetime.datetime(2026, 12, 2, 0, 50, 5)
         old = ["s%02d.mp3" % i for i in range(10)]
         assets = [(p, {"duration": 100}) for p in old]
         saved, _ = schedule_planner.visualizer_lineup("10", assets, None, now, lambda p: 100)
         order = saved["order"]
-        secs = 3600
-        pos = (secs - saved["origin"]) % 1000
+        now_s = (now - datetime.datetime(1970, 1, 1)).total_seconds()
+        pos = now_s - saved["start"]
         airing = order[int(pos // 100)]
         new = ["new%02d.mp3" % i for i in range(6)]
         lineup, changed = schedule_planner.visualizer_lineup("10", assets + [(p, {"duration": 100}) for p in new], saved, now, lambda p: 100)
@@ -47881,7 +47892,7 @@ class TestAddedMediaFindsItsPlace(unittest.TestCase):
         self.assertEqual([p for p in lineup["order"] if p in old], order, "the songs already there keep their order")
         self.assertTrue(all(lineup["order"].index(p) > idx for p in new), "every added song airs after the song on now")
         self.assertNotEqual(set(lineup["order"][-len(new):]), set(new), "the added songs are not stacked at the end")
-        new_pos = (secs - lineup["origin"]) % sum(lineup["durations"].values())
+        new_pos = now_s - lineup["start"]
         self.assertEqual(lineup["order"][int(new_pos // 100)], airing, "the song on now keeps its place")
         self.assertAlmostEqual(new_pos % 100, pos % 100, places=3)
 
@@ -48082,9 +48093,10 @@ class TestTheServerPlansAgainWhenALengthArrives(unittest.TestCase):
     def test_the_music_lineup_is_described_in_one_line(self):
         import schedule_planner
         now = datetime.datetime(2026, 12, 2, 0, 5, 0)
-        lineup = {"day": "2026-336", "order": ["a", "b", "c"], "durations": {"a": 200, "b": 200, "c": 200}, "origin": 0.0, "unmeasured": ["c"]}
+        start = (datetime.datetime(2026, 12, 2, 0, 0, 0) - datetime.datetime(1970, 1, 1)).total_seconds()
+        lineup = {"v": 2, "round": 4, "start": start, "order": ["a", "b", "c"], "durations": {"a": 200, "b": 200, "c": 200}, "unmeasured": ["c"]}
         line = schedule_planner.visualizer_lineup_summary([1] * 250, [1] * 31, [1] * 217, lineup, now)
-        self.assertEqual(line, "250 song(s) in its file: 31 may air, 217 wait for a length, 2 can never air; today's order (2026-336) holds 3, 1 of them not measured yet; airing now: song 2 of 3")
+        self.assertEqual(line, "250 song(s) in its file: 31 may air, 217 wait for a length, 2 can never air; round 4 holds 3, 1 of them not measured yet; airing now: song 2 of 3")
         self.assertIn('log.info("[SERVER PLAN] ch%s music: %s%s"', inspect.getsource(server_planner_module()))
         self.assertIn('log.info("[VISUALIZER SCHEDULE] ch%s: %s", ch_key, schedule_planner.visualizer_lineup_summary(', get_function_source("_visualizer_frozen_lineup"))
 
@@ -53815,7 +53827,7 @@ class TestChannelChangesComeFirstOverTheServerScansAndTheChannelLeft(unittest.Te
         import performance_governor
         self.assertEqual(performance_governor.START_TIME_NO_PICTURE_MS, 15000)
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "retro_tv_emulator.py"), encoding="utf-8").read()
-        self.assertIn("if _poll_ms >= _confirm_ms and (self._frame_ready or _poll_ms >= _START_TIME_NO_PICTURE_MS):", src)
+        self.assertIn("if _poll_ms >= _START_TIME_NO_PICTURE_MS or (_cur_at_open is None and _poll_ms >= _confirm_ms and self._frame_ready):", src)
 
 
 class TestEverySubMenuSizesWithTheMenu(unittest.TestCase):
@@ -54508,3 +54520,154 @@ class TestTheOrganizersBackgroundIsAsSeeThroughAsTheMenus(unittest.TestCase):
             self.assertEqual(design.get_at((100, 90)).a, min(255, int(0.40 * 255) + 90), "see-through: the picture plays behind it")
         finally:
             M._menu.update(db=held, pages={})
+
+
+class TestOpenNotJudgedAtClockZero522oj(unittest.TestCase):
+    """522oj: a VLC clock at exactly 0 is VLC not started yet; the landing check waits for it to move instead of reopening the channel."""
+
+    def test_zero_clock_waits_for_no_picture_limit(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "retro_tv_emulator.py"), encoding="utf-8").read()
+        i = src.index("def _seek_when_ready")
+        body = src[i:i + 20000]
+        self.assertIn("if _poll_ms >= _START_TIME_NO_PICTURE_MS or (_cur_at_open is None and _poll_ms >= _confirm_ms and self._frame_ready):", body)
+        self.assertNotIn("if _poll_ms >= _confirm_ms and (self._frame_ready or _poll_ms >= _START_TIME_NO_PICTURE_MS):", body)
+
+
+class TestStartOpenedProfileIsTheScope522ok(unittest.TestCase):
+    """522ok: the profile the start opened is the setup in use before the main loop marks it."""
+
+    def test_gain_context_uses_the_start_opened_profile(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "retro_tv_emulator.py"), encoding="utf-8").read()
+        body = src[src.index("def _gain_context"):src.index("def _schedule_scope_prefix")]
+        self.assertIn('_start_pick_fn = globals().get("_start_opened_profile_pick")', body)
+        adopt = src[src.index("def _adopt_profile_the_start_opened"):src.index("def _adopt_profile_the_start_opened") + 600]
+        self.assertIn("pick = _start_opened_profile_pick()", adopt)
+
+
+class TestNewRoundShufflesTheLastPlayedIn522ol(unittest.TestCase):
+    """522ol: a new round holds every item once; the last played (up to RANDOM_REPEAT_HOLD_BACK) are shuffled in from NEW_ROUND_HELD_START_PERCENT onward, never at the front."""
+
+    def _media(self):
+        import media
+        return media
+
+    def test_rounds_and_front(self):
+        media = self._media()
+        for n in (2, 3, 5, 12, 30, 120):
+            st, seq = None, []
+            for _ in range(n * 5):
+                (i,), st = media._draw_from_shuffle_bag(st, n, 1, "test")
+                seq.append(i)
+            rounds = [seq[k:k + n] for k in range(0, len(seq), n)]
+            for r in rounds:
+                self.assertEqual(sorted(r), list(range(n)))
+            held_n = min(media.RANDOM_REPEAT_HOLD_BACK, n - 1)
+            front = max(1, -(-n * media.NEW_ROUND_HELD_START_PERCENT // 100))
+            for prev, cur in zip(rounds, rounds[1:]):
+                held = set(prev[-held_n:])
+                self.assertFalse(held & set(cur[:min(front, n - held_n)]), (n, prev, cur))
+
+    def test_values_live_in_the_governor(self):
+        import performance_governor as pg
+        self.assertEqual(pg.NEW_ROUND_HELD_START_PERCENT, 10)
+        self.assertEqual(pg.RANDOM_REPEAT_HOLD_BACK, 10)
+
+
+class TestWatermarkPickerAndDefault522om(unittest.TestCase):
+    """522om: the watermark picker lists every picture type the screen draws, and a default remembered by another path is never copied into a channel's folder."""
+
+    def test_picker_types_and_default_by_other_path(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        src = open(os.path.join(root, "retro_tv_emulator.py"), encoding="utf-8").read()
+        self.assertIn('set(server_sync.WATERMARK_IMAGE_EXTS),', src)
+        body = src[src.index("def _save_watermark_into_channel_folder"):src.index("def _ensure_default_watermark")]
+        self.assertIn('_parts[-1] == "watermark.png" and _parts[-2] == "default" and _parts[-3] == "watermark"', body)
+        self.assertIn("_wm_start = WATERMARK_DEFAULT_DIR", src)
+        self.assertIn("_same_file_bytes(chosen, DEFAULT_WATERMARK_PATH)", body)
+        import server_sync
+        for ext in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tga", ".tif", ".tiff"):
+            self.assertIn(ext, server_sync.WATERMARK_IMAGE_EXTS)
+
+
+class TestOneAndTwoSlotRoundNotOpenedByLastSeries522on(unittest.TestCase):
+    """522on: in one-slot and two-slot mode, the series that ended the last round never opens the next one."""
+
+    def test_next_round_opens_with_another_series(self):
+        import media
+        shows = ["Alpha", "Bravo", "Charlie"]
+        pool = [{"path": "/m/%s/Season 1/%s S01E%02d.mkv" % (s, s, e), "duration": 1800} for s in shows for e in range(1, 9)]
+        for mode, run in (("one_slot", 1), ("two_slots", 2)):
+            state = {}
+            last = None
+            for day in range(12):
+                lineup, state, _o = media.build_show_rotation(pool, mode, state, 100 + day, channel_id="09")
+                names = [os.path.basename(t["path"]).split(" S01")[0] for t in lineup]
+                if last is not None and names:
+                    self.assertNotEqual(names[0], last, (mode, day, names))
+                if names:
+                    last = names[-1]
+                    state.setdefault("__FAIRNESS__", {})
+                    self.assertEqual(state["__FAIRNESS__"].get("last_run", {}).get("show"), last)
+
+
+class TestMusicChainOfRounds522oo(unittest.TestCase):
+    """522oo: a music channel's schedule is one round after another; midnight changes nothing; every round holds each song once; the last songs of a round are shuffled in from 10% of the next; nothing added or measured moves the song on air."""
+
+    E = datetime.datetime(1970, 1, 1)
+
+    def _airing(self, st, moment):
+        at = (moment - self.E).total_seconds() - st["start"]
+        walked = 0
+        for p in st["order"]:
+            walked += st["durations"][p]
+            if walked > at:
+                return p, round(at - (walked - st["durations"][p]), 2)
+
+    def test_rounds_across_days(self):
+        import schedule_planner as sp
+        songs = [("s%02d" % i, {"duration": 180 + 7 * i}) for i in range(12)]
+        length = lambda p: 180 + 7 * int(p[1:])
+        state, t, by_round, wrong = None, datetime.datetime(2026, 12, 16, 22, 0), {}, 0
+        while t < datetime.datetime(2026, 12, 18, 2, 0):
+            state, _c = sp.visualizer_lineup("14", songs, state, t, length)
+            tracks, total, origin = sp.visualizer_tracks(state, t)
+            pos = (t.hour * 3600 + t.minute * 60 + t.second - origin) % total
+            walked, shown = 0, None
+            for tr in tracks:
+                walked += tr["duration"]
+                if walked > pos:
+                    shown = tr["path"]
+                    break
+            wrong += shown != self._airing(state, t)[0]
+            r = by_round.setdefault(state["round"], [])
+            if not r or r[-1] != shown:
+                r.append(shown)
+            t += datetime.timedelta(seconds=30)
+        self.assertEqual(wrong, 0)
+        full = [r for _k, r in sorted(by_round.items())][1:-1]
+        self.assertGreater(len(full), 5)
+        for r in full:
+            self.assertEqual(sorted(r), sorted(p for p, _a in songs))
+        for a, b in zip(full, full[1:]):
+            self.assertFalse(set(a[-10:]) & set(b[:2]))
+            self.assertNotEqual(a, b)
+
+    def test_nothing_moves_the_song_on_air(self):
+        import schedule_planner as sp
+        songs = [("s%02d" % i, {"duration": 200}) for i in range(12)]
+        t = datetime.datetime(2026, 12, 16, 15, 7, 13)
+        st, _c = sp.visualizer_lineup("14", songs, None, t, lambda p: 200)
+        before = self._airing(st, t)
+        grown, changed = sp.visualizer_lineup("14", songs + [("n1", {"duration": 150})], st, t, lambda p: 200 if p.startswith("s") else 150)
+        self.assertTrue(changed)
+        self.assertEqual(self._airing(grown, t), before)
+        self.assertGreater(grown["order"].index("n1"), grown["order"].index(before[0]))
+        un, _c = sp.visualizer_lineup("14", songs, None, t, lambda p: None if p == "s03" else 200)
+        b2 = self._airing(un, t)
+        measured, _c = sp.visualizer_lineup("14", songs, un, t, lambda p: 260 if p == "s03" else 200)
+        self.assertEqual(self._airing(measured, t), b2)
+        old = {"day": "2026-350", "order": [p for p, _a in songs], "durations": {p: 200 for p, _a in songs}, "origin": 1234.0}
+        secs = t.hour * 3600 + t.minute * 60 + t.second
+        pos = (secs - 1234.0) % 2400
+        converted, _c = sp.visualizer_lineup("14", songs, old, t, lambda p: 200)
+        self.assertEqual(self._airing(converted, t), ("s%02d" % int(pos // 200), round(pos % 200, 2)))

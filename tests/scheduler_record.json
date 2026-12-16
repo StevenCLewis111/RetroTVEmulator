@@ -22229,6 +22229,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -22238,7 +22242,7 @@
      }
     }
    },
-   "state_sha": "1a666d02fda4e283"
+   "state_sha": "71bdd8184e19b441"
   },
   {
    "at": "2026-10-13T00:37:05",
@@ -22290,6 +22294,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -22299,7 +22307,7 @@
      }
     }
    },
-   "state_sha": "1a666d02fda4e283"
+   "state_sha": "71bdd8184e19b441"
   },
   {
    "at": "2026-10-13T01:14:05",
@@ -22351,6 +22359,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -22360,7 +22372,7 @@
      }
     }
    },
-   "state_sha": "513a845206314665"
+   "state_sha": "04316574b4378001"
   },
   {
    "at": "2026-10-13T01:51:05",
@@ -22412,6 +22424,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -22421,7 +22437,7 @@
      }
     }
    },
-   "state_sha": "513a845206314665"
+   "state_sha": "04316574b4378001"
   },
   {
    "at": "2026-10-13T02:28:05",
@@ -22473,6 +22489,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -22482,7 +22502,7 @@
      }
     }
    },
-   "state_sha": "513a845206314665"
+   "state_sha": "04316574b4378001"
   },
   {
    "at": "2026-10-13T03:05:05",
@@ -22534,6 +22554,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -22543,7 +22567,7 @@
      }
     }
    },
-   "state_sha": "513a845206314665"
+   "state_sha": "04316574b4378001"
   },
   {
    "at": "2026-10-13T03:42:05",
@@ -22599,6 +22623,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -22608,7 +22636,7 @@
      }
     }
    },
-   "state_sha": "7df20aada37f6777"
+   "state_sha": "5af5d21f345baece"
   },
   {
    "at": "2026-10-13T03:59:30",
@@ -22664,6 +22692,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -22673,7 +22705,7 @@
      }
     }
    },
-   "state_sha": "7df20aada37f6777"
+   "state_sha": "5af5d21f345baece"
   },
   {
    "at": "2026-10-13T04:00:05",
@@ -22729,6 +22761,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -22738,7 +22774,7 @@
      }
     }
    },
-   "state_sha": "22d3bf43cecfb5d4"
+   "state_sha": "84a41eaaee0bd408"
   },
   {
    "at": "2026-10-13T04:19:05",
@@ -22794,6 +22830,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -22803,7 +22843,7 @@
      }
     }
    },
-   "state_sha": "22d3bf43cecfb5d4"
+   "state_sha": "84a41eaaee0bd408"
   },
   {
    "at": "2026-10-13T04:56:05",
@@ -22864,6 +22904,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -22873,7 +22917,7 @@
      }
     }
    },
-   "state_sha": "059076e6522de5c8"
+   "state_sha": "c400b4a8ae89c408"
   },
   {
    "at": "2026-10-13T05:33:05",
@@ -22934,6 +22978,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -22943,7 +22991,7 @@
      }
     }
    },
-   "state_sha": "eeef10d48872a299"
+   "state_sha": "0b9a6fb336ab768a"
   },
   {
    "at": "2026-10-13T06:10:05",
@@ -23004,6 +23052,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -23013,7 +23065,7 @@
      }
     }
    },
-   "state_sha": "eeef10d48872a299"
+   "state_sha": "0b9a6fb336ab768a"
   },
   {
    "at": "2026-10-13T06:47:05",
@@ -23074,6 +23126,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -23083,7 +23139,7 @@
      }
     }
    },
-   "state_sha": "eeef10d48872a299"
+   "state_sha": "0b9a6fb336ab768a"
   },
   {
    "at": "2026-10-13T07:24:05",
@@ -23146,6 +23202,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -23155,7 +23215,7 @@
      }
     }
    },
-   "state_sha": "91639eb61560f9a7"
+   "state_sha": "fadda7999a2ae418"
   },
   {
    "at": "2026-10-13T08:01:05",
@@ -23218,6 +23278,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -23227,7 +23291,7 @@
      }
     }
    },
-   "state_sha": "1d3ee45fea2707e9"
+   "state_sha": "c15e6ddc8cbfd104"
   },
   {
    "at": "2026-10-13T08:38:05",
@@ -23290,6 +23354,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -23299,7 +23367,7 @@
      }
     }
    },
-   "state_sha": "1d3ee45fea2707e9"
+   "state_sha": "c15e6ddc8cbfd104"
   },
   {
    "at": "2026-10-13T09:15:05",
@@ -23362,6 +23430,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -23371,7 +23443,7 @@
      }
     }
    },
-   "state_sha": "1d3ee45fea2707e9"
+   "state_sha": "c15e6ddc8cbfd104"
   },
   {
    "at": "2026-10-13T09:52:05",
@@ -23434,6 +23506,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -23443,7 +23519,7 @@
      }
     }
    },
-   "state_sha": "1d3ee45fea2707e9"
+   "state_sha": "c15e6ddc8cbfd104"
   },
   {
    "at": "2026-10-13T10:29:05",
@@ -23506,6 +23582,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 5,
      "used": {
@@ -23515,7 +23595,7 @@
      }
     }
    },
-   "state_sha": "d46d759286ad2eda"
+   "state_sha": "a7800782559422e9"
   },
   {
    "at": "2026-10-13T11:06:05",
@@ -23578,6 +23658,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 5,
      "used": {
@@ -23587,7 +23671,7 @@
      }
     }
    },
-   "state_sha": "d46d759286ad2eda"
+   "state_sha": "a7800782559422e9"
   },
   {
    "at": "2026-10-13T11:43:05",
@@ -23650,6 +23734,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 5,
      "used": {
@@ -23659,7 +23747,7 @@
      }
     }
    },
-   "state_sha": "a1d37a6d0fac120f"
+   "state_sha": "fd5e38d028dacf80"
   },
   {
    "at": "2026-10-13T12:20:05",
@@ -23722,6 +23810,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 5,
      "used": {
@@ -23731,7 +23823,7 @@
      }
     }
    },
-   "state_sha": "8615a7764475deba"
+   "state_sha": "868c20edcc609add"
   },
   {
    "at": "2026-10-13T12:57:05",
@@ -23794,6 +23886,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 5,
      "used": {
@@ -23803,7 +23899,7 @@
      }
     }
    },
-   "state_sha": "8615a7764475deba"
+   "state_sha": "868c20edcc609add"
   },
   {
    "at": "2026-10-13T13:34:05",
@@ -23873,6 +23969,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -23882,7 +23982,7 @@
      }
     }
    },
-   "state_sha": "95c7caf0efbf8cdb"
+   "state_sha": "3f71e2251203b094"
   },
   {
    "at": "2026-10-13T14:11:05",
@@ -23952,6 +24052,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -23961,7 +24065,7 @@
      }
     }
    },
-   "state_sha": "520b474ca6152e7e"
+   "state_sha": "4f8802aa62465e88"
   },
   {
    "at": "2026-10-13T14:48:05",
@@ -24031,6 +24135,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -24040,7 +24148,7 @@
      }
     }
    },
-   "state_sha": "520b474ca6152e7e"
+   "state_sha": "4f8802aa62465e88"
   },
   {
    "at": "2026-10-13T15:25:05",
@@ -24110,6 +24218,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -24119,7 +24231,7 @@
      }
     }
    },
-   "state_sha": "520b474ca6152e7e"
+   "state_sha": "4f8802aa62465e88"
   },
   {
    "at": "2026-10-13T16:02:05",
@@ -24133,8 +24245,8 @@
    "refresh": 7,
    "result": {
     "block": "Evening",
-    "duration": 1500.0,
-    "file": "/m/Show B/Season 1/Show B S01E05.mkv",
+    "duration": 1320.0,
+    "file": "/m/Show A/Season 1/Show A S01E07.mkv",
     "interior_cut": false,
     "mode": "Video",
     "seek": 785.0,
@@ -24189,6 +24301,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -24198,7 +24314,7 @@
      }
     }
    },
-   "state_sha": "5383680545797ffe"
+   "state_sha": "af4a0c4e7a01b3de"
   },
   {
    "at": "2026-10-13T16:39:05",
@@ -24212,11 +24328,11 @@
    "refresh": 7,
    "result": {
     "block": "Evening",
-    "duration": 6300.0,
-    "file": "/m/Movies/Big Movie (1999).mkv",
+    "duration": 2640.0,
+    "file": "/m/Show C/Season 1/Show C S01E05.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 185.0,
+    "seek": 1685.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -24268,6 +24384,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -24277,7 +24397,7 @@
      }
     }
    },
-   "state_sha": "1e1c779b7d80affc"
+   "state_sha": "42a0bc53c1d7d207"
   },
   {
    "at": "2026-10-13T17:16:05",
@@ -24295,7 +24415,7 @@
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 2405.0,
+    "seek": 1265.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -24347,6 +24467,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -24356,7 +24480,7 @@
      }
     }
    },
-   "state_sha": "1e1c779b7d80affc"
+   "state_sha": "ef0178d139759303"
   },
   {
    "at": "2026-10-13T17:53:05",
@@ -24374,7 +24498,7 @@
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 4625.0,
+    "seek": 3485.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -24426,6 +24550,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -24435,7 +24563,7 @@
      }
     }
    },
-   "state_sha": "1e1c779b7d80affc"
+   "state_sha": "ef0178d139759303"
   },
   {
    "at": "2026-10-13T18:30:05",
@@ -24449,11 +24577,11 @@
    "refresh": 7,
    "result": {
     "block": "Evening",
-    "duration": 2640.0,
-    "file": "/m/Show C/Season 1/Show C S01E05.mkv",
+    "duration": 6300.0,
+    "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 545.0,
+    "seek": 5705.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -24505,6 +24633,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -24514,7 +24646,7 @@
      }
     }
    },
-   "state_sha": "2c0bb0a1e5476a2a"
+   "state_sha": "ef0178d139759303"
   },
   {
    "at": "2026-10-13T19:07:05",
@@ -24528,8 +24660,8 @@
    "refresh": 8,
    "result": {
     "block": "Evening",
-    "duration": 1500.0,
-    "file": "/m/Show B/Season 1/Show B S01E06.mkv",
+    "duration": 1320.0,
+    "file": "/m/Show A/Season 1/Show A S01E08.mkv",
     "interior_cut": false,
     "mode": "Video",
     "seek": 125.0,
@@ -24554,22 +24686,20 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
+     "bag": [],
+     "cycle": 3,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "cycle": 4,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
@@ -24578,24 +24708,28 @@
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E06.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
+     "next": null,
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
       "Show A": 6,
-      "Show B": 6,
-      "Show C": 5
+      "Show B": 5,
+      "Show C": 6
      }
     }
    },
-   "state_sha": "924a191b6759596d"
+   "state_sha": "30ed472642d2c6a3"
   },
   {
    "at": "2026-10-13T19:44:05",
@@ -24609,11 +24743,11 @@
    "refresh": 8,
    "result": {
     "block": "Evening",
-    "duration": 1320.0,
-    "file": "/m/Show A/Season 1/Show A S01E08.mkv",
+    "duration": 2640.0,
+    "file": "/m/Show C/Season 1/Show C S01E06.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 845.0,
+    "seek": 1025.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -24635,22 +24769,20 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
+     "bag": [],
+     "cycle": 3,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "cycle": 4,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
@@ -24659,24 +24791,28 @@
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E06.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
+     "next": null,
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
       "Show A": 6,
-      "Show B": 6,
-      "Show C": 5
+      "Show B": 5,
+      "Show C": 6
      }
     }
    },
-   "state_sha": "21b1c0c1cae1c2e7"
+   "state_sha": "b272d5fbd488a90a"
   },
   {
    "at": "2026-10-13T19:59:50",
@@ -24690,11 +24826,11 @@
    "refresh": 8,
    "result": {
     "block": "Evening",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
+    "duration": 2640.0,
+    "file": "/m/Show C/Season 1/Show C S01E06.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 470.0,
+    "seek": 1970.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -24716,22 +24852,20 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
+     "bag": [],
+     "cycle": 3,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "cycle": 4,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
@@ -24740,24 +24874,28 @@
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E06.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
+     "next": null,
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
       "Show A": 6,
-      "Show B": 6,
-      "Show C": 5
+      "Show B": 5,
+      "Show C": 6
      }
     }
    },
-   "state_sha": "06f6e845580869b5"
+   "state_sha": "b272d5fbd488a90a"
   },
   {
    "at": "2026-10-13T20:00:05",
@@ -24771,335 +24909,11 @@
    "refresh": 8,
    "result": {
     "block": "Night",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
-    "interior_cut": false,
-    "mode": "Video",
-    "seek": 485.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "cycle": 4,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
-     "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": null,
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 8,
-     "used": {
-      "Show A": 6,
-      "Show B": 6,
-      "Show C": 5
-     }
-    }
-   },
-   "state_sha": "98603bbaf8db1e17"
-  },
-  {
-   "at": "2026-10-13T20:21:05",
-   "block_key": "2026_286_Evening",
-   "commercial_pos": {
-    "bundles": {},
-    "last": null,
-    "turn_ceiling": null
-   },
-   "cycle_total": 12960.0,
-   "refresh": 8,
-   "result": {
-    "block": "Night",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
-    "interior_cut": false,
-    "mode": "Video",
-    "seek": 1745.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "cycle": 4,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
-     "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": null,
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 8,
-     "used": {
-      "Show A": 6,
-      "Show B": 6,
-      "Show C": 5
-     }
-    }
-   },
-   "state_sha": "98603bbaf8db1e17"
-  },
-  {
-   "at": "2026-10-13T20:58:05",
-   "block_key": "2026_286_Evening",
-   "commercial_pos": {
-    "bundles": {},
-    "last": null,
-    "turn_ceiling": null
-   },
-   "cycle_total": 12960.0,
-   "refresh": 8,
-   "result": {
-    "block": "Night",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
-    "interior_cut": false,
-    "mode": "Video",
-    "seek": 3965.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "cycle": 4,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
-     "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": null,
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 8,
-     "used": {
-      "Show A": 6,
-      "Show B": 6,
-      "Show C": 5
-     }
-    }
-   },
-   "state_sha": "98603bbaf8db1e17"
-  },
-  {
-   "at": "2026-10-13T21:35:05",
-   "block_key": "2026_286_Evening",
-   "commercial_pos": {
-    "bundles": {},
-    "last": null,
-    "turn_ceiling": null
-   },
-   "cycle_total": 12960.0,
-   "refresh": 8,
-   "result": {
-    "block": "Night",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
-    "interior_cut": false,
-    "mode": "Video",
-    "seek": 6185.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "cycle": 4,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
-     "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": null,
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 8,
-     "used": {
-      "Show A": 6,
-      "Show B": 6,
-      "Show C": 5
-     }
-    }
-   },
-   "state_sha": "98603bbaf8db1e17"
-  },
-  {
-   "at": "2026-10-13T22:12:05",
-   "block_key": "2026_286_Night",
-   "commercial_pos": {
-    "bundles": {},
-    "last": null,
-    "turn_ceiling": null
-   },
-   "cycle_total": 10440.0,
-   "refresh": 9,
-   "result": {
-    "block": "Night",
     "duration": 2640.0,
     "file": "/m/Show C/Season 1/Show C S01E06.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 905.0,
+    "seek": 1985.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25122,15 +24936,13 @@
    "show_pos": {
     "05:movies": {
      "bag": [],
-     "cycle": 4,
+     "cycle": 3,
      "drawn": [
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
      "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
@@ -25145,7 +24957,7 @@
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E08.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E06.mkv",
      "owed": []
     },
     "05:show-c": {
@@ -25153,16 +24965,360 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
-     "run": 9,
+     "run": 8,
      "used": {
       "Show A": 6,
-      "Show B": 7,
+      "Show B": 5,
       "Show C": 6
      }
     }
    },
-   "state_sha": "8dc2b1b8c4974cc3"
+   "state_sha": "87adaa59465138b9"
+  },
+  {
+   "at": "2026-10-13T20:21:05",
+   "block_key": "2026_286_Night",
+   "commercial_pos": {
+    "bundles": {},
+    "last": null,
+    "turn_ceiling": null
+   },
+   "cycle_total": 9000.0,
+   "refresh": 9,
+   "result": {
+    "block": "Night",
+    "duration": 1500.0,
+    "file": "/m/Show B/Season 1/Show B S01E06.mkv",
+    "interior_cut": false,
+    "mode": "Video",
+    "seek": 605.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 4,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": null,
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": null,
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
+     "rule": "share_power",
+     "run": 9,
+     "used": {
+      "Show A": 6,
+      "Show B": 6,
+      "Show C": 6
+     }
+    }
+   },
+   "state_sha": "5f77f6c27575cb42"
+  },
+  {
+   "at": "2026-10-13T20:58:05",
+   "block_key": "2026_286_Night",
+   "commercial_pos": {
+    "bundles": {},
+    "last": null,
+    "turn_ceiling": null
+   },
+   "cycle_total": 9000.0,
+   "refresh": 9,
+   "result": {
+    "block": "Night",
+    "duration": 7500.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
+    "interior_cut": false,
+    "mode": "Video",
+    "seek": 1325.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 4,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": null,
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": null,
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
+     "rule": "share_power",
+     "run": 9,
+     "used": {
+      "Show A": 6,
+      "Show B": 6,
+      "Show C": 6
+     }
+    }
+   },
+   "state_sha": "7b65102f3051f12e"
+  },
+  {
+   "at": "2026-10-13T21:35:05",
+   "block_key": "2026_286_Night",
+   "commercial_pos": {
+    "bundles": {},
+    "last": null,
+    "turn_ceiling": null
+   },
+   "cycle_total": 9000.0,
+   "refresh": 9,
+   "result": {
+    "block": "Night",
+    "duration": 7500.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
+    "interior_cut": false,
+    "mode": "Video",
+    "seek": 3545.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 4,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": null,
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": null,
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
+     "rule": "share_power",
+     "run": 9,
+     "used": {
+      "Show A": 6,
+      "Show B": 6,
+      "Show C": 6
+     }
+    }
+   },
+   "state_sha": "7b65102f3051f12e"
+  },
+  {
+   "at": "2026-10-13T22:12:05",
+   "block_key": "2026_286_Night",
+   "commercial_pos": {
+    "bundles": {},
+    "last": null,
+    "turn_ceiling": null
+   },
+   "cycle_total": 9000.0,
+   "refresh": 9,
+   "result": {
+    "block": "Night",
+    "duration": 7500.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
+    "interior_cut": false,
+    "mode": "Video",
+    "seek": 5765.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 4,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": null,
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": null,
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
+     "rule": "share_power",
+     "run": 9,
+     "used": {
+      "Show A": 6,
+      "Show B": 6,
+      "Show C": 6
+     }
+    }
+   },
+   "state_sha": "7b65102f3051f12e"
   },
   {
    "at": "2026-10-13T22:49:05",
@@ -25173,11 +25329,11 @@
     "turn_ceiling": null
    },
    "cycle_total": 10440.0,
-   "refresh": 9,
+   "refresh": 10,
    "result": {
     "block": "Night",
-    "duration": 6300.0,
-    "file": "/m/Movies/Big Movie (1999).mkv",
+    "duration": 2640.0,
+    "file": "/m/Show C/Season 1/Show C S01E01.mkv",
     "interior_cut": false,
     "mode": "Video",
     "seek": 485.0,
@@ -25230,20 +25386,24 @@
      "owed": []
     },
     "05:show-c": {
-     "next": null,
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 9,
+     "run": 10,
      "used": {
       "Show A": 6,
       "Show B": 7,
-      "Show C": 6
+      "Show C": 7
      }
     }
    },
-   "state_sha": "9ed6522640f13879"
+   "state_sha": "ffbcb257e521d158"
   },
   {
    "at": "2026-10-13T23:26:05",
@@ -25254,14 +25414,14 @@
     "turn_ceiling": null
    },
    "cycle_total": 10440.0,
-   "refresh": 9,
+   "refresh": 10,
    "result": {
     "block": "Night",
     "duration": 6300.0,
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 2705.0,
+    "seek": 65.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25311,20 +25471,24 @@
      "owed": []
     },
     "05:show-c": {
-     "next": null,
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 9,
+     "run": 10,
      "used": {
       "Show A": 6,
       "Show B": 7,
-      "Show C": 6
+      "Show C": 7
      }
     }
    },
-   "state_sha": "9ed6522640f13879"
+   "state_sha": "4e7138b81e510fca"
   },
   {
    "at": "2026-10-13T23:59:59",
@@ -25335,14 +25499,14 @@
     "turn_ceiling": null
    },
    "cycle_total": 10440.0,
-   "refresh": 9,
+   "refresh": 10,
    "result": {
     "block": "Night",
     "duration": 6300.0,
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 4739.0,
+    "seek": 2099.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25392,20 +25556,24 @@
      "owed": []
     },
     "05:show-c": {
-     "next": null,
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 9,
+     "run": 10,
      "used": {
       "Show A": 6,
       "Show B": 7,
-      "Show C": 6
+      "Show C": 7
      }
     }
    },
-   "state_sha": "9ed6522640f13879"
+   "state_sha": "4e7138b81e510fca"
   },
   {
    "at": "2026-10-14T00:00:05",
@@ -25416,14 +25584,14 @@
     "turn_ceiling": null
    },
    "cycle_total": 10440.0,
-   "refresh": 9,
+   "refresh": 10,
    "result": {
     "block": "Night",
     "duration": 6300.0,
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 4745.0,
+    "seek": 2105.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25473,20 +25641,24 @@
      "owed": []
     },
     "05:show-c": {
-     "next": null,
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 9,
+     "run": 10,
      "used": {
       "Show A": 6,
       "Show B": 7,
-      "Show C": 6
+      "Show C": 7
      }
     }
    },
-   "state_sha": "9ed6522640f13879"
+   "state_sha": "4e7138b81e510fca"
   },
   {
    "at": "2026-10-14T00:03:05",
@@ -25497,14 +25669,14 @@
     "turn_ceiling": null
    },
    "cycle_total": 10440.0,
-   "refresh": 9,
+   "refresh": 10,
    "result": {
     "block": "Night",
     "duration": 6300.0,
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 4925.0,
+    "seek": 2285.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25554,20 +25726,24 @@
      "owed": []
     },
     "05:show-c": {
-     "next": null,
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 9,
+     "run": 10,
      "used": {
       "Show A": 6,
       "Show B": 7,
-      "Show C": 6
+      "Show C": 7
      }
     }
    },
-   "state_sha": "9ed6522640f13879"
+   "state_sha": "4e7138b81e510fca"
   },
   {
    "at": "2026-10-14T00:40:05",
@@ -25578,14 +25754,14 @@
     "turn_ceiling": null
    },
    "cycle_total": 10440.0,
-   "refresh": 9,
+   "refresh": 10,
    "result": {
     "block": "Night",
-    "duration": 1500.0,
-    "file": "/m/Show B/Season 1/Show B S01E07.mkv",
+    "duration": 6300.0,
+    "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 845.0,
+    "seek": 4505.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25635,20 +25811,24 @@
      "owed": []
     },
     "05:show-c": {
-     "next": null,
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 9,
+     "run": 10,
      "used": {
       "Show A": 6,
       "Show B": 7,
-      "Show C": 6
+      "Show C": 7
      }
     }
    },
-   "state_sha": "0ff9856a02d4f46a"
+   "state_sha": "4e7138b81e510fca"
   },
   {
    "at": "2026-10-14T01:17:05",
@@ -25658,15 +25838,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960.0,
+   "cycle_total": 10440.0,
    "refresh": 10,
    "result": {
     "block": "Night",
-    "duration": 2640.0,
-    "file": "/m/Show C/Season 1/Show C S01E01.mkv",
+    "duration": 1500.0,
+    "file": "/m/Show B/Season 1/Show B S01E07.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 1565.0,
+    "seek": 425.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25688,14 +25868,13 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
+     "bag": [],
+     "cycle": 4,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "cycle": 5,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
@@ -25704,8 +25883,7 @@
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
@@ -25714,7 +25892,7 @@
      "owed": []
     },
     "05:show-b": {
-     "next": null,
+     "next": "/m/Show B/Season 1/Show B S01E08.mkv",
      "owed": []
     },
     "05:show-c": {
@@ -25722,16 +25900,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 10,
      "used": {
       "Show A": 6,
-      "Show B": 8,
+      "Show B": 7,
       "Show C": 7
      }
     }
    },
-   "state_sha": "87544f89a83605eb"
+   "state_sha": "2feaf904802dd95d"
   },
   {
    "at": "2026-10-14T01:54:05",
@@ -25741,12 +25923,12 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960.0,
-   "refresh": 10,
+   "cycle_total": 10320.0,
+   "refresh": 11,
    "result": {
     "block": "Night",
-    "duration": 1500.0,
-    "file": "/m/Show B/Season 1/Show B S01E08.mkv",
+    "duration": 1320.0,
+    "file": "/m/Show A/Season 1/Show A S01E03.mkv",
     "interior_cut": false,
     "mode": "Video",
     "seek": 1145.0,
@@ -25793,7 +25975,7 @@
      "v": 2
     },
     "05:show-a": {
-     "next": null,
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -25805,16 +25987,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 10,
+     "run": 11,
      "used": {
-      "Show A": 6,
+      "Show A": 7,
       "Show B": 8,
       "Show C": 7
      }
     }
    },
-   "state_sha": "bebd1cdaa8a51c64"
+   "state_sha": "60e0e54df27f2036"
   },
   {
    "at": "2026-10-14T02:31:05",
@@ -25824,15 +26010,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960.0,
-   "refresh": 10,
+   "cycle_total": 10320.0,
+   "refresh": 11,
    "result": {
     "block": "Night",
     "duration": 7500.0,
     "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 1865.0,
+    "seek": 545.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25876,7 +26062,7 @@
      "v": 2
     },
     "05:show-a": {
-     "next": null,
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -25888,16 +26074,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 10,
+     "run": 11,
      "used": {
-      "Show A": 6,
+      "Show A": 7,
       "Show B": 8,
       "Show C": 7
      }
     }
    },
-   "state_sha": "5155b60ab46c1d5e"
+   "state_sha": "48ca932881355b51"
   },
   {
    "at": "2026-10-14T03:08:05",
@@ -25907,15 +26097,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960.0,
-   "refresh": 10,
+   "cycle_total": 10320.0,
+   "refresh": 11,
    "result": {
     "block": "Night",
     "duration": 7500.0,
     "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 4085.0,
+    "seek": 2765.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -25959,7 +26149,7 @@
      "v": 2
     },
     "05:show-a": {
-     "next": null,
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -25971,16 +26161,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 10,
+     "run": 11,
      "used": {
-      "Show A": 6,
+      "Show A": 7,
       "Show B": 8,
       "Show C": 7
      }
     }
    },
-   "state_sha": "5155b60ab46c1d5e"
+   "state_sha": "48ca932881355b51"
   },
   {
    "at": "2026-10-14T03:45:05",
@@ -25990,15 +26184,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960.0,
-   "refresh": 10,
+   "cycle_total": 10320.0,
+   "refresh": 11,
    "result": {
     "block": "Night",
     "duration": 7500.0,
     "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 6305.0,
+    "seek": 4985.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26042,7 +26236,7 @@
      "v": 2
     },
     "05:show-a": {
-     "next": null,
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -26054,16 +26248,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 10,
+     "run": 11,
      "used": {
-      "Show A": 6,
+      "Show A": 7,
       "Show B": 8,
       "Show C": 7
      }
     }
    },
-   "state_sha": "5155b60ab46c1d5e"
+   "state_sha": "48ca932881355b51"
   },
   {
    "at": "2026-10-14T03:59:30",
@@ -26073,15 +26271,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960.0,
-   "refresh": 10,
+   "cycle_total": 10320.0,
+   "refresh": 11,
    "result": {
     "block": "Night",
     "duration": 7500.0,
     "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 7170.0,
+    "seek": 5850.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26125,7 +26323,7 @@
      "v": 2
     },
     "05:show-a": {
-     "next": null,
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -26137,16 +26335,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 10,
+     "run": 11,
      "used": {
-      "Show A": 6,
+      "Show A": 7,
       "Show B": 8,
       "Show C": 7
      }
     }
    },
-   "state_sha": "5155b60ab46c1d5e"
+   "state_sha": "48ca932881355b51"
   },
   {
    "at": "2026-10-14T04:00:05",
@@ -26156,8 +26358,95 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 12960.0,
-   "refresh": 10,
+   "cycle_total": 10320.0,
+   "refresh": 11,
+   "result": {
+    "block": "Morning",
+    "duration": 7500.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
+    "interior_cut": false,
+    "mode": "Video",
+    "seek": 5885.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 5,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
+     "owed": []
+    },
+    "05:show-b": {
+     "next": null,
+     "owed": []
+    },
+    "05:show-c": {
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
+     "rule": "share_power",
+     "run": 11,
+     "used": {
+      "Show A": 7,
+      "Show B": 8,
+      "Show C": 7
+     }
+    }
+   },
+   "state_sha": "dc5d3b489355d9bd"
+  },
+  {
+   "at": "2026-10-14T04:22:05",
+   "block_key": "2026_286_Night",
+   "commercial_pos": {
+    "bundles": {},
+    "last": null,
+    "turn_ceiling": null
+   },
+   "cycle_total": 10320.0,
+   "refresh": 11,
    "result": {
     "block": "Morning",
     "duration": 7500.0,
@@ -26208,7 +26497,7 @@
      "v": 2
     },
     "05:show-a": {
-     "next": null,
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -26220,89 +26509,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 10,
-     "used": {
-      "Show A": 6,
-      "Show B": 8,
-      "Show C": 7
-     }
-    }
-   },
-   "state_sha": "775a97a9231298e7"
-  },
-  {
-   "at": "2026-10-14T04:22:05",
-   "block_key": "2026_287_Morning",
-   "commercial_pos": {
-    "bundles": {},
-    "last": null,
-    "turn_ceiling": null
-   },
-   "cycle_total": 7620.0,
-   "refresh": 11,
-   "result": {
-    "block": "Morning",
-    "duration": 1320.0,
-    "file": "/m/Show A/Season 1/Show A S01E01.mkv",
-    "interior_cut": false,
-    "mode": "Video",
-    "seek": 1025.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [],
-     "cycle": 5,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "last": "/m/Movies/Big Movie (1999).mkv",
-     "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
-     "owed": []
-    },
-    "05:show-b": {
-     "next": null,
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 11,
      "used": {
@@ -26312,7 +26522,7 @@
      }
     }
    },
-   "state_sha": "fddb19058f71ebca"
+   "state_sha": "dc5d3b489355d9bd"
   },
   {
    "at": "2026-10-14T04:59:05",
@@ -26322,15 +26532,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 7620.0,
-   "refresh": 11,
+   "cycle_total": 9120.0,
+   "refresh": 12,
    "result": {
     "block": "Morning",
-    "duration": 6300.0,
-    "file": "/m/Movies/Big Movie (1999).mkv",
+    "duration": 1500.0,
+    "file": "/m/Show B/Season 1/Show B S01E01.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 1925.0,
+    "seek": 605.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26374,11 +26584,11 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E05.mkv",
      "owed": []
     },
     "05:show-b": {
-     "next": null,
+     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
      "owed": []
     },
     "05:show-c": {
@@ -26386,16 +26596,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 11,
+     "run": 12,
      "used": {
-      "Show A": 7,
-      "Show B": 8,
+      "Show A": 8,
+      "Show B": 9,
       "Show C": 7
      }
     }
    },
-   "state_sha": "42628a711566b98e"
+   "state_sha": "0a52781cd75be591"
   },
   {
    "at": "2026-10-14T05:36:05",
@@ -26405,15 +26619,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 7620.0,
-   "refresh": 11,
+   "cycle_total": 9120.0,
+   "refresh": 12,
    "result": {
     "block": "Morning",
     "duration": 6300.0,
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 4145.0,
+    "seek": 1325.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26457,11 +26671,11 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E05.mkv",
      "owed": []
     },
     "05:show-b": {
-     "next": null,
+     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
      "owed": []
     },
     "05:show-c": {
@@ -26469,16 +26683,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 11,
+     "run": 12,
      "used": {
-      "Show A": 7,
-      "Show B": 8,
+      "Show A": 8,
+      "Show B": 9,
       "Show C": 7
      }
     }
    },
-   "state_sha": "42628a711566b98e"
+   "state_sha": "781875dd0d7f612d"
   },
   {
    "at": "2026-10-14T06:13:05",
@@ -26488,15 +26706,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320.0,
+   "cycle_total": 9120.0,
    "refresh": 12,
    "result": {
     "block": "Morning",
-    "duration": 1320.0,
-    "file": "/m/Show A/Season 1/Show A S01E02.mkv",
+    "duration": 6300.0,
+    "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 65.0,
+    "seek": 3545.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26518,16 +26736,14 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
+     "bag": [],
+     "cycle": 5,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "cycle": 6,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
-      "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
@@ -26536,12 +26752,13 @@
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E05.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -26553,6 +26770,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 12,
      "used": {
@@ -26562,7 +26783,7 @@
      }
     }
    },
-   "state_sha": "8e39f69b8e79d004"
+   "state_sha": "781875dd0d7f612d"
   },
   {
    "at": "2026-10-14T06:50:05",
@@ -26572,15 +26793,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320.0,
+   "cycle_total": 9120.0,
    "refresh": 12,
    "result": {
     "block": "Morning",
-    "duration": 1500.0,
-    "file": "/m/Show B/Season 1/Show B S01E01.mkv",
+    "duration": 6300.0,
+    "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 965.0,
+    "seek": 5765.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26602,16 +26823,14 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
+     "bag": [],
+     "cycle": 5,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "cycle": 6,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
-      "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
@@ -26620,12 +26839,13 @@
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E05.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -26637,6 +26857,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 12,
      "used": {
@@ -26646,7 +26870,7 @@
      }
     }
    },
-   "state_sha": "8bd6fa6a9ec86d24"
+   "state_sha": "781875dd0d7f612d"
   },
   {
    "at": "2026-10-14T07:27:05",
@@ -26656,12 +26880,12 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320.0,
-   "refresh": 12,
+   "cycle_total": 12960.0,
+   "refresh": 13,
    "result": {
     "block": "Morning",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
+    "duration": 2640.0,
+    "file": "/m/Show C/Season 1/Show C S01E02.mkv",
     "interior_cut": false,
     "mode": "Video",
     "seek": 1685.0,
@@ -26709,28 +26933,32 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E06.mkv",
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E03.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
+     "next": "/m/Show C/Season 1/Show C S01E03.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 12,
+     "run": 13,
      "used": {
-      "Show A": 8,
-      "Show B": 9,
-      "Show C": 7
+      "Show A": 9,
+      "Show B": 10,
+      "Show C": 8
      }
     }
    },
-   "state_sha": "37ec6c3078243624"
+   "state_sha": "074feadbaed5d9ca"
   },
   {
    "at": "2026-10-14T08:04:05",
@@ -26740,15 +26968,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320.0,
-   "refresh": 12,
+   "cycle_total": 12960.0,
+   "refresh": 13,
    "result": {
     "block": "Morning",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
+    "duration": 1320.0,
+    "file": "/m/Show A/Season 1/Show A S01E05.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 3905.0,
+    "seek": 1265.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26793,28 +27021,32 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E06.mkv",
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E03.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
+     "next": "/m/Show C/Season 1/Show C S01E03.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 12,
+     "run": 13,
      "used": {
-      "Show A": 8,
-      "Show B": 9,
-      "Show C": 7
+      "Show A": 9,
+      "Show B": 10,
+      "Show C": 8
      }
     }
    },
-   "state_sha": "37ec6c3078243624"
+   "state_sha": "10e3a764fbcff1f0"
   },
   {
    "at": "2026-10-14T08:41:05",
@@ -26824,15 +27056,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10320.0,
-   "refresh": 12,
+   "cycle_total": 12960.0,
+   "refresh": 13,
    "result": {
     "block": "Morning",
     "duration": 7500.0,
     "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 6125.0,
+    "seek": 2165.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26877,28 +27109,32 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E06.mkv",
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E03.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
+     "next": "/m/Show C/Season 1/Show C S01E03.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 12,
+     "run": 13,
      "used": {
-      "Show A": 8,
-      "Show B": 9,
-      "Show C": 7
+      "Show A": 9,
+      "Show B": 10,
+      "Show C": 8
      }
     }
    },
-   "state_sha": "37ec6c3078243624"
+   "state_sha": "fed99ed2cc6611c9"
   },
   {
    "at": "2026-10-14T09:18:05",
@@ -26908,15 +27144,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760.0,
+   "cycle_total": 12960.0,
    "refresh": 13,
    "result": {
     "block": "Morning",
-    "duration": 2640.0,
-    "file": "/m/Show C/Season 1/Show C S01E02.mkv",
+    "duration": 7500.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 845.0,
+    "seek": 4385.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -26938,15 +27174,15 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [],
-     "cycle": 6,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv",
+     "bag": [
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "last": "/m/Movies/Big Movie (1999).mkv",
+     "cycle": 6,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
      "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
@@ -26955,12 +27191,13 @@
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
      ],
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E06.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -26972,6 +27209,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 13,
      "used": {
@@ -26981,7 +27222,7 @@
      }
     }
    },
-   "state_sha": "40a6ec8894e1d752"
+   "state_sha": "fed99ed2cc6611c9"
   },
   {
    "at": "2026-10-14T09:55:05",
@@ -26991,15 +27232,15 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760.0,
+   "cycle_total": 12960.0,
    "refresh": 13,
    "result": {
     "block": "Morning",
-    "duration": 1320.0,
-    "file": "/m/Show A/Season 1/Show A S01E03.mkv",
+    "duration": 7500.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 425.0,
+    "seek": 6605.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -27021,15 +27262,15 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [],
-     "cycle": 6,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv",
+     "bag": [
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "last": "/m/Movies/Big Movie (1999).mkv",
+     "cycle": 6,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
      "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
@@ -27038,12 +27279,13 @@
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
      ],
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E06.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -27055,6 +27297,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 13,
      "used": {
@@ -27064,7 +27310,7 @@
      }
     }
    },
-   "state_sha": "5acedadbfa5ce61c"
+   "state_sha": "fed99ed2cc6611c9"
   },
   {
    "at": "2026-10-14T10:32:05",
@@ -27074,12 +27320,12 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11760.0,
+   "cycle_total": 12960.0,
    "refresh": 13,
    "result": {
     "block": "Morning",
-    "duration": 6300.0,
-    "file": "/m/Movies/Big Movie (1999).mkv",
+    "duration": 1500.0,
+    "file": "/m/Show B/Season 1/Show B S01E02.mkv",
     "interior_cut": false,
     "mode": "Video",
     "seek": 1325.0,
@@ -27104,15 +27350,15 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [],
-     "cycle": 6,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv",
+     "bag": [
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "last": "/m/Movies/Big Movie (1999).mkv",
+     "cycle": 6,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
      "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
@@ -27121,12 +27367,13 @@
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
      ],
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E06.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -27138,6 +27385,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 13,
      "used": {
@@ -27147,7 +27398,7 @@
      }
     }
    },
-   "state_sha": "78f3015f9f8a5398"
+   "state_sha": "017e84172d319387"
   },
   {
    "at": "2026-10-14T11:09:05",
@@ -27158,14 +27409,14 @@
     "turn_ceiling": null
    },
    "cycle_total": 11760.0,
-   "refresh": 13,
+   "refresh": 14,
    "result": {
     "block": "Morning",
-    "duration": 6300.0,
-    "file": "/m/Movies/Big Movie (1999).mkv",
+    "duration": 2640.0,
+    "file": "/m/Show C/Season 1/Show C S01E03.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 3545.0,
+    "seek": 2045.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -27209,7 +27460,7 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E07.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -27217,20 +27468,24 @@
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E03.mkv",
+     "next": "/m/Show C/Season 1/Show C S01E04.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
-     "run": 13,
+     "run": 14,
      "used": {
-      "Show A": 9,
+      "Show A": 10,
       "Show B": 10,
-      "Show C": 8
+      "Show C": 9
      }
     }
    },
-   "state_sha": "78f3015f9f8a5398"
+   "state_sha": "34723eb422e4c8ec"
   },
   {
    "at": "2026-10-14T19:59:50",
@@ -27241,11 +27496,11 @@
     "turn_ceiling": null
    },
    "cycle_total": 12960.0,
-   "refresh": 15,
+   "refresh": 16,
    "result": {
     "block": "Evening",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
+    "duration": 1320.0,
+    "file": "/m/Show A/Season 1/Show A S01E02.mkv",
     "interior_cut": false,
     "mode": "Video",
     "seek": 50.0,
@@ -27270,16 +27525,14 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
+     "bag": [],
+     "cycle": 7,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "cycle": 8,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
-      "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
@@ -27288,12 +27541,13 @@
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E07.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -27305,16 +27559,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
-     "run": 16,
+     "run": 17,
      "used": {
-      "Show A": 12,
+      "Show A": 13,
       "Show B": 13,
       "Show C": 10
      }
     }
    },
-   "state_sha": "b3a885da267e8edd"
+   "state_sha": "478da5302730f9c4"
   },
   {
    "at": "2026-10-14T20:00:05",
@@ -27325,11 +27583,11 @@
     "turn_ceiling": null
    },
    "cycle_total": 12960.0,
-   "refresh": 15,
+   "refresh": 16,
    "result": {
     "block": "Night",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
+    "duration": 1320.0,
+    "file": "/m/Show A/Season 1/Show A S01E02.mkv",
     "interior_cut": false,
     "mode": "Video",
     "seek": 65.0,
@@ -27354,16 +27612,14 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
+     "bag": [],
+     "cycle": 7,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
      ],
-     "cycle": 8,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
-      "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
@@ -27372,12 +27628,13 @@
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E07.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
      "owed": []
     },
     "05:show-b": {
@@ -27389,16 +27646,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
-     "run": 16,
+     "run": 17,
      "used": {
-      "Show A": 12,
+      "Show A": 13,
       "Show B": 13,
       "Show C": 10
      }
     }
    },
-   "state_sha": "68580cf3436d889a"
+   "state_sha": "e588cdc0645d7291"
   },
   {
    "at": "2026-10-14T23:59:59",
@@ -27409,14 +27670,14 @@
     "turn_ceiling": null
    },
    "cycle_total": 10440.0,
-   "refresh": 16,
+   "refresh": 18,
    "result": {
     "block": "Night",
-    "duration": 6300.0,
-    "file": "/m/Movies/Big Movie (1999).mkv",
+    "duration": 2640.0,
+    "file": "/m/Show C/Season 1/Show C S01E06.mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 4319.0,
+    "seek": 1499.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -27460,28 +27721,32 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E07.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E07.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E08.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
+     "next": null,
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 17,
+     "run": 19,
      "used": {
-      "Show A": 12,
-      "Show B": 14,
-      "Show C": 11
+      "Show A": 13,
+      "Show B": 15,
+      "Show C": 12
      }
     }
    },
-   "state_sha": "391e0b8bd7b58214"
+   "state_sha": "7398de1cbc124f3a"
   }
  ],
  "eight_hour_no_ads_one_slot/gappy": [
@@ -27531,6 +27796,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -27540,7 +27809,7 @@
      }
     }
    },
-   "state_sha": "021f7660448dcbb5"
+   "state_sha": "7e3ce9d7fc860d83"
   },
   {
    "at": "2026-10-13T21:00:00",
@@ -27588,6 +27857,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -27597,7 +27870,7 @@
      }
     }
    },
-   "state_sha": "4cc09e3f36f2cc8c"
+   "state_sha": "a7eaa02592db249a"
   },
   {
    "at": "2026-10-16T03:00:00",
@@ -27615,7 +27888,7 @@
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 240.0,
+    "seek": 1740.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -27663,7 +27936,7 @@
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E04.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E03.mkv",
      "owed": []
     },
     "05:show-c": {
@@ -27671,16 +27944,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 24,
      "used": {
       "Show A": 16,
-      "Show B": 19,
+      "Show B": 18,
       "Show C": 16
      }
     }
    },
-   "state_sha": "700c45607f8f4b81"
+   "state_sha": "148f66bbcf044c03"
   },
   {
    "at": "2026-10-16T10:00:00",
@@ -27694,11 +27971,11 @@
    "refresh": 5,
    "result": {
     "block": "Morning",
-    "duration": 1500.0,
-    "file": "/m/Show B/Season 1/Show B S01E04.mkv",
+    "duration": 7500.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 1380.0,
+    "seek": 1200.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -27755,6 +28032,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 27,
      "used": {
@@ -27764,7 +28045,7 @@
      }
     }
    },
-   "state_sha": "bdce7c3deeb17a4b"
+   "state_sha": "d27328390e6b9e4a"
   },
   {
    "at": "2026-10-16T10:20:00",
@@ -27782,7 +28063,7 @@
     "file": "/m/Movies/Long Movie (2004).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 1080.0,
+    "seek": 2400.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -27839,6 +28120,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 27,
      "used": {
@@ -27848,7 +28133,7 @@
      }
     }
    },
-   "state_sha": "24f2f207b111263b"
+   "state_sha": "d27328390e6b9e4a"
   },
   {
    "at": "2026-10-18T22:00:00",
@@ -27858,15 +28143,103 @@
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 10440.0,
+   "cycle_total": 10140.0,
    "refresh": 6,
+   "result": {
+    "block": "Night",
+    "duration": 7500.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
+    "interior_cut": false,
+    "mode": "Video",
+    "seek": 2400.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 23,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E05.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
+     "rule": "share_power",
+     "run": 50,
+     "used": {
+      "Show A": 32,
+      "Show B": 36,
+      "Show C": 29
+     }
+    }
+   },
+   "state_sha": "a40f200b420a2396"
+  },
+  {
+   "at": "2026-10-19T02:00:00",
+   "block_key": "2026_291_Night",
+   "commercial_pos": {
+    "bundles": {},
+    "last": null,
+    "turn_ceiling": null
+   },
+   "cycle_total": 10440.0,
+   "refresh": 7,
    "result": {
     "block": "Night",
     "duration": 6300.0,
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 3360.0,
+    "seek": 5160.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -27910,130 +28283,50 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E03.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E06.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E05.mkv",
+     "next": null,
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
-     "run": 50,
+     "run": 51,
      "used": {
-      "Show A": 31,
-      "Show B": 34,
-      "Show C": 28
+      "Show A": 32,
+      "Show B": 37,
+      "Show C": 30
      }
     }
    },
-   "state_sha": "9a30617dc788a493"
+   "state_sha": "06c01e629a2743e9"
   },
   {
-   "at": "2026-10-19T02:00:00",
+   "at": "2026-10-19T13:00:00",
    "block_key": "2026_291_Night",
    "commercial_pos": {
     "bundles": {},
     "last": null,
     "turn_ceiling": null
    },
-   "cycle_total": 11640.0,
+   "cycle_total": 10440.0,
    "refresh": 7,
-   "result": {
-    "block": "Night",
-    "duration": 7500.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
-    "interior_cut": false,
-    "mode": "Video",
-    "seek": 7320.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "cycle": 24,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
-     "recent": [
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E03.mkv",
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E04.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 51,
-     "used": {
-      "Show A": 31,
-      "Show B": 35,
-      "Show C": 29
-     }
-    }
-   },
-   "state_sha": "010bdeb7bb2d3593"
-  },
-  {
-   "at": "2026-10-19T13:00:00",
-   "block_key": "2026_292_Evening",
-   "commercial_pos": {
-    "bundles": {},
-    "last": null,
-    "turn_ceiling": null
-   },
-   "cycle_total": 7800.0,
-   "refresh": 8,
    "result": {
     "block": "Evening",
     "duration": 6300.0,
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": false,
     "mode": "Video",
-    "seek": 900.0,
+    "seek": 6240.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -28056,7 +28349,7 @@
    "show_pos": {
     "05:movies": {
      "bag": [],
-     "cycle": 26,
+     "cycle": 23,
      "drawn": [
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
@@ -28077,11 +28370,11 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E07.mkv",
+     "next": "/m/Show A/Season 1/Show A S01E04.mkv",
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E05.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E06.mkv",
      "owed": []
     },
     "05:show-c": {
@@ -28089,16 +28382,20 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
-     "run": 57,
+     "run": 51,
      "used": {
-      "Show A": 35,
-      "Show B": 36,
+      "Show A": 32,
+      "Show B": 37,
       "Show C": 30
      }
     }
    },
-   "state_sha": "58c918d05deedbc4"
+   "state_sha": "55d51e6582385a25"
   }
  ],
  "eight_hour_two_slots/continuous": [
@@ -28148,6 +28445,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28157,7 +28458,7 @@
      }
     }
    },
-   "state_sha": "42e2b146adef2eaf"
+   "state_sha": "5ef197a89959dd3d"
   },
   {
    "at": "2026-10-13T00:37:05",
@@ -28205,6 +28506,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28214,7 +28519,7 @@
      }
     }
    },
-   "state_sha": "ec194116fa942dbc"
+   "state_sha": "a9b60759be48b720"
   },
   {
    "at": "2026-10-13T01:14:05",
@@ -28262,6 +28567,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28271,7 +28580,7 @@
      }
     }
    },
-   "state_sha": "e5aaf0bb01bfd63c"
+   "state_sha": "b3cf7c46193f28e4"
   },
   {
    "at": "2026-10-13T01:51:05",
@@ -28319,6 +28628,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28328,7 +28641,7 @@
      }
     }
    },
-   "state_sha": "e5aaf0bb01bfd63c"
+   "state_sha": "b3cf7c46193f28e4"
   },
   {
    "at": "2026-10-13T02:28:05",
@@ -28376,6 +28689,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28385,7 +28702,7 @@
      }
     }
    },
-   "state_sha": "056a85fb070dc76f"
+   "state_sha": "ee17a198ab6c1a54"
   },
   {
    "at": "2026-10-13T03:05:05",
@@ -28433,6 +28750,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28442,7 +28763,7 @@
      }
     }
    },
-   "state_sha": "147cea7d230c40b6"
+   "state_sha": "ac1a5953e10efd66"
   },
   {
    "at": "2026-10-13T03:42:05",
@@ -28490,6 +28811,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28499,7 +28824,7 @@
      }
     }
    },
-   "state_sha": "147cea7d230c40b6"
+   "state_sha": "ac1a5953e10efd66"
   },
   {
    "at": "2026-10-13T03:59:30",
@@ -28547,6 +28872,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28556,7 +28885,7 @@
      }
     }
    },
-   "state_sha": "147cea7d230c40b6"
+   "state_sha": "ac1a5953e10efd66"
   },
   {
    "at": "2026-10-13T04:00:05",
@@ -28604,6 +28933,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28613,7 +28946,7 @@
      }
     }
    },
-   "state_sha": "fac72595eba51e45"
+   "state_sha": "f78f3f1d9a165895"
   },
   {
    "at": "2026-10-13T04:19:05",
@@ -28661,6 +28994,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -28670,7 +29007,7 @@
      }
     }
    },
-   "state_sha": "fac72595eba51e45"
+   "state_sha": "f78f3f1d9a165895"
   },
   {
    "at": "2026-10-13T04:56:05",
@@ -28808,6 +29145,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -28817,7 +29158,7 @@
      }
     }
    },
-   "state_sha": "ee1fea5fec342e8f"
+   "state_sha": "93eeeede508ad515"
   },
   {
    "at": "2026-10-13T05:33:05",
@@ -28955,6 +29296,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -28964,7 +29309,7 @@
      }
     }
    },
-   "state_sha": "727f74ba91d941f6"
+   "state_sha": "03056a1ba35d8e0f"
   },
   {
    "at": "2026-10-13T06:10:05",
@@ -29102,6 +29447,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -29111,7 +29460,7 @@
      }
     }
    },
-   "state_sha": "4b170d377e4698be"
+   "state_sha": "e355e30078efcd96"
   },
   {
    "at": "2026-10-13T06:47:05",
@@ -29249,6 +29598,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -29258,7 +29611,7 @@
      }
     }
    },
-   "state_sha": "b6de129e6799ac37"
+   "state_sha": "170a19ba418230f1"
   },
   {
    "at": "2026-10-13T07:24:05",
@@ -29396,6 +29749,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -29405,7 +29762,7 @@
      }
     }
    },
-   "state_sha": "b6de129e6799ac37"
+   "state_sha": "170a19ba418230f1"
   },
   {
    "at": "2026-10-13T08:01:05",
@@ -29543,6 +29900,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -29552,7 +29913,7 @@
      }
     }
    },
-   "state_sha": "b6de129e6799ac37"
+   "state_sha": "170a19ba418230f1"
   },
   {
    "at": "2026-10-13T08:38:05",
@@ -29690,6 +30051,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 2,
      "used": {
@@ -29699,7 +30064,7 @@
      }
     }
    },
-   "state_sha": "b1574b8b8adc705b"
+   "state_sha": "17d2bb2a8ac2b030"
   },
   {
    "at": "2026-10-13T09:15:05",
@@ -29836,6 +30201,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -29845,7 +30214,7 @@
      }
     }
    },
-   "state_sha": "948a6a849025139a"
+   "state_sha": "e70397e7c827ee95"
   },
   {
    "at": "2026-10-13T09:52:05",
@@ -29982,6 +30351,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -29991,7 +30364,7 @@
      }
     }
    },
-   "state_sha": "371d2fda189d4fd2"
+   "state_sha": "0fa91e0e9918e1bd"
   },
   {
    "at": "2026-10-13T10:29:05",
@@ -30128,6 +30501,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -30137,7 +30514,7 @@
      }
     }
    },
-   "state_sha": "40ac2cfd10986327"
+   "state_sha": "5209962e6cc2ecc5"
   },
   {
    "at": "2026-10-13T11:06:05",
@@ -30274,6 +30651,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -30283,7 +30664,7 @@
      }
     }
    },
-   "state_sha": "43b6f7e76931910f"
+   "state_sha": "282c6a27893033ba"
   },
   {
    "at": "2026-10-13T11:43:05",
@@ -30420,6 +30801,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -30429,7 +30814,7 @@
      }
     }
    },
-   "state_sha": "d18d0e7cd4107540"
+   "state_sha": "69811a548be73e38"
   },
   {
    "at": "2026-10-13T12:20:05",
@@ -30566,6 +30951,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -30575,7 +30964,7 @@
      }
     }
    },
-   "state_sha": "f10b2578576577a2"
+   "state_sha": "f0ecad97c70d9eda"
   },
   {
    "at": "2026-10-13T12:57:05",
@@ -30712,6 +31101,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -30721,7 +31114,7 @@
      }
     }
    },
-   "state_sha": "f10b2578576577a2"
+   "state_sha": "f0ecad97c70d9eda"
   },
   {
    "at": "2026-10-13T13:34:05",
@@ -30858,6 +31251,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 3,
      "used": {
@@ -30867,7 +31264,7 @@
      }
     }
    },
-   "state_sha": "f10b2578576577a2"
+   "state_sha": "f0ecad97c70d9eda"
   },
   {
    "at": "2026-10-13T14:11:05",
@@ -31004,6 +31401,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -31013,7 +31414,7 @@
      }
     }
    },
-   "state_sha": "f8f0e1c3a7172602"
+   "state_sha": "1f87586f422ed68c"
   },
   {
    "at": "2026-10-13T14:48:05",
@@ -31150,6 +31551,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -31159,7 +31564,7 @@
      }
     }
    },
-   "state_sha": "546d8b1f1ed2b469"
+   "state_sha": "0364d06828456640"
   },
   {
    "at": "2026-10-13T15:25:05",
@@ -31296,6 +31701,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -31305,7 +31714,7 @@
      }
     }
    },
-   "state_sha": "eec23e8b465115b2"
+   "state_sha": "0b583f61a3fd820c"
   },
   {
    "at": "2026-10-13T16:02:05",
@@ -31442,6 +31851,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -31451,7 +31864,7 @@
      }
     }
    },
-   "state_sha": "2404cce49f3f02f8"
+   "state_sha": "5df7855ccc2278b8"
   },
   {
    "at": "2026-10-13T16:39:05",
@@ -31588,6 +32001,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -31597,7 +32014,7 @@
      }
     }
    },
-   "state_sha": "2404cce49f3f02f8"
+   "state_sha": "5df7855ccc2278b8"
   },
   {
    "at": "2026-10-13T17:16:05",
@@ -31734,6 +32151,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -31743,7 +32164,7 @@
      }
     }
    },
-   "state_sha": "2404cce49f3f02f8"
+   "state_sha": "5df7855ccc2278b8"
   },
   {
    "at": "2026-10-13T17:53:05",
@@ -31880,6 +32301,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -31889,7 +32314,7 @@
      }
     }
    },
-   "state_sha": "0d33762bad79679e"
+   "state_sha": "7cd501e1de07a661"
   },
   {
    "at": "2026-10-13T18:30:05",
@@ -32026,6 +32451,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -32035,7 +32464,7 @@
      }
     }
    },
-   "state_sha": "0d33762bad79679e"
+   "state_sha": "7cd501e1de07a661"
   },
   {
    "at": "2026-10-13T19:07:05",
@@ -32172,6 +32601,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -32181,7 +32614,7 @@
      }
     }
    },
-   "state_sha": "17dc8180dc95b28f"
+   "state_sha": "5599f53ff507ad5e"
   },
   {
    "at": "2026-10-13T19:44:05",
@@ -32318,6 +32751,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 4,
      "used": {
@@ -32327,7 +32764,7 @@
      }
     }
    },
-   "state_sha": "17dc8180dc95b28f"
+   "state_sha": "5599f53ff507ad5e"
   },
   {
    "at": "2026-10-13T19:59:50",
@@ -32469,6 +32906,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 5,
      "used": {
@@ -32478,7 +32919,7 @@
      }
     }
    },
-   "state_sha": "b43dda472c369f55"
+   "state_sha": "d77a70b88eb54af0"
   },
   {
    "at": "2026-10-13T20:00:05",
@@ -32620,6 +33061,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 5,
      "used": {
@@ -32629,7 +33074,7 @@
      }
     }
    },
-   "state_sha": "93a81c2ed50bfc24"
+   "state_sha": "3980a39458937114"
   },
   {
    "at": "2026-10-13T20:21:05",
@@ -32771,6 +33216,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -32780,7 +33229,7 @@
      }
     }
    },
-   "state_sha": "3762862e5b46ff87"
+   "state_sha": "d92d1fc07a6b4bf8"
   },
   {
    "at": "2026-10-13T20:58:05",
@@ -32922,6 +33371,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -32931,7 +33384,7 @@
      }
     }
    },
-   "state_sha": "833bd440279ce7bc"
+   "state_sha": "7d625b4ee7cd12ca"
   },
   {
    "at": "2026-10-13T21:35:05",
@@ -33073,6 +33526,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -33082,7 +33539,7 @@
      }
     }
    },
-   "state_sha": "639083db92ad432a"
+   "state_sha": "b33d37748616f40a"
   },
   {
    "at": "2026-10-13T22:12:05",
@@ -33224,6 +33681,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -33233,7 +33694,7 @@
      }
     }
    },
-   "state_sha": "639083db92ad432a"
+   "state_sha": "b33d37748616f40a"
   },
   {
    "at": "2026-10-13T22:49:05",
@@ -33375,6 +33836,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -33384,7 +33849,7 @@
      }
     }
    },
-   "state_sha": "9bd9aaa37b52a277"
+   "state_sha": "99c867f116919f42"
   },
   {
    "at": "2026-10-13T23:26:05",
@@ -33526,6 +33991,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -33535,7 +34004,7 @@
      }
     }
    },
-   "state_sha": "9bd9aaa37b52a277"
+   "state_sha": "99c867f116919f42"
   },
   {
    "at": "2026-10-13T23:59:59",
@@ -33677,6 +34146,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -33686,7 +34159,7 @@
      }
     }
    },
-   "state_sha": "9bd9aaa37b52a277"
+   "state_sha": "99c867f116919f42"
   },
   {
    "at": "2026-10-14T00:00:05",
@@ -33828,6 +34301,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -33837,7 +34314,7 @@
      }
     }
    },
-   "state_sha": "9bd9aaa37b52a277"
+   "state_sha": "99c867f116919f42"
   },
   {
    "at": "2026-10-14T00:03:05",
@@ -33979,6 +34456,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -33988,7 +34469,7 @@
      }
     }
    },
-   "state_sha": "9bd9aaa37b52a277"
+   "state_sha": "99c867f116919f42"
   },
   {
    "at": "2026-10-14T00:40:05",
@@ -34130,6 +34611,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -34139,7 +34624,7 @@
      }
     }
    },
-   "state_sha": "9bd9aaa37b52a277"
+   "state_sha": "99c867f116919f42"
   },
   {
    "at": "2026-10-14T01:17:05",
@@ -34281,6 +34766,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -34290,7 +34779,7 @@
      }
     }
    },
-   "state_sha": "1c532c63ed14abbb"
+   "state_sha": "007dd03b30734827"
   },
   {
    "at": "2026-10-14T01:54:05",
@@ -34432,6 +34921,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -34441,7 +34934,7 @@
      }
     }
    },
-   "state_sha": "20fb0583897227ff"
+   "state_sha": "952fe648135eca24"
   },
   {
    "at": "2026-10-14T02:31:05",
@@ -34583,6 +35076,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 6,
      "used": {
@@ -34592,7 +35089,7 @@
      }
     }
    },
-   "state_sha": "b086e48dfa54cbb8"
+   "state_sha": "8e1388ca15aa881d"
   },
   {
    "at": "2026-10-14T03:08:05",
@@ -34730,6 +35227,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -34739,7 +35240,7 @@
      }
     }
    },
-   "state_sha": "84f06f3a0dbe3a96"
+   "state_sha": "85364ec1033a6c6c"
   },
   {
    "at": "2026-10-14T03:45:05",
@@ -34877,6 +35378,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -34886,7 +35391,7 @@
      }
     }
    },
-   "state_sha": "8c3da261a0e9c50f"
+   "state_sha": "b2c395073e177893"
   },
   {
    "at": "2026-10-14T03:59:30",
@@ -35024,6 +35529,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -35033,7 +35542,7 @@
      }
     }
    },
-   "state_sha": "8c3da261a0e9c50f"
+   "state_sha": "b2c395073e177893"
   },
   {
    "at": "2026-10-14T04:00:05",
@@ -35171,6 +35680,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -35180,7 +35693,7 @@
      }
     }
    },
-   "state_sha": "5ee91123cff0b532"
+   "state_sha": "68e6da98760020e8"
   },
   {
    "at": "2026-10-14T04:22:05",
@@ -35318,6 +35831,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 7,
      "used": {
@@ -35327,7 +35844,7 @@
      }
     }
    },
-   "state_sha": "5ee91123cff0b532"
+   "state_sha": "68e6da98760020e8"
   },
   {
    "at": "2026-10-14T04:59:05",
@@ -35468,6 +35985,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
@@ -35477,7 +35998,7 @@
      }
     }
    },
-   "state_sha": "4e87dfec10508094"
+   "state_sha": "e7677e5ac283013a"
   },
   {
    "at": "2026-10-14T05:36:05",
@@ -35618,6 +36139,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
@@ -35627,7 +36152,7 @@
      }
     }
    },
-   "state_sha": "4fd310e66cd706a4"
+   "state_sha": "ff9a8264342803a3"
   },
   {
    "at": "2026-10-14T06:13:05",
@@ -35768,6 +36293,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
@@ -35777,7 +36306,7 @@
      }
     }
    },
-   "state_sha": "2ac295be8ab0c683"
+   "state_sha": "b2e8a092f0397af4"
   },
   {
    "at": "2026-10-14T06:50:05",
@@ -35918,6 +36447,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
@@ -35927,7 +36460,7 @@
      }
     }
    },
-   "state_sha": "2ac295be8ab0c683"
+   "state_sha": "b2e8a092f0397af4"
   },
   {
    "at": "2026-10-14T07:27:05",
@@ -36068,6 +36601,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
@@ -36077,7 +36614,7 @@
      }
     }
    },
-   "state_sha": "2ac295be8ab0c683"
+   "state_sha": "b2e8a092f0397af4"
   },
   {
    "at": "2026-10-14T08:04:05",
@@ -36218,6 +36755,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 8,
      "used": {
@@ -36227,7 +36768,7 @@
      }
     }
    },
-   "state_sha": "6fa79ed4837be54a"
+   "state_sha": "05b16807b439761c"
   },
   {
    "at": "2026-10-14T08:41:05",
@@ -36375,6 +36916,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 9,
      "used": {
@@ -36384,7 +36929,7 @@
      }
     }
    },
-   "state_sha": "f08ae71f86fcb249"
+   "state_sha": "425112f9f1609705"
   },
   {
    "at": "2026-10-14T09:18:05",
@@ -36532,6 +37077,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 9,
      "used": {
@@ -36541,7 +37090,7 @@
      }
     }
    },
-   "state_sha": "e524aacc6bd3f227"
+   "state_sha": "1828d45f315e8867"
   },
   {
    "at": "2026-10-14T09:55:05",
@@ -36689,6 +37238,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 9,
      "used": {
@@ -36698,7 +37251,7 @@
      }
     }
    },
-   "state_sha": "923c4c5f9f31bb83"
+   "state_sha": "ea02c86c467b173e"
   },
   {
    "at": "2026-10-14T10:32:05",
@@ -36846,6 +37399,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 9,
      "used": {
@@ -36855,7 +37412,7 @@
      }
     }
    },
-   "state_sha": "190779b0f72bc0de"
+   "state_sha": "8d79b2a03c036352"
   },
   {
    "at": "2026-10-14T11:09:05",
@@ -37003,6 +37560,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
      "run": 9,
      "used": {
@@ -37012,7 +37573,7 @@
      }
     }
    },
-   "state_sha": "190779b0f72bc0de"
+   "state_sha": "8d79b2a03c036352"
   },
   {
    "at": "2026-10-14T19:59:50",
@@ -37020,7 +37581,7 @@
    "commercial_pos": {
     "bundles": {
      "15": {
-      "cycle": 125,
+      "cycle": 127,
       "drawn": [
        "/m/Ads/ad6.mkv"
       ],
@@ -37038,12 +37599,8 @@
       ]
      },
      "30": {
-      "cycle": 134,
-      "drawn": [
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad1.mkv"
-      ],
+      "cycle": 135,
+      "drawn": [],
       "recent": [
        "/m/Ads/ad1.mkv",
        "/m/Ads/ad2.mkv",
@@ -37075,11 +37632,8 @@
      },
      "60": {
       "cycle": 135,
-      "drawn": [
-       "/m/Ads/ad4.mkv"
-      ],
+      "drawn": [],
       "recent": [
-       "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv",
        "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv",
@@ -37088,23 +37642,24 @@
        "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv",
        "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv"
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv"
       ]
      }
     },
-    "last": "/m/Ads/ad1.mkv",
-    "turn_ceiling": 45
+    "last": "/m/Ads/ad6.mkv",
+    "turn_ceiling": 30
    },
    "cycle_total": 23400.0,
    "refresh": 11,
    "result": {
     "block": "Evening",
-    "duration": 660.0,
-    "file": "/m/Show A/Season 1/Show A S01E07.mkv",
-    "interior_cut": true,
+    "duration": 1320.0,
+    "file": "/m/Show C/Season 1/Show C S01E01.mkv",
+    "interior_cut": false,
     "mode": "Video",
-    "seek": 200.0,
-    "seek_slot_offset": 0
+    "seek": 1640.0,
+    "seek_slot_offset": 1320
    },
    "show_order": {
     "Evening": [
@@ -37149,24 +37704,28 @@
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E08.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E06.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": null,
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 11,
      "used": {
       "Show A": 15,
-      "Show B": 15,
-      "Show C": 12
+      "Show B": 13,
+      "Show C": 13
      }
     }
    },
-   "state_sha": "e69bf7b372718b91"
+   "state_sha": "8c11fc236cd5e36a"
   },
   {
    "at": "2026-10-14T20:00:05",
@@ -37174,7 +37733,7 @@
    "commercial_pos": {
     "bundles": {
      "15": {
-      "cycle": 125,
+      "cycle": 127,
       "drawn": [
        "/m/Ads/ad6.mkv"
       ],
@@ -37192,12 +37751,8 @@
       ]
      },
      "30": {
-      "cycle": 134,
-      "drawn": [
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad1.mkv"
-      ],
+      "cycle": 135,
+      "drawn": [],
       "recent": [
        "/m/Ads/ad1.mkv",
        "/m/Ads/ad2.mkv",
@@ -37229,11 +37784,8 @@
      },
      "60": {
       "cycle": 135,
-      "drawn": [
-       "/m/Ads/ad4.mkv"
-      ],
+      "drawn": [],
       "recent": [
-       "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv",
        "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv",
@@ -37242,23 +37794,24 @@
        "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv",
        "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv"
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv"
       ]
      }
     },
-    "last": "/m/Ads/ad1.mkv",
-    "turn_ceiling": 45
+    "last": "/m/Ads/ad6.mkv",
+    "turn_ceiling": 30
    },
    "cycle_total": 23400.0,
    "refresh": 11,
    "result": {
     "block": "Night",
-    "duration": 660.0,
-    "file": "/m/Show A/Season 1/Show A S01E07.mkv",
-    "interior_cut": true,
+    "duration": 1320.0,
+    "file": "/m/Show C/Season 1/Show C S01E01.mkv",
+    "interior_cut": false,
     "mode": "Video",
-    "seek": 215.0,
-    "seek_slot_offset": 0
+    "seek": 1655.0,
+    "seek_slot_offset": 1320
    },
    "show_order": {
     "Evening": [
@@ -37303,24 +37856,28 @@
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E08.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E06.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": null,
+     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
      "rule": "share_power",
      "run": 11,
      "used": {
       "Show A": 15,
-      "Show B": 15,
-      "Show C": 12
+      "Show B": 13,
+      "Show C": 13
      }
     }
    },
-   "state_sha": "91f55d9b55bca7ae"
+   "state_sha": "72b71fb31cd3956b"
   },
   {
    "at": "2026-10-14T23:59:59",
@@ -37328,7 +37885,7 @@
    "commercial_pos": {
     "bundles": {
      "15": {
-      "cycle": 139,
+      "cycle": 146,
       "drawn": [
        "/m/Ads/ad6.mkv"
       ],
@@ -37346,27 +37903,28 @@
       ]
      },
      "30": {
-      "cycle": 150,
+      "cycle": 158,
       "drawn": [
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad5.mkv"
+       "/m/Ads/ad2.mkv"
       ],
       "recent": [
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad1.mkv",
        "/m/Ads/ad2.mkv",
        "/m/Ads/ad5.mkv",
        "/m/Ads/ad1.mkv",
        "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
        "/m/Ads/ad5.mkv",
        "/m/Ads/ad1.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad5.mkv"
+       "/m/Ads/ad2.mkv"
       ]
      },
      "45": {
-      "cycle": 223,
-      "drawn": [],
+      "cycle": 234,
+      "drawn": [
+       "/m/Ads/ad3.mkv"
+      ],
       "recent": [
        "/m/Ads/ad3.mkv",
        "/m/Ads/ad3.mkv",
@@ -37381,13 +37939,11 @@
       ]
      },
      "60": {
-      "cycle": 151,
+      "cycle": 157,
       "drawn": [
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv"
+       "/m/Ads/ad4.mkv"
       ],
       "recent": [
-       "/m/Ads/ad4.mkv",
        "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv",
        "/m/Ads/ad7.mkv",
@@ -37396,23 +37952,24 @@
        "/m/Ads/ad4.mkv",
        "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv"
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
       ]
      }
     },
-    "last": "/m/Ads/ad7.mkv",
-    "turn_ceiling": 15
+    "last": "/m/Ads/ad2.mkv",
+    "turn_ceiling": 45
    },
-   "cycle_total": 19800.0,
-   "refresh": 12,
+   "cycle_total": 18000.0,
+   "refresh": 13,
    "result": {
     "block": "Night",
-    "duration": 1800.0,
-    "file": "/m/Movies/Long Movie (2004).mkv",
+    "duration": 1320.0,
+    "file": "/m/Show C/Season 1/Show C S01E02.mkv",
     "interior_cut": true,
     "mode": "Video",
-    "seek": 5129.0,
-    "seek_slot_offset": 3600
+    "seek": 809.0,
+    "seek_slot_offset": 0
    },
    "show_order": {
     "Evening": [
@@ -37433,14 +37990,13 @@
    },
    "show_pos": {
     "05:movies": {
-     "bag": [
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
+     "bag": [],
      "cycle": 5,
      "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv"
      ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
+     "last": "/m/Movies/Big Movie (1999).mkv",
      "recent": [
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
@@ -37450,7 +38006,8 @@
       "/m/Movies/Big Movie (1999).mkv",
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv"
      ],
      "v": 2
     },
@@ -37459,24 +38016,28 @@
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
+     "next": null,
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E03.mkv",
+     "next": "/m/Show C/Season 1/Show C S01E04.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
      "rule": "share_power",
-     "run": 12,
+     "run": 13,
      "used": {
       "Show A": 15,
-      "Show B": 17,
-      "Show C": 14
+      "Show B": 16,
+      "Show C": 15
      }
     }
    },
-   "state_sha": "1b4b680d5b6368d4"
+   "state_sha": "a40ec27b10dabee8"
   }
  ],
  "eight_hour_two_slots/gappy": [
@@ -37526,6 +38087,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -37535,7 +38100,7 @@
      }
     }
    },
-   "state_sha": "398363f582591d29"
+   "state_sha": "5e0f6ec77230c173"
   },
   {
    "at": "2026-10-13T21:00:00",
@@ -37583,6 +38148,10 @@
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show A"
+     },
      "rule": "share_power",
      "run": 1,
      "used": {
@@ -37592,7 +38161,7 @@
      }
     }
    },
-   "state_sha": "7950b1fa06f22f13"
+   "state_sha": "ed1a58b8c8f028f0"
   },
   {
    "at": "2026-10-16T03:00:00",
@@ -37600,7 +38169,7 @@
    "commercial_pos": {
     "bundles": {
      "15": {
-      "cycle": 204,
+      "cycle": 193,
       "drawn": [],
       "recent": [
        "/m/Ads/ad6.mkv",
@@ -37616,780 +38185,14 @@
       ]
      },
      "30": {
-      "cycle": 226,
+      "cycle": 217,
       "drawn": [
        "/m/Ads/ad5.mkv"
       ],
       "recent": [
        "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
        "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
        "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv"
-      ]
-     },
-     "45": {
-      "cycle": 342,
-      "drawn": [],
-      "recent": [
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv"
-      ]
-     },
-     "60": {
-      "cycle": 231,
-      "drawn": [
-       "/m/Ads/ad7.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv"
-      ]
-     }
-    },
-    "last": "/m/Ads/ad5.mkv",
-    "turn_ceiling": 45
-   },
-   "cycle_total": 23400.0,
-   "refresh": 3,
-   "result": {
-    "block": "Night",
-    "duration": 45.0,
-    "file": "/m/Ads/ad3.mkv",
-    "interior_cut": false,
-    "mode": "Commercial",
-    "seek": 15.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [],
-     "cycle": 6,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "last": "/m/Movies/Big Movie (1999).mkv",
-     "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E06.mkv",
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E08.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E03.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 18,
-     "used": {
-      "Show A": 19,
-      "Show B": 23,
-      "Show C": 20
-     }
-    }
-   },
-   "state_sha": "f9ec96bf3682c0cd"
-  },
-  {
-   "at": "2026-10-16T10:00:00",
-   "block_key": "2026_289_Morning",
-   "commercial_pos": {
-    "bundles": {
-     "15": {
-      "cycle": 226,
-      "drawn": [
-       "/m/Ads/ad6.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv"
-      ]
-     },
-     "30": {
-      "cycle": 250,
-      "drawn": [],
-      "recent": [
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv"
-      ]
-     },
-     "45": {
-      "cycle": 381,
-      "drawn": [],
-      "recent": [
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv"
-      ]
-     },
-     "60": {
-      "cycle": 255,
-      "drawn": [
-       "/m/Ads/ad7.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv"
-      ]
-     }
-    },
-    "last": "/m/Ads/ad6.mkv",
-    "turn_ceiling": 30
-   },
-   "cycle_total": 14400.0,
-   "refresh": 5,
-   "result": {
-    "block": "Morning",
-    "duration": 1800.0,
-    "file": "/m/Movies/Big Movie (1999).mkv",
-    "interior_cut": true,
-    "mode": "Video",
-    "seek": 3375.0,
-    "seek_slot_offset": 1800
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [],
-     "cycle": 7,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "last": "/m/Movies/Big Movie (1999).mkv",
-     "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E03.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 20,
-     "used": {
-      "Show A": 23,
-      "Show B": 25,
-      "Show C": 20
-     }
-    }
-   },
-   "state_sha": "610f2e5954361bdb"
-  },
-  {
-   "at": "2026-10-16T10:20:00",
-   "block_key": "2026_289_Morning",
-   "commercial_pos": {
-    "bundles": {
-     "15": {
-      "cycle": 226,
-      "drawn": [
-       "/m/Ads/ad6.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv"
-      ]
-     },
-     "30": {
-      "cycle": 250,
-      "drawn": [],
-      "recent": [
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv"
-      ]
-     },
-     "45": {
-      "cycle": 381,
-      "drawn": [],
-      "recent": [
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv"
-      ]
-     },
-     "60": {
-      "cycle": 255,
-      "drawn": [
-       "/m/Ads/ad7.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv"
-      ]
-     }
-    },
-    "last": "/m/Ads/ad6.mkv",
-    "turn_ceiling": 30
-   },
-   "cycle_total": 14400.0,
-   "refresh": 5,
-   "result": {
-    "block": "Morning",
-    "duration": 1800.0,
-    "file": "/m/Movies/Big Movie (1999).mkv",
-    "interior_cut": true,
-    "mode": "Video",
-    "seek": 4350.0,
-    "seek_slot_offset": 3600
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [],
-     "cycle": 7,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "last": "/m/Movies/Big Movie (1999).mkv",
-     "recent": [
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E03.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 20,
-     "used": {
-      "Show A": 23,
-      "Show B": 25,
-      "Show C": 20
-     }
-    }
-   },
-   "state_sha": "610f2e5954361bdb"
-  },
-  {
-   "at": "2026-10-18T22:00:00",
-   "block_key": "2026_291_Night",
-   "commercial_pos": {
-    "bundles": {
-     "15": {
-      "cycle": 404,
-      "drawn": [
-       "/m/Ads/ad6.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv"
-      ]
-     },
-     "30": {
-      "cycle": 447,
-      "drawn": [],
-      "recent": [
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv"
-      ]
-     },
-     "45": {
-      "cycle": 674,
-      "drawn": [
-       "/m/Ads/ad3.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv"
-      ]
-     },
-     "60": {
-      "cycle": 454,
-      "drawn": [
-       "/m/Ads/ad7.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv"
-      ]
-     }
-    },
-    "last": "/m/Ads/ad6.mkv",
-    "turn_ceiling": 30
-   },
-   "cycle_total": 19800.0,
-   "refresh": 6,
-   "result": {
-    "block": "Night",
-    "duration": 1320.0,
-    "file": "/m/Show C/Season 1/Show C S01E01.mkv",
-    "interior_cut": true,
-    "mode": "Video",
-    "seek": 690.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "cycle": 14,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
-     "recent": [
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E05.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 37,
-     "used": {
-      "Show A": 38,
-      "Show B": 44,
-      "Show C": 37
-     }
-    }
-   },
-   "state_sha": "7053686fe0f2f0d4"
-  },
-  {
-   "at": "2026-10-19T02:00:00",
-   "block_key": "2026_291_Night",
-   "commercial_pos": {
-    "bundles": {
-     "15": {
-      "cycle": 404,
-      "drawn": [
-       "/m/Ads/ad6.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv"
-      ]
-     },
-     "30": {
-      "cycle": 447,
-      "drawn": [],
-      "recent": [
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv"
-      ]
-     },
-     "45": {
-      "cycle": 674,
-      "drawn": [
-       "/m/Ads/ad3.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv",
-       "/m/Ads/ad3.mkv"
-      ]
-     },
-     "60": {
-      "cycle": 454,
-      "drawn": [
-       "/m/Ads/ad7.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv",
-       "/m/Ads/ad4.mkv",
-       "/m/Ads/ad7.mkv"
-      ]
-     }
-    },
-    "last": "/m/Ads/ad6.mkv",
-    "turn_ceiling": 30
-   },
-   "cycle_total": 19800.0,
-   "refresh": 6,
-   "result": {
-    "block": "Night",
-    "duration": 750.0,
-    "file": "/m/Show B/Season 1/Show B S01E04.mkv",
-    "interior_cut": true,
-    "mode": "Video",
-    "seek": 690.0,
-    "seek_slot_offset": 0
-   },
-   "show_order": {
-    "Evening": [
-     "Show B",
-     "Show A",
-     "Show C"
-    ],
-    "Morning": [
-     "Show C",
-     "Show A",
-     "Show B"
-    ],
-    "Night": [
-     "Show C",
-     "Show B",
-     "Show A"
-    ]
-   },
-   "show_pos": {
-    "05:movies": {
-     "bag": [
-      "/m/Movies/Big Movie (1999).mkv"
-     ],
-     "cycle": 14,
-     "drawn": [
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "last": "/m/Movies/Long Movie (2004).mkv",
-     "recent": [
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv",
-      "/m/Movies/Big Movie (1999).mkv",
-      "/m/Movies/Long Movie (2004).mkv"
-     ],
-     "v": 2
-    },
-    "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
-     "owed": []
-    },
-    "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E05.mkv",
-     "owed": []
-    },
-    "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E02.mkv",
-     "owed": []
-    },
-    "__FAIRNESS__": {
-     "rule": "share_power",
-     "run": 37,
-     "used": {
-      "Show A": 38,
-      "Show B": 44,
-      "Show C": 37
-     }
-    }
-   },
-   "state_sha": "67ae7a1e90a4c744"
-  },
-  {
-   "at": "2026-10-19T13:00:00",
-   "block_key": "2026_292_Evening",
-   "commercial_pos": {
-    "bundles": {
-     "15": {
-      "cycle": 446,
-      "drawn": [],
-      "recent": [
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv",
-       "/m/Ads/ad6.mkv",
-       "/m/Ads/ad0.mkv"
-      ]
-     },
-     "30": {
-      "cycle": 494,
-      "drawn": [
-       "/m/Ads/ad5.mkv"
-      ],
-      "recent": [
-       "/m/Ads/ad5.mkv",
-       "/m/Ads/ad2.mkv",
-       "/m/Ads/ad1.mkv",
        "/m/Ads/ad5.mkv",
        "/m/Ads/ad1.mkv",
        "/m/Ads/ad2.mkv",
@@ -38400,7 +38203,7 @@
       ]
      },
      "45": {
-      "cycle": 741,
+      "cycle": 345,
       "drawn": [
        "/m/Ads/ad3.mkv"
       ],
@@ -38418,7 +38221,7 @@
       ]
      },
      "60": {
-      "cycle": 501,
+      "cycle": 223,
       "drawn": [
        "/m/Ads/ad7.mkv",
        "/m/Ads/ad4.mkv"
@@ -38440,15 +38243,829 @@
     "last": "/m/Ads/ad4.mkv",
     "turn_ceiling": 15
    },
-   "cycle_total": 10800.0,
+   "cycle_total": 21600.0,
+   "refresh": 3,
+   "result": {
+    "block": "Night",
+    "duration": 1320.0,
+    "file": "/m/Show C/Season 1/Show C S01E03.mkv",
+    "interior_cut": true,
+    "mode": "Video",
+    "seek": 705.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 6,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": "/m/Show A/Season 1/Show A S01E06.mkv",
+     "owed": []
+    },
+    "05:show-b": {
+     "next": null,
+     "owed": []
+    },
+    "05:show-c": {
+     "next": "/m/Show C/Season 1/Show C S01E04.mkv",
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show B"
+     },
+     "rule": "share_power",
+     "run": 17,
+     "used": {
+      "Show A": 20,
+      "Show B": 24,
+      "Show C": 21
+     }
+    }
+   },
+   "state_sha": "72d2503dfcb1b148"
+  },
+  {
+   "at": "2026-10-16T10:00:00",
+   "block_key": "2026_289_Morning",
+   "commercial_pos": {
+    "bundles": {
+     "15": {
+      "cycle": 212,
+      "drawn": [
+       "/m/Ads/ad6.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv"
+      ]
+     },
+     "30": {
+      "cycle": 237,
+      "drawn": [
+       "/m/Ads/ad5.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad5.mkv"
+      ]
+     },
+     "45": {
+      "cycle": 372,
+      "drawn": [
+       "/m/Ads/ad3.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv"
+      ]
+     },
+     "60": {
+      "cycle": 245,
+      "drawn": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ]
+     }
+    },
+    "last": "/m/Ads/ad4.mkv",
+    "turn_ceiling": 15
+   },
+   "cycle_total": 16200.0,
+   "refresh": 5,
+   "result": {
+    "block": "Morning",
+    "duration": 60.0,
+    "file": "/m/Ads/ad4.mkv",
+    "interior_cut": false,
+    "mode": "Commercial",
+    "seek": 45.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 7,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E03.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": "/m/Show C/Season 1/Show C S01E04.mkv",
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
+     "rule": "share_power",
+     "run": 19,
+     "used": {
+      "Show A": 24,
+      "Show B": 26,
+      "Show C": 21
+     }
+    }
+   },
+   "state_sha": "ea9c7247dc3e564b"
+  },
+  {
+   "at": "2026-10-16T10:20:00",
+   "block_key": "2026_289_Morning",
+   "commercial_pos": {
+    "bundles": {
+     "15": {
+      "cycle": 212,
+      "drawn": [
+       "/m/Ads/ad6.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv"
+      ]
+     },
+     "30": {
+      "cycle": 237,
+      "drawn": [
+       "/m/Ads/ad5.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad5.mkv"
+      ]
+     },
+     "45": {
+      "cycle": 372,
+      "drawn": [
+       "/m/Ads/ad3.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv"
+      ]
+     },
+     "60": {
+      "cycle": 245,
+      "drawn": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ]
+     }
+    },
+    "last": "/m/Ads/ad4.mkv",
+    "turn_ceiling": 15
+   },
+   "cycle_total": 16200.0,
+   "refresh": 5,
+   "result": {
+    "block": "Morning",
+    "duration": 2100.0,
+    "file": "/m/Movies/Long Movie (2004).mkv",
+    "interior_cut": false,
+    "mode": "Video",
+    "seek": 6375.0,
+    "seek_slot_offset": 5400
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 7,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": "/m/Show A/Season 1/Show A S01E02.mkv",
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E03.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": "/m/Show C/Season 1/Show C S01E04.mkv",
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
+     "rule": "share_power",
+     "run": 19,
+     "used": {
+      "Show A": 24,
+      "Show B": 26,
+      "Show C": 21
+     }
+    }
+   },
+   "state_sha": "ea9c7247dc3e564b"
+  },
+  {
+   "at": "2026-10-18T22:00:00",
+   "block_key": "2026_291_Night",
+   "commercial_pos": {
+    "bundles": {
+     "15": {
+      "cycle": 403,
+      "drawn": [
+       "/m/Ads/ad6.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv"
+      ]
+     },
+     "30": {
+      "cycle": 452,
+      "drawn": [
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv"
+      ]
+     },
+     "45": {
+      "cycle": 692,
+      "drawn": [
+       "/m/Ads/ad3.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv"
+      ]
+     },
+     "60": {
+      "cycle": 457,
+      "drawn": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ]
+     }
+    },
+    "last": "/m/Ads/ad1.mkv",
+    "turn_ceiling": 45
+   },
+   "cycle_total": 18000.0,
+   "refresh": 6,
+   "result": {
+    "block": "Night",
+    "duration": 1320.0,
+    "file": "/m/Show C/Season 1/Show C S01E03.mkv",
+    "interior_cut": false,
+    "mode": "Video",
+    "seek": 1515.0,
+    "seek_slot_offset": 1320
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [],
+     "cycle": 12,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "last": "/m/Movies/Big Movie (1999).mkv",
+     "recent": [
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": "/m/Show A/Season 1/Show A S01E05.mkv",
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E08.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": "/m/Show C/Season 1/Show C S01E05.mkv",
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show C"
+     },
+     "rule": "share_power",
+     "run": 36,
+     "used": {
+      "Show A": 41,
+      "Show B": 47,
+      "Show C": 40
+     }
+    }
+   },
+   "state_sha": "5f1d5e58c47ab78d"
+  },
+  {
+   "at": "2026-10-19T02:00:00",
+   "block_key": "2026_291_Night",
+   "commercial_pos": {
+    "bundles": {
+     "15": {
+      "cycle": 413,
+      "drawn": [
+       "/m/Ads/ad6.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv"
+      ]
+     },
+     "30": {
+      "cycle": 463,
+      "drawn": [
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv"
+      ]
+     },
+     "45": {
+      "cycle": 711,
+      "drawn": [],
+      "recent": [
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv"
+      ]
+     },
+     "60": {
+      "cycle": 468,
+      "drawn": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ]
+     }
+    },
+    "last": "/m/Ads/ad1.mkv",
+    "turn_ceiling": 45
+   },
+   "cycle_total": 19800.0,
    "refresh": 7,
+   "result": {
+    "block": "Night",
+    "duration": 750.0,
+    "file": "/m/Show B/Season 1/Show B S01E01.mkv",
+    "interior_cut": true,
+    "mode": "Video",
+    "seek": 75.0,
+    "seek_slot_offset": 0
+   },
+   "show_order": {
+    "Evening": [
+     "Show B",
+     "Show A",
+     "Show C"
+    ],
+    "Morning": [
+     "Show C",
+     "Show A",
+     "Show B"
+    ],
+    "Night": [
+     "Show C",
+     "Show B",
+     "Show A"
+    ]
+   },
+   "show_pos": {
+    "05:movies": {
+     "bag": [
+      "/m/Movies/Big Movie (1999).mkv"
+     ],
+     "cycle": 13,
+     "drawn": [
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "last": "/m/Movies/Long Movie (2004).mkv",
+     "recent": [
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv",
+      "/m/Movies/Big Movie (1999).mkv",
+      "/m/Movies/Long Movie (2004).mkv"
+     ],
+     "v": 2
+    },
+    "05:show-a": {
+     "next": "/m/Show A/Season 1/Show A S01E05.mkv",
+     "owed": []
+    },
+    "05:show-b": {
+     "next": "/m/Show B/Season 1/Show B S01E02.mkv",
+     "owed": []
+    },
+    "05:show-c": {
+     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
+     "owed": []
+    },
+    "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 1,
+      "show": "Show C"
+     },
+     "rule": "share_power",
+     "run": 37,
+     "used": {
+      "Show A": 41,
+      "Show B": 49,
+      "Show C": 41
+     }
+    }
+   },
+   "state_sha": "8ccbb7a82b26e8ce"
+  },
+  {
+   "at": "2026-10-19T13:00:00",
+   "block_key": "2026_292_Evening",
+   "commercial_pos": {
+    "bundles": {
+     "15": {
+      "cycle": 440,
+      "drawn": [
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv",
+       "/m/Ads/ad6.mkv",
+       "/m/Ads/ad0.mkv"
+      ]
+     },
+     "30": {
+      "cycle": 493,
+      "drawn": [
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad2.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad2.mkv",
+       "/m/Ads/ad5.mkv",
+       "/m/Ads/ad1.mkv",
+       "/m/Ads/ad2.mkv"
+      ]
+     },
+     "45": {
+      "cycle": 753,
+      "drawn": [
+       "/m/Ads/ad3.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv",
+       "/m/Ads/ad3.mkv"
+      ]
+     },
+     "60": {
+      "cycle": 497,
+      "drawn": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ],
+      "recent": [
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv",
+       "/m/Ads/ad7.mkv",
+       "/m/Ads/ad4.mkv"
+      ]
+     }
+    },
+    "last": "/m/Ads/ad2.mkv",
+    "turn_ceiling": 45
+   },
+   "cycle_total": 10800.0,
+   "refresh": 8,
    "result": {
     "block": "Evening",
     "duration": 1800.0,
     "file": "/m/Movies/Big Movie (1999).mkv",
     "interior_cut": true,
     "mode": "Video",
-    "seek": 1440.0,
+    "seek": 915.0,
     "seek_slot_offset": 0
    },
    "show_order": {
@@ -38471,7 +39088,7 @@
    "show_pos": {
     "05:movies": {
      "bag": [],
-     "cycle": 15,
+     "cycle": 14,
      "drawn": [
       "/m/Movies/Long Movie (2004).mkv",
       "/m/Movies/Big Movie (1999).mkv"
@@ -38492,28 +39109,32 @@
      "v": 2
     },
     "05:show-a": {
-     "next": "/m/Show A/Season 1/Show A S01E08.mkv",
+     "next": null,
      "owed": []
     },
     "05:show-b": {
-     "next": "/m/Show B/Season 1/Show B S01E08.mkv",
+     "next": "/m/Show B/Season 1/Show B S01E04.mkv",
      "owed": []
     },
     "05:show-c": {
-     "next": "/m/Show C/Season 1/Show C S01E04.mkv",
+     "next": "/m/Show C/Season 1/Show C S01E06.mkv",
      "owed": []
     },
     "__FAIRNESS__": {
+     "last_run": {
+      "episodes": 2,
+      "show": "Show A"
+     },
      "rule": "share_power",
-     "run": 42,
+     "run": 40,
      "used": {
-      "Show A": 44,
-      "Show B": 47,
-      "Show C": 39
+      "Show A": 45,
+      "Show B": 51,
+      "Show C": 41
      }
     }
    },
-   "state_sha": "4d4ae113a2d64569"
+   "state_sha": "81a425b025aca383"
   }
  ],
  "full_day_random/continuous": [

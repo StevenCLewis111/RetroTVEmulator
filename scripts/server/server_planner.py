@@ -693,11 +693,11 @@ def plan_loop_channel(hub, channel_key, ch_info, config, now, path_exists):
             if not assets:
                 return [], 0, 0.0
             if day != naive.date():
-                return schedule_planner.visualizer_tracks(schedule_planner.visualizer_lineup(
-                    channel_key, assets, None, datetime.datetime.combine(day, datetime.time(0, 0)), _scanned_length)[0])
+                # WARNING: owner 2026-12-16: a music channel's schedule is one chain of rounds with nothing at midnight; any other day is read from the same chain, the same as the program's guide.
+                day_lineup(naive.date())
+                return schedule_planner.visualizer_tracks(hub.plan_state(channel_key, "visualizer_lineup"), datetime.datetime.combine(day, datetime.time(0, 0)))
             kept = hub.plan_state(channel_key, "visualizer_lineup")
-            day_key = "%d-%03d" % (naive.year, naive.timetuple().tm_yday)
-            in_hub = isinstance(kept, dict) and kept.get("day") == day_key
+            in_hub = isinstance(kept, dict) and kept.get("v") == schedule_planner.VISUALIZER_LINEUP_VERSION
             if not in_hub:
                 kept = log_.get("visualizer_lineup")
             lineup, changed = schedule_planner.visualizer_lineup(channel_key, assets, kept, naive, _scanned_length)
@@ -709,7 +709,7 @@ def plan_loop_channel(hub, channel_key, ch_info, config, now, path_exists):
             if _VISUALIZER_SUMMARY_LOGGED.get(channel_key) != _digest:
                 _VISUALIZER_SUMMARY_LOGGED[channel_key] = _digest
                 log.info("[SERVER PLAN] ch%s music: %s%s", channel_key, _summary, " (the order changed this pass)" if changed else "")
-            return schedule_planner.visualizer_tracks(lineup)
+            return schedule_planner.visualizer_tracks(lineup, naive)
     else:
         if not ch_info.get("schedules", {}).get("Marathon"):
             return None

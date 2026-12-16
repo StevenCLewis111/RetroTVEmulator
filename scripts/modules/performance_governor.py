@@ -890,7 +890,7 @@ WATCHDOG_SPURIOUS_RESUME_WINDOW_MS = 20000
 START_TIME_CONFIRM_MS = 800
 # VALUES CHANGE HERE (owner log 2026-11-23 14:05 and 14:25, streaming PC: milliseconds a file streamed from a server's share may report its clock as 0 after it starts playing (VLC fills its network caching, SHARE_RELAY_VLC_CACHING_MS, before its clock starts) before the open is judged to have missed the start asked for; the 800 ms of START_TIME_CONFIRM_MS ran out while VLC was still filling, and the second seek it made was the skip and flicker on every channel change)
 START_TIME_CONFIRM_STREAM_MS = 5000
-# VALUES CHANGE HERE (owner 2026-12-14 send_logs26: milliseconds an open whose clock still reads 0 with no picture shown yet is waited on before it is judged to have missed its start; a slow server ran out the 5000 ms of START_TIME_CONFIRM_STREAM_MS before VLC's first picture, so it was sought from 0 a second time and came up seconds behind the schedule)
+# VALUES CHANGE HERE (owner 2026-12-14 send_logs26: milliseconds an open whose clock still reads 0 (with or without a picture shown, since 522oj) is waited on before it is judged to have missed its start; a slow server ran out the 5000 ms of START_TIME_CONFIRM_STREAM_MS before VLC's first picture, so it was sought from 0 a second time and came up seconds behind the schedule)
 START_TIME_NO_PICTURE_MS = 15000
 
 # VALUES CHANGE HERE (a picture that opens within this many milliseconds of the start asked for is left where it is and never sought again: a file with few keyframes (an .avi) lands a little before the time asked, and a seek only takes it back to the same keyframe, which is a visible skip)
@@ -1148,6 +1148,10 @@ SEASON_MOVIE_NUMBER_BASE = 1000
 MOVIE_HEAVY_RATIO = 2
 MOVIES_PER_BLOCK = 2
 RANDOM_REPEAT_HOLD_BACK = 10
+# VALUES CHANGE HERE (media.py _draw_from_shuffle_bag, owner 2026-12-15: when a round of movies or of a random show's episodes has all played and a new round is shuffled, the last RANDOM_REPEAT_HOLD_BACK that played (as many as the list allows, never all of it) are shuffled in no nearer the front than this percent of the new round, at least one spot; the rest of the round fills the front; mirrored in media.py)
+NEW_ROUND_HELD_START_PERCENT = 10
+# VALUES CHANGE HERE (schedule_planner.visualizer_lineup, owner 2026-12-16: a music channel's schedule is one round after another with no daily reshuffle; a PC that was off longer than this many days starts a new chain at today's midnight instead of walking every round it missed; mirrored in schedule_planner.py)
+VISUALIZER_CHAIN_RESTART_DAYS = 30
 
 # VALUES CHANGE HERE (media.py, NUMBER OF EPISODES: RANDOM, owner 2026-11-25: "make sure random for how many episodes in a row does not do more the 3 episodes in a row"; the most episodes of one series in a row, a pair of short episodes counting as 2, and across the end of one round and the start of the next)
 RANDOM_MAX_EPISODES_IN_A_ROW = 3
@@ -1657,10 +1661,10 @@ ENDED_RECENTLY_SHOWS_KEPT = 12
 SERVER_CLOCK_MISMATCH_WARN_S = 60.0
 # VALUES CHANGE HERE (owner 2026-11-18, a User catching up with its server between commercials; mirrored in retro_tv_emulator.py: how far back a commercial counts as aired for the one added to a break)
 SERVER_BREAK_RECENT_ADS_S = 3600.0
-# VALUES CHANGE HERE (a file played from the server's shared folder, a path starting with two backslashes: milliseconds of picture and sound VLC reads ahead before and while it plays, so a slow moment on the network does not show as a glitch; a file on this PC keeps the player's own small read-ahead; mirrored in retro_tv_emulator.py)
-NETWORK_FILE_CACHING_MS = 10000
-# VALUES CHANGE HERE (a file on a local drive other than the Windows drive, such as a plugged-in hard drive: milliseconds VLC reads ahead; the player fills this much as fast as the drive allows, then keeps it full by reading as fast as it plays and faster whenever it drops, so a pause of a few seconds in the drive never shows; 0 keeps the player's own small read-ahead; mirrored in retro_tv_emulator.py)
-LOCAL_DISK_FILE_CACHING_MS = 10000
+# VALUES CHANGE HERE (a file played from the server's shared folder, a path starting with two backslashes: milliseconds of picture and sound VLC reads ahead before and while it plays, so a slow moment on the network does not show as a glitch; a file on this PC keeps the player's own small read-ahead; mirrored in retro_tv_emulator.py. Wine test 2026-12-15: VLC must hold all of it before the first picture and fills it at decoding speed, not drive speed ("Stream buffering done (11271 ms in 1449 ms)"), so 10000 cost 0.5 to 3 s on every channel change; 1000 keeps a second of cover)
+NETWORK_FILE_CACHING_MS = 1000
+# VALUES CHANGE HERE (a file on a local drive other than the Windows drive, such as a plugged-in hard drive: milliseconds VLC reads ahead; VLC holds this much before the first picture and fills it at decoding speed, not drive speed (Wine test 2026-12-15: 10000 cost 0.5 to 3 s on every channel change), then keeps it full as it plays; the drive keep-awake and the program's own read-ahead cover a sleeping drive; 0 keeps the player's own small read-ahead; mirrored in retro_tv_emulator.py)
+LOCAL_DISK_FILE_CACHING_MS = 1000
 # VALUES CHANGE HERE (owner 2026-11-14, share relay in share_relay.py: a streamed mkv, mp4, m4v, mov, avi, webm or flv is played through a loopback address that keeps the file's first and last megabytes on this PC's disk and reads the rest of the share in large blocks ahead of the player; False plays every file straight from the share as before; the app setting share_relay_enabled can also turn it off; mirrored in retro_tv_emulator.py)
 SHARE_RELAY_ENABLED = True
 # VALUES CHANGE HERE (owner 2026-11-29, playback plan step 4, and 2026-11-30: "just remove it now so i know when HTTP dont work instead of wondering when the share comes up": the server service answers its Users' reads of the shared videos over HTTP on this port (server_http_files.py), sending CHUNK bytes at a time and reading its share list again every SHARES seconds; a User's relay reads a server's videos over HTTP only, giving up on an ask the server does not answer within CONNECT seconds and on a read that waits READ seconds for bytes)

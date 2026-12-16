@@ -10,7 +10,7 @@
   "media/found_media.py": "8a4bf2723b3f89dbaf40cfd9bc44560fe6d15de43a7378004de0d876163d3823",
   "media/guide_table.py": "1c6af71c255e242e74df0cf69f8ecfc6aa20ab0eb8c1efe620ad0e80676c844b",
   "media/ignored_media.py": "e27b0fd4ecaaf0d4ee6ed4542251bb58e41db821d0a661d81049c477f8a94008",
-  "media/media.py": "0dde9e2dc8a56790e55418c9ee9ffbaa5aac3cd1c3b2fbd5ed210d43d3b3ef3d",
+  "media/media.py": "f359cce01b4e4af970031cdd01066dd4c4d74efe3cede64604b2127db102e942",
   "media/media_folders.py": "80971e47d6efd179dfbb4d26b05010e3ce8e8b179819703864a892a908776231",
   "media/media_library.py": "1dfb9413d0fe25b7f328250abda5947e283f50414c3fee18d1f572dca96f2902",
   "media/menu_nav.py": "5a36c26f2d3786abfb21c54ab110e4efba11582f4513532b6c720db4a4d56052",
@@ -30,8 +30,8 @@
   "modules/organizer_menu.py": "15f57aee8d511f3a7dccd2013a04cd0421e051c9e1e0e9aa089e2e2e0344f9ac",
   "modules/organizer_organize.py": "31bbf9cca0358afa3665d697ac7e1771eaab3a03b43a58935e03535d5a0c59da",
   "modules/organizer_scrapers.py": "a4084af4f9ba578938c43a616da1593dc3ddbc9ec6f8d1024139beed8bd9fd21",
-  "modules/performance_governor.py": "f68ec7277a1362efe0b3239562755f701637004ed520abbf265faf9a2b7590f0",
-  "modules/schedule_planner.py": "21951c85738d6915e7227e800320f1369725ed167e6b019db8d69d8e9f621678",
+  "modules/performance_governor.py": "0ee11783f5c6998a52d5511af3f6a75e31a7d96c34df0a5c7f12708c53f77155",
+  "modules/schedule_planner.py": "ca9625ff6ab9eda2c2d2e15ffa4eb425dc942bc79d11c4ce388bd98d1cb7581d",
   "modules/station_clock.py": "a83486494468b0d07acbf5a1849ce1e70cef0193d4ae7a8c094297933a61d2cd",
   "modules/ui.py": "b95d5350eb34c3e7326967a3a9e701d81fc8e52b7d7bb123f5622f750b84f0a8",
   "modules/visualizers.py": "c123a73953a631e430b6d4e5cdb051fd3ee9422b01b104117db52ef430b444be",
@@ -77,12 +77,12 @@
   "server/server_discovery.py": "0ff6164adc351f513667e9ec2b56f785dbb68b79071373a8d55bcfcde9549866",
   "server/server_files.py": "e8dd4055527e68234e6ae15135362c13c3974889d2334e4737c376a2190caeda",
   "server/server_http_files.py": "e3f9a506281e7b8b3b4d163fea9d94c69b4d938a480792eff8f66bb84d0ce57b",
-  "server/server_planner.py": "9fb95e430dd8ca02628c34fcacf94cb0f75a0cc6524829a077166011e311369c",
+  "server/server_planner.py": "212645fc848c6cafacad052b6042dd13c5d0e704bed337a92398b2452d378a22",
   "server/server_remote_files.py": "884ece74fc8daadad8a94e537e87de4239bb447ff69b7fe19bff1e7f416c0bd9",
   "server/server_scanner.py": "8740b9a787d25a48b6906b6905725e9e4eca8d52fcbba34f1aa4b8d05a669bf5",
   "server/server_service.py": "45e0b932b3ef0374de3dd20c4dbe7cef005d2749c7b0fe36b22d7306fde36dc8",
   "server/server_stream_check.py": "d2587ca00860137964b7ee5f434509e47402ef9c84b389d4a7421e2373f06e32",
-  "server/server_sync.py": "7250371fd5da06757713049d595f90eacf397ee6b071096c8827e72e6f3268b3",
+  "server/server_sync.py": "4f6b31cf37ad973899ce516fc603418c026ebf62c17866ed08331d5f381ed394",
   "server/server_tray.py": "7488f1310c0450336fb895ef077dbc88e189e6a90c36605c19421b8564ca0582",
   "updater/auto_updater.py": "788c7cf464bdc661e4c42cf8b5cd52e6147ec6e93b2497abe3de14d9b91d75d2",
   "updater/build_check.py": "65cffc5eba9c5af016fcc9899e79f0e8c2f543e0648da2dd1b9f9478f18369d7",
@@ -92,5 +92,5 @@
   "updater/update_helper.py": "85b7ab05544a7cfd51857b3c93ad00132661d23ecbaba81146725a553f5039f3",
   "updater/write_build_info.py": "d07a1f617808cb605230941931240f876446a731af3218e178bac5089ef3255d"
  },
- "stamp": "2.9.4-7182fc841527"
+ "stamp": "2.9.4-be407cb25aa0"
 }

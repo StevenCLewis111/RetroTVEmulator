@@ -130,107 +130,227 @@ def project_station(channel_key, snap, now, path_exists, order_seed_for, forced_
 
 
 def visualizer_lineup_summary(stack, assets, pending, lineup, now):
-    """One line on a Visualizer channel's songs: how many its file holds, how many may air, wait for a length or can never air, how many today's order holds and which of them airs now."""
+    """One line on a Visualizer channel's songs: how many its file holds, how many may air, wait for a length or can never air, how many the round airing now holds and which of them airs now."""
     order = (lineup or {}).get("order") or []
     durations = (lineup or {}).get("durations") or {}
-    total = sum(durations.get(p, 0) for p in order)
     airing = "nothing"
-    if order and total > 0:
-        pos = (now.hour * 3600 + now.minute * 60 + now.second - (lineup or {}).get("origin", 0.0)) % total
-        walked = 0
+    if order:
+        at = _naive_seconds(now) - float((lineup or {}).get("start", 0.0) or 0.0)
+        walked = 0.0
         for i, p in enumerate(order):
-            walked += durations.get(p, 0)
-            if walked > pos:
+            walked += float(durations.get(p, 0) or 0)
+            if walked > at:
                 airing = "song %d of %d" % (i + 1, len(order))
                 break
     count = len(stack or [])
-    return "%d song(s) in its file: %d may air, %d wait for a length, %d can never air; today's order (%s) holds %d, %d of them not measured yet; airing now: %s" % (
-        count, len(assets or []), len(pending or []), max(0, count - len(assets or []) - len(pending or [])), (lineup or {}).get("day", "-"),
+    return "%d song(s) in its file: %d may air, %d wait for a length, %d can never air; round %s holds %d, %d of them not measured yet; airing now: %s" % (
+        count, len(assets or []), len(pending or []), max(0, count - len(assets or []) - len(pending or [])), (lineup or {}).get("round", "-"),
         len(order), len((lineup or {}).get("unmeasured") or []), airing)
 
 
-def visualizer_lineup(channel_key, assets, saved, now, scanned_length):
-    """(lineup, changed): a Visualizer channel's lineup for now's day, {"day", "members", "order", "durations", "origin"}, kept from saved when saved is that day's lineup. A new day's lineup is the day's own shuffle of the admitted songs (assets, as (path, asset) pairs) starting at midnight; during the day a change of the songs or a newly measured length keeps the order and moves the origin so the song airing now keeps its exact position; an added song goes in at a seeded random place after the song airing now. scanned_length(path) is the measured length in whole seconds or None."""
-    # WARNING: this is the ONLY place a Visualizer lineup is worked out; the program's scheduler, its guide and the server service all use it, so they can never disagree.
-    import random
-    current_seconds = now.hour * 3600 + now.minute * 60 + now.second + now.microsecond / 1_000_000.0
-    day_key = "%d-%03d" % (now.year, now.timetuple().tm_yday)
-    members = sorted({p for p, _a in assets})
-    day_seed = now.year * 1000 + now.timetuple().tm_yday + int(str(channel_key).zfill(2)) + 400
+VISUALIZER_LINEUP_VERSION = 2
+try:
+    import performance_governor as _schedule_governor
+except Exception:
+    _schedule_governor = None
+# WARNING: the fallback number below must match VISUALIZER_CHAIN_RESTART_DAYS in performance_governor.py; it is used only when that module fails to import.
+VISUALIZER_CHAIN_RESTART_DAYS = _schedule_governor.VISUALIZER_CHAIN_RESTART_DAYS if _schedule_governor is not None else 30
+_EPOCH = datetime.datetime(1970, 1, 1)
 
-    def _best_length(path, asset):
+
+def _naive_seconds(moment):
+    """Seconds of a naive local date and time since 1970-01-01 (its own clock, no time zone)."""
+    return (moment - _EPOCH).total_seconds()
+
+
+def _midnight_seconds(moment):
+    return _naive_seconds(datetime.datetime.combine(moment.date(), datetime.time(0, 0)))
+
+
+def visualizer_round_order(members, prev_order, seed):
+    """A new round of a Visualizer channel: every song once, in a shuffle; the last RANDOM_REPEAT_HOLD_BACK of the round before (as many as the list allows, never all of it) are shuffled in from NEW_ROUND_HELD_START_PERCENT of the round onward, the front filled from the others."""
+    # WARNING: owner 2026-12-15 ("when you run out of music and it reshuffles, it takes the last so many audio tracks, and shuffles them 10% and on into the shuffle so they dont repeat right away"): the same rule as a new round of movies (media._draw_from_shuffle_bag).
+    import random
+    rng = random.Random(seed)
+    order = sorted(members)
+    rng.shuffle(order)
+    n = len(order)
+    if n <= 1:
+        return order
+    hold = min(media.RANDOM_REPEAT_HOLD_BACK, n - 1)
+    in_round = set(order)
+    held_set = set([p for p in list(prev_order or []) if p in in_round][-hold:]) if hold else set()
+    others = [p for p in order if p not in held_set]
+    held = [p for p in order if p in held_set]
+    front = min(len(others), max(1, -(-n * media.NEW_ROUND_HELD_START_PERCENT // 100)))
+    tail = others[front:] + held
+    rng.shuffle(tail)
+    return others[:front] + tail
+
+
+def _round_seed(channel_key, base, number):
+    return "%s:%s:%d" % (str(channel_key).zfill(2), base, number)
+
+
+def _round_length(order, durations):
+    return sum(float(durations.get(p, 0) or 0) for p in order)
+
+
+def visualizer_lineup(channel_key, assets, saved, now, scanned_length):
+    """(lineup, changed): a Visualizer channel's schedule, one round after another: {"v", "base", "round", "start", "order", "durations", "members", "unmeasured", "history"}; "order" is the round airing at now, which began at "start" (naive seconds), "history" the rounds before it that ended within the last day."""
+    # WARNING: this is the ONLY place a Visualizer schedule is worked out; the program's scheduler, its guide and the server service all use it, so they can never disagree.
+    # WARNING: owner 2026-12-16 ("the 24 hour means shit. nothing is interrupted or stopped at midnight or reshuffled"): the schedule is a chain of rounds; a round is every song once, and when it runs out the next round is shuffled (visualizer_round_order) and starts where it ended. Midnight is nothing to it. A song added or a length measured never moves the song airing now.
+    import random
+    now_s = _naive_seconds(now)
+    members = sorted({p for p, _a in assets})
+    member_set = set(members)
+    asset_by_path = {}
+    for p, a in assets:
+        asset_by_path.setdefault(p, a)
+
+    def _best_length(path):
         real = scanned_length(path)
         if real is not None:
             return real
-        return int(asset["duration"])
+        return int((asset_by_path.get(path) or {}).get("duration", 0) or 0)
 
+    if not members:
+        return (copy.deepcopy(saved) if isinstance(saved, dict) else {}), False
     lineup = copy.deepcopy(saved) if isinstance(saved, dict) else None
-    if (not isinstance(lineup, dict) or lineup.get("day") != day_key
-            or not lineup.get("order")
-            or any(not lineup.get("durations", {}).get(p, 0) for p in lineup.get("order", []))):
-        order = [p for p, _a in assets]
-        random.Random(day_seed).shuffle(order)
-        lineup = {"day": day_key, "members": members, "order": order,
-                  "durations": {p: _best_length(p, a) for p, a in assets}, "origin": 0.0}
+    changed = False
+    if not isinstance(lineup, dict) or lineup.get("v") != VISUALIZER_LINEUP_VERSION or not lineup.get("order"):
+        base = "%d" % (int(str(channel_key).zfill(2)) + 400)
+        durations = {p: _best_length(p) for p in members}
+        start = _midnight_seconds(now)
+        order = visualizer_round_order(members, [], _round_seed(channel_key, base, 0))
+        old = lineup if isinstance(lineup, dict) else None
+        if old is not None and old.get("order") and old.get("day") == "%d-%03d" % (now.year, now.timetuple().tm_yday):
+            # WARNING: a saved lineup of the older daily kind (V2.9.3 and before) keeps airing where it is the first time this version reads it: its order is taken as the round airing now, begun where its current loop began; from then on it is a chain.
+            old_durs = old.get("durations") or {}
+            old_order = [p for p in old["order"] if p in member_set] or order
+            loop = _round_length(old_order, {p: old_durs.get(p, durations.get(p, 0)) for p in old_order})
+            if loop > 0:
+                since_loop = (now_s - start - float(old.get("origin", 0.0) or 0.0)) % loop
+                start = now_s - since_loop
+                order = old_order + [p for p in order if p not in set(old_order)]
+                for p in old_order:
+                    if old_durs.get(p):
+                        durations[p] = old_durs[p]
+        lineup = {"v": VISUALIZER_LINEUP_VERSION, "channel": str(channel_key).zfill(2), "base": base, "round": 0, "start": start, "order": order,
+                  "durations": durations, "members": members, "history": []}
+        changed = True
     else:
+        durations = lineup.setdefault("durations", {})
         upgrades = {}
         for p in lineup.get("unmeasured", []):
             real = scanned_length(p)
-            if real is not None:
+            if real is not None and real != durations.get(p):
                 upgrades[p] = real
-        if lineup.get("members") == members and not upgrades:
-            return lineup, False
-        old_order = lineup["order"]
-        old_durs = lineup["durations"]
-        old_members = set(lineup.get("members", []))
-        old_total = sum(old_durs[p] for p in old_order)
-        old_pos = (current_seconds - lineup.get("origin", 0.0)) % old_total
-        airing_idx, airing_seek, walked = 0, 0.0, 0
-        for i, p in enumerate(old_order):
-            d = old_durs[p]
-            if walked + d > old_pos:
-                airing_idx, airing_seek = i, old_pos - walked
-                break
-            walked += d
-        member_set = set(members)
-        airing_survived = old_order[airing_idx] in member_set
-        survivors_before = sum(1 for p in old_order[:airing_idx] if p in member_set)
-        added = [p for p, _a in assets if p not in old_members]
-        random.Random(day_seed).shuffle(added)
-        new_order = [p for p in old_order if p in member_set]
-        # WARNING: owner 2026-12-02 ("if you add more media, it needs to find its place not just be stacked at the end"): each added song goes in at a seeded random place among the songs still to air in today's pass, after the song airing now, never all at the end.
-        first_free = survivors_before + (1 if airing_survived else 0)
-        join_rng = random.Random("%d:join:%d" % (day_seed, len(old_order)))
-        for p in added:
-            new_order.insert(join_rng.randint(min(first_free, len(new_order)), len(new_order)), p)
-        asset_by_path = {}
-        for p, a in assets:
-            asset_by_path.setdefault(p, a)
-        new_durs = {}
-        for p in members:
-            if p in upgrades:
-                new_durs[p] = upgrades[p]
-            elif p in old_members and p in old_durs:
-                new_durs[p] = old_durs[p]
+        if lineup.get("members") != members or upgrades:
+            # WARNING: owner 2026-12-02 ("if you add more media, it needs to find its place not just be stacked at the end"): an added song goes in at a seeded random place among the songs still to air in this round, after the song airing now; a song taken away leaves the round; the song airing now keeps its exact place.
+            order = list(lineup["order"])
+            start = float(lineup.get("start", 0.0) or 0.0)
+            at = now_s - start
+            airing_idx, airing_seek, walked = len(order), 0.0, 0.0
+            for i, p in enumerate(order):
+                d = float(durations.get(p, 0) or 0)
+                if walked + d > at:
+                    airing_idx, airing_seek = i, at - walked
+                    break
+                walked += d
+            if airing_idx < len(order):
+                old_members = set(lineup.get("members") or [])
+                airing_survived = order[airing_idx] in member_set
+                survivors_before = sum(1 for p in order[:airing_idx] if p in member_set)
+                new_order = [p for p in order if p in member_set]
+                added = [p for p in members if p not in old_members and p not in set(new_order)]
+                join_rng = random.Random("%s:join:%d:%d" % (lineup.get("base", ""), int(lineup.get("round", 0)), len(order)))
+                join_rng.shuffle(added)
+                first_free = survivors_before + (1 if airing_survived else 0)
+                for p in added:
+                    new_order.insert(join_rng.randint(min(first_free, len(new_order)), len(new_order)), p)
+                for p in members:
+                    if p in upgrades:
+                        durations[p] = upgrades[p]
+                    elif not durations.get(p):
+                        durations[p] = _best_length(p)
+                lineup["order"] = new_order
+                lineup["start"] = now_s - (_round_length(new_order[:survivors_before], durations) + (airing_seek if airing_survived else 0.0))
             else:
-                new_durs[p] = _best_length(p, asset_by_path.get(p, {}))
-        new_total = sum(new_durs[p] for p in new_order)
-        new_idx = survivors_before % len(new_order)
-        new_start = sum(new_durs[p] for p in new_order[:new_idx])
-        new_seek = airing_seek if airing_survived else 0.0
-        lineup["members"] = members
-        lineup["order"] = new_order
-        lineup["durations"] = new_durs
-        lineup["origin"] = (current_seconds - (new_start + new_seek)) % new_total
+                for p in members:
+                    if p in upgrades:
+                        durations[p] = upgrades[p]
+                    elif not durations.get(p):
+                        durations[p] = _best_length(p)
+            lineup["members"] = members
+            changed = True
+    # WARNING: a round that has run out is followed by the next round, which starts where it ended; a PC off for more than VISUALIZER_CHAIN_RESTART_DAYS starts a new chain at today's midnight instead of walking every round it missed.
+    if now_s - float(lineup["start"]) > VISUALIZER_CHAIN_RESTART_DAYS * 86400:
+        lineup["start"] = _midnight_seconds(now)
+        lineup["history"] = []
+        changed = True
+    while True:
+        length = _round_length(lineup["order"], lineup["durations"])
+        if length <= 0 or now_s < float(lineup["start"]) + length:
+            break
+        lineup.setdefault("history", []).append({"start": float(lineup["start"]), "order": list(lineup["order"])})
+        lineup["round"] = int(lineup.get("round", 0)) + 1
+        lineup["start"] = float(lineup["start"]) + length
+        lineup["order"] = visualizer_round_order(members, lineup["history"][-1]["order"], _round_seed(lineup.get("channel", channel_key), lineup.get("base", ""), lineup["round"]))
+        changed = True
+    keep_from = _midnight_seconds(now) - 86400
+    history = [h for h in lineup.get("history", []) if float(h["start"]) + _round_length(h["order"], lineup["durations"]) > keep_from]
+    if len(history) != len(lineup.get("history", [])):
+        lineup["history"] = history
+        changed = True
     lineup["unmeasured"] = [p for p in members if scanned_length(p) is None]
-    return lineup, True
+    return lineup, changed
 
 
-def visualizer_tracks(lineup):
-    """(track list, total seconds, origin seconds) of a Visualizer lineup; the loop position is (seconds since midnight - origin) % total."""
+_WINDOW_CACHE = {}
+
+
+def visualizer_tracks(lineup, now=None):
+    """(track list, total seconds, origin seconds) of a Visualizer schedule for now's day: the songs from the one airing at midnight through the end of the day, one round after another; the position is (seconds since midnight - origin) % total and never wraps inside the day."""
+    # WARNING: a lineup saved in the older daily form is turned into a chain by visualizer_lineup (which every caller runs first), so anything else here is no schedule.
+    if not isinstance(lineup, dict) or lineup.get("v") != VISUALIZER_LINEUP_VERSION or not lineup.get("order"):
+        return [], 0, 0.0
+    if now is None:
+        now = broadcast_clock.now().replace(tzinfo=None)
+    day_start = _midnight_seconds(now)
     durs = lineup["durations"]
-    track_list = [{"path": p, "duration": durs[p]} for p in lineup["order"]]
-    return track_list, sum(t["duration"] for t in track_list), float(lineup.get("origin", 0.0))
+    key = (lineup.get("base"), lineup.get("round"), round(float(lineup["start"]), 3), tuple(lineup["order"]), tuple(sorted(durs.items())), day_start)
+    hit = _WINDOW_CACHE.get(key)
+    if hit is not None:
+        return list(hit[0]), hit[1], hit[2]
+    members = lineup.get("members") or sorted(set(lineup["order"]))
+    rounds = [(float(h["start"]), list(h["order"])) for h in lineup.get("history", [])]
+    rounds.append((float(lineup["start"]), list(lineup["order"])))
+    number = int(lineup.get("round", 0))
+    day_end = day_start + 86400.0
+    while True:
+        last_start, last_order = rounds[-1]
+        length = _round_length(last_order, durs)
+        if length <= 0 or last_start + length >= day_end:
+            break
+        number += 1
+        rounds.append((last_start + length, visualizer_round_order(members, last_order, _round_seed(lineup.get("channel", ""), lineup.get("base", ""), number))))
+    first = 0
+    for i, (r_start, r_order) in enumerate(rounds):
+        if r_start + _round_length(r_order, durs) > day_start:
+            first = i
+            break
+    track_list = []
+    for r_start, r_order in rounds[first:]:
+        if r_start >= day_end:
+            break
+        track_list.extend({"path": p, "duration": durs.get(p, 0)} for p in r_order)
+    total = sum(float(t["duration"] or 0) for t in track_list)
+    origin = rounds[first][0] - day_start
+    if len(_WINDOW_CACHE) > 64:
+        _WINDOW_CACHE.clear()
+    _WINDOW_CACHE[key] = (track_list, total, origin)
+    return list(track_list), total, origin
 
 
 # ============================================================================

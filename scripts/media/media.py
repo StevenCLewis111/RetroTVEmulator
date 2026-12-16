@@ -4892,6 +4892,8 @@ def _movie_runtime_budget(movie_pool, block_duration_seconds,
 
 # WARNING: the fallback number below must match RANDOM_REPEAT_HOLD_BACK in performance_governor.py; it is used only when that module fails to import.
 RANDOM_REPEAT_HOLD_BACK = _perf_governor.RANDOM_REPEAT_HOLD_BACK if _perf_governor is not None else 10
+# WARNING: the fallback number below must match NEW_ROUND_HELD_START_PERCENT in performance_governor.py; it is used only when that module fails to import.
+NEW_ROUND_HELD_START_PERCENT = _perf_governor.NEW_ROUND_HELD_START_PERCENT if _perf_governor is not None else 10
 
 
 def _draw_from_shuffle_bag(state, n, count, seed_prefix, hold_back=RANDOM_REPEAT_HOLD_BACK):
@@ -4912,7 +4914,8 @@ def _draw_from_shuffle_bag(state, n, count, seed_prefix, hold_back=RANDOM_REPEAT
             last = state if isinstance(state, int) else None
         recent = [last] if isinstance(last, int) else []
 
-    eff_hold_back = min(hold_back, max(0, (n - 1) // 2)) if n > 1 else 0
+    # WARNING: owner 2026-12-15 ("the last 10 if you have that many need to be shuffled 10% into the shuffle list"): up to hold_back of the last played, never the whole list, so the front of a new round always has something else to open it.
+    eff_hold_back = min(hold_back, n - 1) if n > 1 else 0
 
     picked = []
     for _ in range(count):
@@ -4927,9 +4930,13 @@ def _draw_from_shuffle_bag(state, n, count, seed_prefix, hold_back=RANDOM_REPEAT
                 if eff_hold_back > 0:
                     blocked = set(recent[-eff_hold_back:])
                     if blocked and len(blocked) < len(bag):
+                        # WARNING: owner 2026-12-15: the last played are shuffled into the new round from NEW_ROUND_HELD_START_PERCENT of it onward (at least one spot, never past what the rest can fill), not stacked at its end; the front is filled from the others.
                         allowed = [i for i in bag if i not in blocked]
                         held = [i for i in bag if i in blocked]
-                        bag = allowed + held
+                        front = min(len(allowed), max(1, -(-len(bag) * NEW_ROUND_HELD_START_PERCENT // 100)))
+                        tail = allowed[front:] + held
+                        bag_rng.shuffle(tail)
+                        bag = allowed[:front] + tail
                 elif len(bag) > 1 and bag[0] == last:
                     j = bag_rng.randrange(1, len(bag))
                     bag[0], bag[j] = bag[j], bag[0]
@@ -5506,15 +5513,22 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         rng.shuffle(order)
     show_order_used = order
 
-    if scheduling_mode == "one_slot":
-        requested_counts = {sn: 1 for sn in order}
-        for sn in _fair_show_order(order, requested_counts):
-            video_tracks.extend(_take(sn, requested_counts[sn]))
+    def _opened_by_another(fair, ended_last):
+        """The round's show order with the series that ended the last round moved from the front to the end, when another series can open it."""
+        if fair and ended_last == fair[0] and len(fair) > 1:
+            return fair[1:] + fair[:1]
+        return fair
 
-    elif scheduling_mode == "two_slots":
-        requested_counts = {sn: min(2, len(show_episodes.get(sn) or [])) for sn in order}
-        for sn in _fair_show_order(order, requested_counts):
+    if scheduling_mode in ("one_slot", "two_slots"):
+        # WARNING: owner 2026-12-15 ("fix those other two slots"): as in Random, the series that ended the last round (any block of the channel) never opens the next one, so one-slot and two-slot channels do not run one series into itself.
+        if scheduling_mode == "one_slot":
+            requested_counts = {sn: 1 for sn in order}
+        else:
+            requested_counts = {sn: min(2, len(show_episodes.get(sn) or [])) for sn in order}
+        _ended_last = ((show_pos.get("__FAIRNESS__") or {}).get("last_run") or {}).get("show")
+        for sn in _opened_by_another(_fair_show_order(order, requested_counts, _ended_last), _ended_last):
             video_tracks.extend(_take(sn, requested_counts[sn]))
+        _note_last_run(video_tracks)
 
     else:
         _slot_counts = {sn: len(eps_list)
@@ -5526,10 +5540,8 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
             requested_counts[sn] = (1 if sn in movie_shows else _random_run_entries(sn, max(1, min(slot_len, 3 if slot_len >= SHOW_RUN_THREE_FROM else 2 if slot_len >= SHOW_RUN_TWO_FROM else 1)))) \
                 if slot_len else 0
         _last_run = (show_pos.get("__FAIRNESS__") or {}).get("last_run") or {}
-        _fair = _fair_show_order(order, requested_counts, _last_run.get("show"))
-        if _fair and _last_run.get("show") == _fair[0] and len(_fair) > 1:
-            # WARNING: owner 2026-11-25: the series that ended the last round never opens the next one, or its two runs join into more than RANDOM_MAX_EPISODES_IN_A_ROW episodes in a row.
-            _fair = _fair[1:] + _fair[:1]
+        # WARNING: owner 2026-11-25: the series that ended the last round never opens the next one, or its two runs join into more than RANDOM_MAX_EPISODES_IN_A_ROW episodes in a row.
+        _fair = _opened_by_another(_fair_show_order(order, requested_counts, _last_run.get("show")), _last_run.get("show"))
         for sn in _fair:
             eps = show_episodes.get(sn) or []
             if not eps:

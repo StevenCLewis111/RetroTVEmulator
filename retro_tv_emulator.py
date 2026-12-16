@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "2.9.4-7182fc841527"
+BUILD_STAMP = "2.9.4-be407cb25aa0"
 import io
 import ntpath
 import os
@@ -7138,6 +7138,16 @@ def _save_watermark_into_channel_folder(channel, chosen):
     # WARNING: owner 2026-11-17: the default is never copied into a channel's folder (one default for every channel, not forty copies of it).
     if os.path.normcase(chosen) in (os.path.normcase(os.path.abspath(DEFAULT_WATERMARK_PATH)), os.path.normcase(os.path.abspath(LEGACY_DEFAULT_WATERMARK_PATH))):
         return chosen
+    # WARNING: owner 2026-12-15 ("if they ever go back to the default watermark, it should not be copied into their folder but used from the default folder"): a default remembered by another path (watermark.png in a WATERMARK\default folder of an older copy of the program, or a file with the default's exact bytes; any other image in a default folder, such as watermark2.png, is a pick and is copied in like any other) is the default too, and is used from this program's default folder.
+    try:
+        _parts = [part.lower() for part in os.path.normpath(chosen).split(os.sep)]
+        _is_default = len(_parts) >= 3 and _parts[-1] == "watermark.png" and _parts[-2] == "default" and _parts[-3] == "watermark"
+        if not _is_default and os.path.isfile(DEFAULT_WATERMARK_PATH):
+            _is_default = _same_file_bytes(chosen, DEFAULT_WATERMARK_PATH)
+        if _is_default and os.path.isfile(DEFAULT_WATERMARK_PATH):
+            return os.path.abspath(DEFAULT_WATERMARK_PATH)
+    except OSError as e:
+        log.warning("[WATERMARK] Channel %s: could not compare %s with the default watermark: %s", channel, chosen, e)
     try:
         folder = os.path.abspath(_watermark_channel_folder(channel))
         if os.path.normcase(os.path.dirname(chosen)) == os.path.normcase(folder):
@@ -13524,14 +13534,22 @@ def _find_saved_server_entry(pick, local_entries, remote_entries):
     return None
 
 
+def _start_opened_profile_pick():
+    """The User's picked profile of this computer when the start (the media layer's one loader) opened it, else None."""
+    if db is None or getattr(db, "user_profile_path", None) is None or db.channels_path == db.config_path:
+        return None
+    if db.config.get("server_role") != "user":
+        return None
+    pick = db.config.get("last_server_pick") or {}
+    if not pick.get("local") or not str(pick.get("slot_id", "")):
+        return None
+    return pick
+
+
 def _adopt_profile_the_start_opened():
     """The start (the media layer's one loader) may have opened the User's picked profile on this computer; the screen's own state is made to match it."""
-    if db is None or getattr(db, "user_profile_path", None) is None or db.channels_path == db.config_path:
-        return
-    if db.config.get("server_role") != "user":
-        return
-    pick = db.config.get("last_server_pick") or {}
-    if not pick.get("local"):
+    pick = _start_opened_profile_pick()
+    if pick is None:
         return
     app_state["user_selected_server_name"] = str(pick.get("name", ""))
     app_state["active_local_profile"] = str(pick.get("slot_id", "")) or None
@@ -21927,7 +21945,8 @@ def initialize_vlc_on_demand():
                                 break
                             # WARNING: owner 2026-12-14 (send_logs26, "channel changing is absolute garbage"): a clock still at 0 before the first picture is VLC still waiting on the server, not a miss; judged then, Dawn Of The Dead and Harry Potter were sought from 0 a second time and came up 5 to 7 s behind.
                             _poll_ms = pygame.time.get_ticks() - _open_poll_t0
-                            if _poll_ms >= _confirm_ms and (self._frame_ready or _poll_ms >= _START_TIME_NO_PICTURE_MS):
+                            # WARNING: Wine test 2026-12-15 (ch08 Space Patrol 9, ch07 Cold Signal): VLC hands over its first picture while it still fills its read-ahead, and its clock reads exactly 0 until that fill is done; judged then, an open VLC had started at 2105 s read as "opened at 0.0s", the channel was opened a second time and the viewer waited 5 s more. A clock at 0 is VLC not started yet, never a landing: it is waited on until it moves, up to START_TIME_NO_PICTURE_MS; only a clock that cannot be read keeps the old wait.
+                            if _poll_ms >= _START_TIME_NO_PICTURE_MS or (_cur_at_open is None and _poll_ms >= _confirm_ms and self._frame_ready):
                                 break
                             pygame.time.wait(_START_TIME_POLL_MS)
                             if _superseded():
@@ -23049,9 +23068,9 @@ _visualizer_lineup_lock = threading.Lock()
 
 
 def _visualizer_frozen_lineup(ch_key, ch_info, now):
-    """Returns the Visualizer channel's (track_list, total_seconds, origin_seconds) for today; the loop position is (seconds since midnight - origin_seconds) % total_seconds."""
-    # WARNING: the lineup is worked out only by schedule_planner.visualizer_lineup, which the server service uses too; the scheduler, guide, watchdog, and scan threads all read it through here so they can never disagree.
-    # WARNING: the lineup changes mid-day only when the channel's files change or a scanned length replaces an unmeasured one; the order is kept and the origin is recomputed then so the song airing right now keeps its exact position.
+    """Returns the Visualizer channel's (track_list, total_seconds, origin_seconds) for now's day, read from its chain of rounds: the songs from the one airing at midnight through the end of the day; the position is (seconds since midnight - origin_seconds) % total_seconds and never wraps inside the day."""
+    # WARNING: the schedule is worked out only by schedule_planner.visualizer_lineup, which the server service uses too; the scheduler, guide, watchdog, and scan threads all read it through here so they can never disagree.
+    # WARNING: owner 2026-12-16: one round after another, nothing at midnight; the round airing now changes only when it runs out, when the channel's files change or when a scanned length replaces an unmeasured one, and the song airing right now keeps its exact position.
     stack = ch_info.get("schedules", {}).get("Music Tracks", [])
     unseekable, unseekable_exts = _visualizer_admission_inputs()
     assets = media.admit_visualizer_assets(stack, unseekable, unseekable_exts)
@@ -23072,7 +23091,7 @@ def _visualizer_frozen_lineup(ch_key, ch_info, now):
                 db.save_settings_async()
             except Exception as e:
                 log.warning("_visualizer_frozen_lineup: failed to persist lineup for ch%s: %s", ch_key, e)
-        return schedule_planner.visualizer_tracks(lineup)
+        return schedule_planner.visualizer_tracks(lineup, now)
 
 
 def _visualizer_scanned_length(path):
@@ -27828,9 +27847,9 @@ def _server_scheduled_paths():
 # WARNING: this fallback must match SERVER_SHARE_WATCH_S in performance_governor.py; it is used only when that module fails to import.
 SERVER_SHARE_WATCH_S = performance_governor.SERVER_SHARE_WATCH_S if performance_governor is not None else 60
 # WARNING: this fallback must match NETWORK_FILE_CACHING_MS in performance_governor.py; it is used only when that module fails to import.
-NETWORK_FILE_CACHING_MS = performance_governor.NETWORK_FILE_CACHING_MS if performance_governor is not None else 10000
+NETWORK_FILE_CACHING_MS = performance_governor.NETWORK_FILE_CACHING_MS if performance_governor is not None else 1000
 # WARNING: this fallback must match LOCAL_DISK_FILE_CACHING_MS in performance_governor.py; it is used only when that module fails to import.
-LOCAL_DISK_FILE_CACHING_MS = performance_governor.LOCAL_DISK_FILE_CACHING_MS if performance_governor is not None else 10000
+LOCAL_DISK_FILE_CACHING_MS = performance_governor.LOCAL_DISK_FILE_CACHING_MS if performance_governor is not None else 1000
 # WARNING: this fallback must match SHARE_RELAY_ENABLED in performance_governor.py; it is used only when that module fails to import.
 SHARE_RELAY_ENABLED = performance_governor.SHARE_RELAY_ENABLED if performance_governor is not None else True
 # WARNING: this fallback must match SHARE_RELAY_VLC_CACHING_MS in performance_governor.py; it is used only when that module fails to import.
@@ -28834,6 +28853,11 @@ def _gain_context():
     """Which setup is on screen: "regular" (servers off, the original mode), "profile:<slot>" (a server profile viewed or being edited on this computer) or "user:<host>:<slot>" (a server streamed to this computer). Manual gain and the hub's schedule rows are kept per context so one never overwrites another."""
     try:
         local = app_state.get("active_local_profile")
+        if local is None:
+            # WARNING: Wine test 2026-12-15 (profile mode): the start opens the picked profile before the screen marks it in use (_adopt_profile_the_start_opened runs in the main loop); the boot's first look at the HUB came in between, read Regular's rows for the profile's channels (ch05 The Quiet Engine where the profile airs Midnight Ferry), the boot tune aired them, and the switch to the profile's rows then opened Midnight Ferry at 0 s with the clock 28 minutes into it. The profile the start opened is the setup in use from the first moment.
+            _start_pick_fn = globals().get("_start_opened_profile_pick")
+            _start_pick = _start_pick_fn() if _start_pick_fn is not None else None
+            local = str(_start_pick.get("slot_id")) if _start_pick is not None else None
         # WARNING: owner logs 2026-11-25: a profile marked in use while the Regular channel file is loaded is not the setup on screen; filing Regular's rows under the profile sent them to the server's Users.
         if local is not None and not (db is not None and getattr(db, "config_path", None) and getattr(db, "channels_path", None) == db.config_path):
             return "profile:%s" % local
@@ -31513,8 +31537,10 @@ def _hub_loop_plan(channel_key, ch_info, now):
         _assets = media.admit_visualizer_assets(_stack, *_visualizer_admission_inputs())
         if not _assets:
             return [], 0, 0.0
-        _at = datetime.datetime.combine(_day, datetime.time(0, 0))
-        return schedule_planner.visualizer_tracks(schedule_planner.visualizer_lineup(channel_key, _assets, None, _at, _visualizer_scanned_length)[0])
+        # WARNING: owner 2026-12-16: a music channel's schedule is one chain of rounds with nothing at midnight; any other day is read from the same chain (schedule_planner.visualizer_tracks), so the guide shows what airs.
+        _visualizer_frozen_lineup(channel_key, ch_info, _naive)
+        _chain = ch_info.get("playback_log", {}).get("visualizer_lineup")
+        return schedule_planner.visualizer_tracks(_chain, datetime.datetime.combine(_day, datetime.time(0, 0)))
     if not ch_info.get("is_visualizer", False):
         _channel_intro_seed(ch_info)
     return schedule_planner.loop_plan(channel_key, ch_info, now, _cached_path_exists, _HUB_FUTURE_HOURS_AHEAD, _day_lineup,
@@ -42769,7 +42795,6 @@ while True:
                             db.save_settings()
                             continue
                         if sub_row == 4 and sub_col == 2 and not is_music_mode and ch_info.get("active", True):
-                            from game_deck import DVD_SPLASH_IMAGE_EXTS
                             os.makedirs(WATERMARK_BASE_DIR, exist_ok=True)
                             # WARNING: the picker always opens in this channel's own folder, and a watermark remembered from somewhere else is copied in first, so every image this channel has used is there to pick again.
                             _wm_now = _channel_watermark_path(target_ch_str)
@@ -42778,11 +42803,16 @@ while True:
                                 if _wm_kept != _wm_now:
                                     ch_info["watermark_path"] = _wm_kept
                                     _mark_settings_dirty()
+                            # WARNING: owner 2026-12-15 ("open to its folder"; watermark2.png in the default folder could not be found): the picker opens in the folder of the watermark the channel shows now, the default folder while it shows the default, so the images beside it are listed; the channel's own folder otherwise.
+                            _wm_start = _watermark_channel_folder(target_ch_str)
+                            _wm_shown = _channel_watermark_path(target_ch_str)
+                            if _wm_shown and os.path.normcase(os.path.abspath(_wm_shown)) == os.path.normcase(os.path.abspath(DEFAULT_WATERMARK_PATH)):
+                                _wm_start = WATERMARK_DEFAULT_DIR
                             _open_picker(
                                 f"Select Channel {target_ch_str} Watermark",
-                                DVD_SPLASH_IMAGE_EXTS,
+                                set(server_sync.WATERMARK_IMAGE_EXTS),
                                 {"mode": "watermark_select", "channel": target_ch_str},
-                                start=_watermark_channel_folder(target_ch_str)
+                                start=_wm_start
                             )
                             continue
                         # WARNING: on a TV channel that is on, the bottom row holds two buttons: column 0 is Clear All Scheduled Media (handled further down) and column 3 is Close; a music or off channel has only Close there.
