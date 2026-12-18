@@ -33,6 +33,8 @@ COL_MIN_W = getattr(_gov, "ORGANIZER_ORGANIZE_COL_MIN_W", 40) if _gov is not Non
 DRAFT_SAVE_S = getattr(_gov, "ORGANIZER_ORGANIZE_DRAFT_SAVE_S", 0.8) if _gov is not None else 0.8
 PROGRESS_LOOK_S = getattr(_gov, "ORGANIZER_ORGANIZE_PROGRESS_LOOK_S", 1.0) if _gov is not None else 1.0
 DRAG_START_PX = getattr(_gov, "ORGANIZER_ORGANIZE_DRAG_START_PX", 6) if _gov is not None else 6
+TRAY_LOOK_S = getattr(_gov, "ORGANIZER_ORGANIZE_TRAY_LOOK_S", 2.0) if _gov is not None else 2.0
+TRAY_RUN_TEXT = "Another part of Retro TV (the tray, the program or the Organizer window) is carrying out an Organize run; START waits until it is done."
 EDITOR_MIN_W = getattr(_gov, "ORGANIZER_ORGANIZE_EDITOR_MIN_W", 300) if _gov is not None else 300
 INDENT_PX = getattr(_gov, "ORGANIZER_ORGANIZE_INDENT_PX", 16) if _gov is not None else 16
 ICON_PX = getattr(_gov, "ORGANIZER_ORGANIZE_ROW_ICON_PX", 16) if _gov is not None else 16
@@ -584,8 +586,18 @@ class OrganizePage:
     def _scan_on(self):
         return bool(self.root_dir) and not self.busy and not self.job and not self.scanned
 
+    def _tray_running(self):
+        """True while another process (the tray) holds the Organize run; looked at every TRAY_LOOK_S, not every frame"""
+        now = time.monotonic()
+        held, seen_at = getattr(self, "_tray_seen", (False, -TRAY_LOOK_S))
+        if now - seen_at >= TRAY_LOOK_S:
+            import engine
+            held = bool(engine.run_held_elsewhere())
+            self._tray_seen = (held, now)
+        return held
+
     def _start_on(self):
-        return bool(self.root_dir) and not self.busy and not self.job and (
+        return bool(self.root_dir) and not self.busy and not self.job and not self._tray_running() and (
             bool(self.changes) or any(self._cv(i) or i.get("height") for i in self.plan.values()))
 
     def _needs_scan(self):
@@ -640,7 +652,7 @@ class OrganizePage:
             time.sleep(0.01)
 
     # ========================================================================
-    # SECTION: SCAN (her suggestions)
+    # SECTION: SCAN (the Organizer's suggestions)
     # ========================================================================
 
     def suggest(self):
@@ -799,7 +811,8 @@ class OrganizePage:
             M._carried("organizer_organize._learn_name", exc)
             p = None
         if m:
-            typed = m.group(1).strip()
+            # WARNING: Wine test 2026-12-18: "The Simpsons - S01E04" taught the show name "The Simpsons -", and the scan then looked up the wrong show; the separator before the episode code is not part of the name.
+            typed = m.group(1).strip(" -_.:")
         elif p and p.get("kind") == "movie" and _kind(src) == "video":
             typed = re.sub(r"(?:\s*\[[^\]]*\])+$", "", base).strip()
             typed = re.sub(r"\s*\((?:19|20)\d{2}\)$", "", typed).strip()
@@ -888,10 +901,15 @@ class OrganizePage:
         if IP.is_category(show_dir) or _n(show_dir) == _n(self.root_dir):
             show_dir = here
         mine = IP._norm(IP.clean_show(os.path.basename(show_dir)))
+        # WARNING: Wine test 2026-12-18: in the library's own folder (Videos) every loose file "was in the show's folder", and Futurama was offered "THE_SIMPSONS_S1E1.mkv"; a folder's name says the show only when it is a show's own folder.
+        folder_is_show = not (IP.is_category(show_dir) or _n(show_dir) == _n(self.root_dir))
+        own_show = R.show_in(new) or (MD.parse(src) or {}).get("title") or ""
 
         def same_show(p):
             t = (MD.parse(p) or {}).get("title") or ""
-            return not t or IP._like(t, os.path.basename(show_dir)) or IP._like(t, R.show_in(new) or "") or \
+            if not folder_is_show:
+                return bool(t) and bool(own_show) and IP._like(t, own_show)
+            return not t or IP._like(t, os.path.basename(show_dir)) or IP._like(t, own_show) or \
                 IP._norm(IP.clean_show(os.path.basename(os.path.dirname(p)))).startswith(mine)
         near = [p for p in candidates(here, False) if same_show(p)]
         whole = ([p for p in candidates(show_dir, True) if same_show(p)]
@@ -1248,7 +1266,7 @@ class OrganizePage:
         import jobs
         from tools import tidy
         if not engine.claim_run():
-            self._say("The tray is already carrying out an Organize run; this one waits until it is done.")
+            self._say(TRAY_RUN_TEXT)
             return
         root = p.get("root") or self.root_dir
         log.info("[ORGANIZER] START: %d items in %s", len(p["items"]), root)
@@ -1396,7 +1414,8 @@ class OrganizePage:
     def _show_done(self, ok, msg):
         parts = [x.strip() for x in re.split(r"(?<=\.)\s+(?=[A-Z])", msg.replace("Done: ", "", 1)) if x.strip()]
         text = "\n".join("- " + x for x in parts)
-        where = self._library()
+        # WARNING: with Sort off every file stays in the folder that was organized; only Sort puts them in the library folder.
+        where = self._library() if self.steps.get("sort") else self.root_dir
         nxt = ("\n\nYour files are in %s. If anything looks wrong, UNDO puts every file back where it was." % where
                if ok else "\n\nWhat was done stays done. Press SCAN to see what's left.")
         buttons = [("OK", None, "go")]
@@ -1477,8 +1496,9 @@ class OrganizePage:
         y += sbh + 6
         M.label(s, (body.x, y), M.fit_text(self._summary(), M.SMALL_FONT_PX - 1, body.w, False), M.SMALL_FONT_PX - 1, col["muted"], bold=False)
         y += M.SMALL_FONT_PX + 4
-        if self.status:
-            M.label(s, (body.x, y), M.fit_text(self.status, M.SMALL_FONT_PX, body.w, False), M.SMALL_FONT_PX, bold=False)
+        status = TRAY_RUN_TEXT if not self.job and self._tray_running() else self.status
+        if status:
+            M.label(s, (body.x, y), M.fit_text(status, M.SMALL_FONT_PX, body.w, False), M.SMALL_FONT_PX, bold=False)
             y += M.SMALL_FONT_PX + 4
         working = self.busy or bool(self.job)
         frac = self.fraction if self.fraction is not None else (_sweep() if working else 0)

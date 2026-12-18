@@ -27,6 +27,11 @@ except Exception:
 # ============================================================================
 
 RECORD_FILE_NAME = "project_folder.json"
+# WARNING: the Media Organizer's notes to the open program in assets/data (retro_tv_link.py writes them, retro_tv_emulator.py reads them): each lists moves as [old, new]
+# WARNING: (or old places let go of), so they are not saved paths; rewriting them turns [old, new] into [new, new] and counts them as program paths that changed.
+ORGANIZER_MOVES_FILE_NAME = "organizer_moves.json"
+ORGANIZER_MOVES_DONE_FILE_NAME = "organizer_moves_done.json"
+NOT_SAVED_PATH_FILES = (RECORD_FILE_NAME, ORGANIZER_MOVES_FILE_NAME, ORGANIZER_MOVES_DONE_FILE_NAME)
 LOCK_FILE_NAME = "project_move.lock"
 # WARNING: the fallback numbers below must match PROJECT_MOVE_LOCK_WAIT_SECONDS, PROJECT_MOVE_LOCK_STALE_SECONDS, PROJECT_MOVE_LOCK_POLL_SECONDS and PROJECT_MOVE_LIBRARY_TIMEOUT_SECONDS in performance_governor.py; they are used only when that module fails to import.
 LOCK_WAIT_SECONDS = _governor.PROJECT_MOVE_LOCK_WAIT_SECONDS if _governor is not None else 120.0
@@ -274,7 +279,7 @@ def _saved_files(base_dir):
     data_dir = os.path.join(main_dir, media.SCAN_DATA_FOLDER_NAME)
     json_files = [os.path.join(base_dir, "retro_config.json")]
     if os.path.isdir(data_dir):
-        json_files += [os.path.join(data_dir, name) for name in sorted(os.listdir(data_dir)) if name.lower().endswith(".json") and name != RECORD_FILE_NAME]
+        json_files += [os.path.join(data_dir, name) for name in sorted(os.listdir(data_dir)) if name.lower().endswith(".json") and name not in NOT_SAVED_PATH_FILES]
     server_new, server_old = media._server_data_places(base_dir)
     for folder in [server_new] + list(server_old):
         for root, _dirs, names in os.walk(folder):

@@ -1313,19 +1313,17 @@ def dvd_map_table():
 # SECTION: Save Profile
 # ============================================================================
 
-# WARNING: these lists and the row order in save_profile_rows must match the Save Profile drawing in ui.py (the banner, the SAVE NOW to AUTO-LOAD column on the left, SCREEN SIZE, TV BEZEL and BEZEL STYLE down the right, then Close), or the table and the picture disagree about which cell is where.
+# WARNING: these lists and the row order in save_profile_rows must match the Save Profile drawing in ui.py (the banner, the SAVE NOW to AUTO-LOAD column on the left, TV BEZEL and BEZEL STYLE down the right, then Close), or the table and the picture disagree about which cell is where.
 SAVE_PROFILE_ACTIVE = "active"
 SAVE_PROFILE_LEFT = ("save", "load", "auto_save", "auto_load")
-SAVE_PROFILE_RIGHT = ("screen_size", "tv_bezel", "bezel_style")
+SAVE_PROFILE_RIGHT = ("tv_bezel", "bezel_style")
 
 _save_profile_tables = {}
 
 
-def save_profile_rows(handheld, border, show_style):
+def save_profile_rows(border, show_style):
     """Returns the cell names of one Save Profile layout in selection-number order: the banner, the four left rows, the right rows that console has, then Close."""
     rows = [SAVE_PROFILE_ACTIVE] + list(SAVE_PROFILE_LEFT)
-    if handheld:
-        rows.append("screen_size")
     if border:
         rows.append("tv_bezel")
         if show_style:

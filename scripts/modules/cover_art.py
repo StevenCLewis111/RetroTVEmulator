@@ -368,7 +368,12 @@ def box_art_names(main_dir, console, fetch=None, now=None):
         _kept = saved.get("names") if isinstance(saved, dict) and isinstance(saved.get("names"), list) else None
         log.warning("[COVER ART] the Libretro Thumbnails list for %s could not be read (%s): %s; %s", console, url, exc,
                     "the list kept on this PC (%d name(s)) is used" % len(_kept) if _kept else "no list is kept on this PC, so nothing can be searched")
+        if not _kept:
+            with _lists_lock:
+                _unread[console] = str(exc)
         return list(_kept) if _kept else []
+    with _lists_lock:
+        _unread.pop(console, None)
     names = sorted({str(e.get("path", ""))[:-4] for e in entries
                     if isinstance(e, dict) and e.get("type") == "blob" and str(e.get("path", "")).lower().endswith(".png") and "/" not in str(e.get("path", ""))})
     log.info("[COVER ART] read the Libretro Thumbnails list for %s: %d box art name(s) in %.1fs", console, len(names), time.monotonic() - started)
@@ -381,6 +386,16 @@ def box_art_names(main_dir, console, fetch=None, now=None):
     except OSError as _swallowed_error:
         _log_swallowed("cover_art.box_art_names: keeping the list", _swallowed_error)
     return names
+
+
+# WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): the consoles whose box art list could not be read the last time (GitHub refusing it, no network) and none is kept, so a scrape says the list could not be read, not that the game has no cover.
+_unread = {}
+
+
+def list_unreadable(console):
+    """Why the console's box art list could not be read the last time it was asked for, with none kept on this PC; "" when it was read."""
+    with _lists_lock:
+        return _unread.get(console, "")
 
 
 def _fold(text):
@@ -427,7 +442,8 @@ def best_matches(names, search, limit=None):
         part = sum(1 for w in wanted if w not in have and len(w) >= PART_WORD_MIN and any(w in h for h in have))
         if hit + part == 0:
             continue
-        scored.append((-hit, -part, len([w for w in have if w not in wanted]), len(name), name))
+        # WARNING: Wine test 2026-12-18: the words left over are the title's own, not its tags; "Super Metroid (Japan, USA) (En,Ja)" lost to the hack "Super Metroid - Redux (USA)" because its region tags counted as four more words.
+        scored.append((-hit, -part, len([w for w in _words(_title_only(name)) if w not in wanted]), len(name), name))
     scored.sort()
     return [s[4] for s in scored[:limit]]
 
@@ -439,19 +455,53 @@ def sure_match(names, game):
     for name in names:
         if libretro_file_name(name).lower() == target:
             return name, []
+    own_tags = [p.strip().lower() for tag in _TAG_RE.findall(str(game)) + re.findall(r"\[([^\]]*)\]", str(game)) for p in tag.split(",")]
     game = _title_only(game)
     found = best_matches(names, game)
     if not found:
         return None, []
     wanted = _words(game)
+    # WARNING: Wine test 2026-12-18 (the Organizer test the owner asked for): "Pitfall!" was given Pitfall II's box (fewer words left over than "Pitfall! - Pitfall Harry's Jungle Adventure"); a box whose own title, before " - ", is the game's name is the game, and a sequel never is.
+    for title_of in (_title_only, lambda n: _title_only(n).split(" - ")[0]):
+        same_title = [n for n in names if _words(title_of(n)) == wanted]
+        if same_title:
+            one = _one_release(same_title, own_tags)
+            if one is not None:
+                return one, []
+            break
 
     def _fit(name):
-        have = _words(name)
+        have = _words(_title_only(name))
         return sum(1 for w in wanted if w in have), len([w for w in have if w not in wanted])
     best = _fit(found[0])
     if best[0] == len(wanted) and (len(found) == 1 or _fit(found[1]) != best):
         return found[0], []
     return None, found
+
+
+# WARNING: a ROM's own region tag ((U), (USA), (E) ...) and the box art regions that stand for it (a World box is the USA release too).
+_ROM_REGIONS = {"u": ("usa", "world"), "usa": ("usa", "world"), "us": ("usa", "world"), "e": ("europe",), "europe": ("europe",), "eu": ("europe",),
+                "w": ("world",), "world": ("world",), "uk": ("uk", "europe"), "a": ("australia",), "australia": ("australia",)}
+_EXTRA_FREE = ("en", "ja", "fr", "de", "es", "it")
+
+
+def _one_release(same_title, own_tags):
+    """The one box that surely is the game among boxes of its title: the only one; or, when the ROM's name gives its region ((U), (USA), (E)), the box of that region (USA first, then World), the plain release before a Beta, Proto, Virtual Console or other extra tag. None when it is a choice: boxes of more than one title, or more than one region and the ROM names none (owner 2026-11-30: "if there is a question about which image, it asks you to pick")."""
+    if len(same_title) == 1:
+        return same_title[0]
+    if len({tuple(_words(_title_only(n))) for n in same_title}) != 1:
+        return None
+    wanted = next((_ROM_REGIONS[t] for t in own_tags if t in _ROM_REGIONS), None)
+    if wanted is None:
+        return None
+
+    def parts(name):
+        return [p.strip().lower() for tag in _TAG_RE.findall(name) for p in tag.split(",")]
+    fits = [n for n in same_title if any(r in parts(n) for r in wanted)]
+    if not fits:
+        return None
+    return sorted(fits, key=lambda n: (min(wanted.index(r) for r in parts(n) if r in wanted),
+                                       len([p for p in parts(n) if p not in ENGLISH_REGIONS and p not in _EXTRA_FREE]), len(n), n))[0]
 
 
 def box_art_bytes(console, name, fetch=None):

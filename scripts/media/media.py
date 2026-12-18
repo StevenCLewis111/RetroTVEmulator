@@ -2508,6 +2508,33 @@ def get_disc_info(drive_root):
     return result
 
 
+_dvd_backup_folder_seen = {}
+
+
+def dvd_backup_folder_root(path):
+    """The folder dvdnav opens for a DVD backup folder (one holding a VIDEO_TS folder, or VIDEO_TS.IFO itself: the VIDEO_TS folder or a folder of the disc's files), or None; kept per path, so a row drawn every frame looks once."""
+    key = str(path or "").rstrip("\\/")
+    if not key or os.path.splitext(key)[1].lower() in VIDEO_DISPLAY_EXTS | AUDIO_DISPLAY_EXTS | {".iso", ".vob", ".ifo", ".bup"}:
+        return None
+    if key in _dvd_backup_folder_seen:
+        return _dvd_backup_folder_seen[key]
+    root = None
+    try:
+        if os.path.isdir(key):
+            names = {name.upper(): name for name in os.listdir(key)}
+            if "VIDEO_TS" in names and os.path.isdir(os.path.join(key, names["VIDEO_TS"])):
+                root = key
+            elif "VIDEO_TS.IFO" in names:
+                root = os.path.dirname(key) if os.path.basename(key).upper() == "VIDEO_TS" else key
+    except OSError as _backup_folder_error:
+        log.info("[DISC] could not tell whether %s is a DVD backup folder, it opens as a folder: %s", key, _backup_folder_error)
+        root = None
+    if len(_dvd_backup_folder_seen) > 4096:
+        _dvd_backup_folder_seen.clear()
+    _dvd_backup_folder_seen[key] = root
+    return root
+
+
 def is_dvd_disc_source(path):
     if not path:
         return False
@@ -2519,7 +2546,7 @@ def is_dvd_disc_source(path):
     parent_name = os.path.basename(os.path.dirname(str(path).rstrip("\\/"))).upper()
     if parent_name == "VIDEO_TS":
         return True
-    return False
+    return dvd_backup_folder_root(path) is not None
 
 
 def dvd_disc_mrl(path):
@@ -2535,6 +2562,9 @@ def dvd_disc_mrl(path):
     drive_letter = str(path).rstrip("\\/")
     if len(drive_letter) == 2 and drive_letter[1] == ":":
         return "dvd:///" + drive_letter + "\\"
+    backup_root = dvd_backup_folder_root(path)
+    if backup_root:
+        return "dvdnav:///" + os.path.abspath(backup_root).replace("\\", "/")
     return "dvdnav://" + drive_letter
 
 # ============================================================================
@@ -5301,13 +5331,18 @@ def group_pending_tracks(pending_tracks, show_names, show_episodes):
         else:
             episode_files.append(track)
     _names, grouped = group_shows_flexible(episode_files)
+    # WARNING: owner logs 2026-12-18 (the server PC started on Static: "channel change to ch05 stuck for 11 s" in here): each show's known episodes are gathered
+    # WARNING: once, not again for every pending file, which with thousands of files waiting for their scan took seconds on the playback thread.
+    known_by_show = {}
     for _pending_name, items in grouped.items():
         for item in items:
             show = key_to_show.get(item.get("_series_key"))
             if show is None:
                 continue
-            known_ids = {(ep.get("_season_number", 0), ep.get("_episode_number", 0))
-                         for ep in show_episodes.get(show, []) if isinstance(ep, dict)}
+            known_ids = known_by_show.get(show)
+            if known_ids is None:
+                known_ids = known_by_show[show] = {(ep.get("_season_number", 0), ep.get("_episode_number", 0))
+                                                   for ep in show_episodes.get(show, []) if isinstance(ep, dict)}
             if item.get("_episode_number") and (item.get("_season_number", 0), item["_episode_number"]) in known_ids:
                 continue
             by_show.setdefault(show, []).append(item)
@@ -8427,8 +8462,10 @@ def _caption_memory_allows_load(notify=True):
     except Exception as e:
         log.warning("[ASR MEMORY] memory check failed, allowing the load: %s", e)
         return True
-    log.info("[ASR MEMORY] total=%.1fGB available=%.1fGB needed=%.1fGB room before Windows runs out=%.1fGB -> %s",
-             total_gb, avail_gb, needed_gb, _perf_governor.read_commit_gb(), "ok" if ok else "REFUSED")
+    # WARNING: Wine test 2026-12-18: "available=7.1GB needed=1.5GB -> REFUSED" read as wrong; the line names the total the PC needs too and which test said no.
+    log.info("[ASR MEMORY] total=%.1fGB (needs %.1fGB) available=%.1fGB (needs %.1fGB) room before Windows runs out=%.1fGB -> %s",
+             total_gb, float(getattr(_perf_governor, "CAPTION_MODEL_MIN_TOTAL_RAM_GB", 0.0)), avail_gb, needed_gb, _perf_governor.read_commit_gb(),
+             "ok" if ok else "REFUSED (%s)" % (_perf_governor.caption_lock_reason() or "not enough memory now"))
     if ok:
         return True
     handler = _caption_memory_refusal_handler if notify else None
@@ -9191,6 +9228,9 @@ _ASR_FALLBACK_LOGPROB = _perf_governor.ASR_FALLBACK_LOGPROB if _perf_governor is
 _ASR_CONTINUE_MIN_SPEECH_SEC = _perf_governor.ASR_CONTINUE_MIN_SPEECH_SEC if _perf_governor is not None else 1.0
 _ASR_CONTINUE_MAX_TIMES = _perf_governor.ASR_CONTINUE_MAX_TIMES if _perf_governor is not None else 3
 _ASR_INAUDIBLE_CONTEXT_SEC = _perf_governor.ASR_INAUDIBLE_CONTEXT_SEC if _perf_governor is not None else 1.0
+# WARNING: the fallback numbers below must match CAPTION_CAST_NAMES_MAX and CAPTION_TITLE_FACTS_KEEP_S in performance_governor.py; they are used only when that module fails to import.
+_CAPTION_CAST_NAMES_MAX = getattr(_perf_governor, "CAPTION_CAST_NAMES_MAX", 20) if _perf_governor is not None else 20
+_CAPTION_TITLE_FACTS_KEEP_S = getattr(_perf_governor, "CAPTION_TITLE_FACTS_KEEP_S", 60.0) if _perf_governor is not None else 60.0
 _ASR_AGREE_MIN_SHARE = _perf_governor.ASR_AGREE_MIN_SHARE if _perf_governor is not None else 0.6
 
 # WARNING: the fallback numbers below must match ASR_CUE_MAX_SEC, ASR_CUE_MAX_CHARS, ASR_CUE_GAP_BREAK_SEC in performance_governor.py; they are used only when that module fails to import.
@@ -9795,7 +9835,125 @@ def _foreign_clip_cue(start, end, text):
                                  word_prob=None, recovered=False, runaway=None, word_list=None, word_times=None)
 
 
-def _asr_read(model, audio, language, beam_size, initial_prompt=None, temperature=None, logprob_fallback=True):
+_caption_title_memo = {}
+
+
+def caption_words_rule(audience):
+    """caption_words.word_rule for an audience: 'rehear', 'mask' or 'keep'."""
+    import caption_words
+    return caption_words.word_rule(audience)
+
+
+def _masked_cue_rows(cues, file_path):
+    """[start, end, text] rows with caption_words.BLOCKED_WORDS masked unless the file's title is for adults (caption_title_hints); saved
+    captions made before a title's audience was known follow the same rule when they are shown."""
+    import caption_words
+    if not cues or caption_words.word_rule(caption_title_hints(file_path)[0]) == "keep":
+        return cues
+    return [list(c[:2]) + [caption_words.mask(c[2])] + list(c[3:]) if len(c) >= 3 and caption_words.blocked_in(c[2]) else c for c in cues]
+
+
+def _masked_saved(data, file_path):
+    """A saved caption copy (saved_captions.read) with its cues masked as _masked_cue_rows does; None stays None."""
+    if data and data.get("cues"):
+        data["cues"] = _masked_cue_rows(data["cues"], file_path)
+    return data
+
+
+def caption_title_hints(file_path):
+    """(audience, cast names) for a file from the HUB, where the Media Organizer keeps them ahead of time (hub_title_facts); ("unknown", [])
+    when the file was never linked to a show or movie. Read from the HUB only, never looked up, and kept CAPTION_TITLE_FACTS_KEEP_S."""
+    # WARNING: owner 2026-12-18 ("make sure the video has this info already and is added to the HUB info ... so that it can be grabbed from the prep location vs finding it").
+    norm = os.path.normpath(os.path.abspath(str(file_path))).lower()
+    held = _caption_title_memo.get(norm)
+    if held is not None and time.monotonic() - held[0] < _CAPTION_TITLE_FACTS_KEEP_S:
+        return held[1]
+    answer = ("unknown", [])
+    try:
+        import media_library
+        facts = media_library.shared_probe_library().library.title_facts_for_path(norm)
+        if facts:
+            answer = (facts.get("audience") or "unknown", list(facts.get("names") or [])[:max(0, int(_CAPTION_CAST_NAMES_MAX))])
+    except Exception as _swallowed_error:
+        _log_swallowed("caption_title_hints: the HUB's title facts", _swallowed_error)
+    if len(_caption_title_memo) > 256:
+        _caption_title_memo.clear()
+    _caption_title_memo[norm] = (time.monotonic(), answer)
+    return answer
+
+
+def _asr_hint_names(cast, learned):
+    """The names handed to the caption model: the cast's first, then the ones learned from the file's own speech that the cast lacks."""
+    seen = {str(n).lower() for n in cast}
+    return list(cast) + [n for n in learned if str(n).lower() not in seen]
+
+
+_blocked_token_memo = {}
+
+
+def _asr_blocked_token_ids():
+    """The caption model's token numbers for caption_words.BLOCKED_WORDS spelled as one token, read from the loaded model's tokenizer.json; []
+    when it cannot be read (the line is then only masked)."""
+    size = _whisper_model_size[0] or _ASR_MODEL_SIZE
+    if size in _blocked_token_memo:
+        return _blocked_token_memo[size]
+    ids = []
+    try:
+        import glob
+        import caption_words
+        from tokenizers import Tokenizer
+        found = glob.glob(os.path.join(resolve_whisper_model_dir(), f"models--Systran--faster-whisper-{size}", "snapshots", "*", "tokenizer.json"))
+        if found:
+            tok = Tokenizer.from_file(found[0])
+            for spelling in caption_words.token_spellings():
+                one = tok.encode(spelling, add_special_tokens=False).ids
+                if len(one) == 1 and one[0] not in ids:
+                    ids.append(one[0])
+    except Exception as _swallowed_error:
+        _log_swallowed("_asr_blocked_token_ids: reading the tokenizer", _swallowed_error)
+    _blocked_token_memo[size] = ids
+    return ids
+
+
+def _asr_blocked_words(model, clip, clip_start_sec, language, cues, audience, initial_prompt=None):
+    """owner 2026-12-18 ("in a kids movie it said the word pussy. thats not ok"): a cue holding a caption_words.BLOCKED_WORDS word is, for a
+    family title, heard once more with those words blocked so the model picks the word really said; whatever is still such a word is masked
+    (p****), unless the title is for adults. Returns (cues, how many were heard again, how many were masked)."""
+    import caption_words
+    rule = caption_words.word_rule(audience)
+    if rule == "keep" or not any(caption_words.blocked_in(c.text) for c in cues):
+        return cues, 0, 0
+    rate = 16000
+    ids = _asr_blocked_token_ids() if rule == "rehear" else []
+    out, reheard, masked = [], 0, 0
+    for cue in cues:
+        if not caption_words.blocked_in(cue.text):
+            out.append(cue)
+            continue
+        heard = []
+        if ids:
+            a = max(0, int((float(cue.start) - clip_start_sec - _ASR_INAUDIBLE_CONTEXT_SEC) * rate))
+            b = min(clip.size, int((float(cue.end) - clip_start_sec + _ASR_INAUDIBLE_CONTEXT_SEC) * rate))
+            piece_start = clip_start_sec + a / float(rate)
+            for seg in _asr_read(model, clip[a:b], language, _ASR_BEAM_SIZE, initial_prompt, logprob_fallback=False, suppress_tokens=ids):
+                for c in _asr_split_segment(seg, piece_start):
+                    mid = (float(c.start) + float(c.end)) / 2.0
+                    if (c.text or "").strip() and not getattr(c, "runaway", None) and float(cue.start) - 0.3 <= mid <= float(cue.end) + 0.3:
+                        heard.append(c)
+        if heard:
+            reheard += 1
+            log.info("[CAPTION WORDS] heard again with those words blocked: %r -> %r", cue.text[:120], " ".join(c.text.strip() for c in heard)[:120])
+        for c in (heard or [cue]):
+            if caption_words.blocked_in(c.text):
+                c.text = caption_words.mask(c.text)
+                if getattr(c, "word_list", None):
+                    c.word_list = [(caption_words.mask(w), p) for w, p in c.word_list]
+                masked += 1
+            out.append(c)
+    return out, reheard, masked
+
+
+def _asr_read(model, audio, language, beam_size, initial_prompt=None, temperature=None, logprob_fallback=True, suppress_tokens=None):
     """One read of a piece of sound by the caption model, the same way for every read: no speech finder inside, no carried text, word times on, and the library's own silence gate off (_asr_filter_cues decides what is speech). temperature None tries ASR_TEMPERATURES in turn when the text repeats itself (over ASR_COMPRESSION_RATIO_MAX) or, with logprob_fallback, when its average log chance is under ASR_FALLBACK_LOGPROB (the standard Whisper retry); a number reads once at that temperature. Returns the model's segments."""
     # WARNING: owner 2026-12-04, send_logs29: with the retry switched off a repetition loop ("oh, oh, oh, ...") came back as the clip's only text and was thrown away with the speech under it, 135 times; the retry reads the clip again a little more freely instead.
     if temperature is None:
@@ -9803,6 +9961,9 @@ def _asr_read(model, audio, language, beam_size, initial_prompt=None, temperatur
               "log_prob_threshold": _ASR_FALLBACK_LOGPROB if logprob_fallback else None}
     else:
         kw = {"temperature": float(temperature), "compression_ratio_threshold": None, "log_prob_threshold": None}
+    if suppress_tokens:
+        # WARNING: -1 keeps the library's own suppressed symbols beside the blocked words (_asr_blocked_words).
+        kw["suppress_tokens"] = [-1] + list(suppress_tokens)
     segments, _info = model.transcribe(
         audio, language=language, beam_size=beam_size, vad_filter=False, condition_on_previous_text=False,
         initial_prompt=initial_prompt, word_timestamps=True, no_speech_threshold=None, **kw)
@@ -9835,7 +9996,7 @@ def _asr_speech_after(raw_spans, start_sample, end_sample):
 
 def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=None,
                           temperature=None, should_stop=None, own_len=None, recover_budget_sec=0.0, on_clip=None,
-                          language_check=None, sound_tags=None, thin_recheck=None, logprob_fallback=True):
+                          language_check=None, sound_tags=None, thin_recheck=None, logprob_fallback=True, audience=None):
     """Transcribe one extracted chunk WAV; when `own_len` and a positive `recover_budget_sec` are given, re-read missed speech afterwards; on_clip(cues) is called with each speech clip's cues the moment that clip is read, so a caller can show them before the whole chunk is done. language_check ("off", "unsure", "every"; default this PC's mode, caption_language_check) says when the language model checks a clip for speech that is not English; sound_tags (default this PC's mode, caption_sound_tags) adds sound tags between the speech; thin_recheck (default this PC's mode, caption_thin_recheck) reads a thin clip a second time and keeps its words only when both reads agree."""
     check = language_check or caption_language_check()
     recheck = caption_thin_recheck() if thin_recheck is None else bool(thin_recheck)
@@ -9866,6 +10027,8 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
     # WARNING: the sound model reads the chunk once, inside the same caption turn as the speech (so it is paced and throttled with it); _asr_filter_cues keeps a tag only where no kept speech caption is.
     if (caption_sound_tags() if sound_tags is None else sound_tags):
         out.extend(_asr_sound_cues(model, audio, sampling_rate, out.music_secs))
+    # WARNING: owner 2026-12-18: a clip of a title whose swear and sexual words are heard again or masked (caption_words.word_rule) is held until it is read, as an "unsure" one is, so no such word shows before it is checked.
+    _words_checked = audience is not None and caption_words_rule(audience) != "keep"
     for span in _merged_spans:
         if _asked_to_stop(should_stop):
             break
@@ -9886,7 +10049,7 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
                     _log_swallowed("_asr_transcribe_chunk: on_clip(_foreign_cues)", _swallowed_error)
             continue
         # WARNING: with "unsure" (Standard) a clip's cues are held until the clip is read, because the language check needs the caption model's confidence first; a clip that turns out not to be English is then shown as one language mark instead of its guessed words. With the thin-stretch second read on, every clip is held, because a thin clip is known only once it is read.
-        _hold_clip = check == "unsure" or recheck
+        _hold_clip = check == "unsure" or recheck or _words_checked
         _clip_cues = []
         t_clip = time.monotonic()
         # WARNING: the library's own silence gate (no_speech_threshold) is switched off in _asr_read because it throws away a whole clip of detected speech when the opening is unsure; _asr_filter_cues decides what to drop.
@@ -9964,6 +10127,17 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
                              _tried, span_start_sec, _ASR_BEAM_SIZE, _fixed, _tried - _fixed)
                 except Exception as _inaudible_error:
                     log.warning("[ASR INAUDIBLE] the second read %.1fs into the chunk failed, the captions stay as they were: %s", span_start_sec, _inaudible_error)
+            if _clip_cues and audience is not None and not _asked_to_stop(should_stop):
+                try:
+                    _clip_cues, _reheard, _masked = _asr_blocked_words(model, clip, span_start_sec, language, _clip_cues, audience, initial_prompt)
+                    if _reheard or _masked:
+                        log.info("[CAPTION WORDS] %s title, %.1fs into the chunk: %d line(s) heard again, %d word line(s) masked", audience, span_start_sec, _reheard, _masked)
+                except Exception as _words_error:
+                    log.warning("[CAPTION WORDS] the blocked words %.1fs into the chunk could not be heard again; they are masked: %s", span_start_sec, _words_error)
+                    import caption_words
+                    for _c in _clip_cues:
+                        if audience != "adult" and caption_words.blocked_in(_c.text):
+                            _c.text = caption_words.mask(_c.text)
             out.extend(_clip_cues)
             if on_clip is not None and _clip_cues:
                 try:
@@ -10943,11 +11117,13 @@ def generate_captions_via_asr_chunked(file_path, start_sec=0.0, language=None,
             if status == "ok":
                 audio_chunks += 1
                 try:
-                    _disk_prompt = _asr_prompt_for(file_path)
+                    _disk_audience, _disk_cast = caption_title_hints(file_path)
+                    _disk_prompt = _asr_prompt_with_names(_asr_prompt_for(file_path), _disk_cast)
                     # WARNING: owner 2026-11-24: the file's title words are only used to drop captions that echo them; they are not handed to the caption model as a hint, because a hint of ordinary words pulls it toward writing those words instead of what was said.
+                    # WARNING: owner 2026-12-18: the cast names the Media Organizer keeps in the HUB are the hint (caption_title_hints).
                     segments = _asr_transcribe_chunk(model, wav_path, lang, _ASR_BEAM_SIZE,
-                                                     initial_prompt=None,
-                                                     should_stop=should_stop)
+                                                     initial_prompt=_asr_prompt_with_names(None, _disk_cast),
+                                                     should_stop=should_stop, audience=_disk_audience)
                     if _asked_to_stop(should_stop):
                         return None, ASR_REASON_INTERRUPTED
                     new_cues, _drops = _asr_filter_cues(segments, a, b, at_file_end, prompt=_disk_prompt)
@@ -11444,9 +11620,13 @@ class LiveCaptionSession:
         self._file_length = duration
         base_name = os.path.basename(self.file_path)
         base_prompt = _asr_prompt_for(self.file_path)
-        prompt = base_prompt
-        # WARNING: owner 2026-11-24: the hint handed to the caption model holds only names learned from this file's own speech (hint); the file's title words stay in prompt, which is used only to drop captions that echo them.
-        hint = None
+        # WARNING: owner 2026-11-24: the file's title words are never handed to the caption model; they stay in prompt, which is used only to drop captions that echo them. owner 2026-12-18 ("Yes, cast
+        # WARNING: names"): the hint holds the show's or movie's cast names the Media Organizer keeps in the HUB, then names learned from this file's own speech; the same names are in prompt so a caption that only echoes them is dropped.
+        self._audience, cast_names = caption_title_hints(self.file_path)
+        prompt = _asr_prompt_with_names(base_prompt, cast_names)
+        hint = _asr_prompt_with_names(None, cast_names)
+        if cast_names or self._audience != "unknown":
+            log.info("[LIVE ASR] %s: %s title, %d cast name(s) from the HUB in the hint", base_name, self._audience, len(cast_names))
         name_stats = {}
         learned_names = []
 
@@ -11657,7 +11837,7 @@ class LiveCaptionSession:
                                 initial_prompt=hint, temperature=0.0 if self._light else None, logprob_fallback=False, should_stop=self._stopped,
                                 own_len=length, recover_budget_sec=_recover_budget, on_clip=_show_clip,
                                 language_check="off" if self._light else None, sound_tags=False if self._light else None,
-                                thin_recheck=False if self._light else None)
+                                thin_recheck=False if self._light else None, audience=self._audience)
                             # WARNING: owner 2026-12-04 ("my lite can barely keep up"): live captions retry a read only when its text repeats itself, never for low confidence, and not at all while they are catching up (light).
                             self._window_check = getattr(segments, "language_check", "off")
                             if _chunk_beam <= 1:
@@ -11684,8 +11864,8 @@ class LiveCaptionSession:
                         _names_now = _asr_learned_names(name_stats)
                         if _names_now != learned_names:
                             learned_names = _names_now
-                            prompt = _asr_prompt_with_names(base_prompt, learned_names)
-                            hint = _asr_prompt_with_names(None, learned_names)
+                            prompt = _asr_prompt_with_names(base_prompt, _asr_hint_names(cast_names, learned_names))
+                            hint = _asr_prompt_with_names(None, _asr_hint_names(cast_names, learned_names))
                             log.info("[LIVE ASR] %s name hint for the next chunks: %s", base_name, hint)
                         _next_carry = list(new_cues.carry)
                         if carry_prev and carry_end is not None and abs(pos - carry_end) < 0.05:
@@ -11905,7 +12085,7 @@ class CaptionFeed:
         stamp = saved_captions.held().get(self._key)
         if stamp != self._saved_stamp:
             self._saved_stamp = stamp
-            self._saved = saved_captions.read(self._key) if stamp is not None else None
+            self._saved = _masked_saved(saved_captions.read(self._key), self.file_path) if stamp is not None else None
 
     def _read_typed(self):
         """Reads the pieces typed since the last look (saved_captions.read_typed); when the typing file was saved and begun again, its finished pieces are in the saved copy now and only the new ones are kept here."""
@@ -11913,6 +12093,8 @@ class CaptionFeed:
             return
         import saved_captions
         pieces, self._typed_offset, started_over, self._typed_saves = saved_captions.read_typed(self._key, self._typed_offset, self._typed_saves)
+        for _piece in pieces:
+            _piece["cues"] = _masked_cue_rows(_piece.get("cues") or [], self.file_path)
         if not (pieces or started_over):
             return
         typed = {} if started_over else {c: {"cues": list(p["cues"]), "done": p["done"], "grade": p["grade"], "length": p["length"]} for c, p in self._typed.items()}
@@ -15219,7 +15401,7 @@ __all__ = [
     "fast_forward_show_pos", "schedule_rows_from_timeline", "schedule_rows_from_lineup", "bundles_of_tracks", "sequential_state_after_path", "sequential_state_shifted", "take_sequential_entries", "generate_captions_via_asr_chunked", "get_cached_compressor_bake",
     "get_disc_info", "get_media_duration", "get_media_loudness_gain",
     "get_media_video_dimensions", "get_music_loudness_gain", "get_pair_loudness_gain",
-    "group_shows_flexible", "is_dvd_disc_source", "is_movie_track", "is_optical_drive_root",
+    "group_shows_flexible", "is_dvd_disc_source", "dvd_backup_folder_root", "is_movie_track", "is_optical_drive_root",
     "is_shortcut_path", "iter_files_resolving_shortcuts", "migrate_show_positions",
     "note_random_episode_played", "draw_from_shuffle_bag_by_file", "draw_random_short_pairs", "random_bag_entry_indices", "random_last_entry", "lineup_groups", "pair_movie_parts", "track_duration_is_known", "pair_short_episodes", "guide_pair_title",
     "parse_caption_cues", "filename_says_captions_baked_in", "probe_file_level_recovery", "FILE_PROBE_GONE", "request_media_shutdown", "resolve_bezel_dir", "resolve_splash_images_dir", "console_splash_file", "resolve_caption_source", "get_file_facts_hub", "file_facts", "file_is_confirmed_bad", "note_caption_source",

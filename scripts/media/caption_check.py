@@ -30,6 +30,7 @@ CLIPS_MATCHING_MIN = _gov.CAPTION_CHECK_CLIPS_MATCHING_SHARE if _gov is not None
 FIT_LEEWAY = _gov.CAPTION_CHECK_FIT_LEEWAY_SECONDS if _gov is not None else 0.6
 FIX_FROM = _gov.CAPTION_CHECK_FIX_FROM_SECONDS if _gov is not None else 0.25
 WORD_SLACK = _gov.CAPTION_CHECK_WORD_SLACK_SECONDS if _gov is not None else 1.0
+RATE_MARGIN = _gov.CAPTION_CHECK_RATE_MARGIN if _gov is not None else 0.02
 
 # WARNING: the frame-rate changes a caption file is usually off by (a film's 23.976 or 24 against a PAL 25, and back); 1.0 is the same speed.
 RATES = (1.0, 25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 / 25.0, 24.0 / 23.976, 23.976 / 24.0)
@@ -201,7 +202,8 @@ def judge(clips, captions):
     for rate in RATES:
         results = _judge_at(clips, captions, rate)
         mean = statistics.fmean(r[2] for r in results) if results else 0.0
-        if best is None or mean > best[0] + 1e-9:
+        # WARNING: the file's own speed (RATES[0]) is kept unless another frame rate matches clearly better (RATE_MARGIN); a drift it does not catch inside a clip still shows in the line fitted through the clips.
+        if best is None or mean > best[0] + (RATE_MARGIN if rate != RATES[0] else 1e-9):
             best = (mean, results)
     mean, results = best
     if not results:
@@ -234,6 +236,10 @@ def hear(video, starts, clip_seconds=None, should_stop=None):
     clip_seconds = CLIP_SECONDS if clip_seconds is None else clip_seconds
     model = media._get_whisper_model(for_scan=True)
     out = []
+    if model is None:
+        # WARNING: Wine test 2026-12-18: with no caption model (a PC under the memory the model needs) each clip failed on its own ("'NoneType' object has no attribute ..."); the check says once that it cannot hear, and the captions are kept unchecked.
+        log.info("[CAPTION CHECK] %s: the caption model is not available on this PC, so the captions cannot be heard against it", os.path.basename(video))
+        return out
     for a in starts:
         if should_stop is not None and should_stop():
             break

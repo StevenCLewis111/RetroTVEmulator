@@ -2530,6 +2530,26 @@ def keyframe_table(path):
     return table
 
 
+def prepare_keyframe_tables(paths):
+    """Builds, off the channel change, the key frame table of every given file whose kept copy is on this PC (a table already made is only checked against its copy's record); returns how many were built now."""
+    # WARNING: Wine test 2026-12-16: a channel change built the table of the file it tuned to (the kept index parsed, about 1 s on a slow PC) before VLC was called; the files on air and next on each channel are prepared here as their copies arrive, so a change finds its table made.
+    built = 0
+    for path in paths or ():
+        cache_path = _cache_file(path)
+        if not cache_path:
+            continue
+        meta = _load_meta(cache_path)
+        if meta is None:
+            continue
+        with _lock:
+            held = _keyframe_tables.get(_key(path))
+        if held is not None and held[0] == meta[0] and held[1] == meta[1]:
+            continue
+        keyframe_table(path)
+        built += 1
+    return built
+
+
 def locate(path, seconds):
     """The byte offset of the keyframe at or just before this time, or None."""
     table = keyframe_table(path)
@@ -3181,10 +3201,11 @@ def holds_place(path, seconds):
     for buf in windows:
         if not buf.dropped and buf.start <= start and buf.end >= start + int(HELD_PLACE_SECONDS * _bytes_per_second(buf)):
             return True
-    kept = _read_kept(path)
-    if kept is None:
+    # WARNING: Wine test 2026-12-16 (streamed changes 1.2 to 1.9 s slower than the server's before VLC was even called): the whole kept copy (header, index and 4 MB past it) was read from disk again on every change only for its size and date, which its small record already holds.
+    meta = _load_meta(_cache_file(path) or "") if _cache_file(path) else None
+    if meta is None:
         return False
-    snap = _snapshot_covering(path, start, kept[1], kept[2])
+    snap = _snapshot_covering(path, start, meta[0], meta[1])
     return snap is not None and snap[0] + len(snap[1]) > start
 
 

@@ -28,6 +28,15 @@ import tempfile
 import threading
 import time
 
+# WARNING: run on its own from a source copy (the program starts "python server_service.py --run"), Python searches only scripts/server; the program's other
+# WARNING: script folders go on the path as retro_tv_emulator.py puts them, or server_captions cannot import cache_manager and the service ends at once.
+if not getattr(sys, "frozen", False):
+    _scripts_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for _subfolder in ("server", "updater", "modules", "GPU", "pipeline", "profile", "media"):
+        _folder = os.path.join(_scripts_dir, _subfolder)
+        if _folder not in sys.path:
+            sys.path.append(_folder)
+
 import server_captions
 import server_clock
 import server_discovery
@@ -762,31 +771,45 @@ def _open_app(base_dir):
         log.warning("[SERVER TRAY] could not open the program: %s", exc)
 
 
-ORGANIZER_REQUEST_FILENAME = "open_organizer.request"
 ORGANIZER_CARRY_ON_CHECK_SECONDS = _gov.ORGANIZER_CARRY_ON_CHECK_SECONDS if _gov is not None else 30.0
 
 
-def organizer_request_path(base_dir):
-    """logs/temp/open_organizer.request: the tray's ask for the program to open its Organizer menu."""
-    return os.path.join(_logs_dir(base_dir), "temp", ORGANIZER_REQUEST_FILENAME)
+def _organizer_window_command(base_dir):
+    """The command that opens the Organizer window: this same exe with --organizer-window in a built copy, retro_tv_emulator.py with it in a source copy."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--organizer-window", "--base-dir", base_dir]
+    script = os.path.join(_project_root(), "retro_tv_emulator.py")
+    if not os.path.isfile(script):
+        return None
+    executable = sys.executable
+    if os.name == "nt" and os.path.basename(executable).lower() == "python.exe":
+        # WARNING: a source copy opens the window with no console window beside it.
+        pythonw = os.path.join(os.path.dirname(executable), "pythonw.exe")
+        if os.path.isfile(pythonw):
+            executable = pythonw
+    return [executable, script, "--organizer-window", "--base-dir", base_dir]
 
 
-def open_organizer_menu(base_dir):
-    """The tray's Media Organizer item: the program opens its Organizer menu on Organize (the program is started first when it is not open)."""
-    # WARNING: owner 2026-12-14 ("i would like the organizer finally properly merged into our project with no leftovers or sign it use to be its own app"): the Organizer is the program's menu, so the tray asks the program for it.
-    path = organizer_request_path(base_dir)
+def open_organizer_window(base_dir):
+    """The tray's Media Organizer item: the Organizer opens in a window of its own, without the program; a window already open comes forward."""
+    # WARNING: owner 2026-12-18: "tray open organizer button should not launch the app and open the menu bringing me to the organizer. it opens a windowed version of it out of the app so you can use it without launching the app".
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="ascii") as fh:
-            fh.write(str(time.time()))
-    except OSError as exc:
-        log.warning("[ORGANIZER] the tray's ask for the Organizer menu could not be written to %s: %s", path, exc)
+        import organizer_window
+        if organizer_window.already_open(base_dir):
+            organizer_window.ask_to_come_forward(base_dir)
+            log.info("[ORGANIZER] the tray asked the open Organizer window to come forward")
+            return
+    except Exception as exc:
+        log.info("[ORGANIZER] whether an Organizer window is open could not be read, so one is started (it looks itself): %s", exc)
+    command = _organizer_window_command(base_dir)
+    if command is None:
+        log.warning("[ORGANIZER] the Organizer window could not be started: retro_tv_emulator.py is not beside the server folder")
         return
-    if _app_is_open(base_dir):
-        log.info("[ORGANIZER] the tray asked the open program for its Organizer menu")
-    else:
-        log.info("[ORGANIZER] the tray started the program to open its Organizer menu")
-        _open_app(base_dir)
+    try:
+        subprocess.Popen(command, cwd=base_dir, close_fds=True)
+        log.info("[ORGANIZER] the tray opened the Organizer window")
+    except OSError as exc:
+        log.warning("[ORGANIZER] the Organizer window could not be started: %s", exc)
 
 
 def _organizer_engine(base_dir):
@@ -1104,7 +1127,7 @@ def run_service(base_dir):
         title="Retro TV Server",
         on_stop=_stop_from_tray,
         on_open_app=lambda: _open_app(base_dir),
-        on_media_organizer=lambda: open_organizer_menu(base_dir),
+        on_media_organizer=lambda: open_organizer_window(base_dir),
         on_check_updates=lambda: threading.Thread(
             target=check_for_updates_from_tray, args=(base_dir, stop_event), daemon=True, name="TrayUpdateCheck").start(),
         on_send_logs=lambda: threading.Thread(

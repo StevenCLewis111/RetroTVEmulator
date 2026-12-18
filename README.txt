@@ -200,7 +200,7 @@ Close: Returns to the Games menu.
 Stick Deadzone: How far the analogue stick must move before it counts, so a worn stick does not drift.
 Background Image: A picture behind the game menus.
 Multitap (All Consoles): Adds players three and four on consoles that support them.
-Game Screen Mode: Normal Aspect Ratio Mode keeps the game original size; Stretch to Fit fills the screen. The other screen modes are not included so game menus always stay on screen.
+Game Screen Mode: Original shows each game in its own shape (4:3 for the TV consoles, the handhelds' own shapes); Stretch Fit fills the screen; Forced 4:3 shows every game 4:3. The other screen modes are not included so game menus always stay on screen.
 Scroll Style: How the consoles move on Channel 03: Carousel or One Cover. The color box beside it sets the menu text color.
 Show ROM Images: Shows each console's games as their cover art instead of a list of names, moving the same way as the Scroll Style (Carousel shows 3 at a time, One Cover shows 1). Open Scraper, under it, opens the Media Organizer on its Scrapers tab for the games' covers. A game with no cover shows its name on a card the same size.
 Scans: Opens the Scans sub menu, with a clear button beside each scan:
@@ -219,7 +219,7 @@ Add/Remove Roms and Clear Roms: Adds or removes games for this console only, or 
 Save Profiles: Profile 1, 2 or 3 keeps different players’ saves apart; the active one is marked. Each profile has bezel options and save options. Save Now and Load Now open the save slots while a game of that console is running; until then they are greyed out.
 Splash Screen: Your own picture or video while a disc loads. If it is turned on but nothing added it uses the default splash screen.
 Auto-Save and Auto-Load: Auto Save writes a save state when you quit the game, leave Channel 03 or the screen saver starts. Auto Load loads that state when the game starts.
-Screen Size and TV Bezel: Screen Size allows you to change the size of the screen between 100%, 75%, and 50%. These settings work well with handheld consoles so the image is not stretched big. With bezels on, it works out really well.
+TV Bezel: Draws the console's TV picture around the game, with the game in its screen. A handheld shown in Original keeps its own shape, so it is not stretched big.
 BIOS and System Files
 Some consoles need files from the real console (BIOS files) or a folder of files for their emulator. They go in that console's own folder under assets/cores (in the installed app, _internal\assets\cores). Scan For BIOS puts the BIOS files it knows in the right place for you; the names must match exactly. Each folder has an empty text file named after the file that goes there. A game still starts without its BIOS where the core has a built-in one, with a banner saying so.
 Needed:

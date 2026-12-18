@@ -91,6 +91,8 @@ _GL_VENDOR = 0x1F00
 _GL_RENDERER = 0x1F01
 _GL_VERSION = 0x1F02
 _GL_NO_ERROR = 0
+# WARNING: the fallback number below must match GAME_GPU_GL_ERRORS_CLEARED_MAX in performance_governor.py; it is used only when that module fails to import.
+_GL_ERRORS_CLEARED_MAX = _governor.GAME_GPU_GL_ERRORS_CLEARED_MAX if _governor is not None else 16
 _GL_PIXEL_PACK_BUFFER = 0x88EB
 _GL_PIXEL_PACK_BUFFER_BINDING = 0x88ED
 _GL_STREAM_READ = 0x88E1
@@ -397,6 +399,15 @@ class GLContext:
         y = 0 if self.bottom_left_origin else self.size[1] - height
         return width, height, y
 
+    def _clear_core_errors(self):
+        """Reads away the error flags the core left (each read gives one and clears it), so the check after a read is about that read; returns how many there were."""
+        # WARNING: Wine test 2026-12-18 (Flycast on Mesa, the owner's Dreamcast BIOS): an error the core's own drawing left was read after glReadPixels as the read's, and every picture was thrown away ("glReadPixels into a pixel buffer failed (OpenGL error 0x502)").
+        gl = self._gl
+        cleared = 0
+        while cleared < _GL_ERRORS_CLEARED_MAX and gl["glGetError"]() != _GL_NO_ERROR:
+            cleared += 1
+        return cleared
+
     def _read_now(self, width, height):
         """The picture read with glReadPixels into the processor's memory, waiting for the card; for a driver with no pixel buffers."""
         import numpy as np
@@ -407,6 +418,7 @@ class GLContext:
         if self._readback is None or self._readback.shape != (height, width, 4):
             self._readback = np.empty((height, width, 4), dtype=np.uint8)
         gl = self._gl
+        self._clear_core_errors()
         gl["glBindFramebuffer"](_GL_READ_FRAMEBUFFER, self.fbo)
         gl["glPixelStorei"](_GL_PACK_ALIGNMENT, 1)
         gl["glReadPixels"](0, y, width, height, _GL_BGRA, _GL_UNSIGNED_BYTE, self._readback.ctypes.data_as(ctypes.c_void_p))
@@ -426,6 +438,7 @@ class GLContext:
         width, height, y = area
         slot = 1 - self._slot
         size = width * height * 4
+        self._clear_core_errors()
         held = ctypes.c_int(0)
         gl["glGetIntegerv"](_GL_PIXEL_PACK_BUFFER_BINDING, ctypes.byref(held))
         if not self._pbos[slot]:

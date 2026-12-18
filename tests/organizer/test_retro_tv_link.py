@@ -178,3 +178,22 @@ def test_a_file_the_program_read_itself_keeps_its_own_record(isolated, tmp_path,
 def test_no_linked_program_means_no_hub(isolated, monkeypatch):
     monkeypatch.setattr(L, "project", lambda: ""); L._hub_open.clear()
     assert L.hub_known(__file__) is None and L.save_scan_facts({__file__: object()}) == 0
+
+def test_a_file_renamed_then_sorted_in_a_later_run_reaches_its_last_place_in_one_pass(isolated, tmp_path):
+    base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+    old = "F:\\Videos\\Cartoons\\Real Monsters\\aarm_101.avi"
+    renamed = "F:\\Videos\\Cartoons\\Real Monsters\\RM S01E01.avi"
+    sorted_to = "F:\\Videos\\TV Shows\\RM\\RM Season 1\\RM S01E01.avi"
+    L.apply([(old, renamed), (renamed, sorted_to)])
+    ch = json.loads((base / "assets" / "data" / ".json" / "Steve" / "channel 3.json").read_text())
+    assert ch["slots"][0]["file"] == sorted_to
+    assert L.joined([("a", "b"), ("b", "a")]) == []          # a move undone later is no move
+
+def test_the_organizers_notes_to_the_open_program_are_not_counted_as_its_saved_paths(isolated, tmp_path):
+    base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+    data = base / "assets" / "data"
+    note = {"moves": [["F:\\Videos\\Elsewhere\\x.avi", "F:\\Videos\\TV Shows\\x.avi"]], "written": 1}
+    (data / "organizer_moves.json").write_text(json.dumps(note))
+    (data / "organizer_moves_done.json").write_text(json.dumps({"released": ["F:\\Videos\\Elsewhere\\x.avi"]}))
+    assert L.apply([("F:\\Videos\\Elsewhere\\x.avi", "F:\\Videos\\TV Shows\\x.avi")]) == 0
+    assert json.loads((data / "organizer_moves.json").read_text()) == note    # [old, new] stays [old, new]

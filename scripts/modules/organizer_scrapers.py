@@ -34,8 +34,41 @@ PARTS = ("Games", "Videos", "Music", "Captions")
 PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")
 NOT_FOUND_TEXT = "Not Found"
+# WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): an item no scrape has looked for yet has no cover yet; Not Found is only for one a scrape looked for and found none.
+NO_COVER_TEXT = "No Cover Yet"
+PICK_TEXT = "More than one match: press SCRAPE to pick"
+# WARNING: owner 2026-12-17 ("for captions, i guess show the words instead of the image in the far right box"): the Captions page's right box shows the picked video's caption file, a line for each caption with its time.
+NO_CAPTIONS_TEXT = "No Captions Yet"
+CAPTIONS_NOT_FOUND_TEXT = "No Captions Found"
 HIDDEN_TEXT = "HIDDEN"
+TMDB_KEY_SHEET_TEXT = "Movies are looked up with this program's own TMDB key. To use your own key instead, paste it here (free at themoviedb.org). Leave it empty to use the program's key again."
+TMDB_NO_BUILT_IN_TEXT = "This copy has no TMDB key of its own, so movies are not looked up until you paste yours here (free at themoviedb.org)."
+SUBDL_KEY_SHEET_TEXT = "Captions are looked up with this program's own SubDL key. To use your own key instead, paste it here (free at subdl.com). Leave it empty to use the program's key again."
+SUBDL_NO_BUILT_IN_TEXT = "Captions are looked up on SubDL, which needs a key: paste yours here (free at subdl.com). Until then SCRAPE finds no caption files."
+KEY_SAVED_TEXT = "%s: your own key is used."
+KEY_BUILT_IN_TEXT = "%s: the program's own key is used."
+KEY_NONE_TEXT = "%s: no key is set, so nothing is looked up there."
 
+
+
+# WARNING: TMDB's own wording (themoviedb.org/api-terms-of-use, Attribution); its logo is one of TMDB's approved files, kept unchanged in images/credits.
+TMDB_NOTICE = "This program uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
+TMDB_LOGO_NAMES = ("tmdb_logo.png", "tmdb_logo.svg")
+
+
+def tmdb_logo_path():
+    """TMDB's logo file in images/credits, or None when it is not there."""
+    try:
+        import media
+        folder = os.path.join(media.resolve_main_dir(), "images", "credits")
+    except Exception as _failed:
+        log.debug("[ORGANIZER] the images folder could not be found: %s", _failed)
+        return None
+    for name in TMDB_LOGO_NAMES:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            return path
+    return None
 
 class ScrapersPage:
     """The Scrapers page's state, drawing and clicks."""
@@ -94,6 +127,11 @@ class ScrapersPage:
         if name != self.part:
             self.open_folders = set()
             self.item_i, self.group_pick, self.first_row = None, None, 0
+            # WARNING: Wine test 2026-12-18: the last tab's big picture (a game's box on the Videos tab) stayed up; a new tab starts with none.
+            if not self.running:
+                self.mode, self.sel, self.choices, self.on_choice = "picture", None, [], None
+                self.name_box.set("")
+                self.status = ""
         self.part = name
         self._show_covers()
         self._look_on_open(name)
@@ -153,6 +191,10 @@ class ScrapersPage:
         if self.consoles:
             self.console_i = (self.console_i + d) % len(self.consoles)
             self.item_i, self.group_pick, self.first_row = None, None, 0
+            # WARNING: Wine test 2026-12-18: the big picture of the console shown before stayed up beside the next console's list; it clears until a game of this one is picked.
+            if not self.running:
+                self.mode, self.sel, self.choices, self.on_choice = "picture", None, [], None
+                self.name_box.set("")
             self._show_covers()
 
     def _cover_folders(self):
@@ -190,8 +232,7 @@ class ScrapersPage:
                 flags = self.sc.caption_flags(items) if part == "Captions" else self.sc.covers_of(items)
                 roots = self.sc.part_folders(part)
                 tree = self.sc.folder_tree(items, roots)
-                hidden = {it for it in items if self.sc.item_hidden(it)}
-                hidden_folders = {p for p in _folder_paths(tree) if self.sc.folder_hidden(p)}
+                hidden, hidden_folders = self.sc.hidden_rows(items, _folder_paths(tree))
                 order = [flags.get(it) for it in _items_in_order(tree, items)] if part != "Captions" else []
                 pics = _pictures(folders, [o for o in order if isinstance(o, str)])
                 for p, _t in pics:
@@ -221,7 +262,7 @@ class ScrapersPage:
         later, self.pick_later = self.pick_later, None
         if later is not None and later in items:
             self._select(items.index(later))
-        elif self.item_i is not None and self.mode == "notfound" and self.flags.get(items[self.item_i]) and self.part != "Captions":
+        elif self.item_i is not None and self.mode in ("notfound", "nocover", "topick") and self.flags.get(items[self.item_i]) and self.part != "Captions":
             self._show_item_picture(items[self.item_i])
         paths = [p for p, _t in pics]
         if self.mode == "picture" and self.sel not in paths and not (self.sel and os.path.isfile(self.sel)):
@@ -276,7 +317,7 @@ class ScrapersPage:
             what = row[1] if row[0] == "folder" else str(row[1][2] or "")
             main = next((r for r in self.roots if what and media_folders.inside(what, r)), "")
             is_main = row[0] == "folder" and bool(main) and media_folders.inside(main, row[1])
-            hidden = self.sc.folder_hidden(row[1]) if row[0] == "folder" else self.sc.item_hidden(row[1])
+            hidden = row[1] in self.hidden_folders if row[0] == "folder" else row[1] in self.hidden
             return (not hidden and not is_main), bool(self.sc.hidden_itself(row[1])), is_main
         except Exception as exc:
             M._carried("organizer_scrapers._row_state", exc)
@@ -285,12 +326,22 @@ class ScrapersPage:
     def _select(self, i):
         self.item_i, self.group_pick = i, None
         item = self.items[i]
-        self.name_box.set(item[1])
+        self.name_box.set(self._search_words(item))
         self._show_item_picture(item)
         r_i = self._row_of(i)
         shown = self.layout.get("rows_shown", 10)
         if not self.first_row <= r_i < self.first_row + shown:
             self.first_row = max(0, r_i - 2)
+
+    def _search_words(self, item):
+        """The words the name box starts with: a game's name; for a video, the title its file name gives ("THE_SIMPSONS_S1E4" is "THE SIMPSONS"), as SCRAPE ALL searches."""
+        # WARNING: Wine test 2026-12-18: SCRAPE beside the box searched TVmaze for the raw file name and found nothing; SCRAPE ALL searched the title.
+        if item[0] in ("DVD", "CAPTIONS"):
+            try:
+                return str(self.sc.what_video(item[2])[1] or item[1])
+            except Exception as exc:
+                M._carried("organizer_scrapers._search_words", exc)
+        return item[1]
 
     def _row_of(self, i):
         for r_i, r in enumerate(self.rows):
@@ -305,7 +356,26 @@ class ScrapersPage:
     def _show_item_picture(self, item):
         cover = self.flags.get(tuple(item)) if self.part != "Captions" else None
         self.for_item, self.choices, self.on_choice = tuple(item), [], None
-        self.mode, self.sel = ("picture", cover) if cover else ("notfound", None)
+        if self.part == "Captions":
+            self.words_first = 0
+            try:
+                path = self.sc.caption_file(item[2])
+                looked = self.sc.item_not_found(tuple(item))
+            except Exception as exc:
+                M._carried("organizer_scrapers._show_item_picture (captions)", exc)
+                path, looked = "", False
+            self.mode, self.sel = ("words", path) if path else (("notfound" if looked else "nocover"), None)
+            return
+        if cover:
+            self.mode, self.sel = "picture", cover
+        else:
+            try:
+                looked = self.part != "Captions" and self.sc.item_not_found(tuple(item))
+                choose = self.part != "Captions" and self.sc.item_to_pick(tuple(item))
+            except Exception as exc:
+                M._carried("organizer_scrapers._show_item_picture", exc)
+                looked = choose = False
+            self.mode, self.sel = ("topick" if choose else "notfound" if looked else "nocover"), None
 
     # ========================================================================
     # SECTION: The buttons' work
@@ -320,6 +390,14 @@ class ScrapersPage:
         except Exception as exc:
             log.error("[ORGANIZER] HIDE failed for %s: %s", row[1], exc, exc_info=True)
             return
+        # WARNING: owner 2026-12-18 ("hiding folders ... was laggy"): the row shows HIDDEN at once; the list made again on its thread follows.
+        if row[0] == "folder":
+            top = os.path.normcase(os.path.normpath(row[1]))
+            self.hidden_folders |= {p for p in _folder_paths(self.tree) if p == row[1] or os.path.normcase(os.path.normpath(p)).startswith(top + os.sep)}
+            self.hidden |= {it for it in self.items if os.path.normcase(os.path.normpath(str(it[2]))).startswith(top + os.sep)}
+        else:
+            self.hidden.add(row[1])
+        self._build_rows()
         self._show_covers()
 
     def _unhide(self):
@@ -377,26 +455,34 @@ class ScrapersPage:
     def _sources(self):
         return tuple(k for k, v in self.video_sources.items() if v) or ("tmdb", "tvmaze")
 
-    def _scrape_all(self):
+    def _scrape_folder(self):
+        """SCRAPE FOLDER (Videos, Music, Captions): SCRAPE ALL for the items in the folder row picked and its folders."""
+        if self.group_pick is None or self.running:
+            return
+        top = os.path.normcase(os.path.normpath(self.group_pick)) + os.sep
+        self._scrape_all(only=[it for it in self.items if os.path.normcase(os.path.normpath(str(it[2]))).startswith(top)])
+
+    def _scrape_all(self, only=None):
         if self.part == "Games":
             scope = [self.scope_one] if self.scope_one else list(self.consoles)
             self._run(lambda p, s: self.sc.scan_games(scope, p, s, lambda c, g: None),
-                      lambda r: (self._done_not(r[0], r[1]), self._show_covers()))
+                      lambda r: (self._done_not(r[0], r[1], "(%d TO PICK: PRESS SCRAPE ON EACH)" % len(r[2]) if r[2] else ""), self._show_covers()))
         elif self.part == "Captions":
-            items = list(self.items)
+            items = list(self.items) if only is None else list(only)
             self._run(lambda p, s: self.sc.scrape_captions_list(items, p, s, lambda it: None),
                       lambda r: (self._done_not(r[0], r[1], r[3]), self._show_covers()))
         else:
             listed = self.sc.video_items if self.part == "Videos" else self.sc.cd_items
             sources = self._sources()
-            self._run(lambda p, s: self.sc.scrape_items(listed(), p, s, lambda it: None, sources),
-                      lambda r: (self._done_not(r[0], r[1]), self._show_covers()))
+            self._run(lambda p, s: self.sc.scrape_items(listed() if only is None else only, p, s, lambda it: None, sources),
+                      lambda r: (self._done_not(r[0], r[1], "(%d TO PICK: PRESS SCRAPE ON EACH)" % r[2] if len(r) > 2 and r[2] else ""), self._show_covers()))
 
     def _clear_games(self):
         self._run(lambda p, s: self.sc.clear_game_covers(), lambda n: self._say("CLEAR COVER ART: %s" % n))
 
     def _done_not(self, done, missed, extra=""):
-        self._say(("%d DONE, %d NOT" % (done, missed)) + (" " + extra if extra else ""))
+        why = self.sc.problems() if hasattr(self.sc, "problems") else ""
+        self._say(("%d DONE, %d NOT" % (done, missed)) + (" " + extra if extra else "") + (" \u2014 " + why if why else ""))
 
     def _say(self, text):
         self.status = text or ""
@@ -411,6 +497,19 @@ class ScrapersPage:
 
     def _after_scrape(self, item, result):
         state, choices = result if isinstance(result, tuple) else ("none", [])
+        if item[0] == "CAPTIONS" and state in ("given", "none"):
+            # WARNING: the Captions list has no picture to show what happened; the line under the buttons says it.
+            self._say(("CAPTIONS KEPT FOR %s" if state == "given" else "NO CAPTIONS FOUND THAT MATCH %s") % str(item[1]).upper())
+            self.mode = "picture"
+            self._show_covers()
+            return
+        if state == "problem":
+            # WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): a source that could not be reached, or a missing key, is said under the list and in the picture's place, not Not Found.
+            self.problem_text = str(choices or "")
+            self._say(self.problem_text)
+            if self.for_item == tuple(item):
+                self.mode = "problem"
+            return
         if state == "choose":
             self.mode, self.choice_i, self.for_item = "choose", 0, tuple(item)
             self.on_choice = lambda m, data: self._run(lambda p, s: self.sc.give_choice(item, m, data), lambda _ok: self._after_item(item))
@@ -465,6 +564,8 @@ class ScrapersPage:
 
         def go():
             try:
+                if hasattr(self.sc, "start_run"):
+                    self.sc.start_run()
                 result = work(progress, lambda: self._stop)
             except Exception as exc:
                 log.error("[ORGANIZER] Scrapers work failed: %s", exc, exc_info=True)
@@ -510,9 +611,16 @@ class ScrapersPage:
         self._draw_groups(s, box)
         y = box.bottom + M.GAP
         if self.status:
-            M.label(s, (body.x, y), self.status, M.SMALL_FONT_PX)
-            y += M.SMALL_FONT_PX + 4
-        M.load_bar(s, (body.x, y, body.w, 10), self.fraction if self.running and self.fraction is not None else (_sweep() if self.running else 0))
+            # WARNING: Wine test 2026-12-18: a long status (done, not, and why: a list that could not be read) ran past the page's edge; it wraps, two lines at most, the rest ending in "...".
+            lines = M.wrap(self.status, M.SMALL_FONT_PX, body.w, bold=True)
+            if len(lines) > 2:
+                lines = [lines[0], M.fit_text(" ".join(lines[1:]), M.SMALL_FONT_PX, body.w, bold=True)]
+            for line in lines:
+                M.label(s, (body.x, y), line, M.SMALL_FONT_PX)
+                y += M.SMALL_FONT_PX + 4
+        # WARNING: owner 2026-12-18 (send_logs47, "the scraper page load bar being stalled at 0"): the bar shows only while work runs; an empty bar after a run that ended at once read as stalled.
+        if self.running:
+            M.load_bar(s, (body.x, y, body.w, 10), self.fraction if self.fraction is not None else _sweep())
         view = pygame.Rect(body.x, y + 10 + M.GAP, body.w, body.bottom - (y + 10 + M.GAP))
         lay["view"] = view
         panel = pygame.Surface(view.size, pygame.SRCALPHA)
@@ -525,8 +633,10 @@ class ScrapersPage:
         hide_on, unhide_on, remove_on = self._row_state()
         loc = ("Location:", [("ADD FOLDER", self._add_folder, "button", not self.running),
                              ("REMOVE FOLDER", self._remove_folder, "danger", remove_on)])
-        scrape = ("Scrape:", [("SCRAPE ALL", self._scrape_all, "go", not self.running),
-                              ("HIDE", self._hide, "button", hide_on), ("UNHIDE", self._unhide, "button", unhide_on)])
+        folder_on = not self.running and self.group_pick is not None
+        scrape = ("Scrape:", [("SCRAPE ALL", self._scrape_all, "go", not self.running)]
+                  + ([("SCRAPE FOLDER", self._scrape_folder, "go", folder_on)] if self.part != "Games" else [])
+                  + [("HIDE", self._hide, "button", hide_on), ("UNHIDE", self._unhide, "button", unhide_on)])
         if self.part == "Games":
             shown = self._shown_console()
             label = self.sc.console_label(shown) if shown else ""
@@ -538,12 +648,45 @@ class ScrapersPage:
             src = ("Source:", [("LIBRETRO THUMBNAILS", None, ("tab", True), True), ("SCREENSCRAPER", None, "tab", False)])
             return [[loc, cons], [src, scrape]]
         if self.part == "Videos":
+            # WARNING: owner 2026-12-18 ("just add an about button to that page that shows just their stuff required"): ABOUT shows TMDB's logo and notice, as TMDB's terms ask of the app.
             src = ("Source:", [("TMDB", lambda: self._flip_source("tmdb"), ("tab", self.video_sources["tmdb"]), True),
-                               ("TVMAZE", lambda: self._flip_source("tvmaze"), ("tab", self.video_sources["tvmaze"]), True)])
+                               ("TVMAZE", lambda: self._flip_source("tvmaze"), ("tab", self.video_sources["tvmaze"]), True),
+                               ("ABOUT", self._about_tmdb, "button", True), ("KEY", self._tmdb_key, "button", not self.running)])
             return [[loc, src], [scrape]]
         if self.part == "Music":
             return [[loc, ("Source:", [("MUSICBRAINZ", None, ("tab", True), True)])], [scrape]]
-        return [[("Source:", [("SUBDL", None, ("tab", True), True)]), ("Scrape:", [("SCRAPE ALL", self._scrape_all, "go", not self.running)])]]
+        return [[("Source:", [("SUBDL", None, ("tab", True), True), ("KEY", self._subdl_key, "button", not self.running)]), ("Scrape:", [("SCRAPE ALL", self._scrape_all, "go", not self.running),
+                                                                                  ("SCRAPE FOLDER", self._scrape_folder, "go", folder_on)])]]
+
+    def _about_tmdb(self):
+        """ABOUT on the Videos page: TMDB's logo and notice (TMDB_NOTICE)."""
+        M.sheet("ABOUT TMDB", TMDB_NOTICE, image=tmdb_logo_path())
+
+    def _tmdb_key(self):
+        """KEY on the Videos page: the person's own TMDB key, used in place of the build's own; empty goes back to the build's."""
+        # WARNING: owner 2026-12-18 ("just do it and put the key in there"): the build carries a TMDB key, as Kodi and Jellyfin do, and anyone can use their own instead.
+        import config as C
+        self._key_sheet("TMDB", "TMDB_API_KEY", TMDB_KEY_SHEET_TEXT if C.built_in_env("TMDB_API_KEY") else TMDB_NO_BUILT_IN_TEXT)
+
+    def _subdl_key(self):
+        """KEY on the Captions page: the person's SubDL key, which caption files are looked up with."""
+        # WARNING: owner 2026-12-18 (send_logs47: the Captions scrape ended at once, "NO SUBDL KEY"): the key is given here, as the TMDB key is.
+        import config as C
+        self._key_sheet("SUBDL", "SUBDL_API_KEY", SUBDL_KEY_SHEET_TEXT if C.built_in_env("SUBDL_API_KEY") else SUBDL_NO_BUILT_IN_TEXT)
+
+    def _key_sheet(self, source, name, text):
+        """The box of a source's key: SAVE keeps the person's own in config/.env; empty goes back to the build's own (or none)."""
+        import config as C
+        box = M.TextBox(in_sheet=True)
+        box.set(C.own_env(name))
+
+        def keep():
+            C.set_env(name, box.text)
+            own = bool(box.text.strip())
+            log.info("[ORGANIZER] %s: %s", source, "the person's own key is used" if own else "the build's own key is used" if C.built_in_env(name) else "no key is set")
+            self._say(KEY_SAVED_TEXT % source if own else KEY_BUILT_IN_TEXT % source if C.built_in_env(name) else KEY_NONE_TEXT % source)
+        box.on_enter = lambda _t: (M.close_sheet(), keep())
+        M.sheet("%s KEY" % source, text, box=box, buttons=[("SAVE", keep, "go"), ("CANCEL", None, "danger")])
 
     def _draw_groups(self, s, box):
         col = M.colours()
@@ -576,12 +719,17 @@ class ScrapersPage:
 
     def _draw_view(self, s, view):
         captions = self.part == "Captions"
-        lw = view.w - 2 * M.GAP if captions else max(LIST_LIMITS[0], min(LIST_LIMITS[1], self.list_w, view.w // 2))
+        lw = max(LIST_LIMITS[0], min(LIST_LIMITS[1], self.list_w, view.w // 2))
         lst = pygame.Rect(view.x + 1, view.y + 1, lw, view.h - 2)
         self._draw_list(s, lst)
-        if captions:
-            return
         grip = pygame.Rect(lst.right, view.y + 1, M.GRIP_PX, view.h - 2)
+        if captions:
+            self.layout["grip"] = grip
+            pygame.draw.line(s, M.colours()["border"], (grip.centerx, grip.y), (grip.centerx, grip.bottom), 2 if self.on_divider(M._menu["pointer"]) else 1)
+            words = pygame.Rect(grip.right + M.GAP, view.y + M.GAP, view.right - grip.right - 2 * M.GAP, view.h - 2 * M.GAP)
+            self.layout["words"], self.layout["grid"] = words, None
+            self._draw_words(s, words)
+            return
         self.layout["grip"] = grip
         pygame.draw.line(s, M.colours()["border"], (grip.centerx, grip.y), (grip.centerx, grip.bottom), 2 if self.on_divider(M._menu["pointer"]) else 1)
         bw = int((view.h - 2 * M.GAP) * BIG_SHAPES.get(self.part, BIG_SHAPES["*"])) + 8
@@ -595,12 +743,12 @@ class ScrapersPage:
         col = M.colours()
         change_w = M.font(M.SMALL_FONT_PX).size("CHANGE")[0] + 16 + 24
         buttons = self.part != "Captions"
-        name_rect = pygame.Rect(area.x + 6, area.y + 6, area.w - M.SCROLL_W - 12 - (change_w if buttons else 0), M.BUTTON_H - 4)
+        # WARNING: owner 2026-12-17 ("where are the scrape buttons and stuff for the other scrapers. make sure they are getting updated with the game scraper"): the Captions list has the name box's SCRAPE too.
+        name_rect = pygame.Rect(area.x + 6, area.y + 6, area.w - M.SCROLL_W - 12 - change_w, M.BUTTON_H - 4)
         self.name_box.draw(s, name_rect)
-        if buttons:
-            sw = M.font(M.SMALL_FONT_PX).size("SCRAPE")[0] + 16
-            M.button(s, (name_rect.right + (change_w - sw) // 2 + 6, name_rect.y + (name_rect.h - M.SMALL_BUTTON_H) // 2, sw, M.SMALL_BUTTON_H),
-                     "SCRAPE", self._scrape_named, kind="go", enabled=self.picked() is not None and not self.running, small=True)
+        sw = M.font(M.SMALL_FONT_PX).size("SCRAPE")[0] + 16
+        M.button(s, (name_rect.right + (change_w - sw) // 2 + 6, name_rect.y + (name_rect.h - M.SMALL_BUTTON_H) // 2, sw, M.SMALL_BUTTON_H),
+                 "SCRAPE", self._scrape_named, kind="go", enabled=self.picked() is not None and not self.running, small=True)
         top = name_rect.bottom + 6
         pygame.draw.line(s, col["border"], (area.x, top), (area.right, top))
         rows_area = pygame.Rect(area.x, top + 1, area.w - M.SCROLL_W, area.bottom - top - 1)
@@ -704,12 +852,71 @@ class ScrapersPage:
                 pygame.draw.rect(s, col["border"], (x - 3, y - 3, img.get_width() + 6, img.get_height() + 6), 2)
             self._spots.append((pygame.Rect(x, y, img.get_width(), img.get_height()), p))
 
+    def _caption_lines(self, path):
+        """[(time text, words)] of the caption file, kept while the file is unchanged."""
+        try:
+            stamp = os.path.getmtime(path)
+        except OSError:
+            return []
+        if getattr(self, "_words_key", None) != (path, stamp):
+            try:
+                import caption_check
+                cues = caption_check.read_captions(path)
+            except Exception as exc:
+                M._carried("organizer_scrapers._caption_lines", exc)
+                cues = []
+            self._words = [("%d:%02d:%02d" % (int(a) // 3600, int(a) % 3600 // 60, int(a) % 60), " ".join(str(t).split())) for a, _b, t in cues]
+            self._words_key = (path, stamp)
+        return self._words
+
+    def _draw_words(self, s, area):
+        """The Captions page's right box: the picked video's captions, a time and its words a line, from words_first; or why there are none."""
+        col = M.colours()
+        pygame.draw.rect(s, (0, 0, 0), area)
+        if self.mode != "words" or not self.sel:
+            if self.mode in ("busy", "problem"):
+                self._draw_big(s, area)
+                return
+            text = {"notfound": CAPTIONS_NOT_FOUND_TEXT, "nocover": NO_CAPTIONS_TEXT}.get(self.mode, "")
+            if text and self.for_item is not None:
+                M.label(s, area.center, text, M.HEADING_FONT_PX, (255, 255, 255), anchor="center")
+            return
+        lines = self._caption_lines(self.sel)
+        if not lines:
+            M.label(s, area.center, "This caption file has no lines that can be read", M.SMALL_FONT_PX, (255, 120, 120), anchor="center")
+            return
+        f = M.font(M.SMALL_FONT_PX, False)
+        line_h = f.get_linesize()
+        tw = f.size("0:00:00")[0] + 10
+        x, y = area.x + 8, area.y + 6
+        self.words_first = max(0, min(getattr(self, "words_first", 0), len(lines) - 1))
+        clip = s.get_clip()
+        s.set_clip(area)
+        for stamp, words in lines[self.words_first:]:
+            if y + line_h > area.bottom:
+                break
+            s.blit(f.render(stamp, True, col["muted"]), (x, y))
+            for part in M.wrap(words, M.SMALL_FONT_PX, area.w - tw - 16) or [""]:
+                if y + line_h > area.bottom:
+                    break
+                s.blit(f.render(part, True, (255, 255, 255)), (x + tw, y))
+                y += line_h
+            y += 3
+        s.set_clip(clip)
+        M.label(s, (area.right - 6, area.bottom - 4), os.path.basename(self.sel), M.SMALL_FONT_PX - 2, col["muted"], anchor="bottomright", bold=False)
+
     def _draw_big(self, s, area):
         col = M.colours()
-        if self.mode in ("busy", "notfound"):
+        if self.mode in ("busy", "notfound", "nocover", "problem", "topick"):
             pygame.draw.rect(s, (0, 0, 0), area)
-            if self.mode == "notfound":
-                M.label(s, area.center, NOT_FOUND_TEXT, M.HEADING_FONT_PX, (255, 255, 255), anchor="center")
+            if self.mode in ("notfound", "nocover"):
+                M.label(s, area.center, NOT_FOUND_TEXT if self.mode == "notfound" else NO_COVER_TEXT, M.HEADING_FONT_PX, (255, 255, 255), anchor="center")
+            elif self.mode in ("problem", "topick"):
+                lines = M.wrap(getattr(self, "problem_text", "") if self.mode == "problem" else PICK_TEXT, M.SMALL_FONT_PX, area.w - 2 * M.GAP, bold=True)
+                y = area.centery - len(lines) * (M.SMALL_FONT_PX + 4) // 2
+                for line in lines:
+                    M.label(s, (area.centerx, y), line, M.SMALL_FONT_PX, (255, 120, 120) if self.mode == "problem" else (255, 255, 255), anchor="midtop")
+                    y += M.SMALL_FONT_PX + 4
             else:
                 wheel = M.hook("wheel_frames")
                 frames = wheel(min(120, max(16, area.h // 3)), col["ui"]) if wheel else []
@@ -761,6 +968,9 @@ class ScrapersPage:
             self.first_thumb = first
 
     def wheel(self, pos, rows):
+        if self.layout.get("words") is not None and self.part == "Captions" and self.layout["words"].collidepoint(pos):
+            self.words_first = max(0, getattr(self, "words_first", 0) + rows)
+            return
         if self.layout.get("grid") is not None and self.layout["grid"].inflate(M.SCROLL_W * 2, 0).collidepoint(pos):
             self.first_thumb = max(0, self.first_thumb + (1 if rows > 0 else -1))
         else:
@@ -854,6 +1064,9 @@ def _pictures(folders, order=()):
                         continue
                     seen.add(os.path.normcase(pic))
                     out.append((e.stat().st_mtime, pic))
+        except FileNotFoundError:
+            # WARNING: Wine test 2026-12-18: the normal case for a console no game of which has a cover yet; it was a warning every few seconds while the page was up.
+            continue
         except OSError as exc:
             log.warning("[ORGANIZER] the cover folder %s could not be read while listing its pictures; its covers are left out: %s", d, exc)
             continue

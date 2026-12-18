@@ -16,7 +16,7 @@ log = logs.get(__name__)
 WD = "https://www.wikidata.org/w/api.php"
 SPARQL = "https://query.wikidata.org/sparql"
 MB = "https://musicbrainz.org/ws/2"
-UA = "Scarlett-personal-assistant/0.10 (https://github.com/StevenCLewis111/AI-Assistant)"
+UA = "RetroTVEmulator-MediaOrganizer/1.0 ( https://github.com/StevenCLewis111/RetroTVEmulator )"
 _mb_last = [0.0]
 
 _host_last, _host_lock = {}, __import__("threading").Lock()
@@ -91,10 +91,14 @@ def _json(url, **kw):
         logs.failed("lookup._json: return json.loads(t) if t else None", _caught)
         return None
 
-def _cached(key, make, days=60):
+def _cached(key, make, days=60, miss_days=7):
     c = M.cache(); hit = c.get(key)
-    if hit is not None and time.time() - hit.get("_at", 0) < days * 86400: return hit.get("v")
-    v = make(); c[key] = {"_at": time.time(), "v": v}; M.save_cache(); return v
+    # WARNING: Wine test 2026-12-18: a lookup the site never answered was kept as "not there" for 60 days, so three movies stayed unrecognised after Wikidata was back; a miss is asked again after miss_days, and one the site did not answer is not kept at all.
+    if hit is not None and time.time() - hit.get("_at", 0) < (days if hit.get("v") is not None else miss_days) * 86400: return hit.get("v")
+    before = failed[0]
+    v = make()
+    if v is None and failed[0] > before: return None
+    c[key] = {"_at": time.time(), "v": v}; M.save_cache(); return v
 
 # WARNING: ---------------------------------------------------------------- genres: Wikidata's words -> folder names
 FILM_GENRES = [("anime", "Anime"), ("animated", "Animation"), ("animation", "Animation"), ("documentary", "Documentary"),
@@ -258,7 +262,9 @@ def find_film(title, year=None, prefer_animated=False):
     best, best_score = None, 0.0
     for qid, ent in ents.items():
         names = [_label(ent) or "", wp_names.get(qid, "")] + [a.get("value", "") for a in ent.get("aliases", {}).get("en", [])]
-        sim = max(_alike(t, n) for t in tries for n in names if n)
+        # WARNING: Wine test 2026-12-18: an entity whose labels could not be read (Wikidata not answering) has no names; it is skipped, not a crash.
+        sim = max((_alike(t, n) for t in tries for n in names if n), default=None)
+        if sim is None: continue
         y = _year(ent)
         score = sim + (0.25 if year and y == year else 0.1 if year and y and abs(y - year) == 1 else -0.15 if year and y else 0)
         if not set(_claim_ids(ent, "P31")) & set(FILM_TYPES) and not re.search(r"film|movie|special", (ent.get("descriptions", {}).get("en", {}) or {}).get("value", ""), re.I):
@@ -326,13 +332,6 @@ def _facts_of(qid, ent, title="", year=None):
                 "rating": rating}
 
 # WARNING: ---------------------------------------------------------------- full details for the Library (and covers)
-
-
-
-
-
-
-
 
 
 TVMAZE = "https://api.tvmaze.com"

@@ -2,11 +2,11 @@
 organize.py: moves files safely (never overwrites or deletes; every move is logged so it can be undone).
 
 How every change works
-    1. She makes a PLAN (nothing moves yet) and shows it in the "Allow this?" box, on the PC or your phone.
-    2. Only after you allow it does she move anything, and only inside the folders you've allowed.
+    1. It makes a PLAN (nothing moves yet) and shows it on the Organize page.
+    2. Only after you press START does it move anything, and only inside the folders you've allowed.
     3. Every move is written to logs/moves.jsonl, so "undo that" puts everything back.
-    4. She never deletes. Junk and duplicates go to a "To delete" folder for you to check and empty yourself.
-    5. She never overwrites: a name that's taken gets " (2)" added.
+    4. It never deletes. Junk and duplicates go to a "To delete" folder for you to check and empty yourself.
+    5. It never overwrites: a name that's taken gets " (2)" added.
 
 Ways to tidy (organize_folder's "how"):
     type        PDFs, Pictures, Videos, Music, Documents, Archives, Installers ... into subfolders of that folder
@@ -115,39 +115,39 @@ def batches():
     return [dict(r, undone=r["batch"] in undone) for r in reversed(rows)]
 
 # WARNING: ---------------------------------------------------------------- scanning
-def _skip(name, path):
+def _new_file_wait():
+    """seconds since its last change under which a file is taken as still being copied or saved (ORGANIZER_NEW_FILE_WAIT_S)"""
+    try:
+        import performance_governor as G
+        return float(G.ORGANIZER_NEW_FILE_WAIT_S)
+    except (ImportError, AttributeError) as _failed:
+        # WARNING: the fallback must match ORGANIZER_NEW_FILE_WAIT_S in performance_governor.py; it is used only when that module cannot be read.
+        logs.failed("organize._new_file_wait", _failed)
+        return 120.0
+
+
+def _skip(name, path, new=None):
+    """True for a file the walk leaves out: a system or partial file, or one changed too recently (still being copied or saved; counted in new[0])"""
     low = name.lower()
     if low in SKIP_NAMES or name.startswith(".") or name.startswith("~$") or low.endswith(PARTIAL): return True
+    # WARNING: half-made by one of the Organizer's own conversions (here or in the tray): never a file to organize, and not counted as one left out.
+    if ".converting." in low: return True
     # WARNING: still downloading or being saved
-    try: return time.time() - os.path.getmtime(path) < 120
+    try: fresh = time.time() - os.path.getmtime(path) < _new_file_wait()
     except OSError as _caught:
-        logs.failed("organize._skip: return time.time() - os.path.getmtime(path) < 120", _caught)
+        logs.failed("organize._skip: os.path.getmtime(path)", _caught)
         return True
+    if fresh and new is not None: new[0] += 1
+    return fresh
 
 
-def all_files(folder, skip_dirs=()):
+def all_files(folder, skip_dirs=(), new=None):
+    """every file under folder the Organizer may touch; new, a one-item list, counts the files left out as still being copied or saved"""
     for root, dirs, files in os.walk(folder):
         dirs[:] = [d for d in dirs if not d.startswith(".") and d not in skip_dirs]
         for n in files:
             p = os.path.join(root, n)
-            if not _skip(n, p): yield p
-
-
-
-
-
-
-
-
-
-# WARNING: ---------------------------------------------------------------- skills
-HOW = {"type": "object", "properties": {
-    "folder": {"type": "string", "description": "The folder to tidy: a word like downloads, documents, videos, or a full path"},
-    "how": {"type": "string", "enum": ["type", "date", "media", "duplicates", "rules"],
-            "description": "type = by kind of file; date = Year/Month; media = movies and TV shows by genre (looks each title up); "
-                           "duplicates = identical copies to a To delete folder; rules = the user's own rules"}},
-    "required": ["folder", "how"]}
-
+            if not _skip(n, p, new): yield p
 
 
 def undo_last_organize():
@@ -174,12 +174,6 @@ def undo_last_organize():
     return msg + (" Problems: " + "; ".join(problems) if problems else "")
 
 
-
-
 BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-
-
-
-
 
 

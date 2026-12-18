@@ -8,7 +8,7 @@ import ctypes, hashlib, logging, os, re, subprocess, sys
 # WARNING: logs.failed: a failure carried past is written down once
 import logs
 
-log = logging.getLogger("assistant.hardware")
+log = logging.getLogger("retro_tv.organizer.hardware")
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 VENDOR_IDS = {0x10DE: "nvidia", 0x8086: "intel", 0x1002: "amd", 0x1022: "amd", 0x1414: "microsoft"}

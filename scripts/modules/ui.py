@@ -169,6 +169,7 @@ GUIDE_VISIBLE_ROWS_16_9 = performance_governor.GUIDE_VISIBLE_ROWS_16_9 if perfor
 GUIDE_VISIBLE_ROWS_4_3 = performance_governor.GUIDE_VISIBLE_ROWS_4_3 if performance_governor is not None else 5
 GUIDE_NUM_COLS_16_9 = performance_governor.GUIDE_NUM_COLS_16_9 if performance_governor is not None else 5
 GUIDE_NUM_COLS_4_3 = performance_governor.GUIDE_NUM_COLS_4_3 if performance_governor is not None else 4
+GUIDE_MIN_TIME_COLS = performance_governor.GUIDE_MIN_TIME_COLS if performance_governor is not None else 2
 GUIDE_HDR_FONT_PX = performance_governor.GUIDE_HDR_FONT_PX if performance_governor is not None else 17
 GUIDE_CLOCK_FONT_PX = performance_governor.GUIDE_CLOCK_FONT_PX if performance_governor is not None else 17
 GUIDE_MIN_FONT_PX = performance_governor.GUIDE_MIN_FONT_PX if performance_governor is not None else 17
@@ -1388,20 +1389,20 @@ def _guide_fill_from_hub(timeline_entries, ch_str, now_dt, view_start, view_end,
         return timeline_entries
 
 
-def _get_guide_canvas():
+def _get_guide_canvas(size=(GUIDE_DESIGN_W, GUIDE_DESIGN_H)):
     global _guide_canvas
-    if _guide_canvas is None or _guide_canvas.get_size() != (GUIDE_DESIGN_W, GUIDE_DESIGN_H):
-        _guide_canvas = pygame.Surface((GUIDE_DESIGN_W, GUIDE_DESIGN_H))
+    if _guide_canvas is None or _guide_canvas.get_size() != tuple(size):
+        _guide_canvas = pygame.Surface(tuple(size))
     return _guide_canvas
 
 GUIDE_DESIGN_W_4_3, GUIDE_DESIGN_H_4_3 = 1920, 1440
 
 _guide_canvas_43 = None
 
-def _get_guide_canvas_43():
+def _get_guide_canvas_43(size=(GUIDE_DESIGN_W_4_3, GUIDE_DESIGN_H_4_3)):
     global _guide_canvas_43
-    if _guide_canvas_43 is None or _guide_canvas_43.get_size() != (GUIDE_DESIGN_W_4_3, GUIDE_DESIGN_H_4_3):
-        _guide_canvas_43 = pygame.Surface((GUIDE_DESIGN_W_4_3, GUIDE_DESIGN_H_4_3))
+    if _guide_canvas_43 is None or _guide_canvas_43.get_size() != tuple(size):
+        _guide_canvas_43 = pygame.Surface(tuple(size))
     return _guide_canvas_43
 
 def _guide_aspect_is_4_3(db):
@@ -1432,11 +1433,31 @@ def guide_text_effective(db):
     return "big" if _guide_aspect_is_4_3(db) else "regular"
 
 
+def guide_canvas_layout(db, real_size=None):
+    """(canvas_w, canvas_h, num_cols) for the guide on a screen of real_size (default the window): the layout's own height, as wide as the screen's shape, and as many half-hour columns as fit at the layout's column width."""
+    # WARNING: owner 2026-12-16: the Big Text (4:3) layout on a 16:9 screen was stretched sideways and the Regular (16:9) one on a 4:3 screen squeezed; the canvas now takes the screen's shape, so letters keep theirs and the guide shows more (or fewer) half hours side to side.
+    is_4_3 = _guide_aspect_is_4_3(db)
+    base_w, base_h = (GUIDE_DESIGN_W_4_3, GUIDE_DESIGN_H_4_3) if is_4_3 else (GUIDE_DESIGN_W, GUIDE_DESIGN_H)
+    base_cols = GUIDE_NUM_COLS_4_3 if is_4_3 else GUIDE_NUM_COLS_16_9
+    if real_size is None:
+        try:
+            _display = pygame.display.get_surface() if pygame.display.get_init() else None
+            real_size = _display.get_size() if _display is not None else None
+        except Exception as _swallowed_error:
+            _log_swallowed("guide_canvas_layout: read the window size", _swallowed_error)
+            real_size = None
+    if not real_size or real_size[0] <= 0 or real_size[1] <= 0:
+        return base_w, base_h, base_cols
+    canvas_w = max(1, int(round(base_h * real_size[0] / float(real_size[1]))))
+    cells = int(canvas_w / (base_w / float(base_cols + 1)) + 0.5)
+    return canvas_w, base_h, max(GUIDE_MIN_TIME_COLS, cells - 1)
+
+
 def get_guide_visible_rows(db):
     return GUIDE_VISIBLE_ROWS_4_3 if _guide_aspect_is_4_3(db) else GUIDE_VISIBLE_ROWS_16_9
 
 def get_guide_num_cols(db):
-    return GUIDE_NUM_COLS_4_3 if _guide_aspect_is_4_3(db) else GUIDE_NUM_COLS_16_9
+    return guide_canvas_layout(db)[2]
 
 # WARNING: the fallback numbers below must match GUIDE_TOTAL_HALF_HOURS, GUIDE_PAST_HALF_HOURS in performance_governor.py; they are used only when that module fails to import.
 GUIDE_TOTAL_HALF_HOURS = performance_governor.GUIDE_TOTAL_HALF_HOURS if performance_governor is not None else 336
@@ -1458,7 +1479,7 @@ GUIDE_43_CLOCK_PAIR_GAP_PX = performance_governor.GUIDE_43_CLOCK_PAIR_GAP_PX if 
 GUIDE_43_HDR_TO_CLOCK_RATIO = performance_governor.GUIDE_43_HDR_TO_CLOCK_RATIO if performance_governor is not None else 22.0 / 17.0
 
 
-def compute_channel_name_char_limit(real_h=None):
+def compute_channel_name_char_limit(real_h=None, db=None):
     """Return how many characters of a channel name fit in the guide's name cell."""
     import math as _math
 
@@ -1466,6 +1487,9 @@ def compute_channel_name_char_limit(real_h=None):
     num_cols = GUIDE_NUM_COLS_4_3
     num_rows = GUIDE_VISIBLE_ROWS_4_3
     col_width = w // (num_cols + 1)
+    if db is not None and _guide_aspect_is_4_3(db):
+        _canvas_w, _, _canvas_cols = guide_canvas_layout(db)
+        col_width = _canvas_w // (_canvas_cols + 1)
 
     _CLOCK_CELL_PAD = GUIDE_43_CLOCK_CELL_PAD_PX
     _HDR_CELL_PAD = GUIDE_43_HDR_CELL_PAD_PX
@@ -2890,7 +2914,19 @@ def _compute_guide_cache_key(app_state, db, real_w, real_h, tx, ty, tw, th):
         _now.date(),
         _now_bucket,
         guide_table.version(),
+        # WARNING: owner 2026-12-18 ("audit our menus"): a row the guide works out itself reads the channel on, what it and the highlighted channel play (only its file and mode: the place in it moves every frame) and when each channel came on air.
+        app_state.get("current_channel"),
+        _guide_live_key(app_state.get("live_now_playing")),
+        _guide_live_key(app_state.get("guide_preview_live_state")),
+        _safe_state_hash(db.config.get("guide_onair_since")) if db is not None else None,
     )
+
+
+def _guide_live_key(state):
+    """(channel, file, mode) of a now-playing record, for the guide's cache key."""
+    if not isinstance(state, dict):
+        return None
+    return state.get("channel"), state.get("file"), state.get("mode")
 
 
 def _guide_target_geometry(surface, target_rect):
@@ -2918,7 +2954,7 @@ def _build_and_cache_guide_frame(surface, app_state, db, theme, target_rect=None
 
         _guide_hub_future_unread[0] = False
         _render_tv_guide_impl(surface, app_state, db, theme, target_rect=target_rect, present=False)
-        design_canvas = _get_guide_canvas_43() if is_4_3 else _get_guide_canvas()
+        design_canvas = _guide_canvas_43 if is_4_3 else _guide_canvas
         canvas_copy = design_canvas.copy()
         preview_bounds = app_state.get("guide_preview_bounds")
         clock_box = app_state.get("_guide_clock_box")
@@ -3074,11 +3110,12 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
     # ========================================================================
 
     num_rows = GUIDE_VISIBLE_ROWS_4_3 if is_4_3 else GUIDE_VISIBLE_ROWS_16_9
-    num_cols = GUIDE_NUM_COLS_4_3 if is_4_3 else GUIDE_NUM_COLS_16_9
+    _layout_w = GUIDE_DESIGN_W_4_3 if is_4_3 else GUIDE_DESIGN_W
+    _layout_target = (int(target_rect.width), int(target_rect.height)) if target_rect is not None else (real_w, real_h)
+    w, h, num_cols = guide_canvas_layout(db, _layout_target)
     last_col = num_cols - 1
     viewport_seconds = num_cols * 1800
-    surface = _get_guide_canvas_43() if is_4_3 else _get_guide_canvas()
-    w, h = (GUIDE_DESIGN_W_4_3, GUIDE_DESIGN_H_4_3) if is_4_3 else (GUIDE_DESIGN_W, GUIDE_DESIGN_H)
+    surface = _get_guide_canvas_43((w, h)) if is_4_3 else _get_guide_canvas((w, h))
     # WARNING: not pure black; (0,0,0) is the game-overlay transparency key.
     surface.fill(COLOR_SCREEN_BLACK)
     app_state["_guide_title_scroll"] = None
@@ -3143,7 +3180,8 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
         font_ch_num = font_row_lg
 
     _pw_ratio = (900.0 / 1920.0) if is_4_3 else (800.0 / 1920.0)
-    _base_pw = int(w * _pw_ratio)
+    # WARNING: the preview is sized from the layout's own width, not the canvas's: a wider canvas shows more half hours, not a bigger preview.
+    _base_pw = int(_layout_w * _pw_ratio)
     _base_ph = int(_base_pw * (9.0 / 16.0))
 
     if is_4_3:
@@ -4584,6 +4622,17 @@ def caption_label_fill_width(progress, label_w):
     return int(label_w * max(0, ready) / float(total))
 
 
+# WARNING: owner 2026-12-18 ("audit our menus. we have made new ones besides that one. make sure they are all working properly"): the rest of what the menu pages read from app_state; a page that reads a new one adds it here (the test walks every page's drawing for it).
+_MENU_DRAWN_STATE_KEYS = (
+    "disc_cover_console", "menu_tab_hover", "shell_takeover_active", "background_scan_greyed", "visualizer_gain_db", "gain_blink_until",
+    "games_slots_mode", "games_slots_game", "games_slots_entries", "games_slots_confirm",
+    "editing_server_slot_name", "server_slot_name_buffer", "server_slot_name_taken", "server_slot_name_target_slot_id",
+    "user_scan_entries", "user_scan_pick", "_channel_scan_progress", "_channel_scan_progress_ready",
+    "_send_logs_status", "_send_logs_status_until",
+    "_update_available", "_update_check_inflight", "_update_ready", "_update_status", "_update_up_to_date",
+)
+
+
 def _compute_settings_menu_cache_key(app_state, db, real_w, real_h):
     import time as _time
     channels_db = getattr(db, "channels_db", None) if db is not None else None
@@ -4617,6 +4666,14 @@ def _compute_settings_menu_cache_key(app_state, db, real_w, real_h):
         app_state.get("audio_track_source_channel"),
         app_state.get("dvd_audio_track_count"),
         app_state.get("_caption_scan_progress"),
+        # WARNING: owner 2026-12-18 ("moving through the customize menu is laggy compare it to other sub menus", then "audit our menus"): every sub menu's highlight is in the key; one left out showed a move only at the next half-second tick below.
+        app_state.get("disc_cover_cell"),
+        app_state.get("games_scans_row"),
+        app_state.get("games_slots_row"),
+        app_state.get("games_slots_confirm_sel"),
+        app_state.get("server_slot_name_all_selected"),
+        app_state.get("theme_row2_col"),
+        _safe_state_hash(tuple(app_state.get(k) for k in _MENU_DRAWN_STATE_KEYS)),
         _safe_state_hash(app_state.get("audio_track_list")),
         _menu_relevant_config_hash(db.config) if db is not None else None,
         _menu_relevant_channels_hash(channels_db, app_state),
@@ -7571,7 +7628,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _switch_rows      = {"multitap_toggle": _multitap_on}
 
             _cur_game_mode   = db.config.get("game_screen_mode", "normal") if db else "normal"
-            _game_mode_labels = {"normal": "Normal Mode", "stretch": "Stretch Fit"}
+            _game_mode_labels = {"normal": "Original", "stretch": "Stretch Fit", "forced_43": "Forced 4:3"}
 
             row_labels = {
                 "core_select":    "CHANGE CORE",
@@ -7870,18 +7927,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
     elif active_tab == "Games" and layer == "GAMES_SAVE_PROFILE":
         import os
-        from game_deck import (CONSOLE_LABELS, HANDHELD_CONSOLES, BORDER_CONSOLES_HOME,
-                                border_available_for_console, SCREEN_SIZE_OPTIONS)
+        from game_deck import CONSOLE_LABELS, BORDER_CONSOLES_HOME, border_available_for_console
 
         console_key = app_state.get("games_selected_console", "DVD")
         profile_num = int(app_state.get("games_profile_num", 1))
         profile_row = int(app_state.get("games_profile_row", 0))
-        is_handheld = console_key in HANDHELD_CONSOLES
         is_border_console = border_available_for_console(console_key)
 
         right_specs = []
-        if is_handheld:
-            right_specs.append("screen_size")
         if is_border_console:
             right_specs.append("tv_bezel")
         SAVE_ROW      = 1
@@ -7912,8 +7965,6 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         is_active        = (active_profile == profile_num)
         auto_save_on     = bool(this_prof.get("auto_save", False))
         auto_load_on     = bool(this_prof.get("auto_load", False))
-        screen_size_key  = this_prof.get("screen_size", "full")
-        screen_size_lbl  = next((lbl for k, lbl, _f in SCREEN_SIZE_OPTIONS if k == screen_size_key), "FULL")
         border_on        = bool(this_prof.get("border_enabled", this_prof.get("gb_border", False)))
         try:
             border_style_val = int(this_prof.get("border_style", 1))
@@ -8064,10 +8115,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         for i, key in enumerate(right_specs):
             idx = 5 + i
             y   = rows_top + i * (cell_h2 + gap2)
-            if key == "screen_size":
-                _draw_prof_row(idx, "SCREEN SIZE", right_x, y, col_w,
-                               value_text=screen_size_lbl, greyed=not is_active)
-            elif key == "tv_bezel":
+            if key == "tv_bezel":
                 _draw_prof_row(idx, "TV BEZEL", right_x, y, col_w,
                                toggle_val=border_on, greyed=(not is_active) or _outer_bezel_blocks)
 

@@ -1623,6 +1623,9 @@ TRAY_MENU_FALLBACK_LIFT_PX = 28
 TRAY_MENU_CHECKBOX_PX = 12
 # VALUES CHANGE HERE (owner 2026-11-30: "i asked for the border line to be a load bar on top of it and disappear when done", and 2026-12-14: "the tray load bar should be the same color as other load bars which are green, with the line in the center of the load bar, load bar being bigger on the top and bottom to be noticeable": pixels high of the load bar drawn across the line under the tray menu's title while a server scan runs, the line in its middle; its colour is COLOR_LOADING_GREEN, the program's own load bar)
 TRAY_MENU_LOAD_BAR_PX = 7
+# VALUES CHANGE HERE (owner 2026-12-18 "in the tray, i wanna box in the letter at top right saying what the load bar is loading": pixels between the letter and its box's frame, left and right, and above and below)
+TRAY_MENU_LETTER_BOX_PAD_X_PX = 3
+TRAY_MENU_LETTER_BOX_PAD_Y_PX = 1
 # VALUES CHANGE HERE (owner 2026-11-18, a User keeping time with its server; mirrored in retro_tv_emulator.py: seconds the two clocks may differ before a break or a channel change corrects them by a jump; and, owner 2026-12-13 ("an accurate read of the clock"; "do the check every 2 mins"), how many times the User asks the server for its time at each 2-minute check, the answer with the shortest round trip, the most accurate, being the one used)
 SERVER_CLOCK_DRIFT_TOLERANCE_S = 2.0
 SERVER_CLOCK_SAMPLES = 5
@@ -1689,6 +1692,9 @@ SHARE_RELAY_HTTP_ADDRESS_RETRY_SECONDS = 10.0
 SHARE_RELAY_HTTP_SLOW_MS = 500.0
 # VALUES CHANGE HERE (milliseconds the player waits to fill before it shows a file served by the relay; the relay's own read-ahead is the deep buffer, so this stays short for a quick channel change; mirrored in retro_tv_emulator.py; owner 2026-11-27: "allow it to start the video after .5 secs of buffer since the buffer will climb from there right away anyways")
 SHARE_RELAY_VLC_CACHING_MS = 500
+# VALUES CHANGE HERE (Wine test 2026-12-16: VLC's prefetch filter on a file served by the relay read its default 16 MB before the file opened, most of it past the kept copy and so from the server, on every streamed channel change; the relay on this PC already holds 300 s of the show, so VLC reads this many bytes at a time into a buffer of this many KB; VLC's open through the relay went from about 1.5 s to about 0.9 s; mirrored in retro_tv_emulator.py)
+SHARE_RELAY_VLC_PREFETCH_READ_BYTES = 1048576
+SHARE_RELAY_VLC_PREFETCH_BUFFER_KB = 4096
 
 # VALUES CHANGE HERE (share relay, pipeline/share_relay.py, a User PC streaming from a server: bytes kept on this PC's disk from the start and from the end of each streamed file (its header and index), and the most disk all those kept copies may use (the least recently used are removed first))
 SHARE_RELAY_HEAD_CACHE_BYTES = 3145728
@@ -1820,6 +1826,8 @@ SERVER_WATCHING_STATE_SECONDS = 5.0
 SERVER_MOVED_FILE_RETRY_SECONDS = 600.0
 GUIDE_NUM_COLS_16_9 = 5
 GUIDE_NUM_COLS_4_3 = 4
+# VALUES CHANGE HERE (ui.py guide_canvas_layout, owner 2026-12-16 "fit it the way it should be in the up and down position and then expand how much you see of the guide side to side so you dont get text stretching"; "the small text one ... in reverse, it shows less of the guide side to side instead of squishing it": the fewest half-hour columns the guide shows on a screen much narrower than its layout)
+GUIDE_MIN_TIME_COLS = 2
 GUIDE_HDR_FONT_PX = 17
 GUIDE_CLOCK_FONT_PX = 17
 GUIDE_MIN_FONT_PX = 17
@@ -2006,8 +2014,18 @@ CORE_DOWNLOAD_SYSTEM_URL = "https://buildbot.libretro.com/assets/system"
 GAME_BIOS_BUILT_IN_CONSOLES = ("DREAMCAST",)
 GAME_HLE_BIOS_TROUBLE_WORDS = ("unhandled", "unknown", "not handled")
 GAME_HLE_BIOS_BANNER = "DREAMCAST BIOS NEEDED FOR THIS GAME"
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-17: "if it crashes, its not coming back up, why are we waiting 20 secs, and yes it goes back to the list it came from with an error message in our banner system": the banner a game whose core crashed goes back to its list with (%s is the game's file name), and how long in milliseconds the game list keeps a launch or crash message for the banner bar)
+GAME_CRASH_BANNER = "GAME CRASHED: %s"
+GAME_LIST_ERROR_MS = 4000
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-17 "do a full audit on our message system": milliseconds good news (state saved or loaded, a disc put in, multitap on or off) stays on a game's own screen and fades; milliseconds a DVD or CD player label (PAUSED, NEXT SONG, the skip arrows) stays up, and the longer one for RESUMING...)
+GAME_OSD_MS = 2000
+DVD_OSD_MS = 2000
+DVD_RESUME_OSD_MS = 2500
+# VALUES CHANGE HERE (game_deck.py, Wine test 2026-12-17: VLC writes many lines after its DVD reader's "cannot open DVD"; a disc image that will not open reads this many of VLC's last error lines to tell a bad image from DVD support that is missing)
+DVD_FAIL_LOG_LINES = 60
 CORE_DOWNLOAD_SYSTEM_FILES = {
-    "GAMECUBE": ("Dolphin.zip", ("dolphin-emu", "Sys"), "Sys", "folder"),
+    # WARNING: Wine test 2026-12-18 (the owner's GameCube IPL.bin in Sys/GC/USA made the Sys folder before Dolphin's files were there, and Dolphin stopped: "Core file codehandler.bin missing"): the fifth value is a file of the download that shows it is in place.
+    "GAMECUBE": ("Dolphin.zip", ("dolphin-emu", "Sys"), "Sys", "folder", "codehandler.bin"),
     "PSP": ("PPSSPP.zip", ("PPSSPP",), "ppge_atlas.zim", "file"),
 }
 
@@ -2073,6 +2091,9 @@ GAME_ROMLIST_LOGO_TOP_PX = 20
 GAME_ARCHIVE_MAX_ENTRIES = 20000
 GAME_ARCHIVE_MAX_ENTRY_BYTES = 8 * 1024 ** 3
 GAME_ARCHIVE_MAX_COMPRESSION_RATIO = 300
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-18 (a GameCube disc in a 7-Zip archive): seconds 7-Zip is given to unpack a game: at least this, and this much more for each gigabyte of the game)
+GAME_ARCHIVE_EXTRACT_MIN_SECONDS = 60.0
+GAME_ARCHIVE_EXTRACT_SECONDS_PER_GB = 120.0
 
 # VALUES CHANGE HERE (game_deck.py, a game core that finishes loading after its loading screen gave up: seconds it is waited for so it can be unloaded, and seconds between checks)
 GAME_LATE_CORE_LOAD_WAIT_SECONDS = 600
@@ -4106,6 +4127,8 @@ PICTURE_STANDARD_ASPECTS = (2.39, 2.0, 16.0 / 9.0, 3.0 / 2.0, 4.0 / 3.0, 1.0, 4.
 # ============================================================================
 # VALUES CHANGE HERE (the shape a console's picture is laid out as in Normal, width divided by height; a console not listed keeps the shape of its own frame)
 GAME_DISPLAY_ASPECTS = {"NES": 4.0 / 3.0, "SNES": 4.0 / 3.0}
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-17 "add in one called forced 4:3": the shape every game is drawn in with Game Screen Mode Forced 4:3)
+GAME_FORCED_ASPECT = 4.0 / 3.0
 
 
 # ============================================================================
@@ -4583,6 +4606,14 @@ CAPTION_CHECK_CLIPS_MATCHING_SHARE = 0.5
 CAPTION_CHECK_FIT_LEEWAY_SECONDS = 0.6
 CAPTION_CHECK_FIX_FROM_SECONDS = 0.25
 CAPTION_CHECK_WORD_SLACK_SECONDS = 1.0
+# VALUES CHANGE HERE (caption_check.py, Wine test 2026-12-18: on a short video every frame-rate stretch matched about as well, and a stretch that won by 0.0002 bent a 3 s correction to 2 s: how much better (share of heard words) another frame rate must match than the file's own speed before it is used)
+CAPTION_CHECK_RATE_MARGIN = 0.02
+# VALUES CHANGE HERE (spoken-word captions, owner 2026-12-18: the show's or movie's cast names the Media Organizer keeps in the HUB go in the caption model's hint, at most this many, first billed first)
+CAPTION_CAST_NAMES_MAX = 20
+# VALUES CHANGE HERE (the Media Organizer's title facts for captions, tools/title_facts.py: a show's cast list read from TVmaze is kept this many days)
+ORGANIZER_TITLE_FACTS_DAYS = 30
+# VALUES CHANGE HERE (spoken-word captions: how long one file's title facts read from the HUB, its audience and cast names, are kept in memory before they are read again)
+CAPTION_TITLE_FACTS_KEEP_S = 60.0
 # VALUES CHANGE HERE (cd_audio.py, owner 2026-12-09 "a way to play backed up cd's and real cds off an optical drive": the most folders the CD cover list looks through under its folder; Previous goes back to the song before only in a song's first this-many milliseconds, after that it starts the song over)
 CD_ALBUM_LOOK_MAX_FOLDERS = 5000
 CD_PREVIOUS_RESTARTS_AFTER_MS = 3000
@@ -5218,6 +5249,8 @@ STREAM_BUFFER_SHARE_BUSY_PERCENT = 70.0
 SERVER_WAIT_BANNER_SECONDS = 120.0
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B4: the boot's loading screen stays up at 100% saying WAITING FOR PLAYBACK for at most this many seconds after it is done, until the boot channel's first picture)
 BOOT_WAIT_FOR_PLAYBACK_SECONDS = 20.0
+# VALUES CHANGE HERE (owner 2026-12-18, "why are we not just adding the prep work to the boot load so that when its done loading the channel is ready": the boot channel's ready step, its lineup and first show, may hold the boot this long before the boot goes on without it)
+BOOT_READY_WAIT_MAX_SECONDS = 30.0
 
 _stream_buffer = {"path": None, "ahead": None, "hold": False, "ok_since": None, "since": None, "gave_up": False}
 _stream_buffer_lock = threading.Lock()
@@ -6681,6 +6714,8 @@ CORE_OPTS_VISIBLE_ROWS = 12
 ORGANIZER_PROBE_TIMEOUT_S = 60
 ORGANIZER_PROBE_WORKERS = 4
 ORGANIZER_SCAN_LOG_EVERY = 100
+# VALUES CHANGE HERE (the Media Organizer's file walk, tools/organize.py all_files: a file changed this many seconds ago or less is taken as still being copied or saved and left out; the Scan's note says how many)
+ORGANIZER_NEW_FILE_WAIT_S = 120
 
 # VALUES CHANGE HERE (game_deck.py, the ROM list's Grid (its covers, SHOW ROM IMAGES on), owner 2026-12-10 "we are going to need a grid choice": the columns its moves use before the grid is first drawn (after that, the columns drawn); the space between cells as a share of the page width; the ROM, DVD and CD covers' grid from and to these shares of the page width, owner 2026-12-12 "remove 2 on the left side ... one on the right side ... then center the arrows": the middle of the page, so the grid and its arrows are centred)
 GAME_GRID_COLUMNS = 5
@@ -6718,6 +6753,8 @@ GAME_GPU_D3D11_GIVE_UP_SECONDS = 3.0
 GAME_GPU_GAVE_UP_FILE = "retro_tv_renderer.json"
 # VALUES CHANGE HERE (libretro_d3d11.py and libretro_gl.py, owner 2026-12-03, "fine do recommended", OpenGL added "fix the other game consoles that need it": True shows a graphics-card game's picture (DirectX 11 or OpenGL) one game frame late (about 17 ms) so the app reads a picture the graphics card has already finished and never waits for it; False reads the newest picture and waits for the card to finish it)
 GAME_GPU_READ_ONE_FRAME_LATE = True
+# VALUES CHANGE HERE (libretro_gl.py, Wine test 2026-12-18: the most error flags a core left that are read away before the picture is read; OpenGL keeps one per kind of error, so a handful clears them all)
+GAME_GPU_GL_ERRORS_CLEARED_MAX = 16
 # VALUES CHANGE HERE (game_deck.py, owner 2026-12-03, "fix the other game consoles that need it": a trigger pulled no further than this (0 to 255, XInput's own suggested deadzone is 30) sends no pressure to the core, so a trigger at rest never half-presses a button)
 GAME_ANALOG_TRIGGER_DEADZONE = 30
 # VALUES CHANGE HERE (libretro_core.py, owner 2026-12-04, "fix all controllers to work as they should": the pad types a core offers that are taken over its plain pad, by the core's own name for them, case ignored; "DualShock" gives the PSX cores the pad with both sticks and L3 and R3)
@@ -6781,6 +6818,8 @@ ORGANIZER_MENU_GRIP_PX = 10
 ORGANIZER_MENU_WHEEL_ROWS = 3
 ORGANIZER_MENU_GAP = 10
 ORGANIZER_MENU_DOUBLE_CLICK_S = 0.4
+# VALUES CHANGE HERE (the Organizer's sub menus: the height in pixels of a picture shown above a sub menu's text, such as TMDB's logo in its ABOUT sheet)
+ORGANIZER_MENU_SHEET_PICTURE_PX = 90
 # VALUES CHANGE HERE (organizer_scrapers.py: a cover thumbnail's size, the most covers shown, the list's starting width and its narrowest and widest when dragged, the widest share of the viewer the big picture takes, seconds between looks at the list while work runs, a folder level's indent, a row picture's size, seconds per step of the buffer wheel)
 ORGANIZER_SCRAPERS_THUMB_PX = 92
 ORGANIZER_SCRAPERS_THUMBS_MAX = 600
@@ -6798,12 +6837,19 @@ ORGANIZER_ORGANIZE_COL_MIN_W = 40
 ORGANIZER_ORGANIZE_DRAFT_SAVE_S = 0.8
 ORGANIZER_ORGANIZE_PROGRESS_LOOK_S = 1.0
 ORGANIZER_ORGANIZE_DRAG_START_PX = 6
+# VALUES CHANGE HERE (the Organize page: how often it looks whether the tray is carrying out an Organize run, which greys START)
+ORGANIZER_ORGANIZE_TRAY_LOOK_S = 2.0
 ORGANIZER_ORGANIZE_EDITOR_MIN_W = 300
 ORGANIZER_ORGANIZE_INDENT_PX = 16
 ORGANIZER_ORGANIZE_ROW_ICON_PX = 16
 ORGANIZER_ORGANIZE_DIVIDER_GRAB_PX = 5
-# VALUES CHANGE HERE (main script: seconds between looks for the tray's ask to open the Organizer menu; server_service.py: seconds between the tray's looks for an Organize run a close cut off, while the program is closed)
-ORGANIZER_TRAY_REQUEST_CHECK_SECONDS = 0.5
+# VALUES CHANGE HERE (server_service.py: seconds between the tray's looks for an Organize run a close cut off, while the program is not open)
 ORGANIZER_CARRY_ON_CHECK_SECONDS = 30.0
+# VALUES CHANGE HERE (organizer_window.py, owner 2026-12-18: the tray's Organizer window: its design size (the window starts at it and its drawing is scaled to the window), frames a second, seconds between looks for the tray's ask to come forward, seconds between looks whether its work is done after it closes)
+ORGANIZER_WINDOW_DESIGN_W = 1280
+ORGANIZER_WINDOW_DESIGN_H = 720
+ORGANIZER_WINDOW_FPS = 30
+ORGANIZER_WINDOW_RAISE_LOOK_S = 1.0
+ORGANIZER_WINDOW_WORK_WAIT_LOOK_S = 2.0
 # VALUES CHANGE HERE (main script, owner 2026-12-14 "make our mouse pointer and its double arrow divider drag icon, smaller by 20%": the double arrow's height in pixels while the pointer is on a column divider, was 32)
 MOUSE_DIVIDER_CURSOR_PX = 26

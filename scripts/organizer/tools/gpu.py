@@ -10,7 +10,7 @@ import json, logging, os, subprocess, sys, threading, time
 # WARNING: logs.failed: a failure carried past is written down once
 import logs
 
-log = logging.getLogger("assistant.gpu")
+log = logging.getLogger("retro_tv.organizer.gpu")
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 # WARNING: for each kind of card: its encoders, and how to test plain encoding and resizing on the card
@@ -158,6 +158,9 @@ def _load():
     p = _path()
     try:
         with open(p, encoding="utf-8") as f: return json.load(f)
+    except FileNotFoundError:
+        # WARNING: the normal end: the graphics card has not been tried yet.
+        return None
     except (OSError, ValueError, TypeError) as _caught:
         logs.failed("gpu._load: with open(p, encoding='utf-8') as f:", _caught)
         return None
@@ -217,8 +220,6 @@ def card_decodes(fam, codec):
     ok = H.decodes({"decoders": c.get("decoders")}, codec)
     # WARNING: not in the table: let the try find out
     return True if ok is None else ok
-
-
 
 
 def forget(fam, what):

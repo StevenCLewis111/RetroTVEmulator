@@ -69,19 +69,43 @@ def path_ignored(main_dir, path):
 
 
 def under_ignored(main_dir, path):
-    """True when the path, or a folder it is in, was hidden."""
+    """True when the path, or a folder it is in, was hidden (a hide above a folder added for the Games, the DVD or the CD player does not reach into it)."""
     # WARNING: owner 2026-12-12: "click on a folder or file and hide it"
+    return hidden_check(main_dir)(path)
+
+
+def hidden_check(main_dir):
+    """under_ignored with the hidden list and the added folders read once, for a whole list."""
+    # WARNING: owner 2026-12-18 ("i added every drive but one i added my own folders"): a drive hidden from an earlier every-drive list (F:\\) hides what is on it, but not inside a folder added on it: adding the folder says its media is wanted.
     _games, paths = _load(main_dir)
-    if not paths or not path:
-        return False
-    here = _norm(path)
-    while True:
-        if here in paths:
-            return True
-        up = os.path.dirname(here)
-        if not up or up == here:
+    paths = set(paths or ())
+    added = _added_folders(main_dir) if paths else set()
+
+    def under(path):
+        if not paths or not path:
             return False
-        here = up
+        here = _norm(path)
+        while True:
+            key = here.rstrip("\\/")
+            if key in paths:
+                return True
+            if key in added:
+                return False
+            up = os.path.dirname(here)
+            if not up or up == here:
+                return False
+            here = up
+    return under
+
+
+def _added_folders(main_dir):
+    """Every folder added for the Games, the DVD and the CD player, as _norm keys."""
+    try:
+        import media_folders
+        return {_norm(f) for part in media_folders.PARTS for f in media_folders.folders(main_dir, part)}
+    except Exception as read_error:
+        log.warning("[IGNORED] the added folders could not be read, so a hide above one reaches into it: %s", read_error)
+        return set()
 
 
 def bring_back_path(main_dir, path):

@@ -21,7 +21,7 @@ import config as C
 import logs
 import jobs
 
-log = logging.getLogger("assistant.lanes")
+log = logging.getLogger("retro_tv.organizer.lanes")
 
 try:
     import performance_governor as _gov

@@ -84,16 +84,22 @@ def _run_lock_path():
     return C.path(RUN_LOCK_NAME)
 
 
+def run_held_elsewhere():
+    """The process number of another living process (the tray service or the program) that holds the Organize run, or 0."""
+    try:
+        with open(_run_lock_path(), encoding="utf-8") as f:
+            held_by = int((f.read() or "0").strip() or 0)
+    except (OSError, ValueError):
+        held_by = 0
+    return held_by if held_by and held_by != os.getpid() and _pid_alive(held_by) else 0
+
+
 def claim_run():
     """Only one process (the program or the tray service) carries out an Organize run at a time: True when this one now holds
     the run (its process number written in assets/data/organizer/organize_run.lock), False when a living one holds it."""
     path = _run_lock_path()
-    try:
-        with open(path, encoding="utf-8") as f:
-            held_by = int((f.read() or "0").strip() or 0)
-    except (OSError, ValueError):
-        held_by = 0
-    if held_by and held_by != os.getpid() and _pid_alive(held_by):
+    held_by = run_held_elsewhere()
+    if held_by:
         log.info("[ORGANIZER] process %d is carrying out the Organize run; this one leaves it to that one", held_by)
         return False
     try:

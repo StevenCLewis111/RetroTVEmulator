@@ -57,9 +57,26 @@ def rebase_text(text, moves):
 def rebase_tree(value, moves):
     return project_move.rebase_tree(value, moves if isinstance(moves, Moves) else Moves(moves))
 
+def _key(p): return str(p).replace("/", "\\").rstrip("\\").lower()
+
+def joined(moves):
+    """the moves with each chain joined: a file renamed in one run (A -> B) and moved in a later one (B -> C) goes A -> C in one
+    pass, as a saved path is looked up once; a move undone later (A -> B, then B -> A) ends where it began"""
+    nxt = {_key(a): b for a, b in moves}
+    out = []
+    for a, b in moves:
+        seen = {_key(a)}
+        while _key(b) in nxt and _key(b) not in seen:
+            seen.add(_key(b))
+            b = nxt[_key(b)]
+        if _key(a) != _key(b):
+            out.append((a, b))
+    return out
+
 def ordered(moves):
-    """longest first, so a file's own move wins over its folder's"""
-    return project_move.ordered_moves((os.path.normpath(str(a)), os.path.normpath(str(b))) for a, b in moves if a and b)
+    """longest first, so a file's own move wins over its folder's; chains joined first (joined)"""
+    pairs = [(os.path.normpath(str(a)), os.path.normpath(str(b))) for a, b in moves if a and b]
+    return project_move.ordered_moves(joined(pairs))
 
 def _main_dir(base):
     import media
@@ -189,6 +206,34 @@ def save_scan_facts(facts):
     log.info("Scan: %d of %d videos' lengths and sizes saved to the HUB (%.0f s)", saved, len(facts), time.time() - started)
     return saved
 
+def _hub_key(lib, path):
+    """the HUB's content key for a file, keyed the program's own way when it has none yet; None when the file can't be read"""
+    st = os.stat(path)
+    norm = _hub_path(path)
+    key = lib.lookup_path_key(norm, st.st_size, st.st_mtime)
+    if not key:
+        key = identity_key(path)
+        if key: lib.store_path_key(norm, st.st_size, st.st_mtime, key)
+    return key
+
+def title_facts_kept(path):
+    """True when the HUB already links this video to its show's or movie's facts (title_facts.py)"""
+    lib = _hub()
+    if lib is None: return False
+    try: return lib.title_facts_for_path(_hub_path(path)) is not None
+    except Exception as e: log.debug("HUB title facts for %s: %s", path, e); return False
+
+def save_title_facts(path, key, facts):
+    """keeps a show's or movie's facts in the HUB (hub_title_facts) and links the video's row to them with its rating and audience; True when saved"""
+    lib = _hub()
+    if lib is None or not key or not facts: return False
+    content_key = _hub_key(lib, path)
+    if not content_key: return False
+    lib.store_title_facts(key, facts["kind"], facts["name"], facts["audience"], content_rating=facts.get("rating"),
+                          genres=facts.get("genres"), names=facts.get("names"), source=facts.get("source"))
+    lib.upsert_fields(content_key, size=os.path.getsize(path), title_key=key, content_rating=facts.get("rating"), audience=facts["audience"])
+    return True
+
 # WARNING: ---------------------------------------------------------------- is it running?
 def running():
     """the emulator is open: its running marker and process number (the tray's own check, server_service._app_is_open); the
@@ -239,6 +284,9 @@ def apply(moves, base=None):
 def _read(path, default):
     try:
         with open(path, encoding="utf-8") as f: return json.load(f)
+    except FileNotFoundError:
+        # WARNING: the normal end: nothing has been written there yet.
+        return default
     except (OSError, ValueError) as _caught:
         logs.failed("retro_tv_link._read: with open(path, encoding='utf-8') as f:", _caught)
         return default
@@ -249,8 +297,8 @@ def _write(path, data):
     with open(tmp, "w", encoding="utf-8") as f: json.dump(data, f)
     os.replace(tmp, path)
 
-def _inbox(base): return os.path.join(_main_dir(base), "data", "organizer_moves.json")
-def _done_box(base): return os.path.join(_main_dir(base), "data", "organizer_moves_done.json")
+def _inbox(base): return os.path.join(_main_dir(base), "data", project_move.ORGANIZER_MOVES_FILE_NAME)
+def _done_box(base): return os.path.join(_main_dir(base), "data", project_move.ORGANIZER_MOVES_DONE_FILE_NAME)
 
 def tell_open_emulator(moves, base=None):
     """while the emulator is open: the moves go into its inbox (assets/data/organizer_moves.json), which it reads and uses to

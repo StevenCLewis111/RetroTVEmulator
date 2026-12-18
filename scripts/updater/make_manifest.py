@@ -12,17 +12,31 @@ import re
 import sys
 
 
+def _git_ignored(root):
+    """The files git leaves out of the project (owner 2026-12-18: a settings file the Media Organizer wrote in the ignored scripts/organizer/home was
+    listed in the build's list but never shipped, so every start said the build did not match its files); empty when git cannot be asked."""
+    import subprocess
+    try:
+        out = subprocess.run(["git", "-C", root, "ls-files", "--others", "--ignored", "--exclude-standard", "--", "scripts"],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as error:
+        print("git could not list the ignored files (%s); every file under scripts is listed" % error, file=sys.stderr)
+        return set()
+    return {line.strip().replace("\\", "/") for line in out.stdout.splitlines() if line.strip()}
+
+
 def main(argv):
     root, version = argv[1], argv[2]
     scripts = os.path.join(root, "scripts")
     sys.path.insert(0, os.path.join(scripts, "updater"))
     import build_check
     files = {}
+    ignored = _git_ignored(root)
     for folder, dirs, names in os.walk(scripts):
         dirs[:] = sorted(d for d in dirs if d != "__pycache__")
         for name in sorted(names):
             rel = os.path.relpath(os.path.join(folder, name), scripts).replace(os.sep, "/")
-            if rel == build_check.MANIFEST_NAME or name.endswith(".pyc") or not build_check.compared(rel):
+            if rel == build_check.MANIFEST_NAME or name.endswith(".pyc") or not build_check.compared(rel) or "scripts/" + rel in ignored:
                 continue
             files[rel] = build_check.fingerprint(os.path.join(folder, name))
     stamp = "%s-%s" % (version, hashlib.sha256(json.dumps(files, sort_keys=True).encode("utf-8")).hexdigest()[:12])

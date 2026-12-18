@@ -9,7 +9,7 @@ How it keeps things safe and quick
     - The original is never changed or overwritten; the new file goes next to it (a taken name gets " (2)").
     - Changing only the container (mkv -> mp4) copies the streams without re-encoding: seconds, no quality lost.
     - Video encoding uses the Intel Arc graphics card (Quick Sync) when it can, and falls back to the processor.
-    - Video and music run in the background (one at a time); she tells you when each is done. Pictures are instant.
+    - Video and music run in the background (one at a time); the page shows when each is done. Pictures are instant.
 
 The converter is FFmpeg: the copy bundled with the imageio-ffmpeg add-on (installed by setup.bat), or your own
 (settings convert.ffmpeg, or ffmpeg on the PATH).
@@ -44,7 +44,7 @@ def ffmpeg():
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
-        raise ConvertError("The converter (FFmpeg) isn't installed yet. Run setup.bat once to add it.")
+        raise ConvertError("The program's FFmpeg (tools\\ffmpeg.exe) was not found, so videos cannot be read or converted.")
 
 _QSV = {}
 
@@ -98,7 +98,7 @@ def probe(path):
         else: info["subs"].append(codec)
     # WARNING: the Scan reads it the HUB's way too: tidy._probe_once
     info["header_text"] = t
-    if info["video"] is None and not info["audio"] and "Invalid data" in t: raise ConvertError(f"{os.path.basename(path)} isn't a video or music file I can read.")
+    if info["video"] is None and not info["audio"] and "Invalid data" in t: raise ConvertError(f"{os.path.basename(path)} isn't a video or music file that can be read.")
     return info
 
 
@@ -341,7 +341,7 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
                   "on the graphics card" if gpu_try else "on the processor"
         errf = tempfile.TemporaryFile()
         job.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True, creationflags=NO_WINDOW | speed.process_flags())
-        # WARNING: its priority and the throttle follow her speed, even mid-way
+        # WARNING: its priority and the throttle follow the speed setting, even mid-way
         speed.track(job.proc, dst)
         speed.end_with_the_organizer(job.proc)
         # WARNING: owner 2026-12-11: the throttle pauses FFmpeg part of each second, or all of it while the PC is too hot; the no-progress check counts only the time it was let run, so a paused film is never killed as stuck.
@@ -466,7 +466,7 @@ def _lane_args(lane):
 def convert_one(job, src, to, quality, start=None, seconds=None, target_mb=None, codec="", max_size=None, folder=None, share=(0, 1),
                 dst=None, height=None, lane=None):
     how = can_make(src, to)
-    if not how: raise ConvertError(f"I can't turn a .{ext(src)} file into .{to}.")
+    if not how: raise ConvertError(f"A .{ext(src)} file can't be turned into .{to}.")
     tag = f" ({int(target_mb)} MB)" if target_mb else (" (small)" if quality == "small" and ext(src) == to else "")
     if to == "gif" and ext(src) != "gif": tag = " (clip)"
     if height and how != "image" and to not in AUDIO_OUT and not tag: tag = f" ({height}p)"
@@ -610,22 +610,6 @@ def tell_emulator(moves):
         return retro_tv_link.follow(moves)
     except Exception: log.exception("retro tv link"); return ""
 
-# WARNING: ---------------------------------------------------------------- skills
-SPEC = {"type": "object", "properties": {
-    "path": {"type": "string", "description": "Full path of the file to convert"},
-    "to": {"type": "string", "description": "The new type: mp4 mkv webm mov avi gif | mp3 m4a flac wav ogg opus | jpg png webp bmp tiff ico pdf"},
-    "quality": {"type": "string", "enum": ["normal", "best", "small"], "description": "small = smaller file (for sending), best = highest quality"},
-    "target_mb": {"type": "string", "description": "Optional: make a video about this many MB (e.g. 25 for Discord, 16 for WhatsApp)"},
-    "start": {"type": "string", "description": "Optional: start at this second (or 1:23) - for clips and gifs"},
-    "seconds": {"type": "string", "description": "Optional: only this many seconds - for clips and gifs"},
-    "codec": {"type": "string", "enum": ["", "h264", "hevc", "av1"], "description": "Optional video codec: h264 plays everywhere (default), hevc/av1 are smaller"},
-    "resolution": {"type": "string", "enum": ["", "2160p", "1440p", "1080p", "720p", "480p", "360p"],
-                   "description": "Optional for videos: make the picture this size (e.g. 720p). Never made bigger than it is. Empty = keep"},
-    "max_size": {"type": "string", "description": "Optional for pictures: longest side in pixels, e.g. 1920"}},
-    "required": ["path", "to"]}
-
-
-
 def _start_file(src, to, args, dst=None, replace=False):
     """one file, in the background; it's written down so it starts again if the app closes first"""
     def work(job):
@@ -712,8 +696,5 @@ def _folder_files(folder, to, only):
     return d, out
 
 _conv_plans = {}
-
-
-
 
 

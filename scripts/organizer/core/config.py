@@ -25,10 +25,6 @@ DEFAULTS = {
         # WARNING: file tools can't look outside these
         "allowed_folders": ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures", "~/Videos", "~/Music"],
     },
-    "organize": {
-        # WARNING: your own: [{"match": "*invoice*", "to": "C:\\Users\\steve\\Documents\\Finances"}]
-        "rules": [],
-    },
     "media": {
         # WARNING: tidy names: "The Expanse - S02E05 - Home.mkv", "Arrival (2016).mkv"
         "rename": True,
@@ -131,7 +127,7 @@ def _upgrade(d):
     return d
 
 def _read(path):
-    """a settings file, or None if it isn't there; raises ValueError if it's damaged. A file another copy of her is
+    """a settings file, or None if it isn't there; raises ValueError if it's damaged. A file another copy of the Organizer is
     writing at that moment (Windows says no for a split second) is tried again rather than taken as empty."""
     for attempt in range(8):
         if not os.path.exists(path): return None
@@ -190,7 +186,7 @@ def save():
                     except OSError as _caught:
                         logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "save: shutil.copyfile(SETTINGS_FILE, SETTINGS_FILE + '.bak')", type(_caught).__name__, _caught)
                 os.replace(tmp, SETTINGS_FILE); return
-            # WARNING: the other copy of her is reading it right now
+            # WARNING: the other copy of the Organizer is reading it right now
             except PermissionError: time.sleep(0.15)
         os.replace(tmp, SETTINGS_FILE)
 
@@ -210,8 +206,8 @@ def set(key, value, persist=True):
         node[parts[-1]] = value
         if persist: save()
 
-def env(name, default=""):
-    """an API key: the real environment first, then config/.env"""
+def own_env(name, default=""):
+    """an API key the person gave: the real environment first, then config/.env"""
     if os.environ.get(name): return os.environ[name]
     if os.path.exists(ENV_FILE):
         with open(ENV_FILE, encoding="utf-8") as f:
@@ -221,6 +217,38 @@ def env(name, default=""):
                     k, v = line.split("=", 1)
                     if k.strip() == name: return v.strip().strip('"').strip("'")
     return default
+
+def built_in_env(name):
+    """the build's own key (core/builtin_keys.py, kept out of git and packed into the build), or an empty string"""
+    # WARNING: owner 2026-12-18 ("just do it and put the key in there", asked as Kodi and Jellyfin do it): the build carries the owner's TMDB key; the public GitHub copy does not (.gitignore), so a copy without the file has none.
+    try:
+        import builtin_keys
+    except ImportError:
+        return ""
+    return str(getattr(builtin_keys, name, "") or "")
+
+def env(name, default=""):
+    """an API key: the person's own (environment, config/.env), else the build's own, else default"""
+    return own_env(name) or built_in_env(name) or default
+
+def set_env(name, value):
+    """keeps the person's own key in config/.env; an empty value takes it out, so the build's own is used again"""
+    lines = []
+    if os.path.exists(ENV_FILE):
+        with open(ENV_FILE, encoding="utf-8") as f:
+            for raw in f:
+                kept = raw.rstrip("\n")
+                bare = kept.strip()
+                if bare and not bare.startswith("#") and "=" in bare and bare.split("=", 1)[0].strip() == name:
+                    continue
+                lines.append(kept)
+    value = str(value or "").strip()
+    if value:
+        lines.append("%s=%s" % (name, value))
+    os.makedirs(os.path.dirname(ENV_FILE), exist_ok=True)
+    with open(ENV_FILE + ".tmp", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + ("\n" if lines else ""))
+    os.replace(ENV_FILE + ".tmp", ENV_FILE)
 
 def allowed_folders():
     return [os.path.abspath(os.path.expanduser(p)) for p in get("tools.allowed_folders", [])]

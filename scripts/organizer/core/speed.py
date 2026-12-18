@@ -21,11 +21,11 @@ import os, sys, time, threading, logging, shutil, subprocess
 # WARNING: logs.failed: a failure carried past is written down once
 import logs
 
-log = logging.getLogger("scarlett.speed")
+log = logging.getLogger("retro_tv.organizer.speed")
 LEVELS = ("gentle", "balanced", "full")
 NAMES = {"gentle": "Gentle", "balanced": "Balanced", "full": "Full speed"}
 _auto = {"level": "full", "why": "starting up", "since": 0.0, "load": 0.0, "guard": False, "watching": False}
-# WARNING: FFmpeg and other heavy helpers she started: their priority follows the level
+# WARNING: FFmpeg and other heavy helpers the Organizer started: their priority follows the level
 _tracked = []
 # WARNING: pid -> the file it writes (its drive's free space can pause it)
 _dests = {}
@@ -66,7 +66,7 @@ def why():
     return f"{NAMES[_auto['level']].lower()} ({_auto['why']})"
 
 def level():
-    """the level she's chosen right now"""
+    """the level chosen right now"""
     return _auto["level"]
 
 def load():
@@ -81,7 +81,7 @@ def ffmpeg_threads():
     return ["-threads", "0"] if level() != "gentle" else ["-threads", str(max(1, cores() // 2))]
 
 def process_flags():
-    """Windows priority for the programs she starts (FFmpeg): above normal, normal, or below normal; always below normal while
+    """Windows priority for the programs the Organizer starts (FFmpeg): above normal, normal, or below normal; always below normal while
     the Retro TV Emulator is open, so its picture comes first"""
     if sys.platform != "win32": return 0
     # WARNING: idle: its disk reads and writes wait for the channels' too
@@ -329,8 +329,7 @@ def lookup_gap():
     return 0.8 if level() == "gentle" else 0.35
 
 
-
-# WARNING: ---------------------------------------------------------------- watching the PC (Windows), to decide on her own
+# WARNING: ---------------------------------------------------------------- watching the PC (Windows), to decide by itself
 class _Win:
     def __init__(self):
         import ctypes
@@ -417,7 +416,7 @@ class _Win:
         return bool(self.k.GetSystemPowerStatus(self.c.byref(s))) and s.ACLineStatus == 0
 
 def decide(others, fullscreen, idle, battery):
-    """the level for what she sees: others = share of the processor used by other programs (0..1)"""
+    """the level for what is seen: others = share of the processor used by other programs (0..1)"""
     if fullscreen and idle < 300: return "gentle", "a full-screen game or video is in front"
     if others >= 0.6: return "gentle", f"other programs are using {others:.0%} of the processor"
     if battery: return "balanced", "on battery"
@@ -464,7 +463,7 @@ def someone_watching():
         log.debug("couldn't read whether someone is watching", exc_info=True); return False
 
 def with_program(want, reason, state):
-    """the level once the open program has its say: its load level caps how hard the Organizer works (the reason stays the Organizer's own)"""
+    """the level once the open program has its say: its load level caps how hard the Organizer works; the reason names the program when its cap is what lowers the level"""
     if not state: return want, reason
     try:
         import performance_governor as G
@@ -473,8 +472,9 @@ def with_program(want, reason, state):
         logs.failed("speed.with_program", _failed)
         balanced_from, gentle_from = 2, 3
     lv = int(state.get("level") or 0)
-    if lv >= gentle_from: return "gentle", reason
-    if lv >= balanced_from and want == "full": return "balanced", reason
+    capped = "the Retro TV Emulator is busy (its load level %d), so its playback comes first" % lv
+    if lv >= gentle_from: return "gentle", (reason if want == "gentle" else capped)
+    if lv >= balanced_from and want == "full": return "balanced", capped
     return want, reason
 
 def tell_program():
@@ -487,7 +487,7 @@ def tell_program():
     except Exception: log.debug("couldn't tell the program", exc_info=True)
 
 def track(proc, dest=None):
-    """a heavy helper she started (FFmpeg): its priority follows the level, and the throttle runs it part of each second, even mid-way
+    """a heavy helper the Organizer started (FFmpeg): its priority follows the level, and the throttle runs it part of each second, even mid-way
     through; dest is the file it writes (its drive running out of space pauses it)"""
     _tracked.append(proc)
     if dest: _dests[proc.pid] = dest

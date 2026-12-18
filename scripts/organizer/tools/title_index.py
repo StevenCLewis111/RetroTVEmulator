@@ -1,5 +1,5 @@
 """
-title_index.py: her own list of every movie and TV show (logs/titles.db), so she knows what a name is before searching.
+title_index.py: the Organizer's own list of every movie and TV show (logs/titles.db), so it knows what a name is before searching.
 
 Built from IMDb's free lists (https://datasets.imdbws.com, for personal use): title.basics (title, year, type, runtime,
 genres) and title.ratings (how many people rated it: how well known it is). About 250 MB to download, once; refreshed
@@ -62,7 +62,7 @@ def _db():
 
 def _download(name, progress):
     """stream one of IMDb's .tsv.gz files, line by line"""
-    req = urllib.request.Request(f"{BASE}/{name}", headers={"User-Agent": "Scarlett-personal-assistant"})
+    req = urllib.request.Request(f"{BASE}/{name}", headers={"User-Agent": "RetroTVEmulator-MediaOrganizer/1.0 ( https://github.com/StevenCLewis111/RetroTVEmulator )"})
     r = urllib.request.urlopen(req, timeout=60)
     total = int(r.headers.get("Content-Length") or 0)
     class Counting:
@@ -74,7 +74,7 @@ def _download(name, progress):
     return gzip.open(Counting(r), "rt", encoding="utf-8", newline="\n")
 
 def build(progress=lambda step, pct: None):
-    """download IMDb's lists and make her title list (a few minutes; she keeps working meanwhile)"""
+    """download IMDb's lists and make the title list (a few minutes; the Organizer keeps working meanwhile)"""
     if _state["building"]: return "Already making it."
     _state.update(building=True)
     tmp = _path() + ".new"
@@ -113,7 +113,7 @@ def build(progress=lambda step, pct: None):
         os.replace(tmp, _path())
         say("done", 100)
         log.info("title list made: %d titles", n)
-        return f"Done: she knows {n:,} movies and shows now."
+        return f"Done: the title list knows {n:,} movies and shows now."
     except Exception as e:
         log.exception("title list"); return f"Couldn't make the title list: {e}"
     finally: _state["building"] = False

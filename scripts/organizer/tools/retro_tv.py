@@ -1,6 +1,6 @@
 """
-retro_tv.py: what Steve's Retro TV Emulator (github.com/StevenCLewis111/RetroTVEmulator) expects from the media she
-organizes. Her naming, folders and converting follow this, and her instructions include GUIDE.
+retro_tv.py: what the Retro TV Emulator (github.com/StevenCLewis111/RetroTVEmulator) expects from the media the Organizer
+organizes. Its naming, folders and converting follow this.
 
 How the emulator reads a library (from its README and scripts/media/media.py):
   - TV:  TV Shows\\<Show>\\Season 1\\<Show> S01E01.mkv. "Season 1", "Season 01" and "<Show> Season 1" folders all work, and
@@ -107,7 +107,6 @@ def movie_name(title, year=None, others=()):
 def numbered(n, name):
     """a movie in a collection, in release order: '01. Iron Man (2008)'"""
     return f"{int(n):02d}. {name}"
-
 
 
 GUIDE = (

@@ -31,9 +31,9 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(organize, "_log_path", lambda: str(tmp_path / "moves.jsonl"))
     from tools import media                                       # looked-up titles too (never the app's own logs folder)
     monkeypatch.setattr(media, "_cache_path", lambda: str(tmp_path / "media_cache.json")); media._cache = None
-    from tools import title_index                                 # her list of every movie and show (none in tests unless made)
+    from tools import title_index                                 # the list of every movie and show (none in tests unless made)
     monkeypatch.setattr(title_index, "_path", lambda: str(tmp_path / "titles.db"))
-    from tools import name_tags                                   # uploader names she learned (kept in each test's own settings)
+    from tools import name_tags                                   # uploader names it learned (kept in each test's own settings)
     name_tags._learned = None
     import jobs                                                   # unfinished conversions are written down here, not in the app
     monkeypatch.setattr(jobs, "_pending_path", lambda: str(tmp_path / "pending_jobs.json"))
@@ -41,4 +41,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(_tidy, "pending_path", lambda: str(tmp_path / "organize_pending.json"))
     monkeypatch.setattr(_tidy, "draft_path", lambda: str(tmp_path / "organize_draft.json"))
     yield home
+    from tools import title_facts                                  # the facts worker a test started ends inside that test's own folders
+    worker = title_facts._later["thread"]
+    if worker is not None:
+        worker.join(60)
     media._cache = None

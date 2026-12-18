@@ -37,6 +37,15 @@ Downloaded only when the viewer asks
   LIBRETRO/CORES.txt
 - Box art from Libretro Thumbnails: LIBRETRO/COVER ART.txt
 
+Online information (looked up by the Media Organizer, cover art and captions)
+- This program uses TMDB and the TMDB APIs but is not endorsed, certified, or
+  otherwise approved by TMDB. (The Movie Database, themoviedb.org)
+- TV show information from TVmaze (tvmaze.com), licensed CC BY-SA 4.0.
+- Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+- Wikidata (CC0), Wikipedia (CC BY-SA 4.0), MusicBrainz and the Cover Art
+  Archive (MetaBrainz Foundation), and SubDL.
+  Each one's use and terms: ONLINE DATA/README.txt
+
 Trademarks
 Console names and logos (Nintendo, Sega, Sony, Atari, SNK and others) are
 trademarks of their owners. They are used only to name the consoles a game runs

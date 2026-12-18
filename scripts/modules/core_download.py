@@ -100,13 +100,16 @@ def system_files_dir(cores_dir, console):
 
 
 def has_system_files(cores_dir, console):
-    """True when the console needs no system files or its folder holds them: the marker file itself, or, for a marker folder, any file in it."""
+    """True when the console needs no system files or its folder holds them: the marker file itself, or, for a marker folder, the file of the download it names, else any file in it."""
     entry = SYSTEM_FILES.get(console)
     if entry is None:
         return True
     target = system_files_dir(cores_dir, console)
     if entry[3] == "file":
         return os.path.isfile(os.path.join(target, entry[2]))
+    if len(entry) > 4:
+        # WARNING: a folder that other files were put in first (GameCube's BIOS in Sys/GC/USA) is not the download: one of its own files shows it is there.
+        return os.path.isfile(os.path.join(target, entry[4]))
     try:
         return any(os.scandir(target))
     except FileNotFoundError:
@@ -153,7 +156,7 @@ def download_system_files(cores_dir, consoles, fetch=None):
     """Downloads the system files of each console of the list that lacks them (GameCube's Dolphin Sys folder, PSP's PPSSPP data) from libretro's server, the same zips RetroArch's Core System Files Downloader takes, and puts them where the core reads them. Returns ({console: files written}, {console: why it failed})."""
     placed, failed = {}, {}
     for console in missing_system_files(cores_dir, consoles):
-        zip_name, _folders, marker, kind = SYSTEM_FILES[console]
+        zip_name, _folders, marker, kind = SYSTEM_FILES[console][:4]
         url = "%s/%s" % (SYSTEM_URL.rstrip("/"), zip_name)
         target = system_files_dir(cores_dir, console)
         try:

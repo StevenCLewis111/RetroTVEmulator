@@ -1,7 +1,7 @@
 """
 media.py: what a video file is: names read, shows and movies looked up.
 
-She reads each video's file name (guessit understands "The.Expanse.S02E05.1080p.mkv", "Arrival (2016).mp4", "3x07" ...),
+The Organizer reads each video's file name (guessit understands "The.Expanse.S02E05.1080p.mkv", "Arrival (2016).mp4", "3x07" ...),
 looks the title up online, and can then
     - sort them by genre:  Movies\\<Genre>\\<Title (Year)>\\<Title (Year)>.mkv
                            TV Shows\\<Genre>\\<Show>\\Season 01\\<Show> - S01E05 - <Episode title>.mkv
@@ -43,6 +43,9 @@ def cache():
     if _cache is None:
         try:
             with open(_cache_path(), encoding="utf-8") as f: _cache = json.load(f)
+        except FileNotFoundError:
+            # WARNING: the normal end: nothing has been looked up yet.
+            _cache = {}
         except (OSError, ValueError) as _caught:
             logs.failed("media.cache: with open(_cache_path(), encoding='utf-8') as f:", _caught)
             _cache = {}
@@ -66,7 +69,7 @@ def web_json(url, headers=None):
     host = urllib.parse.urlparse(url).netloc
     # WARNING: not answering: not asked again for a while (lookup.note)
     if L.is_down(host): raise LookupDown(host)
-    req = urllib.request.Request(url, headers={"User-Agent": "Scarlett-personal-assistant/0.3", "Accept": "application/json", **(headers or {})})
+    req = urllib.request.Request(url, headers={"User-Agent": "RetroTVEmulator-MediaOrganizer/1.0 ( https://github.com/StevenCLewis111/RetroTVEmulator )", "Accept": "application/json", **(headers or {})})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=8) as r:
@@ -437,7 +440,6 @@ def movie_info(title, year=None):
     return info
 
 
-
 def ep_code(season, eps):
     return f"S{season:02d}" + "-".join(f"E{e:02d}" for e in eps) if len(eps) <= 2 else f"S{season:02d}E{eps[0]:02d}-E{eps[-1]:02d}"
 
@@ -455,13 +457,6 @@ def ranges(nums):
 
 def RES(q):
     m = re.match(r"(\d+)", q or ""); return int(m.group(1)) if m else 0
-
-
-
-
-# WARNING: ---------------------------------------------------------------- skills
-
-
 
 
 # WARNING: ---------------------------------------------------------------- subtitle names (Plex / Jellyfin / Kodi: Movie (2001).en.forced.srt)

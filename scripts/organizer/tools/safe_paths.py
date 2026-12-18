@@ -1,8 +1,8 @@
-"""safe_paths.py: where file skills may go (no @tool here: a helper).
+"""safe_paths.py: which folders the Organizer may change files in.
 
 settings tools.access:
     "everything" (the default)  every drive and folder on the PC, except Windows' own system folders
-    "listed"                    only the folders in tools.allowed_folders (Settings > Folders)
+    "listed"                    only the folders in tools.allowed_folders (the tests keep their work inside their own folder this way)
 """
 import os, re
 import config as C
@@ -11,7 +11,7 @@ SYSTEM = re.compile(r"^[A-Za-z]:[\\/](?:windows|program files|program files \(x8
                     r"system volume information|recovery|boot)(?:[\\/]|$)", re.I)
 
 def system_folder(path):
-    """Windows' own folders: she keeps out of them, whatever the settings say"""
+    """Windows' own folders: the Organizer keeps out of them, whatever the settings say"""
     p = os.path.abspath(path)
     root = os.environ.get("SystemRoot")
     return bool(SYSTEM.match(path.strip().strip('"')) or SYSTEM.match(p) or (root and os.path.normcase(p).startswith(os.path.normcase(root))))
@@ -27,10 +27,9 @@ def resolve(path):
     p = NAMES.get(p.lower(), p)
     full = os.path.realpath(os.path.abspath(os.path.expanduser(p)))
     if system_folder(p) or system_folder(full):
-        raise NotAllowed(f"{path} is one of Windows' own system folders, so I keep out of it (moving things there can break the PC).")
+        raise NotAllowed(f"{path} is one of Windows' own system folders, so the Organizer keeps out of it (moving things there can break the PC).")
     if (C.get("tools.access") or "everything") == "everything": return full
     for root in C.allowed_folders():
         root = os.path.realpath(root)
         if full == root or full.startswith(root.rstrip(os.sep) + os.sep): return full
-    raise NotAllowed(f"{path} is outside the folders I'm allowed to use ({', '.join(C.get('tools.allowed_folders'))}). "
-                     "Add it in Settings > Folders, or turn on \"Use all my drives\" there.")
+    raise NotAllowed(f"{path} is outside the folders the Organizer may use ({', '.join(C.get('tools.allowed_folders'))}).")

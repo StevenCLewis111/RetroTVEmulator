@@ -53,7 +53,7 @@ JUNKWORDS = re.compile(r"[\[(](?:official\s*(?:music\s*)?video|official\s*audio|
 
 def opts_of(o): return dict(OPTIONS, **(o or {}))
 
-# WARNING: ---------------------------------------------------------------- hands off: what she must never rename or move
+# WARNING: ---------------------------------------------------------------- hands off: what must never be renamed or moved
 def _np(p): return os.path.normcase(os.path.normpath(p))
 
 def _on(o, key, setting, default):
@@ -61,7 +61,7 @@ def _on(o, key, setting, default):
     return bool(C.get(setting, default) if v is None else v)
 
 def kept_by_you(path):
-    """True when you told her to leave this file (or the folder it's in) alone"""
+    """True when you told the Organizer to leave this file (or the folder it's in) alone"""
     p = _np(path)
     if any(_np(k) == p for k in (C.get("media.keep_names") or []) if k): return True
     for d in (C.get("media.leave_alone") or []):
@@ -162,7 +162,7 @@ def video(path):
             # WARNING: "104 - Title Four": numbered only, so "Title Four" isn't the show
             p = _title_is_episode_title(path, p)
     # WARNING: a name you typed for it before
-    mine = (C.get("media.my_names") or {}).get(str(p.get("title") or "").lower())
+    mine = str((C.get("media.my_names") or {}).get(str(p.get("title") or "").lower()) or "").strip(" -_.:")
     if mine: p = dict(p, title=mine, yours=True)
     # WARNING: only a number: the show's own seasons decide
     if p["kind"] == "absolute" or p.get("absolute_guess"):
@@ -692,7 +692,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     def hands(path): return kept_by_you(path) or not (renaming or sorting)
     items, notes, unknown, taken, claimed = [], [], [], set(), set()
     # WARNING: half-made by a conversion
-    files = [f for f in O.all_files(folder, skip_dirs=(O.TO_DELETE,)) if ".converting." not in os.path.basename(f).lower()]
+    fresh = [0]
+    files = [f for f in O.all_files(folder, skip_dirs=(O.TO_DELETE,), new=fresh)]
     vids = [f for f in files if os.path.splitext(f)[1].lower() in M.VIDEO] if o["videos"] else []
     songs = [f for f in files if os.path.splitext(f)[1].lower() in MUSIC] if o["music"] else []
     total = max(1, len(vids) + len(songs)); done = 0
@@ -866,7 +867,15 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     cinfo["skipped"] = sum(1 for v in vids if os.path.splitext(v)[1].lower() != "." + vto and v not in done_src
                            and not any(i["src"] == v and i.get("kind") == "junk" for i in items))
     return {"id": time.strftime("%Y%m%d-%H%M%S"), "root": folder, "library": lib, "opts": o, "items": items, "unknown": unknown, "convert_info": cinfo,
-            "notes": notes, "report": ([f"{' and '.join(L.down_hosts())} wasn't answering, so names came from the files, their folders and what was looked up before (nothing was left out because of it)."] if L.down_hosts() else []) + report(shows, movies, artists, unknown, folder)}
+            "notes": notes, "report": ([f"{' and '.join(L.down_hosts())} wasn't answering, so names came from the files, their folders and what was looked up before (nothing was left out because of it)."] if L.down_hosts() else []) +
+                                      _fresh_note(fresh[0]) + report(shows, movies, artists, unknown, folder)}
+
+def _fresh_note(n):
+    """the report line for files left out because they changed moments ago (still being copied or saved); [] when there are none"""
+    if not n: return []
+    wait = int(O._new_file_wait())
+    return [f"{n} file{'s' * (n != 1)} changed in the last {wait // 60 if wait >= 120 else wait} {'minutes' if wait >= 120 else 'seconds'} "
+            f"(still being copied or saved?) {'were' if n != 1 else 'was'} left out. Press SCAN again once {'they are' if n != 1 else 'it is'} done."]
 
 # WARNING: ---------------------------------------------------------------- the Clean up step
 IMAGES = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tbn", ".ico"}
@@ -958,7 +967,7 @@ def report(shows, movies, artists, unknown, folder):
     today = time.strftime("%Y-%m-%d"); lines = []
     for sh in sorted(shows.values(), key=lambda s: s["name"].lower()):
         info = sh["info"]; head = f"{sh['name']} ({sh['genre'] or 'Unsorted'})"
-        if not info: lines.append(f"{head}: not on TVmaze, so I can't check for missing episodes."); continue
+        if not info: lines.append(f"{head}: not on TVmaze, so its missing episodes can't be checked."); continue
         aired = {(e[0], e[1]) for e in info["episodes"] if e[3] and e[3] <= today and (e[0] or 0) > 0}
         missing = sorted(aired - sh["have"]); seasons = sorted({s for s, _ in aired}); have_s = {s for s, _ in sh["have"]}
         whole = [s for s in seasons if s not in have_s]
@@ -969,7 +978,7 @@ def report(shows, movies, artists, unknown, folder):
         msg = f"{head}, {status}: you have {len(sh['have'])} of {len(aired)} episodes."
         if whole: msg += " Missing whole season" + ("s " if len(whole) > 1 else " ") + ", ".join(str(s) for s in whole) + "."
         for s, eps in sorted(part.items()): msg += f" Season {s} is missing {M.ranges(eps)}."
-        if not aired: msg = f"{head}, {status}: you have {len(sh['have'])} episode{'s' * (len(sh['have']) != 1)} (TVmaze lists no air dates, so I can't check for missing ones)."
+        if not aired: msg = f"{head}, {status}: you have {len(sh['have'])} episode{'s' * (len(sh['have']) != 1)} (TVmaze lists no air dates, so missing ones can't be checked)."
         elif not missing: msg += " Complete!"
         if sh["movies"]: msg += " Its movies you have: " + ", ".join(f"S{s:02d}M{n:02d}" for s, n in sorted(sh["movies"])) + "."
         nx = info.get("next") or []
@@ -986,7 +995,7 @@ def report(shows, movies, artists, unknown, folder):
         others = [(n, y) for n, y in m["related"] if (n.lower(), y) not in have and n.lower() not in {h[0] for h in have}]
         if others: lines.append(f"{ser}: you have {m['name']}; also in the series: " + ", ".join(f"{n} ({y})" if y else n for n, y in others) + ".")
     if artists: lines.append("Music: " + ", ".join(f"{g or 'Unsorted'} ({len(a)} artist{'s' * (len(a) != 1)})" for g, a in sorted(artists.items(), key=lambda x: str(x[0]))) + ".")
-    if unknown: lines.append(f"I didn't recognise {len(unknown)} file{'s' * (len(unknown) != 1)} (left where they are): "
+    if unknown: lines.append(f"{len(unknown)} file{'s' * (len(unknown) != 1)} not recognised (left where they are): "
                              + ", ".join(os.path.basename(u) for u in unknown))
     return lines
 
@@ -996,11 +1005,11 @@ def summary(p):
     n = lambda k: sum(1 for i in it if i["kind"] == k)
     conv = sum(1 for i in it if i.get("convert"))
     many = lambda k, one, more: f"{n(k)} {one if n(k) == 1 else more}"
-    out = ["I found " + ", ".join([many("episode", "episode", "episodes"), many("seriesmovie", "show movie", "show movies"),
+    out = ["Found " + ", ".join([many("episode", "episode", "episodes"), many("seriesmovie", "show movie", "show movies"),
                                    many("movie", "movie", "movies")]) + " and " + many("song", "song", "songs") + "."]
-    if conv: out.append(f"I'll convert {conv} file{'s' * (conv != 1)} to mp4 / mp3" + ", check each copy, then delete its original and put the copy in its place.")
+    if conv: out.append(f"{conv} file{'s' * (conv != 1)} will be converted to mp4 / mp3" + "; each copy is checked, then its original is deleted and the copy put in its place.")
     if n("junk"): out.append(f"{n('junk')} sample clip{'s' * (n('junk') != 1)} go to the Recycle Bin." if o["recycle"] else "")
-    if p["unknown"]: out.append(f"{len(p['unknown'])} file{'s' * (len(p['unknown']) != 1)} I didn't recognise stay where they are.")
+    if p["unknown"]: out.append(f"{len(p['unknown'])} file{'s' * (len(p['unknown']) != 1)} not recognised stay where they are.")
     out.append(f"Everything goes into {p['library']}.")
     return " ".join(x for x in out if x)
 
@@ -1059,6 +1068,9 @@ def save_draft(root, changes, plan, src_of):
     try:
         if not changes and not any(i.get("manual") for i in plan.values()):
             try: os.remove(draft_path())
+            except FileNotFoundError:
+                # WARNING: the normal end: no draft was kept.
+                return
             except OSError as _caught:
                 logs.failed("tidy.save_draft: os.remove(draft_path())", _caught)
             return
@@ -1070,17 +1082,26 @@ def save_draft(root, changes, plan, src_of):
 
 def load_draft():
     try: return json.load(open(draft_path(), encoding="utf-8"))
+    except FileNotFoundError:
+        # WARNING: the normal end: no draft is kept.
+        return None
     except (OSError, ValueError) as _caught:
         logs.failed("tidy.load_draft: return json.load(open(draft_path(), encoding='utf-8'))", _caught)
         return None
 
 def clear_draft():
     try: os.remove(draft_path())
+    except FileNotFoundError:
+        # WARNING: the normal end: no draft was kept.
+        return
     except OSError as _caught:
         logs.failed("tidy.clear_draft: os.remove(draft_path())", _caught)
 
 def clear_pending():
     try: os.remove(pending_path())
+    except FileNotFoundError:
+        # WARNING: the normal end: nothing was left to do.
+        return
     except OSError as _caught:
         logs.failed("tidy.clear_pending: os.remove(pending_path())", _caught)
 
@@ -1095,6 +1116,9 @@ def _already_converted(path, i):
 def load_pending(check=True):
     """(plan with only what's still to do, how many were in it) or (None, 0): items whose original is gone are done"""
     try: p = json.load(open(pending_path(), encoding="utf-8"))
+    except FileNotFoundError:
+        # WARNING: the normal end: nothing was left to do.
+        return None, 0
     except (OSError, ValueError) as _caught:
         logs.failed("tidy.load_pending: p = json.load(open(pending_path(), encoding='utf-8'))", _caught)
         return None, 0
@@ -1329,6 +1353,11 @@ def run(p, job):
         msg += retro_tv_link.follow(list(went.items()) + _folder_moves(went, removed, copies, binned_srcs)
                                     + [[a, went.get(b, b), "copy"] for a, b in copies])
     except Exception: log.exception("retro tv link")
+    try:
+        # WARNING: owner 2026-12-18: every video the run named or moved has its show's or movie's facts (rating, audience, cast names) in the HUB before captions are made for it.
+        from tools import title_facts
+        title_facts.note_videos_later([b for b in went.values() if os.path.splitext(b)[1].lower() in M.VIDEO and os.path.isfile(b)])
+    except Exception: log.exception("title facts")
     if problems: msg += f" {len(problems)} problem{'s' * (len(problems) != 1)}: " + "; ".join(problems)
     job.percent = 100; job.message = msg; p["result"] = msg; p["report_file"] = path
     return msg + f" Report: {path}"
@@ -1341,10 +1370,6 @@ def save_report(p):
         f.write("Tidy media: " + p["root"] + "\n\n" + summary(p) + "\n\n" + "\n\n".join(p["report"]) + "\n\nWhat went where:\n" + "\n".join(lines(p)) + "\n")
         if p.get("result"): f.write("\n" + p["result"] + "\n")
     return path
-
-
-
-
 
 
 B = lambda d: {"type": "boolean", "description": d}

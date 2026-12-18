@@ -29,7 +29,7 @@ import ignored_media as _ignored_media
 import media_folders as _media_folders
 
 from media import (SELECTION_BORDER_WIDTH, resolve_main_dir, is_optical_drive_root, get_disc_info, console_splash_file,
-                    is_dvd_disc_source,
+                    is_dvd_disc_source, dvd_backup_folder_root,
                     generate_captions_via_asr_chunked, _asr_slot, resolve_caption_source, live_captions_allowed)
 
 
@@ -549,6 +549,41 @@ def match_consoles_for_bios_filename(filename):
     return [console for console, pattern in BIOS_FILE_NAMES.items() if pattern.match(os.path.basename(str(filename)))]
 
 
+# WARNING: owner 2026-12-18 (the owner's own dumps, "see which consoles you can test with these"): a dump keeps the name its dumper gave it (SAT_1.00-U_E.bin) but the core opens only the name it knows, so a known dump is found by its size and checksum and copied in under the core's name.
+KNOWN_BIOS_DUMPS = {
+    (524288, "3240872c70984b6cbfda1586cab68dbe"): ("SATURN", "mpr-17933.bin"),
+    (524288, "85ec9ca47d8f6807718151cbcca8b964"): ("SATURN", "sega_101.bin"),
+}
+_KNOWN_BIOS_SIZES = {size for size, _md5 in KNOWN_BIOS_DUMPS}
+
+
+def known_bios_dump(path):
+    """(console, the name its core opens) for a BIOS dump known by its size and checksum whatever its file name, or None."""
+    try:
+        size = os.path.getsize(path)
+        if size not in _KNOWN_BIOS_SIZES:
+            return None
+        import hashlib
+        digest = hashlib.md5()
+        with open(path, "rb") as fh:
+            for piece in iter(lambda: fh.read(1 << 16), b""):
+                digest.update(piece)
+    except OSError as _read_error:
+        _log_swallowed("known_bios_dump: reading " + str(path), _read_error)
+        return None
+    return KNOWN_BIOS_DUMPS.get((size, digest.hexdigest()))
+
+
+def bios_file_matches(path):
+    """[(console, the name it is kept under)] for a BIOS file: by its name (BIOS_FILE_NAMES), else by a known dump's checksum (KNOWN_BIOS_DUMPS)."""
+    name = os.path.basename(str(path))
+    by_name = [(console, name) for console in match_consoles_for_bios_filename(name)]
+    if by_name:
+        return by_name
+    known = known_bios_dump(path)
+    return [known] if known else []
+
+
 def resolve_preferred_core_filename(console, present_filenames):
     """Return the best core filename from a console's core folder: first PREFERRED_CORE_ORDER match, else first alphabetically, else None."""
     if not present_filenames:
@@ -673,15 +708,21 @@ def ensure_console_folders(base_dir):
     return made
 
 
-def copy_tool_into(source, dest_dir):
+def archive_extract_seconds(entry_bytes):
+    """Seconds 7-Zip is given to unpack a game of entry_bytes: GAME_ARCHIVE_EXTRACT_MIN_SECONDS, and GAME_ARCHIVE_EXTRACT_SECONDS_PER_GB more for each gigabyte."""
+    least = _gov.GAME_ARCHIVE_EXTRACT_MIN_SECONDS
+    return least + _gov.GAME_ARCHIVE_EXTRACT_SECONDS_PER_GB * max(0, int(entry_bytes or 0)) / float(1024 ** 3)
+
+
+def copy_tool_into(source, dest_dir, name=None):
     """Copies a core or BIOS file into dest_dir, the console's own folder, unless it already sits there; returns (the path to remember, True when this call made a new copy)."""
     # WARNING: the copy is written beside its final name and renamed into place, so one that stops half way never leaves a broken core or BIOS in the folder; the original file is never touched, and a file already in the folder is remembered as it is, so picking another file there just switches the live one.
     import stat
     src = os.path.abspath(str(source))
     dest_dir = os.path.abspath(dest_dir)
-    if os.path.normcase(os.path.dirname(src)) == os.path.normcase(dest_dir):
+    dest = os.path.join(dest_dir, name or os.path.basename(src))
+    if os.path.normcase(src) == os.path.normcase(dest):
         return src, False
-    dest = os.path.join(dest_dir, os.path.basename(src))
     os.makedirs(dest_dir, exist_ok=True)
     if os.path.isfile(dest) and _files_have_same_bytes(src, dest):
         return dest, False
@@ -822,13 +863,6 @@ CONSOLE_MAX_PLAYERS = {
     "A7800": 2, "SEGACD": 2, "JAGUAR": 2, "LYNX": 1, "ARCADE": 4,
     "SATURN": 2, "DREAMCAST": 4, "PS2": 2, "GAMECUBE": 4, "PSP": 1,
 }
-
-SCREEN_SIZE_OPTIONS = [
-    ("full", "FULL", 1.0),
-    ("75",   "75%",  0.75),
-    ("50",   "50%",  0.5),
-]
-SCREEN_SIZE_FACTORS = {key: factor for key, _label, factor in SCREEN_SIZE_OPTIONS}
 
 _DISC_MARKER_RE = re.compile(
     r'[\(\[\s_\-]*(?:disc|disk|cd)[\s_\-]*(\d+)(?:\s*(?:of|/)\s*\d+)?[\)\]]?',
@@ -3913,7 +3947,7 @@ def _is_disc_folder(path):
     if key in _disc_folder_seen:
         return _disc_folder_seen[key]
     try:
-        found = bool(key) and (is_optical_drive_root(key) or os.path.isdir(os.path.join(key, "VIDEO_TS")))
+        found = bool(key) and (is_optical_drive_root(key) or dvd_backup_folder_root(key) is not None)
     except (OSError, ValueError) as _disc_folder_error:
         log.info("[DISC] could not tell whether %s is a disc, it has the folder picture: %s", key, _disc_folder_error)
         found = False
@@ -4155,7 +4189,6 @@ class ExternalGameDeck:
         self._libretro_auto_save      = False
         self._libretro_auto_load      = False
         self._libretro_active_profile = 1
-        self._libretro_screen_size    = "full"
         self._libretro_border_enabled       = False
         self._libretro_border_style         = 1
         self._libretro_border_path          = None
@@ -4253,12 +4286,6 @@ class ExternalGameDeck:
         self._libretro_active_profile = active
         self._libretro_auto_save      = bool(prof_cfg.get("auto_save", False))
         self._libretro_auto_load      = bool(prof_cfg.get("auto_load", False))
-        if console in HANDHELD_CONSOLES:
-            self._libretro_screen_size = prof_cfg.get("screen_size", "full")
-            if self._libretro_screen_size not in SCREEN_SIZE_FACTORS:
-                self._libretro_screen_size = "full"
-        else:
-            self._libretro_screen_size = "full"
         if border_available_for_console(console):
             self._libretro_border_enabled = bool(
                 prof_cfg.get("border_enabled", prof_cfg.get("gb_border", False)))
@@ -4352,7 +4379,7 @@ class ExternalGameDeck:
                 log.info(f"[LIBRETRO MULTIPLAYER] Multitap auto-disabled live "
                       f"({bound_players} controllers bound)")
                 self._libretro_osd_msg   = "MULTITAP DISABLED"
-                self._libretro_osd_until = pygame.time.get_ticks() + 2000
+                self._libretro_osd_until = pygame.time.get_ticks() + _gov.GAME_OSD_MS
 
     _MULTITAP_ACTIVITY_DZ = _gov.STICK_MULTITAP_ACTIVITY_DEADZONE
 
@@ -4384,7 +4411,7 @@ class ExternalGameDeck:
             self._libretro_multitap_auto_engaged = True
             log.info("[LIBRETRO MULTIPLAYER] Multitap auto-enabled on player 3/4 input activity")
             self._libretro_osd_msg   = "MULTITAP ENABLED"
-            self._libretro_osd_until = pygame.time.get_ticks() + 2000
+            self._libretro_osd_until = pygame.time.get_ticks() + _gov.GAME_OSD_MS
 
     _BORDER_DEFAULT_RECT_FRAC = (48 / 256, 40 / 224, 160 / 256, 144 / 224)
 
@@ -4681,7 +4708,7 @@ class ExternalGameDeck:
                 rect_frac = self._libretro_border_rect_frac or self._BORDER_DEFAULT_RECT_FRAC
                 self._blit_bordered_cached(screen, surf, self._libretro_border_surf, rect_frac, dest_rect)
                 return
-        _libretro_blit_scaled(screen, surf, dest_rect, console=self._libretro_console)
+        _libretro_blit_scaled(screen, surf, dest_rect, console=self._libretro_console, core_aspect=_core_display_aspect(self._libretro_core))
 
     def _compute_border_inner_geometry(self, border_surf, rect_frac, dest_rect):
         dw, dh = dest_rect[2], dest_rect[3]
@@ -4768,7 +4795,7 @@ class ExternalGameDeck:
             except Exception as e:
                 _log_warn_throttled("libretro_border_cache_build", "Border cache rebuild failed, falling back to plain scaled frame: %s", e)
                 self._border_blit_cache = None
-                _libretro_blit_scaled(screen, surf, dest_rect, console=self._libretro_console)
+                _libretro_blit_scaled(screen, surf, dest_rect, console=self._libretro_console, core_aspect=_core_display_aspect(self._libretro_core))
                 return
             finally:
                 GAME_FRAME_TIMER.add("cache_rebuild", (time.perf_counter() - _gft_rebuild_t0) * 1000.0)
@@ -4778,10 +4805,11 @@ class ExternalGameDeck:
 
         _fit_x = _fit_y = _fit_w = _fit_h = 0
         try:
-            if _active_game_screen_mode() == "stretch":
+            _game_mode_now = _active_game_screen_mode()
+            if _game_mode_now == "stretch":
                 _fit_x, _fit_y, _fit_w, _fit_h = inner_x, inner_y, inner_w, inner_h
             else:
-                _lay_w, _lay_h = _game_layout_shape(self._libretro_console, surf.get_width(), surf.get_height())
+                _lay_w, _lay_h = _game_layout_shape(self._libretro_console, surf.get_width(), surf.get_height(), _core_display_aspect(self._libretro_core), _game_mode_now)
                 _fit_x, _fit_y, _fit_w, _fit_h = _contain_fit_rect(
                     _lay_w, _lay_h, (inner_x, inner_y, inner_w, inner_h))
             if _fit_w < inner_w or _fit_h < inner_h:
@@ -4819,7 +4847,7 @@ class ExternalGameDeck:
         except Exception:
             log.exception("Console bezel picture blit failed this frame (border/LED still drawn below)")
             if _fit_w <= 0 or _fit_h <= 0:
-                _libretro_blit_scaled(screen, surf, dest_rect, console=self._libretro_console)
+                _libretro_blit_scaled(screen, surf, dest_rect, console=self._libretro_console, core_aspect=_core_display_aspect(self._libretro_core))
 
         try:
             _gft_t0 = time.perf_counter()
@@ -4858,6 +4886,11 @@ class ExternalGameDeck:
         log.info(f"[GAMEDECK PROFILE] Save → profile{profile}/slot{slot}: {'OK' if ok else 'FAILED'}")
         return ok
 
+    def state_failure_text(self, action, slot=None):
+        """The banner words for the running game's last failed save or load ("SAVE" or "LOAD"), from its core's reason."""
+        _core = self._libretro_core
+        return state_failure_words(action, getattr(_core, "state_failure", "") if _core is not None else "no_game", slot)
+
     def libretro_load_from_profile(self, console=None, profile=None, slot=None):
         """Loads `slot` of `profile` into the running game (default: the newest save of the active profile)."""
         if not self.profile_actions_ready(console):
@@ -4868,6 +4901,7 @@ class ExternalGameDeck:
         slot = slot or self._libretro_core.newest_slot(_gov.GAME_SAVE_SLOTS)
         if slot is None or not self._libretro_core.has_state(slot=int(slot)):
             log.info(f"[GAMEDECK PROFILE] Load profile{profile}/slot{slot}: no save found")
+            self._libretro_core.state_failure = "missing"
             return False
         ok = self._libretro_core.load_state(slot=int(slot))
         log.info(f"[GAMEDECK PROFILE] Load ← profile{profile}/slot{slot}: {'OK' if ok else 'FAILED'}")
@@ -4887,24 +4921,21 @@ class ExternalGameDeck:
     def change_psx_disc(self, disc_index):
         discs, _cur_idx = self.get_psx_disc_info()
         if not discs or not (0 <= disc_index < len(discs)):
-            self._libretro_osd_msg   = "NO OTHER DISC FOUND"
-            self._libretro_osd_until = pygame.time.get_ticks() + 2000
+            self._show_game_message("No other disc of this game found")
             return False
 
         core = self._libretro_core
         if core is None or not core.is_loaded or not hasattr(core, "change_disc"):
-            self._libretro_osd_msg   = "DISC CHANGE UNAVAILABLE"
-            self._libretro_osd_until = pygame.time.get_ticks() + 2000
+            self._show_game_message("This game's core can't change discs")
             return False
 
         disc_num, disc_path = discs[disc_index]
         ok = core.change_disc(disc_path)
         if ok:
             self._libretro_rom_path = disc_path
-            self._libretro_osd_msg  = f"DISC {disc_num} INSERTED"
+            self._show_game_osd(f"DISC {disc_num} INSERTED")
         else:
-            self._libretro_osd_msg = "DISC CHANGE FAILED"
-        self._libretro_osd_until = pygame.time.get_ticks() + 2000
+            self._show_game_message(f"Disc {disc_num} could not be inserted")
         log.info(f"[GAMEDECK] Change disc → disc {disc_num}: {'OK' if ok else 'FAILED'}")
         return ok
 
@@ -5322,7 +5353,9 @@ class ExternalGameDeck:
     # SECTION: DVD on-screen display & input
     # ========================================================================
 
-    def _set_dvd_osd(self, msg, duration_ms=2000):
+    def _set_dvd_osd(self, msg, duration_ms=None):
+        if duration_ms is None:
+            duration_ms = _gov.DVD_OSD_MS
         self.dvd_osd_msg = msg
         self.dvd_osd_until = pygame.time.get_ticks() + duration_ms
 
@@ -5659,11 +5692,12 @@ class ExternalGameDeck:
         # WARNING: owner 2026-12-10: "the hide is to hide it from this list and the retro tv emulator list" (the Organizer's IGNORE, assets/data/ignored_media.json).
         try:
             main = resolve_main_dir()
+            hidden = _ignored_media.hidden_check(main)
             kept = []
             for shown, path in entries:
                 if not path or str(shown).startswith(("[..", "[DRIVE]", "[DVD]", "[CD]", COVER_BACK_ROW)):
                     kept.append((shown, path))
-                elif _ignored_media.under_ignored(main, path):
+                elif hidden(path):
                     # WARNING: owner 2026-12-12: a hidden folder hides everything in it
                     continue
                 elif console in DISC_CONSOLES or str(shown).startswith("[DIR]"):
@@ -5945,8 +5979,8 @@ class ExternalGameDeck:
                     if entry.is_dir() and not entry.name.startswith((".", "$")):
                         _walk(entry.path, depth + 1)
                     elif entry.is_file():
-                        for console in match_consoles_for_bios_filename(entry.name):
-                            found.setdefault(console, {}).setdefault(entry.name.lower(), os.path.abspath(entry.path))
+                        for console, kept_as in bios_file_matches(entry.path):
+                            found.setdefault(console, {}).setdefault(kept_as.lower(), (os.path.abspath(entry.path), kept_as))
                 except OSError as _swallowed_error:
                     _log_swallowed("bulk_scan_for_bios: reading a folder entry", _swallowed_error)
 
@@ -5954,9 +5988,9 @@ class ExternalGameDeck:
         self.last_scan_copies = []
         placed = {}
         for console, by_name in found.items():
-            for _path in by_name.values():
+            for _path, _kept_as in by_name.values():
                 try:
-                    _kept, _made = copy_tool_into(_path, get_bios_dir_for_console(self.base_dir, console))
+                    _kept, _made = copy_tool_into(_path, get_bios_dir_for_console(self.base_dir, console), name=_kept_as)
                 except OSError as _copy_error:
                     log.warning(f"[BIOS] {console}: could not copy {_path} into its BIOS folder ({_copy_error})")
                     continue
@@ -6133,7 +6167,7 @@ class ExternalGameDeck:
                     status = "ok"
             except Exception as cover_list_error:
                 log.warning("[%s LIST] the cover list of %s could not be made: %s", console, target_folder, cover_list_error)
-                roms, status_msg = [], "Access Error"
+                roms, status_msg = [], "Can't read this folder"
             roms = self._without_ignored(console, roms)
             if roms:
                 _media_listing.listing_cache_put(self._listing_kind(console), target_folder, roms)
@@ -6214,7 +6248,7 @@ class ExternalGameDeck:
         except Exception as e:
             status = "error"
             roms = self._back_entries_for(console, target_folder) + manual_entries
-            status_msg = "Access Error"
+            status_msg = "Can't read this folder"
             log.warning(f"[GAMEDECK CRITICAL BUG] Directory index scan failed! Error details: {e}")
         else:
             if not os.path.exists(target_folder) and not manual_entries:
@@ -6384,8 +6418,8 @@ class ExternalGameDeck:
             _media_listing.hold_drive(folder or self._scan_path)
             self._romlist_error_msg = "Drive not responding"
         else:
-            self._romlist_error_msg = "Folder not found" if status == "missing" else "Access Error"
-        self._romlist_error_until = pygame.time.get_ticks() + int(float(getattr(_gov, "LISTING_PUSH_OUT_BANNER_SECONDS", 4.0)) * 1000)
+            self._romlist_error_msg = "Folder not found" if status == "missing" else "Can't read this folder"
+        self._show_game_message(duration_ms=int(float(_gov.LISTING_PUSH_OUT_BANNER_SECONDS) * 1000))
         root_dir = "" if console in DISC_CONSOLES else self._get_console_rom_dir(console)
         if status == "unresponsive" or not folder:
             target = root_dir
@@ -6415,7 +6449,7 @@ class ExternalGameDeck:
     def _set_unreadable_list(self, console, folder, status, roms=None):
         """Keeps a way back, and any manual ROMs the worker found, on screen when there is nowhere higher to go."""
         self.roms = list(roms) if roms else self._back_entries_for(console, folder)
-        self.status_msg = {"unresponsive": "Folder not responding", "missing": "Folder not found"}.get(status, "Access Error")
+        self.status_msg = {"unresponsive": "Folder not responding", "missing": "Folder not found"}.get(status, "Can't read this folder")
         self.rom_index = 0
         self.rom_scroll = 0
 
@@ -6479,6 +6513,14 @@ class ExternalGameDeck:
             pygame.event.clear(pygame.KEYDOWN)
             return
 
+        if (display_name.startswith("[DIR] ") and self.active_console == "DVD"
+                and dvd_backup_folder_root(full_path) is not None):
+            # WARNING: owner 2026-12-16: a DVD backup (a folder of the disc's files, or folders holding them) opens like a disc in one press and its files are never listed.
+            if not self._dvd_launch_blocked_by_drive(full_path):
+                self._start_dvd_playback(full_path)
+            pygame.event.clear(pygame.KEYDOWN)
+            return
+
         if display_name.startswith("[DRIVE] ") or display_name.startswith("[DIR] "):
             self.current_browse_dir = full_path
             self._scan_roms(self.active_console)
@@ -6500,12 +6542,12 @@ class ExternalGameDeck:
         if not _gd_is_drive_responsive(full_path):
             self.note_drive_launch_failure(full_path)
             self._romlist_error_msg   = "Drive not responding — can't launch this rom right now"
-            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            self._show_game_message()
             pygame.event.clear(pygame.KEYDOWN)
             return
         if not os.path.exists(full_path):
             self._romlist_error_msg   = "Rom file not found — it may have been moved or deleted"
-            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            self._show_game_message()
             pygame.event.clear(pygame.KEYDOWN)
             return
 
@@ -6518,16 +6560,20 @@ class ExternalGameDeck:
                 log.warning(f"[LIBRETRO] {console}: no BIOS set up -- " + ("not starting the game" if _blocked else "starting with the core's built-in BIOS") + "; pick one with Change Bios")
                 self._romlist_error_msg   = (f"No BIOS set up for {console} yet — use Change BIOS" if _blocked
                                              else f"No BIOS set up for {console} yet — using the built-in BIOS, use Change BIOS")
-                self._romlist_error_until = pygame.time.get_ticks() + 4000
+                self._show_game_message()
                 if _blocked:
                     pygame.event.clear(pygame.KEYDOWN)
                     return
             self._launch_libretro(console, full_path)
         else:
-            log.warning(f"[LIBRETRO DBG] {console}: no libretro core -- nothing to launch this ROM with. "
-                        f"Check that assets/cores/{console}/ contains a *_libretro.dll (Download Cores puts one there).")
-            self._romlist_error_msg   = f"No core set up for {console} yet — use Download Cores"
-            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            if _core_dll and not _LIBRETRO_AVAILABLE:
+                log.warning(f"[LIBRETRO DBG] {console}: a core is set up but the game system (libretro_core.py) did not load -- see the log at start-up.")
+                self._romlist_error_msg = "The game system did not load — see the log"
+            else:
+                log.warning(f"[LIBRETRO DBG] {console}: no libretro core -- nothing to launch this ROM with. "
+                            f"Check that assets/cores/{console}/ contains a *_libretro.dll (Download Cores puts one there).")
+                self._romlist_error_msg = f"No core set up for {console} yet — use Download Cores"
+            self._show_game_message()
             pygame.event.clear(pygame.KEYDOWN)
 
     # ========================================================================
@@ -6849,8 +6895,8 @@ class ExternalGameDeck:
 
         if vlc is None:
             log.warning("[GAMEDECK BUG ERROR] Playback blocked: dvd_engine link is currently None!")
-            self._romlist_error_msg   = "The video player is not ready yet -- try again in a moment"
-            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            self._romlist_error_msg   = "The video player is not ready yet — try again in a moment"
+            self._show_game_message()
             return
 
         self.vlc_engine = vlc
@@ -6995,7 +7041,7 @@ class ExternalGameDeck:
         songs, first = _cd_audio.songs_for(source)
         if not songs:
             self._romlist_error_msg   = "No songs found"
-            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            self._show_game_message()
             log.info("[CD] nothing to play in %s", source)
             return
         main_module = sys.modules.get("__main__")
@@ -7005,8 +7051,8 @@ class ExternalGameDeck:
         vlc_module = sys.modules.get("vlc")
         if dvd is None or vlc_module is None:
             log.warning("[CD] no player: the DVD engine is not made yet")
-            self._romlist_error_msg   = "The video player is not ready yet -- try again in a moment"
-            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            self._romlist_error_msg   = "The video player is not ready yet — try again in a moment"
+            self._show_game_message()
             return
         if self.cd_player is None or self.cd_player.instance is not dvd.instance:
             if self.cd_player is not None:
@@ -7075,7 +7121,7 @@ class ExternalGameDeck:
             log.warning("[CD] %s could not be played", self.cd_order.song)
             if self._cd_failed_in_a_row >= len(self.cd_order.songs):
                 self._romlist_error_msg   = "Could not play this CD"
-                self._romlist_error_until = pygame.time.get_ticks() + 4000
+                self._show_game_message()
                 self._cd_stop()
                 return
         nxt = self.cd_order.after_song_end()
@@ -8720,6 +8766,20 @@ class ExternalGameDeck:
     # SECTION: Rendering: ROM list
     # ========================================================================
 
+    def _show_game_osd(self, text):
+        """Shows good news (a state saved or loaded, a disc put in) on the game's own screen for GAME_OSD_MS; anything that went wrong goes to the banner bar with _show_game_message instead."""
+        self._libretro_osd_msg = text
+        self._libretro_osd_until = pygame.time.get_ticks() + _gov.GAME_OSD_MS
+
+    def _show_game_message(self, text=None, duration_ms=None):
+        """Puts a game, DVD or CD message (text, or the one already set in self._romlist_error_msg) in the shared banner bar now, whatever screen is up, and keeps it as the list's message for duration_ms (GAME_LIST_ERROR_MS when not given)."""
+        # WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): the message is sent to the banner bar here, not when the list is drawn, so one set as a game starts (no BIOS, using the built-in one) or while a game runs shows too.
+        if text is not None:
+            self._romlist_error_msg = text
+        self._romlist_error_until = pygame.time.get_ticks() + int(_gov.GAME_LIST_ERROR_MS if duration_ms is None else duration_ms)
+        self._romlist_error_posted = None
+        self._draw_romlist_error_banner(None, 0, 0)
+
     def _draw_romlist_error_banner(self, screen, cx, top_y):
         """Sends the game menu's warning (no core, no BIOS, drive trouble) to the shared banner bar at the bottom of the screen instead of drawing it in the middle of the page."""
         # WARNING: a game warning must never be drawn inside the page; the banner bar is where every warning lives, so the text is handed over once per message.
@@ -9402,11 +9462,14 @@ class ExternalGameDeck:
                 self.dvd_splash_done    = True
                 self._dvd_main_start_time  = pygame.time.get_ticks()
                 self._dvd_main_ever_played = False
+                # WARNING: the time-jump check starts over with each video: the last disc's place is not this one's.
+                self._dvd_jump_watch_wall = None
+                self._dvd_jump_watch_pos = None
                 _resume_secs = getattr(self, "_dvd_resume_seek_seconds", 0)
                 self._dvd_resume_seek_seconds = 0
                 self._play_dvd_main(seek_seconds=_resume_secs)
                 if _resume_secs:
-                    self._set_dvd_osd("RESUMING...", duration_ms=2500)
+                    self._set_dvd_osd("RESUMING...", duration_ms=_gov.DVD_RESUME_OSD_MS)
             else:
                 if self._dvd_splash_is_video:
                     self._render_dvd_splash_video_frame(screen, rect)
@@ -9490,17 +9553,13 @@ class ExternalGameDeck:
                             _log_swallowed("ExternalGameDeck._render_dvd_player: _vlc_err = vlc.get_last_error()", _swallowed_error)
                             _vlc_err = ""
                         try:
-                            _vlc_log_tail = vlc.get_recent_vlc_log()
+                            _vlc_log_tail = vlc.get_recent_vlc_log(max_lines=_gov.DVD_FAIL_LOG_LINES)
                         except Exception as _swallowed_error:
                             _log_swallowed("ExternalGameDeck._render_dvd_player: _vlc_log_tail = vlc.get_recent_vlc_log()", _swallowed_error)
                             _vlc_log_tail = ""
                         log.warning(f"[DVD DEBUG] disc-open watchdog FAILED (source={self.dvd_file_path!r}): "
                               f"{_fail_reason} -- libVLC error: {_vlc_err or '(none reported -- check vlc-debug.log tail below, libvlc_errmsg() is unreliable across threads)'} "
                               f"-- bailing out to DVD list.")
-                        if _vlc_log_tail:
-                            pass
-                        else:
-                            pass
                         try: vlc.stop()
                         except Exception as e:
                             log.warning("VLC stop after ISO-open watchdog failure failed: %s", e)
@@ -9511,15 +9570,21 @@ class ExternalGameDeck:
                         self.mode = "ROMLIST"
                         if not _gd_is_drive_responsive(self.dvd_file_path):
                             self.note_drive_launch_failure(self.dvd_file_path)
+                        # WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): the reason goes to the banner bar; the empty-list text shows only when the list is empty, and the rescan below clears it.
                         _err_lower = (_vlc_err or "").lower() + " " + (_vlc_log_tail or "").lower()
-                        if "css" in _err_lower or "scrambl" in _err_lower or "decrypt" in _err_lower:
-                            self.status_msg = "Disc is CSS-encrypted -- libdvdcss missing (see log)"
+                        if not _gd_is_drive_responsive(self.dvd_file_path):
+                            self._show_game_message("Drive not responding — can't play this right now")
+                        elif "css" in _err_lower or "scrambl" in _err_lower or "decrypt" in _err_lower:
+                            self._show_game_message("Disc is CSS-encrypted — libdvdcss is missing")
+                        elif "dvdnav error" in _err_lower or "dvdnav warning" in _err_lower or "cannot open dvd" in _err_lower:
+                            # WARNING: Wine test 2026-12-17 (a file of random bytes named .iso): VLC's DVD reader ran and said "cannot open DVD", then VLC logged "no access modules matched"; the reader ran, so the image itself is not a DVD, not DVD support missing.
+                            self._show_game_message(f"Not a playable DVD image: {os.path.basename(self.dvd_file_path)}")
                         elif "access module" in _err_lower or "no suitable" in _err_lower:
-                            self.status_msg = "DVD support missing from this VLC install (see log)"
+                            self._show_game_message("DVD support is missing from this VLC install")
                         elif _vlc_err:
-                            self.status_msg = f"Could not open disc image ({_vlc_err})"
+                            self._show_game_message(f"Could not open disc image ({_vlc_err})")
                         else:
-                            self.status_msg = "Could not open disc image"
+                            self._show_game_message(f"Could not open disc image: {os.path.basename(self.dvd_file_path)}")
                         self._scan_roms("DVD")
                         return
 
@@ -9550,7 +9615,8 @@ class ExternalGameDeck:
                 if (not self.dvd_is_disc_image and not getattr(self, "_dvd_main_ever_played", False)
                         and not getattr(self, "dvd_resume_pending", False)):
                     _open_wait = now - getattr(self, "_dvd_main_start_time", now)
-                    _open_failed = (state == raw_vlc.State.Error and _open_wait >= self.DVD_ISO_OPEN_FAIL_GRACE_MS) \
+                    # WARNING: a file that reached its end without ever playing could not be played (VLC calls a file of bad bytes Ended, not Error).
+                    _open_failed = (state in (raw_vlc.State.Error, raw_vlc.State.Ended) and _open_wait >= self.DVD_ISO_OPEN_FAIL_GRACE_MS) \
                         or _open_wait >= self.MEDIA_PLAYER_OPEN_TIMEOUT_MS
                     if _open_failed:
                         _bad_name = os.path.basename(self.dvd_file_path)
@@ -9565,8 +9631,9 @@ class ExternalGameDeck:
                         self.mode = "ROMLIST"
                         if not _gd_is_drive_responsive(self.dvd_file_path):
                             self.note_drive_launch_failure(self.dvd_file_path)
-                        self._romlist_error_msg   = f"Could not play: {_bad_name}"
-                        self._romlist_error_until = pygame.time.get_ticks() + 4000
+                            self._show_game_message("Drive not responding — can't play this right now")
+                        else:
+                            self._show_game_message(f"Could not play: {_bad_name}")
                         return
                 if state not in (raw_vlc.State.Ended, raw_vlc.State.Stopped):
                     self._dvd_end_state_since = None
@@ -9651,7 +9718,8 @@ class ExternalGameDeck:
                             pixel_aspect=_dvd_fit_pa, **_dvd_fit_kw)
                         _dvd_rbg_key = (
                             (x, y, w, h), surf.get_size(), _dvd_mode,
-                            tuple(sorted(_dvd_blit_geom.items())) if _dvd_blit_geom else None,
+                            # WARNING: the place is left out: Pan and Scan moves the picture a little every frame, and only a change of mode or size is news for the log.
+                            (_dvd_blit_geom.get("draw_w"), _dvd_blit_geom.get("draw_h")) if _dvd_blit_geom else None,
                             tuple(_dvd_fit_rect), round(_dvd_fit_pa, 4),
                         )
                         if getattr(self, "_dvd_real_blit_log_key", None) != _dvd_rbg_key:
@@ -9884,8 +9952,12 @@ class ExternalGameDeck:
             magic = b""
             log.warning(f"[LIBRETRO DBG] Could not read archive for sniffing: {_e}")
 
+        # WARNING: owner 2026-12-18 (his Mario Kart Double Dash download, a 7-Zip archive named .zip): an archive is opened by what it holds, not its name; a .zip that is 7-Zip or RAR goes to 7-Zip.
+        kind = ".7z" if magic[:6] == b"7z\xbc\xaf'\x1c" else ".rar" if magic[:4] == b"Rar!" else ext
+        if kind != ext:
+            log.info(f"[LIBRETRO] {base_name} is a {kind[1:].upper()} archive under a {ext} name; 7-Zip opens it")
         try:
-            if ext == ".zip":
+            if kind == ".zip":
                 with zipfile.ZipFile(archive_path, "r") as zf:
                     all_entries = zf.infolist()
                     if len(all_entries) > self._MAX_ARCHIVE_ENTRIES:
@@ -9934,7 +10006,7 @@ class ExternalGameDeck:
                 if _7ZIP_EXE is None:
                     log.warning(f"[LIBRETRO] Cannot extract {base_name} — 7-Zip not found")
                     return None
-                if not _7zip_opens(ext):
+                if not _7zip_opens(kind):
                     log.warning(f"[LIBRETRO] Cannot extract {base_name}: the app's 7-Zip is 7za.exe, which has no RAR; "
                                 f"put 7z.exe and 7z.dll from a full 7-Zip in tools\\7zip")
                     return None
@@ -10014,10 +10086,11 @@ class ExternalGameDeck:
                 )
                 if not cached_ok:
                     os.makedirs(target_dir, exist_ok=True)
+                    # WARNING: owner 2026-12-18: a disc game unpacks to over a gigabyte; the time allowed grows with its size, so a big game on a slow drive is not cut off half way.
                     ext_r = subprocess.run(
                         [_7ZIP_EXE, "e", archive_path,
                          "-o" + target_dir, chosen, "-y"],
-                        capture_output=True, text=True, timeout=60, **_SEVENZIP_RUN_KW,
+                        capture_output=True, text=True, timeout=archive_extract_seconds(_chosen_size), **_SEVENZIP_RUN_KW,
                     )
                     if ext_r.returncode != 0:
                         log.warning(f"[LIBRETRO] 7z extraction failed for {base_name}: "
@@ -10036,15 +10109,7 @@ class ExternalGameDeck:
                 return out_path
 
         except Exception as e:
-            log.warning(f"[LIBRETRO] {ext[1:].upper()} extraction failed for {archive_path}: {e}")
-            if ext == ".zip" and magic[:6] == b"7z\xbc\xaf'\x1c":
-                log.warning(f"[LIBRETRO DBG] *** FIX: '{base_name}' is a 7-ZIP archive with a .zip "
-                      f"extension. Rename it to '{os.path.splitext(base_name)[0]}.7z' "
-                      f"and retry — 7-Zip will handle it automatically. ***")
-            elif ext == ".zip" and magic[:4] == b"Rar!":
-                log.warning(f"[LIBRETRO DBG] *** '{base_name}' is a RAR archive — cannot extract. "
-                      f"Use 7-Zip or WinRAR to manually extract the ROM file and place it "
-                      f"directly in the roms/{console}/ folder. ***")
+            log.warning(f"[LIBRETRO] {kind[1:].upper()} extraction failed for {archive_path}: {e}")
             return None
 
     # ========================================================================
@@ -10144,7 +10209,7 @@ class ExternalGameDeck:
                 core = build_core_for_console(console, self.base_dir, self.emulator_config.get(console),
                                                self.active_bios.get(console))
                 if core is None:
-                    result["error"] = f"Could not load {console} core"
+                    result["error"] = f"Could not start the {console} core — see the log"
                     self._publish_libretro_launch_result(result)
                     return
                 _owned_core = core
@@ -10166,7 +10231,7 @@ class ExternalGameDeck:
                 return
 
             if not core.load_rom(extracted):
-                result["error"] = f"Failed to load: {display_name}"
+                result["error"] = _load_failure_words(getattr(core, "load_failure", ""), console, display_name)
                 self._publish_libretro_launch_result(result)
                 return
 
@@ -10238,7 +10303,7 @@ class ExternalGameDeck:
             if result.get("drive_failed_path"):
                 self.note_drive_launch_failure(result["drive_failed_path"])
             self._romlist_error_msg   = result["error"]
-            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            self._show_game_message()
             return False
 
         console = result["console"]
@@ -10331,8 +10396,8 @@ class ExternalGameDeck:
                 self._libretro_loading = False
                 self._libretro_rom_path = ""
                 self.mode = "ROMLIST"
-                self._romlist_error_msg   = f"{self._libretro_console}: drive not responding, load timed out"
-                self._romlist_error_until = pygame.time.get_ticks() + 4000
+                self._romlist_error_msg   = f"Drive not responding — {self._libretro_console} load timed out"
+                self._show_game_message()
                 threading.Thread(target=self._reap_abandoned_libretro_launch,
                                   args=(_abandoned_req_id,), daemon=True,
                                   name="libretro-launch-reaper").start()
@@ -10350,6 +10415,9 @@ class ExternalGameDeck:
                 _log_warn_throttled("libretro_tick_run_frame", "core.run_frame() during loading-splash tick failed: %s", e)
             if core.gpu_failed():
                 self._close_game_that_cannot_draw(core)
+                return False
+            if core.crashed():
+                self._close_game_that_crashed(core)
                 return False
         first_frame = core is not None and core.has_visible_frame
         min_done    = elapsed >= self._libretro_load_min_ms
@@ -10454,21 +10522,22 @@ class ExternalGameDeck:
                 if (btns & _XI_LB) and (btns & _XI_RB) and (btns & _XI_BACK):
                     _hk_slot = core.oldest_slot(_gov.GAME_SAVE_SLOTS)
                     ok = core.save_state(slot=_hk_slot)
-                    self._libretro_osd_msg   = f"STATE SAVED (P{self._libretro_active_profile} SLOT {_hk_slot})" if ok else "SAVE FAILED"
-                    self._libretro_osd_until = now + 2000
+                    if ok:
+                        self._show_game_osd(f"STATE SAVED (P{self._libretro_active_profile} SLOT {_hk_slot})")
+                    else:
+                        self._show_game_message(state_failure_words("SAVE", core.state_failure, _hk_slot))
                     self._libretro_hotkey_cooldown = now + _COOLDOWN_MS
-                    log.info(f"[LIBRETRO] Save hotkey: {self._libretro_osd_msg}")
+                    log.info(f"[LIBRETRO] Save hotkey: {'OK' if ok else 'FAILED (%s)' % core.state_failure}")
                 elif (gp1.bLT >= _TRIG_THRESH and gp1.bRT >= _TRIG_THRESH
                       and (btns & _XI_BACK)):
                     _hk_slot = core.newest_slot(_gov.GAME_SAVE_SLOTS)
-                    if _hk_slot is not None:
-                        ok = core.load_state(slot=_hk_slot)
-                        self._libretro_osd_msg = f"STATE LOADED (P{self._libretro_active_profile} SLOT {_hk_slot})" if ok else "LOAD FAILED"
+                    ok = _hk_slot is not None and core.load_state(slot=_hk_slot)
+                    if ok:
+                        self._show_game_osd(f"STATE LOADED (P{self._libretro_active_profile} SLOT {_hk_slot})")
                     else:
-                        self._libretro_osd_msg = "NO SAVE FOUND"
-                    self._libretro_osd_until = now + 2000
+                        self._show_game_message(state_failure_words("LOAD", core.state_failure if _hk_slot is not None else "missing", _hk_slot))
                     self._libretro_hotkey_cooldown = now + _COOLDOWN_MS
-                    log.info(f"[LIBRETRO] Load hotkey: {self._libretro_osd_msg}")
+                    log.info(f"[LIBRETRO] Load hotkey: {'OK' if ok else 'FAILED (%s)' % (core.state_failure if _hk_slot is not None else 'missing')}")
 
             gp1.wButtons = btns
 
@@ -10602,13 +10671,6 @@ class ExternalGameDeck:
         self._poll_disconnect_pause()
         self.set_paused(overlay_open, reason="overlay")
 
-        factor = SCREEN_SIZE_FACTORS.get(self._libretro_screen_size, 1.0)
-        if factor < 1.0:
-            dx, dy, dw, dh = dest_rect
-            new_w = int(dw * factor)
-            new_h = int(dh * factor)
-            dest_rect = (dx + (dw - new_w) // 2, dy + (dh - new_h) // 2, new_w, new_h)
-
         if overlay_open:
             if not self._prev_overlay_open:
                 self._auto_save_on_event("menu opened")
@@ -10693,6 +10755,9 @@ class ExternalGameDeck:
             # WARNING: only the last run's picture is shown, so only it gets the picture settings and the pixel scaler; done on every catch-up run they cost the game the time the catch-up was for.
             _shown = _run == _n_runs - 1
             surf = core.run_frame(crt_cfg=crt_cfg if _shown else None, pixel_cfg=pixel_cfg if _shown else None, shown=_shown)
+            if core.crashed():
+                self._close_game_that_crashed(core)
+                return True
         if surf:
             self._blit_libretro_frame(screen, surf, dest_rect)
         if getattr(core, "hle_bios_trouble", None) and not getattr(core, "_hle_bios_banner_shown", False):
@@ -10710,7 +10775,7 @@ class ExternalGameDeck:
         if self._libretro_osd_msg and now < self._libretro_osd_until:
             _gft_t0 = time.perf_counter()
             _libretro_draw_osd(screen, dest_rect, self._libretro_osd_msg,
-                               self._libretro_osd_until - now, 2000)
+                               self._libretro_osd_until - now, _gov.GAME_OSD_MS)
             GAME_FRAME_TIMER.add("osd", (time.perf_counter() - _gft_t0) * 1000.0)
         elif now >= self._libretro_osd_until:
             self._libretro_osd_msg = ""
@@ -10781,7 +10846,7 @@ class ExternalGameDeck:
             self._auto_save_write_failed_flag = False
             _main = sys.modules.get("__main__")
             if _main is not None and hasattr(_main, "post_status_notice"):
-                _main.post_status_notice("AUTO-SAVE FAILED")
+                _main.post_status_notice(state_failure_words("AUTO-SAVE", "write"))
         if not self._libretro_auto_save:
             return
         _now = time.monotonic()
@@ -10903,18 +10968,31 @@ class ExternalGameDeck:
         """A game whose core could not start drawing with the graphics card goes back to the list with the launch's own failure message; no state is saved, since the game never ran."""
         _name = os.path.basename(self._libretro_rom_path or "")
         log.warning("[GAME GPU] %s: the game is closed because its core could not draw with the graphics card: %s", _name, core.gpu_failed())
+        self._close_game_with_message(core, f"The graphics card could not start: {_name}")
+
+    def _close_game_that_crashed(self, core):
+        """A game whose core crashed goes straight back to the list it was started from, with the crash banner; nothing is saved, since the core's memory may be broken."""
+        _name = os.path.basename(self._libretro_rom_path or "")
+        log.warning("[LIBRETRO] %s: the game is closed because its core crashed: %s", _name, core.crashed())
+        self._close_game_with_message(core, _gov.GAME_CRASH_BANNER % _name)
+
+    def _close_game_with_message(self, core, message):
+        """Unloads the core and goes back to the ROM list (the highlight stays on the game) with the message for the banner bar."""
+        pad_poller_stop()
         try:
             core.unload()
         except Exception as e:
-            log.warning("[GAME GPU] unloading the core that could not draw failed: %s", e)
+            log.warning("[LIBRETRO] unloading the closed game's core failed: %s", e)
         self._libretro_core = None
         self._libretro_rom_path = ""
         self._stop_console_splash_video()
         self._libretro_loading = False
         self.emulator_loading = False
+        self.game_exit_confirm = False
+        self._pause_reasons.clear()
         self.mode = "ROMLIST"
-        self._romlist_error_msg = f"Failed to load: {_name}"
-        self._romlist_error_until = pygame.time.get_ticks() + 4000
+        pygame.event.clear(pygame.KEYDOWN)
+        self._show_game_message(message)
 
     def _libretro_quit_to_romlist(self, core):
         log.info("[LIBRETRO] Start+Select: quitting to ROM list")
@@ -10948,8 +11026,7 @@ class ExternalGameDeck:
         else:
             self.rom_index = 0
         if _auto_save_failed:
-            self._romlist_error_msg = "Auto-save failed"
-            self._romlist_error_until = pygame.time.get_ticks() + 4000
+            self._show_game_message(state_failure_words("AUTO-SAVE", getattr(core, "state_failure", "")))
 
     def note_drive_launch_failure(self, path):
         """Records that a launch or a running game from this path's drive failed and went back to the list."""
@@ -11004,7 +11081,7 @@ class ExternalGameDeck:
         if _browse:
             self.current_browse_dir = "" if _console in DISC_CONSOLES else self._get_console_rom_dir(_console)
         self._romlist_error_msg   = "Drive not responding"
-        self._romlist_error_until = pygame.time.get_ticks() + 4000
+        self._show_game_message()
         log.warning("[DRIVE HEALTH] %s list left: drive %s failed, hidden until it returns", _console, _bad[0])
         self._scan_roms(_console)
         self._snap_rom_cursor_if_scan_landed()
@@ -11016,7 +11093,7 @@ class ExternalGameDeck:
             return False
         self.note_drive_launch_failure(path)
         self._romlist_error_msg   = "Drive not responding — can't play this right now"
-        self._romlist_error_until = pygame.time.get_ticks() + 4000
+        self._show_game_message()
         log.warning("[DVD] Launch stopped, drive not responding: %s", path)
         return True
 
@@ -11070,7 +11147,7 @@ def _active_game_screen_mode():
         _main = _sys.modules.get("__main__")
         if _main and hasattr(_main, "db") and _main.db:
             mode = _main.db.config.get("game_screen_mode", "normal")
-            return mode if mode == "stretch" else "normal"
+            return mode if mode in ("stretch", "forced_43") else "normal"
     except Exception as _swallowed_error:
         _log_swallowed("_active_game_screen_mode: import sys as _sys", _swallowed_error)
     return "normal"
@@ -11087,16 +11164,31 @@ def _dvd_captions_locked():
         return False
 
 
-def _game_layout_shape(console, sw, sh):
-    """Return the (width, height) shape a console's `sw` x `sh` frame is laid out as in Normal: the console's shape from GAME_DISPLAY_ASPECTS, else the frame's own."""
+def _game_layout_shape(console, sw, sh, core_aspect=0.0, mode="normal"):
+    """Return the (width, height) shape a console's `sw` x `sh` frame is laid out as: in Forced 4:3 always 4:3; in Original (stored as "normal") the console's shape from GAME_DISPLAY_ASPECTS, else the shape the core reports (libretro's geometry aspect_ratio), else the frame's own."""
+    # WARNING: owner 2026-12-17: "original becomes its original like you just changed it to. stretch to fit still works as it does now, add in one called forced 4:3".
+    if mode == "forced_43" and sh > 0:
+        return sh * float(_gov.GAME_FORCED_ASPECT), float(sh)
     aspect = _gov.GAME_DISPLAY_ASPECTS.get(console) if console else None
+    # WARNING: Wine test 2026-12-17: an Atari 2600 game (a 160 x 210 frame) was drawn tall and narrow; a console with no shape of its own takes the one its core reports (Stella 4:3), as RetroArch's Core provided does.
+    if not (aspect and aspect > 0):
+        aspect = core_aspect if core_aspect and core_aspect > 0 else None
     if aspect and aspect > 0 and sh > 0:
         return sh * float(aspect), float(sh)
     return float(sw), float(sh)
 
 
-def _libretro_blit_scaled(screen, surf, dest_rect, mode=None, console=None):
-    """Scale `surf` into `dest_rect` per the Launched Games Screen Mode: "normal" contain-fits the console's picture shape, "stretch" fills dest_rect exactly."""
+def _core_display_aspect(core):
+    """The picture shape a running core reports, or 0.0."""
+    try:
+        return float(getattr(core, "_aspect", 0.0) or 0.0)
+    except (TypeError, ValueError) as _swallowed_error:
+        _log_swallowed("_core_display_aspect: read the core's aspect", _swallowed_error)
+        return 0.0
+
+
+def _libretro_blit_scaled(screen, surf, dest_rect, mode=None, console=None, core_aspect=0.0):
+    """Scale `surf` into `dest_rect` per the Launched Games Screen Mode: "normal" (Original) contain-fits the console's picture shape, "forced_43" contain-fits 4:3, "stretch" fills dest_rect exactly."""
     if mode is None:
         mode = _active_game_screen_mode()
     sw, sh = surf.get_size()
@@ -11104,7 +11196,7 @@ def _libretro_blit_scaled(screen, surf, dest_rect, mode=None, console=None):
     if mode == "stretch":
         draw_w, draw_h = dw, dh
     else:
-        lw, lh = _game_layout_shape(console, sw, sh)
+        lw, lh = _game_layout_shape(console, sw, sh, core_aspect, mode)
         scale  = min(dw / max(lw, 1), dh / max(lh, 1))
         draw_w = round(lw * scale); draw_h = round(lh * scale)
     ox = dest_rect[0] + (dw - draw_w) // 2
@@ -11139,6 +11231,33 @@ def _libretro_draw_osd(screen, dest_rect, msg, ms_remaining, ms_total):
         screen.blit(pill, (pill_x, pill_y))
     except Exception as e:
         _log_warn_throttled("libretro_draw_osd", "Libretro OSD toast draw failed this frame: %s", e)
+
+
+def state_failure_words(action, failure, slot=None):
+    """The banner words for a save (action "SAVE" or "AUTO-SAVE") or a load ("LOAD") of a game's state that failed, from the core's state_failure: what went wrong, not just that it did."""
+    _slot = " (SLOT %s)" % slot if slot is not None else ""
+    _why = {
+        "unsupported": "THIS GAME'S CORE CAN'T SAVE STATES",
+        "write": "COULD NOT WRITE THE SAVE FILE",
+        "unreadable": "COULD NOT READ THE SAVE FILE",
+        "rejected": "THE CORE REFUSED THIS SAVE",
+    }.get(failure)
+    if failure == "missing":
+        return "NO SAVE FOUND" + _slot
+    return "%s FAILED%s%s" % (action, _slot, " — " + _why if _why else "")
+
+
+def _load_failure_words(failure, console, display_name):
+    """The banner words for a game the core did not load, from the core's load_failure."""
+    if failure == "missing":
+        return "Rom file not found — it may have been moved or deleted"
+    if failure == "unreadable":
+        return f"Could not read: {display_name}"
+    if failure == "crashed":
+        return f"The {console} core crashed loading: {display_name}"
+    if failure == "rejected":
+        return f"The {console} core can't run: {display_name} — wrong file or BIOS"
+    return f"Failed to load: {display_name}"
 
 
 def _libretro_draw_disconnect_banner(screen, dest_rect, player_num):
@@ -11191,8 +11310,6 @@ __all__ = [
     "MULTITAP_CONSOLES",
     "PREFERRED_CORE_ORDER",
     "ROM_EXTENSIONS",
-    "SCREEN_SIZE_FACTORS",
-    "SCREEN_SIZE_OPTIONS",
     "VK_FROM_NAME",
     "VK_NAMES",
     "XINPUT_TO_GBA_BTN",
@@ -11208,7 +11325,7 @@ __all__ = [
     "gamepad_permission_denied_path",
     "get_bios_dir_for_console",
     "match_console_for_folder_name",
-    "match_consoles_for_bios_filename",
+    "match_consoles_for_bios_filename", "archive_extract_seconds", "known_bios_dump", "bios_file_matches", "KNOWN_BIOS_DUMPS",
     "match_consoles_for_core_filename",
     "menu_nav_connected",
     "player1_gpstate",

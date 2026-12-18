@@ -1260,6 +1260,10 @@ class LibretroCore:
         self._loaded    = False
         self._initialized = False
         self._frozen    = False
+        self._crashed   = ""
+        # WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): why the last load or save state failed, so the banner names the real cause.
+        self.load_failure = ""
+        self.state_failure = ""
         self._pixel_fmt = RETRO_PIXEL_FORMAT_XRGB8888
 
         self._vid_surface     = None
@@ -1270,6 +1274,7 @@ class LibretroCore:
         self._fps         = 60.0
         self._sample_rate = 32768.0
         self._base_w      = 240
+        self._aspect      = 0.0
         self._base_h      = 160
         self._need_fullpath = False
 
@@ -1426,6 +1431,7 @@ class LibretroCore:
             if av.timing.sample_rate > 0:  self._sample_rate = av.timing.sample_rate
             if av.geometry.base_width:     self._base_w      = av.geometry.base_width
             if av.geometry.base_height:    self._base_h      = av.geometry.base_height
+            if av.geometry.aspect_ratio > 0: self._aspect    = float(av.geometry.aspect_ratio)
             if av.geometry.max_width and av.geometry.max_height:
                 self._max_w, self._max_h = av.geometry.max_width, av.geometry.max_height
         except Exception as e:
@@ -1491,6 +1497,11 @@ class LibretroCore:
                 ctypes.cast(data, ctypes.POINTER(ctypes.c_uint))[0] = 0
                 return True
             elif cmd == RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+                # WARNING: Wine test 2026-12-17 (Genesis Plus GX with Aladdin): a core takes its disc swap back with no interface (NULL) when the game is a cartridge; it was read as a fault and the old interface kept.
+                if not data:
+                    self._disk_control = None
+                    log.info("[LIBRETRO] The core has no disc swap for this game")
+                    return True
                 try:
                     dc_struct = ctypes.cast(
                         data, ctypes.POINTER(retro_disk_control_callback)).contents
@@ -1512,6 +1523,8 @@ class LibretroCore:
                         self._base_w = av.geometry.base_width
                     if av.geometry.base_height:
                         self._base_h = av.geometry.base_height
+                    if av.geometry.aspect_ratio > 0:
+                        self._aspect = float(av.geometry.aspect_ratio)
                     if av.geometry.max_width and av.geometry.max_height:
                         self._max_w, self._max_h = av.geometry.max_width, av.geometry.max_height
                 except Exception as e:
@@ -1611,6 +1624,8 @@ class LibretroCore:
                         self._base_w = geo.base_width
                     if geo.base_height:
                         self._base_h = geo.base_height
+                    if geo.aspect_ratio > 0:
+                        self._aspect = float(geo.aspect_ratio)
                 except Exception as e:
                     log.warning(f"[LIBRETRO ENV] SET_GEOMETRY read failed: {e}")
                 return True
@@ -1720,6 +1735,10 @@ class LibretroCore:
     def uses_gpu(self):
         """True when the loaded core draws with the graphics card."""
         return self._hw_ctx is not None
+
+    def crashed(self):
+        """Why the core faulted while running the game; empty while it has not."""
+        return self._crashed
 
     def gpu_failed(self):
         """Why the core's graphics-card drawing could not start; empty when it did or was never asked for."""
@@ -2104,11 +2123,14 @@ class LibretroCore:
         self._hle_bios_banner_shown = False
         self._rom_load_ts       = time.time()
         self._first_nonblack_ts = None
+        self.load_failure = ""
         if not os.path.exists(rom_path):
             log.warning(f"[LIBRETRO] ROM not found: {rom_path}")
+            self.load_failure = "missing"
             return False
         if self._dll is None:
             log.warning("[LIBRETRO] Call load_dll() first")
+            self.load_failure = "no_core"
             return False
 
         try:
@@ -2132,6 +2154,7 @@ class LibretroCore:
                     rom_data = f.read()
             except Exception as e:
                 log.warning(f"[LIBRETRO] Cannot read ROM: {e}")
+                self.load_failure = "unreadable"
                 return False
 
             c_data = (ctypes.c_uint8 * len(rom_data)).from_buffer_copy(rom_data)
@@ -2147,6 +2170,10 @@ class LibretroCore:
             log.warning(f"[LIBRETRO] retro_load_game() failed: {e}")
             log.warning(f"[LIBRETRO] Crash context — path={rom_path!r}  "
                   f"need_fullpath={self._need_fullpath}  disk_size={_disk_size:,} B")
+            self.load_failure = "crashed"
+            if isinstance(e, OSError):
+                # WARNING: a Windows fault inside the core while it loads leaves it as broken as one while it runs; it is never called again.
+                self._crashed = str(e) or e.__class__.__name__
             return False
 
         if not ok:
@@ -2154,6 +2181,7 @@ class LibretroCore:
             log.warning(f"[LIBRETRO] retro_load_game() returned False — the core refused the "
                   f"file. Common causes: wrong ROM region/format, missing BIOS in "
                   f"system_dir='{self.system_dir}', or the file is still an archive.")
+            self.load_failure = "rejected"
             return False
 
         self._rom_path    = rom_path
@@ -2171,6 +2199,7 @@ class LibretroCore:
         os.makedirs(self.save_dir, exist_ok=True)
         self._loaded = True
         self._frozen = False
+        self._crashed = ""
 
         self._migrate_stray_save_file(rom_path)
         self.load_sram()
@@ -2303,6 +2332,11 @@ class LibretroCore:
         """Shuts the core down and frees its .dll: the game is unloaded when one is loaded, retro_deinit runs only for a core that finished retro_init, and the .dll handle is always released, so a ROM that failed to load never leaves the core locked."""
         if self._dll is None:
             return
+        if self._crashed:
+            # WARNING: owner 2026-12-17: a core that crashed is never called again (unloading its game or shutting it down could fault inside broken memory and take the whole program down); its .dll is freed, so the next launch loads it fresh.
+            log.warning("[LIBRETRO] The crashed core is freed without being called again")
+            self._loaded = False
+            self._initialized = False
         if self._loaded:
             # WARNING: save SRAM before the core and its memory buffer are released.
             self.save_sram()
@@ -2310,7 +2344,11 @@ class LibretroCore:
                 self._drop_hw("the core was unloaded", then=self._dll.retro_unload_game)
             except Exception as e:
                 log.warning(f"[LIBRETRO] Unload error (unload game): {e}")
-        self._drop_hw("the core was unloaded")
+        if self._crashed:
+            if self._hw_ctx is not None:
+                self._free_hw("the core crashed")
+        else:
+            self._drop_hw("the core was unloaded")
         if getattr(self, "_initialized", False):
             try:
                 self._dll.retro_deinit()
@@ -2357,7 +2395,7 @@ class LibretroCore:
     def run_frame(self, crt_cfg=None, pixel_cfg=None, shown=True):
         """Runs one frame of the game; shown=False for a catch-up frame whose picture is not shown, so a graphics-card picture is not read back for it."""
         self._picture_wanted = bool(shown)
-        if not self._loaded or self._frozen or self._dll is None:
+        if not self._loaded or self._frozen or self._crashed or self._dll is None:
             return self._vid_surface
 
         if self._hw_ctx is not None and not self._start_hw():
@@ -2368,7 +2406,13 @@ class LibretroCore:
             with self._hw_scope():
                 if self._hw_ctx is not None and self._hw_ctx.grows and (self._max_w, self._max_h) != self._hw_ctx.size and self._max_w and self._max_h:
                     self._hw_ctx.ensure_framebuffer(self._max_w, self._max_h)
-                self._dll.retro_run()
+                try:
+                    self._dll.retro_run()
+                except OSError as e:
+                    # WARNING: owner 2026-12-17 ("if it crashes, its not coming back up, why are we waiting 20 secs"): a Windows fault inside the core (an access violation and the like) leaves its memory broken, so the core is never run again and the game deck closes the game.
+                    self._crashed = str(e) or e.__class__.__name__
+                    log.error("[LIBRETRO] %s crashed in retro_run(): %s", os.path.basename(self.dll_path), self._crashed)
+                    return self._vid_surface
             if self._hw_ready:
                 self._watch_hw_frames()
                 if (not self._hw_watch["calls"] and libretro_d3d11 is not None and isinstance(self._hw_ctx, libretro_d3d11.D3D11Context)
@@ -2477,6 +2521,10 @@ class LibretroCore:
     def save_sram(self):
         if not self._loaded:
             return False
+        if self._crashed:
+            # WARNING: a core that faulted may hold broken memory; writing it would overwrite the player's good battery save.
+            log.warning("[LIBRETRO] The battery save is not written: the core crashed")
+            return False
         try:
             size = self._dll.retro_get_memory_size(RETRO_MEMORY_SAVE_RAM)
             if not size:
@@ -2552,10 +2600,19 @@ class LibretroCore:
         return bytes(buf)
 
     def save_state(self, slot=0):
-        if not self._loaded: return False
+        self.state_failure = ""
+        if not self._loaded or self._crashed:
+            self.state_failure = "no_game"
+            return False
         try:
             data = self._serialize_state()
-            if data is None: return False
+        except Exception as e:
+            log.warning(f"[LIBRETRO] save_state: the core could not give its state: {e}")
+            data = None
+        if data is None:
+            self.state_failure = "unsupported"
+            return False
+        try:
             path = self._state_path(slot)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             # WARNING: a save made now is the newest; a background save still waiting for this file is dropped and one being written finishes first.
@@ -2565,11 +2622,12 @@ class LibretroCore:
             return True
         except Exception as e:
             log.warning(f"[LIBRETRO] save_state: {e}")
+            self.state_failure = "write"
             return False
 
     def save_state_background(self, slot=0, attempts=8, retry_seconds=0.5, on_fail=None):
         """Takes the state now (the only part that must run on the thread that runs the core) and hands the writing to a background thread that tries again if the disk is busy; True when the state was taken."""
-        if not self._loaded: return False
+        if not self._loaded or self._crashed: return False
         try:
             data = self._serialize_state()
             if data is None: return False
@@ -2599,10 +2657,15 @@ class LibretroCore:
             log.warning("[LIBRETRO] leftover state check failed: %s", e)
 
     def load_state(self, slot=0):
-        if not self._loaded: return False
+        self.state_failure = ""
+        if not self._loaded or self._crashed:
+            self.state_failure = "no_game"
+            return False
         path = self._state_path(slot)
         self._promote_leftover_state(path)
-        if not os.path.exists(path): return False
+        if not os.path.exists(path):
+            self.state_failure = "missing"
+            return False
         self._state_slot_loaded = slot
         if self._hw_ctx is not None and not self._hw_ready:
             self._pending_state = slot
@@ -2610,15 +2673,21 @@ class LibretroCore:
             return True
         try:
             with open(path, "rb") as f: data = f.read()
+        except Exception as e:
+            log.warning(f"[LIBRETRO] load_state: {e}")
+            self.state_failure = "unreadable"
+            return False
+        try:
             buf = (ctypes.c_uint8 * len(data)).from_buffer_copy(data)
             with self._hw_scope():
                 ok  = self._dll.retro_unserialize(ctypes.cast(buf, ctypes.c_void_p), len(data))
-            if not ok:
-                log.warning("[LIBRETRO] State FAILED to load ← %s", os.path.basename(path))
-            return ok
         except Exception as e:
             log.warning(f"[LIBRETRO] load_state: {e}")
-            return False
+            ok = False
+        if not ok:
+            log.warning("[LIBRETRO] State FAILED to load ← %s", os.path.basename(path))
+            self.state_failure = "rejected"
+        return bool(ok)
 
     def has_state(self, slot=0):
         if not self._loaded: return False

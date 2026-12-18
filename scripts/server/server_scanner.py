@@ -391,7 +391,8 @@ def scans_bar(progress, caption_fraction_fn=None):
         if caption_fraction_fn is None:
             return None
         return caption_fraction_fn(part)
-    for letter, fraction in (("S", server), ("C", captions("profiles")), ("R", regular), ("C", captions("regular"))):
+    # WARNING: owner 2026-12-18 ("C runs a load bar for the entirety of scans that need done for everything that needs captions"): one C bar, the server profiles' and the regular channels' captions together, after both file scans.
+    for letter, fraction in (("S", server), ("R", regular), ("C", captions("all"))):
         if fraction is not None and fraction < 1.0:
             return letter, fraction
     return None
@@ -733,6 +734,8 @@ class FactsScanner:
         # WARNING: owner 2026-11-26: one load bar everywhere; progress is {slot id or "regular": {channel: [files with every fact read, files]}} from the last whole pass, which the tray shows, the program on this PC shows for a profile and the Users get with the channel clocks.
         self.progress = {}
         self._path_place = {}
+        # WARNING: owner 2026-12-18 ("something scanning on server could finish something for regular mode and visa versa if they share media"): every place a file airs, so the tray's S and R bars each count a file they share.
+        self._path_places = {}
 
     def start(self):
         self._thread = threading.Thread(target=self._run, daemon=True, name="ServerFactsScan")
@@ -870,8 +873,10 @@ class FactsScanner:
         _slot_key = "regular" if slot_id is None else str(slot_id)
         for item in items:
             self._path_place.setdefault(item[5], (_slot_key, str(item[3]).zfill(2)))
+            self._path_places.setdefault(item[5], set()).add((_slot_key, str(item[3]).zfill(2)))
         for _clock_ch, _clock_rank, _clock_path in self._clock_files(probe, channels, watched, slot_id):
             self._path_place.setdefault(_clock_path, (_slot_key, str(_clock_ch).zfill(2)))
+            self._path_places.setdefault(_clock_path, set()).add((_slot_key, str(_clock_ch).zfill(2)))
             if _clock_path not in seen:
                 seen.add(_clock_path)
                 out.append((_clock_path, 0 if _clock_rank == 0 else 2, _clock_ch in watching))
@@ -1064,12 +1069,12 @@ class FactsScanner:
             if time.monotonic() - started >= SERVER_SCAN_REORDER_S:
                 whole_pass = False
                 break
-            _where = self._path_place.get(path)
-            _count = tally.setdefault(_where[0], {}).setdefault(_where[1], [0, 0]) if _where else None
-            if _count is not None:
+            _places = self._path_places.get(path) or ({self._path_place[path]} if path in self._path_place else set())
+            _counts = [tally.setdefault(_where[0], {}).setdefault(_where[1], [0, 0]) for _where in sorted(_places)]
+            for _count in _counts:
                 _count[1] += 1
             if not self._needs(probe, path):
-                if _count is not None:
+                for _count in _counts:
                     _count[0] += 1
                 continue
             needed_any = True
@@ -1080,8 +1085,9 @@ class FactsScanner:
                 self._wait_while_busy()
             if self._scan_file(probe, path):
                 done += 1
-            if _count is not None and not self._needs(probe, path):
-                _count[0] += 1
+            if _counts and not self._needs(probe, path):
+                for _count in _counts:
+                    _count[0] += 1
             # WARNING: owner 2026-11-14: with the program open the scan goes on, one file every few seconds, because the program only measures what it plays and a User PC was left without the gain and picture box of every other scheduled file.
             pause = self._pause_seconds()
             if not watched and self._streaming():

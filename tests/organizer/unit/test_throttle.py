@@ -110,7 +110,7 @@ def test_every_change_is_written_to_the_log(fresh, caplog):
         def poll(self): return None
     speed._tracked.append(P())
     fresh["heat"], fresh["heat_at"] = 92.0, time.time()
-    with caplog.at_level(logging.INFO, logger="scarlett.speed"):
+    with caplog.at_level(logging.INFO, logger="retro_tv.organizer.speed"):
         speed.throttle_look(0.5, 50.0, now=1000.0)
         fresh["heat"], fresh["heat_at"] = 85.0, time.time()
         speed.throttle_look(0.5, 50.0, now=1010.0)
@@ -147,7 +147,7 @@ def test_a_channel_change_pauses_the_conversions_and_the_lookups_wait(fresh, mon
     try:
         speed.track(p, os.path.join(os.getcwd(), "out.mp4"))
         monkeypatch.setattr(G, "tune_in_progress", lambda: True)
-        with caplog.at_level(logging.INFO, logger="scarlett.speed"):
+        with caplog.at_level(logging.INFO, logger="retro_tv.organizer.speed"):
             speed._duty_loop(sleep=lambda s: None, rounds=1)
         time.sleep(0.1)
         assert state(p.pid) == "T", "paused while the channel change holds background work"

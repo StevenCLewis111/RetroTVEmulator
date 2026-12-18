@@ -36,6 +36,7 @@ HEADING_FONT_PX = getattr(_gov, "ORGANIZER_MENU_HEADING_FONT_PX", 17) if _gov is
 ROW_PX = getattr(_gov, "ORGANIZER_MENU_ROW_PX", 26) if _gov is not None else 26
 SCROLL_W = getattr(_gov, "ORGANIZER_MENU_SCROLL_W", 14) if _gov is not None else 14
 GRIP_PX = getattr(_gov, "ORGANIZER_MENU_GRIP_PX", 10) if _gov is not None else 10
+SHEET_PICTURE_PX = getattr(_gov, "ORGANIZER_MENU_SHEET_PICTURE_PX", 90) if _gov is not None else 90
 WHEEL_ROWS = getattr(_gov, "ORGANIZER_MENU_WHEEL_ROWS", 3) if _gov is not None else 3
 DOUBLE_CLICK_S = getattr(_gov, "ORGANIZER_MENU_DOUBLE_CLICK_S", 0.4) if _gov is not None else 0.4
 GAP = getattr(_gov, "ORGANIZER_MENU_GAP", 10) if _gov is not None else 10
@@ -82,6 +83,10 @@ def open(part, base_dir, db):
         log.warning("[ORGANIZER] the menu was not opened: its work could not start")
         return False
     _menu.update(open=True, base_dir=base_dir, db=db, press=None, drag=None, focus=None, popup=None, opened_at=time.monotonic())
+    # WARNING: owner 2026-12-17 ("it should close after 60 secs of no use and work in the background and open back up where you left off"): after the burn-in close the menu opens again on the tab and page it was on, however it is opened.
+    resume = _menu.pop("resume", None)
+    if resume:
+        part = resume
     tab = "Organize" if part == "Organize" else "Scrapers"
     _menu["tab"] = tab
     page = _page(tab)
@@ -91,10 +96,14 @@ def open(part, base_dir, db):
     return True
 
 
-def close():
-    """CLOSE or ESC: the menu closes; work that runs carries on (its progress shows when the menu opens again)."""
+def close(idle=False):
+    """CLOSE or ESC: the menu closes; work that runs carries on (its progress shows when the menu opens again). idle: the burn-in close, so the next opening comes back to this tab and page."""
     if not _menu["open"]:
         return
+    if idle:
+        _menu["resume"] = "Organize" if _menu.get("tab") == "Organize" else getattr(_page("Scrapers"), "part", None) or "Games"
+    else:
+        _menu.pop("resume", None)
     for page in _menu["pages"].values():
         try:
             page.leaving()
@@ -156,11 +165,11 @@ def ask_yes_no(question, on_yes):
     sheet(question, buttons=[("YES", on_yes, "go"), ("NO", None, "danger")])
 
 
-def sheet(title, text="", rows=None, buttons=(("OK", None, "go"),), pairs=None, box=None, wide=False):
-    """A sub menu over the page (a question, a list, a note): the title, its text, rows of choices, a list of name pairs, a text
-    box; its buttons close it and then run their work. Notes asked for while one shows wait their turn."""
+def sheet(title, text="", rows=None, buttons=(("OK", None, "go"),), pairs=None, box=None, wide=False, image=None):
+    """A sub menu over the page (a question, a list, a note): the title, a picture (image: its file, drawn above the text), its text,
+    rows of choices, a list of name pairs, a text box; its buttons close it and then run their work. Notes asked for while one shows wait their turn."""
     new = {"title": title, "text": text, "rows": list(rows or []), "buttons": list(buttons), "pairs": list(pairs or []),
-           "box": box, "first": 0, "wide": wide}
+           "box": box, "first": 0, "wide": wide, "image": image}
     if _menu["popup"] is not None:
         _menu.setdefault("waiting", []).append(new)
         return
@@ -369,7 +378,11 @@ def _draw_popup(surface, region):
     surface.blit(shade, (x, y))
     lines = []
     inner_w = (w - 120) if sh["wide"] or sh["rows"] or sh["pairs"] else min(w - 120, 620)
-    for line in wrap(sh["text"], SMALL_FONT_PX, inner_w - 40):
+    # WARNING: the lines are drawn in the box less its margins and the scroll bar's room (area below), so they are wrapped to that width.
+    text_w = inner_w - 40 - SCROLL_W
+    if sh.get("image"):
+        lines.append(("image", sh["image"]))
+    for line in wrap(sh["text"], SMALL_FONT_PX, text_w):
         lines.append(("text", line))
     for row in sh["rows"]:
         if row[0] == "choice":
@@ -377,14 +390,14 @@ def _draw_popup(surface, region):
         elif row[0] == "heading":
             lines.append(("heading", row[1]))
         else:
-            for line in wrap(row[1], SMALL_FONT_PX, inner_w - 80):
+            for line in wrap(row[1], SMALL_FONT_PX, text_w - 24):
                 lines.append(("hint", line))
     for old, new in sh["pairs"]:
-        for line in wrap(old, SMALL_FONT_PX, inner_w - 60):
+        for line in wrap(old, SMALL_FONT_PX, text_w):
             lines.append(("text", line))
-        for line in wrap("->  " + new, SMALL_FONT_PX, inner_w - 90):
+        for line in wrap("->  " + new, SMALL_FONT_PX, text_w - 40):
             lines.append(("new", line))
-    line_h = {"choice": SMALL_BUTTON_H + 6, "heading": HEADING_FONT_PX + 10}
+    line_h = {"choice": SMALL_BUTTON_H + 6, "heading": HEADING_FONT_PX + 10, "image": SHEET_PICTURE_PX + 12}
     need = sum(line_h.get(k[0], SMALL_FONT_PX + 5) for k in lines) + (BUTTON_H + 12 if sh["box"] is not None else 0)
     head = 22 + HEADING_FONT_PX + 14
     foot = BUTTON_H + 28
@@ -411,6 +424,10 @@ def _draw_popup(surface, region):
             _draw_choice_row(surface, area.x, ly, area.w, lines[k])
         elif kind == "heading":
             label(surface, (area.x, ly + 6), lines[k][1].upper(), SMALL_FONT_PX, col["title"])
+        elif kind == "image":
+            pic = picture(lines[k][1], area.w, SHEET_PICTURE_PX)
+            if pic is not None:
+                surface.blit(pic, pic.get_rect(midtop=(area.centerx, ly + 2)))
         else:
             ink = {"hint": col["muted"], "new": col["ui"]}.get(kind, col["text"])
             label(surface, (area.x + (40 if kind == "new" else 24 if kind == "hint" else 0), ly), lines[k][1], SMALL_FONT_PX, ink, bold=False)
@@ -561,10 +578,12 @@ class TextBox:
 
     def __init__(self, on_enter=None, on_tab=None, in_sheet=False):
         self.text, self.on_enter, self.on_tab, self.caret, self.in_sheet, self.swallow = "", on_enter, on_tab, 0, in_sheet, None
+        self.all_picked = False
 
     def set(self, text):
         self.text = str(text)
         self.caret = len(self.text)
+        self.all_picked = False
 
     def focus(self):
         _menu["focus"] = self
@@ -581,11 +600,23 @@ class TextBox:
             self.swallow = None
             return
         self.swallow = None
+        if self.all_picked:
+            self.text, self.caret, self.all_picked = "", 0, False
         self.text = self.text[:self.caret] + typed + self.text[self.caret:]
         self.caret += len(typed)
 
     def key(self, event):
         self.swallow = None
+        picked, self.all_picked = self.all_picked, False
+        # WARNING: Wine test 2026-12-18: Ctrl+A did nothing, so a new name typed to fix one was added to the old one; Ctrl+A picks the whole text and the next letter, Backspace or Delete replaces it.
+        if event.key == pygame.K_a and (getattr(event, "mod", 0) or pygame.key.get_mods()) & pygame.KMOD_CTRL:
+            self.all_picked, self.caret = bool(self.text), len(self.text)
+            return
+        if picked and event.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+            self.text, self.caret = "", 0
+            return
+        if picked and event.key not in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_HOME, pygame.K_END, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE, pygame.K_TAB):
+            self.all_picked = True
         if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             _menu["focus"] = None
             if self.on_enter:
@@ -620,6 +651,8 @@ class TextBox:
         shown = self.text
         while shown and f.size(shown)[0] > rect.w - 10:
             shown = shown[1:]
+        if self.all_picked and shown:
+            pygame.draw.rect(surface, col["pick"], (rect.x + 4, rect.y + 3, f.size(shown)[0] + 2, rect.h - 6))
         surface.blit(f.render(shown, True, col["text"]), (rect.x + 5, rect.y + (rect.h - f.get_height()) // 2))
         if self.focused() and int(time.monotonic() * 2) % 2 == 0:
             cx = rect.x + 5 + f.size(shown[:max(0, len(shown) - (len(self.text) - self.caret))])[0]
@@ -659,6 +692,11 @@ def picture(path, box_w, box_h):
 
 
 def fit_picture(img, box_w, box_h):
+    # WARNING: Wine test 2026-12-18: a box art kept as a palette (8-bit) PNG, as many Libretro boxes are, could not be scaled ("Only 24-bit or 32-bit surfaces can be smoothly scaled") and the Organizer showed no cover; it is made 32-bit first (a copy, so this works on any thread, with or without a window).
+    if img.get_bitsize() not in (24, 32):
+        full = pygame.Surface(img.get_size(), pygame.SRCALPHA, 32)
+        full.blit(img, (0, 0))
+        img = full
     w, h = img.get_size()
     s = min(box_w / float(max(1, w)), box_h / float(max(1, h)))
     return pygame.transform.smoothscale(img, (max(1, int(w * s)), max(1, int(h * s))))

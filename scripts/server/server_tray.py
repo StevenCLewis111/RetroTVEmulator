@@ -36,7 +36,7 @@ TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_BOTTOMALIGN = 0x2, 0x100, 0x
 WM_MEASUREITEM, WM_DRAWITEM = 0x002C, 0x002B
 ODS_SELECTED = 0x1
 MIM_BACKGROUND = 0x2
-DT_LEFT, DT_RIGHT, DT_VCENTER, DT_SINGLELINE, DT_NOPREFIX = 0x0, 0x2, 0x4, 0x20, 0x800
+DT_LEFT, DT_CENTER, DT_VCENTER, DT_SINGLELINE, DT_NOPREFIX = 0x0, 0x1, 0x4, 0x20, 0x800
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
 SM_CXSMICON, SM_CYSMICON = 49, 50
 IDI_APPLICATION = 32512
@@ -75,6 +75,9 @@ TRAY_MENU_GAP_PX = _gov.TRAY_MENU_GAP_PX if _gov is not None else 6
 TRAY_MENU_FALLBACK_LIFT_PX = _gov.TRAY_MENU_FALLBACK_LIFT_PX if _gov is not None else 28
 TRAY_MENU_CHECKBOX_PX = _gov.TRAY_MENU_CHECKBOX_PX if _gov is not None else 12
 TRAY_MENU_LOAD_BAR_PX = getattr(_gov, "TRAY_MENU_LOAD_BAR_PX", 7) if _gov is not None else 7
+# WARNING: the fallback numbers below must match TRAY_MENU_LETTER_BOX_PAD_X_PX and TRAY_MENU_LETTER_BOX_PAD_Y_PX in performance_governor.py; they are used only when that module fails to import.
+TRAY_MENU_LETTER_BOX_PAD_X_PX = _gov.TRAY_MENU_LETTER_BOX_PAD_X_PX if _gov is not None else 3
+TRAY_MENU_LETTER_BOX_PAD_Y_PX = _gov.TRAY_MENU_LETTER_BOX_PAD_Y_PX if _gov is not None else 1
 # WARNING: the fallback colour below must match COLOR_LOADING_GREEN in performance_governor.py; it is used only when that module fails to import.
 COLOR_LOAD_BAR = tuple(getattr(_gov, "COLOR_LOADING_GREEN", (0, 255, 128))) if _gov is not None else (0, 255, 128)
 
@@ -85,6 +88,17 @@ def load_bar_rows(title_bottom, next_top, height=None):
     above = height // 2
     below = height - above - 1
     return (title_bottom - 1 - above, title_bottom), (next_top, next_top + below)
+
+
+def letter_box(right, top, bar_top, letter_w, letter_h):
+    """(left, top, right, bottom) of the box round the load bar's letter: its right side PAD_X in from the row's right edge, as tall as the letter and its padding but never into the load bar."""
+    # WARNING: owner 2026-12-18: "in the tray, i wanna box in the letter at top right saying what the load bar is loading"
+    box_right = int(right) - TRAY_MENU_PAD_X_PX
+    box_left = box_right - int(letter_w) - 2 * TRAY_MENU_LETTER_BOX_PAD_X_PX
+    room = int(bar_top) - 1 - int(top)
+    height = min(room, int(letter_h) + 2 * TRAY_MENU_LETTER_BOX_PAD_Y_PX)
+    box_top = int(top) + 1 + (room - height) // 2
+    return box_left, box_top, box_right, box_top + height
 
 
 def label_lit_width(label_width, fraction):
@@ -357,6 +371,7 @@ class ServerTray:
         user32.GetDC.restype = wintypes.HDC
         user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
         user32.FillRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
+        user32.FrameRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
         user32.DrawTextW.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(wintypes.RECT), wintypes.UINT]
         gdi32.CreateSolidBrush.argtypes = [wintypes.DWORD]
         gdi32.CreateSolidBrush.restype = wintypes.HBRUSH
@@ -440,9 +455,15 @@ class ServerTray:
             user32.DrawTextW(hdc, label, -1, ctypes.byref(text_rect), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
             if kind == "title":
                 letter, fraction = bar_letter_and_fraction(draw.get("scan_fraction"))
-                if letter and load_bar_width(rect.right - rect.left, fraction):
-                    letter_rect = wintypes.RECT(rect.left, rect.top, rect.right - TRAY_MENU_PAD_X_PX, load_bar_rows(rect.bottom, rect.bottom)[0][0])
-                    user32.DrawTextW(hdc, letter, -1, ctypes.byref(letter_rect), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
+                # WARNING: owner 2026-12-18 ("it should be empty right now but still there"): the box is always drawn, one letter wide (the font is monospaced); the letter is in it only while its scan loads.
+                letter_size = SIZE()
+                gdi32.GetTextExtentPoint32W(hdc, "W", 1, ctypes.byref(letter_size))
+                left, top, right, bottom = letter_box(rect.right, rect.top, load_bar_rows(rect.bottom, rect.bottom)[0][0], letter_size.cx, letter_size.cy)
+                frame = wintypes.RECT(left, top, right, bottom)
+                user32.FrameRect(hdc, ctypes.byref(frame), edge_brush)
+                # WARNING: owner 2026-12-18 (send_logs47, "its stalled at 0" while captions were made): the letter shows while its scan runs, even before its bar is one pixel long.
+                if letter and fraction is not None and fraction < 1.0:
+                    user32.DrawTextW(hdc, letter, -1, ctypes.byref(frame), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
             label_size = SIZE()
             gdi32.GetTextExtentPoint32W(hdc, label, len(label), ctypes.byref(label_size))
             if info.itemData == MENU_MEDIA_ORGANIZER:

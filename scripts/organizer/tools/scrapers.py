@@ -42,6 +42,37 @@ MB_GAP_SECONDS = getattr(_gov, "ORGANIZER_SCRAPERS_MB_GAP_SECONDS", 1.1) if _gov
 CAPTION_TYPES = (".srt", ".vtt", ".ass", ".ssa", ".sub", ".smi")
 
 
+# WARNING: owner 2026-12-17 ("see what dont work"; "make sure everything says what it should when an error goes off"): what kept a scrape from looking (a source that could not be reached, a missing key), in the viewer's words, so the page says it instead of Not Found; failures counts the lookups that could not be made, so an item they hit is not tagged not found.
+_problems = []
+failures = [0]
+
+
+def start_run():
+    """A scrape begins: nothing has gone wrong yet."""
+    del _problems[:]
+    failures[0] = 0
+
+
+def problems():
+    """What kept this scrape from looking, joined for the page ("" when nothing did)."""
+    return " \u2014 ".join(_problems)
+
+
+def _problem(text, failed=True):
+    if text not in _problems:
+        _problems.append(text)
+        log.warning("[SCRAPERS] %s", text)
+    if failed:
+        failures[0] += 1
+
+
+def _unreached(source, error):
+    """A lookup that raised: a site that could not be reached or refused (any error but a plain 404) is a problem to say."""
+    if isinstance(error, urllib.error.HTTPError) and error.code == 404:
+        return
+    _problem("COULD NOT REACH %s" % source)
+
+
 class Limit(Exception):
     """the source said its limit for today is reached (or turned the key away): the scan stops, what it found so far is kept"""
 
@@ -187,7 +218,8 @@ def folder_hidden(path):
 def hidden_itself(item_or_folder):
     """True when this row itself was hidden (UNHIDE is lit for it): a folder path, or an item"""
     import ignored_media
-    if isinstance(item_or_folder, str): return ignored_media.path_ignored(main_dir(), item_or_folder)
+    if isinstance(item_or_folder, str):
+        return ignored_media.path_ignored(main_dir(), item_or_folder)
     kind, name, target = item_or_folder
     if kind not in ("DVD", "CD", "CAPTIONS") and ignored_media.game_ignored(main_dir(), kind, name): return True
     return bool(target) and ignored_media.path_ignored(main_dir(), target)
@@ -201,7 +233,8 @@ def hide_folder(path):
 def unhide_row(item_or_folder):
     """UNHIDE on one row: the folder or item hidden itself is listed again, here and in the program's lists"""
     import ignored_media
-    if isinstance(item_or_folder, str): back = ignored_media.bring_back_path(main_dir(), item_or_folder)
+    if isinstance(item_or_folder, str):
+        back = ignored_media.bring_back_path(main_dir(), item_or_folder)
     else:
         kind, name, target = item_or_folder
         back = bool(target) and ignored_media.bring_back_path(main_dir(), target)
@@ -227,10 +260,23 @@ def not_found(console, game):
     """True when a scrape looked for this game's cover and found none (and it still has none)"""
     return _nf_key(console, game) in set(C.get("scrapers.not_found") or [])
 
-def _mark(console, game, missing):
+def _mark(console, game, missing, to_pick=False):
+    """missing: a scrape found no cover for it; to_pick: it found more than one close match and the owner picks (SCRAPE on it shows them). A cover given clears both."""
     keep = set(C.get("scrapers.not_found") or [])
-    (keep.add if missing else keep.discard)(_nf_key(console, game))
+    (keep.add if missing and not to_pick else keep.discard)(_nf_key(console, game))
     C.set("scrapers.not_found", sorted(keep))
+    # WARNING: Wine test 2026-12-18: a game with several close box arts (two regions) was shown as Not Found after SCRAPE ALL; it is waiting for the owner to pick one.
+    pick = set(C.get("scrapers.to_pick") or [])
+    (pick.add if to_pick else pick.discard)(_nf_key(console, game))
+    C.set("scrapers.to_pick", sorted(pick))
+
+def to_pick(console, game):
+    """True when a scrape found more than one close cover for this game and it waits for the owner to pick one"""
+    return _nf_key(console, game) in set(C.get("scrapers.to_pick") or [])
+
+def item_to_pick(item):
+    kind, name, target = item
+    return to_pick(kind, name if kind not in ("DVD", "CD") else target)
 
 def scan_games(scope, progress=lambda done, total: None, stop=lambda: False, current=lambda console, game: None):
     """SCRAPE: every game of the scope with no cover gets the box art that surely is its own; current(console, game) is told each game as it is looked for. (done, not, {(console, game): close names})"""
@@ -238,14 +284,21 @@ def scan_games(scope, progress=lambda done, total: None, stop=lambda: False, cur
     main = main_dir(); todo = cover_art.games_without_cover(main, games(scope))
     done = missed = 0; unsure = {}; names = {}
     progress(0, len(todo))
-    for i, (console, game, _path) in enumerate(todo):
+    for i, (console, game, rom_path) in enumerate(todo):
         if stop(): break
         current(console, game)
-        if console not in names: names[console] = cover_art.box_art_names(main, console)
-        pick, close = cover_art.sure_match(names[console], game)
+        if console not in names:
+            names[console] = cover_art.box_art_names(main, console)
+            if not names[console] and cover_art.list_unreadable(console):
+                _problem("COULD NOT READ THE LIBRETRO THUMBNAILS LIST FOR %s" % console_label(console).upper())
+        if not names[console] and cover_art.list_unreadable(console):
+            missed += 1; progress(i + 1, len(todo)); continue
+        # WARNING: Wine test 2026-12-18: the game's name has its tags taken off ("Super Metroid"); the ROM's own file name keeps them ("Super Metroid (Japan, USA) (En,Ja)"), so its region picks the box and its tags are not read as other words.
+        own_name = os.path.splitext(os.path.basename(str(rom_path or "")))[0]
+        pick, close = cover_art.sure_match(names[console], own_name if own_name and cover_art._title_only(own_name).lower() == str(game).lower() else game)
         if pick and cover_art.fetch_cover(main, console, game, pick): done += 1; _mark(console, game, False)
         else:
-            missed += 1; _mark(console, game, True)
+            missed += 1; _mark(console, game, True, to_pick=bool(not pick and close))
             if not pick and close: unsure[(console, game)] = close
         progress(i + 1, len(todo))
     log.info("Scrapers, Games: %d cover(s) given, %d not (%d waiting in Search By Hand)", done, missed, len(unsure))
@@ -319,6 +372,8 @@ def search_videos(words, kind=None, year=None, sources=("tmdb", "tvmaze")):
     words = str(words or "").strip(); out = []
     if not words: return out
     q = urllib.parse.quote(words)
+    if "tmdb" in sources and not C.env("TMDB_API_KEY") and kind != "episode":
+        _problem("NO TMDB KEY (TMDB_API_KEY IN THE ORGANIZER'S CONFIG/.ENV), SO MOVIES ARE NOT LOOKED UP", failed=kind == "movie")
     if "tmdb" in sources and C.env("TMDB_API_KEY"):
         key = C.env("TMDB_API_KEY")
         for what in (("movie", "tv") if kind is None else (("tv",) if kind == "episode" else ("movie",))):
@@ -326,7 +381,7 @@ def search_videos(words, kind=None, year=None, sources=("tmdb", "tvmaze")):
             try:
                 data = _get(url, {"Authorization": f"Bearer {key}"}) if len(key) > 60 else _get(f"{url}&api_key={urllib.parse.quote(key)}")
             except Exception as e:
-                log.info("TMDB search %r: %s", words, e); data = {}
+                log.info("TMDB search %r: %s", words, e); data = {}; _unreached("TMDB", e)
             for r in (data or {}).get("results") or []:
                 if not r.get("poster_path"): continue
                 out.append({"source": "tmdb", "title": r.get("title") or r.get("name") or "", "kind": "movie" if what == "movie" else "episode",
@@ -335,7 +390,7 @@ def search_videos(words, kind=None, year=None, sources=("tmdb", "tvmaze")):
             _wait()
     if "tvmaze" in sources and kind != "movie":
         try: data = _get(f"{TVMAZE}/search/shows?q={q}")
-        except Exception as e: log.info("TVmaze search %r: %s", words, e); data = []
+        except Exception as e: log.info("TVmaze search %r: %s", words, e); data = []; _unreached("TVMAZE", e)
         for hit in data or []:
             s = hit.get("show") or {}
             img = (s.get("image") or {}).get("original") or (s.get("image") or {}).get("medium")
@@ -344,9 +399,14 @@ def search_videos(words, kind=None, year=None, sources=("tmdb", "tvmaze")):
         _wait()
     return out
 
+def _title_key(text):
+    """a title for comparing: small letters, no punctuation, no leading The/A/An ("Simpsons" is "The Simpsons")"""
+    return re.sub(r"^(the|a|an) ", "", _norm(text))
+
 def sure_video(results, title, year=None):
-    """the one result that surely is the video: the same name (and the same year when both have one), and only one such"""
-    same = [r for r in results if _norm(r["title"]) == _norm(title) and (not year or not r.get("year") or r["year"] == year)]
+    """the one result that surely is the video: the same name, a leading The/A/An aside (and the same year when both have one), and only one such"""
+    # WARNING: Wine test 2026-12-18: "Simpsons 1x03 Homers Odyssey" found TVmaze's "The Simpsons" and was not given it.
+    same = [r for r in results if _title_key(r["title"]) == _title_key(title) and (not year or not r.get("year") or r["year"] == year)]
     return same[0] if len({(r["title"].lower(), r.get("year")) for r in same}) == 1 else None
 
 def video_picture(result):
@@ -430,7 +490,7 @@ def search_cds(words, artist=None):
     q = 'releasegroup:"%s"' % words.replace('"', "")
     if artist: q += ' AND artist:"%s"' % str(artist).replace('"', "")
     try: data = _mb("/release-group?limit=15&query=" + urllib.parse.quote(q))
-    except Exception as e: log.info("MusicBrainz search %r: %s", words, e); return []
+    except Exception as e: log.info("MusicBrainz search %r: %s", words, e); _unreached("MUSICBRAINZ", e); return []
     return [_cd_result(g) for g in data.get("release-groups") or [] if g.get("id")]
 
 def lookup_disc(root):
@@ -440,9 +500,9 @@ def lookup_disc(root):
     if not the_id: return []
     try: data = _mb("/discid/" + the_id + "?inc=artist-credits+release-groups+recordings")
     except urllib.error.HTTPError as e:
-        if e.code != 404: log.info("MusicBrainz disc %s: %s", the_id, e)
+        if e.code != 404: log.info("MusicBrainz disc %s: %s", the_id, e); _unreached("MUSICBRAINZ", e)
         return []
-    except Exception as e: log.info("MusicBrainz disc %s: %s", the_id, e); return []
+    except Exception as e: log.info("MusicBrainz disc %s: %s", the_id, e); _unreached("MUSICBRAINZ", e); return []
     out, seen = [], set()
     for release in data.get("releases") or []:
         group = release.get("release-group") or {}
@@ -488,6 +548,18 @@ def give_cd_cover(target, result=None, data=None, image_path=None):
     log.info("cover kept for the CD %s", target); return True
 
 # WARNING: ---------------------------------------------------------------- Captions (SubDL)
+def caption_file(path):
+    """the caption file beside the video with its name (has_captions' rule), or "" """
+    stem = os.path.splitext(os.path.basename(path))[0].lower(); folder = os.path.dirname(path)
+    try: names = sorted(os.listdir(folder))
+    except OSError as _caught:
+        logs.failed("scrapers.caption_file: names = os.listdir(folder)", _caught)
+        return ""
+    for n in names:
+        low = n.lower(); base, ext = os.path.splitext(low)
+        if ext in CAPTION_TYPES and (base == stem or base.rsplit(".", 1)[0] == stem): return os.path.join(folder, n)
+    return ""
+
 def has_captions(path):
     """a caption file beside the video with its name (Show S01E01.srt, Show S01E01.en.srt), the emulator's own rule"""
     stem = os.path.splitext(os.path.basename(path))[0].lower(); folder = os.path.dirname(path)
@@ -503,7 +575,10 @@ def has_captions(path):
 def search_captions(words, kind=None, season=None, episode=None, year=None):
     """caption files for the words from SubDL: [{title, release, url}] (English)"""
     key = C.env("SUBDL_API_KEY")
-    if not key or not str(words or "").strip(): return []
+    if not key:
+        _problem("NO SUBDL KEY (SUBDL_API_KEY IN THE ORGANIZER'S CONFIG/.ENV), SO CAPTIONS ARE NOT LOOKED UP")
+        return []
+    if not str(words or "").strip(): return []
     params = {"api_key": key, "film_name": str(words).strip(), "languages": "EN", "subs_per_page": 30}
     if kind: params["type"] = "tv" if kind == "episode" else "movie"
     if season: params["season_number"] = season
@@ -512,8 +587,8 @@ def search_captions(words, kind=None, season=None, episode=None, year=None):
     try: data = _get(SUBDL + "?" + urllib.parse.urlencode(params))
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 429): raise Limit(f"SubDL said {e.code}")
-        log.info("SubDL search %r: %s", words, e); return []
-    except Exception as e: log.info("SubDL search %r: %s", words, e); return []
+        log.info("SubDL search %r: %s", words, e); _unreached("SUBDL", e); return []
+    except Exception as e: log.info("SubDL search %r: %s", words, e); _unreached("SUBDL", e); return []
     finally: _wait()
     if data.get("status") is False:
         why = str(data.get("error") or data.get("message") or "")
@@ -529,8 +604,8 @@ def give_captions(path, result):
     try: data = _get(result["url"], raw=True)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 429): raise Limit(f"SubDL said {e.code}")
-        log.info("captions %s: %s", result["url"], e); return False
-    except Exception as e: log.info("captions %s: %s", result["url"], e); return False
+        log.info("captions %s: %s", result["url"], e); _unreached("SUBDL", e); return False
+    except Exception as e: log.info("captions %s: %s", result["url"], e); _unreached("SUBDL", e); return False
     finally: _wait()
     try: z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
@@ -618,21 +693,56 @@ def _found(part):
     import found_media
     return (found_media.read(_found_folder()) or {}).get(part) or []
 
-def _ignored_path(path):
-    import ignored_media
-    return ignored_media.under_ignored(main_dir(), path)
+def _in_added(part, paths):
+    """the paths the part shows: with folders added, only those in them (and the discs in the drives); with none, all of them"""
+    # WARNING: owner 2026-12-18 ("i added every drive but one i added my own folders they should have disappeared before i tired to hide them"): what an earlier look found outside the folders added leaves the list as soon as they are added, not when the next look ends.
+    import media_folders
+    added = part_folders(part)
+    if not added:
+        return list(paths)
+    import media as app_media
+    optical = {}
+
+    def on_disc(p):
+        drive = os.path.splitdrive(os.path.normpath(str(p)))[0]
+        if not drive:
+            return False
+        if drive not in optical:
+            optical[drive] = app_media.is_optical_drive_root(drive + "\\")
+        return optical[drive]
+    return [p for p in paths if any(media_folders.inside(str(p), f) for f in added) or on_disc(p)]
 
 def video_items(with_hidden=False):
-    """the Videos list: what the look found that is still there; the hidden ones (or those in a hidden folder) only with with_hidden"""
+    """the Videos list: what the look found that is still there, inside the folders added; the hidden ones (or those in a hidden folder) only with with_hidden"""
+    hidden = None if with_hidden else hidden_check()
     out = []
-    for p in _found("videos"):
-        if os.path.exists(p) and (with_hidden or not _ignored_path(p)):
+    for p in _in_added("Videos", _found("videos")):
+        if os.path.exists(p) and (hidden is None or not hidden(p)):
             out.append(("DVD", os.path.splitext(os.path.basename(p.rstrip("\\/")))[0] or p, p))
     return out
 
 def cd_items(with_hidden=False):
-    """the Music list: the CDs the look found that are still there; the hidden ones only with with_hidden"""
-    return [("CD", cd_label(p), p) for p in _found("cds") if os.path.exists(p) and (with_hidden or not _ignored_path(p))]
+    """the Music list: the CDs the look found that are still there, inside the folders added; the hidden ones only with with_hidden"""
+    hidden = None if with_hidden else hidden_check()
+    return [("CD", cd_label(p), p) for p in _in_added("Music", _found("cds")) if os.path.exists(p) and (hidden is None or not hidden(p))]
+
+def hidden_check():
+    """under_ignored with the hidden list read once: for a whole list, where each look at the list file per row slowed HIDE (owner 2026-12-18: "hiding folders ... was laggy")"""
+    import ignored_media
+    return ignored_media.hidden_check(main_dir())
+
+def hidden_rows(items, folders):
+    """(items hidden, folders hidden) for the Scrapers list, with the hidden list read once"""
+    import ignored_media
+    under = hidden_check()
+    items_hidden = set()
+    for it in items or ():
+        kind, name, target = it
+        if kind not in ("DVD", "CD", "CAPTIONS") and ignored_media.game_ignored(main_dir(), kind, name):
+            items_hidden.add(it)
+        elif target and under(target):
+            items_hidden.add(it)
+    return items_hidden, {p for p in folders or () if under(p)}
 
 def item_cover(item):
     """the cover an item has now, or "" """
@@ -643,9 +753,14 @@ def item_cover(item):
     else: return game_cover(kind, name)
     return cover_art.picture_file(p)
 
-def _mark_item(item, missing):
+def item_not_found(item):
+    """True when a scrape looked for this item's cover and found none (and it still has none)"""
     kind, name, target = item
-    _mark(kind, name if kind not in ("DVD", "CD") else target, missing)
+    return not_found(kind, name if kind not in ("DVD", "CD") else target)
+
+def _mark_item(item, missing, to_pick=False):
+    kind, name, target = item
+    _mark(kind, name if kind not in ("DVD", "CD") else target, missing, to_pick)
 
 def ignore_item(item):
     """HIDE: the item leaves the Scrapers list and the program's own list"""
@@ -666,28 +781,40 @@ def scrape_items(items, progress=lambda done, total: None, stop=lambda: False, c
     """SCRAPE for Videos and Music: every item with no cover gets the one that surely is its own. (done, not)"""
     import cd_audio
     todo = [it for it in items if not item_cover(it)]
-    done = missed = 0; asked = {}
+    done = missed = asked_many = 0; asked = {}
     progress(0, len(todo))
     for i, it in enumerate(todo):
         if stop(): break
         current(it)
         kind, name, target = it
+        failed_before = failures[0]
         if kind == "DVD":
             vkind, title, year, _s, _e = what_video(target)
             key = (vkind, _norm(title), year)
             if key not in asked: asked[key] = search_videos(title, vkind, year, sources)
             pick = sure_video(asked[key], title, year)
             ok = bool(pick) and give_video_cover(target, pick)
+            several = not pick and bool(asked[key])
         else:
             if cd_audio.drive_root(target):
                 results = lookup_disc(target); pick = results[0] if len(results) == 1 else None
             else:
-                artist, album = what_cd(target); pick = sure_cd(search_cds(album, artist or None), artist, album)
+                artist, album = what_cd(target); found = search_cds(album, artist or None); pick = sure_cd(found, artist, album)
+                results = found
             ok = bool(pick) and give_cd_cover(target, pick)
-        done += ok; missed += not ok; _mark_item(it, not ok)
+            several = not pick and bool(results)
+        done += ok; missed += not ok; asked_many += bool(not ok and several)
+        if ok or failures[0] == failed_before:
+            # WARNING: Wine test 2026-12-18 (the owner: "make sure they are getting updated with the game scraper"): one with several close matches waits for the owner to pick, as a game does, not Not Found.
+            _mark_item(it, not ok, to_pick=bool(not ok and several))
         progress(i + 1, len(todo))
-    log.info("Scrapers, %s: %d cover(s) given, %d not", "Videos" if items and items[0][0] == "DVD" else "Music", done, missed)
-    return done, missed
+    log.info("Scrapers, %s: %d cover(s) given, %d not (%d with more than one match to pick)", "Videos" if items and items[0][0] == "DVD" else "Music", done, missed, asked_many)
+    videos = [target for kind, _name, target in items if kind == "DVD" and os.path.isfile(target)]
+    if videos and not stop():
+        # WARNING: owner 2026-12-18: every video in the list, covered or not, gets its show's or movie's facts (rating, audience, cast names) in the HUB, ahead of caption making, on their own worker so the scrape ends with its covers.
+        from tools import title_facts
+        title_facts.note_videos_later(videos)
+    return done, missed, asked_many
 
 
 # WARNING: ---------------------------------------------------------------- the list, worked out away from the window
@@ -794,6 +921,8 @@ def scrape_captions_list(items, progress=lambda done, total: None, stop=lambda: 
         if stop(): break
         current(it)
         kind, title, year, season, episode = what_video(it[2])
+        if _problems and _problems[-1].startswith("NO SUBDL KEY"):
+            missed += len(todo) - i; break
         try:
             results = search_captions(title, kind, season, episode, year)
             ok = any(give_captions(it[2], r) for r in (caption_tries(results, it[2]) if sure_caption(results, it[2]) else []))
@@ -816,7 +945,9 @@ def scrape_choices(item, words, sources=("tmdb", "tvmaze"), stop=lambda: False):
     if kind == "CAPTIONS":
         vkind, _t, year, season, episode = what_video(target)
         results = search_captions(words, vkind, season, episode, year)
-        return ("given", []) if any(give_captions(target, r) for r in caption_tries(results, target)) else ("none", [])
+        if any(give_captions(target, r) for r in caption_tries(results, target)):
+            return "given", []
+        return ("problem", problems()) if failures[0] else ("none", [])
     if kind == "DVD":
         vkind, _t, year, _s, _e = what_video(target)
         results = search_videos(words, vkind, None, sources)
@@ -828,6 +959,9 @@ def scrape_choices(item, words, sources=("tmdb", "tvmaze"), stop=lambda: False):
         picture = cd_picture
     else:
         names = cover_art.box_art_names(main_dir(), kind)
+        if not names and cover_art.list_unreadable(kind):
+            _problem("COULD NOT READ THE LIBRETRO THUMBNAILS LIST FOR %s" % console_label(kind).upper())
+            return "problem", problems()
         sure, _close = cover_art.sure_match(names, words)
         results = cover_art.best_matches(names, words)
         picture = lambda m: game_picture(kind, m)
@@ -844,6 +978,8 @@ def scrape_choices(item, words, sources=("tmdb", "tvmaze"), stop=lambda: False):
         ok = give_choice(item, *choices[0])
         _mark_item(item, not ok)
         return ("given" if ok else "none"), []
+    if not choices and failures[0]:
+        return "problem", problems()
     _mark_item(item, not choices)
     return ("choose" if choices else "none"), choices
 

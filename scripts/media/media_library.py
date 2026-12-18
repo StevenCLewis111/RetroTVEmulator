@@ -261,6 +261,18 @@ CREATE TABLE IF NOT EXISTS hub_part_group_gain (
     updated_at     REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS hub_title_facts (
+    title_key      TEXT PRIMARY KEY,   -- show:<show name> or movie:<title>|<year>, lower case, as the Media Organizer names it
+    kind           TEXT NOT NULL,      -- show or movie
+    name           TEXT NOT NULL,      -- the name as the source gives it
+    content_rating TEXT,               -- a movie's US rating (G, PG, PG-13, R, NC-17); none for a show
+    audience       TEXT NOT NULL,      -- family, general, adult or unknown (caption_words.audience_of)
+    genres         TEXT,               -- JSON list
+    names          TEXT,               -- JSON list: the cast's character names, for the caption model's hint
+    source         TEXT,               -- where the facts came from (tvmaze, tmdb, wikidata)
+    updated_at     REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS library_once (
     name           TEXT PRIMARY KEY,   -- a one-time change to the stored rows that has been made
     done_at        REAL NOT NULL
@@ -281,7 +293,9 @@ OWNER_COLUMNS = (
     "manual_gain_db", "loudness_off_gain_db", "audio_track_id", "audio_track_name", "audio_track_index",
     "learn_series_key", "learn_change_db", "learn_change_at", "learn_baseline_db", "learn_applied_db", "learn_slider_db",
     "learn_slider_at", "learn_watch_volume", "learn_watch_at", "pan_scan_memory")
-KEPT_COLUMNS = ("content_key", "size", "saved_captions_file", "saved_captions_covered", "saved_captions_complete", "created_at", "updated_at")
+# WARNING: title_key, content_rating and audience are the Media Organizer's lookups (hub_title_facts, owner 2026-12-18), not this PC's scans, so Clear HUB Data keeps them.
+KEPT_COLUMNS = ("content_key", "size", "saved_captions_file", "saved_captions_covered", "saved_captions_complete", "created_at", "updated_at",
+                "title_key", "content_rating", "audience")
 
 
 _LIBRARY_ADDED_COLUMNS = (
@@ -326,6 +340,11 @@ _LIBRARY_ADDED_COLUMNS = (
     ("remux_version", "INTEGER"),
     ("remux_reason", "TEXT"),
     ("real_end_checked", "INTEGER"),
+    # WARNING: owner 2026-12-18 ("make sure the video has this info already and is added to the HUB info ... so that it can be grabbed from the prep location"): the Media Organizer
+    # WARNING: links each video to its show or movie in hub_title_facts and keeps its rating and audience here, ahead of caption making.
+    ("title_key", "TEXT"),
+    ("content_rating", "TEXT"),
+    ("audience", "TEXT"),
 )
 
 # WARNING: FileFactsHub reads and names these fields in this order; change the library schema, _LIBRARY_ADDED_COLUMNS and this tuple together.
@@ -618,6 +637,33 @@ class MediaLibrary:
             return self._conn.execute(
                 "SELECT size, mtime FROM path_keys WHERE norm_path = ?", (norm_path,),
             ).fetchone()
+
+    def store_title_facts(self, title_key: str, kind: str, name: str, audience: str, content_rating=None, genres=None, names=None, source=None):
+        """Saves one show's or movie's facts (rating, audience, genres, cast names) in hub_title_facts, replacing what was kept."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO hub_title_facts (title_key, kind, name, content_rating, audience, genres, names, source, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (title_key, kind, name, content_rating, audience, json.dumps(list(genres or [])), json.dumps(list(names or [])), source, time.time()))
+            self._conn.commit()
+
+    def title_facts(self, title_key: str):
+        """One show's or movie's kept facts as {title_key, kind, name, content_rating, audience, genres, names, source, updated_at}, or None."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT title_key, kind, name, content_rating, audience, genres, names, source, updated_at FROM hub_title_facts WHERE title_key = ?",
+                (title_key,)).fetchone()
+        return _title_facts_dict(row)
+
+    def title_facts_for_path(self, norm_path: str):
+        """The kept facts of the show or movie a keyed path belongs to (title_facts), with the file's own rating and audience; None when the
+        path was never keyed or never linked to a title. Read from the HUB only: nothing is looked up."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT t.title_key, t.kind, t.name, COALESCE(l.content_rating, t.content_rating), COALESCE(l.audience, t.audience), t.genres, t.names, "
+                "t.source, t.updated_at FROM path_keys p JOIN library l ON l.content_key = p.content_key "
+                "JOIN hub_title_facts t ON t.title_key = l.title_key WHERE p.norm_path = ?", (norm_path,)).fetchone()
+        return _title_facts_dict(row)
 
     def part_group_gain_row(self, group_key: str):
         """The saved gain of one multi-part title as (anchor_path, gain, target_lufs, scan_version, convergence_db), or None when the title has none."""
@@ -2609,6 +2655,19 @@ class ProbeLibrary:
                 fields["confirmed_unplayable"] = 1
             self.library.upsert_fields(content_key, **fields)
         return count
+
+
+def _title_facts_dict(row):
+    """A hub_title_facts row as a dict, its JSON lists read; None for no row."""
+    if not row:
+        return None
+    out = dict(zip(("title_key", "kind", "name", "content_rating", "audience", "genres", "names", "source", "updated_at"), row))
+    for k in ("genres", "names"):
+        try:
+            out[k] = json.loads(out[k] or "[]")
+        except ValueError:
+            out[k] = []
+    return out
 
 
 _shared_probe_library = None

@@ -7,11 +7,11 @@ server_service.log): its loggers pass every line up to the program's own.
 """
 import logging
 
-logging.getLogger("assistant").setLevel(logging.INFO)
+logging.getLogger("retro_tv.organizer").setLevel(logging.INFO)
 
 
 def get(name):
-    return logging.getLogger("assistant." + name.split(".")[-1])
+    return logging.getLogger("retro_tv.organizer." + name.split(".")[-1])
 
 _failed_seen = set()
 
@@ -22,4 +22,4 @@ def failed(where, error):
     if key in _failed_seen: return
     if len(_failed_seen) > 500: _failed_seen.clear()
     _failed_seen.add(key)
-    logging.getLogger("assistant.failed").warning("[ORGANIZER] %s failed and was carried past: %s: %s", where, type(error).__name__, error)
+    logging.getLogger("retro_tv.organizer.failed").warning("[ORGANIZER] %s failed and was carried past: %s: %s", where, type(error).__name__, error)

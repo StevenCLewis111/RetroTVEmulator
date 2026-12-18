@@ -84,8 +84,8 @@ _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None
 # WARNING: a stall is named by the innermost frame in one of these scripts; a script left out here is passed over and the stall is put on whoever called it. TestHelpersFolderAudit checks that every script of the program is listed.
 _APP_MODULES = frozenset((
     "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "libretro_core", "libretro_gl", "libretro_d3d11", "core_options", "ui",
-    "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "menu_skin", "game_library", "caption_check", "cd_audio", "cd_player", "ignored_media", "media_folders", "found_media", "window_shape", "core_download", "server_http_files",
-    "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_scrapers", "organizer_organize",
+    "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "menu_skin", "game_library", "caption_check", "caption_words", "cd_audio", "cd_player", "ignored_media", "media_folders", "found_media", "window_shape", "core_download", "server_http_files",
+    "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize",
     "media", "media_library", "menu_nav", "guide_table", "saved_captions",
     "loudness_pipeline", "music_pipeline", "scan_capacity", "scan_pipeline", "share_relay",
     "drive_profile", "file_profile", "project_move",
@@ -145,8 +145,10 @@ def _names_on_line(code, line):
             for ins in dis.get_instructions(code):
                 positions = getattr(ins, "positions", None)
                 line_no = positions.lineno if positions is not None and positions.lineno else ins.starts_line
-                if isinstance(line_no, int) and not isinstance(line_no, bool) and ins.opname in ("LOAD_ATTR", "LOAD_METHOD", "LOAD_GLOBAL", "LOAD_NAME"):
-                    table.setdefault(line_no, set()).add(str(ins.argval))
+                # WARNING: Wine test 2026-12-18: a sleep handed in as a local name (the Organizer's speed loop, sleep=time.sleep, so tests can replace it) is a wait too; it was read as a call and the sleeping thread reported stuck ([HEALTH STUCK] speed-throttle).
+                if isinstance(line_no, int) and not isinstance(line_no, bool) and ins.opname in ("LOAD_ATTR", "LOAD_METHOD", "LOAD_GLOBAL", "LOAD_NAME", "LOAD_FAST", "LOAD_DEREF", "LOAD_FAST_CHECK", "LOAD_FAST_LOAD_FAST"):
+                    for name in (ins.argval if isinstance(ins.argval, tuple) else (ins.argval,)):
+                        table.setdefault(line_no, set()).add(str(name))
         except Exception as error:
             log.warning("[HEALTH] could not read the compiled code of %s: %s", code.co_name, error)
         _line_names[code] = table

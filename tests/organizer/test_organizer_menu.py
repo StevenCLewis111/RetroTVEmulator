@@ -611,7 +611,7 @@ def test_scrape_one_shows_the_wheel_then_the_ones_found_to_pick_from(menu, tmp_p
     _project(tmp_path, monkeypatch)
     pg = scrapers(M)
     pg._select([g[1] for g in pg.items].index("Zelda"))
-    assert pg.mode == "notfound"
+    assert pg.mode == "nocover", "owner 2026-12-17: a game no scrape has looked for has No Cover Yet, not Not Found"
     pg._scrape_named(); assert pg.mode == "busy"
     settle(M, pg); frame(M)
     assert pg.mode == "choose" and len(pg.choices) == 3 and shown(M, "SELECT")[0]
@@ -725,3 +725,47 @@ def test_the_drive_walk_leaves_out_windows_and_the_programs(isolated, tmp_path):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True); (tmp_path / rel).write_text("x")
     assert [os.path.basename(p) for p in S.find_videos(roots=[str(tmp_path)])] == ["Hook (1991).mkv"]
     assert [os.path.basename(p) for p in S.find_cds(roots=[str(tmp_path)])] == ["Album"]
+
+
+def test_while_the_tray_carries_out_a_run_start_is_grey_and_says_why(organize, monkeypatch):
+    M, pg, folder = organize
+    import engine
+    show = folder / "Real Monsters"; first = str(show / "aarm_101_the_switch.avi")
+    open_row(pg, show)
+    pg.set_change(first, str(show / "RM S01E01.avi"))
+    monkeypatch.setattr(engine, "run_held_elsewhere", lambda: 4242)
+    pg._tray_seen = (False, -1e9)
+    assert not pg._start_on()
+    frame(M)                                              # the page draws the tray's line in place of its status
+    pg.do_it(); assert pg.job is None
+    monkeypatch.setattr(engine, "run_held_elsewhere", lambda: 0)
+    pg._tray_seen = (True, -1e9)
+    assert pg._start_on()
+
+
+def test_videos_about_shows_tmdbs_logo_and_notice(menu, tmp_path, monkeypatch):
+    """owner 2026-12-18: "just add an about button to that page that shows just their stuff required" (TMDB's logo and notice)."""
+    M = menu
+    import organizer_scrapers as OS
+    sc = scrapers(M, "Videos")
+    frame(M)
+    logo = tmp_path / "tmdb_logo.png"
+    import pygame
+    pygame.image.save(pygame.Surface((300, 60)), str(logo))
+    monkeypatch.setattr(OS, "tmdb_logo_path", lambda: str(logo))
+    press_label(M, "ABOUT")
+    sh = M._menu["popup"]
+    assert sh["title"] == "ABOUT TMDB" and sh["image"] == str(logo)
+    assert sh["text"] == "This program uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
+    frame(M)
+    shipped = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "images", "credits", "tmdb_logo.png")
+    assert os.path.isfile(shipped), "TMDB's own logo ships with the app"
+
+
+def test_the_scrapers_bar_shows_only_while_work_runs_and_captions_have_a_key_box():
+    # owner 2026-12-18 (send_logs47): "the scraper page load bar being stalled at 0"; the Captions scrape had ended at once: "NO SUBDL KEY"
+    import inspect, organizer_scrapers as S
+    src = inspect.getsource(S)
+    assert "        if self.running:\n            M.load_bar(" in src
+    assert '("KEY", self._subdl_key, "button", not self.running)' in src
+    assert 'self._key_sheet("SUBDL", "SUBDL_API_KEY",' in src and 'self._key_sheet("TMDB", "TMDB_API_KEY",' in src

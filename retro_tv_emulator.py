@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "2.9.4-be407cb25aa0"
+BUILD_STAMP = "3.0.0-60fc670220f0"
 import io
 import ntpath
 import os
@@ -377,6 +377,11 @@ def _log_output_dir():
     os.makedirs(_dir, exist_ok=True)
     return _dir
 
+
+if "--organizer-window" in sys.argv:
+    # WARNING: owner 2026-12-18: the tray's Media Organizer item opens the Organizer in a window of its own, without the program.
+    import organizer_window
+    raise SystemExit(organizer_window.main(sys.argv))
 
 if "--server-service" in sys.argv:
     _service_base_dir = None
@@ -5979,7 +5984,7 @@ _picture_layer_state = {"surf": None, "rect": None, "taken": False, "cpu_adjuste
 
 
 def _picture_layer_rect(win_w, win_h):
-    """The part of the screen that is broadcast picture this frame, as (x0, y0, x1, y1), or None: the whole screen on a TV channel, only the preview window in the guide, the whole screen while a game or disc plays on channel 03 and nothing in its menus, and nothing while the transition cover fills the window."""
+    """The part of the screen that is broadcast picture this frame, as (x0, y0, x1, y1), or None: the whole screen on a TV channel, only the preview window in the guide, the whole screen while a disc or video file plays on channel 03 and nothing for its games, CD player and menus, and nothing while the transition cover fills the window."""
     # WARNING: owner 2026-11-03
     # WARNING: owner 2026-11-23: leaving the guide, the Video tab's picture settings were still put on the preview window's place over the grey cover, so a washed-out box of its shape stood out from the TV grey; a frame whose whole window is the transition cover has no broadcast picture.
     if app_state.get("_transition_cover_whole_window", False):
@@ -5989,7 +5994,8 @@ def _picture_layer_rect(win_w, win_h):
         px, py, pw, ph = app_state.get("guide_preview_bounds", (0, 0, 0, 0))
         return (px, py, px + pw, py + ph) if pw > 0 and ph > 0 else None
     if ch == "03":
-        if game_deck is not None and (getattr(game_deck, "mode", "") in ("GAME", "CD_PLAYER") or getattr(game_deck, "dvd_playback_active", False)):
+        # WARNING: owner 2026-12-17: "make sure the options for video do not effect the game station, it has its own"; a game (and the CD player) is drawn with its console's own settings, so only a DVD or video file on 03 is broadcast picture.
+        if game_deck is not None and getattr(game_deck, "dvd_playback_active", False):
             return (0, 0, win_w, win_h)
         return None
     return (0, 0, win_w, win_h)
@@ -7780,6 +7786,9 @@ def _banner_for_unexplained_static(ch):
     if (_now < app_state.get("channel_switch_static_until", 0) or _now < app_state.get("channel_switch_black_until", 0)
             or _now < app_state.get("_first_media_static_until_ticks", 0)):
         return
+    # WARNING: Wine test 2026-12-16: with the Static transition, a picture a moment later than the 1.5 s burst was shown a PLAYBACK INTERRUPTED banner; a channel just tuned is still in its first-load wait (_first_load_static_ms), and only a picture missing past it is a fault.
+    if _first_load_window_open(_key, _now) or _surf_origin_active():
+        return
     _state = globals().get("current_playback_state") or {}
     _reason = _state.get("reason") if _state.get("mode") == "Static" else None
     if _reason in SILENT_STATIC_REASONS or _reason == SCHEDULE_PENDING_REASON:
@@ -7788,7 +7797,7 @@ def _banner_for_unexplained_static(ch):
             or _drive_streak_signature is not None or _server_streak_signature is not None):
         return
     if _reason:
-        _label = "%s \u2014 %s" % (STATIC_FALLBACK_BANNER_PREFIX.get(_reason, "PLAYBACK FAILED"), _state.get("reason_detail") or "playback unavailable for this channel")
+        _label = _static_reason_label(_reason, _state.get("reason_detail"))
     else:
         _label = _fault_static_labels.get(_key) or "PLAYBACK INTERRUPTED \u2014 the picture is not ready, still trying"
     _first = not app_state.get("_fault_static_on", False)
@@ -7890,7 +7899,7 @@ def _picture_still_playing():
 
 def _advance_status_banner_streaks():
     _apply_caption_memory_refusal()
-    _organizer_tray_request_tick()
+    _organizer_carry_on_tick()
     _remote_server_lost_tick(pygame.time.get_ticks())
     _server_pick_restore_tick(pygame.time.get_ticks())
     _server_reconnect_tick(pygame.time.get_ticks())
@@ -9201,7 +9210,15 @@ STATIC_FALLBACK_BANNER_PREFIX = {
     "visualizer_scanning":  "SCANNING MUSIC",
     "first_file_scanning":  "SCANNING FILES",
     "visualizer_no_admitted_media": "NO PLAYABLE MUSIC",
+    "not_scanned":          "SCANNING FILES",
+    "scheduler_exception":  "SCHEDULE ERROR",
 }
+
+
+def _static_reason_label(reason, detail):
+    """The banner of a channel the schedule put on Static: what kind of trouble (STATIC_FALLBACK_BANNER_PREFIX), then the detail."""
+    # WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): files still being scanned and a schedule that raised each have their own words, not PLAYBACK FAILED; every place that shows a Static reason builds its label here.
+    return "%s \u2014 %s" % (STATIC_FALLBACK_BANNER_PREFIX.get(reason, "PLAYBACK FAILED"), detail or "playback unavailable for this channel")
 
 SILENT_STATIC_REASONS = {"no_media_scheduled", "channel_inactive", "awaiting_server_pick"}
 # WARNING: owner 2026-11-29: "channels on with no media attached are static"; such a channel has nothing to load, so it never waits behind the grey cover (a channel switched off is never tuned to while surfing).
@@ -9211,7 +9228,8 @@ SCHEDULE_PENDING_REASON = "schedule_pending"
 # WARNING: the fallback must match FIRST_FILE_SCANNING_BANNER_DELAY_MS in performance_governor.py; used only when that module fails to import.
 _SCANNING_BANNER_DELAY_S = performance_governor.FIRST_FILE_SCANNING_BANNER_DELAY_MS / 1000.0 if performance_governor is not None else 10.0
 _STATIC_BANNER_DELAY_S = {"first_file_scanning": _SCANNING_BANNER_DELAY_S,
-                          "visualizer_scanning": _SCANNING_BANNER_DELAY_S}
+                          "visualizer_scanning": _SCANNING_BANNER_DELAY_S,
+                          "not_scanned": _SCANNING_BANNER_DELAY_S}
 
 # WARNING: the fallback must match FIRST_MEDIA_STATIC_MS in performance_governor.py; used only when that module fails to import.
 FIRST_MEDIA_STATIC_MS = performance_governor.FIRST_MEDIA_STATIC_MS if performance_governor is not None else 2000
@@ -9274,7 +9292,7 @@ def _guide_failure_phase(ch_key):
     return _banner_phase(("guide-failure", str(ch_key)), _first_load_static_ms(ch_key) / 1000.0, CHANNEL_FAILURE_MESSAGE_MS / 1000.0)
 
 
-def _classify_playback_failure_reason(file_path):
+def _classify_playback_failure_reason(file_path, why=None):
     try:
         if file_path:
             _root = os.path.splitdrive(file_path)[0] + "\\" if os.name == "nt" else "/"
@@ -9290,10 +9308,11 @@ def _classify_playback_failure_reason(file_path):
             return "corrupt file"
     except Exception as e:
         log.warning("_classify_playback_failure_reason: classification failed for %s: %s", file_path, e)
-    return "failed scan"
+    # WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): no caller of this is a scan, so a file that is there and is not known to be bad is called a file the player could not open, with the caller's own reason when it has one.
+    return why or "the player could not open it"
 
 
-def _register_channel_playback_failure(ch_key, file_path, duration=None, block=None):
+def _register_channel_playback_failure(ch_key, file_path, duration=None, block=None, why=None):
     try:
         _root = os.path.splitdrive(file_path)[0] + "\\" if file_path and os.name == "nt" else "/"
         if _root in _unresponsive_drive_roots():
@@ -9315,7 +9334,7 @@ def _register_channel_playback_failure(ch_key, file_path, duration=None, block=N
     now = pygame.time.get_ticks()
     if existing is not None and existing.get("file_path") == file_path:
         return
-    _reason = _classify_playback_failure_reason(file_path)
+    _reason = _classify_playback_failure_reason(file_path, why)
 
     _known_duration = duration
     _norm_fail_path = os.path.normpath(file_path) if file_path else None
@@ -9493,8 +9512,12 @@ def _draw_reason_banner_bar(screen, content_rect, label, scale=1.0, good=False):
         _log_warn_throttled("reason_banner_draw_failed", "_draw_reason_banner_bar: draw failed: %s", e)
 
 
+# WARNING: owner 2026-12-17 ("make sure everything says what it should when an error goes off"): the link only learns the two computers speak different versions, not which one is older, so the banner asks for both to be updated.
+SERVER_VERSION_MISMATCH_BANNER = "THIS PC AND THE SERVER RUN DIFFERENT VERSIONS OF THE APP \u2014 UPDATE BOTH"
+
+
 _SERVER_LINK_BANNERS = {
-    "outdated": "THE SERVER NEEDS THE NEWEST VERSION OF THE APP",
+    "outdated": SERVER_VERSION_MISMATCH_BANNER,
 }
 
 
@@ -9543,10 +9566,7 @@ def _draw_static_reason_banner(screen, content_rect, reason, reason_detail, scal
     # WARNING: reasons with a delay (scanning) and reasons with none go through the same clock as every other banner; a reason banner stays up until the viewer leaves, so it has no show time.
     if _banner_phase(("guide", reason_detail, reason), _STATIC_BANNER_DELAY_S.get(reason, 0.0)) == "wait":
         return
-    _detail = reason_detail or "playback unavailable for this channel"
-    _prefix = STATIC_FALLBACK_BANNER_PREFIX.get(reason, "PLAYBACK FAILED")
-    label = f"{_prefix} — {_detail}"
-    _draw_reason_banner_bar(screen, content_rect, label, scale=scale)
+    _draw_reason_banner_bar(screen, content_rect, _static_reason_label(reason, reason_detail), scale=scale)
 
 _LAST_VIDEO_FRAME_CONTEXTS = ("preview", "fullscreen")
 _last_video_frame = {ctx: None for ctx in _LAST_VIDEO_FRAME_CONTEXTS}
@@ -9721,6 +9741,10 @@ def _stall_limits_ms(now_ticks, had_first_frame, ch_key=None, file_path=None):
     """(recovery, Static) milliseconds without a new picture; the usual values, except the longer ones for a picture that has played, while a User catches up after the server changed what it shares, and a first load's Static time, which is the server side's or Regular mode's own (_first_load_static_ms)."""
     if _server_prep_holds_picture():
         # WARNING: owner 2026-11-29: under the PREPARING SERVER bar nothing counts as a stall; at the end of its wait the Static comes at once.
+        return _SERVER_PREP_HOLD_MS, _SERVER_PREP_HOLD_MS
+    if not had_first_frame and app_state.get("_boot_playback_wait") is not None:
+        # WARNING: owner 2026-12-18 ("i can clearly hear the static behind the load boot screen ... make it wait for the video"): the time without a picture counted from before the start, so the boot channel fell to Static
+        # WARNING: and was opened again the moment it began; under the start's loading screen nothing counts as a stall, and at the end of its wait (BOOT_WAIT_FOR_PLAYBACK_S) the usual rules apply at once.
         return _SERVER_PREP_HOLD_MS, _SERVER_PREP_HOLD_MS
     if had_first_frame and ch_key is not None:
         _wheel = _buffer_wheel_state(ch_key, file_path) if file_path else None
@@ -10433,6 +10457,9 @@ def _boot_playback_wait_holds(ch, state):
         _why = "the first picture came %.1fs after the bar reached 100%%" % ((_now - _wait["began"]) / 1000.0)
     elif str(ch).zfill(2) != str(_wait["channel"]).zfill(2):
         _why = "the channel was changed"
+    elif (state or {}).get("mode") not in ("Video", "Commercial") and not app_state.get("_boot_pw_ready_finished", False) and _now < _wait["until"]:
+        # WARNING: owner log 2026-12-18 (the server PC let go of the loading screen on "no show to wait for (Static)" while ch05's lineup was still being made): Static before the ready step is done means the lineup is still being worked out.
+        return True
     elif (state or {}).get("mode") not in ("Video", "Commercial"):
         _why = "the boot channel has no show to wait for (%s)" % ((state or {}).get("mode") or "no state")
     elif _now >= _wait["until"]:
@@ -10440,6 +10467,7 @@ def _boot_playback_wait_holds(ch, state):
     if _why is None:
         return True
     app_state["_boot_playback_wait"] = None
+    app_state["_boot_settled"] = True
     (log.warning if "no picture" in _why else log.info)("[BOOT BAR] the hold at 100%% for the first picture ended: %s", _why)
     return False
 
@@ -11903,11 +11931,13 @@ def _update_kept_copy_window(hub, lib, order, now):
     paths = set()
     window_rows = []
     empty = []
+    _tune_targets = []
     for ch in order:
         try:
             _rows = [row for row in hub.buffer_rows(ch, now, KEPT_COPY_SHOWS_AFTER_LIVE, HUB_BUFFER_BREAKS, KEPT_COPY_SONGS) if row.get("path")]
             if not _rows:
                 empty.append(ch)
+            _tune_targets.extend(str(row["path"]) for row in _rows[:2])
             for row in _rows:
                 window_rows.append(row)
                 paths.add(os.path.normcase(os.path.normpath(str(row["path"]))))
@@ -11918,6 +11948,13 @@ def _update_kept_copy_window(hub, lib, order, now):
     _kept_copy_window["paths"] = paths
     if share_relay is None:
         return
+    # WARNING: Wine test 2026-12-16: the key frame table of what each channel airs now and next is built here, off the channel change, so a streamed change never parses a kept index before VLC is called.
+    try:
+        _built = share_relay.prepare_keyframe_tables(_tune_targets)
+        if _built:
+            log.info("[STREAM INDEX] %d key frame table(s) of the shows on air and next were made ahead of a channel change", _built)
+    except Exception as _table_err:
+        _log_warn_throttled("kept_copy_tables", "[STREAM INDEX] the key frame tables of the shows on air and next could not be made ahead: %s", _table_err)
     _boot = _kept_copy_window.pop("boot", False)
     _held_before = share_relay.copies_held() if _boot else 0
     if _boot:
@@ -12089,6 +12126,9 @@ def _hub_buffer_pass(channels=None, prepare=False, only_if_changed=False):
         return
     now = station_clock.now_epoch()
     order = _hub_buffer_order()
+    if not prepare:
+        # WARNING: owner send_logs43 2026-12-16 (slow changes after a night): the kept copy window was worked out only on a whole pass (a start), so every show that came on after it was outside the window and its copy was never asked for; every pass but a heads-up works it out again from every channel.
+        _update_kept_copy_window(hub, lib, order, now)
     if channels is not None:
         order = [ch for ch in order if ch in channels]
     shows = HUB_BUFFER_SHOWS + (1 if prepare else 0)
@@ -12101,8 +12141,6 @@ def _hub_buffer_pass(channels=None, prepare=False, only_if_changed=False):
         except Exception as _swallowed_error:
             _log_swallowed("_hub_buffer_pass: buffer rows", _swallowed_error)
             rows_by_ch[ch] = []
-    if channels is None and not prepare:
-        _update_kept_copy_window(hub, lib, order, now)
     if only_if_changed:
         order = [ch for ch in order if _hub_window_sig(rows_by_ch.get(ch, [])) != _hub_window_seen.get(ch)]
         rows_by_ch = {ch: rows_by_ch[ch] for ch in order}
@@ -13011,7 +13049,7 @@ def _connect_remote_server(_picked, cached=None):
         app_state["remote_server_status"] = status
         if status == "outdated" and status != _sync_status_state["value"]:
             _server_prep_finish(_picked["name"], "the server runs another version of the app")
-            post_status_notice("THIS SERVER NEEDS THE NEWEST VERSION OF THE APP")
+            post_status_notice(SERVER_VERSION_MISMATCH_BANNER)
         if status != _sync_status_state["value"]:
             log.info(
                 "Remote schedule status "
@@ -15232,8 +15270,6 @@ def _sync_profile_setting_across_consoles(source_console, profile_num, key, valu
                 game_deck.set_border_live(value)
             elif key == "border_style" and hasattr(game_deck, "set_border_style_live"):
                 game_deck.set_border_style_live(value)
-            elif key == "screen_size":
-                game_deck._libretro_screen_size = value
 
 
 def _set_splash_enabled(console, enabled):
@@ -15405,11 +15441,11 @@ def _fe_add_selected_scan_folder():
     app_state["file_explorer_selection"] = set()
 
 
-def _fe_scan_tool_file_matches(mode, name):
-    """True when a file name is one the Scan For BIOS pick is looking for."""
+def _fe_scan_tool_file_matches(mode, name, path=None):
+    """True when a file is one the Scan For BIOS pick is looking for (by its name, or a known dump by its checksum)."""
     if mode == "scan_for_bios":
-        from game_deck import match_consoles_for_bios_filename
-        return bool(match_consoles_for_bios_filename(name))
+        from game_deck import bios_file_matches
+        return bool(bios_file_matches(path or name))
     from game_deck import match_consoles_for_core_filename
     return name.lower().endswith("_libretro.dll") and bool(match_consoles_for_core_filename(name))
 
@@ -15433,13 +15469,13 @@ def _fe_add_selected_scan_tool_folder():
         if _is_drive_responsive(picked_dir):
             with os.scandir(picked_dir) as it:
                 for entry in it:
-                    if entry.is_file() and _fe_scan_tool_file_matches(context.get("mode"), entry.name):
+                    if entry.is_file() and _fe_scan_tool_file_matches(context.get("mode"), entry.name, entry.path):
                         n_matched += 1
                     elif entry.is_dir() and not entry.name.startswith((".", "$")):
                         try:
                             with os.scandir(entry.path) as it2:
                                 for entry2 in it2:
-                                    if entry2.is_file() and _fe_scan_tool_file_matches(context.get("mode"), entry2.name):
+                                    if entry2.is_file() and _fe_scan_tool_file_matches(context.get("mode"), entry2.name, entry2.path):
                                         n_matched += 1
                         except Exception as _swallowed_error:
                             _log_swallowed("_fe_add_selected_scan_tool_folder: with os.scandir(entry.path) as it2:", _swallowed_error)
@@ -17258,13 +17294,13 @@ def _save_slots_press(console_key, profile_num):
     slot, when = entries[row]
     if app_state.get("games_slots_mode") == "load":
         if not game_deck.libretro_load_from_profile(console_key, profile_num, slot):
-            post_status_notice("LOAD FROM SLOT %d FAILED" % slot)
+            post_status_notice(game_deck.state_failure_text("LOAD", slot))
         app_state["menu_layer"] = "GAMES_SAVE_PROFILE"
     elif when is not None and app_state.get("games_slots_confirm") is None:
         app_state.update(games_slots_confirm=slot, games_slots_confirm_sel="No")
     else:
         if not game_deck.libretro_save_to_profile(console_key, profile_num, slot):
-            post_status_notice("SAVE TO SLOT %d FAILED" % slot)
+            post_status_notice(game_deck.state_failure_text("SAVE", slot))
         app_state.update(games_slots_confirm=None, menu_layer="GAMES_SAVE_PROFILE")
 
 
@@ -17332,9 +17368,7 @@ def _cycle_games_text_color():
 # ============================================================================
 # WARNING: owner 2026-12-14 ("i would like the organizer finally properly merged into our project with no leftovers or sign it use to be its own app. and work as it should like very other menu. (it is mouse only bc its more like a file explorer)"): the Organizer is one of the program's menus (organizer_menu.py), drawn over the picture like the File Explorer; the menu it was opened from is not drawn while it is up and shows again, as it was, when it closes.
 
-_organizer_menu = {"from": None, "paused_game": False, "modules_checked": False, "picks": {}, "request_checked": 0.0, "carry_on_checked": False}
-# WARNING: the fallback number below must match ORGANIZER_TRAY_REQUEST_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
-ORGANIZER_TRAY_REQUEST_CHECK_S = performance_governor.ORGANIZER_TRAY_REQUEST_CHECK_SECONDS if performance_governor is not None else 0.5
+_organizer_menu = {"from": None, "paused_game": False, "modules_checked": False, "picks": {}, "carry_on_checked": False}
 _ORGANIZER_EVENT_TYPES = (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION, pygame.MOUSEWHEEL)
 
 
@@ -17586,30 +17620,12 @@ def _organizer_open(part):
              "; the game running is paused until it closes" if _organizer_menu["paused_game"] else "")
 
 
-def _organizer_tray_request_tick():
-    """Each frame: the tray's Media Organizer item (its ask, logs/temp/open_organizer.request) opens the Organizer menu on Organize once the program is up; at the first look, an Organize run a close cut off carries on here."""
-    now = time.monotonic()
-    if now - _organizer_menu["request_checked"] < ORGANIZER_TRAY_REQUEST_CHECK_S or app_state.get("is_loading", False):
+def _organizer_carry_on_tick():
+    """Each frame until it has looked once: when the program is up, an Organize run a close cut off carries on here."""
+    if _organizer_menu["carry_on_checked"] or app_state.get("is_loading", False):
         return
-    _organizer_menu["request_checked"] = now
-    if not _organizer_menu["carry_on_checked"]:
-        _organizer_menu["carry_on_checked"] = True
-        threading.Thread(target=_organizer_carry_on, name="OrganizerCarryOn", daemon=True).start()
-    path = server_service.organizer_request_path(_update_base_dir())
-    if not os.path.isfile(path):
-        return
-    try:
-        os.remove(path)
-    except OSError as request_error:
-        log.warning("[ORGANIZER] the tray's ask %s could not be removed, so it is not answered: %s", path, request_error)
-        return
-    log.info("[ORGANIZER] the tray asked for the Organizer menu")
-    if app_state.get("file_explorer_active", False):
-        _fe_close(False)
-    if organizer_menu.is_open():
-        organizer_menu.show_tab("Organize")
-    else:
-        _organizer_open("Organize")
+    _organizer_menu["carry_on_checked"] = True
+    threading.Thread(target=_organizer_carry_on, name="OrganizerCarryOn", daemon=True).start()
 
 
 def _organizer_carry_on():
@@ -17692,13 +17708,14 @@ def _organizer_handle_event(event):
     if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL, pygame.MOUSEMOTION, pygame.TEXTINPUT):
         app_state["last_input_time"] = pygame.time.get_ticks()
     pos = None
+    # WARNING: Wine test 2026-12-18: the place is whole design pixels; a place in fractions made the Scrapers page's row number a fraction, and clicking a game in its list closed the program ("list indices must be integers or slices, not float").
     if hasattr(event, "pos"):
         fx, fy = app_state.get("organizer_menu_scale") or (1.0, 1.0)
-        pos = (event.pos[0] / fx, event.pos[1] / fy)
+        pos = (int(event.pos[0] / fx), int(event.pos[1] / fy))
     elif event.type == pygame.MOUSEWHEEL:
         fx, fy = app_state.get("organizer_menu_scale") or (1.0, 1.0)
         mx, my = pygame.mouse.get_pos()
-        pos = (mx / fx, my / fy)
+        pos = (int(mx / fx), int(my / fy))
     organizer_menu.handle_event(event, pos)
 
 
@@ -17941,12 +17958,14 @@ def _record_tool_copies(paths):
 
 def _copy_tool_for_console(source, console_key, want_bios):
     """Puts a picked core (assets/cores/<console>) or BIOS file (assets/cores/<console>/system) into the console's own folder and remembers the copy; returns the path to remember. A file already in that folder is not copied, so picking another file there just switches the live one; when the copy fails the file is remembered where it sits."""
-    from game_deck import copy_tool_into, get_bios_dir_for_console
+    from game_deck import copy_tool_into, get_bios_dir_for_console, known_bios_dump
     dest_dir = get_bios_dir_for_console(base_dir, console_key) if want_bios else os.path.join(resolve_main_dir(), "cores", console_key)
     if not dest_dir:
         return os.path.abspath(str(source))
+    # WARNING: owner 2026-12-18: a known BIOS dump picked under its dumper's name (SAT_1.00-U_E.bin) is kept under the name its core opens (mpr-17933.bin).
+    known = known_bios_dump(source) if want_bios else None
     try:
-        kept, made = copy_tool_into(source, dest_dir)
+        kept, made = copy_tool_into(source, dest_dir, name=known[1] if known and known[0] == console_key else None)
     except OSError as e:
         log.warning(f"[GAMES] {console_key}: could not copy {source} into {dest_dir} ({e}); it is remembered where it sits")
         return os.path.abspath(str(source))
@@ -19950,6 +19969,8 @@ STALL_RETUNE_GAP_MS = int(performance_governor.STALL_RETUNE_GAP_MS if performanc
 SERVER_WAIT_BANNER_S = performance_governor.SERVER_WAIT_BANNER_SECONDS if performance_governor is not None else 120.0
 # WARNING: the fallback number below must match BOOT_WAIT_FOR_PLAYBACK_SECONDS in performance_governor.py; it is used only when that module fails to import.
 BOOT_WAIT_FOR_PLAYBACK_S = performance_governor.BOOT_WAIT_FOR_PLAYBACK_SECONDS if performance_governor is not None else 20.0
+# WARNING: the fallback number below must match BOOT_READY_WAIT_MAX_SECONDS in performance_governor.py; it is used only when that module fails to import.
+BOOT_READY_WAIT_MAX_S = getattr(performance_governor, "BOOT_READY_WAIT_MAX_SECONDS", 30.0) if performance_governor is not None else 30.0
 _VLC_CALL_WAIT_S = float(performance_governor.VLC_CALL_WAIT_SECONDS if performance_governor is not None else 5.0)
 
 
@@ -21232,6 +21253,9 @@ def initialize_vlc_on_demand():
                                     # WARNING: the relay's own read-ahead is the deep buffer; the player keeps a short fill so the first picture comes fast.
                                     media.add_option(":network-caching=%d" % SHARE_RELAY_VLC_CACHING_MS)
                                     media.add_option(":http-reconnect")
+                                    # WARNING: Wine test 2026-12-16: VLC's prefetch filter read its default 16 MB before the file opened, on every streamed change; the relay is the deep buffer.
+                                    media.add_option(":prefetch-read-size=%d" % SHARE_RELAY_VLC_PREFETCH_READ_BYTES)
+                                    media.add_option(":prefetch-buffer-size=%d" % SHARE_RELAY_VLC_PREFETCH_BUFFER_KB)
                                 except Exception as _rl_e:
                                     log.warning("[SHARE RELAY] could not give VLC the relay's caching for %s: %s",
                                                 os.path.basename(str(filepath)), _rl_e)
@@ -21510,8 +21534,8 @@ def initialize_vlc_on_demand():
                               "real outcome once it lands)", _attempt_id)
                     return _PLAYBACK_PENDING
 
-                def _display_dims_from_player(self):
-                    """Returns the player's display size with the stream's sample aspect ratio applied, or None."""
+                def _display_dims_from_player(self, require_sar=False):
+                    """Returns the player's display size with the stream's sample aspect ratio applied, or None; with require_sar, None when the stream reports no sample aspect ratio."""
                     # WARNING: video_get_size(0) alone returns the coded frame size without the sample aspect ratio.
                     try:
                         size = self.player.video_get_size(0)
@@ -21533,6 +21557,8 @@ def initialize_vlc_on_demand():
                                         and track.video):
                                     sar_num = int(track.video.sar_num or 0)
                                     sar_den = int(track.video.sar_den or 0)
+                                    if require_sar and (sar_num <= 0 or sar_den <= 0):
+                                        return None
                                     if sar_num > 0 and sar_den > 0 and sar_num != sar_den:
                                         corrected_w = round(w * (sar_num / sar_den))
                                         if 0.5 * w <= corrected_w <= 2.0 * w:
@@ -21540,8 +21566,15 @@ def initialize_vlc_on_demand():
                                                       self.engine_label, w, h, sar_num, sar_den, corrected_w, h)
                                             return (corrected_w, h)
                                     break
+                            else:
+                                if require_sar:
+                                    return None
+                        elif require_sar:
+                            return None
                     except Exception as e:
                         log.warning("_display_dims_from_player: SAR lookup failed, using coded size: %s", e)
+                        if require_sar:
+                            return None
                     return (w, h)
 
                 def _apply_native_dims_when_ready(self, filepath, norm_fp, generation, timeout_ms=1200):
@@ -21591,11 +21624,8 @@ def initialize_vlc_on_demand():
                         if (not getattr(self, "is_dvd_iso", False)
                                 or getattr(self, "_seek_generation", None) != generation):
                             return
-                        try:
-                            size = self.player.video_get_size(0)
-                        except Exception as _swallowed_error:
-                            _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper._apply_dvd_native_dims_when_ready: size = self.player.video_get_size(0)", _swallowed_error)
-                            size = None
+                        # WARNING: a disc's frame is 720x480 or 720x576 whether it shows 4:3 or 16:9; only the size with its sample aspect ratio is its picture's shape (the coded size drew a 16:9 disc squeezed on every reopen, Wine test 2026-12-16).
+                        size = self._display_dims_from_player(require_sar=True)
                         if size and size[0] and size[1]:
                             w, h = int(size[0]), int(size[1])
                             if w > 0 and h > 0:
@@ -26626,7 +26656,8 @@ def _prewarm_boot_channel_paths():
         if _other_np_targets:
             _prewarm_other_channels_now_playing(_other_np_targets, _other_units, _prewarm_done_lock)
         app_state["_boot_pw_t_others_end"] = time.time()
-        _ready_thread.join(timeout=max(0.0, _ready_unit["start"] + _boot_unit_hold_seconds() - time.time()))
+        # WARNING: owner 2026-12-18 ("so that when its done loading the channel is ready"): the boot channel's lineup and first show are part of the boot, so this step may hold it up to BOOT_READY_WAIT_MAX_S.
+        _ready_thread.join(timeout=max(0.0, _ready_unit["start"] + max(_boot_unit_hold_seconds(), BOOT_READY_WAIT_MAX_S) - time.time()))
         if _ready_thread.is_alive():
             with _prewarm_done_lock:
                 if _boot_unit_finish(_ready_unit, True):
@@ -27854,6 +27885,9 @@ LOCAL_DISK_FILE_CACHING_MS = performance_governor.LOCAL_DISK_FILE_CACHING_MS if 
 SHARE_RELAY_ENABLED = performance_governor.SHARE_RELAY_ENABLED if performance_governor is not None else True
 # WARNING: this fallback must match SHARE_RELAY_VLC_CACHING_MS in performance_governor.py; it is used only when that module fails to import.
 SHARE_RELAY_VLC_CACHING_MS = performance_governor.SHARE_RELAY_VLC_CACHING_MS if performance_governor is not None else 500
+# WARNING: the fallback numbers below must match SHARE_RELAY_VLC_PREFETCH_READ_BYTES and SHARE_RELAY_VLC_PREFETCH_BUFFER_KB in performance_governor.py; they are used only when that module fails to import.
+SHARE_RELAY_VLC_PREFETCH_READ_BYTES = performance_governor.SHARE_RELAY_VLC_PREFETCH_READ_BYTES if performance_governor is not None else 1048576
+SHARE_RELAY_VLC_PREFETCH_BUFFER_KB = performance_governor.SHARE_RELAY_VLC_PREFETCH_BUFFER_KB if performance_governor is not None else 4096
 # WARNING: the fallback numbers below must match LIVE_REMUX_REOPEN_MIN_SECONDS and LIVE_REMUX_REOPEN_GAP_SECONDS in performance_governor.py; they are used only when that module fails to import.
 LIVE_REMUX_REOPEN_MIN_SECONDS = getattr(performance_governor, "LIVE_REMUX_REOPEN_MIN_SECONDS", 15.0) if performance_governor is not None else 15.0
 LIVE_REMUX_REOPEN_GAP_SECONDS = getattr(performance_governor, "LIVE_REMUX_REOPEN_GAP_SECONDS", 30.0) if performance_governor is not None else 30.0
@@ -32372,6 +32406,8 @@ def _server_rows_scope_of_pick(pick):
 
 def _take_server_rows(channels):
     """Keeps the rows the server sent for each streamed channel (paths already moved to the shares); a channel not yet on them becomes ready to switch, and a channel on them has its rows written to this computer's hub again."""
+    # WARNING: Wine test 2026-12-16 (and owner send_logs42, a channel with media OFF-AIR in every block): rows taken here were never marked as held for this setup, so the retune for "the server's first schedule arrived" 22 s later took the setup for a new one and dropped them; the channels went back to the rows kept from the last run (ch09 Family Ties Up where the server now plans Cartoon Hour), and the server does not send an unchanged schedule again, so a User aired an old plan until it ran out. The rows are held for the setup they came in.
+    _rows_held_scope[0] = _server_rows_scope_key()
     _ready = []
     for _ch, _raw in (channels or {}).items():
         _ch = str(_ch).zfill(2)
@@ -32401,6 +32437,7 @@ def _resume_server_rows(pick=None):
 
 
 def _resume_server_rows_in_scope(_ml, _scope):
+    _rows_held_scope[0] = _scope
     _hub = _ml.shared_schedule_hub()
     _now = station_clock.now_epoch()
     _end = _now + 3600.0 * _HUB_FUTURE_HOURS_AHEAD
@@ -33967,6 +34004,13 @@ def _scheduler_playback_state(channel_id, snap_internal_advance=False, trust_rec
             not _is_new_block
             and _stored_pending_signature(playback_log) != _pending_signature
         )
+        if _pending_changed and not app_state.get("_boot_settled", False) and playback_log.get("sched_cached_tracks"):
+            # WARNING: owner 2026-12-18 (send_logs: the lineup was made again 4 times in 6 s at the start while scans finished files, and the channel change waited behind it for 11 s): until the
+            # WARNING: start's first picture (or the end of its hold) the lineup made is kept; the files scanned meanwhile go into it in one rebuild after that.
+            _pending_changed = False
+            if not app_state.get("_boot_rebuild_held_logged"):
+                app_state["_boot_rebuild_held_logged"] = True
+                log.info("[SCHEDULER] ch%s: files scanned during the start wait until its first picture; the lineup is made again once after that", target_clean_key)
         _durations_stale_raw = (
             (not _is_new_block)
             and (
@@ -35144,6 +35188,10 @@ def _static_sound_play():
     app_state["_static_sound_frame"] = app_state.get("_nav_frame_id", 0)
     if 'static_audio' not in globals() or static_audio is None:
         return
+    if app_state.get("_boot_playback_wait") is not None:
+        # WARNING: owner 2026-12-18: no Static noise behind the start's loading screen while the boot channel is readied (its lineup still being made reads as Static).
+        _static_sound_stop("the start's loading screen")
+        return
     _st = _static_sound_state
     if _st["sound_id"] != id(static_audio):
         _st["sound_id"] = id(static_audio)
@@ -36166,8 +36214,10 @@ def _file_is_lost(path):
 # ============================================================================
 # WARNING: the fallback number below must match ORGANIZER_MOVES_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
 ORGANIZER_MOVES_CHECK_SECONDS = performance_governor.ORGANIZER_MOVES_CHECK_SECONDS if performance_governor is not None else 5.0
-ORGANIZER_MOVES_FILE = "organizer_moves.json"
-ORGANIZER_MOVES_DONE_FILE = "organizer_moves_done.json"
+# WARNING: the names live in project_move.py, which leaves these notes out when it rewrites saved paths.
+import project_move as _project_move_names
+ORGANIZER_MOVES_FILE = _project_move_names.ORGANIZER_MOVES_FILE_NAME
+ORGANIZER_MOVES_DONE_FILE = _project_move_names.ORGANIZER_MOVES_DONE_FILE_NAME
 _organizer_moves_seen = {"stamp": None}
 
 
@@ -36442,6 +36492,7 @@ def _note_fresh_live_video_frame(ch):
             app_state["_tune_audio_first_picture_ms"] = int((time.monotonic() - _t_audio0) * 1000)
         _tune_timeline_report(ch)
     app_state["_had_first_frame_this_tune"] = True
+    app_state["_boot_settled"] = True
     app_state["_static_hold_until_frame"] = False
     app_state["_first_media_static_until_ticks"] = 0
     _channels_on_fault_static.discard(str(ch).zfill(2))
@@ -37193,14 +37244,17 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         app_state["_boot_suppress_static"] = True
     elif internal_advance:
         app_state["_boot_suppress_static"] = True
+    elif _transition_style_now == "static" and new_ch == "04" and old_ch != "04":
+        # WARNING: owner 2026-12-16: the static transition is "only between channel changes"; it "should not show up on first boot or when you change to the tv guide".
+        app_state["_boot_suppress_static"] = False
+        app_state["channel_switch_black_until"] = 0
+        app_state["channel_switch_static_until"] = 0
+        app_state["guide_preview_black_until"] = 0
+        app_state["guide_preview_static_until"] = 0
     elif _transition_style_now == "static":
         app_state["_boot_suppress_static"] = False
         app_state["channel_switch_black_until"] = 0
         app_state["channel_switch_static_until"] = pygame.time.get_ticks() + _transition_cover_ms("static")
-        if new_ch == "04" and old_ch != "04":
-            app_state["guide_entry_static_suppress_until"] = app_state["channel_switch_static_until"]
-            app_state["guide_preview_black_until"] = 0
-            app_state["guide_preview_static_until"] = app_state["channel_switch_static_until"]
         if _warm_continue_skip_stop and vlc_engine is not None:
             try:
                 vlc_engine.player.audio_set_mute(True)
@@ -37407,21 +37461,11 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
             app_state["loaded_preview_path_cache"] = _guide_entry_warm_target_file
             app_state["_live_playback_channel"] = str(old_ch).zfill(2)
 
-            # WARNING: this is the one transition path that never calls play_file_segmented() again.
-            _warm_transition_style = _configured_transition_style()
-            if _warm_transition_style == "static":
-                _warm_burst_ms = _transition_cover_ms("static")
-                app_state["guide_preview_static_until"] = pygame.time.get_ticks() + _warm_burst_ms
-                app_state["guide_preview_black_until"] = 0
-                app_state["channel_switch_black_until"] = 0
-            else:
-                _warm_burst_ms = _transition_cover_ms("black")
-                app_state["guide_preview_black_until"] = pygame.time.get_ticks() + _warm_burst_ms
-                app_state["guide_preview_static_until"] = 0
-                app_state["channel_switch_black_until"] = pygame.time.get_ticks() + _warm_burst_ms
-            # WARNING: the shield's own timer owns unmuting here, not the readiness lifter.
-            app_state["_video_pending_unmute"] = False
-            _arm_warm_transition_shield(vlc_engine, _warm_burst_ms)
+            # WARNING: this is the one transition path that never calls play_file_segmented() again; owner 2026-12-16: the show is "just there waiting" in the preview, so no transition, cover or mute is laid over it.
+            app_state["guide_preview_static_until"] = 0
+            app_state["guide_preview_black_until"] = 0
+            app_state["channel_switch_black_until"] = 0
+            app_state["channel_switch_static_until"] = 0
     else:
         app_state["guide_col_pos"] = 0
         app_state["guide_row_offset"] = 0
@@ -38036,21 +38080,30 @@ def _nudge_live_gain(step, now):
     return True
 
 
+def _surf_keeps_show_for(on_air, typed=False):
+    """The channels a flip may rest on without the show on screen being shut down first: from a channel, the guide (its preview carries the show on) and, for Up and Down, the channel itself; from the guide, the channel its preview is showing (the channel change carries the preview on)."""
+    if on_air == "04":
+        return (str(app_state.get("highlighted_guide_channel", "")).zfill(2),)
+    return ("04",) if typed else ("04", on_air)
+
+
 def _surf_step(step):
     """Moves the flipped-to channel one place up (+1) or down (-1) from where the last press left it and arms the hesitation wait; the first press shuts the channel on air down."""
     allowed = _surf_allowed_channels()
     if not allowed:
         return
     now = pygame.time.get_ticks()
-    if not _surf_origin_active():
-        _surf_begin_quiet()
+    _on_air = str(app_state["current_channel"]).zfill(2)
     base = app_state.get("surf_target", "") if app_state.get("osd_channel_pending", False) else ""
-    base = base or str(app_state["current_channel"]).zfill(2)
+    base = base or _on_air
     if base not in allowed:
         base = allowed[0]
     app_state["digit_buffer"] = ""
     app_state["digit_timer"] = 0
     app_state["surf_target"] = allowed[(allowed.index(base) + step) % len(allowed)]
+    # WARNING: owner 2026-12-16: "why the tv guide went from a channel to the same channel in the tv guide and was not just there waiting vs reloading"; a flip that rests on the guide (or back on the channel on air) leaves the show playing, so the guide's preview carries it on; the show is shut down at the first press that goes past them.
+    if not _surf_origin_active() and app_state["surf_target"] not in _surf_keeps_show_for(_on_air):
+        _surf_begin_quiet()
     app_state["osd_channel_pending"] = True
     app_state["surf_commit_at"] = now + _CHANNEL_SURF_HESITATE_MS
     app_state["osd_channel_timer"] = now + _CHANNEL_SURF_HESITATE_MS + 2500
@@ -38072,7 +38125,8 @@ def _surf_digit_typed(digit, now_ticks):
         app_state["digit_timer"] = 0
         return
     app_state["osd_channel_timer"] = now_ticks + 2500
-    if len(app_state["digit_buffer"]) >= menu_nav.DIGIT_ENTRY_MAX and not _surf_origin_active():
+    if (len(app_state["digit_buffer"]) >= menu_nav.DIGIT_ENTRY_MAX and not _surf_origin_active()
+            and menu_nav.digit_entry_channel(app_state["digit_buffer"]) not in _surf_keeps_show_for(str(app_state["current_channel"]).zfill(2), typed=True)):
         _surf_begin_quiet()
 
 
@@ -38116,6 +38170,9 @@ def _surf_commit_if_due(now_ticks, events=()):
     target_ch = app_state.get("surf_target", "")
     _surf_cancel()
     app_state["osd_channel_timer"] = now_ticks + 2500
+    # WARNING: a flip that came back to the channel on air before anything was shut down has nothing to tune; the show plays on.
+    if not _surf_origin_active() and target_ch == str(app_state["current_channel"]).zfill(2):
+        return
     _tune_after_flip(target_ch)
 
 
@@ -42838,7 +42895,7 @@ while True:
                                 app_state["editing_channel_name"] = True
                                 app_state["channel_name_all_selected"] = True
                                 try:
-                                    app_state["channel_name_max_len"] = ui.compute_channel_name_char_limit(WINDOW_HEIGHT)
+                                    app_state["channel_name_max_len"] = ui.compute_channel_name_char_limit(WINDOW_HEIGHT, db)
                                 except Exception as _name_len_err:
                                     log.warning(f"[NAME ENGINE] Could not compute guide-cell name limit, falling back to 18: {_name_len_err}")
                                     app_state["channel_name_max_len"] = 18
@@ -43230,7 +43287,7 @@ while True:
                         if _sc_id == menu_nav.CLOSE:
                             _leave_games_scans_menu()
                         elif not ui.games_scan_buttons_live().get(_sc_id, False):
-                            # WARNING: a greyed Scans button (nothing to clear, or cover art before F1 is built) does nothing when pressed.
+                            # WARNING: a greyed Scans button (nothing to clear, or no core left to download) does nothing when pressed.
                             pass
                         elif _sc_id == "download_cores":
                             _start_download_cores()
@@ -43438,7 +43495,7 @@ while True:
                             app_state["disc_cover_console"] = "MENU"
                             app_state["disc_cover_cell"] = menu_nav.MENU_CUSTOMIZE_CELLS[0]
                         elif row_id == "game_screen_mode":
-                            _game_mode_cycle = ["normal", "stretch"]
+                            _game_mode_cycle = ["normal", "stretch", "forced_43"]
                             _cur_game_mode = db.config.get("game_screen_mode", "normal")
                             _gidx = _game_mode_cycle.index(_cur_game_mode) if _cur_game_mode in _game_mode_cycle else 0
                             db.config["game_screen_mode"] = _game_mode_cycle[(_gidx + 1) % len(_game_mode_cycle)]
@@ -43602,24 +43659,19 @@ while True:
                     continue
 
                 elif app_state["menu_layer"] == "GAMES_SAVE_PROFILE":
-                    from game_deck import (HANDHELD_CONSOLES, BORDER_CONSOLES_HOME,
-                                            border_available_for_console, SCREEN_SIZE_OPTIONS)
+                    from game_deck import BORDER_CONSOLES_HOME, border_available_for_console
                     console_key  = app_state.get("games_selected_console", "DVD")
                     profile_num  = app_state.get("games_profile_num", 1)
                     profile_row  = app_state.get("games_profile_row", 0)
-                    is_handheld       = console_key in HANDHELD_CONSOLES
                     is_border_console = border_available_for_console(console_key)
                     # WARNING: must mirror the drawing order in ui.py exactly.
                     _right_specs      = []
-                    if is_handheld:
-                        _right_specs.append("screen_size")
                     if is_border_console:
                         _right_specs.append("tv_bezel")
                     SAVE_ROW          = 1
                     LOAD_ROW          = 2
                     AUTO_SAVE_ROW     = 3
                     AUTO_LOAD_ROW     = 4
-                    SCREEN_SIZE_ROW   = 5 + _right_specs.index("screen_size") if "screen_size" in _right_specs else None
                     BORDER_ROW        = 5 + _right_specs.index("tv_bezel") if "tv_bezel" in _right_specs else None
                     _console_bezel_style_n = 1
                     if BORDER_ROW is not None and console_key in BORDER_CONSOLES_HOME and game_deck is not None:
@@ -43666,20 +43718,6 @@ while True:
                                 and getattr(game_deck, "_libretro_console", None) == con
                                 and _active_prof(con) == pnum)
 
-                    def _cycle_screen_size(con, pnum, step):
-                        cfg  = _get_prof_cfg(con, pnum)
-                        keys = [k for k, _label, _f in SCREEN_SIZE_OPTIONS]
-                        cur  = cfg.get("screen_size", "full")
-                        idx  = keys.index(cur) if cur in keys else 0
-                        idx  = (idx + step) % len(keys)
-                        cfg["screen_size"] = keys[idx]
-                        _sync_profile_setting_across_consoles(
-                            con, pnum, "screen_size", keys[idx])
-                        db.save_settings()
-                        if _is_live_target(con, pnum):
-                            game_deck._libretro_screen_size = keys[idx]
-                        return keys[idx]
-
                     def _toggle_border(con, pnum):
                         cfg = _get_prof_cfg(con, pnum)
                         cur = cfg.get("border_enabled", cfg.get("gb_border", False))
@@ -43687,14 +43725,14 @@ while True:
 
                     _sp_dir = menu_nav.key_to_direction(event.key)
                     if _sp_dir is not None:
-                        _sp_rows = menu_nav.save_profile_rows(is_handheld, is_border_console, _show_bezel_style)
+                        _sp_rows = menu_nav.save_profile_rows(is_border_console, _show_bezel_style)
                         _sp_to = menu_nav.navigate(app_state, "GAMES_SAVE_PROFILE:" + str(console_key), menu_nav.save_profile_table(_sp_rows), menu_nav.save_profile_cell(_sp_rows, profile_row), _sp_dir)
                         if _sp_to is not None:
                             app_state["games_profile_row"] = menu_nav.save_profile_index(_sp_rows, _sp_to)
                         continue
 
                     if menu_nav.is_accept(event.key):
-                        if profile_row in (SCREEN_SIZE_ROW, BORDER_ROW, TV_BEZEL_STYLE_ROW):
+                        if profile_row in (BORDER_ROW, TV_BEZEL_STYLE_ROW):
                             _now_tk  = pygame.time.get_ticks()
                             _pr_deb  = app_state.setdefault("_menu_toggle_debounce", {})
                             _pr_key  = f"profile_row_{profile_row}_{console_key}_{profile_num}"
@@ -43724,8 +43762,6 @@ while True:
                             db.save_settings()
                             if _is_live_target(console_key, profile_num):
                                 game_deck._libretro_auto_load = cfg["auto_load"]
-                        elif profile_row == SCREEN_SIZE_ROW and is_active:
-                            _cycle_screen_size(console_key, profile_num, 1)
                         elif profile_row == BORDER_ROW and is_active and not _outer_bezel_blocks:
                             _bz_cur_cfg = _get_prof_cfg(console_key, profile_num)
                             _bz_cur_val = _bz_cur_cfg.get("border_enabled", _bz_cur_cfg.get("gb_border", False))
@@ -44687,7 +44723,8 @@ while True:
                 game_deck.set_theme(active_theme.get("ui", DEFAULT_THEME["ui"]))
                 crt_cfg = {}
                 # WARNING: owner 2026-12-03 (PS2 sound broke up until the Video tab sliders went back to 50): while a game plays its whole screen is broadcast picture (_picture_layer_rect), so where the graphics card applies the Video tab settings the game's own CPU pass put them on a second time and, at 60 to 90 ms a tick, held the game to about 40 of its 60 frames a second; the game's CPU pass is for a PC whose graphics card does not apply them.
-                if db is not None and not _gpu_draws_picture_settings():
+                # WARNING: owner 2026-12-17: "make sure the options for video do not effect the game station, it has its own"; the Video tab settings go only to a DVD or video file, never to a game (the same part as _picture_layer_rect).
+                if db is not None and not _gpu_draws_picture_settings() and getattr(game_deck, "dvd_playback_active", False):
                     crt_cfg = {
                         "brightness": db.config.get("brightness", 50),
                         "contrast":   db.config.get("contrast",   50),
@@ -44792,8 +44829,7 @@ while True:
                 _sf_detail = current_playback_state.get(
                     "reason_detail",
                     "playback unavailable for this channel")
-                _sf_prefix = STATIC_FALLBACK_BANNER_PREFIX.get(_static_reason, "PLAYBACK FAILED")
-                _sf_label = _server_link_banner(ch) or f"{_sf_prefix} — {_sf_detail}"
+                _sf_label = _server_link_banner(ch) or _static_reason_label(_static_reason, _sf_detail)
                 _mark_fault_static(ch, "the schedule says Static (%s): %s" % (_static_reason, _sf_detail))
                 _fault_static_labels[str(ch).zfill(2)] = _sf_label
                 _report_missing_media((str(ch), _static_reason, _sf_detail), _sf_label)
@@ -44876,7 +44912,6 @@ while True:
         _now_ch04 = pygame.time.get_ticks()
         _ch04_shield_active = (
             _now_ch04 < app_state.get("channel_switch_black_until", 0)
-            or _now_ch04 < app_state.get("guide_entry_static_suppress_until", 0)
             or (_guide_transition_style == "static"
                 and _now_ch04 < app_state.get("guide_preview_static_until", 0))
             or (_guide_transition_style == "black"
@@ -45046,7 +45081,7 @@ while True:
                         music_player.load(target_file)
                     except Exception as load_err:
                         log.warning(f"[GUIDE PREVIEW] Music load failed for {target_file}: {load_err}")
-                        _register_channel_playback_failure(hl_ch, target_file)
+                        _register_channel_playback_failure(hl_ch, target_file, why="the song would not load: %s" % load_err)
                         try:
                             _fail_root = media._drive_root_of(target_file)
                         except Exception as _swallowed_error:
@@ -45541,7 +45576,7 @@ while True:
                                             target_file, _vis_gain_prime_err)
                         except Exception as vis_load_err:
                             log.warning("[VISUALIZER CHANNEL] Music load failed for %s: %s", target_file, vis_load_err)
-                            _register_channel_playback_failure(_ch_key_vis, target_file)
+                            _register_channel_playback_failure(_ch_key_vis, target_file, why="the song would not load: %s" % vis_load_err)
                             # WARNING: a fast access rejection can leave the bare drive root answering os.path.exists() instantly, so the root check may never flag this drive.
                             try:
                                 _fail_root = media._drive_root_of(target_file)
@@ -45923,7 +45958,7 @@ while True:
     elif organizer_menu.is_open() and not app_state.get("file_explorer_active", False) and elapsed_ms >= MENU_IDLE_CLOSE_MS:
         # WARNING: owner 2026-12-14 ("your missing the burn in protection"): the Organizer menu closes like the File Explorer, with the menu under it; work it started carries on.
         log.warning("[ANTI-BURN-IN SHIELD] The Organizer menu timed out from inactivity -- closing it and the menu under it; its running work carries on.")
-        organizer_menu.close()
+        organizer_menu.close(idle=True)
         app_state["loaded_preview_path_cache"] = ""
         app_state["show_menu"] = False
         app_state["games_tab_page"] = 0
@@ -45935,7 +45970,7 @@ while True:
               "closing explorer, menu, and guide together.")
         _fe_close(False)
         if organizer_menu.is_open():
-            organizer_menu.close()
+            organizer_menu.close(idle=True)
         app_state["loaded_preview_path_cache"] = ""
         app_state["show_menu"]     = False
         app_state["menu_shown_at"] = 0
@@ -46515,6 +46550,8 @@ while True:
             or app_state.get("show_quit_confirm", False)
             or app_state.get("show_restart_confirm", False)
             or app_state.get("file_explorer_active", False)
+            # WARNING: Wine test 2026-12-18: the Organizer opened from the tray while the game station's screen saver was up stayed under the saver, and the Organizer took every key, so nothing could wake it; the Organizer is a menu like the others here.
+            or organizer_menu.is_open()
         )
         _ss_enabled = db.config.get("ch03_screensaver_enabled", True) if db is not None else True
         if not _dvd_playing and not _menu_overlay_active and _ss_enabled:

@@ -85,8 +85,8 @@ def _cut_point(s):
         if s[:cut].count(o) > s[:cut].count(c): cut = s.rfind(o, 0, cut)
     return cut
 
-# WARNING: ---------------------------------------------------------------- uploaders and tags she learns
-# WARNING: What comes after a release tag is the uploader or more tags, even when she doesn't know the word. Words that clearly
+# WARNING: ---------------------------------------------------------------- uploaders and tags it learns
+# WARNING: What comes after a release tag is the uploader or more tags, even when it doesn't know the word. Words that clearly
 # WARNING: aren't English (RARBG, xXMovieKingXx, Gigglebox99, JoeBob) are remembered, so the next name that ends with one loses it
 # WARNING: even with no tag in front ("Up JoeBob" -> "Up"). Plain words (Movies, Collection, Uploads…) are never learned.
 _learned = None
@@ -117,7 +117,7 @@ def _learn_tail(tail):
     except Exception as _failed: logs.failed("name_tags._learn_tail", _failed)
 
 def _drop_known_tail(s):
-    """'Up JoeBob' / 'Up - RARBG' / 'Up by JoeBob' -> 'Up' (when she's seen that uploader before)"""
+    """'Up JoeBob' / 'Up - RARBG' / 'Up by JoeBob' -> 'Up' (when it has seen that uploader before)"""
     known = _known()
     if not known: return s
     while True:

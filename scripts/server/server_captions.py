@@ -316,17 +316,91 @@ class CaptionScanner:
         # WARNING: owner 2026-12-14 (send_logs28, "are scans still happening, if so why is the line in the image not acting like a load bar like i asked it to"): the tray's line counted only the file scan, so it showed done while the caption scan worked on; the profiles' files to caption, and those still waiting, are kept here for it.
         # WARNING: owner 2026-12-14 ("they are all different load bars and some take priority over others"): the profiles' captions and the regular channels' captions are counted apart, each its own bar.
         self.caption_counts = {"profiles": (0, set()), "regular": (0, set())}
+        # WARNING: owner 2026-12-18 ("i dont think ive seen the captions load bar in the tray move for a while"): the bar counted whole files, and a movie takes about an hour, so it stood still that long; it counts
+        # WARNING: seconds now: {part: {"whole": seconds of the files already captioned, "files": {file: [its length, seconds captioned]}}}, the seconds growing with every piece made.
+        self.caption_seconds = {"profiles": {"whole": 0.0, "files": {}, "done": {}}, "regular": {"whole": 0.0, "files": {}, "done": {}}}
 
-    def _count_for_bar(self, part, order, still_needed):
-        """Keeps how many files of order (part "profiles" or "regular") there are and which still need captions, for the tray's load bar."""
-        self.caption_counts[part] = (len(order), {os.path.normcase(os.path.normpath(path)) for _at, path in order if still_needed(path)})
+    def _count_for_bar(self, part, order, still_needed, probe=None):
+        """Keeps how many files of order (part "profiles" or "regular") there are, which still need captions, and their lengths and the seconds of them captioned already, for the tray's load bar."""
+        waiting = {os.path.normcase(os.path.normpath(path)) for _at, path in order if still_needed(path)}
+        self.caption_counts[part] = (len(order), waiting)
+        whole, files, done = 0.0, {}, {}
+        for _at, path in order:
+            norm = os.path.normcase(os.path.normpath(path))
+            length = self._length_for_bar(probe, path)
+            if norm in waiting:
+                files[norm] = [length, min(length, self._captioned_seconds(probe, path))]
+            else:
+                whole += length
+                done[norm] = length
+        self.caption_seconds[part] = {"whole": whole, "files": files, "done": done}
+
+    def _length_for_bar(self, probe, path):
+        """The file's length the HUB holds (0 when it holds none), read without probing the file."""
+        try:
+            fields = probe.file_fields(path, ("duration",)) if probe is not None else None
+            return float((fields or {}).get("duration") or 0.0)
+        except Exception as length_error:
+            _log_swallowed("server_captions: reading the length of %s for the tray's load bar" % os.path.basename(str(path)), length_error)
+            return 0.0
+
+    def _captioned_seconds(self, probe, path):
+        """Seconds of the file already captioned as well as this scan makes them (aim_grade); 0 when none are."""
+        import saved_captions
+        try:
+            wanted = self._wants(probe, path, set()) if probe is not None else None
+            saved = wanted[1] if wanted else None
+            return saved_captions.covered_seconds(saved_captions.covered_at_least(saved, self.aim_grade())) if saved else 0.0
+        except Exception as covered_error:
+            _log_swallowed("server_captions: reading what of %s is captioned for the tray's load bar" % os.path.basename(str(path)), covered_error)
+            return 0.0
+
+    def _piece_for_bar(self, path, seconds):
+        """A piece of seconds of the file was captioned: the tray's load bar moves on now, not when the whole file is done."""
+        norm = os.path.normcase(os.path.normpath(path))
+        for part in self.caption_seconds.values():
+            held = part["files"].get(norm)
+            if held is not None:
+                held[1] = min(held[0], held[1] + max(0.0, float(seconds)))
 
     def caption_fraction(self, part="profiles"):
-        """How much of the part's captions ("profiles": the server profiles' look-ahead, "regular": the regular channels') are done (0 to 1), or None before its first pass or when it has nothing to caption."""
+        """How much of the part's captions ("profiles": the server profiles' look-ahead, "regular": the regular channels') are done (0 to 1): the seconds captioned of the seconds to caption, or the
+        files when no lengths are known; None before its first pass or when it has nothing to caption."""
+        if part == "all":
+            return self._all_fraction()
         total, waiting = self.caption_counts.get(part, (0, set()))
         if total <= 0:
             return None
+        seconds = self.caption_seconds.get(part) or {"whole": 0.0, "files": {}}
+        length = seconds["whole"] + sum(held[0] for held in seconds["files"].values())
+        if length > 0:
+            done = seconds["whole"] + sum(held[1] if norm in waiting else held[0] for norm, held in seconds["files"].items())
+            return max(0.0, min(1.0, done / length))
         return max(0.0, min(1.0, 1.0 - len(waiting) / float(total)))
+
+    def _all_fraction(self):
+        """How much of every caption to make is done (0 to 1): the server profiles' files and the regular channels' together, a file they share counted once; None before a first count or with nothing to caption."""
+        # WARNING: owner 2026-12-18 ("C runs a load bar for the entirety of scans that need done for everything that needs captions").
+        lengths, made, waiting = {}, {}, set()
+        for part in ("profiles", "regular"):
+            _total, part_waiting = self.caption_counts.get(part, (0, set()))
+            held = self.caption_seconds.get(part) or {}
+            for norm, length in (held.get("done") or {}).items():
+                lengths[norm] = length
+                made[norm] = length
+            for norm, (length, captioned) in (held.get("files") or {}).items():
+                if norm in made:
+                    continue
+                lengths[norm] = length
+                made[norm] = max(made.get(norm, 0.0), captioned if norm in part_waiting else length)
+                if norm in part_waiting:
+                    waiting.add(norm)
+        if not lengths:
+            return None
+        whole = sum(lengths.values())
+        if whole > 0:
+            return max(0.0, min(1.0, sum(made.values()) / whole))
+        return max(0.0, min(1.0, 1.0 - len(waiting) / float(len(lengths))))
 
     def start(self):
         self._thread = threading.Thread(target=self._run, daemon=True, name="ServerCaptionScan")
@@ -473,7 +547,9 @@ class CaptionScanner:
         elif self.scan_check() == "unsure":
             return self._improve_unsure(path, key, saved, duration, air_at)
         todo = saved_captions.missing_stretches([[0.0, duration]], held)
-        prompt = media._asr_prompt_for(path)
+        # WARNING: owner 2026-12-18: the show's or movie's audience and cast names come from the HUB, where the Media Organizer keeps them ahead of time (media.caption_title_hints).
+        audience, cast = media.caption_title_hints(path)
+        prompt = media._asr_prompt_with_names(media._asr_prompt_for(path), cast)
         name = os.path.basename(path)
         done = 0
         for a, b in todo:
@@ -515,9 +591,9 @@ class CaptionScanner:
                             return self._stop.is_set() or self.pacer.threads() != _threads
                         # WARNING: owner 2026-11-24: the title words (prompt) only drop captions that echo them, they are not a hint to the caption model; the server checks every stretch's language (CAPTION_SCAN_LANGUAGE_CHECK) because its captions are shared with every PC whatever its mode.
                         segments = media._asr_transcribe_chunk(model, wav_path, media._ASR_LANGUAGE, media._ASR_BEAM_SIZE,
-                                                               initial_prompt=None, should_stop=_give_up,
+                                                               initial_prompt=media._asr_prompt_with_names(None, cast), should_stop=_give_up,
                                                                language_check=self.scan_check(), sound_tags=CAPTION_SCAN_SOUND_TAGS,
-                                                               thin_recheck=CAPTION_SCAN_THIN_RECHECK)
+                                                               thin_recheck=CAPTION_SCAN_THIN_RECHECK, audience=audience)
                         if _give_up():
                             log.info("[CAPTION SCAN] %s: the piece at %.0fs was given up (the program opened, someone started or stopped watching a channel, or the service is stopping)", name, pos)
                             return done
@@ -538,6 +614,7 @@ class CaptionScanner:
                 saved_captions.add(key, [list(c) for c in cues], [[pos, piece_end]], duration, "server",
                                    grade=saved_captions.grade_for(getattr(segments, "language_check", "off")))
                 done += 1
+                self._piece_for_bar(path, piece_end - pos)
                 log.info("[CAPTION SCAN] %s %.0f-%.0fs of %.0fs: %d cue(s) in %.1fs", name, pos, piece_end, duration, len(cues), worked)
                 pos = piece_end
                 rest = self.pacer.after_piece(worked)
@@ -574,17 +651,18 @@ class CaptionScanner:
                 _log_swallowed("server_captions: checking whether %s still needs captions" % os.path.basename(str(path)), need_error)
                 return False
         order, caught_up = scan_plan(airing_order(hub, slots, now, watched=self._watched()), now, _needed)
-        self._count_for_bar("profiles", order, _needed)
+        self._count_for_bar("profiles", order, _needed, probe)
         if caught_up and not self._caught_up:
             log.info("[CAPTION SCAN] the schedule has caught up with the caption scan: what airs before midnight is left to live captions and the scan jumps to tomorrow")
         self._caught_up = caught_up
         done, finished, wanted_any = self._caption_in_order(order, probe, live_keys, started)
         self.profiles_done = finished and not wanted_any and bool(getattr(self.facts_scanner, "profiles_idle", True))
+        # WARNING: owner 2026-12-18: the tray's C bar is every caption to make, so the regular channels' files are counted while the profiles' are still being captioned.
+        regular = self._regular_order(hub, now, _needed)
+        self._count_for_bar("regular", regular, _needed, probe)
         if not self.profiles_done or not self._regular_scanned():
             self._regular_logged = False
             return done
-        regular = self._regular_order(hub, now, _needed)
-        self._count_for_bar("regular", regular, _needed)
         if regular and not self._regular_logged:
             self._regular_logged = True
             log.info("[CAPTION SCAN] every server profile file is captioned and the regular channels' files are scanned: the regular channels' files are captioned now")
@@ -643,10 +721,11 @@ class CaptionScanner:
                 try:
                     if media._asr_extract_chunk(path, a, b - a, wav_path) != "ok":
                         continue
+                    audience, cast = media.caption_title_hints(path)
                     segments = media._asr_transcribe_chunk(model, wav_path, media._ASR_LANGUAGE, media._ASR_BEAM_SIZE,
-                                                           initial_prompt=None, should_stop=self._stop.is_set,
-                                                           language_check="every", sound_tags=True, thin_recheck=True)
-                    cues, _drops = media._asr_filter_cues(segments, a, b, b >= duration - 0.5, prompt=media._asr_prompt_for(path))
+                                                           initial_prompt=media._asr_prompt_with_names(None, cast), should_stop=self._stop.is_set,
+                                                           language_check="every", sound_tags=True, thin_recheck=True, audience=audience)
+                    cues, _drops = media._asr_filter_cues(segments, a, b, b >= duration - 0.5, prompt=media._asr_prompt_with_names(media._asr_prompt_for(path), cast))
                     fresh.extend(list(c) for c in cues)
                 except Exception as exc:
                     log.warning("[CAPTION SCAN] %s %.0f-%.0fs could not be improved: %s", name, a, b, exc)
