@@ -506,8 +506,40 @@ def tell_program():
     if not base: return
     try:
         import server_scanner, jobs
-        server_scanner.write_organizer_state(base, jobs.busy(), jobs.overall_progress())
+        busy = jobs.busy()
+        if not busy:
+            # WARNING: owner 2026-12-19 ("why it did not resume the scan in the organizer (load bar)"): the program carried the Organize run on after the update while the Organizer window, with nothing of its own, wrote "not working" over it every few seconds, so the tray and the program saw the run stop and start; a process with no work leaves the word of another one that works.
+            other = server_scanner.read_organizer_state(base)
+            if other and other.get("working") and other.get("pid") not in (None, os.getpid()) and _pid_running(other.get("pid")):
+                return
+        server_scanner.write_organizer_state(base, busy, jobs.overall_progress())
     except Exception: log.debug("couldn't tell the program", exc_info=True)
+
+
+def _pid_running(pid):
+    """True while the process `pid` runs."""
+    try:
+        import psutil
+        return psutil.pid_exists(int(pid))
+    except Exception as _caught:
+        logs.failed("speed._pid_running", _caught)
+        return True
+
+
+def run_elsewhere():
+    """(True, its progress 0..1 or None) while another process (the program, after an update or at its start) carries out an Organizer run and this one has none; (False, None) otherwise."""
+    base = _project()
+    if not base: return False, None
+    try:
+        import server_scanner, jobs
+        if jobs.busy(): return False, None
+        other = server_scanner.read_organizer_state(base)
+    except Exception as _caught:
+        logs.failed("speed.run_elsewhere", _caught)
+        return False, None
+    if other and other.get("working") and other.get("pid") not in (None, os.getpid()) and _pid_running(other.get("pid")):
+        return True, other.get("progress")
+    return False, None
 
 def track(proc, dest=None):
     """a heavy helper the Organizer started (FFmpeg): its priority follows the level, and the throttle runs it part of each second, even mid-way

@@ -594,7 +594,18 @@ class OrganizePage:
             import engine
             held = bool(engine.run_held_elsewhere())
             self._tray_seen = (held, now)
+            self._elsewhere_progress = self._progress_elsewhere() if held else None
         return held
+
+    def _progress_elsewhere(self):
+        """How much of the Organize run another process carries out is done (0..1, from its word in logs/temp/organizer_state.json), or None when it has not said."""
+        try:
+            import speed
+            _working, progress = speed.run_elsewhere()
+        except Exception as exc:
+            log.info("[ORGANIZER] the other process's progress could not be read: %s", exc)
+            return None
+        return progress
 
     def _start_on(self):
         return bool(self.root_dir) and not self.busy and not self.job and not self._tray_running() and (
@@ -1496,12 +1507,15 @@ class OrganizePage:
         y += sbh + 6
         M.label(s, (body.x, y), M.fit_text(self._summary(), M.SMALL_FONT_PX - 1, body.w, False), M.SMALL_FONT_PX - 1, col["muted"], bold=False)
         y += M.SMALL_FONT_PX + 4
-        status = TRAY_RUN_TEXT if not self.job and self._tray_running() else self.status
+        elsewhere = not self.job and self._tray_running()
+        elsewhere_done = getattr(self, "_elsewhere_progress", None) if elsewhere else None
+        status = (TRAY_RUN_TEXT + ("" if elsewhere_done is None else " %d%% done." % round(elsewhere_done * 100))) if elsewhere else self.status
         if status:
             M.label(s, (body.x, y), M.fit_text(status, M.SMALL_FONT_PX, body.w, False), M.SMALL_FONT_PX, bold=False)
             y += M.SMALL_FONT_PX + 4
-        working = self.busy or bool(self.job)
-        frac = self.fraction if self.fraction is not None else (M.SWEEP if working else 0)
+        # WARNING: owner 2026-12-19 ("why it did not resume the scan in the organizer (load bar)"): after an update the program carried the run on, and this window's bar stood empty; a run another process carries out fills it from that process's word.
+        working = self.busy or bool(self.job) or elsewhere
+        frac = (elsewhere_done if elsewhere_done is not None else M.SWEEP) if elsewhere else (self.fraction if self.fraction is not None else (M.SWEEP if working else 0))
         M.load_bar(s, (body.x, y, body.w, 10), frac if working or frac else 0)
         y += 10 + 6
         view = pygame.Rect(body.x, y, body.w, body.bottom - y)

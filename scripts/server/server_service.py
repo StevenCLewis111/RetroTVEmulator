@@ -1445,6 +1445,20 @@ def run_service(base_dir):
                 if _gov is not None:
                     _gov.set_cpu_only_fn(lambda: _saved_cpu_only(base_dir))
                 caption_scanner.enabled_fn = lambda: _saved_background_scan_on(base_dir, "scan_server_captions")
+                # WARNING: owner 2026-12-19 ("check ... captions in the tray"): this process's caption models follow the PC's heat, the Media Organizer and the other programs the same way the program's do (pc_heat.run_caption_follower); live captions in the program still come first.
+                if _gov is not None:
+                    try:
+                        import pc_heat
+                        _follow = {"check_s": _gov.CAPTION_HEAT_CHECK_SECONDS, "target_c": _gov.CAPTION_HEAT_TARGET_C, "floor": _gov.CAPTION_HEAT_FLOOR_PERCENT,
+                                   "backoff": _gov.CAPTION_HEAT_BACKOFF_PERCENT, "backoff_s": _gov.CAPTION_HEAT_BACKOFF_SECONDS,
+                                   "with_organizer": _gov.CAPTION_CAP_WITH_ORGANIZER_PERCENT, "room": _gov.CAPTION_ROOM_FOR_OTHERS_PERCENT}
+                        threading.Thread(target=pc_heat.run_caption_follower, name="CaptionHeat", daemon=True, args=(
+                            stop_event, _caption_media,
+                            lambda: bool((server_scanner.read_organizer_state(base_dir) or {}).get("working")),
+                            lambda: bool(_app_is_open(base_dir) and (server_scanner.read_program_scan_state(base_dir) or {}).get("live_captions")),
+                            _follow, _gov.end_with_this_program)).start()
+                    except Exception as follow_error:
+                        log.warning("[CAPTION SCAN] the caption models' share does not follow the heat here: %s", follow_error)
                 # WARNING: owner 2026-11-27: the watched channel first at every step of the caption order: what Users report watching and what the program on this PC shows.
                 def _watched_pairs():
                     pairs = {(str(slot_id), str(ch).zfill(2)) for slot_id in (_current_slots() or {}) for ch in broadcaster.watching(slot_id)}

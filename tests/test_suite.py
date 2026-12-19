@@ -21667,7 +21667,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.0.9", "build_info.py says 3.0.9 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.1.0", "build_info.py says 3.1.0 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -42593,7 +42593,7 @@ class TestTheCaptionScanNeverHurtsPlayback(unittest.TestCase):
         import server_captions
         p = self._pacer(busy=95.0)
         waits = [p.after_piece(1.0) for _ in range(12)]
-        self.assertTrue(p.stopped)
+        self.assertFalse(p.stopped, "owner 2026-12-19: the slowest pace is its least; it is never stopped for load")
         self.assertEqual(p.backoff, server_captions.CAPTION_SCAN_BACKOFF_MAX)
         self.assertLess(waits[0], waits[3])
         calm = self._pacer()
@@ -42627,11 +42627,20 @@ class TestTheCaptionScanNeverHurtsPlayback(unittest.TestCase):
         self.assertEqual(p.threads(), max(1, (os.cpu_count() or 2) - server_captions.CAPTION_SCAN_THREADS_CLOSED_RESERVED))
 
     def test_a_piece_is_held_while_the_pc_struggles(self):
+        # WARNING: owner 2026-12-19: "it should still be doing stuff even if the user opens more stuff": a struggling PC holds a piece until the floor turn, never stops the scan.
+        import performance_governor as gov
+        gov._floor_turns.clear()
         p = self._pacer(busy=95.0)
         ev = threading.Event()
         with mock.patch("server_captions.CAPTION_SCAN_CHECK_S", 0.0):
-            self.assertFalse(p.before_piece(ev), "a PC that keeps struggling stops the scan before the next piece")
-        self.assertTrue(p.stopped)
+            self.assertTrue(p.before_piece(ev), "the floor turn lets a piece go however busy the PC is")
+        self.assertFalse(p.stopped)
+        live = self._pacer(busy=95.0)
+        live.live_captions_first = lambda: True
+        ev2 = threading.Event()
+        threading.Timer(0.3, ev2.set).start()
+        with mock.patch("server_captions.CAPTION_SCAN_CHECK_S", 0.01):
+            self.assertFalse(live.before_piece(ev2), "live captions in the program hold it, floor or not")
 
 
 class TestTheServerCaptionsInAiringOrder(_SavedCaptionsRoot, unittest.TestCase):
@@ -51606,7 +51615,7 @@ class TestTheProgramAndTheMediaOrganizerShareOneThrottle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIsNone(server_scanner.read_organizer_state(tmp), "closed: no word")
             self.assertTrue(server_scanner.write_organizer_state(tmp, True))
-            self.assertEqual(server_scanner.read_organizer_state(tmp), {"working": True, "progress": None})
+            self.assertEqual(server_scanner.read_organizer_state(tmp), {"working": True, "progress": None, "pid": os.getpid()})
             self.assertIsNone(server_scanner.read_organizer_state(tmp, now=time.time() + server_scanner.PROGRAM_STATE_FRESH_S + 1), "an old word does not count")
 
     def test_the_programs_future_scans_wait_while_the_organizer_works_and_the_quick_scans_never_do(self):
@@ -55769,10 +55778,13 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
 
     def test_the_follower_runs_and_names_the_busiest_programs(self):
         src = get_function_source("_caption_heat_loop")
-        self.assertIn('organizer = bool((_organizer_state() or {}).get("working"))', src)
-        self.assertIn("pc_heat.caption_share(state, heat, media.helper_cpu_cap_percent(), organizer, time.monotonic(), CAPTION_CAP_WITH_ORGANIZER_PERCENT,", src)
-        self.assertIn("others_use, busiest = pc_heat.look()", src)
-        self.assertIn('"; busiest programs: " + busiest if busiest else ""', src)
+        self.assertIn('pc_heat.run_caption_follower(_app_shutting_down, media, lambda: bool((_organizer_state() or {}).get("working")), _live_captions_running, caption_follower_values(),', src)
+        import pc_heat
+        follower = inspect.getsource(pc_heat.run_caption_follower)
+        self.assertIn('values["with_organizer"]', follower)
+        self.assertIn('others_use, top = look()', follower)
+        self.assertIn('"; busiest programs: " + top if top else ""', follower)
+        self.assertIn("target=pc_heat.run_caption_follower", open(os.path.join(ROOT, "scripts", "server", "server_service.py"), encoding="utf-8").read(), "the tray's caption models follow it too")
         self.assertIn('threading.Thread(target=_caption_heat_loop, daemon=True, name="CaptionHeat").start()', MAIN_SRC)
 
     def test_conversions_pause_only_at_the_danger_heat(self):
@@ -55786,9 +55798,10 @@ class TestLiveCaptionsKeepTheirSpeed(unittest.TestCase):
     # WARNING: owner 2026-12-19: "make sure we are talking about background captions scans and not live captions scans. live one have to run at the speed they do to keep up and other stuff hold on them".
 
     def test_the_heat_follower_leaves_live_captions_their_whole_share(self):
-        src = get_function_source("_caption_heat_loop")
-        self.assertLess(src.index("if _live_captions_running():"), src.index("cap, why = pc_heat.caption_share("))
-        self.assertIn('cap, why = media.helper_cpu_cap_percent(), "live captions are running', src)
+        import pc_heat
+        src = inspect.getsource(pc_heat.run_caption_follower)
+        self.assertLess(src.index("if live_fn():"), src.index("cap, why = caption_share("))
+        self.assertIn("live captions are running for the picture: they keep their whole share", src)
 
     def test_a_feed_says_when_its_live_session_runs(self):
         feed = media.CaptionFeed.__new__(media.CaptionFeed)
@@ -55821,3 +55834,24 @@ class TestBackgroundWorkHasAFloor(unittest.TestCase):
         import performance_governor as gov
         self.assertGreater(gov.CAPTION_HEAT_FLOOR_PERCENT, 0)
         self.assertGreater(gov.ORGANIZER_DUTY_MIN, 0)
+
+
+
+class TestAnOrganizeRunCarriedOnElsewhereShowsItsProgress(unittest.TestCase):
+    # WARNING: owner 2026-12-19: "check what is scanning, why it did not resume the scan in the organizer (load bar), or captions in the tray (load bar)".
+
+    def test_an_idle_organizer_process_leaves_a_working_ones_word(self):
+        import server_scanner
+        with tempfile.TemporaryDirectory() as base:
+            with mock.patch("os.getpid", return_value=111):
+                server_scanner.write_organizer_state(base, True, 0.4)
+            state = server_scanner.read_organizer_state(base)
+            self.assertEqual((state["working"], state["pid"]), (True, 111))
+        speed_src = open(os.path.join(ROOT, "scripts", "organizer", "core", "speed.py"), encoding="utf-8").read()
+        self.assertIn('if other and other.get("working") and other.get("pid") not in (None, os.getpid()) and _pid_running(other.get("pid")):\n                return', speed_src)
+
+    def test_the_window_bar_and_the_carried_run_count_the_work_done(self):
+        page = open(os.path.join(ROOT, "scripts", "modules", "organizer_organize.py"), encoding="utf-8").read()
+        self.assertIn("working = self.busy or bool(self.job) or elsewhere", page)
+        self.assertIn('p["carried_done"] = max(0, int(total or 0) - left)', open(os.path.join(ROOT, "scripts", "organizer", "engine.py"), encoding="utf-8").read())
+        self.assertIn("parent.overall = (carried + part) / max(1, total + carried) * 100", open(os.path.join(ROOT, "scripts", "organizer", "tools", "lanes.py"), encoding="utf-8").read())

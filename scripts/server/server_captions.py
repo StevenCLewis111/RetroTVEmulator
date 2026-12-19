@@ -115,6 +115,12 @@ class CaptionPacer:
         """The open program's last scan report (server_scanner.read_program_scan_state), or None."""
         return self._call(self.program_state_fn, None)
 
+    def live_captions_first(self):
+        """True while the open program runs live captions: they keep up with the picture, and this scan holds for them however long."""
+        if not self.program_open():
+            return False
+        return bool((self._call(self.program_state_fn, None) or {}).get("live_captions"))
+
     def strained(self):
         """True while the PC is struggling (see the class)."""
         busy = self._call(self.cpu_percent_fn, None)
@@ -142,9 +148,9 @@ class CaptionPacer:
         if self.strained() if strained is None else strained:
             if self.backoff >= CAPTION_SCAN_BACKOFF_MAX:
                 self._strained_at_max += 1
-                if self._strained_at_max >= CAPTION_SCAN_STOP_AFTER_STRAINED:
-                    self.stopped = True
-                    log.info("[CAPTION SCAN] this PC is still struggling at the slowest caption scan pace; the scan stops until the PC has been calm for %.0f s", CAPTION_SCAN_CALM_TO_RESUME_S)
+                # WARNING: owner 2026-12-19 ("need to set a lowest background scan it will go. it should still be doing stuff even if the user opens more stuff. at some point we stop giving"): a busy PC no longer stops this scan; it runs on at the slowest pace. Live captions in the program still hold it (before_piece).
+                if self._strained_at_max == CAPTION_SCAN_STOP_AFTER_STRAINED:
+                    log.info("[CAPTION SCAN] this PC is still struggling at the slowest caption scan pace; the scan goes on at that pace, its least")
             self.backoff = min(CAPTION_SCAN_BACKOFF_MAX, self.backoff * 2.0)
         else:
             self._strained_at_max = 0
@@ -157,6 +163,9 @@ class CaptionPacer:
         if _gov is not None:
             _gov.wait_while_tuning(stop_event, "the server's caption scan")
         while not stop_event.is_set() and not self.stopped and self.strained():
+            if not self.live_captions_first() and _gov is not None and _gov.background_floor_turn("the server's caption scan"):
+                # WARNING: owner 2026-12-19: the least this scan is given; one piece goes now however busy the PC is with other programs.
+                break
             self.after_piece(CAPTION_SCAN_CHECK_S, strained=True)
             if not self.stopped:
                 stop_event.wait(CAPTION_SCAN_CHECK_S)

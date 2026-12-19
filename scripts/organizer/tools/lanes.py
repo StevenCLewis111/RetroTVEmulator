@@ -335,7 +335,8 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
         import os
         names = ", ".join(os.path.basename(s.dest0) for s in live[:3]) + (f" and {len(live) - 3} more" if len(live) > 3 else "")
         part = finished + sum(s.file_pct for s in live) / 100.0
-        parent.overall = part / max(1, total) * 100
+        carried = int(getattr(parent, "carried_done", 0) or 0)
+        parent.overall = (carried + part) / max(1, total + carried) * 100
         parent.percent = parent.overall
         per = {}
         for s in live: per.setdefault(s.lane.name, []).append(s)

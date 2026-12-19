@@ -125,3 +125,29 @@ def look(count=3, at_least=3.0):
 def busiest(count=3, at_least=3.0):
     """'name 45%, name 20%' of the programs that used the most processor since the last call (percent of the whole PC), or '' on the first call or without psutil."""
     return look(count, at_least)[1]
+
+
+def run_caption_follower(stop_event, media_mod, organizer_working_fn, live_fn, values, end_with=None):
+    """The caption models' share of the PC, looked at every values["check_s"] until stop_event is set, for the process it runs in (the program or the tray's service): the whole share, or values["with_organizer"] while the Media Organizer works; down values["backoff"] each time the PC runs over values["target_c"] (once a values["backoff_s"] while it stays hot), never back over it this run; what other programs use is left to them with values["room"] more; never under values["floor"]; the whole share while live captions run (live_fn), as they keep up with the picture. Each change is logged with the reason, the heat and the busiest programs."""
+    # WARNING: owner 2026-12-19 ("slow it down enough to make it not hot and run both"; "if the organizer is running, captions maxes out at 50%"; "if it gets hot they both back off 10% and dont go back up as high as they were"; "respect other programs running like firefox"; "background captions scans and not live captions scans"): the program's and the tray's caption models both follow it.
+    start(values["check_s"], end_with)
+    busiest()
+    state = {"ceiling": None, "backed_off_at": 0.0}
+    while not stop_event.wait(values["check_s"]):
+        try:
+            full = media_mod.helper_cpu_cap_percent()
+            held = media_mod._helper_job.get("cap") or full
+            heat = now()
+            others_use, top = look()
+            if live_fn():
+                if held != full:
+                    media_mod.set_helper_cpu_cap(full, "live captions are running for the picture: they keep their whole share to keep up, and the background caption scans wait on them")
+                continue
+            cap, why = caption_share(state, heat, full, bool(organizer_working_fn()), time.monotonic(), values["with_organizer"], values["target_c"],
+                                     values["backoff"], values["backoff_s"], values["floor"], others_use, values["room"], top)
+            if abs(cap - held) < max(1, values["backoff"] // 2) and cap != values["floor"]:
+                continue
+            media_mod.set_helper_cpu_cap(cap, "%s; the PC is at %s (keep under %.0f C)%s" % (
+                why, "%.0f C" % heat if heat is not None else "an unknown heat", values["target_c"], "; busiest programs: " + top if top else ""))
+        except Exception as exc:
+            log.warning("[PC HEAT] the caption models' share could not be set this time: %s", exc)

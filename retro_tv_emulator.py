@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.0.9-3909c1303f9f"
+BUILD_STAMP = "3.1.0-db448af820f2"
 import io
 import ntpath
 import os
@@ -17471,6 +17471,10 @@ def _organizer_modules_missing():
     except ImportError as _organizer_import_error:
         missing.append("numpy (%s)" % _organizer_import_error)
     try:
+        import psutil
+    except ImportError as _organizer_import_error:
+        missing.append("psutil (%s)" % _organizer_import_error)
+    try:
         import PIL.ImageEnhance
     except ImportError as _organizer_import_error:
         missing.append("PIL.ImageEnhance (%s)" % _organizer_import_error)
@@ -26538,28 +26542,14 @@ def _live_captions_running():
 def _caption_heat_loop():
     """Thread: the caption models' share of the PC, looked at every CAPTION_HEAT_CHECK_SECONDS: all of it, or CAPTION_CAP_WITH_ORGANIZER_PERCENT while the Media Organizer works, so its conversions have room; each time the PC runs over CAPTION_HEAT_TARGET_C (once a CAPTION_HEAT_BACKOFF_SECONDS while it stays hot) the share drops CAPTION_HEAT_BACKOFF_PERCENT and never climbs back over it this run; what other programs (Firefox and the like) use is left to them, with CAPTION_ROOM_FOR_OTHERS_PERCENT more; never under CAPTION_HEAT_FLOOR_PERCENT, so captions slow and never stop. The busiest programs are named at each change."""
     # WARNING: owner 2026-12-19 ("i wanna see what else is running making it so hot. slow it down enough to make it not hot and run both"; "if the organizer is running, captions maxes out at 50% giving room to the other scan. and if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating"): the caption models kept their 83% while the PC sat at 86 to 92 C, and the Organizer's conversions were paused for hours.
-    pc_heat.start(CAPTION_HEAT_CHECK_SECONDS, performance_governor.end_with_this_program if performance_governor is not None else None)
-    pc_heat.busiest()
-    state = {"ceiling": None, "backed_off_at": 0.0}
-    while not _app_shutting_down.wait(CAPTION_HEAT_CHECK_SECONDS):
-        heat = pc_heat.now()
-        organizer = bool((_organizer_state() or {}).get("working"))
-        others_use, busiest = pc_heat.look()
-        if _live_captions_running():
-            # WARNING: owner 2026-12-19 ("make sure we are talking about background captions scans and not live captions scans. live one have to run at the speed they do to keep up and other stuff hold on them"): live captions keep the caption models' whole share, and the heat back-off is not counted against them; the background caption scans hold on them as before.
-            cap, why = media.helper_cpu_cap_percent(), "live captions are running for the picture: they keep their whole share to keep up, and the background caption scans wait on them"
-            if cap != (media._helper_job.get("cap") or cap):
-                media.set_helper_cpu_cap(cap, why)
-            continue
-        cap, why = pc_heat.caption_share(state, heat, media.helper_cpu_cap_percent(), organizer, time.monotonic(), CAPTION_CAP_WITH_ORGANIZER_PERCENT,
-                                         CAPTION_HEAT_TARGET_C, CAPTION_HEAT_BACKOFF_PERCENT, CAPTION_HEAT_BACKOFF_SECONDS, CAPTION_HEAT_FLOOR_PERCENT,
-                                         others_use, CAPTION_ROOM_FOR_OTHERS_PERCENT, busiest)
-        held = media._helper_job.get("cap") or media.helper_cpu_cap_percent()
-        if abs(cap - held) < CAPTION_HEAT_BACKOFF_PERCENT // 2 and cap != CAPTION_HEAT_FLOOR_PERCENT:
-            continue
-        media.set_helper_cpu_cap(cap, "%s; the PC is at %s (keep under %.0f C)%s" % (
-            why, "%.0f C" % heat if heat is not None else "an unknown heat", CAPTION_HEAT_TARGET_C,
-            "; busiest programs: " + busiest if busiest else ""))
+    pc_heat.run_caption_follower(_app_shutting_down, media, lambda: bool((_organizer_state() or {}).get("working")), _live_captions_running, caption_follower_values(),
+                                 performance_governor.end_with_this_program if performance_governor is not None else None)
+
+
+def caption_follower_values():
+    """The caption follower's numbers (CAPTION_* in performance_governor.py), for pc_heat.run_caption_follower."""
+    return {"check_s": CAPTION_HEAT_CHECK_SECONDS, "target_c": CAPTION_HEAT_TARGET_C, "floor": CAPTION_HEAT_FLOOR_PERCENT, "backoff": CAPTION_HEAT_BACKOFF_PERCENT,
+            "backoff_s": CAPTION_HEAT_BACKOFF_SECONDS, "with_organizer": CAPTION_CAP_WITH_ORGANIZER_PERCENT, "room": CAPTION_ROOM_FOR_OTHERS_PERCENT}
 
 
 def _caption_speed_loop():

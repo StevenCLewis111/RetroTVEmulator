@@ -327,7 +327,7 @@ def write_organizer_state(base_dir, working, progress=None):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"working": bool(working), "progress": None if progress is None else max(0.0, min(1.0, float(progress))), "at": time.time()}, fh)
+            json.dump({"working": bool(working), "progress": None if progress is None else max(0.0, min(1.0, float(progress))), "at": time.time(), "pid": os.getpid()}, fh)
         os.replace(tmp, path)
     except OSError as state_error:
         _log_swallowed("server_scanner: writing the Media Organizer's state", state_error)
@@ -351,7 +351,7 @@ def read_organizer_state(base_dir, now=None):
         return None
     if (time.time() if now is None else now) - at > PROGRAM_STATE_FRESH_S:
         return None
-    return {"working": working, "progress": progress if working else None}
+    return {"working": working, "progress": progress if working else None, "pid": data.get("pid")}
 
 
 def organizer_fraction(base_dir, now=None):

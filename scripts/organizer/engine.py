@@ -146,6 +146,8 @@ def carry_on_unfinished(base_dir):
         left = len(p["items"])
         conv = sum(1 for i in p["items"] if i.get("convert"))
         log.info("[ORGANIZER] an unfinished Organize run carries on by itself: %d of %d items left, %d conversions, in %s", left, total, conv, p.get("root"))
+        # WARNING: owner 2026-12-19 (the load bar showed 0% after an update): the items done before the cut count toward the run's progress.
+        p["carried_done"] = max(0, int(total or 0) - left)
         tidy.save_pending(p)
         return jobs.submit("Organize %s" % (os.path.basename(p.get("root") or "") or p.get("root")), lambda job: _run_and_release(p, job), kind="tidy", now=not conv)
     except Exception as exc:
@@ -156,6 +158,7 @@ def carry_on_unfinished(base_dir):
 def _run_and_release(plan, job):
     """tidy.run for a carried-on run; the run's lock goes when it ends, however it ends."""
     from tools import tidy
+    job.carried_done = int(plan.get("carried_done") or 0)
     try:
         return tidy.run(plan, job)
     finally:
