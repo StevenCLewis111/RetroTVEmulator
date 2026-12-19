@@ -762,10 +762,367 @@ def test_videos_about_shows_tmdbs_logo_and_notice(menu, tmp_path, monkeypatch):
     assert os.path.isfile(shipped), "TMDB's own logo ships with the app"
 
 
-def test_the_scrapers_bar_shows_only_while_work_runs_and_captions_have_a_key_box():
+def test_the_scrapers_bar_is_always_there_and_captions_have_a_key_box():
     # owner 2026-12-18 (send_logs47): "the scraper page load bar being stalled at 0"; the Captions scrape had ended at once: "NO SUBDL KEY"
     import inspect, organizer_scrapers as S
     src = inspect.getsource(S)
-    assert "        if self.running:\n            M.load_bar(" in src
+    assert "M.load_bar(s, (body.x, y, body.w, 10), (self.fraction if self.fraction is not None else M.SWEEP) if self.running and not choosing else 0)" in src
     assert '("KEY", self._subdl_key, "button", not self.running)' in src
     assert 'self._key_sheet("SUBDL", "SUBDL_API_KEY",' in src and 'self._key_sheet("TMDB", "TMDB_API_KEY",' in src
+
+
+def _one_game_picked(M, tmp_path, monkeypatch):
+    (tmp_path / "assets" / "roms" / "A2600").mkdir(parents=True)
+    (tmp_path / "assets" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
+    _project(tmp_path, monkeypatch)
+    import cover_art
+    monkeypatch.setattr(cover_art, "box_art_names", lambda main, console: ["Pitfall! (USA)"])
+    monkeypatch.setattr(cover_art, "fetch_cover", lambda main, console, game, pick: False)
+    pg = scrapers(M)
+    pg.sc.scan_games(["A2600"], current=lambda c, g: None)
+    pg._show_covers(); settle(M, pg); frame(M)
+    pg._select(0)
+    pg.name_box.set("Pitfall!")
+    return pg
+
+
+def test_while_a_titles_picture_choices_load_the_wheel_spins_in_the_picture_box_and_the_bar_stays_away(menu, tmp_path, monkeypatch):
+    # owner 2026-12-18: "the buffer happened in the load bar instead of the buffer wheel in the far right image area"; "wheel is for buffering image choices ... just video buffering in the right box"
+    import threading
+    M = menu
+    pg = _one_game_picked(M, tmp_path, monkeypatch)
+    go = threading.Event()
+    monkeypatch.setattr(pg.sc, "scrape_choices", lambda item, words, sources, stop: go.wait(10) and ("none", []))
+    wheels, bars = [], []
+    M.set_hooks(wheel_frames=lambda h, c: wheels.append(h) or [pygame.Surface((h, h))])
+    real_bar = M.load_bar
+    monkeypatch.setattr(M, "load_bar", lambda *a: bars.append(a) or real_bar(*a))
+    pg._scrape_named()
+    assert pg.mode == "busy" and pg.running and pg.loading_choices
+    frame(M)
+    assert wheels, "the wheel spins in the picture box"
+    assert bars and all(b[2] == 0 for b in bars), "the load bar stays, empty, while the choices load"
+    go.set(); settle(M, pg)
+    assert not pg.loading_choices and pg.mode == "notfound"
+
+
+def test_other_scrapers_work_still_shows_the_bar_and_no_wheel(menu, tmp_path, monkeypatch):
+    import threading
+    M = menu
+    pg = _one_game_picked(M, tmp_path, monkeypatch)
+    go = threading.Event()
+    wheels, bars = [], []
+    M.set_hooks(wheel_frames=lambda h, c: wheels.append(h) or [])
+    real_bar = M.load_bar
+    monkeypatch.setattr(M, "load_bar", lambda *a: bars.append(a) or real_bar(*a))
+    pg._run(lambda p, s: go.wait(10), lambda r: None)
+    frame(M)
+    assert bars and not wheels and not pg.loading_choices
+    go.set(); settle(M, pg)
+
+
+def test_a_choices_search_that_fails_says_why_in_the_picture_box_instead_of_spinning(menu, tmp_path, monkeypatch):
+    M = menu
+    pg = _one_game_picked(M, tmp_path, monkeypatch)
+
+    def broken(item, words, sources, stop):
+        raise RuntimeError("THE LIST COULD NOT BE READ")
+    monkeypatch.setattr(pg.sc, "scrape_choices", broken)
+    pg._scrape_named(); settle(M, pg)
+    assert pg.mode == "problem" and pg.problem_text == "THE LIST COULD NOT BE READ" and not pg.loading_choices
+
+
+def test_the_organizer_window_gives_the_scrapers_page_the_programs_wheel():
+    import inspect, organizer_window as W, buffer_wheel
+    assert "wheel_frames=lambda height, colour: buffer_wheel.frames(assets, height, colour)" in inspect.getsource(W._window_loop)
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert os.path.isfile(os.path.join(root, "assets", "images", "controls", buffer_wheel.WHEEL_FILE))
+
+
+def test_ctrl_v_pastes_a_key_and_ctrl_c_and_ctrl_x_copy_and_cut(menu, monkeypatch):
+    # owner 2026-12-18: "cant copy paste in API code"
+    M = menu
+    held = {"text": "  abc123KEY\r\n"}
+    monkeypatch.setattr(M, "clipboard_text", lambda: held["text"])
+    monkeypatch.setattr(M, "set_clipboard_text", lambda t: held.update(text=t) or True)
+    box = M.TextBox()
+    box.focus()
+    ctrl = lambda k: box.key(pygame.event.Event(pygame.KEYDOWN, key=k, mod=pygame.KMOD_LCTRL))
+    ctrl(pygame.K_v)
+    assert box.text == "abc123KEY" and box.caret == 9, "line breaks and spaces at the ends are left off"
+    box.set("old key"); ctrl(pygame.K_a); ctrl(pygame.K_v)
+    assert box.text == "abc123KEY", "a picked text is replaced"
+    ctrl(pygame.K_c); assert held["text"] == "abc123KEY" and box.text == "abc123KEY"
+    box.set("cut me"); ctrl(pygame.K_x); assert held["text"] == "cut me" and box.text == ""
+    held["text"] = ""; box.set("stays"); ctrl(pygame.K_v); assert box.text == "stays"
+
+
+def test_a_new_titles_choices_never_show_the_last_titles_picture(menu, tmp_path, monkeypatch):
+    # owner 2026-12-18: "instead of it clearing the last images in the far right and only provide the new ones for that title, it starts on the image from the last scrape"
+    M = menu
+    pg = _one_game_picked(M, tmp_path, monkeypatch)
+    red, blue = pygame.Surface((30, 40)), pygame.Surface((30, 40))
+    red.fill((255, 0, 0)); blue.fill((0, 0, 255))
+    import io as _io
+    def png(surf):
+        out = _io.BytesIO(); pygame.image.save(surf, out, "x.png"); return out.getvalue()
+    answers = [("choose", [("A", png(red)), ("B", png(red))]), ("choose", [("C", png(blue)), ("D", png(blue))])]
+    monkeypatch.setattr(pg.sc, "scrape_choices", lambda item, words, sources, stop: answers.pop(0))
+    pg._scrape_named(); settle(M, pg); frame(M)
+    assert pg.mode == "choose" and pg._choice_img.get_at((pg._choice_img.get_width() // 2, pg._choice_img.get_height() // 2))[:3] == (255, 0, 0)
+    pg._scrape_named()
+    assert pg._choice_img is None, "the last title's picture is let go as the search starts"
+    settle(M, pg); frame(M)
+    assert pg._choice_img.get_at((pg._choice_img.get_width() // 2, pg._choice_img.get_height() // 2))[:3] == (0, 0, 255)
+
+
+def test_each_tab_keeps_its_own_picture_box(menu, tmp_path, monkeypatch):
+    # owner 2026-12-18: "video image to right side, when switching to music tab, is showing up in the musics image spot"
+    import threading
+    M = menu
+    pg = _one_game_picked(M, tmp_path, monkeypatch)
+    go = threading.Event()
+    pic = pygame.Surface((10, 10)); import io as _io; out = _io.BytesIO(); pygame.image.save(pic, out, "x.png")
+    monkeypatch.setattr(pg.sc, "scrape_choices", lambda item, words, sources, stop: go.wait(10) and ("choose", [("A", out.getvalue()), ("B", out.getvalue())]))
+    pg._scrape_named()
+    pg.show("Music"); settle_q = M.tick
+    assert pg.mode == "picture" and pg.sel is None and not pg.choices, "Music starts with its own empty box"
+    go.set(); settle(M, pg)
+    assert pg.mode != "choose" and not pg.choices, "the Games search's answer goes to the Games box, not Music's"
+    pg.show("Games")
+    assert pg.mode == "choose" and len(pg.choices) == 2, "back on Games its choices are waiting"
+
+
+def test_the_choice_and_console_arrows_are_the_chrome_console_arrow(menu, tmp_path, monkeypatch):
+    # owner 2026-12-18: "missing proper arrow UI" (console_arrow.png)
+    M = menu
+    pg = _one_game_picked(M, tmp_path, monkeypatch)
+    drawn = []
+    real = M.arrow_button
+    monkeypatch.setattr(M, "arrow_button", lambda s, r, d, fn, enabled=True: drawn.append(d) or real(s, r, d, fn, enabled))
+    frame(M)
+    assert drawn.count("left") >= 1 and drawn.count("right") >= 1, "the console arrows"
+    assert M._arrow_picture("left", 40, "normal") is not None, "the picture is found"
+    pic = pygame.Surface((10, 10)); import io as _io; out = _io.BytesIO(); pygame.image.save(pic, out, "x.png")
+    monkeypatch.setattr(pg.sc, "scrape_choices", lambda item, words, sources, stop: ("choose", [("A", out.getvalue()), ("B", out.getvalue())]))
+    pg._scrape_named(); settle(M, pg)
+    drawn.clear(); frame(M)
+    assert drawn.count("left") == 2 and drawn.count("right") == 2, "the console arrows and the choice arrows"
+    right = [r for t, r, e, _a in M._menu["shown"] if t == ">" and e][-1]
+    click(M, right.center)
+    assert pg.choice_i == 1
+
+
+def test_the_step_sheets_close_with_close_at_the_bottom_right(menu, tmp_path, monkeypatch):
+    # owner 2026-12-18: "rename,convert,sort, etc should say close at bottom right like every other sub menu, not a green done button bottom center"
+    M = menu
+    _project(tmp_path, monkeypatch)
+    M._menu["tab"] = "Organize"
+    pg = M._page("Organize")
+    frame(M)
+    pg._open_step("rename")
+    frame(M)
+    sh = M._menu["popup"]
+    assert sh["buttons"] == [("CLOSE", None, "close")]
+    closes = [r for t, r, e, _a in M._menu["shown"] if t == "CLOSE" and e]
+    assert len(closes) == 2, "the page's CLOSE and the sheet's"
+    close = closes[-1]
+    assert close.right > 1036 // 2 + 150, "the sheet's CLOSE sits at the bottom right"
+    assert not any(t == "DONE" for t, *_ in M._menu["shown"])
+    click(M, close.center)
+    assert M._menu["popup"] is None
+
+
+def test_a_folder_of_console_folders_sorts_each_to_its_own_console(tmp_path):
+    # owner 2026-12-18: "i selected a folder full of folders full of roms and it only selected one of them"
+    import game_library as g
+    for rel in ("Nintendo/NES/Mario.nes", "Nintendo/Zelda.nes", "Nintendo/Super Nintendo/Mario World.sfc", "Nintendo/Nintendo 64/Mario 64.z64",
+                "Nintendo/Nintendo DS/Skip.nds", "Sega/Genesis/Sonic.md", "Nintendo - Super Nintendo Entertainment System/F-Zero.sfc", "NES/Games/Contra.nes"):
+        p = tmp_path / "Roms" / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b"x")
+    found, _gone = g.find_roms_by_console(str(tmp_path / "Roms"))
+    names = {c: sorted(os.path.basename(p) for p in ps) for c, ps in found.items()}
+    assert names == {"NES": ["Contra.nes", "Mario.nes", "Zelda.nes"], "SNES": ["F-Zero.sfc", "Mario World.sfc"], "N64": ["Mario 64.z64"], "GENESIS": ["Sonic.md"]}
+    assert g.match_console_for_folder_name("Nintendo DS") is None and g.match_console_for_folder_name("Nintendo") == "NES"
+    assert g.match_console_for_folder_name("Nintendo - Super Nintendo Entertainment System") == "SNES"
+
+
+def test_a_held_arrow_or_backspace_keeps_going_in_a_text_box_and_stops_when_let_go(menu, monkeypatch):
+    # owner 2026-12-18: "i cant hold down the arrow and it move steady, have to click every time"
+    import time as _t
+    M = menu
+    box = M.TextBox()
+    box.focus()
+    box.set("Super Mario Bros")
+    held = {"key": pygame.K_LEFT}
+
+    class Pressed:
+        def __getitem__(self, key):
+            return key == held["key"]
+    monkeypatch.setattr(pygame.key, "get_pressed", lambda: Pressed())
+    start = _t.monotonic()
+    box.key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFT, mod=0))
+    assert box.caret == 15, "the press itself moves once"
+    box.repeat_held(start + M.TEXT_REPEAT_DELAY_S / 2)
+    assert box.caret == 15, "nothing more before the delay"
+    box.repeat_held(start + M.TEXT_REPEAT_DELAY_S + M.TEXT_REPEAT_EVERY_S * 4.5)
+    assert 9 <= box.caret <= 11, box.caret
+    moved = box.caret
+    held["key"] = None
+    box.repeat_held(start + 5)
+    assert box.caret == moved, "let go, it stops"
+    held["key"] = pygame.K_BACKSPACE
+    box.set("Zelda")
+    t0 = _t.monotonic()
+    box.key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_BACKSPACE, mod=0))
+    box.repeat_held(t0 + M.TEXT_REPEAT_DELAY_S + M.TEXT_REPEAT_EVERY_S * 10)
+    assert box.text == "", "a held Backspace keeps deleting"
+    held["key"] = pygame.K_RIGHT
+    box.set("ab"); box.caret = 0
+    box.key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0))
+    M._menu["focus"] = None
+    box.repeat_held(_t.monotonic() + 5)
+    assert box.caret == 1, "a box that lost the focus does not repeat"
+
+
+def test_a_load_bar_with_no_count_is_a_block_going_end_to_end(menu):
+    # WARNING: owner 2026-12-19: "its suppose to be a block that goes back and forth from end to end not it load back and forth from empty to full".
+    M = menu
+    bar = pygame.Rect(10, 0, 300, 10)
+    p = M.LOAD_BLOCK_PERIOD_S
+    start, middle, end, back = (M.sweep_block(bar, t) for t in (0.0, p / 4, p / 2, p * 3 / 4))
+    assert start.w == middle.w == end.w == back.w == int(300 * M.LOAD_BLOCK_FRAC)
+    assert start.left == bar.left and end.right == bar.right
+    assert bar.left < middle.left < end.left and back.left == middle.left
+    surf = pygame.Surface((320, 10))
+    M.load_bar(surf, bar, M.SWEEP)
+
+
+def test_the_organizer_pages_use_the_block_while_nothing_is_counted():
+    import inspect
+    import organizer_organize
+    import organizer_scrapers
+    for mod in (organizer_organize, organizer_scrapers):
+        src = inspect.getsource(mod)
+        assert "M.SWEEP" in src and "def _sweep(" not in src
+
+
+def test_the_tray_organizer_window_has_its_own_taskbar_icon():
+    # WARNING: owner 2026-12-19: "if retro tv emulator and the exteranal oranizer are open together they have different icons".
+    import inspect
+    import organizer_window as W
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(W.__file__))))
+    main_src = open(os.path.join(root, "retro_tv_emulator.py"), encoding="utf-8").read()
+    assert W.TASKBAR_ID and '"%s"' % W.TASKBAR_ID not in main_src and '"retro.tv.emulator.app"' in main_src
+    src = inspect.getsource(W._window_loop)
+    made = src.index("pygame.display.set_mode(")
+    assert src.index("SetCurrentProcessExplicitAppUserModelID(TASKBAR_ID)") < made and src.index("pygame.display.set_icon(") < made
+    loading = os.path.join(root, "assets", "images", "loading")
+    ours = open(os.path.join(loading, W.ICON_NAME), "rb").read()
+    assert ours != open(os.path.join(loading, "icon.png"), "rb").read()
+    assert os.path.isfile(os.path.join(loading, "organizer_icon.ico"))
+
+
+def test_folder_rows_draw_the_chrome_arrow_right_when_closed_and_down_when_open(menu):
+    # WARNING: owner 2026-12-19: "add the right arrows to the explorer in the organizer and scrapers".
+    M = menu
+    right = M._arrow_picture("right", M.TREE_ARROW_PX, "normal")
+    down = M._arrow_picture("down", M.TREE_ARROW_PX, "normal")
+    assert right is not None and down is not None
+    assert right.get_height() > right.get_width() and down.get_width() > down.get_height()
+    surf = pygame.Surface((40, 20))
+    assert M.tree_arrow(surf, (2, 10), M.TREE_ARROW_PX, False) == M.TREE_ARROW_PX
+    assert M.tree_arrow(surf, (2, 10), M.TREE_ARROW_PX, True) == M.TREE_ARROW_PX
+
+
+def test_the_organize_and_scrapers_trees_use_the_chrome_arrow():
+    import inspect
+    import organizer_organize
+    import organizer_scrapers
+    for mod in (organizer_organize, organizer_scrapers):
+        src = inspect.getsource(mod)
+        assert "M.tree_arrow(" in src and 'else ">", True' not in src
+
+
+def _red_shown(s):
+    w, h = s.get_size()
+    return any(c[0] > 150 and c[1] < 40 and c[2] < 40 for c in (s.get_at((x, y)) for x in range(0, w, 3) for y in range(0, h, 3)))
+
+
+def test_changing_tab_clears_the_picture_box_of_the_tab_left(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-19: "the right image area between games and videos holds the game image on the video page and video on the game page ... its not going away until forced to by changing the image".
+    M = menu
+    from PIL import Image
+    (tmp_path / "assets" / "roms" / "NES").mkdir(parents=True); (tmp_path / "assets" / "roms" / "NES" / "Zelda.nes").write_text("x")
+    box = tmp_path / "assets" / "images" / "boxart" / "NES"; box.mkdir(parents=True)
+    Image.new("RGB", (60, 90), (200, 0, 0)).save(box / "Zelda.png")
+    vids = tmp_path / "vids"; vids.mkdir(); (vids / "Flubber (1997).mkv").write_text("x")
+    _project(tmp_path, monkeypatch); _look_in(monkeypatch, vids)
+    pg = scrapers(M)
+    settle(M, pg)
+    pg._select(0)
+    settle(M, pg)
+    shown = False
+    for _ in range(50):
+        if _red_shown(frame(M)):
+            shown = True
+            break
+        time.sleep(0.02)
+    assert pg.sel and shown
+    pg.show("Videos"); settle(M, pg)
+    assert pg.sel is None and not _red_shown(frame(M)), "the game's picture is gone from the Videos tab"
+    pg._sel, pg._sel_part = pg._tab_pictures.get("Games", (None, None))[1] or str(box / "Zelda.png"), "Games"
+    assert not _red_shown(frame(M)), "a picture picked on another tab is never drawn here"
+
+
+def test_a_search_still_loading_comes_back_with_its_tab(menu, tmp_path, monkeypatch):
+    import threading
+    M = menu
+    pg = _one_game_picked(M, tmp_path, monkeypatch)
+    go = threading.Event()
+    monkeypatch.setattr(pg.sc, "scrape_choices", lambda item, words, sources, stop: go.wait(10) and ("none", []))
+    pg._scrape_named()
+    pg.show("Videos")
+    assert pg.mode == "picture" and pg.sel is None
+    pg.show("Games")
+    assert pg.mode == "busy", "the search still loading on Games is shown again there"
+    go.set(); settle(M, pg)
+
+
+def test_the_scrapers_bar_is_drawn_empty_while_nothing_runs(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-19: "it should stay there like in the organizer".
+    M = menu
+    _project(tmp_path, monkeypatch)
+    bars = []
+    real_bar = M.load_bar
+    monkeypatch.setattr(M, "load_bar", lambda *a: bars.append(a) or real_bar(*a))
+    pg = scrapers(M)
+    assert not pg.running and bars and bars[-1][2] == 0
+
+
+def test_a_scroll_bar_is_full_until_it_can_scroll_and_shrinks_the_more_there_is(menu):
+    # WARNING: owner 2026-12-19: "it should be a full highlight until it can scroll and the highlight get smaller the more you can scroll, they should all do it that way".
+    M = menu
+    surf = pygame.Surface((20, 200))
+    bar = pygame.Rect(0, 0, 14, 200)
+    M._menu["buttons"] = []
+    assert M.scrollbar(surf, bar, 0, 10, 4, "list") is None
+    assert not M._menu["buttons"], "nothing to drag or click while all fits"
+    some = M.scrollbar(surf, bar, 0, 10, 20, "list")
+    more = M.scrollbar(surf, bar, 0, 10, 80, "list")
+    inner = bar.inflate(-2 * M.SCROLL_INSET_PX, -2 * M.SCROLL_INSET_PX)
+    arrow_h = round(inner.w * M.SCROLL_ARROW_OF_WIDTH)
+    assert some.top == inner.y + arrow_h and inner.h - 2 * arrow_h > some.h > more.h and bar.contains(some)
+
+
+def test_the_scroll_bars_use_the_owners_pictures_and_their_arrows_move_one_row(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-19: "make these match our button color and use these".
+    M = menu
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(M.__file__))))
+    for name in ("up", "down", "thumb", "track"):
+        assert os.path.isfile(os.path.join(root, "assets", "images", "controls", "scroll_%s.png" % name))
+        assert M._scroll_picture(name, M.SCROLL_W, 60) is not None
+    moved = []
+    page = type("P", (), {"first_of": lambda self, k: 3, "scroll_to": lambda self, k, f: moved.append((k, f))})()
+    monkeypatch.setattr(M, "_page", lambda tab: page)
+    M._step_scroll("list", 1, 10); M._step_scroll("list", -1, 10)
+    assert moved == [("list", 4), ("list", 2)]

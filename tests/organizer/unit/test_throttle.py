@@ -30,7 +30,8 @@ def test_heat_over_its_mark_slows_the_conversions_and_room_speeds_them_up(fresh)
     assert st["duty"] == speed.DUTY_MIN, "it never goes below its least share while not paused"
     for _ in range(40):
         speed.throttle_step(st, 70.0, 0.4, 0.8, 50.0, 100.0)
-    assert st["duty"] == 1.0, "cool and quiet again: back to all of each second"
+    # owner 2026-12-19: "dont go back up as high as they were": it climbs back only to where the heat left it
+    assert st["duty"] == st["ceiling"] and st["ceiling"] < 1.0, "cool and quiet again: back up to the highest share the heat left it"
 
 
 def test_the_whole_pcs_load_counts_its_own_conversions_too(fresh):
@@ -46,10 +47,16 @@ def test_the_whole_pcs_load_counts_its_own_conversions_too(fresh):
 def test_too_hot_pauses_them_until_it_has_cooled(fresh):
     # owner 2026-12-11: "EVEN STOPPING IT UNTIL IT HAS WHAT IT NEEDS TO CONTINUE"
     st = fresh
+    # owner 2026-12-19: "neither overheat but neither stop": hot runs the least share of each second; only 95 C pauses them
     ev = speed.throttle_step(st, 91.0, 0.5, 0.8, 50.0, 100.0)
+    assert st["paused"] is None and st["duty"] > 0.0, "91 C slows them, it does not stop them"
+    for _ in range(12):
+        speed.throttle_step(st, 91.0, 0.5, 0.8, 50.0, 100.0)
+    assert st["duty"] == speed.DUTY_MIN
+    ev = speed.throttle_step(st, 96.0, 0.5, 0.8, 50.0, 100.0)
     assert st["duty"] == 0.0 and st["paused"].startswith("heat") and ev[0][0] == "paused"
-    assert speed.throttle_step(st, 80.0, 0.3, 0.8, 50.0, 100.0) == [] and st["duty"] == 0.0, "still warm: still paused"
-    ev = speed.throttle_step(st, 74.0, 0.3, 0.8, 50.0, 100.0)
+    assert speed.throttle_step(st, 90.0, 0.3, 0.8, 50.0, 100.0) == [] and st["duty"] == 0.0, "still too hot: still paused"
+    ev = speed.throttle_step(st, 87.0, 0.3, 0.8, 50.0, 100.0)
     assert ev == [("resumed", "heat")] and st["paused"] is None and st["duty"] == speed.DUTY_MIN, "carries on gently"
 
 
@@ -109,7 +116,7 @@ def test_every_change_is_written_to_the_log(fresh, caplog):
         pid = 4242
         def poll(self): return None
     speed._tracked.append(P())
-    fresh["heat"], fresh["heat_at"] = 92.0, time.time()
+    fresh["heat"], fresh["heat_at"] = 96.0, time.time()
     with caplog.at_level(logging.INFO, logger="retro_tv.organizer.speed"):
         speed.throttle_look(0.5, 50.0, now=1000.0)
         fresh["heat"], fresh["heat_at"] = 85.0, time.time()
@@ -118,9 +125,9 @@ def test_every_change_is_written_to_the_log(fresh, caplog):
         speed.throttle_look(0.5, 50.0, now=1020.0)
         speed.throttle_look(0.5, 50.0, now=1100.0)
     text = "\n".join(r.getMessage() for r in caplog.records)
-    assert "[ORGANIZER THROTTLE] conversions paused (heat: the PC is at 92 C" in text
+    assert "[ORGANIZER THROTTLE] conversions paused (heat: the PC is at 96 C" in text
     assert "[ORGANIZER THROTTLE] conversions carry on (the heat is fine again), at 10% of the time to start" in text
-    assert "[ORGANIZER THROTTLE] now: " in text and "heat 92 C (keep under 80 C)" in text
+    assert "[ORGANIZER THROTTLE] now: " in text and "heat 96 C (keep under 80 C)" in text
     speed._tracked.clear()
 
 
@@ -133,7 +140,7 @@ def test_no_more_films_start_while_they_are_held_back(fresh, monkeypatch):
     assert "if speed.paused(): last_bad[0] = clock(); return 0" in src
     assert 'if lv != "full" or speed.duty() < 1.0: last_bad[0] = clock(); return 1' in src
     import performance_governor as G
-    assert (G.ORGANIZER_HEAT_TARGET_C, G.ORGANIZER_HEAT_PAUSE_C, G.ORGANIZER_HEAT_RESUME_C) == (80.0, 90.0, 75.0)
+    assert (G.ORGANIZER_HEAT_TARGET_C, G.ORGANIZER_HEAT_PAUSE_C, G.ORGANIZER_HEAT_RESUME_C) == (80.0, 95.0, 88.0)
 
 
 def test_a_channel_change_pauses_the_conversions_and_the_lookups_wait(fresh, monkeypatch, caplog):
@@ -164,3 +171,16 @@ def test_a_channel_change_pauses_the_conversions_and_the_lookups_wait(fresh, mon
     assert 'speed.wait_for_channel_changes("a scraper lookup")' in inspect.getsource(scrapers._get)
     assert 'speed.wait_for_channel_changes("an Organizer lookup")' in inspect.getsource(lookup._get)
     assert '_gov.wait_while_tuning(None, "a cover art download")' in inspect.getsource(cover_art._read_url)
+
+
+def test_running_hot_lowers_how_high_the_conversions_climb_back(fresh):
+    # owner 2026-12-19: "if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating"
+    st = fresh
+    st["duty"] = 0.6
+    ev = speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=1000.0)
+    assert ("backed off", "50%") in ev and st["ceiling"] == 0.5 and st["duty"] <= 0.5
+    speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=1030.0)
+    assert st["ceiling"] == 0.5, "one drop a minute while it stays hot"
+    for n in range(40):
+        speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0, now=2000.0 + n)
+    assert st["duty"] == 0.5, "cool again, it climbs back only to where the heat left it"

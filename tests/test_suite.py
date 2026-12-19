@@ -21667,7 +21667,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.0.0", "build_info.py says 3.0.0 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.0.9", "build_info.py says 3.0.9 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -32164,6 +32164,34 @@ class TestPickedLocalProfileStartsThroughTheOneStartLoader(unittest.TestCase):
         editing = self._start(server_role="server", active_server_slot="server1", last_server_pick=None)
         self.assertFalse(any(r.get("server_locked") for r in editing.channels_db.values() if isinstance(r, dict)))
 
+    def test_a_watermark_turned_on_in_a_profile_on_a_channel_of_this_pcs_own_is_still_on_after_a_restart(self):
+        # WARNING: owner 2026-12-18: "every time i shut it down and restart it, the watermark is gone" (a channel made while watching a profile, not part of the shared profile)
+        picked = self._start()
+        tmp = os.path.dirname(picked.config_path)
+        self.assertFalse(picked.channels_db["05"].get("server_locked"), "ch05 is this PC's own channel")
+        picked.channels_db["05"]["watermark_enabled"] = True
+        picked.channels_db["05"]["watermark_path"] = "C:/wm/watermark2.png"
+        picked.disconnect_remote_schedule()
+        picked.leave_server_slot()
+        old = sys.argv[0]
+        sys.argv[0] = os.path.join(tmp, "Retro TV Emulator.exe")
+        try:
+            again = media.RetroDatabase()
+        finally:
+            sys.argv[0] = old
+        deadline = time.monotonic() + 10.0
+        while not again.ready_flag and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(again.channels_path, again.get_user_profile_path("Den"), "the start opens the profile again")
+        self.assertTrue(again.channels_db["05"].get("watermark_enabled"))
+        self.assertEqual(again.channels_db["05"].get("watermark_path"), "C:/wm/watermark2.png")
+
+    def test_the_channel_builder_reads_back_the_watermark_switch_and_picture(self):
+        built = media.RetroDatabase._build_channels_db(None, {"05": {"watermark_enabled": True, "watermark_path": "C:/a.png"}, "06": {"watermark_enabled": False}})
+        self.assertEqual((built["05"]["watermark_enabled"], built["05"]["watermark_path"]), (True, "C:/a.png"))
+        self.assertIs(built["06"]["watermark_enabled"], False)
+        self.assertNotIn("watermark_enabled", built["07"], "a channel never set keeps no switch")
+
     def test_helper_picks_only_a_users_local_profile_that_still_exists(self):
         src = open(_script("media.py"), encoding="utf-8").read()
         body = "def saved_local_profile_slot" + src.split("def saved_local_profile_slot", 1)[1].split("\n    def ", 1)[0]
@@ -33254,6 +33282,29 @@ class TestOldFoldersAreRemoved(unittest.TestCase):
                 handle.write("x")
             self.assertEqual(h.remove_moved_folders(root), ([], []))
             self.assertTrue(os.path.isfile(os.path.join(root, "assets", "ui.py")))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_an_update_replaces_the_default_watermark_but_never_a_channels_own(self):
+        # WARNING: owner 2026-12-18: "the update just needs to carry over and replace the original image"
+        import update_helper as h
+        self.assertFalse(h._is_protected("_internal/assets/images/splash screen images/WATERMARK/default/watermark.png"))
+        self.assertTrue(h._is_protected("_internal/assets/images/splash screen images/WATERMARK/channel 05/watermark2.png"))
+        self.assertTrue(h._is_protected("_internal/assets/images/splash screen images/WATERMARK/defaults/x.png"), "only the default folder itself")
+
+    def test_an_update_never_takes_away_the_owners_built_in_key_file(self):
+        # WARNING: owner 2026-12-18: "its in gitignore so it dont show up on github and get abused. go forward without the api key"
+        import update_helper as h
+        root = tempfile.mkdtemp()
+        try:
+            keys = os.path.join(root, "_internal", "scripts", "organizer", "core", "builtin_keys.py")
+            other = os.path.join(root, "_internal", "scripts", "modules", "gone.py")
+            for path in (keys, other):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as handle:
+                    handle.write("x")
+            previous = ["_internal/scripts/organizer/core/builtin_keys.py", "_internal/scripts/modules/gone.py"]
+            self.assertEqual(h._stale_files(root, previous, []), ["_internal/scripts/modules/gone.py"])
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
@@ -36581,6 +36632,10 @@ class TestWarmLoopsRestWhenStrained(unittest.TestCase):
             @staticmethod
             def level_allows(lv, kind):
                 return True if lv <= 2 else (kind in ("priority", "wave1") if lv == 3 else kind == "priority")
+
+            @staticmethod
+            def background_floor_turn(name):
+                return False
 
         state = {"game": game, "level": level}
         ns = {"performance_governor": _Gov, "time": time, "_app_shutting_down": threading.Event(),
@@ -44804,12 +44859,11 @@ class TestTheBufferWheel(unittest.TestCase):
         import pygame as _pg
         _pg.display.init()
         _pg.display.set_mode((8, 8))
-        ns = {"_buffer_wheel_art": {"key": None, "frames": [], "missing": False}, "pygame": _pg, "math": math, "os": os, "COLOR_BUFFER_WHEEL_WEDGE": gov.COLOR_BUFFER_WHEEL_WEDGE,
-              "media": types.SimpleNamespace(resolve_main_dir=lambda: os.path.join(ROOT, "assets")), "BUFFER_WHEEL_FILE": gov.BUFFER_WHEEL_FILE,
-              "log": types.SimpleNamespace(warning=lambda *a: None)}
-        exec(get_function_source("_buffer_wheel_frames"), ns)
-        ns["COLOR_BUFFER_WHEEL_WEDGE"] = gov.COLOR_BUFFER_WHEEL_WEDGE
-        frames = ns["_buffer_wheel_frames"](96, (0, 255, 0))
+        import buffer_wheel
+        buffer_wheel._art.update(key=None, frames=[], missing=False)
+        make = lambda h, c: buffer_wheel.frames(os.path.join(ROOT, "assets"), h, c)
+        self.assertIn("buffer_wheel.frames(media.resolve_main_dir(), height, color)", get_function_source("_buffer_wheel_frames"), "the TV's wheel is the shared one")
+        frames = make(96, (0, 255, 0))
         self.assertEqual(len(frames), 12)
 
         def green_rows(frame):
@@ -44818,7 +44872,7 @@ class TestTheBufferWheel(unittest.TestCase):
         self.assertTrue(top and bottom)
         self.assertLess(max(top), 48, "the first picture lights the top bar in the highlight colour")
         self.assertGreater(min(bottom), 48, "the seventh lights the bottom bar")
-        self.assertIs(ns["_buffer_wheel_frames"](96, (0, 255, 0)), frames, "made once per size and colour")
+        self.assertIs(make(96, (0, 255, 0)), frames, "made once per size and colour")
 
 
 class TestTheServerSendsTheRowOnAir(unittest.TestCase):
@@ -46322,7 +46376,7 @@ class TestTheHubHoldsOneRecordPerFileAndEveryChannelsBuffer(unittest.TestCase):
         self.assertIn("_save_tune_cards(whole)", body)
         self.assertIn("_load_tune_cards()", get_function_source("_hub_buffer_worker"))
         self.assertIn("[READY] %d of %d channel(s) have their whole buffer", get_function_source("_hub_buffer_report"))
-        self.assertEqual((gov.HUB_BUFFER_SHOWS, gov.HUB_BUFFER_BREAKS, gov.HUB_BUFFER_SONGS), (4, 2, 8))
+        self.assertEqual((gov.HUB_BUFFER_SHOWS, gov.HUB_BUFFER_BREAKS, gov.HUB_BUFFER_SONGS), (4, 2, 10))
 
 
     def test_only_the_channel_on_screen_keeps_a_break_in_memory(self):
@@ -48676,7 +48730,7 @@ class TestASongTunedInTheMiddleIsReadAtItsPlace(unittest.TestCase):
         self.assertIn('share_relay.tune_read(os.path.normpath(str(hl_state["file"])), _tune_read_seconds(hl_state), hl_state.get("duration"))', MAIN_SRC)
 
 
-_GL_DRIVER = 'import sys, os, ctypes, json, tempfile, threading, logging\nroot = sys.argv[1]; so = sys.argv[2]\nfor sub in ("modules", "media", "pipeline", "server", "updater", "profile", "GPU"):\n    sys.path.insert(0, os.path.join(root, "scripts", sub))\nlines = []\nclass H(logging.Handler):\n    def emit(self, r): lines.append(r.getMessage())\nlogging.getLogger().addHandler(H()); logging.getLogger().setLevel(logging.INFO)\nimport pygame; pygame.display.init(); pygame.display.set_mode((64, 64))\nimport libretro_core as lc\nout = {}\ntmp = tempfile.mkdtemp(); rom = os.path.join(tmp, "a.gltest"); open(rom, "wb").write(b"x")\nout["read_alone"] = lc.read_core_options(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\nout["dll"] = core.load_dll()\nout["options"] = core.option_info()\nloaded = []\nt = threading.Thread(target=lambda: loaded.append(core.load_rom(rom))); t.start(); t.join()\nout["loaded_on_other_thread"] = loaded[0]; out["uses_gpu"] = core.uses_gpu()\ndef px(s, x, y): return list(s.get_at((x, y)))[:3]\nsurfs = []\nfor i in range(5):\n    s = core.run_frame(); surfs.append((s.get_size(), px(s, 0, 0), px(s, s.get_width() - 1, s.get_height() - 1), px(s, s.get_width() // 2, s.get_height() // 2)))\nout["frames"] = surfs\nst = core._serialize_state(); out["state"] = list(st) if st else None\nth = []\nthreading.Thread(target=lambda: th.append(core._serialize_state())).start()\nimport time; time.sleep(0.5); out["state_other_thread"] = list(th[0]) if th and th[0] else None\ncounts = (ctypes.c_int * 4)(); core._dll.gl_test_counts(counts); out["counts_running"] = list(counts)\ncore.unload_game(); core._dll.gl_test_counts(counts); out["counts_after_unload_game"] = list(counts); out["gl_after"] = core._hw_ctx is None\nloaded2 = core.load_rom(rom); s = core.run_frame(); out["reload"] = [loaded2, s.get_size(), px(s, 0, 0)]\ncore._dll.gl_test_counts(counts); out["counts_reload"] = list(counts)\ncore.unload()\nout["log"] = [l for l in lines if "GAME GPU" in l]\nout["core_log"] = [l for l in lines if "CORE LOG" in l or "LIBRETRO ENV" in l]\nprint("RESULT" + json.dumps(out))\nimport libretro_d3d11 as d3\nlines.clear()\nd3.available = lambda: True\ndef _fail(self):\n    d3.mark_failed("a test device that cannot be made"); return False\nd3.D3D11Context.create = _fail\ncore2 = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore2.load_dll(); ok = core2.load_rom(rom); asked = type(core2._hw_ctx).__name__\ns = core2.run_frame()\nout2 = {"loaded": ok, "first_ask": asked, "after": type(core2._hw_ctx).__name__, "picture": [s.get_size(), px(s, 0, 0)] if s else None,\n        "failed": core2.gpu_failed(), "log": [l for l in lines if "GAME GPU" in l]}\ncore2.unload()\nprint("FALLBACK" + json.dumps(out2))\n'
+_GL_DRIVER = 'import sys, os, ctypes, json, tempfile, threading, logging\nroot = sys.argv[1]; so = sys.argv[2]\nfor sub in ("modules", "media", "pipeline", "server", "updater", "profile", "GPU"):\n    sys.path.insert(0, os.path.join(root, "scripts", sub))\nlines = []\nclass H(logging.Handler):\n    def emit(self, r): lines.append(r.getMessage())\nlogging.getLogger().addHandler(H()); logging.getLogger().setLevel(logging.INFO)\nimport pygame; pygame.display.init(); pygame.display.set_mode((64, 64))\nimport libretro_core as lc\nout = {}\ntmp = tempfile.mkdtemp(); rom = os.path.join(tmp, "a.gltest"); open(rom, "wb").write(b"x")\nout["read_alone"] = lc.read_core_options(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\nout["dll"] = core.load_dll()\nout["options"] = core.option_info()\nloaded = []\nt = threading.Thread(target=lambda: loaded.append(core.load_rom(rom))); t.start(); t.join()\nout["loaded_on_other_thread"] = loaded[0]; out["uses_gpu"] = core.uses_gpu()\ndef px(s, x, y): return list(s.get_at((x, y)))[:3]\nsurfs = []\nfor i in range(5):\n    s = core.run_frame()\n    if s is None:\n        break\n    surfs.append((s.get_size(), px(s, 0, 0), px(s, s.get_width() - 1, s.get_height() - 1), px(s, s.get_width() // 2, s.get_height() // 2)))\nout["frames"] = surfs\nst = core._serialize_state(); out["state"] = list(st) if st else None\nth = []\nthreading.Thread(target=lambda: th.append(core._serialize_state())).start()\nimport time; time.sleep(0.5); out["state_other_thread"] = list(th[0]) if th and th[0] else None\ncounts = (ctypes.c_int * 4)(); core._dll.gl_test_counts(counts); out["counts_running"] = list(counts)\ncore.unload_game(); core._dll.gl_test_counts(counts); out["counts_after_unload_game"] = list(counts); out["gl_after"] = core._hw_ctx is None\nloaded2 = core.load_rom(rom); s = core.run_frame(); out["reload"] = [loaded2, s.get_size(), px(s, 0, 0)] if s else [loaded2, None, None]\ncore._dll.gl_test_counts(counts); out["counts_reload"] = list(counts)\ncore.unload()\nout["log"] = [l for l in lines if "GAME GPU" in l]\nout["core_log"] = [l for l in lines if "CORE LOG" in l or "LIBRETRO ENV" in l]\nprint("RESULT" + json.dumps(out))\nimport libretro_d3d11 as d3\nlines.clear()\nd3.available = lambda: True\ndef _fail(self):\n    d3.mark_failed("a test device that cannot be made"); return False\nd3.D3D11Context.create = _fail\ncore2 = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore2.load_dll(); ok = core2.load_rom(rom); asked = type(core2._hw_ctx).__name__\ns = core2.run_frame()\nout2 = {"loaded": ok, "first_ask": asked, "after": type(core2._hw_ctx).__name__, "picture": [s.get_size(), px(s, 0, 0)] if s else None,\n        "failed": core2.gpu_failed(), "log": [l for l in lines if "GAME GPU" in l]}\ncore2.unload()\nprint("FALLBACK" + json.dumps(out2))\n'
 
 
 class TestGameCoresDrawWithTheGraphicsCard(unittest.TestCase):
@@ -51454,7 +51508,8 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
     def test_the_organizer_window_draws_the_organizer_and_ends_after_its_work(self):
         import organizer_window, organizer_menu
         src = inspect.getsource(organizer_window._window_loop)
-        self.assertIn('M.open("Organize", base_dir, _Settings(base_dir))', src)
+        self.assertIn("settings = _Settings(base_dir)", src)
+        self.assertIn('M.open("Organize", base_dir, settings)', src)
         self.assertIn("M.render(design, (0, 0, DESIGN_W, DESIGN_H))", src)
         self.assertIn("while engine.busy():", src)
         with tempfile.TemporaryDirectory() as tmp:
@@ -52246,6 +52301,8 @@ class TestTheExeBuildPacksWhatTheMediaOrganizerImports(unittest.TestCase):
                 own |= {f[:-3] for f in files if f.endswith(".py")}
         for d, _dirs, files in os.walk(os.path.join(ROOT, "tests")):
             own |= {f[:-3] for f in files if f.endswith(".py")}
+        # WARNING: owner 2026-12-18 ("its in gitignore so it dont show up on github"): core/builtin_keys.py is the Organizer's own file, missing from a copy taken from GitHub; config.py reads it only when it is there.
+        own.add("builtin_keys")
         named = self._named_in_the_start()
         missing = set()
         for d, _dirs, files in os.walk(root):
@@ -52316,7 +52373,8 @@ class TestTheDiscPickersShowOnlyWhatTheyPlayAndNothingIgnored(unittest.TestCase)
                 gd.resolve_main_dir = real
         src = inspect.getsource(gd.ExternalGameDeck._scan_roms_worker)
         self.assertEqual(src.count("self._without_ignored(console, roms)"), 2, "the browse list and the cover list")
-        self.assertIn("self._without_ignored(console, entries + self._manual_entries_for(console, target_folder) + file_entries)", inspect.getsource(gd.ExternalGameDeck._scan_folder_entries))
+        self.assertIn("games = self._manual_entries_for(console, target_folder) + file_entries", inspect.getsource(gd.ExternalGameDeck._scan_folder_entries))
+        self.assertIn("self._without_ignored(console, entries + (self._one_per_title(games) if console not in DISC_CONSOLES else games))", inspect.getsource(gd.ExternalGameDeck._scan_folder_entries))
 
 
 class TestTheBootChannelCheckWaitsForEveryFunction(unittest.TestCase):
@@ -53675,6 +53733,31 @@ class TestSwitchingBetweenViewingAndEditingAProfileKeepsIt(unittest.TestCase):
         load_function("_remember_channel_of_edited_profile", ns)()
         self.assertEqual(ns["db"].config["server_last_channels"], {"steven": "07"})
         self.assertIn("_remember_channel_of_edited_profile()", MAIN_SRC[MAIN_SRC.index("elif srv_sel == 1:"):MAIN_SRC.index("elif srv_sel == 1:") + 200])
+
+    def test_coming_back_to_user_from_editing_opens_the_profile_last_picked(self):
+        # WARNING: owner 2026-12-19 (send_logs48): "when i returned to user, i was not still on the profile i left on. it should return me to my last choice. not force me back to regular mode"
+        tmp = tempfile.mkdtemp()
+        try:
+            slot_file = os.path.join(tmp, "server1.json")
+            with open(slot_file, "w") as fh:
+                fh.write("{}")
+            cfg = {"last_server_pick": {"name": "Steven", "slot_id": "server1", "local": True}, "server_slots": {"server1": "Steven"}}
+            ns = {"os": os, "log": types.SimpleNamespace(warning=lambda *a: None),
+                  "db": types.SimpleNamespace(config=cfg, get_server_slot_path=lambda s: slot_file if s == "server1" else os.path.join(tmp, "missing.json"))}
+            pick = load_function("_profile_to_return_to_as_user", ns)
+            self.assertEqual(pick(), {"local": True, "slot_id": "server1", "name": "Steven"})
+            cfg["last_server_pick"] = {"name": "Den", "slot_id": "server2", "local": True}
+            self.assertIsNone(pick(), "a profile that is gone")
+            cfg["last_server_pick"] = {"name": "Steven", "slot_id": "server1", "local": False}
+            self.assertIsNone(pick(), "a server on another computer")
+            cfg["last_server_pick"] = None
+            self.assertIsNone(pick())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        block = MAIN_SRC[MAIN_SRC.index("elif srv_sel == 1:"):MAIN_SRC.index("elif srv_sel == 1:") + 2500]
+        self.assertIn('_srv_back_to = _profile_to_return_to_as_user() if _srv_role_now != "user" else None', block)
+        self.assertLess(block.index("if _srv_back_to is None:\n                                _forget_server_pick()"), block.index('db.config["server_role"] = "user"'))
+        self.assertLess(block.index('db.config["server_role"] = "user"'), block.index("_use_server_entry(_srv_back_to)"))
 
 
 class TestAnItemPlayedToItsEndInABreakIsNotPlayedAgain(unittest.TestCase):
@@ -55240,6 +55323,98 @@ class TestWatermarkPickerAndDefault522om(unittest.TestCase):
             self.assertIn(ext, server_sync.WATERMARK_IMAGE_EXTS)
 
 
+class TestEveryWatermarkFillsTheDefaultsArea(unittest.TestCase):
+    """Owner 2026-12-18 ("one shared corner for every image corner will lock too. and size up from that corner, but maxes out. cant get any bigger then the watermark i have now side to side, same distance up and down"): a watermark's see-through edges are trimmed, it is drawn as big as it fits in a box as wide as the owner's R.T.V.E watermark was and as high as that, and its bottom-right corner sits on one corner measured from the owner's marked screenshots."""
+
+    def _ns(self):
+        import logging as _logging
+        ns = {"pygame": pygame, "log": _logging.getLogger("test"), "_WATERMARK_TRIM_MIN_ALPHA": gov.WATERMARK_TRIM_MIN_ALPHA,
+              "_WATERMARK_MAX_HEIGHT_OF_WIDTH": gov.WATERMARK_MAX_HEIGHT_OF_WIDTH}
+        exec(get_function_source("_watermark_trimmed"), ns)
+        exec(get_function_source("_watermark_fit"), ns)
+        return ns
+
+    def test_the_owners_wide_watermark_keeps_the_width_it_had(self):
+        ns = self._ns()
+        sw = 1276
+        box_w = int(sw * gov.WATERMARK_BOX_WIDTH_FRAC)
+        w, h = ns["_watermark_fit"](2038, 451, box_w)
+        self.assertEqual(w, box_w, "side to side it is as wide as it was (the R.T.V.E screenshot: about 227 of 1276 px)")
+        self.assertLessEqual(abs(w - 227), 2)
+        self.assertLess(h, box_w)
+
+    def test_a_picture_with_wide_empty_edges_is_trimmed_to_what_shows(self):
+        pygame.display.init()
+        pygame.display.set_mode((8, 8))
+        ns = self._ns()
+        pic = pygame.Surface((1000, 1000), pygame.SRCALPHA)
+        pic.fill((0, 0, 0, 0))
+        pic.fill((255, 255, 255, 255), pygame.Rect(400, 450, 200, 60))
+        self.assertEqual(ns["_watermark_trimmed"](pic).get_size(), (200, 60))
+        empty = pygame.Surface((50, 50), pygame.SRCALPHA)
+        empty.fill((0, 0, 0, 0))
+        self.assertEqual(ns["_watermark_trimmed"](empty).get_size(), (50, 50), "a picture with nothing showing is left as it is")
+
+    def test_any_shape_grows_to_the_box_and_no_further(self):
+        ns = self._ns()
+        box_w = 227
+        box_h = box_w * gov.WATERMARK_MAX_HEIGHT_OF_WIDTH
+        for size in ((2038, 451), (40, 12), (300, 300), (100, 400), (5000, 5000), (10, 10)):
+            w, h = ns["_watermark_fit"](size[0], size[1], box_w)
+            self.assertLessEqual(w, box_w + 1, size)
+            self.assertLessEqual(h, box_h + 1, size)
+            self.assertTrue(abs(w - box_w) <= 1 or abs(h - box_h) <= 1, "it grows until one side reaches the box (%s -> %s x %s)" % (size, w, h))
+            self.assertLess(abs(w / h - size[0] / size[1]) / (size[0] / size[1]), 0.05, "the shape is kept")
+
+    def test_the_corner_is_the_one_measured_on_the_owners_screenshots(self):
+        # WARNING: owner 2026-12-18: red lines on a stretched 1276 x 713 picture at x 1156, y 646, and on a 968 x 714 picture between black bars (x 155 to 1122) at x 1029, y 649.
+        for left, width, height, want_x, want_y in ((0, 1276, 713, 1156, 646), (155, 968, 714, 1029, 649)):
+            right = left + width - max(6, int(round(width * gov.WATERMARK_CORNER_RIGHT_FRAC)))
+            bottom = height - max(6, int(round(height * gov.WATERMARK_CORNER_BOTTOM_FRAC)))
+            self.assertLessEqual(abs(right - want_x), 4, (width, right, want_x))
+            self.assertLessEqual(abs(bottom - want_y), 4, (height, bottom, want_y))
+
+    def test_the_draw_uses_the_trim_the_fit_and_the_one_corner(self):
+        body = get_function_source("_draw_watermark")
+        self.assertIn("loaded = _watermark_trimmed(loaded, path)", body)
+        self.assertIn("scaled_w, scaled_h = _watermark_fit(raw_w, raw_h, box_w)", body)
+        self.assertIn("box_right = ox + sw - max(6, int(round(sw * _WATERMARK_CORNER_RIGHT_FRAC))) - int(extra_x)", body)
+        self.assertIn("box_bottom = oy + sh - max(6, int(round(sh * _WATERMARK_CORNER_BOTTOM_FRAC))) - int(extra_y)", body)
+        self.assertIn("wm_rect = cache[\"surface\"].get_rect(bottomright=(box_right, box_bottom))", body)
+
+
+class TestTheDefaultWatermarkFolderListsEveryPicture(unittest.TestCase):
+    """Owner 2026-12-18 ("i cant see other files in the default folder except watermark.png i through one in there called watermark2.png"): the explorer lists every picture in the default folder, and logs each file it leaves out with why."""
+
+    def test_watermark2_is_listed_beside_the_default_and_a_left_out_file_is_logged(self):
+        import media
+        import server_sync
+        logged = []
+        ns = {"os": os, "media": media, "_is_drive_responsive": lambda p: True, "_FE_LEFT_OUT_LOGGED": gov.FILE_EXPLORER_LEFT_OUT_LOGGED,
+              "_log_swallowed": lambda *a: None, "log": logging.getLogger("test"),
+              "_log_info_throttled": lambda key, msg, *a: logged.append(msg % a)}
+        exec(get_function_source("_fe_is_protected_system_entry"), ns)
+        ns.update(_FE_ATTR_HIDDEN=0x2, _FE_ATTR_SYSTEM=0x4)
+        exec(get_function_source("_fe_list_dir"), ns)
+        root = tempfile.mkdtemp()
+        try:
+            folder = os.path.join(root, "WATERMARK", "default")
+            os.makedirs(folder)
+            for name in ("watermark.png", "watermark2.png", "logo.avif"):
+                with open(os.path.join(folder, name), "wb") as fh:
+                    fh.write(b"x")
+            items, status = ns["_fe_list_dir"](folder, set(server_sync.WATERMARK_IMAGE_EXTS))
+            self.assertEqual(status, "ok")
+            self.assertEqual(sorted(os.path.basename(i["path"]) for i in items), ["watermark.png", "watermark2.png"])
+            self.assertEqual(len(logged), 1)
+            self.assertIn("2 listed, 1 left out: logo.avif (type .avif not listed here)", logged[0])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_the_watermark_picker_logs_what_it_lists(self):
+        self.assertIn('log.info("[WATERMARK] the picker lists %s: %s", path,', get_function_source("_fe_poll_scan"))
+
+
 class TestOneAndTwoSlotRoundNotOpenedByLastSeries522on(unittest.TestCase):
     """522on: in one-slot and two-slot mode, the series that ended the last round never opens the next one."""
 
@@ -55405,3 +55580,244 @@ class TestAnArchiveIsOpenedByWhatItHolds(unittest.TestCase):
         exec(src[start:src.index("\ndef ", start + 10)], ns)
         self.assertEqual(ns["archive_extract_seconds"](0), gov.GAME_ARCHIVE_EXTRACT_MIN_SECONDS)
         self.assertAlmostEqual(ns["archive_extract_seconds"](1024 ** 3 * 1.4), gov.GAME_ARCHIVE_EXTRACT_MIN_SECONDS + 1.4 * gov.GAME_ARCHIVE_EXTRACT_SECONDS_PER_GB, places=3)
+
+
+class TestASongIsAnsweredBeforeItsKeptCopyIsMade(unittest.TestCase):
+    # WARNING: owner logs 2026-12-19 (send_logs49, "every station showed up with a name but didnt have sound"): the first ask for a song made its kept copy, about the whole song, before the player heard anything.
+
+    def _serve_head(self, path):
+        import share_relay
+        made = []
+        heads = []
+        src = types.SimpleNamespace(path=path, size=6000000, mtime_ns=7, acquire=lambda: object(), release=lambda h, ok=True: None)
+        with mock.patch.object(share_relay, "_tokens", {"0123456789abcdef": path}), \
+                mock.patch.object(share_relay, "_source_for", lambda p: src), \
+                mock.patch.object(share_relay, "_cache_file", lambda p: "/nowhere/kept.bin"), \
+                mock.patch.object(share_relay, "_load_meta", lambda c: None), \
+                mock.patch.object(share_relay, "ensure_index", lambda p, source=None, **k: made.append(p) or (6000000, 7, 10, 10)), \
+                mock.patch.object(share_relay, "_send_head", lambda conn, status, head: heads.append(status)):
+            share_relay._serve(None, True, "/f/0123456789abcdef/x", {"range": "bytes=0-"})
+        return made, heads
+
+    def test_a_songs_first_ask_does_not_make_its_kept_copy(self):
+        made, heads = self._serve_head("\\\\srv\\m\\Kansas - Carry On My Wayward Son.mp3")
+        self.assertEqual(made, [])
+        self.assertEqual(heads, [206])
+
+    def test_a_videos_first_ask_still_makes_its_kept_copy(self):
+        made, heads = self._serve_head("\\\\srv\\v\\The Butterfly Effect.mp4")
+        self.assertEqual(made, ["\\\\srv\\v\\The Butterfly Effect.mp4"])
+        self.assertEqual(heads, [206])
+
+    def test_a_song_read_with_no_kept_copy_uses_the_files_time(self):
+        import share_relay
+        self.assertIn("mtime_ns = meta[1] if meta else (src.mtime_ns or 0)", inspect.getsource(share_relay._produce))
+
+
+class TestTheGamesListHasOneRowPerGameTitle(unittest.TestCase):
+    # WARNING: owner 2026-12-19: "i have a bunch of duplicates in my emulator list. one image and one listing per game title with the same name".
+
+    def _deck(self):
+        import game_deck as gd
+        deck = gd.ExternalGameDeck.__new__(gd.ExternalGameDeck)
+        return deck
+
+    def test_the_same_game_in_two_places_is_listed_once(self):
+        deck = self._deck()
+        rows = [("Pitfall", os.path.join("F", "roms", "A2600", "Pitfall (USA).a26")), ("Adventure", os.path.join("F", "roms", "A2600", "Adventure.a26")),
+                ("Pitfall", os.path.join("C", "RTV", "roms", "A2600", "Pitfall.a26")), ("Adventure", os.path.join("F", "old", "Adventure.zip"))]
+        self.assertEqual(deck._one_per_title(rows), rows[:2])
+
+    def test_each_disc_of_a_game_stays_and_a_missing_copy_gives_way(self):
+        deck = self._deck()
+        rows = [("[MISSING] Final Fantasy VII", os.path.join("E", "gone", "Final Fantasy VII (Disc 1).cue")), ("Final Fantasy VII", os.path.join("F", "psx", "Final Fantasy VII (Disc 1).cue")),
+                ("Final Fantasy VII", os.path.join("F", "psx", "Final Fantasy VII (Disc 2).cue"))]
+        self.assertEqual(deck._one_per_title(rows), rows[1:])
+
+    def test_both_lists_are_made_one_per_title(self):
+        import game_deck as gd
+        self.assertIn("self._one_per_title(manual_entries + file_entries)", inspect.getsource(gd.ExternalGameDeck._scan_roms_worker))
+
+
+class TestAMusicChannelStartsItsSongAndVisualizerTogether(unittest.TestCase):
+    # WARNING: owner 2026-12-19 (send_logs50): "if there is no music yet, there should not be a visualizer yet. thats what the transition is for between channels. that shows until both visualizer and music are ready to play together".
+
+    def _waiter(self, sounding):
+        app_state = {}
+        relay = types.SimpleNamespace(released=[], tune_picture=lambda: relay.released.append(True))
+        player = types.SimpleNamespace(sounding=lambda: sounding[0])
+        fn = load_function("_vis_waiting_for_song", {"app_state": app_state, "music_player": player, "share_relay": relay,
+                                                     "time": time, "os": os, "log": logging.getLogger("t"), "VISUALIZER_SONG_WAIT_MAX_S": 15.0})
+        return fn, app_state, relay
+
+    def test_the_visualizer_waits_until_the_song_is_heard(self):
+        sounding = [False]
+        fn, app_state, relay = self._waiter(sounding)
+        app_state["_vis_wait_song"] = ("a.mp3", "38", time.monotonic())
+        self.assertTrue(fn("a.mp3", "38"))
+        sounding[0] = True
+        self.assertFalse(fn("a.mp3", "38"))
+        self.assertIsNone(app_state["_vis_wait_song"])
+        self.assertEqual(relay.released, [True], "the tune's hold on background asks ends with the song heard")
+
+    def test_another_song_or_channel_or_a_long_wait_lifts_it(self):
+        sounding = [False]
+        fn, app_state, _relay = self._waiter(sounding)
+        app_state["_vis_wait_song"] = ("a.mp3", "38", time.monotonic())
+        self.assertFalse(fn("b.mp3", "38"))
+        app_state["_vis_wait_song"] = ("a.mp3", "38", time.monotonic() - 16.0)
+        self.assertFalse(fn("a.mp3", "38"), "never longer than VISUALIZER_SONG_WAIT_MAX_S")
+
+    def test_only_a_song_tuned_to_waits_and_the_cover_stays_up_for_it(self):
+        src = MAIN_SRC
+        self.assertIn('_vis_tuned_to = not (app_state.get("music_owner") == "live_visualizer" and app_state.get("_vis_track_channel") == _ch_key_vis)', src)
+        self.assertIn('app_state["_vis_wait_song"] = (target_file, _ch_key_vis, time.monotonic())', src)
+        cover = get_function_source("_channel_cover_hold")
+        self.assertIn('if _mode == "Visualizer" and app_state.get("_vis_wait_song") and _configured_transition_style() != "static":', cover)
+        self.assertLess(src.index("_vis_song_not_heard = _vis_waiting_for_song(target_file, _ch_key_vis)"), src.index("if _vis_song_not_heard and not _vis_fresh_failure:"))
+
+    def test_the_song_is_heard_only_once_vlc_plays_it_at_its_place(self):
+        src = MAIN_SRC
+        state = src[src.index("    def _state(self):"):src.index("    def sounding(self):")]
+        self.assertIn("if _st == vlc.State.Playing and not self._landing:\n            self._sounding = True", state)
+        self.assertIn("self._landing = _seek_after\n            self._sounding = False", src)
+        self.assertIn("                self._landing = False\n", src[src.index("    def _land_after_open"):src.index("    def _apply_volume")])
+
+
+class TestAMusicChannelsSongsAreReadAheadLikeAShow(unittest.TestCase):
+    # WARNING: owner 2026-12-19 (send_logs50): "what are we doing to cache music for load on the server bc it takes longer then the tv stations".
+
+    def test_a_tuned_song_starts_its_buffer_at_once(self):
+        calls = []
+        relay = types.SimpleNamespace(wants=lambda p: True, tune_read=lambda p, s, l: calls.append((p, s, l)) or True)
+        fn = load_function("_vis_tune_song_read", {"share_relay": relay, "os": os, "_share_relay_on": lambda: True, "_log_swallowed": lambda *a: None})
+        server_song = "\\\\srv\\Drive F\\Music\\a.mp3"
+        self.assertTrue(fn(server_song, 61.0, 200.0))
+        self.assertEqual(calls[0][1:], (61.0, 200.0))
+        self.assertFalse(fn(os.path.join("C", "Music", "a.mp3"), 61.0, 200.0), "a song on this PC needs no read")
+        self.assertEqual(len(calls), 1)
+
+    def test_the_tunes_size_ask_never_waits_on_its_own_hold(self):
+        import share_relay as sr
+        src = inspect.getsource(sr._run_tune_read)
+        self.assertIn("found = _locate_start(path, seconds, length, wait_for_tune=False)", src)
+        self.assertIn("head.limit = min(size, SONG_HEAD_BYTES)", src)
+        self.assertIn("size, mtime_ns = http_stat(path) if wait_for_tune else http_stat(path, wait_for_tune=False)", inspect.getsource(sr._locate_start))
+        self.assertIn("    if wait_for_tune:\n        hold_for_tune()", inspect.getsource(sr.http_stat))
+
+    def test_a_songs_kept_copy_is_its_header_and_end_tags_only(self):
+        import share_relay as sr
+        src = inspect.getsource(sr.ensure_index)
+        self.assertIn("head_len = min(SONG_KEPT_HEAD_BYTES if song else HEAD_CACHE_BYTES, size)", src)
+        self.assertIn("tail_len = min(SONG_KEPT_TAIL_BYTES if song else TAIL_CACHE_BYTES, max(0, size - head_len))", src)
+        self.assertIn("_past = 0 if song else max(0, min(KEPT_AFTER_HEAD_BYTES, size - head_len))", src)
+        self.assertIn("if song and meta is not None and (meta[2] > head_len or meta[3] > tail_len):\n                meta = None", src)
+        self.assertLess(sr.SONG_KEPT_HEAD_BYTES + sr.SONG_KEPT_TAIL_BYTES, 1048576)
+
+    def test_the_music_channels_get_the_tv_channels_buffer_ten_songs_ahead(self):
+        import performance_governor as gov
+        self.assertEqual(gov.HUB_BUFFER_SONGS, 10)
+        order = load_function("_hub_buffer_order", {"app_state": {"current_channel": "15"}, "_channel_ready_order": lambda: ["15", "17"],
+                                                    "db": types.SimpleNamespace(channels_db={"15": {}, "17": {}, "38": {"is_visualizer": True},
+                                                                                             "40": {"is_visualizer": True, "active": False}})})
+        self.assertEqual(order(), ["15", "17", "38"])
+
+    def test_leaving_a_music_channel_stops_its_songs_reads(self):
+        import share_relay as sr
+        cut = []
+        with mock.patch.object(sr, "leave_buffers", lambda p, why="": cut.append(("leave", p))), \
+                mock.patch.object(sr, "_cut_left_reads", lambda bufs: cut.append(("cut", len(bufs))) or 0):
+            sr.left_channel("\\\\srv\\a.mp3")
+        self.assertEqual([c[0] for c in cut], ["leave", "cut"])
+        self.assertTrue(sr._left_by_tune(sr._key("\\\\srv\\a.mp3")), "its player's late asks get nothing from the server")
+        self.assertIn("share_relay.left_channel(os.path.normpath(_left_song))", get_function_source("change_channel"))
+
+
+class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
+    # WARNING: owner 2026-12-19: "slow it down enough to make it not hot and run both (probably captions and converting) at an acceptable speed so neither overheat but neither stop".
+
+    def test_captions_keep_to_half_while_the_organizer_works_and_back_off_on_heat(self):
+        # WARNING: owner 2026-12-19: "if the organizer is running, captions maxes out at 50% giving room to the other scan. and if it gets hot they both back off 10% and dont go back up as high as they were".
+        import pc_heat
+        state = {}
+        share = lambda heat, org, now: pc_heat.caption_share(state, heat, 83, org, now, 50, 80.0, 10, 60.0, 20)[0]
+        self.assertEqual(share(70, False, 0), 83)
+        self.assertEqual(share(70, True, 10), 50, "room for the Organizer's conversions")
+        self.assertEqual(share(86, True, 100), 40, "hot: 10 below the share in use")
+        self.assertEqual(share(86, True, 130), 40, "one drop a minute while it stays hot")
+        self.assertEqual(share(86, True, 170), 30)
+        self.assertEqual(share(70, False, 400), 30, "it never climbs back over where the heat left it")
+        for n in range(10):
+            share(95, False, 1000 + n * 60)
+        self.assertEqual(share(95, False, 2000), 20, "never under the floor: captions never stop")
+
+    def test_captions_make_room_for_other_programs_like_firefox(self):
+        # WARNING: owner 2026-12-19: "its suppose to respect other programs running like firefox so, make sure its doing that and saying hey, lets both back down and make room for it".
+        import pc_heat
+        state = {}
+        share, why = pc_heat.caption_share(state, 70, 83, False, 0, 50, 80.0, 10, 60.0, 20, others=45.0, room=10, others_named="firefox.exe 40%")
+        self.assertEqual(share, 45)
+        self.assertIn("firefox.exe 40%", why)
+        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 5, 50, 80.0, 10, 60.0, 20, others=5.0, room=10)[0], 83, "the room is given back when Firefox lets go")
+        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 9, 50, 80.0, 10, 60.0, 20, others=95.0, room=10)[0], 20, "never under the floor")
+
+    def test_the_cap_is_changed_on_the_running_job_and_kept_for_a_new_one(self):
+        with mock.patch.object(media, "_helper_job", {"handle": None, "tried": False}):
+            self.assertFalse(media.set_helper_cpu_cap(40))
+            self.assertEqual(media._helper_job["cap"], 40)
+        self.assertIn('percent = int(_helper_job.get("cap") or helper_cpu_cap_percent())', inspect.getsource(media._cap_helper_process))
+
+    def test_the_follower_runs_and_names_the_busiest_programs(self):
+        src = get_function_source("_caption_heat_loop")
+        self.assertIn('organizer = bool((_organizer_state() or {}).get("working"))', src)
+        self.assertIn("pc_heat.caption_share(state, heat, media.helper_cpu_cap_percent(), organizer, time.monotonic(), CAPTION_CAP_WITH_ORGANIZER_PERCENT,", src)
+        self.assertIn("others_use, busiest = pc_heat.look()", src)
+        self.assertIn('"; busiest programs: " + busiest if busiest else ""', src)
+        self.assertIn('threading.Thread(target=_caption_heat_loop, daemon=True, name="CaptionHeat").start()', MAIN_SRC)
+
+    def test_conversions_pause_only_at_the_danger_heat(self):
+        import performance_governor as gov
+        self.assertEqual((gov.ORGANIZER_HEAT_PAUSE_C, gov.ORGANIZER_HEAT_RESUME_C), (95.0, 88.0))
+        self.assertGreater(gov.CAPTION_HEAT_FLOOR_PERCENT, 0)
+        self.assertEqual((gov.CAPTION_CAP_WITH_ORGANIZER_PERCENT, gov.CAPTION_HEAT_BACKOFF_PERCENT, gov.ORGANIZER_HEAT_BACKOFF_STEP), (50, 10, 0.10))
+
+
+class TestLiveCaptionsKeepTheirSpeed(unittest.TestCase):
+    # WARNING: owner 2026-12-19: "make sure we are talking about background captions scans and not live captions scans. live one have to run at the speed they do to keep up and other stuff hold on them".
+
+    def test_the_heat_follower_leaves_live_captions_their_whole_share(self):
+        src = get_function_source("_caption_heat_loop")
+        self.assertLess(src.index("if _live_captions_running():"), src.index("cap, why = pc_heat.caption_share("))
+        self.assertIn('cap, why = media.helper_cpu_cap_percent(), "live captions are running', src)
+
+    def test_a_feed_says_when_its_live_session_runs(self):
+        feed = media.CaptionFeed.__new__(media.CaptionFeed)
+        feed._lock, feed._stop = threading.Lock(), threading.Event()
+        feed._live = None
+        self.assertFalse(feed.live_running())
+        feed._live = types.SimpleNamespace(scan_finished=lambda: False)
+        self.assertTrue(feed.live_running())
+        feed._live = types.SimpleNamespace(scan_finished=lambda: True)
+        self.assertFalse(feed.live_running(), "a session that scanned to the end is not live work")
+        live = load_function("_live_captions_running", {"_tv_caption_cache": {"live_session": types.SimpleNamespace(live_running=lambda: True)}, "_log_swallowed": lambda *a: None})
+        self.assertTrue(live())
+
+
+class TestBackgroundWorkHasAFloor(unittest.TestCase):
+    # WARNING: owner 2026-12-19: "need to set a lowest background scan it will go. it should still be doing stuff even if the user opens more stuff. at some point we stop giving".
+
+    def test_held_work_gets_a_turn_every_floor_period(self):
+        import performance_governor as gov
+        gov._floor_turns.clear()
+        every = gov.BACKGROUND_FLOOR_EVERY_SECONDS
+        self.assertTrue(gov.background_floor_turn("x", now=1000.0))
+        self.assertFalse(gov.background_floor_turn("x", now=1000.0 + every / 2))
+        self.assertTrue(gov.background_floor_turn("x", now=1000.0 + every))
+        self.assertTrue(gov.background_floor_turn("y", now=1000.0 + every / 2), "each job has its own turn")
+
+    def test_the_load_level_alone_never_holds_them_past_the_floor(self):
+        self.assertIn('not performance_governor.background_floor_turn("python-heavy work")', get_function_source("_python_heavy_should_pause"))
+        self.assertIn('not performance_governor.background_floor_turn("warm loops")', get_function_source("_warm_loops_should_rest"))
+        import performance_governor as gov
+        self.assertGreater(gov.CAPTION_HEAT_FLOOR_PERCENT, 0)
+        self.assertGreater(gov.ORGANIZER_DUTY_MIN, 0)

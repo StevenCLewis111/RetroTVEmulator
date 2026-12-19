@@ -6,15 +6,17 @@ server service with --server-service); the window draws the same Organizer menu 
 pixels, scaled to the window, with Windows' own folder and file choosers in place of the program's File Explorer. Only one window is open at a
 time: a second start brings the open one forward. Closing the window while Organizer work runs lets the work finish before the process ends.
 """
+import ctypes
 import json
 import logging
 import os
 import sys
-import threading
 import time
 
 import pygame
 
+import buffer_wheel
+import organizer_explorer
 import organizer_menu as M
 
 log = logging.getLogger("retro_tv.organizer_window")
@@ -32,7 +34,10 @@ FPS = _gov.ORGANIZER_WINDOW_FPS if _gov is not None else 30
 RAISE_LOOK_S = _gov.ORGANIZER_WINDOW_RAISE_LOOK_S if _gov is not None else 1.0
 WORK_WAIT_LOOK_S = _gov.ORGANIZER_WINDOW_WORK_WAIT_LOOK_S if _gov is not None else 2.0
 
+EXPLORER_MARGIN = _gov.ORGANIZER_WINDOW_EXPLORER_MARGIN_PX if _gov is not None else 12
 TITLE = "Retro TV Emulator - Media Organizer"
+TASKBAR_ID = "retro.tv.emulator.organizer"
+ICON_NAME = "organizer_icon.png"
 PID_NAME = "organizer_window.pid"
 RAISE_NAME = "organizer_window.raise"
 LOG_NAME = "organizer_window_log.txt"
@@ -91,83 +96,30 @@ def ask_to_come_forward(base_dir):
 
 
 # ============================================================================
-# SECTION: Windows' own folder and file choosers (the program's File Explorer is not here)
+# SECTION: The File Explorer (OPEN, ADD FOLDER and CHANGE)
 # ============================================================================
 
 
-def _choose_folder(title):
-    """A folder chosen in Windows' folder chooser, or None."""
-    if os.name != "nt":
-        return None
-    import ctypes
-    from ctypes import wintypes
-    ole32, shell32 = ctypes.windll.ole32, ctypes.windll.shell32
-    ole32.CoInitialize(None)
-
-    class BROWSEINFOW(ctypes.Structure):
-        _fields_ = [("hwndOwner", wintypes.HWND), ("pidlRoot", ctypes.c_void_p), ("pszDisplayName", wintypes.LPWSTR), ("lpszTitle", wintypes.LPCWSTR),
-                    ("ulFlags", wintypes.UINT), ("lpfn", ctypes.c_void_p), ("lParam", wintypes.LPARAM), ("iImage", ctypes.c_int)]
-    name = ctypes.create_unicode_buffer(260)
-    info = BROWSEINFOW(None, None, ctypes.cast(name, wintypes.LPWSTR), title, 0x0001 | 0x0040, None, 0, 0)
-    shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
-    pidl = shell32.SHBrowseForFolderW(ctypes.byref(info))
-    if not pidl:
-        return None
-    path = ctypes.create_unicode_buffer(1024)
-    ok = shell32.SHGetPathFromIDListW(ctypes.c_void_p(pidl), path)
-    ole32.CoTaskMemFree(ctypes.c_void_p(pidl))
-    return path.value if ok and path.value else None
-
-
-def _choose_file(title, exts):
-    """A file chosen in Windows' file chooser (only the extensions in exts shown), or None."""
-    if os.name != "nt":
-        return None
-    import ctypes
-    from ctypes import wintypes
-
-    class OPENFILENAMEW(ctypes.Structure):
-        _fields_ = [("lStructSize", wintypes.DWORD), ("hwndOwner", wintypes.HWND), ("hInstance", wintypes.HINSTANCE), ("lpstrFilter", wintypes.LPCWSTR),
-                    ("lpstrCustomFilter", wintypes.LPWSTR), ("nMaxCustFilter", wintypes.DWORD), ("nFilterIndex", wintypes.DWORD), ("lpstrFile", wintypes.LPWSTR),
-                    ("nMaxFile", wintypes.DWORD), ("lpstrFileTitle", wintypes.LPWSTR), ("nMaxFileTitle", wintypes.DWORD), ("lpstrInitialDir", wintypes.LPCWSTR),
-                    ("lpstrTitle", wintypes.LPCWSTR), ("Flags", wintypes.DWORD), ("nFileOffset", wintypes.WORD), ("nFileExtension", wintypes.WORD),
-                    ("lpstrDefExt", wintypes.LPCWSTR), ("lCustData", wintypes.LPARAM), ("lpfnHook", ctypes.c_void_p), ("lpTemplateName", wintypes.LPCWSTR),
-                    ("pvReserved", ctypes.c_void_p), ("dwReserved", wintypes.DWORD), ("FlagsEx", wintypes.DWORD)]
-    pattern = ";".join("*" + (e if e.startswith(".") else "." + e) for e in sorted(exts or ())) or "*.*"
-    filt = ctypes.create_unicode_buffer("Pictures (%s)\0%s\0\0" % (pattern, pattern))
-    buf = ctypes.create_unicode_buffer(1024)
-    ofn = OPENFILENAMEW()
-    ofn.lStructSize = ctypes.sizeof(OPENFILENAMEW)
-    ofn.lpstrFilter = ctypes.cast(filt, wintypes.LPCWSTR)
-    ofn.lpstrFile = ctypes.cast(buf, wintypes.LPWSTR)
-    ofn.nMaxFile = 1024
-    ofn.lpstrTitle = title
-    ofn.Flags = 0x00001000 | 0x00000800 | 0x00080000
-    return buf.value if ctypes.windll.comdlg32.GetOpenFileNameW(ctypes.byref(ofn)) and buf.value else None
+# WARNING: owner 2026-12-18 ("the file explorer that opens in the organizer should be the same file explorer we use in the app. its not"): the window's OPEN, ADD FOLDER and CHANGE open organizer_explorer, the copy of the program's File Explorer, over the window, not Windows' own chooser.
+_explorer = {"open": None, "config": {}, "config_path": None}
 
 
 def _pick_folder(title, on_done):
-    """The menu's OPEN and ADD FOLDER: Windows' folder chooser, on its own thread so the window keeps drawing; the folder goes back as a list."""
-    def run():
-        try:
-            folder = _choose_folder(title)
-        except Exception as exc:
-            log.warning("[ORGANIZER WINDOW] the folder chooser failed: %s", exc)
-            folder = None
-        M.post(lambda: on_done([folder] if folder else []))
-    threading.Thread(target=run, daemon=True, name="OrganizerFolderChooser").start()
+    """The menu's OPEN and ADD FOLDER: the File Explorer picks folders (ADD SELECTED keeps each one, DONE hands them all back as a list)."""
+    _explorer["open"] = organizer_explorer.Explorer(title, "folder", None, on_done, _explorer["config"], _explorer["config_path"])
 
 
 def _pick_file(title, exts, on_done):
-    """The menu's CHANGE: Windows' file chooser on its own thread; the file goes back, or None."""
-    def run():
-        try:
-            path = _choose_file(title, exts)
-        except Exception as exc:
-            log.warning("[ORGANIZER WINDOW] the file chooser failed: %s", exc)
-            path = None
-        M.post(lambda: on_done(path))
-    threading.Thread(target=run, daemon=True, name="OrganizerFileChooser").start()
+    """The menu's CHANGE: the File Explorer picks one file of exts (DONE hands it back, or None)."""
+    _explorer["open"] = organizer_explorer.Explorer(title, "file", exts, on_done, _explorer["config"], _explorer["config_path"])
+
+
+def _explorer_shown():
+    """The File Explorer over the window, or None once it closed."""
+    ex = _explorer["open"]
+    if ex is not None and not ex.open:
+        _explorer["open"] = ex = None
+    return ex
 
 
 # ============================================================================
@@ -209,18 +161,28 @@ def run(base_dir):
 
 
 def _window_loop(base_dir, raise_path):
+    # WARNING: owner 2026-12-19 ("if retro tv emulator and the exteranal oranizer are open together they have different icons"): the window is the program's own exe, so Windows grouped it under the program's taskbar button and icon; it takes its own taskbar name before its window is made, and its own picture.
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(TASKBAR_ID)
+        except (OSError, AttributeError) as exc:
+            log.info("[ORGANIZER WINDOW] the taskbar name could not be set: %s", exc)
     pygame.init()
+    icon = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "images", "loading", ICON_NAME)
+    try:
+        pygame.display.set_icon(pygame.image.load(icon))
+    except (pygame.error, OSError) as exc:
+        log.info("[ORGANIZER WINDOW] the window's picture could not be set from %s: %s", icon, exc)
     screen = pygame.display.set_mode((DESIGN_W, DESIGN_H), pygame.RESIZABLE)
     pygame.display.set_caption(TITLE)
-    try:
-        icon = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "images", "loading", "icon.png")
-        if os.path.isfile(icon):
-            pygame.display.set_icon(pygame.image.load(icon))
-    except Exception as exc:
-        log.info("[ORGANIZER WINDOW] the window's picture could not be set: %s", exc)
     closed = []
-    M.set_hooks(pick_folder=_pick_folder, pick_file=_pick_file, closed=lambda: closed.append(True))
-    if not M.open("Organize", base_dir, _Settings(base_dir)):
+    settings = _Settings(base_dir)
+    _explorer.update(open=None, config=settings.config, config_path=os.path.join(base_dir, "retro_config.json"))
+    # WARNING: owner 2026-12-18 ("wheel is for buffering image choices ... just video buffering in the right box"): the window had no wheel, so a title's picture choices loaded with only the load bar moving; the Scrapers page is the only part that draws it.
+    assets = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets")
+    M.set_hooks(pick_folder=_pick_folder, pick_file=_pick_file, wheel_frames=lambda height, colour: buffer_wheel.frames(assets, height, colour),
+                closed=lambda: closed.append(True))
+    if not M.open("Organize", base_dir, settings):
         log.warning("[ORGANIZER WINDOW] the Organizer could not start, so the window closes")
         return 1
     log.info("[ORGANIZER WINDOW] opened for %s", base_dir)
@@ -246,7 +208,12 @@ def _window_loop(base_dir, raise_path):
                 mx, my = pygame.mouse.get_pos()
                 pos = (int(mx / fx), int(my / fy))
             if event.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION, pygame.MOUSEWHEEL):
-                M.handle_event(event, pos)
+                explorer = _explorer_shown()
+                if explorer is not None:
+                    # WARNING: while the File Explorer is up it takes every key and click, as the program's does over its menus.
+                    explorer.handle(event, pos)
+                else:
+                    M.handle_event(event, pos)
         if closed:
             break
         if time.monotonic() - raise_looked >= RAISE_LOOK_S:
@@ -261,6 +228,10 @@ def _window_loop(base_dir, raise_path):
         M.tick()
         design.fill((0, 0, 0))
         M.render(design, (0, 0, DESIGN_W, DESIGN_H))
+        explorer = _explorer_shown()
+        if explorer is not None:
+            mx, my = pygame.mouse.get_pos()
+            explorer.draw(design, (EXPLORER_MARGIN, EXPLORER_MARGIN, DESIGN_W - 2 * EXPLORER_MARGIN, DESIGN_H - 2 * EXPLORER_MARGIN), (int(mx / fx), int(my / fy)))
         if (win_w, win_h) == (DESIGN_W, DESIGN_H):
             screen.blit(design, (0, 0))
         else:

@@ -125,3 +125,21 @@ def test_a_shared_cover_follows_a_rename_and_the_grid_shows_it_once(tmp_path):
     import organizer_scrapers as SP
     pics = SP._pictures([os.path.join(_box(tmp_path), "DVDs")])
     assert len(pics) == 1, "two episodes, one picture shown"
+
+
+def test_a_replaced_cover_picture_is_removed_once_no_cover_uses_it(tmp_path):
+    # owner 2026-12-18: "make sure ... its not just clearing them its deleting them if they were downloaded for viewing"
+    main = str(tmp_path / "assets")
+    shared = os.path.join(_box(tmp_path), cover_art.SHARED_FOLDER)
+    a, b = cover_art.cover_path(main, "NES", "Zelda"), cover_art.cover_path(main, "NES", "Metroid")
+    cover_art.prune_replaced()
+    cover_art.keep_picture(a, _png((1, 2, 3))); cover_art.keep_picture(b, _png((1, 2, 3)))
+    assert len(os.listdir(shared)) == 1, "both share one picture"
+    cover_art.keep_picture(a, _png((200, 2, 3)))
+    assert cover_art.prune_replaced() == 0 and len(os.listdir(shared)) == 2, "Metroid still uses the old one, so it stays"
+    cover_art.keep_picture(b, _png((0, 200, 3)))
+    assert cover_art.prune_replaced() == 1, "no cover uses it any more"
+    with open(cover_art._pointer(a)) as fh_a, open(cover_art._pointer(b)) as fh_b:
+        assert sorted(os.listdir(shared)) == sorted([fh_a.read().strip(), fh_b.read().strip()])
+    cover_art.keep_picture(b, _png((0, 200, 3)))
+    assert cover_art.prune_replaced() == 0, "the same picture again lets nothing go"

@@ -622,10 +622,10 @@ HUB_FUTURE_ROWS_PER_TURN = 200
 SCREEN_LIBRARY_MEMO_MAX = 20000
 # VALUES CHANGE HERE (media_library.py, owner logs 2026-11-25, server PC in profile mode: most file paths whose content key is kept in memory, so a tune never waits for the database to turn a path into its key)
 PATH_KEY_MEMO_MAX = 50000
-# VALUES CHANGE HERE (main script, the HUB buffer manager, owner 2026-11-27: "a 4 show buffer done with everything but captions at all times", "commercials and bumpers have their own stay ahead by 2 commercial breaks rule", "music has its buffers 8 songs forward": shows after the one on air, whole commercial breaks, songs on a music channel; seconds between [READY] lines; header reads, picture-box scans and loudness requests one pass may start)
+# VALUES CHANGE HERE (main script, the HUB buffer manager, owner 2026-11-27: "a 4 show buffer done with everything but captions at all times", "commercials and bumpers have their own stay ahead by 2 commercial breaks rule", "music has its buffers 8 songs forward" (owner 2026-12-19: "cache the songs, 10 in advance"): shows after the one on air, whole commercial breaks, songs on a music channel; seconds between [READY] lines; header reads, picture-box scans and loudness requests one pass may start)
 HUB_BUFFER_SHOWS = 4
 HUB_BUFFER_BREAKS = 2
-HUB_BUFFER_SONGS = 8
+HUB_BUFFER_SONGS = 10
 HUB_BUFFER_REPORT_SECONDS = 60.0
 HUB_BUFFER_HEAVY_PER_PASS = 4
 # VALUES CHANGE HERE (main script, each channel's show clock, owner 2026-11-28: "a heads up the show is changing soon communication with the cache manager so it can step in per channel"; seconds before the show on air ends that its channel's next show and the one that joins the cards are made ready)
@@ -825,8 +825,17 @@ WATERMARK_REPOSITION_HIDE_MS = 450
 # VALUES CHANGE HERE (Water Mark: milliseconds after a file starts during which a move of the picture hides the badge until it settles; later in the show the badge just follows the picture and never blinks out)
 WATERMARK_SETTLE_MS = 4000
 WATERMARK_ALPHA = 150
-WATERMARK_WIDTH_FRAC = 0.091
+# VALUES CHANGE HERE (File Explorer, owner 2026-12-18: a folder listing that leaves files out logs at most this many of them, with why)
+FILE_EXPLORER_LEFT_OUT_LOGGED = 20
 WATERMARK_MARGIN_FRAC = 0.12
+# VALUES CHANGE HERE (Water Mark, owner 2026-12-18 "one shared corner for every image corner will lock too. and size up from that corner, but maxes out. cant get any bigger then the watermark i have now side to side, same distance up and down"): every watermark's see-through edges are trimmed and what is left is drawn as big as it fits in a box this fraction of the picture's width wide (the owner's R.T.V.E watermark as it was, twice the default's old 0.0891) and WATERMARK_MAX_HEIGHT_OF_WIDTH of that width high, its shape kept
+WATERMARK_BOX_WIDTH_FRAC = 0.1782
+WATERMARK_MAX_HEIGHT_OF_WIDTH = 1.0
+# VALUES CHANGE HERE (Water Mark, owner 2026-12-18 "find out where the red lines are for the location of the bottom right corner of the watermark approved area. then make it the point that ever watermark images bottom right corner locks too"): every watermark's bottom-right corner sits this fraction of the picture's width in from its right edge and this fraction of its height up from its bottom, on every picture shape (measured on the owner's marked screenshots, one stretched to 16:9, one 4:3 between black bars: 119 of 1276 and 93 of 968 px from the right, 66 of 713 and 64 of 714 px from the bottom)
+WATERMARK_CORNER_RIGHT_FRAC = 0.095
+WATERMARK_CORNER_BOTTOM_FRAC = 0.091
+# VALUES CHANGE HERE (Water Mark: a pixel this see-through or more counts as the empty edge that is trimmed, 0-255)
+WATERMARK_TRIM_MIN_ALPHA = 9
 # VALUES CHANGE HERE (Water Mark of a server channel: the biggest image file, in bytes, a server sends with a channel; a bigger one is left out and the server logs it)
 WATERMARK_SERVER_MAX_BYTES = 131072
 # VALUES CHANGE HERE (server_sync.py, saved captions, owner 2026-11-24: the server looks for newly saved captions this often (seconds) and sends them to every User as one batch; one message carries at most this many files' captions)
@@ -3154,6 +3163,23 @@ def music_scan_falling_behind(previous, scanned_ahead):
     return bool(previous)
 
 
+# VALUES CHANGE HERE (owner 2026-12-19 "need to set a lowest background scan it will go. it should still be doing stuff even if the user opens more stuff. at some point we stop giving": seconds after which a background job the load level holds back gets one turn anyway; the caption models' least share is CAPTION_HEAT_FLOOR_PERCENT and the conversions' least share is ORGANIZER_DUTY_MIN)
+BACKGROUND_FLOOR_EVERY_SECONDS = 30.0
+_floor_turns = {}
+_floor_lock = threading.Lock()
+
+
+def background_floor_turn(name, now=None):
+    """True at most once every BACKGROUND_FLOOR_EVERY_SECONDS for the background work `name` that the load level holds back: the least it is given, so it still gets something done however busy the PC is with other programs."""
+    # WARNING: owner 2026-12-19 ("need to set a lowest background scan it will go. it should still be doing stuff even if the user opens more stuff. at some point we stop giving"): the load level alone never holds a background job for longer than this; a channel tune, a game falling behind and heat still hold it as before.
+    now = time.monotonic() if now is None else now
+    with _floor_lock:
+        if now - _floor_turns.get(name, -1e9) >= BACKGROUND_FLOOR_EVERY_SECONDS:
+            _floor_turns[name] = now
+            return True
+    return False
+
+
 def level_allows(level, kind):
     if level <= 2:
         return True
@@ -4554,10 +4580,14 @@ ORGANIZER_BALANCED_FROM_PROGRAM_LEVEL = 2
 ORGANIZER_GENTLE_FROM_PROGRAM_LEVEL = 3
 # VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11 "THROTTLING THE SCAN DOWN TO WHAT THE COMPUTER CAN ACTUALLY HANDLE WITHOUT STOPPING THE SCAN AND EVEN STOPPING IT UNTIL IT HAS WHAT IT NEEDS TO CONTINUE", send_logs8: the server reached 94 C converting at about 60% load: the PC's hottest temperature the conversions keep it under (they run less of each second above it); the temperature at which they are paused outright, and the one they carry on at; seconds between temperature readings, and seconds after which a reading is too old to use)
 ORGANIZER_HEAT_TARGET_C = 80.0
-ORGANIZER_HEAT_PAUSE_C = 90.0
-ORGANIZER_HEAT_RESUME_C = 75.0
+# VALUES CHANGE HERE (owner 2026-12-19 "slow it down enough to make it not hot and run both ... so neither overheat but neither stop": the conversions are no longer paused at 90 C but run their least share of each second (ORGANIZER_DUTY_MIN) from 80 C up; they are paused only at 95 C, the PC's own danger point, and carry on at 88 C)
+ORGANIZER_HEAT_PAUSE_C = 95.0
+ORGANIZER_HEAT_RESUME_C = 88.0
 ORGANIZER_HEAT_READ_SECONDS = 10.0
 ORGANIZER_HEAT_STALE_SECONDS = 60.0
+# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-19 "if it gets hot they both back off 10% and dont go back up as high as they were": the share of each second the conversions' highest share drops each time the PC runs hot, and the seconds between two drops while it stays hot)
+ORGANIZER_HEAT_BACKOFF_STEP = 0.10
+ORGANIZER_HEAT_BACKOFF_SECONDS = 60.0
 # VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11: the whole PC's load (the conversions' own included) the conversions keep it under, and the lower one while someone watches a Retro TV channel, so streaming and playback keep their room)
 ORGANIZER_LOAD_TARGET = 0.80
 ORGANIZER_LOAD_TARGET_WATCHING = 0.55
@@ -5222,6 +5252,11 @@ STREAM_BUFFER_WINDOWS_PER_FILE = 2
 
 # VALUES CHANGE HERE (share_relay.py, owner 2026-12-01: at a tune, this many bytes right after a file's kept head are read beside the tune read, for the player's first read past the head)
 SHARE_RELAY_AFTER_HEAD_BYTES = 4194304
+# VALUES CHANGE HERE (share_relay.py, owner 2026-12-19 send_logs50 "it takes longer then the tv stations": bytes of a song's start (its tags and header) read beside the read at its place when a music channel is tuned to)
+SHARE_RELAY_SONG_HEAD_BYTES = 1048576
+# VALUES CHANGE HERE (share_relay.py, owner 2026-12-19 "stream them ... we get the index info": bytes of a song kept on this PC, its start (tags and header) and its end (end tags); the rest of the song streams)
+SHARE_RELAY_SONG_KEPT_HEAD_BYTES = 524288
+SHARE_RELAY_SONG_KEPT_TAIL_BYTES = 131072
 # VALUES CHANGE HERE (share_relay.py, owner 2026-12-11 "do the first one": the kept copy of a file's start holds this many bytes past its header and index, the player's first read at every open (send_logs7: 0.3 to 1.1 s on the network for each slow tune); a kept copy made before holds them from its next channel warm, its one read of this many bytes)
 SHARE_RELAY_KEPT_AFTER_HEAD_BYTES = 4194304
 
@@ -6761,6 +6796,17 @@ GAME_ANALOG_TRIGGER_DEADZONE = 30
 GAME_PORT_DEVICE_NAMES = ("DualShock",)
 # VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-03, send_logs22: how many seconds after a song starts the song player checks once that it can be heard; a line is written only when it cannot)
 MUSIC_SOUND_CHECK_SECONDS = 3.0
+# VALUES CHANGE HERE (retro_tv_emulator.py _caption_heat_loop, owner 2026-12-19 "if the organizer is running, captions maxes out at 50% giving room to the other scan. and if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating": seconds between looks at the PC's hottest temperature; the heat the caption models keep under; their least share of the PC (percent, so they never stop); the percent their highest share drops each time the PC runs hot, and the seconds between two drops while it stays hot; their highest share while the Media Organizer works)
+CAPTION_HEAT_CHECK_SECONDS = 10.0
+CAPTION_HEAT_TARGET_C = 80.0
+CAPTION_HEAT_FLOOR_PERCENT = 20
+CAPTION_HEAT_BACKOFF_PERCENT = 10
+CAPTION_HEAT_BACKOFF_SECONDS = 60.0
+CAPTION_CAP_WITH_ORGANIZER_PERCENT = 50
+# VALUES CHANGE HERE (retro_tv_emulator.py _caption_heat_loop, owner 2026-12-19 "its suppose to respect other programs running like firefox": percent of the PC kept free beside what the other programs use, so they have room to grow)
+CAPTION_ROOM_FOR_OTHERS_PERCENT = 10
+# VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-19 "if there is no music yet, there should not be a visualizer yet": the longest a music channel tuned to keeps its transition up waiting for its song to be heard, before the visualizer shows without it)
+VISUALIZER_SONG_WAIT_MAX_S = 15.0
 # VALUES CHANGE HERE (libretro_core.py, owner 2026-12-03, send_logs23: how many seconds after a game core is unloaded the app's threads and CPU are written once)
 GAME_END_CHECK_SECONDS = 5.0
 
@@ -6811,9 +6857,22 @@ ORGANIZER_MENU_BUTTON_H = 30
 ORGANIZER_MENU_SMALL_BUTTON_H = 22
 ORGANIZER_MENU_FONT_PX = 15
 ORGANIZER_MENU_SMALL_FONT_PX = 13
+# VALUES CHANGE HERE (organizer_menu.py text boxes, owner 2026-12-18 "i cant hold down the arrow and it move steady": seconds Left, Right, Backspace or Delete is held before it repeats, and seconds between repeats)
+ORGANIZER_TEXT_REPEAT_DELAY_S = 0.4
+ORGANIZER_TEXT_REPEAT_EVERY_S = 0.035
+# VALUES CHANGE HERE (organizer_menu.py load bar, owner 2026-12-19 "its suppose to be a block that goes back and forth from end to end": the block's share of the bar, and the seconds it takes to go end to end and back; the same as the app's File Explorer busy bar)
+ORGANIZER_LOAD_BLOCK_FRAC = 0.33
+ORGANIZER_LOAD_BLOCK_PERIOD_S = 1.1
+# VALUES CHANGE HERE (organizer_menu.py folder trees, owner 2026-12-19 "add the right arrows to the explorer": the size of the chrome open and closed arrow on a folder row)
+ORGANIZER_TREE_ARROW_PX = 12
+# VALUES CHANGE HERE (organizer_menu.py scroll bars, owner 2026-12-19 "make these match our button color and use these": each arrow's height against the bar's width (the pictures are 128 x 98), and the rounded end kept unstretched on the track and thumb against the width)
+ORGANIZER_SCROLL_ARROW_OF_WIDTH = 0.77
+ORGANIZER_SCROLL_CAP_OF_WIDTH = 0.3
+# VALUES CHANGE HERE (organizer_menu.py scroll bars, owner 2026-12-19 "inside the border lines": pixels between the bar's border line and its pictures)
+ORGANIZER_SCROLL_INSET_PX = 2
 ORGANIZER_MENU_HEADING_FONT_PX = 17
 ORGANIZER_MENU_ROW_PX = 26
-ORGANIZER_MENU_SCROLL_W = 14
+ORGANIZER_MENU_SCROLL_W = 18
 ORGANIZER_MENU_GRIP_PX = 10
 ORGANIZER_MENU_WHEEL_ROWS = 3
 ORGANIZER_MENU_GAP = 10
@@ -6851,5 +6910,8 @@ ORGANIZER_WINDOW_DESIGN_H = 720
 ORGANIZER_WINDOW_FPS = 30
 ORGANIZER_WINDOW_RAISE_LOOK_S = 1.0
 ORGANIZER_WINDOW_WORK_WAIT_LOOK_S = 2.0
+# VALUES CHANGE HERE (organizer_window.py and organizer_explorer.py, owner 2026-12-18 "the file explorer that opens in the organizer should be the same file explorer we use in the app": the window's File Explorer fills the window but for this many pixels of the Organizer round its edge; READING FOLDER... shows only for a folder that takes longer than these seconds to read, as the program's explorer)
+ORGANIZER_WINDOW_EXPLORER_MARGIN_PX = 12
+ORGANIZER_EXPLORER_READING_SHOWN_AFTER_S = 0.15
 # VALUES CHANGE HERE (main script, owner 2026-12-14 "make our mouse pointer and its double arrow divider drag icon, smaller by 20%": the double arrow's height in pixels while the pointer is on a column divider, was 32)
 MOUSE_DIVIDER_CURSOR_PX = 26

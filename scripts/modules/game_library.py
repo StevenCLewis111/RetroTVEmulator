@@ -154,7 +154,7 @@ CONSOLE_FOLDER_ALIASES = {
     "GBC":          ["gbc", "gameboy color", "game boy color", "gb color"],
     "GBA":          ["gba", "gameboy advance", "game boy advance"],
     "NES":          ["nes", "nintendo", "nintendo entertainment system", "famicom"],
-    "SNES":         ["snes", "super nintendo", "super nes", "super famicom", "sfc"],
+    "SNES":         ["snes", "super nintendo", "super nintendo entertainment system", "super nes", "super famicom", "sfc"],
     "GENESIS":      ["genesis", "sega genesis", "megadrive", "mega drive", "sega md", "md"],
     "N64":          ["n64", "nintendo64", "nintendo 64"],
     "PSX":          ["psx", "playstation", "playstation1", "playstation 1",
@@ -195,6 +195,10 @@ _CONSOLE_ALIAS_PAIRS = sorted(
 )
 
 
+# WARNING: owner 2026-12-18 ("i selected a folder full of folders full of roms and it only selected one of them"): a maker's name alone is that console only when it is the folder's whole name; "Nintendo DS" or "Nintendo Wii" is not the NES.
+WHOLE_NAME_ONLY_ALIASES = {"nintendo"}
+
+
 def match_console_for_folder_name(name):
     """Return the console key whose folder-name aliases best match `name`, or None."""
     norm = _normalize_folder_name(name)
@@ -204,6 +208,10 @@ def match_console_for_folder_name(name):
     padded_norm = f" {norm} "
     for alias_norm, alias_joined, console in _CONSOLE_ALIAS_PAIRS:
         if not alias_joined:
+            continue
+        if alias_norm in WHOLE_NAME_ONLY_ALIASES:
+            if norm == alias_norm:
+                return console
             continue
         if f" {alias_norm} " in padded_norm:
             return console
@@ -229,7 +237,7 @@ def find_roms_by_console(parent_folder, max_depth=4, progress_cb=None, cancel_cb
     drive_root_of = drive_root_of or (lambda p: (os.path.splitdrive(str(p))[0] + "\\") if os.path.splitdrive(str(p))[0] else "/")
     matches, unresponsive = {}, set()
 
-    def _candidate_files(folder, console):
+    def _candidate_files(folder, console, top_only=False):
         exts = set(ROM_EXTENSIONS.get(console, []))
         found = []
         if not responsive(folder):
@@ -240,7 +248,10 @@ def find_roms_by_console(parent_folder, max_depth=4, progress_cb=None, cancel_cb
                 unresponsive.add(drive_root_of(root))
                 dirs[:] = []
                 continue
-            dirs[:] = [d for d in dirs if not scan_skips_folder(d)]
+            if top_only:
+                dirs[:] = []
+            else:
+                dirs[:] = [d for d in dirs if not scan_skips_folder(d)]
             for fn in files:
                 if fn.startswith(".") or fn.startswith("$"):
                     continue
@@ -256,26 +267,44 @@ def find_roms_by_console(parent_folder, max_depth=4, progress_cb=None, cancel_cb
             unresponsive.add(drive_root_of(folder))
             return
         console = match_console_for_folder_name(os.path.basename(folder.rstrip("\\/")))
-        if console:
-            yield (folder, console)
-            return
         try:
             entries = list(os.scandir(folder))
         except OSError as scan_error:
             log.warning("[GAMES] %s could not be listed while sorting ROMs: %s", folder, scan_error)
+            if console:
+                yield (folder, console, False)
             return
+        if console:
+            # WARNING: owner 2026-12-18 ("a folder full of folders full of roms ... only selected one of them"): a console's folder that holds other consoles' folders (a "Nintendo" folder with SNES and N64 in it) is looked into, each folder sorted to its own console, instead of all of it going to the first.
+            others = False
+            for entry in entries:
+                try:
+                    if entry.is_dir() and match_console_for_folder_name(entry.name) not in (None, console):
+                        others = True
+                        break
+                except OSError:
+                    continue
+            if not others:
+                yield (folder, console, False)
+                return
+            # WARNING: the ROMs lying in that console's folder itself stay that console's.
+            yield (folder, console, True)
         for entry in entries:
             try:
                 if entry.is_dir() and not entry.name.startswith((".", "$")) and not scan_skips_folder(entry.name):
+                    if console and match_console_for_folder_name(entry.name) in (None, console):
+                        # WARNING: the opened console folder's own sub folders (its games in folders) stay that console's, as before.
+                        yield (entry.path, console, False)
+                        continue
                     yield from _matched_folders(entry.path, depth + 1)
             except OSError as entry_error:
                 log.warning("[GAMES] %s could not be read while sorting ROMs: %s", entry.path, entry_error)
 
     by_folder, total = [], 0
-    for folder, console in _matched_folders(parent_folder, 0):
+    for folder, console, top_only in _matched_folders(parent_folder, 0):
         if cancel_cb is not None and cancel_cb():
             return {}, []
-        files = _candidate_files(folder, console)
+        files = _candidate_files(folder, console, top_only)
         if files:
             by_folder.append((console, files))
             total += len(files)

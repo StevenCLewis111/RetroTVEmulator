@@ -85,7 +85,7 @@ _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None
 _APP_MODULES = frozenset((
     "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "libretro_core", "libretro_gl", "libretro_d3d11", "core_options", "ui",
     "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "menu_skin", "game_library", "caption_check", "caption_words", "cd_audio", "cd_player", "ignored_media", "media_folders", "found_media", "window_shape", "core_download", "server_http_files",
-    "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize",
+    "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize", "buffer_wheel", "organizer_explorer", "pc_heat",
     "media", "media_library", "menu_nav", "guide_table", "saved_captions",
     "loudness_pipeline", "music_pipeline", "scan_capacity", "scan_pipeline", "share_relay",
     "drive_profile", "file_profile", "project_move",

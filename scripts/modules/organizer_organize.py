@@ -230,7 +230,7 @@ class OrganizePage:
             rows.append(("choice", words, choices, lambda k=key: sd.shown(self._get_choice, k), lambda v, k=key: self._set_choice(k, v)))
             if hint:
                 rows.append(("hint", hint))
-        M.sheet(sd.TITLES[step].upper(), sd.ABOUT[step], rows=rows, buttons=[("DONE", None, "go")], wide=True)
+        M.sheet(sd.TITLES[step].upper(), sd.ABOUT[step], rows=rows, buttons=[("CLOSE", None, "close")], wide=True)
 
     # ========================================================================
     # SECTION: The folder and its rows
@@ -1501,7 +1501,7 @@ class OrganizePage:
             M.label(s, (body.x, y), M.fit_text(status, M.SMALL_FONT_PX, body.w, False), M.SMALL_FONT_PX, bold=False)
             y += M.SMALL_FONT_PX + 4
         working = self.busy or bool(self.job)
-        frac = self.fraction if self.fraction is not None else (_sweep() if working else 0)
+        frac = self.fraction if self.fraction is not None else (M.SWEEP if working else 0)
         M.load_bar(s, (body.x, y, body.w, 10), frac if working or frac else 0)
         y += 10 + 6
         view = pygame.Rect(body.x, y, body.w, body.bottom - y)
@@ -1572,8 +1572,7 @@ class OrganizePage:
             cx = inner.x - self.left_px
             nx = cx + 6 + depth * INDENT_PX
             if node["dir"]:
-                arrow = f.render("v" if node["open"] else ">", True, col["text"])
-                s.blit(arrow, arrow.get_rect(midleft=(nx, row.centery)))
+                M.tree_arrow(s, (nx - 1, row.centery), M.TREE_ARROW_PX, node["open"], col["text"])
             nx += 14
             nx = self._icon(s, path, node["dir"], nx, row.centery)
             s.blit(f.render(M.fit_text(os.path.basename(path), M.SMALL_FONT_PX, cx + widths[0] - nx - 4, False), True, col["text"]), (nx, row.centery - f.get_height() // 2))
@@ -1865,8 +1864,3 @@ class OrganizePage:
                 self.editing[1].swallow = ch
             return True
         return False
-
-
-def _sweep():
-    t = time.monotonic() % 2.0
-    return 0.15 + 0.7 * (t if t < 1.0 else 2.0 - t)

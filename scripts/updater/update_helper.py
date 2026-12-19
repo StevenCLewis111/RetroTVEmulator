@@ -195,6 +195,8 @@ USER_STATE_FILES = (
     "watchdog_relaunch_state.json", "emulator_config.json", "controllers/emulator_config.json",
     "app_log.txt", "crash_log.txt", "crash_log_previous.txt", "vlc-debug.log", "vlc-debug_previous.log",
     "tester_report.txt",
+    # WARNING: owner 2026-12-18 ("its in gitignore so it dont show up on github and get abused. go forward without the api key"): the built-in TMDB key file is the owner's own, kept out of git and out of the zips made without it; an update never takes it away as a file the new build lacks.
+    "scripts/organizer/core/builtin_keys.py",
 )
 USER_STATE_DIRS = ("server/.json", "logs")
 
@@ -214,6 +216,8 @@ UPDATABLE_MAIN_FOLDERS = (
     "_internal/assets/images/logos",
     "_internal/assets/images/screensaver",
     "_internal/assets/images/wireframes",
+    # WARNING: owner 2026-12-18 ("the update just needs to carry over and replace the original image"): the program's default watermark is the program's own picture, so an update writes it; each channel's own watermark folder beside it stays the owner's and is never written.
+    "_internal/assets/images/splash screen images/watermark/default",
 )
 
 

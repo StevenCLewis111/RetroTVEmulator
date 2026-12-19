@@ -983,6 +983,11 @@ def scrape_choices(item, words, sources=("tmdb", "tvmaze"), stop=lambda: False):
     _mark_item(item, not choices)
     return ("choose" if choices else "none"), choices
 
+def remove_replaced_pictures():
+    """the covers a run changed: the pictures they used before are removed when no other cover uses them; returns how many"""
+    import cover_art
+    return cover_art.prune_replaced()
+
 def give_choice(item, match, data=None):
     """SELECT under the big picture: the match picked becomes the item's cover"""
     kind, name, target = item

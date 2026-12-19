@@ -126,6 +126,11 @@ BUFFER_KEEP_BEHIND_BYTES = _governor.STREAM_BUFFER_KEEP_BEHIND_BYTES if _governo
 BUFFER_JOIN_BYTES = _governor.STREAM_BUFFER_JOIN_BYTES if _governor is not None else 8388608
 BUFFER_WINDOWS_PER_FILE = _governor.STREAM_BUFFER_WINDOWS_PER_FILE if _governor is not None else 2
 AFTER_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_AFTER_HEAD_BYTES", 4194304) if _governor is not None else 4194304
+# WARNING: the fallback number below must match SHARE_RELAY_SONG_HEAD_BYTES in performance_governor.py; it is used only when that module fails to import.
+SONG_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_SONG_HEAD_BYTES", 1048576) if _governor is not None else 1048576
+# WARNING: the fallback numbers below must match SHARE_RELAY_SONG_KEPT_HEAD_BYTES and SHARE_RELAY_SONG_KEPT_TAIL_BYTES in performance_governor.py; they are used only when that module fails to import.
+SONG_KEPT_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_SONG_KEPT_HEAD_BYTES", 524288) if _governor is not None else 524288
+SONG_KEPT_TAIL_BYTES = getattr(_governor, "SHARE_RELAY_SONG_KEPT_TAIL_BYTES", 131072) if _governor is not None else 131072
 # WARNING: the fallback number below must match SHARE_RELAY_KEPT_AFTER_HEAD_BYTES in performance_governor.py; it is used only when that module fails to import.
 KEPT_AFTER_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_KEPT_AFTER_HEAD_BYTES", 4194304) if _governor is not None else 4194304
 TUNE_HOLD_SECONDS = getattr(_governor, "SHARE_RELAY_TUNE_HOLD_SECONDS", 8.0) if _governor is not None else 8.0
@@ -903,15 +908,16 @@ def http_exists(paths):
     return out
 
 
-def http_stat(path):
-    """(size, mtime_ns) of a server's media file: the facts the server's file list gave (or its kept copy's) with no ask, else asked of its HTTP file server; raises OSError when the server does not answer or does not have the file."""
+def http_stat(path, wait_for_tune=True):
+    """(size, mtime_ns) of a server's media file: the facts the server's file list gave (or its kept copy's) with no ask, else asked of its HTTP file server; raises OSError when the server does not answer or does not have the file. A background ask waits while a tune holds them; the tune's own ask (wait_for_tune False) never does."""
     key = _facts_key(path)
     if key in _server_facts:
         return _server_facts[key]
     known = _known_facts(path)
     if known is not None:
         return known[0], known[1]
-    hold_for_tune()
+    if wait_for_tune:
+        hold_for_tune()
     handle = _open_http(path)
     handle.close()
     return handle.size, handle.mtime_ns
@@ -1869,8 +1875,12 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
             handle = src.acquire()
             size, mtime_ns = src.size, src.mtime_ns
             meta = _load_meta(cache_path)
-            head_len = min(HEAD_CACHE_BYTES, size)
-            tail_len = min(TAIL_CACHE_BYTES, max(0, size - head_len))
+            # WARNING: owner 2026-12-19 ("how about we fucking stream them ... we get the index info"): a song's kept copy is its header and tags (SONG_KEPT_HEAD_BYTES) and its end tags (SONG_KEPT_TAIL_BYTES), never the song; the song itself streams. A copy kept whole before is made again that small.
+            song = str(path).lower().endswith(AUDIO_EXTENSIONS)
+            head_len = min(SONG_KEPT_HEAD_BYTES if song else HEAD_CACHE_BYTES, size)
+            tail_len = min(SONG_KEPT_TAIL_BYTES if song else TAIL_CACHE_BYTES, max(0, size - head_len))
+            if song and meta is not None and (meta[2] > head_len or meta[3] > tail_len):
+                meta = None
             if meta is not None and meta[0] == size and meta[1] == mtime_ns:
                 # WARNING: the kept copy is measured only when its MP4 index could not be read from it; a file whose table is held costs nothing here, as before.
                 _measured = _index_reach_checked.get(_key(path)) == (size, mtime_ns)
@@ -1906,7 +1916,7 @@ def ensure_index(path, source=None, max_seconds=INDEX_FILL_MAX_SECONDS):
                     head = None if more is None else head + more
                     head_len = reach[0]
             # WARNING: owner 2026-12-11 ("do the first one"): the start kept holds KEPT_AFTER_HEAD_BYTES past the header and index too, the player's first read at every open.
-            _past = max(0, min(KEPT_AFTER_HEAD_BYTES, size - head_len))
+            _past = 0 if song else max(0, min(KEPT_AFTER_HEAD_BYTES, size - head_len))
             if head is not None and _past:
                 more = _read_exact(handle, head_len, _past, deadline)
                 head = None if more is None else head + more
@@ -2850,7 +2860,7 @@ def _produce(src, cache_path, meta, start, end, out_queue, cancel, stay=None):
     handle_ok = False
     try:
         size, _mtime, head_len, tail_len = meta if meta else (src.size, 0, 0, 0)
-        mtime_ns = meta[1] if meta else 0
+        mtime_ns = meta[1] if meta else (src.mtime_ns or 0)
         on_share = str(src.path).startswith("\\\\")
         pieces = (_load_pieces(cache_path, meta, src.path) or []) if meta and cache_path and _wants_pieces(src.path, size) else []
         kept_handed = 0
@@ -3087,7 +3097,8 @@ def _cover_seconds(buf, now=None):
 
 
 def _turn_order(buf, now):
-    return (_cover_seconds(buf, now), 0 if buf.role == "screen" else 1, buf.began)
+    # WARNING: the seconds are compared to the millisecond: two buffers that run out at the same moment can differ by a rounding error (50.0 against 49.999999999999986), which let a next item win a tie that is the show on screen's.
+    return (round(_cover_seconds(buf, now), 3), 0 if buf.role == "screen" else 1, buf.began)
 
 
 def _take_turn(buf):
@@ -3189,6 +3200,16 @@ def leave_buffers(path, why="it left the screen"):
         else:
             _drop(buf, why)
     return kept
+
+
+def left_channel(path, why="the channel changed"):
+    """The channel airing `path` was left, whatever the channel tuned now is (a music channel, or a channel on this PC that the relay never reads): its buffers are left as a channel change leaves them and the reads on their way are cut at once, so they stop sharing the link with the channel tuned; returns how many reads were cut."""
+    # WARNING: owner 2026-12-19 ("copy how the station shuts down when leaving so it dont keep running while another channel tries to load"): a song left for a channel the relay does not read went on filling its buffer; a tune that the relay reads did this already (_run_tune_read).
+    with _lock:
+        bufs = list(_buffers.get(_key(path)) or [])
+    _tune_left.update(keys=frozenset(set(_tune_left.get("keys") or ()) | {_key(path)}), until=time.monotonic() + TUNE_HOLD_SECONDS)
+    leave_buffers(path, why=why)
+    return _cut_left_reads(bufs)
 
 
 def holds_place(path, seconds):
@@ -3300,7 +3321,7 @@ def _claim(buf, reading):
         buf.readers += 1
 
 
-def _locate_start(path, seconds, length=None):
+def _locate_start(path, seconds, length=None, wait_for_tune=True):
     """(offset, size, mtime_ns) of the key frame SNAPSHOT_BACK_SECONDS before `seconds`, from the kept index; a song (no key frames) from its first byte, or tuned in the middle (its length given) from SONG_TUNE_BACK_SECONDS before its place by the song's average bytes a second; None when a video's index is not kept or a song's length is not known."""
     if str(path).lower().endswith(AUDIO_EXTENSIONS):
         middle = float(seconds) >= 1.0
@@ -3308,7 +3329,7 @@ def _locate_start(path, seconds, length=None):
             return None
         # WARNING: owner 2026-12-01: "Visualizer needs buffer ready for next show"; every next song was "not in memory: no read made" because a song has no key-frame index, so its buffer starts at its first byte, sized over HTTP.
         try:
-            size, mtime_ns = http_stat(path)
+            size, mtime_ns = http_stat(path) if wait_for_tune else http_stat(path, wait_for_tune=False)
         except OSError as exc:
             log.info("[STREAM BUFFER] %s: the song's size could not be asked for, so it is not read ahead: %s", ntpath.basename(str(path)), exc)
             return None
@@ -3367,7 +3388,8 @@ def _run_tune_read(path, seconds, length=None):
     for other_path in _left_paths:
         leave_buffers(other_path, why="the channel changed")
     _cut_left_reads(_left_bufs)
-    found = _locate_start(path, seconds, length)
+    # WARNING: owner 2026-12-19 (send_logs50, "it takes longer then the tv stations"): a song tuned to had its size asked behind the tune's own hold on background asks; the tune's ask never waits on it.
+    found = _locate_start(path, seconds, length, wait_for_tune=False)
     if found is None:
         return
     start, size, mtime_ns = found
@@ -3376,6 +3398,11 @@ def _run_tune_read(path, seconds, length=None):
         buf = _start_buffer(path, start, size, mtime_ns, "screen", "tune at %.1fs" % seconds)
     if buf is not None:
         _make_screen(buf)
+    if str(path).lower().endswith(AUDIO_EXTENSIONS) and start > 0 and _window_holding(_key(path), 0) is None and not has_index(path):
+        # WARNING: owner 2026-12-19 (send_logs50): the music player reads a song's first bytes (its tags and header) before it goes to its place; they are read now beside the tune read, SONG_HEAD_BYTES of them, so neither waits for the other.
+        head = _start_buffer(path, 0, size, mtime_ns, "screen", "the song's header")
+        if head is not None:
+            head.limit = min(size, SONG_HEAD_BYTES)
     # WARNING: owner 2026-12-01 ("do whats needed and recommended to remove the wait"): the player reads the bytes right after the kept head before it goes to its place (MLP waited 3 s for them in send_logs4); they are read now, beside the tune read, AFTER_HEAD_BYTES of them and no more.
     cache_path = _cache_file(path)
     meta = _load_meta(cache_path) if cache_path else None
@@ -3830,7 +3857,8 @@ def _serve(conn, head_only, target, request_headers):
             _send_head(conn, 404, [("Content-Length", "0")])
             return
         if cache_path and (meta is None or meta[0] != src.size or meta[1] != src.mtime_ns):
-            meta = ensure_index(path, source=src)
+            # WARNING: owner logs 2026-12-19 (send_logs49, "every station showed up with a name but didnt have sound"): a song's kept copy is its first 7 MB and last 6 MB, about the whole song, and making it before the first answer kept Burnin' for You and Carry On My Wayward Son silent 9 to 12 s; a song has no index to find, so its first ask is answered at once from the song's buffer.
+            meta = None if str(path).lower().endswith(AUDIO_EXTENSIONS) else ensure_index(path, source=src)
     size = src.size
     if size is None or size <= 0:
         _mark_failed(path, "empty file")

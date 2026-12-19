@@ -42,10 +42,12 @@ def _g(name, fallback):
 # WARNING: the fallback numbers below must match the ORGANIZER_HEAT_*, ORGANIZER_LOAD_TARGET*, ORGANIZER_DUTY_*, ORGANIZER_MEMORY_*,
 # WARNING: ORGANIZER_DISK_* and ORGANIZER_THROTTLE_REPORT_SECONDS values in performance_governor.py; they are used only when that module fails to import.
 HEAT_TARGET_C = _g("ORGANIZER_HEAT_TARGET_C", 80.0)
-HEAT_PAUSE_C = _g("ORGANIZER_HEAT_PAUSE_C", 90.0)
-HEAT_RESUME_C = _g("ORGANIZER_HEAT_RESUME_C", 75.0)
+HEAT_PAUSE_C = _g("ORGANIZER_HEAT_PAUSE_C", 95.0)
+HEAT_RESUME_C = _g("ORGANIZER_HEAT_RESUME_C", 88.0)
 HEAT_READ_S = _g("ORGANIZER_HEAT_READ_SECONDS", 10.0)
 HEAT_STALE_S = _g("ORGANIZER_HEAT_STALE_SECONDS", 60.0)
+HEAT_BACKOFF_STEP = _g("ORGANIZER_HEAT_BACKOFF_STEP", 0.10)
+HEAT_BACKOFF_S = _g("ORGANIZER_HEAT_BACKOFF_SECONDS", 60.0)
 LOAD_TARGET = _g("ORGANIZER_LOAD_TARGET", 0.80)
 LOAD_TARGET_WATCHING = _g("ORGANIZER_LOAD_TARGET_WATCHING", 0.55)
 DUTY_MIN = _g("ORGANIZER_DUTY_MIN", 0.10)
@@ -113,7 +115,7 @@ def run_clock():
 
 
 # WARNING: ---------------------------------------------------------------- the throttle: how much of each second FFmpeg may run
-def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb):
+def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb, now=None):
     """one look (every few seconds): works out the new share of each second the conversions run and whether they are paused, from the
     PC's hottest temperature (None when it can't be read), the whole PC's load (0..1, FFmpeg included), the load the PC is kept under,
     the memory free (percent, None unknown) and the least free space of the drives being written (GB, None unknown). Returns a list of
@@ -148,11 +150,18 @@ def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb)
     over_load = (load - load_target) / 0.10 if load is not None else -1.0
     over = max(over_heat, over_load)
     d = state["duty"]
+    # WARNING: owner 2026-12-19 ("if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating"): each time the PC runs hot (once a HEAT_BACKOFF_S while it stays hot) the highest share the conversions may climb back to drops HEAT_BACKOFF_STEP below where they ran, and stays there for this run; never under DUTY_MIN.
+    now = time.time() if now is None else now
+    ceiling = state.get("ceiling", 1.0)
+    if over_heat > 0 and now - state.get("backed_off_at", 0.0) >= HEAT_BACKOFF_S:
+        ceiling = max(DUTY_MIN, round(min(ceiling, d) - HEAT_BACKOFF_STEP, 3))
+        state["ceiling"], state["backed_off_at"] = ceiling, now
+        events.append(("backed off", "%.0f%%" % (ceiling * 100)))
     if over > 0:
         d = max(DUTY_MIN, d - DUTY_STEP_DOWN * min(3.0, 1.0 + over))
     elif (heat is None or heat <= HEAT_TARGET_C - 3.0) and (load is None or load <= load_target - 0.10):
-        d = min(1.0, d + DUTY_STEP_UP)
-    state["duty"] = round(d, 3)
+        d = min(ceiling, d + DUTY_STEP_UP)
+    state["duty"] = round(min(d, ceiling), 3)
     return events
 
 
@@ -279,6 +288,16 @@ def _heat_reader():
             log.warning("[ORGANIZER THROTTLE] Windows gives no temperature on this PC; heat is not used to slow conversions (the load still is)")
 
 
+def _busiest_programs():
+    """'name 45%, name 20%' of the busiest programs since the last report (pc_heat.busiest), or ''."""
+    try:
+        import pc_heat
+    except ImportError as _caught:
+        logs.failed("speed._busiest_programs: import pc_heat", _caught)
+        return ""
+    return pc_heat.busiest()
+
+
 def heat_now():
     """the PC's hottest temperature from the last reading, or None when there's none or it is old"""
     if _throttle["heat"] is None or time.time() - _throttle["heat_at"] > HEAT_STALE_S: return None
@@ -305,8 +324,9 @@ def throttle_look(load, memory_free_pct, now=None):
     heat = heat_now()
     target = LOAD_TARGET_WATCHING if _auto.get("watching") else LOAD_TARGET
     disk = _disk_free_gb()
-    for kind, words in throttle_step(_throttle, heat, load, target, memory_free_pct, disk):
+    for kind, words in throttle_step(_throttle, heat, load, target, memory_free_pct, disk, now):
         if kind == "paused": log.warning("[ORGANIZER THROTTLE] conversions paused (%s)", words)
+        elif kind == "backed off": log.info("[ORGANIZER THROTTLE] the PC ran hot (%s): the conversions may run at most %s of the time from now on, this run", "%.0f C" % heat if heat is not None else "heat not known", words)
         else: log.info("[ORGANIZER THROTTLE] conversions carry on (the %s is fine again), at %.0f%% of the time to start", words, _throttle["duty"] * 100)
     d = _throttle["duty"]
     vitals = "heat %s (keep under %.0f C), PC load %.0f%% (keep under %.0f%%)%s%s" % (
@@ -321,7 +341,10 @@ def throttle_look(load, memory_free_pct, now=None):
         _throttle["logged_duty"] = 0.0
     if busy and now - _throttle["reported_at"] >= REPORT_S:
         _throttle["reported_at"] = now
-        log.info("[ORGANIZER THROTTLE] now: %s; %s", "paused (%s)" % _throttle["paused"] if _throttle["paused"] else "running %.0f%% of the time" % (d * 100), vitals)
+        # WARNING: owner 2026-12-19 ("i wanna see what else is running making it so hot"): the line names the programs that used the most of the processor since the last one.
+        others = _busiest_programs()
+        log.info("[ORGANIZER THROTTLE] now: %s; %s%s", "paused (%s)" % _throttle["paused"] if _throttle["paused"] else "running %.0f%% of the time" % (d * 100), vitals,
+                 "; busiest programs since the last line: " + others if others else "")
 
 
 def lookup_gap():

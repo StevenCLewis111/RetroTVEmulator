@@ -6146,6 +6146,27 @@ class ExternalGameDeck:
                     manual_entries.append((self._clean_rom_display_name(os.path.splitext(os.path.basename(p))[0]), p))
         return manual_entries
 
+    def _one_per_title(self, entries):
+        """One row per game title (its file name without its region and dump notes; each disc of a game kept apart), as the Media Organizer lists them: the first one found is kept, and a row whose file is missing or offline gives way to one that is there."""
+        # WARNING: owner 2026-12-19 ("i have a bunch of duplicates in my emulator list. one image and one listing per game title with the same name"): the ROMs added by hand, the games sorted out of the Organizer's folders and the console folder's own files were joined by path only, so the same game kept in two places (or as a .zip and a .7z) was listed twice; the Organizer listed it once.
+        live = {}
+        for shown, path in entries:
+            if not str(shown).startswith(("[MISSING] ", "[OFFLINE] ")):
+                live.setdefault(self._normalize_rom_title(path), path)
+        kept, seen, dropped = [], set(), 0
+        for shown, path in entries:
+            key = self._normalize_rom_title(path)
+            if key in seen or (str(shown).startswith(("[MISSING] ", "[OFFLINE] ")) and key in live):
+                dropped += 1
+                continue
+            seen.add(key)
+            kept.append((shown, path))
+        # WARNING: the list is made again every few seconds while it is up, so the line is written only when the number left out changes.
+        if dropped != getattr(self, "_one_per_title_logged", 0):
+            self._one_per_title_logged = dropped
+            log.info("[GAMES LIST] %d row(s) left out: another file of the same game title is listed", dropped)
+        return kept
+
     def _scan_roms_worker(self, req_id, console, target_folder, exts):
         roms = []
         status_msg = ""
@@ -6239,7 +6260,7 @@ class ExternalGameDeck:
                                      and os.path.splitext(os.path.basename(p))[0].lower() in cue_stems)
                         ]
 
-                roms = dir_entries + manual_entries + file_entries
+                roms = dir_entries + (self._one_per_title(manual_entries + file_entries) if console not in DISC_CONSOLES else manual_entries + file_entries)
                 status_msg = "" if roms else f"No files found in: {console}"
             else:
                 status = "unresponsive" if not _gd_is_drive_responsive(target_folder) else "missing"
@@ -6406,7 +6427,8 @@ class ExternalGameDeck:
             if cue_stems:
                 file_entries = [(n, p) for n, p in file_entries
                                 if not (os.path.splitext(p)[1].lower() == ".bin" and os.path.splitext(os.path.basename(p))[0].lower() in cue_stems)]
-        return self._without_ignored(console, entries + self._manual_entries_for(console, target_folder) + file_entries), "ok"
+        games = self._manual_entries_for(console, target_folder) + file_entries
+        return self._without_ignored(console, entries + (self._one_per_title(games) if console not in DISC_CONSOLES else games)), "ok"
 
     def _push_out_of_list(self, status, roms=None):
         """A list that did not load: a drive that does not answer is hidden and retested and you are moved out of it; a missing or unreadable folder moves you up one folder; a banner says why."""

@@ -8708,6 +8708,36 @@ def helper_cpu_cap_percent(cores=None):
     return max(25, int(100 * max(1, cores - _HELPER_CPU_RESERVED_CORES) / cores))
 
 
+def set_helper_cpu_cap(percent, why=""):
+    """Changes the share of the whole PC (percent) the caption models may use together, on their Windows job; the heat follower calls it, so the caption work slows when the PC runs hot and never stops. True when Windows took it."""
+    # WARNING: owner 2026-12-19 ("slow it down enough to make it not hot and run both (probably captions and converting) at an acceptable speed so neither overheat but neither stop"): the caption models kept 83% of the PC while the PC sat at 86 to 92 C, so the Organizer's conversions were paused for hours.
+    job = _helper_job["handle"]
+    percent = max(1, min(100, int(round(percent))))
+    if os.name != "nt" or job is None:
+        _helper_job["cap"] = percent
+        return False
+    if _helper_job.get("cap") == percent:
+        return True
+    try:
+        from ctypes import wintypes
+
+        class _CPU_RATE(ctypes.Structure):
+            _fields_ = [("ControlFlags", wintypes.DWORD), ("CpuRate", wintypes.DWORD)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        rate = _CPU_RATE(0x1 | 0x4, percent * 100)
+        if not kernel32.SetInformationJobObject(job, 15, ctypes.byref(rate), ctypes.sizeof(rate)):
+            log.warning("[HELPER CPU CAP] Windows refused the new cap of %d%% (error %s); the caption models keep %s%%", percent, ctypes.get_last_error(), _helper_job.get("cap"))
+            return False
+    except Exception as _cap_err:
+        log.warning("[HELPER CPU CAP] the cap could not be changed to %d%%: %s", percent, _cap_err)
+        return False
+    log.info("[HELPER CPU CAP] the caption models may now use %d%% of this PC (was %s%%)%s", percent, _helper_job.get("cap"), ": " + why if why else "")
+    _helper_job["cap"] = percent
+    return True
+
+
 def helper_cpu_seconds():
     """CPU seconds the helper processes (the caption models) have used together since the first of them started, read from their Windows job; 0.0 when there is no job yet (or elsewhere than Windows), None when Windows could not be asked."""
     job = _helper_job["handle"]
@@ -8763,13 +8793,14 @@ def _cap_helper_process(process):
             if not job:
                 log.warning("[HELPER CPU CAP] Windows gave no job for the helper processes (error %s); they run without the cap", ctypes.get_last_error())
                 return
-            percent = helper_cpu_cap_percent()
+            percent = int(_helper_job.get("cap") or helper_cpu_cap_percent())
             rate = _CPU_RATE(0x1 | 0x4, percent * 100)
             if not kernel32.SetInformationJobObject(job, 15, ctypes.byref(rate), ctypes.sizeof(rate)):
                 log.warning("[HELPER CPU CAP] Windows refused the cap of %d%% (error %s); the helper processes run without it", percent, ctypes.get_last_error())
                 kernel32.CloseHandle(job)
                 return
             _helper_job["handle"] = job
+            _helper_job["cap"] = percent
             log.info("[HELPER CPU CAP] the caption models together may use at most %d%% of this PC (%d core(s) kept for the picture and the screen)",
                      percent, _HELPER_CPU_RESERVED_CORES)
         kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
@@ -12195,6 +12226,12 @@ class CaptionFeed:
         live = self._live
         return live.cue_store_lead_ms(start_ms) if live is not None else None
 
+    def live_running(self):
+        """True while this feed's live caption session runs (the picture is in a stretch with no saved captions and the session has not scanned to the end)."""
+        with self._lock:
+            live = self._live
+        return not self._stop.is_set() and live is not None and not live.scan_finished()
+
     def stop(self):
         self._stop.set()
         live = self._live
@@ -14231,6 +14268,11 @@ class RetroDatabase:
 
                 "marathon_anchor_epoch": incoming_profile.get("marathon_anchor_epoch"),
             }
+            # WARNING: owner 2026-12-18 ("every time i shut it down and restart it, the watermark is gone"): a channel's watermark switch and the picture picked for it are read back like every other setting; without them each start turned the watermark off.
+            if "watermark_enabled" in incoming_profile:
+                channels_db[ch_str]["watermark_enabled"] = bool(incoming_profile.get("watermark_enabled"))
+            if isinstance(incoming_profile.get("watermark_path"), str) and incoming_profile.get("watermark_path"):
+                channels_db[ch_str]["watermark_path"] = incoming_profile["watermark_path"]
         return channels_db
 
     def _start_resume_probe(self, channels_db):

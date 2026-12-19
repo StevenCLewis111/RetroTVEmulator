@@ -31,10 +31,22 @@ TAB_H = getattr(_gov, "ORGANIZER_MENU_TAB_H", 34) if _gov is not None else 34
 BUTTON_H = getattr(_gov, "ORGANIZER_MENU_BUTTON_H", 30) if _gov is not None else 30
 SMALL_BUTTON_H = getattr(_gov, "ORGANIZER_MENU_SMALL_BUTTON_H", 22) if _gov is not None else 22
 FONT_PX = getattr(_gov, "ORGANIZER_MENU_FONT_PX", 15) if _gov is not None else 15
+TEXT_REPEAT_DELAY_S = getattr(_gov, "ORGANIZER_TEXT_REPEAT_DELAY_S", 0.4) if _gov is not None else 0.4
+TEXT_REPEAT_EVERY_S = getattr(_gov, "ORGANIZER_TEXT_REPEAT_EVERY_S", 0.035) if _gov is not None else 0.035
+# WARNING: the fallback numbers below must match performance_governor.py ORGANIZER_LOAD_BLOCK_*.
+LOAD_BLOCK_FRAC = getattr(_gov, "ORGANIZER_LOAD_BLOCK_FRAC", 0.33) if _gov is not None else 0.33
+LOAD_BLOCK_PERIOD_S = getattr(_gov, "ORGANIZER_LOAD_BLOCK_PERIOD_S", 1.1) if _gov is not None else 1.1
+SWEEP = "sweep"
+# WARNING: the fallback number below must match performance_governor.py ORGANIZER_TREE_ARROW_PX.
+TREE_ARROW_PX = getattr(_gov, "ORGANIZER_TREE_ARROW_PX", 12) if _gov is not None else 12
+# WARNING: the fallback numbers below must match performance_governor.py ORGANIZER_SCROLL_*.
+SCROLL_ARROW_OF_WIDTH = getattr(_gov, "ORGANIZER_SCROLL_ARROW_OF_WIDTH", 0.77) if _gov is not None else 0.77
+SCROLL_CAP_OF_WIDTH = getattr(_gov, "ORGANIZER_SCROLL_CAP_OF_WIDTH", 0.3) if _gov is not None else 0.3
+SCROLL_INSET_PX = getattr(_gov, "ORGANIZER_SCROLL_INSET_PX", 2) if _gov is not None else 2
 SMALL_FONT_PX = getattr(_gov, "ORGANIZER_MENU_SMALL_FONT_PX", 13) if _gov is not None else 13
 HEADING_FONT_PX = getattr(_gov, "ORGANIZER_MENU_HEADING_FONT_PX", 17) if _gov is not None else 17
 ROW_PX = getattr(_gov, "ORGANIZER_MENU_ROW_PX", 26) if _gov is not None else 26
-SCROLL_W = getattr(_gov, "ORGANIZER_MENU_SCROLL_W", 14) if _gov is not None else 14
+SCROLL_W = getattr(_gov, "ORGANIZER_MENU_SCROLL_W", 18) if _gov is not None else 18
 GRIP_PX = getattr(_gov, "ORGANIZER_MENU_GRIP_PX", 10) if _gov is not None else 10
 SHEET_PICTURE_PX = getattr(_gov, "ORGANIZER_MENU_SHEET_PICTURE_PX", 90) if _gov is not None else 90
 WHEEL_ROWS = getattr(_gov, "ORGANIZER_MENU_WHEEL_ROWS", 3) if _gov is not None else 3
@@ -269,6 +281,73 @@ def button(surface, rect, label, on_click, kind="button", active=False, enabled=
     return rect
 
 
+# WARNING: owner 2026-12-18 ("missing proper arrow UI", with console_arrow.png): the Organizer's arrows are the program's chrome console arrow, as on the Games menu: see-through when there is nowhere to go, tinted the theme colour under the pointer.
+_arrow_art = {"raw": "MISS", "made": {}}
+ARROW_OFF_ALPHA = getattr(_gov, "GAME_NAV_ARROW_DISABLED_ALPHA", 90) if _gov is not None else 90
+
+
+def _arrow_picture(direction, long_px, state):
+    """The chrome arrow (assets/images/controls/console_arrow.png) `long_px` across, turned to `direction` ("left", "right" or "down"), for `state` ("normal", "lit" or "off"); None when the picture is missing."""
+    if _arrow_art["raw"] == "MISS":
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "images", "controls", "console_arrow.png")
+        try:
+            _arrow_art["raw"] = pygame.image.load(path).convert_alpha() if os.path.isfile(path) else None
+        except Exception as exc:
+            _carried("organizer_menu._arrow_picture", exc)
+            _arrow_art["raw"] = None
+    raw = _arrow_art["raw"]
+    if raw is None or long_px <= 0:
+        return None
+    tint = tuple(colours()["ui"]) if state == "lit" else None
+    key = (direction, int(long_px), state, tint)
+    pic = _arrow_art["made"].get(key)
+    if pic is None:
+        if len(_arrow_art["made"]) >= 32:
+            _arrow_art["made"].clear()
+        pic = pygame.transform.smoothscale(raw, (int(long_px), max(1, round(raw.get_height() * long_px / raw.get_width()))))
+        pic = pygame.transform.rotate(pic, {"left": 90, "down": 180}.get(direction, -90))
+        if tint is not None:
+            pic = pic.copy()
+            pic.fill(tint[:3] + (255,), special_flags=pygame.BLEND_RGBA_MULT)
+        elif state == "off":
+            pic = pic.copy()
+            pic.fill((255, 255, 255, ARROW_OFF_ALPHA), special_flags=pygame.BLEND_RGBA_MULT)
+        _arrow_art["made"][key] = pic
+    return pic
+
+
+def tree_arrow(surface, midleft, size, is_open, colour=None):
+    """A folder row's open or closed mark in a tree: the chrome arrow pointing right (closed) or down (open), centred in a box `size` across from `midleft`; a plain ">" or "v" when the picture is missing. Returns the box's width."""
+    # WARNING: owner 2026-12-19 ("add the right arrows to the explorer in the organizer and scrapers"): the trees drew a typed ">" and "v"; they use the program's chrome arrow, as the console picker beside them does.
+    box = pygame.Rect(0, 0, size, size)
+    box.midleft = midleft
+    pic = _arrow_picture("down" if is_open else "right", size, "normal")
+    if pic is None:
+        mark = font(SMALL_FONT_PX).render("v" if is_open else ">", True, colour or colours()["text"])
+        surface.blit(mark, mark.get_rect(center=box.center))
+    else:
+        surface.blit(pic, pic.get_rect(center=box.center))
+    return box.w
+
+
+def arrow_button(surface, rect, direction, on_click, enabled=True):
+    """A chrome arrow ("left" or "right") filling rect, clicked like a button; a plain "<" or ">" button when the picture is missing."""
+    rect = pygame.Rect(rect)
+    mark = "<" if direction == "left" else ">"
+    hover = enabled and rect.collidepoint(_menu["pointer"])
+    # WARNING: the picture is turned on its side, so its long side runs up and down the box.
+    pic = _arrow_picture(direction, rect.h, "lit" if hover else "normal" if enabled else "off")
+    if pic is not None and pic.get_width() > rect.w:
+        pic = _arrow_picture(direction, max(1, int(rect.h * rect.w / pic.get_width())), "lit" if hover else "normal" if enabled else "off")
+    if pic is None:
+        return button(surface, rect, mark, on_click, enabled=enabled)
+    surface.blit(pic, pic.get_rect(center=rect.center))
+    if enabled and on_click is not None:
+        _menu["buttons"].append((rect, on_click))
+    _menu["shown"].append((mark, rect, enabled, False))
+    return rect
+
+
 def button_width(label, small=False):
     return font(SMALL_FONT_PX if small else FONT_PX).size(label)[0] + 26
 
@@ -280,30 +359,110 @@ def label(surface, pos, text, size=FONT_PX, colour=None, anchor="topleft", bold=
     return r
 
 
+def sweep_block(rect, now=None):
+    """Where the moving block sits in a load bar with no count yet: a third of the bar, going end to end and back."""
+    rect = pygame.Rect(rect)
+    w = max(rect.h, int(rect.w * LOAD_BLOCK_FRAC))
+    t = ((time.monotonic() if now is None else now) % LOAD_BLOCK_PERIOD_S) / LOAD_BLOCK_PERIOD_S * 2.0
+    phase = 2.0 - t if t > 1.0 else t
+    return pygame.Rect(rect.x + int((rect.w - w) * phase), rect.y, w, rect.h)
+
+
 def load_bar(surface, rect, fraction):
-    """The program's green load bar (as every load bar): the track, and the green part done."""
+    """The program's green load bar (as every load bar): the track, and the green part done; SWEEP while work runs with no count yet draws a block going end to end."""
     rect = pygame.Rect(rect)
     pygame.draw.rect(surface, (30, 30, 36), rect, border_radius=rect.h // 2)
-    if fraction is not None and fraction > 0:
+    if fraction == SWEEP:
+        # WARNING: owner 2026-12-19: "its suppose to be a block that goes back and forth from end to end not it load back and forth from empty to full".
+        pygame.draw.rect(surface, colours()["green"], sweep_block(rect), border_radius=rect.h // 2)
+    elif fraction is not None and fraction > 0:
         done = rect.copy()
         done.w = max(rect.h, int(rect.w * min(1.0, fraction)))
         pygame.draw.rect(surface, colours()["green"], done, border_radius=rect.h // 2)
     pygame.draw.rect(surface, colours()["border"], rect, 1, border_radius=rect.h // 2)
 
 
-def scrollbar(surface, rect, first, shown, total, key):
-    """A scroll bar for a list: its thumb dragged moves the list (drag key `key`); returns the thumb rect or None."""
-    rect = pygame.Rect(rect)
-    pygame.draw.rect(surface, (25, 25, 32), rect)
-    pygame.draw.rect(surface, colours()["border"], rect, 1)
-    if total <= shown or total <= 0:
+_scroll_art = {"raw": {}, "made": {}}
+
+
+def _scroll_picture(name, w, h):
+    """The owner's scroll bar picture (assets/images/controls/scroll_<name>.png) made w x h: the arrows fitted to the width, the track and thumb stretched in their middle only so their rounded ends keep their shape; None when the picture is missing."""
+    if name not in _scroll_art["raw"]:
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "images", "controls", "scroll_%s.png" % name)
+        try:
+            _scroll_art["raw"][name] = pygame.image.load(path).convert_alpha() if os.path.isfile(path) else None
+        except Exception as exc:
+            _carried("organizer_menu._scroll_picture", exc)
+            _scroll_art["raw"][name] = None
+    raw = _scroll_art["raw"][name]
+    w, h = int(w), int(h)
+    if raw is None or w <= 0 or h <= 0:
         return None
-    h = max(20, int(rect.h * shown / float(total)))
-    y = rect.y + int((rect.h - h) * first / float(max(1, total - shown)))
-    thumb = pygame.Rect(rect.x + 2, y, rect.w - 4, h)
-    pygame.draw.rect(surface, colours()["ui"], thumb, border_radius=4)
-    _menu["buttons"].append((thumb, ("drag", key, rect, shown, total)))
+    key = (name, w, h)
+    pic = _scroll_art["made"].get(key)
+    if pic is None:
+        if len(_scroll_art["made"]) >= 64:
+            _scroll_art["made"].clear()
+        if name in ("up", "down"):
+            pic = pygame.transform.smoothscale(raw, (w, h))
+        else:
+            native = pygame.transform.smoothscale(raw, (w, max(1, round(raw.get_height() * w / float(raw.get_width())))))
+            cap = min(native.get_height() // 2, max(1, round(w * SCROLL_CAP_OF_WIDTH)), h // 2)
+            pic = pygame.Surface((w, h), pygame.SRCALPHA)
+            pic.blit(native, (0, 0), (0, 0, w, cap))
+            pic.blit(native, (0, h - cap), (0, native.get_height() - cap, w, cap))
+            middle = native.subsurface((0, cap, w, max(1, native.get_height() - 2 * cap)))
+            if h - 2 * cap > 0:
+                pic.blit(pygame.transform.smoothscale(middle, (w, h - 2 * cap)), (0, cap))
+        _scroll_art["made"][key] = pic
+    return pic
+
+
+def scrollbar(surface, rect, first, shown, total, key):
+    """A scroll bar for a list: the owner's up and down arrows at its ends (a click moves one row), its track between them, and its thumb, dragged to move the list (drag key `key`); the thumb fills the track while everything fits and gets smaller the more there is to scroll. Returns the thumb rect, or None when nothing can scroll."""
+    # WARNING: owner 2026-12-19 ("make these match our button color and use these", scroll_up/down/thumb/track.png): every Organizer scroll bar is drawn from these pictures, in the button blue; a plain bar is drawn only when they are missing.
+    # WARNING: owner 2026-12-19 ("make sure your putting those scroll bars inside the border lines for the scroll bars and not replacing the lines"): the bar keeps its border line and the pictures sit inside it.
+    outer = pygame.Rect(rect)
+    pygame.draw.rect(surface, (25, 25, 32), outer)
+    pygame.draw.rect(surface, colours()["border"], outer, 1)
+    rect = outer.inflate(-2 * SCROLL_INSET_PX, -2 * SCROLL_INSET_PX)
+    can = total > shown and total > 0
+    arrow_h = min(rect.h // 4, round(rect.w * SCROLL_ARROW_OF_WIDTH))
+    up_pic, down_pic = _scroll_picture("up", rect.w, arrow_h), _scroll_picture("down", rect.w, arrow_h)
+    track = pygame.Rect(rect.x, rect.y + arrow_h, rect.w, rect.h - 2 * arrow_h) if up_pic is not None and down_pic is not None else rect
+    track_pic = _scroll_picture("track", track.w, track.h)
+    if track_pic is not None:
+        surface.blit(track_pic, track.topleft)
+    if track is not rect:
+        surface.blit(up_pic, rect.topleft)
+        surface.blit(down_pic, (rect.x, rect.bottom - arrow_h))
+        if can:
+            _menu["buttons"].append((pygame.Rect(rect.x, rect.y, rect.w, arrow_h), ("step", key, -1, total - shown)))
+            _menu["buttons"].append((pygame.Rect(rect.x, rect.bottom - arrow_h, rect.w, arrow_h), ("step", key, 1, total - shown)))
+    if not can:
+        # WARNING: owner 2026-12-19 ("the scroll bar ... is blank until it can scroll, it should be a full highlight until it can scroll"): the thumb fills the track, with nothing to drag.
+        thumb = track.copy()
+    else:
+        h = max(20, int(track.h * shown / float(total)))
+        thumb = pygame.Rect(track.x, track.y + int((track.h - h) * first / float(max(1, total - shown))), track.w, h)
+    thumb_pic = _scroll_picture("thumb", thumb.w, thumb.h)
+    if thumb_pic is not None:
+        surface.blit(thumb_pic, thumb.topleft)
+    else:
+        pygame.draw.rect(surface, colours()["ui"], thumb.inflate(-4, 0), border_radius=4)
+    if not can:
+        return None
+    _menu["buttons"].append((thumb, ("drag", key, track, shown, total)))
     return thumb
+
+
+def _step_scroll(key, d, rows):
+    """An arrow of a scroll bar was clicked: its list moves one row."""
+    if key == "sheet" and _menu["popup"]:
+        _menu["popup"]["first"] = max(0, min(rows, _menu["popup"]["first"] + d))
+        return
+    page = _page(_menu["tab"])
+    page.scroll_to(key, max(0, min(rows, page.first_of(key) + d)))
 
 
 def _carried(where, error):
@@ -438,15 +597,27 @@ def _draw_popup(surface, region):
         scrollbar(surface, (area.right + 4, area.y, SCROLL_W, area.h), first, shown, len(lines), "sheet")
     if sh["box"] is not None:
         sh["box"].draw(surface, (area.x, min(ly + 6, area.bottom - BUTTON_H + 4), area.w, BUTTON_H - 4))
-    bws = [button_width(b[0]) for b in sh["buttons"]]
+    # WARNING: owner 2026-12-18 ("rename,convert,sort, etc should say close at bottom right like every other sub menu, not a green done button bottom center"): a button of kind "close" is the red CLOSE at the bottom right; the others sit in the middle.
+    middle = [b for b in sh["buttons"] if b[2] != "close"]
+    corner = [b for b in sh["buttons"] if b[2] == "close"]
+    bws = [button_width(b[0]) for b in middle]
     bx = box.centerx - (sum(bws) + GAP * (len(bws) - 1)) // 2
-    for (text, fn, kind), bw in zip(sh["buttons"], bws):
+    placed = []
+    for (text, fn, kind), bw in zip(middle, bws):
+        placed.append((bx, bw, text, fn, kind))
+        bx += bw + GAP
+    cx = box.right - GAP * 2
+    for text, fn, _kind in reversed(corner):
+        bw = button_width(text)
+        cx -= bw
+        placed.append((cx, bw, text, fn, "danger"))
+        cx -= GAP
+    for bx, bw, text, fn, kind in placed:
         def press(fn=fn):
             close_sheet()
             if fn is not None:
                 fn()
         button(surface, (bx, box.bottom - BUTTON_H - 14, bw, BUTTON_H), text, press, kind=kind)
-        bx += bw + GAP
 
 
 def _draw_choice_row(surface, x, y, w, row):
@@ -507,6 +678,9 @@ def handle_event(event, pos):
     if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
         for rect, fn in reversed(_menu["buttons"]):
             if rect.collidepoint(pos):
+                if isinstance(fn, tuple) and fn[0] == "step":
+                    _step_scroll(fn[1], fn[2], fn[3])
+                    return True
                 if isinstance(fn, tuple) and fn[0] == "drag":
                     _menu["drag"] = {"kind": "scroll", "key": fn[1], "track": fn[2], "shown": fn[3], "total": fn[4], "from": pos[1], "first": _menu["popup"]["first"] if fn[1] == "sheet" and _menu["popup"] else page.first_of(fn[1])}
                     return True
@@ -573,12 +747,85 @@ def divider_pointer_wanted():
         return False
 
 
+def clipboard_text():
+    """The text on the Windows clipboard ("" when there is none or it cannot be read); pygame's clipboard off Windows."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+            user32.GetClipboardData.restype = ctypes.c_void_p
+            kernel32.GlobalLock.restype = ctypes.c_void_p
+            kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+            kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+            if not user32.OpenClipboard(None):
+                return ""
+            try:
+                handle = user32.GetClipboardData(13)  # CF_UNICODETEXT
+                if not handle:
+                    return ""
+                pointer = kernel32.GlobalLock(handle)
+                try:
+                    return ctypes.wstring_at(pointer) if pointer else ""
+                finally:
+                    kernel32.GlobalUnlock(handle)
+            finally:
+                user32.CloseClipboard()
+        except Exception as exc:
+            _carried("organizer_menu.clipboard_text", exc)
+            return ""
+    try:
+        return pygame.scrap.get_text() or ""
+    except Exception as exc:
+        _carried("organizer_menu.clipboard_text (pygame)", exc)
+        return ""
+
+
+def set_clipboard_text(text):
+    """Puts text on the clipboard; False when it could not."""
+    text = str(text or "")
+    if os.name == "nt":
+        try:
+            import ctypes
+            user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+            kernel32.GlobalAlloc.restype = ctypes.c_void_p
+            kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+            kernel32.GlobalLock.restype = ctypes.c_void_p
+            kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+            kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+            user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+            data = ctypes.create_unicode_buffer(text)
+            size = ctypes.sizeof(data)
+            handle = kernel32.GlobalAlloc(0x0002, size)  # GMEM_MOVEABLE
+            if not handle:
+                return False
+            pointer = kernel32.GlobalLock(handle)
+            ctypes.memmove(pointer, data, size)
+            kernel32.GlobalUnlock(handle)
+            if not user32.OpenClipboard(None):
+                return False
+            try:
+                user32.EmptyClipboard()
+                return bool(user32.SetClipboardData(13, handle))
+            finally:
+                user32.CloseClipboard()
+        except Exception as exc:
+            _carried("organizer_menu.set_clipboard_text", exc)
+            return False
+    try:
+        pygame.scrap.put_text(text)
+        return True
+    except Exception as exc:
+        _carried("organizer_menu.set_clipboard_text (pygame)", exc)
+        return False
+
+
 class TextBox:
     """A line of text typed into (a name to look up, a new name): it holds the keys while it has the focus."""
 
     def __init__(self, on_enter=None, on_tab=None, in_sheet=False):
         self.text, self.on_enter, self.on_tab, self.caret, self.in_sheet, self.swallow = "", on_enter, on_tab, 0, in_sheet, None
         self.all_picked = False
+        self._held = None
 
     def set(self, text):
         self.text = str(text)
@@ -605,12 +852,64 @@ class TextBox:
         self.text = self.text[:self.caret] + typed + self.text[self.caret:]
         self.caret += len(typed)
 
+    # WARNING: owner 2026-12-18 ("i cant hold down the arrow and it move steady, have to click every time"): the program turns key repeat off (pygame.key.set_repeat(0, 0) in retro_tv_emulator.py) so its menus never race, so a text box repeats its own editing keys while one is held.
+    _REPEATS = (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_BACKSPACE, pygame.K_DELETE)
+
+    def repeat_held(self, now=None):
+        """Repeats a held Left, Right, Backspace or Delete: after TEXT_REPEAT_DELAY_S, once every TEXT_REPEAT_EVERY_S while the key is still down and the box has the focus."""
+        held = self._held
+        if held is None:
+            return
+        if not self.focused():
+            self._held = None
+            return
+        try:
+            down = pygame.key.get_pressed()[held["key"]]
+        except (IndexError, pygame.error):
+            down = False
+        if not down:
+            self._held = None
+            return
+        now = time.monotonic() if now is None else now
+        steps = 0
+        while now >= held["next"] and steps < 8:
+            self._edit(pygame.event.Event(pygame.KEYDOWN, key=held["key"], mod=held["mod"]))
+            held["next"] += TEXT_REPEAT_EVERY_S
+            steps += 1
+        if now >= held["next"]:
+            held["next"] = now + TEXT_REPEAT_EVERY_S
+
     def key(self, event):
+        if event.key in self._REPEATS:
+            self._held = {"key": event.key, "mod": getattr(event, "mod", 0), "next": time.monotonic() + TEXT_REPEAT_DELAY_S}
+        else:
+            self._held = None
+        self._edit(event)
+
+    def _edit(self, event):
         self.swallow = None
         picked, self.all_picked = self.all_picked, False
         # WARNING: Wine test 2026-12-18: Ctrl+A did nothing, so a new name typed to fix one was added to the old one; Ctrl+A picks the whole text and the next letter, Backspace or Delete replaces it.
-        if event.key == pygame.K_a and (getattr(event, "mod", 0) or pygame.key.get_mods()) & pygame.KMOD_CTRL:
+        ctrl = (getattr(event, "mod", 0) or pygame.key.get_mods()) & pygame.KMOD_CTRL
+        if event.key == pygame.K_a and ctrl:
             self.all_picked, self.caret = bool(self.text), len(self.text)
+            return
+        # WARNING: owner 2026-12-18 ("cant copy paste in API code"): Ctrl+V pastes (one line: line breaks dropped, spaces at either end trimmed, as a copied key often carries them), replacing the whole text when Ctrl+A picked it; Ctrl+C copies the whole text, Ctrl+X cuts it.
+        if event.key == pygame.K_v and ctrl:
+            pasted = " ".join(clipboard_text().replace("\r", "\n").split("\n")).strip()
+            if pasted:
+                if picked:
+                    self.text, self.caret = "", 0
+                self.text = self.text[:self.caret] + pasted + self.text[self.caret:]
+                self.caret += len(pasted)
+            else:
+                self.all_picked = picked
+            return
+        if event.key in (pygame.K_c, pygame.K_x) and ctrl:
+            if self.text and set_clipboard_text(self.text) and event.key == pygame.K_x:
+                self.text, self.caret = "", 0
+            else:
+                self.all_picked = picked
             return
         if picked and event.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
             self.text, self.caret = "", 0
@@ -643,6 +942,7 @@ class TextBox:
             self.caret = len(self.text)
 
     def draw(self, surface, rect):
+        self.repeat_held()
         col = colours()
         rect = pygame.Rect(rect)
         pygame.draw.rect(surface, col["field"], rect)

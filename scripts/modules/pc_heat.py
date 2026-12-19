@@ -1,0 +1,127 @@
+"""The PC's hottest temperature, read by one PowerShell kept running (the same Windows zones the Organizer's throttle and the health line read), and the busiest programs on the PC, for the caption models' heat follower and the logs."""
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
+
+log = logging.getLogger(__name__)
+
+_SCRIPT = ("$ErrorActionPreference='SilentlyContinue';while($true){if(-not (Get-Process -Id %d)){exit};$t=@();"
+           "foreach($z in @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation)){if($z.Temperature){$t+=[double]$z.Temperature-273.15}};"
+           "foreach($z in @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature)){if($z.CurrentTemperature){$t+=[double]$z.CurrentTemperature/10-273.15}};"
+           "if($t.Count){[Console]::Out.WriteLine(($t|Measure-Object -Maximum).Maximum)}else{[Console]::Out.WriteLine('none')};[Console]::Out.Flush();Start-Sleep -Seconds %d}")
+
+_state = {"heat": None, "at": 0.0, "started": False, "none_said": False, "proc": None, "cpu": {}, "cpu_at": 0.0}
+_lock = threading.Lock()
+
+
+def start(read_seconds=10.0, end_with=None):
+    """Starts the reader once (Windows only); end_with(proc) puts the PowerShell in the program's kill-on-close job."""
+    with _lock:
+        if _state["started"] or sys.platform != "win32":
+            return
+        _state["started"] = True
+    threading.Thread(target=_reader, args=(read_seconds, end_with), name="PcHeat", daemon=True).start()
+
+
+def _reader(read_seconds, end_with):
+    try:
+        proc = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SCRIPT % (os.getpid(), max(2, int(read_seconds)))],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, creationflags=0x08000000 | 0x00004000)
+    except OSError as exc:
+        log.warning("[PC HEAT] the PC's temperature can't be read here (%s); the caption models keep their cap", exc)
+        return
+    _state["proc"] = proc
+    if end_with is not None:
+        try:
+            end_with(proc)
+        except Exception as exc:
+            log.warning("[PC HEAT] the temperature reader could not be tied to this program's end: %s", exc)
+    for line in proc.stdout:
+        try:
+            t = float(line.strip())
+        except ValueError:
+            # WARNING: the normal answer of a PC whose Windows gives no temperature ('none'); said once.
+            t = None
+        if t is not None and 0 < t < 150:
+            _state["heat"], _state["at"] = t, time.time()
+        elif not _state["none_said"]:
+            _state["none_said"] = True
+            log.info("[PC HEAT] Windows gives no temperature on this PC; the caption models keep their cap")
+
+
+def now(stale_seconds=60.0):
+    """The PC's hottest temperature from the last reading, or None when there is none or it is old."""
+    if _state["heat"] is None or time.time() - _state["at"] > stale_seconds:
+        return None
+    return _state["heat"]
+
+
+def caption_share(state, heat, full, organizer_working, now, with_organizer, target_c, backoff, backoff_seconds, floor, others=0.0, room=0.0, others_named=""):
+    """(percent, why) of the PC the caption models may use now: `full`, or `with_organizer` while the Media Organizer works; each time `heat` is over target_c (once a backoff_seconds while it stays hot) state["ceiling"] drops `backoff` below the share in use and never climbs back this run; whatever other programs use (`others`, percent) is left to them with `room` more; never under `floor`."""
+    base = min(full, with_organizer) if organizer_working else full
+    ceiling = state.get("ceiling") or full
+    share = min(base, ceiling)
+    why = "the Media Organizer is working (captions keep to %d%%)" % with_organizer if organizer_working and base < full else "full share"
+    if heat is not None and heat > target_c and now - state.get("backed_off_at", 0.0) >= backoff_seconds:
+        state["ceiling"] = ceiling = max(floor, share - backoff)
+        state["backed_off_at"] = now
+        share = ceiling
+        why = "the PC ran hot, so the captions may use at most %d%% from now on, this run" % ceiling
+    elif ceiling < base:
+        why = "kept under the %d%% the heat left them" % ceiling
+    # WARNING: owner 2026-12-19 ("its suppose to respect other programs running like firefox so, make sure its doing that and saying hey, lets both back down and make room for it"): another program's use is left to it, for as long as it uses it; this does not lower the ceiling.
+    left = int(100 - others - room)
+    if others > 0 and left < share:
+        share = left
+        why = "other programs are using %.0f%% of the PC (%s), so the captions back down to make room for them" % (others, others_named or "names not known")
+    return max(floor, share), why
+
+
+OUR_PROGRAMS = ("retro tv emulator.exe", "ffmpeg.exe", "ffprobe.exe", "retrotvupdatehelper.exe")
+
+
+def _sample():
+    """{name: percent of the whole PC} each program used since the last sample, or {} on the first one or without psutil."""
+    try:
+        import psutil
+    except ImportError:
+        return {}
+    t = time.monotonic()
+    seen = {}
+    for p in psutil.process_iter(["name", "cpu_times"]):
+        try:
+            ct = p.info["cpu_times"]
+            if ct is not None:
+                seen[p.pid] = (p.info["name"] or "?", ct.user + ct.system)
+        except (psutil.Error, AttributeError, TypeError):
+            # WARNING: the normal end of a program that closed while it was being looked at.
+            continue
+    with _lock:
+        span = t - _state["cpu_at"]
+        before = _state["cpu"]
+        _state["cpu"], _state["cpu_at"] = seen, t
+    if not before or span <= 0:
+        return {}
+    cores = os.cpu_count() or 1
+    use = {}
+    for pid, (name, total) in seen.items():
+        if pid in before and pid != 0 and name.lower() not in ("system idle process", "idle"):
+            use[name] = use.get(name, 0.0) + max(0.0, total - before[pid][1]) / span / cores * 100.0
+    return use
+
+
+def look(count=3, at_least=3.0):
+    """(percent of the PC the other programs used since the last look, 'name 45%, name 20%' of the busiest of every program): one sample for both; other programs are every one but this program's own (OUR_PROGRAMS, and python while it runs from its scripts)."""
+    use = _sample()
+    ours = set(OUR_PROGRAMS) | ({"python.exe", "pythonw.exe", "python3", "python"} if not getattr(sys, "frozen", False) else set())
+    others = sum(v for k, v in use.items() if k.lower() not in ours)
+    top = sorted(((v, k) for k, v in use.items() if v >= at_least), reverse=True)[:count]
+    return others, ", ".join("%s %.0f%%" % (k, v) for v, k in top)
+
+
+def busiest(count=3, at_least=3.0):
+    """'name 45%, name 20%' of the programs that used the most processor since the last call (percent of the whole PC), or '' on the first call or without psutil."""
+    return look(count, at_least)[1]

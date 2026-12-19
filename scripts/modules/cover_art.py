@@ -180,6 +180,61 @@ def fit_picture(data):
     return data, (COVER_EXT if came_as == "PNG" else ".jpg")
 
 
+# WARNING: owner 2026-12-18 ("make sure ... its deleting them if they were downloaded"): the shared pictures a cover change let go of, looked at by prune_replaced once the work that changed them ends.
+_replaced = set()
+_replaced_lock = threading.Lock()
+
+
+def _note_replaced(path, new_name):
+    """Notes the shared picture the cover at `path` pointed at before it points at new_name."""
+    try:
+        with open(_pointer(path), encoding="utf-8") as fh:
+            old = os.path.basename(fh.read().strip())
+    except OSError:
+        return
+    if old and old != new_name:
+        with _replaced_lock:
+            _replaced.add(os.path.join(_shared_dir(path), old))
+
+
+def prune_replaced():
+    """Removes the shared pictures a cover change let go of (since the last call) that no other cover points at; returns how many were removed."""
+    with _replaced_lock:
+        looked = set(_replaced)
+        _replaced.clear()
+    if not looked:
+        return 0
+    removed = 0
+    by_shared = {}
+    for path in looked:
+        by_shared.setdefault(os.path.dirname(path), set()).add(os.path.basename(path))
+    for shared_root, names in by_shared.items():
+        root = os.path.dirname(shared_root)
+        used = set()
+        for folder, dirs, files in os.walk(root):
+            if os.path.abspath(folder) == os.path.abspath(shared_root):
+                dirs[:] = []
+                continue
+            for f in files:
+                if f.endswith(POINTER_EXT):
+                    try:
+                        with open(os.path.join(folder, f), encoding="utf-8") as fh:
+                            used.add(os.path.basename(fh.read().strip()))
+                    except OSError as exc:
+                        # WARNING: a pointer that cannot be read may point at one of these, so none of them is removed.
+                        log.info("[COVER ART] the pointer %s could not be read, so the replaced pictures stay: %s", f, exc)
+                        used |= names
+        for name in names - used:
+            try:
+                os.remove(os.path.join(shared_root, name))
+                removed += 1
+            except OSError as exc:
+                log.info("[COVER ART] the replaced picture %s stays: %s", name, exc)
+    if removed:
+        log.info("[COVER ART] %d replaced cover picture(s) no cover uses any more were removed", removed)
+    return removed
+
+
 def keep_picture(path, data):
     """Keeps the picture bytes `data` as the cover at `path`: made as small as it can be kept (fit_picture), once in boxart/shared (named by its content, so the same picture is never kept twice) and a pointer at the cover's name; a full copy kept there before is removed. Raises OSError when it cannot be written."""
     data, ext = fit_picture(data)
@@ -191,6 +246,7 @@ def keep_picture(path, data):
             fh.write(data)
         os.replace(shared + ".part", shared)
     os.makedirs(os.path.dirname(os.path.abspath(str(path))), exist_ok=True)
+    _note_replaced(path, name)
     with open(_pointer(path) + ".part", "w", encoding="utf-8") as fh:
         fh.write(name)
     os.replace(_pointer(path) + ".part", _pointer(path))
@@ -562,5 +618,5 @@ def clear_all(main_dir):
     return count
 
 
-__all__ = ["picture_file", "fit_picture", "keep_picture", "move_picture", "keep_all_small", "prune_shared", "SHARED_FOLDER", "POINTER_EXT", "cover_path", "video_cover_path", "move_old_covers", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "is_english_box_art", "ENGLISH_REGIONS", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
+__all__ = ["picture_file", "fit_picture", "keep_picture", "move_picture", "keep_all_small", "prune_shared", "prune_replaced", "SHARED_FOLDER", "POINTER_EXT", "cover_path", "video_cover_path", "move_old_covers", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "is_english_box_art", "ENGLISH_REGIONS", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
            "LIBRETRO_SYSTEMS", "COVER_FILE"]

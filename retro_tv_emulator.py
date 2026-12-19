@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.0.0-60fc670220f0"
+BUILD_STAMP = "3.0.9-3909c1303f9f"
 import io
 import ntpath
 import os
@@ -706,6 +706,7 @@ import scan_pipeline
 import loudness_pipeline
 import broadcast_clock
 import station_clock
+import pc_heat
 import schedule_planner
 # WARNING: owner 2026-11-24: these live in schedule_planner so the server service works a station out exactly as the program does.
 from schedule_planner import snapshot as _hub_future_snapshot, broadcast_epoch_of as _broadcast_epoch_of, missed_block_day_seeds as _missed_block_day_seeds
@@ -2928,6 +2929,16 @@ MUSIC_SEEK_AFTER_OPEN_WAIT_S = getattr(performance_governor, "MUSIC_SEEK_AFTER_O
 
 # WARNING: the fallback number below must match MUSIC_SOUND_CHECK_SECONDS in performance_governor.py; it is used only when that module fails to import.
 MUSIC_SOUND_CHECK_SECONDS = float(getattr(performance_governor, "MUSIC_SOUND_CHECK_SECONDS", 3.0)) if performance_governor is not None else 3.0
+# WARNING: the fallback numbers below must match CAPTION_HEAT_* in performance_governor.py; they are used only when that module fails to import.
+CAPTION_HEAT_CHECK_SECONDS = float(getattr(performance_governor, "CAPTION_HEAT_CHECK_SECONDS", 10.0)) if performance_governor is not None else 10.0
+CAPTION_HEAT_TARGET_C = float(getattr(performance_governor, "CAPTION_HEAT_TARGET_C", 80.0)) if performance_governor is not None else 80.0
+CAPTION_HEAT_FLOOR_PERCENT = int(getattr(performance_governor, "CAPTION_HEAT_FLOOR_PERCENT", 20)) if performance_governor is not None else 20
+CAPTION_HEAT_BACKOFF_PERCENT = int(getattr(performance_governor, "CAPTION_HEAT_BACKOFF_PERCENT", 10)) if performance_governor is not None else 10
+CAPTION_HEAT_BACKOFF_SECONDS = float(getattr(performance_governor, "CAPTION_HEAT_BACKOFF_SECONDS", 60.0)) if performance_governor is not None else 60.0
+CAPTION_CAP_WITH_ORGANIZER_PERCENT = int(getattr(performance_governor, "CAPTION_CAP_WITH_ORGANIZER_PERCENT", 50)) if performance_governor is not None else 50
+CAPTION_ROOM_FOR_OTHERS_PERCENT = int(getattr(performance_governor, "CAPTION_ROOM_FOR_OTHERS_PERCENT", 10)) if performance_governor is not None else 10
+# WARNING: the fallback number below must match VISUALIZER_SONG_WAIT_MAX_S in performance_governor.py; it is used only when that module fails to import.
+VISUALIZER_SONG_WAIT_MAX_S = float(getattr(performance_governor, "VISUALIZER_SONG_WAIT_MAX_S", 15.0)) if performance_governor is not None else 15.0
 
 
 class _VlcMusicPlayer:
@@ -2947,6 +2958,8 @@ class _VlcMusicPlayer:
         self._busy = False
         self._error_logged = False
         self._failed_at = {}
+        self._landing = False
+        self._sounding = False
 
     def _use_pygame(self):
         return vlc is None or _SILENT_MIXER["on"]
@@ -2989,6 +3002,7 @@ class _VlcMusicPlayer:
         _player = self._player
         self._player = None
         self._busy = False
+        self._sounding = False
         if _player is None:
             return
         try:
@@ -3083,6 +3097,8 @@ class _VlcMusicPlayer:
             self._start_ms = int(_start * 1000)
             self._volume_applied = False
             self._volume_logged = False
+            self._landing = _seek_after
+            self._sounding = False
             if _player.play() == -1:
                 log.error("[MUSIC PLAYER] VLC refused to play %s", os.path.basename(str(self._path)))
                 self._failed_at[os.path.normpath(str(self._path))] = time.monotonic()
@@ -3158,6 +3174,7 @@ class _VlcMusicPlayer:
                     player.audio_set_mute(False)
                 except Exception as _unmute_err:
                     log.warning("[MUSIC PLAYER] %s could not be unmuted: %s", _name, _unmute_err)
+                self._landing = False
 
     def _apply_volume(self):
         _player = self._player
@@ -3199,7 +3216,17 @@ class _VlcMusicPlayer:
             return _st
         if _st == vlc.State.Playing and not self._volume_applied:
             self._apply_volume()
+        if _st == vlc.State.Playing and not self._landing:
+            self._sounding = True
         return _st
+
+    def sounding(self):
+        """True once the song started last is heard: VLC plays it at its place (a song moved there after it opened, once it got there). A Visualizer channel tuned to shows its picture only from then."""
+        if self._use_pygame():
+            return pygame.mixer.music.get_busy()
+        with self._lock:
+            self._state()
+            return self._sounding
 
     def get_busy(self):
         if self._use_pygame():
@@ -5493,43 +5520,12 @@ BUFFER_WHEEL_STUCK_S = performance_governor.BUFFER_WHEEL_STUCK_SECONDS if perfor
 BUFFER_WHEEL_SETTLE_S = performance_governor.BUFFER_WHEEL_SETTLE_SECONDS if performance_governor is not None else 5.0
 BUFFER_FAILED_LABEL = "BUFFER FAILED, RETRYING"
 BUFFER_NO_SERVER_LABEL = "CAN'T CONNECT TO SERVER, RETRYING"
-_buffer_wheel_art = {"key": None, "frames": [], "missing": False}
 
 
 def _buffer_wheel_frames(height, color):
-    """The wheel's 12 pictures, one per lit bar (the bar in the theme's highlight colour, the others in their own chrome), made once per size and colour; [] when the picture is missing."""
-    _key = (int(height), tuple(color))
-    if _buffer_wheel_art["key"] == _key:
-        return _buffer_wheel_art["frames"]
-    _buffer_wheel_art.update(key=_key, frames=[])
-    path = os.path.join(media.resolve_main_dir(), "images", "controls", BUFFER_WHEEL_FILE)
-    try:
-        raw = pygame.image.load(path).convert_alpha()
-    except Exception as _wheel_error:
-        if not _buffer_wheel_art["missing"]:
-            _buffer_wheel_art["missing"] = True
-            log.warning("[BUFFER WHEEL] the wheel picture %s could not be read; the grey screen shows alone: %s", path, _wheel_error)
-        return []
-    size = max(16, int(height))
-    base = pygame.transform.smoothscale(raw, (size, size))
-    lit = base.copy()
-    lit.fill(tuple(color) + (255,), special_flags=pygame.BLEND_RGBA_MULT)
-    centre = size / 2.0
-    frames = []
-    for bar in range(12):
-        # WARNING: the bars sit every 30 degrees from the top; each picture lights the bar inside its own 30-degree wedge.
-        angle = math.radians(-90 + 30 * bar)
-        wedge = pygame.Surface((size, size), pygame.SRCALPHA)
-        far = size
-        points = [(centre, centre)] + [(centre + far * math.cos(angle + d), centre + far * math.sin(angle + d)) for d in (math.radians(-15), math.radians(15))]
-        pygame.draw.polygon(wedge, COLOR_BUFFER_WHEEL_WEDGE, points)
-        bar_lit = lit.copy()
-        bar_lit.blit(wedge, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-        frame = base.copy()
-        frame.blit(bar_lit, (0, 0))
-        frames.append(frame)
-    _buffer_wheel_art["frames"] = frames
-    return frames
+    """The wheel's 12 pictures, one per lit bar (the bar in the theme's highlight colour, the others in their own chrome), made once per size and colour; [] when the picture is missing (buffer_wheel.frames, shared with the Organizer's window)."""
+    import buffer_wheel
+    return buffer_wheel.frames(media.resolve_main_dir(), height, color)
 
 
 def _draw_buffer_wheel(surface, rect):
@@ -7088,13 +7084,17 @@ def _apply_reception_lines_effect(screen, rect):
 _watermark_cache = {"path": None, "raw": None, "target_w": None, "surface": None}
 
 _watermark_transition_state = {}
-# WARNING: the fallback numbers below must match WATERMARK_JUMP_TOLERANCE_PX, WATERMARK_REPOSITION_HIDE_MS, WATERMARK_SETTLE_MS, WATERMARK_ALPHA, WATERMARK_WIDTH_FRAC, WATERMARK_MARGIN_FRAC in performance_governor.py; they are used only when that module fails to import.
+# WARNING: the fallback numbers below must match WATERMARK_JUMP_TOLERANCE_PX, WATERMARK_REPOSITION_HIDE_MS, WATERMARK_SETTLE_MS, WATERMARK_ALPHA, WATERMARK_MARGIN_FRAC, WATERMARK_BOX_WIDTH_FRAC, WATERMARK_MAX_HEIGHT_OF_WIDTH, WATERMARK_CORNER_RIGHT_FRAC, WATERMARK_CORNER_BOTTOM_FRAC and WATERMARK_TRIM_MIN_ALPHA in performance_governor.py; they are used only when that module fails to import.
 _WATERMARK_JUMP_TOLERANCE_PX = performance_governor.WATERMARK_JUMP_TOLERANCE_PX if performance_governor is not None else 2
 _WATERMARK_REPOSITION_HIDE_MS = performance_governor.WATERMARK_REPOSITION_HIDE_MS if performance_governor is not None else 450
 _WATERMARK_SETTLE_MS = performance_governor.WATERMARK_SETTLE_MS if performance_governor is not None else 4000
 _WATERMARK_ALPHA = performance_governor.WATERMARK_ALPHA if performance_governor is not None else 150
-_WATERMARK_WIDTH_FRAC = performance_governor.WATERMARK_WIDTH_FRAC if performance_governor is not None else 0.091
 _WATERMARK_MARGIN_FRAC = performance_governor.WATERMARK_MARGIN_FRAC if performance_governor is not None else 0.12
+_WATERMARK_BOX_WIDTH_FRAC = performance_governor.WATERMARK_BOX_WIDTH_FRAC if performance_governor is not None else 0.1782
+_WATERMARK_MAX_HEIGHT_OF_WIDTH = performance_governor.WATERMARK_MAX_HEIGHT_OF_WIDTH if performance_governor is not None else 1.0
+_WATERMARK_CORNER_RIGHT_FRAC = performance_governor.WATERMARK_CORNER_RIGHT_FRAC if performance_governor is not None else 0.095
+_WATERMARK_CORNER_BOTTOM_FRAC = performance_governor.WATERMARK_CORNER_BOTTOM_FRAC if performance_governor is not None else 0.091
+_WATERMARK_TRIM_MIN_ALPHA = performance_governor.WATERMARK_TRIM_MIN_ALPHA if performance_governor is not None else 9
 
 # WARNING: the fallback numbers below must match WATERMARK_BEZEL_EXTRA_OFFSET in performance_governor.py; they are used only when that module fails to import.
 _WATERMARK_BEZEL_EXTRA_OFFSET = performance_governor.WATERMARK_BEZEL_EXTRA_OFFSET if performance_governor is not None else { "bezel": (10, 10), "bezel1": (10, 10), "bezel2": (10, 10), }
@@ -7202,6 +7202,27 @@ def _channel_watermark_path(channel):
     return server_sync.watermark_file_for(channel_name, _remembered, WATERMARK_BASE_DIR)[0]
 
 
+def _watermark_trimmed(image, path=""):
+    """The watermark picture without its see-through edges (pixels at least WATERMARK_TRIM_MIN_ALPHA see-through), so a picture with wide empty margins is not drawn small; the picture as it is when nothing in it shows."""
+    try:
+        box = image.get_bounding_rect(min_alpha=int(_WATERMARK_TRIM_MIN_ALPHA))
+    except Exception as exc:
+        log.warning("[WATERMARK] the see-through edges of %s could not be measured; drawn as it is: %s", path, exc)
+        return image
+    if box.width <= 0 or box.height <= 0:
+        log.warning("[WATERMARK] %s has nothing in it that shows; drawn as it is", path)
+        return image
+    if box.size == image.get_size():
+        return image
+    return image.subsurface(box).copy()
+
+
+def _watermark_fit(raw_w, raw_h, box_w):
+    """(width, height) a trimmed watermark of raw_w x raw_h is drawn at: as big as it fits, its shape kept, in a box box_w wide and WATERMARK_MAX_HEIGHT_OF_WIDTH of box_w high."""
+    scale = min(box_w / float(raw_w), (box_w * _WATERMARK_MAX_HEIGHT_OF_WIDTH) / float(raw_h))
+    return max(1, int(round(raw_w * scale))), max(1, int(round(raw_h * scale)))
+
+
 def _draw_watermark(screen, bounds_rect=None, apply_bezel_offset=True, state_key="main"):
     """Draw the current channel's per-channel watermark in the bottom-right corner."""
     channel = app_state.get("current_channel", "") if app_state is not None else ""
@@ -7243,7 +7264,8 @@ def _draw_watermark(screen, bounds_rect=None, apply_bezel_offset=True, state_key
         if _wm_now < _wm_state["hide_until"]:
             return
 
-        target_w = max(24, int(sw * _WATERMARK_WIDTH_FRAC))
+        box_w = max(24, int(sw * _WATERMARK_BOX_WIDTH_FRAC))
+        target_w = box_w
         cache = _watermark_cache
 
         if cache["path"] != path:
@@ -7259,6 +7281,8 @@ def _draw_watermark(screen, bounds_rect=None, apply_bezel_offset=True, state_key
                           f"'{os.path.basename(path)}': {_load_err2}")
                     log.warning("[WATERMARK] Could not load %s: %s (retry: %s)",
                                 path, _load_err, _load_err2)
+            if loaded is not None:
+                loaded = _watermark_trimmed(loaded, path)
             # WARNING: record the attempt even on failure; cache["raw"] is False marks a known-bad image, and without it the load is retried every frame.
             cache["raw"] = loaded if loaded is not None else False
             cache["path"] = path
@@ -7271,8 +7295,8 @@ def _draw_watermark(screen, bounds_rect=None, apply_bezel_offset=True, state_key
             raw_w, raw_h = raw.get_size()
             if raw_w <= 0 or raw_h <= 0:
                 return
-            target_h = max(1, int(raw_h * (target_w / raw_w)))
-            scaled = pygame.transform.smoothscale(raw, (target_w, target_h))
+            scaled_w, scaled_h = _watermark_fit(raw_w, raw_h, box_w)
+            scaled = pygame.transform.smoothscale(raw, (scaled_w, scaled_h))
             faded = scaled.copy()
             alpha_arr = pygame.surfarray.pixels_alpha(faded)
             alpha_arr[:] = (alpha_arr.astype(np.uint16) * _WATERMARK_ALPHA // 255).astype(np.uint8)
@@ -7280,18 +7304,16 @@ def _draw_watermark(screen, bounds_rect=None, apply_bezel_offset=True, state_key
             cache["surface"] = faded
             cache["target_w"] = target_w
 
-        margin_x = max(6, int(sw * _WATERMARK_MARGIN_FRAC))
-        margin_y = max(6, int(sh * _WATERMARK_MARGIN_FRAC))
         extra_x = 0.0
         extra_y = 0.0
         if apply_bezel_offset:
             _stem = _active_bezel_stem_if_on()
             if _stem is not None:
                 extra_x, extra_y = _WATERMARK_BEZEL_EXTRA_OFFSET.get(_stem, (0, 0))
-        wm_rect = cache["surface"].get_rect(bottomright=(
-            ox + sw - margin_x - int(extra_x),
-            oy + sh - margin_y - int(extra_y),
-        ))
+        # WARNING: owner 2026-12-18 ("one shared corner for every image corner will lock too. and size up from that corner"): every watermark's bottom-right corner sits on the one corner, measured from the picture on screen (stretched or between black bars), and it grows up and to the left from it.
+        box_right = ox + sw - max(6, int(round(sw * _WATERMARK_CORNER_RIGHT_FRAC))) - int(extra_x)
+        box_bottom = oy + sh - max(6, int(round(sh * _WATERMARK_CORNER_BOTTOM_FRAC))) - int(extra_y)
+        wm_rect = cache["surface"].get_rect(bottomright=(box_right, box_bottom))
         screen.blit(cache["surface"], wm_rect)
         app_state["_watermark_drawn_at"] = _wm_now
     except Exception as e:
@@ -11752,7 +11774,7 @@ _server_warm_wake = threading.Event()
 # WARNING: the fallback numbers below must match HUB_BUFFER_SHOWS, HUB_BUFFER_BREAKS, HUB_BUFFER_SONGS, HUB_BUFFER_REPORT_SECONDS, HUB_BUFFER_HEAVY_PER_PASS, HUB_SHOW_HEADS_UP_SECONDS and HUB_MORE_WORK_PAUSE_SECONDS in performance_governor.py; they are used only when that module fails to import.
 HUB_BUFFER_SHOWS = getattr(performance_governor, "HUB_BUFFER_SHOWS", 4) if performance_governor is not None else 4
 HUB_BUFFER_BREAKS = getattr(performance_governor, "HUB_BUFFER_BREAKS", 2) if performance_governor is not None else 2
-HUB_BUFFER_SONGS = getattr(performance_governor, "HUB_BUFFER_SONGS", 8) if performance_governor is not None else 8
+HUB_BUFFER_SONGS = getattr(performance_governor, "HUB_BUFFER_SONGS", 10) if performance_governor is not None else 10
 HUB_BUFFER_REPORT_S = getattr(performance_governor, "HUB_BUFFER_REPORT_SECONDS", 60.0) if performance_governor is not None else 60.0
 HUB_BUFFER_HEAVY_PER_PASS = getattr(performance_governor, "HUB_BUFFER_HEAVY_PER_PASS", 4) if performance_governor is not None else 4
 HUB_SHOW_HEADS_UP_S = getattr(performance_governor, "HUB_SHOW_HEADS_UP_SECONDS", 60.0) if performance_governor is not None else 60.0
@@ -11998,12 +12020,17 @@ def _tune_card_item(row, record, gaps):
 
 
 def _hub_buffer_order():
-    """The channels in the order their buffers are filled: the one on screen, then every other channel in number order."""
+    """The channels in the order their buffers are filled: the one on screen, then every other channel in number order, the music channels among them."""
     _cur = str(app_state.get("current_channel", "") or "").zfill(2)
     out = [_cur] if _cur.isdigit() and 5 <= int(_cur) <= 44 else []
     for _key in _channel_ready_order():
         if _key not in out:
             out.append(_key)
+    # WARNING: owner 2026-12-19 (send_logs50, "just copy how the tv stations we spent forever fine tuning works and cache the songs, 10 in advance, with their length, song title, locations, etc ... the HUB information, we get the index info, and server keeps active song warm"): the music channels were left out of these passes, so their songs had no tune card, no kept header and no file held open, and every tuned song was read cold; they get the TV channels' buffer now, HUB_BUFFER_SONGS songs ahead, and still stream.
+    if db is not None:
+        for _key in ["%02d" % i for i in range(5, 45)]:
+            if _key not in out and db.channels_db.get(_key, {}).get("is_visualizer", False):
+                out.append(_key)
     return [k for k in out if db is not None and db.channels_db.get(k, {}).get("active", True)]
 
 
@@ -13419,6 +13446,26 @@ def _leave_local_profile_for_role_change(role):
     log.info("[SERVER MENU] role changed to %s: profile %s is left; the Regular channels are back and nothing is filed under the profile", role, _slot)
 
 
+def _profile_to_return_to_as_user():
+    """The profile of this computer the User picked last ({"local": True, "slot_id", "name"}), when it is still there, so coming back to User from Server opens it; None for no pick, a pick on another computer, or a profile that is gone."""
+    if db is None:
+        return None
+    pick = db.config.get("last_server_pick")
+    slots = db.config.get("server_slots") or {}
+    if not isinstance(pick, dict) or not pick.get("local"):
+        return None
+    slot_id = str(pick.get("slot_id", ""))
+    if slot_id not in slots:
+        return None
+    try:
+        if not os.path.exists(db.get_server_slot_path(slot_id)):
+            return None
+    except Exception as exc:
+        log.warning("[SERVER MENU] the file of profile %s could not be found: %s", slot_id, exc)
+        return None
+    return {"local": True, "slot_id": slot_id, "name": str(slots.get(slot_id) or pick.get("name", ""))}
+
+
 def _forget_server_pick():
     """Forgets the saved server pick."""
     if db is not None and db.config.get("last_server_pick"):
@@ -14127,6 +14174,8 @@ _FE_ADDLOC_W = performance_governor.FE_ADDLOC_W if performance_governor is not N
 
 # WARNING: _fe_add_selected_to_queue() must replace, not append, when one of these is the active context.
 _FE_SINGLE_PICK_MODES = {"libretro_core", "change_bios", "console_splash", "menu_bg", "watermark_select"}
+# WARNING: the fallback number below must match FILE_EXPLORER_LEFT_OUT_LOGGED in performance_governor.py; it is used only when that module fails to import.
+_FE_LEFT_OUT_LOGGED = performance_governor.FILE_EXPLORER_LEFT_OUT_LOGGED if performance_governor is not None else 20
 
 
 # WARNING: the fallback numbers below must match FILE_EXPLORER_LEFT_ITEMS_TTL_MS in performance_governor.py; they are used only when that module fails to import.
@@ -14317,25 +14366,36 @@ def _fe_list_dir(path, valid_exts):
         return [], "missing"
     folders = []
     files   = []
+    # WARNING: owner 2026-12-18 (watermark2.png in the default watermark folder did not show, the same file elsewhere did): every file a listing leaves out is logged with why, so the logs say what the explorer saw.
+    left_out = []
     try:
         with os.scandir(path) as it:
             for entry in it:
                 if _fe_is_protected_system_entry(entry):
+                    left_out.append((entry.name, "hidden and system"))
                     continue
                 try:
                     kind, real_path, disp_name = media.resolve_dir_entry(entry.path, entry.name, entry)
                 except OSError as _swallowed_error:
                     # WARNING: one unreadable entry must not abort the whole listing.
                     _log_swallowed("_fe_list_dir: kind, real_path, disp_name = media.resolve_dir_entry(entry.path, en...", _swallowed_error)
+                    left_out.append((entry.name, "could not be read"))
                     continue
                 if kind == "dir":
                     folders.append((disp_name, real_path))
                 elif kind == "file":
                     if valid_exts is None or os.path.splitext(real_path.lower())[1] in valid_exts:
                         files.append((disp_name, real_path))
+                    else:
+                        left_out.append((entry.name, "type %s not listed here" % (os.path.splitext(real_path.lower())[1] or "none")))
+                else:
+                    left_out.append((entry.name, "neither a file nor a folder (%s)" % kind))
     except (PermissionError, OSError) as e:
         log.warning("[FILE EXPLORER] _fe_list_dir: reading folder %r failed: %s", path, e)
         return [], "error"
+    if left_out:
+        _log_info_throttled("fe_left_out:" + os.path.normcase(path), "[FILE EXPLORER] %s: %d listed, %d left out: %s", path, len(folders) + len(files), len(left_out),
+                            "; ".join("%s (%s)" % item for item in left_out[:_FE_LEFT_OUT_LOGGED]))
 
     folder_cleaner = None
     if valid_exts:
@@ -14602,6 +14662,9 @@ def _fe_poll_scan():
         if status == "ok":
             _valid_exts = app_state.get("file_explorer_exts", set())
             media.listing_cache_put(_fe_cache_kind(_valid_exts), path, items)
+            if (app_state.get("file_explorer_context") or {}).get("mode") == "watermark_select":
+                # WARNING: owner 2026-12-18 (watermark2.png did not show in the default folder): the watermark picker writes what it lists, so the logs show whether a picture was there to pick.
+                log.info("[WATERMARK] the picker lists %s: %s", path, ", ".join(os.path.basename(i.get("path", "")) for i in items if i.get("type") == "file") or "no pictures")
             if items != app_state.get("file_explorer_items"):
                 app_state["file_explorer_items"] = items
                 visible_max = max(0, len(items) - 1)
@@ -22558,7 +22621,7 @@ def _warm_loops_should_rest():
     if performance_governor is not None and performance_governor.tune_in_progress():
         return True
     level = _governor_level_if_enforcing()
-    return level is not None and not performance_governor.level_allows(level, "background")
+    return level is not None and not performance_governor.level_allows(level, "background") and not performance_governor.background_floor_turn("warm loops")
 
 
 def _warm_loop_pace_seconds(base_seconds):
@@ -23036,6 +23099,42 @@ def _visualizer_unseekable_paths():
         db.config["visualizer_unseekable"] = {}
         db.config["visualizer_unseekable_mixer"] = mixer_version
     return db.config.setdefault("visualizer_unseekable", {})
+
+
+def _vis_tune_song_read(playback_path, seek_seconds, length):
+    """A music channel tuned to plays a server's song: its buffer starts at the song's place at once, as a TV channel's show does at a tune (the relay reads its first bytes beside it); a song on this PC, or a compressed copy kept here, needs none."""
+    # WARNING: owner 2026-12-19 (send_logs50, "it takes longer then the tv stations"): a song's bytes were read only once the music player asked for them, so a tuned song waited 1 to 3.5 s; a show's buffer started at the tune.
+    _path = os.path.normpath(str(playback_path or ""))
+    if share_relay is None or not _path.startswith("\\\\") or not _share_relay_on() or not share_relay.wants(_path):
+        return False
+    try:
+        return share_relay.tune_read(_path, max(0.0, float(seek_seconds or 0)), float(length) if length else None)
+    except Exception as _tune_err:
+        _log_swallowed("_vis_tune_song_read: starting the song's buffer", _tune_err)
+        return False
+
+
+def _vis_waiting_for_song(target_file, ch_key):
+    """True while the song a music channel was tuned to is not heard yet: the channel's transition stays up, so the visualizer and the song start together; at most VISUALIZER_SONG_WAIT_MAX_S."""
+    held = app_state.get("_vis_wait_song")
+    if not held:
+        return False
+    song, channel, since = held
+    if song != target_file or channel != ch_key:
+        app_state["_vis_wait_song"] = None
+        return False
+    waited = time.monotonic() - since
+    if music_player.sounding():
+        app_state["_vis_wait_song"] = None
+        log.info("[VISUALIZER CHANNEL] ch%s: the song and the visualizer start together, %.0f ms after the song was asked for: %s", ch_key, waited * 1000.0, os.path.basename(str(song)))
+        if share_relay is not None:
+            share_relay.tune_picture()
+        return False
+    if waited >= VISUALIZER_SONG_WAIT_MAX_S:
+        app_state["_vis_wait_song"] = None
+        log.warning("[VISUALIZER CHANNEL] ch%s: the song was still not heard %.0f s after it was asked for, so the visualizer shows without it: %s", ch_key, waited, os.path.basename(str(song)))
+        return False
+    return True
 
 
 def _start_visualizer_music(file_path, seek_seconds):
@@ -26426,6 +26525,43 @@ def _run_caption_speed_test(store, should_stop=None):
     return True
 
 
+def _live_captions_running():
+    """True while live captions run for the picture on screen; the caption heat follower then gives the caption models their whole share, as live captions must keep up with the picture."""
+    feed = _tv_caption_cache.get("live_session") if isinstance(_tv_caption_cache, dict) else None
+    try:
+        return bool(feed is not None and hasattr(feed, "live_running") and feed.live_running())
+    except Exception as _live_err:
+        _log_swallowed("_live_captions_running: asking the caption feed", _live_err)
+        return False
+
+
+def _caption_heat_loop():
+    """Thread: the caption models' share of the PC, looked at every CAPTION_HEAT_CHECK_SECONDS: all of it, or CAPTION_CAP_WITH_ORGANIZER_PERCENT while the Media Organizer works, so its conversions have room; each time the PC runs over CAPTION_HEAT_TARGET_C (once a CAPTION_HEAT_BACKOFF_SECONDS while it stays hot) the share drops CAPTION_HEAT_BACKOFF_PERCENT and never climbs back over it this run; what other programs (Firefox and the like) use is left to them, with CAPTION_ROOM_FOR_OTHERS_PERCENT more; never under CAPTION_HEAT_FLOOR_PERCENT, so captions slow and never stop. The busiest programs are named at each change."""
+    # WARNING: owner 2026-12-19 ("i wanna see what else is running making it so hot. slow it down enough to make it not hot and run both"; "if the organizer is running, captions maxes out at 50% giving room to the other scan. and if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating"): the caption models kept their 83% while the PC sat at 86 to 92 C, and the Organizer's conversions were paused for hours.
+    pc_heat.start(CAPTION_HEAT_CHECK_SECONDS, performance_governor.end_with_this_program if performance_governor is not None else None)
+    pc_heat.busiest()
+    state = {"ceiling": None, "backed_off_at": 0.0}
+    while not _app_shutting_down.wait(CAPTION_HEAT_CHECK_SECONDS):
+        heat = pc_heat.now()
+        organizer = bool((_organizer_state() or {}).get("working"))
+        others_use, busiest = pc_heat.look()
+        if _live_captions_running():
+            # WARNING: owner 2026-12-19 ("make sure we are talking about background captions scans and not live captions scans. live one have to run at the speed they do to keep up and other stuff hold on them"): live captions keep the caption models' whole share, and the heat back-off is not counted against them; the background caption scans hold on them as before.
+            cap, why = media.helper_cpu_cap_percent(), "live captions are running for the picture: they keep their whole share to keep up, and the background caption scans wait on them"
+            if cap != (media._helper_job.get("cap") or cap):
+                media.set_helper_cpu_cap(cap, why)
+            continue
+        cap, why = pc_heat.caption_share(state, heat, media.helper_cpu_cap_percent(), organizer, time.monotonic(), CAPTION_CAP_WITH_ORGANIZER_PERCENT,
+                                         CAPTION_HEAT_TARGET_C, CAPTION_HEAT_BACKOFF_PERCENT, CAPTION_HEAT_BACKOFF_SECONDS, CAPTION_HEAT_FLOOR_PERCENT,
+                                         others_use, CAPTION_ROOM_FOR_OTHERS_PERCENT, busiest)
+        held = media._helper_job.get("cap") or media.helper_cpu_cap_percent()
+        if abs(cap - held) < CAPTION_HEAT_BACKOFF_PERCENT // 2 and cap != CAPTION_HEAT_FLOOR_PERCENT:
+            continue
+        media.set_helper_cpu_cap(cap, "%s; the PC is at %s (keep under %.0f C)%s" % (
+            why, "%.0f C" % heat if heat is not None else "an unknown heat", CAPTION_HEAT_TARGET_C,
+            "; busiest programs: " + busiest if busiest else ""))
+
+
 def _caption_speed_loop():
     """Thread: the caption speed test outside the loading screen. The last result is handed to the governor at once. The loading screen runs a test that is due (_boot_capacity_kinds); this loop runs it only when captions are turned on later in the run, or when the result passes SCAN_CAPACITY_MAX_AGE_DAYS while the program stays open."""
     # WARNING: owner 2026-11-24: "you should know with the boot scans if they can handle it or not"
@@ -28597,6 +28733,7 @@ def _background_subsystem_worker():
     threading.Thread(target=_drive_watch_loop, daemon=True, name="DriveWatch").start()
     threading.Thread(target=_scan_capacity_loop, daemon=True, name="ScanCapacity").start()
     threading.Thread(target=_caption_speed_loop, daemon=True, name="CaptionSpeed").start()
+    threading.Thread(target=_caption_heat_loop, daemon=True, name="CaptionHeat").start()
     _install_duration_hub()
 
     try:
@@ -30342,7 +30479,7 @@ def _python_heavy_should_pause():
         return True
     level = _governor_level_if_enforcing()
     if level is not None:
-        return not performance_governor.level_allows(level, "background")
+        return not performance_governor.level_allows(level, "background") and not performance_governor.background_floor_turn("python-heavy work")
     return False
 
 
@@ -36428,6 +36565,9 @@ def _channel_cover_hold(ch, playback_state):
         return True
     _mode = playback_state.get("mode")
     _reason = playback_state.get("reason")
+    if _mode == "Visualizer" and app_state.get("_vis_wait_song") and _configured_transition_style() != "static":
+        # WARNING: owner 2026-12-19: a music channel tuned to stays behind the cover until its song is heard, as a TV channel does until its first picture.
+        return True
     if (_mode == "Video" and app_state.get("_guide_left_on_screen", False)
             and (not app_state.get("_had_first_frame_this_tune", False) or _guide_exit_old_frame_pending())
             and not (_failure_static_is_due(_chk)
@@ -37224,6 +37364,13 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         except Exception as e:
             log.warning(f"[CHANNEL] immediate outgoing vlc stop failed: {e}")
     if not _warm_continue_skip_music_stop:
+        # WARNING: owner 2026-12-19 ("copy how the station shuts down when leaving so it dont keep running while another channel tries to load"): the song of the music channel left stops reading from the server at once, as a show does.
+        _left_song = str(app_state.get("_music_loaded_playback_path") or app_state.get("active_music_track_file") or "")
+        if _left_song.startswith("\\\\") and share_relay is not None and app_state.get("music_owner") == "live_visualizer":
+            try:
+                share_relay.left_channel(os.path.normpath(_left_song))
+            except Exception as _left_err:
+                _log_swallowed("change_channel: leaving the song's buffers", _left_err)
         if music_player.get_busy():
             music_player.stop()
         app_state["music_owner"] = ""
@@ -42688,15 +42835,21 @@ while True:
                                 _restart_playback_after_source_change("role changed to Server", restore_channel=True)
                         elif srv_sel == 1:
                             _remember_channel_of_edited_profile()
+                            # WARNING: owner 2026-12-19 (send_logs48, "when i returned to user, i was not still on the profile i left on. it should return me to my last choice. not force me back to regular mode"): coming back to User from Server opens the profile of this computer last watched (the pick is kept while editing, owner 2026-12-05), on the channel the edit view was on, as a start after editing does; with no such pick the Regular channels come back as before.
+                            _srv_back_to = _profile_to_return_to_as_user() if _srv_role_now != "user" else None
                             if app_state.get("active_remote_server") is not None:
                                 _disconnect_remote_server("role changed to User")
                             _leave_local_profile_for_role_change("User")
-                            _forget_server_pick()
+                            if _srv_back_to is None:
+                                _forget_server_pick()
                             if db.config.get("active_server_slot") is not None:
                                 db.leave_server_slot()
                             db.config["server_role"] = "user"
                             db.save_settings()
-                            if _srv_role_now != "user":
+                            if _srv_back_to is not None:
+                                log.info("[SERVER MENU] role changed to User: back on profile %s (%s), the last one picked", _srv_back_to["slot_id"], _srv_back_to["name"])
+                                _use_server_entry(_srv_back_to)
+                            elif _srv_role_now != "user":
                                 _restart_playback_after_source_change("role changed to User", restore_channel=True)
                         elif _srv_pick_visible and srv_sel == menu_nav.SERVER_MENU_PICK:
                             _srv_scan = app_state.get("user_scan_entries") or []
@@ -45548,6 +45701,8 @@ while True:
                         target_file = ""
                     elif target_file and _cached_path_exists(target_file):
                         _vis_load_t0 = time.monotonic()
+                        # WARNING: owner 2026-12-19 ("if there is no music yet, there should not be a visualizer yet. thats what the transition is for between channels"): a song loaded because the channel was tuned to (not the next song of the channel already on) keeps the transition up until it is heard.
+                        _vis_tuned_to = not (app_state.get("music_owner") == "live_visualizer" and app_state.get("_vis_track_channel") == _ch_key_vis)
                         pygame.mixer.Channel(1).stop()
                         
                         if music_player.get_busy():
@@ -45560,6 +45715,7 @@ while True:
 
                         try:
                             _vis_loop_playback_path = _resolve_compressor_playback_path(target_file, for_seek=True)
+                            _vis_tune_song_read(_vis_loop_playback_path, target_seek_seconds, track_duration_max)
                             music_player.load(_vis_loop_playback_path)
                             app_state["_music_loaded_playback_path"] = _vis_loop_playback_path
                             _static_sound_stop("visualizer: a music track loaded")
@@ -45601,6 +45757,8 @@ while True:
                             app_state["_vis_track_channel"] = _ch_key_vis
                             app_state["vis_card_timer"] = pygame.time.get_ticks() + 15000
                             app_state["vis_song_started_at"] = pygame.time.get_ticks()
+                            if _vis_tuned_to:
+                                app_state["_vis_wait_song"] = (target_file, _ch_key_vis, time.monotonic())
                 
                 if is_new_scheduled_track:
                     _last_sched_by_ch[_ch_key_vis] = target_file
@@ -45625,6 +45783,7 @@ while True:
                 if vis_style_setting != "Random":
                     visualizer_deck.current_running_style = vis_style_setting
 
+                _vis_song_not_heard = _vis_waiting_for_song(target_file, _ch_key_vis)
                 _vis_content_ok = bool(target_file) or music_player.get_busy() or _vis_fresh_failure
 
                 _vis_static_burst_active = (
@@ -45633,7 +45792,14 @@ while True:
                     and pygame.time.get_ticks() < app_state.get("channel_switch_static_until", 0)
                 )
 
-                if not _vis_content_ok or _vis_static_burst_active:
+                if _vis_song_not_heard and not _vis_fresh_failure:
+                    # WARNING: owner 2026-12-19 ("thats what the transition is for between channels. that shows until both visualizer and music are ready to play together"): the channel's own transition stays up (the one cover, _channel_cover_hold; Static when that is the transition) and no visualizer is drawn.
+                    if _configured_transition_style() == "static":
+                        _render_transition_static(screen, _vis_fixed_rect)
+                    else:
+                        _stop_transition_static()
+                        screen.fill((0, 0, 0), _vis_fixed_rect)
+                elif not _vis_content_ok or _vis_static_burst_active:
                     _render_transition_static(screen, _vis_fixed_rect)
                 else:
                     _static_sound_stop("visualizer: content is playing")

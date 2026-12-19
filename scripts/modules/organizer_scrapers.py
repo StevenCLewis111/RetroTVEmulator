@@ -73,11 +73,21 @@ def tmdb_logo_path():
 class ScrapersPage:
     """The Scrapers page's state, drawing and clicks."""
 
+    @property
+    def sel(self):
+        return self._sel
+
+    @sel.setter
+    def sel(self, path):
+        # WARNING: owner 2026-12-19 ("the right image area between games and videos holds the game image on the video page and video on the game page"): the picture shown remembers the tab it was picked on, and the box draws it only on that tab.
+        self._sel = path
+        self._sel_part = getattr(self, "_tag_part", None) or getattr(self, "part", None)
+
     def __init__(self):
         from tools import scrapers
         self.sc = scrapers
         self.part = "Games"
-        self.running, self._stop, self._look_due = False, False, None
+        self.running, self._stop, self._look_due, self.loading_choices = False, False, None, False
         self._refreshing, self._refresh_again, self._looked_at = False, False, 0.0
         self.status, self.fraction = "", None
         self.consoles, self.console_i, self.scope_one = [], 0, None
@@ -89,6 +99,7 @@ class ScrapersPage:
         self.first_row, self.first_thumb = 0, 0
         self.pictures, self.thumbs = [], {}
         self.mode, self.sel, self.for_item, self.choices, self.choice_i, self.on_choice = "picture", None, None, [], 0, None
+        self.problem_text, self._tab_pictures, self._choices_part = "", {}, None
         self.name_box = M.TextBox(on_enter=lambda _t: self._scrape_named())
         widths = self._cfg("scrapers.view_widths", {}) or {}
         self.list_w = int(widths.get("list", LIST_PX))
@@ -127,14 +138,28 @@ class ScrapersPage:
         if name != self.part:
             self.open_folders = set()
             self.item_i, self.group_pick, self.first_row = None, None, 0
-            # WARNING: Wine test 2026-12-18: the last tab's big picture (a game's box on the Videos tab) stayed up; a new tab starts with none.
+            # WARNING: owner 2026-12-18 ("video image to right side, when switching to music tab, is showing up in the musics image spot"): each tab keeps its own picture box; leaving a tab keeps its box (a search still loading there included) and the tab shown gets back its own, or an empty one.
+            self._tab_pictures[self.part] = self._picture_state()
+            # WARNING: owner 2026-12-19 ("need a better clear of one menu to the next in the organizer"): the tab shown starts with an empty box; only a search of its own still loading, or its choices still to pick from, comes back.
+            back = self._tab_pictures.pop(name, None)
+            self._set_picture_state(back if back is not None and back[0] in UNFINISHED_BOX_MODES else None, name)
+            self.name_box.set("")
             if not self.running:
-                self.mode, self.sel, self.choices, self.on_choice = "picture", None, [], None
-                self.name_box.set("")
                 self.status = ""
         self.part = name
         self._show_covers()
         self._look_on_open(name)
+
+    def _picture_state(self):
+        """What the picture box shows on this tab, kept while another tab is shown."""
+        return (self.mode, self.sel, self.for_item, list(self.choices), self.choice_i, self.on_choice, self.problem_text, self._sel_part)
+
+    def _set_picture_state(self, state, part=None):
+        """Puts back a tab's picture box (an empty one for `part`, the tab shown, when state is None)."""
+        if state is None:
+            state = ("picture", None, None, [], 0, None, "", part or self.part)
+        self.mode, self._sel, self.for_item, self.choices, self.choice_i, self.on_choice, self.problem_text, self._sel_part = state
+        self._choice_img_key = None
 
     def arrived(self):
         self._show_covers()
@@ -493,7 +518,26 @@ class ScrapersPage:
         if item is None or not words or self.running:
             return
         self.for_item, self.mode, self.choices, self.on_choice = tuple(item), "busy", [], None
-        self._run(lambda p, s: self.sc.scrape_choices(item, words, self._sources(), s), lambda r: self._after_scrape(item, r))
+        # WARNING: owner 2026-12-18 ("it starts on the image from the last scrape"): the picture kept from the last title's choices is let go, so the box only ever shows this title's.
+        self.choice_i, self._choice_img_key, self._choice_img = 0, None, None
+        self.loading_choices, self._choices_part = True, self.part
+        part = self.part
+        self._run(lambda p, s: self.sc.scrape_choices(item, words, self._sources(), s), lambda r: self._on_its_tab(part, lambda: self._after_scrape(item, r)))
+
+    def _on_its_tab(self, part, work):
+        """Runs work (a search's answer) on the picture box of the tab it was started on, even when another tab is shown now."""
+        if part == self.part:
+            work()
+            return
+        shown = self._picture_state()
+        self._set_picture_state(self._tab_pictures.get(part), part)
+        self._tag_part = part
+        try:
+            work()
+        finally:
+            self._tag_part = None
+            self._tab_pictures[part] = self._picture_state()
+            self._set_picture_state(shown)
 
     def _after_scrape(self, item, result):
         state, choices = result if isinstance(result, tuple) else ("none", [])
@@ -511,7 +555,7 @@ class ScrapersPage:
                 self.mode = "problem"
             return
         if state == "choose":
-            self.mode, self.choice_i, self.for_item = "choose", 0, tuple(item)
+            self.mode, self.choice_i, self.for_item, self._choice_img_key = "choose", 0, tuple(item), None
             self.on_choice = lambda m, data: self._run(lambda p, s: self.sc.give_choice(item, m, data), lambda _ok: self._after_item(item))
             self.choices = []
             for match, data in choices:
@@ -570,13 +614,27 @@ class ScrapersPage:
             except Exception as exc:
                 log.error("[ORGANIZER] Scrapers work failed: %s", exc, exc_info=True)
                 result = exc
+            # WARNING: owner 2026-12-18 ("make sure ... its not just clearing them its deleting them if they were downloaded"): the choices found are only held in memory; a cover a run replaced has its old picture removed here when no other cover uses it.
+            try:
+                if hasattr(self.sc, "remove_replaced_pictures"):
+                    self.sc.remove_replaced_pictures()
+            except Exception as exc:
+                log.warning("[ORGANIZER] the replaced cover pictures could not be removed: %s", exc)
 
             def back():
-                self.running, self.fraction = False, None
+                self.running, self.fraction, self.loading_choices = False, None, False
                 if isinstance(result, Exception):
-                    self._say(str(result) or result.__class__.__name__)
+                    why = str(result) or result.__class__.__name__
+                    self._say(why)
+
+                    def say_in_box():
+                        # WARNING: a run that failed leaves no wheel spinning in the picture box; it says why there instead.
+                        if self.mode == "busy":
+                            self.problem_text, self.mode = why, "problem"
+                    self._on_its_tab(self._choices_part or self.part, say_in_box)
                 else:
                     done(result)
+                self._choices_part = None
                 due, self._look_due = self._look_due, None
                 if due is not None and due == self.part:
                     self._look_on_open(due)
@@ -618,9 +676,10 @@ class ScrapersPage:
             for line in lines:
                 M.label(s, (body.x, y), line, M.SMALL_FONT_PX)
                 y += M.SMALL_FONT_PX + 4
-        # WARNING: owner 2026-12-18 (send_logs47, "the scraper page load bar being stalled at 0"): the bar shows only while work runs; an empty bar after a run that ended at once read as stalled.
-        if self.running:
-            M.load_bar(s, (body.x, y, body.w, 10), self.fraction if self.fraction is not None else _sweep())
+        # WARNING: owner 2026-12-19 ("you have removed the load bar from the scraper until it loads, it should stay there like in the organizer"): the bar is always drawn, empty while nothing runs, as on the Organize page.
+        # WARNING: owner 2026-12-18 ("the buffer happened in the load bar instead of the buffer wheel in the far right image area"): while one title's picture choices load, the wheel in the picture box shows it and the bar stays empty.
+        choosing = self.loading_choices and self._choices_part == self.part
+        M.load_bar(s, (body.x, y, body.w, 10), (self.fraction if self.fraction is not None else M.SWEEP) if self.running and not choosing else 0)
         view = pygame.Rect(body.x, y + 10 + M.GAP, body.w, body.bottom - (y + 10 + M.GAP))
         lay["view"] = view
         panel = pygame.Surface(view.size, pygame.SRCALPHA)
@@ -642,9 +701,9 @@ class ScrapersPage:
             label = self.sc.console_label(shown) if shown else ""
             cons = ("Consoles:", [("ALL CONSOLES", lambda: self._pick_console(-1), ("tab", self.scope_one is None), True),
                                   ("ONE CONSOLE", lambda: self._pick_console(self.console_i), ("tab", self.scope_one is not None), True),
-                                  ("<", lambda: self._step_console(-1), "button", bool(self.consoles)),
+                                  ("<", lambda: self._step_console(-1), "arrow", bool(self.consoles)),
                                   (label or "-", lambda: self._pick_console(self.console_i), ("tab", bool(shown) and self.scope_one == shown), bool(shown)),
-                                  (">", lambda: self._step_console(1), "button", bool(self.consoles))])
+                                  (">", lambda: self._step_console(1), "arrow", bool(self.consoles))])
             src = ("Source:", [("LIBRETRO THUMBNAILS", None, ("tab", True), True), ("SCREENSCRAPER", None, "tab", False)])
             return [[loc, cons], [src, scrape]]
         if self.part == "Videos":
@@ -709,7 +768,10 @@ class ScrapersPage:
                     active = False
                     if isinstance(kind, tuple):
                         kind, active = kind
-                    M.button(s, (bx, y, self._bw(text), row_h), text, fn, kind=kind, active=active, enabled=enabled, small=True)
+                    if kind == "arrow":
+                        M.arrow_button(s, (bx, y, self._bw(text), row_h), "left" if text == "<" else "right", fn, enabled=enabled)
+                    else:
+                        M.button(s, (bx, y, self._bw(text), row_h), text, fn, kind=kind, active=active, enabled=enabled, small=True)
                     bx += self._bw(text) + 6
                 x += w + gap
 
@@ -775,9 +837,7 @@ class ScrapersPage:
                 if path == self.group_pick:
                     pygame.draw.rect(s, col["pick"], (rows_area.x, y, rows_area.w, M.ROW_PX))
                 x = rows_area.x + 8 + depth * INDENT_PX
-                arrow = f.render("v" if path in self.open_folders else ">", True, ink)
-                s.blit(arrow, arrow.get_rect(midleft=(x, cy)))
-                x = self._icon(s, "folder", x + arrow.get_width() + 4, cy)
+                x = self._icon(s, "folder", x + M.tree_arrow(s, (x, cy), M.TREE_ARROW_PX, path in self.open_folders, ink) + 4, cy)
                 s.blit(f.render(M.fit_text(name, M.SMALL_FONT_PX, edge - x - 4, False), True, ink), (x, cy - f.get_height() // 2))
                 if buttons:
                     tag = M.font(M.SMALL_FONT_PX - 2).render(HIDDEN_TEXT if gone else "%d items" % count, True, ink)
@@ -933,12 +993,12 @@ class ScrapersPage:
                 self._choice_img, self._choice_img_key = M.fit_picture(img, pic_area.w, pic_area.h), key
             s.blit(self._choice_img, self._choice_img.get_rect(center=pic_area.center))
             many = len(self.choices) > 1
-            M.button(s, (area.x, pic_area.centery - 20, arrow_w, 40), "<", lambda: self._step_choice(-1), enabled=many)
-            M.button(s, (area.right - arrow_w, pic_area.centery - 20, arrow_w, 40), ">", lambda: self._step_choice(1), enabled=many)
+            M.arrow_button(s, (area.x, pic_area.centery - 35, arrow_w, 70), "left", lambda: self._step_choice(-1), enabled=many)
+            M.arrow_button(s, (area.right - arrow_w, pic_area.centery - 35, arrow_w, 70), "right", lambda: self._step_choice(1), enabled=many)
             sw = M.button_width("SELECT")
             M.button(s, (area.centerx - sw // 2, area.bottom - M.BUTTON_H, sw, M.BUTTON_H), "SELECT", self._select_choice, kind="go")
             return
-        if self.sel:
+        if self.sel and self._sel_part == self.part:
             img = M.picture(self.sel, area.w, area.h)
             if img is not None:
                 s.blit(img, img.get_rect(center=area.center))
@@ -1016,12 +1076,6 @@ class ScrapersPage:
         return None
 
 
-def _sweep():
-    """The load bar's back-and-forth fill while work runs with no count yet."""
-    t = time.monotonic() % 2.0
-    return 0.15 + 0.7 * (t if t < 1.0 else 2.0 - t)
-
-
 def _items_in_order(tree, items):
     if not tree:
         return list(items or [])
@@ -1041,6 +1095,9 @@ def _folder_paths(tree):
             out.append(r[1])
             out += _folder_paths(r[3])
     return out
+
+
+UNFINISHED_BOX_MODES = ("busy", "choose", "problem")
 
 
 def _pictures(folders, order=()):

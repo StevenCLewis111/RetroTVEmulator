@@ -111,7 +111,7 @@ _sdl_state = {"lib": None, "window": None, "tried": False, "reason": ""}
 
 
 def _sdl_library_path():
-    """The SDL2 library pygame uses: SDL2.dll in pygame's folder on Windows, pygame.libs/libSDL2-*.so* in a Linux wheel, else the system's."""
+    """The SDL2 library pygame uses: SDL2.dll in pygame's folder on Windows, pygame.libs/libSDL2-*.so* (pygame_ce.libs for pygame-ce) in a Linux wheel, else the system's."""
     try:
         import pygame
         here = os.path.dirname(os.path.abspath(pygame.__file__))
@@ -120,7 +120,8 @@ def _sdl_library_path():
         here = ""
     candidates = [os.path.join(here, "SDL2.dll")] if here else []
     if here:
-        candidates += sorted(glob.glob(os.path.join(os.path.dirname(here), "pygame.libs", "libSDL2-2*.so*")))
+        for libs in ("pygame.libs", "pygame_ce.libs"):
+            candidates += sorted(glob.glob(os.path.join(os.path.dirname(here), libs, "libSDL2-2*.so*")))
         candidates += sorted(glob.glob(os.path.join(here, ".dylibs", "libSDL2*.dylib")))
     for path in candidates:
         if os.path.isfile(path):
