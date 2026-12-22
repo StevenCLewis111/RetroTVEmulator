@@ -319,7 +319,7 @@ def read_watching_state(base_dir, now=None):
     return watching and (time.time() if now is None else now) - at <= PROGRAM_STATE_FRESH_S
 
 
-def write_organizer_state(base_dir, working, progress=None):
+def write_organizer_state(base_dir, working, progress=None, message=None):
     """The Media Organizer's word to the program (logs/temp/organizer_state.json): whether it is converting, renaming or looking things up now; written every few seconds while its work runs."""
     # WARNING: owner 2026-12-09: "that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next".
     path = os.path.join(base_dir, "logs", "temp", ORGANIZER_STATE_FILE)
@@ -327,7 +327,8 @@ def write_organizer_state(base_dir, working, progress=None):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"working": bool(working), "progress": None if progress is None else max(0.0, min(1.0, float(progress))), "at": time.time(), "pid": os.getpid()}, fh)
+            json.dump({"working": bool(working), "progress": None if progress is None else max(0.0, min(1.0, float(progress))), "at": time.time(), "pid": os.getpid(),
+                       "message": str(message or "")[:400]}, fh)
         os.replace(tmp, path)
     except OSError as state_error:
         _log_swallowed("server_scanner: writing the Media Organizer's state", state_error)
@@ -351,7 +352,25 @@ def read_organizer_state(base_dir, now=None):
         return None
     if (time.time() if now is None else now) - at > PROGRAM_STATE_FRESH_S:
         return None
-    return {"working": working, "progress": progress if working else None, "pid": data.get("pid")}
+    # WARNING: owner 2026-12-20 ("its still froze there ... and now its gone. so it fixed itself but fix why it had to fix itself"): a program that was quit while it worked could not write that it stopped, so its last "working" stood until it went stale; the word of a program that is no longer running counts for nothing at once.
+    if working and not _program_running(data.get("pid")):
+        return None
+    out = {"working": working, "progress": progress if working else None, "pid": data.get("pid")}
+    if working and data.get("message"):
+        out["message"] = str(data.get("message"))
+    return out
+
+
+def _program_running(pid):
+    """True while the program `pid` runs (True when it cannot be told)."""
+    if pid in (None, ""):
+        return True
+    try:
+        import psutil
+        return psutil.pid_exists(int(pid))
+    except Exception as pid_error:
+        _log_swallowed("server_scanner: is the Media Organizer's program still running", pid_error)
+        return True
 
 
 def organizer_fraction(base_dir, now=None):
@@ -628,7 +647,7 @@ def missing_items(probe, path, want_gain=True):
     except Exception as gain_error:
         _log_swallowed("server_scanner: reading the loudness scan's version", gain_error)
         gain_version = None
-    # WARNING: owner 2026-11-29: the burned-in check runs only while Live Captions or Server Captions is on; caption files and text tracks never need it.
+    # WARNING: owner 2026-11-29: the burned-in check runs only while Live Captions or Full Captions Scan is on; caption files and text tracks never need it.
     want_burned = not audio and _burned_check_wanted()
     verdict = probe.get_burned_in_verdict(path) if want_burned else None
     # WARNING: owner 2026-11-18: the caption file beside a video is looked for only while the burned-in item is still open (a video with its header read, no verdict and no text track of its own), and only once per file; it used to list the file's folder every time the file was asked about, thousands of times a minute on a big server.

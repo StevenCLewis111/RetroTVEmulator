@@ -70,6 +70,18 @@ def tidy_cells(cells, now_epoch=None):
     return out
 
 
+def _same_airing(a, b):
+    """True when two cells hold one airing of the same show: the same file, or the same pair or bundle of files."""
+    ea, eb = a[2] or {}, b[2] or {}
+    if ea.get("is_commercial") or eb.get("is_commercial") or not ea.get("path") or ea.get("path") != eb.get("path"):
+        return False
+    if ea.get("is_pair") or eb.get("is_pair"):
+        return (ea.get("pair_ep1_path"), ea.get("pair_ep2_path")) == (eb.get("pair_ep1_path"), eb.get("pair_ep2_path"))
+    if ea.get("is_bundle") or eb.get("is_bundle"):
+        return list(ea.get("bundle_item_paths") or ()) == list(eb.get("bundle_item_paths") or ())
+    return True
+
+
 def combine(layers, now_epoch=None):
     """The cells of the past, plan and future layers laid together in that order of rank. A lower-ranked cell that starts at or after now_epoch and runs into a higher-ranked cell is moved to begin when that cell ends (the higher one overflows into it), and the cells after it move with it; one that starts before now_epoch is kept only where no higher-ranked cell already claims its time. Returns the cells in start order."""
     # WARNING: owner 2026-11-23: a show that runs over keeps playing and the schedule after it moves to fit; the guide dropped a show that overlapped the one before it by a few seconds and drew OFF AIR in its place.
@@ -90,6 +102,12 @@ def combine(layers, now_epoch=None):
                 if not to_come:
                     # WARNING: owner 2026-12-11 ("fix this", the OFF AIR block between two shows): on a User the server's new plan had the show on air from 16:07:42 to 17:21:42 while the hub's history held the same show from 16:44:50 to 17:08:32 (the old plan's row, closed when the new plan came); the plan's cell was left out whole and the guide drew OFF AIR from 17:08:32 to 17:21:42. A cell on air now keeps its time after a higher-ranked cell that ended before now.
                     if now_epoch is not None and cell[0] < now_epoch < cell[1] and blocker[1] < cell[1] - 0.5 and blocker[1] <= now_epoch + 0.5:
+                        # WARNING: owner 2026-12-22 (send_logs71, ch11): Firefly S01E01 aired from 02:08:58 to 03:35:41; a new plan at 03:30:04 closed the history's row there, and the plan's own row of the same airing came back as a second cell from 03:30:04 with no seek offset, so the guide drew Firefly twice. When the history's cell is the same airing (same file or pair), it is that cell that runs on to the plan's end.
+                        if _same_airing(blocker, cell):
+                            j = kept.index(blocker)
+                            kept[j] = (blocker[0], cell[1], blocker[2])
+                            cell = None
+                            break
                         cell = (blocker[1], cell[1], cell[2])
                         continue
                     cell = None
@@ -104,6 +122,67 @@ def combine(layers, now_epoch=None):
             kept.insert(i, cell)
             starts.insert(i, cell[0])
     return kept
+
+
+# ============================================================================
+# SECTION: Made-up listings before a channel's first show of the day
+# ============================================================================
+
+
+def _show_of(entry):
+    """The show a guide entry belongs to (its series or title as the guide names it), for the order of the made-up listings."""
+    for key in ("_series_title", "series", "show", "title"):
+        value = entry.get(key) if isinstance(entry, dict) else None
+        if value:
+            return str(value).strip().lower()
+    path = str((entry or {}).get("path") or "")
+    folder = path.replace("\\", "/").rstrip("/").rsplit("/", 2)
+    return (folder[-2] if len(folder) >= 2 else path).lower()
+
+
+def backfill(cells, midnight):
+    """The merged cells (entry, start, end, block) with made-up listings laid before the day's first real show back to midnight, when nothing aired on the channel between midnight and that show (a channel set up today).
+
+    The made-up listings follow the channel's own order backwards from that first show, show by show, each one a copy of the listings of that show as they air after it (so they look like the real ones and are as long as that show's episodes and breaks), and the earliest is cut at midnight. They never aired, are marked made_up, and change nothing of the channel's schedule; the next day's guide begins at its own midnight with real listings, so they are gone then."""
+    # WARNING: owner 2026-12-22 ("back fill the tv guide with fake listings in that order that never really played or had an episode. they just match the length of the average episode of those shows" ... "it matches the listings it copying" ... "make sure the fake listings only go back to midnight where the tv guide cuts off ... and they are cleared after the day ends, being replaced with a full day of real scheduling"): the first real show's start never moves.
+    real = [c for c in cells if c[0] is not None]
+    if not real:
+        return cells
+    first_start = min(c[1] for c in real)
+    if first_start <= midnight + 1.0 or any(c[0] is not None and c[2] > midnight + 1.0 and c[1] < first_start for c in cells):
+        return cells
+    template = sorted((c for c in real if c[1] >= first_start - 0.5), key=lambda c: c[1])
+    order, units, prev, taking = [], {}, None, False
+    for cell in template:
+        show = _show_of(cell[0])
+        if show != prev:
+            taking = show not in units
+            if taking:
+                order.append(show)
+                units[show] = []
+        if taking:
+            units[show].append(cell)
+        prev = show
+    if not order:
+        return cells
+    made, cursor, at = [], first_start, 0
+    while cursor > midnight + 1.0:
+        at = (at - 1) % len(order)
+        unit = units[order[at]]
+        length = sum(c[2] - c[1] for c in unit)
+        if length <= 1.0:
+            break
+        start = cursor - length
+        for c in unit:
+            span = c[2] - c[1]
+            if start + span > midnight + 1.0:
+                entry = dict(c[0])
+                entry["made_up"] = True
+                made.append((entry, max(midnight, start), start + span, c[3]))
+            start += span
+        cursor -= length
+    kept = [c for c in cells if not (c[0] is None and c[1] < first_start and c[2] > midnight)]
+    return sorted(made + kept, key=lambda c: c[1])
 
 
 # ============================================================================

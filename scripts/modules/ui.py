@@ -206,7 +206,8 @@ menu_skin.set_palette(
              tuple(int(_c * CHANNEL_SERVER_CELL_BRIGHTNESS) for _c in COLOR_CHANNEL_ON_AIR[:3])),
     switches_on=(COLOR_MENU_ON_GREEN,),
     switches_off=(COLOR_MENU_SWITCH_OFF, COLOR_MENU_TRACK_OFF),
-    switches_greyed=(COLOR_MENU_SWITCH_GREYED, COLOR_MENU_BUTTON_GREYED))
+    switches_greyed=(COLOR_MENU_SWITCH_GREYED, COLOR_MENU_BUTTON_GREYED),
+    switches_greyed_on=(COLOR_MENU_LOCKED_SWITCH_ON,))
 
 
 def sync_button_colors(ui_hue):
@@ -447,12 +448,50 @@ def draw_popup_yes_no(surface, center_x, btn_y, selection, focused, font, focus_
 # SECTION: Mouse targets (F6, owner 2026-11-29: "just if a menu opens click a button vs navigation and hitting enter")
 # ============================================================================
 # WARNING: owner 2026-11-29: the mouse works only in the menu, its popups and the controls menu (never Channel 03, the TV guide, channel changing or volume), and the keyboard keeps working; a button drawn there says which app_state values pick it, pointing at it sets them (the highlight moves there, as the arrows would) and a click sets them and presses Enter, so every press still goes through the keyboard's own code.
-_MOUSE = {"frame": [], "building": None, "canvas": None}
+_MOUSE = {"frame": [], "building": None, "canvas": None, "switches": [], "building_switches": None}
 
 
 def mouse_frame_begin():
     """Forgets the buttons of the frame before; the frame about to be drawn registers its own."""
     _MOUSE["frame"] = []
+    _MOUSE["switches"] = []
+
+
+def _mouse_switch(surface, rect):
+    """menu_skin.on_switch: a switch drawn this frame (on the menu canvas being built, or on the screen), for mouse_hit."""
+    if _MOUSE["building_switches"] is not None and surface is _MOUSE["canvas"]:
+        _MOUSE["building_switches"].append(tuple(int(v) for v in rect))
+        return
+    try:
+        ox, oy = surface.get_abs_offset()
+    except Exception as _swallowed_error:
+        _log_swallowed("_mouse_switch: reading the surface's place on the screen", _swallowed_error)
+        ox, oy = 0, 0
+    _MOUSE["switches"].append((rect[0] + ox, rect[1] + oy, rect[2], rect[3]))
+
+
+menu_skin.on_switch = _mouse_switch
+
+
+def _switch_target(targets, px, py):
+    """For a press on a switch with no button of its own: the button on its row nearest to it (its name), or None."""
+    for sx, sy, sw, sh in reversed(_MOUSE["switches"]):
+        if not (sx <= px < sx + sw and sy <= py < sy + sh):
+            continue
+        # WARNING: the switch's name is the button before it on its row; a button after it (Watermark's Add) is taken only when no name is near.
+        cy, best, rank_best, reach = sy + sh / 2.0, None, None, max(3 * sh, 60)
+        for t in targets:
+            x, y, w, h = t["rect"]
+            if not (y <= cy < y + h):
+                continue
+            left = x + w <= sx + 1
+            gap = sx - (x + w) if left else (x - (sx + sw) if x >= sx + sw else 0)
+            rank = (0 if left else 1, gap)
+            if 0 <= gap <= reach and (rank_best is None or rank < rank_best):
+                best, rank_best = t, rank
+        if best is not None:
+            return best
+    return None
 
 
 # WARNING: the fallback number below must match MOUSE_SLIDER_GRAB_PX in performance_governor.py; it is used only when that module fails to import.
@@ -509,6 +548,18 @@ def _mouse_add_menu(targets, surface, pos, scale):
         _MOUSE["frame"].append(placed)
 
 
+def _mouse_add_switches(switches, surface, pos, scale):
+    """Puts the menu canvas's switches on the screen, as _mouse_add_menu does its buttons."""
+    try:
+        ox, oy = surface.get_abs_offset()
+    except Exception as _swallowed_error:
+        _log_swallowed("_mouse_add_switches: reading the surface's place on the screen", _swallowed_error)
+        ox, oy = 0, 0
+    sx, sy = scale if isinstance(scale, tuple) else (scale, scale)
+    for x, y, w, h in switches or ():
+        _MOUSE["switches"].append((ox + pos[0] + x * sx, oy + pos[1] + y * sy, w * sx, h * sy))
+
+
 def mouse_hit(pos):
     """The button under `pos` (screen coordinates, the drawn-last on top), or None; while a popup's buttons are drawn, only they answer."""
     targets = _MOUSE["frame"]
@@ -519,7 +570,7 @@ def mouse_hit(pos):
         x, y, w, h = t["rect"]
         if x <= px < x + w and y <= py < y + h:
             return t
-    return None
+    return _switch_target(targets, px, py)
 
 
 # WARNING: the fallback number below must match LOCK_GREY_MULTIPLY in assets/performance_governor.py.
@@ -777,6 +828,26 @@ def design_factors(real_w, real_h, db=None):
     return real_w / float(design_w), real_h / float(design_h)
 
 
+# WARNING: the fallback number below must match MENU_SCALE_SOLID_SNAP in performance_governor.py; it is used only when that module fails to import.
+MENU_SCALE_SOLID_SNAP = performance_governor.MENU_SCALE_SOLID_SNAP if performance_governor is not None else 6
+
+
+def smoothscale_keep_solid(surf, size):
+    """pygame.transform.smoothscale for a menu picture: a pixel that was fully solid stays fully solid (smoothscale rounds 255 down to as low as 251 when it shrinks, so the picture behind showed through a menu at 100% opacity)."""
+    scaled = pygame.transform.smoothscale(surf, size)
+    if not (scaled.get_flags() & pygame.SRCALPHA):
+        return scaled
+    try:
+        alpha = pygame.surfarray.pixels_alpha(scaled)
+        try:
+            alpha[alpha >= 255 - MENU_SCALE_SOLID_SNAP] = 255
+        finally:
+            del alpha
+    except Exception as _swallowed_error:
+        _log_swallowed("smoothscale_keep_solid: pygame.surfarray.pixels_alpha(scaled)", _swallowed_error)
+    return scaled
+
+
 def draw_at_menu_scale(surface, db, draw):
     """Runs draw(design) on a clear surface the size of this one divided by the menus' scales, then lays it over this one at those scales, its mouse buttons moved with it; returns what draw returned. Every menu page and pop-up drawn outside the Main Menu's own canvas is drawn through here."""
     # WARNING: owner 2026-12-13 ("make sure this translates to all other menus ... yes no pop ups, controls menu, esc pop up, etc") and 2026-12-14 ("so we dont ever have to chase resizing stuff across the menu again"): every pop-up and sub menu takes its size and its squeeze from the Main Menu on every screen.
@@ -786,15 +857,17 @@ def draw_at_menu_scale(surface, db, draw):
         return draw(surface)
     design_w, design_h = max(1, int(round(real_w / fx))), max(1, int(round(real_h / fy)))
     design = pygame.Surface((design_w, design_h), pygame.SRCALPHA)
-    held_building, held_canvas = _MOUSE["building"], _MOUSE["canvas"]
-    _MOUSE["building"], _MOUSE["canvas"] = [], design
+    held_building, held_canvas, held_switches = _MOUSE["building"], _MOUSE["canvas"], _MOUSE["building_switches"]
+    _MOUSE["building"], _MOUSE["canvas"], _MOUSE["building_switches"] = [], design, []
     try:
         result = draw(design)
     finally:
-        targets = _MOUSE["building"]
-        _MOUSE["building"], _MOUSE["canvas"] = held_building, held_canvas
-    surface.blit(pygame.transform.smoothscale(design, (real_w, real_h)), (0, 0))
-    _mouse_add_menu(targets, surface, (0, 0), canvas_scale(real_w, design_w, real_h, design_h))
+        targets, switches = _MOUSE["building"], _MOUSE["building_switches"]
+        _MOUSE["building"], _MOUSE["canvas"], _MOUSE["building_switches"] = held_building, held_canvas, held_switches
+    surface.blit(smoothscale_keep_solid(design, (real_w, real_h)), (0, 0))
+    scale = canvas_scale(real_w, design_w, real_h, design_h)
+    _mouse_add_menu(targets, surface, (0, 0), scale)
+    _mouse_add_switches(switches, surface, (0, 0), scale)
     return result
 
 
@@ -1139,6 +1212,14 @@ def _guide_merge_cells(timeline_entries):
     def _is_break(_entry):
         return isinstance(_entry, dict) and bool(_entry.get("is_commercial") or _entry.get("in_break"))
 
+    def _same_combined(_a, _b):
+        # WARNING: owner 2026-12-22 (send_logs69/70, "it should not interfere with the two episodes back to back"): when a new plan comes while a pair airs, the hub keeps the pair as two rows (what aired up to that moment, and the rest from it), both holding the pair's files with no seek offset; the guide drew them as two cells, one episode's length and then the rest, as if a short had aired between the episodes. One airing of a pair or bundle is one cell.
+        if _a.get("is_pair") and _b.get("is_pair"):
+            return (_a.get("pair_ep1_path"), _a.get("pair_ep2_path")) == (_b.get("pair_ep1_path"), _b.get("pair_ep2_path"))
+        if _a.get("is_bundle") and _b.get("is_bundle"):
+            return list(_a.get("bundle_item_paths") or ()) == list(_b.get("bundle_item_paths") or ())
+        return False
+
     _merged_entries = []
     _held = []
     for _entry, _e_start, _e_end, _e_block in timeline_entries:
@@ -1174,7 +1255,7 @@ def _guide_merge_cells(timeline_entries):
             _same_show = (_p_entry is not None and not _is_break(_p_entry)
                           and isinstance(_entry, dict) and isinstance(_p_entry, dict)
                           and _entry.get("path") == _p_entry.get("path")
-                          and _entry.get("seek_offset", 0) > 0)
+                          and (_entry.get("seek_offset", 0) > 0 or _same_combined(_entry, _p_entry)))
             if _same_show and abs(_e_start - _p_end) < 1:
                 _merged_entries[-1] = (_p_entry, _p_start, _e_end, _p_block)
                 continue
@@ -1613,7 +1694,8 @@ SYSTEM_ROW_META = {
 # WARNING: owner 2026-11-28: the Background Scans sub menu lists only the scans that can be turned off; duration, picture boxing and the caption source look-ahead (owner 2026-11-29) always run.
 BACKGROUND_SCAN_LABELS = {
     "scan_loudness": "Loudness",
-    "scan_server_captions": "Server Captions",
+    # WARNING: owner 2026-12-19: "they are not server captions. its all captions running in the background being built. Name it Full Captions Scan"; the saved setting keeps its key scan_server_captions so a choice already made is kept.
+    "scan_server_captions": "Full Captions Scan",
     "scan_live_captions": "Live Captions",
     "tray_on": "Tray",
 }
@@ -1674,13 +1756,9 @@ def _gpu_render_mode_label(db):
 
 
 def _warp_needs_a_bezel(db):
-    """True while no bezel that warps is on (CRT TV Bezels off and no home console's own bezel on): Warp Screen is greyed out and shown off, and its saved choice is kept."""
-    try:
-        from game_deck import warp_bezel_available
-        return not warp_bezel_available(db)
-    except Exception as _swallowed_error:
-        _log_swallowed("_warp_needs_a_bezel: from game_deck import warp_bezel_available", _swallowed_error)
-        return False
+    """True while CRT TV Bezels is off: the Warp Screen row and its switch are greyed out and shown off, and its saved choice is kept."""
+    # WARNING: owner 2026-12-20: "you need to grey out warp screen and its toggle until crt tv bezels are on"; a console's own bezel no longer ungreys the menu row.
+    return not bool(db is not None and db.config.get("fake_43_border_enabled", False))
 
 
 def _mode_locks(config_key):
@@ -1974,7 +2052,7 @@ def get_system_menu_rows(db, app_state):
 
 def get_advanced_settings_menu_rows(db, app_state):
     """Return the selection order for SYSTEM_ADVANCED_SUB_MENU: the buttons, then the bars with a side switch, the Server Menu button right after its row, Send Logs last; where each is drawn is menu_nav.ADVANCED_COLUMNS."""
-    return ["update_check", "mouse_enabled", "remote_remap", "performance_mode", "gpu_render_mode", "background_scans",
+    return ["update_check", "mouse_enabled", "remote_remap", "gpu_render_mode", "performance_mode", "background_scans",
             "boot_on_start", "server_option", "server_menu_open", "send_logs"]
 
 
@@ -2731,7 +2809,7 @@ def _render_controls_splash_unskinned(surface, theme, db=None, app_state=None):
     if dest_w == CANVAS_W and dest_h == CANVAS_H:
         surface.blit(canvas, (dest_x, dest_y))
     else:
-        scaled = pygame.transform.smoothscale(canvas, (dest_w, dest_h))
+        scaled = smoothscale_keep_solid(canvas, (dest_w, dest_h))
         surface.blit(scaled, (dest_x, dest_y))
     _mouse_add_menu(_splash_targets, surface, (dest_x, dest_y), canvas_scale(dest_w, CANVAS_W, dest_h, CANVAS_H))
 
@@ -4711,24 +4789,29 @@ def render_settings_overlay_menu(surface, theme, app_state, db):
     cached = _settings_menu_frame_cache
     if cached["key"] == cache_key and cached["stamp"] is not None:
         surface.blit(cached["stamp"], cached["pos"])
-        _mouse_add_menu(cached.get("targets"), surface, cached["pos"], canvas_scale(cached["stamp"].get_width(), MENU_CANVAS_W, cached["stamp"].get_height(), MENU_CANVAS_H))
+        scale = canvas_scale(cached["stamp"].get_width(), MENU_CANVAS_W, cached["stamp"].get_height(), MENU_CANVAS_H)
+        _mouse_add_menu(cached.get("targets"), surface, cached["pos"], scale)
+        _mouse_add_switches(cached.get("switches"), surface, cached["pos"], scale)
         return
 
-    _MOUSE["building"] = []
+    _MOUSE["building"], _MOUSE["building_switches"] = [], []
     _build_started = time.perf_counter()
     try:
         with menu_skin.building():
             stamp, pos = _build_settings_overlay_menu(surface, theme, app_state, db)
         _settings_menu_frame_cache["targets"] = _MOUSE["building"]
+        _settings_menu_frame_cache["switches"] = _MOUSE["building_switches"]
     finally:
-        _MOUSE["building"] = None
+        _MOUSE["building"], _MOUSE["building_switches"] = None, None
         _MOUSE["canvas"] = None
         _note_menu_build((time.perf_counter() - _build_started) * 1000.0, app_state)
     _settings_menu_frame_cache["key"] = cache_key
     _settings_menu_frame_cache["stamp"] = stamp
     _settings_menu_frame_cache["pos"] = pos
     surface.blit(stamp, pos)
-    _mouse_add_menu(_settings_menu_frame_cache["targets"], surface, pos, canvas_scale(stamp.get_width(), MENU_CANVAS_W, stamp.get_height(), MENU_CANVAS_H))
+    scale = canvas_scale(stamp.get_width(), MENU_CANVAS_W, stamp.get_height(), MENU_CANVAS_H)
+    _mouse_add_menu(_settings_menu_frame_cache["targets"], surface, pos, scale)
+    _mouse_add_switches(_settings_menu_frame_cache.get("switches"), surface, pos, scale)
 
 
 # WARNING: the fallback numbers below must match OPTIONS_TOGGLE_BOX_W_PX, REMOTE_REMAP_LABEL_COL_W_PX, REMOTE_REMAP_KEY_BOX_W_PX, REMOTE_REMAP_KEY_BOX_H_PX, REMOTE_REMAP_COL_GAP_PX, CHANNEL_SETTINGS_HEADER_GAP_PX, CHANNEL_SETTINGS_BOTTOM_RESERVED_PX, CHANNEL_SETTINGS_MIN_TOP_PX, CHANNEL_SETTINGS_TITLE_TOP_PX, HOLIDAY_ROWS_TOP_PX, HOLIDAY_ROWS_BOTTOM_PX, HOLIDAY_ROW_MIN_H_PX, HOLIDAY_ROW_MAX_H_PX, HOLIDAY_ROW_SLOT_PAD_PX, HOLIDAY_TOGGLE_W_PX, HOLIDAY_TOGGLE_GAP_PX, SUB_MENU_ROW_WIDTH_SHARE, SUB_MENU_ROW_GAP_PX, VIDEO_SLIDER_ROW_RESERVE_PX, VIDEO_SLIDER_SPACING_MAX_PX, VIDEO_SLIDER_SPACING_MIN_PX, THEME_SLIDER_LAST_BLOCK_RESERVE_PX, THEME_SLIDER_SPACING_MAX_PX, THEME_SLIDER_SPACING_MIN_PX, THEME_SLIDER_FIRST_GAP_MIN_PX, THEME_SLIDER_FIRST_GAP_TRIM_PX in performance_governor.py; they are used only when that module fails to import.
@@ -5388,8 +5471,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 menu_canvas.blit(_bs_lbl, (_bx + (_bs_bar_w - _bs_lbl.get_width()) // 2, _by + (box_h_43 - _bs_lbl.get_height()) // 2))
                 _px = _bx + _bs_bar_w + 20
                 _py = _by + (box_h_43 - pill_h) // 2
-                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bs_grey else (OFF_GREEN if _bs_on else COLOR_MENU_SWITCH_OFF), (_px, _py, pill_w, pill_h), border_radius=12)
-                menu_skin.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _bs_grey else TEXT_WHITE, (_px + pill_w - 12 if _bs_on else _px + 12, _py + pill_h // 2), 9)
+                # WARNING: owner 2026-12-20: "if tray is greyed out bc server is on, then so should its toggle be greyed out"; the held Tray switch is greyed like its bar, its knob still on the on side.
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _bs_grey else (COLOR_MENU_LOCKED_SWITCH_ON if _bs_held else (OFF_GREEN if _bs_on else COLOR_MENU_SWITCH_OFF)), (_px, _py, pill_w, pill_h), border_radius=12)
+                menu_skin.circle(menu_canvas, COLOR_MENU_DISABLED_GREY if _bs_grey else (COLOR_MENU_LOCKED_SWITCH_KNOB if _bs_held else TEXT_WHITE), (_px + pill_w - 12 if _bs_on else _px + 12, _py + pill_h // 2), 9)
         # WARNING: owner 2026-11-29: the three Clear buttons, one row under the switches (the last row of the area), in the Clear Media red.
         _bs_buttons = menu_nav.BACKGROUND_SCANS_BUTTONS
         _bs_btn_w = max(f_ch_btn.size(BACKGROUND_SCAN_CLEAR_LABELS[_b])[0] for _b in _bs_buttons) + 36
@@ -5947,13 +6031,14 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _cs_focused = _cs_cur_row == _cs_idx
                 _cs_bar_y = _cs_top_y + _cs_pos * (box_h_43 + _cs_gap)
 
-                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, (_cs_col_x, _cs_bar_y, _cs_bar_w, box_h_43), border_radius=6)
+                _cs_row_greyed = _cs_row_id == "warp_screen" and _warp_needs_a_bezel(db)
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON_GREYED if _cs_row_greyed else COLOR_MENU_BUTTON, (_cs_col_x, _cs_bar_y, _cs_bar_w, box_h_43), border_radius=6)
                 _mouse_menu((_cs_col_x, _cs_bar_y, _cs_bar_w + 20 + pill_w, box_h_43), "CHANNEL_SETTINGS_SUB_MENU", _cs_idx)
                 if _cs_focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_cs_col_x, _cs_bar_y, _cs_bar_w, box_h_43), SELECTION_BORDER_WIDTH, border_radius=6)
 
                 _cs_label = _cs_row_labels.get(_cs_row_id, _cs_row_id)
-                _cs_lbl_surf = f_ch_label.render(_cs_label, True, TEXT_WHITE)
+                _cs_lbl_surf = f_ch_label.render(_cs_label, True, COLOR_MENU_TEXT_GREYED if _cs_row_greyed else TEXT_WHITE)
                 menu_canvas.blit(_cs_lbl_surf, (_cs_col_x + (_cs_bar_w - _cs_lbl_surf.get_width()) // 2,
                                                  _cs_bar_y + (box_h_43 - _cs_lbl_surf.get_height()) // 2))
 
@@ -8150,7 +8235,13 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
     if fit_w == w and fit_h == h:
         stamp = menu_canvas
     else:
-        stamp = pygame.transform.smoothscale(menu_canvas, (fit_w, fit_h))
+        if menu_opacity >= 255:
+            # WARNING: owner 2026-12-20 ("i can still see through the menu at full opacity. thats fully solid"): at 100% the whole Main Menu is solid, so it is shrunk as a solid picture and nothing behind it can show.
+            _solid = pygame.Surface((w, h))
+            _solid.blit(menu_canvas, (0, 0))
+            stamp = pygame.transform.smoothscale(_solid, (fit_w, fit_h))
+        else:
+            stamp = smoothscale_keep_solid(menu_canvas, (fit_w, fit_h))
 
     return stamp, (final_x, final_y)
 
@@ -8205,7 +8296,7 @@ def _render_quit_prompt_unskinned(surface, theme, db=None):
     if dest_w == CANVAS_W and dest_h == CANVAS_H:
         surface.blit(canvas, (dest_x, dest_y))
     else:
-        scaled = pygame.transform.smoothscale(canvas, (dest_w, dest_h))
+        scaled = smoothscale_keep_solid(canvas, (dest_w, dest_h))
         surface.blit(scaled, (dest_x, dest_y))
 
 

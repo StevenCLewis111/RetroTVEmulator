@@ -71,6 +71,9 @@ def _bundled_7zip_candidates():
     main_file = getattr(sys.modules.get("__main__"), "__file__", None)
     if main_file:
         roots.append(os.path.dirname(os.path.abspath(main_file)))
+    # WARNING: owner 2026-12-21: a build with no tools folder of its own finds the one beside the exe.
+    if getattr(sys, "frozen", False):
+        roots.append(os.path.dirname(os.path.abspath(sys.executable)))
     out = []
     for name in ("7z.exe", "7za.exe"):
         for root in roots:
@@ -8981,7 +8984,7 @@ class ExternalGameDeck:
         return bool(self.show_rom_images and self.roms and self.active_console not in ("MENU", None, ""))
 
     def _rom_cover(self, full_path, card_w, card_h):
-        """The game's cover fitted inside card_w x card_h (its shape kept), or None when it has none; kept until the ROM list is entered again."""
+        """The game's cover stretched or shrunk to card_w x card_h, or None when it has none; kept until the ROM list is entered again."""
         import cover_art
         if self.active_console in DISC_CONSOLES:
             key = (self.active_console, str(full_path), int(card_w), int(card_h))
@@ -9008,8 +9011,8 @@ class ExternalGameDeck:
                     _shapes = self._shape_records()[0].setdefault(self.active_console, [])
                     if len(_shapes) < 64:
                         _shapes.append(raw.get_width() / float(raw.get_height()))
-                scale = min(card_w / float(raw.get_width()), card_h / float(raw.get_height()))
-                picture = pygame.transform.smoothscale(raw, (max(1, int(raw.get_width() * scale)), max(1, int(raw.get_height() * scale))))
+                # WARNING: owner 2026-12-22 ("pick a size for each games cover art and stick with it. strectch or shrink to fit if its not the same size", "on the game page where you pick roms"): every cover on the page is the card's size, stretched or shrunk to it whatever its file's shape.
+                picture = pygame.transform.smoothscale(raw, (max(1, int(card_w)), max(1, int(card_h))))
             except (pygame.error, OSError, ZeroDivisionError) as exc:
                 _log_warn_throttled("rom_cover_load", "[GAMES] the cover %s could not be loaded, the game's name is shown: %s", path, exc)
         if len(self._cover_cache) >= _gov.GAME_ROM_COVER_CACHE_MAX:
@@ -9021,8 +9024,8 @@ class ExternalGameDeck:
         """One game as a card card_w x card_h centred on (cx, cy): its cover, or its name on a plain card when it has none; the cover list's back card and folder cards on a light card of the theme colour; the highlighted one gets the theme colour border."""
         display_name, full_path = self.roms[index]
         rect = pygame.Rect(int(cx - card_w / 2), int(cy - card_h / 2), int(card_w), int(card_h))
-        if display_name == COVER_BACK_ROW or (display_name.startswith("[DIR] ") and self.active_console in DISC_CONSOLES):
-            self._draw_cover_nav_card(screen, rect, display_name)
+        if display_name == COVER_BACK_ROW or (display_name.startswith(("[DIR] ", "[DRIVE] ")) and self.active_console in DISC_CONSOLES):
+            self._draw_cover_nav_card(screen, rect, display_name, full_path)
             if selected:
                 pygame.draw.rect(screen, self.ui_color, rect.inflate(8, 8), SELECTION_BORDER_WIDTH, border_radius=8)
             return
@@ -9048,12 +9051,11 @@ class ExternalGameDeck:
 
     _back_arrow_raw = "MISS"
 
-    def _draw_cover_nav_card(self, screen, rect, display_name):
-        """Draws a navigation card of the cover grid: the back card is the chrome back arrow, a folder card the blue folder with its name under it, each on the theme colour made lighter."""
+    def _draw_cover_nav_card(self, screen, rect, display_name, full_path=""):
+        """Draws a navigation card of the cover grid: the back card is the chrome back arrow, a folder card its name with the blue folder under it, each on a dark grey card."""
         # WARNING: owner 2026-12-12: "make the first spot in the cover art for dvd and music this arrow with a background that matches your theme choice for border color but a lighter color so you dont lose the highlight when you go to it. make the folder ones work the same way but use the blue folder icon. it should put the text under the folder".
-        share = float(_gov.GAME_COVER_CARD_LIGHTEN)
-        light = tuple(int(c + (255 - c) * share) for c in self.ui_color[:3])
-        pygame.draw.rect(screen, light, rect, border_radius=8)
+        # WARNING: owner 2026-12-20 ("change the dvd/cd file explorer folder and back button on channel 03 from a shared theme color to a dark grey"): the cards are one dark grey; the theme colour stays the highlight's border.
+        pygame.draw.rect(screen, tuple(_gov.COLOR_GAME_COVER_NAV_CARD), rect, border_radius=8)
         if display_name == COVER_BACK_ROW:
             if ExternalGameDeck._back_arrow_raw == "MISS":
                 path = os.path.join(self.base_dir, "assets", "images", "controls", _gov.GAME_COVER_BACK_ARROW_FILE)
@@ -9072,24 +9074,29 @@ class ExternalGameDeck:
                 screen.blit(pic, (rect.centerx - pic.get_width() // 2, rect.centery - pic.get_height() // 2))
             else:
                 r = room / 2
-                pygame.draw.polygon(screen, _gov.COLOR_GAME_COVER_CARD_TEXT, [(rect.centerx - r, rect.centery), (rect.centerx + r * 0.6, rect.centery - r * 0.8), (rect.centerx + r * 0.6, rect.centery + r * 0.8)])
+                pygame.draw.polygon(screen, tuple(_gov.COLOR_GAME_COVER_NAV_CARD_TEXT), [(rect.centerx - r, rect.centery), (rect.centerx + r * 0.6, rect.centery - r * 0.8), (rect.centerx + r * 0.6, rect.centery + r * 0.8)])
             return
-        name = display_name[len("[DIR] "):]
+        name = display_name.split("] ", 1)[1] if display_name.startswith(("[DIR] ", "[DRIVE] ")) else display_name
         size = max(12, int(rect.width * float(_gov.GAME_COVER_FOLDER_ICON_SHARE)))
-        icon = _ui.browser_icon("folder", size)
+        # WARNING: owner 2026-12-22 ("on the game page if a dvd or cd in optical drive shows up as a folder to click on, it has the disk instead of the folder icon"): an optical drive and a DVD backup folder have the disc, as in the list view (_disc_list_row_icon).
+        icon = _ui.browser_icon("disc" if _is_disc_folder(full_path) else "folder", size)
         font = _cached_font("Courier New", max(int(_gov.GAME_ROM_CARD_NAME_MIN_PX), min(22, int(rect.width / 9))), bold=True)
-        lines = self._wrap_card_name(name, font, rect.width - 12)
-        block = (icon.get_height() if icon is not None else 0) + 6 + len(lines) * font.get_height()
-        top = rect.centery - block // 2
-        if icon is not None:
-            screen.blit(icon, (rect.centerx - icon.get_width() // 2, top))
-            top += icon.get_height() + 6
+        # WARNING: owner 2026-12-20 ("add the folder symbol below the names on folders") and 2026-12-22 ("put the words more toward the top though so that long names have room for multiple rows of text before it hits the folder icon" ... "no i dont want the folder lower, I DID NOT ASK FOR THAT"): the folder stays where it sits under a one-line name centred on the card; only the name moves up, starting near the card's top, with as many lines as fit above the folder.
+        pad = max(6, int(rect.height * float(_gov.GAME_COVER_FOLDER_EDGE_SHARE)))
+        icon_h = icon.get_height() if icon is not None else size
+        # WARNING: owner 2026-12-22 (screenshot with a line through the back arrow: "move them up to be centered with that line so they line up with the arrow"): the folder's middle is the card's middle, level with the back arrow; the name sits near the card's top.
+        icon_top = rect.centery - icon_h // 2
+        text_top = rect.y + pad
+        most = max(1, (icon_top - 6 - text_top) // max(1, font.get_height()))
+        lines = self._wrap_card_name(name, font, rect.width - 12, most=most)
         for n, line in enumerate(lines):
-            lbl = font.render(line, True, _gov.COLOR_GAME_COVER_CARD_TEXT)
-            screen.blit(lbl, (rect.centerx - lbl.get_width() // 2, top + n * font.get_height()))
+            lbl = font.render(line, True, tuple(_gov.COLOR_GAME_COVER_NAV_CARD_TEXT))
+            screen.blit(lbl, (rect.centerx - lbl.get_width() // 2, text_top + n * font.get_height()))
+        if icon is not None:
+            screen.blit(icon, (rect.centerx - icon.get_width() // 2, icon_top))
 
     @staticmethod
-    def _wrap_card_name(name, font, room):
+    def _wrap_card_name(name, font, room, most=None):
         """A game's name broken into the lines that fit `room` pixels across, at most GAME_ROM_CARD_NAME_LINES of them (the last ending in … when cut)."""
         words, lines, line = str(name).split(), [], ""
         for word in words:
@@ -9101,7 +9108,7 @@ class ExternalGameDeck:
                 line = word
         if line:
             lines.append(line)
-        most = int(_gov.GAME_ROM_CARD_NAME_LINES)
+        most = int(_gov.GAME_ROM_CARD_NAME_LINES) if most is None else int(most)
         if len(lines) > most:
             lines = lines[:most]
             lines[-1] = lines[-1].rstrip() + "…"

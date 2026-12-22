@@ -278,11 +278,17 @@ def item_to_pick(item):
     kind, name, target = item
     return to_pick(kind, name if kind not in ("DVD", "CD") else target)
 
-def scan_games(scope, progress=lambda done, total: None, stop=lambda: False, current=lambda console, game: None):
-    """SCRAPE: every game of the scope with no cover gets the box art that surely is its own; current(console, game) is told each game as it is looked for. (done, not, {(console, game): close names})"""
-    import cover_art
+def scan_games(scope, progress=lambda done, total: None, stop=lambda: False, current=lambda console, game: None, only=None):
+    """SCRAPE: every game of the scope with no cover (only the (console, game) pairs in only, when given) gets the box art that surely is its own; current(console, game) is told each game as it is looked for. (done, not, {(console, game): close names})"""
+    import cover_art, rom_database
     main = main_dir(); todo = cover_art.games_without_cover(main, games(scope))
+    if only is not None:
+        only = {(c, g) for c, g in only}
+        todo = [t for t in todo if (t[0], t[1]) in only]
     done = missed = 0; unsure = {}; names = {}
+    from tools import screenscraper
+    # WARNING: owner 2026-12-21: ScreenScraper is asked only for a game Libretro Thumbnails has no box for, while its switch on the Games tab is on.
+    use_ss = screenscraper.available() and bool(C.get("scrapers.screenscraper_on", True))
     progress(0, len(todo))
     for i, (console, game, rom_path) in enumerate(todo):
         if stop(): break
@@ -291,18 +297,45 @@ def scan_games(scope, progress=lambda done, total: None, stop=lambda: False, cur
             names[console] = cover_art.box_art_names(main, console)
             if not names[console] and cover_art.list_unreadable(console):
                 _problem("COULD NOT READ THE LIBRETRO THUMBNAILS LIST FOR %s" % console_label(console).upper())
-        if not names[console] and cover_art.list_unreadable(console):
+        if not names[console] and cover_art.list_unreadable(console) and not use_ss:
             missed += 1; progress(i + 1, len(todo)); continue
-        # WARNING: Wine test 2026-12-18: the game's name has its tags taken off ("Super Metroid"); the ROM's own file name keeps them ("Super Metroid (Japan, USA) (En,Ja)"), so its region picks the box and its tags are not read as other words.
+        # WARNING: owner 2026-12-19 ("a lot of them are not accepting images bc it finds more then one to choose from. how does retroarch scraper grab the right image" ... "do it just like retroarch"): the ROM's checksum (an arcade set's file name) gives its exact name in Libretro's game database, and only a box art of exactly that name, the ROM's file name or the game's name (each also cut at its first bracket) is taken; a game none of them names is Not Found, as in RetroArch, and SCRAPE on it still searches by hand.
         own_name = os.path.splitext(os.path.basename(str(rom_path or "")))[0]
-        pick, close = cover_art.sure_match(names[console], own_name if own_name and cover_art._title_only(own_name).lower() == str(game).lower() else game)
+        try:
+            known = rom_database.game_name(main, console, rom_path)
+        except Exception as exc:
+            log.warning("Scrapers, Games: the game database could not be asked about %s: %s", game, exc)
+            known = None
+        pick = cover_art.retroarch_match(names[console], [known, own_name, game]) or cover_art.title_match(names[console], [known, own_name, game])
         if pick and cover_art.fetch_cover(main, console, game, pick): done += 1; _mark(console, game, False)
+        elif use_ss and _screenscraper_cover(main, console, game, rom_path, [known, own_name, game]):
+            done += 1; _mark(console, game, False)
         else:
-            missed += 1; _mark(console, game, True, to_pick=bool(not pick and close))
-            if not pick and close: unsure[(console, game)] = close
+            missed += 1; _mark(console, game, True)
+            if not pick:
+                log.info("Scrapers, Games: %s %s has no box art named %s", console, game, " or ".join(repr(n) for n in [known, own_name, game] if n))
         progress(i + 1, len(todo))
     log.info("Scrapers, Games: %d cover(s) given, %d not (%d waiting in Search By Hand)", done, missed, len(unsure))
     return done, missed, unsure
+
+def _screenscraper_cover(main, console, game, rom_path, candidates):
+    """True when ScreenScraper gave the game its box; once ScreenScraper says no more today the rest of the run goes on without it"""
+    import cover_art
+    from tools import screenscraper
+    try:
+        data, why = screenscraper.cover(console, game, rom_path, regions=[r for c in candidates if c for r in cover_art._regions_of(c)])
+    except screenscraper.Limit as stop:
+        if not any("SCREENSCRAPER" in p for p in _problems):
+            _problem("SCREENSCRAPER: %s" % str(stop).upper(), failed=False)
+        return False
+    except (OSError, ValueError) as exc:
+        _unreached("ScreenScraper", exc)
+        return False
+    if not data:
+        log.info("Scrapers, Games: %s %s: %s", console, game, why)
+        return False
+    return cover_art.save_cover(main, console, game, data, why)
+
 
 def game_picture(console, name):
     import cover_art
@@ -406,8 +439,18 @@ def _title_key(text):
 def sure_video(results, title, year=None):
     """the one result that surely is the video: the same name, a leading The/A/An aside (and the same year when both have one), and only one such"""
     # WARNING: Wine test 2026-12-18: "Simpsons 1x03 Homers Odyssey" found TVmaze's "The Simpsons" and was not given it.
-    same = [r for r in results if _title_key(r["title"]) == _title_key(title) and (not year or not r.get("year") or r["year"] == year)]
-    return same[0] if len({(r["title"].lower(), r.get("year")) for r in same}) == 1 else None
+    # WARNING: owner 2026-12-20 (4829 videos left "with more than one match to pick"; "yes, music should too"): as Kodi's and Plex's scrapers do, the best-ranked result of the same name is taken: the file's own year first, then a year off by one (TMDB and TVmaze date a show's start a year apart now and then), then any year; TMDB's order (its best match first), then TVmaze's. A result of another name is never taken.
+    same = [r for r in results if _title_key(r["title"]) == _title_key(title)]
+    if not same:
+        return None
+    if year:
+        for off in (0, 1):
+            near = [r for r in same if r.get("year") and abs(int(r["year"]) - int(year)) <= off]
+            if near:
+                return near[0]
+        undated = [r for r in same if not r.get("year")]
+        return undated[0] if undated else None
+    return same[0]
 
 def video_picture(result):
     try: return _get(result["picture"], raw=True)
@@ -518,8 +561,9 @@ def lookup_disc(root):
 
 def sure_cd(results, artist, album):
     """the one result that surely is the CD: the same album name (and artist, when known), and only one such album"""
-    same = [r for r in results if _norm(r["title"]) == _norm(album) and (not artist or not r["artist"] or _norm(r["artist"]) == _norm(artist))]
-    return same[0] if len({(_norm(r["title"]), _norm(r["artist"])) for r in same}) == 1 else None
+    # WARNING: owner 2026-12-20 ("yes, music should too"): as MusicBrainz Picard does, the best-scored album of the same name (and the same artist, a leading The aside, when the artist is known) is taken, MusicBrainz's own order first; an album of another name or another known artist is never taken.
+    same = [r for r in results if _title_key(r["title"]) == _title_key(album) and (not artist or not r["artist"] or _title_key(r["artist"]) == _title_key(artist))]
+    return same[0] if same else None
 
 def cd_picture(result):
     try: return _get(result["picture"], raw=True)
@@ -572,6 +616,38 @@ def has_captions(path):
         if ext in CAPTION_TYPES and (base == stem or base.rsplit(".", 1)[0] == stem): return True
     return False
 
+# WARNING: owner 2026-12-20 ("captions scraper never worked. i put in the key but it always shows up 0"; his log: "SubDL stopped the scan: SubDL said 403" on the first search, every time): SubDL sits behind Cloudflare, which turns away a request whose User-Agent is not a browser's with a 403 page before the key is even read; SubDL is asked as a browser asks, and a 403 that is SubDL's own says what SubDL said.
+SUBDL_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+
+def _subdl_why(error):
+    """What a refused SubDL request means, in words: SubDL's own message, or that the site's guard turned it away."""
+    try:
+        body = error.read().decode("utf-8", "replace")
+    except Exception as _failed:
+        logs.failed("scrapers._subdl_why", _failed); body = ""
+    try:
+        data = json.loads(body)
+        said = str(data.get("error") or data.get("message") or "").strip()
+    except ValueError:
+        said = ""
+    if said:
+        return "SubDL said %s: %s" % (error.code, said)
+    if "cloudflare" in body.lower() or "<html" in body.lower():
+        return "SubDL's site guard turned the request away (%s)" % error.code
+    return "SubDL said %s" % error.code
+
+
+def _subdl_get(url, raw=False):
+    """A SubDL search or download, asked with a browser's User-Agent; a refusal raises Limit with what it means."""
+    try:
+        return _get(url, {"User-Agent": SUBDL_UA, "Accept": "*/*" if raw else "application/json"}, raw=raw)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 429):
+            raise Limit(_subdl_why(e))
+        raise
+
+
 def search_captions(words, kind=None, season=None, episode=None, year=None):
     """caption files for the words from SubDL: [{title, release, url}] (English)"""
     key = C.env("SUBDL_API_KEY")
@@ -584,9 +660,9 @@ def search_captions(words, kind=None, season=None, episode=None, year=None):
     if season: params["season_number"] = season
     if episode: params["episode_number"] = episode
     if year and kind == "movie": params["year"] = year
-    try: data = _get(SUBDL + "?" + urllib.parse.urlencode(params))
+    params["client"] = "custom_integration"
+    try: data = _subdl_get(SUBDL + "?" + urllib.parse.urlencode(params))
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403, 429): raise Limit(f"SubDL said {e.code}")
         log.info("SubDL search %r: %s", words, e); _unreached("SUBDL", e); return []
     except Exception as e: log.info("SubDL search %r: %s", words, e); _unreached("SUBDL", e); return []
     finally: _wait()
@@ -596,14 +672,15 @@ def search_captions(words, kind=None, season=None, episode=None, year=None):
         return []
     out = []
     for s in data.get("subtitles") or []:
-        if s.get("url"): out.append({"title": s.get("name") or "", "release": s.get("release_name") or s.get("name") or "", "url": SUBDL_FILES + s["url"]})
+        if s.get("url"): out.append({"title": s.get("name") or "", "release": s.get("release_name") or s.get("name") or "", "url": SUBDL_FILES + s["url"],
+                                     "season": s.get("season"), "episode": s.get("episode"), "full_season": bool(s.get("full_season"))})
+    log.info("SubDL search %r (%s): %d English caption file(s)", words, params.get("type") or "any", len(out))
     return out
 
 def give_captions(path, result):
     """downloads the caption zip and keeps its best caption file beside the video with the video's name"""
-    try: data = _get(result["url"], raw=True)
+    try: data = _subdl_get(result["url"], raw=True)
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403, 429): raise Limit(f"SubDL said {e.code}")
         log.info("captions %s: %s", result["url"], e); _unreached("SUBDL", e); return False
     except Exception as e: log.info("captions %s: %s", result["url"], e); _unreached("SUBDL", e); return False
     finally: _wait()
@@ -651,6 +728,8 @@ def sure_caption(results, path):
     for r in results:
         text = r["release"] + " " + r["title"]
         if kind == "episode" and season and episode and re.search(rf"(?i)s0*{season}e0*{episode}\b|\b{season}x0*{episode}\b", text): return r
+        # WARNING: SubDL gives each file's season and episode; a release name without S01E01 in it is still that episode's when SubDL says so.
+        if kind == "episode" and season and episode and not r.get("full_season") and str(r.get("season") or "") == str(season) and str(r.get("episode") or "") == str(episode): return r
         if kind == "movie" and _norm(title) and _norm(title) in _norm(text): return r
     return None
 
@@ -762,6 +841,89 @@ def _mark_item(item, missing, to_pick=False):
     kind, name, target = item
     _mark(kind, name if kind not in ("DVD", "CD") else target, missing, to_pick)
 
+def _game_files(rom_path):
+    """The files a game is made of: the ROM, and for a .cue or .m3u the files it lists (a .cue's tracks), each once"""
+    out, todo = [], [str(rom_path or "")]
+    # WARNING: a game listed by its first track (Disc (Track 1).bin) goes with the .cue, .gdi or .m3u beside it that lists that track.
+    here = os.path.dirname(todo[0]); base = os.path.basename(todo[0]).lower()
+    try:
+        for name in os.listdir(here) if here and os.path.isdir(here) else []:
+            if name.lower().endswith((".cue", ".gdi", ".m3u")):
+                try:
+                    with open(os.path.join(here, name), "r", encoding="utf-8", errors="replace") as fh:
+                        if base in fh.read().lower(): todo.append(os.path.join(here, name))
+                except OSError as exc:
+                    log.warning("[SCRAPERS] REMOVE GAMES: %s could not be read: %s", name, exc)
+    except OSError as exc:
+        log.warning("[SCRAPERS] REMOVE GAMES: the folder %s could not be listed: %s", here, exc)
+    while todo:
+        path = todo.pop(0)
+        if not path or os.path.normcase(path) in {os.path.normcase(p) for p in out} or not os.path.isfile(path): continue
+        out.append(path)
+        low = path.lower()
+        if low.endswith((".cue", ".m3u", ".gdi")):
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as fh: text = fh.read()
+            except OSError as exc:
+                log.warning("[SCRAPERS] REMOVE GAMES: %s could not be read for the files it lists: %s", path, exc); continue
+            here = os.path.dirname(path)
+            if low.endswith(".cue"): names = re.findall(r'^\s*FILE\s+"?([^"\r\n]+?)"?\s+\w+\s*$', text, re.M | re.I)
+            elif low.endswith(".gdi"): names = [ln.split()[4].strip('"') for ln in text.splitlines()[1:] if len(ln.split()) >= 5]
+            else: names = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+            todo += [os.path.join(here, n) for n in names]
+    return out
+
+def remove_games(items):
+    """REMOVE GAMES: each game's ROM files (a disc's tracks too) go to the Recycle Bin, so it leaves this list and the emulator's. (games removed, [names that could not be])"""
+    # WARNING: owner 2026-12-19 ("highlight a single or multiple games ... and hit remove games and they will be removed"): to the Recycle Bin, never deleted outright, so a game taken off by mistake can be put back.
+    from send2trash import send2trash
+    removed, failed = 0, []
+    for item in items or []:
+        console, name, target = item
+        files = _game_files(target)
+        if not files:
+            failed.append(name); log.warning("[SCRAPERS] REMOVE GAMES: %s %s has no file at %s", console, name, target); continue
+        ok = True
+        for path in files:
+            try:
+                send2trash(os.path.abspath(path))
+            except Exception as exc:
+                ok = False; log.warning("[SCRAPERS] REMOVE GAMES: %s could not go to the Recycle Bin: %s", path, exc)
+        if ok:
+            removed += 1; log.info("[SCRAPERS] REMOVE GAMES: %s %s, %d file(s) to the Recycle Bin", console, name, len(files))
+        else:
+            failed.append(name)
+    return removed, failed
+
+def remove_items(part, items):
+    """REMOVE SELECTED on Videos, Music and Captions: to the Recycle Bin, never deleted outright: a video with its caption file, a backed-up CD's folder, a video's caption file. (removed, [names that could not be])"""
+    # WARNING: owner 2026-12-20 ("replace remove folder with remove selected"): as REMOVE GAMES, each one goes to the Recycle Bin, so one taken off by mistake can be put back; a CD in a drive is not a file and stays.
+    from send2trash import send2trash
+    import cd_audio
+    removed, failed = 0, []
+    for item in items or []:
+        _kind, name, target = item
+        if part == "Videos":
+            files = [target] + ([caption_file(target)] if caption_file(target) else [])
+        elif part == "Music":
+            files = [] if cd_audio.drive_root(target) else [target]
+        else:
+            files = [caption_file(target)] if caption_file(target) else []
+        files = [f for f in files if f and os.path.exists(f)]
+        if not files:
+            failed.append(name); log.warning("[SCRAPERS] REMOVE SELECTED (%s): %s has nothing that can go to the Recycle Bin at %s", part, name, target); continue
+        ok = True
+        for path in files:
+            try:
+                send2trash(os.path.abspath(path))
+            except Exception as exc:
+                ok = False; log.warning("[SCRAPERS] REMOVE SELECTED (%s): %s could not go to the Recycle Bin: %s", part, path, exc)
+        if ok:
+            removed += 1; log.info("[SCRAPERS] REMOVE SELECTED (%s): %s, %d file(s) to the Recycle Bin", part, name, len(files))
+        else:
+            failed.append(name)
+    return removed, failed
+
 def ignore_item(item):
     """HIDE: the item leaves the Scrapers list and the program's own list"""
     import ignored_media
@@ -797,7 +959,8 @@ def scrape_items(items, progress=lambda done, total: None, stop=lambda: False, c
             several = not pick and bool(asked[key])
         else:
             if cd_audio.drive_root(target):
-                results = lookup_disc(target); pick = results[0] if len(results) == 1 else None
+                # WARNING: owner 2026-12-20: a disc ID MusicBrainz knows from several albums (an album and a box set it is in) takes the first, MusicBrainz's own order.
+                results = lookup_disc(target); pick = results[0] if results else None
             else:
                 artist, album = what_cd(target); found = search_cds(album, artist or None); pick = sure_cd(found, artist, album)
                 results = found

@@ -1999,6 +1999,9 @@ def _trim_cache():
             full = os.path.join(_cache_dir, name)
             try:
                 st = os.stat(full)
+            except FileNotFoundError:
+                # WARNING: live test 2026-12-19: a copy being written (.tmp) was finished and renamed between the folder listing and this look; the normal end of a write, not a failure.
+                continue
             except OSError as _swallowed_error:
                 _log_swallowed("_trim_cache: reading a kept copy's size", _swallowed_error)
                 continue

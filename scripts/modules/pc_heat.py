@@ -8,12 +8,20 @@ import time
 
 log = logging.getLogger(__name__)
 
-_SCRIPT = ("$ErrorActionPreference='SilentlyContinue';while($true){if(-not (Get-Process -Id %d)){exit};$t=@();"
+# WARNING: owner 2026-12-20 ("you better not be changing how my playback core/thread works ... did something get added yet again"): live logs 2026-12-20 showed the caption heat follower's look at every running program (psutil, in this program) holding Python 1.5 s of every 2 s, so the screen thread stood still 300-1400 ms; the PowerShell that reads the heat now also adds up the other programs' processor use, outside this program.
+_SCRIPT = ("$ErrorActionPreference='SilentlyContinue';$n=[Environment]::ProcessorCount;$prev=@{};$tp=[DateTime]::Now;"
+           "$ours=@('retro tv emulator','ffmpeg','ffprobe','retrotvupdatehelper','python','pythonw','idle','powershell');"
+           "while($true){if(-not (Get-Process -Id %d)){exit};$t=@();"
            "foreach($z in @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation)){if($z.Temperature){$t+=[double]$z.Temperature-273.15}};"
            "foreach($z in @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature)){if($z.CurrentTemperature){$t+=[double]$z.CurrentTemperature/10-273.15}};"
-           "if($t.Count){[Console]::Out.WriteLine(($t|Measure-Object -Maximum).Maximum)}else{[Console]::Out.WriteLine('none')};[Console]::Out.Flush();Start-Sleep -Seconds %d}")
+           "$heat='none';if($t.Count){$heat=($t|Measure-Object -Maximum).Maximum};"
+           "$now=[DateTime]::Now;$span=($now-$tp).TotalSeconds;$tp=$now;$cur=@{};$use=@{};"
+           "foreach($q in Get-Process){if($q.CPU -ne $null){$cur[$q.Id]=$q.CPU;if($prev.ContainsKey($q.Id) -and $span -gt 0){$d=($q.CPU-$prev[$q.Id])/$span/$n*100;if($d -gt 0){$use[$q.ProcessName]=[double]$use[$q.ProcessName]+$d}}}};"
+           "$prev=$cur;$oth=0;foreach($k in @($use.Keys)){if($ours -notcontains $k.ToLower()){$oth+=$use[$k]}};"
+           "$top=(@($use.GetEnumerator()|Where-Object{$_.Value -ge 3}|Sort-Object Value -Descending|Select-Object -First 3|ForEach-Object{'{0} {1:N0}%%' -f $_.Key,$_.Value}) -join ', ');"
+           "[Console]::Out.WriteLine(('{0}|{1:N1}|{2}' -f $heat,$oth,$top));[Console]::Out.Flush();Start-Sleep -Seconds %d}")
 
-_state = {"heat": None, "at": 0.0, "started": False, "none_said": False, "proc": None, "cpu": {}, "cpu_at": 0.0}
+_state = {"heat": None, "at": 0.0, "started": False, "none_said": False, "proc": None, "others": 0.0, "top": "", "use_at": 0.0}
 _lock = threading.Lock()
 
 
@@ -40,8 +48,15 @@ def _reader(read_seconds, end_with):
         except Exception as exc:
             log.warning("[PC HEAT] the temperature reader could not be tied to this program's end: %s", exc)
     for line in proc.stdout:
+        heat, _, rest = line.strip().partition("|")
+        others, _, top = rest.partition("|")
         try:
-            t = float(line.strip())
+            _state["others"], _state["top"], _state["use_at"] = max(0.0, float(others.replace(",", "."))), top.strip(), time.time()
+        except ValueError:
+            # WARNING: the first reading has no use yet, and an older reader answers the heat alone.
+            pass
+        try:
+            t = float(heat.replace(",", "."))
         except ValueError:
             # WARNING: the normal answer of a PC whose Windows gives no temperature ('none'); said once.
             t = None
@@ -80,50 +95,16 @@ def caption_share(state, heat, full, organizer_working, now, with_organizer, tar
     return max(floor, share), why
 
 
-OUR_PROGRAMS = ("retro tv emulator.exe", "ffmpeg.exe", "ffprobe.exe", "retrotvupdatehelper.exe")
-
-
-def _sample():
-    """{name: percent of the whole PC} each program used since the last sample, or {} on the first one or without psutil."""
-    try:
-        import psutil
-    except ImportError:
-        return {}
-    t = time.monotonic()
-    seen = {}
-    for p in psutil.process_iter(["name", "cpu_times"]):
-        try:
-            ct = p.info["cpu_times"]
-            if ct is not None:
-                seen[p.pid] = (p.info["name"] or "?", ct.user + ct.system)
-        except (psutil.Error, AttributeError, TypeError):
-            # WARNING: the normal end of a program that closed while it was being looked at.
-            continue
-    with _lock:
-        span = t - _state["cpu_at"]
-        before = _state["cpu"]
-        _state["cpu"], _state["cpu_at"] = seen, t
-    if not before or span <= 0:
-        return {}
-    cores = os.cpu_count() or 1
-    use = {}
-    for pid, (name, total) in seen.items():
-        if pid in before and pid != 0 and name.lower() not in ("system idle process", "idle"):
-            use[name] = use.get(name, 0.0) + max(0.0, total - before[pid][1]) / span / cores * 100.0
-    return use
-
-
-def look(count=3, at_least=3.0):
-    """(percent of the PC the other programs used since the last look, 'name 45%, name 20%' of the busiest of every program): one sample for both; other programs are every one but this program's own (OUR_PROGRAMS, and python while it runs from its scripts)."""
-    use = _sample()
-    ours = set(OUR_PROGRAMS) | ({"python.exe", "pythonw.exe", "python3", "python"} if not getattr(sys, "frozen", False) else set())
-    others = sum(v for k, v in use.items() if k.lower() not in ours)
-    top = sorted(((v, k) for k, v in use.items() if v >= at_least), reverse=True)[:count]
-    return others, ", ".join("%s %.0f%%" % (k, v) for v, k in top)
+def look(count=3, at_least=3.0, stale_seconds=60.0):
+    """(percent of the PC the other programs used over the reader's last span, 'name 45%, name 20%' of the busiest programs), from the PowerShell that reads the heat; (0.0, '') when it has said nothing lately. Nothing here looks at the running programs itself."""
+    if time.time() - _state["use_at"] > stale_seconds:
+        return 0.0, ""
+    top = [part for part in _state["top"].split(", ") if part][:count]
+    return _state["others"], ", ".join(top)
 
 
 def busiest(count=3, at_least=3.0):
-    """'name 45%, name 20%' of the programs that used the most processor since the last call (percent of the whole PC), or '' on the first call or without psutil."""
+    """'name 45%, name 20%' of the programs that used the most processor lately (percent of the whole PC), or '' when the reader has said nothing."""
     return look(count, at_least)[1]
 
 
@@ -131,7 +112,6 @@ def run_caption_follower(stop_event, media_mod, organizer_working_fn, live_fn, v
     """The caption models' share of the PC, looked at every values["check_s"] until stop_event is set, for the process it runs in (the program or the tray's service): the whole share, or values["with_organizer"] while the Media Organizer works; down values["backoff"] each time the PC runs over values["target_c"] (once a values["backoff_s"] while it stays hot), never back over it this run; what other programs use is left to them with values["room"] more; never under values["floor"]; the whole share while live captions run (live_fn), as they keep up with the picture. Each change is logged with the reason, the heat and the busiest programs."""
     # WARNING: owner 2026-12-19 ("slow it down enough to make it not hot and run both"; "if the organizer is running, captions maxes out at 50%"; "if it gets hot they both back off 10% and dont go back up as high as they were"; "respect other programs running like firefox"; "background captions scans and not live captions scans"): the program's and the tray's caption models both follow it.
     start(values["check_s"], end_with)
-    busiest()
     state = {"ceiling": None, "backed_off_at": 0.0}
     while not stop_event.wait(values["check_s"]):
         try:

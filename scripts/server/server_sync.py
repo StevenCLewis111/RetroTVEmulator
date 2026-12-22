@@ -106,9 +106,10 @@ def _rewrite_remote(value, remote_id: str):
 # WARNING: besides the schedules, a channel's on/off switch and the few settings that decide how its schedule is read go to a User PC. Without "active" a User PC keeps its own switch, which is off for every channel but 05, so only channel 05 ever played; without "is_visualizer" a music channel is not played as one. Nothing else about a channel (names, effects, commercials, video settings) and nothing about games is sent.
 SCHEDULE_FIELDS = ("schedules", "holiday_schedules")
 # WARNING: owner 2026-11-12: the logs of two PCs on one server showed the same file on air at different points (the server PC's channel 05 cycle held 91794 s with commercials in it, the User PC rebuilt 77083 s with none), because whether commercials, intros and outros are inserted, and where, decides the length of every block and was not sent; they are sent now, with the marathon start, so every PC builds the same block.
+# WARNING: owner 2026-12-21 ("the station names are not carrying over to the streaming computers tv guide for profiles"): the station name goes with each streamed channel.
 STREAM_SETTING_FIELDS = ("active", "is_visualizer", "visualizer_style", "block_mode", "scheduling_mode",
                          "episode_order_mode", "pair_threshold_minutes", "commercials_enabled", "commercial_placement",
-                         "intros_enabled", "outros_enabled", "marathon_anchor_epoch", "watermark_enabled")
+                         "intros_enabled", "outros_enabled", "marathon_anchor_epoch", "watermark_enabled", "name")
 
 
 # WARNING: owner 2026-11-10: every PC on a server must air the same thing at the same moment, so the server also sends where each channel's rotation stands (its start number, show positions and order, block starts, saved block lineup); without them each PC drew its own start number and built its own lineup. Keys that begin with "_" are this PC's own working flags and never leave it.
@@ -729,7 +730,13 @@ class ScheduleBroadcaster:
         """Runs in its own thread: a new connection gets the server's hello and is let in once it says which profile it watches."""
         host = address[0]
         try:
-            _send_message(client, {"protocol": PROTOCOL, "type": "hello", "server": self.remote_id})
+            try:
+                held = sorted(str(k) for k in (self.slots() or {}))
+            except Exception as slots_error:
+                _log_swallowed("server_sync: listing the profiles for a hello", slots_error)
+                held = None
+            # WARNING: owner 2026-12-19 ("it looks at the profile name and the only computer holding that profile is the server. make sure its right"): the hello names the profiles this computer holds, so a User that reached another computer by the server's name tries the next address.
+            _send_message(client, {"protocol": PROTOCOL, "type": "hello", "server": self.remote_id, **({"slots": held} if held is not None else {})})
             client.settimeout(JOIN_ANSWER_S)
             reply = recv_message(client)
             if reply.get("type") != "join":
@@ -1022,8 +1029,10 @@ class ScheduleClient:
     def __init__(self, host, *, port=47532, slot_id=None, on_schedule=None,
                  on_status=None, timeout=4.0, retry_interval=2.0, on_files=None, on_clock=None, on_clocks=None, watching_provider=None, on_server_time=None, next_files_provider=None,
                  captions_have_provider=None, on_captions=None, live_captions_provider=None, on_rows=None, held_files=None, on_index_copy=None,
-                 connect_hosts=None):
+                 connect_hosts=None, on_linked_at=None):
         self.host, self.port = host, int(port)
+        # WARNING: owner 2026-12-19 ("the only computer holding that profile is the server. make sure its right"): on_linked_at(host, address) is told when the link was made at an address other than the server's name, so its files are read there too.
+        self.on_linked_at = on_linked_at
         # WARNING: owner 2026-11-28 (plan step B4, send_logs89): connect_hosts(host) -> [names or addresses to try, in order]; after a power cut the server's name may not resolve while its address answers, and the schedule link goes there like the shares do.
         self.connect_hosts = connect_hosts
         # WARNING: on_rows({"slot_id", "digest", "channels": {channel: [row]}}): the profile's schedule as the server's HUB holds it (owner 2026-11-24).
@@ -1072,12 +1081,39 @@ class ScheduleClient:
                 _server_breadcrumb(log, logging.WARNING, f"schedule-connect-hosts:{self.host}",
                                    "[SERVER DIAG] connect_hosts failed host=%s: %s", self.host, exc)
         failure = None
+        self._hello = None
         for name in hosts:
             try:
                 sock = socket.create_connection((name, self.port), self.timeout)
             except OSError as exc:
                 failure = exc
                 continue
+            try:
+                sock.settimeout(self.timeout)
+                hello = recv_message(sock)
+            except ValueError as exc:
+                if "protocol" not in str(exc):
+                    failure = OSError("unreadable hello from %s: %s" % (name, exc))
+                    sock.close()
+                    continue
+                hello = {}
+            except OSError as exc:
+                failure = exc
+                sock.close()
+                continue
+            held = hello.get("slots")
+            if self.slot_id and isinstance(held, list) and str(self.slot_id) not in [str(h) for h in held]:
+                # WARNING: live test 2026-12-19: the server's name led to another computer (the User itself), the link was made there and no schedule ever came; only the computer holding the profile is the server.
+                log.warning("[SERVER DIAG] %s answered at %s but does not hold profile %s; trying the next address", self.host, name, self.slot_id)
+                failure = OSError("%s does not hold profile %s" % (name, self.slot_id))
+                sock.close()
+                continue
+            self._hello = hello
+            if name != self.host and self.on_linked_at is not None:
+                try:
+                    self.on_linked_at(self.host, name)
+                except Exception as linked_error:
+                    _log_swallowed("server_sync: telling where the schedule link was made", linked_error)
             if name != self.host:
                 log.info("[SERVER DIAG] schedule link to %s made at %s", self.host, name)
             return sock
@@ -1382,12 +1418,14 @@ class ScheduleClient:
 
     def _handshake(self, sock):
         """Reads the server's hello and says which profile this computer watches; True once the server let this connection in, False (status "outdated") for a server of another protocol."""
-        try:
-            hello = recv_message(sock)
-        except ValueError as exc:
-            if "protocol" not in str(exc):
-                raise
-            hello = {}
+        hello, self._hello = getattr(self, "_hello", None), None
+        if hello is None:
+            try:
+                hello = recv_message(sock)
+            except ValueError as exc:
+                if "protocol" not in str(exc):
+                    raise
+                hello = {}
         if hello.get("type") != "hello":
             self._status("outdated")
             return False

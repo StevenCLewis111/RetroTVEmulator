@@ -42,13 +42,13 @@ def test_a_hidden_folder_hides_everything_in_it_until_it_is_unhidden(tmp_path, m
     assert S.unhide_row(str(drive / "Kids")) and sorted(i[1] for i in S.video_items()) == ["Balto", "Hook"]
 
 
-def test_the_page_has_hide_and_unhide_and_looks_on_open_and_on_add_folder():
+def test_the_page_looks_on_open_and_on_add_folder():
     page = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "modules", "organizer_scrapers.py"), encoding="utf-8").read()
     assert '"START SCAN"' not in page and '"IGNORE"' not in page
-    assert page.count('("HIDE", self._hide, "button", hide_on), ("UNHIDE", self._unhide, "button", unhide_on)') == 1 and page.count('"SCRAPE ALL"') == 2, "one Scrape group for Games, Videos and Music; Captions its own"
+    assert '"HIDE"' not in page and '"UNHIDE"' not in page and page.count('"SCRAPE ALL"') == 1, "owner 2026-12-20: HIDE and UNHIDE are gone; one button row for every tab"
     show = page[page.index("    def show(self, name):"):page.index("    def arrived(self):")]
     assert "self._look_on_open(name)" in show
-    add = page[page.index("    def _add_folder(self):"):page.index("    def _remove_folder(self):")]
+    add = page[page.index("    def _add_folder(self):"):page.index("    def _flip_source(self, key):")]
     assert "self.sc.sort_folder(p, progress, stop)" in add and "self._find(part)" in add
 
 

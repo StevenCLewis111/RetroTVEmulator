@@ -60,6 +60,9 @@ def check_at_boot(main_stamp, scripts_dir=None):
         return None
     if scripts_dir is None:
         scripts_dir = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)), "scripts")
+        # WARNING: owner 2026-12-21: a build with no scripts folder of its own runs the one beside the exe, so that is the one checked.
+        if not os.path.isdir(scripts_dir):
+            scripts_dir = os.path.join(os.path.dirname(sys.executable), "scripts")
     thread = threading.Thread(target=_check, args=(main_stamp, scripts_dir), name="BuildCheck", daemon=True)
     thread.start()
     return thread

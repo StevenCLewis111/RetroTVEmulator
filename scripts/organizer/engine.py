@@ -123,6 +123,16 @@ def release_run():
         log.info("[ORGANIZER] the Organize run's lock was already gone: %s", exc)
 
 
+def _stop_look_s():
+    try:
+        import performance_governor as _gov
+        return float(_gov.ORGANIZER_CARRY_ON_STOP_LOOK_S)
+    except Exception as _failed:
+        log.debug("[ORGANIZER] performance_governor could not be read: %s", _failed)
+        # WARNING: the fallback number below must match ORGANIZER_CARRY_ON_STOP_LOOK_S in performance_governor.py.
+        return 1.0
+
+
 def carry_on_unfinished(base_dir):
     """An Organize run that a shut-down or the tray's close cut off carries on by itself (owner 2026-12-11: "it auto picks back up
     its tasks when it comes back up"); returns the job, or None when there is nothing to carry on. Never raises."""
@@ -131,6 +141,8 @@ def carry_on_unfinished(base_dir):
     try:
         import jobs
         from tools import tidy
+        if tidy.stop_asked():
+            return None
         p, total = tidy.load_pending(check=False)
         if not p or not p.get("items"):
             if p is not None:
@@ -159,9 +171,32 @@ def _run_and_release(plan, job):
     """tidy.run for a carried-on run; the run's lock goes when it ends, however it ends."""
     from tools import tidy
     job.carried_done = int(plan.get("carried_done") or 0)
+    # WARNING: owner 2026-12-20 ("is the organizer stuck in a loop, every time the load bar finishes it starts again"): a carried-on run that came to its end left its list of things to do behind (only the Organize page took it away), so the tray found it "unfinished" again a minute later and ran the same list once more, for hours; a run that ends, done or with problems, takes its list away, and only a run stopped part way (the program or the tray closing) leaves it to carry on.
+    ended = False
+    # WARNING: owner 2026-12-20 ("i used refresh and the load bar did not go away but everything else did"): REFRESH in the Organizer takes the run's list away, but a run the tray carried on is in the tray's own program; the run looks for its list each second and stops when it is gone.
+    watching = threading.Event()
+
+    def watch_list():
+        import jobs
+        while not watching.wait(_stop_look_s()):
+            if not os.path.exists(tidy.pending_path()) or tidy.stop_asked():
+                log.info("[ORGANIZER] the carried-on Organize run stops: %s", "STOP SCANS was pressed" if tidy.stop_asked() else "its list was taken away (REFRESH)")
+                jobs.cancel(job.id)
+                return
+    if getattr(job, "id", None) is not None:
+        threading.Thread(target=watch_list, name="OrganizerCarryOnStopWatch", daemon=True).start()
     try:
-        return tidy.run(plan, job)
+        result = tidy.run(plan, job)
+        ended = not getattr(job, "cancelled", False)
+        return result
+    except Exception:
+        ended = True
+        raise
     finally:
+        watching.set()
+        if ended:
+            tidy.clear_pending()
+            log.info("[ORGANIZER] the carried-on Organize run ended; its list is taken away so it does not start again: %s", str(getattr(job, "message", "") or "")[:300])
         release_run()
 
 

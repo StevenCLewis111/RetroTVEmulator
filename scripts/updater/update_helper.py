@@ -216,6 +216,9 @@ UPDATABLE_MAIN_FOLDERS = (
     "_internal/assets/images/logos",
     "_internal/assets/images/screensaver",
     "_internal/assets/images/wireframes",
+    # WARNING: owner 2026-12-22 ("so am i just gonna find a random folder somewhere bc you said you did this already"): the folder, file, video, music and disc pictures and the TMDB logo are the program's own art; without these lines an update skipped them and the folder cards showed their names alone.
+    "_internal/assets/images/browser",
+    "_internal/assets/images/credits",
     # WARNING: owner 2026-12-18 ("the update just needs to carry over and replace the original image"): the program's default watermark is the program's own picture, so an update writes it; each channel's own watermark folder beside it stays the owner's and is never written.
     "_internal/assets/images/splash screen images/watermark/default",
 )

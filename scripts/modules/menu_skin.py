@@ -361,9 +361,10 @@ def draw_light(canvas, center, radius, on):
 # SECTION: The menus' drawing calls
 # ============================================================================
 
-def set_palette(buttons, switches_on, switches_off, switches_greyed):
-    """The menus' button colours (each filled rounded shape of one of these colours is a button) and the switch track colours (on, off, greyed); set once by ui.py."""
+def set_palette(buttons, switches_on, switches_off, switches_greyed, switches_greyed_on=()):
+    """The menus' button colours (each filled rounded shape of one of these colours is a button) and the switch track colours (on, off, greyed, and greyed but held on); set once by ui.py."""
     _state["palette"] = {tuple(c[:3]) for c in buttons}
+    _state["switches_greyed_on"] = {tuple(c[:3]) for c in switches_greyed_on}
     _state["switches"] = ({tuple(c[:3]) for c in switches_on}, {tuple(c[:3]) for c in switches_off}, {tuple(c[:3]) for c in switches_greyed})
 
 
@@ -404,7 +405,11 @@ def _shape(color, rect, width, border_radius):
     if r.h < BUTTON_MIN_H or r.h > BUTTON_MAX_H or r.w < BUTTON_MIN_W:
         return None
     on_set, off_set, grey_set = _state["switches"]
+    held_set = _state.get("switches_greyed_on") or set()
     aspect = r.w / float(r.h)
+    # WARNING: owner 2026-12-20 ("if tray is greyed out bc server is on, then so should its toggle be greyed out"): a switch that is held on is the on picture, greyed.
+    if TOGGLE_ASPECT_MIN <= aspect <= TOGGLE_ASPECT_MAX and border_radius >= r.h // 2 - 2 and key in held_set:
+        return ("switch", True, True)
     if TOGGLE_ASPECT_MIN <= aspect <= TOGGLE_ASPECT_MAX and border_radius >= r.h // 2 - 2 and key in (on_set | off_set | grey_set):
         return ("switch", key in on_set, key in grey_set and key not in on_set)
     if key in _state["palette"]:
@@ -412,9 +417,26 @@ def _shape(color, rect, width, border_radius):
     return None
 
 
+# WARNING: owner 2026-12-20 ("when i use the mouse in the channels menu to turn on and off a watermark toggle, i cant click on the toggle itself, just the name. can you make it to where both work" ... "for all toggles"): every switch shape drawn is told to on_switch (ui's mouse), so a click on a switch works as a click on the button beside it.
+on_switch = None
+
+
+def _tell_switch(surface, rect_, width, radius):
+    if width or on_switch is None:
+        return
+    try:
+        r = pygame.Rect(rect_)
+        if r.h <= 0 or not (BUTTON_MIN_H <= r.h <= BUTTON_MAX_H) or radius < r.h // 2 - 2 or not (TOGGLE_ASPECT_MIN <= r.w / float(r.h) <= TOGGLE_ASPECT_MAX):
+            return
+        on_switch(surface, r)
+    except Exception as switch_error:
+        _log_swallowed("menu_skin: telling the mouse about a switch", switch_error)
+
+
 def rect(surface, color, rect_, width=0, *args, **kwargs):
     """pygame.draw.rect for the menus: a filled rounded button or switch shape is drawn as its picture while the menu is being built, anything else as it always was."""
     radius = kwargs.get("border_radius", args[0] if args else 0)
+    _tell_switch(surface, rect_, width, radius)
     if width:
         fitted = corner_for(surface, rect_, radius)
         if fitted != radius:

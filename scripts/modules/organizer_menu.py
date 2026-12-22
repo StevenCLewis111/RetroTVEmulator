@@ -246,6 +246,18 @@ def fit_text(text, size, width, bold=True):
     return text + "..."
 
 
+def cell_text(surface, text, size, colour, x, centery, right, bold=False):
+    """Draws text from x in a column's cell, cut off at the cell's right edge (no "..."): a narrower column covers the rest, as a file explorer does."""
+    # WARNING: owner 2026-12-22 ("the rest start showing ...... when you go too small but they should just disappear behind it as well").
+    if right <= x:
+        return
+    pic = font(size, bold).render(str(text), True, colour)
+    was = surface.get_clip()
+    surface.set_clip(pygame.Rect(x, centery - pic.get_height() // 2, right - x, pic.get_height()).clip(was))
+    surface.blit(pic, (x, centery - pic.get_height() // 2))
+    surface.set_clip(was)
+
+
 # ============================================================================
 # SECTION: Buttons (drawn this frame, clicked through _menu["buttons"])
 # ============================================================================
@@ -501,9 +513,12 @@ def render(surface, region):
     page = _page(_menu["tab"])
     page.draw(surface, body)
     left = page.foot_left()
-    if left:
-        text, fn, kind = left
-        button(surface, (x + GAP * 2, foot_y, button_width(text), BUTTON_H), text, fn, kind=kind)
+    # WARNING: owner 2026-12-20 ("each page should have its close button, refresh and stop scans at the bottom"): a page gives one button or a list of them, (text, fn, kind[, enabled]), drawn left to right.
+    bx = x + GAP * 2
+    for b in ([left] if left and isinstance(left[0], str) else (left or [])):
+        text, fn, kind = b[:3]
+        button(surface, (bx, foot_y, button_width(text), BUTTON_H), text, fn, kind=kind, enabled=b[3] if len(b) > 3 else True)
+        bx += button_width(text) + GAP
     button(surface, (x + w - GAP * 2 - button_width("CLOSE"), foot_y, button_width("CLOSE"), BUTTON_H), "CLOSE", close, kind="danger")
     if _menu["popup"]:
         _draw_popup(surface, region)
@@ -734,7 +749,8 @@ def _drag_to(drag, pos):
 
 def divider_pointer_wanted():
     """True while the pointer is on a column divider or one is dragged: the program shows its double arrow there."""
-    if not _menu["open"]:
+    # WARNING: owner 2026-12-20 ("with the pop up, popping up, it should not allow column adjustments"): while a pop-up shows, the columns behind it cannot be dragged, so the double arrow never shows.
+    if not _menu["open"] or _menu["popup"]:
         return False
     drag = _menu["drag"]
     if drag is not None and drag.get("kind") == "divider":
@@ -822,8 +838,10 @@ def set_clipboard_text(text):
 class TextBox:
     """A line of text typed into (a name to look up, a new name): it holds the keys while it has the focus."""
 
-    def __init__(self, on_enter=None, on_tab=None, in_sheet=False):
+    def __init__(self, on_enter=None, on_tab=None, in_sheet=False, hidden=False):
         self.text, self.on_enter, self.on_tab, self.caret, self.in_sheet, self.swallow = "", on_enter, on_tab, 0, in_sheet, None
+        # WARNING: owner 2026-12-21 (the ScreenScraper account): a hidden box shows a dot for each letter and never copies its text out.
+        self.hidden = bool(hidden)
         self.all_picked = False
         self._held = None
 
@@ -906,6 +924,9 @@ class TextBox:
                 self.all_picked = picked
             return
         if event.key in (pygame.K_c, pygame.K_x) and ctrl:
+            if self.hidden:
+                self.all_picked = picked
+                return
             if self.text and set_clipboard_text(self.text) and event.key == pygame.K_x:
                 self.text, self.caret = "", 0
             else:
@@ -948,7 +969,7 @@ class TextBox:
         pygame.draw.rect(surface, col["field"], rect)
         pygame.draw.rect(surface, col["border"] if self.focused() else col["muted"], rect, 1)
         f = font(FONT_PX, False)
-        shown = self.text
+        shown = "*" * len(self.text) if self.hidden else self.text
         while shown and f.size(shown)[0] > rect.w - 10:
             shown = shown[1:]
         if self.all_picked and shown:
@@ -966,37 +987,46 @@ class TextBox:
 
 _pictures = {}
 _pictures_lock = threading.Lock()
+# WARNING: the fallback number below must match ORGANIZER_PICTURES_KEPT in performance_governor.py; it is used only when that module fails to import.
+PICTURES_KEPT = getattr(_gov, "ORGANIZER_PICTURES_KEPT", 6000) if _gov is not None else 6000
 
 
-def picture(path, box_w, box_h):
-    """A picture fitted inside box_w x box_h, kept by path, size and its file's time; None when it cannot be read."""
+def picture(path, box_w, box_h, stretch=False):
+    """A picture fitted inside box_w x box_h (stretched or shrunk to exactly that size with stretch), kept by path, size and its file's time; None when it cannot be read."""
     try:
         stamp = os.path.getmtime(path)
     except OSError:
         return None
-    key = (path, int(box_w), int(box_h), stamp)
+    key = (path, int(box_w), int(box_h), stamp, bool(stretch))
     with _pictures_lock:
         if key in _pictures:
-            return _pictures[key]
+            # WARNING: a picture used again moves to the end, so the ones on screen are the last let go.
+            img = _pictures.pop(key)
+            _pictures[key] = img
+            return img
     try:
         img = pygame.image.load(path)
-        img = fit_picture(img, box_w, box_h)
+        img = fit_picture(img, box_w, box_h, stretch=stretch)
     except Exception as exc:
         _carried("organizer_menu.picture: %s" % os.path.basename(path), exc)
         img = None
     with _pictures_lock:
-        if len(_pictures) > 1500:
-            _pictures.clear()
+        # WARNING: owner 2026-12-20 ("cache existing known game, video, music images ... and hang on to them"): the pictures kept are let go oldest first, past PICTURES_KEPT, not all at once.
+        while len(_pictures) >= max(1, int(PICTURES_KEPT)):
+            _pictures.pop(next(iter(_pictures)))
         _pictures[key] = img
     return img
 
 
-def fit_picture(img, box_w, box_h):
+def fit_picture(img, box_w, box_h, stretch=False):
     # WARNING: Wine test 2026-12-18: a box art kept as a palette (8-bit) PNG, as many Libretro boxes are, could not be scaled ("Only 24-bit or 32-bit surfaces can be smoothly scaled") and the Organizer showed no cover; it is made 32-bit first (a copy, so this works on any thread, with or without a window).
     if img.get_bitsize() not in (24, 32):
         full = pygame.Surface(img.get_size(), pygame.SRCALPHA, 32)
         full.blit(img, (0, 0))
         img = full
+    if stretch:
+        # WARNING: owner 2026-12-22 ("pick a size for each games cover art and stick with it. strectch or shrink to fit if its not the same size"): a game cover is drawn at the one cover size, whatever shape its file is.
+        return pygame.transform.smoothscale(img, (max(1, int(box_w)), max(1, int(box_h))))
     w, h = img.get_size()
     s = min(box_w / float(max(1, w)), box_h / float(max(1, h)))
     return pygame.transform.smoothscale(img, (max(1, int(w * s)), max(1, int(h * s))))

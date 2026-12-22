@@ -73,3 +73,21 @@ def test_the_music_part_is_on_the_scrapers_page():
     for words in ('"MUSICBRAINZ"', 'self._find(name)', 'self.sc.cd_items'):
         assert words in page
     assert '"CD:"' not in page, "Search By Hand's CD: row went with it (owner 2026-12-10: \"remove search by hand button\", README 522hv)"
+
+
+def test_the_best_match_of_the_same_name_is_taken_for_videos_and_music():
+    # WARNING: owner 2026-12-20: 4829 videos were left "with more than one match to pick"; "yes, music should too".
+    from tools import scrapers as S
+    shows = [{"source": "tmdb", "title": "The Simpsons", "year": 1989}, {"source": "tvmaze", "title": "Simpsons", "year": 1989},
+             {"source": "tmdb", "title": "Monk", "year": 2002}, {"source": "tmdb", "title": "Monk", "year": 2011}]
+    assert S.sure_video(shows, "Simpsons") is shows[0]
+    assert S.sure_video(shows, "Monk") is shows[2], "no year in the file: TMDB's best match"
+    assert S.sure_video(shows, "Monk", 2011) is shows[3]
+    assert S.sure_video(shows, "Monk", 2012) is shows[3], "a year off by one"
+    assert S.sure_video(shows, "Monk", 1990) is None
+    assert S.sure_video(shows, "Psych") is None
+    albums = [{"title": "Greatest Hits", "artist": "Queen"}, {"title": "Greatest Hits", "artist": "ABBA"}, {"title": "Abbey Road", "artist": "The Beatles"}]
+    assert S.sure_cd(albums, "", "Greatest Hits") is albums[0]
+    assert S.sure_cd(albums, "ABBA", "Greatest Hits") is albums[1]
+    assert S.sure_cd(albums, "Beatles", "Abbey Road") is albums[2]
+    assert S.sure_cd(albums, "Elvis", "Greatest Hits") is None

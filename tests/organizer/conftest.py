@@ -40,6 +40,14 @@ def isolated(tmp_path, monkeypatch):
     from tools import tidy as _tidy                                # a Start that was cut off is written down here, not in the app's folder
     monkeypatch.setattr(_tidy, "pending_path", lambda: str(tmp_path / "organize_pending.json"))
     monkeypatch.setattr(_tidy, "draft_path", lambda: str(tmp_path / "organize_draft.json"))
+    try:
+        import rom_database                                       # Libretro's game database is never read off the internet in tests (owner 2026-12-19)
+    except ImportError:
+        rom_database = None
+    if rom_database is not None:
+        def _no_download(url, timeout):
+            raise OSError("no downloads in tests")
+        monkeypatch.setattr(rom_database, "_read_url", _no_download); rom_database.forget()
     yield home
     from tools import title_facts                                  # the facts worker a test started ends inside that test's own folders
     worker = title_facts._later["thread"]

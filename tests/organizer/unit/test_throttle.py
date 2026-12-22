@@ -178,9 +178,33 @@ def test_running_hot_lowers_how_high_the_conversions_climb_back(fresh):
     st = fresh
     st["duty"] = 0.6
     ev = speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=1000.0)
-    assert ("backed off", "50%") in ev and st["ceiling"] == 0.5 and st["duty"] <= 0.5
+    assert ("backed off", "90%") in ev and st["ceiling"] == 0.9 and st["duty"] <= 0.9
     speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=1030.0)
-    assert st["ceiling"] == 0.5, "one drop a minute while it stays hot"
-    for n in range(40):
+    assert st["ceiling"] == 0.9, "one drop a minute while it stays hot"
+    speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=1061.0)
+    assert st["ceiling"] == 0.8
+    for n in range(60):
         speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0, now=2000.0 + n)
-    assert st["duty"] == 0.5, "cool again, it climbs back only to where the heat left it"
+    assert st["duty"] == 0.8, "cool again, it climbs back only to where the heat left it"
+
+
+def test_a_share_the_load_cut_does_not_set_the_heat_ceiling(fresh):
+    # owner 2026-12-19 (live test: the first hot minute held the whole run at 10% after the load had cut the share): the ceiling steps down from where it was
+    st = fresh
+    st["duty"] = speed.DUTY_MIN
+    speed.throttle_step(st, 92.0, 0.95, 0.8, 50.0, 100.0, now=1000.0)
+    assert st["ceiling"] == 0.9
+    for n in range(80):
+        speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0, now=2000.0 + n)
+    assert st["duty"] == 0.9, "once the PC is cool and free it climbs back to the ceiling"
+
+
+def test_at_the_lowest_share_the_heat_back_off_is_not_logged_again(fresh):
+    # live test 2026-12-19: "the conversions may run at most 10% of the time from now on" came every minute at the lowest share, also after the run ended
+    st = fresh
+    st["duty"] = speed.DUTY_MIN
+    st["ceiling"] = speed.DUTY_MIN + speed.HEAT_BACKOFF_STEP
+    first = speed.throttle_step(st, 92.0, 0.9, 0.8, 50.0, 100.0, now=1000.0)
+    again = speed.throttle_step(st, 92.0, 0.9, 0.8, 50.0, 100.0, now=1000.0 + speed.HEAT_BACKOFF_S + 1)
+    assert [e for e in first if e[0] == "backed off"]
+    assert not [e for e in again if e[0] == "backed off"] and st["ceiling"] == speed.DUTY_MIN

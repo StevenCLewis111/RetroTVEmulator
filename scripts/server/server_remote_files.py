@@ -170,6 +170,20 @@ def use_address_if_name_lost(host):
     return True
 
 
+def use_address_the_link_found(host, address):
+    """The schedule link was made at `address`, the computer that holds the profile, and not at the server's name (the name does not resolve, or it led to a computer without the profile): every path of the server is read at that address from now on (current_location). True when the switch was made."""
+    # WARNING: owner 2026-12-19 ("it looks at the profile name and the only computer holding that profile is the server. make sure its right"); live test 2026-12-19: the name led to the User itself, the link went on to the server's address, but the songs were still asked of the User's own file server (404).
+    key = str(host or "").lower()
+    text = str(address or "").strip()
+    parts = text.split(".")
+    if not key or len(parts) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts) or text.startswith("127.") or _share_aliases.get(key) == text:
+        return False
+    _share_aliases[key] = text
+    note_server_address(host, text)
+    log.warning("[SERVER SYNC] %s: the profile was found at its address %s, not under its name; its files are read at that address from now on", host, text)
+    return True
+
+
 def _name_lost(host):
     """True when the server's name does not resolve but its address is known (the name service is not back yet after a power cut)."""
     return _resolved_address(host) is None and bool(_address_of(host))
@@ -186,6 +200,9 @@ _GAIN_GROUP = ("gain", "gain_target_lufs", "gain_scan_version", "gain_convergenc
 def _stored(value):
     """A fact as one comparable text, so a value the library keeps as JSON text equals the same value sent as a list or dictionary."""
     if isinstance(value, str):
+        # WARNING: owner 2026-12-21 (send_logs63: 10,000 "_stored" failure lines in six seconds as a User took a server's 7222 files): plain text (an empty value, a name) is the value itself, so only text that starts like JSON is read as JSON.
+        if not value or value.lstrip()[:1] not in '[{"-0123456789tfn':
+            return value
         try:
             value = json.loads(value)
         except ValueError as _caught:
@@ -421,4 +438,4 @@ class RemoteFileMap:
 
 
 __all__ = ["RemoteFileMap", "server_owns", "server_files_in", "server_subfolders", "share_host", "share_hosts", "unc_path", "use_address_if_name_lost",
-           "note_server_address", "add_address_provider", "current_location", "connect_hosts"]
+           "note_server_address", "add_address_provider", "current_location", "connect_hosts", "use_address_the_link_found"]

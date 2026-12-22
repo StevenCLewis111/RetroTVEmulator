@@ -18,7 +18,9 @@ def test_someone_watching_slows_the_organizer_to_idle_priority(tmp_path, monkeyp
     monkeypatch.setitem(speed._auto, "guard", True)
     assert speed.process_flags() == 0x00004000
     src = open(speed.__file__, encoding="utf-8").read()
-    assert 'if watching: want, reason = "gentle", "someone is watching a Retro TV channel"' in src
+    assert 'if watching: want, reason = "gentle", "a Retro TV channel or game is on a screen"' in src
+    # owner 2026-12-20: "on screen stuff has priority. it should never stutter if it can be helped": the program's channel or game on this PC counts as watching
+    assert 'watching = someone_watching() or bool((state or {}).get("on_screen"))' in src
 
 
 def test_the_work_in_hand_is_told_as_one_share_done(monkeypatch):

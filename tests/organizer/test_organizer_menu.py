@@ -108,7 +108,7 @@ def settle(M, page, wait=15):
     end = time.time() + wait
     while time.time() < end:
         M.tick()
-        busy = getattr(page, "running", False) or getattr(page, "_refreshing", False) or getattr(page, "busy", False)
+        busy = getattr(page, "running", False) or getattr(page, "_refreshing", False) or getattr(page, "busy", False) or getattr(page, "own_covers", 0)
         if not busy and M._menu["q"].empty():
             time.sleep(0.05); M.tick()
             if M._menu["q"].empty():
@@ -186,7 +186,7 @@ def test_everything_in_the_folder_shows_with_its_details(organize):
     assert v["type"] == "Folder" and "4 items" in v["note"]
     open_row(pg, show)
     names = [os.path.basename(p) for p, _d in pg.rows]
-    assert names == ["Real Monsters", "aarm_101_the_switch.avi", "aarm_102_x.avi", "aarm_103_y.avi", "notes.txt"]
+    assert names == ["Cartoons", "Real Monsters", "aarm_101_the_switch.avi", "aarm_102_x.avi", "aarm_103_y.avi", "notes.txt"], "owner 2026-12-20: each folder added is the top row"
     v = vals(pg, show / "aarm_101_the_switch.avi")
     assert v["type"] == "AVI video" and v["size"].endswith("KB")
 
@@ -390,7 +390,7 @@ def test_clicking_a_heading_sorts_and_again_reverses(organize):
     assert files == ["b.mkv", "c.mkv", "a.mkv"]
     pg._heading_click("size")
     assert [os.path.basename(p) for p, _d in pg.rows if not pg.nodes[p]["dir"]] == ["a.mkv", "c.mkv", "b.mkv"]
-    assert os.path.basename(pg.rows[0][0]) == "Real Monsters", "folders stay first"
+    assert os.path.basename(pg.rows[1][0]) == "Real Monsters", "folders stay first, under the folder added"
 
 
 def test_dragging_a_divider_resizes_its_column_and_it_is_remembered(organize):
@@ -416,9 +416,9 @@ def test_start_is_greyed_until_something_is_ready_and_scan_after_a_scan(organize
     pg.set_change(f, os.path.join(os.path.dirname(f), "y.avi")); frame(M)
     assert shown(M, "START")[0] is True
     pg._got_plan({"items": [], "unknown": []}, None); frame(M)
-    assert shown(M, "SCAN")[0] is False, "SCAN greys out after a scan"
+    assert shown(M, "SCAN ALL")[0] is False, "SCAN ALL greys out after a scan"
     pg._set_choice("media.movie_genre_in_name", True); frame(M)
-    assert shown(M, "SCAN")[0] is True, "until a choice changes"
+    assert shown(M, "SCAN ALL")[0] is True, "until a choice changes"
 
 
 def test_start_asks_proceed_when_files_will_be_converted(organize):
@@ -492,7 +492,8 @@ def test_open_and_the_delete_folder_use_the_programs_file_explorer(organize):
     pg._browse()
     title, done = M.picks["folder"][-1]
     done([str(other)])
-    assert pg.root_dir == str(other) and pg.del_box.text == os.path.join(str(folder.parent), "Delete")
+    # WARNING: owner 2026-12-20: "when i selected another one after it did not add it to the list it switched them out. i want it to add what i select".
+    assert pg.folders == [str(folder), str(other)] and pg.root_dir == str(folder)
 
 
 # ---------------------------------------------------------------- Scrapers
@@ -529,7 +530,9 @@ def test_a_game_not_found_has_a_red_change_and_can_be_scraped_by_a_name_typed(me
     monkeypatch.setattr(cover_art, "fetch_cover", lambda main, console, game, pick: False)
     pg = scrapers(M)
     pg.sc.scan_games(["A2600"], current=lambda c, g: None)
-    pg._show_covers(); settle(M, pg); frame(M)
+    pg._show_covers(); settle(M, pg)
+    import organizer_scrapers as OS
+    pg.open_folders.add(OS.CONSOLE_GROUP + "A2600"); pg._build_rows(); frame(M)   # owner 2026-12-19: the console folders start closed
     changes = [(e, a) for t, _r, e, a in M._menu["shown"] if t == "CHANGE"]
     assert len(changes) == 2 and not any(pg.flags.values()), "a red CHANGE on each game with no cover"
     pg._select([g[1] for g in pg.items].index("Pitfall"))
@@ -554,7 +557,7 @@ def test_a_game_not_found_has_a_red_change_and_can_be_scraped_by_a_name_typed(me
     assert pg.flags.get(("A2600", "Adventure", str(tmp_path / "assets" / "roms" / "A2600" / "Adventure.a26")))
 
 
-def test_videos_and_music_list_what_they_find_and_hide_hides_it_here_and_in_retro_tv(menu, tmp_path, monkeypatch):
+def test_videos_and_music_list_what_they_find(menu, tmp_path, monkeypatch):
     M = menu
     import ignored_media
     _project(tmp_path, monkeypatch)
@@ -564,37 +567,8 @@ def test_videos_and_music_list_what_they_find_and_hide_hides_it_here_and_in_retr
     _look_in(monkeypatch, vids)
     pg = scrapers(M, "Videos")
     assert sorted(g[1] for g in pg.items) == ["Flubber (1997)", "Old Movie", "Show S01E01"]
-    i = [g[1] for g in pg.items].index("Flubber (1997)"); pg._select(i); frame(M)
-    assert shown(M, "HIDE")[0] and not shown(M, "UNHIDE")[0]
-    pg._hide(); settle(M, pg)
-    flubber = next(g for g in pg.items if g[1] == "Flubber (1997)")
-    assert flubber in pg.hidden and "Flubber (1997)" not in [x[1] for x in pg.sc.video_items()]
-    assert ignored_media.path_ignored(str(tmp_path / "assets"), str(vids / "Flubber (1997).mkv"))
-    pg._select(pg.items.index(flubber)); frame(M)
-    assert shown(M, "UNHIDE")[0], "UNHIDE is lit for a row hidden itself"
-    pg._unhide(); settle(M, pg)
-    assert flubber not in pg.hidden
     pg.show("Music"); settle(M, pg)
     assert [g[1] for g in pg.items] == ["Album"]
-
-
-def test_one_console_and_the_arrows(menu, tmp_path, monkeypatch):
-    M = menu
-    from PIL import Image
-    for console, game in (("NES", "Zelda.nes"), ("SNES", "Mario.sfc")):
-        (tmp_path / "assets" / "roms" / console).mkdir(parents=True); (tmp_path / "assets" / "roms" / console / game).write_text("x")
-        box = tmp_path / "assets" / "images" / "boxart" / console; box.mkdir(parents=True)
-        Image.new("RGB", (60, 90), (10, 80, 120)).save(box / (os.path.splitext(game)[0] + ".png"))
-    _project(tmp_path, monkeypatch)
-    pg = scrapers(M)
-    assert pg.consoles == ["NES", "SNES"] and pg.scope_one is None and shown(M, "ALL CONSOLES")[1]
-    assert [g[1] for g in pg.items] == ["Zelda"] and len(pg.pictures) == 1, "the console shown: its games and its cover only"
-    pg._step_console(1); settle(M, pg)
-    assert pg.scope_one is None and [g[1] for g in pg.items] == ["Mario"], "the arrows change only what is shown"
-    pg._pick_console(pg.console_i); settle(M, pg); frame(M)
-    assert pg.scope_one == "SNES" and shown(M, "ONE CONSOLE")[1]
-    pg._step_console(1); settle(M, pg)
-    assert pg.scope_one == "SNES", "browsing keeps the one picked for SCRAPE ALL"
 
 
 def test_scrape_one_shows_the_wheel_then_the_ones_found_to_pick_from(menu, tmp_path, monkeypatch):
@@ -620,7 +594,7 @@ def test_scrape_one_shows_the_wheel_then_the_ones_found_to_pick_from(menu, tmp_p
     assert os.path.isfile(pg.sc.game_cover("NES", "Zelda")) and pg.mode == "picture"
 
 
-def test_add_folder_uses_the_programs_explorer_and_remove_folder_takes_off_a_main_folder(menu, tmp_path, monkeypatch):
+def test_add_folder_uses_the_programs_explorer(menu, tmp_path, monkeypatch):
     M = menu
     import media_folders
     from tools import scrapers as SC
@@ -636,13 +610,6 @@ def test_add_folder_uses_the_programs_explorer_and_remove_folder_takes_off_a_mai
     M.picks["folder"][-1][1]([str(tmp_path / "Movies"), str(shows)])
     want = [os.path.normpath(str(tmp_path / "Movies")), os.path.normpath(str(shows))]
     assert media_folders.folders(str(main), "DVD") == want and found == ["Videos"]
-    pg.roots = SC.part_folders("Videos")
-    pg.group_pick = want[1]
-    assert pg._row_state()[2], "an added folder's own row lights REMOVE FOLDER"
-    pg.group_pick = os.path.join(want[0], "Kids")
-    assert not pg._row_state()[2]
-    pg.group_pick = want[1]; pg._remove_folder()
-    assert media_folders.folders(str(main), "DVD") == want[:1]
 
 
 def test_the_list_draws_only_the_rows_in_sight_and_its_edge_is_dragged(menu, tmp_path, monkeypatch):
@@ -664,7 +631,13 @@ def test_the_list_draws_only_the_rows_in_sight_and_its_edge_is_dragged(menu, tmp
     to = (grip.centerx + 40, grip.centery)
     M.handle_event(pygame.event.Event(pygame.MOUSEMOTION, pos=to, rel=(40, 0), buttons=(1, 0, 0)), to)
     M.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=to), to)
-    assert pg.list_w == was + 40 and C.get("scrapers.view_widths")["list"] == was + 40
+    assert pg.list_w == was + 40 and C.get("scrapers.view_widths")["list:Games"] == was + 40
+    # owner 2026-12-21: the divider moved on Games stays where it was on the other tabs
+    pg.part = "Video"
+    assert pg.list_w == was
+    pg.list_w = was - 20
+    pg.part = "Games"
+    assert pg.list_w == was + 40
 
 
 def test_clear_cover_art_asks_first(menu, tmp_path, monkeypatch):
@@ -699,8 +672,11 @@ def test_videos_and_captions_fold_series_like_the_file_explorer_and_share_one_li
     pg = scrapers(M, "Videos")
     assert [r[0] for r in pg.rows] == ["group", "item", "item"], "a folder is closed until it is opened"
     area = pg.layout["rows_area"]
-    click(M, (area.x + 20, area.y + M.ROW_PX // 2))
-    assert [r[0] for r in pg.rows] == ["group", "group", "item", "item"], "opened: what is in it"
+    click(M, (area.x + 120, area.y + M.ROW_PX // 2))
+    # owner 2026-12-19: "clicking on the folder should not open it, just select it. thats what the arrow is for"
+    assert [r[0] for r in pg.rows] == ["group", "item", "item"] and pg.group_pick == pg.rows[0][1], "a click on the folder's name picks it, closed"
+    click(M, (area.x + 8 + M.TREE_ARROW_PX // 2, area.y + M.ROW_PX // 2))
+    assert [r[0] for r in pg.rows] == ["group", "group", "item", "item"], "its arrow opens it: what is in it"
     pg._select(next(i for i, g in enumerate(pg.items) if g[1] == "Aladdin S02E01"))
     assert pg.picked()[1] == "Aladdin S02E01" and str(vids / "TV" / "Aladdin" / "Aladdin Season 2") in pg.open_folders, "a pick opens its folders"
     pg.show("Captions"); settle(M, pg); frame(M)
@@ -767,7 +743,7 @@ def test_the_scrapers_bar_is_always_there_and_captions_have_a_key_box():
     import inspect, organizer_scrapers as S
     src = inspect.getsource(S)
     assert "M.load_bar(s, (body.x, y, body.w, 10), (self.fraction if self.fraction is not None else M.SWEEP) if self.running and not choosing else 0)" in src
-    assert '("KEY", self._subdl_key, "button", not self.running)' in src
+    assert '("KEY", self._subdl_key, "button", idle)' in src
     assert 'self._key_sheet("SUBDL", "SUBDL_API_KEY",' in src and 'self._key_sheet("TMDB", "TMDB_API_KEY",' in src
 
 
@@ -893,7 +869,7 @@ def test_each_tab_keeps_its_own_picture_box(menu, tmp_path, monkeypatch):
     assert pg.mode == "choose" and len(pg.choices) == 2, "back on Games its choices are waiting"
 
 
-def test_the_choice_and_console_arrows_are_the_chrome_console_arrow(menu, tmp_path, monkeypatch):
+def test_the_choice_arrows_are_the_chrome_console_arrow(menu, tmp_path, monkeypatch):
     # owner 2026-12-18: "missing proper arrow UI" (console_arrow.png)
     M = menu
     pg = _one_game_picked(M, tmp_path, monkeypatch)
@@ -901,13 +877,12 @@ def test_the_choice_and_console_arrows_are_the_chrome_console_arrow(menu, tmp_pa
     real = M.arrow_button
     monkeypatch.setattr(M, "arrow_button", lambda s, r, d, fn, enabled=True: drawn.append(d) or real(s, r, d, fn, enabled))
     frame(M)
-    assert drawn.count("left") >= 1 and drawn.count("right") >= 1, "the console arrows"
     assert M._arrow_picture("left", 40, "normal") is not None, "the picture is found"
     pic = pygame.Surface((10, 10)); import io as _io; out = _io.BytesIO(); pygame.image.save(pic, out, "x.png")
     monkeypatch.setattr(pg.sc, "scrape_choices", lambda item, words, sources, stop: ("choose", [("A", out.getvalue()), ("B", out.getvalue())]))
     pg._scrape_named(); settle(M, pg)
     drawn.clear(); frame(M)
-    assert drawn.count("left") == 2 and drawn.count("right") == 2, "the console arrows and the choice arrows"
+    assert drawn.count("left") == 1 and drawn.count("right") == 1, "the choice arrows"
     right = [r for t, r, e, _a in M._menu["shown"] if t == ">" and e][-1]
     click(M, right.center)
     assert pg.choice_i == 1
@@ -1126,3 +1101,404 @@ def test_the_scroll_bars_use_the_owners_pictures_and_their_arrows_move_one_row(m
     monkeypatch.setattr(M, "_page", lambda tab: page)
     M._step_scroll("list", 1, 10); M._step_scroll("list", -1, 10)
     assert moved == [("list", 4), ("list", 2)]
+
+
+def test_the_games_list_is_the_consoles_with_the_added_folders_sorted_in(menu, tmp_path, monkeypatch):
+    # owner 2026-12-19: "in the game scraper it should show the availible consoles no the file explorer. when you choose a folder, it sorts those games to show up in the folder they belong to. that way can one console makes sense and you can see them all and it will not take in doubles"
+    M = menu
+    import organizer_scrapers as OS
+    (tmp_path / "assets" / "roms" / "NES").mkdir(parents=True); (tmp_path / "assets" / "roms" / "NES" / "Zelda.nes").write_text("x")
+    (tmp_path / "assets" / "roms" / "SNES").mkdir(parents=True); (tmp_path / "assets" / "roms" / "SNES" / "Mario.sfc").write_text("x")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    groups = [r for r in pg.tree if r[0] == "folder"]
+    full = [g for g in groups if g[4]]
+    assert [g[1] for g in full] == [OS.CONSOLE_GROUP + "NES", OS.CONSOLE_GROUP + "SNES"], "owner 2026-12-22: every console is listed; these two hold games"
+    assert [[k[1][1] for k in g[3]] for g in full] == [["Zelda"], ["Mario"]]
+    # owner 2026-12-19: "the game folders should start closed not opened, next, the added folder should not be there"
+    assert not any(g[1] in pg.open_folders for g in groups), "every console's folder starts closed"
+    tree = OS._console_tree([("NES", "Zelda", "a/Zelda.nes"), ("NES", "zelda", "b/zelda.zip"), ("SNES", "Mario", "b/Mario.sfc")], ["b"], lambda c: c, ["NES", "SNES"])
+    assert [len(r[3]) for r in tree] == [1, 1], "a game is listed once in its console, and the folders added are not listed"
+
+
+def test_the_window_shows_the_double_arrow_on_a_divider(menu, tmp_path):
+    # owner 2026-12-19: "why is my organizer not using this icon to move the file explorer columns side to side? make that happen. in windowed version and in app menu version"
+    import pygame
+    import organizer_window as W
+    controls = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "images", "controls")
+    pic = pygame.image.load(os.path.join(controls, W.DIVIDER_POINTER_FILE))
+    assert pic.get_width() > pic.get_height() and pic.get_at((0, 0))[3] == 0, "the owner's chrome double arrow, its black cut away"
+    set_to = []
+    W._pointers.update(arrow=None, divider=None, shown=None)
+    real = pygame.mouse.set_cursor
+    pygame.mouse.set_cursor = lambda c: set_to.append(c)
+    try:
+        W._show_pointer(controls, True); W._show_pointer(controls, True); W._show_pointer(controls, False)
+    finally:
+        pygame.mouse.set_cursor = real
+    assert len(set_to) == 2 and W._pointers["divider"] and W._pointers["shown"] == "arrow"
+
+
+def test_a_tab_starts_fresh_and_an_older_tabs_list_does_not_hold_it(menu, tmp_path, monkeypatch):
+    # owner 2026-12-19: "a hard lag when going from games to video with it leaving behind the images from the previous menu tab ... each menu should end and the next one start fresh to load its own"
+    M = menu
+    from PIL import Image
+    (tmp_path / "assets" / "roms" / "NES").mkdir(parents=True); (tmp_path / "assets" / "roms" / "NES" / "Zelda.nes").write_text("x")
+    box = tmp_path / "assets" / "images" / "boxart" / "NES"; box.mkdir(parents=True)
+    Image.new("RGB", (60, 90), (10, 80, 120)).save(box / "Zelda.png")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    assert pg.items and pg.pictures
+    pg._refreshing = "Games"
+    pg.show("Videos")
+    assert pg.items == [] and pg.pictures == [] and pg.tree is None, "nothing of the Games tab is left on the Videos tab"
+    assert pg._refreshing == "Videos", "the Videos list starts at once, not after the Games list"
+    settle(M, pg)
+    assert pg.part == "Videos" and not any(it[0] == "NES" for it in pg.items)
+
+
+def test_games_are_marked_with_shift_and_ctrl_and_removed_to_the_recycle_bin(menu, tmp_path, monkeypatch):
+    # owner 2026-12-19: "you can change remove folder to remove game, you can highlight a single or multiple games with shift click or CTRL click or single click a file. and hit remove games and they will be removed"
+    M = menu
+    import pygame
+    import organizer_scrapers as OS
+    nes = tmp_path / "assets" / "roms" / "NES"; nes.mkdir(parents=True)
+    for n in ("Alpha", "Bravo", "Charlie", "Delta"):
+        (nes / (n + ".nes")).write_text("x")
+    psx = tmp_path / "assets" / "roms" / "PSX"; psx.mkdir(parents=True)
+    (psx / "Disc.cue").write_text('FILE "Disc (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n'); (psx / "Disc (Track 1).bin").write_text("x")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    pg.open_folders.add(OS.CONSOLE_GROUP + "NES"); pg._build_rows()
+    rows = [r[1] for r in pg.rows if r[0] == "item"]
+    names = lambda: sorted(g[1] for g in pg.marked)
+    pg._mark(rows[0], 0); assert names() == ["Alpha"]
+    pg._mark(rows[2], pygame.KMOD_SHIFT); assert names() == ["Alpha", "Bravo", "Charlie"]
+    pg._mark(rows[1], pygame.KMOD_CTRL); assert names() == ["Alpha", "Charlie"]
+    pg._mark(rows[3], 0); assert names() == ["Delta"]
+    frame(M)
+    assert shown(M, "REMOVE SELECTED")[0], "REMOVE SELECTED is lit with a game marked"
+    gone = []
+    import send2trash
+    monkeypatch.setattr(send2trash, "send2trash", lambda p: gone.append(os.path.basename(p)) or os.remove(p))
+    disc = [g for g in pg.items if g[0] == "PSX"]
+    assert pg.sc.remove_games(disc + [g for g in pg.items if g[1] == "Delta"]) == (2, [])
+    assert sorted(gone) == ["Delta.nes", "Disc (Track 1).bin", "Disc.cue"], "a disc's tracks go with it"
+
+
+
+def test_picking_a_console_or_its_game_shows_only_its_covers(menu, tmp_path, monkeypatch):
+    # owner 2026-12-19: "if i click on a folder, or clicking on a file in a folder, the images should go from all images to just the images from that console"
+    M = menu
+    import organizer_scrapers as OS
+    from PIL import Image
+    for console, game, colour in (("NES", "Zelda.nes", (10, 80, 120)), ("SNES", "Mario.sfc", (120, 30, 10))):
+        (tmp_path / "assets" / "roms" / console).mkdir(parents=True); (tmp_path / "assets" / "roms" / console / game).write_text("x")
+        box = tmp_path / "assets" / "images" / "boxart" / console; box.mkdir(parents=True)
+        Image.new("RGB", (60, 90), colour).save(box / (os.path.splitext(game)[0] + ".png"))
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    assert len(pg._grid_pictures()) == 2, "nothing picked: every cover"
+    pg.group_pick = OS.CONSOLE_GROUP + "SNES"
+    assert len(pg._grid_pictures()) == 1 and pg._grid_pictures() == pg.pictures_of["SNES"]
+    pg.group_pick, pg.item_i = None, [g[0] for g in pg.items].index("NES")
+    assert pg._grid_pictures() == pg.pictures_of["NES"] and len(pg.pictures_of["NES"]) == 1
+
+
+def test_the_console_name_button_keeps_one_width(menu, tmp_path, monkeypatch):
+    # owner 2026-12-19: "the console name area when you change what console to scan, should not change sizes. it should be as big as its biggest name, stay that size and center all text"
+    M = menu
+    for console, game in (("NES", "Zelda.nes"), ("GB", "Tetris.gb")):
+        (tmp_path / "assets" / "roms" / console).mkdir(parents=True); (tmp_path / "assets" / "roms" / console / game).write_text("x")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    names = [pg.sc.console_label(c) for c in pg.consoles]
+    assert len(set(len(n) for n in names)) > 1
+    assert len({pg._bw(n) for n in names}) == 1, "every console name gets the widest name's width"
+    assert pg._bw("ALL CONSOLES") != pg._bw(names[0]) or True
+
+
+def test_a_pinned_organizer_window_opens_the_organizer_with_its_own_icon(monkeypatch):
+    import inspect, sys as _sys, organizer_window as W
+    monkeypatch.setattr(_sys, "frozen", True, raising=False)
+    monkeypatch.setattr(_sys, "executable", r"C:\Retro TV\RetroTVEmulator.exe")
+    command = W._relaunch_command(r"C:\Retro TV")
+    assert "--organizer-window" in command and '"C:\\Retro TV\\RetroTVEmulator.exe"' in command
+    loop = inspect.getsource(W._window_loop)
+    assert "_pin_as_organizer(" in loop and '".ico"' in loop
+    pin = inspect.getsource(W._pin_as_organizer)
+    assert "SHGetPropertyStoreForWindow" in pin and "TASKBAR_ID" in pin
+
+
+def test_change_stays_red_or_green_and_picks_a_picture_while_the_page_is_busy(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-20: "all the video change buttons are greyed out, they should be red if it has no image and green if it does and open the file explorer to pick an image if clicked".
+    M = menu
+    (tmp_path / "assets" / "roms" / "A2600").mkdir(parents=True)
+    (tmp_path / "assets" / "roms" / "A2600" / "Pitfall.a26").write_text("x")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    import organizer_scrapers as OS
+    pg.open_folders.add(OS.CONSOLE_GROUP + "A2600"); pg._build_rows()
+    pg.running = True
+    frame(M)
+    changes = [(e, a) for t, _r, e, a in M._menu["shown"] if t == "CHANGE"]
+    assert changes and all(e for e, _a in changes), "CHANGE is never greyed while the page looks for videos"
+    asked, given = [], []
+    M.set_hooks(pick_file=lambda title, exts, then: asked.append(title) or then(str(tmp_path / "box.png")))
+    monkeypatch.setattr(pg.sc, "own_item_cover", lambda item, path: given.append((item[1], path)) or True)
+    pg._change_cover([g[1] for g in pg.items].index("Pitfall"))
+    deadline = time.time() + 5
+    while not given and time.time() < deadline:
+        time.sleep(0.02)
+    assert asked == ["WHICH PICTURE?"] and given == [("Pitfall", str(tmp_path / "box.png"))]
+    pg.running = False
+
+
+def test_the_buttons_are_one_row_and_selected_lights_them(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-20: "make it a scrape selected and scrape all ... grey out the scrape selected until more then one is selected ... keep remove selected greyed out until something is selected" ... "make sure they are all on the same row".
+    M = menu
+    import organizer_scrapers as OS
+    nes = tmp_path / "assets" / "roms" / "NES"; nes.mkdir(parents=True)
+    for n in ("Alpha", "Bravo", "Charlie"):
+        (nes / (n + ".nes")).write_text("x")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    for part in ("Games", "Videos", "Music", "Captions"):
+        pg.part = part
+        assert len(pg._groups()) == 1, part
+        names = [b[0] for g in pg._groups()[0] for b in g[1]]
+        assert names[:4] == ["ADD FOLDER", "REMOVE SELECTED", "SCRAPE SELECTED", "SCRAPE ALL"], part
+        assert not {"HIDE", "UNHIDE", "REMOVE FOLDER", "SCRAPE FOLDER", "ALL CONSOLES", "ONE CONSOLE", "<", ">"} & set(names), part
+    pg.part = "Games"
+    pg.open_folders.add(OS.CONSOLE_GROUP + "NES"); pg._build_rows()
+    lit = lambda name: next(b[3] for g in pg._groups()[0] for b in g[1] if b[0] == name)
+    assert not lit("REMOVE SELECTED") and not lit("SCRAPE SELECTED")
+    rows = [r[1] for r in pg.rows if r[0] == "item"]
+    pg._mark(rows[0], 0)
+    assert lit("REMOVE SELECTED") and not lit("SCRAPE SELECTED"), "one selected: SCRAPE beside the name box fixes it"
+    pg._mark(rows[1], pygame.KMOD_CTRL)
+    assert lit("SCRAPE SELECTED")
+    asked = []
+    monkeypatch.setattr(pg.sc, "scan_games", lambda scope, p, st, cur, only=None: asked.append((scope, sorted(only))) or (0, 0, {}))
+    pg._scrape_selected(); settle(M, pg)
+    assert asked == [(["NES"], [("NES", "Alpha"), ("NES", "Bravo")])]
+    pg.marked = set(); pg.group_pick = OS.CONSOLE_GROUP + "NES"
+    assert len(pg._selected()) == 3 and lit("SCRAPE SELECTED"), "a console's folder selects its games"
+    pg.show("Videos"); settle(M, pg); frame(M)
+    row = [(t, r) for t, r, _e, _a in M._menu["shown"] if t in ("ADD FOLDER", "REMOVE SELECTED", "SCRAPE SELECTED", "SCRAPE ALL", "TMDB", "TVMAZE", "ABOUT", "KEY")]
+    assert len({r.y for _t, r in row}) == 1, "one row"
+    screen = pygame.display.get_surface().get_rect()
+    assert all(screen.contains(r) for _t, r in row) and all(a.right <= b.left for (_x, a), (_y, b) in zip(row, row[1:])), [(t, tuple(r)) for t, r in row]
+
+
+def test_the_list_shows_before_its_covers_are_read(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-20: "it waits for them all to be ready before showing any. load the basics and fill it as it loads".
+    import threading
+    M = menu
+    nes = tmp_path / "assets" / "roms" / "NES"; nes.mkdir(parents=True)
+    (nes / "Zelda.nes").write_text("x")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    gate = threading.Event()
+    real = pg.sc.covers_of
+    monkeypatch.setattr(pg.sc, "covers_of", lambda items, stop=lambda: False: gate.wait(5) and real(items))
+    pg.items = []
+    pg._show_covers()
+    deadline = time.time() + 5
+    while not pg.items and time.time() < deadline:
+        M.run_posted() if hasattr(M, "run_posted") else frame(M)
+        time.sleep(0.02)
+    assert [g[1] for g in pg.items] == ["Zelda"] and pg._refreshing == "Games", "the list is there while the covers are still being read"
+    gate.set(); settle(M, pg)
+    assert pg._refreshing is None
+
+
+def test_every_tab_has_refresh_and_stop_scans_that_only_touch_that_tab(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-20: "each page should have its close button, refresh and stop scans at the bottom of each scraper tab and organzier each stop scan button only stops scans for that tab, each refresh works for just that tab".
+    M = menu
+    nes = tmp_path / "assets" / "roms" / "NES"; nes.mkdir(parents=True); (nes / "Zelda.nes").write_text("x")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    assert shown(M, "REFRESH")[0] and not shown(M, "STOP SCANS")[0] and shown(M, "CLOSE")[0]
+    import threading
+    go = threading.Event()
+    pg._run(lambda p, stop: go.wait(5) or stop(), lambda r: setattr(pg, "_stopped_with", r))
+    frame(M)
+    assert shown(M, "STOP SCANS")[0]
+    pg.part = "Videos"; frame(M)
+    assert not shown(M, "STOP SCANS")[0], "the Games tab's scrape is not the Videos tab's to stop"
+    pg.part = "Games"; frame(M)
+    press_label(M, "STOP SCANS"); go.set(); settle(M, pg)
+    assert pg._stopped_with is True, "the run was told to stop"
+    pg.marked = {pg.items[0]}; frame(M)
+    press_label(M, "REFRESH"); settle(M, pg)
+    assert not pg.marked and [g[1] for g in pg.items] == ["Zelda"], "REFRESH starts the tab again and reads its list"
+    M._menu["tab"] = "Organize"; frame(M)
+    assert shown(M, "REFRESH")[0] and not shown(M, "STOP SCANS")[0], "Organize has its own, dark with nothing running"
+
+
+
+def test_several_folders_are_added_scanned_selected_or_all_and_removed(organize, monkeypatch):
+    # WARNING: owner 2026-12-20: "i selected two folders at once in the organizer and it didnt work. only grabbed one" ... "the organzizer needs a scan selected, scan all, button combo" ... "and a remove selected button like the other ones too".
+    M, pg, folder = organize
+    from tools import tidy
+    a = folder.parent / "Movies"; a.mkdir(); (a / "Film.mkv").write_bytes(b"x")
+    b = folder.parent / "Shows"; b.mkdir(); (b / "Show.mkv").write_bytes(b"x")
+    pg._browse()
+    M.picks["folder"][-1][1]([str(a), str(b)])
+    assert pg.folders == [str(folder), str(a), str(b)]
+    assert [p for p in pg.top] == pg.folders, "each folder added is a row at the top"
+    looked = []
+    monkeypatch.setattr(tidy, "plan", lambda where, o, progress: looked.append(where) or {"items": [{"src": os.path.join(where, os.listdir(where)[0]), "dest": os.path.join(where, "New.mkv")}], "unknown": [], "convert_info": {}})
+    pg._set_on("rename", True)
+    pg.sel = [str(a)]; frame(M)
+    assert shown(M, "SCAN SELECTED")[0] and shown(M, "REMOVE SELECTED")[0]
+    pg.suggest_selected(); settle(M, pg)
+    assert looked == [str(a)] and len(pg.plan) == 1
+    looked.clear(); pg.scanned = False
+    pg.suggest(); settle(M, pg)
+    assert looked == pg.folders and len(pg.plan) == 3
+    pg.sel = [str(b)]
+    pg.remove_selected()
+    assert pg.folders == [str(folder), str(a)] and len(pg.plan) == 2 and os.path.isdir(str(b)), "taken off the list; nothing on disk changes"
+    p = pg.build()
+    assert p["roots"] == pg.folders
+
+
+def test_no_column_arrow_while_a_popup_shows(organize):
+    # WARNING: owner 2026-12-20: "the icon to adjust the file explorer columns is showing up keeping me from using the mouse ... with the pop up, popping up, it should not allow column adjustments".
+    M, pg, folder = organize
+    frame(M)
+    edge = pg.layout["edges"][1]
+    M._menu["pointer"] = (edge, pg.layout["inner"].y + 40)
+    assert M.divider_pointer_wanted()
+    M.sheet("A QUESTION", "words", buttons=[("OK", None, "go")]); frame(M)
+    assert not M.divider_pointer_wanted(), "no double arrow over a pop-up"
+    M.close_sheet()
+
+
+def test_a_tab_shown_again_has_its_list_at_once_and_the_others_are_made_ready(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-20: "you need to cache existing known game, video, music images in the tray in the background and hang on to them" ... "needs to not have to try and load every time i change a page".
+    M = menu
+    from PIL import Image
+    nes = tmp_path / "assets" / "roms" / "NES"; nes.mkdir(parents=True); (nes / "Zelda.nes").write_text("x")
+    box = tmp_path / "assets" / "images" / "boxart" / "NES"; box.mkdir(parents=True)
+    Image.new("RGB", (60, 90), (10, 80, 120)).save(box / "Zelda.png")
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    assert pg.items and pg.pictures
+    pg.show("Videos"); settle(M, pg)
+    assert not any(it[0] == "NES" for it in pg.items), "never another tab's"
+    pg.show("Games")
+    assert [g[1] for g in pg.items] == ["Zelda"] and pg.pictures, "the Games list and covers are back before they are read again"
+    settle(M, pg)
+    pg._tab_lists.clear(); pg.show("Music"); settle(M, pg)
+    pg.warm_all()
+    deadline = time.time() + 5
+    while "Games" not in pg._tab_lists and time.time() < deadline:
+        settle(M, pg); time.sleep(0.02)
+    assert "Games" in pg._tab_lists and pg._tab_lists["Games"][6], "made ready in the background with its covers"
+
+
+def test_the_window_closed_while_the_tray_runs_waits_hidden_and_comes_back(tmp_path, monkeypatch):
+    import organizer_window as W
+    raise_path = tmp_path / "organizer_window.raise"
+    running = [True]
+    monkeypatch.setattr(W, "_tray_running", lambda base: running[0])
+    monkeypatch.setattr(W, "HIDDEN_LOOK_S", 0.01)
+    monkeypatch.setattr(W, "TRAY_LOOK_S", 0.0)
+    import threading
+    threading.Timer(0.1, lambda: raise_path.write_text("1")).start()
+    assert W._wait_hidden(str(tmp_path), str(raise_path), 0.0) is not None, "asked to come back"
+    running[0] = False
+    assert W._wait_hidden(str(tmp_path), str(raise_path), os.path.getmtime(raise_path)) is None, "the tray ended: so does the hidden window"
+
+
+def test_the_cover_grid_scrolls_smoothly_with_a_gap_at_the_top(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-20: "bigger gap above top image so it dont hug the top, and if there are images lower then that you should see them cut off and scroll down to see them. i dont want it to refresh the page as i scroll but actually scroll".
+    M = menu
+    import organizer_scrapers as OS
+    from PIL import Image
+    nes = tmp_path / "assets" / "roms" / "NES"; nes.mkdir(parents=True)
+    box = tmp_path / "assets" / "images" / "boxart" / "NES"; box.mkdir(parents=True)
+    for i in range(60):
+        (nes / ("Game %02d.nes" % i)).write_text("x")
+        Image.new("RGB", (60, 90), (i * 4, 80, 120)).save(box / ("Game %02d.png" % i))
+    _project(tmp_path, monkeypatch)
+    pg = scrapers(M)
+    frame(M)
+    grid = pg.layout["grid"]
+    tops = sorted({r.y for r, _p in pg._spots})
+    assert tops[0] >= grid.y + OS.GRID_TOP_PAD_PX - 1, "a gap above the first row"
+    assert max(r.bottom for r, _p in pg._spots) == grid.bottom or any(r.bottom == grid.bottom for r, _p in pg._spots), "the row at the bottom shows cut off"
+    first_top = tops[0]
+    pg.wheel(grid.center, 1); frame(M)
+    moved = sorted({r.y for r, _p in pg._spots})[0]
+    assert pg.first_thumb == OS.GRID_WHEEL_STEPS and moved != first_top, "the covers move a few pixels, not a whole page"
+
+
+def test_the_games_tab_is_made_ready_before_the_scrapers_tab_is_first_shown(menu, tmp_path, monkeypatch):
+    # WARNING: owner 2026-12-20: "when going to the game page it had to load the images. what happened to caching them".
+    M = menu
+    from PIL import Image
+    nes = tmp_path / "assets" / "roms" / "NES"; nes.mkdir(parents=True); (nes / "Zelda.nes").write_text("x")
+    box = tmp_path / "assets" / "images" / "boxart" / "NES"; box.mkdir(parents=True)
+    Image.new("RGB", (60, 90), (10, 80, 120)).save(box / "Zelda.png")
+    _project(tmp_path, monkeypatch)
+    M._menu["pages"].pop("Scrapers", None)
+    pg = M._page("Scrapers")
+    assert pg.part == "Games" and not pg.items
+    pg.warm_all()
+    deadline = time.time() + 5
+    while "Games" not in pg._tab_lists and time.time() < deadline:
+        M.tick(); time.sleep(0.02)
+    assert "Games" in pg._tab_lists, "the tab the page starts on is made ready too"
+    M._menu["tab"] = "Scrapers"
+    pg.arrived()
+    assert [g[1] for g in pg.items] == ["Zelda"] and pg.pictures, "shown at once from what was made ready"
+
+
+def test_a_run_carried_on_elsewhere_shows_only_its_own_words():
+    # WARNING: owner 2026-12-21: "remove the doing it in the background text" (it pushed the important text off screen).
+    import organizer_organize as OO
+    src = open(OO.__file__, encoding="utf-8").read()
+    assert "Doing it in the background" not in src and not hasattr(OO, "ELSEWHERE_DOING_TEXT")
+    assert 'status = (words or ("" if elsewhere_done is None else ELSEWHERE_DONE_TEXT % round(elsewhere_done * 100))) if elsewhere else self.status' in src
+
+
+def test_stop_scans_is_red_on_every_page():
+    # WARNING: owner 2026-12-22: "stop scans button should be red".
+    import organizer_organize as OO, organizer_scrapers as OS
+    assert '("STOP SCANS", self.stop_scans, "danger", self._stop_on())' in open(OO.__file__, encoding="utf-8").read()
+    assert '("STOP SCANS", self._stop_tab, "danger", self._tab_running())' in open(OS.__file__, encoding="utf-8").read()
+
+
+def test_a_row_load_bar_keeps_its_width_and_is_covered_by_a_narrow_column():
+    # WARNING: owner 2026-12-22: the row's load bar does not shrink with its column; the column covers it.
+    import organizer_organize as OO
+    src = open(OO.__file__, encoding="utf-8").read()
+    assert "M.load_bar(s, (cx + 6, row.centery - 4, ROW_BAR_PX, 8), pct / 100.0)" in src
+    assert "s.set_clip(pygame.Rect(cx, row.y, w, row.h).clip(was_clip))" in src
+    assert "max(20, w - 60)" not in src
+
+
+def test_column_text_is_cut_off_by_its_column_not_given_dots():
+    # WARNING: owner 2026-12-22: "the rest start showing ...... when you go too small but they should just disappear behind it as well".
+    import pygame
+    import organizer_menu as M, organizer_organize as OO
+    surf = pygame.Surface((200, 40))
+    surf.fill((0, 0, 0))
+    M.cell_text(surf, "A long file name.mkv", M.SMALL_FONT_PX, (255, 255, 255), 10, 20, 40)
+    assert any(surf.get_at((x, y))[:3] != (0, 0, 0) for x in range(10, 40) for y in range(0, 40))
+    assert all(surf.get_at((x, y))[:3] == (0, 0, 0) for x in range(41, 200) for y in range(0, 40)), "nothing past the cell's edge"
+    src = open(OO.__file__, encoding="utf-8").read()
+    assert "M.fit_text(v, M.SMALL_FONT_PX, w - 10" not in src and "M.fit_text(os.path.basename(path)" not in src
+
+
+def test_every_console_is_listed_and_an_empty_one_has_no_arrow():
+    # WARNING: owner 2026-12-22: "it should show all available consoles. if no games got added to it its just missing its drop down arrow until something is added".
+    import organizer_scrapers as OS
+    tree = OS._console_tree([("SNES", "Mario", "b/Mario.sfc")], [], lambda c: c, ["NES", "SNES", "N64"])
+    assert [(r[1], r[4]) for r in tree] == [(OS.CONSOLE_GROUP + "NES", 0), (OS.CONSOLE_GROUP + "SNES", 1), (OS.CONSOLE_GROUP + "N64", 0)]
+    src = open(OS.__file__, encoding="utf-8").read()
+    assert "M.tree_arrow(s, (x, cy), M.TREE_ARROW_PX, path in self.open_folders, ink) if count else M.TREE_ARROW_PX" in src

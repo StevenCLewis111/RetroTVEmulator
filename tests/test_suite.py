@@ -12217,7 +12217,7 @@ def suite_hub_future_worker():
         ns["db"] = sns["db"]
         ns["time"] = types.SimpleNamespace(monotonic=lambda: mono["t"], perf_counter=time.perf_counter, time=time.time)
         ns["_GUIDE_LIVE_HOURS"] = 24.0
-        ns["_server_rows_live"] = set()
+        ns["_server_rows_live"] = set(); ns["_is_server_channel"] = lambda _k: False
         for name in ("_hub_channel_key", "_hub_future_inputs_signature", "_hub_future_snapshot", "_hub_future_log_once", "_settle_future_rows", "_broadcast_epoch_of", "_hub_future_for_channel", "_keep_next_blocks"):
             exec(main_function_code(name), ns)
         ns["_missed_block_day_seeds"] = sns["_missed_block_day_seeds"]
@@ -12293,7 +12293,7 @@ def suite_hub_future_holiday_rows():
             ns["db"] = sns["db"]
             ns["time"] = types.SimpleNamespace(monotonic=lambda: mono["t"], perf_counter=time.perf_counter, time=time.time)
             ns["_GUIDE_LIVE_HOURS"] = 24.0
-            ns["_server_rows_live"] = set()
+            ns["_server_rows_live"] = set(); ns["_is_server_channel"] = lambda _k: False
             for name in ("_hub_channel_key", "_hub_future_inputs_signature", "_hub_future_snapshot", "_hub_future_log_once", "_settle_future_rows", "_broadcast_epoch_of", "_hub_future_for_channel", "_keep_next_blocks"):
                 exec(main_function_code(name), ns)
             ns["_hub_future_state"], ns["_hub_future_logged"] = {}, {}
@@ -14755,7 +14755,7 @@ class TestV350GuideExplorerReception(unittest.TestCase):
     def test_a_file_explorer_opened_for_a_channel_names_the_channel(self):
         """Owner 2026-11-05: carry the channel number into the file explorer's top title so the viewer does not get lost when the titles all say the same"""
         app_state = {"file_explorer_expand_lock": __import__("threading").Lock()}
-        ns = {"app_state": app_state, "os": os, "db": None, "_fe_existing_schedule_paths": lambda c: [], "_fe_context_key": lambda c: None,
+        ns = {"app_state": app_state, "os": os, "db": None, "_fe_existing_schedule_paths": lambda c: [], "_FE_SINGLE_PICK_MODES": set(), "_fe_context_key": lambda c: None,
               "pygame": types.SimpleNamespace(mouse=types.SimpleNamespace(set_visible=lambda v: None, set_pos=lambda p: None),
                                               display=types.SimpleNamespace(get_surface=lambda: None))}
         exec(compile(get_function_source("_fe_open"), "_fe_open", "exec"), ns)
@@ -14815,7 +14815,8 @@ class TestV350GuideExplorerReception(unittest.TestCase):
               "random": __import__("random"), "log": types.SimpleNamespace(warning=lambda *a: None), "RECEPTION_NOISE_REFRESH_MS": gov.RECEPTION_NOISE_REFRESH_MS,
               "_reception_lines_state": {"tracking_lines": [line], "next_tracking_spawn": 10 ** 9, "noise_caches": {}},
               "_current_noise_tint_style": lambda: "white", "_spawn_tracking_line_batch": lambda h, now: [],
-              "_build_tracking_noise_surface": lambda w, band_h, seed_step, tint, lid: (built.append(seed_step), Tex())[1]}
+              "_build_tracking_noise_surface": lambda w, band_h, seed_step, tint, lid: (built.append(seed_step), Tex())[1],
+              "_hold_picture_before_static": lambda surf: None}
         exec(compile(_eff, "_eff", "exec"), ns)
 
         class Screen:
@@ -15014,7 +15015,7 @@ class TestF6TheMouseInTheMenuStage1(unittest.TestCase):
         self.assertIn('"mouse_enabled": False', MAIN_SRC[MAIN_SRC.index("_FACTORY_DEFAULT_CONFIG = {"):][:2000])
         self.assertIn('"mouse_enabled": False', read(_script("media.py")))
         self.assertEqual(menu_nav.ADVANCED_COLUMNS[0][:2], ("update_check", "mouse_enabled"), "owner 2026-11-29: Look for Updates stays first, the switch goes under it")
-        self.assertEqual(menu_nav.ADVANCED_COLUMNS[1][-1], "performance_mode", "the button that was under Look for Updates moved to the bottom right")
+        self.assertEqual(menu_nav.ADVANCED_COLUMNS[1][-2:], ("performance_mode", "background_scans"), "owner 2026-12-20: Background Scans moved under Performance Mode, the button that was under Look for Updates")
         self.assertEqual(ui.get_advanced_settings_menu_rows(None, {})[0], "update_check")
         self.assertIn('elif _as_row_id == "mouse_enabled":', MAIN_SRC)
 
@@ -16858,7 +16859,7 @@ def check_tester_report_button_removed():
     """Checks that the Make Tester Report button is gone from the Advanced Settings menu and that the automatic start and exit reports are still there."""
     rows = ui.get_advanced_settings_menu_rows(None, {})
     check("tester_report" not in rows and "tester_report" not in ui.SYSTEM_ROW_META, "the Advanced Settings menu has no Make Tester Report row")
-    check(rows == ["update_check", "mouse_enabled", "remote_remap", "performance_mode", "gpu_render_mode", "background_scans", "boot_on_start", "server_option", "server_menu_open", "send_logs"],
+    check(rows == ["update_check", "mouse_enabled", "remote_remap", "gpu_render_mode", "performance_mode", "background_scans", "boot_on_start", "server_option", "server_menu_open", "send_logs"],
           "the other Advanced Settings rows keep their order, the Send Logs button last")
     check("_start_tester_report_on_demand" not in MAIN_SRC and "_tester_report_button_label" not in open(ui.__file__, encoding="utf-8").read(),
           "no code starts or labels a menu report")
@@ -17011,7 +17012,7 @@ class TestFailurePointTextGameDeck(_SectionCase):
 
 
 def suite_failure_point_text_other_scripts():
-    for name, expected in (("media.py", 66), ("performance_governor.py", 13), ("ui.py", 17), ("libretro_core.py", 5), ("media_library.py", 33)):
+    for name, expected in (("media.py", 66), ("performance_governor.py", 13), ("ui.py", 19), ("libretro_core.py", 5), ("media_library.py", 33)):
         converted_handler_checks(name, expected)
     check(gov.log_swallowed.__doc__ and "[FAILURE]" in gov.log_swallowed.__doc__, "the shared helper lives in performance_governor.py")
 
@@ -17131,7 +17132,7 @@ def suite_schedule_mode_commit_hold():
         media_text = media_file.read()
     check("saved = without_runtime_channel_keys(copy.deepcopy(source))" in media_text, "the channels snapshot that is written to disk is stripped")
 
-    press = MAIN_SRC[MAIN_SRC.index('_SM = ["random_slots", "one_slot", "two_slots", "marathon"]'):][:700]
+    press = MAIN_SRC[MAIN_SRC.index('_SM = ["random_slots", "two_slots", "one_slot", "marathon"]'):][:700]
     check("_request_scheduling_mode(ch_info" in press and "_apply_scheduling_mode_change(" not in press, "the Schedule row press only records a pick")
     check(MAIN_SRC.count("_apply_scheduling_mode_change(ch_info") == 2 and "def _apply_scheduling_mode_change(ch_info" in MAIN_SRC and "_apply_scheduling_mode_change(ch_info, pending" in MAIN_SRC,
           "the only caller that switches the mode is the commit step")
@@ -17935,10 +17936,11 @@ class TestGuidePastFromHub(unittest.TestCase):
         self.assertEqual([r["kind"] for r in plain], ["episode", "episode"])
         self.assertNotIn("guide_entry", plain[0])
 
-    def test_full_read_leaves_out_planned_rows(self):
-        self._put(offset=-3000, mark=("aired", None, None))
+    def test_full_read_takes_planned_rows_whose_time_passed_and_leaves_out_the_rest(self):
+        # WARNING: owner 2026-12-20 (send_logs57): "the off air was before the current airing time block and on almost every channel"; a planned row whose time passed while nobody marked it is what the channel aired.
+        self._put(offset=-2000, mark=("aired", None, None))
         full = self.hub.rows_between("05", self.midnight, self.midnight + 86400, self.epoch, full=True)
-        self.assertEqual(len(full), 1)
+        self.assertEqual([r["position"] for r in full], [0, 1], "the aired row and the planned one already over; the one still ahead is the plan's")
 
     def test_row_saved_without_facts_reads_as_none_and_is_not_drawn(self):
         rows = media.schedule_rows_from_timeline(self.timeline, self.epoch - 3000)
@@ -21667,7 +21669,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.1.0", "build_info.py says 3.1.0 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.2.4", "build_info.py says 3.2.4 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -25828,14 +25830,14 @@ class TestVersion237AdvancedSettingsInTwoColumns(unittest.TestCase):
     def test_the_columns_and_the_arrows(self):
         rows = ui.get_advanced_settings_menu_rows(None, {})
         self.assertEqual(menu_nav.advanced_columns(rows), [["update_check", "mouse_enabled", "boot_on_start", "server_option"],
-                                                          ["remote_remap", "gpu_render_mode", "background_scans", "performance_mode"]])
+                                                          ["remote_remap", "gpu_render_mode", "performance_mode", "background_scans"]])
         t = menu_nav.advanced_table(rows)
         self.assertEqual(t.cells["update_check"][menu_nav.RIGHT], "remote_remap")
         self.assertEqual(t.cells["gpu_render_mode"][menu_nav.LEFT], "mouse_enabled")
-        self.assertEqual(t.cells["performance_mode"][menu_nav.LEFT], "server_option")
-        self.assertEqual(t.cells["performance_mode"][menu_nav.DOWN], menu_nav.CLOSE)
+        self.assertEqual(t.cells["background_scans"][menu_nav.LEFT], "server_option")
+        self.assertEqual(t.cells["background_scans"][menu_nav.DOWN], menu_nav.CLOSE)
         self.assertEqual((t.cells["server_option"][menu_nav.DOWN], t.cells["server_option"][menu_nav.LEFT]), ("send_logs", "send_logs"))
-        self.assertEqual(t.cells[menu_nav.CLOSE][menu_nav.UP], "performance_mode")
+        self.assertEqual(t.cells[menu_nav.CLOSE][menu_nav.UP], "background_scans", "owner 2026-12-20: Background Scans sits under Performance Mode")
         self.assertEqual(gov.ADVANCED_MENU_COLUMN_GAP, 40)
 
     def test_the_background_scans_menu_lists_only_scans_that_can_go_off_and_its_switches_work(self):
@@ -25851,7 +25853,7 @@ class TestVersion237AdvancedSettingsInTwoColumns(unittest.TestCase):
         self.assertEqual(t.cells[menu_nav.CLOSE][menu_nav.UP], "clear_server_hub_data")
         src = open(ui.__file__, encoding="utf-8").read()
         block = src[src.index('layer == "BACKGROUND_SCANS_SUB_MENU"'):src.index("SECTION: System tab: remote remap")]
-        self.assertIn("COLOR_MENU_BUTTON_GREYED if _bs_grey else (OFF_GREEN if _bs_on else COLOR_MENU_SWITCH_OFF)", block)
+        self.assertIn("COLOR_MENU_BUTTON_GREYED if _bs_grey else (COLOR_MENU_LOCKED_SWITCH_ON if _bs_held else (OFF_GREEN if _bs_on else COLOR_MENU_SWITCH_OFF))", block)
         self.assertIn("(_px + pill_w - 12 if _bs_on else _px + 12, _py + pill_h // 2)", block, "drawn as the saved setting")
         body = MAIN_SRC[MAIN_SRC.index('elif app_state["menu_layer"] == "BACKGROUND_SCANS_SUB_MENU":'):MAIN_SRC.index('elif app_state["menu_layer"] == "SYSTEM_ADVANCED_SUB_MENU":')]
         self.assertIn("_toggle_background_scan(_bs_cell)", body)
@@ -26583,6 +26585,50 @@ class TestVersion237ServerUnreachable(unittest.TestCase):
         self.assertIn("ok = _server_answers(root) if _on_server_share(root) else os.path.exists(long_form(root))", inspect.getsource(media._drive_probe_worker))
         self.assertIn("media_source = media.share_location(filepath)", MAIN_SRC, "the player's own open of a share file")
 
+    def test_the_user_links_only_to_the_computer_holding_its_profile(self):
+        """Owner 2026-12-19: "it looks at the profile name and the only computer holding that profile is the server. make sure its right" (live test: the server's name led to the User itself)."""
+        import server_sync
+        hellos = {"wrong": {"type": "hello", "server": "x", "slots": []}, "10.0.0.5": {"type": "hello", "server": "y", "slots": ["server1"]}}
+        class Sock:
+            def __init__(self, name): self.name, self.closed = name, False
+            def settimeout(self, t): pass
+            def close(self): self.closed = True
+        made = []
+        def connect(addr, timeout):
+            made.append(Sock(addr[0]))
+            return made[-1]
+        client = server_sync.ScheduleClient("server1pc", slot_id="server1", connect_hosts=lambda h: ["wrong", "10.0.0.5"])
+        with mock.patch.object(server_sync.socket, "create_connection", connect), mock.patch.object(server_sync, "recv_message", lambda sock: hellos[sock.name]):
+            sock = client._connect()
+        self.assertEqual(sock.name, "10.0.0.5")
+        self.assertTrue(made[0].closed, "the computer without the profile is left")
+        sent = []
+        with mock.patch.object(server_sync, "_send_message", lambda s, m: sent.append(m)):
+            self.assertTrue(client._handshake(sock), "the hello already read is used")
+        self.assertEqual(sent[0]["slot_id"], "server1")
+        old = server_sync.ScheduleClient("pc", slot_id="server1", connect_hosts=lambda h: ["old"])
+        with mock.patch.object(server_sync.socket, "create_connection", connect), mock.patch.object(server_sync, "recv_message", lambda sock: {"type": "hello"}):
+            self.assertEqual(old._connect().name, "old", "a server that names no profiles in its hello is taken as before")
+        self.assertIn('"slots": held', open(os.path.join(SCRIPTS, "server", "server_sync.py"), encoding="utf-8").read())
+
+    def test_files_are_read_where_the_profile_was_found(self):
+        """Live test 2026-12-19: the server's name led to the User itself; the link went on to the server's address but songs were asked of the User's own file server (404)."""
+        srf = self.srf
+        self.assertFalse(srf.use_address_the_link_found("server1", "127.0.0.1"))
+        self.assertFalse(srf.use_address_the_link_found("server1", "server1"))
+        self.assertTrue(srf.use_address_the_link_found("server1", "10.77.0.1"))
+        self.assertFalse(srf.use_address_the_link_found("server1", "10.77.0.1"), "made once")
+        self.assertEqual(srf.current_location(r"\\server1\Videos\a.mkv"), r"\\10.77.0.1\Videos\a.mkv")
+        import server_sync
+        told = []
+        hello = {"type": "hello", "slots": ["s1"]}
+        sock = types.SimpleNamespace(settimeout=lambda t: None, close=lambda: None)
+        client = server_sync.ScheduleClient("server1", slot_id="s1", connect_hosts=lambda h: ["10.77.0.1"], on_linked_at=lambda h, a: told.append((h, a)))
+        with mock.patch.object(server_sync.socket, "create_connection", lambda addr, t: sock), mock.patch.object(server_sync, "recv_message", lambda s: hello):
+            client._connect()
+        self.assertEqual(told, [("server1", "10.77.0.1")])
+        self.assertIn("on_linked_at=server_remote_files.use_address_the_link_found", MAIN_SRC)
+
     def test_a_name_that_stops_resolving_switches_to_the_last_known_address(self):
         srf = self.srf
         self.assertFalse(srf.note_server_address("server1", "127.0.0.1"))
@@ -26614,9 +26660,11 @@ class TestVersion237ServerUnreachable(unittest.TestCase):
             tried.append(addr[0])
             if addr[0] == "192.168.1.20":
                 raise OSError("refused")
-            return "sock"
-        with mock.patch.object(server_sync.socket, "create_connection", connect):
-            self.assertEqual(client._connect(), "sock")
+            return sock
+        sock = types.SimpleNamespace(settimeout=lambda t: None, close=lambda: None)
+        # WARNING: owner 2026-12-19: the link reads the server's hello as it is made (which profiles that computer holds).
+        with mock.patch.object(server_sync.socket, "create_connection", connect), mock.patch.object(server_sync, "recv_message", lambda s: {"type": "hello"}):
+            self.assertIs(client._connect(), sock)
         self.assertEqual(tried, ["192.168.1.20", "server1"])
         with mock.patch.object(server_sync.socket, "create_connection", mock.Mock(side_effect=OSError("down"))):
             with self.assertRaises(OSError):
@@ -26939,6 +26987,9 @@ class TestVersion237ScansThisPcCannotRun(unittest.TestCase):
         import performance_governor as pg
         self.assertIn("scan_live_captions", menu_nav.background_scans_rows())
         self.assertEqual(ui.BACKGROUND_SCAN_LABELS["scan_live_captions"], "Live Captions")
+        # WARNING: owner 2026-12-19: "they are not server captions. its all captions running in the background being built. Name it Full Captions Scan"; the saved key stays.
+        self.assertEqual(ui.BACKGROUND_SCAN_LABELS["scan_server_captions"], "Full Captions Scan")
+        self.assertNotIn("Server Captions", ui.BACKGROUND_SCAN_LABELS.values())
         self.assertIn('"scan_live_captions")', MAIN_SRC.split("BACKGROUND_SCAN_KINDS = ", 1)[1].split("\n", 1)[0])
         self.assertIn('media.set_live_captions_gate(lambda: _background_scan_held("scan_live_captions"))', MAIN_SRC)
         for mode in pg.MODE_TABLE:
@@ -28261,7 +28312,7 @@ class TestStreamedChannelsAreOnForAUser(unittest.TestCase):
         import server_sync
         wire = server_sync.sanitize_channels({"06": {"active": True, "name": "MY NAME", "commercials_enabled": True,
                                                        "schedules": {}, "playback_log": {"x": 1}, "watermark": "w.png"}})
-        self.assertEqual(sorted(wire["06"]), ["active", "commercials_enabled", "playback_log", "schedules"])
+        self.assertEqual(sorted(wire["06"]), ["active", "commercials_enabled", "name", "playback_log", "schedules"])
         self.assertEqual(wire["06"]["playback_log"], {"x": 1})
 
 
@@ -28278,7 +28329,7 @@ class TestTwoPcsOnAServerBuildTheSameBlocks(unittest.TestCase):
                                                       "intros_enabled": True, "outros_enabled": True, "marathon_anchor_epoch": 123.5, "name": "MINE"}})
         self.assertEqual(wire["05"]["commercials_enabled"], True)
         self.assertEqual(wire["05"]["marathon_anchor_epoch"], 123.5)
-        self.assertNotIn("name", wire["05"])
+        self.assertEqual(wire["05"]["name"], "MINE", "owner 2026-12-21: the station name crosses the wire too")
         db = self._db()
         self.assertFalse(db.channels_db["05"]["commercials_enabled"])
         db.apply_remote_schedule(wire)
@@ -31453,8 +31504,10 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
         self.assertIn("$s.IconLocation='C:/RTV/_internal/assets/images/loading/icon.ico'", made)
         os.remove(os.path.join(desk, "Retro TV Emulator.lnk"))
         asked.clear()
-        self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "owner 2026-12-12: one that is gone is made again at the next start")
-        self.assertTrue(any("CreateShortcut" in c and "Save()" in c for c in asked))
+        self.assertIn("not made again", ns["_make_desktop_icon"](record, ps), "owner 2026-12-21: one the person deleted stays deleted")
+        self.assertFalse(any("CreateShortcut" in c and "Save()" in c for c in asked))
+        os.remove(record)
+        self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "a reset deletes the record, so the icon is made again")
         ns = self._ns(desk, ("D:/Moved/Retro TV Emulator.exe", "", "D:/Moved", "x.ico"))
         self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "a moved app folder gets it again")
 
@@ -31482,6 +31535,8 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
 
     def test_it_starts_with_the_program_on_its_own_thread(self):
         self.assertIn('threading.Thread(target=_desktop_icon_job, daemon=True, name="DesktopIcon").start()', MAIN_SRC)
+        self.assertLess(MAIN_SRC.index("_fresh_start_result = _wipe_saved_data_for_fresh_start("), MAIN_SRC.index('name="DesktopIcon").start()'), "owner 2026-12-21: after the reset's wipe")
+        self.assertIn('"desktop_icon.json"', MAIN_SRC.split("_FRESH_START_MAIN_FILES =", 1)[1][:700], "Reset All Settings deletes the record")
         self.assertEqual(gov.DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS, 30.0)
 
 
@@ -31655,7 +31710,7 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
         for name in ("calculate_slotted_playback_state", "_screen_ask_loop", "_hub_writer_step"):
             self.assertNotIn("_scheduler_playback_state(", get_function_source(name), name)
             self.assertIn("_station_playback_state(", get_function_source(name), name)
-        self.assertIn("if _channel in _server_rows_live:\n            return 0", get_function_source("_hub_future_for_channel"))
+        self.assertIn("if _channel in _server_rows_live or _is_server_channel(_channel):\n            return 0", get_function_source("_hub_future_for_channel"))
         self.assertIn("on_rows=_on_remote_rows", MAIN_SRC)
         self.assertIn("_forget_server_rows()", get_function_source("_disconnect_remote_server"))
         self.assertIn("interior_cut", media._GUIDE_ENTRY_KEYS)
@@ -34607,7 +34662,8 @@ class TestOneScanPipelineForEveryPlace(unittest.TestCase):
 
     def _watch_roundtrip(self, server_sync, port):
         import time as _t
-        broadcaster = server_sync.ScheduleBroadcaster(lambda: {}, host="127.0.0.1", port=port, poll_interval=0.05)
+        # WARNING: owner 2026-12-19: a User links only to the computer that holds its profile, so this server holds profile 1.
+        broadcaster = server_sync.ScheduleBroadcaster(lambda: {"1": "missing.json"}, host="127.0.0.1", port=port, poll_interval=0.05)
         broadcaster.start()
         client = server_sync.ScheduleClient("127.0.0.1", port=port, slot_id="1", watching_provider=lambda: "07", retry_interval=0.1)
         try:
@@ -41936,7 +41992,7 @@ class TestTheAiringFileIsLockedOnlyInItsOwnList(unittest.TestCase):
         class _Db:
             channels_db = {"05": {"commercials_enabled": True,
                                   "schedules": {"Commercials": [{"path": p} for p in commercials], "Morning": [{"path": p} for p in shows]}}}
-        ns = {"db": _Db(), "os": os, "game_deck": None, "_get_probe_now_state": lambda ch: {"file": airing},
+        ns = {"db": _Db(), "os": os, "_FE_SINGLE_PICK_MODES": set(), "game_deck": None, "_get_probe_now_state": lambda ch: {"file": airing},
               "_compute_live_block_name": lambda info: "Morning", "_todays_holiday_key": lambda **k: "", "_log_swallowed": lambda *a: None}
         for name in ("_fe_locked_playing_path", "_fe_existing_schedule_paths"):
             exec(get_function_source(name), ns)
@@ -42588,6 +42644,19 @@ class TestTheCaptionScanNeverHurtsPlayback(unittest.TestCase):
         self.assertTrue(p.strained(), "the program captioning live comes first")
         self.load.update(state={"level": 0})
         self.assertFalse(p.strained())
+
+    def test_a_busy_pc_never_rests_the_scan_longer_than_its_usual_rest_or_the_floor(self):
+        """Live test 2026-12-19: lite mode, program open, 29 s pieces: the back-off made the rest 62 minutes and the tray's caption scan looked stopped."""
+        import server_captions
+        p = self._pacer(busy=95.0, open_=True, state={"perf_mode": "lite"})
+        waits = [p.after_piece(29.0) for _ in range(8)]
+        usual = 29.0 * server_captions.CAPTION_SCAN_REST_OPEN["lite"]
+        self.assertEqual(p.backoff, server_captions.CAPTION_SCAN_BACKOFF_MAX)
+        self.assertEqual(max(waits), max(usual, server_captions.BACKGROUND_FLOOR_EVERY_SECONDS))
+        q = self._pacer(busy=95.0)
+        short = [q.after_piece(1.0) for _ in range(12)]
+        self.assertLessEqual(max(short), server_captions.BACKGROUND_FLOOR_EVERY_SECONDS)
+        self.assertLess(short[0], short[-1], "short pieces still back off, up to the floor")
 
     def test_struggling_slows_the_scan_and_at_the_slowest_pace_stops_it(self):
         import server_captions
@@ -51477,6 +51546,8 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         self.assertEqual(server_tray.label_lit_width(100, None), 0, "not working: plain")
         self.assertEqual(server_tray.label_lit_width(100, 0.25), 25)
         self.assertEqual(server_tray.label_lit_width(100, 1.0), 100)
+        self.assertEqual(server_tray.label_lit_width(100, 0.0, 12), 12, "owner 2026-12-20: the first letter lights as soon as the work starts")
+        self.assertEqual(server_tray.label_lit_width(100, 0.5, 12), 50)
         with tempfile.TemporaryDirectory() as base:
             self.assertIsNone(server_scanner.organizer_fraction(base))
             server_scanner.write_organizer_state(base, True, 0.4)
@@ -51607,6 +51678,41 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         self.assertIn("tell_open_emulator(keep)", open(os.path.join(SCRIPTS, "organizer", "tools", "retro_tv_link.py"), encoding="utf-8").read())
 
 
+class TestTheGreyStaticScreenIsTheGreyPicked(unittest.TestCase):
+    """Owner 2026-12-20: "show me images of different shades of grey static and ill pick one" ... "55-100"."""
+
+    def test_the_grey_static_screen_uses_the_range_picked(self):
+        import performance_governor as gov
+        self.assertEqual(tuple(gov.STATIC_GREY_SCREEN_RANGE), (55, 100))
+        self.assertIn("np.random.randint(_STATIC_GREY_SCREEN_RANGE[0], _STATIC_GREY_SCREEN_RANGE[1], (sw, sh, 1), dtype=np.uint8)", MAIN_SRC)
+        self.assertNotIn("randint(10, 55", MAIN_SRC)
+
+    def test_the_snow_and_the_reception_lines_are_drawn_after_the_show_is_kept(self):
+        # WARNING: owner 2026-12-20: "does the static noise, static reception, ignore the video settings too".
+        for name in ("_apply_static_noise_effect", "_apply_reception_lines_effect"):
+            self.assertIn("_hold_picture_before_static(screen)", get_function_source(name), name)
+
+
+class TestAClickOnASwitchWorksLikeItsName(unittest.TestCase):
+    """Owner 2026-12-20: "when i use the mouse in the channels menu to turn on and off a watermark toggle, i cant click on the toggle itself, just the name. can you make it to where both work" ... "for all toggles"."""
+
+    def test_a_press_on_a_switch_picks_the_button_beside_it(self):
+        import ui, menu_skin
+        ui.mouse_frame_begin()
+        screen = pygame.Surface((400, 200))
+        ui.mouse_target(screen, (20, 50, 120, 30), {"menu_selection_index": 7})
+        ui.mouse_target(screen, (20, 100, 120, 30), {"menu_selection_index": 8})
+        menu_skin.rect(screen, (40, 200, 40), (150, 53, 48, 24), border_radius=12)
+        hit = ui.mouse_hit((170, 65))
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["state"], {"menu_selection_index": 7})
+        self.assertIsNone(ui.mouse_hit((300, 65)), "away from the switch nothing is hit")
+        ui.mouse_target(screen, (205, 50, 40, 30), {"menu_selection_index": 9})
+        self.assertEqual(ui.mouse_hit((170, 65))["state"], {"menu_selection_index": 7}, "the name before the switch, not the Add after it")
+        menu_skin.rect(screen, (40, 40, 200), (150, 100, 90, 30), border_radius=5)
+        self.assertIsNone(ui.mouse_hit((200, 160)))
+
+
 class TestTheProgramAndTheMediaOrganizerShareOneThrottle(unittest.TestCase):
     """Owner 2026-12-09: "we need it to be pipelined into the smart throttle system. video playback is still most important and should not get bogged down by that app converting stuff in the back ground but should run as many scans as it can at a time as it can. and that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next"."""
 
@@ -51617,6 +51723,19 @@ class TestTheProgramAndTheMediaOrganizerShareOneThrottle(unittest.TestCase):
             self.assertTrue(server_scanner.write_organizer_state(tmp, True))
             self.assertEqual(server_scanner.read_organizer_state(tmp), {"working": True, "progress": None, "pid": os.getpid()})
             self.assertIsNone(server_scanner.read_organizer_state(tmp, now=time.time() + server_scanner.PROGRAM_STATE_FRESH_S + 1), "an old word does not count")
+            # WARNING: owner 2026-12-20: "fix why it had to fix itself" (the tray's Media Organizer bar stood after the program working was quit).
+            path = os.path.join(tmp, "logs", "temp", server_scanner.ORGANIZER_STATE_FILE)
+            data = json.load(open(path, encoding="utf-8")); data["pid"] = 999999
+            json.dump(data, open(path, "w", encoding="utf-8"))
+            # WARNING: owner 2026-12-20: "why does it not say the same thing it use too, showing how many are left and expected time to finish".
+            self.assertTrue(server_scanner.write_organizer_state(tmp, True, 0.5, "converting Film.mkv → MP4 · 3 of 9 · about 20 min left"))
+            self.assertEqual(server_scanner.read_organizer_state(tmp)["message"], "converting Film.mkv → MP4 · 3 of 9 · about 20 min left")
+            path = os.path.join(tmp, "logs", "temp", server_scanner.ORGANIZER_STATE_FILE)
+            data = json.load(open(path, encoding="utf-8")); data["pid"] = 999999
+            json.dump(data, open(path, "w", encoding="utf-8"))
+            with patch("psutil.pid_exists", lambda pid: False):
+                self.assertIsNone(server_scanner.read_organizer_state(tmp), "the word of a program that was quit does not count")
+                self.assertIsNone(server_scanner.organizer_fraction(tmp))
 
     def test_the_programs_future_scans_wait_while_the_organizer_works_and_the_quick_scans_never_do(self):
         ns = {"_server_profiles_first": lambda: False, "_gather_deep_backlog_queue": lambda: ["future.mkv"], "time": time, "db": types.SimpleNamespace(base_dir="x"),
@@ -51938,7 +52057,7 @@ class TestTheScrapersLiveInTheMediaOrganizer(unittest.TestCase):
         menu = read(os.path.join(SCRIPTS, "modules", "organizer_menu.py"))
         self.assertIn('for name in ("Organize", "Scrapers"):', menu)
         self.assertIn('PARTS = ("Games", "Videos", "Music", "Captions")', page)
-        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"ALL CONSOLES"', '"ONE CONSOLE"', '"SCRAPE"', '"SCRAPE ALL"', '"ADD FOLDER"', '"REMOVE FOLDER"', '"HIDDEN"', '"HIDE"', '"UNHIDE"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
+        for words in ('"LIBRETRO THUMBNAILS"', '"SCREENSCRAPER"', '"SCRAPE"', '"SCRAPE ALL"', '"SCRAPE SELECTED"', '"ADD FOLDER"', '"REMOVE SELECTED"', '"HIDDEN"', '"CLEAR COVER ART"', '"%d DONE, %d NOT"',
                       '"CHANGE"', '"SELECT"', '"Not Found"', '"TMDB"', '"TVMAZE"', '"SUBDL"'):
             self.assertIn(words, page)
         self.assertNotIn('"SEARCH BY HAND"', page)
@@ -52964,14 +53083,16 @@ class TestTheDiscCoverListIsAFolderGrid(unittest.TestCase):
         rows = d._disc_cover_entries("CD", music)
         self.assertEqual([n for n, _p in rows[:3]], ["[BACK]", "[DIR] Collection", self.gd._cd_audio.album_name(os.path.join(music, "Band - Album"))])
 
-    def test_the_back_and_folder_cards_are_the_light_theme_colour(self):
+    def test_the_back_and_folder_cards_are_dark_grey(self):
+        # WARNING: owner 2026-12-20: "change the dvd/cd file explorer folder and back button on channel 03 from a shared theme color to a dark grey" ... "and add the folder symbol below the names on folders".
         d = self.d
         d.roms = [("[BACK]", "::leave"), ("[DIR] Cartoons", "/m/Cartoons")]
         surf = pygame.Surface((400, 300)); surf.fill((0, 0, 0))
         d._draw_rom_card(surf, 0, 100, 150, 120, 170, False)
         d._draw_rom_card(surf, 1, 300, 150, 120, 170, True)
-        light = tuple(int(c + (255 - c) * gov.GAME_COVER_CARD_LIGHTEN) for c in d.ui_color)
-        self.assertEqual(tuple(surf.get_at((50, 75))[:3]), light, "the theme colour made lighter")
+        self.assertEqual(tuple(surf.get_at((50, 75))[:3]), tuple(gov.COLOR_GAME_COVER_NAV_CARD), "dark grey, not the theme colour")
+        src = inspect.getsource(self.gd.ExternalGameDeck._draw_cover_nav_card)
+        self.assertLess(src.index("for n, line in enumerate(lines):"), src.index("screen.blit(icon,"), "the name first, the folder under it")
         self.assertEqual(tuple(surf.get_at((300 - 60 - 2, 150))[:3]), d.ui_color, "the highlight still shows round it")
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "controls", gov.GAME_COVER_BACK_ARROW_FILE)), "the owner's back arrow")
 
@@ -53707,7 +53828,8 @@ class TestTheGuideDrawsTheShowOnAirAfterAnOldHistoryRow(unittest.TestCase):
         past = [(300.0, 800.0, {"path": "rescuers2.mp4"})]
         plan = [(0.0, 1500.0, {"path": "rescuers2.mp4"}), (1500.0, 3000.0, {"path": "next.mp4"})]
         cells = guide_table.combine({"past": past, "plan": plan, "future": []}, now)
-        self.assertEqual([(c[0], c[1]) for c in cells], [(300.0, 800.0), (800.0, 1500.0), (1500.0, 3000.0)], "no OFF AIR from 800 to 1500")
+        # WARNING: owner 2026-12-22 (send_logs71): the same airing is one cell, not drawn twice
+        self.assertEqual([(c[0], c[1]) for c in cells], [(300.0, 1500.0), (1500.0, 3000.0)], "no OFF AIR from 800 to 1500")
 
     def test_a_cell_that_ended_before_now_is_still_left_out(self):
         import guide_table
@@ -53776,7 +53898,7 @@ class TestAnItemPlayedToItsEndInABreakIsNotPlayedAgain(unittest.TestCase):
         clock = {"t": 1000.0}
         ns = {"app_state": {"_ended_recently": {"07": [(os.path.normcase(os.path.normpath("/m/s02e53.mp4")), 0.0, 60.0, 990.0, "ad"),
                                                        (os.path.normcase(os.path.normpath("/m/added.mp4")), 0.0, 11.0, 999.0, "ad")]}},
-              "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "ENDED_RECENTLY_SECONDS": 900.0}
+              "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "ENDED_RECENTLY_SECONDS": 900.0, "ENDED_PART_END_SLACK_S": 2.0}
         aired = load_function("_aired_just_now", ns)
         self.assertTrue(aired("07", {"file": "/m/s02e53.mp4", "seek_slot_offset": 0}), "the one before the added commercial")
         self.assertTrue(aired("07", {"file": "/m/added.mp4"}))
@@ -53799,10 +53921,20 @@ class TestAMovieNeverAirsTwiceOnAStreamingChannel(unittest.TestCase):
 
     def _aired_ns(self, clock):
         ns = {"app_state": {}, "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]),
-              "ENDED_RECENTLY_KEPT": 4, "ENDED_RECENTLY_SECONDS": 900.0, "ENDED_RECENTLY_SHOWS_KEPT": 12}
+              "ENDED_RECENTLY_KEPT": 4, "ENDED_RECENTLY_SECONDS": 900.0, "ENDED_RECENTLY_SHOWS_KEPT": 12, "ENDED_PART_END_SLACK_S": 2.0}
         for name in ("_note_aired", "_aired_just_now"):
             exec(compile(get_function_source(name), name, "exec"), ns)
         return ns
+
+    def test_a_film_joined_part_way_and_played_to_its_end_is_not_opened_again(self):
+        # WARNING: owner 2026-12-20 (send_logs55, ch18 21:23:53): "Why am i rewatching the movie that just finished? This is unacceptable."
+        clock = {"t": 1000.0}
+        ns = self._aired_ns(clock)
+        ns["_note_aired"]("18", "/m/meet the robinsons.mp4", 4693.1, 5438.4, "Video")
+        self.assertTrue(ns["_aired_just_now"]("18", {"file": "/m/meet the robinsons.mp4", "seek_slot_offset": 0.0, "duration": 5438.6}),
+                        "joined at 4693 s when the program started and played to its end: aired")
+        self.assertFalse(ns["_aired_just_now"]("18", {"file": "/m/meet the robinsons.mp4", "seek_slot_offset": 0.0, "duration": 9000.0}),
+                         "a stretch that did not reach the part's end does not count")
 
     def test_a_part_that_ran_past_its_cut_counts_as_airing_the_parts_it_ran_into(self):
         clock = {"t": 1000.0}
@@ -54571,6 +54703,24 @@ class TestTheTraysLineIsALoadBarForEveryServerScan(unittest.TestCase):
         self.assertLess(src.index('self._count_for_bar("regular", regular, _needed, probe)'), src.index("if not self.profiles_done or not self._regular_scanned():"),
                         "the regular files are counted while the profiles' are captioned")
 
+    def test_the_captions_bar_drops_off_while_the_full_captions_scan_is_off(self):
+        """Owner 2026-12-19: "i turned off the background captions scans ... its still showing the load bar for captions in the tray. should that drop off until its turned back on"."""
+        import server_captions
+        import server_scanner
+        sc = server_captions.CaptionScanner(lambda: {}, lambda: None, types.SimpleNamespace(idle=True), server_captions.CaptionPacer())
+        sc._length_for_bar = lambda probe, path: 100.0
+        sc._captioned_seconds = lambda probe, path: 0.0
+        sc._count_for_bar("profiles", [(1.0, "a"), (2.0, "b")], lambda p: True)
+        switch = {"on": True}
+        sc.enabled_fn = lambda: switch["on"]
+        done = {"server1": {"05": [2, 2]}, "regular": {"05": [4, 4]}}
+        self.assertEqual(server_scanner.scans_bar(done, sc.caption_fraction)[0], "C")
+        switch["on"] = False
+        self.assertIsNone(sc.caption_fraction("all"))
+        self.assertIsNone(server_scanner.scans_bar(done, sc.caption_fraction), "no captions bar while the switch is off")
+        switch["on"] = True
+        self.assertEqual(server_scanner.scans_bar(done, sc.caption_fraction)[0], "C", "it comes back with the switch")
+
     def test_a_file_both_scans_share_counts_in_both_bars(self):
         import server_scanner
         src = inspect.getsource(server_scanner)
@@ -55182,6 +55332,56 @@ class TestTheOrganizersWorkRunsInsideTheProgram(unittest.TestCase):
         self.assertIn("tidy.load_pending(check=False)", src)
         self.assertIn("lambda job: _run_and_release(p, job)", src)
 
+    def test_a_carried_on_run_that_ends_takes_its_list_away(self):
+        # WARNING: owner 2026-12-20: "is the organizer stuck in a loop, every time the load bar finishes it starts again".
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer"))
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer"))
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer", "core"))
+        import engine
+        from tools import tidy
+        cleared, released = [], []
+        with mock.patch.object(tidy, "clear_pending", lambda: cleared.append(1)), mock.patch.object(engine, "release_run", lambda: released.append(1)):
+            for cancelled, raises, want in ((False, False, 1), (True, False, 0), (False, True, 1)):
+                cleared.clear()
+                job = types.SimpleNamespace(cancelled=False, message="Done.")
+
+                def run(plan, j, cancelled=cancelled, raises=raises):
+                    j.cancelled = cancelled
+                    if raises:
+                        raise RuntimeError("broke")
+                    return "Done."
+                with mock.patch.object(tidy, "run", run):
+                    try:
+                        engine._run_and_release({"carried_done": 2}, job)
+                    except RuntimeError:
+                        pass
+                self.assertEqual(len(cleared), want, (cancelled, raises))
+        self.assertEqual(len(released), 3)
+
+    def test_refresh_stops_a_run_the_tray_carried_on(self):
+        # WARNING: owner 2026-12-20: "i used refresh and the load bar did not go away but everything else did".
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer"))
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer", "core"))
+        import engine, jobs, tempfile
+        from tools import tidy
+        folder = tempfile.mkdtemp()
+        pending = os.path.join(folder, "organize_pending.json")
+        open(pending, "w").write("{}")
+        job = types.SimpleNamespace(id=4242, cancelled=False, message="")
+        stopped = []
+
+        def run(plan, j):
+            os.remove(pending)
+            deadline = time.time() + 5
+            while not stopped and time.time() < deadline:
+                time.sleep(0.02)
+            return "stopped"
+        with mock.patch.object(tidy, "pending_path", lambda: pending), mock.patch.object(tidy, "run", run), \
+                mock.patch.object(tidy, "clear_pending", lambda: None), mock.patch.object(engine, "release_run", lambda: None), \
+                mock.patch.object(engine, "_stop_look_s", lambda: 0.05), mock.patch.object(jobs, "cancel", lambda job_id: stopped.append(job_id)):
+            engine._run_and_release({}, job)
+        self.assertEqual(stopped, [4242])
+
 
 class TestTheProgramSharesOneListOfFoundMedia(unittest.TestCase):
     """Owner 2026-12-14: "the organizer is part of the app now. it should pipeline that stuff in. share a list"."""
@@ -55745,6 +55945,35 @@ class TestAMusicChannelsSongsAreReadAheadLikeAShow(unittest.TestCase):
 class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
     # WARNING: owner 2026-12-19: "slow it down enough to make it not hot and run both (probably captions and converting) at an acceptable speed so neither overheat but neither stop".
 
+    def test_the_organizer_window_draws_slower_when_no_one_uses_it(self):
+        """Live test 2026-12-19: the Organizer window drew 30 frames a second while it only showed a conversion's progress, and used more of the PC than the conversion."""
+        src = open(os.path.join(SCRIPTS, "modules", "organizer_window.py"), encoding="utf-8").read()
+        self.assertIn("clock.tick(FPS if time.monotonic() - last_input < IDLE_AFTER_S else IDLE_FPS)", src)
+        self.assertIn("last_input = time.monotonic()", src)
+        import performance_governor as gov
+        self.assertLess(gov.ORGANIZER_WINDOW_IDLE_FPS, gov.ORGANIZER_WINDOW_FPS)
+
+    def test_the_heat_follower_never_looks_at_the_running_programs_in_this_program(self):
+        """Owner 2026-12-20 ("you better not be changing how my playback core/thread works"): live logs showed the caption heat follower's look at every running program (psutil, in this program) holding Python 1.5 s of every 2 s and the screen thread standing still 300-1400 ms; the PowerShell heat reader adds up the other programs' use instead."""
+        import pc_heat
+        src = inspect.getsource(pc_heat)
+        self.assertNotIn("process_iter", src)
+        self.assertNotIn("import psutil", src)
+        self.assertIn("Get-Process", pc_heat._SCRIPT)
+        script = pc_heat._SCRIPT % (1234, 10)
+        self.assertIn("'{0} {1:N0}%' -f", script, "the PowerShell's own percent sign survives the fill-in")
+        pc_heat._state.update(others=0.0, top="", use_at=0.0)
+        self.assertEqual(pc_heat.look(), (0.0, ""), "nothing said lately: no others")
+        class Out:
+            def __init__(self, lines): self.lines = lines
+            def __iter__(self): return iter(self.lines)
+        proc = types.SimpleNamespace(stdout=Out(["none||\n", "71.5|42.0|firefox 30%, chrome 12%\n"]))
+        with mock.patch.object(pc_heat.subprocess, "Popen", lambda *a, **k: proc):
+            pc_heat._reader(10, None)
+        self.assertEqual(pc_heat.now(), 71.5)
+        self.assertEqual(pc_heat.look(), (42.0, "firefox 30%, chrome 12%"))
+        self.assertEqual(pc_heat.busiest(count=1), "firefox 30%")
+
     def test_captions_keep_to_half_while_the_organizer_works_and_back_off_on_heat(self):
         # WARNING: owner 2026-12-19: "if the organizer is running, captions maxes out at 50% giving room to the other scan. and if it gets hot they both back off 10% and dont go back up as high as they were".
         import pc_heat
@@ -55845,7 +56074,8 @@ class TestAnOrganizeRunCarriedOnElsewhereShowsItsProgress(unittest.TestCase):
         with tempfile.TemporaryDirectory() as base:
             with mock.patch("os.getpid", return_value=111):
                 server_scanner.write_organizer_state(base, True, 0.4)
-            state = server_scanner.read_organizer_state(base)
+            with mock.patch.object(server_scanner, "_program_running", lambda pid: True):
+                state = server_scanner.read_organizer_state(base)
             self.assertEqual((state["working"], state["pid"]), (True, 111))
         speed_src = open(os.path.join(ROOT, "scripts", "organizer", "core", "speed.py"), encoding="utf-8").read()
         self.assertIn('if other and other.get("working") and other.get("pid") not in (None, os.getpid()) and _pid_running(other.get("pid")):\n                return', speed_src)
@@ -55855,3 +56085,310 @@ class TestAnOrganizeRunCarriedOnElsewhereShowsItsProgress(unittest.TestCase):
         self.assertIn("working = self.busy or bool(self.job) or elsewhere", page)
         self.assertIn('p["carried_done"] = max(0, int(total or 0) - left)', open(os.path.join(ROOT, "scripts", "organizer", "engine.py"), encoding="utf-8").read())
         self.assertIn("parent.overall = (carried + part) / max(1, total + carried) * 100", open(os.path.join(ROOT, "scripts", "organizer", "tools", "lanes.py"), encoding="utf-8").read())
+
+
+class TestOwnerRequests20261220Evening(unittest.TestCase):
+    # WARNING: owner 2026-12-20: the hiss commercial, the Advanced row order, the held Tray switch and Warp Screen without the CRT bezels.
+
+    def test_a_sound_that_cancels_in_one_speaker_counts_as_no_sound(self):
+        import media
+        self.assertTrue(media.mono_mix_cancels((-29.2, -55.0)))
+        self.assertFalse(media.mono_mix_cancels((-22.3, -26.3)), "a normal stereo file is a few LU quieter in one speaker")
+        self.assertFalse(media.mono_mix_cancels((-65.0, -90.0)), "a silent file is caught by the silent check, not this one")
+        self.assertFalse(media.mono_mix_cancels(None))
+        src = open(os.path.join(SCRIPTS, "media", "media.py"), encoding="utf-8").read()
+        self.assertIn("raise NoAudioStreamError(file_path, reason=\"%s (%.1f against %.1f LUFS)\" % (MONO_CANCEL_REASON", src)
+
+    def test_commercials_scanned_before_the_check_get_it_once(self):
+        self.assertIn("_queue_mono_checks([(it[1], it[3]) for it in _items if it[4]])", open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read())
+        self.assertIn("_mark_confirmed_no_audio(_fp,", get_function_source("_run_mono_checks"))
+        self.assertIn("_mono_checked_on_disk().add(_fp)", get_function_source("_run_mono_checks"))
+        self.assertNotIn("save_settings", get_function_source("_run_mono_checks"), "owner 2026-12-21: the settings are never saved for this list")
+        self.assertIn("_channel_is_server_streamed(_ch_key)", get_function_source("_sweep_commercials_mono_check"))
+
+    def test_background_scans_sits_under_performance_mode(self):
+        import menu_nav
+        self.assertEqual(menu_nav.ADVANCED_COLUMNS[1], ("remote_remap", "gpu_render_mode", "performance_mode", "background_scans"))
+
+    def test_the_held_tray_switch_is_the_greyed_on_picture(self):
+        import menu_skin
+        self.assertIn(tuple(ui.COLOR_MENU_LOCKED_SWITCH_ON[:3]), menu_skin._state["switches_greyed_on"])
+        was = menu_skin._state["on"]
+        menu_skin._state["on"] = True
+        try:
+            self.assertEqual(menu_skin._shape(ui.COLOR_MENU_LOCKED_SWITCH_ON, (0, 0, 55, 24), 0, 12), ("switch", True, True))
+        finally:
+            menu_skin._state["on"] = was
+        page = open(os.path.join(SCRIPTS, "modules", "ui.py"), encoding="utf-8").read()
+        self.assertIn("COLOR_MENU_LOCKED_SWITCH_ON if _bs_held else", page)
+
+    def test_warp_screen_is_greyed_until_the_crt_bezels_are_on(self):
+        class _Db:
+            def __init__(self, on):
+                self.config = {"fake_43_border_enabled": on}
+        self.assertTrue(ui._warp_needs_a_bezel(_Db(False)))
+        self.assertFalse(ui._warp_needs_a_bezel(_Db(True)))
+        page = open(os.path.join(SCRIPTS, "modules", "ui.py"), encoding="utf-8").read()
+        self.assertIn('_cs_row_greyed = _cs_row_id == "warp_screen" and _warp_needs_a_bezel(db)', page)
+        self.assertIn('elif _cs_row_id == "warp_screen" and (_feature_locked("warp_screen_enabled") or not db.config.get("fake_43_border_enabled", False)):',
+                      open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read())
+
+    def test_the_fallback_picture_settings_leave_the_readouts_and_menus_alone(self):
+        src = get_function_source("_cpu_picture_settings_for_frame")
+        self.assertIn('if st.get("taken") and st.get("surf") is not None and st["surf"].get_size() == surf.get_size():\n            _adjust_picture_only(surf, _r, st["surf"])', src)
+        self.assertIn('if st.get("cpu_adjusted") or st.get("rect") is None:', src, "a frame whose picture was set before a menu was drawn is not set again")
+
+    def test_a_menu_at_full_opacity_stays_solid_when_shrunk_to_the_screen(self):
+        class _Db:
+            _detected_aspect_ratio = "16:9"
+            base_dir = "/tmp"
+
+            def __init__(self):
+                self.config = {"menu_opacity": 100}
+                self.channels_db = {str(i).zfill(2): {"active": True, "name": "X", "schedules": {}} for i in range(5, 45)}
+        shots = []
+        for bg in ((0, 0, 0), (255, 255, 255)):
+            ui._settings_menu_frame_cache.update(key=None, stamp=None)
+            surf = pygame.Surface((1280, 720))
+            surf.fill(bg)
+            ui.render_settings_overlay_menu(surf, ui._DEFAULT_THEME, {"active_menu_tab": "Theme", "menu_layer": "THEME_ROWS", "menu_selection_index": 0,
+                                                                      "sub_menu_row_index": 0, "sub_menu_col_index": 0}, _Db())
+            shots.append(surf)
+        x0, y0 = ui._settings_menu_frame_cache["pos"]
+        st = ui._settings_menu_frame_cache["stamp"]
+        self.assertLess(st.get_width(), ui.MENU_CANVAS_W, "the menu was shrunk, where smoothscale used to lose alpha")
+        leaks = sum(1 for y in range(y0, y0 + st.get_height(), 3) for x in range(x0, x0 + st.get_width(), 3) if shots[0].get_at((x, y)) != shots[1].get_at((x, y)))
+        self.assertEqual(leaks, 0, "owner 2026-12-20: nothing behind a menu at 100% shows through it")
+        ui._settings_menu_frame_cache.update(key=None, stamp=None)
+        pic = pygame.Surface((40, 40), pygame.SRCALPHA)
+        pic.fill((20, 30, 40, 255))
+        self.assertEqual(ui.smoothscale_keep_solid(pic, (17, 17)).get_at((8, 8)).a, 255)
+
+    def test_a_build_without_its_own_scripts_uses_the_scripts_beside_the_exe(self):
+        # WARNING: owner 2026-12-21: a fresh download stopped at start with "No module named 'server_discovery'".
+        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
+        self.assertIn('if not os.path.isdir(os.path.join(_here, "scripts", "server")) and os.path.isdir(os.path.join(os.path.dirname(sys.executable), "scripts", "server")):\n        _here = os.path.dirname(sys.executable)', src)
+        self.assertLess(src.index("_here = os.path.dirname(sys.executable)\n"), src.index("import server_discovery"))
+        self.assertIn('os.path.join(os.path.dirname(sys.executable), "scripts", "server")', open(os.path.join(SCRIPTS, "updater", "auto_updater.py"), encoding="utf-8").read())
+        self.assertIn('scripts_dir = os.path.join(os.path.dirname(sys.executable), "scripts")', open(os.path.join(SCRIPTS, "updater", "build_check.py"), encoding="utf-8").read())
+
+    def test_a_build_finds_tests_vlc_and_7zip_beside_the_exe_too(self):
+        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
+        self.assertIn('sys.path.append(os.path.join(os.path.dirname(sys.executable), "tests"))', src, "send_logs_finisher and log_manager live in tests")
+        self.assertLess(src.index('sys.path.append(os.path.join(os.path.dirname(sys.executable), "tests"))'), src.index("import send_logs_finisher"))
+        self.assertIn('os.path.join(_exe_dir, "tools", "vlc"),', src)
+        self.assertIn("roots.append(os.path.dirname(os.path.abspath(sys.executable)))", open(os.path.join(SCRIPTS, "modules", "game_deck.py"), encoding="utf-8").read())
+
+    def test_a_fresh_user_opens_on_a_channel_the_server_streams(self):
+        # WARNING: owner 2026-12-21 (send_logs63): a fresh User PC opened the server on its own empty 05 and stayed on Static.
+        src = get_function_source("_restart_playback_after_source_change")
+        self.assertIn('_streamed_pick = [k for k in _allowed_pick if k not in ("03", "04") and _channel_is_server_streamed(k)]', src)
+        self.assertIn("_target = _nearest_allowed_channel(_want, _streamed_pick) or _streamed_pick[0]", src)
+        self.assertLess(src.index("_streamed_pick ="), src.index("elif _want in _allowed_pick:"))
+
+    def test_plain_text_facts_are_compared_without_a_failure_line(self):
+        import server_remote_files as srf
+        seen = []
+        was = srf._log_swallowed
+        srf._log_swallowed = lambda *a: seen.append(a)
+        try:
+            self.assertEqual(srf._stored(""), "")
+            self.assertEqual(srf._stored("burned_in_v4"), "burned_in_v4")
+            self.assertEqual(srf._stored('[1, 2]'), srf._stored([1, 2]))
+        finally:
+            srf._log_swallowed = was
+        self.assertEqual(seen, [], "owner 2026-12-21: plain text is not a failure")
+
+    def test_the_one_speaker_check_never_competes_with_a_stream(self):
+        # WARNING: owner 2026-12-21 (send_logs65): "lost the buffer, this didnt happen before".
+        queue = get_function_source("_queue_mono_checks")
+        self.assertIn("if media._is_network_path(_fp):\n                continue", queue)
+        run = get_function_source("_run_mono_checks")
+        self.assertIn("while _background_scan_should_pause() or _someone_watching_from_here():", run)
+        self.assertIn("server_scanner.read_watching_state(_app_root_dir())", get_function_source("_someone_watching_from_here"))
+
+    def test_only_the_servers_channels_are_on_while_it_streams(self):
+        # WARNING: owner 2026-12-21: "only scheduled channels make it through"; this PC's own 05 left a new User on Static.
+        import media
+        src = open(os.path.join(SCRIPTS, "media", "media.py"), encoding="utf-8").read()
+        body = src[src.index("    def apply_remote_schedule("):]
+        body = body[:body.index("            self.channels_db = merged")]
+        self.assertTrue(body.rstrip().endswith('if not self._remote_channel_has_content(merged[channel_key]):\n                        merged[channel_key]["active"] = False'))
+
+    def test_an_update_after_yes_has_no_mouse_and_no_popup(self):
+        # WARNING: owner 2026-12-21: the pointer and the Yes/No popup go once Yes starts the update; the video plays on under the bar.
+        self.assertIn('if app_state.get("update_install_active", False):\n        return False', get_function_source("_mouse_menu_active"))
+        self.assertIn('and not app_state.get("update_install_active", False)', get_function_source("_mouse_pointer_sync"))
+        block = MAIN_SRC.split('    if app_state.get("show_clear_confirm", False):\n        _popup_target = _overlay_target(screen)', 1)[1][:900]
+        self.assertLess(block.index("_draw_update_install_overlay(_popup_target)"), block.index("else:\n            render_clear_confirm_popup("))
+
+    def test_the_station_name_goes_with_a_streamed_channel(self):
+        # WARNING: owner 2026-12-21: "the station names are not carrying over to the streaming computers tv guide for profiles".
+        import server_sync
+        sent = server_sync.sanitize_channels({"13": {"name": "Cartoon Corner", "active": True, "schedules": {}}})
+        self.assertEqual(sent["13"]["name"], "Cartoon Corner")
+        src = open(os.path.join(SCRIPTS, "media", "media.py"), encoding="utf-8").read()
+        self.assertIn('local_record["name"] = _incoming["name"].strip()', src)
+
+    def test_a_server_channel_waits_for_the_servers_rows_and_is_never_planned_here(self):
+        # WARNING: owner 2026-12-21: "stop letting the user make shit up and wait for the server".
+        self.assertIn("if _channel in _server_rows_live or _is_server_channel(_channel):\n            return 0", get_function_source("_hub_future_for_channel"))
+        state = get_function_source("_station_playback_state")
+        self.assertLess(state.index("if _key in _server_rows_live or _is_server_channel(_key):"), state.index("return _scheduler_playback_state("))
+
+    def test_number_of_episodes_steps_random_two_one_marathon(self):
+        # WARNING: owner 2026-12-22: "i told you to change it to random, two, one, marathon".
+        self.assertIn('_SM = ["random_slots", "two_slots", "one_slot", "marathon"]', MAIN_SRC)
+        self.assertNotIn('_SM = ["random_slots", "one_slot", "two_slots", "marathon"]', MAIN_SRC)
+
+    def test_the_add_videos_explorer_shows_the_season_and_episode(self):
+        # WARNING: owner 2026-12-22: "we are hiding too much in the file explorer when adding videos. i need to see what season it is".
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "Foster's Season 2"))
+            open(os.path.join(d, "Foster's S02E05 Bloo's the One.mkv"), "wb").close()
+            ns = {"os": os, "media": media, "log": logging.getLogger("t"), "_is_drive_responsive": lambda p: True,
+                  "_fe_is_protected_system_entry": lambda e: False, "_log_swallowed": lambda *a: None,
+                  "_log_info_throttled": lambda *a: None, "_FE_LEFT_OUT_LOGGED": 5}
+            exec(get_function_source("_fe_list_dir"), ns)
+            items, status = ns["_fe_list_dir"](d, set(media.VIDEO_DISPLAY_EXTS))
+        self.assertEqual(status, "ok")
+        self.assertEqual([i["name"] for i in items], ["Foster's Season 2", "Foster's S02E05 Bloo's the One"])
+
+    def test_the_server_preparing_banner_shows_only_when_playback_is_held_up(self):
+        # WARNING: owner 2026-12-22: "i dont need to know that unless it effects playback".
+        self.assertIn('_held_up = bool(app_state.get("_buffer_wheel") or app_state.get("_stall_is_now_static") or app_state.get("_fault_static_on"))', MAIN_SRC)
+        self.assertIn('if _held_up and time.monotonic() - _noticed["at"] >= SERVER_PREPARING_NOTICE_EVERY_S:', MAIN_SRC)
+
+    def test_a_channel_set_up_today_gets_made_up_listings_back_to_midnight(self):
+        # WARNING: owner 2026-12-22: made-up listings in the channel's own order fill the guide from midnight to the first show; the first show never moves; the next day is all real.
+        import guide_table as G
+
+        def cell(show, s, l):
+            return ({"title": show, "path": "F:/%s/%d.mp4" % (show, s)}, s, s + l, "")
+        midnight = 1000000.0
+        real = [cell(sh, midnight + 37800 + i * 3600, 3600) for i, sh in enumerate("ABCDABCD")]
+        out = G.backfill([(None, midnight, midnight + 37800, "")] + real, midnight)
+        made = [c for c in out if c[0] is not None and c[0].get("made_up")]
+        self.assertEqual(made[-1][2], midnight + 37800, "they end where the first real show starts")
+        self.assertEqual([c[0]["title"] for c in made[-4:]], ["A", "B", "C", "D"], "the order runs backwards: D before A, C before D")
+        self.assertEqual(made[0][1], midnight, "the earliest is cut at midnight")
+        self.assertTrue(all(c[1] >= midnight for c in made))
+        self.assertEqual([c for c in out if not (c[0] or {}).get("made_up")], real, "the real listings are untouched and the OFF AIR gap is gone")
+        self.assertEqual(G.backfill(real, midnight + 86400), real, "the next day begins with real listings, so nothing is made up")
+        aired_earlier = [cell("Z", midnight - 600, 1800)] + real
+        self.assertEqual(G.backfill(aired_earlier, midnight), aired_earlier, "a channel already on the air at midnight gets nothing made up")
+        for name in ("_guide_table_build", "_guide_table_shift"):
+            self.assertIn("if 0.0 <= now_e - _midnight < 86400.0:\n        _merged = guide_table.backfill(_merged, _midnight)", get_function_source(name))
+
+    def test_a_pair_cut_in_two_by_a_new_plan_is_one_guide_cell(self):
+        """Owner 2026-12-22 (send_logs69/70): the hub keeps a pair airing when a new plan comes as two rows; the guide draws one cell, not one episode then the rest."""
+        ui_mod = ui
+        pair = {"path": "F:/E/E11.mp4", "is_pair": True, "pair_ep1_path": "F:/E/E11.mp4", "pair_ep2_path": "F:/E/E12.mp4", "duration": 1795.0}
+        nxt = dict(pair, path="F:/E/E13.mp4", pair_ep1_path="F:/E/E13.mp4", pair_ep2_path="F:/E/E14.mp4")
+        ad = {"path": "F:/A/a.mp4", "is_commercial": True, "duration": 30.0}
+        cells = [(dict(pair), 0.0, 591.0, "b"), (dict(pair), 591.0, 1765.0, "b"), (ad, 1765.0, 1795.0, "b"), (nxt, 1795.0, 3600.0, "b")]
+        merged = ui_mod._guide_merge_cells(cells)
+        self.assertEqual([(s, e) for _e, s, e, _b in merged], [(0.0, 1795.0), (1795.0, 3600.0)])
+        other = dict(pair, pair_ep2_path="F:/E/E99.mp4")
+        self.assertEqual(len(ui_mod._guide_merge_cells([(dict(pair), 0.0, 600.0, "b"), (other, 600.0, 1200.0, "b")])), 2,
+                         "two different pairs that start on the same file stay two cells")
+
+    def test_a_plan_put_aside_still_shows_what_aired_before_it_stopped(self):
+        """Owner 2026-12-22 (send_logs71): a User's old set from the server is put aside when a new plan comes; what it aired before then is history, not OFF AIR."""
+        tmp = tempfile.mkdtemp()
+        lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
+        try:
+            hub = ml.ScheduleHub(lib)
+            base = 1_800_000_000.0
+            hub.place_rows("05", "blk@1", [_gt_row("/m/a.mkv", base, 1000.0, slot="blk@1", position=0),
+                                           _gt_row("/m/b.mkv", base + 1000, 1000.0, slot="blk@1", position=1),
+                                           _gt_row("/m/c.mkv", base + 2000, 1000.0, slot="blk@1", position=2)], now_epoch=base)
+            self.assertEqual(hub.set_aside_other_sets("05", ["blk@2"], base + 1500.0), 1)
+            rows = hub.rows_between("05", base - 100, base + 4000, base + 2500.0, full=True)
+            self.assertEqual([(r["path"], r["used_length"]) for r in rows], [("/m/a.mkv", 1000.0), ("/m/b.mkv", 500.0)])
+            self.assertEqual(rows[1]["guide_entry"]["duration"], 500.0)
+        finally:
+            lib.close() if hasattr(lib, "close") else None
+
+    def test_a_show_cut_by_a_new_plan_while_it_airs_is_one_guide_cell(self):
+        """Owner 2026-12-22 (send_logs71, ch11): Firefly drawn twice, once up to the new plan and again from it to its end."""
+        firefly = {"path": "/m/firefly.mkv", "duration": 5202.0}
+        flash = {"path": "/m/flash.mkv", "duration": 2544.0}
+        past = [(0.0, 4866.0, dict(firefly, duration=4866.0))]
+        plan = [(0.0, 5202.0, dict(firefly)), (5202.0, 7746.0, dict(flash))]
+        cells = guide_table.combine({guide_table.LAYER_PAST: past, guide_table.LAYER_PLAN: plan}, now_epoch=5000.0)
+        self.assertEqual([(s, e, c["path"]) for s, e, c in cells], [(0.0, 5202.0, "/m/firefly.mkv"), (5202.0, 7746.0, "/m/flash.mkv")])
+        other = [(0.0, 4866.0, dict(flash, path="/m/other.mkv"))]
+        cells = guide_table.combine({guide_table.LAYER_PAST: other, guide_table.LAYER_PLAN: plan}, now_epoch=5000.0)
+        self.assertEqual([(s, e) for s, e, _c in cells][:2], [(0.0, 4866.0), (4866.0, 5202.0)], "a different show in the history still gives way as before")
+
+    def test_the_organizer_picture_area_is_the_same_size_on_every_tab(self):
+        """Owner 2026-12-22: Games, Videos and Music have the same right side picture area."""
+        src = open(os.path.join(ROOT_DIR if "ROOT_DIR" in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "modules", "organizer_scrapers.py"), encoding="utf-8").read()
+        self.assertNotIn("BIG_SHAPES", src)
+        self.assertIn("bw = int((view.h - 2 * M.GAP) * BIG_SHAPE) + 8", src)
+
+    def test_every_game_cover_is_drawn_at_one_size(self):
+        """Owner 2026-12-22: "pick a size for each games cover art and stick with it. strectch or shrink to fit", in the scraper and on the ROM page."""
+        import organizer_menu as OM
+        img = pygame.Surface((300, 120))
+        self.assertEqual(OM.fit_picture(img, 66, 92, stretch=True).get_size(), (66, 92))
+        self.assertEqual(OM.fit_picture(img, 66, 92).get_size(), (66, 26), "other pictures keep their shape")
+        deck = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
+        self.assertIn("picture = pygame.transform.smoothscale(raw, (max(1, int(card_w)), max(1, int(card_h))))", deck)
+        scr = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "modules", "organizer_scrapers.py"), encoding="utf-8").read()
+        self.assertNotIn("M.picture(p, THUMB_PX, THUMB_PX)\n", scr.split("def _thumb", 1)[1].split("\n\n\n", 1)[1])
+
+    def test_a_one_file_setting_shows_its_pick_and_can_be_removed(self):
+        """Owner 2026-12-22: the game channel background (and every one-file explorer) opens with its file ticked; REMOVE SELECTED then DONE puts it back to no image."""
+        self.assertIn("if mode in _FE_SINGLE_PICK_MODES:\n", get_function_source("_fe_existing_schedule_paths"))
+        close = get_function_source("_fe_close")
+        self.assertIn("elif mode in _FE_SINGLE_PICK_MODES and not checked:\n            _fe_clear_single_pick(context)", close)
+        self.assertLess(close.index("_fe_clear_single_pick(context)"), close.index("elif checked:"))
+        clear = get_function_source("_fe_clear_single_pick")
+        for key in ('db.config.pop("menu_bg_path", None)', 'db.config.pop("dvd_splash_path", None)', '.pop("watermark_path", None)', '.pop(ck, None)'):
+            self.assertIn(key, clear)
+        self.assertIn('return str(db.config.get("menu_bg_path", "") or "")', get_function_source("_fe_single_pick_now"))
+        self.assertIn("_fe_navigate(os.path.dirname(_held_pick))", get_function_source("_fe_open"))
+
+    def test_a_folder_card_has_its_name_at_the_top_and_the_folder_under_it(self):
+        """Owner 2026-12-22: the blue folder on the DVD/CD folder cards, the name near the top with room for more lines above the folder."""
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
+        card = src[src.index("    def _draw_cover_nav_card"):src.index("    def _wrap_card_name")]
+        self.assertIn("icon_top = rect.centery - icon_h // 2", card, "the folder's middle is level with the back arrow's")
+        self.assertIn("text_top = rect.y + pad", card)
+        self.assertIn("most = max(1, (icon_top - 6 - text_top) // max(1, font.get_height()))", card)
+        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "images", "browser", "folder.png")))
+
+    def test_program_pictures_an_old_helper_skipped_are_filled_in_from_the_download(self):
+        """Owner 2026-12-22: the folder pictures reach installs: the helper may write them, and the new program copies what an old helper skipped."""
+        import auto_updater as AU
+        helper = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "updater", "update_helper.py"), encoding="utf-8").read()
+        for folder in AU.PROGRAM_ART_FILL_FOLDERS:
+            self.assertIn('"%s",' % folder, helper)
+        root = tempfile.mkdtemp()
+        payload = os.path.join(root, "logs", AU.UPDATE_DIR_NAME, "download-abc", "RetroTV", "_internal", "assets", "images", "browser")
+        os.makedirs(payload)
+        for name in ("folder.png", "file.png"):
+            with open(os.path.join(payload, name), "wb") as fh:
+                fh.write(b"new")
+        mine = os.path.join(root, "_internal", "assets", "images", "browser")
+        os.makedirs(mine)
+        with open(os.path.join(mine, "file.png"), "wb") as fh:
+            fh.write(b"mine")
+        self.assertEqual(AU.fill_missing_program_art(root), 1)
+        self.assertEqual(open(os.path.join(mine, "folder.png"), "rb").read(), b"new")
+        self.assertEqual(open(os.path.join(mine, "file.png"), "rb").read(), b"mine", "a file already there is never replaced")
+        self.assertEqual(AU.fill_missing_program_art(root), 0)
+        self.assertIn("auto_updater.fill_missing_program_art(_update_base_dir())", MAIN_SRC)
+
+    def test_games_and_disc_folders_have_the_disc_picture(self):
+        """Owner 2026-12-22: games, DVD backups and a CD or DVD in a drive get the disc, in the explorer and on the game page."""
+        self.assertIn('_row["disc"] = True', get_function_source("_fe_list_dir"))
+        self.assertIn('kind = "disc" if disc else ui.browser_icon_kind(name, is_dir)', get_function_source("_fe_draw_row_icon"))
+        self.assertIn('== "add_roms"', MAIN_SRC[MAIN_SRC.index("_fe_draw_row_icon(screen, right_x + 4"):][:600])
+        deck = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
+        card = deck[deck.index("    def _draw_cover_nav_card"):deck.index("    def _wrap_card_name")]
+        self.assertIn('_ui.browser_icon("disc" if _is_disc_folder(full_path) else "folder", size)', card)
+        self.assertIn("self._draw_cover_nav_card(screen, rect, display_name, full_path)", deck)

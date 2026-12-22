@@ -3,6 +3,7 @@ and the big picture (organizer_menu draws its frame; tools/scrapers.py does the 
 import io
 import logging
 import os
+import re
 import threading
 import time
 
@@ -25,10 +26,32 @@ LIST_PX = getattr(_gov, "ORGANIZER_SCRAPERS_LIST_PX", 330) if _gov is not None e
 LIST_LIMITS = (getattr(_gov, "ORGANIZER_SCRAPERS_LIST_MIN_PX", 180) if _gov is not None else 180,
                getattr(_gov, "ORGANIZER_SCRAPERS_LIST_MAX_PX", 640) if _gov is not None else 640)
 BIG_SHARE = getattr(_gov, "ORGANIZER_SCRAPERS_BIG_SHARE", 0.40) if _gov is not None else 0.40
-BIG_SHAPES = {"Music": 1.0, "*": 0.72}
+# WARNING: owner 2026-12-22 ("make all the right side image area for games, videos, and music the same size. music one is much bigger"): every tab's picture area is one width, as wide as a cover is to its height; a square album cover fits inside it.
+# WARNING: the fallback number below must match ORGANIZER_SCRAPERS_BIG_SHAPE in performance_governor.py; it is used only when that module fails to import.
+BIG_SHAPE = getattr(_gov, "ORGANIZER_SCRAPERS_BIG_SHAPE", 0.72) if _gov is not None else 0.72
+
+
+def _thumb(part, path):
+    """A grid picture: a game cover stretched or shrunk to the one cover size (BIG_SHAPE wide for its height), any other picture fitted inside the square."""
+    # WARNING: owner 2026-12-22 ("pick a size for each games cover art and stick with it. strectch or shrink to fit if its not the same size").
+    if part == "Games":
+        return M.picture(path, max(1, int(THUMB_PX * BIG_SHAPE)), THUMB_PX, stretch=True)
+    return M.picture(path, THUMB_PX, THUMB_PX)
+
+
+def _cover_rect(area):
+    """The one game cover size that fits inside area, centred in it."""
+    h = min(area.h, int(area.w / BIG_SHAPE))
+    w = max(1, int(h * BIG_SHAPE))
+    return pygame.Rect(area.centerx - w // 2, area.centery - h // 2, w, max(1, h))
 LOOK_AGAIN_S = getattr(_gov, "ORGANIZER_SCRAPERS_LOOK_AGAIN_S", 3.0) if _gov is not None else 3.0
 INDENT_PX = getattr(_gov, "ORGANIZER_SCRAPERS_INDENT_PX", 16) if _gov is not None else 16
 ICON_PX = getattr(_gov, "ORGANIZER_SCRAPERS_ROW_ICON_PX", 16) if _gov is not None else 16
+GRID_TOP_PAD_PX = getattr(_gov, "ORGANIZER_SCRAPERS_GRID_TOP_PAD_PX", 18) if _gov is not None else 18
+GRID_STEP_PX = getattr(_gov, "ORGANIZER_SCRAPERS_GRID_STEP_PX", 20) if _gov is not None else 20
+GRID_WHEEL_STEPS = getattr(_gov, "ORGANIZER_SCRAPERS_GRID_WHEEL_STEPS", 3) if _gov is not None else 3
+LIST_PIECE = getattr(_gov, "ORGANIZER_SCRAPERS_LIST_PIECE", 200) if _gov is not None else 200
+PICTURES_PIECE = getattr(_gov, "ORGANIZER_SCRAPERS_PICTURES_PIECE", 24) if _gov is not None else 24
 WHEEL_STEP_S = getattr(_gov, "ORGANIZER_SCRAPERS_WHEEL_STEP_S", 0.08) if _gov is not None else 0.08
 PARTS = ("Games", "Videos", "Music", "Captions")
 PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
@@ -48,6 +71,12 @@ SUBDL_NO_BUILT_IN_TEXT = "Captions are looked up on SubDL, which needs a key: pa
 KEY_SAVED_TEXT = "%s: your own key is used."
 KEY_BUILT_IN_TEXT = "%s: the program's own key is used."
 KEY_NONE_TEXT = "%s: no key is set, so nothing is looked up there."
+# WARNING: owner 2026-12-21 ("i guess add in what we are missing"): ScreenScraper uses the program's developer login, and each person may add their own free account for their own quota and speed.
+SS_USER_NAME_TEXT = "Your own ScreenScraper account (free at screenscraper.fr) gives you your own daily lookups and more speed; without one, the program's login is used with ScreenScraper's smaller share. It is kept only on this PC. Type your ScreenScraper user name, or leave it empty to stop using an account."
+SS_USER_PASSWORD_TEXT = "Your ScreenScraper password for %s. It is kept only on this PC and is never shown or copied."
+SS_WAITING_TEXT = "ScreenScraper is not in this build yet: it waits for the program's ScreenScraper developer login."
+SS_USER_SAVED_TEXT = "ScreenScraper: your account %s is used."
+SS_USER_NONE_TEXT = "ScreenScraper: no account; the program's login is used."
 
 
 
@@ -88,21 +117,26 @@ class ScrapersPage:
         self.sc = scrapers
         self.part = "Games"
         self.running, self._stop, self._look_due, self.loading_choices = False, False, None, False
-        self._refreshing, self._refresh_again, self._looked_at = False, False, 0.0
+        self._refreshing, self._refresh_again, self._looked_at = None, False, 0.0
         self.status, self.fraction = "", None
         self.consoles, self.console_i, self.scope_one = [], 0, None
         self.video_sources = {k: bool(self._cfg("scrapers.video." + k, True)) for k in ("tmdb", "tvmaze")}
         self.items, self.flags, self.tree, self.roots = [], {}, None, []
         self.hidden, self.hidden_folders = set(), set()
         self.open_folders, self.rows, self.folders_of = set(), [], {}
+        self.marked, self._mark_anchor = set(), None
         self.item_i, self.group_pick, self.pick_later = None, None, None
         self.first_row, self.first_thumb = 0, 0
         self.pictures, self.thumbs = [], {}
+        self.pictures_of, self._grid_focus = {}, None
         self.mode, self.sel, self.for_item, self.choices, self.choice_i, self.on_choice = "picture", None, None, [], 0, None
         self.problem_text, self._tab_pictures, self._choices_part = "", {}, None
+        self._tab_lists = {}
         self.name_box = M.TextBox(on_enter=lambda _t: self._scrape_named())
+        # WARNING: owner 2026-12-21 ("if i click and drag that line to reveal more file explorer or more images, it should only do it for the tab im in. not all of them"): each tab keeps its own divider place, saved as "list:<tab>"; "list" is the place saved before, which a tab starts from until its own is set.
         widths = self._cfg("scrapers.view_widths", {}) or {}
-        self.list_w = int(widths.get("list", LIST_PX))
+        self._list_ws = {k[len("list:"):]: int(v) for k, v in widths.items() if str(k).startswith("list:")}
+        self._list_w_default = int(widths.get("list", LIST_PX))
         self.layout = {}
         try:
             self.consoles = self.sc.consoles_with_games()
@@ -136,8 +170,16 @@ class ScrapersPage:
         if name not in PARTS:
             name = "Games"
         if name != self.part:
-            self.open_folders = set()
+            # WARNING: owner 2026-12-20 ("needs to not have to try and load every time i change a page"): the tab left keeps its own list and covers; the tab shown takes back its own at once (never another tab's), and its list is read again behind it.
+            self._keep_tab_list(self.part)
+            self.open_folders = set(); self.marked = set()
             self.item_i, self.group_pick, self.first_row = None, None, 0
+            # WARNING: owner 2026-12-19: the tab shown starts with an empty list and no covers; only its own list fills them.
+            self.items, self.flags, self.tree, self.rows, self.folders_of, self.pictures = [], {}, None, [], {}, []
+            self.pictures_of, self._grid_focus = {}, None
+            self.hidden, self.hidden_folders = set(), set()
+            self._refreshing = None
+            self._restore_kept(name)
             # WARNING: owner 2026-12-18 ("video image to right side, when switching to music tab, is showing up in the musics image spot"): each tab keeps its own picture box; leaving a tab keeps its box (a search still loading there included) and the tab shown gets back its own, or an empty one.
             self._tab_pictures[self.part] = self._picture_state()
             # WARNING: owner 2026-12-19 ("need a better clear of one menu to the next in the organizer"): the tab shown starts with an empty box; only a search of its own still loading, or its choices still to pick from, comes back.
@@ -147,8 +189,66 @@ class ScrapersPage:
             if not self.running:
                 self.status = ""
         self.part = name
+        if not self.items:
+            self._restore_kept(name)
         self._show_covers()
         self._look_on_open(name)
+
+    def _restore_kept(self, name):
+        """The list and covers the tab `name` kept (or that were made ready in the background) put back on screen at once; False when it has none."""
+        kept = self._tab_lists.get(name)
+        if not kept:
+            return False
+        self.items, self.flags, self.tree, self.roots, self.hidden, self.hidden_folders, self.pictures, self.pictures_of = kept
+        self.items, self.flags, self.pictures = list(self.items), dict(self.flags), list(self.pictures)
+        self._build_rows()
+        return True
+
+    def _keep_tab_list(self, part):
+        """The list and covers of `part` kept for when its tab is shown again."""
+        if self.items or self.pictures:
+            self._tab_lists[part] = (list(self.items), dict(self.flags), self.tree, list(self.roots), set(self.hidden), set(self.hidden_folders),
+                                     list(self.pictures), dict(self.pictures_of))
+
+    def warm_all(self):
+        """Every tab's list and covers read once in the background, each picture made small and kept, so a tab shown later is there at once."""
+        # WARNING: owner 2026-12-20 ("you need to cache existing known game, video, music images ... in the background and hang on to them").
+        if getattr(self, "_warming", False):
+            return
+        self._warming = True
+
+        def work():
+            try:
+                for part in PARTS:
+                    # WARNING: owner 2026-12-20 ("when going to the game page it had to load the images. what happened to caching them"): the tab the page is on (Games, before the Scrapers tab was ever shown) was left out; it is made ready too, unless its own list is already there.
+                    if part == "Captions" or part in self._tab_lists or (part == self.part and self.items):
+                        continue
+                    shown = list(self.consoles) if part == "Games" else []
+                    items = [tuple(i) for i in self._items_of(part, shown)]
+                    roots = self.sc.part_folders(part)
+                    tree = _console_tree(items, roots, self.sc.console_label, self.sc.consoles()) if part == "Games" else self.sc.folder_tree(items, roots)
+                    hidden, hidden_folders = self.sc.hidden_rows(items, _folder_paths(tree))
+                    flags = self.sc.covers_of(items)
+                    folders = self._folders_for(part, shown)
+                    covers = [flags.get(it) for it in _items_in_order(tree, items)]
+                    pics = _pictures(folders, [o for o in covers if isinstance(o, str)])
+                    # WARNING: the pictures made ready ahead never take more than half of what is kept, so the ones on screen are not let go for them.
+                    for p, _t in pics[:max(0, int(M.PICTURES_KEPT) // 2 - len(self.pictures))]:
+                        _thumb(part, p)
+                    by_console = ({c: _pictures([os.path.join(os.path.dirname(folders[0]), c)], [o for o in covers if isinstance(o, str)]) for c in shown}
+                                  if part == "Games" and folders else {})
+                    kept = (items, flags, tree, roots, hidden, hidden_folders, pics, by_console)
+                    def take(part=part, kept=kept):
+                        self._tab_lists.setdefault(part, kept)
+                        if part == self.part and not self.items:
+                            self._restore_kept(part)
+                    M.post(take)
+                    log.info("[ORGANIZER] %s: %d item(s) and %d cover(s) kept ready in the background", part, len(items), len(pics))
+            except Exception as exc:
+                log.warning("[ORGANIZER] the tabs could not be made ready in the background: %s", exc, exc_info=True)
+            finally:
+                self._warming = False
+        threading.Thread(target=work, name="OrganizerTabsReady", daemon=True).start()
 
     def _picture_state(self):
         """What the picture box shows on this tab, kept while another tab is shown."""
@@ -162,6 +262,8 @@ class ScrapersPage:
         self._choice_img_key = None
 
     def arrived(self):
+        if not self.items:
+            self._restore_kept(self.part)
         self._show_covers()
 
     def leaving(self):
@@ -194,48 +296,49 @@ class ScrapersPage:
         return self.consoles[self.console_i % len(self.consoles)] if self.consoles else None
 
     def _consoles_again(self):
-        shown, one = self._shown_console(), self.scope_one
-        try:
-            self.consoles = self.sc.consoles_with_games()
-        except Exception as exc:
-            log.error("[ORGANIZER] the consoles with games could not be read: %s", exc, exc_info=True)
-            self.consoles = []
-        self.console_i = self.consoles.index(shown) if shown in self.consoles else 0
-        self.scope_one = one if one in self.consoles else None
-        self._show_covers()
+        # WARNING: owner 2026-12-19 ("a hard lag when going from games to video"): the consoles with games are worked out on a thread; reading every console's ROM folders held the screen.
+        def work():
+            try:
+                found = self.sc.consoles_with_games()
+            except Exception as exc:
+                log.error("[ORGANIZER] the consoles with games could not be read: %s", exc, exc_info=True)
+                found = []
 
-    def _pick_console(self, i):
-        if i >= 0 and self.consoles:
-            self.console_i = i % len(self.consoles)
-            self.scope_one = self.consoles[self.console_i]
-        else:
-            self.scope_one = None
-        self._show_covers()
-
-    def _step_console(self, d):
-        if self.consoles:
-            self.console_i = (self.console_i + d) % len(self.consoles)
-            self.item_i, self.group_pick, self.first_row = None, None, 0
-            # WARNING: Wine test 2026-12-18: the big picture of the console shown before stayed up beside the next console's list; it clears until a game of this one is picked.
-            if not self.running:
-                self.mode, self.sel, self.choices, self.on_choice = "picture", None, [], None
-                self.name_box.set("")
-            self._show_covers()
+            def back():
+                if self._refreshing == "consoles":
+                    self._refreshing = None
+                shown, one = self._shown_console(), self.scope_one
+                self.consoles = found
+                self.console_i = self.consoles.index(shown) if shown in self.consoles else 0
+                self.scope_one = one if one in self.consoles else None
+                if self.part == "Games":
+                    self._show_covers()
+            M.post(back)
+        if not self._refreshing:
+            self._refreshing = "consoles"
+        threading.Thread(target=work, name="OrganizerScrapersConsoles", daemon=True).start()
 
     def _cover_folders(self):
+        return self._folders_for(self.part, self._listed_consoles())
+
+    def _folders_for(self, part, consoles):
         try:
             box = os.path.join(self.sc.main_dir(), "images", "boxart")
         except Exception as exc:
             M._carried("organizer_scrapers._cover_folders", exc)
             return []
-        if self.part == "Games":
-            shown = self._shown_console()
-            return [os.path.join(box, shown)] if shown else []
-        return {"Videos": [os.path.join(box, "DVDs")], "Music": [os.path.join(box, "CDs")]}.get(self.part, [])
+        if part == "Games":
+            return [os.path.join(box, c) for c in consoles]
+        return {"Videos": [os.path.join(box, "DVDs")], "Music": [os.path.join(box, "CDs")]}.get(part, [])
+
+    def _listed_consoles(self):
+        """The consoles whose games the list shows: every console with games under ALL CONSOLES, the one picked under ONE CONSOLE."""
+        # WARNING: owner 2026-12-19 ("so the file explorer in game always shows the consoles. changing it to pick one console does not effect what you see there"): the list is every console with games; ALL CONSOLES and ONE CONSOLE only choose what SCRAPE ALL covers.
+        return list(self.consoles)
 
     def _items_of(self, part, shown):
         if part == "Games":
-            return [tuple(g) for g in self.sc.games([shown], with_ignored=True)] if shown else []
+            return [tuple(g) for g in self.sc.games(shown, with_ignored=True)] if shown else []
         if part == "Videos":
             return self.sc.video_items(with_hidden=True)
         if part == "Music":
@@ -244,35 +347,79 @@ class ScrapersPage:
 
     def _show_covers(self):
         """The list and covers of the part (and console) shown, worked out on a thread and taken in on the screen's thread."""
-        if self._refreshing:
+        # WARNING: owner 2026-12-19 ("a hard lag when going from games to video with it leaving behind the images from the previous menu tab ... each menu should end and the next one start fresh to load its own"): a list being made for another tab no longer holds this tab's back; its work stops and its answer is dropped.
+        if self._refreshing == self.part:
             self._refresh_again = True
             return
-        self._refreshing, self._refresh_again = True, False
-        part, shown, folders = self.part, self._shown_console(), self._cover_folders()
+        self._refreshing, self._refresh_again = self.part, False
+        part, shown, folders = self.part, self._listed_consoles(), self._cover_folders()
+
+        # WARNING: owner 2026-12-20 ("the video and game area lag when loading images bc it waits for them all to be ready before showing any. load the basics and fill it as it loads so you start getting a list and image while it loads"): the list is shown as soon as it is read, each item's cover state follows in pieces, and the pictures fill the grid a few at a time as they are made small.
+        self._list_turn = getattr(self, "_list_turn", 0) + 1
+        turn = self._list_turn
+        live = lambda: self._list_turn == turn and self._refreshing == part and self.part == part
+        piece, pics_at_once = max(1, int(LIST_PIECE)), max(1, int(PICTURES_PIECE))
+
+        quiet = bool(self.items)
 
         def work():
-            items, flags, tree, roots, hidden, hidden_folders, pics = [], {}, None, [], set(), set(), []
+            items, flags, tree, pics, by_console = [], {}, None, [], {}
+            roots, hidden, hidden_folders = [], set(), set()
             try:
                 items = [tuple(i) for i in self._items_of(part, shown)]
-                flags = self.sc.caption_flags(items) if part == "Captions" else self.sc.covers_of(items)
                 roots = self.sc.part_folders(part)
-                tree = self.sc.folder_tree(items, roots)
+                tree = _console_tree(items, roots, self.sc.console_label, self.sc.consoles()) if part == "Games" else self.sc.folder_tree(items, roots)
                 hidden, hidden_folders = self.sc.hidden_rows(items, _folder_paths(tree))
-                order = [flags.get(it) for it in _items_in_order(tree, items)] if part != "Captions" else []
-                pics = _pictures(folders, [o for o in order if isinstance(o, str)])
-                for p, _t in pics:
-                    M.picture(p, THUMB_PX, THUMB_PX)
+                if not quiet:
+                    M.post(lambda: live() and self._take_list(items, {}, tree, roots, hidden, hidden_folders, []))
+                order = _items_in_order(tree, items)
+                for k in range(0, len(order), piece):
+                    if not live():
+                        return
+                    chunk = order[k:k + piece]
+                    got = self.sc.caption_flags(chunk) if part == "Captions" else self.sc.covers_of(chunk)
+                    flags.update(got)
+                    if not quiet:
+                        M.post(lambda got=got: live() and self._take_flags(got))
+                if part != "Captions":
+                    covers = [flags.get(it) for it in order]
+                    pics = _pictures(folders, [o for o in covers if isinstance(o, str)])
+                    for k in range(0, len(pics), pics_at_once):
+                        if not live():
+                            return
+                        for p, _t in pics[k:k + pics_at_once]:
+                            _thumb(part, p)
+                        if not quiet:
+                            M.post(lambda shown_pics=pics[:k + pics_at_once]: live() and setattr(self, "pictures", shown_pics))
+                    if part == "Games":
+                        # WARNING: owner 2026-12-19 ("if i click on a folder, or clicking on a file in a folder, the images should go from all images to just the images from that console"): each console's covers, for the grid while one of its rows is picked.
+                        by_console = {c: _pictures([os.path.join(os.path.dirname(folders[0]), c)], [o for o in covers if isinstance(o, str)]) for c in shown} if folders else {}
             except Exception as exc:
                 log.error("[ORGANIZER] the %s list could not be made: %s", part, exc, exc_info=True)
 
             def back():
-                self._refreshing = False
+                if self._list_turn != turn or self._refreshing != part:
+                    return
+                self._refreshing = None
                 if part == self.part:
-                    self._take_list(items, flags, tree, roots, hidden, hidden_folders, pics)
-                if self._refresh_again or part != self.part:
+                    if quiet:
+                        # WARNING: a tab shown from what it kept takes its list read again in one go, so nothing on screen empties and fills again.
+                        self._take_list(items, flags, tree, roots, hidden, hidden_folders, pics)
+                    self.pictures, self.pictures_of = pics, by_console
+                    self._take_flags({})
+                    self._keep_tab_list(part)
+                if self._refresh_again and part == self.part:
                     self._show_covers()
             M.post(back)
         threading.Thread(target=work, name="OrganizerScrapersList", daemon=True).start()
+
+    def _take_flags(self, got):
+        """A piece of the list's cover states, read after the list was shown: the CHANGE colours, and the picked item's picture once its cover is known."""
+        self.flags.update(got or {})
+        if self.item_i is not None and self.item_i < len(self.items) and self.part != "Captions":
+            item = self.items[self.item_i]
+            if item in (got or {}) and self.flags.get(item) and self.mode in ("notfound", "nocover", "topick"):
+                self._show_item_picture(item)
 
     def _take_list(self, items, flags, tree, roots, hidden, hidden_folders, pics):
         picked = self.picked()
@@ -280,6 +427,8 @@ class ScrapersPage:
             self.group_pick = None
         self.items, self.flags, self.tree, self.roots = items, dict(flags or {}), tree, list(roots or [])
         self.hidden, self.hidden_folders, self.pictures = set(hidden), set(hidden_folders), pics
+        # WARNING: owner 2026-12-19 ("the game folders should start closed not opened"); items no longer listed leave the marked ones.
+        self.marked = {g for g in getattr(self, "marked", set()) if g in items}
         self.item_i = items.index(picked) if picked in items else None
         if self.item_i is None and self.mode not in ("busy", "choose"):
             self.name_box.set("")
@@ -329,24 +478,6 @@ class ScrapersPage:
             return ("folder", self.group_pick)
         item = self.picked()
         return ("item", item) if item is not None else None
-
-    def _row_state(self):
-        """(HIDE lit, UNHIDE lit, REMOVE FOLDER lit) for the row picked."""
-        if self.running or self.part == "Captions":
-            return False, False, False
-        try:
-            import media_folders
-            row = self.picked_row()
-            if row is None:
-                return False, False, False
-            what = row[1] if row[0] == "folder" else str(row[1][2] or "")
-            main = next((r for r in self.roots if what and media_folders.inside(what, r)), "")
-            is_main = row[0] == "folder" and bool(main) and media_folders.inside(main, row[1])
-            hidden = row[1] in self.hidden_folders if row[0] == "folder" else row[1] in self.hidden
-            return (not hidden and not is_main), bool(self.sc.hidden_itself(row[1])), is_main
-        except Exception as exc:
-            M._carried("organizer_scrapers._row_state", exc)
-            return False, False, False
 
     def _select(self, i):
         self.item_i, self.group_pick = i, None
@@ -406,36 +537,6 @@ class ScrapersPage:
     # SECTION: The buttons' work
     # ========================================================================
 
-    def _hide(self):
-        row = self.picked_row()
-        if row is None or self.running:
-            return
-        try:
-            self.sc.hide_folder(row[1]) if row[0] == "folder" else self.sc.ignore_item(row[1])
-        except Exception as exc:
-            log.error("[ORGANIZER] HIDE failed for %s: %s", row[1], exc, exc_info=True)
-            return
-        # WARNING: owner 2026-12-18 ("hiding folders ... was laggy"): the row shows HIDDEN at once; the list made again on its thread follows.
-        if row[0] == "folder":
-            top = os.path.normcase(os.path.normpath(row[1]))
-            self.hidden_folders |= {p for p in _folder_paths(self.tree) if p == row[1] or os.path.normcase(os.path.normpath(p)).startswith(top + os.sep)}
-            self.hidden |= {it for it in self.items if os.path.normcase(os.path.normpath(str(it[2]))).startswith(top + os.sep)}
-        else:
-            self.hidden.add(row[1])
-        self._build_rows()
-        self._show_covers()
-
-    def _unhide(self):
-        row = self.picked_row()
-        if row is None or self.running:
-            return
-        try:
-            self.sc.unhide_row(row[1])
-        except Exception as exc:
-            log.error("[ORGANIZER] UNHIDE failed for %s: %s", row[1], exc, exc_info=True)
-            return
-        self._show_covers()
-
     def _add_folder(self):
         part = self.part
         pick = M.hook("pick_folder")
@@ -458,18 +559,6 @@ class ScrapersPage:
                 self._find(part)
         pick("ADD FOLDER", got)
 
-    def _remove_folder(self):
-        row = self.picked_row()
-        if row is None or row[0] != "folder" or self.running:
-            return
-        if not self.sc.remove_part_folder(self.part, row[1]):
-            return
-        self.group_pick, self.item_i = None, None
-        if self.part == "Games":
-            self._consoles_again()
-        else:
-            self._find(self.part)
-
     def _flip_source(self, key):
         on = not self.video_sources[key]
         if not on and not any(v for k, v in self.video_sources.items() if k != key):
@@ -477,19 +566,45 @@ class ScrapersPage:
         self.video_sources[key] = on
         self._set_cfg("scrapers.video." + key, on)
 
+    def _flip_screenscraper(self):
+        """SCREENSCRAPER on the Games tab: whether a game Libretro Thumbnails has no box for is looked up on ScreenScraper."""
+        from tools import screenscraper
+        if not screenscraper.available():
+            self._say(SS_WAITING_TEXT)
+            return
+        on = not bool(self._cfg("scrapers.screenscraper_on", True))
+        self._set_cfg("scrapers.screenscraper_on", on)
+        self._say("ScreenScraper is %s. %s" % ("on" if on else "off", screenscraper.quota_text()))
+
+    def _screenscraper_user(self):
+        """USER on the Games tab: the person's own ScreenScraper account, asked in two steps (the name, then the hidden password)."""
+        from tools import screenscraper
+        name_box = M.TextBox(in_sheet=True)
+        name_box.set(screenscraper.user_name())
+
+        def ask_password():
+            name = name_box.text.strip()
+            if not name:
+                screenscraper.set_user("", "")
+                self._say(SS_USER_NONE_TEXT)
+                return
+            pw_box = M.TextBox(in_sheet=True, hidden=True)
+
+            def keep():
+                screenscraper.set_user(name, pw_box.text)
+                log.info("[ORGANIZER] ScreenScraper: the person's own account is used")
+                self._say(SS_USER_SAVED_TEXT % name)
+            pw_box.on_enter = lambda _t: (M.close_sheet(), keep())
+            M.sheet("SCREENSCRAPER PASSWORD", SS_USER_PASSWORD_TEXT % name, box=pw_box, buttons=[("SAVE", keep, "go"), ("CANCEL", None, "danger")])
+        name_box.on_enter = lambda _t: (M.close_sheet(), ask_password())
+        M.sheet("SCREENSCRAPER ACCOUNT", SS_USER_NAME_TEXT, box=name_box, buttons=[("NEXT", ask_password, "go"), ("CANCEL", None, "danger")])
+
     def _sources(self):
         return tuple(k for k, v in self.video_sources.items() if v) or ("tmdb", "tvmaze")
 
-    def _scrape_folder(self):
-        """SCRAPE FOLDER (Videos, Music, Captions): SCRAPE ALL for the items in the folder row picked and its folders."""
-        if self.group_pick is None or self.running:
-            return
-        top = os.path.normcase(os.path.normpath(self.group_pick)) + os.sep
-        self._scrape_all(only=[it for it in self.items if os.path.normcase(os.path.normpath(str(it[2]))).startswith(top)])
-
     def _scrape_all(self, only=None):
         if self.part == "Games":
-            scope = [self.scope_one] if self.scope_one else list(self.consoles)
+            scope = list(self.consoles)
             self._run(lambda p, s: self.sc.scan_games(scope, p, s, lambda c, g: None),
                       lambda r: (self._done_not(r[0], r[1], "(%d TO PICK: PRESS SCRAPE ON EACH)" % len(r[2]) if r[2] else ""), self._show_covers()))
         elif self.part == "Captions":
@@ -589,7 +704,27 @@ class ScrapersPage:
         if pick is None:
             log.warning("[ORGANIZER] CHANGE: the program's file chooser is not hooked up")
             return
-        pick("WHICH PICTURE?", PICTURE_EXTS, lambda path: path and self._run(lambda p, s: self.sc.own_item_cover(item, path), lambda _ok: self._after_item(item)))
+        # WARNING: owner 2026-12-20 ("all the video change buttons are greyed out, they should be red if it has no image and green if it does and open the file explorer to pick an image if clicked"): the Videos tab's look for videos kept the page running, which greyed every CHANGE; a picture picked by hand is copied in on its own thread, so CHANGE works while a look or a scrape runs.
+        pick("WHICH PICTURE?", PICTURE_EXTS, lambda path: path and self._own_cover(item, path))
+
+    def _own_cover(self, item, path):
+        self.own_covers = getattr(self, "own_covers", 0) + 1
+
+        def go():
+            try:
+                ok = self.sc.own_item_cover(item, path)
+            except Exception as exc:
+                log.error("[ORGANIZER] CHANGE: %s could not be given %s: %s", item[1], path, exc, exc_info=True)
+                ok = False
+
+            def back():
+                self.own_covers -= 1
+                if ok:
+                    self._after_item(item)
+                else:
+                    self._say("CHANGE: that picture could not be used")
+            M.post(back)
+        threading.Thread(target=go, name="OrganizerOwnCover", daemon=True).start()
 
     # ========================================================================
     # SECTION: Running work
@@ -600,6 +735,7 @@ class ScrapersPage:
         if self.running:
             return
         self.running, self._stop, self.fraction = True, False, None
+        self._run_part = self.part
         self._looked_at = time.monotonic()
 
         def progress(n, total):
@@ -652,9 +788,40 @@ class ScrapersPage:
     # ========================================================================
 
     def foot_left(self):
-        if self.part == "Games":
-            return ("CLEAR COVER ART", lambda: M.ask_yes_no("ARE YOU SURE?", self._clear_games), "danger")
-        return None
+        # WARNING: owner 2026-12-20 ("each page should have its close button, refresh and stop scans at the bottom of each scraper tab and organzier each stop scan button only stops scans for that tab, each refresh works for just that tab").
+        out = [("CLEAR COVER ART", lambda: M.ask_yes_no("ARE YOU SURE?", self._clear_games), "danger")] if self.part == "Games" else []
+        # WARNING: owner 2026-12-22: "stop scans button should be red".
+        return out + [("REFRESH", self._refresh_tab, "danger"), ("STOP SCANS", self._stop_tab, "danger", self._tab_running())]
+
+    def _tab_running(self):
+        return bool(self.running and getattr(self, "_run_part", None) == self.part)
+
+    def _stop_tab(self):
+        """STOP SCANS: the scrape, look or search this tab started stops; another tab's keeps going."""
+        if self._tab_running():
+            self._stop = True
+            log.info("[ORGANIZER] STOP SCANS pressed on Scrapers, %s", self.part)
+            self._say("STOPPING...")
+
+    def _refresh_tab(self):
+        """REFRESH: this tab stops its own work and starts again from nothing: its list read again, nothing selected, an empty picture box."""
+        self._stop_tab()
+        part = self.part
+        self.open_folders, self.marked = set(), set()
+        self.item_i, self.group_pick, self.first_row, self.first_thumb = None, None, 0, 0
+        self.items, self.flags, self.tree, self.rows, self.folders_of, self.pictures = [], {}, None, [], {}, []
+        self.pictures_of, self._grid_focus = {}, None
+        self._tab_pictures.pop(part, None)
+        self._tab_lists.pop(part, None)
+        self._set_picture_state(None, part)
+        self.name_box.set("")
+        self._refreshing, self._refresh_again = None, False
+        self._say("")
+        log.info("[ORGANIZER] REFRESH on Scrapers, %s", part)
+        if part == "Games":
+            self._consoles_again()
+        else:
+            self._show_covers()
 
     def draw(self, s, body):
         col = M.colours()
@@ -664,7 +831,7 @@ class ScrapersPage:
         for p in PARTS:
             M.button(s, (x, body.y, tw, M.TAB_H), p.upper(), lambda n=p: self.show(n), kind="tab", active=self.part == p)
             x += tw + M.GAP
-        box = pygame.Rect(body.x, body.y + M.TAB_H + M.GAP, body.w, 2 * M.SMALL_BUTTON_H + 3 * M.GAP)
+        box = pygame.Rect(body.x, body.y + M.TAB_H + M.GAP, body.w, M.SMALL_BUTTON_H + 2 * M.GAP)
         pygame.draw.rect(s, col["border"], box, 1)
         self._draw_groups(s, box)
         y = box.bottom + M.GAP
@@ -688,34 +855,83 @@ class ScrapersPage:
         pygame.draw.rect(s, col["border"], view, 1)
         self._draw_view(s, view)
 
+    def _selected(self):
+        """The items selected: those under the folder picked (a console's folder: that console's games), else those marked by click, Ctrl and Shift."""
+        if self.group_pick is not None:
+            pick = str(self.group_pick)
+            if pick.startswith(CONSOLE_GROUP):
+                return [it for it in self.items if it[0] == pick[len(CONSOLE_GROUP):]]
+            top = os.path.normcase(os.path.normpath(pick)) + os.sep
+            return [it for it in self.items if os.path.normcase(os.path.normpath(str(it[2]))).startswith(top)]
+        return [it for it in self.items if it in self.marked]
+
     def _groups(self):
-        hide_on, unhide_on, remove_on = self._row_state()
-        loc = ("Location:", [("ADD FOLDER", self._add_folder, "button", not self.running),
-                             ("REMOVE FOLDER", self._remove_folder, "danger", remove_on)])
-        folder_on = not self.running and self.group_pick is not None
-        scrape = ("Scrape:", [("SCRAPE ALL", self._scrape_all, "go", not self.running)]
-                  + ([("SCRAPE FOLDER", self._scrape_folder, "go", folder_on)] if self.part != "Games" else [])
-                  + [("HIDE", self._hide, "button", hide_on), ("UNHIDE", self._unhide, "button", unhide_on)])
+        """The page's buttons, all on one row."""
+        # WARNING: owner 2026-12-20 ("remove the scrape all consoles and scrape one console, and make it a scrape selected and scrape all, remove hide and unhide and remove folder, replace remove folder with remove selected. grey out the scrape selected until more then one is selected bc one selected is the single scrape for fixing stuff ... keep remove selected greyed out until something is selected. then put all the options on one row" ... "make sure they are all on the same row and not multiple rows").
+        chosen = len(self._selected())
+        idle = not self.running
+        loc = ("", [("ADD FOLDER", self._add_folder, "button", idle),
+                    ("REMOVE SELECTED", self._remove_selected, "danger", idle and chosen >= 1)])
+        scrape = ("", [("SCRAPE SELECTED", self._scrape_selected, "go", idle and chosen >= 2),
+                       ("SCRAPE ALL", self._scrape_all, "go", idle)])
         if self.part == "Games":
-            shown = self._shown_console()
-            label = self.sc.console_label(shown) if shown else ""
-            cons = ("Consoles:", [("ALL CONSOLES", lambda: self._pick_console(-1), ("tab", self.scope_one is None), True),
-                                  ("ONE CONSOLE", lambda: self._pick_console(self.console_i), ("tab", self.scope_one is not None), True),
-                                  ("<", lambda: self._step_console(-1), "arrow", bool(self.consoles)),
-                                  (label or "-", lambda: self._pick_console(self.console_i), ("tab", bool(shown) and self.scope_one == shown), bool(shown)),
-                                  (">", lambda: self._step_console(1), "arrow", bool(self.consoles))])
-            src = ("Source:", [("LIBRETRO THUMBNAILS", None, ("tab", True), True), ("SCREENSCRAPER", None, "tab", False)])
-            return [[loc, cons], [src, scrape]]
-        if self.part == "Videos":
+            from tools import screenscraper
+            ss = screenscraper.available()
+            src = ("Source:", [("LIBRETRO THUMBNAILS", None, ("tab", True), True),
+                               ("SCREENSCRAPER", self._flip_screenscraper, ("tab", ss and bool(self._cfg("scrapers.screenscraper_on", True))), ss),
+                               ("USER", self._screenscraper_user, "button", idle and ss)])
+        elif self.part == "Videos":
             # WARNING: owner 2026-12-18 ("just add an about button to that page that shows just their stuff required"): ABOUT shows TMDB's logo and notice, as TMDB's terms ask of the app.
             src = ("Source:", [("TMDB", lambda: self._flip_source("tmdb"), ("tab", self.video_sources["tmdb"]), True),
                                ("TVMAZE", lambda: self._flip_source("tvmaze"), ("tab", self.video_sources["tvmaze"]), True),
-                               ("ABOUT", self._about_tmdb, "button", True), ("KEY", self._tmdb_key, "button", not self.running)])
-            return [[loc, src], [scrape]]
-        if self.part == "Music":
-            return [[loc, ("Source:", [("MUSICBRAINZ", None, ("tab", True), True)])], [scrape]]
-        return [[("Source:", [("SUBDL", None, ("tab", True), True), ("KEY", self._subdl_key, "button", not self.running)]), ("Scrape:", [("SCRAPE ALL", self._scrape_all, "go", not self.running),
-                                                                                  ("SCRAPE FOLDER", self._scrape_folder, "go", folder_on)])]]
+                               ("ABOUT", self._about_tmdb, "button", True), ("KEY", self._tmdb_key, "button", idle)])
+        elif self.part == "Music":
+            src = ("Source:", [("MUSICBRAINZ", None, ("tab", True), True)])
+        else:
+            src = ("Source:", [("SUBDL", None, ("tab", True), True), ("KEY", self._subdl_key, "button", idle)])
+        return [[loc, scrape, src]]
+
+    def _scrape_selected(self):
+        """SCRAPE SELECTED: SCRAPE ALL for only the items selected (two or more; one is fixed with SCRAPE beside the name box)."""
+        chosen = self._selected()
+        if len(chosen) < 2 or self.running:
+            return
+        if self.part == "Games":
+            consoles = sorted({it[0] for it in chosen})
+            pairs = [(it[0], it[1]) for it in chosen]
+            self._run(lambda p, s: self.sc.scan_games(consoles, p, s, lambda c, g: None, only=pairs),
+                      lambda r: (self._done_not(r[0], r[1], "(%d TO PICK: PRESS SCRAPE ON EACH)" % len(r[2]) if r[2] else ""), self._show_covers()))
+        else:
+            self._scrape_all(only=chosen)
+
+    def _remove_selected(self):
+        """REMOVE SELECTED: after YES, the items selected go to the Recycle Bin (games' ROMs, videos with their captions, CD folders, caption files)."""
+        chosen = self._selected()
+        if not chosen or self.running:
+            return
+        names = ", ".join(g[1] for g in chosen[:3]) + (" and %d more" % (len(chosen) - 3) if len(chosen) > 3 else "")
+        what = {"Games": ("GAME", "Their ROM files go to the Recycle Bin, so they leave this list and the emulator's."),
+                "Videos": ("VIDEO", "The video files and their caption files go to the Recycle Bin, so they leave this list and the program's."),
+                "Music": ("CD", "The CD folders go to the Recycle Bin, so they leave this list and the program's. A CD in a drive stays."),
+                "Captions": ("CAPTION FILE", "The caption files beside these videos go to the Recycle Bin; the videos stay.")}[self.part]
+        M.sheet("REMOVE %d %s%s?" % (len(chosen), what[0], "" if len(chosen) == 1 else "S"), "%s. %s" % (names, what[1]),
+                buttons=[("YES", lambda: self._remove_now(chosen), "go"), ("NO", None, "danger")])
+
+    def _remove_now(self, chosen):
+        part = self.part
+
+        def work(progress, stop):
+            return self.sc.remove_games(chosen) if part == "Games" else self.sc.remove_items(part, chosen)
+
+        def done(result):
+            removed, failed = result if isinstance(result, tuple) else (0, [str(result)])
+            self.marked, self.item_i, self.group_pick = set(), None, None
+            self.status = "%d removed" % removed + ("; %d could not be: %s" % (len(failed), ", ".join(failed[:3])) if failed else "")
+            if part == "Games":
+                self._consoles_again()
+            else:
+                self._find(part)
+        self._run(work, done)
 
     def _about_tmdb(self):
         """ABOUT on the Videos page: TMDB's logo and notice (TMDB_NOTICE)."""
@@ -775,9 +991,18 @@ class ScrapersPage:
                     bx += self._bw(text) + 6
                 x += w + gap
 
-    @staticmethod
-    def _bw(text):
+    def _bw(self, text):
+        # WARNING: owner 2026-12-19 ("the console name area when you change what console to scan, should not change sizes. it should be as big as its biggest name, stay that size and center all text"): the console's name button is as wide as the longest console name; the button centres its text.
+        if self.part == "Games" and self.consoles and text in self._console_names():
+            return max(M.font(M.SMALL_FONT_PX).size(n)[0] for n in self._console_names()) + 16
         return M.font(M.SMALL_FONT_PX).size(text)[0] + 16
+
+    def _console_names(self):
+        names = getattr(self, "_names_for", (None, ()))
+        if names[0] != tuple(self.consoles):
+            names = (tuple(self.consoles), tuple(self.sc.console_label(c) for c in self.consoles) + ("-",))
+            self._names_for = names
+        return names[1]
 
     def _draw_view(self, s, view):
         captions = self.part == "Captions"
@@ -794,7 +1019,7 @@ class ScrapersPage:
             return
         self.layout["grip"] = grip
         pygame.draw.line(s, M.colours()["border"], (grip.centerx, grip.y), (grip.centerx, grip.bottom), 2 if self.on_divider(M._menu["pointer"]) else 1)
-        bw = int((view.h - 2 * M.GAP) * BIG_SHAPES.get(self.part, BIG_SHAPES["*"])) + 8
+        bw = int((view.h - 2 * M.GAP) * BIG_SHAPE) + 8
         bw = max(120, min(bw, int(view.w * BIG_SHARE)))
         big = pygame.Rect(view.right - M.GAP - bw, view.y + M.GAP, bw, view.h - 2 * M.GAP)
         grid = pygame.Rect(grip.right + 4, view.y + 1, big.x - M.GAP - grip.right - 4, view.h - 2)
@@ -837,8 +1062,9 @@ class ScrapersPage:
                 if path == self.group_pick:
                     pygame.draw.rect(s, col["pick"], (rows_area.x, y, rows_area.w, M.ROW_PX))
                 x = rows_area.x + 8 + depth * INDENT_PX
-                x = self._icon(s, "folder", x + M.tree_arrow(s, (x, cy), M.TREE_ARROW_PX, path in self.open_folders, ink) + 4, cy)
-                s.blit(f.render(M.fit_text(name, M.SMALL_FONT_PX, edge - x - 4, False), True, ink), (x, cy - f.get_height() // 2))
+                arrow_w = M.tree_arrow(s, (x, cy), M.TREE_ARROW_PX, path in self.open_folders, ink) if count else M.TREE_ARROW_PX
+                x = self._icon(s, "folder", x + arrow_w + 4, cy)
+                M.cell_text(s, name, M.SMALL_FONT_PX, ink, x, cy, edge - 4)
                 if buttons:
                     tag = M.font(M.SMALL_FONT_PX - 2).render(HIDDEN_TEXT if gone else "%d items" % count, True, ink)
                     s.blit(tag, tag.get_rect(center=((edge + rows_area.right) // 2, cy)))
@@ -846,20 +1072,20 @@ class ScrapersPage:
             _t, i, depth = r
             item = self.items[i]
             gone = item in self.hidden
-            if i == self.item_i:
+            if i == self.item_i or item in self.marked:
                 pygame.draw.rect(s, col["pick"], (rows_area.x, y, rows_area.w, M.ROW_PX))
             x = self._icon(s, self._item_icon(item), rows_area.x + 8 + depth * INDENT_PX, cy)
             ink = col["muted"] if gone else col["text"]
             if not buttons and not gone:
                 ink = col["green"] if self.flags.get(item) else col["text"]
-            s.blit(f.render(M.fit_text(item[1], M.SMALL_FONT_PX, edge - x - 4, False), True, ink), (x, cy - f.get_height() // 2))
+            M.cell_text(s, item[1], M.SMALL_FONT_PX, ink, x, cy, edge - 4)
             if buttons and gone:
                 tag = M.font(M.SMALL_FONT_PX - 2).render(HIDDEN_TEXT, True, col["muted"])
                 s.blit(tag, tag.get_rect(center=((edge + rows_area.right) // 2, cy)))
             elif buttons:
                 cw = change_w - 24
                 rect = pygame.Rect((edge + rows_area.right - cw) // 2, cy - M.SMALL_BUTTON_H // 2 + 1, cw, M.SMALL_BUTTON_H - 2)
-                M.button(s, rect, "CHANGE", lambda n=i: self._change_cover(n), kind="go" if self.flags.get(item) else "danger", enabled=not self.running, small=True)
+                M.button(s, rect, "CHANGE", lambda n=i: self._change_cover(n), kind="go" if self.flags.get(item) else "danger", small=True)
         s.set_clip(clip)
         if buttons:
             pygame.draw.line(s, col["border"], (edge, rows_area.y), (edge, rows_area.bottom))
@@ -883,34 +1109,60 @@ class ScrapersPage:
         target = str(item[2] or "")
         return "disc" if target.lower().endswith(DISC_IMAGE_EXTS) or (item[0] == "DVD" and not os.path.splitext(target)[1]) else "video"
 
+    def _grid_pictures(self):
+        """The covers the grid shows: on Games, only the console's while its folder or one of its games is picked; else every cover."""
+        console = None
+        if self.part == "Games":
+            if self.group_pick and str(self.group_pick).startswith(CONSOLE_GROUP):
+                console = str(self.group_pick)[len(CONSOLE_GROUP):]
+            elif self.picked() is not None:
+                console = self.picked()[0]
+        if console != self._grid_focus:
+            self._grid_focus, self.first_thumb = console, 0
+        return self.pictures_of.get(console, []) if console else self.pictures
+
     def _draw_grid(self, s, area):
+        # WARNING: owner 2026-12-20 ("bigger gap above top image so it dont hug the top, and if there are images lower then that you should see them cut off and scroll down to see them. i dont want it to refresh the page as i scroll but actually scroll"): the grid starts GRID_TOP_PAD_PX below its edge and moves GRID_STEP_PX at a time; a row part way out of sight is drawn cut off at the edge. first_thumb counts those steps.
         col = M.colours()
+        pictures = self._grid_pictures()
         grid = pygame.Rect(area.x, area.y, area.w - M.SCROLL_W, area.h)
         cell = THUMB_PX + 8
+        step = max(1, int(GRID_STEP_PX))
         cols = max(1, (grid.w - 8) // cell)
-        shown_rows = max(1, (grid.h - 8) // cell)
-        total_rows = (len(self.pictures) + cols - 1) // cols
-        self.first_thumb = max(0, min(self.first_thumb, total_rows - shown_rows))
-        self.layout.update(grid=grid, grid_cols=cols, grid_rows=shown_rows)
-        M.scrollbar(s, (grid.right, area.y, M.SCROLL_W, area.h), self.first_thumb, shown_rows, total_rows, "grid")
+        total_rows = (len(pictures) + cols - 1) // cols
+        content_h = GRID_TOP_PAD_PX + total_rows * cell + GRID_TOP_PAD_PX
+        shown = max(1, grid.h // step)
+        total = max(shown, -(-content_h // step))
+        self.first_thumb = max(0, min(self.first_thumb, total - shown))
+        self.layout.update(grid=grid, grid_cols=cols, grid_rows=max(1, grid.h // cell))
+        M.scrollbar(s, (grid.right, area.y, M.SCROLL_W, area.h), self.first_thumb, shown, total, "grid")
         left = grid.x + max(4, (grid.w - cols * cell) // 2)
         self._spots = []
-        start = self.first_thumb * cols
-        for n, (p, _t) in enumerate(self.pictures[start:start + cols * (shown_rows + 1)]):
-            row, c = divmod(n, cols)
-            if row > shown_rows:
-                break
-            img = M.picture(p, THUMB_PX, THUMB_PX)
-            if img is None:
-                continue
-            cx, cy = left + c * cell + 4, grid.y + 6 + row * cell
-            x, y = cx + (THUMB_PX - img.get_width()) // 2, cy + (THUMB_PX - img.get_height()) // 2
-            if y + img.get_height() > grid.bottom:
-                continue
-            s.blit(img, (x, y))
-            if p == self.sel:
-                pygame.draw.rect(s, col["border"], (x - 3, y - 3, img.get_width() + 6, img.get_height() + 6), 2)
-            self._spots.append((pygame.Rect(x, y, img.get_width(), img.get_height()), p))
+        top = grid.y + GRID_TOP_PAD_PX - self.first_thumb * step
+        first_row = max(0, (grid.y - top) // cell)
+        last_row = min(total_rows - 1, (grid.bottom - top) // cell)
+        held = s.get_clip()
+        s.set_clip(grid.clip(held) if held else grid)
+        try:
+            for row in range(first_row, last_row + 1):
+                for c in range(cols):
+                    n = row * cols + c
+                    if n >= len(pictures):
+                        break
+                    p = pictures[n][0]
+                    img = _thumb(self.part, p)
+                    if img is None:
+                        continue
+                    cx, cy = left + c * cell + 4, top + row * cell
+                    x, y = cx + (THUMB_PX - img.get_width()) // 2, cy + (THUMB_PX - img.get_height()) // 2
+                    s.blit(img, (x, y))
+                    if p == self.sel:
+                        pygame.draw.rect(s, col["border"], (x - 3, y - 3, img.get_width() + 6, img.get_height() + 6), 2)
+                    spot = pygame.Rect(x, y, img.get_width(), img.get_height()).clip(grid)
+                    if spot.w > 0 and spot.h > 0:
+                        self._spots.append((spot, p))
+        finally:
+            s.set_clip(held)
 
     def _caption_lines(self, path):
         """[(time text, words)] of the caption file, kept while the file is unchanged."""
@@ -990,7 +1242,12 @@ class ScrapersPage:
             img = self.choices[self.choice_i][2]
             key = ("choose", self.choice_i, pic_area.size)
             if getattr(self, "_choice_img_key", None) != key:
-                self._choice_img, self._choice_img_key = M.fit_picture(img, pic_area.w, pic_area.h), key
+                if self.part == "Games":
+                    _box = _cover_rect(pic_area)
+                    self._choice_img = M.fit_picture(img, _box.w, _box.h, stretch=True)
+                else:
+                    self._choice_img = M.fit_picture(img, pic_area.w, pic_area.h)
+                self._choice_img_key = key
             s.blit(self._choice_img, self._choice_img.get_rect(center=pic_area.center))
             many = len(self.choices) > 1
             M.arrow_button(s, (area.x, pic_area.centery - 35, arrow_w, 70), "left", lambda: self._step_choice(-1), enabled=many)
@@ -999,7 +1256,11 @@ class ScrapersPage:
             M.button(s, (area.centerx - sw // 2, area.bottom - M.BUTTON_H, sw, M.BUTTON_H), "SELECT", self._select_choice, kind="go")
             return
         if self.sel and self._sel_part == self.part:
-            img = M.picture(self.sel, area.w, area.h)
+            if self.part == "Games":
+                _box = _cover_rect(area)
+                img = M.picture(self.sel, _box.w, _box.h, stretch=True)
+            else:
+                img = M.picture(self.sel, area.w, area.h)
             if img is not None:
                 s.blit(img, img.get_rect(center=area.center))
 
@@ -1032,7 +1293,7 @@ class ScrapersPage:
             self.words_first = max(0, getattr(self, "words_first", 0) + rows)
             return
         if self.layout.get("grid") is not None and self.layout["grid"].inflate(M.SCROLL_W * 2, 0).collidepoint(pos):
-            self.first_thumb = max(0, self.first_thumb + (1 if rows > 0 else -1))
+            self.first_thumb = max(0, self.first_thumb + (GRID_WHEEL_STEPS if rows > 0 else -GRID_WHEEL_STEPS))
         else:
             self.first_row = max(0, self.first_row + rows)
 
@@ -1051,10 +1312,15 @@ class ScrapersPage:
             if 0 <= r_i < len(self.rows):
                 r = self.rows[r_i]
                 if r[0] == "group":
-                    self.group_pick, self.item_i = r[1], None
-                    (self.open_folders.discard if r[1] in self.open_folders else self.open_folders.add)(r[1])
-                    self._build_rows()
+                    # WARNING: owner 2026-12-19 ("clicking on the folder should not open it, just select it. thats what the arrow is for"): a click on the folder picks it; only its arrow opens or closes it.
+                    arrow_x = area.x + 8 + r[2] * INDENT_PX
+                    if arrow_x - 4 <= pos[0] <= arrow_x + M.TREE_ARROW_PX + 4:
+                        (self.open_folders.discard if r[1] in self.open_folders else self.open_folders.add)(r[1])
+                        self._build_rows()
+                    else:
+                        self.group_pick, self.item_i, self.marked = r[1], None, set()
                 else:
+                    self._mark(r[1], mods)
                     self._select(r[1])
             return
         for rect, p in getattr(self, "_spots", []):
@@ -1062,18 +1328,70 @@ class ScrapersPage:
                 self.mode, self.sel = "picture", p
                 return
 
+    def _mark(self, i, mods):
+        """The games marked for REMOVE GAMES: a click marks one, Ctrl+click adds or takes off one, Shift+click every game row from the last one clicked (owner 2026-12-19)."""
+        # WARNING: owner 2026-12-19 ("you can highlight a single or multiple games with shift click or CTRL click or single click a file. and hit remove games and they will be removed").
+        item = self.items[i]
+        shown = [r[1] for r in self.rows if r[0] == "item"]
+        if mods & pygame.KMOD_SHIFT and self._mark_anchor in self.items and self.items.index(self._mark_anchor) in shown and i in shown:
+            a, b = sorted((shown.index(self.items.index(self._mark_anchor)), shown.index(i)))
+            span = {self.items[k] for k in shown[a:b + 1]}
+            self.marked = (self.marked | span) if mods & pygame.KMOD_CTRL else span
+            return
+        if mods & pygame.KMOD_CTRL:
+            (self.marked.discard if item in self.marked else self.marked.add)(item)
+        else:
+            self.marked = {item}
+        self._mark_anchor = item
+
     def drag_to(self, drag, pos):
         if drag.get("kind") == "divider":
             self.list_w = max(LIST_LIMITS[0], min(LIST_LIMITS[1], drag["start_w"] + pos[0] - drag["start_x"]))
 
+    @property
+    def list_w(self):
+        """The width of the list beside the pictures on the tab shown now."""
+        return self._list_ws.get(self.part, self._list_w_default)
+
+    @list_w.setter
+    def list_w(self, value):
+        self._list_ws[self.part] = int(value)
+
     def drag_end(self, drag, pos):
         if drag.get("kind") == "divider":
             widths = dict(self._cfg("scrapers.view_widths", {}) or {})
-            widths["list"] = int(self.list_w)
+            widths["list:" + self.part] = int(self.list_w)
             self._set_cfg("scrapers.view_widths", widths)
 
     def release(self, pos):
         return None
+
+
+CONSOLE_GROUP = "console:"
+ADDED_GROUP = "added:"
+
+
+def _console_tree(items, roots, label_of, order=()):
+    """The Games list as consoles: a folder for each console with games, holding its games by name (one row a game, wherever its ROM lies; the games of the folders added are sorted in among them)."""
+    # WARNING: owner 2026-12-19 ("the added folder should not be there. it should have taken any games it found in those added folders and made them appear in their right game folders"); owner 2026-12-19 ("in the game scraper it should show the availible consoles no the file explorer. when you choose a folder, it sorts those games to show up in the folder they belong to. that way can one console makes sense and you can see them all and it will not take in doubles"): the games of every folder added are sorted into their console's folder; games() already keeps one row a game name a console.
+    by_console, seen = {}, set()
+    for it in items or []:
+        key = (it[0], str(it[1]).lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        by_console.setdefault(it[0], []).append(it)
+    ranked = {c: i for i, c in enumerate(order or ())}
+    rows = []
+    # WARNING: owner 2026-12-22 ("it should show all available consoles. if no games got added to it its just missing its drop down arrow until something is added"): every console is listed; one with no games has a count of 0 and no arrow.
+    for console in sorted(set(by_console) | set(order or ()), key=lambda c: (ranked.get(c, len(ranked)), str(label_of(c)).lower())):
+        games = sorted(by_console.get(console, []), key=lambda it: _natural_name(it[1]))
+        rows.append(("folder", CONSOLE_GROUP + console, label_of(console), [("item", it) for it in games], len(games)))
+    return rows
+
+
+def _natural_name(text):
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", str(text))]
 
 
 def _items_in_order(tree, items):

@@ -32,9 +32,12 @@ NAME_W = getattr(_gov, "ORGANIZER_ORGANIZE_NAME_W", 250) if _gov is not None els
 COL_MIN_W = getattr(_gov, "ORGANIZER_ORGANIZE_COL_MIN_W", 40) if _gov is not None else 40
 DRAFT_SAVE_S = getattr(_gov, "ORGANIZER_ORGANIZE_DRAFT_SAVE_S", 0.8) if _gov is not None else 0.8
 PROGRESS_LOOK_S = getattr(_gov, "ORGANIZER_ORGANIZE_PROGRESS_LOOK_S", 1.0) if _gov is not None else 1.0
+ROW_BAR_PX = getattr(_gov, "ORGANIZER_ORGANIZE_ROW_BAR_PX", 90) if _gov is not None else 90
 DRAG_START_PX = getattr(_gov, "ORGANIZER_ORGANIZE_DRAG_START_PX", 6) if _gov is not None else 6
 TRAY_LOOK_S = getattr(_gov, "ORGANIZER_ORGANIZE_TRAY_LOOK_S", 2.0) if _gov is not None else 2.0
-TRAY_RUN_TEXT = "Another part of Retro TV (the tray, the program or the Organizer window) is carrying out an Organize run; START waits until it is done."
+# WARNING: owner 2026-12-21 ("remove the doing it in the background text"): a run carried on elsewhere shows only its own words (what it is doing, how many are left, the time left), the same as a run started here; with no words yet, only how far it is.
+ELSEWHERE_DONE_TEXT = "%d%% done"
+TRAY_RUN_TEXT = "An Organize run is still going; START waits until it is done."
 EDITOR_MIN_W = getattr(_gov, "ORGANIZER_ORGANIZE_EDITOR_MIN_W", 300) if _gov is not None else 300
 INDENT_PX = getattr(_gov, "ORGANIZER_ORGANIZE_INDENT_PX", 16) if _gov is not None else 16
 ICON_PX = getattr(_gov, "ORGANIZER_ORGANIZE_ROW_ICON_PX", 16) if _gov is not None else 16
@@ -50,6 +53,12 @@ AUDIO_TYPES = ("mp3", "m4a", "aac", "flac", "wav", "ogg")
 
 def _n(p):
     return os.path.normcase(os.path.normpath(p))
+
+
+def _inside(path, folder):
+    """True when `path` is somewhere under `folder` (not the folder itself)."""
+    a, b = _n(path), _n(folder).rstrip("\\/")
+    return bool(b) and (a.startswith(b + os.sep) or a.startswith(b + "/"))
 
 
 def natural(name):
@@ -95,6 +104,23 @@ def _span(s):
     return "%.0f h" % (s / 3600) if s >= 5400 else "%.0f min" % (s / 60) if s >= 60 else "under a minute"
 
 
+def _merge_plans(a, b):
+    """Two folders' SCAN suggestions as one: their items and unknown files together, their conversion counts added."""
+    out = dict(a, items=list(a.get("items") or []) + list(b.get("items") or []), unknown=list(a.get("unknown") or []) + list(b.get("unknown") or []))
+    ca, cb = dict(a.get("convert_info") or {}), b.get("convert_info") or {}
+    for k, v in cb.items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and isinstance(ca.get(k), (int, float)):
+            ca[k] = ca[k] + v
+        else:
+            ca.setdefault(k, v)
+    out["convert_info"] = ca
+    return out
+
+
+class ScanStopped(Exception):
+    """STOP SCANS stopped a SCAN part way."""
+
+
 class OrganizePage:
     """The Organize page's state, drawing and clicks."""
 
@@ -108,6 +134,8 @@ class OrganizePage:
         o = C.get("organize") or {}
         st = o.get("steps") or {}
         self.root_dir = ""
+        # WARNING: owner 2026-12-20 ("i selected two folders at once in the organizer and it didnt work. only grabbed one. and when i selected another one after it did not add it to the list it switched them out. i want it to add what i select"): the page holds every folder added; root_dir is the first, for the delete folder's and the library's defaults.
+        self.folders, self._roots_seen = [], set()
         self.changes, self.named, self.src_of, self.plan, self.info = {}, set(), {}, {}, {}
         self.steps = {"rename": bool(C.get("media.rename", False)), "convert": bool(st.get("convert", False)),
                       "sort": bool(C.get("media.sort", False)), "cleanup": bool(st.get("cleanup", False))}
@@ -116,7 +144,7 @@ class OrganizePage:
         self.dups, self.only_changes = bool(o.get("duplicates", True)), False
         self.keep_originals = bool(o.get("keep_originals", False))
         self.library = o.get("library", "")
-        self.folder_box = M.TextBox(on_enter=lambda t: self.open_folder(t))
+        self.folder_box = M.TextBox(on_enter=lambda t: [self.open_folder(x) for x in str(t).split(";") if x.strip()])
         self.del_box = M.TextBox(on_enter=lambda t: self._save_opts())
         saved = (o.get("delete_to") or "").strip()
         self.del_auto = ""
@@ -143,8 +171,8 @@ class OrganizePage:
         self.probe_q = queue.Queue()
         threading.Thread(target=self._prober, name="OrganizerFileInfo", daemon=True).start()
         jobs.listeners.append(lambda j: M.post(lambda: self._job_ended(j)))
-        if o.get("folder"):
-            self.open_folder(o["folder"])
+        for f in (o.get("folders") or ([o["folder"]] if o.get("folder") else [])):
+            self.open_folder(f)
         self._restore_draft()
         self._adopt_running_job()
 
@@ -212,7 +240,7 @@ class OrganizePage:
         return (self.library or "").strip() or self.root_dir
 
     def _save_opts(self):
-        self.C.set("organize", {"folder": self.root_dir, "convert_which": self.conv_which, "keep_originals": self.keep_originals,
+        self.C.set("organize", {"folder": self.root_dir, "folders": list(self.folders), "convert_which": self.conv_which, "keep_originals": self.keep_originals,
                                 "duplicates": self.dups, "size": self.size_v, "genres": False, "library": self.library,
                                 "delete_to": "" if self._delete_to() == self.del_auto else self._delete_to(),
                                 "layout": self.layout_v, "steps": dict(self.steps)})
@@ -241,7 +269,7 @@ class OrganizePage:
         if pick is None:
             log.warning("[ORGANIZER] OPEN: the program's folder chooser is not hooked up")
             return
-        pick("PICK THE FOLDER TO ORGANIZE", lambda picked: picked and self.open_folder(picked[0]))
+        pick("PICK THE FOLDERS TO ORGANIZE", lambda picked: [self.open_folder(d) for d in (picked or [])])
 
     def _browse_delete(self):
         pick = M.hook("pick_folder")
@@ -260,13 +288,19 @@ class OrganizePage:
         if not os.path.isdir(d):
             self._say("There's no folder at %s." % d)
             return
-        if _n(d) != _n(self.root_dir or "."):
-            self.changes.clear()
-            self.plan.clear()
-            self.src_of.clear()
-            self.named.clear()
-        self.root_dir, self.scanned = d, False
-        self.folder_box.set(d)
+        if any(_n(d) == _n(f) or _inside(d, f) for f in self.folders):
+            self._say("%s is already in the list." % d)
+            return
+        # WARNING: a folder added that holds folders already listed takes their place in the list.
+        self.folders = [f for f in self.folders if not _inside(f, d)] + [d]
+        first = not self.root_dir or _n(self.root_dir) not in {_n(f) for f in self.folders}
+        self.root_dir, self.scanned = self.folders[0], False
+        self.folder_box.set("; ".join(self.folders))
+        if not first:
+            self._save_opts()
+            self.reload()
+            return
+        d = self.root_dir
         auto = os.path.join(d, "Delete")
         if not self._delete_to() or self._delete_to() == self.del_auto:
             self.del_box.set(auto)
@@ -331,6 +365,35 @@ class OrganizePage:
         if node["kids"] is None:
             node["kids"] = [self._add_node(path, p, d) for p, d in self._entries(path)]
 
+    def _root_of(self, path):
+        """The added folder that holds `path` (the deepest), else the first one."""
+        best = ""
+        for f in self.folders:
+            if (_n(path) == _n(f) or _inside(path, f)) and len(f) > len(best):
+                best = f
+        return best or self.root_dir
+
+    def remove_selected(self):
+        """REMOVE SELECTED: the added folders picked leave the list, with the changes planned in them; nothing on disk changes (owner 2026-12-20)."""
+        gone = [f for f in self.folders if any(_n(p) == _n(f) for p in self.sel)]
+        if not gone or self.job or self.busy:
+            return
+        self.folders = [f for f in self.folders if f not in gone]
+        for key in [k for k in list(self.changes) if any(_inside(self.src_of.get(k) or k, f) for f in gone)]:
+            self.changes.pop(key, None)
+        for key in [k for k, it in list(self.plan.items()) if any(_inside(it.get("src") or k, f) for f in gone)]:
+            self.plan.pop(key, None)
+        self.root_dir = self.folders[0] if self.folders else ""
+        self.folder_box.set("; ".join(self.folders))
+        self.sel, self.focus = [], None
+        log.info("[ORGANIZER] REMOVE SELECTED: %s left the Organize list", ", ".join(gone))
+        self._save_opts()
+        if self.folders:
+            self.reload()
+        else:
+            self.nodes, self.top, self.rows, self.vals = {}, [], [], {}
+            self._count()
+
     def reload(self):
         if not self.root_dir:
             return
@@ -339,7 +402,13 @@ class OrganizePage:
         if self.only_changes:
             self.top = self._changes_only()
         else:
-            self.top = [self._add_node("", p, d) for p, d in self._entries(self.root_dir)]
+            # WARNING: owner 2026-12-20: each folder added is a row at the top, opened the first time it shows.
+            self.top = [self._add_node("", f, True) for f in self.folders]
+            for f in self.folders:
+                if f in was_open or f not in self._roots_seen:
+                    self.nodes[f]["open"] = True
+                    self._fill(f)
+                self._roots_seen.add(f)
             for p in sorted(was_open, key=len):
                 if p in self.nodes and self.nodes[p]["dir"]:
                     self.nodes[p]["open"] = True
@@ -354,9 +423,11 @@ class OrganizePage:
             src = self.src_of.get(key) or self.plan.get(key, {}).get("src")
             if not src or not os.path.exists(src):
                 continue
-            chain, d = [], os.path.dirname(src)
-            while _n(d).startswith(_n(self.root_dir)) and _n(d) != _n(self.root_dir):
+            chain, d, home = [], os.path.dirname(src), self._root_of(src)
+            while _n(d) == _n(home) or _inside(d, home):
                 chain.append(d)
+                if _n(d) == _n(home):
+                    break
                 d = os.path.dirname(d)
             parent = ""
             for d in reversed(chain):
@@ -441,8 +512,8 @@ class OrganizePage:
         key = _n(path)
         if key in self.changes:
             return self.changes[key], True
-        d = os.path.dirname(path)
-        while _n(d).startswith(_n(self.root_dir)) and len(d) > len(self.root_dir):
+        d, home = os.path.dirname(path), self._root_of(path)
+        while _n(d).startswith(_n(home)) and len(d) > len(home):
             if _n(d) in self.changes:
                 return os.path.join(self.changes[_n(d)], os.path.relpath(path, d)), False
             d = os.path.dirname(d)
@@ -458,7 +529,7 @@ class OrganizePage:
         dt = self._delete_to()
         if dt and _n(p).startswith(_n(dt)):
             return DELETE_TEXT
-        for base in (self._library(), self.root_dir):
+        for base in (self._library(), self._root_of(p)):
             if base and _n(p).startswith(_n(base) + os.sep):
                 return os.path.relpath(p, base)
         return p
@@ -549,7 +620,7 @@ class OrganizePage:
         if not self.root_dir or self.job or self.restoring:
             return
         from tools import tidy
-        tidy.save_draft(self.root_dir, self.changes, self.plan, self.src_of)
+        tidy.save_draft(self.root_dir, self.changes, self.plan, self.src_of, self.folders)
 
     def _restore_draft(self):
         from tools import tidy
@@ -557,8 +628,9 @@ class OrganizePage:
             d = tidy.load_draft()
             if not d or self.job or tidy.load_pending()[0] or not os.path.isdir(d.get("root") or ""):
                 return
-            if _n(d["root"]) != _n(self.root_dir or "."):
-                self.open_folder(d["root"])
+            for f in (d.get("folders") or [d["root"]]):
+                if os.path.isdir(f) and not any(_n(f) == _n(x) for x in self.folders):
+                    self.open_folder(f)
             n = 0
             for k, v in (d.get("changes") or {}).items():
                 src = (d.get("src_of") or {}).get(k) or k
@@ -584,7 +656,10 @@ class OrganizePage:
             self.fraction = max(0.0, min(1.0, pct / 100.0))
 
     def _scan_on(self):
-        return bool(self.root_dir) and not self.busy and not self.job and not self.scanned
+        return bool(self.folders) and not self.busy and not self.job and not self.scanned
+
+    def _scan_selected_on(self):
+        return bool(self.folders) and not self.busy and not self.job and bool(self.sel)
 
     def _tray_running(self):
         """True while another process (the tray) holds the Organize run; looked at every TRAY_LOOK_S, not every frame"""
@@ -595,6 +670,12 @@ class OrganizePage:
             held = bool(engine.run_held_elsewhere())
             self._tray_seen = (held, now)
             self._elsewhere_progress = self._progress_elsewhere() if held else None
+            try:
+                import speed
+                self._elsewhere_words = speed.message_elsewhere() if held else ""
+            except Exception as exc:
+                log.info("[ORGANIZER] the other process's words could not be read: %s", exc)
+                self._elsewhere_words = ""
         return held
 
     def _progress_elsewhere(self):
@@ -666,8 +747,15 @@ class OrganizePage:
     # SECTION: SCAN (the Organizer's suggestions)
     # ========================================================================
 
-    def suggest(self):
-        if not self.root_dir or self.busy:
+    def suggest_selected(self):
+        """SCAN SELECTED: SCAN for only the folders and files picked in the list."""
+        if self.sel:
+            self.suggest(scopes=list(self.sel))
+
+    def suggest(self, scopes=None):
+        """SCAN (SCAN ALL): every folder added; with scopes (SCAN SELECTED), only those folders and files."""
+        # WARNING: owner 2026-12-20 ("the organzizer needs a scan selected, scan all, button combo instead of just one scan button").
+        if not self.folders or self.busy:
             return
         if not any(self.steps.values()):
             self._say("Nothing is switched on. Click RENAME, CONVERT, SORT or CLEAN UP above, answer its questions, then press SCAN.")
@@ -684,26 +772,52 @@ class OrganizePage:
                  recycle=True, library=self._library(), height=V.height_of(self.size_v) if (self.size_v and conv) else None,
                  delete_to=self._delete_to())
         self.busy, self.fraction = True, None
-        log.info("[ORGANIZER] SCAN: %s", self.root_dir)
-        self._say("Looking at every video and song in the folder... (a big folder takes a few minutes; you can keep working)")
-        root = self.root_dir
+        # WARNING: each folder looked at (a file picked: its own folder, its suggestions only); what is under a folder already looked at is not looked at again.
+        looks, only = [], {}
+        for path in (scopes if scopes else list(self.folders)):
+            where = path if os.path.isdir(path) else os.path.dirname(path)
+            if not os.path.isdir(path):
+                only.setdefault(_n(where), set()).add(_n(path))
+            looks.append(where)
+        looks = [w for w in dict.fromkeys(looks) if not any(_inside(w, x) for x in looks if _n(x) != _n(w) and _n(x) not in only)]
+        whole = {_n(w) for w in looks if _n(w) not in only}
+        log.info("[ORGANIZER] SCAN %s: %s", "SELECTED" if scopes else "ALL", "; ".join(looks))
+        self._say("Looking at every video and song in %s... (a big folder takes a few minutes; you can keep working)" % ("the %d folders" % len(looks) if len(looks) > 1 else "the folder"))
+
+        self._scan_stop = False
 
         def progress(text, pct):
+            if self._scan_stop:
+                raise ScanStopped("STOP SCANS was pressed")
             self.latest["step"] = (text, pct)
 
         def work():
+            p, err = None, None
             try:
-                p, err = tidy.plan(root, o, progress), None
+                for where in looks:
+                    one = tidy.plan(where, o, progress)
+                    if _n(where) in only and _n(where) not in whole:
+                        keep = only[_n(where)]
+                        one["items"] = [it for it in one["items"] if _n(it["src"]) in keep]
+                        one["unknown"] = [u for u in one["unknown"] if _n(u) in keep]
+                    p = one if p is None else _merge_plans(p, one)
+            except ScanStopped as exc:
+                log.info("[ORGANIZER] SCAN stopped: %s", exc)
+                p, err = None, exc
             except Exception as exc:
                 log.error("[ORGANIZER] SCAN failed: %s", exc, exc_info=True)
                 p, err = None, exc
-            M.post(lambda: self._got_plan(p, err))
+            M.post(lambda: self._got_plan(p, err, (looks, only) if scopes else None))
         threading.Thread(target=work, name="OrganizerScan", daemon=True).start()
 
-    def _got_plan(self, p, err):
+    def _got_plan(self, p, err, scope=None):
         self.busy = False
         self.latest.pop("step", None)
         self.scanned = bool(p) and not err
+        if isinstance(err, ScanStopped):
+            self._say("SCAN stopped. Press SCAN to look again.")
+            self._count()
+            return
         if err or not p:
             self._say("The suggestions didn't work: %s" % err)
             self._count()
@@ -711,8 +825,20 @@ class OrganizePage:
         log.info("[ORGANIZER] SCAN ready: %d items, %d unknown", len(p["items"]), len(p["unknown"]))
         mine = {k for k in self.changes if k not in self.plan} | (self.named & set(self.changes))
         manual = {k: v for k, v in self.plan.items() if v.get("manual")}
-        self.plan.clear()
-        OrganizePage.unknown = {_n(u) for u in p["unknown"]}
+        if scope is None:
+            self.plan.clear()
+        else:
+            # WARNING: SCAN SELECTED replaces the suggestions only of what it looked at; the rest stay.
+            looks, only = scope
+
+            def looked(path):
+                n = _n(path)
+                return any((n in only[_n(w)]) if _n(w) in only else (n == _n(w) or _inside(n, w)) for w in looks)
+            for key in [k for k, it in self.plan.items() if looked(it.get("src") or k)]:
+                self.plan.pop(key, None)
+                if key in self.changes and key not in mine:
+                    self.changes.pop(key, None)
+        OrganizePage.unknown = {_n(u) for u in p["unknown"]} | (set() if scope is None else set(OrganizePage.unknown))
         same = 0
         for it in p["items"]:
             key = _n(it["src"])
@@ -877,7 +1003,7 @@ class OrganizePage:
 
     def _delete_path(self, src):
         dt = self._delete_to() or os.path.join(self.root_dir, "Delete")
-        base = os.path.dirname(self.root_dir)
+        base = os.path.dirname(self._root_of(src))
         return os.path.join(dt, os.path.relpath(src, base) if _n(src).startswith(_n(base)) else os.path.basename(src))
 
     def _to_delete(self, paths):
@@ -909,11 +1035,12 @@ class OrganizePage:
                     break
             return out
         show_dir = os.path.dirname(here) if IP.season_of(os.path.basename(here)) else here
-        if IP.is_category(show_dir) or _n(show_dir) == _n(self.root_dir):
+        home = self._root_of(src)
+        if IP.is_category(show_dir) or _n(show_dir) == _n(home):
             show_dir = here
         mine = IP._norm(IP.clean_show(os.path.basename(show_dir)))
         # WARNING: Wine test 2026-12-18: in the library's own folder (Videos) every loose file "was in the show's folder", and Futurama was offered "THE_SIMPSONS_S1E1.mkv"; a folder's name says the show only when it is a show's own folder.
-        folder_is_show = not (IP.is_category(show_dir) or _n(show_dir) == _n(self.root_dir))
+        folder_is_show = not (IP.is_category(show_dir) or _n(show_dir) == _n(home))
         own_show = R.show_in(new) or (MD.parse(src) or {}).get("title") or ""
 
         def same_show(p):
@@ -924,7 +1051,7 @@ class OrganizePage:
                 IP._norm(IP.clean_show(os.path.basename(os.path.dirname(p)))).startswith(mine)
         near = [p for p in candidates(here, False) if same_show(p)]
         whole = ([p for p in candidates(show_dir, True) if same_show(p)]
-                 if _n(show_dir).startswith(_n(self.root_dir)) and _n(show_dir) != _n(self.root_dir) and _n(show_dir) != _n(here) else [])
+                 if _n(show_dir).startswith(_n(home)) and _n(show_dir) != _n(home) and _n(show_dir) != _n(here) else [])
         if not near and not whole:
             return
 
@@ -1187,6 +1314,7 @@ class OrganizePage:
             tidy.discard_partials(p)
         tidy.clear_pending()
         tidy.clear_draft()
+        tidy.clear_stop()
         self.restoring = False
         self.changes.clear()
         self.plan.clear()
@@ -1195,6 +1323,7 @@ class OrganizePage:
         OrganizePage.unknown = set()
         self.info.clear()
         self.busy, self.root_dir, self.del_auto, self.library = False, "", "", ""
+        self.folders, self._roots_seen = [], set()
         self.folder_box.set("")
         self.del_box.set("")
         for k in self.steps:
@@ -1240,7 +1369,7 @@ class OrganizePage:
                 items.append(dict(it, dest=it["src"]))
         o = dict(tidy.OPTIONS, recycle=True, delete_to=dt, originals="move" if self.keep_originals else "delete",
                  height=V.height_of(self.size_v) if self.size_v else None)
-        return {"id": time.strftime("%Y%m%d-%H%M%S"), "root": self.root_dir, "library": self._library(),
+        return {"id": time.strftime("%Y%m%d-%H%M%S"), "root": self.root_dir, "roots": list(self.folders), "library": self._library(),
                 "opts": o, "items": items, "unknown": [], "notes": [], "report": []}
 
     def do_it(self):
@@ -1281,6 +1410,7 @@ class OrganizePage:
             return
         root = p.get("root") or self.root_dir
         log.info("[ORGANIZER] START: %d items in %s", len(p["items"]), root)
+        tidy.clear_stop()
         tidy.save_pending(p)
         tidy.clear_draft()
         self.busy = True
@@ -1343,10 +1473,11 @@ class OrganizePage:
         key = _n(src)
         if key in self.run_iid and self.run_iid[key] in self.nodes:
             return self.run_iid[key]
-        if not self.root_dir or not _n(src).startswith(_n(self.root_dir)):
+        home = self._root_of(src)
+        if not home or not _inside(src, home) or home not in self.nodes:
             return None
-        parent, here = "", None
-        for part in [x for x in os.path.relpath(src, self.root_dir).split(os.sep) if x]:
+        parent, here = home, None
+        for part in [x for x in os.path.relpath(src, home).split(os.sep) if x]:
             if parent:
                 self.nodes[parent]["open"] = True
                 self._fill(parent)
@@ -1458,13 +1589,30 @@ class OrganizePage:
             self.draft_due = None
             if self.root_dir and not self.job and not self.restoring:
                 from tools import tidy
-                tidy.save_draft(self.root_dir, self.changes, self.plan, self.src_of)
+                tidy.save_draft(self.root_dir, self.changes, self.plan, self.src_of, self.folders)
         if self.progress_due is not None and now >= self.progress_due:
             self.progress_due = None
             self._progress()
 
     def foot_left(self):
-        return ("REFRESH", self.refresh_all, "danger")
+        # WARNING: owner 2026-12-22: "stop scans button should be red".
+        return [("REFRESH", self.refresh_all, "danger"), ("STOP SCANS", self.stop_scans, "danger", self._stop_on())]
+
+    def _stop_on(self):
+        return bool(self.busy or self.job or self._tray_running())
+
+    def stop_scans(self):
+        """STOP SCANS: the SCAN looking through the folder, the START run here, and a START run the tray carries on stop; nothing is cleared (owner 2026-12-20)."""
+        import jobs
+        from tools import tidy
+        if self.busy and not self.job:
+            self._scan_stop = True
+        if self.job:
+            jobs.cancel(self.job.id)
+        if self._tray_running():
+            tidy.ask_stop()
+        log.info("[ORGANIZER] STOP SCANS pressed on Organize")
+        self._say("Stopping...")
 
     # ========================================================================
     # SECTION: Drawing
@@ -1476,10 +1624,12 @@ class OrganizePage:
         sbh, bh = M.SMALL_BUTTON_H, M.BUTTON_H
         name_w = M.font(M.SMALL_FONT_PX).size("Delete folder:")[0] + 10
         y = body.y
-        ow = M.button_width("OPEN", small=True)
-        M.label(s, (body.x, y + bh // 2), "Folder:", M.SMALL_FONT_PX, col["title"], anchor="midleft")
-        self.folder_box.draw(s, (body.x + name_w, y, body.w - name_w - ow - M.GAP, bh - 2))
-        M.button(s, (body.right - ow, y + (bh - sbh) // 2, ow, sbh), "OPEN", self._browse, small=True, enabled=not self.job)
+        ow, rw = M.button_width("OPEN", small=True), M.button_width("REMOVE SELECTED", small=True)
+        M.label(s, (body.x, y + bh // 2), "Folders:", M.SMALL_FONT_PX, col["title"], anchor="midleft")
+        self.folder_box.draw(s, (body.x + name_w, y, body.w - name_w - ow - rw - 2 * M.GAP, bh - 2))
+        M.button(s, (body.right - ow - rw - M.GAP, y + (bh - sbh) // 2, ow, sbh), "OPEN", self._browse, small=True, enabled=not self.job)
+        M.button(s, (body.right - rw, y + (bh - sbh) // 2, rw, sbh), "REMOVE SELECTED", self.remove_selected, kind="danger", small=True,
+                 enabled=not self.job and not self.busy and any(_n(p) == _n(f) for p in self.sel for f in self.folders))
         y += bh + 6
         kw = M.font(M.SMALL_FONT_PX).size("Keep deleted files here")[0]
         tw = M.button_width("ON", small=True)
@@ -1501,15 +1651,17 @@ class OrganizePage:
             x += w + 6
         w = M.button_width("UNDO LAST", small=True)
         M.button(s, (x + M.GAP, y, w, sbh), "UNDO LAST", self._undo, small=True, enabled=not self.job)
-        sw, stw = M.button_width("SCAN", small=True), M.button_width("START", small=True)
-        M.button(s, (body.right - sw - stw - 6, y, sw, sbh), "SCAN", self.suggest, kind="go", small=True, enabled=self._scan_on())
+        ssw, sw, stw = M.button_width("SCAN SELECTED", small=True), M.button_width("SCAN ALL", small=True), M.button_width("START", small=True)
+        M.button(s, (body.right - ssw - sw - stw - 12, y, ssw, sbh), "SCAN SELECTED", self.suggest_selected, kind="go", small=True, enabled=self._scan_selected_on())
+        M.button(s, (body.right - sw - stw - 6, y, sw, sbh), "SCAN ALL", self.suggest, kind="go", small=True, enabled=self._scan_on())
         M.button(s, (body.right - stw, y, stw, sbh), "START", self.do_it, kind="go", small=True, enabled=self._start_on())
         y += sbh + 6
         M.label(s, (body.x, y), M.fit_text(self._summary(), M.SMALL_FONT_PX - 1, body.w, False), M.SMALL_FONT_PX - 1, col["muted"], bold=False)
         y += M.SMALL_FONT_PX + 4
         elsewhere = not self.job and self._tray_running()
         elsewhere_done = getattr(self, "_elsewhere_progress", None) if elsewhere else None
-        status = (TRAY_RUN_TEXT + ("" if elsewhere_done is None else " %d%% done." % round(elsewhere_done * 100))) if elsewhere else self.status
+        words = getattr(self, "_elsewhere_words", "") if elsewhere else ""
+        status = (words or ("" if elsewhere_done is None else ELSEWHERE_DONE_TEXT % round(elsewhere_done * 100))) if elsewhere else self.status
         if status:
             M.label(s, (body.x, y), M.fit_text(status, M.SMALL_FONT_PX, body.w, False), M.SMALL_FONT_PX, bold=False)
             y += M.SMALL_FONT_PX + 4
@@ -1557,7 +1709,7 @@ class OrganizePage:
             text = "Name" if c == "#0" else dict((k, t) for k, t, _w in COLS)[c]
             if self.sort_col == c:
                 text += " v" if self.sort_rev else " ^"
-            M.label(s, (x + 6, heading.centery), M.fit_text(text, M.SMALL_FONT_PX, w - 10), M.SMALL_FONT_PX, col["title"], anchor="midleft")
+            M.cell_text(s, text, M.SMALL_FONT_PX, col["title"], x + 6, heading.centery, x + w - 4, bold=True)
             x += w
             xs.append(x)
         self.layout["edges"] = xs[:-1]
@@ -1589,7 +1741,7 @@ class OrganizePage:
                 M.tree_arrow(s, (nx - 1, row.centery), M.TREE_ARROW_PX, node["open"], col["text"])
             nx += 14
             nx = self._icon(s, path, node["dir"], nx, row.centery)
-            s.blit(f.render(M.fit_text(os.path.basename(path), M.SMALL_FONT_PX, cx + widths[0] - nx - 4, False), True, col["text"]), (nx, row.centery - f.get_height() // 2))
+            M.cell_text(s, os.path.basename(path), M.SMALL_FONT_PX, col["text"], nx, row.centery, cx + widths[0] - 4)
             cx += widths[0]
             for c_i, (c, w) in enumerate(zip(ids[1:], widths[1:])):
                 if self.editing and self.editing[0] == path and c == "will":
@@ -1598,11 +1750,14 @@ class OrganizePage:
                 v = vals[c_i]
                 pct = self.run_pct.get(_n(path)) if c == "type2" else None
                 if pct is not None:
-                    M.load_bar(s, (cx + 6, row.centery - 4, max(20, w - 60), 8), pct / 100.0)
-                    M.label(s, (cx + w - 50, row.centery), "%.0f%%" % pct, M.SMALL_FONT_PX - 2, anchor="midleft", bold=False)
+                    # WARNING: owner 2026-12-22: the bar keeps its own width (ROW_BAR_PX) with its percent after it; a narrower column covers it, as a file explorer covers a cell's text.
+                    was_clip = s.get_clip()
+                    s.set_clip(pygame.Rect(cx, row.y, w, row.h).clip(was_clip))
+                    M.load_bar(s, (cx + 6, row.centery - 4, ROW_BAR_PX, 8), pct / 100.0)
+                    M.label(s, (cx + 12 + ROW_BAR_PX, row.centery), "%.0f%%" % pct, M.SMALL_FONT_PX - 2, anchor="midleft", bold=False)
+                    s.set_clip(was_clip)
                 elif v:
-                    s.blit(f.render(M.fit_text(v, M.SMALL_FONT_PX, w - 10, False), True, ink if c in ("will", "type2", "res2") else col["text"]),
-                           (cx + 6, row.centery - f.get_height() // 2))
+                    M.cell_text(s, v, M.SMALL_FONT_PX, ink if c in ("will", "type2", "res2") else col["text"], cx + 6, row.centery, cx + w - 4)
                 cx += w
         on_edge = self.on_divider(M._menu["pointer"])
         for k, ex in enumerate(xs[:-1]):

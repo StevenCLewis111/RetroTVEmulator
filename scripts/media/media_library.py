@@ -3917,18 +3917,24 @@ class ScheduleHub:
 
     def rows_between(self, channel, start_epoch, end_epoch, now_epoch, full=False):
         """The channel's episode and movie rows that overlap a time span and are airing, aired or Static, plus the planned row that covers now_epoch; rows of a set that was put aside are left out. A Static row is the show the clock scheduled, so the guide draws it as that show. With full, commercial rows are returned too, only rows that are airing, aired or Static are returned, and every row carries guide_entry: the facts the guide draws its cell from (a dictionary, or None for a row saved before the hub kept them)."""
-        # WARNING: with full, a planned row is never returned; the guide's future is not read from the hub yet.
+        # WARNING: with full, a planned row is returned only when its time has passed (what the channel aired while nobody marked it); the plan from now on is read by planned_rows_between.
         if full:
             kinds = "('episode', 'movie', 'commercial')"
-            state_sql = "state IN ('airing', 'aired', 'static')"
-            args = (channel, float(end_epoch), float(start_epoch))
+            # WARNING: owner 2026-12-20 (send_logs56 and 57: "why are there a bunch of off air spots in the guide again" ... "the off air was before the current airing time block and on almost every channel"): a channel airs its plan whether or not this program was running to mark each row aired (a restart, an update, the time it was closed), so a planned row whose time has passed, of a set still in use, is what the channel aired, not OFF AIR.
+            # WARNING: owner 2026-12-22 (send_logs71, "a bunch of currently playing shows with off air right now"): a User's set from the server is put aside each time the server sends a new plan, and the server sends only what is still to come; the planned rows of the old set that aired before it was put aside were left out, so everything before the new plan was OFF AIR. A planned row of a set put aside aired up to the moment the set stopped (its stop_epoch); it is cut there below.
+            state_sql = ("(state IN ('airing', 'aired', 'static') OR (state = 'planned' AND planned_start + COALESCE(used_length, 0) <= ? "
+                         "AND NOT EXISTS (SELECT 1 FROM hub_schedule_set s WHERE s.channel = hub_schedule_row.channel "
+                         "AND s.slot_key = hub_schedule_row.slot_key AND s.state = 'set_aside' "
+                         "AND (s.stop_epoch IS NULL OR hub_schedule_row.planned_start >= s.stop_epoch))))")
+            args = (channel, float(end_epoch), float(start_epoch), float(now_epoch))
         else:
             kinds = "('episode', 'movie')"
             state_sql = ("(state IN ('airing', 'aired', 'static') OR (state = 'planned' AND planned_start <= ? AND planned_start + COALESCE(used_length, 0) > ? "
                          "AND NOT EXISTS (SELECT 1 FROM hub_schedule_set s WHERE s.channel = hub_schedule_row.channel "
                          "AND s.slot_key = hub_schedule_row.slot_key AND s.state = 'set_aside')))")
             args = (channel, float(end_epoch), float(start_epoch), float(now_epoch), float(now_epoch))
-        sql = ("SELECT channel, slot_key, position, path, kind, pass_no, planned_start, used_length, length_source, state, guide_entry "
+        sql = ("SELECT channel, slot_key, position, path, kind, pass_no, planned_start, used_length, length_source, state, guide_entry, "
+               "(SELECT s.stop_epoch FROM hub_schedule_set s WHERE s.channel = hub_schedule_row.channel AND s.slot_key = hub_schedule_row.slot_key AND s.state = 'set_aside') "
                "FROM hub_schedule_row WHERE channel = ? AND kind IN " + kinds + " AND planned_start IS NOT NULL "
                "AND planned_start < ? AND planned_start + COALESCE(used_length, 0) > ? AND " + state_sql + " "
                "ORDER BY planned_start, slot_key, position")
@@ -3939,6 +3945,13 @@ class ScheduleHub:
             row = self._as_dict(record[:10])
             if full:
                 row["guide_entry"] = self._decode_guide_entry(record[10])
+                stop = record[11]
+                if (row.get("state") == "planned" and stop is not None and row.get("used_length") is not None
+                        and float(row["planned_start"]) + float(row["used_length"]) > float(stop)):
+                    row["used_length"] = max(0.0, float(stop) - float(row["planned_start"]))
+                    if row["guide_entry"]:
+                        import media as _media
+                        row["guide_entry"] = _media.guide_entry_cut(row["guide_entry"], row["used_length"])
             rows.append(row)
         return rows
 

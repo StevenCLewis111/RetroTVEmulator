@@ -297,7 +297,7 @@ _base_dir_for_start_values = [None]
 
 
 def _saved_background_scan_on(base_dir, kind):
-    """Whether the program's Background Scans switch `kind` is on in its saved settings on this PC; its start value when the settings cannot be read (Live Captions and Server Captions start off)."""
+    """Whether the program's Background Scans switch `kind` is on in its saved settings on this PC; its start value when the settings cannot be read (Live Captions and Full Captions Scan start off)."""
     _base_dir_for_start_values[0] = base_dir
     try:
         saved = _read_runtime_config(base_dir)[0].get("background_scans")
@@ -313,7 +313,7 @@ def _saved_background_scan_on(base_dir, kind):
 
 
 def _burned_in_check_wanted(base_dir):
-    """True while the burned-in caption check may run on this PC: the program's Live Captions or Server Captions switch is on (performance_governor.burned_in_check_wanted)."""
+    """True while the burned-in caption check may run on this PC: the program's Live Captions or Full Captions Scan switch is on (performance_governor.burned_in_check_wanted)."""
     if _gov is None:
         return True
     return _gov.burned_in_check_wanted(lambda kind: _saved_background_scan_on(base_dir, kind))
@@ -1253,7 +1253,7 @@ def run_service(base_dir):
                         return _shared_library["probe"]
                 _clock_library = {}
                 # WARNING: owner 2026-11-18 (audit A8): one reading of a slot's channel clocks, kept SERVER_CLOCK_KEEP_S, serves the clocks sent to Users, the scan order and the scanner's show on air; each read the hub on its own before.
-                # WARNING: owner 2026-11-29: the burned-in caption check of this server's files runs only while Live Captions or Server Captions is on in the program's Background Scans.
+                # WARNING: owner 2026-11-29: the burned-in caption check of this server's files runs only while Live Captions or Full Captions Scan is on in the program's Background Scans.
                 server_scanner.set_burned_check_fn(lambda: _burned_in_check_wanted(base_dir))
                 _channel_clocks = server_clock.ChannelClocks(keep_s=server_clock.KEEP_S,
                                                              missing_fn=lambda path: server_scanner.missing_items(_probe_library(), path))

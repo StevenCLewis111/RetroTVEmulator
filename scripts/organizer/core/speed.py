@@ -154,9 +154,13 @@ def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb,
     now = time.time() if now is None else now
     ceiling = state.get("ceiling", 1.0)
     if over_heat > 0 and now - state.get("backed_off_at", 0.0) >= HEAT_BACKOFF_S:
-        ceiling = max(DUTY_MIN, round(min(ceiling, d) - HEAT_BACKOFF_STEP, 3))
-        state["ceiling"], state["backed_off_at"] = ceiling, now
-        events.append(("backed off", "%.0f%%" % (ceiling * 100)))
+        # WARNING: owner 2026-12-19 (live test: the load had cut the share to 10% within seconds and the first hot minute set the ceiling under that, so the whole run stayed at 10% after the PC cooled; "if this is something that will help the weaker ones function, then yes"): the ceiling comes down HEAT_BACKOFF_STEP from where it was, not from a share the load cut; a PC that keeps running hot still takes it down a step a minute.
+        lower = max(DUTY_MIN, round(ceiling - HEAT_BACKOFF_STEP, 3))
+        state["backed_off_at"] = now
+        if lower < ceiling:
+            # WARNING: live test 2026-12-19: at the lowest share the same "may run at most 10%" line came every minute, also after the run ended; it is logged only when the ceiling drops.
+            events.append(("backed off", "%.0f%%" % (lower * 100)))
+        state["ceiling"] = ceiling = lower
     if over > 0:
         d = max(DUTY_MIN, d - DUTY_STEP_DOWN * min(3.0, 1.0 + over))
     elif (heat is None or heat <= HEAT_TARGET_C - 3.0) and (load is None or load <= load_target - 0.10):
@@ -295,6 +299,8 @@ def _busiest_programs():
     except ImportError as _caught:
         logs.failed("speed._busiest_programs: import pc_heat", _caught)
         return ""
+    # WARNING: owner 2026-12-20: the busiest programs come from pc_heat's PowerShell reader, outside this process; its first report may name none yet.
+    pc_heat.start(10.0)
     return pc_heat.busiest()
 
 
@@ -512,7 +518,9 @@ def tell_program():
             other = server_scanner.read_organizer_state(base)
             if other and other.get("working") and other.get("pid") not in (None, os.getpid()) and _pid_running(other.get("pid")):
                 return
-        server_scanner.write_organizer_state(base, busy, jobs.overall_progress())
+        # WARNING: owner 2026-12-20 ("when i return to the organizer, and it is still running the renaming, conversion, or sorting, why does it not say the same thing it use too, showing how many are left and expected time to finish"): the running job's own words (what it does now, how many are left, the time left) go with the progress, so the Organizer of another process says them too.
+        running = next((j for j in jobs.recent(50) if j.status == "running"), None)
+        server_scanner.write_organizer_state(base, busy, jobs.overall_progress(), getattr(running, "message", "") if running else "")
     except Exception: log.debug("couldn't tell the program", exc_info=True)
 
 
@@ -540,6 +548,19 @@ def run_elsewhere():
     if other and other.get("working") and other.get("pid") not in (None, os.getpid()) and _pid_running(other.get("pid")):
         return True, other.get("progress")
     return False, None
+
+def message_elsewhere():
+    """The words of the Organize run another process carries out (what it does now, how many are left, the time left), or ""."""
+    base = _project()
+    if not base: return ""
+    try:
+        import server_scanner, jobs
+        if jobs.busy(): return ""
+        other = server_scanner.read_organizer_state(base) or {}
+    except Exception as _caught:
+        logs.failed("speed.message_elsewhere", _caught)
+        return ""
+    return str(other.get("message") or "") if other.get("working") and other.get("pid") not in (None, os.getpid()) else ""
 
 def track(proc, dest=None):
     """a heavy helper the Organizer started (FFmpeg): its priority follows the level, and the throttle runs it part of each second, even mid-way
@@ -585,11 +606,11 @@ def _watch():
             _auto["load"] = max(0.0, min(1.0, d_busy / d_total))
             want, reason = decide(others, w.fullscreen_other() and state is None, w.idle_seconds(), w.on_battery())
             want, reason = with_program(want, reason, state)
-            watching = someone_watching()
+            watching = someone_watching() or bool((state or {}).get("on_screen"))
             if watching != _auto["watching"]:
                 _auto["watching"] = watching; _apply_priority()
-                log.info("speed: %s", "someone is watching a Retro TV channel: one film at a time, at the lowest priority" if watching else "no one is watching a Retro TV channel now")
-            if watching: want, reason = "gentle", "someone is watching a Retro TV channel"
+                log.info("speed: %s", "a Retro TV channel or game is on a screen: one film at a time, at the lowest priority" if watching else "no Retro TV channel or game is on a screen now")
+            if watching: want, reason = "gentle", "a Retro TV channel or game is on a screen"
             try: mem = w.memory_free_pct()
             except Exception as _failed: logs.failed("speed._watch", _failed); mem = None
             throttle_look(_auto["load"], mem)

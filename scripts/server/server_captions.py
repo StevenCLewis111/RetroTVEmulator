@@ -54,6 +54,8 @@ CAPTION_SCAN_BUSY_CPU_PERCENT = _gov.CAPTION_SCAN_BUSY_CPU_PERCENT if _gov is no
 CAPTION_SCAN_STRAIN_LEVEL = _gov.CAPTION_SCAN_STRAIN_LEVEL if _gov is not None else 1
 CAPTION_SCAN_BACKOFF_MAX = _gov.CAPTION_SCAN_BACKOFF_MAX if _gov is not None else 16.0
 CAPTION_SCAN_STOP_AFTER_STRAINED = _gov.CAPTION_SCAN_STOP_AFTER_STRAINED if _gov is not None else 3
+# WARNING: the fallback number below must match BACKGROUND_FLOOR_EVERY_SECONDS in performance_governor.py; it is used only when that module fails to import.
+BACKGROUND_FLOOR_EVERY_SECONDS = _gov.BACKGROUND_FLOOR_EVERY_SECONDS if _gov is not None else 30.0
 CAPTION_SCAN_CALM_TO_RESUME_S = _gov.CAPTION_SCAN_CALM_TO_RESUME_S if _gov is not None else 600.0
 CAPTION_SCAN_CHECK_S = _gov.CAPTION_SCAN_CHECK_S if _gov is not None else 5.0
 CAPTION_SCAN_MIN_LEAD_SECONDS = _gov.CAPTION_SCAN_MIN_LEAD_SECONDS if _gov is not None else 1800.0
@@ -155,7 +157,9 @@ class CaptionPacer:
         else:
             self._strained_at_max = 0
             self.backoff = max(1.0, self.backoff / 2.0)
-        return max(0.0, float(worked_seconds)) * self.rest_share() * self.backoff
+        rest = max(0.0, float(worked_seconds)) * self.rest_share()
+        # WARNING: owner 2026-12-19 ("need to set a lowest background scan it will go ... at some point we stop giving"); live test 2026-12-19: in lite mode with the program open the back-off made the rest after a 29 s piece 62 minutes, so the scan looked stopped. A busy PC never makes the rest longer than the usual rest or BACKGROUND_FLOOR_EVERY_SECONDS, whichever is longer; heat is held by the caption models' share of the PC, not here.
+        return min(rest * self.backoff, max(rest, BACKGROUND_FLOOR_EVERY_SECONDS))
 
     def before_piece(self, stop_event):
         """Holds the next piece while the PC struggles: every CAPTION_SCAN_CHECK_S of struggling counts as a struggling piece (the rest doubles, and at the slowest pace it counts toward the stop). Returns False when the scan is to stop."""
@@ -375,6 +379,13 @@ class CaptionScanner:
     def caption_fraction(self, part="profiles"):
         """How much of the part's captions ("profiles": the server profiles' look-ahead, "regular": the regular channels') are done (0 to 1): the seconds captioned of the seconds to caption, or the
         files when no lengths are known; None before its first pass or when it has nothing to caption."""
+        # WARNING: owner 2026-12-19 ("i turned off the background captions scans ... its still showing the load bar for captions in the tray. should that drop off until its turned back on"): with the Full Captions Scan switch off there is no captions bar.
+        if self.enabled_fn is not None:
+            try:
+                if not self.enabled_fn():
+                    return None
+            except Exception as switch_error:
+                _log_swallowed("server_captions: reading the Full Captions Scan switch for the tray's bar", switch_error)
         if part == "all":
             return self._all_fraction()
         total, waiting = self.caption_counts.get(part, (0, set()))
@@ -636,7 +647,7 @@ class CaptionScanner:
         # WARNING: owner 2026-11-25: the profiles' captions come before the regular channels' file scans, so the caption scan waits only for the profiles' files to be scanned.
         if not (getattr(self.facts_scanner, "profiles_idle", False) or getattr(self.facts_scanner, "idle", False)):
             return 0
-        # WARNING: owner 2026-11-28: the Server Captions switch in the program's Background Scans menu stops this scan; captions the server already made are still shared.
+        # WARNING: owner 2026-11-28: the Full Captions Scan switch in the program's Background Scans menu stops this scan; captions the server already made are still shared.
         if self.enabled_fn is not None and not self.enabled_fn():
             return 0
         probe = self.probe_library_fn()

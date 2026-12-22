@@ -1061,9 +1061,29 @@ def save_pending(p):
         with open(pending_path(), "w", encoding="utf-8") as f: json.dump(dict(p, saved=time.strftime("%Y-%m-%d %H:%M:%S")), f)
     except OSError: log.warning("couldn't write down the plan", exc_info=True)
 
+# WARNING: owner 2026-12-20 ("stop scans ... all scans related to the organzier"): STOP SCANS leaves this word; a run the tray carries on stops on it and is not carried on again until START or REFRESH takes the word away.
+def stop_path(): return C.path("logs", "organize_stopped.json")
+
+def ask_stop():
+    try:
+        os.makedirs(os.path.dirname(stop_path()), exist_ok=True)
+        with open(stop_path(), "w", encoding="utf-8") as f: json.dump({"at": time.strftime("%Y-%m-%d %H:%M:%S")}, f)
+    except OSError as _caught:
+        logs.failed("tidy.ask_stop", _caught)
+
+def stop_asked(): return os.path.exists(stop_path())
+
+def clear_stop():
+    try: os.remove(stop_path())
+    except FileNotFoundError:
+        # WARNING: the normal end: no stop was asked.
+        return
+    except OSError as _caught:
+        logs.failed("tidy.clear_stop: os.remove(stop_path())", _caught)
+
 def draft_path(): return C.path("logs", "organize_draft.json")
 
-def save_draft(root, changes, plan, src_of):
+def save_draft(root, changes, plan, src_of, folders=None):
     """what's in the Changes column but not started yet: written down as it changes, so closing never loses it"""
     try:
         if not changes and not any(i.get("manual") for i in plan.values()):
@@ -1076,7 +1096,7 @@ def save_draft(root, changes, plan, src_of):
             return
         os.makedirs(os.path.dirname(draft_path()), exist_ok=True)
         tmp = draft_path() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f: json.dump({"root": root, "changes": changes, "plan": plan, "src_of": src_of}, f)
+        with open(tmp, "w", encoding="utf-8") as f: json.dump({"root": root, "folders": list(folders or ([root] if root else [])), "changes": changes, "plan": plan, "src_of": src_of}, f)
         os.replace(tmp, draft_path())
     except (OSError, TypeError, ValueError): log.warning("couldn't write down the changes", exc_info=True)
 
@@ -1231,13 +1251,18 @@ def run(p, job):
             if os.path.normcase(path) == os.path.normcase(a) or os.path.normcase(path).startswith(os.path.normcase(a) + os.sep):
                 return b + path[len(a):]
         return path
+    started_at = time.time()
     for k, i in enumerate(work):
         # WARNING: an update is waiting: the file that just finished was the last
         if getattr(job, "stop_after", False): job.cancelled = True
         job.check()
         # WARNING: the Organize page shows which row this is
         job.now_src = i.get("src")
-        if not i.get("convert"): job.percent = 100 * k / n; job.message = i.get("label") or os.path.basename(i["src"])
+        # WARNING: owner 2026-12-20 ("showing how many are left and expected time to finish"): a rename or move says which one of how many it is, and the time left once a few are done.
+        if not i.get("convert"):
+            job.percent = 100 * k / n
+            _did = time.time() - started_at
+            job.message = (i.get("label") or os.path.basename(i["src"])) + f" · {k + 1} of {n}" + (_time_left([_did / k], n - k) if k >= 5 else "")
         i["src"], i["dest"] = moved_by_folder(i["src"]), moved_by_folder(i["dest"]) if i.get("dest") else i.get("dest")
         src = i["src"]
         # WARNING: Clean up files, with "keep deleted files" off: deleted for good
@@ -1322,8 +1347,9 @@ def run(p, job):
     if todo:
         from tools import lanes as L
         def work_one(sub, i, dest, lane):
-            return V.replace_one(sub, dest, i["convert"], "normal", i.get("height"), root=p["root"], originals=o.get("originals", "delete"),
-                                 delete_to=o.get("delete_to") or V.delete_folder_for(p["root"]), share=(0, 1), wait_if_playing=False, lane=lane)
+            home = root_of(p, i.get("src") or dest)
+            return V.replace_one(sub, dest, i["convert"], "normal", i.get("height"), root=home, originals=o.get("originals", "delete"),
+                                 delete_to=o.get("delete_to") or V.delete_folder_for(home), share=(0, 1), wait_if_playing=False, lane=lane)
         def ok(i, src, dest, res):
             nonlocal converted, recycled
             out, how = res
@@ -1334,8 +1360,10 @@ def run(p, job):
             if isinstance(e, V.ConvertError): problems.append(f"{os.path.basename(dest)} (kept as it was: {e})")
             else: log.error("convert %s", dest, exc_info=e); problems.append(f"{os.path.basename(dest)} ({e})")
         L.run_phase(job, todo, work_one, L.discover(), ok, bad, heights=_height, to=todo[0][0]["convert"])
-    removed = empty_folders_out(p["root"], keep=p.get("keep_dirs") or (), junk_to=(lambda x: recycle(x, lib, p)) if o["recycle"] else None,
-                                skip=o.get("delete_to") or "")
+    removed = []
+    for home in roots_of(p):
+        removed += empty_folders_out(home, keep=p.get("keep_dirs") or (), junk_to=(lambda x: recycle(x, lib, p)) if o["recycle"] else None,
+                                     skip=o.get("delete_to") or "") or []
     if moved:
         os.makedirs(os.path.dirname(O._log_path()), exist_ok=True)
         with open(O._log_path(), "a", encoding="utf-8") as f:
@@ -1349,7 +1377,7 @@ def run(p, job):
            + (f", {cleaned} clean-up file{'s' * (cleaned != 1)} deleted" if cleaned else "") + ".")
     try:
         from tools import retro_tv_link
-        if kept_old: retro_tv_link.hold(kept_old, o.get("delete_to") or "", p["root"])
+        if kept_old: retro_tv_link.hold(kept_old, o.get("delete_to") or "", root_of(p, kept_old[0]))
         msg += retro_tv_link.follow(list(went.items()) + _folder_moves(went, removed, copies, binned_srcs)
                                     + [[a, went.get(b, b), "copy"] for a, b in copies])
     except Exception: log.exception("retro tv link")
@@ -1361,6 +1389,21 @@ def run(p, job):
     if problems: msg += f" {len(problems)} problem{'s' * (len(problems) != 1)}: " + "; ".join(problems)
     job.percent = 100; job.message = msg; p["result"] = msg; p["report_file"] = path
     return msg + f" Report: {path}"
+
+def roots_of(p):
+    """The folders a run organizes: its "roots" (owner 2026-12-20, several folders added on the Organize page), or its one "root"."""
+    out = [r for r in (p.get("roots") or []) if r]
+    return out or ([p["root"]] if p.get("root") else [])
+
+def root_of(p, path):
+    """The folder of the run that holds `path` (the deepest one), else the run's first folder."""
+    best = ""
+    n = os.path.normcase(os.path.normpath(str(path or "")))
+    for r in roots_of(p):
+        rn = os.path.normcase(os.path.normpath(r))
+        if (n == rn or n.startswith(rn.rstrip("\\/") + os.sep)) and len(rn) > len(best):
+            best = r
+    return best or p.get("root") or ""
 
 def save_report(p):
     out = os.path.join(os.path.expanduser("~"), "Documents", "Retro TV Organizer Reports")

@@ -504,6 +504,72 @@ def best_matches(names, search, limit=None):
     return [s[4] for s in scored[:limit]]
 
 
+def retroarch_match(names, candidates):
+    """The box art named exactly like one of the candidates, tried in order, as RetroArch asks for thumbnails (owner 2026-12-19: "do it just like retroarch"): the name from the game database, the ROM's file name, the game's name, then each of those cut at its first bracket; None when no box art has one of those names."""
+    exact = {libretro_file_name(n): n for n in names}
+    folded = {}
+    for n in names:
+        folded.setdefault(libretro_file_name(n).lower(), n)
+    tried = []
+    for c in [c for c in candidates if c] + [re.split(r"\s*[\(\[]", str(c), maxsplit=1)[0].strip() for c in candidates if c]:
+        if c and c not in tried:
+            tried.append(c)
+    for c in tried:
+        file = libretro_file_name(c)
+        if file in exact:
+            return exact[file]
+    for c in tried:
+        found = folded.get(libretro_file_name(c).lower())
+        if found:
+            return found
+    return None
+
+
+# WARNING: owner 2026-12-20 ("i see the image when i scrape it but its still showing up not found bc its grabbing more then one image instead of checking it the way we said it should work like retroarch does it"): Libretro Thumbnails' names often differ from the game database's ("Ghostbusters (World) (v1.1)" has the box "Ghostbusters (USA, Europe) (En,Ja)"), and a disc has no checksum; when no box has the exact name, the English box of the same title is taken, of the ROM's own region when its name gives one, else USA, then World, then Europe.
+_DEFAULT_REGIONS = ("usa", "world", "europe", "uk", "australia", "canada")
+_EXTRA_TAGS = ("beta", "proto", "demo", "sample", "virtual console", "unl", "pirate", "hack", "aftermarket", "kiosk")
+
+
+def _regions_of(name):
+    """The regions a name's tags give, in order ((USA, Europe) -> usa, europe; (U) -> usa, world)."""
+    out = []
+    for tag in _TAG_RE.findall(str(name)) + re.findall(r"\[([^\]]*)\]", str(name)):
+        for part in (p.strip().lower() for p in tag.split(",")):
+            for r in _ROM_REGIONS.get(part, (part,) if part in ENGLISH_REGIONS + ("japan",) else ()):
+                if r not in out:
+                    out.append(r)
+    return out
+
+
+def title_match(names, candidates):
+    """The English box of the same title as one of the candidates (the database name, the ROM's file name, the game's name), its region the ROM's own when a candidate's tags give one, else USA, World, Europe; its disc the ROM's disc; the plain release before a Beta, Proto or other extra one. None when no English box has that title."""
+    english = [n for n in names if is_english_box_art(n)]
+    wanted = []
+    for c in candidates:
+        for r in _regions_of(c or ""):
+            if r not in wanted:
+                wanted.append(r)
+    order = [r for r in wanted if r != "japan"] + [r for r in _DEFAULT_REGIONS if r not in wanted]
+    disc = next((m.group(1) for c in candidates if c for m in [re.search(r"disc\s*(\d+)", str(c), re.I)] if m), None)
+    # WARNING: a second look takes the candidate's title before " - " ("Columns III - Revenge of Columns" has the box "Columns III (USA)"), for titles of two words or more, so one word ("Pitfall!") never takes another game's box.
+    keys = [_words(_title_only(c or "")) for c in candidates] + [_words(_title_only(c or "").split(" - ")[0]) for c in candidates if " - " in _title_only(c or "")]
+    for key in keys:
+        if not key or (key not in keys[:len(candidates)] and len(key) < 2):
+            continue
+        same = [n for n in english if _words(_title_only(n)) == key]
+        if not same:
+            continue
+
+        def rank(n):
+            regions = _regions_of(n)
+            low = n.lower()
+            return (min((order.index(r) for r in regions if r in order), default=len(order)),
+                    0 if disc is None or re.search(r"disc\s*%s\b" % disc, low) else 1,
+                    sum(1 for t in _EXTRA_TAGS if t in low), len(n), n)
+        return sorted(same, key=rank)[0]
+    return None
+
+
 def sure_match(names, game):
     """Only English box art counts (is_english_box_art), and the game's own tags are left out of its words. (name, []) when one box art surely is the game's: the same name as the game, or the only one holding every word of the game's name with the fewest words left over; (None, the closest names) when more than one could be it; (None, []) when none is near."""
     names = [n for n in names if is_english_box_art(n)]
@@ -619,4 +685,4 @@ def clear_all(main_dir):
 
 
 __all__ = ["picture_file", "fit_picture", "keep_picture", "move_picture", "keep_all_small", "prune_shared", "prune_replaced", "SHARED_FOLDER", "POINTER_EXT", "cover_path", "video_cover_path", "move_old_covers", "has_cover", "games_without_cover", "libretro_file_name", "box_art_names", "best_matches", "is_english_box_art", "ENGLISH_REGIONS", "box_art_bytes", "save_cover", "fetch_cover", "clear_all",
-           "LIBRETRO_SYSTEMS", "COVER_FILE"]
+           "LIBRETRO_SYSTEMS", "COVER_FILE", "retroarch_match", "title_match"]

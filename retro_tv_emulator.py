@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.1.0-db448af820f2"
+BUILD_STAMP = "3.2.4-86a39a87b0b0"
 import io
 import ntpath
 import os
@@ -294,6 +294,9 @@ import numpy as np
 
 if getattr(sys, "frozen", False):
     _here = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    # WARNING: owner 2026-12-21 (a fresh download: "No module named 'server_discovery'"): a built program looks for its scripts in its own _internal folder first; when that copy has no scripts folder, the scripts folder beside the exe is used, so a build made without them bundled still starts.
+    if not os.path.isdir(os.path.join(_here, "scripts", "server")) and os.path.isdir(os.path.join(os.path.dirname(sys.executable), "scripts", "server")):
+        _here = os.path.dirname(sys.executable)
 else:
     _here = os.path.dirname(os.path.abspath(__file__))
 # WARNING: owner 2026-11-25: "move assets, GPU, media, pipeline, profile, server, and updater folders into a folder called scripts. so i just have to add scripts instead of all those folders"; each script folder is found under root/scripts.
@@ -302,6 +305,11 @@ SCRIPT_FOLDERS = ("server", "updater", "modules", "GPU", "pipeline", "profile", 
 sys.path.insert(0, os.path.join(_here, "tests"))
 for _subfolder in SCRIPT_FOLDERS:
     sys.path.insert(0, os.path.join(_here, "scripts", _subfolder))
+# WARNING: owner 2026-12-21 ("double check the other scripts so im not right back for the next one"): a built program also looks in the tests and scripts folders beside the exe, last, so a file its own copy lacks (send_logs_finisher and log_manager are in tests) is still found.
+if getattr(sys, "frozen", False) and os.path.normcase(os.path.dirname(sys.executable)) != os.path.normcase(_here):
+    sys.path.append(os.path.join(os.path.dirname(sys.executable), "tests"))
+    for _subfolder in SCRIPT_FOLDERS:
+        sys.path.append(os.path.join(os.path.dirname(sys.executable), "scripts", _subfolder))
 
 # WARNING: owner 2026-11-26: "updates should have deleted the old folders and it did not"; at every start the old folders the scripts move left (their scripts, __pycache__, the old helper exe, then the emptied folder) are removed from this copy, installed or source, by the same function the update helper runs after a swap, because the helper that installs a build is the one from the build before.
 _BOOT_MOVED_FOLDERS_REMOVED, _BOOT_MOVED_FOLDERS_KEPT = [], []
@@ -964,8 +972,8 @@ def _make_desktop_icon(record_path, run_powershell):
     link = os.path.join(desk, DESKTOP_ICON_NAME + ".lnk")
     q = lambda text: str(text).replace("'", "''")
     if made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args) and not os.path.isfile(link):
-        # WARNING: owner 2026-12-12 ("when i open it in the external drive it breaks stuff. no short cut shows up"): a desktop icon that is gone is made again at every start (it was left deleted until the folder moved).
-        log.info("[DESKTOP ICON] made before for this copy (%s) but not on the desktop now: made again", program)
+        # WARNING: owner 2026-12-21 ("it should only do this on first boot of the program. or if its reset to be first boot ... if someone wants to delete it, it should not just keep coming back"): the icon is made once for a copy, on its first start (no record) or after Reset All Settings (the reset deletes the record); one deleted afterwards stays deleted.
+        return "desktop icon was made for this copy (%s) and is not on the desktop now; it was deleted, so it is not made again (Reset All Settings makes it again)" % program
     elif made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args):
         # WARNING: owner 2026-12-12 ("when i open the retro tv emulator in the external drive its not creating a shortcut on desktop"): a desktop icon that starts another copy (the folder it was moved from) is made again for this one.
         points_to = run_powershell("(New-Object -ComObject WScript.Shell).CreateShortcut('%s').TargetPath" % q(link))
@@ -997,7 +1005,6 @@ def _desktop_icon_job():
         log.warning("[DESKTOP ICON] could not make the desktop icon: %s", _desktop_icon_error)
 
 
-threading.Thread(target=_desktop_icon_job, daemon=True, name="DesktopIcon").start()
 
 
 # ============================================================================
@@ -1134,7 +1141,7 @@ _FRESH_START_LOGS_FILES = ("playback_runtime.json", "playback_runtime.json.tmp",
 _FRESH_START_MAIN_FILES = tuple(os.path.join(_place, "media_library", _name)
                                 for _place in ("data", "")
                                 for _name in ("library.sqlite3", "library.sqlite3-wal", "library.sqlite3-shm", "library.sqlite3-journal")) + tuple(
-                                os.path.join("data", _name) for _name in ("playback_runtime.json", "playback_runtime.json.tmp", "drive_profiles.json", "scan_capacity.json"))
+                                os.path.join("data", _name) for _name in ("playback_runtime.json", "playback_runtime.json.tmp", "drive_profiles.json", "scan_capacity.json", "desktop_icon.json", "mono_mix_checked.json"))
 _FRESH_START_MAIN_FOLDERS = tuple(os.path.join(_place, _name) for _place in ("data", "") for _name in ("loudness", "captions", "visualizer_analysis"))
 _FRESH_START_MAIN_DATA_FOLDERS = (os.path.join("data", ".json"),)
 # WARNING: owner 2026-11-12: the server and profile channel files (both places the program has kept them) are saved data like the settings; a reset or a first boot with no settings deletes them too, so an old install's schedules never come back.
@@ -1288,6 +1295,8 @@ if __name__ == "__main__":
         log.info("[FRESH START] deleted %d saved file(s) and folder(s); the user's own files were not touched", len(_fresh_start_result[0]))
         for _fresh_line in _fresh_start_result[1]:
             log.warning("[FRESH START] %s", _fresh_line)
+    # WARNING: owner 2026-12-21: the desktop icon step runs after the reset's wipe, so a reset's first start finds no record and makes the icon again.
+    threading.Thread(target=_desktop_icon_job, daemon=True, name="DesktopIcon").start()
     # WARNING: owner 2026-11-29: "add in protection for if i move the project folder to a new location"; runs before anything reads a saved path (the settings, the library and the HUB load after it).
     _rename_note_path = os.path.join(resolve_main_dir(), "data", FOLDER_RENAME_NOTE)
     if os.path.isfile(_rename_note_path):
@@ -1777,9 +1786,12 @@ def _bootstrap_libvlc():
     base_dir = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
     bundled_dir = os.path.join(base_dir, "tools", "vlc")
 
+    # WARNING: owner 2026-12-21: a build with no tools folder of its own finds the one beside the exe (as ffmpeg and assets already do), before an installed VLC.
+    _exe_dir = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else base_dir
     candidates = [
         bundled_dir,
         os.path.join(base_dir, "vlc"),
+        os.path.join(_exe_dir, "tools", "vlc"),
         r"C:\Program Files\VideoLAN\VLC",
         r"C:\Program Files (x86)\VideoLAN\VLC",
     ]
@@ -5650,7 +5662,10 @@ def _mouse_menu_open():
 
 
 def _mouse_menu_active():
-    """True while the Enable Mouse switch is on and the menu or one of its popups is open."""
+    """True while the Enable Mouse switch is on and the menu or one of its popups is open; never while an update installs."""
+    # WARNING: owner 2026-12-21 ("when mouse cursor is on in the menu, it should not stay active during the update after clicking yes. nothing else works during this update ... neither should the mouse"): the pointer hides and takes no clicks from Yes until the program restarts.
+    if app_state.get("update_install_active", False):
+        return False
     return bool(db is not None and db.config.get("mouse_enabled", False) and _mouse_menu_open())
 
 
@@ -5658,7 +5673,7 @@ def _mouse_pointer_sync():
     """Shows the pointer while the mouse can be used (the menu or a popup with Enable Mouse on; the file explorer shows its own), starting in the middle of the screen when the menu opens, and hides it everywhere else."""
     _menu_now = _mouse_menu_active()
     # WARNING: owner 2026-12-14 ("it is mouse only bc its more like a file explorer"): the pointer shows while the Organizer menu is up, as it does for the File Explorer.
-    want = _menu_now or app_state.get("file_explorer_active", False) or organizer_menu.is_open()
+    want = (_menu_now or app_state.get("file_explorer_active", False) or organizer_menu.is_open()) and not app_state.get("update_install_active", False)
     if _menu_now and not _mouse_pointer["menu_open"]:
         _surf = pygame.display.get_surface()
         if _surf is not None:
@@ -6028,6 +6043,10 @@ def _cpu_picture_settings_for_frame(surf):
         _x0, _y0, _x1, _y1 = st["rect"]
         _r = pygame.Rect(_x0, _y0, _x1 - _x0, _y1 - _y0).clip(surf.get_rect())
         if _r.width <= 0 or _r.height <= 0:
+            return
+        # WARNING: owner 2026-12-20 ("check if the video settings affect the menus"): when a copy of the picture was kept before the volume or channel readout, a banner or anything else was drawn over it, only the pixels that are still the picture take the settings, as the graphics card does.
+        if st.get("taken") and st.get("surf") is not None and st["surf"].get_size() == surf.get_size():
+            _adjust_picture_only(surf, _r, st["surf"])
             return
         _b, _c, _col, _sh, _t, _fx = _get_video_effects(db)
         _sub = surf.subsurface(_r)
@@ -6791,6 +6810,8 @@ _STATIC_HEAVY = performance_governor.STATIC_HEAVY if performance_governor is not
 STATIC_NOISE_TINT_SPECK_ALPHA = performance_governor.STATIC_NOISE_TINT_SPECK_ALPHA if performance_governor is not None else (35, 115)
 # WARNING: the fallback number below must match STATIC_GREY_GRAIN_LEVEL in performance_governor.py; it is used only when that module fails to import.
 _STATIC_GREY_GRAIN_LEVEL = performance_governor.STATIC_GREY_GRAIN_LEVEL if performance_governor is not None else 176
+# WARNING: the fallback numbers below must match STATIC_GREY_SCREEN_RANGE in performance_governor.py; they are used only when that module fails to import.
+_STATIC_GREY_SCREEN_RANGE = tuple(performance_governor.STATIC_GREY_SCREEN_RANGE) if performance_governor is not None else (55, 100)
 
 
 # ============================================================================
@@ -7032,6 +7053,8 @@ def _apply_reception_lines_effect(screen, rect):
         w, h = rect.width, rect.height
         if w < 8 or h < 8:
             return
+        # WARNING: owner 2026-12-20 ("does the static noise, static reception, ignore the video settings too, so they are the right shade of static?"): the show is kept before the lines are drawn, as before the snow, so the Video tab settings reach the show and not the lines; with Static Noise off the lines were set with the show.
+        _hold_picture_before_static(screen)
         now = pygame.time.get_ticks()
         state = _reception_lines_state
         tint_style = _current_noise_tint_style()
@@ -9941,6 +9964,8 @@ CATCH_UP_SPEED_MIN_SECONDS = performance_governor.CATCH_UP_SPEED_MIN_SECONDS if 
 # WARNING: the fallback numbers below must match ENDED_RECENTLY_KEPT and ENDED_RECENTLY_SECONDS in performance_governor.py; they are used only when that module fails to import.
 ENDED_RECENTLY_KEPT = int(getattr(performance_governor, "ENDED_RECENTLY_KEPT", 4)) if performance_governor is not None else 4
 ENDED_RECENTLY_SECONDS = float(getattr(performance_governor, "ENDED_RECENTLY_SECONDS", 900.0)) if performance_governor is not None else 900.0
+# WARNING: the fallback number below must match ENDED_PART_END_SLACK_S in performance_governor.py; it is used only when that module fails to import.
+ENDED_PART_END_SLACK_S = float(getattr(performance_governor, "ENDED_PART_END_SLACK_S", 2.0)) if performance_governor is not None else 2.0
 # WARNING: the fallback number below must match KEEP_ON_TIME_COUNT_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
 KEEP_ON_TIME_COUNT_LOG_S = float(getattr(performance_governor, "KEEP_ON_TIME_COUNT_LOG_SECONDS", 5.0)) if performance_governor is not None else 5.0
 # WARNING: the fallback number below must match ENDED_RECENTLY_SHOWS_KEPT in performance_governor.py; it is used only when that module fails to import.
@@ -11050,8 +11075,12 @@ def _aired_just_now(ch_key, t_state):
     """True when the item t_state names (its file and the start of its part) lies inside a stretch of that file this channel aired within ENDED_RECENTLY_SECONDS."""
     _file = os.path.normcase(os.path.normpath(str(t_state.get("file") or "")))
     _offset = float(t_state.get("seek_slot_offset") or 0)
+    _part_end = _offset + float(t_state.get("duration") or 0)
     _now = time.monotonic()
-    return any(r[0] == _file and r[1] - 0.5 < _offset < max(r[1] + 0.5, r[2] - 1.0) and _now - r[3] <= ENDED_RECENTLY_SECONDS
+    # WARNING: owner 2026-12-20 (send_logs55, ch18 21:23:53: "Why am i rewatching the movie that just finished? This is unacceptable"): Meet The Robinsons was joined at 4693 s when the program started and played to its end, so the stretch kept ran from 4693 s, not from the film's start; the schedule, 5 s behind this computer, still named the film, and the advance opened it again from 0 s. A part whose own end this channel just aired was aired, wherever it was joined.
+    return any(r[0] == _file and _now - r[3] <= ENDED_RECENTLY_SECONDS and (
+                   r[1] - 0.5 < _offset < max(r[1] + 0.5, r[2] - 1.0)
+                   or (_part_end > _offset and _offset - 0.5 <= r[1] < _part_end and abs(r[2] - _part_end) <= ENDED_PART_END_SLACK_S))
                for r in (app_state.get("_ended_recently") or {}).get(ch_key, []))
 
 
@@ -11643,6 +11672,7 @@ def _snapshot_next_item_on_screen(report, soonest):
             _missing += 1
             report.append("%s not in memory: %s" % (os.path.basename(_fp), share_relay.snapshot_note(_fp) or "no read made"))
     _ads = sum(1 for it in _items if it[4])
+    _queue_mono_checks([(it[1], it[3]) for it in _items if it[4]])
     report.append("next on ch%s: %d commercial(s) and %s, %d of %d in memory, first airs in %.0fs (%.1fs)" % (
         _ch, _ads, "the show after" if not _items[-1][4] else "no show", _held, len(_items), _due, time.monotonic() - _t0))
     _break_cache_note(_ch, _items, "%d commercial(s) and %s: %d of %d in memory%s, first airs in %.0fs" % (
@@ -11746,6 +11776,128 @@ def _break_cache_note(channel_key, items, text):
         return
     _break_cache_logged[channel_key] = _sig
     log.info("[BREAK CACHE] ch%s: %s (%s)", channel_key, text, ", ".join(os.path.basename(it[1])[:32] for it in items[:12]))
+
+
+_mono_checked = set()
+_mono_check_lock = threading.Lock()
+_mono_check_queue = []
+_mono_check_running = [False]
+_mono_checks_unsaved = [0]
+
+
+_mono_checked_file = {"set": None}
+
+
+def _mono_checked_path():
+    return os.path.join(resolve_main_dir(), "data", "mono_mix_checked.json")
+
+
+def _mono_checked_on_disk():
+    """The files already given the one-speaker mix check, from their own file (assets/data/mono_mix_checked.json), read once."""
+    # WARNING: owner 2026-12-21 (send_logs66: "fucked up the channel changing"): 3.2.0 kept this list in the settings and saved the whole settings file every 25 checks; the settings are not the place for a growing list, and saving them that often is work the server PC never did before.
+    if _mono_checked_file["set"] is None:
+        try:
+            with open(_mono_checked_path(), "r", encoding="utf-8") as fh:
+                _mono_checked_file["set"] = set(json.load(fh) or [])
+        except FileNotFoundError:
+            _mono_checked_file["set"] = set((db.config.pop("mono_mix_checked", None) or {}).keys()) if db is not None else set()
+        except (OSError, ValueError) as _read_error:
+            _log_swallowed("_mono_checked_on_disk: reading mono_mix_checked.json", _read_error)
+            _mono_checked_file["set"] = set()
+    return _mono_checked_file["set"]
+
+
+def _save_mono_checked():
+    try:
+        _path = _mono_checked_path()
+        os.makedirs(os.path.dirname(_path), exist_ok=True)
+        with open(_path + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(sorted(_mono_checked_on_disk()), fh)
+        os.replace(_path + ".tmp", _path)
+    except OSError as _save_error:
+        _log_swallowed("_save_mono_checked: writing mono_mix_checked.json", _save_error)
+
+
+def _someone_watching_from_here():
+    """True while the server service on this PC says a User is watching one of its channels."""
+    try:
+        import server_scanner
+        return bool(server_scanner.read_watching_state(_app_root_dir()))
+    except Exception as _watch_error:
+        _log_swallowed("_someone_watching_from_here: server_scanner.read_watching_state", _watch_error)
+        return False
+
+
+def _sweep_commercials_mono_check():
+    """Startup: queues the one-speaker mix check for every commercial of the channels this PC makes the schedule for (not the ones a Server streams); each file is checked once, then remembered in the "mono_mix_checked" setting."""
+    if db is None:
+        return
+    _found = []
+    for _ch_key, _ch in list(db.channels_db.items()):
+        if not isinstance(_ch, dict) or _channel_is_server_streamed(_ch_key):
+            continue
+        for _container in ("schedules", "holiday_schedules"):
+            for _block, _entries in list((_ch.get(_container) or {}).items()):
+                if _container == "schedules" and _block != "Commercials":
+                    continue
+                for _e in _entries or []:
+                    if isinstance(_e, dict):
+                        _found.append((os.path.normpath(_e.get("path", _e.get("file", ""))), _e.get("duration") or 0))
+    _queue_mono_checks(_found)
+
+
+def _queue_mono_checks(paths_and_lengths):
+    """Checks once a run, off the screen's threads, each coming commercial already scanned before the one-speaker mix check existed (media.mono_mix_loudness); one whose sound cancels in one speaker is marked as having no sound, so no later break picks it."""
+    # WARNING: owner 2026-12-20 ("its the one that got the max gain adjustment and still could hear nothing"): 90s Commercials - S02.E39 was scanned before the check, so a new scan would never look at it again.
+    with _mono_check_lock:
+        for _fp, _len in paths_and_lengths:
+            if not _fp or _fp in _mono_checked or not (0 < float(_len or 0) <= media.LOUDNESS_MONO_CHECK_MAX_SECONDS):
+                continue
+            # WARNING: owner 2026-12-21 (send_logs65: "lost the buffer, this didnt happen before"): a file on a server's share is the server's to check; a User never reads it for this beside the show it streams.
+            if media._is_network_path(_fp):
+                continue
+            _mono_checked.add(_fp)
+            if _fp in _mono_checked_on_disk():
+                continue
+            _mono_check_queue.append(_fp)
+        if _mono_check_running[0] or not _mono_check_queue:
+            return
+        _mono_check_running[0] = True
+    threading.Thread(target=_run_mono_checks, name="MonoMixCheck", daemon=True).start()
+
+
+def _run_mono_checks():
+    try:
+        while not _app_shutting_down.is_set():
+            with _mono_check_lock:
+                if not _mono_check_queue:
+                    return
+                _fp = _mono_check_queue.pop(0)
+            if _background_scan_held("scan_loudness") or media.file_is_confirmed_bad(_fp):
+                continue
+            # WARNING: owner 2026-12-21 (send_logs65): on a server the check reads the same drive the Users stream from, so it waits while anyone watches a channel (the server service's word, logs/temp/watching_now.json), as the Media Organizer's conversions do.
+            while _background_scan_should_pause() or _someone_watching_from_here():
+                if _app_shutting_down.wait(DURATION_PRECACHE_PAUSE_RECHECK_SECONDS):
+                    return
+            try:
+                _levels = media.mono_mix_loudness(_fp)
+            except Exception as _mono_error:
+                _log_swallowed("_run_mono_checks: media.mono_mix_loudness(_fp)", _mono_error)
+                continue
+            if _levels is None:
+                continue
+            if media.mono_mix_cancels(_levels):
+                log.warning("[LOUDNESS PROBE] %s: %.1f LUFS on its two sides but %.1f LUFS mixed into one speaker; %s, so no break picks it again",
+                            os.path.basename(_fp), _levels[0], _levels[1], media.MONO_CANCEL_REASON)
+                _mark_confirmed_no_audio(_fp, "%s (%.1f against %.1f LUFS)" % (media.MONO_CANCEL_REASON, _levels[0], _levels[1]))
+            _mono_checked_on_disk().add(_fp)
+            _mono_checks_unsaved[0] += 1
+            if _mono_checks_unsaved[0] >= 25 or not _mono_check_queue:
+                _mono_checks_unsaved[0] = 0
+                _save_mono_checked()
+    finally:
+        with _mono_check_lock:
+            _mono_check_running[0] = False
 
 
 def _prime_snapshot_worker():
@@ -12502,7 +12654,9 @@ def _write_program_scan_state():
                         "level": performance_governor.current_level() if performance_governor is not None else 0,
                         "perf_mode": performance_governor.get_mode() if performance_governor is not None else "lite",
                         "live_captions": bool(media.live_captions_running()),
-                        "regular_done": bool(mode == "regular" and _regular_scans_all_done())}, fh)
+                        "regular_done": bool(mode == "regular" and _regular_scans_all_done()),
+                        # WARNING: owner 2026-12-20 ("on screen stuff has priority. it should never stutter if it can be helped"; logs: conversions ran 82-100% of the time beside a channel and a PSP game): a channel or a game on this PC's screen holds the Media Organizer to one gentle conversion at the lowest priority, as a User watching does.
+                        "on_screen": bool(app_state.get("current_channel") or (globals().get("_is_game_actively_playing") or (lambda: False))())}, fh)
         os.replace(tmp, path)
     except OSError as _swallowed_error:
         _log_swallowed("_write_program_scan_state: writing the report", _swallowed_error)
@@ -12623,7 +12777,7 @@ def _idle_server_scan_worker(stop):
     """IdleServerScan thread: with the server off there is no tray to scan the server profiles, so once regular mode has nothing left to scan the program runs the same scanner the tray runs (server_scanner.FactsScanner, the shared scan order) over them, at full pace, and stops after the current file when regular mode has work again."""
     # WARNING: owner 2026-11-14
     import server_scanner
-    # WARNING: owner 2026-11-29: the burned-in caption check runs only while Live Captions or Server Captions is on.
+    # WARNING: owner 2026-11-29: the burned-in caption check runs only while Live Captions or Full Captions Scan is on.
     server_scanner.set_burned_check_fn(_burned_in_check_wanted)
     scanner = server_scanner.FactsScanner(
         _idle_server_scan_slots, lambda: False, _get_probe_library, server_scanner.measure_loudness,
@@ -13122,7 +13276,8 @@ def _connect_remote_server(_picked, cached=None):
         on_captions=lambda items: _queue_saved_captions("server", items),
         live_captions_provider=_live_caption_keys_now, on_rows=_on_remote_rows,
         held_files=(_held_copy or {}).get("files") if str((_held_copy or {}).get("slot_id", "")) == str(_picked.get("slot_id", "")) else None,
-        on_index_copy=_on_server_index_copy, connect_hosts=server_remote_files.connect_hosts)
+        on_index_copy=_on_server_index_copy, connect_hosts=server_remote_files.connect_hosts,
+        on_linked_at=server_remote_files.use_address_the_link_found)
     def _server_checkin_loop(_my_pick):
         """Every SERVER_CHECKIN_EVERY_S seconds compares this computer's hub with the server's channel clocks (see server_checkin) and does what it says: drops a remembered show that differs, applies the server's schedule again after repeated differences, and tells the viewer while the server is still preparing the channel's files."""
         _checkin = server_checkin.ServerCheckin()
@@ -13163,7 +13318,9 @@ def _connect_remote_server(_picked, cached=None):
                                   _verdict_ch, _verdict, _schedule_scope_prefix(), _server_time_pending())
                 if _result["preparing"] and _watched:
                     app_state["server_files_preparing"] = {_watched: _result["preparing"]}
-                    if time.monotonic() - _noticed["at"] >= SERVER_PREPARING_NOTICE_EVERY_S:
+                    # WARNING: owner 2026-12-22 ("just saw a server is perparing this channels files red warning banner while the show was running fine. i dont need to know that unless it effects playback"): the banner shows only while the channel on screen is held up (its buffer wheel, or Static from a stall or a fault).
+                    _held_up = bool(app_state.get("_buffer_wheel") or app_state.get("_stall_is_now_static") or app_state.get("_fault_static_on"))
+                    if _held_up and time.monotonic() - _noticed["at"] >= SERVER_PREPARING_NOTICE_EVERY_S:
                         _noticed["at"] = time.monotonic()
                         post_status_notice("SERVER IS PREPARING THIS CHANNEL'S FILES")
                 else:
@@ -13328,7 +13485,11 @@ def _restart_playback_after_source_change(reason, restore_channel=False, target_
             # WARNING: owner 2026-11-12: a picked server opens on the channel the viewer last watched on it, or on 05 the first time, or on the closest channel of its own when that one is not there.
             _allowed_pick = _allowed_channel_keys()
             _want = str(target_channel).zfill(2)
-            if _want in _allowed_pick:
+            # WARNING: owner 2026-12-21 (send_logs63: "server on my one computer we test on is streaming. this one stays static"): a fresh User's file for a server has only its own 05 on, which the server does not stream (it sent 13 to 42), so the first pick opened on 05's Static; once the server's channels are here, a wanted channel the server does not stream gives way to the closest one it does.
+            _streamed_pick = [k for k in _allowed_pick if k not in ("03", "04") and _channel_is_server_streamed(k)]
+            if _streamed_pick and _want not in ("03", "04") and _want not in _streamed_pick:
+                _target = _nearest_allowed_channel(_want, _streamed_pick) or _streamed_pick[0]
+            elif _want in _allowed_pick:
                 _target = _want
             elif "05" in _allowed_pick:
                 _target = "05"
@@ -14398,21 +14559,27 @@ def _fe_list_dir(path, valid_exts):
                             "; ".join("%s (%s)" % item for item in left_out[:_FE_LEFT_OUT_LOGGED]))
 
     folder_cleaner = None
-    if valid_exts:
-        if valid_exts & media.VIDEO_DISPLAY_EXTS:
-            folder_cleaner = media.clean_video_display_title
-        elif valid_exts & media.AUDIO_DISPLAY_EXTS:
-            folder_cleaner = media.clean_music_display_title
+    # WARNING: owner 2026-12-22 ("we are hiding too much in the file explorer when adding videos. i need to see what season it is"): video folders and files show their own names (a file without its extension), season and episode marks kept; the guide and the banners still use the cleaned titles.
+    _videos = bool(valid_exts and valid_exts & media.VIDEO_DISPLAY_EXTS)
+    if valid_exts and not _videos and valid_exts & media.AUDIO_DISPLAY_EXTS:
+        folder_cleaner = media.clean_music_display_title
 
     folders.sort(key=lambda x: x[0].lower())
     files.sort(key=lambda x: x[0].lower())
     result = []
     for disp_name, real_path in folders:
         label = folder_cleaner(disp_name) if folder_cleaner else disp_name
-        result.append({"type": "dir", "name": label or disp_name, "path": real_path})
+        _row = {"type": "dir", "name": label or disp_name, "path": real_path}
+        # WARNING: owner 2026-12-22 ("games, dvd backups, cd backups, dvd in the optical drive, or cd in optical drive all get the disk icon"): a DVD backup folder (it holds VIDEO_TS) is a disc; looked at here, on the listing thread, never while the row is drawn.
+        if _videos and media.dvd_backup_folder_root(real_path) is not None:
+            _row["disc"] = True
+        result.append(_row)
     for disp_name, real_path in files:
         ext = os.path.splitext(real_path)[1]
-        label = media.clean_display_title_for_ext(disp_name, ext)
+        if _videos and ext.lower() in media.VIDEO_DISPLAY_EXTS:
+            label = os.path.splitext(disp_name)[0] if disp_name.lower().endswith(ext.lower()) else disp_name
+        else:
+            label = media.clean_display_title_for_ext(disp_name, ext)
         result.append({"type": "file", "name": label or disp_name, "path": real_path})
     return result, "ok"
 
@@ -14478,10 +14645,11 @@ def _fe_draw_folder_icon(screen, x, y, color):
     pygame.draw.rect(screen, color, (x, y + tab_h, _FE_ICON_W, _FE_ICON_H - tab_h))
 
 
-def _fe_draw_row_icon(screen, x, y, name, is_dir, added_colour, plain_colour):
-    """A file explorer row's picture with its top-left corner at (x, y): the blue folder (washed in added_colour, the theme colour, when something inside it was added), its media picture for a video or music file, its plain file picture for anything else."""
+def _fe_draw_row_icon(screen, x, y, name, is_dir, added_colour, plain_colour, disc=False):
+    """A file explorer row's picture with its top-left corner at (x, y): the disc for a game, a disc image or a DVD backup folder (disc), the blue folder (washed in added_colour, the theme colour, when something inside it was added), its media picture for a video or music file, its plain file picture for anything else."""
     # WARNING: owner 2026-12-10: "update the retro tv emulator file explorer and dvd picker to use the blue folder UI that the media organizer is using".
-    picture = ui.browser_icon(ui.browser_icon_kind(name, is_dir), _FE_ICON_H, tint=added_colour if is_dir else None)
+    kind = "disc" if disc else ui.browser_icon_kind(name, is_dir)
+    picture = ui.browser_icon(kind, _FE_ICON_H, tint=added_colour if (is_dir and kind == "folder") else None)
     if picture is not None:
         screen.blit(picture, (x, y))
     elif is_dir:
@@ -14539,7 +14707,11 @@ def _fe_open(title, valid_exts, context):
         app_state["_fe_snapshot"] = snap
 
     ck = _fe_context_key(context)
-    if ck and db is not None:
+    _held_pick = app_state["file_explorer_checked"][0] if (context or {}).get("mode", "") in _FE_SINGLE_PICK_MODES and app_state["file_explorer_checked"] else ""
+    if _held_pick and os.path.isdir(os.path.dirname(_held_pick)):
+        # WARNING: owner 2026-12-22: a one-file setting opens in the folder of the file it holds, so its + row is in sight to remove.
+        _fe_navigate(os.path.dirname(_held_pick))
+    elif ck and db is not None:
         remembered = db.config.get("fe_last_cwd", {}).get(ck)
         if remembered and os.path.isdir(remembered):
             _fe_navigate(remembered)
@@ -18247,6 +18419,9 @@ def _probe_and_patch_durations(ch_key, container_key, sub_key, items_pool, _resu
                     except Exception as _swallowed_error:
                         _log_swallowed("_probe_and_patch_durations: if _is_drive_degraded(norm_p):", _swallowed_error)
                         probed_gain = None
+            if _is_commercial_block and _cached.get("gain") is not None and probed:
+                # WARNING: owner 2026-12-20: a commercial scanned before the one-speaker mix check gets that check once a run (_queue_mono_checks).
+                _queue_mono_checks([(norm_p, probed)])
             if _is_commercial_block and probed and probed > COMMERCIAL_MAX_SECONDS:
                 if _drop_media_from_pool(ch_key, sub_key, norm_p,
                                           f"{int(probed)}s > {COMMERCIAL_MAX_SECONDS}s, too long to be a commercial",
@@ -18482,8 +18657,13 @@ def _fe_close(commit):
                     _stop_ch03_menu_music()
                 else:
                     _start_ch03_menu_music()
+        elif mode in _FE_SINGLE_PICK_MODES and not checked:
+            _fe_clear_single_pick(context)
         elif checked:
-            if mode == "libretro_core":
+            if mode in _FE_SINGLE_PICK_MODES and os.path.normpath(checked[0]) == os.path.normpath(_fe_single_pick_now(context) or "\0"):
+                # WARNING: the file it already holds, left ticked, is not set again (a watermark or core would be copied once more).
+                pass
+            elif mode == "libretro_core":
                 ck      = context.get("console_key", "")
                 chosen  = checked[0] if checked else ""
                 if chosen and ck:
@@ -19168,8 +19348,10 @@ def _fe_render(screen, active_theme, fe_rect):
             tc_row = WHITE
 
         text_x = right_x + 4 + _FE_ICON_W + _FE_ICON_GAP
+        # WARNING: owner 2026-12-22: a game (a file in the Add ROMs explorer) and a DVD backup folder have the disc.
         _fe_draw_row_icon(screen, right_x + 4, row_y + (_FE_ROW_H - _FE_ICON_H) // 2, item["name"], is_dir,
-                          ADDED_C if (has_added_inside or is_chk) else None, GREY)
+                          ADDED_C if (has_added_inside or is_chk) else None, GREY,
+                          disc=bool(item.get("disc") or (not is_dir and (app_state.get("file_explorer_context") or {}).get("mode") == "add_roms")))
 
         name_lbl = _fe_cached_label(
             f_use, prefix + item["name"] + (" \u25cf NOW PLAYING" if is_locked else ""), tc_row)
@@ -20615,6 +20797,9 @@ def initialize_vlc_on_demand():
 
             vlc_args = vlc_args + _compressor_filter_args() + _stereo_mode_args() + _scaler_mode_args()
             vlc_args_dvd = _vlc_base_args_dvd + _compressor_filter_args() + _stereo_mode_args() + _scaler_mode_args()
+            # WARNING: owner 2026-12-21 ("look at how vlc does its own audio equalization"): one line says what VLC itself does to the sound beside the program's loudness gain, so a log shows whether its compressor runs.
+            log.info("[VLC AUDIO] VLC's own sound processing: compressor %s (Loudness Scan %s), no normalizer, no replay gain, no equalizer; the program's loudness gain goes in through the player's volume; speed changes use VLC's time stretch (scaletempo)",
+                     "on" if _compressor_filter_args() else "off", "on" if (db is not None and db.config.get("loudness_scan_enabled", True)) else "off")
 
             class VLCEngineWrapper:
                 def __init__(self, instance_args=None, engine_label="main"):
@@ -22806,6 +22991,59 @@ def _fe_locked_playing_path(context):
     return cur_file
 
 
+def _fe_single_pick_now(context):
+    """The file a one-file setting explorer (core, BIOS, splash, game channel background, watermark) holds now, or ""."""
+    mode = context.get("mode", "")
+    ck = context.get("console_key", "")
+    try:
+        if mode == "menu_bg":
+            return str(db.config.get("menu_bg_path", "") or "")
+        if mode == "console_splash":
+            ck = ck or "DVD"
+            return str((db.config.get("dvd_splash_path", "") if ck == "DVD" else (db.config.get("console_splash_path", {}) or {}).get(ck, "")) or "")
+        if mode == "watermark_select":
+            _wm_channel = str(context.get("channel", app_state.get("current_channel", "05"))).zfill(2)
+            return str(db.channels_db.get(_wm_channel, {}).get("watermark_path", "") or "")
+        if mode == "change_bios":
+            return str((db.config.get("active_bios", {}) or {}).get(ck, "") or "")
+        if mode == "libretro_core":
+            return str(_read_emulator_config().get(ck, "") or "") if ck else ""
+    except Exception as _pick_err:
+        _log_swallowed("_fe_single_pick_now", _pick_err)
+    return ""
+
+
+def _fe_clear_single_pick(context):
+    """Puts a one-file setting back to its first, empty state after DONE with nothing ticked; nothing happens when it held no file."""
+    mode = context.get("mode", "")
+    ck = context.get("console_key", "")
+    if not _fe_single_pick_now(context):
+        return
+    if mode == "menu_bg":
+        db.config.pop("menu_bg_path", None)
+    elif mode == "console_splash":
+        if (ck or "DVD") == "DVD":
+            db.config.pop("dvd_splash_path", None)
+        else:
+            (db.config.get("console_splash_path") or {}).pop(ck, None)
+    elif mode == "watermark_select":
+        _wm_channel = str(context.get("channel", app_state.get("current_channel", "05"))).zfill(2)
+        db.channels_db.get(_wm_channel, {}).pop("watermark_path", None)
+        _watermark_cache["path"] = None
+        _watermark_cache["raw"] = None
+        _watermark_cache["surface"] = None
+    elif mode == "change_bios":
+        (db.config.get("active_bios") or {}).pop(ck, None)
+    elif mode == "libretro_core":
+        cfg = _read_emulator_config()
+        if cfg.pop(ck, None) is not None:
+            _write_emulator_config(cfg)
+    log.info("[FILE EXPLORER] %s%s: the picked file was removed; the setting is back to none", mode, (" " + ck) if ck else "")
+    db.save_settings_async()
+    if game_deck is not None:
+        game_deck.refresh_from_config(db.config)
+
+
 def _fe_existing_schedule_paths(context):
     """Returns the normalized paths already scheduled for this file-explorer context's bucket, so _fe_open() can pre-check them."""
     if db is None:
@@ -22816,6 +23054,10 @@ def _fe_existing_schedule_paths(context):
         if not ck or game_deck is None:
             return []
         return [os.path.normpath(p) for p in game_deck.console_roms_manual.get(ck, []) if p]
+    if mode in _FE_SINGLE_PICK_MODES:
+        # WARNING: owner 2026-12-22 ("should remember and keep what you selected highlighted with the + before it ... so you can manually remove it"): a one-file setting opens with the file it holds now ticked; DONE with nothing ticked puts the setting back to its first, empty state (_fe_clear_single_pick).
+        picked = _fe_single_pick_now(context)
+        return [os.path.normpath(picked)] if picked else []
     if mode == "ch03_menu_music":
         out = []
         for e in db.config.get("ch03_menu_music", []):
@@ -24156,7 +24398,7 @@ def _scan_picture_box_reported(norm_p, lookups_left):
 
 _scan_burned_in_done = cache_manager.flags("burned-in caption checks")
 def _scan_burned_in_wanted(norm_p):
-    """True when the file's picture should be searched for burned-in captions: captions are on, Live Captions or Server Captions runs (_burned_in_check_wanted), it is a video, and its own server is not the one deciding it."""
+    """True when the file's picture should be searched for burned-in captions: captions are on, Live Captions or Full Captions Scan runs (_burned_in_check_wanted), it is a video, and its own server is not the one deciding it."""
     if os.path.splitext(norm_p)[1].lower() not in media.VIDEO_DISPLAY_EXTS:
         return False
     # WARNING: owner 2026-11-29: the burned-in check is only for the caption model ("this only runs if either captions scan is turned on in advanced settings/scans").
@@ -25030,6 +25272,11 @@ def _probe_upcoming_media():
         _resume_interrupted_probe_batches()
     except Exception as _resume_e:
         log.warning(f"[MEDIA PRECACHE] resuming interrupted probe batches failed (non-fatal): {_resume_e}")
+
+    try:
+        _sweep_commercials_mono_check()
+    except Exception as _mono_e:
+        log.warning(f"[MEDIA PRECACHE] queueing the one-speaker mix check of the commercials failed (non-fatal): {_mono_e}")
 
     try:
         _stripped = _strip_local_entry_gains()
@@ -28186,9 +28433,15 @@ def _enter_server_submenu():
         db.save_settings()
     app_state["menu_selection_index"] = 1 if db.config.get("server_role") == "user" else 0
     if db.config.get("server_share_permission") == "yes" and db.config.get("server_role") == "server" and os.name == "nt":
-        _paths_now = _server_scheduled_paths()
-        if _paths_now and server_files.unshared_paths(_paths_now, server_files.served_folders(db.base_dir)):
-            _begin_share_files()
+        # WARNING: send_logs53 (2026-12-20): reading every scheduled path of the server's profiles held the screen 0.8 s each time the Server menu opened; it is looked at on a worker.
+        def _share_check():
+            try:
+                _paths_now = _server_scheduled_paths()
+                if _paths_now and server_files.unshared_paths(_paths_now, server_files.served_folders(db.base_dir)):
+                    _share_files_now()
+            except Exception as _share_check_error:
+                _log_swallowed("_enter_server_submenu: checking the served folders", _share_check_error)
+        threading.Thread(target=_share_check, daemon=True, name="ServerShareCheck").start()
 
 
 def _begin_share_files():
@@ -28863,6 +29116,12 @@ def _background_subsystem_worker():
         cover_art.move_old_covers(resolve_main_dir())
     except Exception as _cover_move_error:
         log.warning("[COVER ART] the old covers could not be moved: %s", _cover_move_error)
+    if getattr(sys, "frozen", False) and auto_updater is not None:
+        # WARNING: owner 2026-12-22: the folder pictures an older update helper skipped are filled in from the download it left, before any screen draws them.
+        try:
+            auto_updater.fill_missing_program_art(_update_base_dir())
+        except Exception as _art_fill_error:
+            log.warning("[UPDATE] the program pictures could not be filled in from the last download: %s", _art_fill_error)
     threading.Thread(target=_boot_prewarm_watchdog, daemon=True, name="BootPrewarmWatchdog").start()
     threading.Thread(target=_prewarm_boot_channel_paths, daemon=True).start()
     threading.Thread(target=_preload_all_bezel_styles, daemon=True).start()
@@ -30277,7 +30536,7 @@ def _background_scan_unavailable(kind):
 
 
 def _burned_in_check_wanted():
-    """True when the burned-in caption check may run: the Live Captions or the Server Captions scan runs on this PC."""
+    """True when the burned-in caption check may run: the Live Captions or the Full Captions Scan runs on this PC."""
     # WARNING: owner 2026-11-29
     if performance_governor is None:
         return False
@@ -30426,7 +30685,7 @@ def _background_scan_unsafe(kind):
 
 
 def _background_scan_defaults_for_this_pc():
-    """The first start on a PC sets every Background Scans switch: off on a PC under the floor (performance_governor.weak_pc_starts_scans_off), otherwise its start value (Live Captions and Server Captions start off); a choice already saved is never changed."""
+    """The first start on a PC sets every Background Scans switch: off on a PC under the floor (performance_governor.weak_pc_starts_scans_off), otherwise its start value (Live Captions and Full Captions Scan start off); a choice already saved is never changed."""
     if db is None or performance_governor is None or isinstance(db.config.get("background_scans"), dict):
         return
     weak, why = performance_governor.weak_pc_starts_scans_off()
@@ -31752,7 +32011,8 @@ def _hub_future_for_channel(channel_key, now=None, force=False):
         if not _info or not _info.get("active", True):
             return 0
         # WARNING: owner 2026-11-24: a channel on the server's rows takes its whole schedule from the server's HUB; this computer works none of it out.
-        if _channel in _server_rows_live:
+        # WARNING: owner 2026-12-21 ("stop letting the user make shit up and wait for the server"): a server's channel whose rows have not come yet is not worked out here either; it waits for the server's.
+        if _channel in _server_rows_live or _is_server_channel(_channel):
             return 0
         if _info.get("is_visualizer", False) or _info.get("scheduling_mode", "random_slots") == "marathon":
             return _hub_future_for_loop_channel(_channel, _info, now, force)
@@ -31895,6 +32155,10 @@ def _guide_table_shift(hub, ch, layers, span, old_end):
         _have[name] = guide_table.tidy_cells(kept, now_e if name != guide_table.LAYER_PAST else None)
     layers[ch] = _have
     _merged = ui._guide_merge_cells([(e, s, en, "") for s, en, e in guide_table.combine(_have, now_e)])
+    # WARNING: owner 2026-12-22: a channel set up today has made-up listings from midnight up to its first show, in its own order (guide_table.backfill); they are drawn only, and the next midnight's day is all real.
+    _midnight = start + ui.GUIDE_PAST_HALF_HOURS * 1800.0
+    if 0.0 <= now_e - _midnight < 86400.0:
+        _merged = guide_table.backfill(_merged, _midnight)
     return len(_merged), guide_table.put(ch, start, end, [(s, en, e) for e, s, en, _b in _merged])
 
 
@@ -31969,6 +32233,10 @@ def _guide_table_build(hub, ch, layers, kinds, span):
             _have[guide_table.LAYER_FUTURE] = _guide_table_layer(hub, ch, guide_table.LAYER_FUTURE, start, end, now_e)
     layers[ch] = _have
     _merged = ui._guide_merge_cells([(e, s, en, "") for s, en, e in guide_table.combine(_have, now_e)])
+    # WARNING: owner 2026-12-22: a channel set up today has made-up listings from midnight up to its first show, in its own order (guide_table.backfill); they are drawn only, and the next midnight's day is all real.
+    _midnight = start + ui.GUIDE_PAST_HALF_HOURS * 1800.0
+    if 0.0 <= now_e - _midnight < 86400.0:
+        _merged = guide_table.backfill(_merged, _midnight)
     return len(_merged), guide_table.put(ch, start, end, [(s, en, e) for e, s, en, _b in _merged])
 
 
@@ -35258,7 +35526,7 @@ def _render_transition_static(screen, rect, target_aspect=None):
                 white = np.random.randint(100, 155, (sw, sh, 1), dtype=np.uint8)
                 noise = np.repeat(white, 3, axis=2)
             else:
-                gray = np.random.randint(10, 55, (sw, sh, 1), dtype=np.uint8)
+                gray = np.random.randint(_STATIC_GREY_SCREEN_RANGE[0], _STATIC_GREY_SCREEN_RANGE[1], (sw, sh, 1), dtype=np.uint8)
                 noise = np.repeat(gray, 3, axis=2)
             surf = pygame.surfarray.make_surface(noise)
             _scaled_noise = pygame.transform.scale(surf, (rect.width, rect.height))
@@ -39031,7 +39299,7 @@ def _begin_update_install():
     already_staged = bool(record.get("staged_path"))
     _update_trail_note("install started for version %s" % record.get("version", "?"), also_log=False)
     _update_trail_to_helper_log()
-    # WARNING: Yes closes every menu behind the popup; the Yes/No popup and the load bar stay up until the update is done.
+    # WARNING: Yes closes every menu behind the popup; from Yes on only the load bar shows (owner 2026-12-21), until the update is done.
     _close_menus_behind_update_popup()
     app_state["update_install_active"] = True
     app_state["update_install_launched"] = False
@@ -41765,7 +42033,7 @@ while True:
                             _trigger_crt_off("shutdown")
                         elif _cc_target == "app_update":
                             _update_trail_note("popup answered Yes")
-                            # WARNING: the popup stays up on Yes; the download runs on a worker thread, the bar is drawn over the popup, and the app restarts itself at 100%.
+                            # WARNING: on Yes the popup goes and only the bar shows (owner 2026-12-21); the download runs on a worker thread and the app restarts itself at 100%.
                             if _begin_update_install():
                                 continue
                             app_state["_update_status"] = "No update package is ready."
@@ -42424,8 +42692,8 @@ while True:
                         if _cs_row_id == "scan_lines" and _feature_locked("fake_43_scanlines_enabled"):
                             # WARNING: Enter is a no-op while the mode locks this row; the stored setting must not flip.
                             pygame.event.clear(pygame.KEYDOWN)
-                        elif _cs_row_id == "warp_screen" and (_feature_locked("warp_screen_enabled") or not _warp_bezel_available()):
-                            # WARNING: Enter is a no-op while the mode locks this row or no bezel that warps is on; the stored setting must not flip, it is kept for the next bezel.
+                        elif _cs_row_id == "warp_screen" and (_feature_locked("warp_screen_enabled") or not db.config.get("fake_43_border_enabled", False)):
+                            # WARNING: owner 2026-12-20 ("grey out warp screen and its toggle until crt tv bezels are on"): Enter is a no-op while the mode locks this row or CRT TV Bezels is off; the stored setting must not flip, it is kept for when the bezels come back.
                             pygame.event.clear(pygame.KEYDOWN)
                         elif _cs_row_id == "scan_lines":
                             db.config["fake_43_scanlines_enabled"] = not db.config.get("fake_43_scanlines_enabled", False)
@@ -43095,7 +43363,8 @@ while True:
                                         ch_info["episode_order_mode"] = "random" if _cur_order == "sequential" else "sequential"
                                         db.save_settings()
                                     else:
-                                        _SM = ["random_slots", "one_slot", "two_slots", "marathon"]
+                                        # WARNING: owner 2026-12-22 ("i told you to change it to random, two, one, marathon"): Number of Episodes steps RANDOM, TWO, ONE, MARATHON.
+                                        _SM = ["random_slots", "two_slots", "one_slot", "marathon"]
                                         _sc = menu_nav.shown_scheduling_mode(ch_info)
                                         try: _si = _SM.index(_sc)
                                         except ValueError as _swallowed_error:
@@ -46664,11 +46933,13 @@ while True:
         render_controls_splash(_overlay_target_for_menu(screen), active_theme, db, app_state=app_state)
     if app_state.get("show_clear_confirm", False):
         _popup_target = _overlay_target(screen)
-        render_clear_confirm_popup(_popup_target, active_theme, db, app_state)
         if app_state.get("update_install_active", False):
+            # WARNING: owner 2026-12-21 ("when i click yes or no, for update, it should disappear. no reason it needs to stay behind the update load bar"): from Yes on only the bar is drawn, over the video that keeps playing.
             _update_install_tick(now_ticks_ms)
             if app_state.get("update_install_active", False):
                 _draw_update_install_overlay(_popup_target)
+        else:
+            render_clear_confirm_popup(_popup_target, active_theme, db, app_state)
 
     if app_state.get("current_channel") == "03" and not app_state.get("is_loading", False) and game_deck is not None and not _surf_quiet:
         _mm_mode = getattr(game_deck, "mode", "BROWSE")

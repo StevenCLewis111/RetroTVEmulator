@@ -10493,7 +10493,7 @@ _burned_in_check_gate = [None]
 
 
 def set_burned_in_check_gate(fn):
-    """Takes the app's check for the burned-in caption check: fn() is True while it may run (Live Captions or Server Captions runs)."""
+    """Takes the app's check for the burned-in caption check: fn() is True while it may run (Live Captions or Full Captions Scan runs)."""
     # WARNING: owner 2026-11-29.
     _burned_in_check_gate[0] = fn
 
@@ -12247,6 +12247,10 @@ class CaptionFeed:
 # WARNING: the fallback numbers below must match LOUDNESS_SILENT_LUFS and LOUDNESS_NO_STATS_REMOVE_AFTER in performance_governor.py; they are used only when that module fails to import.
 LOUDNESS_SILENT_LUFS = _perf_governor.LOUDNESS_SILENT_LUFS if _perf_governor is not None else -60.0
 LOUDNESS_NO_STATS_REMOVE_AFTER = _perf_governor.LOUDNESS_NO_STATS_REMOVE_AFTER if _perf_governor is not None else 2
+# WARNING: the fallback numbers below must match LOUDNESS_MONO_CANCEL_LU and LOUDNESS_MONO_CHECK_MAX_SECONDS in performance_governor.py; they are used only when that module fails to import.
+LOUDNESS_MONO_CANCEL_LU = _perf_governor.LOUDNESS_MONO_CANCEL_LU if _perf_governor is not None else 12.0
+LOUDNESS_MONO_CHECK_MAX_SECONDS = _perf_governor.LOUDNESS_MONO_CHECK_MAX_SECONDS if _perf_governor is not None else 180.0
+MONO_CANCEL_REASON = "its sound cancels out when its two sides are mixed into one speaker (out of phase)"
 _no_stats_count = cache_manager.memo("loudness scans with nothing to measure")
 
 
@@ -12734,6 +12738,47 @@ def _lufs_window_ffmpeg_inner(file_path, target_lufs, start_sec=None, length_sec
         _media_warning("loudness_parse_failed", "[LOUDNESS PROBE WINDOW] reading the loudness log of %s failed: %s",
                        os.path.basename(file_path), e)
         return None, None, None, stderr, False
+
+
+def mono_mix_loudness(file_path, timeout=60, stream_index=None):
+    """(two-sides loudness, one-speaker loudness) in LUFS of the whole file in one audio-only decode: the sound made two sides (a surround mix folded down), measured as it is and as left plus right halved; None when it cannot be read."""
+    import subprocess
+    _stream = _scan_audio_stream_index(file_path) if stream_index is None else int(stream_index)
+    graph = (f"[0:a:{_stream}]aformat=channel_layouts=stereo,asplit=2[s0][s1];"
+             "[s0]ebur128=framelog=info:peak=true[full];"
+             "[s1]pan=mono|c0=0.5*c0+0.5*c1,ebur128=framelog=info[mono]")
+    cmd = [_resolve_ffmpeg_path(), "-nostdin", "-nostats", "-i", probe_target(file_path), "-filter_complex", graph,
+           "-map", "[full]", "-f", "null", "-", "-map", "[mono]", "-f", "null", "-"]
+    _sem = _LOUDNESS_PROBE_SEMAPHORE
+    _acquire_idle(_sem)
+    try:
+        _yield_to_live_playback("one-speaker mix check")
+        try:
+            result = _heavy_run(cmd, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        finally:
+            _sem.release()
+    except subprocess.TimeoutExpired:
+        _media_warning("loudness_mono_timeout", "[LOUDNESS PROBE] the one-speaker mix check of %s ran past %ss", os.path.basename(file_path), timeout)
+        return None
+    stderr = result.stderr or ""
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", errors="replace")
+    instances = _parse_ebur128_log(stderr)
+    full = next((inst for inst in instances.values() if inst["tpk"] is not None), None)
+    mono = next((inst for inst in instances.values() if inst is not full), None)
+    if full is None or mono is None:
+        return None
+    full_i = _bs1770_integrated([m for t, m in zip(full["t"], full["m"]) if t >= 0.4 - 1e-6])
+    mono_i = _bs1770_integrated([m for t, m in zip(mono["t"], mono["m"]) if t >= 0.4 - 1e-6])
+    return (-70.0 if full_i is None else full_i), (-70.0 if mono_i is None else mono_i)
+
+
+def mono_mix_cancels(levels):
+    """True when (two-sides, one-speaker) loudness says the sound is there on its two sides but cancels in one speaker: the sides are louder than silent and the one-speaker mix is at least LOUDNESS_MONO_CANCEL_LU quieter."""
+    if not levels:
+        return False
+    full_i, mono_i = levels
+    return full_i > LOUDNESS_SILENT_LUFS and (full_i - mono_i) >= LOUDNESS_MONO_CANCEL_LU
 
 
 def _combine_lufs_readings(readings):
@@ -13573,6 +13618,16 @@ def _get_media_loudness_gain_impl(file_path, target_lufs=TARGET_LUFS,
             if raise_on_no_audio:
                 raise NoAudioStreamError(file_path, reason=f"measured as silent ({measured_i:.1f} LUFS)")
             return _fallback
+        # WARNING: owner 2026-12-20: a short file whose two sides cancel in one speaker has nothing a one-speaker TV can play; it is removed like a silent file (LOUDNESS_MONO_CANCEL_LU).
+        if raise_on_no_audio and not music and 0 < float(_dur_info.get("duration_sec") or 0) <= LOUDNESS_MONO_CHECK_MAX_SECONDS:
+            _levels = mono_mix_loudness(file_path)
+            if mono_mix_cancels(_levels):
+                _media_warning(
+                    "loudness_mono_cancels",
+                    "[LOUDNESS PROBE] %s: %.1f LUFS on its two sides but %.1f LUFS mixed into one speaker; %s",
+                    os.path.basename(file_path), _levels[0], _levels[1], MONO_CANCEL_REASON,
+                )
+                raise NoAudioStreamError(file_path, reason="%s (%.1f against %.1f LUFS)" % (MONO_CANCEL_REASON, _levels[0], _levels[1]))
         if measured_i > 0.0:
             _media_warning(
                 "loudness_unreliable",
@@ -14481,7 +14536,7 @@ class RetroDatabase:
 
             self._fold_live_unlocked_into_snapshot_locked()
             local_channels = self._remote_local_channels_snapshot or {}
-            # WARNING: owner 2026-11-12: only a channel the server put media on is the server's and shows SERVER; every other channel is free for this PC's own scheduling, saved in this PC's own copy and never in the server's file.
+            # WARNING: owner 2026-11-12: only a channel the server put media on is the server's and shows SERVER; every other channel is this PC's own, saved in this PC's own copy and never in the server's file (owner 2026-12-21: and it is off while the server streams).
             locked = {
                 channel_key for channel_key, channel in normalized.items()
                 if self._remote_channel_has_content(channel)
@@ -14506,6 +14561,9 @@ class RetroDatabase:
                                   "intros_enabled", "outros_enabled", "marathon_anchor_epoch"):
                         if field in _incoming and field in remote_record:
                             local_record[field] = copy.deepcopy(remote_record[field])
+                    # WARNING: owner 2026-12-21: the server's station name shows in this PC's guide for a streamed channel; a server too old to send one leaves this PC's own name.
+                    if isinstance(_incoming.get("name"), str) and _incoming["name"].strip():
+                        local_record["name"] = _incoming["name"].strip()
                     # WARNING: owner 2026-11-11: a style this PC picked for a streamed channel (config "server_visualizer_overrides") wins over the server's; without one the channel follows the server, and a Random style is then drawn from the song so every PC shows the same.
                     _vis_override = ((getattr(self, "config", None) or {}).get("server_visualizer_overrides") or {}).get(channel_key)
                     if isinstance(_vis_override, str) and _vis_override:
@@ -14546,6 +14604,9 @@ class RetroDatabase:
                     # WARNING: owner 2026-11-12: a channel the server switched on but put no media on is Static, which is not streamed; on this PC's copy it shows as off, unless this PC has put media of its own on that channel.
                     if (normalized.get(channel_key, {}).get("active") is True
                             and not self._remote_channel_has_content(merged[channel_key])):
+                        merged[channel_key]["active"] = False
+                    # WARNING: owner 2026-12-21 ("only scheduled channels make it through ... its letting regular mode channel 05 through to the profile, which it should also not do"): while a server streams, a channel with no media on it is off, whoever switched it on; the 05 every channel file starts with left a new User on Static. A channel this PC put its own media on for this server stays on. The record kept at connect time (_remote_local_channels_snapshot) is untouched.
+                    if not self._remote_channel_has_content(merged[channel_key]):
                         merged[channel_key]["active"] = False
 
             self.channels_db = merged
@@ -15429,7 +15490,7 @@ __all__ = [
     "LiveCaptionSession",
     "LoudnessProbeTimeoutError", "MOVIES_PER_BLOCK", "MOVIE_HEAVY_RATIO",
     "MOVIE_LENGTH_THRESHOLD_SECONDS", "MOVIE_ROTATION_KEY", "MUSIC_GAIN_FLOOR",
-    "MUSIC_LOUDNESS_PROBE_MAX_CONCURRENT", "MUSIC_TARGET_LUFS", "NoAudioStreamError",
+    "MUSIC_LOUDNESS_PROBE_MAX_CONCURRENT", "MUSIC_TARGET_LUFS", "NoAudioStreamError", "mono_mix_loudness", "mono_mix_cancels", "MONO_CANCEL_REASON", "LOUDNESS_MONO_CHECK_MAX_SECONDS",
     "PATH_MISSING", "PATH_PRESENT", "PATH_UNKNOWN", "RANDOM_REPEAT_HOLD_BACK",
     "RetroDatabase",
     "SELECTION_BORDER_WIDTH", "SHORTCUT_EXTENSIONS", "SHORT_EPISODE_PAIRING_VERSION",

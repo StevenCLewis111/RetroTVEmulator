@@ -45,7 +45,8 @@ def _add_server_path():
         _base = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
     else:
         _base = os.path.dirname(os.path.abspath(__file__))
-    for _candidate in (os.path.join(_base, "scripts", "server"), os.path.join(_base, "..", "server")):
+    # WARNING: owner 2026-12-21: a build with no scripts folder of its own uses the one beside the exe (the same rule as retro_tv_emulator.py's start).
+    for _candidate in (os.path.join(_base, "scripts", "server"), os.path.join(_base, "..", "server"), os.path.join(os.path.dirname(sys.executable), "scripts", "server")):
         if os.path.isdir(_candidate):
             sys.path.insert(0, _candidate)
             return
@@ -661,7 +662,10 @@ def _extract_package(package_path, stage_root):
                 with archive.open(info) as source, open(_long(target), "wb") as output:
                     shutil.copyfileobj(source, output, 1024 * 1024)
     except zipfile.BadZipFile as exc:
-        raise UpdateError("Downloaded update is not a valid zip archive") from exc
+        # WARNING: owner 2026-12-21 (send_logs67, "all updated but this one"): the download matched GitHub's SHA-256 and still failed here, so the file was whole when written and was read back wrong; the reason and whether the folder is inside OneDrive go in the message, since OneDrive works on files in its folders while they are being read.
+        _onedrive = "onedrive" in os.path.abspath(package_path).lower()
+        raise UpdateError("Downloaded update could not be unpacked (%s)%s" % (
+            exc, "; the program's folder is inside OneDrive, which works on the file while it is read: move the Retro TV Emulator folder out of OneDrive (for example to C:\\Retro TV Emulator)" if _onedrive else "")) from exc
 
     entries = [
         os.path.join(stage_root, name)
@@ -763,6 +767,45 @@ def prune_update_folder(base_dir, now=None, min_age=None, keep_staged=True):
             removed += 1
             freed += size
     return removed, freed
+
+
+# WARNING: the folders below must match the program art folders added to UPDATABLE_MAIN_FOLDERS in update_helper.py on 2026-12-22.
+PROGRAM_ART_FILL_FOLDERS = ("_internal/assets/images/browser", "_internal/assets/images/credits")
+
+
+def fill_missing_program_art(base_dir):
+    """Copies the program's own art that an older update helper skipped (PROGRAM_ART_FILL_FOLDERS) from the unpacked downloads in root/logs/.retro_tv_updates into the install, file by file, only where the install has no such file; a file already there is never replaced. Returns how many files were copied."""
+    # WARNING: owner 2026-12-22: the helper that installs an update is the one already installed, so the update that first ships the folder pictures was still put in by a helper that skipped them; the new program fills them in once from the download it left behind.
+    update_dir = _update_dir(base_dir)
+    try:
+        names = sorted((n for n in os.listdir(update_dir) if n.startswith("download-")),
+                       key=lambda n: os.path.getmtime(os.path.join(update_dir, n)), reverse=True)
+    except OSError:
+        return 0
+    copied = 0
+    for name in names:
+        top = os.path.join(update_dir, name)
+        roots = [top] + [os.path.join(top, n) for n in (os.listdir(_long(top)) if os.path.isdir(_long(top)) else [])]
+        for root in roots:
+            for folder in PROGRAM_ART_FILL_FOLDERS:
+                source_dir = os.path.join(root, *folder.split("/"))
+                if not os.path.isdir(_long(source_dir)):
+                    continue
+                target_dir = os.path.join(os.path.abspath(base_dir), *folder.split("/"))
+                for file_name in os.listdir(_long(source_dir)):
+                    source = os.path.join(source_dir, file_name)
+                    target = os.path.join(target_dir, file_name)
+                    if not os.path.isfile(_long(source)) or os.path.exists(_long(target)):
+                        continue
+                    try:
+                        os.makedirs(_long(target_dir), exist_ok=True)
+                        shutil.copy2(_long(source), _long(target))
+                        copied += 1
+                    except OSError as copy_error:
+                        _log_swallowed("auto_updater: copying the program picture %s" % file_name, copy_error)
+    if copied:
+        log.info("[UPDATE] %d program picture(s) the last update skipped were copied in from its download", copied)
+    return copied
 
 
 def stage_update(base_dir, manifest, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None):

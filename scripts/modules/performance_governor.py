@@ -815,6 +815,8 @@ STATIC_NOISE_BAKED_MAX = 24
 STATIC_NOISE_FIXED_SEVERITY = 0.30
 # VALUES CHANGE HERE (Static Noise Color Grey: the grey level, 0 to 255, of the grains of the snow and the reception lines; White uses full white. Owner 2026-12-14: the grey the old 150 showed with the Video tab's Brightness two notches up, 150 + 10 x 2.55)
 STATIC_GREY_GRAIN_LEVEL = 176
+# VALUES CHANGE HERE (the whole-screen Static (a channel change, a channel with nothing to play) in Static Noise Color Grey: the lowest and highest grey of its grains, 0 to 255, the highest left out; White is 100 to 155. Owner 2026-12-20 picked 55 to 100 from a sheet of shades: the old 10 to 55 showed almost black once the Video tab settings stopped reaching Static)
+STATIC_GREY_SCREEN_RANGE = (55, 100)
 # VALUES CHANGE HERE (Static Noise Color Rainbow and Theme: how see-through the coloured specks of the snow are, from 0 (not there) to 255 (solid), picked at random in this range per speck; the reception lines use 180 to 255, and the snow's own strength is applied on top)
 STATIC_NOISE_TINT_SPECK_ALPHA = (35, 115)
 STATIC_HEAVY = 0.62
@@ -1003,6 +1005,10 @@ SCAN_DEAD_BURST_WINDOW_S = 300.0
 
 # VALUES CHANGE HERE
 MAX_COMFORTABLE_VOLUME = 135
+
+# WARNING: owner 2026-12-20 ("i can still see through the menu at full opacity. thats fully solid"): pygame's smoothscale drops a solid menu's alpha from 255 to as low as 251 when it shrinks it to the screen, so the picture showed faintly through.
+# VALUES CHANGE HERE: how close to fully solid (0 to 255 alpha) a menu pixel must be after the menu is shrunk to the screen to be made fully solid again
+MENU_SCALE_SOLID_SNAP = 6
 
 # VALUES CHANGE HERE
 SS_SPEED_FRAC_PER_S = 0.07
@@ -1667,6 +1673,8 @@ KEEP_ON_TIME_COUNT_LOG_SECONDS = 5.0
 # VALUES CHANGE HERE (owner 2026-12-11, send_logs7: a commercial played again from its start after a break's added commercial; how many of the items a channel last played to their end are kept, and for how many seconds, so an advance never opens one of them again)
 ENDED_RECENTLY_KEPT = 4
 ENDED_RECENTLY_SECONDS = 900.0
+# VALUES CHANGE HERE (retro_tv_emulator.py _aired_just_now, owner 2026-12-20 send_logs55 "Why am i rewatching the movie that just finished?": an item whose part this channel played to within this many seconds of its end counts as aired, however late it was joined, so the advance never opens it again from its start)
+ENDED_PART_END_SLACK_S = 2.0
 # VALUES CHANGE HERE (owner 2026-12-12, send_logs18: Jurassic World's first part aired again after a break of nine commercials pushed it off the list above; the parts of shows a channel aired are kept apart from the commercials, for ENDED_RECENTLY_SECONDS, at most this many)
 ENDED_RECENTLY_SHOWS_KEPT = 12
 # VALUES CHANGE HERE (owner 2026-11-24: "need to add a time dont match warning"; a User whose clock is this many seconds or more from its server's, or whose time zone differs from the server's, gets a red banner once each time it links to the server; channels still air on the server's time)
@@ -2053,6 +2061,25 @@ COVER_ART_LIBRETRO_SYSTEMS = {
     "GAMECUBE": "Nintendo - GameCube", "PSP": "Sony - PlayStation Portable",
 }
 COVER_ART_LIST_KEEP_SECONDS = 604800.0
+# VALUES CHANGE HERE (rom_database.py, owner 2026-12-19 "do it just like retroarch": Libretro's game database files (libretro-database on GitHub) each console's ROM checksums, or an arcade set's file name, are looked up in to get the game's exact name; the address they are read from; seconds a database is kept on this PC before it is read again; the largest ROM whose checksum is worked out (disc images are larger and go by their names))
+COVER_ART_DATABASE_URL = "https://raw.githubusercontent.com/libretro/libretro-database/master/{path}"
+COVER_ART_DATABASE_FILES = {
+    "A2600": ["metadat/no-intro/Atari - 2600.dat"],
+    "A7800": ["metadat/no-intro/Atari - 7800.dat", "metadat/headered/Atari - 7800.dat"],
+    "NES": ["metadat/no-intro/Nintendo - Nintendo Entertainment System.dat"],
+    "MASTERSYSTEM": ["metadat/no-intro/Sega - Master System - Mark III.dat"],
+    "GENESIS": ["metadat/no-intro/Sega - Mega Drive - Genesis.dat"],
+    "SNES": ["metadat/no-intro/Nintendo - Super Nintendo Entertainment System.dat"],
+    "JAGUAR": ["metadat/no-intro/Atari - Jaguar.dat"], "32X": ["metadat/no-intro/Sega - 32X.dat"],
+    "N64": ["metadat/no-intro/Nintendo - Nintendo 64.dat"], "GB": ["metadat/no-intro/Nintendo - Game Boy.dat"],
+    "LYNX": ["metadat/no-intro/Atari - Lynx.dat", "metadat/headered/Atari - Lynx.dat"],
+    "GG": ["metadat/no-intro/Sega - Game Gear.dat"], "GBC": ["metadat/no-intro/Nintendo - Game Boy Color.dat"],
+    "NGP": ["metadat/no-intro/SNK - Neo Geo Pocket.dat"], "NGPC": ["metadat/no-intro/SNK - Neo Geo Pocket Color.dat"],
+    "GBA": ["metadat/no-intro/Nintendo - Game Boy Advance.dat"],
+    "ARCADE": ["metadat/mame/MAME.dat", "metadat/fbneo-split/FBNeo - Arcade Games.dat"],
+}
+COVER_ART_DATABASE_KEEP_SECONDS = 2592000.0
+COVER_ART_CHECKSUM_MAX_BYTES = 67108864
 COVER_ART_FETCH_TIMEOUT_SECONDS = 20.0
 COVER_ART_SEARCH_RESULTS = 20
 # VALUES CHANGE HERE (cover_art.py, owner 2026-12-12 "fine save at whatever size we need that will reduce the storage size": the longest side a cover is kept at in pixels (the largest it is drawn is about 760 px, the middle card of the carousel on a 4K screen); the JPEG quality a cover with no see-through part is kept at)
@@ -3819,6 +3846,10 @@ KEY_CAPTURE_SECOND_PATH_MS = 600
 # VALUES CHANGE HERE: the loudness at or under which a file counts as having no sound to adjust (-60 LUFS is far below anything a viewer can hear), and how many scans in a row must find an audio track with nothing measurable before the file is removed (one drive hiccup never removes a good file).
 LOUDNESS_SILENT_LUFS = -60.0
 LOUDNESS_NO_STATS_REMOVE_AFTER = 2
+# WARNING: owner 2026-12-20 ("there is still this one commercial with no audio that keeps playing" ... "its the one that got the max gain adjustment and still could hear nothing"): 90s Commercials - S02.E39 measured -29.2 LUFS on its two sides, but its sides cancel when mixed into one (out of phase), so a one-speaker TV and the caption listener heard nothing.
+# VALUES CHANGE HERE: how many LU quieter the one-speaker mix (left plus right, halved) must be than the two sides for a file's sound to count as cancelling out (a normal stereo file is 3 to 6 LU quieter), and the longest file in seconds this check is run on (commercials and other short files; the whole file is read)
+LOUDNESS_MONO_CANCEL_LU = 12.0
+LOUDNESS_MONO_CHECK_MAX_SECONDS = 180.0
 
 
 # ============================================================================
@@ -4349,8 +4380,8 @@ FIRST_START_PRIORITY_DISK_SLOTS = 3
 # ============================================================================
 # SECTION: Caption memory check
 # ============================================================================
-# VALUES CHANGE HERE (live captions: the PC must have at least this much memory in total, and this much free right now, before the caption model may load)
-CAPTION_MODEL_MIN_TOTAL_RAM_GB = 8.0
+# VALUES CHANGE HERE (live captions: the PC must have at least this much memory in total, and this much free right now, before the caption model may load; owner 2026-12-19: 7.5 so an "8 GB" PC, which Windows shows as 7.7-7.9 GB, may caption; the free-memory check still guards every load)
+CAPTION_MODEL_MIN_TOTAL_RAM_GB = 7.5
 CAPTION_MODEL_MIN_AVAILABLE_RAM_GB = 1.5
 # VALUES CHANGE HERE (captions while they run: the memory watch looks every interval; when the free memory, or the room left before Windows runs out of memory to hand out (the commit limit), stays under the numbers below for the strikes in a row, live captioning stops for the rest of the run and the model is freed (caption files and saved captions still show), so the PC is never taken down by captions; the load also needs the commit room in CAPTION_LOAD_MIN_COMMIT_GB; owner 2026-11-09)
 CAPTION_LOAD_MIN_COMMIT_GB = 2.5
@@ -4562,7 +4593,7 @@ def caption_speed_too_slow():
 # VALUES CHANGE HERE (owner 2026-11-28, plan step C3: "greying out any scan options for computers that are so weak they would crash if it was even turned on": a PC with fewer logical processors than this, or less memory than this many GB, cannot run any background scan safely (the picture needs all of it); memory that could not be read never locks anything; owner 2026-11-29 raised the memory floor from 2 to 3.5 GB: Windows itself takes about 2 GB, and a 4 GB PC that reports 3.7 to 3.9 GB still passes)
 SCAN_UNSAFE_MIN_LOGICAL = 2
 SCAN_UNSAFE_MIN_RAM_GB = 3.5
-# VALUES CHANGE HERE (owner 2026-11-29: a PC with fewer logical processors than this cannot run the caption model beside the picture (on a 4-core i5-4570 it took 2 full cores), so its Live Captions and Server Captions scans are off and greyed; the Captions switches stay usable for caption files)
+# VALUES CHANGE HERE (owner 2026-11-29: a PC with fewer logical processors than this cannot run the caption model beside the picture (on a 4-core i5-4570 it took 2 full cores), so its Live Captions and Full Captions Scan are off and greyed; the Captions switches stay usable for caption files)
 CAPTION_SCANS_MIN_LOGICAL = 4
 _CAPTION_LOCK_WORDS = {"memory": "not enough memory for the caption model", "crash": "the caption model crashed on this PC",
                        "speed": "the caption model is too slow on this PC"}
@@ -4696,7 +4727,7 @@ def background_scan_unsafe(kind, profile=None):
         return "this PC has %d processor%s and the picture needs %s" % (logical, "" if logical == 1 else "s", "it" if logical == 1 else "them")
     if 0.0 < ram < SCAN_UNSAFE_MIN_RAM_GB:
         return "this PC has only %.1f GB of memory" % ram
-    # WARNING: owner 2026-11-28: the caption model lock greys out the Live Captions and Server Captions scans, never the Captions switches, so caption files and saved captions still show.
+    # WARNING: owner 2026-11-28: the caption model lock greys out the Live Captions and Full Captions Scan, never the Captions switches, so caption files and saved captions still show.
     if kind in ("scan_live_captions", "scan_server_captions"):
         if 0 < logical < CAPTION_SCANS_MIN_LOGICAL:
             return "this PC has %d processors and the caption model needs %d beside the picture" % (logical, CAPTION_SCANS_MIN_LOGICAL)
@@ -6762,7 +6793,12 @@ GAME_COVER_CARD_LIGHTEN = 0.55
 GAME_COVER_BACK_ARROW_FILE = "Glossy_Chrome_Back_Arrow.png"
 GAME_COVER_BACK_ARROW_SHARE = 0.7
 GAME_COVER_FOLDER_ICON_SHARE = 0.5
+# VALUES CHANGE HERE (Games DVD/CD folder cards: the space kept above the name, as a share of the card's height)
+GAME_COVER_FOLDER_EDGE_SHARE = 0.08
 COLOR_GAME_COVER_CARD_TEXT = (20, 20, 30)
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-20 "change the dvd/cd file explorer folder and back button on channel 03 from a shared theme color to a dark grey" ... "and add the folder symbol below the names on folders": the back and folder cards' dark grey, and the colour of a folder's name on it)
+COLOR_GAME_COVER_NAV_CARD = (52, 52, 58)
+COLOR_GAME_COVER_NAV_CARD_TEXT = (235, 235, 240)
 # VALUES CHANGE HERE (game_deck.py, owner 2026-12-11 "the grids will have rows depending on the size of the cover art. bigger art gets less rows/columns but it all fits the same space", "adjust for screen resolution too. should decide how many you can see or their size based on canvas area": a cover's height the grid aims at, as a share of the grid's height; the smallest and largest that height may be in pixels on this screen (a small window still shows readable covers, a big screen shows more of them); how many covers must have loaded before the grid lays them out at their own shape; the shape (width to height) used until then for the DVD and CD pickers, every other console using GAME_ROM_CARD_WIDTH_RATIO)
 GAME_GRID_CELL_HEIGHT_SHARE = 0.42
 GAME_GRID_CELL_MIN_PX = 110
@@ -6842,6 +6878,12 @@ ORGANIZER_LANES_DEEP_QUEUE = 8
 ORGANIZER_LANES_EASY_HEIGHT = 480
 # VALUES CHANGE HERE (Media Organizer, scrapers.py: timeout)
 ORGANIZER_SCRAPERS_TIMEOUT = 20
+# WARNING: owner 2026-12-21 ("i guess add in what we are missing"): ScreenScraper's developer sheet asks programs to keep to the daily quota and thread limit; one lookup at a time, this far apart, keeps well under any account's limits.
+# VALUES CHANGE HERE (Media Organizer, screenscraper.py: the time limit of one lookup in seconds, the least seconds between two lookups, the wait before one retry when ScreenScraper says it is busy (too many threads), and how many days a game ScreenScraper did not know waits before it is asked about again)
+ORGANIZER_SCREENSCRAPER_TIMEOUT_S = 30
+ORGANIZER_SCREENSCRAPER_GAP_S = 1.2
+ORGANIZER_SCREENSCRAPER_BUSY_WAIT_S = 5.0
+ORGANIZER_SCREENSCRAPER_NOT_FOUND_DAYS = 30
 # VALUES CHANGE HERE (Media Organizer, scrapers.py: mb gap seconds)
 ORGANIZER_SCRAPERS_MB_GAP_SECONDS = 1.1
 # VALUES CHANGE HERE (Media Organizer, scrapers.py: choices max)
@@ -6886,6 +6928,8 @@ ORGANIZER_SCRAPERS_LIST_PX = 330
 ORGANIZER_SCRAPERS_LIST_MIN_PX = 180
 ORGANIZER_SCRAPERS_LIST_MAX_PX = 640
 ORGANIZER_SCRAPERS_BIG_SHARE = 0.40
+# VALUES CHANGE HERE (Organizer scrapers: the right side picture area's width for its height, the same on Games, Videos and Music)
+ORGANIZER_SCRAPERS_BIG_SHAPE = 0.72
 ORGANIZER_SCRAPERS_LOOK_AGAIN_S = 3.0
 ORGANIZER_SCRAPERS_INDENT_PX = 16
 ORGANIZER_SCRAPERS_ROW_ICON_PX = 16
@@ -6898,16 +6942,37 @@ ORGANIZER_ORGANIZE_PROGRESS_LOOK_S = 1.0
 ORGANIZER_ORGANIZE_DRAG_START_PX = 6
 # VALUES CHANGE HERE (the Organize page: how often it looks whether the tray is carrying out an Organize run, which greys START)
 ORGANIZER_ORGANIZE_TRAY_LOOK_S = 2.0
+# WARNING: owner 2026-12-22 ("the load bars in the organizer file explorer should not shrink with the column adjustment, it should disappear when covered like the way a file explorer works").
+# VALUES CHANGE HERE (Media Organizer, Organize page: the width in pixels of the load bar in a file's row; a narrower column covers it instead of shrinking it)
+ORGANIZER_ORGANIZE_ROW_BAR_PX = 90
 ORGANIZER_ORGANIZE_EDITOR_MIN_W = 300
 ORGANIZER_ORGANIZE_INDENT_PX = 16
 ORGANIZER_ORGANIZE_ROW_ICON_PX = 16
 ORGANIZER_ORGANIZE_DIVIDER_GRAB_PX = 5
 # VALUES CHANGE HERE (server_service.py: seconds between the tray's looks for an Organize run a close cut off, while the program is not open)
 ORGANIZER_CARRY_ON_CHECK_SECONDS = 30.0
+# VALUES CHANGE HERE (organizer/engine.py, owner 2026-12-20: "i used refresh and the load bar did not go away": how often a run the tray carried on looks whether REFRESH took its list away, and stops when it did)
+ORGANIZER_CARRY_ON_STOP_LOOK_S = 1.0
 # VALUES CHANGE HERE (organizer_window.py, owner 2026-12-18: the tray's Organizer window: its design size (the window starts at it and its drawing is scaled to the window), frames a second, seconds between looks for the tray's ask to come forward, seconds between looks whether its work is done after it closes)
 ORGANIZER_WINDOW_DESIGN_W = 1280
 ORGANIZER_WINDOW_DESIGN_H = 720
 ORGANIZER_WINDOW_FPS = 30
+# VALUES CHANGE HERE (organizer_window.py, live test 2026-12-19: the window drew 30 frames a second all the time and used more of the PC than the conversion it showed; after this many seconds with no key or mouse it draws this many frames a second)
+ORGANIZER_WINDOW_IDLE_AFTER_S = 3.0
+ORGANIZER_WINDOW_IDLE_FPS = 8
+# VALUES CHANGE HERE (organizer_window.py, owner 2026-12-20: "its a lot of info and needs to not have to try and load every time i change a page or open the organizer that technically already open just in the background": closed while the tray runs, the window is hidden and kept, its lists and pictures held; how often it looks, hidden, whether it is asked to come back, and whether the tray still runs (it ends when the tray does))
+ORGANIZER_WINDOW_HIDDEN_LOOK_S = 0.25
+ORGANIZER_WINDOW_TRAY_LOOK_S = 10.0
+ORGANIZER_WINDOW_WARM_AFTER_S = 3.0
+# VALUES CHANGE HERE (organizer_scrapers.py, owner 2026-12-20: "load the basics and fill it as it loads so you start getting a list and image while it loads": how many items' cover states are read before the list shows them, and how many pictures are made small before the grid shows them)
+ORGANIZER_SCRAPERS_LIST_PIECE = 200
+ORGANIZER_SCRAPERS_PICTURES_PIECE = 24
+# VALUES CHANGE HERE (organizer_scrapers.py, owner 2026-12-20 "bigger gap above top image so it dont hug the top, and if there are images lower then that you should see them cut off and scroll down to see them ... actually scroll": the space above the covers' first row and under their last, how far one step of the scroll bar's arrows moves the covers, and how many steps one turn of the mouse wheel moves)
+ORGANIZER_SCRAPERS_GRID_TOP_PAD_PX = 18
+ORGANIZER_SCRAPERS_GRID_STEP_PX = 20
+ORGANIZER_SCRAPERS_GRID_WHEEL_STEPS = 3
+# VALUES CHANGE HERE (organizer_menu.py, owner 2026-12-20: "cache existing known game, video, music images ... and hang on to them": how many pictures, made to their box's size, the Organizer keeps in memory; a cover made small is about 34 KB, so 6000 is about 200 MB)
+ORGANIZER_PICTURES_KEPT = 6000
 ORGANIZER_WINDOW_RAISE_LOOK_S = 1.0
 ORGANIZER_WINDOW_WORK_WAIT_LOOK_S = 2.0
 # VALUES CHANGE HERE (organizer_window.py and organizer_explorer.py, owner 2026-12-18 "the file explorer that opens in the organizer should be the same file explorer we use in the app": the window's File Explorer fills the window but for this many pixels of the Organizer round its edge; READING FOLDER... shows only for a folder that takes longer than these seconds to read, as the program's explorer)

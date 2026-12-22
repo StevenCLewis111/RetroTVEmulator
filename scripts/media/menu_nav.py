@@ -348,8 +348,9 @@ def advanced_table(rows):
 
 # WARNING: owner 2026-11-28 ("turn advanced settings into two rows now to make room for more buttons"): these two columns must match the Advanced Settings drawing in ui.py (it reads them from here); the Server Mode toggle stays last on the left, so Down and Left from it still reach Send Logs at the bottom left.
 # WARNING: owner 2026-11-29 (F6): "look for updates stays the first button, the one under look for updates was suppose to move to the bottom right"; the Enable Mouse switch takes Performance Mode's place under Look for Updates, above the other switches, and Performance Mode moved to the free place at the bottom right.
+# WARNING: owner 2026-12-20: "move background scans in advanced menu below performance mode"; Background Scans now takes the bottom right place.
 ADVANCED_COLUMNS = (("update_check", "mouse_enabled", "boot_on_start", "server_option"),
-                    ("remote_remap", "gpu_render_mode", "background_scans", "performance_mode"))
+                    ("remote_remap", "gpu_render_mode", "performance_mode", "background_scans"))
 
 
 def advanced_columns(rows):

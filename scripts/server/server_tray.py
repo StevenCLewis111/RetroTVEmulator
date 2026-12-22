@@ -101,11 +101,13 @@ def letter_box(right, top, bar_top, letter_w, letter_h):
     return box_left, box_top, box_right, box_top + height
 
 
-def label_lit_width(label_width, fraction):
-    """Pixels of the Media Organizer label lit in the title colour, left to right: none when it is not working (fraction None), else the share of its work that is done (the whole label just before it finishes)."""
+def label_lit_width(label_width, fraction, start_px=0):
+    """Pixels of the Media Organizer label lit in the load bar's green, left to right: none when it is not working (fraction None), else the share of its work that is done, never less than start_px (its first letter) while it works."""
+    # WARNING: owner 2026-12-20 ("either the text in the tray is not action as a load bar for media organizer or your not adding enough of a visible start so you now it is before it gets so far"): at the start of a run a few pixels lit no whole stroke of a letter, so the label looked plain; its first letter lights as soon as the work starts.
     if fraction is None:
         return 0
-    return max(0, min(int(label_width), int(round(int(label_width) * max(0.0, min(1.0, float(fraction)))))))
+    share = int(round(int(label_width) * max(0.0, min(1.0, float(fraction)))))
+    return max(0, min(int(label_width), max(share, int(start_px))))
 
 
 def bar_letter_and_fraction(value):
@@ -467,9 +469,12 @@ class ServerTray:
             label_size = SIZE()
             gdi32.GetTextExtentPoint32W(hdc, label, len(label), ctypes.byref(label_size))
             if info.itemData == MENU_MEDIA_ORGANIZER:
-                lit = label_lit_width(label_size.cx, draw.get("organizer_fraction"))
+                first = SIZE()
+                gdi32.GetTextExtentPoint32W(hdc, label, 1, ctypes.byref(first))
+                lit = label_lit_width(label_size.cx, draw.get("organizer_fraction"), first.cx)
                 if lit:
-                    gdi32.SetTextColor(hdc, colorref(colors["title"]))
+                    # WARNING: owner 2026-12-20 ("the load bar covering the name Media Organizer in the tray, should be green not yello"): the lit part is the load bars' green.
+                    gdi32.SetTextColor(hdc, colorref(COLOR_LOAD_BAR))
                     lit_rect = wintypes.RECT(text_rect.left, text_rect.top, text_rect.left + lit, text_rect.bottom)
                     user32.DrawTextW(hdc, label, -1, ctypes.byref(lit_rect), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
             gdi32.SelectObject(hdc, old)
