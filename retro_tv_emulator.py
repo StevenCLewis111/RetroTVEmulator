@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.2.4-86a39a87b0b0"
+BUILD_STAMP = "3.2.5-7540a6be7435"
 import io
 import ntpath
 import os
@@ -2300,7 +2300,9 @@ _last_frame_gap_ms = None
 MENU_IDLE_CLOSE_MS = int(performance_governor.MENU_IDLE_CLOSE_SECONDS * 1000) if performance_governor is not None else 60000
 CONFIRM_POPUP_IDLE_CLOSE_MS = int(performance_governor.CONFIRM_POPUP_IDLE_CLOSE_SECONDS * 1000) if performance_governor is not None else 30000
 SERVER_POPUP_IDLE_CLOSE_MS = int(performance_governor.SERVER_POPUP_IDLE_CLOSE_SECONDS * 1000) if performance_governor is not None else 60000
-_KIOSK_PIN_TARGETS = ("kiosk_pin_new", "kiosk_pin_confirm", "kiosk_pin_off")
+# WARNING: owner 2026-12-22: a channel locked with its Password switch uses the Kiosk PIN, to watch it (channel_lock_tune) and to turn its switch off (channel_lock_off).
+_CHANNEL_LOCK_TARGETS = ("channel_lock_tune", "channel_lock_off")
+_KIOSK_PIN_TARGETS = ("kiosk_pin_new", "kiosk_pin_confirm", "kiosk_pin_off") + _CHANNEL_LOCK_TARGETS
 # WARNING: the fallback number below must match KIOSK_PIN_LENGTH in assets/performance_governor.py.
 _KIOSK_PIN_LENGTH = int(performance_governor.KIOSK_PIN_LENGTH if performance_governor is not None else 4)
 _LONG_IDLE_POPUP_TARGETS = ("app_update", "user_choice_clear", "server_reset", "send_logs") + _KIOSK_PIN_TARGETS
@@ -5530,6 +5532,8 @@ BUFFER_WHEEL_HEIGHT_PX = performance_governor.BUFFER_WHEEL_HEIGHT_PX if performa
 BUFFER_WHEEL_STEP_MS = performance_governor.BUFFER_WHEEL_STEP_MS if performance_governor is not None else 90
 BUFFER_WHEEL_STUCK_S = performance_governor.BUFFER_WHEEL_STUCK_SECONDS if performance_governor is not None else 10.0
 BUFFER_WHEEL_SETTLE_S = performance_governor.BUFFER_WHEEL_SETTLE_SECONDS if performance_governor is not None else 5.0
+# WARNING: the fallback number below must match BUFFER_WHEEL_RECENT_WAIT_SECONDS in performance_governor.py; it is used only when that module fails to import.
+BUFFER_WHEEL_RECENT_WAIT_S = performance_governor.BUFFER_WHEEL_RECENT_WAIT_SECONDS if performance_governor is not None else 3.0
 BUFFER_FAILED_LABEL = "BUFFER FAILED, RETRYING"
 BUFFER_NO_SERVER_LABEL = "CAN'T CONNECT TO SERVER, RETRYING"
 
@@ -5565,7 +5569,7 @@ def _buffer_wheel_state(ch_key, file_path):
             return None
         if _drive_unreachable_for(_path):
             return "server" if _held else None
-        _state = share_relay.buffer_state(_path, BUFFER_WHEEL_STUCK_S)
+        _state = share_relay.buffer_state(_path, BUFFER_WHEEL_STUCK_S, BUFFER_WHEEL_RECENT_WAIT_S)
     except Exception as _swallowed_error:
         _log_swallowed("_buffer_wheel_state: asking the relay", _swallowed_error)
         return None
@@ -5578,9 +5582,13 @@ def _buffer_wheel_state(ch_key, file_path):
         if _stopped_ms < STALL_FORCES_STATIC_MS:
             # WARNING: owner logs 2026-11-30 (send_logs113, 22:13:02): a show that is playing is never failed by the wheel; "stuck" and "failed" count only once the picture has stopped after the show played, like the spin.
             return None
+    if _state == "stuck" and _held and not _held.get("failed_noted") and _now - _held.get("since", _now) < BUFFER_WHEEL_STUCK_S:
+        # WARNING: owner 2026-12-22 (send_logs74, 22:54:33): the 10 s with no bytes counted from the last bytes, which had come 4 s before the wheel showed, so the wheel spun 6 s before BUFFER FAILED; the wheel always gets its whole BUFFER_WHEEL_STUCK_S once it shows. A read that failed still ends it at once.
+        _state = "catching_up"
     if _state == "catching_up":
         if not _held:
             log.info("[BUFFER WHEEL] ch%s: the buffer of %s ran out; the wheel spins while the share sends the next bytes", str(ch_key).zfill(2), os.path.basename(_path))
+            _wheel_takes_over_from_static(ch_key)
         app_state["_buffer_wheel"] = {"ch": str(ch_key).zfill(2), "file": _path, "since": (_held or {}).get("since", _now), "waited_at": _now}
         return "spin"
     if _state in ("stuck", "failed"):
@@ -5595,6 +5603,25 @@ def _buffer_wheel_state(ch_key, file_path):
     if _held and _now - _held.get("waited_at", 0) < BUFFER_WHEEL_SETTLE_S:
         return "spin"
     return None
+
+
+def _wheel_takes_over_from_static(ch_key):
+    """The wheel starts where the picture had already fallen to Static: the Static's hold, its banner and its hiss end, so only the wheel shows (the show's own sound stays muted until its picture is back). Nothing here touches the player."""
+    # WARNING: owner 2026-12-22 (send_logs74): "when it goes to the buffer symbol, i can hear static and see the error message, this doesnt happen until the rebuffer fails".
+    _key = str(ch_key).zfill(2)
+    if not (app_state.get("_fault_static_on") or app_state.get("_static_hold_until_frame") or _key in _channels_on_fault_static):
+        return
+    app_state["_static_hold_until_frame"] = False
+    app_state["_stall_is_now_static"] = False
+    _channels_on_fault_static.discard(_key)
+    _fault_static_labels.pop(_key, None)
+    global _channel_banner_done
+    # WARNING: the banner of this fall is put away and may show again for a real failure (the wheel's own BUFFER FAILED), as after a recovery, without the "picture is back" line.
+    _channel_banner_done = False
+    _failure_banner_window.pop(_key, None)
+    app_state["_fault_static_on"] = False
+    _static_sound_stop("the buffer wheel took over from the Static")
+    log.info("[BUFFER WHEEL] ch%s: the wheel takes over from the Static it fell to first: no Static, no banner, no hiss while it spins", _key)
 
 
 def _buffer_wheel_ends(ch_key, why):
@@ -7118,6 +7145,8 @@ _WATERMARK_MAX_HEIGHT_OF_WIDTH = performance_governor.WATERMARK_MAX_HEIGHT_OF_WI
 _WATERMARK_CORNER_RIGHT_FRAC = performance_governor.WATERMARK_CORNER_RIGHT_FRAC if performance_governor is not None else 0.095
 _WATERMARK_CORNER_BOTTOM_FRAC = performance_governor.WATERMARK_CORNER_BOTTOM_FRAC if performance_governor is not None else 0.091
 _WATERMARK_TRIM_MIN_ALPHA = performance_governor.WATERMARK_TRIM_MIN_ALPHA if performance_governor is not None else 9
+# WARNING: the fallback number(s) below must match WATERMARK_SHAPE_RATIO in scripts/modules/performance_governor.py; it is used only when that module fails to import.
+_WATERMARK_SHAPE_RATIO = performance_governor.WATERMARK_SHAPE_RATIO if performance_governor is not None else 1.5
 
 # WARNING: the fallback numbers below must match WATERMARK_BEZEL_EXTRA_OFFSET in performance_governor.py; they are used only when that module fails to import.
 _WATERMARK_BEZEL_EXTRA_OFFSET = performance_governor.WATERMARK_BEZEL_EXTRA_OFFSET if performance_governor is not None else { "bezel": (10, 10), "bezel1": (10, 10), "bezel2": (10, 10), }
@@ -7246,8 +7275,33 @@ def _watermark_fit(raw_w, raw_h, box_w):
     return max(1, int(round(raw_w * scale))), max(1, int(round(raw_h * scale)))
 
 
+def _watermark_shape(size):
+    """ "tall", "wide" or "square" for a trimmed watermark of size (w, h): tall or wide only when one side is at least WATERMARK_SHAPE_RATIO times the other."""
+    w, h = max(1, int(size[0])), max(1, int(size[1]))
+    if h >= w * _WATERMARK_SHAPE_RATIO:
+        return "tall"
+    if w >= h * _WATERMARK_SHAPE_RATIO:
+        return "wide"
+    return "square"
+
+
+def _watermark_place(size, position, picture, box_right, box_bottom):
+    """The rect a watermark of size (w, h) is drawn in. BOTTOM: its bottom-right corner on the one corner. MIDDLE: a tall one sits on the bottom edge's centre, a wide one on the right edge's centre, a square one stays in the corner."""
+    # WARNING: owner 2026-12-22 ("its a toggled text button. on says bottom, one says middle"); the shape is judged on the trimmed picture, so its see-through edges do not count.
+    ox, oy, sw, sh = picture
+    rect = pygame.Rect(0, 0, int(size[0]), int(size[1]))
+    shape = _watermark_shape(size) if position == "middle" else "square"
+    if shape == "tall":
+        rect.midbottom = (ox + sw // 2, box_bottom)
+    elif shape == "wide":
+        rect.midright = (box_right, oy + sh // 2)
+    else:
+        rect.bottomright = (box_right, box_bottom)
+    return rect
+
+
 def _draw_watermark(screen, bounds_rect=None, apply_bezel_offset=True, state_key="main"):
-    """Draw the current channel's per-channel watermark in the bottom-right corner."""
+    """Draw the current channel's per-channel watermark: in the bottom-right corner, or with MIDDLE picked at the centre of the bottom (tall) or right (wide) edge."""
     channel = app_state.get("current_channel", "") if app_state is not None else ""
     ch_info = db.channels_db.get(str(channel).zfill(2), {}) if db is not None else {}
     if not ch_info.get("watermark_enabled", False):
@@ -7336,7 +7390,8 @@ def _draw_watermark(screen, bounds_rect=None, apply_bezel_offset=True, state_key
         # WARNING: owner 2026-12-18 ("one shared corner for every image corner will lock too. and size up from that corner"): every watermark's bottom-right corner sits on the one corner, measured from the picture on screen (stretched or between black bars), and it grows up and to the left from it.
         box_right = ox + sw - max(6, int(round(sw * _WATERMARK_CORNER_RIGHT_FRAC))) - int(extra_x)
         box_bottom = oy + sh - max(6, int(round(sh * _WATERMARK_CORNER_BOTTOM_FRAC))) - int(extra_y)
-        wm_rect = cache["surface"].get_rect(bottomright=(box_right, box_bottom))
+        wm_rect = _watermark_place(cache["surface"].get_size(), menu_nav.watermark_position(ch_info),
+                                   (ox, oy, sw, sh), box_right, box_bottom)
         screen.blit(cache["surface"], wm_rect)
         app_state["_watermark_drawn_at"] = _wm_now
     except Exception as e:
@@ -7542,16 +7597,6 @@ def _feature_locked(config_key):
     except Exception as _swallowed_error:
         _log_swallowed("_feature_locked: return performance_governor is not None and performance_gove", _swallowed_error)
         return False
-
-
-def _warp_bezel_available():
-    """True while a bezel that warps its picture is on: the CRT TV Bezels switch, or the own bezel of a console that is not a handheld."""
-    try:
-        from game_deck import warp_bezel_available
-        return warp_bezel_available(db)
-    except Exception as _swallowed_error:
-        _log_swallowed("_warp_bezel_available: from game_deck import warp_bezel_available", _swallowed_error)
-        return True
 
 
 def _setting_on(config_key, default=False):
@@ -8779,9 +8824,11 @@ def _vis_card_truncate_to_width(font, s, max_w):
     return (t + "...") if t else s[:1]
 
 
-def _clean_song_display_title(raw_title):
-    """Thin wrapper over media.clean_music_display_title()."""
-    return media.clean_music_display_title(raw_title)
+def _visualizer_song_text(path):
+    """The visualizer's top-right song name (on the channel and in the guide preview), in capitals: the song name, with the artist and album the Organizer's folders give when TV Guide Options shows them (media.song_display_name)."""
+    _config = db.config if db is not None else None
+    return media.song_display_name(path, menu_nav.tv_guide_option_on(_config, "guide_show_artist"),
+                                   menu_nav.tv_guide_option_on(_config, "guide_show_album")).upper()
 
 
 def _visualizer_title_path(channel_key, fallback_path):
@@ -14558,28 +14605,20 @@ def _fe_list_dir(path, valid_exts):
         _log_info_throttled("fe_left_out:" + os.path.normcase(path), "[FILE EXPLORER] %s: %d listed, %d left out: %s", path, len(folders) + len(files), len(left_out),
                             "; ".join("%s (%s)" % item for item in left_out[:_FE_LEFT_OUT_LOGGED]))
 
-    folder_cleaner = None
-    # WARNING: owner 2026-12-22 ("we are hiding too much in the file explorer when adding videos. i need to see what season it is"): video folders and files show their own names (a file without its extension), season and episode marks kept; the guide and the banners still use the cleaned titles.
+    # WARNING: owner 2026-12-22 ("we are hiding too much in the file explorer when adding videos. i need to see what season it is"; then "file explorers that ignore stuff for the names, should show the stuff you can add to the names"): every folder and file shows its own name (a file without its extension), music too; the guide, the banners and the visualizer still name things their own way.
     _videos = bool(valid_exts and valid_exts & media.VIDEO_DISPLAY_EXTS)
-    if valid_exts and not _videos and valid_exts & media.AUDIO_DISPLAY_EXTS:
-        folder_cleaner = media.clean_music_display_title
 
     folders.sort(key=lambda x: x[0].lower())
     files.sort(key=lambda x: x[0].lower())
     result = []
     for disp_name, real_path in folders:
-        label = folder_cleaner(disp_name) if folder_cleaner else disp_name
-        _row = {"type": "dir", "name": label or disp_name, "path": real_path}
+        _row = {"type": "dir", "name": disp_name, "path": real_path}
         # WARNING: owner 2026-12-22 ("games, dvd backups, cd backups, dvd in the optical drive, or cd in optical drive all get the disk icon"): a DVD backup folder (it holds VIDEO_TS) is a disc; looked at here, on the listing thread, never while the row is drawn.
         if _videos and media.dvd_backup_folder_root(real_path) is not None:
             _row["disc"] = True
         result.append(_row)
     for disp_name, real_path in files:
-        ext = os.path.splitext(real_path)[1]
-        if _videos and ext.lower() in media.VIDEO_DISPLAY_EXTS:
-            label = os.path.splitext(disp_name)[0] if disp_name.lower().endswith(ext.lower()) else disp_name
-        else:
-            label = media.clean_display_title_for_ext(disp_name, ext)
+        label = media.explorer_file_label(disp_name, os.path.splitext(real_path)[1])
         result.append({"type": "file", "name": label or disp_name, "path": real_path})
     return result, "ok"
 
@@ -26776,6 +26815,38 @@ def _run_caption_speed_test(store, should_stop=None):
     return True
 
 
+def _caption_max_hand_over(rate):
+    """Gives Max's timed read to the governor and notes in the settings whether Max may be used here (caption_max_ok), so the tray's caption scan follows the same answer."""
+    performance_governor.set_caption_max_rate(rate)
+    _ok = bool(performance_governor.caption_max_ok())
+    if db is not None and db.config.get("caption_max_ok") != _ok:
+        db.config["caption_max_ok"] = _ok
+        _mark_settings_dirty()
+
+
+def _caption_max_check_due(store, max_age_s):
+    """True when Max's model should be timed now: this PC is big enough, its files are here and the last timing is missing or old. A model that is gone takes Max away at once."""
+    _size = media.caption_max_model()
+    if not _size or not performance_governor.caption_max_may_be_timed():
+        return False
+    if not media.caption_model_present(_size):
+        _caption_max_hand_over(None)
+        return False
+    return store.due("captions_max", max_age_s)
+
+
+def _run_caption_max_test(store, should_stop=None):
+    """Times Max's model once on the caption speed clip (owner 2026-12-22: "only ungreys if you computer can handle it"), remembers the result and hands it over. Returns True when it was measured."""
+    rate = media.caption_speed_test(should_stop=should_stop, size=media.caption_max_model())
+    if rate is None:
+        return False
+    store.note("captions_max", 0, rate, 0.0)
+    _caption_max_hand_over(rate)
+    log.info("[CAPTION SPEED] Max (%s) reads %.2f seconds of speech per second; Max is %s", media.caption_max_model(), rate,
+             "offered" if performance_governor.caption_max_ok() else "not offered (it needs %.2f)" % performance_governor.CAPTION_MAX_MIN_RATE)
+    return True
+
+
 def _live_captions_running():
     """True while live captions run for the picture on screen; the caption heat follower then gives the caption models their whole share, as live captions must keep up with the picture."""
     feed = _tv_caption_cache.get("live_session") if isinstance(_tv_caption_cache, dict) else None
@@ -26805,6 +26876,9 @@ def _caption_speed_loop():
     store = _scan_capacity_store()
     if store is None or performance_governor is None:
         return
+    _held_max = store.get("captions_max")
+    _max_size = media.caption_max_model()
+    _caption_max_hand_over(_held_max.get("rate") if (_max_size and media.caption_model_present(_max_size)) else None)
     _held = store.get("captions")
     if _held.get("rate") is not None:
         performance_governor.set_caption_speed(_held["rate"])
@@ -26820,6 +26894,15 @@ def _caption_speed_loop():
             return
     while not _app_shutting_down.is_set():
         _caption_speed_wanted.clear()
+        if (_captions_switched_on() and not performance_governor.caption_memory_locked() and not store.due("captions", max_age_s)
+                and _caption_max_check_due(store, max_age_s)):
+            # WARNING: owner 2026-12-22: Max's model is timed only after the live model's own test, never on the loading screen, and like it waits for a game or a channel tune to end.
+            if _is_game_actively_playing() or performance_governor.tune_in_progress():
+                _caption_speed_wanted.wait(retry_s)
+                continue
+            if not _run_caption_max_test(store, _app_shutting_down.is_set):
+                _caption_speed_wanted.wait(retry_s)
+            continue
         if not _captions_switched_on() or not store.due("captions", max_age_s) or performance_governor.caption_memory_locked():
             _caption_speed_wanted.wait(retry_s)
             continue
@@ -28143,6 +28226,7 @@ def _apply_governor_settings_when_db_ready():
                 db.save_settings_async()
         except Exception as _mode_err:
             log.warning("[GOVERNOR] boot mode pick failed, staying on Standard: %s", _mode_err)
+        performance_governor.set_caption_quality(db.config.get(performance_governor.CAPTION_QUALITY_CONFIG_KEY))
         try:
             _background_scan_defaults_for_this_pc()
         except Exception as _scan_default_err:
@@ -28444,12 +28528,6 @@ def _enter_server_submenu():
         threading.Thread(target=_share_check, daemon=True, name="ServerShareCheck").start()
 
 
-def _begin_share_files():
-    """Runs _share_files_now on a worker thread."""
-    if os.name == "nt":
-        threading.Thread(target=_share_files_now, daemon=True, name="ServerShareFiles").start()
-
-
 def _remove_old_windows_sharing():
     """Once per computer, on its own: the Windows sharing an older version made (the streaming account, the folder shares only it could read, its tasks) is taken away with the remove task that version registered, with no permission prompt. The folders those shares named are first put on the server's own served list under the same names, so every path a User holds stays the same; the HUB, profiles, schedules, channels and files are not touched, and the permission Yes is kept."""
     # WARNING: owner 2026-11-30: "make sure this is automatic and does not delete any of the HUB info profile schedule, etc and once going to user should see that profile still exists and click on it, starting up the new process".
@@ -28626,7 +28704,7 @@ def _open_kiosk_pin_popup(target):
 
 
 def _kiosk_pin_press(state, stored_pin, press):
-    """One press in the PIN popup: a digit, "back" (delete one) or "enter". Changes the popup's state in `state` and returns None, "set" (state["kiosk_pin_first"] is the new PIN), "off" (the right PIN was typed to turn Kiosk off) or "cancel"."""
+    """One press in the PIN popup: a digit, "back" (delete one) or "enter". Changes the popup's state in `state` and returns None, "set" (state["kiosk_pin_first"] is the new PIN), "off" (the right PIN was typed to turn Kiosk off), "unlock" (the right PIN to watch a locked channel), "lock_off" (the right PIN to turn a channel's Password switch off) or "cancel"."""
     _target = state.get("clear_confirm_target")
     _buf = str(state.get("kiosk_pin_buffer", "") or "")
     if press == "cancel":
@@ -28656,13 +28734,57 @@ def _kiosk_pin_press(state, stored_pin, press):
         state["kiosk_pin_message"] = "The two PINs did not match. Try again."
         state["clear_confirm_target"] = "kiosk_pin_new"
         return None
-    if _target == "kiosk_pin_off":
+    if _target in ("kiosk_pin_off",) + _CHANNEL_LOCK_TARGETS:
         if _buf == str(stored_pin or ""):
-            return "off"
+            return {"kiosk_pin_off": "off", "channel_lock_tune": "unlock", "channel_lock_off": "lock_off"}[_target]
         state["kiosk_pin_buffer"] = ""
         state["kiosk_pin_message"] = "Wrong PIN."
         return None
     return None
+
+
+def channel_is_password_locked(ch):
+    """True when the channel's Password switch is on and Kiosk mode is on; the switch does nothing while Kiosk is off or a server profile is open for editing."""
+    if db is None or not ui.password_switch_usable(db):
+        return False
+    return ui.channel_password_switch_on(db, ch)
+
+
+def channel_lock_hides_screen(ch=None):
+    """True while a locked channel waits for its PIN: its picture is covered and its sound kept off."""
+    _ch = str(app_state.get("current_channel", "") if ch is None else ch).zfill(2)
+    return channel_is_password_locked(_ch) and app_state.get("_channel_unlocked") != _ch
+
+
+def _channel_lock_on_tune(old_ch, new_ch):
+    """A channel change: leaving a channel forgets its PIN, and a locked channel asks for the Kiosk PIN; the channel plays on behind the cover so the schedule never stops."""
+    _old, _new = str(old_ch).zfill(2), str(new_ch).zfill(2)
+    _was_hidden = channel_lock_hides_screen(_old)
+    if _old != _new and app_state.get("_channel_unlocked") == _old:
+        app_state["_channel_unlocked"] = None
+    if _was_hidden or channel_lock_hides_screen(_new):
+        _channel_lock_sound(_new)
+    _showing = app_state.get("show_clear_confirm", False) and app_state.get("clear_confirm_target") == "channel_lock_tune"
+    if channel_lock_hides_screen(_new):
+        if not (_showing and str(app_state.get("clear_confirm_channel", "")).zfill(2) == _new):
+            _open_kiosk_pin_popup("channel_lock_tune")
+            app_state["clear_confirm_channel"] = _new
+            log.info("[CHANNEL LOCK] ch%s is locked: the Kiosk PIN is asked for", _new)
+    elif _showing:
+        _close_kiosk_pin_popup()
+
+
+def _channel_lock_sound(ch):
+    """Keeps a locked channel's sound off until its PIN is typed (and back on afterwards unless the TV is muted)."""
+    _engine = _mute_guard_engine(ch)
+    if _engine is None:
+        return
+    _want = bool(channel_lock_hides_screen(ch) or db.config.get("is_muted", False))
+    try:
+        if bool(_engine.player.audio_get_mute()) != _want:
+            _engine.player.audio_set_mute(_want)
+    except Exception as _swallowed_error:
+        _log_swallowed("_channel_lock_sound: audio_set_mute", _swallowed_error)
 
 
 def _close_kiosk_pin_popup():
@@ -32615,9 +32737,7 @@ def calculate_slotted_playback_state(channel_id, snap_internal_advance=False, tr
         import media_library as _ml
         _hub = _ml.shared_schedule_hub()
         # WARNING: owner logs 2026-11-28 (send_logs85, 08:43:12): the play-ahead was added only where the rows are read, so the hub's record of the show on air, read at the clock's own time, still named the commercial that had just ended and it was opened again; every answer of what airs now is asked at the time the channel plays at.
-        _epoch = broadcast_clock.now().timestamp() + _server_rows_ahead.get(_key, 0.0)
-        if _key not in _server_rows_ahead and _server_rows_aired_to.get(_key, 0.0) > _epoch:
-            _epoch = _server_rows_aired_to[_key]
+        _epoch = _channel_play_epoch(_key)
         _guard = _hub_playback_guard(_key)
         if _plain or _on_screen:
             _facts = _hub.show_facts(_key, _epoch, _guard)
@@ -32677,6 +32797,15 @@ def _ask_scheduler_for_screen(channel_key, hub):
     _screen_ask["wake"].set()
 
 
+def _channel_play_epoch(channel_key):
+    """The moment a channel plays at: the clock plus the seconds it plays ahead of its rows (below zero: behind them); a channel just come back to that it had aired further than the clock plays from where it had aired to. Every answer of what airs now is asked at this moment."""
+    _key = str(channel_key).zfill(2)
+    _epoch = broadcast_clock.now().timestamp() + _server_rows_ahead.get(_key, 0.0)
+    if _key not in _server_rows_ahead and _server_rows_aired_to.get(_key, 0.0) > _epoch:
+        _epoch = _server_rows_aired_to[_key]
+    return _epoch
+
+
 def _screen_ask_loop():
     """ScreenScheduleAsk thread: one scheduler call at a time for the channels the screen asked about."""
     while not _app_shutting_down.is_set():
@@ -32689,7 +32818,8 @@ def _screen_ask_loop():
                 break
             _hub = _screen_ask["wanted"].pop(_channel, None)
             try:
-                _epoch = broadcast_clock.now().timestamp()
+                # WARNING: owner 2026-12-22 (send_logs72: "static playback stall after a show ended instead of that show being ready to play and already buffered"): this answer was asked at the clock's own time, while the screen asks at the time the channel plays at (_channel_play_epoch); for a channel playing behind its rows the screen then got this clock-time answer back, its schedule place never moved with the count, and every keep-on-time look took the same gap off again (ch05 -0.17 s, -7.5, -14.3 ... -15,886 s, 4.4 hours), so the clock flipped between two items and opened ones nothing had buffered.
+                _epoch = _channel_play_epoch(_channel)
                 _fresh = _station_playback_state(_channel, _epoch)
                 _hub_remember_state(_hub, _channel, _fresh, _epoch)
                 _screen_scheduler_answers[_channel] = {"state": _fresh, "at": time.monotonic(), "epoch": _epoch}
@@ -32715,11 +32845,13 @@ def _hub_writer_step(channel_key):
     import media_library as _ml
     _hub_writer_redo.discard(channel_key)
     _epoch = broadcast_clock.now().timestamp()
-    _state = _station_playback_state(channel_key, _epoch)
+    # WARNING: owner 2026-12-22 (send_logs72): the record the hub keeps for the screen is asked at the time the channel plays at, as the screen asks it (_channel_play_epoch); the rows are marked by the clock's own time.
+    _play_epoch = _channel_play_epoch(channel_key)
+    _state = _station_playback_state(channel_key, _play_epoch)
     _hub_writer_checked[channel_key] = time.monotonic()
-    _hub_writer_item_ends[channel_key] = _airing_item_end_epoch(_state, _epoch)
+    _hub_writer_item_ends[channel_key] = _airing_item_end_epoch(_state, _play_epoch) - (_play_epoch - _epoch)
     _hub = _ml.shared_schedule_hub()
-    _hub_remember_state(_hub, channel_key, _state, _epoch)
+    _hub_remember_state(_hub, channel_key, _state, _play_epoch)
     _mark_server_rows_progress(_hub, _hub_channel_key(channel_key), _epoch)
     # WARNING: owner 2026-11-21: what opening the show on air and the next items needs is read here, on the writer's beat, so a channel change or the next item never looks it up at the last minute.
     _warm_open_facts(channel_key, [_item.get("file") for _start, _item in _hub.prepared_items(channel_key, _hub_playback_guard(channel_key))
@@ -35749,7 +35881,7 @@ def _lift_buffering_mute(ch, reason):
     if not app_state.get("_video_pending_unmute", False):
         return
     app_state["_video_pending_unmute"] = False
-    _still_muted = db.config.get("is_muted", False) if db is not None else False
+    _still_muted = (db.config.get("is_muted", False) or channel_lock_hides_screen(ch)) if db is not None else False
 
     _engine = _mute_guard_engine(ch)
     if _engine is None:
@@ -37346,6 +37478,8 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         _run_on_screen_thread(_quiet_game_channel)
     
     app_state["current_channel"] = new_ch
+    if not internal_advance:
+        _channel_lock_on_tune(old_ch, new_ch)
     app_state["_live_playback_channel"] = ""
     if str(old_ch).zfill(2) != str(new_ch).zfill(2):
         if not internal_advance:
@@ -39769,6 +39903,18 @@ def _keep_on_time_by_speed(ch, state, now_ticks):
                     log.info("[KEEP ON TIME] ch%s: the picture reads %.1f s from where its clock has it, too far for the speed; left as it is: %s",
                              ch_key, lag, os.path.basename(loaded))
                 lag = None
+            if lag is not None and server:
+                # WARNING: owner 2026-12-22 (send_logs72): when the schedule's place did not move with the count (the answer was asked at another moment), the same gap came back every look and was taken off again until the channel was 4.4 hours behind; a gap the count was already moved by, back unchanged on the same file and part, is not taken off a second time.
+                _prev = kt.get("last_lag")
+                _part_key = (ch_key, loaded, round(float(state.get("seek_slot_offset", 0) or 0), 1))
+                if (_prev is not None and _prev[0] == _part_key and abs(lag) >= 1.0 and abs(lag - _prev[1]) < 0.5
+                        and abs(_server_rows_ahead.get(ch_key, 0.0) - _prev[2]) < 0.01):
+                    _seen_same = kt.setdefault("same_lag", set())
+                    if _part_key not in _seen_same:
+                        _seen_same.add(_part_key)
+                        log.warning("[KEEP ON TIME] ch%s: the schedule's place did not move when the count of seconds ahead of its rows did (%.1f s again); it is not taken off a second time: %s",
+                                    ch_key, lag, os.path.basename(loaded))
+                    lag = None
             if lag is not None:
                 if server:
                     # WARNING: the picture's own place against the rows is the truth; the channel's count of seconds ahead of or behind its rows follows it, and seconds taken up once the picture is on its rows go to the server's clock.
@@ -39783,6 +39929,7 @@ def _keep_on_time_by_speed(ch, state, now_ticks):
                         _server_rows_ahead[ch_key] = _ahead
                     else:
                         _server_rows_ahead.pop(ch_key, None)
+                    kt["last_lag"] = ((ch_key, loaded, round(float(state.get("seek_slot_offset", 0) or 0), 1)), lag, _server_rows_ahead.get(ch_key, 0.0))
                     # WARNING: owner 2026-12-13 ("make it count the same so they stay on track"): with the gap under SERVER_CLOCK_DRIFT_TOLERANCE_S the seconds the speed took up went to the rows count and the clock never reached the server's; every second the speed takes up moves the clock toward the server's, however small the gap.
                     _pending = _server_time_gap()
                     if (gained > 0 and _pending > 0) or (gained < 0 and _pending < 0):
@@ -40210,6 +40357,7 @@ def _any_bios_exist():
 
 
 _FACTORY_DEFAULT_CONFIG = {
+    **menu_nav.TV_GUIDE_OPTION_DEFAULTS,
     "global_volume": 70,
     "show_controls_on_launch": True,
     "start_on_boot": False,
@@ -41958,8 +42106,28 @@ while True:
                         elif _pin_result == "off":
                             _set_kiosk_mode(False)
                             _close_kiosk_pin_popup()
-                        elif _pin_result == "cancel":
+                        elif _pin_result == "unlock":
+                            app_state["_channel_unlocked"] = str(app_state.get("clear_confirm_channel", "")).zfill(2)
+                            log.info("[CHANNEL LOCK] ch%s: unlocked with the PIN for this visit", app_state["_channel_unlocked"])
                             _close_kiosk_pin_popup()
+                            _channel_lock_sound(app_state["_channel_unlocked"])
+                        elif _pin_result == "lock_off":
+                            _lock_ch = str(app_state.get("clear_confirm_channel", "")).zfill(2)
+                            ui.set_channel_password_switch(db, _lock_ch, False)
+                            db.save_settings()
+                            log.info("[CHANNEL LOCK] ch%s: the Password switch was turned off with the PIN", _lock_ch)
+                            _close_kiosk_pin_popup()
+                        elif _pin_result == "cancel":
+                            if app_state.get("clear_confirm_target") == "channel_lock_tune":
+                                # WARNING: owner 2026-12-22 ("you can just change the channel if you dont now it or dont wanna put it in"): a locked channel's PIN box stays up until the right PIN or a channel change; nothing behind it is shown.
+                                app_state["kiosk_pin_buffer"] = ""
+                            else:
+                                _close_kiosk_pin_popup()
+                    elif app_state.get("clear_confirm_target") == "channel_lock_tune" and event.key in (pygame.K_UP, pygame.K_DOWN):
+                        _close_kiosk_pin_popup()
+                        if not app_state.get("_chsurf_display_gate", False):
+                            app_state["_chsurf_display_gate"] = True
+                            _surf_step(1 if event.key == pygame.K_UP else -1)
                     continue
                 if app_state.get("clear_confirm_target") == "server_edit_help":
                     _seh_dir = menu_nav.key_to_direction(event.key)
@@ -42383,6 +42551,7 @@ while True:
                     "REMOTE_REMAP_LIST":    "SYSTEM_ADVANCED_SUB_MENU",
                     "SERVER_MENU":          "SYSTEM_ADVANCED_SUB_MENU",
                     "BACKGROUND_SCANS_SUB_MENU": "SYSTEM_ADVANCED_SUB_MENU",
+                    "TV_GUIDE_OPTIONS_SUB_MENU": "SYSTEM_ADVANCED_SUB_MENU",
                     "DVD_BTN_MAP":          "GAMES_SUB_MENU",
                     "SYSTEM_ADVANCED_SUB_MENU": "SYSTEM_ROWS",
                 }.get(_layer)
@@ -42410,6 +42579,9 @@ while True:
                         app_state["menu_selection_index"] = (
                             _as_rows_now.index("background_scans") if "background_scans" in _as_rows_now else 0
                         )
+                    elif _layer == "TV_GUIDE_OPTIONS_SUB_MENU":
+                        _as_rows_now = get_advanced_settings_menu_rows(db, app_state)
+                        app_state["menu_selection_index"] = _as_rows_now.index("tv_guide_options")
                     elif _layer == "SERVER_MENU":
                         _as_rows_now = get_advanced_settings_menu_rows(db, app_state)
                         app_state["menu_selection_index"] = (
@@ -42437,8 +42609,9 @@ while True:
                         app_state["sub_menu_col_index"] = 1
                     elif _layer == "HOLIDAY_SUB_MENU":
                         _holiday_ch = db.channels_db.get(str(app_state.get("selected_channel_row", 5)).zfill(2), {})
-                        app_state["sub_menu_row_index"] = 5 if menu_nav.shown_scheduling_mode(_holiday_ch) == "marathon" else 6
-                        app_state["sub_menu_col_index"] = 0
+                        # WARNING: owner 2026-12-22: Holiday Schedule is row 4 column 1 (a marathon channel has no Holiday Schedule button).
+                        app_state["sub_menu_row_index"] = 5 if menu_nav.shown_scheduling_mode(_holiday_ch) == "marathon" else 4
+                        app_state["sub_menu_col_index"] = 0 if menu_nav.shown_scheduling_mode(_holiday_ch) == "marathon" else 1
                     else:
                         app_state["sub_menu_row_index"] = 0
                         app_state["sub_menu_col_index"] = 0
@@ -42762,6 +42935,28 @@ while True:
                         pygame.event.clear(pygame.KEYDOWN)
                         continue
 
+                elif app_state["menu_layer"] == "TV_GUIDE_OPTIONS_SUB_MENU":
+                    cur_row = app_state.get("menu_selection_index", 0)
+                    _tg_dir = menu_nav.key_to_direction(event.key)
+                    if _tg_dir is not None:
+                        _tg_to = menu_nav.navigate(app_state, "TV_GUIDE_OPTIONS_SUB_MENU", menu_nav.tv_guide_options_table(), menu_nav.tv_guide_options_cell(cur_row), _tg_dir)
+                        if _tg_to is not None:
+                            app_state["menu_selection_index"] = menu_nav.tv_guide_options_index(_tg_to)
+                        continue
+                    if menu_nav.is_accept(event.key):
+                        _tg_cell = menu_nav.tv_guide_options_cell(cur_row)
+                        if _tg_cell != menu_nav.CLOSE:
+                            db.config[_tg_cell] = not menu_nav.tv_guide_option_on(db.config, _tg_cell)
+                            db.save_settings()
+                            # WARNING: owner 2026-12-22: the guide is drawn again with the titles' new parts.
+                            app_state["guide_refresh_token"] = app_state.get("guide_refresh_token", 0) + 1
+                            log.info("[TV GUIDE] %s turned %s", _tg_cell, "on" if db.config[_tg_cell] else "off")
+                        else:
+                            app_state["menu_layer"] = "SYSTEM_ADVANCED_SUB_MENU"
+                            app_state["menu_selection_index"] = get_advanced_settings_menu_rows(db, app_state).index("tv_guide_options")
+                        pygame.event.clear(pygame.KEYDOWN)
+                        continue
+
                 elif app_state["menu_layer"] == "SYSTEM_ADVANCED_SUB_MENU":
                     cur_row = app_state.get("menu_selection_index", 0)
                     _as_rows = get_advanced_settings_menu_rows(db, app_state)
@@ -42857,6 +43052,14 @@ while True:
                                 _start_update_check()
                         elif _as_row_id == "performance_mode":
                             _cycle_performance_mode()
+                        elif _as_row_id == "caption_quality":
+                            # WARNING: owner 2026-12-22: "one that matches how performance mode works, called Captions Quality that toggles between the options your computer is allowed to handle"; greyed (nothing happens) when only Lite is allowed.
+                            if performance_governor is not None and not ui.caption_quality_greyed():
+                                performance_governor.choose_caption_quality(db.config, performance_governor.next_caption_quality())
+                                db.save_settings()
+                        elif _as_row_id == "tv_guide_options":
+                            app_state["menu_layer"] = "TV_GUIDE_OPTIONS_SUB_MENU"
+                            app_state["menu_selection_index"] = 0
                         elif _as_row_id == "gpu_render_mode" and not GPU_RENDER_MODE_ENABLED:
                             pass
                         elif _as_row_id == "gpu_render_mode":
@@ -43208,11 +43411,15 @@ while True:
 
                     # WARNING: owner 2026-11-11: on a server channel, or with Kiosk on, every button here is greyed and does nothing when pressed (the highlight still moves over them) except the Audio Settings button, the Watermark switch on a channel of this PC's own under Kiosk (not its Add button), the music visualizer style row and Close (on a server channel the Watermark switch and Add are greyed: the server sets them); keep this in step with the dim in ui.py.
                     _sub_menu_greyed = is_server_locked or ui.kiosk_is_on(db)
-                    _wm_switch_row = (sub_row == 4 and sub_col == 1 and not is_music_mode and ch_info.get("active", True) and not is_server_locked)
+                    # WARNING: owner 2026-12-22: the Watermark switch, Add and BOTTOM / MIDDLE moved to the holiday row (columns 1 to 3), to the right of Current Playing Audio Settings; Holiday Schedule moved to row 4 column 1.
+                    _wm_row = None if (_sched_is_marathon or is_music_mode or not ch_info.get("active", True)) else _holiday_row
+                    _wm_switch_row = (_wm_row is not None and sub_row == _wm_row and sub_col == 1 and not is_server_locked)
+                    # WARNING: owner 2026-12-22: the Password switch (close row, column 1) is greyed until Kiosk is on, so with Kiosk on it is the one button there that works.
+                    _pw_switch_cell = ((not is_music_mode) and ch_info.get("active", True) and sub_row == max_close_row and sub_col == 1)
                     # WARNING: owner 2026-11-11: on a music (visualizer) channel that is on, only row 0 (On/Off, Music, Name) and row 2 (Audio Files) are greyed; every other row stays usable.
                     if _sub_menu_greyed and is_music_mode and ch_info.get("active", True):
                         _sub_menu_greyed = sub_row in (0, 2)
-                    if _sub_menu_greyed and menu_nav.is_accept(event.key) and not (_audio_track_row is not None and sub_row == _audio_track_row) and not (is_music_mode and sub_row == 1) and not _wm_switch_row:
+                    if _sub_menu_greyed and menu_nav.is_accept(event.key) and not (_audio_track_row is not None and sub_row == _audio_track_row) and not (is_music_mode and sub_row == 1) and not _wm_switch_row and not _pw_switch_cell:
                         if sub_row == max_close_row and not ((not is_music_mode) and ch_info.get("active", True) and sub_col == 0):
                             app_state["menu_layer"] = "CHANNEL_LIST"
                             app_state["menu_selection_index"] = max(
@@ -43255,14 +43462,30 @@ while True:
                         continue
 
                     if menu_nav.is_accept(event.key):
-                        if sub_row == 4 and sub_col in (1, 2) and menu_nav.watermark_is_greyed(db.config, ch_info):
+                        if _pw_switch_cell:
+                            if not ui.password_switch_usable(db):
+                                continue
+                            if ui.channel_password_switch_on(db, target_ch_str):
+                                # WARNING: owner 2026-12-22 ("if you try to turn the toggle off it asks for a password as well"): turning it on is free, turning it off takes the Kiosk PIN.
+                                _open_kiosk_pin_popup("channel_lock_off")
+                                app_state["clear_confirm_channel"] = target_ch_str
+                            else:
+                                ui.set_channel_password_switch(db, target_ch_str, True)
+                                db.save_settings()
+                                log.info("[CHANNEL LOCK] ch%s: the Password switch was turned on", target_ch_str)
+                            continue
+                        if _wm_row is not None and sub_row == _wm_row and 1 <= sub_col <= 3 and menu_nav.watermark_is_greyed(db.config, ch_info):
                             # WARNING: owner 2026-11-16: the watermark of a server's channel is the server's own, so a User PC cannot set it.
                             continue
-                        if sub_row == 4 and sub_col == 1 and not is_music_mode and ch_info.get("active", True):
+                        if _wm_row is not None and sub_row == _wm_row and sub_col == 1:
                             ch_info["watermark_enabled"] = not ch_info.get("watermark_enabled", False)
                             db.save_settings()
                             continue
-                        if sub_row == 4 and sub_col == 2 and not is_music_mode and ch_info.get("active", True):
+                        if _wm_row is not None and sub_row == _wm_row and sub_col == 3:
+                            ch_info["watermark_position"] = "bottom" if menu_nav.watermark_position(ch_info) == "middle" else "middle"
+                            db.save_settings()
+                            continue
+                        if _wm_row is not None and sub_row == _wm_row and sub_col == 2:
                             os.makedirs(WATERMARK_BASE_DIR, exist_ok=True)
                             # WARNING: the picker always opens in this channel's own folder, and a watermark remembered from somewhere else is copied in first, so every image this channel has used is there to pick again.
                             _wm_now = _channel_watermark_path(target_ch_str)
@@ -43418,12 +43641,12 @@ while True:
                                     db.save_settings()
                                     _replan_hub_future_soon(target_ch_str)
                                     continue
-                                elif (not _sched_is_marathon) and sub_row == _holiday_row and (_audio_track_row is None or sub_col == 0):
+                                elif (not _sched_is_marathon) and sub_row == 4 and sub_col == 1:
                                     app_state["menu_layer"] = "HOLIDAY_SUB_MENU"
                                     app_state["sub_menu_row_index"] = 0
                                     app_state["sub_menu_col_index"] = 0
                                     continue
-                                elif _audio_track_row is not None and sub_row == _audio_track_row and (_sched_is_marathon or sub_col == 1):
+                                elif _audio_track_row is not None and sub_row == _audio_track_row and sub_col == 0:
                                     if _sched_is_marathon:
                                         _atr_has_media = len(ch_info.get("schedules", {}).get("Marathon", [])) > 0
                                     elif _is_full_day:
@@ -45583,12 +45806,7 @@ while True:
                         if _is_live_tv_broadcast_channel(hl_ch):
                             _apply_reception_lines_effect(screen, pygame.Rect(px, py, pw, ph))
 
-                    raw_filename = os.path.basename(_visualizer_title_path(hl_ch, target_file)).upper()
-                    base_filename_str = os.path.splitext(raw_filename)[0]
-
-                    import re
-                    song_name_cleaned = re.sub(r'^[0-9\s\.\-_]+', '', base_filename_str)
-                    song_name_cleaned = _clean_song_display_title(song_name_cleaned)
+                    song_name_cleaned = _visualizer_song_text(_visualizer_title_path(hl_ch, target_file))
                     style_name_cleaned = preview_render_style.upper()
 
                     import colorsys as _preview_colorsys
@@ -46087,16 +46305,7 @@ while True:
                     now_f = pygame.time.get_ticks()
                     if now_f < app_state.get("vis_card_timer", 0):
                         display_path_string = _visualizer_title_path(app_state.get("current_channel", ""), active_cached_track if active_cached_track else target_file)
-                        raw_filename = os.path.basename(display_path_string).upper()
-                        
-                        if "." in raw_filename:
-                            base_filename_str = raw_filename[:raw_filename.rfind(".")]
-                        else:
-                            base_filename_str = raw_filename
-                            
-                        import re
-                        song_name_cleaned = re.sub(r'^[0-9\s\.\-_]+', '', base_filename_str)
-                        song_name_cleaned = _clean_song_display_title(song_name_cleaned)
+                        song_name_cleaned = _visualizer_song_text(display_path_string)
                         style_name_cleaned = visualizer_deck.current_running_style.upper()
                         app_state["_vis_card_text"] = (song_name_cleaned, f"VISUALIZER: {style_name_cleaned}")
             except Exception as e:
@@ -46578,9 +46787,7 @@ while True:
                 ])
                 pygame.draw.line(screen, OSD_COLOR, (center_x + _vs(14), base_y + _vs(10)), (center_x + _vs(28), base_y + _vs(24)), max(1, _vs(3)))
                 pygame.draw.line(screen, OSD_COLOR, (center_x + _vs(28), base_y + _vs(10)), (center_x + _vs(14), base_y + _vs(24)), max(1, _vs(3)))
-                f_mute = _cached_sys_font("Courier New", _vs(14), bold=True)
-                lbl_m = f_mute.render("MUTED", True, OSD_COLOR)
-                screen.blit(lbl_m, (center_x - (lbl_m.get_width() // 2), base_y + _vs(44)))
+                # WARNING: owner 2026-12-22 ("muted looked like a smugged line ... just remove muted text"): the mute display is the speaker with its X only; the small MUTED word under it blurred into a line on the CRT TV look.
             else:
                 _vol_pct = db.config.get("global_volume", 70)
                 _vol_label = f"VOLUME: {_vol_pct}%"
@@ -46939,6 +47146,9 @@ while True:
             if app_state.get("update_install_active", False):
                 _draw_update_install_overlay(_popup_target)
         else:
+            if app_state.get("clear_confirm_target") == "channel_lock_tune":
+                # WARNING: owner 2026-12-22: a locked channel shows nothing but the PIN box until the right PIN is typed.
+                _popup_target.fill((0, 0, 0))
             render_clear_confirm_popup(_popup_target, active_theme, db, app_state)
 
     if app_state.get("current_channel") == "03" and not app_state.get("is_loading", False) and game_deck is not None and not _surf_quiet:

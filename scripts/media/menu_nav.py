@@ -349,8 +349,9 @@ def advanced_table(rows):
 # WARNING: owner 2026-11-28 ("turn advanced settings into two rows now to make room for more buttons"): these two columns must match the Advanced Settings drawing in ui.py (it reads them from here); the Server Mode toggle stays last on the left, so Down and Left from it still reach Send Logs at the bottom left.
 # WARNING: owner 2026-11-29 (F6): "look for updates stays the first button, the one under look for updates was suppose to move to the bottom right"; the Enable Mouse switch takes Performance Mode's place under Look for Updates, above the other switches, and Performance Mode moved to the free place at the bottom right.
 # WARNING: owner 2026-12-20: "move background scans in advanced menu below performance mode"; Background Scans now takes the bottom right place.
-ADVANCED_COLUMNS = (("update_check", "mouse_enabled", "boot_on_start", "server_option"),
-                    ("remote_remap", "gpu_render_mode", "performance_mode", "background_scans"))
+# WARNING: owner 2026-12-22: "move remote remapping below look for updates. under performance mode, add ... Captions Quality ... the next button is TV Guide Options".
+ADVANCED_COLUMNS = (("update_check", "remote_remap", "mouse_enabled", "boot_on_start", "server_option"),
+                    ("gpu_render_mode", "performance_mode", "caption_quality", "tv_guide_options", "background_scans"))
 
 
 def advanced_columns(rows):
@@ -447,6 +448,68 @@ def background_scans_table():
         t.link(CLOSE, UP, buttons[len(buttons) // 2])
         _background_scans_table = t
     return _background_scans_table
+
+
+# ============================================================================
+# SECTION: TV Guide Options
+# ============================================================================
+
+# WARNING: owner 2026-12-22 ("TV Guide Options. opens to a sub menu with the options needed for tv shows and movie naming options"): what the guide's titles keep, TV shows on the left, movies on the right; these columns must match the drawing in ui.py (it reads them from here).
+# WARNING: owner 2026-12-22 ("add a column for visualizer. add genre and rating to the movies"; "just make it toggles. a toggle for artist and a toggle for album"): the song name is always shown, Artist and Album add theirs before it (Artist - Album - Song Name).
+TV_GUIDE_OPTIONS_COLUMNS = (("guide_show_season", "guide_show_episode", "guide_show_episode_name"),
+                            ("guide_show_year", "guide_show_genre", "guide_show_rating"),
+                            ("guide_show_artist", "guide_show_album"))
+# WARNING: owner 2026-12-22 ("leave on by default. season number and episode number, artist, and year"): what each switch shows until it is turned off or on.
+TV_GUIDE_OPTION_DEFAULTS = {"guide_show_season": True, "guide_show_episode": True, "guide_show_episode_name": False,
+                            "guide_show_year": True, "guide_show_genre": False, "guide_show_rating": False,
+                            "guide_show_artist": True, "guide_show_album": False}
+
+
+def tv_guide_option_on(config, key):
+    """True when the TV Guide Options switch `key` is on: the saved choice, else its default (TV_GUIDE_OPTION_DEFAULTS)."""
+    return bool((config or {}).get(key, TV_GUIDE_OPTION_DEFAULTS.get(key, False)))
+
+
+_tv_guide_options_table = None
+
+
+def tv_guide_options_rows():
+    """The TV Guide Options switches in selection order, left column then right (Close comes after them)."""
+    return [r for column in TV_GUIDE_OPTIONS_COLUMNS for r in column]
+
+
+def tv_guide_options_cell(selection):
+    """The cell name for a TV Guide Options selection number: a switch or CLOSE."""
+    rows = tv_guide_options_rows()
+    if isinstance(selection, int) and 0 <= selection < len(rows):
+        return rows[selection]
+    return CLOSE
+
+
+def tv_guide_options_index(cell):
+    """The TV Guide Options selection number for a cell name."""
+    rows = tv_guide_options_rows()
+    return len(rows) if cell == CLOSE else rows.index(cell)
+
+
+def tv_guide_options_table():
+    """The NavTable for TV Guide Options: up and down in a column, across to the same row of the next column (its last row when it is shorter), Close under them all."""
+    global _tv_guide_options_table
+    if _tv_guide_options_table is None:
+        columns = TV_GUIDE_OPTIONS_COLUMNS
+        t = NavTable()
+        t.known(CLOSE, *tv_guide_options_rows())
+        for c, column in enumerate(columns):
+            for k, row in enumerate(column):
+                t.link(row, UP, column[k - 1] if k > 0 else None)
+                t.link(row, DOWN, column[k + 1] if k + 1 < len(column) else CLOSE)
+                if c > 0:
+                    t.link(row, LEFT, columns[c - 1][min(k, len(columns[c - 1]) - 1)])
+                if c + 1 < len(columns):
+                    t.link(row, RIGHT, columns[c + 1][min(k, len(columns[c + 1]) - 1)])
+        t.link(CLOSE, UP, columns[-1][-1])
+        _tv_guide_options_table = t
+    return _tv_guide_options_table
 
 
 # ============================================================================
@@ -1847,6 +1910,16 @@ def watermark_is_greyed(config, ch_info):
     return bool((ch_info or {}).get("server_locked", False))
 
 
+# WARNING: owner 2026-12-22: the two places the BOTTOM / MIDDLE button can put a channel's watermark; bottom (the bottom-right corner) is where every watermark starts.
+WATERMARK_POSITIONS = ("bottom", "middle")
+
+
+def watermark_position(ch_info):
+    """The channel's BOTTOM / MIDDLE choice: "bottom" (the bottom-right corner) unless "middle" was picked."""
+    _pos = str((ch_info or {}).get("watermark_position", "bottom") or "bottom").lower()
+    return _pos if _pos in WATERMARK_POSITIONS else "bottom"
+
+
 def channel_sub_layout(ch_info, active_count):
     """Returns the hashable layout of one channel's sub-menu: (on, music, marathon, full day, six block, commercials, only active channel); active_count is how many channels are on."""
     on = bool(ch_info.get("active", True))
@@ -1916,7 +1989,8 @@ def _channel_sub_target(layout, close, row, col, direction):
         if row == close:
             if not on or music:
                 return None
-            return (row, 3) if col == 0 else None
+            # WARNING: owner 2026-12-22: the close row of a channel's sheet is Clear Media (0), the Password switch (1) and Close (3).
+            return {0: (row, 1), 1: (row, 3)}.get(col)
         elif row == 0:
             limit = 2 if on else None
         elif not music and row == 1:
@@ -1924,18 +1998,19 @@ def _channel_sub_target(layout, close, row, col, direction):
         elif not music and row == 3:
             limit = 2 if commercials else None
         elif not music and row == 4:
-            limit = 2
+            # WARNING: owner 2026-12-22: row 4 is Schedule Length (0) and Holiday Schedule (1); the holiday row is Current Playing Audio Settings (0), the Watermark switch (1), Add (2) and BOTTOM / MIDDLE (3).
+            limit = 2 if marathon else 1
         elif not music and row == folder_row:
             limit = (5 if six_block else 2) if (not marathon and not full_day) else None
         elif has_audio_row and row == holiday_row and not marathon:
-            limit = 1
+            limit = 3
         else:
             limit = None
         return None if limit is None else (row, min(limit, col + 1))
     if row == close:
         if not on or music:
             return None
-        return (row, 0) if col == 3 else None
+        return {3: (row, 1), 1: (row, 0)}.get(col)
     elif row == 0:
         floor = only_off_at_row0 if on else None
     elif not music and row == 3:

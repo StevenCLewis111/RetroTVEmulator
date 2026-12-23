@@ -69,6 +69,8 @@ IDLE_HANDLE_SECONDS = _governor.SHARE_RELAY_IDLE_HANDLE_SECONDS if _governor is 
 # WARNING: the fallback numbers below must match SHARE_RELAY_HTTP_CONNECT_SECONDS, SHARE_RELAY_HTTP_READ_SECONDS and SERVER_HTTP_FILES_PORT in performance_governor.py; they are used only when that module fails to import.
 HTTP_CONNECT_SECONDS = getattr(_governor, "SHARE_RELAY_HTTP_CONNECT_SECONDS", 2.0) if _governor is not None else 2.0
 HTTP_READ_SECONDS = getattr(_governor, "SHARE_RELAY_HTTP_READ_SECONDS", 10.0) if _governor is not None else 10.0
+# WARNING: the fallback number below must match SHARE_RELAY_HTTP_STALL_SECONDS in performance_governor.py; it is used only when that module fails to import.
+HTTP_STALL_SECONDS = getattr(_governor, "SHARE_RELAY_HTTP_STALL_SECONDS", 3.0) if _governor is not None else 3.0
 HTTP_PORT = getattr(_governor, "SERVER_HTTP_FILES_PORT", 47533) if _governor is not None else 47533
 # WARNING: the fallback number below must match BUFFER_WHEEL_STUCK_SECONDS in performance_governor.py (the same count the buffer wheel gives up on); it is used only when that module fails to import.
 RECONNECT_SECONDS = getattr(_governor, "BUFFER_WHEEL_STUCK_SECONDS", 10.0) if _governor is not None else 10.0
@@ -124,7 +126,10 @@ BUFFER_RAM_MAX_MB = _governor.STREAM_BUFFER_RAM_MAX_MB if _governor is not None 
 BUFFER_IDLE_DROP_SECONDS = _governor.STREAM_BUFFER_IDLE_DROP_SECONDS if _governor is not None else 20.0
 BUFFER_KEEP_BEHIND_BYTES = _governor.STREAM_BUFFER_KEEP_BEHIND_BYTES if _governor is not None else 4194304
 BUFFER_JOIN_BYTES = _governor.STREAM_BUFFER_JOIN_BYTES if _governor is not None else 8388608
-BUFFER_WINDOWS_PER_FILE = _governor.STREAM_BUFFER_WINDOWS_PER_FILE if _governor is not None else 2
+BUFFER_WINDOWS_PER_FILE = _governor.STREAM_BUFFER_WINDOWS_PER_FILE if _governor is not None else 4
+# WARNING: the fallback numbers below must match STREAM_BUFFER_PLACE_SECONDS and STREAM_BUFFER_TRAIL_SECONDS in performance_governor.py; they are used only when that module fails to import.
+BUFFER_PLACE_SECONDS = float(getattr(_governor, "STREAM_BUFFER_PLACE_SECONDS", 30.0)) if _governor is not None else 30.0
+BUFFER_TRAIL_SECONDS = float(getattr(_governor, "STREAM_BUFFER_TRAIL_SECONDS", 300.0)) if _governor is not None else 300.0
 AFTER_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_AFTER_HEAD_BYTES", 4194304) if _governor is not None else 4194304
 # WARNING: the fallback number below must match SHARE_RELAY_SONG_HEAD_BYTES in performance_governor.py; it is used only when that module fails to import.
 SONG_HEAD_BYTES = getattr(_governor, "SHARE_RELAY_SONG_HEAD_BYTES", 1048576) if _governor is not None else 1048576
@@ -1085,10 +1090,15 @@ class _HttpHandle:
             raise _HttpChanged("the file changed on the server")
 
     def _send_get(self):
+        """Asks for the file from self.pos on: up to HTTP_READ_SECONDS for the answer to start, then up to HTTP_STALL_SECONDS between its bytes."""
         self._conn.request("GET", self.url, headers={"Range": "bytes=%d-" % self.pos})
-        if self._conn.sock is not None:
-            self._conn.sock.settimeout(HTTP_READ_SECONDS)
-        return self._conn.getresponse()
+        sock = self._conn.sock
+        if sock is not None:
+            sock.settimeout(HTTP_READ_SECONDS)
+        answer = self._conn.getresponse()
+        if sock is not None:
+            sock.settimeout(HTTP_STALL_SECONDS)
+        return answer
 
     def read(self, count):
         if self.pos >= self.size:
@@ -1096,7 +1106,7 @@ class _HttpHandle:
         try:
             if self._answer is None or self._answer_pos != self.pos:
                 self._ask()
-            chunk = self._answer.read(int(count))
+            chunk = self._read_on(int(count))
             if self.cut:
                 raise _ReadCut("the read was cut")
         except (OSError, http.client.HTTPException) as exc:
@@ -1111,6 +1121,30 @@ class _HttpHandle:
         self.pos += len(chunk)
         self._answer_pos = self.pos
         return chunk
+
+    def _read_on(self, count):
+        """Up to `count` bytes of the open answer. A connection that sends nothing for HTTP_STALL_SECONDS is dropped: the bytes it sent are kept and the next read asks on a new connection from there, or, when it sent none, a new connection is asked at once; a new connection that also sends nothing fails the read."""
+        # WARNING: owner 2026-12-23 (send_logs74): "if you lose connection to the server, right after it happens, not after you lose the buffer, reset the connection instead of trying over and over again to connect the old one. pick back up the buffer before its lost"; on 12/22 at 22:54 each stalled read was waited on for HTTP_READ_SECONDS while new asks were answered in about 1 s.
+        got = bytearray()
+        renewed = False
+        while len(got) < count:
+            try:
+                piece = self._answer.read1(count - len(got))
+            except TimeoutError as stall:
+                if self.cut or renewed:
+                    raise
+                log.info("[SHARE RELAY HTTP] %s: its connection sent nothing for %.0f s (%s); a new connection carries on from byte %d",
+                         _url_name(self.url), HTTP_STALL_SECONDS, stall, self.pos + len(got))
+                self._drop_answer()
+                if got:
+                    break
+                renewed = True
+                self._ask()
+                continue
+            if not piece:
+                break
+            got += piece
+        return bytes(got)
 
     def _drop_answer(self):
         conn, self._conn, self._answer = self._conn, None, None
@@ -3003,7 +3037,9 @@ class _Buffer:
         self.first_byte = None
         self.capped_logged = False
         self.limit = None
+        self.limit_by = None
         self.reading = None
+        self.places = []
 
 
 def note_length(path, seconds):
@@ -3148,6 +3184,9 @@ def _drop(buf, why):
             windows.remove(buf)
             if not windows:
                 _buffers.pop(buf.key, None)
+            for held in windows or ():
+                if held.limit_by is buf:
+                    held.limit, held.limit_by = None, None
     with buf.cond:
         if buf.dropped:
             return
@@ -3234,10 +3273,16 @@ def holds_place(path, seconds):
 
 
 def _window_holding(key, offset):
+    """The stretch of `key` that answers a read at `offset`: one that holds that byte first, else one whose end it is within BUFFER_JOIN_BYTES past."""
+    # WARNING: owner 2026-12-22 (send_logs74): with stretches side by side, the first one listed answered even when the next one already held the byte, and read it from the server again.
     with _lock:
-        for buf in _buffers.get(key) or []:
-            if buf.start <= offset <= buf.end + BUFFER_JOIN_BYTES:
-                return buf
+        windows = list(_buffers.get(key) or [])
+    for buf in windows:
+        if buf.start <= offset < buf.end:
+            return buf
+    for buf in windows:
+        if buf.start <= offset <= buf.end + BUFFER_JOIN_BYTES:
+            return buf
     return None
 
 
@@ -3260,6 +3305,12 @@ def _start_buffer(path, offset, size, mtime_ns, role, why, reader=False, reading
             for held in windows:
                 if held.start <= offset <= held.end + BUFFER_JOIN_BYTES:
                     return held
+        # WARNING: owner 2026-12-22 (send_logs74, One Piece 015): a stretch started just before another one of the same file filled 300 s ahead through the other's bytes, reading them from the server a second time on the link the picture needed; a stretch fills only up to where the next one starts.
+        for held in windows:
+            if held.start > offset and (buf.limit is None or held.start < buf.limit):
+                buf.limit, buf.limit_by = held.start, held
+            elif held.start < offset and held.end <= offset and (held.limit is None or offset < held.limit):
+                held.limit, held.limit_by = offset, buf
         windows.append(buf)
         if reader:
             _claim(buf, reading)
@@ -3278,7 +3329,7 @@ def _start_buffer(path, offset, size, mtime_ns, role, why, reader=False, reading
         over = len(windows) > BUFFER_WINDOWS_PER_FILE
         held = len(windows)
     for old in victims:
-        _drop(old, "a third stretch of the file was asked for")
+        _drop(old, "more stretches of the file were asked for than BUFFER_WINDOWS_PER_FILE")
     if over:
         log.info("[STREAM BUFFER] %s: %d stretches of the file are held at once; the ones being read and the next item's are all kept", ntpath.basename(path), held)
     threading.Thread(target=_fill, args=(buf,), daemon=True, name="ShareRelayBuffer").start()
@@ -3405,7 +3456,7 @@ def _run_tune_read(path, seconds, length=None):
         # WARNING: owner 2026-12-19 (send_logs50): the music player reads a song's first bytes (its tags and header) before it goes to its place; they are read now beside the tune read, SONG_HEAD_BYTES of them, so neither waits for the other.
         head = _start_buffer(path, 0, size, mtime_ns, "screen", "the song's header")
         if head is not None:
-            head.limit = min(size, SONG_HEAD_BYTES)
+            head.limit, head.limit_by = min(size, SONG_HEAD_BYTES), None
     # WARNING: owner 2026-12-01 ("do whats needed and recommended to remove the wait"): the player reads the bytes right after the kept head before it goes to its place (MLP waited 3 s for them in send_logs4); they are read now, beside the tune read, AFTER_HEAD_BYTES of them and no more.
     cache_path = _cache_file(path)
     meta = _load_meta(cache_path) if cache_path else None
@@ -3414,7 +3465,7 @@ def _run_tune_read(path, seconds, length=None):
             and not _kept_after_head(cache_path)):
         after = _start_buffer(path, head_end, size, mtime_ns, "screen", "right after the kept head")
         if after is not None:
-            after.limit = min(size, head_end + AFTER_HEAD_BYTES)
+            after.limit, after.limit_by = min(size, head_end + AFTER_HEAD_BYTES), None
 
 
 def prepare_next(path, seconds, starts_in):
@@ -3450,8 +3501,8 @@ def _lead_buffer(path):
     return max(windows, key=lambda b: b.used_at) if windows else None
 
 
-def buffer_state(path, stuck_seconds):
-    """How the player's wait for bytes of the file stands: None while it waits on none of its buffers, "catching_up" while it waits and bytes came from the share within stuck_seconds, "stuck" when none came for that long, "failed" when the share read failed; never touches the disk."""
+def buffer_state(path, stuck_seconds, recent_seconds=0.0):
+    """How the player's wait for bytes of the file stands: None while it waits on none of its buffers, "catching_up" while it waits (or finished a wait within recent_seconds) and bytes came from the share within stuck_seconds, "stuck" when none came for that long, "failed" when the share read failed; never touches the disk."""
     stream = _live_for_path(path) if live_remux(path) else None
     if stream is not None:
         if stream.player_waiting <= 0:
@@ -3461,7 +3512,11 @@ def buffer_state(path, stuck_seconds):
         return "catching_up" if time.monotonic() - max(stream.bytes_at, stream.wait_began or 0.0) < float(stuck_seconds) else "stuck"
     with _lock:
         windows = [b for b in (_buffers.get(_key(path)) or []) if b.player_waiting > 0 and not b.dropped]
+        _ended = _last_wait_end.get(_key(path))
     if not windows:
+        # WARNING: owner 2026-12-22 (send_logs74, 22:54:10): the player waited 2.6 s on the share in short waits and was between two of them when its picture had been gone 2 s, so the screen fell to Static before the wheel; a wait that ended moments ago still counts.
+        if recent_seconds and _ended is not None and time.monotonic() - _ended <= float(recent_seconds):
+            return "catching_up"
         return None
     if any(b.failed is not None for b in windows):
         return "failed"
@@ -3620,6 +3675,7 @@ def _fill(buf):
                     log.info("[SHARE TIMING] %s buffer of %s (%s): the share gave its first %.1f MB %d ms after it started",
                              buf.role, name, buf.why, len(chunk) / 1048576.0, buf.first_byte * 1000.0)
                 _check_slow_link(buf, refill, rate)
+            feeding = _feeding_places(buf)
             with buf.cond:
                 if buf.dropped:
                     return
@@ -3628,7 +3684,7 @@ def _fill(buf):
                 buf.chunks.append((pos, chunk))
                 buf.bytes_at = time.monotonic()
                 buf.end = pos + len(chunk)
-                keep_from = buf.taken - BUFFER_KEEP_BEHIND_BYTES
+                keep_from = _keep_from(buf, feeding=feeding)
                 while buf.chunks and buf.chunks[0][0] + len(buf.chunks[0][1]) <= keep_from:
                     buf.chunks.popleft()
                 buf.start = buf.chunks[0][0] if buf.chunks else buf.end
@@ -3702,6 +3758,10 @@ def _player_stays(out_queue, cancel, stay):
     return False
 
 
+# WARNING: owner 2026-12-22 (send_logs74): when the player last finished waiting on the share for each file (its key), so the buffer wheel can tell a picture that stopped between two waits from one whose bytes are in hand.
+_last_wait_end = {}
+
+
 def _take(buf, offset, length, cancel):
     """(bytes, waited seconds) from the buffer at offset, at most HANDOFF_BYTES and `length`, waiting while the bytes are still on their way; None when the buffer was freed, the offset was trimmed away or the request was cancelled. Raises OSError when the buffer's read failed. The bytes count as taken only once they are sent (_mark_taken)."""
     began = time.monotonic()
@@ -3715,6 +3775,8 @@ def _take(buf, offset, length, cancel):
                 buf.cond.wait(WAIT_STEP_SECONDS)
         finally:
             buf.player_waiting -= 1
+            if time.monotonic() - began >= WAIT_STEP_SECONDS / 10.0:
+                _last_wait_end[_key(buf.path)] = time.monotonic()
         if buf.failed is not None:
             raise OSError(buf.failed)
         if buf.dropped or cancel.is_set() or offset < buf.start:
@@ -3729,12 +3791,44 @@ def _take(buf, offset, length, cancel):
     return piece, time.monotonic() - began
 
 
+def _note_place(buf, upto, now):
+    """Remembers where in the stretch the player read last: the place within BUFFER_JOIN_BYTES of `upto` moves there, else a new place is added; called under buf.cond."""
+    # WARNING: owner 2026-12-22 (send_logs74, "improve how it reads them how it is, fix the issue not hide it"): a file whose sound is stored apart from its picture is read at two places in one stretch, each ask a new connection; only the farthest one was known, so the bytes the slower place still needed were dropped.
+    buf.places = [p for p in buf.places if now - p[1] <= BUFFER_PLACE_SECONDS]
+    for place in buf.places:
+        if abs(upto - place[0]) <= BUFFER_JOIN_BYTES:
+            place[0], place[1] = upto, now
+            return
+    buf.places.append([upto, now])
+
+
+def _feeding_places(buf):
+    """The places the player reads in the stretches that fill only up to this one's start (they run into it next): (offset, time) pairs."""
+    with _lock:
+        feeders = [w for w in _buffers.get(buf.key) or [] if w is not buf and w.limit_by is buf]
+    return [tuple(place) for w in feeders for place in list(w.places)]
+
+
+def _keep_from(buf, now=None, feeding=()):
+    """The first byte a stretch must keep: BUFFER_KEEP_BEHIND_BYTES behind the slowest place the player read in it (or in a stretch that runs into it, `feeding`) within BUFFER_PLACE_SECONDS, if that place is no more than BUFFER_TRAIL_SECONDS of the file behind the farthest; called under buf.cond."""
+    # WARNING: owner 2026-12-22 (send_logs74): tuned in the middle, the sound's place can start just before the picture's stretch; its own stretch fills up to the picture's, and the picture's keeps those bytes for it until the sound gets there.
+    now = time.monotonic() if now is None else now
+    trail = int(BUFFER_TRAIL_SECONDS * _bytes_per_second(buf))
+    slowest = buf.taken
+    for at, when in list(buf.places) + list(feeding):
+        if now - when <= BUFFER_PLACE_SECONDS and buf.taken - trail <= at < slowest:
+            slowest = at
+    return slowest - BUFFER_KEEP_BEHIND_BYTES
+
+
 def _mark_taken(buf, upto):
-    """The player's connection took the buffer's bytes up to `upto`: they no longer count as held ahead, and the buffer may refill."""
+    """The player's connection took the buffer's bytes up to `upto`: they no longer count as held ahead, and the buffer may refill; the place it read at is remembered (_note_place)."""
     with buf.cond:
+        now = time.monotonic()
+        _note_place(buf, upto, now)
+        buf.used_at = now
         if upto > buf.taken:
             buf.taken = upto
-            buf.used_at = time.monotonic()
             buf.cond.notify_all()
 
 

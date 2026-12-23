@@ -620,6 +620,36 @@ def clean_music_display_title(raw_title):
     return t
 
 
+# WARNING: owner 2026-12-22: folders that hold songs without naming an artist or album (a music root, a download folder); a song in one shows no artist or album from it.
+_SONG_FOLDERS_WITHOUT_NAMES = {"music", "my music", "songs", "audio", "mp3", "mp3s", "downloads", "download", "desktop", "documents",
+                               "unknown artist", "unknown album", "various", "various artists", "misc", "new folder"}
+
+
+def song_display_name(path, show_artist=True, show_album=False):
+    """The visualizer's song name for a song file: its own name (track number and junk taken off), with the artist and album
+    in front from the Organizer's Music\\Artist\\Album\\01 - Song layout when their switches are on and the folders name them
+    (Artist - Album - Song Name). Read from the path alone: nothing is looked up or read from the file."""
+    # WARNING: owner 2026-12-22 ("it dont add these things, just shows it if available. the organizer is for renaming"; "the visualizer music names is for the visualizer top right corner. on the channel and in the tv guide preview").
+    parts = [p for p in re.split(r"[\\/]+", str(path or "")) if p]
+    stem = os.path.splitext(parts[-1])[0] if parts else ""
+    song = clean_music_display_title(re.sub(r"^[0-9\s\.\-_]+", "", stem)) or stem
+    folders = [p for p in parts[:-1] if not re.match(r"^[A-Za-z]:$", p)]
+
+    def named(folder):
+        return folder if folder and folder.strip().lower() not in _SONG_FOLDERS_WITHOUT_NAMES else ""
+    album = named(folders[-1]) if len(folders) >= 2 else ""
+    artist = named(folders[-2]) if len(folders) >= 2 and album else ""
+    front = [t for t, on in ((artist, show_artist), (album, show_album)) if on and t]
+    return " - ".join(front + [song])
+
+
+def explorer_file_label(name, ext):
+    """A File Explorer row's name for a file: its own name with only its type taken off, so what the Organizer put in a name (year, genre, rating, season and episode, episode name, artist, album) shows."""
+    # WARNING: owner 2026-12-22 ("file explorers that ignore stuff for the names, should show the stuff you can add to the names if they are added"); the guide, banners and visualizer still name things their own way.
+    ext = str(ext or "")
+    return name[:-len(ext)] if ext and str(name).lower().endswith(ext.lower()) else name
+
+
 def clean_display_title_for_ext(name, ext):
     """Route display-name cleanup by extension: video cleaner, music cleaner, or plain shortcut/extension stripping for anything else."""
     ext = (ext or "").lower()
@@ -661,6 +691,139 @@ def guide_display_title(entry):
     if not episode or _normalize_show_key(episode) == _normalize_show_key(series):
         return series or clean_video_display_title(stem)
     return (series + " — " + episode) if series else episode
+
+
+# WARNING: owner 2026-12-22 (TV Guide Options): the age ratings and genres the Organizer can write in a movie's name ("Shrek (2001) [Animation] [PG]") or as the folder between Movies and the film; only these are taken as a genre or a rating, so a collection folder ("Iron Man Movies") is never one.
+_GUIDE_RATINGS = ("G", "PG", "PG-13", "R", "NC-17", "NR", "UNRATED", "TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G", "TV-PG", "TV-14", "TV-MA")
+_GUIDE_GENRES = ("Anime", "Animation", "Documentary", "Horror", "Sci-Fi", "Fantasy", "Comedy", "Crime", "Action", "Thriller", "Mystery", "Romance",
+                 "Family", "Children", "Western", "War", "History", "Music", "Sports", "Adventure", "Reality", "Talk Show", "Drama")
+_GUIDE_MOVIE_FOLDERS = ("movies", "movie", "films", "film")
+_guide_title_memo = {}
+
+
+def _guide_rating(text):
+    t = str(text or "").strip().upper()
+    return next((r for r in _GUIDE_RATINGS if r == t), "")
+
+
+def _guide_genre(text):
+    t = str(text or "").strip().lower()
+    return next((g for g in _GUIDE_GENRES if g.lower() == t), "")
+
+
+def guide_title_parts(entry):
+    """What a guide title can show for one file, read from its name and folders only (nothing is looked up): {"kind": "episode", "series", "season", "episode", "code", "name"} or {"kind": "movie", "title", "year", "genre", "rating"}."""
+    path = str(entry.get("path", entry.get("file", ""))) if isinstance(entry, dict) else str(entry)
+    parts = [p for p in re.split(r"[\\/]+", path) if p]
+    stem = os.path.splitext(parts[-1])[0] if parts else ""
+    base = guide_display_title(entry) if isinstance(entry, dict) else clean_video_display_title(entry)
+    marker = _flex_episode_marker(stem) if stem else None
+    if marker is not None:
+        series, name = base.split(" — ", 1) if " — " in base else (base, "")
+        # WARNING: the episode's code is shown by the switches, so one left in the name ("S04M02 Mewtwo Strikes Back", "S01E01A Tommy's First Birthday") is taken off it.
+        name = re.sub(r"(?i)^(?:s\d{1,2}(?:[ex]\d{1,3})*(?:m\d{1,3})?[ab]?|e\d{1,3}|m\d{1,3})\b[\s\-–—:.]*", "", name).strip()
+        season = marker[0] if re.search(r"(?i)(?<![a-z0-9])s\d|season|\d\s*x\s*\d", stem) else None
+        label = _episode_label(path) or ""
+        return {"kind": "episode", "series": series, "season": season, "episode": marker[1], "code": label, "name": name}
+    year = genre = rating = ""
+    found = re.search(r"\((\d{4})\)", stem)
+    if found:
+        year = found.group(1)
+    for tag in re.findall(r"\[([^\]]+)\]", stem):
+        genre = genre or _guide_genre(tag)
+        rating = rating or _guide_rating(tag)
+    folders = parts[:-1]
+    for i, folder in enumerate(folders):
+        if folder.lower() in _GUIDE_MOVIE_FOLDERS and i + 1 < len(folders):
+            under = folders[i + 1]
+            genre = genre or _guide_genre(under)
+            rating = rating or _guide_rating(under)
+    if not year and folders:
+        found = re.search(r"\((\d{4})\)\s*$", folders[-1])
+        if found and _normalize_show_key(re.sub(r"\(\d{4}\)\s*$", "", folders[-1])) == _normalize_show_key(base):
+            year = found.group(1)
+    return {"kind": "movie", "title": base, "year": year, "genre": genre, "rating": rating}
+
+
+def _guide_episode_code(parts, options):
+    """The code an episode's switches show: S01E02, S01, E02 (a show's movie S04M02, S04, M02), or nothing."""
+    show_season, show_episode = options.get("guide_show_season"), options.get("guide_show_episode")
+    season, number = parts.get("season"), parts.get("episode")
+    if number is None:
+        return ""
+    movie = number >= SEASON_MOVIE_NUMBER_BASE if isinstance(number, int) else False
+    tail = ("M%02d" % (number - SEASON_MOVIE_NUMBER_BASE)) if movie else ("E%02d" % int(number))
+    head = ("S%02d" % int(season)) if season is not None else ""
+    if show_season and show_episode:
+        return head + tail
+    if show_season:
+        return head
+    return tail if show_episode else ""
+
+
+def _guide_title_from_parts(parts, options):
+    if parts["kind"] == "episode":
+        code = _guide_episode_code(parts, options)
+        name = parts["name"] if options.get("guide_show_episode_name") else ""
+        return parts["series"] + (" " + code if code else "") + (" — " + name if name else "")
+    title = parts["title"]
+    if options.get("guide_show_year") and parts["year"]:
+        title += " (%s)" % parts["year"]
+    for key, tag in (("guide_show_genre", "genre"), ("guide_show_rating", "rating")):
+        if options.get(key) and parts[tag]:
+            title += " [%s]" % parts[tag]
+    return title
+
+
+def _guide_memo(key, make):
+    hit = _guide_title_memo.get(key)
+    if hit is None:
+        if len(_guide_title_memo) > 8192:
+            _guide_title_memo.clear()
+        hit = _guide_title_memo[key] = make()
+    return hit
+
+
+def guide_title_with_options(entry, options):
+    """A guide cell's title with what TV Guide Options turns on (options: {setting: on}): a show's season and episode numbers and its episode's name, a movie's year, genre and age rating, each only when its name or folders say it. Remembered per file and choice, as the guide draws every frame."""
+    # WARNING: owner 2026-12-22 ("it dont add these things, just shows it if available. the organizer is for renaming. this just allows you to see what you have renamed in the guide").
+    if not isinstance(entry, dict):
+        return clean_video_display_title(entry)
+    opts = tuple(sorted((k, bool(v)) for k, v in (options or {}).items()))
+    key = ("one", str(entry.get("path", entry.get("file", ""))), str(entry.get("_series_title", "")), bool(entry.get("duration")), is_movie_track(entry), opts)
+    return _guide_memo(key, lambda: _guide_title_from_parts(guide_title_parts(entry), dict(opts)))
+
+
+def guide_pair_title_with_options(entry, options):
+    """The title of a cell that combines two episodes, with what TV Guide Options turns on: the series once when both belong to it ("Ed Edd n Eddy S01E01 + S01E02"), else both titles; guide_pair_title when the switches show nothing that tells the two apart."""
+    if not isinstance(entry, dict) or entry.get("shorts"):
+        return guide_pair_title(entry)
+    opts = dict(sorted((k, bool(v)) for k, v in (options or {}).items()))
+    pieces = []
+    for k in ("pair_ep1", "pair_ep2"):
+        ep, path = entry.get(k), entry.get(k + "_path", "")
+        piece = dict(ep) if isinstance(ep, dict) else {"path": path}
+        piece.setdefault("path", path)
+        if piece.get("path"):
+            pieces.append(piece)
+    if len(pieces) != 2:
+        return guide_pair_title(entry)
+    key = ("pair", tuple(str(p.get("path")) for p in pieces), tuple(sorted(opts.items())))
+
+    def make():
+        a, b = guide_title_parts(pieces[0]), guide_title_parts(pieces[1])
+        if a["kind"] == b["kind"] == "episode" and a["series"] == b["series"]:
+            tails = []
+            for part in (a, b):
+                code = _guide_episode_code(part, opts)
+                name = part["name"] if opts.get("guide_show_episode_name") else ""
+                tails.append(" — ".join(t for t in (code, name) if t))
+            if not all(tails):
+                return guide_pair_title(entry)
+            return a["series"] + (" " if _guide_episode_code(a, opts) else " — ") + " + ".join(tails)
+        first, second = _guide_title_from_parts(a, opts), _guide_title_from_parts(b, opts)
+        return guide_pair_title(entry) if first == second else first + " + " + second
+    return _guide_memo(key, make)
 
 
 def guide_pair_title(entry):
@@ -5443,6 +5606,27 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
             return count
         return max(0, min(count, int(entry_limits.get(key, 0) or 0)))
 
+    _ended_series = []
+
+    def _series_ended(show_name, taken_entries, random_mode):
+        """True when this take aired the last episode of the series' pass: in order, its last episode; random, nothing left in its round."""
+        if show_name in movie_shows or not taken_entries:
+            return False
+        if random_mode:
+            state = show_pos.get(stable_series_id(show_name, channel_id))
+            if not isinstance(state, dict):
+                return False
+            left = state.get("bag") if "bag" in state else state.get("pass")
+            return isinstance(left, list) and not left and int(state.get("cycle", 0) or 0) >= 1
+        known = sorted((show_raw_episodes.get(show_name) or []) + (pending_by_show.get(show_name) or []), key=_episode_sort_key)
+        if not known:
+            return False
+        last = _episode_path(known[-1])
+        for entry in taken_entries:
+            if isinstance(entry, dict) and last in (entry.get("path"), entry.get("pair_ep1_path"), entry.get("pair_ep2_path")):
+                return True
+        return False
+
     def _take(show_name, count):
         eps = show_episodes.get(show_name) or []
         if not eps:
@@ -5450,10 +5634,13 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         count = _limited(show_name, count)
         if entry_limits is not None and count <= 0:
             return []
-        if _order_mode_for(show_name) == "random":
+        _random_mode = _order_mode_for(show_name) == "random"
+        if _random_mode:
             taken_entries = _take_random(show_name, count, eps)
         else:
             taken_entries = _take_sequential(show_name, count, eps)
+        if _series_ended(show_name, taken_entries, _random_mode):
+            _ended_series.append(show_name)
         shortfall = count - len(taken_entries)
         fairness_now = show_pos.get("__FAIRNESS__")
         if shortfall > 0 and isinstance(fairness_now, dict) and isinstance(fairness_now.get("used"), dict):
@@ -5531,6 +5718,15 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
 
     video_tracks = []
 
+    # WARNING: owner 2026-12-22 ("when a series ends, it should find a new spot in the lineup before it restarts the series"): movies get a new random order each time they have all aired, so a series that has aired all its episodes moves to a new random spot in the block's show order before it starts again; the order as moved is kept with the show positions, per block (its order seed).
+    _moved_orders = show_pos.get(SHOW_ORDER_MOVED_KEY) if isinstance(show_pos.get(SHOW_ORDER_MOVED_KEY), dict) else {}
+    _moved_key = None if order_seed is None else str(order_seed)
+    _moved = _moved_orders.get(_moved_key) if _moved_key is not None else None
+    _base_order = None
+    if isinstance(_moved, list) and _moved:
+        _base_order = list(fixed_show_order) if fixed_show_order else None
+        fixed_show_order = _moved
+
     if fixed_show_order:
         _known = set(show_names)
         order = [sn for sn in fixed_show_order if sn in _known]
@@ -5546,7 +5742,8 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         rng = _random.Random(order_seed if order_seed is not None else day_seed)
         order = list(show_names)
         rng.shuffle(order)
-    show_order_used = order
+    # WARNING: the order returned is the block's saved order (fixed_show_order, or the first shuffle), never the moved one: the moved order lives only in the show positions, so every path that saves the returned order saves the same thing.
+    show_order_used = list(_base_order) if _base_order is not None else order
 
     def _opened_by_another(fair, ended_last):
         """The round's show order with the series that ended the last round moved from the front to the end, when another series can open it."""
@@ -5585,6 +5782,18 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
             video_tracks.extend(_take(sn, run_slots))
         _note_last_run(video_tracks)
 
+
+    if _ended_series and _moved_key is not None and len(order) > 1:
+        _new_order = list(order)
+        for _sn in _ended_series:
+            if _sn not in _new_order:
+                continue
+            _new_order.remove(_sn)
+            _move_rng = _random.Random("%s:%s:moved:%d" % (_moved_key, _sn, day_seed))
+            _new_order.insert(_move_rng.randint(0, len(_new_order)), _sn)
+        _moved_orders = dict(_moved_orders)
+        _moved_orders[_moved_key] = _new_order
+        show_pos[SHOW_ORDER_MOVED_KEY] = _moved_orders
 
     if movie_pool:
         series_total = sum(len(v) for v in show_episodes.values())
@@ -5646,6 +5855,10 @@ def _bring_lone_shorts_together(lineup, show_episodes):
             break
         i += 2
     return out
+
+
+# WARNING: the show positions' key under which each block's show order is kept once a series that ended has moved in it (owner 2026-12-22).
+SHOW_ORDER_MOVED_KEY = "__SHOW_ORDER_MOVED__"
 
 
 def build_block_rotation(raw_tracks, ch_info, show_pos, day_seed, block_duration_seconds,
@@ -8487,10 +8700,33 @@ def _caption_memory_shed(total_gb, avail_gb, commit_gb):
         handler(total_gb, avail_gb, float(_perf_governor.CAPTION_RUNTIME_MIN_AVAILABLE_RAM_GB))
 
 
+def _whisper_repo_folder(size=None):
+    """The cache folder a model of this size is kept in, the way faster-whisper downloads it: models--<owner>--<name> from faster-whisper's own list (large-v3-turbo comes from mobiuslabsgmbh, the others from Systran)."""
+    size = size or _ASR_MODEL_SIZE
+    repo = "Systran/faster-whisper-%s" % size
+    try:
+        from faster_whisper.utils import _MODELS
+        repo = _MODELS.get(size, repo)
+    except Exception as _swallowed_error:
+        _log_swallowed("_whisper_repo_folder: reading faster-whisper's model list", _swallowed_error)
+    return "models--" + repo.replace("/", "--")
+
+
+def caption_model_present(size):
+    """True when a finished copy of the model of this size is in the caption model folder (a model.bin in one of its snapshots); nothing is downloaded."""
+    # WARNING: owner 2026-12-22: Max's model (1.6 GB) is downloaded by hand or bundled; the program never fetches it by itself, so Max is offered only once it is there.
+    root = os.path.join(resolve_whisper_model_dir(), _whisper_repo_folder(size), "snapshots")
+    try:
+        return any(os.path.isfile(os.path.join(root, snap, "model.bin")) for snap in os.listdir(root))
+    except OSError:
+        # WARNING: the normal end: the model's folder is not there.
+        return False
+
+
 def _drop_unfinished_model_downloads(size=None):
     """Deletes the cut-short downloads (blobs ending in .incomplete) left in the caption model's folder once the model has loaded; returns the megabytes freed."""
     # WARNING: owner log 2026-11-24: a first download of the model was cut off and left a 128 MB .incomplete file that was never used again; the model loads only from its finished files, and nothing downloads once it is ready, so the leftovers are safe to delete then.
-    blobs = os.path.join(resolve_whisper_model_dir(), f"models--Systran--faster-whisper-{size or _ASR_MODEL_SIZE}", "blobs")
+    blobs = os.path.join(resolve_whisper_model_dir(), _whisper_repo_folder(size), "blobs")
     freed = 0.0
     if not os.path.isdir(blobs):
         return 0.0
@@ -8514,7 +8750,7 @@ def _drop_unfinished_model_downloads(size=None):
 
 def _whisper_model_files_note(size=None):
     """One line naming a model's files (the caption model's, or the one of that size) with their sizes and any unfinished download beside them, so a crash while loading can be traced to a missing or cut-short file."""
-    root = os.path.join(resolve_whisper_model_dir(), f"models--Systran--faster-whisper-{size or _ASR_MODEL_SIZE}")
+    root = os.path.join(resolve_whisper_model_dir(), _whisper_repo_folder(size))
     found = []
     try:
         for folder, _dirs, names in os.walk(root):
@@ -8859,7 +9095,10 @@ def _start_caption_model_process(threads, size=None, essential=True):
                 break
     if reply is not None and reply[0] == "ready":
         log.info("[ASR WORKER] %s model process %d is up: %s", "caption" if essential else "language", process.pid, reply[1])
-        return _RemoteWhisperModel(process, link[0], essential=essential)
+        _remote = _RemoteWhisperModel(process, link[0], essential=essential)
+        # WARNING: the model's own name rides with it, so what it reads is graded by the model that really read it (caption_max_model).
+        _remote.size_name = size or caption_word_model()
+        return _remote
     if reply is None and link and time.monotonic() < deadline:
         # WARNING: the link closes a moment before a crashing process has fully ended; it is given CAPTION_WORKER_EXIT_WAIT_S to end, or a crash was taken for a process that did not load in time and Live Captions were not locked.
         try:
@@ -9034,7 +9273,7 @@ def _whisper_idle_watch_start():
 # WARNING: owner 2026-11-24: "lite only gets small, standard gets help from tiny, and performance runs tiny straight up"; the word model of each mode is CAPTION_WORD_MODEL (owner 2026-11-29: Lite base.en, Standard and Performance small.en), tiny (a model that knows many languages) only says which language a stretch of speech is in, so speech that is not English shows as [speaking Spanish] or [speaking foreign language] instead of made-up English words.
 # WARNING: the fallback values below must match CAPTION_LANGUAGE_MODEL, CAPTION_LANGUAGE_CHECK, CAPTION_LANGUAGE_MODEL_THREADS, CAPTION_LANGUAGE_NAMED_MIN_PROB and CAPTION_LANGUAGE_FOREIGN_MIN_PROB in performance_governor.py; they are used only when that module fails to import.
 _CAPTION_LANGUAGE_MODEL = _perf_governor.CAPTION_LANGUAGE_MODEL if _perf_governor is not None else "tiny"
-_CAPTION_LANGUAGE_CHECK = _perf_governor.CAPTION_LANGUAGE_CHECK if _perf_governor is not None else {"lite": "off", "standard": "unsure", "performance": "every"}
+_CAPTION_LANGUAGE_CHECK = _perf_governor.CAPTION_LANGUAGE_CHECK if _perf_governor is not None else {"lite": "off", "standard": "unsure", "performance": "every", "max": "every"}
 _CAPTION_LANGUAGE_MODEL_THREADS = _perf_governor.CAPTION_LANGUAGE_MODEL_THREADS if _perf_governor is not None else 1
 _CAPTION_LANGUAGE_NAMED_MIN_PROB = _perf_governor.CAPTION_LANGUAGE_NAMED_MIN_PROB if _perf_governor is not None else 0.75
 _CAPTION_LANGUAGE_FOREIGN_MIN_PROB = _perf_governor.CAPTION_LANGUAGE_FOREIGN_MIN_PROB if _perf_governor is not None else 0.5
@@ -9055,7 +9294,7 @@ CAPTION_INAUDIBLE_TEXT = "[inaudible]"
 
 
 # WARNING: the fallback values below must match CAPTION_WORD_MODEL in performance_governor.py; they are used only when that module fails to import.
-_CAPTION_WORD_MODEL = _perf_governor.CAPTION_WORD_MODEL if _perf_governor is not None else {"lite": "base.en", "standard": "small.en", "performance": "small.en"}
+_CAPTION_WORD_MODEL = _perf_governor.CAPTION_WORD_MODEL if _perf_governor is not None else {"lite": "base.en", "standard": "small.en", "performance": "small.en", "max": "large-v3-turbo"}
 _whisper_model_size = [None]
 
 
@@ -9063,11 +9302,17 @@ def caption_word_model(mode=None):
     """The model that writes the caption words on this PC (CAPTION_WORD_MODEL by performance mode: Lite base.en, Standard and Performance small.en); mode picks a row by name instead of the PC's own mode."""
     if mode is None:
         try:
-            mode = _perf_governor.get_mode() if _perf_governor is not None else "lite"
+            # WARNING: owner 2026-12-22: the captions follow the Captions Quality button (performance_governor.caption_quality): the best this PC may use until another is picked; the performance mode no longer decides it.
+            mode = _perf_governor.caption_quality() if _perf_governor is not None else "lite"
         except Exception as _swallowed_error:
             _log_swallowed("caption_word_model: get_mode", _swallowed_error)
             mode = "lite"
     return str(_CAPTION_WORD_MODEL.get(str(mode), _ASR_MODEL_SIZE))
+
+
+def caption_max_model():
+    """The model Captions Quality's Max uses (CAPTION_WORD_MODEL["max"]), or None while Max has none."""
+    return _CAPTION_WORD_MODEL.get("max")
 
 
 def caption_word_model_loaded():
@@ -9079,7 +9324,8 @@ def caption_language_check(mode=None):
     """How the language model helps on this PC: "off" (Lite), "unsure" (Standard: only stretches the caption model is unsure of) or "every" (Performance: every stretch of speech); mode picks a row by name instead of the PC's own performance mode."""
     if mode is None:
         try:
-            mode = _perf_governor.get_mode() if _perf_governor is not None else "lite"
+            # WARNING: owner 2026-12-22: the captions follow the Captions Quality button (performance_governor.caption_quality): the best this PC may use until another is picked; the performance mode no longer decides it.
+            mode = _perf_governor.caption_quality() if _perf_governor is not None else "lite"
         except Exception as _swallowed_error:
             _log_swallowed("caption_language_check: get_mode", _swallowed_error)
             mode = "lite"
@@ -9286,9 +9532,13 @@ _ASR_SHORT_STOCK_LINE_RE = re.compile(
 # WARNING: owner 2026-11-11: a dog's bark at the start of a show came out as the one word "the"; Whisper fills a short noise with a lone article or an animal sound, and a caption of that kind is never a real line, so it is dropped whatever its confidence.
 _ASR_LONE_FUNCTION_WORD_RE = re.compile(r"^(the|a|an|and|of|to|in|is|it|that|uh|um)[.!?,\u2026 ]*$", re.I)
 _ASR_ANIMAL_NOISE_RE = re.compile(r"^(woof|ruff|arf|yip|yap|bark|bow[- ]?wow|grr+|rrr+)([- ](woof|ruff|arf|yip|yap|bark))*[.!?,\u2026 ]*$", re.I)
+# WARNING: owner 2026-12-22 caption tests: base.en wrote "Thanks for watching, and I'll see you in the next video." over music in Aladdin S01E01; a line that starts with one of Whisper's video sign-offs is dropped whatever follows it.
 _ASR_STOCK_PHRASE_RE = re.compile(
-    r"^(thanks for watching|thank you for watching|please subscribe( to (my|the) channel)?|"
-    r"subtitles by .*|captions by .*|amara\.org.*|www\..*)[.! ]*$", re.I)
+    r"^((thanks|thank you) (so much )?for watching|please subscribe( to (my|the) channel)?|(don't forget to |please )?like and subscribe|"
+    r"see you (guys )?in the next (video|one)|subtitles by .*|captions by .*|amara\.org.*|www\..*)([.!,]|$)", re.I)
+# WARNING: the fallback numbers below must match ASR_SHORT_CUE_MAX_WORDS and ASR_SHORT_CUE_MIN_WORD_PROB in performance_governor.py; they are used only when that module fails to import.
+_ASR_SHORT_CUE_MAX_WORDS = _perf_governor.ASR_SHORT_CUE_MAX_WORDS if _perf_governor is not None else 3
+_ASR_SHORT_CUE_MIN_WORD_PROB = _perf_governor.ASR_SHORT_CUE_MIN_WORD_PROB if _perf_governor is not None else 0.4
 
 # WARNING: the fallback numbers below must match ASR_RECOVER_ENABLED, ASR_RECOVER_MIN_GAP_SEC, ASR_RECOVER_PAD_SEC, ASR_RECOVER_MAX_WINDOWS, ASR_RECOVER_JOIN_SEC, ASR_RECOVER_MAX_WINDOW_SEC, ASR_RECOVER_BEAM, ASR_RECOVER_MAX_SEC, ASR_RECOVER_MAX_FRAC_OF_CHUNK, ASR_RECOVER_KEEP_LEAD_SEC, ASR_RECOVER_MIN_WORD_PROB, ASR_RECOVER_MIN_AVG_LOGPROB, ASR_RECOVER_MAX_NO_SPEECH, ASR_RECOVER_MAX_WORDS_PER_SEC, ASR_RECOVER_MAX_OVERLAP_FRAC, ASR_RUNAWAY_CHAR_RUN, ASR_RUNAWAY_WORD_RUN in performance_governor.py; they are used only when that module fails to import.
 _ASR_RECOVER_ENABLED = _perf_governor.ASR_RECOVER_ENABLED if _perf_governor is not None else True
@@ -9309,7 +9559,7 @@ _ASR_RECOVER_MAX_OVERLAP_FRAC = _perf_governor.ASR_RECOVER_MAX_OVERLAP_FRAC if _
 # WARNING: the fallback numbers below must match ASR_THIN_MIN_SEC, ASR_THIN_WORDS_PER_SEC and CAPTION_THIN_RECHECK in performance_governor.py; they are used only when that module fails to import.
 _ASR_THIN_MIN_SEC = _perf_governor.ASR_THIN_MIN_SEC if _perf_governor is not None else 3.0
 _ASR_THIN_WORDS_PER_SEC = _perf_governor.ASR_THIN_WORDS_PER_SEC if _perf_governor is not None else 0.8
-_CAPTION_THIN_RECHECK = _perf_governor.CAPTION_THIN_RECHECK if _perf_governor is not None else {"lite": False, "standard": True, "performance": True}
+_CAPTION_THIN_RECHECK = _perf_governor.CAPTION_THIN_RECHECK if _perf_governor is not None else {"lite": False, "standard": True, "performance": True, "max": True}
 _ASR_RUNAWAY_CHAR_RUN = _perf_governor.ASR_RUNAWAY_CHAR_RUN if _perf_governor is not None else 12
 _ASR_RUNAWAY_WORD_RUN = _perf_governor.ASR_RUNAWAY_WORD_RUN if _perf_governor is not None else 6
 
@@ -9399,6 +9649,9 @@ def _asr_cue_reject_reason(text, word_prob, vocab):
             and _ASR_SHORT_STOCK_LINE_RE.match((text or "").strip())):
         return "short line Whisper invents over quiet: word confidence %.2f < %.2f" % (
             word_prob, _ASR_SHORT_PHRASE_MAX_WORD_PROB)
+    if word_prob is not None and len(words) <= _ASR_SHORT_CUE_MAX_WORDS and word_prob < _ASR_SHORT_CUE_MIN_WORD_PROB:
+        return "short caption the model was unsure of: %d word(s), word confidence %.2f < %.2f" % (
+            len(words), word_prob, _ASR_SHORT_CUE_MIN_WORD_PROB)
     if vocab and word_prob is not None and all(w in vocab for w in words):
         if word_prob < _ASR_ECHO_MAX_WORD_PROB:
             return "title echo: only title words, word confidence %.2f < %.2f" % (
@@ -9463,6 +9716,72 @@ def _asr_prompt_for(file_path):
         return None
 
 
+# WARNING: the fallback numbers below must match CAPTION_WHOLE_WINDOWS, CAPTION_WHOLE_WINDOW_MAX_SEC, CAPTION_WHOLE_WINDOW_PAD_SEC and CAPTION_CONTEXT_CHARS in performance_governor.py; they are used only when that module fails to import.
+_CAPTION_WHOLE_WINDOWS = _perf_governor.CAPTION_WHOLE_WINDOWS if _perf_governor is not None else {"lite": True, "standard": True, "performance": True, "max": True}
+_CAPTION_WHOLE_WINDOW_MAX_SEC = _perf_governor.CAPTION_WHOLE_WINDOW_MAX_SEC if _perf_governor is not None else 30.0
+_CAPTION_WHOLE_WINDOW_PAD_SEC = _perf_governor.CAPTION_WHOLE_WINDOW_PAD_SEC if _perf_governor is not None else 0.3
+_CAPTION_CONTEXT_CHARS = _perf_governor.CAPTION_CONTEXT_CHARS if _perf_governor is not None else 200
+# WARNING: the fallback values below must match CAPTION_CONTEXT_CHARS_BY_QUALITY in performance_governor.py; they are used only when that module fails to import.
+_CAPTION_CONTEXT_CHARS_BY_QUALITY = getattr(_perf_governor, "CAPTION_CONTEXT_CHARS_BY_QUALITY", {"max": 400}) if _perf_governor is not None else {"max": 400}
+
+
+def _caption_context_chars():
+    """How many characters of the lines last said the reads are handed: CAPTION_CONTEXT_CHARS_BY_QUALITY for this PC's Captions Quality, else CAPTION_CONTEXT_CHARS."""
+    try:
+        quality = _perf_governor.caption_quality() if _perf_governor is not None else "lite"
+    except Exception as _swallowed_error:
+        _log_swallowed("_caption_context_chars: caption_quality", _swallowed_error)
+        quality = "lite"
+    return int(_CAPTION_CONTEXT_CHARS_BY_QUALITY.get(quality, _CAPTION_CONTEXT_CHARS))
+
+
+def caption_whole_windows(mode=None):
+    """True when this PC (or the named performance mode) reads speech in whole windows (_asr_whole_spans) instead of one pause-to-pause stretch at a time."""
+    if mode is None:
+        try:
+            # WARNING: owner 2026-12-22: the captions follow the Captions Quality button (performance_governor.caption_quality): the best this PC may use until another is picked; the performance mode no longer decides it.
+            mode = _perf_governor.caption_quality() if _perf_governor is not None else "lite"
+        except Exception as _swallowed_error:
+            _log_swallowed("caption_whole_windows: get_mode", _swallowed_error)
+            mode = "lite"
+    return bool(_CAPTION_WHOLE_WINDOWS.get(str(mode), False))
+
+
+def _asr_whole_spans(spans, sampling_rate, audio_len):
+    """The speech spans joined across every pause into windows from the first speech to the last, each at most CAPTION_WHOLE_WINDOW_MAX_SEC long, a little padded on each side."""
+    # WARNING: owner 2026-12-22 ("short scans are for the start of a channel"; caption tests on Aladdin S01E01 against large-v3): read one stretch at a time, a word had no sentence around it (gates heard as dates, Abis Mal as obvious mall) and a shout over action music the detector cut short was never read ("Stand firm, men! Don't just sit there, they're getting away!"); read whole, base.en went from 75.3% to 78.5% of the words right at the same speed.
+    pad = int(_CAPTION_WHOLE_WINDOW_PAD_SEC * sampling_rate)
+    max_len = int(_CAPTION_WHOLE_WINDOW_MAX_SEC * sampling_rate)
+    windows = []
+    for sp in spans:
+        if windows and sp["end"] - windows[-1]["start"] <= max_len:
+            windows[-1]["end"] = sp["end"]
+            continue
+        windows.append({"start": sp["start"], "end": sp["end"]})
+    for w in windows:
+        w["start"] = max(0, w["start"] - pad)
+        w["end"] = min(int(audio_len), w["end"] + pad)
+    for a, b in zip(windows, windows[1:]):
+        if a["end"] > b["start"]:
+            a["end"] = b["start"]
+    return windows
+
+
+def _asr_context_prompt(hint, said):
+    """The prompt handed to the caption model: the names hint, then the last CAPTION_CONTEXT_CHARS characters of the lines said before (said: their texts, oldest first; sound marks left out)."""
+    # WARNING: owner 2026-12-22 caption tests: with the lines said before it, a read's made-up words fell from 65 to 48 (small.en) and a name said once well was kept (Abis Mal); the lines go only to the model's prompt, never into the prompt the echo guard drops captions by.
+    chars = _caption_context_chars()
+    if chars <= 0 or not said:
+        return hint
+    text = " ".join(t for t in said if t and not t.startswith("[")).strip()
+    if not text:
+        return hint
+    text = text[-chars:]
+    if " " in text and not text[0].isspace():
+        text = text.split(" ", 1)[1]
+    return ((hint + " ") if hint else "") + text
+
+
 def _asr_merge_spans(spans, sampling_rate):
     """Merge VAD spans whose gap is under _ASR_MERGE_GAP_SEC without letting a clip exceed _ASR_MAX_CLIP_SEC."""
     merged = []
@@ -9496,6 +9815,45 @@ def note_cue_word_starts(start_sec, text, word_starts):
 def cue_word_starts(start_sec, text):
     """The word start times (seconds) noted for the cue that starts at start_sec with this text, or None when none were noted."""
     return _CUE_WORD_STARTS.get((round(float(start_sec), 2), text))
+
+
+# WARNING: the fallback numbers below must match ASR_SMEAR_WORD_SEC, ASR_SMEAR_SPEECH_SHARE and ASR_SMEAR_WORD_KEEP_SEC in performance_governor.py; they are used only when that module fails to import.
+_ASR_SMEAR_WORD_SEC = _perf_governor.ASR_SMEAR_WORD_SEC if _perf_governor is not None else 1.5
+_ASR_SMEAR_SPEECH_SHARE = _perf_governor.ASR_SMEAR_SPEECH_SHARE if _perf_governor is not None else 0.5
+_ASR_SMEAR_WORD_KEEP_SEC = _perf_governor.ASR_SMEAR_WORD_KEEP_SEC if _perf_governor is not None else 0.6
+
+
+def _asr_unsmear_words(seg, offset, speech):
+    """The segment with its word times put right where the model stretched a word over music or quiet before it was said: the last such word ends where it ended and lasts ASR_SMEAR_WORD_KEEP_SEC, and every word before it in the segment moves on by the same seconds (speech: the speech finder's [(start, end)] in file seconds; offset: the segment's own start in the file)."""
+    # WARNING: owner 2026-12-22 ("stuff showing up at wrong time again"): read in whole windows, a shout over action music the speech finder did not hear is still read, but the model's times smear its words back across the music: "There they are!" was said at 284.7 s and shown at 278.0 s.
+    words = list(getattr(seg, "words", None) or [])
+    if not words or any(getattr(w, "start", None) is None or getattr(w, "end", None) is None for w in words):
+        return seg
+    last = None
+    for i, w in enumerate(words):
+        a, b = offset + float(w.start), offset + float(w.end)
+        if b - a < _ASR_SMEAR_WORD_SEC:
+            continue
+        heard = sum(max(0.0, min(b, y) - max(a, x)) for x, y in speech)
+        if heard < _ASR_SMEAR_SPEECH_SHARE * (b - a):
+            last = i
+    if last is None:
+        return seg
+    shift = (float(words[last].end) - _ASR_SMEAR_WORD_KEEP_SEC) - float(words[last].start)
+    if shift <= 0:
+        return seg
+    import dataclasses
+
+    def _moved(w, start, end):
+        if dataclasses.is_dataclass(w):
+            return dataclasses.replace(w, start=start, end=end)
+        return types.SimpleNamespace(**dict(vars(w), start=start, end=end))
+    new_words = [_moved(w, float(w.start) + shift, float(w.end) + (shift if i < last else 0.0)) if i <= last else w
+                 for i, w in enumerate(words)]
+    new_start = min(float(getattr(seg, "start", new_words[0].start)) + shift, float(new_words[0].start))
+    if dataclasses.is_dataclass(seg):
+        return dataclasses.replace(seg, words=new_words, start=new_start)
+    return types.SimpleNamespace(**dict(vars(seg), words=new_words, start=new_start))
 
 
 def _asr_split_segment(seg, offset=0.0):
@@ -9719,7 +10077,8 @@ def caption_thin_recheck(mode=None):
     """True when this PC (or the named performance mode) reads a thin stretch of speech a second time before keeping its words."""
     if mode is None:
         try:
-            mode = _perf_governor.get_mode() if _perf_governor is not None else "lite"
+            # WARNING: owner 2026-12-22: the captions follow the Captions Quality button (performance_governor.caption_quality): the best this PC may use until another is picked; the performance mode no longer decides it.
+            mode = _perf_governor.caption_quality() if _perf_governor is not None else "lite"
         except Exception as _swallowed_error:
             _log_swallowed("caption_thin_recheck: get_mode", _swallowed_error)
             mode = "lite"
@@ -9759,7 +10118,7 @@ def _asked_to_stop(should_stop):
 # ============================================================================
 # WARNING: owner 2026-11-24: "is there a way to add on sound or something so it recongnizes more sounds like barking, meowing, whistling"; Google's YAMNet sound model (assets/models/yamnet, converted to ONNX so it runs on the onnxruntime the caption process already has) names the sounds, and a tag is written only where no kept caption of speech is, so speech always wins.
 # WARNING: the fallback values below must match CAPTION_SOUND_TAGS, CAPTION_SOUND_MIN_SCORE and CAPTION_SOUND_MIN_FRAMES in performance_governor.py; they are used only when that module fails to import.
-_CAPTION_SOUND_TAGS = _perf_governor.CAPTION_SOUND_TAGS if _perf_governor is not None else {"lite": False, "standard": True, "performance": True}
+_CAPTION_SOUND_TAGS = _perf_governor.CAPTION_SOUND_TAGS if _perf_governor is not None else {"lite": False, "standard": True, "performance": True, "max": True}
 _CAPTION_SOUND_MIN_SCORE = _perf_governor.CAPTION_SOUND_MIN_SCORE if _perf_governor is not None else 0.5
 _CAPTION_SOUND_MIN_FRAMES = _perf_governor.CAPTION_SOUND_MIN_FRAMES if _perf_governor is not None else 2
 SOUND_MODEL_FOLDER = "yamnet"
@@ -9789,7 +10148,8 @@ def caption_sound_tags(mode=None):
     """True when this PC (or the named performance mode) tags sounds between the speech."""
     if mode is None:
         try:
-            mode = _perf_governor.get_mode() if _perf_governor is not None else "lite"
+            # WARNING: owner 2026-12-22: the captions follow the Captions Quality button (performance_governor.caption_quality): the best this PC may use until another is picked; the performance mode no longer decides it.
+            mode = _perf_governor.caption_quality() if _perf_governor is not None else "lite"
         except Exception as _swallowed_error:
             _log_swallowed("caption_sound_tags: get_mode", _swallowed_error)
             mode = "lite"
@@ -9933,7 +10293,8 @@ def _asr_blocked_token_ids():
         import glob
         import caption_words
         from tokenizers import Tokenizer
-        found = glob.glob(os.path.join(resolve_whisper_model_dir(), f"models--Systran--faster-whisper-{size}", "snapshots", "*", "tokenizer.json"))
+        # WARNING: owner 2026-12-22: each model's own word list (turbo's folder is mobiuslabsgmbh's, not Systran's), so Max blocks the same words.
+        found = glob.glob(os.path.join(resolve_whisper_model_dir(), _whisper_repo_folder(size), "snapshots", "*", "tokenizer.json"))
         if found:
             tok = Tokenizer.from_file(found[0])
             for spelling in caption_words.token_spellings():
@@ -10049,10 +10410,13 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
     out = _SegList()
     # WARNING: the check this chunk really had, which grades its saved stretch (saved_captions.GRADES): "off" when the language model was not ready as the chunk began.
     out.language_check = check if check == "off" or _language_model_now() is not None else "off"
+    # WARNING: owner 2026-12-22: a chunk the Max model itself read is graded "max" (saved_captions.GRADES), above every other; Max picked but another model reading (its own failed to load) keeps the language check's grade.
+    if getattr(model, "size_name", None) and getattr(model, "size_name", None) == caption_max_model():
+        out.language_check = "max"
     out.vad_islands = len(raw_spans)
     _speech_secs = [(sp["start"] / float(sampling_rate), sp["end"] / float(sampling_rate)) for sp in raw_spans]
     out.vad_speech_sec = sum((sp["end"] - sp["start"]) for sp in raw_spans) / sampling_rate
-    _merged_spans = _asr_merge_spans(raw_spans, sampling_rate)
+    _merged_spans = _asr_whole_spans(raw_spans, sampling_rate, len(audio)) if caption_whole_windows() else _asr_merge_spans(raw_spans, sampling_rate)
     out.audio_secs = len(audio) / float(sampling_rate)
     out.music_secs = _asr_music_seconds(audio, sampling_rate)
     # WARNING: the sound model reads the chunk once, inside the same caption turn as the speech (so it is paced and throttled with it); _asr_filter_cues keeps a tag only where no kept speech caption is.
@@ -10095,7 +10459,7 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
             for seg in _asr_read(model, clip[_read_from:], language, beam_size, initial_prompt, temperature, logprob_fallback):
                 if _asked_to_stop(should_stop):
                     break
-                _seg_cues = _asr_snap_to_speech(_asr_split_segment(seg, _piece_offset), _speech_secs)
+                _seg_cues = _asr_snap_to_speech(_asr_split_segment(_asr_unsmear_words(seg, _piece_offset, _speech_secs), _piece_offset), _speech_secs)
                 if _prev_end is not None:
                     # WARNING: a read on starts a moment before the last word read, so a cue it hears again there (starting before that word ended, or only that cue's words again just after it) is left out.
                     _last_words = set(_asr_words(_clip_cues[-1].text)) if _clip_cues else set()
@@ -10551,7 +10915,7 @@ _CAPTION_SPEED_TEST_FILE = _perf_governor.CAPTION_SPEED_TEST_FILE if _perf_gover
 _CAPTION_SPEED_TEST_REPEATS = _perf_governor.CAPTION_SPEED_TEST_REPEATS if _perf_governor is not None else 3
 
 
-def caption_speed_test(should_stop=None):
+def caption_speed_test(should_stop=None, size=None):
     """The caption speed test: the live caption model reads CAPTION_SPEED_TEST_FILE (real speech, beside the whisper models) played CAPTION_SPEED_TEST_REPEATS times, the same way live captions read a chunk; returns seconds of speech read per second, or None when it could not run (no clip, no model, ffmpeg failed) or should_stop() turned true while it ran."""
     import subprocess
     import tempfile
@@ -10563,7 +10927,17 @@ def caption_speed_test(should_stop=None):
     ffmpeg = _resolve_ffmpeg_path()
     if not ffmpeg:
         return None
-    model = _get_whisper_model()
+    # WARNING: owner 2026-12-22: size names another model to time (Max's); it is opened for the test alone and closed after, and only when its files are already here, so the test never downloads it.
+    own_model = None
+    if size and size != caption_word_model():
+        if not caption_model_present(size):
+            log.info("[CAPTION SPEED] the '%s' model is not in %s, so it is not timed", size, resolve_whisper_model_dir())
+            return None
+        if not _caption_memory_allows_load(notify=False):
+            return None
+        own_model = model = _start_caption_model_process(_asr_thread_count(), size=size)
+    else:
+        model = _get_whisper_model()
     if model is None:
         return None
     fd, wav_path = tempfile.mkstemp(prefix="asr_speed_", suffix=".wav")
@@ -10585,8 +10959,9 @@ def caption_speed_test(should_stop=None):
             log.info("[CAPTION SPEED] the caption speed test was stopped before it finished; it runs again next time")
             return None
         rate = speech_sec / max(0.001, took)
-        log.info("[CAPTION SPEED] %.1fs of speech read in %.1fs: %.2f seconds of speech per second (live captions need %.2f)",
-                 speech_sec, took, rate, _perf_governor.CAPTION_SPEED_MIN_RATE if _perf_governor is not None else 0.5)
+        log.info("[CAPTION SPEED] %s: %.1fs of speech read in %.1fs: %.2f seconds of speech per second (live captions need %.2f)",
+                 size or caption_word_model(), speech_sec, took, rate,
+                 (_perf_governor.CAPTION_MAX_MIN_RATE if size else _perf_governor.CAPTION_SPEED_MIN_RATE) if _perf_governor is not None else 0.5)
         return rate
     except Exception as e:
         log.warning("[CAPTION SPEED] the caption speed test failed: %s", e)
@@ -10596,6 +10971,11 @@ def caption_speed_test(should_stop=None):
             os.remove(wav_path)
         except OSError as _swallowed_error:
             _log_swallowed("caption_speed_test: removing the clip", _swallowed_error)
+        if own_model is not None:
+            try:
+                own_model.close()
+            except Exception as _swallowed_error:
+                _log_swallowed("caption_speed_test: closing the timed model", _swallowed_error)
 
 
 def _srt_timestamp(seconds):
@@ -11152,8 +11532,11 @@ def generate_captions_via_asr_chunked(file_path, start_sec=0.0, language=None,
                     _disk_prompt = _asr_prompt_with_names(_asr_prompt_for(file_path), _disk_cast)
                     # WARNING: owner 2026-11-24: the file's title words are only used to drop captions that echo them; they are not handed to the caption model as a hint, because a hint of ordinary words pulls it toward writing those words instead of what was said.
                     # WARNING: owner 2026-12-18: the cast names the Media Organizer keeps in the HUB are the hint (caption_title_hints).
+                    _disk_hint = _asr_prompt_with_names(None, _disk_cast)
+                    # WARNING: owner 2026-12-22: a scan chunk is read with the last lines said before it (the chunk before, when it ends where this one starts); handing each window inside the chunk the lines of the window before it was tried on Ed, Edd n Eddy S01E02 and added more made-up words (41 to 64) than right ones (+4), so it is not done.
+                    _disk_said = [t for _s, _e, t in cues if _e <= a + 0.5 and _e >= a - 30.0 and t and not t.startswith("[")][-12:]
                     segments = _asr_transcribe_chunk(model, wav_path, lang, _ASR_BEAM_SIZE,
-                                                     initial_prompt=_asr_prompt_with_names(None, _disk_cast),
+                                                     initial_prompt=_asr_context_prompt(_disk_hint, _disk_said),
                                                      should_stop=should_stop, audience=_disk_audience)
                     if _asked_to_stop(should_stop):
                         return None, ASR_REASON_INTERRUPTED
@@ -11279,14 +11662,15 @@ _ASR_LIVE_BEAM_SIZE = _perf_governor.ASR_LIVE_BEAM_SIZE if _perf_governor is not
 _ASR_LIVE_BEAM_SIZE_BEHIND = _perf_governor.ASR_LIVE_BEAM_SIZE_BEHIND if _perf_governor is not None else 1
 _LIVE_CAPTION_FAST_BEAM_BELOW_LEAD_SEC = _perf_governor.LIVE_CAPTION_FAST_BEAM_BELOW_LEAD_SEC if _perf_governor is not None else 30.0
 # WARNING: the fallback values below must match CAPTION_LIVE_FULL_BEAM in performance_governor.py; they are used only when that module fails to import.
-_CAPTION_LIVE_FULL_BEAM = _perf_governor.CAPTION_LIVE_FULL_BEAM if _perf_governor is not None else {"lite": False, "standard": False, "performance": True}
+_CAPTION_LIVE_FULL_BEAM = _perf_governor.CAPTION_LIVE_FULL_BEAM if _perf_governor is not None else {"lite": False, "standard": False, "performance": True, "max": True}
 
 
 def _live_caption_full_beam(mode=None):
     """True when this PC's mode (or the named one) reads every live chunk at the full beam (CAPTION_LIVE_FULL_BEAM: Performance)."""
     if mode is None:
         try:
-            mode = _perf_governor.get_mode() if _perf_governor is not None else "lite"
+            # WARNING: owner 2026-12-22: the captions follow the Captions Quality button (performance_governor.caption_quality): the best this PC may use until another is picked; the performance mode no longer decides it.
+            mode = _perf_governor.caption_quality() if _perf_governor is not None else "lite"
         except Exception as _swallowed_error:
             _log_swallowed("_live_caption_full_beam: get_mode", _swallowed_error)
             mode = "lite"
@@ -11660,6 +12044,9 @@ class LiveCaptionSession:
             log.info("[LIVE ASR] %s: %s title, %d cast name(s) from the HUB in the hint", base_name, self._audience, len(cast_names))
         name_stats = {}
         learned_names = []
+        # WARNING: owner 2026-12-22: the lines said last, handed with the next read (_asr_context_prompt); emptied when the picture jumps, so a read never gets lines from another place in the show.
+        _said_before = []
+        _said_end = None
 
         pos = min(self.start_sec, duration)
         chunks_done = 0
@@ -11862,10 +12249,12 @@ class LiveCaptionSession:
 
                         # WARNING: owner logs 2026-11-24: the chunk line printed the usual beam after a catch-up while the light one was used; both now use this one number.
                         _chunk_beam = _live_chunk_beam(self._light, _beam_lead)
+                        if _said_end is None or abs(pos - _said_end) > 1.0:
+                            _said_before = []
                         try:
                             segments = _asr_transcribe_chunk(
                                 model, wav_path, self.language, _chunk_beam,
-                                initial_prompt=hint, temperature=0.0 if self._light else None, logprob_fallback=False, should_stop=self._stopped,
+                                initial_prompt=_asr_context_prompt(hint, _said_before), temperature=0.0 if self._light else None, logprob_fallback=False, should_stop=self._stopped,
                                 own_len=length, recover_budget_sec=_recover_budget, on_clip=_show_clip,
                                 language_check="off" if self._light else None, sound_tags=False if self._light else None,
                                 thin_recheck=False if self._light else None, audience=self._audience)
@@ -11891,6 +12280,9 @@ class LiveCaptionSession:
                                                            music_secs=getattr(segments, "music_secs", None))
                         for _ds, _de, _dwhy, _dtext in new_cues.dropped:
                             log.info("[CAPTION DROP] %s %.1f-%.1fs %s: %r", base_name, _ds, _de, _dwhy, _dtext[:120])
+                        _said_before.extend(t for _s, _e, t in new_cues if t and not t.startswith("["))
+                        del _said_before[:-12]
+                        _said_end = pos + length
                         _asr_learn_names(name_stats, new_cues.words)
                         _names_now = _asr_learned_names(name_stats)
                         if _names_now != learned_names:
@@ -14326,6 +14718,8 @@ class RetroDatabase:
             # WARNING: owner 2026-12-18 ("every time i shut it down and restart it, the watermark is gone"): a channel's watermark switch and the picture picked for it are read back like every other setting; without them each start turned the watermark off.
             if "watermark_enabled" in incoming_profile:
                 channels_db[ch_str]["watermark_enabled"] = bool(incoming_profile.get("watermark_enabled"))
+            if incoming_profile.get("watermark_position") in ("bottom", "middle"):
+                channels_db[ch_str]["watermark_position"] = incoming_profile["watermark_position"]
             if isinstance(incoming_profile.get("watermark_path"), str) and incoming_profile.get("watermark_path"):
                 channels_db[ch_str]["watermark_path"] = incoming_profile["watermark_path"]
         return channels_db
@@ -14571,6 +14965,11 @@ class RetroDatabase:
                     # WARNING: owner 2026-11-16: the watermark of a streamed channel is the server's: whether it is on and the image itself come with the channel, and this PC only shows them (its own switch for the channel is greyed).
                     local_record["watermark_enabled"] = False
                     local_record.pop("watermark_path", None)
+                    # WARNING: owner 2026-12-22: BOTTOM / MIDDLE goes with the server's watermark, so every PC puts it in the same place.
+                    if _incoming.get("watermark_position") in ("bottom", "middle"):
+                        local_record["watermark_position"] = _incoming["watermark_position"]
+                    else:
+                        local_record.pop("watermark_position", None)
                     if bool(_incoming.get("watermark_enabled", False)):
                         _wm_file = self._server_watermark_file(server_host, channel_key, _incoming.get("watermark_image"))
                         if _wm_file:

@@ -1,4 +1,4 @@
-"""ignored_media.py: the games, videos and CDs the Media Organizer was told to IGNORE.
+"""ignored_media.py: the games, videos and CDs the Media Organizer was told to IGNORE (with its HIDE button, taken out 2026-12-20; what was hidden before stays hidden).
 
 They are left out of the Organizer's Scrapers lists and out of the program's own lists (the Games tab's ROM lists, the DVD
 player's and the CD player's lists). One file, assets/data/ignored_media.json:
@@ -62,12 +62,6 @@ def game_ignored(main_dir, console, game):
     return str(game).lower() in games.get(str(console), ())
 
 
-def path_ignored(main_dir, path):
-    """True when the video, DVD backup folder or CD folder was ignored."""
-    _games, paths = _load(main_dir)
-    return bool(paths) and _norm(path) in paths
-
-
 def under_ignored(main_dir, path):
     """True when the path, or a folder it is in, was hidden (a hide above a folder added for the Games, the DVD or the CD player does not reach into it)."""
     # WARNING: owner 2026-12-12: "click on a folder or file and hide it"
@@ -108,52 +102,4 @@ def _added_folders(main_dir):
         return set()
 
 
-def bring_back_path(main_dir, path):
-    """UNHIDE on one row: the video, CD, game file or folder hidden itself is listed again; True when it was hidden."""
-    games, paths = _load(main_dir)
-    if _norm(path) not in paths:
-        return False
-    _write(main_dir, {c: set(n) for c, n in games.items()}, set(paths) - {_norm(path)})
-    return True
-
-
-def _write(main_dir, games, paths):
-    path = file_for(main_dir)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump({"games": {c: sorted(n) for c, n in sorted(games.items()) if n}, "paths": sorted(paths)}, fh, indent=1)
-    os.replace(tmp, path)
-
-
-def ignore_game(main_dir, console, game):
-    """HIDE: the game leaves the Scrapers list and the program's ROM list."""
-    games, paths = _load(main_dir)
-    games = {c: set(n) for c, n in games.items()}
-    games.setdefault(str(console), set()).add(str(game).lower())
-    _write(main_dir, games, paths)
-
-
-def ignore_path(main_dir, path):
-    """HIDE: the video, DVD backup folder or CD folder leaves the Scrapers list and the DVD or CD player's list."""
-    games, paths = _load(main_dir)
-    _write(main_dir, {c: set(n) for c, n in games.items()}, set(paths) | {_norm(path)})
-
-
-def bring_back_games(main_dir, found):
-    """UNHIDE: of these games ((console, game name) pairs), the ignored ones are listed again; returns how many came back."""
-    # WARNING: owner 2026-12-10: "if you ignore one, and decide you want it back, you should see start scan be not grey anymore ... that way start scan can grab it again".
-    games, paths = _load(main_dir)
-    games = {c: set(n) for c, n in games.items()}
-    back = 0
-    for console, name in found or ():
-        held = games.get(str(console))
-        if held and str(name).lower() in held:
-            held.discard(str(name).lower())
-            back += 1
-    if back:
-        _write(main_dir, games, paths)
-    return back
-
-
-__all__ = ["FILE_NAME", "file_for", "game_ignored", "path_ignored", "ignore_game", "ignore_path", "bring_back_games", "under_ignored", "bring_back_path"]
+__all__ = ["FILE_NAME", "file_for", "game_ignored", "under_ignored", "hidden_check"]

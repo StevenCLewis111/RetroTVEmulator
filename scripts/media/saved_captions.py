@@ -43,7 +43,8 @@ FORMAT_VERSION = 1
 # WARNING: owner 2026-11-25: "as long as those get overwritten later with better ones thats fine"; a live stretch made at the quick beam to catch up ("fast") is below every mode, so any scan's copy replaces it.
 # WARNING: owner 2026-11-29: "why would they not just be replaced after we change small to the new best"; Performance wrote its captions with tiny, the weakest model, until 2026-11-29 (README 521d), and those stretches were saved at 3; Performance now writes with small.en at 4, so every stretch saved at 3 is below it and a new Performance copy (the server's scan) replaces it.
 TINY_PERFORMANCE_GRADE = 3
-GRADES = {"fast": 0, "off": 1, "unsure": 2, "every": 4}
+# WARNING: owner 2026-12-22 ("make sure you add the same rules to max, it should replace everything below it to the best version"): a stretch made by the Max model is graded above every other, so a Max copy replaces every stretch saved lower and none replaces it.
+GRADES = {"fast": 0, "off": 1, "unsure": 2, "every": 4, "max": 8}
 LOWEST_GRADE = min(GRADES.values())
 UNKNOWN_GRADE = GRADES["off"]
 
@@ -101,7 +102,7 @@ def _file_for(key):
 
 
 def grade_for(check):
-    """The grade of a stretch made with this language check ("off", "unsure", "every"), or "fast" for a live stretch made at the quick beam."""
+    """The grade of a stretch made with this language check ("off", "unsure", "every"), "max" for one the Max model made, or "fast" for a live stretch made at the quick beam."""
     return GRADES.get(str(check), UNKNOWN_GRADE)
 
 

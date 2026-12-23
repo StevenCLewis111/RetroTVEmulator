@@ -118,25 +118,6 @@ def add_folder(main_dir, part, chosen):
     return "added"
 
 
-def remove_folder(main_dir, part, chosen):
-    """REMOVE FOLDER: the folder leaves the part's list (and for GAMES, the games sorted out of it); True when it was on the list and the list was saved."""
-    if not main_dir or str(part) not in PARTS or not chosen:
-        return False
-    with _lock:
-        data = _read(main_dir)
-        listed = _as_list(data.get(str(part)))
-        kept = [f for f in listed if _key(f) != _key(chosen)]
-        if len(kept) == len(listed):
-            return False
-        data[str(part)] = kept
-        if str(part) == "GAMES":
-            data["GAME_ROMS"] = {c: [p for p in paths if not inside(p, chosen)] for c, paths in (data.get("GAME_ROMS") or {}).items()}
-        if not _write(main_dir, data, "the %s folders" % part):
-            return False
-    log.info("[MEDIA FOLDERS] %s removed from the %s list (%d left%s)", chosen, part, len(kept), "; every drive is looked in" if not kept and part != "GAMES" else "")
-    return True
-
-
 def game_roms(main_dir):
     """{console: [ROM path, ...]}: the games the Organizer sorted out of the GAMES folders."""
     if not main_dir:

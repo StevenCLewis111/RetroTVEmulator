@@ -842,16 +842,6 @@ def console_bezel_currently_active(console, db):
     return bool(this_prof.get("border_enabled", this_prof.get("gb_border", False)))
 
 
-def warp_bezel_available(db):
-    """True while a bezel that warps its picture is on: the CRT TV Bezels switch, or the own bezel of a console that is not a handheld (a handheld's bezel does not warp)."""
-    # WARNING: Warp Screen is greyed out and cannot be changed while this is False, and its saved choice is kept, so it comes back by itself with the next bezel; the handheld consoles must never count here.
-    if db is None:
-        return False
-    if bool(db.config.get("fake_43_border_enabled", False)):
-        return True
-    return any(console_bezel_currently_active(_console, db) for _console in sorted(BORDER_CONSOLES_HOME))
-
-
 # ============================================================================
 # SECTION: Players, screen sizes & PSX discs
 # ============================================================================
@@ -11349,7 +11339,6 @@ __all__ = [
     "ensure_console_folders",
     "controller_activity_ticks",
     "games_list_consoles", "GPU_REQUIRED_CONSOLES", "cpu_only_now", "render_core_options_ui",
-    "warp_bezel_available",
     "find_psx_disc_siblings",
     "gamepad_permission_denied_path",
     "get_bios_dir_for_console",

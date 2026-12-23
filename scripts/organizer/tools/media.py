@@ -133,6 +133,16 @@ def parse(path):
 
 def forget_parsed(): _parsed.clear(); _straight.clear()
 
+_NO_NAME_OF_ITS_OWN = re.compile(r"(?i)^(?:movie|film|video|main|feature|untitled|title[\s._-]*t?\d*|\d{1,3})$")
+
+
+def _same_film_name(a, b):
+    """True when two titles are the same film's name (small letters, punctuation and a leading The/A/An aside)."""
+    def key(t):
+        return re.sub(r"^(the|a|an) ", "", re.sub(r"[^a-z0-9]+", " ", str(t or "").lower()).strip())
+    return bool(key(a)) and key(a) == key(b)
+
+
 def _parse(path):
     name = os.path.basename(path); parent_name = os.path.basename(os.path.dirname(path))
     try:
@@ -209,8 +219,12 @@ def _parse(path):
     if g.get("type") != "episode" and (not g.get("title") or not g.get("year")):
         # WARNING: "Arrival (2016)\\movie.mkv"
         par = dict(guessit(parent_name))
-        if par.get("type") != "episode" and par.get("title") and par.get("year"):
-            g["title"], g["year"] = par["title"], par["year"]
+        # WARNING: owner 2026-12-22 ("its searching all young guns movies inside the young guns movies folder as young guns movies, instead of young guns and young guns II like it says for the file names"): a file with a title of its own keeps it; the folder's title is taken only for a file with no name of its own (movie.mkv, title_t00.mkv), the folder's year only when the folder names the same film, and a range of years (1988-1990) is a collection's, never one film's.
+        if par.get("type") != "episode" and par.get("title") and isinstance(par.get("year"), int):
+            if not g.get("title") or _NO_NAME_OF_ITS_OWN.match(str(g.get("title")).strip()):
+                g["title"], g["year"] = par["title"], par["year"]
+            elif _same_film_name(g.get("title"), par.get("title")):
+                g["year"] = par["year"]
     eps = g.get("episode"); eps = eps if isinstance(eps, list) else ([eps] if eps is not None else [])
     season = g.get("season"); season = season[0] if isinstance(season, list) else season
     kind = "episode" if g.get("type") == "episode" and season is not None and eps else "movie"

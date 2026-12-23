@@ -533,6 +533,9 @@ class CaptionScanner:
         """The grade this scan makes (saved_captions.GRADES of CAPTION_SCAN_LANGUAGE_CHECK), or the lowest once the language model could not load here, so a stretch the scan cannot make better is never scanned again and again."""
         import media
         import saved_captions
+        # WARNING: owner 2026-12-22 ("max ... should replace everything below it to the best version"): a scan on Max aims at the Max grade, so every stretch saved lower is read again by Max.
+        if media.caption_max_model() and media.caption_word_model(self.scan_mode()) == media.caption_max_model():
+            return saved_captions.grade_for("max")
         if media.language_model_failed():
             return saved_captions.grade_for("off")
         return saved_captions.grade_for(self.scan_check())

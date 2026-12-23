@@ -838,6 +838,8 @@ WATERMARK_CORNER_RIGHT_FRAC = 0.095
 WATERMARK_CORNER_BOTTOM_FRAC = 0.091
 # VALUES CHANGE HERE (Water Mark: a pixel this see-through or more counts as the empty edge that is trimmed, 0-255)
 WATERMARK_TRIM_MIN_ALPHA = 9
+# VALUES CHANGE HERE (Water Mark MIDDLE: a trimmed watermark this many times taller than wide goes to the bottom centre, this many times wider than tall to the right centre; any other stays in the bottom-right corner)
+WATERMARK_SHAPE_RATIO = 1.5
 # VALUES CHANGE HERE (Water Mark of a server channel: the biggest image file, in bytes, a server sends with a channel; a bigger one is left out and the server logs it)
 WATERMARK_SERVER_MAX_BYTES = 131072
 # VALUES CHANGE HERE (server_sync.py, saved captions, owner 2026-11-24: the server looks for newly saved captions this often (seconds) and sends them to every User as one batch; one message carries at most this many files' captions)
@@ -1202,6 +1204,17 @@ ASR_VAD_PARAMETERS = {"min_silence_duration_ms": 500}
 ASR_VAD_THRESHOLD = 0.35
 ASR_VAD_MIN_SPEECH_MS = 150
 ASR_MERGE_GAP_SEC = 1.5
+# VALUES CHANGE HERE (media.py, generated captions, owner 2026-12-22 caption tests on Aladdin S01E01 scored against large-v3: base.en 75.3% of words right as each pause-to-pause stretch is read alone, 78.5% at the same speed reading whole windows with the lines said before them; small.en 80.9% to 85.4%, and faster: which modes read the speech in whole windows (every stretch from the first speech to the last, joined across pauses, up to the most seconds below, Whisper's own 30 s window) instead of one stretch at a time; how many characters of the lines last said are handed with each read, after the names (0: none))
+CAPTION_WHOLE_WINDOWS = {"lite": True, "standard": True, "performance": True, "max": True}
+CAPTION_WHOLE_WINDOW_MAX_SEC = 30.0
+CAPTION_WHOLE_WINDOW_PAD_SEC = 0.3
+CAPTION_CONTEXT_CHARS = 200
+# VALUES CHANGE HERE (Captions Quality Max, owner 2026-12-22 tests on Aladdin S01E01 0-11 min against the owner's own subtitles: small.en with every fix 76.9% of the words right; large-v3-turbo read the old way 78.2%, with whole windows and 200 characters of the lines before 81.9% (without the lines before: the same words right but 107 made-up words instead of 89), with 400 characters 82.2%; the short-line drop and the word re-timing changed nothing for turbo; how many characters of the lines last said each caption quality hands its reads, where it is not CAPTION_CONTEXT_CHARS)
+CAPTION_CONTEXT_CHARS_BY_QUALITY = {"max": 400}
+# VALUES CHANGE HERE (media.py, generated captions, owner 2026-12-22 ("stuff showing up at wrong time"): a word the model stretched over at least this many seconds where the speech finder heard little speech (under this share of the word) is a word timed into music or quiet before it was said ("There they are!" shown 6.6 s early in Aladdin S01E01); it is moved to end where it ended and last this long, and the words before it in its line move with it)
+ASR_SMEAR_WORD_SEC = 1.5
+ASR_SMEAR_SPEECH_SHARE = 0.5
+ASR_SMEAR_WORD_KEEP_SEC = 0.6
 ASR_LIVE_AUDIO_FILTER = "highpass=f=80,lowpass=f=7500,dynaudnorm=f=250:g=31:p=0.9:m=8"
 ASR_MAX_CLIP_SEC = 25.0
 # VALUES CHANGE HERE (media.py, the sound the caption model hears, owner 2026-11-25 "too many wrong captions and inaudible for stuff thats pretty clear": a 5.1 or 7.1 file gives only its centre channel, where films and TV keep the dialogue, instead of every channel mixed together; every read keeps only the voice band (this filter, also for the scans); the speech finder's threshold is 0.5, its usual value, so music and noise are not taken for speech; owner 2026-12-04 ("way to much (inaudible) for stuff i can hear clearly that is whispered, said quieter"): the threshold is now 0.35 so quiet and whispered lines are heard, the scans even out the loudness like live captions (dynaudnorm in ASR_VOICE_BAND_FILTER); a clip stays at most 25 s (ASR_MAX_CLIP_SEC): every clip costs the model a whole 30 s window, so shorter clips would add work the Lite PC cannot spare, and a clip the model stops early in is read on from its last word instead (ASR_CONTINUE_*))
@@ -1251,6 +1264,9 @@ ASR_ECHO_REPEAT_MIN = 3
 ASR_ECHO_REPEAT_MAX_WORD_PROB = 0.75
 # VALUES CHANGE HERE (media.py, generated captions: a short stock line Whisper invents over quiet or music, such as I love you, Thank you or Bye, is dropped when the model's word confidence is below this; clear spoken lines are above it; raise it to drop more, lower it to keep more)
 ASR_SHORT_PHRASE_MAX_WORD_PROB = 0.8
+# VALUES CHANGE HERE (media.py, generated captions, owner 2026-12-22 caption tests on Aladdin S01E01 (base.en against large-v3): a caption of at most this many words whose words average under this confidence is dropped; at 0.4 it dropped 13 of the 28 made-up short captions ("See you!", "team.", "Now here's...") and 2 of the 60 real ones; raise it to drop more)
+ASR_SHORT_CUE_MAX_WORDS = 3
+ASR_SHORT_CUE_MIN_WORD_PROB = 0.4
 # VALUES CHANGE HERE (media.py, owner 2026-12-04 "start the improvements", from send_logs29: the model stopped early inside a clip 331 times (929 s of speech lost) and its repetition loops were thrown away: the temperatures a read tries in turn when its text repeats itself (gzip ratio over ASR_COMPRESSION_RATIO_MAX) or, for the scans, when its average log chance is under ASR_FALLBACK_LOGPROB (the standard Whisper retry; live captions retry on loops only); the least seconds of detected speech left in a clip after the last word read for the rest of the clip to be read on from there, and how many times one clip is read on; the seconds of sound on each side an unsure caption is read again with, and the share of the same words two reads must have to count as agreeing (then the words show, not [inaudible]))
 ASR_TEMPERATURES = (0.0, 0.2, 0.4)
 ASR_COMPRESSION_RATIO_MAX = 2.4
@@ -1299,7 +1315,7 @@ ASR_CARRY_NEAR_SEC = 1.5
 ASR_THIN_MIN_SEC = 3.0
 ASR_THIN_WORDS_PER_SEC = 0.8
 # VALUES CHANGE HERE (media.py, generated captions, owner 2026-11-24 option A for "middle of a commercial with some noise and it just types fuck": a thin stretch (above) is read a second time, more strictly (the gap recovery's beam and confidence limits); owner 2026-11-29: the second read's confident words are used, and the stretch is left out only when it is sure of none; which modes do it (Lite cannot afford the second read) and whether the server's scan does it)
-CAPTION_THIN_RECHECK = {"lite": False, "standard": True, "performance": True}
+CAPTION_THIN_RECHECK = {"lite": False, "standard": True, "performance": True, "max": True}
 CAPTION_SCAN_THIN_RECHECK = True
 ASR_FIRST_CHUNK_SEC = 60.0
 ASR_CHUNK_SEC = 300.0
@@ -1338,18 +1354,22 @@ CAPTION_FEED_LIVE_BEFORE_END_SEC = 30.0
 CAPTION_FEED_WINDOW_SEC = 120.0
 # VALUES CHANGE HERE (media.py, the language model, owner 2026-11-24: "lite only gets small, standard gets help from tiny, and performance runs tiny straight up"; the model that says which language speech is in, how it helps in each mode ("off", "unsure" = only stretches the caption model is unsure of, "every" = every stretch of speech), its thread count, and how sure it must be to write the language's name or, less sure, [speaking foreign language]; the server's caption scan always checks every stretch)
 CAPTION_LANGUAGE_MODEL = "tiny"
-# VALUES CHANGE HERE (media.py, the model that writes the caption words in each mode, owner 2026-11-29: "change lite to base, standard to small, and performance to small with stricter read"; of the three models in the folder tiny is the smallest and least accurate, base.en the middle and small.en the largest and most accurate; tiny only says which language speech is in (CAPTION_LANGUAGE_MODEL); the model files must be in the program's model folder)
-CAPTION_WORD_MODEL = {"lite": "base.en", "standard": "small.en", "performance": "small.en"}
+# VALUES CHANGE HERE (media.py, the model that writes the caption words in each Captions Quality (Max, owner 2026-12-22: large-v3-turbo, mobiuslabsgmbh's faster-whisper copy, 1.6 GB, downloaded by hand into the model folder), owner 2026-11-29: "change lite to base, standard to small, and performance to small with stricter read"; of the three models in the folder tiny is the smallest and least accurate, base.en the middle and small.en the largest and most accurate; tiny only says which language speech is in (CAPTION_LANGUAGE_MODEL); the model files must be in the program's model folder)
+CAPTION_WORD_MODEL = {"lite": "base.en", "standard": "small.en", "performance": "small.en", "max": "large-v3-turbo"}
+# VALUES CHANGE HERE (Advanced Settings, Captions Quality, owner 2026-12-22: "toggles between the options your computer is allowed to handle. greyed out if its only allowed to use the lite mode model. name them stuff like lite, standard, performance, max": the choices in button order with their words; each picks that row of the caption settings above (CAPTION_WORD_MODEL and the rest); a choice with no CAPTION_WORD_MODEL row (Max until its model is added) is never offered; with none picked the best choice this PC may use is used, never Max, and the performance mode no longer decides it ("performance mode does not change the captions choice anymore"))
+CAPTION_QUALITY_NAMES = ("lite", "standard", "performance", "max")
+CAPTION_QUALITY_LABELS = {"lite": "Lite", "standard": "Standard", "performance": "Performance", "max": "Max"}
+CAPTION_QUALITY_CONFIG_KEY = "caption_quality"
 # VALUES CHANGE HERE (media.py and server_captions.py, improving saved captions, owner 2026-11-25: seconds added on each side of an unsure caption ([inaudible], a sound, another language) when that stretch is read again)
 CAPTION_UNSURE_PAD_SEC = 1.0
-CAPTION_LANGUAGE_CHECK = {"lite": "off", "standard": "unsure", "performance": "every"}
+CAPTION_LANGUAGE_CHECK = {"lite": "off", "standard": "unsure", "performance": "every", "max": "every"}
 CAPTION_LANGUAGE_MODEL_THREADS = 1
 CAPTION_LANGUAGE_NAMED_MIN_PROB = 0.75
 CAPTION_LANGUAGE_FOREIGN_MIN_PROB = 0.5
 CAPTION_SCAN_LANGUAGE_CHECK = "every"
 CAPTION_SCAN_LANGUAGE_WAIT_S = 120.0
 # VALUES CHANGE HERE (media.py, sound tags, owner 2026-11-24: "is there a way to add on sound or something so it recongnizes more sounds like barking, meowing, whistling"; which modes tag sounds between the speech (the server's scan always does), how sure the sound model must be (0 to 1) for a moment, and how many of its moments in a row (each about half a second) make a tag)
-CAPTION_SOUND_TAGS = {"lite": False, "standard": True, "performance": True}
+CAPTION_SOUND_TAGS = {"lite": False, "standard": True, "performance": True, "max": True}
 CAPTION_SCAN_SOUND_TAGS = True
 CAPTION_SOUND_MIN_SCORE = 0.5
 CAPTION_SOUND_MIN_FRAMES = 2
@@ -1371,7 +1391,7 @@ ASR_LIVE_BEAM_SIZE = 3
 ASR_LIVE_BEAM_SIZE_BEHIND = 1
 LIVE_CAPTION_FAST_BEAM_BELOW_LEAD_SEC = 30.0
 # VALUES CHANGE HERE (media.py, live captions, owner 2026-11-29: "performance to small with stricter read", picked: full beam always; the modes whose live captions read every chunk at the full beam ASR_BEAM_SIZE (5), never the usual ASR_LIVE_BEAM_SIZE nor the quick ASR_LIVE_BEAM_SIZE_BEHIND, even while behind or after a catch-up)
-CAPTION_LIVE_FULL_BEAM = {"lite": False, "standard": False, "performance": True}
+CAPTION_LIVE_FULL_BEAM = {"lite": False, "standard": False, "performance": True, "max": True}
 ASR_LIVE_ACCURATE_SEEK_MARGIN_SEC = 4.0
 LIVE_CAPTION_CLOCK_MIN_DT = 0.75
 LIVE_CAPTION_CLOCK_TOLERANCE = 0.4
@@ -1701,6 +1721,8 @@ SERVER_HTTP_FILES_EXISTS_MAX = 2000
 SHARE_RELAY_HTTP_CHECK_SECONDS = 5.0
 SHARE_RELAY_HTTP_CONNECT_SECONDS = 2.0
 SHARE_RELAY_HTTP_READ_SECONDS = 10.0
+# VALUES CHANGE HERE (owner 2026-12-23, send_logs74: "if you lose connection to the server, right after it happens, not after you lose the buffer, reset the connection instead of trying over and over again to connect the old one. pick back up the buffer before its lost": the seconds a connection that is sending a file may go without a byte before it is dropped and a new one carries on from the same byte; on 12/22 at 22:54 each stalled read was waited on for SHARE_RELAY_HTTP_READ_SECONDS while new asks were answered in about 1 s)
+SHARE_RELAY_HTTP_STALL_SECONDS = 3.0
 # VALUES CHANGE HERE (owner logs 2026-11-30, send_logs113: how long, in seconds, a server's worked-out address is kept before its name is asked again, and from how many milliseconds a size ask or the start of a read over HTTP is written as slow)
 SHARE_RELAY_HTTP_ADDRESS_KEEP_SECONDS = 300.0
 
@@ -2102,6 +2124,8 @@ BUFFER_WHEEL_HEIGHT_PX = 160
 BUFFER_WHEEL_STEP_MS = 90
 BUFFER_WHEEL_STUCK_SECONDS = 10.0
 BUFFER_WHEEL_SETTLE_SECONDS = 5.0
+# VALUES CHANGE HERE (the buffer wheel, owner 2026-12-22, send_logs74: "when it goes to the buffer symbol, i can hear static and see the error message, this doesnt happen until the rebuffer fails": a player that waited on the share for the file this many seconds ago or less still counts as catching up, so a picture that stops between two short waits gets the wheel, not Static)
+BUFFER_WHEEL_RECENT_WAIT_SECONDS = 3.0
 # VALUES CHANGE HERE (owner 2026-11-30: "play the music through VLC player": seconds a song VLC could not open is refused before VLC is asked to open it again, so a Visualizer that polls every frame does not reopen a dead song each frame)
 MUSIC_PLAYER_RETRY_SECONDS = 5.0
 # VALUES CHANGE HERE (owner 2026-11-30: milliseconds one VLC music call may take before it is logged as slow; the Visualizer and the guide call it from the screen thread)
@@ -4393,6 +4417,10 @@ CAPTION_WATCH_STRIKES = 2
 CAPTION_SPEED_TEST_FILE = "caption_speed_test.flac"
 CAPTION_SPEED_TEST_REPEATS = 3
 CAPTION_SPEED_MIN_RATE = 0.5
+# VALUES CHANGE HERE (Captions Quality Max, owner 2026-12-22: "maybe even add that it only ungreys if you computer can handle it"; Max's model is timed on the same clip only on a PC with at least this many logical processors and this much memory (GB), and only when its files are here; at or over CAPTION_MAX_MIN_RATE seconds of speech read per second Max is offered; kept for the same SCAN_CAPACITY_MAX_AGE_DAYS)
+CAPTION_MAX_MIN_LOGICAL = 8
+CAPTION_MAX_MIN_TOTAL_RAM_GB = 12.0
+CAPTION_MAX_MIN_RATE = 1.0
 # VALUES CHANGE HERE (live captions that fall behind or run the PC hot, owner 2026-11-24: "jump forward and skip upcoming captions to create a buffer so captions can have more cool down. worst case we miss some captions vs overheating"; the whole PC's processor at or over CAPTION_HOT_CPU_PERCENT for CAPTION_HOT_SECONDS in a row while live captions run counts as running hot; a catch-up moves the captions to CAPTION_CATCHUP_AHEAD_SEC ahead of the picture (that much more for each catch-up in the same show, never past LIVE_CAPTION_MAX_LEAD_SEC), rests CAPTION_COOL_DOWN_SEC when it was for heat, and the rest of that show is captioned the light way (no language check, no sound tags, the quick beam); the note shows for CAPTION_CATCHUP_NOTE_SEC and at most once every CAPTION_CATCHUP_NOTE_EVERY_SEC, owner: "i dont want constant buffing text")
 CAPTION_HOT_CPU_PERCENT = 90.0
 CAPTION_HOT_SECONDS = 120.0
@@ -5279,7 +5307,11 @@ STREAM_BUFFER_NEXT_AHEAD_SECONDS = 300.0
 STREAM_BUFFER_IDLE_DROP_SECONDS = 20.0
 STREAM_BUFFER_KEEP_BEHIND_BYTES = 4194304
 STREAM_BUFFER_JOIN_BYTES = 8388608
-STREAM_BUFFER_WINDOWS_PER_FILE = 2
+# WARNING: owner 2026-12-22 (send_logs73, "i keep losing my buffer"): One Piece 012 and 013 ([Dual-Audio] [Multi-Sub] x265 mp4) store their picture and two sound tracks apart, so the player reads them at three places at once (about 49 MB and 56 MB in, and back again after each slow read); with two stretches allowed every third ask freed one that held 61 to 300 s ahead and the picture stopped while it was read again; the whole relay still keeps under STREAM_BUFFER_RAM_MAX_MB.
+STREAM_BUFFER_WINDOWS_PER_FILE = 4
+# VALUES CHANGE HERE (owner 2026-12-22, send_logs74 and 75, "improve how it reads them how it is": seconds a place the player reads inside one stretch is remembered after its last ask, and how many seconds of the file (at its own bytes per second) a stretch keeps behind its farthest reader for a slower one; One Piece 015's player read its sound about 8 MB (39 s) behind its picture, the stretch kept only STREAM_BUFFER_KEEP_BEHIND_BYTES behind the picture, and every sound read started another stretch from the server)
+STREAM_BUFFER_PLACE_SECONDS = 30.0
+STREAM_BUFFER_TRAIL_SECONDS = 300.0
 
 # VALUES CHANGE HERE (share_relay.py, owner 2026-12-01: at a tune, this many bytes right after a file's kept head are read beside the tune read, for the player's first read past the head)
 SHARE_RELAY_AFTER_HEAD_BYTES = 4194304
@@ -6363,6 +6395,81 @@ def get_mode():
     return _state["mode"]
 
 
+def caption_max_may_be_timed(profile=None):
+    """True when this PC is big enough for Max's model to be timed at all (CAPTION_MAX_MIN_LOGICAL processors, CAPTION_MAX_MIN_TOTAL_RAM_GB memory, not WEAK, Performance mode allowed)."""
+    profile = profile or get_profile()
+    if is_weak(profile) or "performance" not in allowed_modes(profile) or "max" not in CAPTION_WORD_MODEL:
+        return False
+    total_gb = float(getattr(profile, "ram_total_gb", 0.0) or 0.0)
+    return int(getattr(profile, "logical_cores", 1) or 1) >= CAPTION_MAX_MIN_LOGICAL and total_gb >= CAPTION_MAX_MIN_TOTAL_RAM_GB
+
+
+def set_caption_max_rate(rate):
+    """Takes Max's timed read (seconds of speech read per second, or None when it was never timed or its model is not here)."""
+    with _state_lock:
+        _state["caption_max_rate"] = None if rate is None else float(rate)
+
+
+def caption_max_ok():
+    """True when Max's model was timed on this PC at CAPTION_MAX_MIN_RATE or faster."""
+    rate = _state.get("caption_max_rate")
+    return rate is not None and rate >= CAPTION_MAX_MIN_RATE
+
+
+def allowed_caption_qualities(profile=None):
+    """The Captions Quality choices this PC may use, in button order: Lite only on a WEAK PC; otherwise each choice up to the best performance mode it may use, and Max only when this PC is big enough and Max's model, timed here, keeps up (caption_max_ok)."""
+    if is_weak(profile):
+        return ("lite",)
+    modes = allowed_modes(profile)
+    out = [q for q in CAPTION_QUALITY_NAMES if q in CAPTION_WORD_MODEL and q in modes]
+    if "max" in CAPTION_WORD_MODEL and caption_max_may_be_timed(profile) and caption_max_ok():
+        out.append("max")
+    return tuple(out) or ("lite",)
+
+
+def best_caption_quality(profile=None):
+    """The Captions Quality this PC starts on: the best choice it may use, never Max (owner 2026-12-22: "max is a choice that needs to be made even if its the best for that computer")."""
+    allowed = [q for q in allowed_caption_qualities(profile) if q != "max"]
+    return allowed[-1] if allowed else "lite"
+
+
+def effective_caption_quality(picked=None, mode=None, profile=None):
+    """The caption settings row in use: the Captions Quality picked when this PC may use it, else the best one it may use (best_caption_quality). The performance mode no longer decides it (owner 2026-12-22: "performance mode does not change the captions choice anymore"); mode is taken only so older callers still work."""
+    allowed = allowed_caption_qualities(profile)
+    if picked in allowed:
+        return picked
+    return best_caption_quality(profile)
+
+
+def set_caption_quality(picked):
+    """Takes the saved Captions Quality pick (None: follow the performance mode)."""
+    with _state_lock:
+        _state["caption_quality"] = picked if picked in CAPTION_QUALITY_NAMES else None
+
+
+def caption_quality():
+    """The caption settings row this PC uses now (lite, standard, performance or max): the Captions Quality picked, else the best this PC may use."""
+    return effective_caption_quality(_state.get("caption_quality"))
+
+
+def next_caption_quality(current=None, profile=None):
+    """The Captions Quality after `current` in the button's cycle, skipping the choices this PC may not use."""
+    allowed = allowed_caption_qualities(profile)
+    current = current if current in allowed else caption_quality()
+    if current not in allowed:
+        return allowed[0]
+    return allowed[(allowed.index(current) + 1) % len(allowed)]
+
+
+def choose_caption_quality(config, picked):
+    """Records the Captions Quality picked in the menu and uses it at once; returns the row now in use."""
+    picked = picked if picked in allowed_caption_qualities() else caption_quality()
+    config[CAPTION_QUALITY_CONFIG_KEY] = picked
+    set_caption_quality(picked)
+    log.info("[GOVERNOR] captions quality=%s (menu), model %s", picked, CAPTION_WORD_MODEL.get(picked))
+    return picked
+
+
 def start(gpu_tier="none", gpu_names=(), vlc_version="", app_version="", pygame_version="",
           sdl_version="", mode=None):
     profile = get_profile()
@@ -6412,7 +6519,7 @@ __all__ = [
     "register_throttle", "current_level",
     "run_boot_scan", "get_boot_scan", "parse_cpu_class", "rate_gpu", "rate_gpus", "gpu_rating_text", "vlc_hw_decode_allowed", "make_hardware_fingerprint",
     "vlc_decoder_threads", "affordable_threads", "caption_cadence", "cv2_threads", "apply_cv2_threads", "rate_cpu",
-    "set_shell_mode", "is_shell_mode", "is_weak", "has_graphics", "scan_caption_memory", "caption_memory_locked", "caption_mark_crashed", "caption_mark_no_memory", "set_caption_speed", "caption_speed_too_slow", "live_captions_blocked", "caption_lock_reason", "set_caption_load_marker", "set_previous_run_unclean", "caption_load_begin", "caption_load_resident", "caption_load_done", "caption_forgive_if_memory_ok", "caption_load_interrupted", "caption_watch_start", "caption_watch_stop", "read_commit_gb", "read_process_memory_mb", "allowed_modes", "next_mode", "apply_boot_mode", "choose_mode", "log_mode_ceilings",
+    "set_shell_mode", "is_shell_mode", "is_weak", "has_graphics", "scan_caption_memory", "caption_memory_locked", "caption_mark_crashed", "caption_mark_no_memory", "set_caption_speed", "caption_speed_too_slow", "live_captions_blocked", "caption_lock_reason", "set_caption_load_marker", "set_previous_run_unclean", "caption_load_begin", "caption_load_resident", "caption_load_done", "caption_forgive_if_memory_ok", "caption_load_interrupted", "caption_watch_start", "caption_watch_stop", "read_commit_gb", "read_process_memory_mb", "allowed_modes", "next_mode", "allowed_caption_qualities", "caption_max_may_be_timed", "set_caption_max_rate", "caption_max_ok", "best_caption_quality", "effective_caption_quality", "set_caption_quality", "caption_quality", "next_caption_quality", "choose_caption_quality", "apply_boot_mode", "choose_mode", "log_mode_ceilings",
     "quiet_seconds", "pc_is_quiet", "quiet_lane_bonus", "scan_threads", "scan_thread_slot", "scan_gpu_decode_allowed",
     "music_scan_class", "music_analysis_class", "music_scan_falling_behind",
 ]
@@ -6788,14 +6895,12 @@ GAME_GRID_COLUMNS = 5
 GAME_GRID_GAP_SHARE = 0.02
 GAME_GRID_LEFT_SHARE = 0.26
 GAME_GRID_RIGHT_SHARE = 0.74
-# VALUES CHANGE HERE (game_deck.py, owner 2026-12-12 "make the first spot in the cover art for dvd and music this arrow with a background that matches your theme choice for border color but a lighter color so you dont lose the highlight ... make the folder ones work the same way but use the blue folder icon. it should put the text under the folder": how far the back and folder cards' theme colour is taken toward white; the back arrow's picture in assets/images/controls and its width as a share of its card; the folder picture's width as a share of its card; the colour of a folder's name on its card)
-GAME_COVER_CARD_LIGHTEN = 0.55
+# VALUES CHANGE HERE (game_deck.py, owner 2026-12-12 "make the first spot in the cover art for dvd and music this arrow with a background that matches your theme choice for border color but a lighter color so you dont lose the highlight ... make the folder ones work the same way but use the blue folder icon. it should put the text under the folder": the back arrow's picture in assets/images/controls and its width as a share of its card; the folder picture's width as a share of its card)
 GAME_COVER_BACK_ARROW_FILE = "Glossy_Chrome_Back_Arrow.png"
 GAME_COVER_BACK_ARROW_SHARE = 0.7
 GAME_COVER_FOLDER_ICON_SHARE = 0.5
 # VALUES CHANGE HERE (Games DVD/CD folder cards: the space kept above the name, as a share of the card's height)
 GAME_COVER_FOLDER_EDGE_SHARE = 0.08
-COLOR_GAME_COVER_CARD_TEXT = (20, 20, 30)
 # VALUES CHANGE HERE (game_deck.py, owner 2026-12-20 "change the dvd/cd file explorer folder and back button on channel 03 from a shared theme color to a dark grey" ... "and add the folder symbol below the names on folders": the back and folder cards' dark grey, and the colour of a folder's name on it)
 COLOR_GAME_COVER_NAV_CARD = (52, 52, 58)
 COLOR_GAME_COVER_NAV_CARD_TEXT = (235, 235, 240)

@@ -249,3 +249,14 @@ def test_originals_can_go_to_the_delete_folder_instead_of_being_deleted(tmp_path
     out, _ = V.replace_one(None, src, "mp4", root=str(tmp_path / "Videos"), delete_to=str(tmp_path / "Delete"), originals="move")
     binned = [f for _b, _d, fs in os.walk(tmp_path / "Delete") for f in fs]
     assert not os.path.exists(src) and binned == ["Show S01E01.mkv"] and open(out, "rb").read() == b"copy"
+
+def test_films_in_a_collection_folder_keep_their_own_names(tmp_path):
+    """Owner 2026-12-22: "its searching all young guns movies inside the young guns movies folder as young guns movies, instead of young guns and young guns II like it says for the file names in the folder"."""
+    from tools import media as M
+    M.forget_parsed()
+    for folder in ("Young Guns Movies (1988-1990)", "Young Guns Movies (1988)", "Young Guns Collection 1988-1990"):
+        assert M.parse(str(tmp_path / folder / "Young Guns.mkv"))["title"] == "Young Guns"
+        assert M.parse(str(tmp_path / folder / "Young Guns II.mkv"))["title"] == "Young Guns II"
+    for name in ("movie.mkv", "title_t00.mkv", "Arrival.mkv"):
+        p = M.parse(str(tmp_path / "Arrival (2016)" / name))
+        assert (p["title"], p["year"]) == ("Arrival", 2016), name

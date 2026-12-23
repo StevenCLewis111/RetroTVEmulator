@@ -473,12 +473,6 @@ class ScrapersPage:
     def picked(self):
         return self.items[self.item_i] if self.item_i is not None and self.item_i < len(self.items) else None
 
-    def picked_row(self):
-        if self.group_pick is not None:
-            return ("folder", self.group_pick)
-        item = self.picked()
-        return ("item", item) if item is not None else None
-
     def _select(self, i):
         self.item_i, self.group_pick = i, None
         item = self.items[i]
@@ -1368,7 +1362,6 @@ class ScrapersPage:
 
 
 CONSOLE_GROUP = "console:"
-ADDED_GROUP = "added:"
 
 
 def _console_tree(items, roots, label_of, order=()):

@@ -1,6 +1,5 @@
-"""Owner 2026-12-12: "make add folder scan, make on open scan ... if you ignore stuff, it stays ignored until start scan is used. that is its only
-use at this point. so replace it with a hind and unhide button instead of start scan and ignore". HIDE takes an item off the Scrapers list and
-Retro TV's own list; it stays hidden through every look; UNHIDE (lit while the part has something hidden) lists the part's hidden ones again."""
+"""Owner 2026-12-12: "make add folder scan, make on open scan". The HIDE and UNHIDE buttons were taken out (owner 2026-12-20: "remove hide and unhide and remove folder");
+what was hidden before stays off the lists, greyed with HIDDEN in the Scrapers list."""
 import os
 
 
@@ -12,34 +11,6 @@ def _setup(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "main_dir", lambda: str(main))
     monkeypatch.setattr(S, "app_settings", lambda: {})
     return S, str(main)
-
-
-def test_a_hidden_game_stays_listed_greyed_and_unhide_brings_it_back(tmp_path, monkeypatch):
-    S, main = _setup(tmp_path, monkeypatch)
-    zelda = next(g for g in S.games(["NES"]) if g[1] == "Zelda")
-    S.ignore_item(zelda)
-    assert S.item_hidden(zelda) and S.hidden_itself(zelda), "UNHIDE is lit for it"
-    assert [g[1] for g in S.games(["NES"])] == ["Metroid"], "the hidden game left the program's list and SCRAPE's"
-    assert sorted(g[1] for g in S.games(["NES"], with_ignored=True)) == ["Metroid", "Zelda"], "the Scrapers list still holds it, greyed"
-    assert S.unhide_row(zelda)
-    assert sorted(g[1] for g in S.games(["NES"])) == ["Metroid", "Zelda"] and not S.item_hidden(zelda)
-
-
-def test_a_hidden_folder_hides_everything_in_it_until_it_is_unhidden(tmp_path, monkeypatch):
-    # owner 2026-12-12: "click on a folder or file and hide it. it will become greyed out with a hidden tag instead of change button"
-    S, main = _setup(tmp_path, monkeypatch)
-    import ignored_media
-    drive = tmp_path / "drive"; (drive / "Kids").mkdir(parents=True)
-    hook = drive / "Hook.mkv"; hook.write_bytes(b"x"); (drive / "Kids" / "Balto.mkv").write_bytes(b"x")
-    S.find_videos(roots=[str(drive)])
-    S.hide_folder(str(drive / "Kids"))
-    assert [i[1] for i in S.video_items()] == ["Hook"], "the folder's videos left the program's list"
-    balto = next(i for i in S.video_items(with_hidden=True) if i[1] == "Balto")
-    assert S.item_hidden(balto) and not S.hidden_itself(balto), "greyed, but UNHIDE is for the folder"
-    assert S.folder_hidden(str(drive / "Kids")) and S.hidden_itself(str(drive / "Kids"))
-    S.find_videos(roots=[str(drive)])
-    assert ignored_media.under_ignored(main, str(drive / "Kids" / "Balto.mkv")), "a look leaves it hidden"
-    assert S.unhide_row(str(drive / "Kids")) and sorted(i[1] for i in S.video_items()) == ["Balto", "Hook"]
 
 
 def test_the_page_looks_on_open_and_on_add_folder():
@@ -90,9 +61,10 @@ def test_the_hidden_rows_of_a_whole_list_match_the_one_at_a_time_answers(tmp_pat
     drive = tmp_path / "drive"; (drive / "Kids" / "Old").mkdir(parents=True)
     (drive / "Hook.mkv").write_bytes(b"x"); (drive / "Kids" / "Balto.mkv").write_bytes(b"x"); (drive / "Kids" / "Old" / "Heidi.mkv").write_bytes(b"x")
     S.find_videos(roots=[str(drive)])
-    S.hide_folder(str(drive / "Kids"))
-    zelda = next(g for g in S.games(["NES"]) if g[1] == "Zelda")
-    S.ignore_item(zelda)
+    import ignored_media, json
+    os.makedirs(os.path.dirname(ignored_media.file_for(main)), exist_ok=True)
+    with open(ignored_media.file_for(main), "w", encoding="utf-8") as fh:
+        json.dump({"games": {"NES": ["zelda"]}, "paths": [str(drive / "Kids")]}, fh)
     items = S.video_items(with_hidden=True) + S.games(["NES"], with_ignored=True)
     items = [tuple(i) for i in items]
     folders = [str(drive), str(drive / "Kids"), str(drive / "Kids" / "Old")]

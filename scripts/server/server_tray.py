@@ -42,6 +42,10 @@ SM_CXSMICON, SM_CYSMICON = 49, 50
 IDI_APPLICATION = 32512
 MENU_OPEN_APP, MENU_STOP, MENU_CHECK_UPDATES, MENU_SEND_LOGS, MENU_LAUNCH_ON_BOOT, MENU_MEDIA_ORGANIZER = 1, 3, 4, 5, 6, 8
 TIP_TEXT = "Retro TV Server - running"
+# WARNING: owner 2026-12-22 ("remove the running tag after the name at the top"): the menu's title is the name alone; the hover tip keeps "- running".
+TITLE_TEXT = "Retro TV Server"
+# WARNING: Windows adds the width of a check mark less one pixel to every owner-drawn menu row it measures; the rows take it back off so the menu's right edge sits PAD_X after its longest text (owner 2026-12-22, "shrink the tray side to side so the right border is close to the longest texts end letter").
+SM_CXMENUCHECK = 0x47
 
 # ============================================================================
 # SECTION: Menu look (the program's own menu colors)
@@ -90,15 +94,22 @@ def load_bar_rows(title_bottom, next_top, height=None):
     return (title_bottom - 1 - above, title_bottom), (next_top, next_top + below)
 
 
-def letter_box(right, top, bar_top, letter_w, letter_h):
-    """(left, top, right, bottom) of the box round the load bar's letter: its right side PAD_X in from the row's right edge, as tall as the letter and its padding but never into the load bar."""
+def letter_box(right, top, bottom, letter_w, letter_h):
+    """(left, top, right, bottom) of the box round the load bar's letter: its right side PAD_X in from the row's right edge, as tall as the letter and its padding, centred between the menu's top border (the row's first pixel row) and the line under the title (its last)."""
     # WARNING: owner 2026-12-18: "in the tray, i wanna box in the letter at top right saying what the load bar is loading"
+    # WARNING: owner 2026-12-22 ("move the square centered between its top and bottom border (its to high right now)"): centred on the space between the two lines, not on the space above the load bar.
     box_right = int(right) - TRAY_MENU_PAD_X_PX
     box_left = box_right - int(letter_w) - 2 * TRAY_MENU_LETTER_BOX_PAD_X_PX
-    room = int(bar_top) - 1 - int(top)
+    inside_top, inside_bottom = int(top) + 1, int(bottom) - 1
+    room = inside_bottom - inside_top
     height = min(room, int(letter_h) + 2 * TRAY_MENU_LETTER_BOX_PAD_Y_PX)
-    box_top = int(top) + 1 + (room - height) // 2
+    box_top = inside_top + (room - height) // 2
     return box_left, box_top, box_right, box_top + height
+
+
+def letter_lift(descent, internal_leading):
+    """Pixels to draw a capital letter higher than Windows' vertical centring puts it, so the letter itself is centred: its cell is centred, and the cell has the descent below a capital and the internal leading above it."""
+    return int(round((int(descent) - int(internal_leading)) / 2.0))
 
 
 def label_lit_width(label_width, fraction, start_px=0):
@@ -333,6 +344,14 @@ class ServerTray:
         class SIZE(ctypes.Structure):
             _fields_ = [("cx", ctypes.c_long), ("cy", ctypes.c_long)]
 
+        class TEXTMETRICW(ctypes.Structure):
+            _fields_ = [("tmHeight", ctypes.c_long), ("tmAscent", ctypes.c_long), ("tmDescent", ctypes.c_long), ("tmInternalLeading", ctypes.c_long),
+                        ("tmExternalLeading", ctypes.c_long), ("tmAveCharWidth", ctypes.c_long), ("tmMaxCharWidth", ctypes.c_long), ("tmWeight", ctypes.c_long),
+                        ("tmOverhang", ctypes.c_long), ("tmDigitizedAspectX", ctypes.c_long), ("tmDigitizedAspectY", ctypes.c_long),
+                        ("tmFirstChar", ctypes.c_wchar), ("tmLastChar", ctypes.c_wchar), ("tmDefaultChar", ctypes.c_wchar), ("tmBreakChar", ctypes.c_wchar),
+                        ("tmItalic", ctypes.c_byte), ("tmUnderlined", ctypes.c_byte), ("tmStruckOut", ctypes.c_byte), ("tmPitchAndFamily", ctypes.c_byte),
+                        ("tmCharSet", ctypes.c_byte)]
+
         class MEASUREITEMSTRUCT(ctypes.Structure):
             _fields_ = [("CtlType", wintypes.UINT), ("CtlID", wintypes.UINT), ("itemID", wintypes.UINT),
                         ("itemWidth", wintypes.UINT), ("itemHeight", wintypes.UINT), ("itemData", ctypes.c_size_t)]
@@ -385,9 +404,10 @@ class ServerTray:
         gdi32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
         gdi32.SetTextColor.argtypes = [wintypes.HDC, wintypes.DWORD]
         gdi32.GetTextExtentPoint32W.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(SIZE)]
+        gdi32.GetTextMetricsW.argtypes = [wintypes.HDC, ctypes.POINTER(TEXTMETRICW)]
 
         # WARNING: Every row is drawn by this program (owner-drawn) so the menu can use the program's own theme colours and be only as big as its text. Each row's itemData is its key in this table; the Launch on boot row is a checkbox kind with its tick third.
-        rows = {1: (TIP_TEXT, "title"), 2: ("Open Retro TV Emulator", "item"), 3: ("Close Tray", "item"), 4: ("Check for updates", "item"), 5: ("Send logs", "item"),
+        rows = {1: (TITLE_TEXT, "title"), 2: ("Open Retro TV Emulator", "item"), 3: ("Close Tray", "item"), 4: ("Check for updates", "item"), 5: ("Send logs", "item"),
                 8: ("Media Organizer", "item")}
         draw = {"font": None, "brushes": {}}
         colors = dict(menu_theme_colors(None, None))
@@ -407,6 +427,7 @@ class ServerTray:
             gdi32.SelectObject(hdc, old)
             user32.ReleaseDC(hwnd, hdc)
             width, height = item_size(size.cx, size.cy)
+            width -= max(0, user32.GetSystemMetrics(SM_CXMENUCHECK) - 1)
             if rows.get(info.itemData, ("", ""))[1] == "checkbox":
                 width += checkbox_span
             if rows.get(info.itemData, ("", ""))[1] == "title":
@@ -460,12 +481,21 @@ class ServerTray:
                 # WARNING: owner 2026-12-18 ("it should be empty right now but still there"): the box is always drawn, one letter wide (the font is monospaced); the letter is in it only while its scan loads.
                 letter_size = SIZE()
                 gdi32.GetTextExtentPoint32W(hdc, "W", 1, ctypes.byref(letter_size))
-                left, top, right, bottom = letter_box(rect.right, rect.top, load_bar_rows(rect.bottom, rect.bottom)[0][0], letter_size.cx, letter_size.cy)
+                left, top, right, bottom = letter_box(rect.right, rect.top, rect.bottom, letter_size.cx, letter_size.cy)
                 frame = wintypes.RECT(left, top, right, bottom)
+                # WARNING: owner 2026-12-22: the centred box reaches the top of the load bar, so its inside is the menu colour and the letter is never drawn over the bar.
+                inside = wintypes.RECT(left + 1, top + 1, right - 1, bottom - 1)
+                user32.FillRect(hdc, ctypes.byref(inside), brush(colors["back"]))
                 user32.FrameRect(hdc, ctypes.byref(frame), edge_brush)
                 # WARNING: owner 2026-12-18 (send_logs47, "its stalled at 0" while captions were made): the letter shows while its scan runs, even before its bar is one pixel long.
                 if letter and fraction is not None and fraction < 1.0:
-                    user32.DrawTextW(hdc, letter, -1, ctypes.byref(frame), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
+                    # WARNING: owner 2026-12-22 ("center the letters that go in the square"): the capital itself is centred, not the font's cell, whose room for descenders put R, S and C low in the box.
+                    metrics = TEXTMETRICW()
+                    lift = 0
+                    if gdi32.GetTextMetricsW(hdc, ctypes.byref(metrics)):
+                        lift = letter_lift(metrics.tmDescent, metrics.tmInternalLeading)
+                    spot = wintypes.RECT(frame.left, frame.top - lift, frame.right, frame.bottom - lift)
+                    user32.DrawTextW(hdc, letter, -1, ctypes.byref(spot), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
             label_size = SIZE()
             gdi32.GetTextExtentPoint32W(hdc, label, len(label), ctypes.byref(label_size))
             if info.itemData == MENU_MEDIA_ORGANIZER:

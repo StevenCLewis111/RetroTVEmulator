@@ -1683,12 +1683,29 @@ SYSTEM_ROW_META = {
     "remote_remap":       {"kind": "button", "label": "Remote Remapping", "blue": True},
     "gpu_render_mode":    {"kind": "button", "label": "GPU/CPU: Disabled (CPU Only)", "blue": True},
     "performance_mode":   {"kind": "button", "label": "Performance Mode: Standard", "blue": True},
+    "caption_quality":    {"kind": "button", "label": "Captions Quality: Standard", "blue": True},
+    "tv_guide_options":   {"kind": "button", "label": "TV Guide Options", "blue": True},
     "background_scans":   {"kind": "button", "label": "Background Scans", "blue": True},
     "advanced_settings":  {"kind": "button", "label": "Advanced Settings", "blue": True},
     "reset_settings":     {"kind": "button", "label": "Reset All Settings"},
     "exit_program":       {"kind": "button", "label": "Exit Program"},
     "poweroff":           {"kind": "button", "label": "Turn Off Computer"},
 }
+
+
+# WARNING: owner 2026-12-22: the TV Guide Options switches (menu_nav.TV_GUIDE_OPTIONS_COLUMNS), each the name of its setting; all start off, so the guide's titles stay as they are until one is turned on.
+TV_GUIDE_OPTION_LABELS = {
+    "guide_show_season": "Season Number",
+    "guide_show_episode": "Episode Number",
+    "guide_show_episode_name": "Episode Name",
+    "guide_show_year": "Year",
+    "guide_show_genre": "Genre",
+    "guide_show_rating": "Rating",
+    "guide_show_artist": "Artist",
+    "guide_show_album": "Album",
+}
+TV_GUIDE_OPTION_HEADINGS = ("TV SHOWS", "MOVIES", "VISUALIZER")
+
 
 
 # WARNING: owner 2026-11-28: the Background Scans sub menu lists only the scans that can be turned off; duration, picture boxing and the caption source look-ahead (owner 2026-11-29) always run.
@@ -1770,6 +1787,20 @@ def _mode_locks(config_key):
         return False
 
 
+def _caption_quality_label(db):
+    """The 'Captions Quality: <choice>' button text from the caption settings row in use."""
+    if performance_governor is None:
+        return "Captions Quality: Standard"
+    quality = performance_governor.caption_quality()
+    return "Captions Quality: " + str(performance_governor.CAPTION_QUALITY_LABELS.get(quality, quality.title()))
+
+
+def caption_quality_greyed():
+    """True when this PC may use only the Lite captions, so the Captions Quality button has nothing to switch to."""
+    # WARNING: owner 2026-12-22: "greyed out if its only allowed to use the lite mode model".
+    return performance_governor is None or len(performance_governor.allowed_caption_qualities()) <= 1
+
+
 def _performance_mode_label(db):
     """Return the 'Performance Mode: <mode>' button text from the live governor mode."""
     if performance_governor is None:
@@ -1841,12 +1872,36 @@ def _update_button_text(app_state):
 
 # WARNING: owner 2026-11-11: with Kiosk on these rows stay in place but are greyed and cannot be pressed; the highlight still moves over them. Kiosk, Exit Program, Turn Off Computer, Advanced Settings (for Look for Updates and Send Logs) and Close stay usable. The owner will name more rows to grey later.
 KIOSK_GREYED_SYSTEM_ROWS = ("game_ch", "guide", "controls_on_start", "reset_settings")
-KIOSK_GREYED_ADVANCED_ROWS = ("remote_remap", "performance_mode", "gpu_render_mode", "boot_on_start")
+KIOSK_GREYED_ADVANCED_ROWS = ("remote_remap", "performance_mode", "caption_quality", "tv_guide_options", "gpu_render_mode", "boot_on_start")
 
 
 def kiosk_is_on(db):
     """True while Kiosk mode is on."""
     return bool(db is not None and db.config.get("kiosk_mode_enabled", False))
+
+
+def channel_password_switch_on(db, ch):
+    """True when the channel's Password switch is on (whatever Kiosk is); kept in the settings' password_locked_channels, so a channel record rebuilt on load or by a server stream never loses it."""
+    # WARNING: owner 2026-12-22: the lock is this PC's own, never the server's, so it lives in the config and not in the channel record.
+    locked = (db.config.get("password_locked_channels") or []) if db is not None else []
+    return str(ch).zfill(2) in [str(c).zfill(2) for c in locked if isinstance(c, (str, int))]
+
+
+def password_switch_usable(db):
+    """True when the Password switches can be used and do anything: Kiosk is on and no server profile is open for editing (Manage Server); a server profile in use counts as usable."""
+    # WARNING: owner 2026-12-22 ("password cant be set as a server profile option in edit. but can be turned on when using a profile in kiosk mode"): the lock is this PC's own, never part of a profile.
+    if not kiosk_is_on(db):
+        return False
+    editing = bool(db.config.get("active_server_slot")) and getattr(db, "channels_path", None) != getattr(db, "config_path", None)
+    return not editing
+
+
+def set_channel_password_switch(db, ch, on):
+    """Turns the channel's Password switch on or off in password_locked_channels (the caller saves)."""
+    key = str(ch).zfill(2)
+    locked = [str(c).zfill(2) for c in (db.config.get("password_locked_channels") or []) if isinstance(c, (str, int))]
+    locked = [c for c in locked if c != key] + ([key] if on else [])
+    db.config["password_locked_channels"] = sorted(set(locked))
 
 
 def kiosk_greys_system_row(db, row_id):
@@ -2052,7 +2107,7 @@ def get_system_menu_rows(db, app_state):
 
 def get_advanced_settings_menu_rows(db, app_state):
     """Return the selection order for SYSTEM_ADVANCED_SUB_MENU: the buttons, then the bars with a side switch, the Server Menu button right after its row, Send Logs last; where each is drawn is menu_nav.ADVANCED_COLUMNS."""
-    return ["update_check", "mouse_enabled", "remote_remap", "gpu_render_mode", "performance_mode", "background_scans",
+    return ["update_check", "mouse_enabled", "remote_remap", "gpu_render_mode", "performance_mode", "caption_quality", "tv_guide_options", "background_scans",
             "boot_on_start", "server_option", "server_menu_open", "send_logs"]
 
 
@@ -3400,8 +3455,10 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
     )
     _row_cache_now = time.monotonic()
     _row_cache_gen = _guide_row_cache_state["gen"]
+    # WARNING: owner 2026-12-22: the TV Guide Options switches, read once per drawing; they are in the row cache key, so turning one on or off draws every row again.
+    _guide_title_opts = {k: menu_nav.tv_guide_option_on(db.config if db is not None else None, k) for k in menu_nav.TV_GUIDE_OPTION_DEFAULTS}
     _row_cache_base = (
-        is_4_3, real_w, real_h, w, h, col_width, row_height, num_cols, time_idx,
+        is_4_3, real_w, real_h, w, h, col_width, row_height, num_cols, time_idx, tuple(sorted(_guide_title_opts.items())),
         now_dt.date(), (now_dt.hour * 2) + (1 if now_dt.minute >= 30 else 0),
         app_state.get("guide_refresh_token", 0),
         repr(sorted((app_state.get("guide_channel_stamps") or {}).items())),
@@ -4418,9 +4475,10 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                 if isinstance(show, dict) and show.get("is_commercial"):
                     cleaned_title = "COMMERCIAL BREAK"
                 elif isinstance(show, dict) and show.get("is_pair"):
-                    cleaned_title = media.guide_pair_title(show).upper()
+                    cleaned_title = media.guide_pair_title_with_options(show, _guide_title_opts).upper()
                 else:
-                    cleaned_title = media.guide_display_title(show).upper() if isinstance(show, dict) else _clean_show_title(show).upper()
+                    # WARNING: owner 2026-12-22: the title shows what TV Guide Options turns on, when the file's name or folders say it (media.guide_title_with_options).
+                    cleaned_title = media.guide_title_with_options(show, _guide_title_opts).upper() if isinstance(show, dict) else _clean_show_title(show).upper()
                 
                 if cell_x + 8 < w:
                     max_txt_w = current_draw_w - 15
@@ -4628,6 +4686,7 @@ def _channel_menu_fingerprint(ch_info):
         ch_info.get("outros_enabled", False),
         ch_info.get("server_locked", False),
         ch_info.get("watermark_enabled", False),
+        ch_info.get("watermark_position", "bottom"),
         sched_counts,
         holiday_counts,
     )
@@ -4974,7 +5033,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
     # SECTION: System tab: main list
     # ========================================================================
 
-    if active_tab == "System" and layer not in ("REMOTE_REMAP_LIST", "REMOTE_REMAP_CAPTURE", "NUMBER_REMAP_CAPTURE", "SERVER_MENU", "SYSTEM_ADVANCED_SUB_MENU", "BACKGROUND_SCANS_SUB_MENU"):
+    if active_tab == "System" and layer not in ("REMOTE_REMAP_LIST", "REMOTE_REMAP_CAPTURE", "NUMBER_REMAP_CAPTURE", "SERVER_MENU", "SYSTEM_ADVANCED_SUB_MENU", "BACKGROUND_SCANS_SUB_MENU", "TV_GUIDE_OPTIONS_SUB_MENU"):
 
         toggle_w = 55
         toggle_h = 24
@@ -5290,6 +5349,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _as_button_labels["update_check"] = _as_update_txt
         _as_button_labels["gpu_render_mode"] = _gpu_render_mode_label(db)
         _as_button_labels["performance_mode"] = _performance_mode_label(db)
+        _as_button_labels["caption_quality"] = _caption_quality_label(db)
 
         _as_server_on = bool(db.config.get("server_mode_enabled", False)) and UPDATER_AND_SERVER_FEATURES_ENABLED
         _as_shell_on = bool(db.config.get("start_on_boot", False))
@@ -5414,7 +5474,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _as_lbl_txt = _as_button_labels.get(_as_row_id, SYSTEM_ROW_META.get(_as_row_id, {}).get("label", _as_row_id))
                 _as_gpu_disabled = (_as_row_id == "gpu_render_mode" and not GPU_RENDER_MODE_ENABLED)
                 _as_upd_disabled = (_as_row_id == "update_check" and not UPDATER_AND_SERVER_FEATURES_ENABLED)
-                _as_btn_disabled = _as_gpu_disabled or _as_upd_disabled or kiosk_greys_advanced_row(db, _as_row_id)
+                _as_btn_disabled = _as_gpu_disabled or _as_upd_disabled or kiosk_greys_advanced_row(db, _as_row_id) or (_as_row_id == "caption_quality" and caption_quality_greyed())
                 _as_txt_col = COLOR_MENU_TEXT_GREYED if _as_btn_disabled else TEXT_WHITE
                 _as_btn_color = COLOR_MENU_BUTTON_GREYED if _as_btn_disabled else _system_row_color(_as_row_id, COLOR_MENU_BUTTON_BLUE)
                 menu_skin.rect(menu_canvas, _as_btn_color, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), border_radius=5)
@@ -5486,6 +5546,47 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _mouse_menu((_bs_btn_x0 + _bi * (_bs_btn_w + _bs_btn_gap), _bs_btn_y, _bs_btn_w, box_h_43), "BACKGROUND_SCANS_SUB_MENU", len(_bs_rows) + _bi)
         _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _bs_cur == len(_bs_rows) + len(_bs_buttons), f_ch_btn, NEON_GREEN,
                          mouse_state={"menu_layer": "BACKGROUND_SCANS_SUB_MENU", "menu_selection_index": len(_bs_rows) + len(_bs_buttons)})
+
+    # ========================================================================
+    # SECTION: System tab: TV Guide Options
+    # ========================================================================
+
+    elif active_tab == "System" and layer == "TV_GUIDE_OPTIONS_SUB_MENU":
+        lbl_hdr = _menu_title_surface("TV Guide Options")
+        _tg_cur = app_state.get("menu_selection_index", 0)
+        _tg_columns = menu_nav.TV_GUIDE_OPTIONS_COLUMNS
+        _tg_rows = menu_nav.tv_guide_options_rows()
+        _tg_bar_w = max(f_ch_label.size(TV_GUIDE_OPTION_LABELS[_r])[0] for _r in _tg_rows) + 36
+        _tg_block_ws = [_tg_bar_w + 20 + pill_w for _column in _tg_columns]
+        _tg_col_gap = max(20, min(90, (content_w - 40 - sum(_tg_block_ws)) // max(1, len(_tg_columns) - 1)))
+        _tg_tall = max(len(_c) for _c in _tg_columns) + 1
+        _tg_title_y = content_y + MENU_TITLE_TOP_PX
+        _blit_menu_title(menu_canvas, lbl_hdr, cx + content_w // 2 - lbl_hdr.get_width() // 2, _tg_title_y)
+        _tg_area_top = _tg_title_y + lbl_hdr.get_height()
+        _tg_area_bottom = content_y + content_h - CHANNEL_SETTINGS_BOTTOM_RESERVED_PX
+        _tg_gap = max(CHANNEL_SETTINGS_HEADER_GAP_PX // 2, (_tg_area_bottom - _tg_area_top - _tg_tall * box_h_43) // (_tg_tall + 1))
+        _tg_x = cx + (content_w - sum(_tg_block_ws) - _tg_col_gap * (len(_tg_columns) - 1)) // 2
+        for _ci, _column in enumerate(_tg_columns):
+            _bx, _block_w = _tg_x, _tg_block_ws[_ci]
+            _tg_x += _block_w + _tg_col_gap
+            _head = f_ch_label.render(TV_GUIDE_OPTION_HEADINGS[_ci], True, COLOR_ARCADE_GOLD)
+            menu_canvas.blit(_head, (_bx + (_block_w - _head.get_width()) // 2, _tg_area_top + _tg_gap + (box_h_43 - _head.get_height()) // 2))
+            for _pi, _rid in enumerate(_column):
+                _by = _tg_area_top + _tg_gap + (_pi + 1) * (box_h_43 + _tg_gap)
+                _tg_focused = _tg_cur == _tg_rows.index(_rid)
+                _tg_on = menu_nav.tv_guide_option_on(db.config if db is not None else None, _rid)
+                menu_skin.rect(menu_canvas, COLOR_MENU_BUTTON, (_bx, _by, _tg_bar_w, box_h_43), border_radius=6)
+                _mouse_menu((_bx, _by, _tg_bar_w + 20 + pill_w, box_h_43), "TV_GUIDE_OPTIONS_SUB_MENU", _tg_rows.index(_rid))
+                if _tg_focused:
+                    _aa_rounded_rect(menu_canvas, NEON_GREEN, (_bx, _by, _tg_bar_w, box_h_43), SELECTION_BORDER_WIDTH, border_radius=6)
+                _tg_lbl = f_ch_label.render(TV_GUIDE_OPTION_LABELS[_rid], True, TEXT_WHITE)
+                menu_canvas.blit(_tg_lbl, (_bx + (_tg_bar_w - _tg_lbl.get_width()) // 2, _by + (box_h_43 - _tg_lbl.get_height()) // 2))
+                _px = _bx + _tg_bar_w + 20
+                _py = _by + (box_h_43 - pill_h) // 2
+                menu_skin.rect(menu_canvas, OFF_GREEN if _tg_on else COLOR_MENU_SWITCH_OFF, (_px, _py, pill_w, pill_h), border_radius=12)
+                menu_skin.circle(menu_canvas, TEXT_WHITE, (_px + pill_w - 12 if _tg_on else _px + 12, _py + pill_h // 2), 9)
+        _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _tg_cur == len(_tg_rows), f_ch_btn, NEON_GREEN,
+                         mouse_state={"menu_layer": "TV_GUIDE_OPTIONS_SUB_MENU", "menu_selection_index": len(_tg_rows)})
 
     # ========================================================================
     # SECTION: System tab: remote remap
@@ -6525,53 +6626,16 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (row_x, bl_y, bl_w, bl_h), SELECTION_BORDER_WIDTH, border_radius=6)
                 menu_canvas.blit(lbl_bl, (row_x + 20, bl_y + bl_h // 2 - lbl_bl.get_height() // 2))
 
-                _wm_enabled = bool(ch_info.get("watermark_enabled", False))
-                is_wm_focused = (sub_r == 4 and sub_c == 1)
-                _wm_label = f_ch_btn.render("Watermark:", True, NEON_GREEN if is_wm_focused else TEXT_WHITE)
-                _wm_pill_w, _wm_pill_h = 55, 24
-                _wm_add_w = 70
-                _wm_label_pad = 14
-                _wm_part_gap = 16
-                _wm_box_w = _wm_label.get_width() + 2 * _wm_label_pad
-                _wm_group_x = row_x + bl_w + 16
-                _wm_label_x = _wm_group_x + _wm_label_pad
-                _wm_pill_x = _wm_group_x + _wm_box_w + _wm_part_gap
-                _wm_add_x = _wm_pill_x + _wm_pill_w + _wm_part_gap
-                _wm_y = bl_y
-                _wm_pill_y = _wm_y + (bl_h - _wm_pill_h) // 2
-
-                def _draw_wm_toggle(_bl_h=bl_h):
-                    _lock_rect(menu_canvas, COLOR_MENU_BUTTON, (_wm_group_x, _wm_y, _wm_box_w, _bl_h), border_radius=4)
-                    _mouse_sub((_wm_group_x, _wm_y, _wm_box_w, _bl_h), 4, 1)
-                    menu_canvas.blit(_wm_label, (_wm_label_x, _wm_y + (_bl_h - _wm_label.get_height()) // 2))
-                    _wm_pill_bg = OFF_GREEN if _wm_enabled else COLOR_MENU_SWITCH_OFF
-                    _lock_rect(menu_canvas, _wm_pill_bg, (_wm_pill_x, _wm_pill_y, _wm_pill_w, _wm_pill_h), border_radius=12)
-                    if is_wm_focused:
-                        _aa_rounded_rect(menu_canvas, NEON_GREEN, (_wm_pill_x, _wm_pill_y, _wm_pill_w, _wm_pill_h), SELECTION_BORDER_WIDTH, border_radius=12)
-                    _wm_handle_x = _wm_pill_x + 42 if _wm_enabled else _wm_pill_x + 12
-                    menu_skin.circle(menu_canvas, TEXT_WHITE, (_wm_handle_x, _wm_pill_y + _wm_pill_h // 2), 9)
-
-                _lock_pause(True)
-                _draw_wm_toggle()
-                _lock_pause(False)
-                is_wm_add_focused = (sub_r == 4 and sub_c == 2)
-                _wm_add_label = f_ch_btn.render("Add", True, COLOR_MENU_VALUE_MINT if is_wm_add_focused else TEXT_WHITE)
-                _lock_pause(True)
-                _lock_rect(menu_canvas, COLOR_BUTTON_TOGGLE_ADD, (_wm_add_x, _wm_y, _wm_add_w, bl_h), border_radius=4)
-                _mouse_sub((_wm_add_x, _wm_y, _wm_add_w, bl_h), 4, 2)
-                _lock_pause(False)
-                if is_wm_add_focused:
-                    _aa_rounded_rect(menu_canvas, NEON_GREEN, (_wm_add_x, _wm_y, _wm_add_w, bl_h), SELECTION_BORDER_WIDTH, border_radius=4)
-                menu_canvas.blit(_wm_add_label, (_wm_add_x + (_wm_add_w - _wm_add_label.get_width()) // 2, _wm_y + (bl_h - _wm_add_label.get_height()) // 2))
-                if menu_nav.watermark_is_greyed(db.config if db is not None else None, ch_info):
-                    # WARNING: owner 2026-11-16: the watermark of a server's channel is set on the server, so here the switch (showing the server's on or off) and Add are greyed and the green highlight still moves over them.
-                    _wm_pill_rect = (_wm_pill_x, _wm_pill_y, _wm_pill_w, _wm_pill_h)
-                    _wm_add_rect = (_wm_add_x, _wm_y, _wm_add_w, bl_h)
-                    _grey_rects(menu_canvas, [((_wm_group_x, _wm_y, _wm_box_w, bl_h), 4), (_wm_pill_rect, 12), (_wm_add_rect, 4)])
-                    if is_wm_focused:
-                        _draw_highlight_rect(menu_canvas, NEON_GREEN, _wm_pill_rect, SELECTION_BORDER_WIDTH, border_radius=12)
-                    if is_wm_add_focused:
-                        _draw_highlight_rect(menu_canvas, NEON_GREEN, _wm_add_rect, SELECTION_BORDER_WIDTH, border_radius=4)
+                # WARNING: owner 2026-12-22 ("put the holiday schedule button where watermark toggle and add button is"): Holiday Schedule is row 4 column 1, beside Schedule Length.
+                is_hol_focused = (sub_r == 4 and sub_c == 1)
+                lbl_hol = f_ch_label.render("HOLIDAY SCHEDULE", True, NEON_GREEN if is_hol_focused else TEXT_WHITE)
+                _hol_x = row_x + bl_w + 16
+                _hol_w = lbl_hol.get_width() + 40
+                _lock_rect(menu_canvas, COLOR_BUTTON_ADD, (_hol_x, bl_y, _hol_w, bl_h), border_radius=6)
+                _mouse_sub((_hol_x, bl_y, _hol_w, bl_h), 4, 1)
+                if is_hol_focused:
+                    _aa_rounded_rect(menu_canvas, NEON_GREEN, (_hol_x, bl_y, _hol_w, bl_h), SELECTION_BORDER_WIDTH, border_radius=6)
+                menu_canvas.blit(lbl_hol, (_hol_x + 20, bl_y + bl_h // 2 - lbl_hol.get_height() // 2))
                 block_len_row_bottom = bl_y + bl_h + 16
 
             folder_y_start = block_len_row_bottom
@@ -6650,17 +6714,6 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             hol_y  = folder_y_start + f_cell_h + 20
             hol_h  = 40
-            if not _sched_is_marathon:
-                is_hol_focused = (sub_r == _holiday_row and sub_c == 0)
-                lbl_hol = f_ch_label.render("HOLIDAY SCHEDULE", True, NEON_GREEN if is_hol_focused else TEXT_WHITE)
-                hol_w = lbl_hol.get_width() + 40
-                _lock_rect(menu_canvas, COLOR_BUTTON_ADD, (row_x, hol_y, hol_w, hol_h), border_radius=6)
-                _mouse_sub((row_x, hol_y, hol_w, hol_h), _holiday_row, 0)
-                if is_hol_focused:
-                    _aa_rounded_rect(menu_canvas, NEON_GREEN, (row_x, hol_y, hol_w, hol_h), SELECTION_BORDER_WIDTH, border_radius=6)
-                menu_canvas.blit(lbl_hol, (row_x + 20, hol_y + hol_h // 2 - lbl_hol.get_height() // 2))
-            else:
-                hol_w = 0
 
             _is_live_ch_for_audio = (str(app_state.get("current_channel", "")).zfill(2) == target_ch_str)
             if cur_sched == "marathon":
@@ -6673,7 +6726,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _atr_enabled = _is_live_ch_for_audio and _atr_has_media
             atr_y = hol_y
             atr_h = hol_h
-            _atr_col = 0 if _sched_is_marathon else 1
+            # WARNING: owner 2026-12-22 ("move current playing audio settings to where holiday schedule button is"): column 0 of the holiday row, at the left edge.
+            _atr_col = 0
             is_atr_focused = (sub_r == _audio_track_row and sub_c == _atr_col)
             _atr_bg = COLOR_BUTTON_AUDIO_TRACK if _atr_enabled else COLOR_MENU_BUTTON_GREYED
             _atr_txt_color = COLOR_BUTTON_AUDIO_TRACK_TEXT if _atr_enabled else COLOR_MENU_TEXT_GREYED
@@ -6681,9 +6735,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 "CURRENT PLAYING AUDIO SETTINGS  \u25ba",
                 True, _atr_txt_color
             )
-            _atr_gap = 0 if _sched_is_marathon else 16
-            atr_x = row_x + hol_w + _atr_gap
-            atr_w = min(lbl_atr.get_width() + 56, (row_x + row_w) - atr_x)
+            atr_x = row_x
+            atr_w = min(lbl_atr.get_width() + 56, row_w)
             _lock_pause(True)
             _lock_rect(menu_canvas, _atr_bg, (atr_x, atr_y, atr_w, atr_h), border_radius=6)
             _mouse_sub((atr_x, atr_y, atr_w, atr_h), _audio_track_row, _atr_col)
@@ -6691,12 +6744,110 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _aa_rounded_rect(menu_canvas, NEON_GREEN, (atr_x, atr_y, atr_w, atr_h), SELECTION_BORDER_WIDTH, border_radius=6)
             menu_canvas.blit(lbl_atr, (atr_x + atr_w // 2 - lbl_atr.get_width() // 2, atr_y + atr_h // 2 - lbl_atr.get_height() // 2))
             _lock_pause(False)
+            if not _sched_is_marathon:
+                _wm_enabled = bool(ch_info.get("watermark_enabled", False))
+                is_wm_focused = (sub_r == _holiday_row and sub_c == 1)
+                _wm_label = f_ch_btn.render("Watermark:", True, NEON_GREEN if is_wm_focused else TEXT_WHITE)
+                _wm_pill_w, _wm_pill_h = 55, 24
+                _wm_add_w = 70
+                _wm_label_pad = 14
+                _wm_part_gap = 16
+                _wm_box_w = _wm_label.get_width() + 2 * _wm_label_pad
+                _wm_group_x = atr_x + atr_w + 16
+                _wm_label_x = _wm_group_x + _wm_label_pad
+                _wm_pill_x = _wm_group_x + _wm_box_w + _wm_part_gap
+                _wm_add_x = _wm_pill_x + _wm_pill_w + _wm_part_gap
+                _wm_y = atr_y
+                _wm_pill_y = _wm_y + (atr_h - _wm_pill_h) // 2
+
+                def _draw_wm_toggle(_bl_h=atr_h):
+                    _lock_rect(menu_canvas, COLOR_MENU_BUTTON, (_wm_group_x, _wm_y, _wm_box_w, _bl_h), border_radius=4)
+                    _mouse_sub((_wm_group_x, _wm_y, _wm_box_w, _bl_h), _holiday_row, 1)
+                    menu_canvas.blit(_wm_label, (_wm_label_x, _wm_y + (_bl_h - _wm_label.get_height()) // 2))
+                    _wm_pill_bg = OFF_GREEN if _wm_enabled else COLOR_MENU_SWITCH_OFF
+                    _lock_rect(menu_canvas, _wm_pill_bg, (_wm_pill_x, _wm_pill_y, _wm_pill_w, _wm_pill_h), border_radius=12)
+                    if is_wm_focused:
+                        _aa_rounded_rect(menu_canvas, NEON_GREEN, (_wm_pill_x, _wm_pill_y, _wm_pill_w, _wm_pill_h), SELECTION_BORDER_WIDTH, border_radius=12)
+                    _wm_handle_x = _wm_pill_x + 42 if _wm_enabled else _wm_pill_x + 12
+                    menu_skin.circle(menu_canvas, TEXT_WHITE, (_wm_handle_x, _wm_pill_y + _wm_pill_h // 2), 9)
+
+                _lock_pause(True)
+                _draw_wm_toggle()
+                _lock_pause(False)
+                is_wm_add_focused = (sub_r == _holiday_row and sub_c == 2)
+                _wm_add_label = f_ch_btn.render("Add", True, COLOR_MENU_VALUE_MINT if is_wm_add_focused else TEXT_WHITE)
+                _lock_pause(True)
+                _lock_rect(menu_canvas, COLOR_BUTTON_TOGGLE_ADD, (_wm_add_x, _wm_y, _wm_add_w, atr_h), border_radius=4)
+                _mouse_sub((_wm_add_x, _wm_y, _wm_add_w, atr_h), _holiday_row, 2)
+                _lock_pause(False)
+                if is_wm_add_focused:
+                    _aa_rounded_rect(menu_canvas, NEON_GREEN, (_wm_add_x, _wm_y, _wm_add_w, atr_h), SELECTION_BORDER_WIDTH, border_radius=4)
+                menu_canvas.blit(_wm_add_label, (_wm_add_x + (_wm_add_w - _wm_add_label.get_width()) // 2, _wm_y + (atr_h - _wm_add_label.get_height()) // 2))
+                # WARNING: owner 2026-12-22 ("its a toggled text button. on says bottom, one says middle"): column 3 of the holiday row, to the right of Add; Enter flips it.
+                is_wm_pos_focused = (sub_r == _holiday_row and sub_c == 3)
+                _wm_pos_words = ("BOTTOM", "MIDDLE")
+                _wm_pos_w = max(f_ch_btn.size(_w)[0] for _w in _wm_pos_words) + 2 * _wm_label_pad
+                _wm_pos_x = _wm_add_x + _wm_add_w + _wm_part_gap
+                # WARNING: owner 2026-12-22 ("black like the add button. indicates it belongs to the toggle next to it"): drawn exactly like Add.
+                _wm_pos_label = f_ch_btn.render(menu_nav.watermark_position(ch_info).upper(), True, COLOR_MENU_VALUE_MINT if is_wm_pos_focused else TEXT_WHITE)
+                _wm_pos_rect = (_wm_pos_x, _wm_y, _wm_pos_w, atr_h)
+                _lock_pause(True)
+                _lock_rect(menu_canvas, COLOR_BUTTON_TOGGLE_ADD, _wm_pos_rect, border_radius=4)
+                _mouse_sub(_wm_pos_rect, _holiday_row, 3)
+                _lock_pause(False)
+                if is_wm_pos_focused:
+                    _aa_rounded_rect(menu_canvas, NEON_GREEN, _wm_pos_rect, SELECTION_BORDER_WIDTH, border_radius=4)
+                menu_canvas.blit(_wm_pos_label, (_wm_pos_x + (_wm_pos_w - _wm_pos_label.get_width()) // 2, _wm_y + (atr_h - _wm_pos_label.get_height()) // 2))
+                if kiosk_is_on(db) and not menu_nav.watermark_is_greyed(db.config if db is not None else None, ch_info):
+                    # WARNING: owner 2026-11-11: with Kiosk on, the Watermark switch of this PC's own channel still works but Add and BOTTOM / MIDDLE do not, so those two are greyed (the highlight still moves over them).
+                    _grey_rects(menu_canvas, [((_wm_add_x, _wm_y, _wm_add_w, atr_h), 4), (_wm_pos_rect, 4)])
+                    if is_wm_add_focused:
+                        _draw_highlight_rect(menu_canvas, NEON_GREEN, (_wm_add_x, _wm_y, _wm_add_w, atr_h), SELECTION_BORDER_WIDTH, border_radius=4)
+                    if is_wm_pos_focused:
+                        _draw_highlight_rect(menu_canvas, NEON_GREEN, _wm_pos_rect, SELECTION_BORDER_WIDTH, border_radius=4)
+                if menu_nav.watermark_is_greyed(db.config if db is not None else None, ch_info):
+                    # WARNING: owner 2026-11-16: the watermark of a server's channel is set on the server, so here the switch (showing the server's on or off) and Add are greyed and the green highlight still moves over them.
+                    _wm_pill_rect = (_wm_pill_x, _wm_pill_y, _wm_pill_w, _wm_pill_h)
+                    _wm_add_rect = (_wm_add_x, _wm_y, _wm_add_w, atr_h)
+                    _grey_rects(menu_canvas, [((_wm_group_x, _wm_y, _wm_box_w, atr_h), 4), (_wm_pill_rect, 12), (_wm_add_rect, 4), (_wm_pos_rect, 4)])
+                    if is_wm_focused:
+                        _draw_highlight_rect(menu_canvas, NEON_GREEN, _wm_pill_rect, SELECTION_BORDER_WIDTH, border_radius=12)
+                    if is_wm_add_focused:
+                        _draw_highlight_rect(menu_canvas, NEON_GREEN, _wm_add_rect, SELECTION_BORDER_WIDTH, border_radius=4)
+                    if is_wm_pos_focused:
+                        _draw_highlight_rect(menu_canvas, NEON_GREEN, _wm_pos_rect, SELECTION_BORDER_WIDTH, border_radius=4)
 
             is_clear_focused = (sub_r == _close_row and sub_c == 0)
             _has_sched_content = media.channel_has_clearable_media(ch_info)
             _draw_menu_clear(menu_canvas, cx, content_y, content_h, is_clear_focused, _has_sched_content, f_ch_btn, NEON_GREEN)
             _mouse_sub(_menu_clear_rect(cx, content_y, content_h), _close_row, 0)
             _lock_add(_menu_clear_rect(cx, content_y, content_h), 4)
+
+            # WARNING: owner 2026-12-22: the Password switch sits between Clear Media and Close; it is greyed until Kiosk is on, and a channel with it on asks for the Kiosk PIN to be watched.
+            _pw_kiosk = password_switch_usable(db)
+            _pw_on = channel_password_switch_on(db, target_ch_str)
+            is_pw_focused = (sub_r == _close_row and sub_c == 1)
+            _pw_label = f_ch_btn.render("Password:", True, (NEON_GREEN if is_pw_focused else TEXT_WHITE) if _pw_kiosk else (COLOR_MENU_TEXT_GREYED_FOCUS if is_pw_focused else COLOR_MENU_TEXT_GREYED))
+            _pw_pill_w, _pw_pill_h = 55, 24
+            _pw_pad = 14
+            _pw_gap = 16
+            _pw_clear = _menu_clear_rect(cx, content_y, content_h)
+            _pw_box_w = _pw_label.get_width() + 2 * _pw_pad
+            _pw_group_w = _pw_box_w + _pw_gap + _pw_pill_w
+            _pw_x = cx + content_w // 2 - _pw_group_w // 2
+            _pw_y, _pw_h = _pw_clear.y, _pw_clear.h
+            _pw_pill_x = _pw_x + _pw_box_w + _pw_gap
+            _pw_pill_y = _pw_y + (_pw_h - _pw_pill_h) // 2
+            _lock_pause(True)
+            _lock_rect(menu_canvas, COLOR_MENU_BUTTON if _pw_kiosk else COLOR_MENU_BUTTON_GREYED, (_pw_x, _pw_y, _pw_box_w, _pw_h), border_radius=4)
+            _mouse_sub((_pw_x, _pw_y, _pw_box_w, _pw_h), _close_row, 1)
+            _mouse_sub((_pw_pill_x, _pw_pill_y, _pw_pill_w, _pw_pill_h), _close_row, 1)
+            menu_canvas.blit(_pw_label, (_pw_x + _pw_pad, _pw_y + (_pw_h - _pw_label.get_height()) // 2))
+            _lock_rect(menu_canvas, (OFF_GREEN if _pw_on else COLOR_MENU_SWITCH_OFF) if _pw_kiosk else COLOR_MENU_SWITCH_GREYED, (_pw_pill_x, _pw_pill_y, _pw_pill_w, _pw_pill_h), border_radius=12)
+            menu_skin.circle(menu_canvas, TEXT_WHITE if _pw_kiosk else COLOR_MENU_KNOB_GREYED, (_pw_pill_x + 42 if (_pw_on and _pw_kiosk) else _pw_pill_x + 12, _pw_pill_y + _pw_pill_h // 2), 9)
+            if is_pw_focused:
+                _draw_highlight_rect(menu_canvas, NEON_GREEN, (_pw_pill_x, _pw_pill_y, _pw_pill_w, _pw_pill_h), SELECTION_BORDER_WIDTH, border_radius=12)
+            _lock_pause(False)
 
             is_close_focused = (sub_r == _close_row and sub_c == 3)
             _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, is_close_focused, f_ch_btn, NEON_GREEN)
@@ -8531,7 +8682,7 @@ def gain_blink_phase(state):
 
 # WARNING: the fallback number below must match KIOSK_PIN_LENGTH in assets/performance_governor.py.
 KIOSK_PIN_LENGTH = performance_governor.KIOSK_PIN_LENGTH if performance_governor is not None else 4
-KIOSK_PIN_TARGETS = ("kiosk_pin_new", "kiosk_pin_confirm", "kiosk_pin_off")
+KIOSK_PIN_TARGETS = ("kiosk_pin_new", "kiosk_pin_confirm", "kiosk_pin_off", "channel_lock_tune", "channel_lock_off")
 
 
 def _render_kiosk_pin_popup(surface, theme, db, state):
@@ -8561,10 +8712,14 @@ def _render_kiosk_pin_popup(surface, theme, db, state):
 
     titles = {"kiosk_pin_new": "CHOOSE A KIOSK PIN",
               "kiosk_pin_confirm": "TYPE THE PIN AGAIN",
-              "kiosk_pin_off": "ENTER PIN TO TURN KIOSK OFF"}
+              "kiosk_pin_off": "ENTER PIN TO TURN KIOSK OFF",
+              "channel_lock_tune": "CHANNEL %s IS LOCKED" % str(state.get("clear_confirm_channel", "")).zfill(2),
+              "channel_lock_off": "ENTER PIN TO UNLOCK CHANNEL"}
     bodies = {"kiosk_pin_new": "Type 4 numbers. You need them to turn Kiosk off.",
               "kiosk_pin_confirm": "Type the same 4 numbers once more.",
-              "kiosk_pin_off": "Type the 4 number PIN you chose."}
+              "kiosk_pin_off": "Type the 4 number PIN you chose.",
+              "channel_lock_tune": "Type the Kiosk PIN to watch.",
+              "channel_lock_off": "Type the Kiosk PIN to turn the lock off."}
     f_title = _get_font("Courier New", 22, bold=True)
     f_body = _get_font("Courier New", POPUP_BODY_FONT_MIN, bold=False)
     f_digit = _get_font("Courier New", 34, bold=True)
@@ -8594,7 +8749,9 @@ def _render_kiosk_pin_popup(surface, theme, db, state):
         msg = f_body.render(message, True, COLOR_TEXT_WHITE)
         surface.blit(msg, (real_w // 2 - msg.get_width() // 2, cell_y + cell_h + 18))
     _hint_font = _get_font("Courier New", 17, bold=True)
-    draw_key_hint_fitted(surface, [("backspace",), "DELETE", ("enter",), "OK", ("esc",), "CANCEL"],
+    _hints = ([("backspace",), "DELETE", ("enter",), "OK", ("up", "down"), "CHANGE CHANNEL"]
+              if target == "channel_lock_tune" else [("backspace",), "DELETE", ("enter",), "OK", ("esc",), "CANCEL"])
+    draw_key_hint_fitted(surface, _hints,
                          real_w // 2, box_y + box_h - 35 + _hint_font.get_height() // 2,
                          "Courier New", 17, COLOR_MENU_POPUP_HINT, box_w - 20)
 

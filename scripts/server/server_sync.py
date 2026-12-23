@@ -109,7 +109,7 @@ SCHEDULE_FIELDS = ("schedules", "holiday_schedules")
 # WARNING: owner 2026-12-21 ("the station names are not carrying over to the streaming computers tv guide for profiles"): the station name goes with each streamed channel.
 STREAM_SETTING_FIELDS = ("active", "is_visualizer", "visualizer_style", "block_mode", "scheduling_mode",
                          "episode_order_mode", "pair_threshold_minutes", "commercials_enabled", "commercial_placement",
-                         "intros_enabled", "outros_enabled", "marathon_anchor_epoch", "watermark_enabled", "name")
+                         "intros_enabled", "outros_enabled", "marathon_anchor_epoch", "watermark_enabled", "watermark_position", "name")
 
 
 # WARNING: owner 2026-11-10: every PC on a server must air the same thing at the same moment, so the server also sends where each channel's rotation stands (its start number, show positions and order, block starts, saved block lineup); without them each PC drew its own start number and built its own lineup. Keys that begin with "_" are this PC's own working flags and never leave it.

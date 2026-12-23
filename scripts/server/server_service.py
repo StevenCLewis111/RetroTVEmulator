@@ -333,6 +333,28 @@ def _saved_cpu_only(base_dir):
         return False
 
 
+def _saved_caption_quality(base_dir):
+    """The caption settings row the tray's caption scan uses: the program's saved Captions Quality when this PC may use it, else the best this PC may use (owner 2026-12-22: the performance mode no longer decides it)."""
+    # WARNING: the saved performance mode is still read here so the tray's governor follows it for everything else (thread counts, lanes).
+    mode = _saved_performance_mode(base_dir)
+    picked = None
+    try:
+        import performance_governor
+        _config = _read_runtime_config(base_dir)[0]
+        picked = _config.get(performance_governor.CAPTION_QUALITY_CONFIG_KEY)
+        # WARNING: owner 2026-12-22: Max is used by the tray only when the program timed it here and it kept up (caption_max_ok in the settings).
+        performance_governor.set_caption_max_rate(performance_governor.CAPTION_MAX_MIN_RATE if _config.get("caption_max_ok") else None)
+    except FileNotFoundError:
+        # WARNING: the normal end: the program has not saved its settings on this PC yet, so the best quality this PC may use is used.
+        import performance_governor
+    except Exception as quality_error:
+        log.warning("[CAPTION SCAN] the Captions Quality could not be read from the program's settings: %s", quality_error)
+        import performance_governor
+    # WARNING: the tray's own governor takes the pick too, so every caption setting asked in this process (whole windows, sound tags, the language check) follows it, not only the model.
+    performance_governor.set_caption_quality(picked)
+    return performance_governor.effective_caption_quality(picked)
+
+
 def _saved_performance_mode(base_dir):
     """The performance mode (lite, standard or performance) saved in the program's settings on this PC, or None when it cannot be read."""
     # WARNING: owner 2026-11-26 (tray10: "server pc was and is set to performance mode"): the settings file is {"config": {...}, "channels": {...}} and the mode was looked for at its top level, where it never is, so the caption scan always fell back to the governor's default (standard). The mode is read from the config tree, through the same cached reader as the slots (the file holds every channel's lists and is parsed again only when it changed).
@@ -1440,7 +1462,7 @@ def run_service(base_dir):
                 # WARNING: owner 2026-11-25: profile scans, profile captions, then the regular channels' scans, then their captions; the file scan reaches the regular channels only once every profile file is captioned.
                 scanner.regular_allowed_fn = lambda: caption_scanner.profiles_done
                 # WARNING: owner 2026-11-25: the caption scan makes and improves captions at the performance mode this PC is set to in the program (Lite, Standard or Performance), read from the program's saved settings each time it is asked.
-                caption_scanner.mode_fn = lambda: _saved_performance_mode(base_dir)
+                caption_scanner.mode_fn = lambda: _saved_caption_quality(base_dir)
                 # WARNING: owner 2026-11-28: CPU Only picked in the program means the service's scans decode on the CPU too.
                 if _gov is not None:
                     _gov.set_cpu_only_fn(lambda: _saved_cpu_only(base_dir))

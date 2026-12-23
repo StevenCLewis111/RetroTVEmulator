@@ -149,11 +149,6 @@ def add_part_folder(part, chosen):
     _carry_over_old_lists()
     return media_folders.add_folder(main_dir(), PART_FOLDERS.get(part, part), chosen)
 
-def remove_part_folder(part, chosen):
-    """REMOVE FOLDER: the main folder leaves the part's list (Games: with the games sorted out of it)"""
-    import media_folders
-    return media_folders.remove_folder(main_dir(), PART_FOLDERS.get(part, part), chosen)
-
 def _carry_over_old_lists():
     """the ROM folders and games this Organizer kept for itself before 2026-12-12 (scrapers.rom_folders, scrapers.found_roms) move to the shared list once"""
     old = C.get("scrapers.rom_folders")
@@ -214,33 +209,6 @@ def folder_hidden(path):
     """True when the folder, or one it is in, was hidden"""
     import ignored_media
     return ignored_media.under_ignored(main_dir(), path)
-
-def hidden_itself(item_or_folder):
-    """True when this row itself was hidden (UNHIDE is lit for it): a folder path, or an item"""
-    import ignored_media
-    if isinstance(item_or_folder, str):
-        return ignored_media.path_ignored(main_dir(), item_or_folder)
-    kind, name, target = item_or_folder
-    if kind not in ("DVD", "CD", "CAPTIONS") and ignored_media.game_ignored(main_dir(), kind, name): return True
-    return bool(target) and ignored_media.path_ignored(main_dir(), target)
-
-def hide_folder(path):
-    """HIDE on a folder row: the folder and everything in it are hidden here and in the program's lists"""
-    import ignored_media
-    ignored_media.ignore_path(main_dir(), path)
-    log.info("[SCRAPERS] HIDE: the folder %s and everything in it", path)
-
-def unhide_row(item_or_folder):
-    """UNHIDE on one row: the folder or item hidden itself is listed again, here and in the program's lists"""
-    import ignored_media
-    if isinstance(item_or_folder, str):
-        back = ignored_media.bring_back_path(main_dir(), item_or_folder)
-    else:
-        kind, name, target = item_or_folder
-        back = bool(target) and ignored_media.bring_back_path(main_dir(), target)
-        if kind not in ("DVD", "CD", "CAPTIONS"): back = bool(ignored_media.bring_back_games(main_dir(), [(kind, name)])) or back
-    log.info("[SCRAPERS] UNHIDE: %s listed again (%s)", item_or_folder if isinstance(item_or_folder, str) else item_or_folder[1], "it was hidden" if back else "it was not hidden itself")
-    return back
 
 def consoles_with_games():
     """the consoles ROMs were found for (on or off in the emulator, hidden ones too: they show greyed), in the emulator's order"""
@@ -923,13 +891,6 @@ def remove_items(part, items):
         else:
             failed.append(name)
     return removed, failed
-
-def ignore_item(item):
-    """HIDE: the item leaves the Scrapers list and the program's own list"""
-    import ignored_media
-    kind, name, target = item
-    if kind in ("DVD", "CD"): ignored_media.ignore_path(main_dir(), target)
-    else: ignored_media.ignore_game(main_dir(), kind, name)
 
 def own_item_cover(item, image_path):
     """CHANGE / NOT FOUND: a saved picture copied in as the item's cover"""

@@ -223,7 +223,8 @@ def list_dir(path, exts):
     out = [{"type": "dir", "name": n, "path": p} for n, p in folders]
     for n, p in files:
         try:
-            label = media.clean_display_title_for_ext(n, os.path.splitext(p)[1])
+            # WARNING: owner 2026-12-22: the Organizer's explorer shows each file's own name too (media.explorer_file_label), so what the renamer wrote can be seen.
+            label = media.explorer_file_label(n, os.path.splitext(p)[1])
         except Exception:
             label = n
         out.append({"type": "file", "name": label or n, "path": p})
