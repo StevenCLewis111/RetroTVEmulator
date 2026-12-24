@@ -449,6 +449,12 @@ def _write_installed_files(install_dir, relatives):
         os.unlink(legacy)
 
 
+# VALUES CHANGE HERE (owner 2026-12-23: "make max a download ... ill remove it from the project. make sure we are downloading the updated version, mine is updated if that carries over"): caption models the program downloads itself; an update never deletes them, even when an older build shipped them. Lower case, forward slashes.
+DOWNLOADED_MODEL_FOLDERS = (
+    "_internal/assets/models/whisper/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo",
+)
+
+
 def _stale_files(install_dir, previous, files):
     """The files the old build shipped that the new zip does not: only below the top of the install folder, only inside the update area, never protected folders or saved setup, and only files that are really there."""
     if previous is None:
@@ -460,6 +466,8 @@ def _stale_files(install_dir, previous, files):
         if "/" not in normalized or normalized.lower() in shipped:
             continue
         if not _in_update_area(normalized) or _is_protected(normalized) or _is_user_state(normalized):
+            continue
+        if any(normalized.lower().startswith(folder + "/") for folder in DOWNLOADED_MODEL_FOLDERS):
             continue
         if os.path.isfile(_long(os.path.join(install_dir, normalized))):
             stale.append(normalized)

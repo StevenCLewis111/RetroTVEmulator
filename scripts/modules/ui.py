@@ -1787,18 +1787,18 @@ def _mode_locks(config_key):
         return False
 
 
-def _caption_quality_label(db):
-    """The 'Captions Quality: <choice>' button text from the caption settings row in use."""
+def _caption_quality_label(db, max_download=None):
+    """The 'Captions Quality: <choice>' button text from the caption settings row in use; 'Captions Quality: Max' while Max's model is downloaded or timed (max_download, app_state "_caption_max_download")."""
     if performance_governor is None:
         return "Captions Quality: Standard"
-    quality = performance_governor.caption_quality()
+    quality = "max" if max_download else performance_governor.caption_quality()
     return "Captions Quality: " + str(performance_governor.CAPTION_QUALITY_LABELS.get(quality, quality.title()))
 
 
 def caption_quality_greyed():
     """True when this PC may use only the Lite captions, so the Captions Quality button has nothing to switch to."""
     # WARNING: owner 2026-12-22: "greyed out if its only allowed to use the lite mode model".
-    return performance_governor is None or len(performance_governor.allowed_caption_qualities()) <= 1
+    return performance_governor is None or len(performance_governor.offered_caption_qualities()) <= 1
 
 
 def _performance_mode_label(db):
@@ -4767,6 +4767,7 @@ _MENU_DRAWN_STATE_KEYS = (
     "user_scan_entries", "user_scan_pick", "_channel_scan_progress", "_channel_scan_progress_ready",
     "_send_logs_status", "_send_logs_status_until",
     "_update_available", "_update_check_inflight", "_update_ready", "_update_status", "_update_up_to_date",
+    "_caption_max_download",
 )
 
 
@@ -5349,7 +5350,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _as_button_labels["update_check"] = _as_update_txt
         _as_button_labels["gpu_render_mode"] = _gpu_render_mode_label(db)
         _as_button_labels["performance_mode"] = _performance_mode_label(db)
-        _as_button_labels["caption_quality"] = _caption_quality_label(db)
+        _as_button_labels["caption_quality"] = _caption_quality_label(db, app_state.get("_caption_max_download"))
 
         _as_server_on = bool(db.config.get("server_mode_enabled", False)) and UPDATER_AND_SERVER_FEATURES_ENABLED
         _as_shell_on = bool(db.config.get("start_on_boot", False))
@@ -5412,8 +5413,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _as_state["active"] = False
         _as_elapsed = _as_now - _as_state["t0"]
 
-        def _as_draw_text(_font, _txt, _col, _by, _focused, _as_bar_x):
+        def _as_draw_text(_font, _txt, _col, _by, _focused, _as_bar_x, _lit=None):
+            """One button's text, scrolled when it is too long; _lit (done, total) lights the text in the theme colour left to right like a load bar (caption_label_fill_width)."""
             _surf = _font.render(_txt, True, _col)
+            _lit_px = caption_label_fill_width(_lit, _surf.get_width()) if _lit else 0
+            if _lit_px > 0:
+                _surf.blit(_font.render(_txt, True, NEON_GREEN), (0, 0), (0, 0, _lit_px, _surf.get_height()))
             _over = _surf.get_width() - _as_inner_w
             _ty = _by + (btn_h - _surf.get_height()) // 2
             if _over <= 0:
@@ -5480,7 +5485,9 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 menu_skin.rect(menu_canvas, _as_btn_color, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), border_radius=5)
                 if _as_focused:
                     _aa_rounded_rect(menu_canvas, NEON_GREEN, (_as_bar_x, _as_bar_y, _as_bar_w, btn_h), SELECTION_BORDER_WIDTH, border_radius=5)
-                _as_draw_text(f_ch_btn, _as_lbl_txt, _as_txt_col, _as_bar_y, _as_focused, _as_bar_x)
+                # WARNING: owner 2026-12-23: Max's download "will use its name as a download bar": the Captions Quality text lights left to right while its model downloads.
+                _as_draw_text(f_ch_btn, _as_lbl_txt, _as_txt_col, _as_bar_y, _as_focused, _as_bar_x,
+                              app_state.get("_caption_max_download") if _as_row_id == "caption_quality" else None)
 
         _as_close_focused = _as_cur_row == _as_close_idx
         _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _as_close_focused, f_ch_btn, NEON_GREEN,
@@ -8882,6 +8889,7 @@ def _render_clear_confirm_popup_unskinned(surface, theme, db=None, app_state=Non
     _server_bodies = {
         "server_reset": ["This server is removed: its name, channels", "and files. Manage Server makes it again."],
         "user_choice_clear": ["You leave the server you picked.", "Your own channels come back."],
+        "caption_max_download": ["Max needs its captions model (about 1.6 GB).", "It downloads in the background, and Max", "turns on when it is done."],
         "send_logs": ["Every log is zipped and sent to the developer.", "Your Windows user name, computer names and IP addresses are taken out first.", "What went wrong? Which channel? (optional)"],
         # WARNING: owner 2026-11-30: the one-time permission before Manage Server ("you click yes you go into the sub menu, if you click no it closes the pop up. pop up dont show up again if you click yes, it shows up each time if your clicking no. must click yes to proceed").
         "server_share_permission": ["This computer will become a Retro TV server.",
@@ -8955,6 +8963,7 @@ def _render_clear_confirm_popup_unskinned(surface, theme, db=None, app_state=Non
         "user_choice_clear": "CLEAR USER CHOICE?",
         "send_logs": "SEND LOGS TO THE DEVELOPER?",
         "server_share_permission": "SHARE YOUR MEDIA ON YOUR NETWORK?",
+        "caption_max_download": "DOWNLOAD MAX CAPTIONS?",
     }
     if target == "clear_console_roms":
         from game_deck import CONSOLE_LABELS

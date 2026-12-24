@@ -1321,6 +1321,9 @@ ASR_FIRST_CHUNK_SEC = 60.0
 ASR_CHUNK_SEC = 300.0
 ASR_CHUNK_OVERLAP_SEC = 8.0
 ASR_MIN_TAIL_SEC = 15.0
+# VALUES CHANGE HERE (media.py, caption windows, owner 2026-12-24 "it repeats part of the sentence"): a window whose end falls inside speech ends instead in the middle of the last pause between two lines at least ASR_WINDOW_CUT_MIN_GAP_SEC seconds long, so the next window starts in that pause and hears the speech whole; the window keeps at least ASR_WINDOW_CUT_MIN_SHARE of its length (with no such pause in its second half its end stays, and the line is cut at its first word said after it)
+ASR_WINDOW_CUT_MIN_SHARE = 0.5
+ASR_WINDOW_CUT_MIN_GAP_SEC = 0.3
 ASR_DUP_TEXT_SIMILARITY_MIN = 0.6
 ASR_SHORT_TEXT_CHARS = 6
 ASR_SHORT_TEXT_OVERLAP_MIN = 0.85
@@ -1540,9 +1543,8 @@ SERVER_SERVICE_CLOSE_WAIT_S = 15.0
 SERVER_SERVICE_POLL_INTERVAL = 1.0
 SEND_LOGS_TRAY_COPY_SECONDS = 6.0
 TRAY_UPDATE_PROGRESS_WRITE_S = 0.25
-# VALUES CHANGE HERE (owner 2026-11-25, the tray and the open program sharing the scans: the tray writes whether every server profile file is scanned and captioned at least this often (seconds), and the program trusts that report for this long; an older one, or none, never holds the program back)
+# VALUES CHANGE HERE (owner 2026-11-26, the tray's file scan progress for the program's load bar: written at least this often (seconds))
 SERVER_SCAN_STATE_WRITE_S = 10.0
-SERVER_SCAN_STATE_FRESH_S = 45.0
 # VALUES CHANGE HERE (retro_tv_emulator.py, a User streaming from a server: seconds the server may stay unreachable before the User is put back on their own channel file with a red Disconnected From Server banner (a short network drop does not trigger it), and seconds the server's computer may keep announcing itself without the picked server before the same fall-back happens (the owner removed or reset it)
 SERVER_OFFLINE_FALLBACK_S = 20.0
 # VALUES CHANGE HERE (owner 2026-11-11: after a server is picked, on boot or from the menu, its channel file is empty until its first schedule arrives, a second or so; for this many seconds a channel with nothing scheduled shows a blank screen with no Static noise instead of snow; when the schedule has still not come after this long, Static shows as before; a channel with no media still shows Static as soon as the schedule has arrived)
@@ -2166,8 +2168,9 @@ GAME_LOAD_HOLD_AT_100_MS = 350
 GAME_FIRST_FRAME_GIVEUP_MS = {"PSX": 75000}
 GAME_FIRST_FRAME_GIVEUP_MS_DEFAULT = 20000
 
-# VALUES CHANGE HERE (game_deck.py, game picture and timing: share of the bezel screen a handheld picture fills, and most game frames run in one pass to catch up after a slow frame)
+# VALUES CHANGE HERE (game_deck.py, game picture and timing: share of the 4:3 area (GAME_HANDHELD_BEZEL_AREA_ASPECT, the biggest of that shape on the screen) a handheld bezel may fill, the rest a gap round every side; and most game frames run in one pass to catch up after a slow frame)
 GAME_HANDHELD_BEZEL_FIT_MARGIN = 0.90
+GAME_HANDHELD_BEZEL_AREA_ASPECT = 4.0 / 3.0
 GAME_MAX_CATCHUP_FRAMES = 4
 
 # VALUES CHANGE HERE (game_deck.py, game menus: most archives whose contents are remembered, ms between live rescans of the ROM folders, ms a console switch arrow flashes, seconds after one remap capture before the next is taken, and ms a message takes to fade out)
@@ -4417,10 +4420,12 @@ CAPTION_WATCH_STRIKES = 2
 CAPTION_SPEED_TEST_FILE = "caption_speed_test.flac"
 CAPTION_SPEED_TEST_REPEATS = 3
 CAPTION_SPEED_MIN_RATE = 0.5
-# VALUES CHANGE HERE (Captions Quality Max, owner 2026-12-22: "maybe even add that it only ungreys if you computer can handle it"; Max's model is timed on the same clip only on a PC with at least this many logical processors and this much memory (GB), and only when its files are here; at or over CAPTION_MAX_MIN_RATE seconds of speech read per second Max is offered; kept for the same SCAN_CAPACITY_MAX_AGE_DAYS)
+# VALUES CHANGE HERE (Captions Quality Max, owner 2026-12-22: "maybe even add that it only ungreys if you computer can handle it"; owner 2026-12-23: "If the computer could not handle it, it should not be an option in the first place. testing it after you downloaded it is something a stupid person would do": Max is offered only on a PC with at least this many logical processors and this much memory (GB) whose live caption speed test, times Max's share below, reads at least CAPTION_MAX_MIN_RATE seconds of speech per second)
 CAPTION_MAX_MIN_LOGICAL = 8
 CAPTION_MAX_MIN_TOTAL_RAM_GB = 12.0
 CAPTION_MAX_MIN_RATE = 1.0
+# VALUES CHANGE HERE (owner 2026-12-23: how fast Max's model (large-v3-turbo) reads next to the model the live caption speed test timed: measured 2026-12-23 on the speed test's own clip played 3 times, int8, beam 3, two rounds each: base.en 13.80 and 15.18, small.en 6.04 and 5.46, large-v3-turbo 2.12 and 2.02 seconds of speech per second)
+CAPTION_MAX_SPEED_SHARE = {"base.en": 0.14, "small.en": 0.36}
 # VALUES CHANGE HERE (live captions that fall behind or run the PC hot, owner 2026-11-24: "jump forward and skip upcoming captions to create a buffer so captions can have more cool down. worst case we miss some captions vs overheating"; the whole PC's processor at or over CAPTION_HOT_CPU_PERCENT for CAPTION_HOT_SECONDS in a row while live captions run counts as running hot; a catch-up moves the captions to CAPTION_CATCHUP_AHEAD_SEC ahead of the picture (that much more for each catch-up in the same show, never past LIVE_CAPTION_MAX_LEAD_SEC), rests CAPTION_COOL_DOWN_SEC when it was for heat, and the rest of that show is captioned the light way (no language check, no sound tags, the quick beam); the note shows for CAPTION_CATCHUP_NOTE_SEC and at most once every CAPTION_CATCHUP_NOTE_EVERY_SEC, owner: "i dont want constant buffing text")
 CAPTION_HOT_CPU_PERCENT = 90.0
 CAPTION_HOT_SECONDS = 120.0
@@ -4606,10 +4611,11 @@ def caption_mark_no_memory():
         _state["captions_lock_reason"] = "memory"
 
 
-def set_caption_speed(rate):
-    """Takes the caption speed test's result (seconds of speech read per second, or None when never measured)."""
+def set_caption_speed(rate, model=None):
+    """Takes the caption speed test's result (seconds of speech read per second, or None when never measured) and the model it timed (for caption_max_expected_rate)."""
     with _state_lock:
         _state["caption_speed_rate"] = None if rate is None else float(rate)
+        _state["caption_speed_model"] = model
 
 
 def caption_speed_too_slow():
@@ -6395,8 +6401,8 @@ def get_mode():
     return _state["mode"]
 
 
-def caption_max_may_be_timed(profile=None):
-    """True when this PC is big enough for Max's model to be timed at all (CAPTION_MAX_MIN_LOGICAL processors, CAPTION_MAX_MIN_TOTAL_RAM_GB memory, not WEAK, Performance mode allowed)."""
+def caption_max_big_enough(profile=None):
+    """True when this PC is big enough for Max at all (CAPTION_MAX_MIN_LOGICAL processors, CAPTION_MAX_MIN_TOTAL_RAM_GB memory, not WEAK, Performance mode allowed)."""
     profile = profile or get_profile()
     if is_weak(profile) or "performance" not in allowed_modes(profile) or "max" not in CAPTION_WORD_MODEL:
         return False
@@ -6404,25 +6410,53 @@ def caption_max_may_be_timed(profile=None):
     return int(getattr(profile, "logical_cores", 1) or 1) >= CAPTION_MAX_MIN_LOGICAL and total_gb >= CAPTION_MAX_MIN_TOTAL_RAM_GB
 
 
-def set_caption_max_rate(rate):
-    """Takes Max's timed read (seconds of speech read per second, or None when it was never timed or its model is not here)."""
+def caption_max_expected_rate():
+    """How fast Max's model would read on this PC: the live caption speed test's result times Max's share next to the model it timed (CAPTION_MAX_SPEED_SHARE), or None before a test of a model in that table."""
+    rate = _state.get("caption_speed_rate")
+    share = CAPTION_MAX_SPEED_SHARE.get(_state.get("caption_speed_model"))
+    if rate is None or share is None:
+        return None
+    return float(rate) * float(share)
+
+
+def set_caption_max_here(here):
+    """Takes whether Max's model files are in the caption model folder."""
     with _state_lock:
-        _state["caption_max_rate"] = None if rate is None else float(rate)
+        _state["caption_max_here"] = bool(here)
 
 
-def caption_max_ok():
-    """True when Max's model was timed on this PC at CAPTION_MAX_MIN_RATE or faster."""
-    rate = _state.get("caption_max_rate")
-    return rate is not None and rate >= CAPTION_MAX_MIN_RATE
+def set_caption_max_told(ok):
+    """The tray's governor: whether the program found that this PC can run Max (its settings' caption_max_ok); None lets this governor work it out itself."""
+    with _state_lock:
+        _state["caption_max_told"] = None if ok is None else bool(ok)
+
+
+def caption_max_ok(profile=None):
+    """True when this PC can run Max: big enough (caption_max_big_enough) and its expected read (caption_max_expected_rate) at least CAPTION_MAX_MIN_RATE; decided before Max's model is downloaded, never by timing it."""
+    # WARNING: owner 2026-12-23: "If the computer could not handle it, it should not be an option in the first place. testing it after you downloaded it is something a stupid person would do".
+    told = _state.get("caption_max_told")
+    if told is not None:
+        return told
+    expected = caption_max_expected_rate()
+    return caption_max_big_enough(profile) and expected is not None and expected >= CAPTION_MAX_MIN_RATE
+
+
+def offered_caption_qualities(profile=None):
+    """The Captions Quality button's cycle: the choices this PC may use (allowed_caption_qualities), and Max when this PC can run it (caption_max_ok) though its model is not downloaded yet; picking Max then asks to download it."""
+    # WARNING: owner 2026-12-23: "make max a download. if you select max, a yes or no pop up will come up. to download"; Max's model is no longer shipped (the exe has to stay under 2 GB), so it is offered before its files are here.
+    out = list(allowed_caption_qualities(profile))
+    if "max" not in out and not is_weak(profile) and caption_max_ok(profile):
+        out.append("max")
+    return tuple(out)
 
 
 def allowed_caption_qualities(profile=None):
-    """The Captions Quality choices this PC may use, in button order: Lite only on a WEAK PC; otherwise each choice up to the best performance mode it may use, and Max only when this PC is big enough and Max's model, timed here, keeps up (caption_max_ok)."""
+    """The Captions Quality choices this PC may use, in button order: Lite only on a WEAK PC; otherwise each choice up to the best performance mode it may use, and Max when this PC can run it (caption_max_ok) and its model is downloaded."""
     if is_weak(profile):
         return ("lite",)
     modes = allowed_modes(profile)
     out = [q for q in CAPTION_QUALITY_NAMES if q in CAPTION_WORD_MODEL and q in modes]
-    if "max" in CAPTION_WORD_MODEL and caption_max_may_be_timed(profile) and caption_max_ok():
+    if "max" in CAPTION_WORD_MODEL and caption_max_ok(profile) and (_state.get("caption_max_here") or _state.get("caption_max_told")):
         out.append("max")
     return tuple(out) or ("lite",)
 
@@ -6453,8 +6487,8 @@ def caption_quality():
 
 
 def next_caption_quality(current=None, profile=None):
-    """The Captions Quality after `current` in the button's cycle, skipping the choices this PC may not use."""
-    allowed = allowed_caption_qualities(profile)
+    """The Captions Quality after `current` in the button's cycle (offered_caption_qualities), skipping the choices this PC may not use."""
+    allowed = offered_caption_qualities(profile)
     current = current if current in allowed else caption_quality()
     if current not in allowed:
         return allowed[0]
@@ -6519,7 +6553,7 @@ __all__ = [
     "register_throttle", "current_level",
     "run_boot_scan", "get_boot_scan", "parse_cpu_class", "rate_gpu", "rate_gpus", "gpu_rating_text", "vlc_hw_decode_allowed", "make_hardware_fingerprint",
     "vlc_decoder_threads", "affordable_threads", "caption_cadence", "cv2_threads", "apply_cv2_threads", "rate_cpu",
-    "set_shell_mode", "is_shell_mode", "is_weak", "has_graphics", "scan_caption_memory", "caption_memory_locked", "caption_mark_crashed", "caption_mark_no_memory", "set_caption_speed", "caption_speed_too_slow", "live_captions_blocked", "caption_lock_reason", "set_caption_load_marker", "set_previous_run_unclean", "caption_load_begin", "caption_load_resident", "caption_load_done", "caption_forgive_if_memory_ok", "caption_load_interrupted", "caption_watch_start", "caption_watch_stop", "read_commit_gb", "read_process_memory_mb", "allowed_modes", "next_mode", "allowed_caption_qualities", "caption_max_may_be_timed", "set_caption_max_rate", "caption_max_ok", "best_caption_quality", "effective_caption_quality", "set_caption_quality", "caption_quality", "next_caption_quality", "choose_caption_quality", "apply_boot_mode", "choose_mode", "log_mode_ceilings",
+    "set_shell_mode", "is_shell_mode", "is_weak", "has_graphics", "scan_caption_memory", "caption_memory_locked", "caption_mark_crashed", "caption_mark_no_memory", "set_caption_speed", "caption_speed_too_slow", "live_captions_blocked", "caption_lock_reason", "set_caption_load_marker", "set_previous_run_unclean", "caption_load_begin", "caption_load_resident", "caption_load_done", "caption_forgive_if_memory_ok", "caption_load_interrupted", "caption_watch_start", "caption_watch_stop", "read_commit_gb", "read_process_memory_mb", "allowed_modes", "next_mode", "allowed_caption_qualities", "offered_caption_qualities", "caption_max_big_enough", "caption_max_expected_rate", "set_caption_max_here", "set_caption_max_told", "caption_max_ok", "best_caption_quality", "effective_caption_quality", "set_caption_quality", "caption_quality", "next_caption_quality", "choose_caption_quality", "apply_boot_mode", "choose_mode", "log_mode_ceilings",
     "quiet_seconds", "pc_is_quiet", "quiet_lane_bonus", "scan_threads", "scan_thread_slot", "scan_gpu_decode_allowed",
     "music_scan_class", "music_analysis_class", "music_scan_falling_behind",
 ]
@@ -6877,6 +6911,10 @@ GAME_CORE_HIDDEN_VALUES = {
 GAME_CORE_RENDERER_OPTION = {
     "PS2": ("pcsx2_renderer", "Auto", "Software (SW)"),
     "GAMECUBE": ("dolphin_renderer", "Hardware", "Software"),
+}
+# VALUES CHANGE HERE (core_options.py and game_deck.py, owner 2026-12-24: "add any options that help make the image look better for consoles/handhelds for when they are stretched to fit or forced 4:3 so it dont end up fuzzy or hard to play bc of bad up scaling. these settings go in the list that is for the core"): the app's own rows at the end of every console's Core Options page, {key: (label, choices, first is the start value)}; Picture Scaling "Sharp" draws every game pixel as a block of the screen's pixels (some a pixel wider than others when the picture is stretched), "Sharp Smooth" makes the picture the biggest whole number of times its size with sharp blocks and then smooths only the last step, so every pixel is the same size and the edges stay crisp)
+GAME_PICTURE_OPTIONS = {
+    "picture_scaling": ("Picture Scaling", ("Sharp", "Sharp Smooth")),
 }
 # VALUES CHANGE HERE (main script, Core Options page: how long, in ms, the list of a core's options is kept before it is looked up again while the page is drawn)
 CORE_OPTS_RECHECK_MS = 1000

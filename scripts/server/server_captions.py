@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 # WARNING: owner 2026-11-26: every memo that grows with the library or with time is made by the cache manager, so none can grow without a limit.
 import cache_manager
+import contextlib
 import os
 import tempfile
 import threading
@@ -301,16 +302,17 @@ def scan_plan(airings, now_epoch, still_needed):
 
 
 class CaptionScanner:
-    """Background thread of the server service: waits until the media scan is done, then captions the files in the order scan_plan gives (staying CAPTION_SCAN_MIN_LEAD_SECONDS ahead of the picture, jumping to tomorrow when the schedule catches up), one at a time, each in pieces of CAPTION_SCAN_CHUNK_SEC, saving each piece as it is done, so a User gets the start of a long show before its end is captioned. A file already saved whole, one with its own captions, one with none of its audio readable, and one a User is captioning live are passed over."""
+    """Background thread of the server service: captions the files in the order scan_plan gives, taking turns with the file scan (ScanTurns) (staying CAPTION_SCAN_MIN_LEAD_SECONDS ahead of the picture, jumping to tomorrow when the schedule catches up), one at a time, each in pieces of CAPTION_SCAN_CHUNK_SEC, saving each piece as it is done, so a User gets the start of a long show before its end is captioned. A file already saved whole, one with its own captions, one with none of its audio readable, and one a User is captioning live are passed over."""
 
     def __init__(self, slots_fn, probe_library_fn, facts_scanner, pacer, live_keys_fn=None):
         self.slots_fn = slots_fn
         self.probe_library_fn = probe_library_fn
         self.facts_scanner = facts_scanner
         self.pacer = pacer
-        # WARNING: owner 2026-11-25: profile scans, then profile captions, then the regular channels' scans, then their captions; profiles_done opens the regular channels' file scans, and the regular captions wait for the file scan's regular_done.
+        # WARNING: profiles_done: a pass found no server profile file left to caption (the improving pass waits for it).
         self.profiles_done = False
-        self._regular_logged = False
+        # WARNING: turns (server_scanner.ScanTurns) is shared with the file scan by the service; None works with no turns.
+        self.turns = None
         self.live_keys_fn = live_keys_fn
         # WARNING: owner 2026-11-27: the channel a User or this PC is watching goes first at every step of the caption order; the service gives watched_fn ([(slot id, channel)]).
         self.watched_fn = None
@@ -584,60 +586,63 @@ class CaptionScanner:
                     log.info("[CAPTION SCAN] %s from %.0fs is left to live captions (a User captions it live, or it airs within %.0f s); the scan moves on",
                              name, pos, CAPTION_SCAN_MIN_LEAD_SECONDS)
                     return done
-                model = self._model_for_now()
-                if model is None:
-                    return done
-                threads_now = self._model_threads
-                piece_end = min(b, pos + CAPTION_SCAN_CHUNK_SEC)
-                at_end = piece_end >= duration - 0.5
-                audio_end = duration if at_end else min(duration, piece_end + media._ASR_CHUNK_OVERLAP_SEC)
-                wav_fd, wav_path = tempfile.mkstemp(prefix="caption_scan_", suffix=".wav")
-                os.close(wav_fd)
-                started = time.monotonic()
-                cues = []
-                try:
-                    status = media._asr_extract_chunk(path, pos, audio_end - pos, wav_path)
-                    if status == "failed" and not media.ffmpeg_found():
-                        # WARNING: owner logs 2026-11-27 (tray11): with ffmpeg missing every file "could not be read" and was passed over, and the scan called itself finished; a missing ffmpeg passes nothing over, the scan waits for it.
-                        if not getattr(self, "_ffmpeg_missing_said", False):
-                            self._ffmpeg_missing_said = True
-                            log.warning("[CAPTION SCAN] ffmpeg was not found on this PC (tools/ffmpeg, tools, the program's folder or PATH); no file is passed over, the scan waits for it")
-                        self._stop.wait(CAPTION_SCAN_FFMPEG_WAIT_S)
+                with self._scan_turn():
+                    model = self._model_for_now()
+                    if model is None:
                         return done
-                    if status == "failed":
-                        log.info("[CAPTION SCAN] the audio of %s at %.0fs could not be read; the file is passed over", name, pos)
-                        self._passed_over[path] = os.path.getmtime(_long_form(path))
-                        return done
-                    if status == "ok":
-                        # WARNING: a piece in progress is given up the moment the program opens or someone starts or stops watching (its thread count changes), so the scan never holds the cores the program's start and playback need.
-                        def _give_up(_threads=threads_now):
-                            return self._stop.is_set() or self.pacer.threads() != _threads
-                        # WARNING: owner 2026-11-24: the title words (prompt) only drop captions that echo them, they are not a hint to the caption model; the server checks every stretch's language (CAPTION_SCAN_LANGUAGE_CHECK) because its captions are shared with every PC whatever its mode.
-                        segments = media._asr_transcribe_chunk(model, wav_path, media._ASR_LANGUAGE, media._ASR_BEAM_SIZE,
-                                                               initial_prompt=media._asr_prompt_with_names(None, cast), should_stop=_give_up,
-                                                               language_check=self.scan_check(), sound_tags=CAPTION_SCAN_SOUND_TAGS,
-                                                               thin_recheck=CAPTION_SCAN_THIN_RECHECK, audience=audience)
-                        if _give_up():
-                            log.info("[CAPTION SCAN] %s: the piece at %.0fs was given up (the program opened, someone started or stopped watching a channel, or the service is stopping)", name, pos)
-                            return done
-                        cues, _drops = media._asr_filter_cues(segments, pos, piece_end, at_end, prompt=prompt)
-                except Exception as exc:
-                    log.warning("[CAPTION SCAN] %s at %.0fs could not be captioned: %s", name, pos, exc)
-                    self._close_model()
-                    return done
-                finally:
+                    threads_now = self._model_threads
+                    piece_end = min(b, pos + CAPTION_SCAN_CHUNK_SEC)
+                    at_end = piece_end >= duration - 0.5
+                    audio_end = duration if at_end else min(duration, piece_end + media._ASR_CHUNK_OVERLAP_SEC)
+                    wav_fd, wav_path = tempfile.mkstemp(prefix="caption_scan_", suffix=".wav")
+                    os.close(wav_fd)
+                    started = time.monotonic()
+                    cues = []
                     try:
-                        os.remove(wav_path)
-                    except FileNotFoundError:
-                        # WARNING: the normal end: the piece of audio was never written (its cut failed), so there is nothing to remove.
-                        pass
-                    except OSError as wav_error:
-                        _log_swallowed("server_captions: removing a piece of audio the scan read", wav_error)
-                worked = time.monotonic() - started
-                saved_captions.add(key, [list(c) for c in cues], [[pos, piece_end]], duration, "server",
-                                   grade=saved_captions.grade_for(getattr(segments, "language_check", "off")))
-                done += 1
-                self._piece_for_bar(path, piece_end - pos)
+                        status = media._asr_extract_chunk(path, pos, audio_end - pos, wav_path)
+                        if status == "failed" and not media.ffmpeg_found():
+                            # WARNING: owner logs 2026-11-27 (tray11): with ffmpeg missing every file "could not be read" and was passed over, and the scan called itself finished; a missing ffmpeg passes nothing over, the scan waits for it.
+                            if not getattr(self, "_ffmpeg_missing_said", False):
+                                self._ffmpeg_missing_said = True
+                                log.warning("[CAPTION SCAN] ffmpeg was not found on this PC (tools/ffmpeg, tools, the program's folder or PATH); no file is passed over, the scan waits for it")
+                            self._stop.wait(CAPTION_SCAN_FFMPEG_WAIT_S)
+                            return done
+                        if status == "failed":
+                            log.info("[CAPTION SCAN] the audio of %s at %.0fs could not be read; the file is passed over", name, pos)
+                            self._passed_over[path] = os.path.getmtime(_long_form(path))
+                            return done
+                        if status == "ok":
+                            # WARNING: a piece in progress is given up the moment the program opens or someone starts or stops watching (its thread count changes), so the scan never holds the cores the program's start and playback need.
+                            def _give_up(_threads=threads_now):
+                                return self._stop.is_set() or self.pacer.threads() != _threads
+                            # WARNING: owner 2026-11-24: the title words (prompt) only drop captions that echo them, they are not a hint to the caption model; the server checks every stretch's language (CAPTION_SCAN_LANGUAGE_CHECK) because its captions are shared with every PC whatever its mode.
+                            segments = media._asr_transcribe_chunk(model, wav_path, media._ASR_LANGUAGE, media._ASR_BEAM_SIZE,
+                                                                   initial_prompt=media._asr_prompt_with_names(None, cast), should_stop=_give_up,
+                                                                   language_check=self.scan_check(), sound_tags=CAPTION_SCAN_SOUND_TAGS,
+                                                                   thin_recheck=CAPTION_SCAN_THIN_RECHECK, audience=audience)
+                            if _give_up():
+                                log.info("[CAPTION SCAN] %s: the piece at %.0fs was given up (the program opened, someone started or stopped watching a channel, or the service is stopping)", name, pos)
+                                return done
+                            cues, _drops = media._asr_filter_cues(segments, pos, piece_end, at_end, prompt=prompt)
+                            # WARNING: owner 2026-12-24 ("it repeats part of the sentence"): the piece ends before a word said across its end, and the next piece starts at that word.
+                            piece_end = getattr(cues, "cut_at", None) or piece_end
+                    except Exception as exc:
+                        log.warning("[CAPTION SCAN] %s at %.0fs could not be captioned: %s", name, pos, exc)
+                        self._close_model()
+                        return done
+                    finally:
+                        try:
+                            os.remove(wav_path)
+                        except FileNotFoundError:
+                            # WARNING: the normal end: the piece of audio was never written (its cut failed), so there is nothing to remove.
+                            pass
+                        except OSError as wav_error:
+                            _log_swallowed("server_captions: removing a piece of audio the scan read", wav_error)
+                    worked = time.monotonic() - started
+                    saved_captions.add(key, [list(c) for c in cues], [[pos, piece_end]], duration, "server",
+                                       grade=saved_captions.grade_for(getattr(segments, "language_check", "off")))
+                    done += 1
+                    self._piece_for_bar(path, piece_end - pos)
                 log.info("[CAPTION SCAN] %s %.0f-%.0fs of %.0fs: %d cue(s) in %.1fs", name, pos, piece_end, duration, len(cues), worked)
                 pos = piece_end
                 rest = self.pacer.after_piece(worked)
@@ -647,9 +652,7 @@ class CaptionScanner:
 
     def scan_once(self):
         """Works out the airing order and captions what still needs it, until the order is CAPTION_SCAN_REORDER_S old; returns how many pieces were saved."""
-        # WARNING: owner 2026-11-25: the profiles' captions come before the regular channels' file scans, so the caption scan waits only for the profiles' files to be scanned.
-        if not (getattr(self.facts_scanner, "profiles_idle", False) or getattr(self.facts_scanner, "idle", False)):
-            return 0
+        # WARNING: owner 2026-12-24 ("it should be sharing its resources and both running ... captions takes turns with regular mode video scans and music scans, server scans"): the caption scan never waits for the file scan to be done; each piece takes its turn (_scan_turn).
         # WARNING: owner 2026-11-28: the Full Captions Scan switch in the program's Background Scans menu stops this scan; captions the server already made are still shared.
         if self.enabled_fn is not None and not self.enabled_fn():
             return 0
@@ -683,15 +686,9 @@ class CaptionScanner:
         # WARNING: owner 2026-12-18: the tray's C bar is every caption to make, so the regular channels' files are counted while the profiles' are still being captioned.
         regular = self._regular_order(hub, now, _needed)
         self._count_for_bar("regular", regular, _needed, probe)
-        if not self.profiles_done or not self._regular_scanned():
-            self._regular_logged = False
-            return done
-        if regular and not self._regular_logged:
-            self._regular_logged = True
-            log.info("[CAPTION SCAN] every server profile file is captioned and the regular channels' files are scanned: the regular channels' files are captioned now")
         more, _finished, _wanted = self._caption_in_order(regular, probe, live_keys, started)
         # WARNING: owner 2026-11-25: "this happens after all other scans are finished. starting with tomorrows schedule and moving through the media in order across all channels that need it".
-        if not (_finished and not _wanted and getattr(self.facts_scanner, "idle", False)) or self.aim_grade() <= saved_captions_lowest_mode_grade():
+        if not (self.profiles_done and _finished and not _wanted and getattr(self.facts_scanner, "idle", False)) or self.aim_grade() <= saved_captions_lowest_mode_grade():
             return done + more
         better = self._improve_order(hub, slots, now, regular)
         self.improving = True
@@ -748,7 +745,7 @@ class CaptionScanner:
                     segments = media._asr_transcribe_chunk(model, wav_path, media._ASR_LANGUAGE, media._ASR_BEAM_SIZE,
                                                            initial_prompt=media._asr_prompt_with_names(None, cast), should_stop=self._stop.is_set,
                                                            language_check="every", sound_tags=True, thin_recheck=True, audience=audience)
-                    cues, _drops = media._asr_filter_cues(segments, a, b, b >= duration - 0.5, prompt=media._asr_prompt_with_names(media._asr_prompt_for(path), cast))
+                    cues, _drops = media._asr_filter_cues(segments, a, b, b >= duration - 0.5, prompt=media._asr_prompt_with_names(media._asr_prompt_for(path), cast), cut_end=False)
                     fresh.extend(list(c) for c in cues)
                 except Exception as exc:
                     log.warning("[CAPTION SCAN] %s %.0f-%.0fs could not be improved: %s", name, a, b, exc)
@@ -772,12 +769,22 @@ class CaptionScanner:
                 self._stop.wait(rest)
         return done
 
-    def _regular_scanned(self):
-        """True when the regular channels' files are scanned: by the tray's file scan while the program is closed, by the program itself (its own report) while it is open."""
-        if not self.pacer.program_open():
-            return bool(getattr(self.facts_scanner, "regular_done", False))
-        state = self.pacer.program_state()
-        return bool(state and state.get("regular_done"))
+    def _scan_turn(self):
+        """The caption scan's turn for one piece (server_scanner.ScanTurns, letter C), or no turn when none is shared."""
+        if self.turns is None:
+            return contextlib.nullcontext()
+        return self.turns.turn("captions", "C", self._stop)
+
+    def _burned_check_waits(self, probe, path):
+        """True while the file scan has not answered this file's burned-in caption check and still will; a file with captions in its picture is never captioned."""
+        waits = getattr(self.facts_scanner, "burned_check_waits", None)
+        if waits is None:
+            return False
+        try:
+            return bool(waits(probe, path))
+        except Exception as wait_error:
+            _log_swallowed("server_captions: asking whether %s still waits for its burned-in caption check" % os.path.basename(str(path)), wait_error)
+            return False
 
     def _caption_in_order(self, order, probe, live_keys, started):
         """Captions the files of order that still need it; (pieces saved, whether the whole order was gone through, whether any file still needed captions)."""
@@ -793,6 +800,8 @@ class CaptionScanner:
             if wanted is None:
                 continue
             wanted_any = True
+            if self._burned_check_waits(probe, path):
+                continue
             done += self.caption_file(path, wanted[0], wanted[1], air_at)
             norm = os.path.normcase(os.path.normpath(path))
             if any(norm in waiting for _total, waiting in self.caption_counts.values()):

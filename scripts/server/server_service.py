@@ -342,8 +342,8 @@ def _saved_caption_quality(base_dir):
         import performance_governor
         _config = _read_runtime_config(base_dir)[0]
         picked = _config.get(performance_governor.CAPTION_QUALITY_CONFIG_KEY)
-        # WARNING: owner 2026-12-22: Max is used by the tray only when the program timed it here and it kept up (caption_max_ok in the settings).
-        performance_governor.set_caption_max_rate(performance_governor.CAPTION_MAX_MIN_RATE if _config.get("caption_max_ok") else None)
+        # WARNING: owner 2026-12-22: Max is used by the tray only when the program found this PC can run it and its model is downloaded (caption_max_ok in the settings).
+        performance_governor.set_caption_max_told(bool(_config.get("caption_max_ok")))
     except FileNotFoundError:
         # WARNING: the normal end: the program has not saved its settings on this PC yet, so the best quality this PC may use is used.
         import performance_governor
@@ -1164,7 +1164,7 @@ def run_service(base_dir):
     broadcaster = None
     scanner = None
     caption_scanner = None
-    _scan_state_written = {"value": None, "at": -1e9}
+    _scan_state_written = {"at": -1e9}
     keep_awake = None
     profile_planner = None
     http_files = None
@@ -1459,8 +1459,10 @@ def run_service(base_dir):
                         program_state_fn=lambda: server_scanner.read_program_scan_state(base_dir),
                         streaming_fn=lambda: bool(broadcaster.watching()) or server_scanner.read_local_watching(base_dir) is not None),
                     live_keys_fn=broadcaster.live_caption_keys)
-                # WARNING: owner 2026-11-25: profile scans, profile captions, then the regular channels' scans, then their captions; the file scan reaches the regular channels only once every profile file is captioned.
-                scanner.regular_allowed_fn = lambda: caption_scanner.profiles_done
+                # WARNING: owner 2026-12-24: "it should be sharing its resources and both running ... captions takes turns with regular mode video scans and music scans, server scans, and background captions scans"; the file scan and the caption scan take turns, one file or one piece at a time.
+                _turns = server_scanner.ScanTurns()
+                scanner.turns = _turns
+                caption_scanner.turns = _turns
                 # WARNING: owner 2026-11-25: the caption scan makes and improves captions at the performance mode this PC is set to in the program (Lite, Standard or Performance), read from the program's saved settings each time it is asked.
                 caption_scanner.mode_fn = lambda: _saved_caption_quality(base_dir)
                 # WARNING: owner 2026-11-28: CPU Only picked in the program means the service's scans decode on the CPU too.
@@ -1493,7 +1495,7 @@ def run_service(base_dir):
                 # WARNING: owner 2026-11-30: "remove scans text on tray" and "i asked for the border line to be a load bar on top of it and disappear when done"; the tray shows the scan as the line under its title filling up, and a disk warning when there is one.
                 tray.scan_status = lambda: _disk_warning[0]
                 # WARNING: owner 2026-12-14 (send_logs28 and "put a R for regular, S for server and C for captions"): the line is the load bar of the scan running now, its letter beside it.
-                tray.scan_fraction = lambda: server_scanner.scans_bar(scanner.progress, caption_scanner.caption_fraction)
+                tray.scan_fraction = lambda: server_scanner.scans_bar(scanner.progress, caption_scanner.caption_fraction, _turns.letter)
                 tray.organizer_fraction = lambda: server_scanner.organizer_fraction(base_dir)
                 keep_awake = server_scanner.DriveKeepAwake(_current_slots, os.path.join(_logs_dir(base_dir), "temp"))
                 keep_awake.start()
@@ -1507,11 +1509,10 @@ def run_service(base_dir):
                          "broadcasting started for %d slot(s)", len(slots))
 
             if scanner is not None and caption_scanner is not None:
-                # WARNING: owner 2026-11-25: the open program keeps its future scans of the regular channels until every server profile file is scanned and captioned; this file tells it (written when it changes, else every SERVER_SCAN_STATE_WRITE_S).
-                _profiles_done = bool(caption_scanner.profiles_done and scanner.profiles_idle)
-                if _profiles_done != _scan_state_written["value"] or time.monotonic() - _scan_state_written["at"] >= SERVER_SCAN_STATE_WRITE_S:
-                    server_scanner.write_service_scan_state(base_dir, _profiles_done, scanner.progress)
-                    _scan_state_written.update(value=_profiles_done, at=time.monotonic())
+                # WARNING: owner 2026-11-26: the file scan's load bar on this PC's program comes from this file (written every SERVER_SCAN_STATE_WRITE_S).
+                if time.monotonic() - _scan_state_written["at"] >= SERVER_SCAN_STATE_WRITE_S:
+                    server_scanner.write_service_scan_state(base_dir, scanner.progress)
+                    _scan_state_written.update(at=time.monotonic())
             _stop_asked = os.path.join(_logs_dir(base_dir), SERVICE_STOP_FILENAME)
             if os.path.exists(_stop_asked):
                 try:

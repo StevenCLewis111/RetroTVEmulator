@@ -4408,7 +4408,6 @@ class ExternalGameDeck:
 
     _BORDER_DEFAULT_RECT_FRAC = (48 / 256, 40 / 224, 160 / 256, 144 / 224)
 
-    _HANDHELD_BEZEL_FIT_MARGIN = _gov.GAME_HANDHELD_BEZEL_FIT_MARGIN
 
     _CONFIRM_BURN_IN_MS = int(_gov.CONFIRM_POPUP_IDLE_CLOSE_SECONDS * 1000)
     _LIBRETRO_MAX_CATCHUP_FRAMES = _gov.GAME_MAX_CATCHUP_FRAMES
@@ -4707,8 +4706,6 @@ class ExternalGameDeck:
         dw, dh = dest_rect[2], dest_rect[3]
         bw, bh = border_surf.get_size()
         scale   = min(dw / max(bw, 1), dh / max(bh, 1))
-        if self._libretro_console in BORDER_CONSOLES_HANDHELD:
-            scale *= self._HANDHELD_BEZEL_FIT_MARGIN
         draw_bw = int(bw * scale); draw_bh = int(bh * scale)
         ox = dest_rect[0] + (dw - draw_bw) // 2
         oy = dest_rect[1] + (dh - draw_bh) // 2
@@ -4771,14 +4768,26 @@ class ExternalGameDeck:
         except Exception as e:
             _log_warn_throttled("console_bezel_led", "Console bezel channel-LED draw failed: %s", e)
 
+    def _handheld_game_shape(self, surf):
+        """(width, height) the handheld game is drawn in inside its bezel: always its console's own shape."""
+        # WARNING: owner 2026-12-24: "when the bezels are on, they do not get affected by the stretch to fit or forced 4:3 options. that would only work inside the consoles crt bezel not handhelds."
+        return _game_layout_shape(self._libretro_console, surf.get_width(), surf.get_height(), _core_display_aspect(self._libretro_core), "normal")
+
     def _blit_bordered_cached(self, screen, surf, border_surf, rect_frac, dest_rect):
-        key = (id(border_surf), tuple(dest_rect), tuple(rect_frac))
+        _handheld = self._libretro_console in BORDER_CONSOLES_HANDHELD
+        _game_mode_now = _active_game_screen_mode()
+        _shape = self._handheld_game_shape(surf) if _handheld else None
+        key = (id(border_surf), tuple(dest_rect), tuple(rect_frac), _shape)
         cached = self._border_blit_cache
         if cached is None or cached[0] != key:
             _gft_rebuild_t0 = time.perf_counter()
             try:
-                (ox, oy, draw_bw, draw_bh), (inner_x, inner_y, inner_w, inner_h) = \
-                    self._compute_border_inner_geometry(border_surf, rect_frac, dest_rect)
+                if _handheld:
+                    (ox, oy, draw_bw, draw_bh), (inner_x, inner_y, inner_w, inner_h) = \
+                        _handheld_bezel_layout(dest_rect, border_surf.get_size(), rect_frac, _shape)
+                else:
+                    (ox, oy, draw_bw, draw_bh), (inner_x, inner_y, inner_w, inner_h) = \
+                        self._compute_border_inner_geometry(border_surf, rect_frac, dest_rect)
                 if self._libretro_console in BORDER_CONSOLES_HANDHELD:
                     scaled_border = pygame.transform.scale(border_surf, (draw_bw, draw_bh))
                 else:
@@ -4798,8 +4807,7 @@ class ExternalGameDeck:
 
         _fit_x = _fit_y = _fit_w = _fit_h = 0
         try:
-            _game_mode_now = _active_game_screen_mode()
-            if _game_mode_now == "stretch":
+            if _handheld or _game_mode_now == "stretch":
                 _fit_x, _fit_y, _fit_w, _fit_h = inner_x, inner_y, inner_w, inner_h
             else:
                 _lay_w, _lay_h = _game_layout_shape(self._libretro_console, surf.get_width(), surf.get_height(), _core_display_aspect(self._libretro_core), _game_mode_now)
@@ -4817,7 +4825,7 @@ class ExternalGameDeck:
                 screen.fill(_bezel_bar_color, (inner_x, inner_y, inner_w, inner_h))
             if _fit_w > 0 and _fit_h > 0:
                 _gft_t0 = time.perf_counter()
-                screen.blit(pygame.transform.scale(surf, (_fit_w, _fit_h)), (_fit_x, _fit_y))
+                screen.blit(_scale_game_picture(surf, (_fit_w, _fit_h), self._libretro_console), (_fit_x, _fit_y))
                 GAME_FRAME_TIMER.add("scale", (time.perf_counter() - _gft_t0) * 1000.0)
                 if self._console_bezel_shader_enabled():
                     try:
@@ -11128,6 +11136,29 @@ class ExternalGameDeck:
 # ============================================================================
 
 
+def _handheld_bezel_layout(dest_rect, bezel_size, rect_frac, game_shape, margin=None, area_aspect=None):
+    """((bezel x, y, w, h), (screen x, y, w, h)) of a handheld bezel drawn round its game: the bezel is shrunk or stretched on each side on its own so its see-through screen is exactly the game's shape (game_shape, (width, height)), and as big as it can be with the whole bezel inside the biggest area_aspect (4:3) area of dest_rect at margin of its size, centred."""
+    # WARNING: owner 2026-12-24: "every hand held bezel, when on, to have the inner transparent screen, to be make to fit the right size of the game for that console. if it needs shrinked, stretched, to make that happen"; "make it as big as you can while staying within a 4:3 video aspect ration area and leaving a gap around each side, but the screen i the proper size for the games original size. this adjusts with resolution but never gets bigger then i just described."
+    margin = _gov.GAME_HANDHELD_BEZEL_FIT_MARGIN if margin is None else margin
+    area_aspect = _gov.GAME_HANDHELD_BEZEL_AREA_ASPECT if area_aspect is None else area_aspect
+    x, y, w, h = dest_rect
+    bw, bh = bezel_size
+    rx, ry, rw, rh = rect_frac
+    sw, sh = game_shape
+    if min(w, h, bw, bh, rw, rh, sw, sh) <= 0:
+        return (x, y, 0, 0), (x, y, 0, 0)
+    area_w = min(float(w), h * float(area_aspect))
+    area_h = area_w / float(area_aspect)
+    hole_w, hole_h = bw * rw, bh * rh
+    k = min(area_w * margin * hole_w / (bw * sw), area_h * margin * hole_h / (bh * sh))
+    draw_bw = max(1, int(round(bw * sw * k / hole_w)))
+    draw_bh = max(1, int(round(bh * sh * k / hole_h)))
+    ox = x + (w - draw_bw) // 2
+    oy = y + (h - draw_bh) // 2
+    inner = (ox + int(round(draw_bw * rx)), oy + int(round(draw_bh * ry)), max(1, int(round(draw_bw * rw))), max(1, int(round(draw_bh * rh))))
+    return (ox, oy, draw_bw, draw_bh), inner
+
+
 def _contain_fit_rect(sw, sh, rect):
     """Compute the centered, aspect-preserving destination rect (dx, dy, dw, dh) for scaling an `sw` x `sh` source into `rect`; never crops or stretches."""
     x, y, w, h = rect
@@ -11206,6 +11237,37 @@ def _core_display_aspect(core):
         return 0.0
 
 
+def _picture_scaling_choice(console):
+    """The console's Picture Scaling row on its Core Options page (core_options.picture_choice), "Sharp" when it cannot be read."""
+    try:
+        _main = sys.modules.get("__main__")
+        config = getattr(getattr(_main, "db", None), "config", None)
+        if config is None or not console:
+            return "Sharp"
+        import core_options as _co
+        return _co.picture_choice(config, console, "picture_scaling") or "Sharp"
+    except Exception as _swallowed_error:
+        _log_swallowed("_picture_scaling_choice: reading the console's Picture Scaling", _swallowed_error)
+        return "Sharp"
+
+
+def _scale_game_picture(surf, size, console=None, choice=None):
+    """The game's picture at size by the console's Picture Scaling: "Sharp" gives every game pixel a block of screen pixels; "Sharp Smooth" first makes the picture a whole number of times its size on each side (the next one at or above size) with sharp blocks, then smooths it down to size, so the pixels stay even and crisp at any stretch."""
+    # WARNING: owner 2026-12-24: "so it dont end up fuzzy or hard to play bc of bad up scaling".
+    w, h = int(size[0]), int(size[1])
+    sw, sh = surf.get_size()
+    if choice is None:
+        choice = _picture_scaling_choice(console)
+    if choice != "Sharp Smooth" or sw <= 0 or sh <= 0 or (w % sw == 0 and h % sh == 0):
+        return pygame.transform.scale(surf, (w, h))
+    big = pygame.transform.scale(surf, (sw * -(-w // sw), sh * -(-h // sh)))
+    if big.get_bitsize() not in (24, 32):
+        held = pygame.Surface(big.get_size(), 0, 32)
+        held.blit(big, (0, 0))
+        big = held
+    return pygame.transform.smoothscale(big, (w, h))
+
+
 def _libretro_blit_scaled(screen, surf, dest_rect, mode=None, console=None, core_aspect=0.0):
     """Scale `surf` into `dest_rect` per the Launched Games Screen Mode: "normal" (Original) contain-fits the console's picture shape, "forced_43" contain-fits 4:3, "stretch" fills dest_rect exactly."""
     if mode is None:
@@ -11221,7 +11283,7 @@ def _libretro_blit_scaled(screen, surf, dest_rect, mode=None, console=None, core
     ox = dest_rect[0] + (dw - draw_w) // 2
     oy = dest_rect[1] + (dh - draw_h) // 2
     try:
-        screen.blit(pygame.transform.scale(surf, (draw_w, draw_h)), (ox, oy))
+        screen.blit(_scale_game_picture(surf, (draw_w, draw_h), console), (ox, oy))
     except Exception as e:
         _log_warn_throttled("libretro_blit_scaled", "Libretro frame blit failed this frame: %s", e)
 

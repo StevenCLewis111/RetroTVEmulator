@@ -82,6 +82,11 @@ def _main_dir(base):
     import media
     return media.main_dir_for_base(base)
 
+def saved_captions_folder(base):
+    """the emulator's saved captions folder (assets/data/saved captions)"""
+    import media, saved_captions
+    return os.path.join(_main_dir(base), media.SCAN_DATA_FOLDER_NAME, saved_captions.FOLDER_NAME)
+
 def saved_files(base):
     """(json files, library files) of the emulator at base"""
     return project_move._saved_files(base)
@@ -98,9 +103,10 @@ def _hub_path(p): return os.path.normpath(os.path.abspath(p)).lower()
 _RESCAN = ("picture_box", "picture_box_detector_version", "header_probed_at", "unplayable_strikes", "unplayable_reason",
            "confirmed_unplayable", "share_index_kept", "share_index_at", "remux_file", "remux_size", "remux_version", "remux_reason")
 
-def carry_hub(lib, moves):
+def carry_hub(lib, moves, captions_folder=None):
     """after the paths moved: every moved file whose bytes changed (a conversion) gets its own HUB key, carrying the old
-    file's scan results and your own choices across. Returns how many files were carried."""
+    file's scan results and your own choices across, and its own copy of the old file's saved captions (captions_folder:
+    the emulator's saved captions folder). Returns how many files were carried."""
     n = 0
     conn = sqlite3.connect(lib, timeout=30)
     try:
@@ -129,6 +135,12 @@ def carry_hub(lib, moves):
                             if i.get("height") and "height" in rec: rec["width"], rec["height"] = i.get("width"), i["height"]
                         except Exception as _failed: logs.failed("retro_tv_link.carry_hub", _failed)
                         conn.execute('INSERT INTO library (%s) VALUES (%s)' % (", ".join('"%s"' % c for c in rec), ", ".join("?" * len(rec))), list(rec.values()))
+                    # WARNING: owner 2026-12-24 ("that new mp4 needs access to the captions. the old file is gone at this point"): saved captions are named by the content key, so the new key gets its own copy
+                    if new_key != old_key and captions_folder and "saved_captions_file" in cols:
+                        import media_library
+                        _caps = media_library._carry_saved_captions(old_key, new_key, in_folder=captions_folder)
+                        if _caps:
+                            conn.execute("UPDATE library SET saved_captions_file=? WHERE content_key=?", (_caps, new_key))
                     # WARNING: server profiles' own volume choices
                     for t in ("context_gain", "context_off_gain"):
                         if conn.execute("SELECT 1 FROM sqlite_master WHERE name=?", (t,)).fetchone():
@@ -275,7 +287,7 @@ def apply(moves, base=None):
             n += project_move.rewrite_saved_paths(base, Moves(cp), library_skip_tables=("path_keys",))
         n += project_move.rewrite_saved_paths(base, fast)
         _last_hit.clear(); _last_hit.update(fast.hit)
-        n += sum(carry_hub(p, mv) for p in libs)
+        n += sum(carry_hub(p, mv, captions_folder=saved_captions_folder(base)) for p in libs)
         log.info("Retro TV Emulator: %d saved paths moved (%d moves)", n, len(mv))
         return n
     finally:

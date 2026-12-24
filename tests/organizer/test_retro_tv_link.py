@@ -197,3 +197,27 @@ def test_the_organizers_notes_to_the_open_program_are_not_counted_as_its_saved_p
     (data / "organizer_moves_done.json").write_text(json.dumps({"released": ["F:\\Videos\\Elsewhere\\x.avi"]}))
     assert L.apply([("F:\\Videos\\Elsewhere\\x.avi", "F:\\Videos\\TV Shows\\x.avi")]) == 0
     assert json.loads((data / "organizer_moves.json").read_text()) == note    # [old, new] stays [old, new]
+
+def test_a_converted_file_gets_its_own_copy_of_the_saved_captions(isolated, tmp_path):
+    # WARNING: owner 2026-12-24: "yes that new mp4 needs access to the captions. the old file is gone at this point"
+    import saved_captions
+    base = _emulator(tmp_path); C.set("retro_tv.project", str(base))
+    vids = tmp_path / "Videos"; vids.mkdir()
+    old, new = vids / "Paranormal Witness S01E04.avi", vids / "Paranormal Witness S01E04.mp4"
+    old.write_bytes(b"a" * 300000)
+    db = _hub(base); db.execute("ALTER TABLE library ADD COLUMN saved_captions_file TEXT")
+    k = L.identity_key(str(old)); st = os.stat(old)
+    db.execute("INSERT INTO path_keys VALUES (?,?,?,?,0)", (L._hub_path(str(old)), st.st_size, st.st_mtime, k))
+    db.execute("INSERT INTO library VALUES (?,?,2577.2,640,480,NULL,-3.5,NULL,NULL,99,0,0,?)", (k, st.st_size, "%s.json" % k))
+    db.commit(); db.close()
+    caps = base / "assets" / "data" / saved_captions.FOLDER_NAME; caps.mkdir()
+    held = {"v": saved_captions.FORMAT_VERSION, "key": k, "length": 2577.2, "covered": [[0.0, 60.0]], "cues": [[1.8, 4.0, "And I picked up the gun."]], "complete": False}
+    (caps / ("%s.json" % k)).write_text(json.dumps(held))
+    new.write_bytes(b"b" * 200000); old.unlink()
+    L.follow([(str(old), str(new))])
+    nk = L.identity_key(str(new))
+    got = json.loads((caps / ("%s.json" % nk)).read_text())
+    assert got["key"] == nk and got["cues"] == held["cues"] and got["covered"] == held["covered"], "the MP4 reads the same captions"
+    db = sqlite3.connect(base / "assets" / "data" / "media_library" / "library.sqlite3")
+    assert db.execute("SELECT saved_captions_file FROM library WHERE content_key=?", (nk,)).fetchone() == ("%s.json" % nk,)
+    assert (caps / ("%s.json" % k)).exists(), "the original's copy is left as it was"

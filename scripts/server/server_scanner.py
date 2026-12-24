@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import contextlib
 import ntpath
 import os
 import threading
@@ -281,7 +282,7 @@ def read_program_scan_state(base_dir, now=None):
         _log_swallowed("read_program_scan_state: level = int(data.get('level') or 0)", _caught)
         level = 0
     return {"mode": mode, "caught_up": caught_up, "level": level, "perf_mode": str(data.get("perf_mode") or ""),
-            "live_captions": bool(data.get("live_captions")), "regular_done": bool(data.get("regular_done"))}
+            "live_captions": bool(data.get("live_captions"))}
 
 
 ORGANIZER_STATE_FILE = "organizer_state.json"
@@ -400,9 +401,46 @@ def scan_fraction(progress):
     return min(1.0, done / float(total))
 
 
-def scans_bar(progress, caption_fraction_fn=None):
-    """(letter, how much is done 0 to 1) of the scan the tray's line shows, or None when every scan is done: S the server profiles' file scan, then C their captions, then R the regular channels' file scan, then C their captions; caption_fraction_fn(part) gives the captions' share ("profiles" or "regular")."""
-    # WARNING: owner 2026-12-14 ("they are all different load bars and some take priority over others so put an indicator so we know which bar it is and have each one load there separate from the others"): one bar at a time, in the order the scans run, each from empty to full.
+class ScanTurns:
+    """The turns the background scans take on this PC: the file scan (one file) and the caption scan (one piece) never work at the same moment, and when both wait the one that did not have the last turn goes next. letter is the S, R or C of the scan holding the turn, or of the last one to hold it."""
+    # WARNING: owner 2026-12-24: "it should be sharing its resources and both running. thats why they both have a load bar. captions takes turns with regular mode video scans and music scans, server scans, and background captions scans."
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._holder = None
+        self._last = None
+        self._waiting = {}
+        self.letter = None
+
+    @contextlib.contextmanager
+    def turn(self, who, letter, stop=None):
+        """Holds the turn for one unit of work by who ("files" or "captions"), shown as letter; waits while the other holds it, or while the other waits and who had the last turn. A set stop event lets the work go on without waiting."""
+        held = False
+        with self._cond:
+            self._waiting[who] = self._waiting.get(who, 0) + 1
+            try:
+                while not (stop is not None and stop.is_set()):
+                    others_wait = any(n for w, n in self._waiting.items() if w != who)
+                    if self._holder is None and not (self._last == who and others_wait):
+                        break
+                    self._cond.wait(0.5)
+                if self._holder is None:
+                    self._holder, self.letter, held = who, letter, True
+            finally:
+                self._waiting[who] -= 1
+        try:
+            yield
+        finally:
+            if held:
+                with self._cond:
+                    self._holder, self._last = None, who
+                    self._cond.notify_all()
+
+
+def scans_bar(progress, caption_fraction_fn=None, turn_letter=None):
+    """(letter, how much is done 0 to 1) of the scan the tray's line shows, or None when every scan is done: the scan holding the turn (turn_letter, ScanTurns), else the first not done of S the server profiles' file scan, R the regular channels' file scan and C the captions; caption_fraction_fn(part) gives the captions' share ("all")."""
+    # WARNING: owner 2026-12-14 ("they are all different load bars and some take priority over others so put an indicator so we know which bar it is and have each one load there separate from the others"): one bar at a time, each from empty to full.
+    # WARNING: owner 2026-12-24 ("captions takes turns with ... server scans"): the scans run side by side, so the line shows the one whose turn it is.
     server = scan_fraction({k: v for k, v in (progress or {}).items() if k != "regular"})
     regular = scan_fraction({k: v for k, v in (progress or {}).items() if k == "regular"})
 
@@ -410,22 +448,23 @@ def scans_bar(progress, caption_fraction_fn=None):
         if caption_fraction_fn is None:
             return None
         return caption_fraction_fn(part)
-    # WARNING: owner 2026-12-18 ("C runs a load bar for the entirety of scans that need done for everything that needs captions"): one C bar, the server profiles' and the regular channels' captions together, after both file scans.
-    for letter, fraction in (("S", server), ("R", regular), ("C", captions("all"))):
+    # WARNING: owner 2026-12-18 ("C runs a load bar for the entirety of scans that need done for everything that needs captions"): one C bar, the server profiles' and the regular channels' captions together.
+    bars = (("S", server), ("R", regular), ("C", captions("all")))
+    for letter, fraction in sorted(bars, key=lambda bar: bar[0] != turn_letter):
         if fraction is not None and fraction < 1.0:
             return letter, fraction
     return None
 
 
-def write_service_scan_state(base_dir, profiles_done, progress=None):
-    """Tells the program on this computer whether every server profile file is scanned and captioned; while it is not, the open program keeps to its quick scans (what airs now and next) and leaves its future scans for later."""
-    # WARNING: owner 2026-11-25
+def write_service_scan_state(base_dir, progress=None):
+    """Tells the program on this computer how far the file scan is (progress, as FactsScanner.progress), for its load bar."""
+    # WARNING: owner 2026-11-26
     path = os.path.join(base_dir, "logs", "temp", SERVICE_STATE_FILE)
     tmp = path + ".tmp"
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"profiles_done": bool(profiles_done), "at": time.time(), "progress": progress or {}}, fh)
+            json.dump({"at": time.time(), "progress": progress or {}}, fh)
         os.replace(tmp, path)
     except OSError as state_error:
         _log_swallowed("server_scanner: writing the service's scan state for the program", state_error)
@@ -730,11 +769,6 @@ class FactsScanner:
         self.next_files_fn = next_files_fn
         # WARNING: regular_fn() -> the settings file holding this PC's regular channels; their files are scanned after every server profile's, while the program is closed.
         self.regular_fn = regular_fn
-        self._regular_on = False
-        # WARNING: owner 2026-11-25: "after profile does regular scans, captions scans, regular channels scans, then regular captions scans"; regular_allowed_fn() is the caption scan saying every profile file is captioned, and regular_done tells it the regular files' scans are finished.
-        self.regular_allowed_fn = None
-        self.regular_done = False
-        self._pass_had_regular = False
         self._profile_items = 0
         # WARNING: profiles_idle is True when a pass found nothing left among the server profiles' files, even while it goes on with the regular channels' files, so the caption scan keeps the profiles first.
         self.profiles_idle = False
@@ -748,6 +782,8 @@ class FactsScanner:
         self._stop = threading.Event()
         self._thread = None
         self._tries = cache_manager.memo("server scan tries")
+        # WARNING: turns (ScanTurns) is shared with the caption scan by the service; None works with no turns.
+        self.turns = None
         # WARNING: True once a whole pass went through every scheduled file and none of them still lacked a fact it has tries left for: the media scan is done (the caption scan waits for it).
         self.idle = False
         # WARNING: owner 2026-11-26: one load bar everywhere; progress is {slot id or "regular": {channel: [files with every fact read, files]}} from the last whole pass, which the tray shows, the program on this PC shows for a profile and the Users get with the channel clocks.
@@ -774,6 +810,10 @@ class FactsScanner:
             except Exception as copy_error:
                 _log_swallowed("server_scanner: asking whether a kept copy is missing", copy_error)
         return [kind for kind in need if self._tries.get((path, kind), 0) < SERVER_SCAN_MAX_TRIES]
+
+    def burned_check_waits(self, probe, path):
+        """True while this file's burned-in caption check has not answered and still has tries left; the caption scan leaves such a file for later in its order."""
+        return "burned" in missing_items(probe, path, want_gain=False) and self._tries.get((path, "burned"), 0) < SERVER_SCAN_MAX_TRIES
 
     def _hub(self, probe):
         """The schedule hub over the scanner's library, made once per library."""
@@ -839,7 +879,6 @@ class FactsScanner:
         self._profile_items = len(out)
         # WARNING: owner 2026-11-25: with the program open it scans the regular channels itself (what airs now and next at once, its future scans once every profile file is scanned and captioned), so the tray's file scan adds them only while it is closed.
         regular = {} if self.program_open_fn() else self._regular_paths()
-        self._pass_had_regular = bool(regular)
         if regular:
             if scan_pipeline is not None:
                 for _regular_id, channels, config in read_slots(regular):
@@ -851,9 +890,9 @@ class FactsScanner:
         return out
 
     def _regular_paths(self):
-        """{"regular": the settings file} once every server profile file is scanned and captioned and this PC has regular channels, else {}."""
-        if self.regular_fn is None or (self.regular_allowed_fn is not None and not self.regular_allowed_fn()):
-            self._regular_on = False
+        """{"regular": the settings file} when this PC has regular channels, else {}; their files are scanned after the server profiles' in each pass."""
+        # WARNING: owner 2026-12-24 ("it should be sharing its resources and both running"): the regular channels' files are scanned beside the profiles' captions, never after them.
+        if self.regular_fn is None:
             return {}
         try:
             path = self.regular_fn()
@@ -862,9 +901,6 @@ class FactsScanner:
             return {}
         if not (path and os.path.isfile(path)):
             return {}
-        if not self._regular_on:
-            self._regular_on = True
-            log.info("[SERVER SCAN] every server profile file is scanned and captioned: the regular channels come next (%s)", os.path.basename(path))
         return {"regular": path}
 
     def _add_slot_items(self, probe, out, seen, slot_id, channels, config, watched, slot_paths, min_scanned, scan_pipeline, music_pipeline):
@@ -1078,7 +1114,9 @@ class FactsScanner:
         needed_profile = False
         profiles_passed = False
         tally = {}
-        for place, (path, scan_class, watched) in enumerate(self.ordered_items(probe)):
+        items = self.ordered_items(probe)
+        place = -1
+        for place, (path, scan_class, watched) in enumerate(items):
             if place >= self._profile_items and not profiles_passed:
                 profiles_passed = True
                 self.profiles_idle = not needed_profile
@@ -1102,7 +1140,9 @@ class FactsScanner:
             # WARNING: owner 2026-11-14: a file airing now (or on a channel a User watches) is never held back by load; the rest wait while the whole PC is busy.
             if not (watched or scan_class == 0):
                 self._wait_while_busy()
-            if self._scan_file(probe, path):
+            with (self.turns.turn("files", "S" if place < self._profile_items else "R", self._stop) if self.turns is not None else contextlib.nullcontext()):
+                scanned = self._scan_file(probe, path)
+            if scanned:
                 done += 1
             if _counts and not self._needs(probe, path):
                 for _count in _counts:
@@ -1113,11 +1153,20 @@ class FactsScanner:
                 pause *= SERVER_SCAN_STREAMING_PAUSE_FACTOR
             self._stop.wait(pause)
         self.idle = whole_pass and not needed_any
+        if not whole_pass and not (self._stop.is_set() or self._asked_to_stop()):
+            # WARNING: owner 2026-12-24 (send_logs80: no letter and no bar while the scan worked, every pass cut at SERVER_SCAN_REORDER_S): a pass cut for the new order counts the files it did not reach, so the tray's bar shows every pass.
+            for path, _scan_class, _watched in items[place:]:
+                _places = self._path_places.get(path) or ({self._path_place[path]} if path in self._path_place else set())
+                _counts = [tally.setdefault(_where[0], {}).setdefault(_where[1], [0, 0]) for _where in sorted(_places)]
+                _ready = not self._needs(probe, path)
+                for _count in _counts:
+                    _count[1] += 1
+                    _count[0] += 1 if _ready else 0
+            self.progress = tally
         if whole_pass:
             self.progress = tally
         if not profiles_passed:
             self.profiles_idle = self.idle
-        self.regular_done = self.idle and self._pass_had_regular
         return done
 
     def _asked_to_stop(self):
@@ -1129,7 +1178,7 @@ class FactsScanner:
 
     def _pause_seconds(self):
         """The rest between two files. Full pace (SERVER_SCAN_PAUSE_S) while the program is closed, while it shows a server profile (the owner is watching what this scan feeds), and while it shows regular mode with its own quick scans done; the slow pace (SERVER_SCAN_OPEN_PAUSE_S) while regular mode is still working through them or the program has not said."""
-        # WARNING: owner 2026-11-25 (replacing the owner 2026-11-14 order): "with server app open it scans in the same way. in priority of the server you created to share"; what airs now and next comes first on both sides, so the tray slows only while the program has not caught up its quick scans (or gives no word), and the program's future scans wait for the profiles (_server_profiles_first in the program).
+        # WARNING: owner 2026-11-25 (replacing the owner 2026-11-14 order): "with server app open it scans in the same way. in priority of the server you created to share"; what airs now and next comes first on both sides, so the tray slows only while the program has not caught up its quick scans (or gives no word).
         if not self.program_open_fn():
             return SERVER_SCAN_PAUSE_S
         try:

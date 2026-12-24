@@ -8714,13 +8714,77 @@ def _whisper_repo_folder(size=None):
 
 def caption_model_present(size):
     """True when a finished copy of the model of this size is in the caption model folder (a model.bin in one of its snapshots); nothing is downloaded."""
-    # WARNING: owner 2026-12-22: Max's model (1.6 GB) is downloaded by hand or bundled; the program never fetches it by itself, so Max is offered only once it is there.
+    # WARNING: owner 2026-12-23: Max's model (1.6 GB) is no longer shipped ("the exe has to be under 2gbs"); it is fetched only when the person says Yes to Max's download (caption_model_download).
     root = os.path.join(resolve_whisper_model_dir(), _whisper_repo_folder(size), "snapshots")
     try:
         return any(os.path.isfile(os.path.join(root, snap, "model.bin")) for snap in os.listdir(root))
     except OSError:
         # WARNING: the normal end: the model's folder is not there.
         return False
+
+
+# WARNING: these must stay the files faster-whisper's own download takes of a model (faster_whisper.utils.download_model), or the download bar counts the wrong total.
+_CAPTION_MODEL_FILE_PATTERNS = ("config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*")
+
+
+def caption_model_download_bytes(size):
+    """How many bytes the model of this size downloads (its files on Hugging Face, newest version), or None when Hugging Face cannot be asked."""
+    import fnmatch
+    try:
+        from faster_whisper.utils import _MODELS
+        from huggingface_hub import HfApi
+        info = HfApi().model_info(_MODELS.get(size, "Systran/faster-whisper-%s" % size), files_metadata=True)
+        return sum(int(f.size or 0) for f in info.siblings or ()
+                   if any(fnmatch.fnmatch(f.rfilename, pattern) for pattern in _CAPTION_MODEL_FILE_PATTERNS)) or None
+    except Exception as ask_error:
+        log.warning("[ASR DOWNLOAD] the size of the %s model could not be asked: %s", size, ask_error)
+        return None
+
+
+def _caption_model_bytes_here(size):
+    """The bytes of the model of this size in the caption model folder, finished and cut-short files both."""
+    blobs = os.path.join(resolve_whisper_model_dir(), _whisper_repo_folder(size), "blobs")
+    total = 0
+    try:
+        for name in os.listdir(blobs):
+            try:
+                total += os.path.getsize(os.path.join(blobs, name))
+            except OSError:
+                # WARNING: the normal end: a file finished and was renamed while the folder was read.
+                pass
+    except OSError:
+        # WARNING: the normal end: nothing of the model is here yet.
+        return 0
+    return total
+
+
+def caption_model_download(size, on_progress=None, every_s=0.5):
+    """Downloads the model of this size into the caption model folder the way faster-whisper does (the newest version on Hugging Face; a download cut short goes on from where it stopped). on_progress(done_bytes, total_bytes) is called every every_s seconds while it runs. Returns True when the model is here at the end."""
+    # WARNING: owner 2026-12-23: "make max a download ... make sure we are downloading the updated version"; no revision is named, so Hugging Face's newest version of the model comes.
+    from faster_whisper.utils import download_model
+    total = caption_model_download_bytes(size)
+    stop = threading.Event()
+
+    def _watch():
+        while not stop.wait(every_s):
+            if on_progress is not None and total:
+                on_progress(min(_caption_model_bytes_here(size), total), total)
+    watcher = threading.Thread(target=_watch, daemon=True, name="CaptionModelDownloadWatch")
+    watcher.start()
+    began = time.monotonic()
+    log.info("[ASR DOWNLOAD] %s model: downloading %s into %s", size, "%.1f MB" % (total / 1048576.0) if total else "an unknown size", resolve_whisper_model_dir())
+    try:
+        download_model(size, cache_dir=resolve_whisper_model_dir())
+    except Exception as download_error:
+        log.warning("[ASR DOWNLOAD] %s model: the download stopped after %.0f s: %s", size, time.monotonic() - began, download_error)
+    finally:
+        stop.set()
+        watcher.join(2.0)
+    here = caption_model_present(size)
+    if here and on_progress is not None and total:
+        on_progress(total, total)
+    log.info("[ASR DOWNLOAD] %s model: %s after %.0f s", size, "here" if here else "not here", time.monotonic() - began)
+    return here
 
 
 def _drop_unfinished_model_downloads(size=None):
@@ -10707,6 +10771,7 @@ class _CueList(list):
 
     def __init__(self, *args):
         super().__init__(*args)
+        self.cut_at = None
         self.carry = []
         self.words = []
         self.dropped = []
@@ -10788,12 +10853,68 @@ def _asr_cue_is_inaudible(word_list):
     return sum(1 for p in probs if p < _CAPTION_UNSURE_WORD_PROB) / float(len(probs)) >= _CAPTION_INAUDIBLE_SHARE
 
 
-def _asr_filter_cues(cues, chunk_start, chunk_end, at_file_end, prompt=None, music_secs=None):
-    """Turn a chunk's cue-like objects into absolute [start, end, text] cues, dropping out-of-chunk, non-speech and hallucinated ones."""
+def _asr_window_cut_at(cues, chunk_start, chunk_end):
+    """Where a window's captions end: the window's end when no speech runs across it; else the middle of the last pause between two lines (at least ASR_WINDOW_CUT_MIN_GAP_SEC long) before the speech that runs across it, so the next window, which starts there, starts in a pause and hears that speech whole; never earlier than ASR_WINDOW_CUT_MIN_SHARE of the window (then the window's end, and the line is cut at its first word said after it)."""
+    # WARNING: owner 2026-12-24 ("it repeats part of the sentence if it ends up two or more lines ... a party at Andrew / Andrew Jackson's house"): speech across the window's end was heard by both windows; the model's word times are tenths of a second off, so the cut is made in a pause, not at a word.
+    speech = sorted((chunk_start + float(c.start), chunk_start + float(c.end)) for c in cues
+                    if not getattr(c, "sound", False) and (getattr(c, "text", None) or "").strip() and float(c.end) > float(c.start))
+    across = [i for i, (s0, e0) in enumerate(speech) if s0 < chunk_end < e0]
+    if not across:
+        return float(chunk_end)
+    floor = chunk_start + (chunk_end - chunk_start) * _ASR_WINDOW_CUT_MIN_SHARE
+    for i in range(across[0], 0, -1):
+        gap_from = max(e0 for _s0, e0 in speech[:i])
+        gap_to = speech[i][0]
+        if gap_to <= floor:
+            break
+        if gap_to - gap_from >= _ASR_WINDOW_CUT_MIN_GAP_SEC:
+            return max(floor, (gap_from + gap_to) / 2.0)
+    return float(chunk_end)
+
+
+def _asr_cut_at_window_end(cues, chunk_start, chunk_end):
+    """The cues of one window with each cue that starts inside the window but has words said after its end cut in two at the first such word (by the cue's own word times): the words said inside the window stay in it, the rest become a cue that starts at that word, so the window after reads them. A cue with no word times, or none said after the end, stays whole."""
+    # WARNING: owner 2026-12-24 ("they seem to end when they are dont talking but show up up to 3 secs before they started talking"): each window reads seconds past its own end, and a cue begun before the end kept the words said after it, so "worried I kept my gun down on my side and I walked down the hallway" came up 3.5 s before "down the hallway" was said, which the next window read again.
+    out = []
+    for c in cues:
+        times = getattr(c, "word_times", None)
+        text = (getattr(c, "text", None) or "").strip()
+        words = text.split()
+        if (getattr(c, "sound", False) or not times or len(times) != len(words)
+                or chunk_start + float(c.end) <= chunk_end or chunk_start + float(c.start) >= chunk_end):
+            out.append(c)
+            continue
+        k = next((i for i, t in enumerate(times) if chunk_start + float(t) >= chunk_end), None)
+        if k is None:
+            out.append(c)
+            continue
+        word_list = getattr(c, "word_list", None)
+        pieces = ((0, k), (k, len(words))) if k > 0 else ((0, len(words)),)
+        for a, b in pieces:
+            part = copy.copy(c)
+            part.text = " ".join(words[a:b])
+            part.start = float(c.start) if a == 0 and k > 0 else max(float(c.start), float(times[a]))
+            part.end = max(part.start, min(float(c.end), float(times[b]))) if b < len(words) else float(c.end)
+            part.word_times = list(times[a:b])
+            if word_list is not None and len(word_list) == len(words):
+                part.word_list = list(word_list[a:b])
+                _probs = [p for _w, p in part.word_list if p is not None]
+                part.word_prob = (sum(_probs) / len(_probs)) if _probs else getattr(c, "word_prob", None)
+            out.append(part)
+    return out
+
+
+def _asr_filter_cues(cues, chunk_start, chunk_end, at_file_end, prompt=None, music_secs=None, cut_end=True):
+    """Turn a chunk's cue-like objects into absolute [start, end, text] cues, dropping out-of-chunk, non-speech and hallucinated ones; the chunk ends at kept.cut_at (_asr_window_cut_at: before a word said across its end), and a cue whose words run past it keeps only the words said inside it (_asr_cut_at_window_end). The next chunk starts at kept.cut_at."""
     kept = _CueList()
     drops = {"next_chunk": 0, "empty": 0, "not_speech": 0, "hallucination": 0}
     vocab = _asr_prompt_vocab(prompt)
     sounds = []
+    # WARNING: cut_end False: a stretch read on its own (the improving pass's unsure stretches), with no window after it to read on, keeps its cues whole.
+    if cut_end and not at_file_end:
+        chunk_end = _asr_window_cut_at(cues, chunk_start, chunk_end)
+        cues = _asr_cut_at_window_end(cues, chunk_start, chunk_end)
+    kept.cut_at = chunk_end
     for c in cues:
         s_abs = chunk_start + float(c.start)
         e_abs = chunk_start + float(c.end)
@@ -10915,7 +11036,7 @@ _CAPTION_SPEED_TEST_FILE = _perf_governor.CAPTION_SPEED_TEST_FILE if _perf_gover
 _CAPTION_SPEED_TEST_REPEATS = _perf_governor.CAPTION_SPEED_TEST_REPEATS if _perf_governor is not None else 3
 
 
-def caption_speed_test(should_stop=None, size=None):
+def caption_speed_test(should_stop=None):
     """The caption speed test: the live caption model reads CAPTION_SPEED_TEST_FILE (real speech, beside the whisper models) played CAPTION_SPEED_TEST_REPEATS times, the same way live captions read a chunk; returns seconds of speech read per second, or None when it could not run (no clip, no model, ffmpeg failed) or should_stop() turned true while it ran."""
     import subprocess
     import tempfile
@@ -10927,17 +11048,7 @@ def caption_speed_test(should_stop=None, size=None):
     ffmpeg = _resolve_ffmpeg_path()
     if not ffmpeg:
         return None
-    # WARNING: owner 2026-12-22: size names another model to time (Max's); it is opened for the test alone and closed after, and only when its files are already here, so the test never downloads it.
-    own_model = None
-    if size and size != caption_word_model():
-        if not caption_model_present(size):
-            log.info("[CAPTION SPEED] the '%s' model is not in %s, so it is not timed", size, resolve_whisper_model_dir())
-            return None
-        if not _caption_memory_allows_load(notify=False):
-            return None
-        own_model = model = _start_caption_model_process(_asr_thread_count(), size=size)
-    else:
-        model = _get_whisper_model()
+    model = _get_whisper_model()
     if model is None:
         return None
     fd, wav_path = tempfile.mkstemp(prefix="asr_speed_", suffix=".wav")
@@ -10959,9 +11070,9 @@ def caption_speed_test(should_stop=None, size=None):
             log.info("[CAPTION SPEED] the caption speed test was stopped before it finished; it runs again next time")
             return None
         rate = speech_sec / max(0.001, took)
-        log.info("[CAPTION SPEED] %s: %.1fs of speech read in %.1fs: %.2f seconds of speech per second (live captions need %.2f)",
-                 size or caption_word_model(), speech_sec, took, rate,
-                 (_perf_governor.CAPTION_MAX_MIN_RATE if size else _perf_governor.CAPTION_SPEED_MIN_RATE) if _perf_governor is not None else 0.5)
+        log.info("[CAPTION SPEED] %s: %.1fs of speech read in %.1fs: %.2f seconds of speech per second (live captions need %.2f; Max is expected at %s)",
+                 caption_word_model(), speech_sec, took, rate, _perf_governor.CAPTION_SPEED_MIN_RATE if _perf_governor is not None else 0.5,
+                 "%.2f" % (rate * _perf_governor.CAPTION_MAX_SPEED_SHARE[caption_word_model()]) if _perf_governor is not None and caption_word_model() in _perf_governor.CAPTION_MAX_SPEED_SHARE else "nothing (no share for this model)")
         return rate
     except Exception as e:
         log.warning("[CAPTION SPEED] the caption speed test failed: %s", e)
@@ -10971,11 +11082,6 @@ def caption_speed_test(should_stop=None, size=None):
             os.remove(wav_path)
         except OSError as _swallowed_error:
             _log_swallowed("caption_speed_test: removing the clip", _swallowed_error)
-        if own_model is not None:
-            try:
-                own_model.close()
-            except Exception as _swallowed_error:
-                _log_swallowed("caption_speed_test: closing the timed model", _swallowed_error)
 
 
 def _srt_timestamp(seconds):
@@ -11138,6 +11244,10 @@ def _asr_plan_chunks(duration, start_sec, done):
     return out
 
 
+# WARNING: the fallback number below must match ASR_WINDOW_CUT_MIN_SHARE in performance_governor.py; it is used only when that module fails to import.
+_ASR_WINDOW_CUT_MIN_SHARE = _perf_governor.ASR_WINDOW_CUT_MIN_SHARE if _perf_governor is not None else 0.5
+# WARNING: the fallback number below must match ASR_WINDOW_CUT_MIN_GAP_SEC in performance_governor.py; it is used only when that module fails to import.
+_ASR_WINDOW_CUT_MIN_GAP_SEC = _perf_governor.ASR_WINDOW_CUT_MIN_GAP_SEC if _perf_governor is not None else 0.3
 # WARNING: the fallback number below must match ASR_DUP_TEXT_SIMILARITY_MIN in performance_governor.py; it is used only when that module fails to import.
 _ASR_DUP_TEXT_SIMILARITY_MIN = _perf_governor.ASR_DUP_TEXT_SIMILARITY_MIN if _perf_governor is not None else 0.6
 
@@ -11498,10 +11608,15 @@ def generate_captions_via_asr_chunked(file_path, start_sec=0.0, language=None,
     total = len(plan)
     import tempfile
     _prev_chunk_end = None
+    _prev_planned_end = None
     for idx, (a, b) in enumerate(plan, 1):
         if _asked_to_stop(should_stop):
             return None, ASR_REASON_INTERRUPTED
         _yield_to_live_playback(f"asr_chunk({base_name})")
+        # WARNING: owner 2026-12-24: the chunk before ended before a word said across its end (_asr_filter_cues' cut_at), so this one starts at that word.
+        if _prev_planned_end is not None and _prev_chunk_end is not None and abs(a - _prev_planned_end) <= 0.05:
+            a = _prev_chunk_end
+        _prev_planned_end = b
 
         if _prev_chunk_end is not None and abs(a - _prev_chunk_end) > 0.05:
             _is_wrap = a < _prev_chunk_end - 0.05
@@ -11541,6 +11656,7 @@ def generate_captions_via_asr_chunked(file_path, start_sec=0.0, language=None,
                     if _asked_to_stop(should_stop):
                         return None, ASR_REASON_INTERRUPTED
                     new_cues, _drops = _asr_filter_cues(segments, a, b, at_file_end, prompt=_disk_prompt)
+                    _prev_chunk_end = new_cues.cut_at
                 except Exception as e:
                     log.warning("[ASR] transcription failed for %s: %s", base_name, e)
                     return None, ASR_REASON_TRANSCRIBE_FAILED
@@ -11553,7 +11669,7 @@ def generate_captions_via_asr_chunked(file_path, start_sec=0.0, language=None,
                 pass
 
         _asr_merge_cues(cues, new_cues)
-        done = _asr_merge_ranges(done + [[a, b]])
+        done = _asr_merge_ranges(done + [[a, _prev_chunk_end if status == "ok" and _prev_chunk_end is not None and _prev_chunk_end > a else b]])
         if not _save(complete=False):
             return None, ASR_REASON_TRANSCRIBE_FAILED
         log.info(
@@ -12193,6 +12309,7 @@ class LiveCaptionSession:
             t0 = time.monotonic()
             _slot_t0 = t0
             took = None
+            _cut_to = None
             _piece_cues = []
             _extract_sec = 0.0
             wav_fd, wav_path = tempfile.mkstemp(prefix="live_asr_", suffix=".wav")
@@ -12278,11 +12395,12 @@ class LiveCaptionSession:
                         failures = 0
                         new_cues, drops = _asr_filter_cues(segments, pos, pos + length, at_file_end, prompt=prompt,
                                                            music_secs=getattr(segments, "music_secs", None))
+                        _cut_to = new_cues.cut_at
                         for _ds, _de, _dwhy, _dtext in new_cues.dropped:
                             log.info("[CAPTION DROP] %s %.1f-%.1fs %s: %r", base_name, _ds, _de, _dwhy, _dtext[:120])
                         _said_before.extend(t for _s, _e, t in new_cues if t and not t.startswith("["))
                         del _said_before[:-12]
-                        _said_end = pos + length
+                        _said_end = _cut_to
                         _asr_learn_names(name_stats, new_cues.words)
                         _names_now = _asr_learned_names(name_stats)
                         if _names_now != learned_names:
@@ -12298,7 +12416,7 @@ class LiveCaptionSession:
                                          "next chunk did not hear: %s", base_name, len(_rescued), pos,
                                          " | ".join("%.2f-%.2f %r" % (s, e, t) for s, e, t in _rescued))
                                 new_cues = list(new_cues) + _rescued
-                        carry_prev, carry_end = _next_carry, pos + length
+                        carry_prev, carry_end = _next_carry, _cut_to
                         if self._last_sample_end is not None:
                             _gap_amt = pos - self._last_sample_end
                             if abs(_gap_amt) > 0.05 and _gap_amt > 0:
@@ -12308,7 +12426,7 @@ class LiveCaptionSession:
                                     "cannot appear in captions.",
                                     base_name, _gap_amt, self._last_sample_end, pos,
                                 )
-                        self._last_sample_end = pos + length
+                        self._last_sample_end = _cut_to
                         with self.lock:
                             if _provisional:
                                 _early_ids = {id(_c) for _c in _provisional}
@@ -12320,7 +12438,7 @@ class LiveCaptionSession:
                         _music_flags = getattr(segments, "music_secs", None)
                         if _music_flags:
                             with self.lock:
-                                _music_new = _asr_music_cues(_music_flags, pos, length, self.cues)
+                                _music_new = _asr_music_cues(_music_flags, pos, _cut_to - pos, self.cues)
                                 if _music_new:
                                     _asr_merge_cues(self.cues, _music_new)
                             _piece_cues.extend(_music_new or [])
@@ -12381,10 +12499,12 @@ class LiveCaptionSession:
             chunks_done += 1
             self._chunks_done = chunks_done
             self._quick_next = False
-            self._type_piece(pos, pos + length, _piece_cues, done=True)
+            # WARNING: owner 2026-12-24: a window cut before a word said across its end (_asr_window_cut_at) is saved to there, and the next window starts there.
+            _cut_to = pos + length if _cut_to is None else _cut_to
+            self._type_piece(pos, _cut_to, _piece_cues, done=True)
             _piece_cues = []
             self._window_check = "off"
-            pos += length
+            pos = _cut_to
             self._covered_to = pos
             self._trim_cues()
             if took is not None and self._attached and self.ready:

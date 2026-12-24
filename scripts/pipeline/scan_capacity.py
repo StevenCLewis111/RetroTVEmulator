@@ -81,9 +81,12 @@ class CapacityStore:
         with self._lock:
             return {k: int(v["workers"]) for k, v in self._data.items() if v.get("workers")}
 
-    def note(self, kind, workers, rate, cpu):
+    def note(self, kind, workers, rate, cpu, model=None):
+        """Remembers one measurement; model names the caption model a caption speed test timed."""
         with self._lock:
             self._data[kind] = {"workers": int(workers), "rate": round(float(rate), 2), "cpu": round(float(cpu), 1), "measured_at": self._clock(), "v": CAPACITY_METHOD_VERSION}
+            if model:
+                self._data[kind]["model"] = str(model)
             tmp = self._path + ".tmp"
             try:
                 os.makedirs(os.path.dirname(self._path) or ".", exist_ok=True)

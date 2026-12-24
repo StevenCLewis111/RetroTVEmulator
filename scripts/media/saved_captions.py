@@ -264,6 +264,47 @@ def _write(key, data):
     return True
 
 
+def carry_to(old_key, new_key, in_folder=None):
+    """A converted file takes its original's saved captions: the saved copy of old_key is written again under new_key (the copy of old_key is left as it is). in_folder is the saved captions folder of the program the copy is for (the Media Organizer's own run gives it); None uses this program's own. A saved copy new_key already has is kept. Returns the new copy's file name, or None when there was nothing to carry."""
+    # WARNING: owner 2026-12-24 ("yes that new mp4 needs access to the captions. the old file is gone at this point"): saved captions are named by the content key, and a conversion's new bytes get a new key, so the MP4 found nothing and was captioned again from the start.
+    if not old_key or not new_key or str(old_key) == str(new_key):
+        return None
+    root = str(in_folder) if in_folder else folder()
+    names = [str(old_key), str(new_key)]
+    if root is None or any(c in k for k in names for c in "\\/:*?\"<>|"):
+        return None
+    src, dst = (os.path.join(root, "%s.json" % k) for k in names)
+    with _lock:
+        if os.path.isfile(dst):
+            return None
+        try:
+            with open(src, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except FileNotFoundError:
+            # WARNING: the normal end: the original had no saved captions.
+            return None
+        except (OSError, ValueError) as caught_error:
+            _log_swallowed("saved_captions.carry_to: reading the original's saved captions", caught_error)
+            return None
+        if not isinstance(data, dict) or data.get("v") != FORMAT_VERSION or data.get("key") != str(old_key):
+            return None
+        data["key"] = str(new_key)
+        tmp = "%s.tmp%d" % (dst, threading.get_ident())
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, separators=(",", ":"))
+            os.replace(tmp, dst)
+        except OSError as write_error:
+            _log_swallowed("saved_captions.carry_to: writing the converted file's saved captions", write_error)
+            try:
+                os.remove(tmp)
+            except OSError as remove_error:
+                _log_swallowed("saved_captions.carry_to: removing a half-written caption file", remove_error)
+            return None
+        _index_read_at[0] = -1e9
+    return os.path.basename(dst)
+
+
 def add(key, cues, spans, length, by, grade=None):
     """Merges a copy of a file's captions into the saved one: a stretch is taken, with the cues that start in it, where nothing is saved yet or where the saved stretch has a lower grade; the saved text of every other stretch is kept. spans are [start, end] (made at grade, LOWEST_GRADE when None) or [start, end, grade]. Returns True when something new was saved."""
     if not key:
@@ -541,7 +582,7 @@ def add_item(item, by):
     return add(str(item["key"]), item.get("cues") or [], item.get("grades") or item.get("covered") or [], float(item.get("length") or 0), by)
 
 
-__all__ = ["set_root", "set_library_note", "folder", "read", "add", "add_item", "item_for", "held", "version", "cover_end", "cues_between",
+__all__ = ["set_root", "set_library_note", "folder", "read", "add", "carry_to", "add_item", "item_for", "held", "version", "cover_end", "cues_between",
            "merge_spans", "missing_stretches", "covered_seconds", "is_complete", "grade_for", "graded", "graded_seconds",
            "covered_at_least", "GRADES", "TINY_PERFORMANCE_GRADE", "LOWEST_GRADE", "FOLDER_NAME", "UNKNOWN_GRADE", "below_grade", "is_unsure_text", "unsure_spans", "overlap",
            "type_piece", "read_typed", "fold_typed", "typed_cues", "save_typed", "typed_keys", "TYPING_SUFFIX"]

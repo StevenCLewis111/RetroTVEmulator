@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.2.5-7540a6be7435"
+BUILD_STAMP = "3.2.7-172f296942c3"
 import io
 import ntpath
 import os
@@ -12701,7 +12701,6 @@ def _write_program_scan_state():
                         "level": performance_governor.current_level() if performance_governor is not None else 0,
                         "perf_mode": performance_governor.get_mode() if performance_governor is not None else "lite",
                         "live_captions": bool(media.live_captions_running()),
-                        "regular_done": bool(mode == "regular" and _regular_scans_all_done()),
                         # WARNING: owner 2026-12-20 ("on screen stuff has priority. it should never stutter if it can be helped"; logs: conversions ran 82-100% of the time beside a channel and a PSP game): a channel or a game on this PC's screen holds the Media Organizer to one gentle conversion at the lowest priority, as a User watching does.
                         "on_screen": bool(app_state.get("current_channel") or (globals().get("_is_game_actively_playing") or (lambda: False))())}, fh)
         os.replace(tmp, path)
@@ -12712,36 +12711,6 @@ def _write_program_scan_state():
 
 
 _idle_server_scan_state = {"checked": -1e9, "generation": -1, "regular_done": False}
-# WARNING: the fallback number below must match SERVER_SCAN_STATE_FRESH_S in performance_governor.py; it is used only when that module fails to import.
-SERVER_SCAN_STATE_FRESH_S = performance_governor.SERVER_SCAN_STATE_FRESH_S if performance_governor is not None else 45.0
-_server_scan_state_cache = {"checked": -1e9, "profiles_first": False}
-
-
-def _server_profiles_first():
-    """True while this computer's server tray says a server profile file still needs scanning or captions; the program then keeps to its quick scans (what airs now and next) and leaves its future scans for later. False with Server Mode off, with no report, or with one older than SERVER_SCAN_STATE_FRESH_S."""
-    # WARNING: owner 2026-11-25: "with server app open it scans in the same way. in priority of the server you created to share"
-    import json as _json
-    cache = _server_scan_state_cache
-    if time.monotonic() - cache["checked"] < 5.0:
-        return cache["profiles_first"]
-    cache["checked"] = time.monotonic()
-    first = False
-    if _server_service_should_run():
-        try:
-            with open(os.path.join(_app_logs_dir(), "temp", "server_scan_state.json"), "r", encoding="utf-8") as fh:
-                data = _json.load(fh)
-            first = time.time() - float(data.get("at") or 0.0) <= SERVER_SCAN_STATE_FRESH_S and not bool(data.get("profiles_done"))
-        except FileNotFoundError:
-            # WARNING: the normal end: the tray has not written its state yet (or is not running), so nothing holds the program's scans back.
-            first = False
-        except (OSError, ValueError, TypeError, AttributeError) as _swallowed_error:
-            _log_swallowed("_server_profiles_first: reading the tray's scan state", _swallowed_error)
-            first = False
-    if first != cache["profiles_first"]:
-        log.info("[SCAN PIPELINE] %s", "the server profiles are being scanned and captioned first: this program keeps to what airs now and next until they are done"
-                 if first else "the server profiles are scanned and captioned: this program's future scans go on")
-    cache["profiles_first"] = first
-    return first
 
 
 _organizer_state_cache = {"checked": -1e9, "state": None, "said": None}
@@ -12769,10 +12738,9 @@ def _organizer_state():
 
 
 def _regular_deep_backlog():
-    """The regular channels' future scans (the deep backlog), or none while the server profiles come first (_server_profiles_first) or the Media Organizer is working (_organizer_state)."""
+    """The regular channels' future scans (the deep backlog), or none while the Media Organizer is working (_organizer_state)."""
     # WARNING: owner 2026-12-09: "video playback is still most important ... that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next"; the quick scans (what airs now, its breaks and the next shows) always run.
-    if _server_profiles_first():
-        return []
+    # WARNING: owner 2026-12-24 ("it should be sharing its resources and both running"): the future scans run beside the server's scans and captions, never after them.
     _organizer_now = _organizer_state()
     if _organizer_now and _organizer_now.get("working"):
         return []
@@ -13224,7 +13192,7 @@ def _connect_remote_server(_picked, cached=None):
         try:
             _last_rows["payload"] = payload
             _channels, _unmapped = _file_map.rewrite(payload.get("channels") or {})
-            _take_server_rows(_channels)
+            _take_server_rows(_channels, unlink_dropped=True)
             log.info("[SERVER ROWS] schedule rows from %s taken (slot %s, %d channel(s), %d path(s) not on a share yet)",
                      _picked.get("name"), payload.get("slot_id"), len(_channels), _unmapped)
         except Exception as e:
@@ -26711,7 +26679,7 @@ def _boot_capacity_kinds(store):
     # WARNING: owner logs 2026-11-24: on a PC with live captions on, the PC is never quiet beside a channel (the captions themselves keep it busy), so a test that waited for a quiet PC never ran; every test that is due runs here, before the first channel.
     max_age_s = float(_boot_bar_const("SCAN_CAPACITY_MAX_AGE_DAYS", 60.0)) * 86400.0
     kinds = []
-    if _captions_switched_on() and store.due("captions", max_age_s) and not performance_governor.caption_memory_locked():
+    if _captions_switched_on() and _caption_speed_due(store, max_age_s) and not performance_governor.caption_memory_locked():
         kinds.append("captions")
     kinds.extend(k for k in ("audio", "video") if store.due(k, max_age_s))
     return kinds
@@ -26805,46 +26773,66 @@ _caption_speed_wanted = threading.Event()
 
 def _run_caption_speed_test(store, should_stop=None):
     """Runs the caption speed test once, remembers the result and hands it to the governor; too slow stops live captioning (caption files and saved captions still show). Returns True when a result was measured."""
+    _model = media.caption_word_model()
     rate = media.caption_speed_test(should_stop=should_stop)
     if rate is None:
         return False
-    store.note("captions", 0, rate, 0.0)
-    performance_governor.set_caption_speed(rate)
+    store.note("captions", 0, rate, 0.0, model=_model)
+    performance_governor.set_caption_speed(rate, _model)
+    _caption_max_hand_over()
     if performance_governor.caption_speed_too_slow():
         _on_caption_memory_refused(0.0, 0.0, 0.0)
     return True
 
 
-def _caption_max_hand_over(rate):
-    """Gives Max's timed read to the governor and notes in the settings whether Max may be used here (caption_max_ok), so the tray's caption scan follows the same answer."""
-    performance_governor.set_caption_max_rate(rate)
-    _ok = bool(performance_governor.caption_max_ok())
+def _caption_speed_due(store, max_age_s):
+    """True when the live caption speed test should run: never run, older than max_age_s, or run before it named the model it timed (Max is worked out from that model's speed)."""
+    return store.due("captions", max_age_s) or not store.get("captions").get("model")
+
+
+def _caption_max_hand_over():
+    """Tells the governor whether Max's model is downloaded, and notes in the settings whether Max may be used here (this PC can run it and its model is here: caption_max_ok), so the tray's caption scan follows the same answer."""
+    _size = media.caption_max_model()
+    _here = bool(_size) and media.caption_model_present(_size)
+    performance_governor.set_caption_max_here(_here)
+    _ok = bool(_here and performance_governor.caption_max_ok())
     if db is not None and db.config.get("caption_max_ok") != _ok:
         db.config["caption_max_ok"] = _ok
         _mark_settings_dirty()
 
 
-def _caption_max_check_due(store, max_age_s):
-    """True when Max's model should be timed now: this PC is big enough, its files are here and the last timing is missing or old. A model that is gone takes Max away at once."""
-    _size = media.caption_max_model()
-    if not _size or not performance_governor.caption_max_may_be_timed():
-        return False
-    if not media.caption_model_present(_size):
-        _caption_max_hand_over(None)
-        return False
-    return store.due("captions_max", max_age_s)
+_caption_max_download_lock = threading.Lock()
 
 
-def _run_caption_max_test(store, should_stop=None):
-    """Times Max's model once on the caption speed clip (owner 2026-12-22: "only ungreys if you computer can handle it"), remembers the result and hands it over. Returns True when it was measured."""
-    rate = media.caption_speed_test(should_stop=should_stop, size=media.caption_max_model())
-    if rate is None:
-        return False
-    store.note("captions_max", 0, rate, 0.0)
-    _caption_max_hand_over(rate)
-    log.info("[CAPTION SPEED] Max (%s) reads %.2f seconds of speech per second; Max is %s", media.caption_max_model(), rate,
-             "offered" if performance_governor.caption_max_ok() else "not offered (it needs %.2f)" % performance_governor.CAPTION_MAX_MIN_RATE)
-    return True
+def _caption_max_download():
+    """Thread: downloads Max's model after Yes and picks Max once it is here; app_state "_caption_max_download" holds (done, total) bytes meanwhile, lighting the Captions Quality text like a load bar. Max was offered only because this PC can run it (caption_max_ok), so nothing is timed after the download."""
+    # WARNING: owner 2026-12-23: "make max a download. if you select max, a yes or no pop up will come up. to download. will use its name as a download bar"; "If the computer could not handle it, it should not be an option in the first place. testing it after you downloaded it is something a stupid person would do".
+    if not _caption_max_download_lock.acquire(blocking=False):
+        return
+    try:
+        _size = media.caption_max_model()
+        app_state["_caption_max_download"] = (0, 1)
+
+        def _shown(done, total):
+            app_state["_caption_max_download"] = (done, total)
+        _got = media.caption_model_download(_size, _shown)
+        _caption_max_hand_over()
+        if _got and "max" in performance_governor.allowed_caption_qualities():
+            performance_governor.choose_caption_quality(db.config, "max")
+            _mark_settings_dirty()
+        else:
+            log.warning("[CAPTION MAX] the %s model did not download; Captions Quality stays %s", _size, performance_governor.caption_quality())
+    except Exception as _download_error:
+        log.warning("[CAPTION MAX] downloading Max's model failed: %s", _download_error)
+    finally:
+        app_state["_caption_max_download"] = None
+        _caption_max_download_lock.release()
+
+
+def _caption_max_declined():
+    """No (or Back) on Max's download: the button goes on to the choice after Max, so Max does not ask again at once."""
+    performance_governor.choose_caption_quality(db.config, performance_governor.next_caption_quality("max"))
+    db.save_settings()
 
 
 def _live_captions_running():
@@ -26876,12 +26864,11 @@ def _caption_speed_loop():
     store = _scan_capacity_store()
     if store is None or performance_governor is None:
         return
-    _held_max = store.get("captions_max")
-    _max_size = media.caption_max_model()
-    _caption_max_hand_over(_held_max.get("rate") if (_max_size and media.caption_model_present(_max_size)) else None)
     _held = store.get("captions")
     if _held.get("rate") is not None:
-        performance_governor.set_caption_speed(_held["rate"])
+        performance_governor.set_caption_speed(_held["rate"], _held.get("model"))
+    _caption_max_hand_over()
+    if _held.get("rate") is not None:
         log.info("[CAPTION SPEED] last measured %.2f seconds of speech per second -> live captions %s", float(_held["rate"]),
                  "off (too slow)" if performance_governor.caption_speed_too_slow() else "allowed")
     max_age_s = float(_boot_bar_const("SCAN_CAPACITY_MAX_AGE_DAYS", 60.0)) * 86400.0
@@ -26894,16 +26881,7 @@ def _caption_speed_loop():
             return
     while not _app_shutting_down.is_set():
         _caption_speed_wanted.clear()
-        if (_captions_switched_on() and not performance_governor.caption_memory_locked() and not store.due("captions", max_age_s)
-                and _caption_max_check_due(store, max_age_s)):
-            # WARNING: owner 2026-12-22: Max's model is timed only after the live model's own test, never on the loading screen, and like it waits for a game or a channel tune to end.
-            if _is_game_actively_playing() or performance_governor.tune_in_progress():
-                _caption_speed_wanted.wait(retry_s)
-                continue
-            if not _run_caption_max_test(store, _app_shutting_down.is_set):
-                _caption_speed_wanted.wait(retry_s)
-            continue
-        if not _captions_switched_on() or not store.due("captions", max_age_s) or performance_governor.caption_memory_locked():
+        if not _captions_switched_on() or not _caption_speed_due(store, max_age_s) or performance_governor.caption_memory_locked():
             _caption_speed_wanted.wait(retry_s)
             continue
         # WARNING: owner logs 2026-11-24: waiting for a quiet PC never ended while live captions ran (they are what keeps the PC busy), so only a game or a channel tune makes the test wait; it reads its clip in turn with the live captions, one chunk at a time.
@@ -32849,7 +32827,9 @@ def _hub_writer_step(channel_key):
     _play_epoch = _channel_play_epoch(channel_key)
     _state = _station_playback_state(channel_key, _play_epoch)
     _hub_writer_checked[channel_key] = time.monotonic()
-    _hub_writer_item_ends[channel_key] = _airing_item_end_epoch(_state, _play_epoch) - (_play_epoch - _epoch)
+    # WARNING: owner 2026-12-23 (send_logs78): a channel with nothing on air has no end; taking the play time from it failed every pass ("unsupported operand type(s) for -: 'NoneType' and 'float'"), so its empty answer never reached the hub and the guide kept its old plan.
+    _ends = _airing_item_end_epoch(_state, _play_epoch)
+    _hub_writer_item_ends[channel_key] = None if _ends is None else _ends - (_play_epoch - _epoch)
     _hub = _ml.shared_schedule_hub()
     _hub_remember_state(_hub, channel_key, _state, _play_epoch)
     _mark_server_rows_progress(_hub, _hub_channel_key(channel_key), _epoch)
@@ -32931,8 +32911,8 @@ def _server_rows_scope_of_pick(pick):
     return "user:%s:%s:" % ((pick or {}).get("host", ""), (pick or {}).get("slot_id", ""))
 
 
-def _take_server_rows(channels):
-    """Keeps the rows the server sent for each streamed channel (paths already moved to the shares); a channel not yet on them becomes ready to switch, and a channel on them has its rows written to this computer's hub again."""
+def _take_server_rows(channels, unlink_dropped=False):
+    """Keeps the rows the server sent for each streamed channel (paths already moved to the shares); a channel not yet on them becomes ready to switch, and a channel on them has its rows written to this computer's hub again. `channels` is the server's whole set: a server channel held here that it no longer holds rows for (turned off, cleared, no media) is dropped, and with unlink_dropped (a User's copy) its rows in this computer's HUB are unlinked too."""
     # WARNING: Wine test 2026-12-16 (and owner send_logs42, a channel with media OFF-AIR in every block): rows taken here were never marked as held for this setup, so the retune for "the server's first schedule arrived" 22 s later took the setup for a new one and dropped them; the channels went back to the rows kept from the last run (ch09 Family Ties Up where the server now plans Cartoon Hour), and the server does not send an unchanged schedule again, so a User aired an old plan until it ran out. The rows are held for the setup they came in.
     _rows_held_scope[0] = _server_rows_scope_key()
     _ready = []
@@ -32952,6 +32932,24 @@ def _take_server_rows(channels):
             _ready.append(_ch)
     if _ready:
         log.info("[SERVER ROWS] the server's schedule is here for %s; they air from it now", ", ".join("ch" + c for c in sorted(_ready)))
+    # WARNING: owner 2026-12-23 (send_logs78: "check regular mode to see if it has the same issues. then streaming"): the server sends only channels it has rows for, and a channel it stopped sending kept the rows held here, so it went on airing and listing its old plan until the program was restarted.
+    _sent = {str(_ch).zfill(2) for _ch, _raw in (channels or {}).items() if _raw}
+    for _ch in sorted(_c for _c in list(_server_rows) if _c not in _sent and _is_server_channel(_c)):
+        for _held in (_server_rows, _server_rows_starts, _server_rows_on_air, _server_rows_placed, _server_rows_marked, _server_rows_watched_at_last_ask):
+            _held.pop(_ch, None)
+        _screen_scheduler_answers.pop(_ch, None)
+        _scheduler_prepared.pop(_ch, None)
+        _hub_writer_redo.add(_ch)
+        _moved = {}
+        if unlink_dropped:
+            try:
+                import media_library as _ml
+                _moved = _ml.shared_schedule_hub().unlink_channel(_hub_channel_key(_ch), "dropped@%d:" % int(time.time()))
+            except Exception as _unlink_error:
+                log.warning("[SERVER ROWS] ch%s: this computer's copy of its rows could not be unlinked: %s", _ch, _unlink_error)
+        log.info("[SERVER ROWS] ch%s: the server no longer has rows for it (off, cleared or no media); the rows held here are dropped%s", _ch,
+                 " and its copy in this computer's HUB is unlinked (%s)" % ", ".join("%s %d" % (k, v) for k, v in _moved.items()) if unlink_dropped else "")
+        invalidate_guide_cache()
 
 
 def _resume_server_rows(pick=None):
@@ -40211,8 +40209,24 @@ def _execute_channel_media_clear(target_ch_str, ch_info):
         app_state["last_vlc_retry_at"]           = 0
         app_state["last_video_play_started_at"]  = 0
 
+    _unlink_cleared_channel_rows(target_ch_str)
     db.save_settings()
     invalidate_guide_cache()
+
+
+def _unlink_cleared_channel_rows(target_ch_str):
+    """After Clear Media, the channel's rows in this computer's HUB are unlinked (kept, read by nothing), so its guide shows nothing planned and nothing aired from the plan it had. A server's channel is left to the server, whose planner puts its rows aside and stops sending them (_take_server_rows)."""
+    # WARNING: owner 2026-12-23 (send_logs78): "i think i cleared that station and thats why its static and no one cleared the tv guide data when it was cleared".
+    _key = str(target_ch_str).zfill(2)
+    if _is_server_channel(_key):
+        return
+    try:
+        import media_library as _ml
+        _moved = _ml.shared_schedule_hub().unlink_channel(_hub_channel_key(_key), "cleared@%d:" % int(time.time()))
+        _hub_writer_redo.add(_key)
+        log.info("[CLEAR CHANNEL] ch%s: its schedule rows stay in the HUB but are unlinked (%s)", _key, ", ".join("%s %d" % (k, v) for k, v in _moved.items()))
+    except Exception as _unlink_error:
+        log.warning("[CLEAR CHANNEL] ch%s: its schedule rows could not be unlinked: %s", _key, _unlink_error)
 
 
 def _execute_clear_manual_roms():
@@ -42163,6 +42177,8 @@ while True:
                 if menu_nav.is_back(event.key):
                     if app_state.get("clear_confirm_target") == "app_update":
                         _remember_update_prompt_skip(app_state.get("clear_confirm_dont_show_again", False))
+                    if app_state.get("clear_confirm_target") == "caption_max_download":
+                        _caption_max_declined()
                     app_state["clear_confirm_dont_show_again"] = False
                     app_state["show_clear_confirm"] = False
                     app_state["clear_confirm_target"] = None
@@ -42221,6 +42237,8 @@ while True:
                             _execute_server_reset()
                         elif _cc_target == "user_choice_clear":
                             _execute_clear_user_choice()
+                        elif _cc_target == "caption_max_download":
+                            threading.Thread(target=_caption_max_download, daemon=True, name="CaptionMaxDownload").start()
                         elif _cc_target == "boot_on_start":
                             if _set_start_on_boot(True):
                                 db.config["start_on_boot"] = True
@@ -42292,6 +42310,8 @@ while True:
                                 db.save_settings()
                             print(f"[SETTINGS] Screen Saver = False (confirmed after burn-in warning, "
                                   f"skip_confirm={app_state.get('clear_confirm_dont_show_again', False)}).")
+                    if _cc_target == "caption_max_download" and app_state.get("clear_confirm_selection") != "Yes":
+                        _caption_max_declined()
                     if _cc_target == "app_update" and app_state.get("clear_confirm_selection") != "Yes":
                         _update_trail_note("popup closed without installing (highlight on %s)" % app_state.get("clear_confirm_selection"))
                         _remember_update_prompt_skip(app_state.get("clear_confirm_dont_show_again", False))
@@ -43054,9 +43074,14 @@ while True:
                             _cycle_performance_mode()
                         elif _as_row_id == "caption_quality":
                             # WARNING: owner 2026-12-22: "one that matches how performance mode works, called Captions Quality that toggles between the options your computer is allowed to handle"; greyed (nothing happens) when only Lite is allowed.
-                            if performance_governor is not None and not ui.caption_quality_greyed():
-                                performance_governor.choose_caption_quality(db.config, performance_governor.next_caption_quality())
-                                db.save_settings()
+                            # WARNING: owner 2026-12-23: "if you select max, a yes or no pop up will come up. to download"; while Max downloads or is timed the button stays on Max and a press does nothing.
+                            if performance_governor is not None and not ui.caption_quality_greyed() and not app_state.get("_caption_max_download"):
+                                _cq_next = performance_governor.next_caption_quality()
+                                if _cq_next == "max" and "max" not in performance_governor.allowed_caption_qualities():
+                                    _open_confirm("caption_max_download", focus="buttons")
+                                else:
+                                    performance_governor.choose_caption_quality(db.config, _cq_next)
+                                    db.save_settings()
                         elif _as_row_id == "tv_guide_options":
                             app_state["menu_layer"] = "TV_GUIDE_OPTIONS_SUB_MENU"
                             app_state["menu_selection_index"] = 0

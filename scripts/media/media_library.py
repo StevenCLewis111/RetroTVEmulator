@@ -358,6 +358,21 @@ FILE_FACT_COLUMNS = (
 LIBRARY_BUSY = object()
 
 
+def _carry_saved_captions(old_key, new_key, in_folder=None):
+    """The file name of a converted copy's own saved captions, written from its original's (saved_captions.carry_to; one it already had is named too), or None when there are none."""
+    try:
+        import saved_captions
+    except Exception as import_error:
+        _log_swallowed("_carry_saved_captions: importing saved_captions", import_error)
+        return None
+    name = saved_captions.carry_to(old_key, new_key, in_folder=in_folder)
+    if name is None:
+        root = str(in_folder) if in_folder else saved_captions.folder()
+        if root and os.path.isfile(os.path.join(root, "%s.json" % new_key)):
+            name = "%s.json" % new_key
+    return name
+
+
 class MediaLibrary:
     """Thin synchronous wrapper around the sqlite3 connection."""
 
@@ -839,6 +854,10 @@ class MediaLibrary:
                                     if column in rec:
                                         rec[column] = None
                                 self._conn.execute('INSERT INTO library (%s) VALUES (%s)' % (", ".join('"%s"' % c for c in rec), ", ".join("?" * len(rec))), list(rec.values()))
+                        # WARNING: owner 2026-12-24: the saved captions are named by the content key, so the converted copy gets its own copy of them (saved_captions.carry_to) and its record names that copy.
+                        _caps = _carry_saved_captions(old_key, new_key)
+                        if _caps and "saved_captions_file" in cols:
+                            self._conn.execute("UPDATE library SET saved_captions_file=? WHERE content_key=?", (_caps, str(new_key)))
                         for table in ("context_gain", "context_off_gain"):
                             tcols = [r[1] for r in self._conn.execute('PRAGMA table_info("%s")' % table)]
                             if not tcols:
@@ -4123,6 +4142,24 @@ class ScheduleHub:
         self._upcoming.pop(channel, None)
         return removed
 
+    def unlink_channel(self, channel, kept_as):
+        """Unlinks one channel's rows (filed under the setup in use) by filing them under kept_as + its name: they stay in the HUB (planned, on air, aired, Static, future rows, set labels, the planner's kept values), but nothing reads them, so the guide and the screen show the channel as it is now. A row on air is ended as aired. Returns {table: rows moved}."""
+        # WARNING: owner 2026-12-23 (send_logs78: a cleared and turned-off channel still listed its old plan in the guide, OFF-AIR where it had aired nothing): Clear Media dropped the channel's media but not its rows; as for a removed profile (owner 2026-12-11: "hub information stays untouched. but they are unlinked from what was cleared").
+        channel, kept = str(channel), str(kept_as or "") + str(channel)
+        if not kept_as or kept == channel:
+            return {}
+        moved = {}
+        with self.library._lock:
+            with self.library._conn as conn:
+                conn.execute("UPDATE hub_schedule_row SET state = 'aired', updated_at = ? WHERE state = 'airing' AND channel = ?", (time.time(), channel))
+                for table in ("hub_schedule_row", "hub_future_row", "hub_schedule_set", "hub_plan_state"):
+                    moved[table] = conn.execute("UPDATE OR REPLACE %s SET channel = ? WHERE channel = ?" % table, (kept, channel)).rowcount
+        self._show_facts.pop(channel, None)
+        self._upcoming.pop(channel, None)
+        for kind in ("plan", "history", "future", "progress"):
+            note_schedule_change(channel, kind)
+        return moved
+
     def unlink_scope(self, prefix, kept_as):
         """Unlinks every schedule row filed under one setup's prefix (a removed server profile's "profile:<slot>:", or a User's copy "user:<host>:<slot>:") by filing it under kept_as instead: the rows stay in the HUB (planned, on air, aired, Static, future rows, set labels, the planner's kept values), but no setup reads them, so a profile made later in the same slot starts with none. Returns {table: rows moved}."""
         # WARNING: owner 2026-12-11: "hub information stays untouched. but they are unlinked from what was cleared"; "the hub retains the data even if it never gets used again". A row on air is ended as aired, so nothing counts it as on air.
@@ -4553,7 +4590,7 @@ for _noted_name, _noted_kind in _SCHEDULE_CHANGE_KINDS.items():
 for _scoped_name in ("buffer_rows", "place_rows", "set_aside_other_sets", "put_aired_rows", "rows", "rows_between", "planned_rows_between", "replace_future_rows", "future_rows_between",
                      "future_signature", "past_signature", "remember_show_facts", "forget_show_facts", "show_facts", "upcoming", "at", "mark",
                      "mark_airing_static", "restore_static_to_airing", "close_passed_rows", "counts", "clear_channel", "plan_state", "set_plan_state",
-                     "end_planned_airing", "show_on_air"):
+                     "end_planned_airing", "show_on_air", "unlink_channel"):
     setattr(ScheduleHub, _scoped_name, _scoped_to_setup(getattr(ScheduleHub, _scoped_name)))
 
 

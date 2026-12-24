@@ -45,6 +45,8 @@ RENDERERS = dict(getattr(_gov, "GAME_CORE_RENDERERS", {})) if _gov is not None e
 RENDERER_OPTION = dict(getattr(_gov, "GAME_CORE_RENDERER_OPTION", {})) if _gov is not None else {}
 AUTO_OPTIONS = dict(getattr(_gov, "GAME_CORE_AUTO_OPTIONS", {})) if _gov is not None else {}
 HIDDEN_VALUES = dict(getattr(_gov, "GAME_CORE_HIDDEN_VALUES", {})) if _gov is not None else {}
+# WARNING: the app's own picture rows (GAME_PICTURE_OPTIONS): saved with the core's choices, never handed to a core.
+PICTURE_OPTIONS = dict(getattr(_gov, "GAME_PICTURE_OPTIONS", {})) if _gov is not None else {}
 DEDICATED = "dedicated"
 ONBOARD = "onboard"
 
@@ -167,7 +169,20 @@ def rows(config, console, info, windows=None, adapters=None):
             value = option.get("default") if option.get("default") in values else values[0]
         label = option.get("label") or key
         out.append({"key": key, "label": label, "values": values, "value": value, "restart": "restart" in label.lower()})
+    for key, (label, values) in PICTURE_OPTIONS.items():
+        values = list(values)
+        value = choice.get(key)
+        out.append({"key": key, "label": label, "values": values, "value": value if value in values else values[0], "restart": False})
     return out
+
+
+def picture_choice(config, console, key):
+    """The app's own picture row key (GAME_PICTURE_OPTIONS) of this console: the saved choice, else its first."""
+    label_values = PICTURE_OPTIONS.get(key)
+    if not label_values:
+        return None
+    value = saved(config, console).get(key)
+    return value if value in label_values[1] else label_values[1][0]
 
 
 def step(row, direction):
@@ -279,6 +294,9 @@ def apply_to_core(core, console, config, windows=None, adapters=None):
 
 def change_live(core, console, key, value):
     """A choice changed while this console's game runs: an option goes to the core at once (it reads it on its next update); the Renderer waits for the next start. True when it went to the core."""
+    if key in PICTURE_OPTIONS:
+        # WARNING: the app's own picture rows are read every frame, so the running game shows the change at once and the core is never told.
+        return True
     if core is None or key == RENDERER or not hasattr(core, "change_variable"):
         return False
     core.change_variable(key, value)
@@ -286,5 +304,5 @@ def change_live(core, console, key, value):
 
 
 __all__ = ["consoles", "has_page", "offered_values", "renderer_choices", "saved", "set_choice", "reset", "renderer_choice", "rows", "step", "graphics_card", "auto_choices",
-           "known_list", "keep_list", "reading", "read_list_in_background", "apply_to_core", "change_live",
+           "known_list", "keep_list", "reading", "read_list_in_background", "apply_to_core", "change_live", "picture_choice", "PICTURE_OPTIONS",
            "RENDERER", "DIRECTX_11", "OPENGL", "SOFTWARE"]

@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-12-10" />
-  <title>Retro TV Emulator</title>
+  <meta name="dcterms.date" content="2026-12-23" />
+  <title>Retro TV Emulator — How the Project Works (App V3.2.6, notes V745)</title>
   <style>
     html {
       color: #1a1a1a;
@@ -167,14 +167,15 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Retro TV Emulator</h1>
+<h1 class="title">Retro TV Emulator — How the Project Works (App V3.2.6,
+notes V745)</h1>
 <p class="subtitle">The single project document: how every part of the
 app works, what the rules are, and how to change it safely</p>
-<p class="date">December 10, 2026</p>
+<p class="date">December 23, 2026</p>
 </header>
 <h1 id="how-to-use-this-readme">How to use this README</h1>
 <p><strong>Which version is which.</strong> The app is on version
-<strong>V2.7.6</strong> (Alpha build). The numbers like V371 and V372 in
+<strong>V3.2.6</strong> (Alpha build). The numbers like V371 and V372 in
 this README are the numbers of the old rules list and of this document’s
 own deliveries, not app versions; the older “V3xx” tags in the text name
 changes made in those list versions. Updates are found by the app
@@ -220,52 +221,89 @@ way the app is set up now or replaced by something else) is removed.
 Anything else is not removed without asking.</li>
 <li>A new decision goes into Part 3 with its date, and Part 1 is updated
 if a standing rule changes.</li>
+<li>A change that was discussed and done is committed with its build,
+without asking (owner 2026-12-24: “if we discussed you doing it, of
+course you should be committing it. im more then capable of saying
+before hand, dont actually do this its a discussion if i want it that
+way”). Nothing is ever pushed: the owner gets the full zip, tests it and
+pushes his own project files, so his GitHub stays a clean backup (owner
+2026-12-24: “i dont want you to push, i just wanted it in a zip, i push
+my own project files after testing. in case you get it wrong my github
+is a clean backup”).</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-18, README notes V741 (app V3.0.0); newest item 522qk
-(522qk: Tray S, R and one C bar as designed; 522qj: Scrapers bar only
-while running; SubDL KEY box; 522qi: Tray caption letter shows at 0;
-522qh: Tray letter box always shown; 522qg: Built-in TMDB key with
-your-own-key box; 522qf: Archives opened by content; unpack time by
-size; 522qe: BIOS boots; OpenGL read; Dolphin files; 522qd: BIOS dumps
-known by checksum (Saturn); 522qc: Menu audit: redraws, arrows, mouse;
-522qb: Tray load bar letter in a box; 522qa: Hidden drive vs added
-folders; 522pz: Organizer scrape ends with its covers; 522py: Organizer
-lists hold only the folders added; 522px: Customize menu moves at once;
-522pw: Tray Organizer opens its own window; 522pv: Tray captions bar
-counts seconds; 522pu: No Static or Static noise behind the start’s
-loading screen; 522pt: The start makes its channel ready before the
-loading screen lets go; 522ps: V2.9.7: build check list matches the zip;
-faster pending placement; 522pr: TMDB logo’s white corners made
-see-through; 522pq: TMDB’s logo in the ABOUT window; 522pp: ABOUT button
-with TMDB’s logo and notice on the Videos page; 522po: Credits for the
-online data the app uses (TMDB notice and more); 522pn: Movie facts with
-a TMDB key: voiced names, Wikidata crash; 522pm: Captions: bad words by
-audience, cast names from the HUB; 522pl: Organizer test: tray, two at
-once, moves and messages; 522pk: Organizer test: Organize page, menus
-and caption timing; 522pj: Organizer test: scrapers and cover art fixes;
-522pi: Message system audit: every error says what went wrong; 522ph: A
-crashed game goes back to its list with a banner; 522pg: A cartridge
-game clears the disc swap; 522pf: Game Screen Mode: Original, Stretch
-Fit, Forced 4:3; Screen Size gone; 522pe: Games drawn in their core’s
-shape; 522pd: Video tab settings leave games alone; 522pc: Version
-2.9.6; 522pb: Guide keeps its shape on any screen; 522pa: No fault
-banner on an ordinary channel change; 522oz: The guide carries on the
-show; no Static into the guide; 522oy: Kept copies keep up all day on a
-streaming PC; 522ox: DVD backup folder opens as a disc in one press;
-522ow: DVD time-jump check starts over per video; 522ov: A 16:9 DVD
-reopened is no longer squeezed; 522ou: Pan and Scan: blit line once;
-522ot: Media player: a file that ends unplayed fails in 2 s; 522os:
-Version 2.9.5; 522or: Relayed opens: VLC prefetch 1 MB reads, 4 MB
-buffer; 522oq: Streamed change: key frame tables made ahead; kept copy
-not re-read; 522op: Streaming PC keeps the server’s rows through the
-first-schedule retune; 522oo: Music: one round after another, nothing at
-midnight; 522on: One/two-slot: the last series never opens the next
-round; 522om: Watermark picker lists every image type; default never
-copied; 522ol: New round: last played shuffled in past the front; 522ok:
-Profile mode: no Regular rows at the start; 522oj: No reopen while VLC’s
-clock reads 0; 522oi: VLC read-ahead 1 s, not 10 s; 522oh:
+<p>Updated 2026-12-24, README notes V751 (app V3.2.7); newest item 522sf
+(522sf: Caption windows end in a pause, no repeated words; 522se:
+Version 3.2.7; 522sd: Picture Scaling on every Core Options page; 522sc:
+Handheld bezel screens fit their game; 522sb: Background scans take
+turns and run side by side; 522sa: A converted file gets its own saved
+captions; 522rz: A caption keeps only the words said inside its window;
+522ry: Version 3.2.6; 522rx: Cleared channels’ guide rows unlinked,
+channels the server stops sending dropped; 522rw: Max is a download,
+offered only on a PC that can run it; 522rv: Leftover code taken out;
+522ru: A stalled server connection replaced in 3 s; 522rt: Mute X only,
+PREPARING banner only when it matters; 522rs: Files read at several
+places keep their buffer; wheel before Static; 522rr: Games covers one
+size, discs, centred folders; 522rq: A finished series moves before it
+restarts; 522rp: Guide and schedule fixes send_logs69 to 72; 522ro:
+Captions read with the lines before; 522rn: TV Guide Options, song
+names, explorer names; 522rm: Captions Quality and Max; 522rl: Tray menu
+title, box, width; 522rk: Collection films named from their files;
+522rj: Channel sheet and BOTTOM / MIDDLE; 522ri: Channel Password
+switch; 522rh: Checked commercials out of the settings; 522rg: Loudness
+checks wait, one-speaker files; 522rf: ScreenScraper; 522re: Server
+channels on a User; 522rd: Updates; 522rc: Desktop icon once; 522rb:
+Scripts beside the exe; 522ra: Organizer pages; 522qz: Warp Screen, held
+Tray switch, clickable switches; 522qy: Dark grey DVD and CD cards;
+522qx: Solid menu, Video tab settings; 522qw: A movie that ended never
+plays again; 522qv: Scrapers covers and matches; 522qu: Scrapers tabs
+keep their own lists; 522qt: Organizer looks like the program; 522qs:
+Organizer run carries on after an update; 522qr: Heat back-off and scan
+floor; 522qq: Full Captions Scan; 522qp: User links to its profile’s
+computer; 522qo: Songs stream like TV channels; 522qn: Version 3.2.5;
+522ql: One entry per game; 522qk: 522qk: Tray S, R and one C bar as
+designed; 522qj: Scrapers bar only while running; SubDL KEY box; 522qi:
+Tray caption letter shows at 0; 522qh: Tray letter box always shown;
+522qg: Built-in TMDB key with your-own-key box; 522qf: Archives opened
+by content; unpack time by size; 522qe: BIOS boots; OpenGL read; Dolphin
+files; 522qd: BIOS dumps known by checksum (Saturn); 522qc: Menu audit:
+redraws, arrows, mouse; 522qb: Tray load bar letter in a box; 522qa:
+Hidden drive vs added folders; 522pz: Organizer scrape ends with its
+covers; 522py: Organizer lists hold only the folders added; 522px:
+Customize menu moves at once; 522pw: Tray Organizer opens its own
+window; 522pv: Tray captions bar counts seconds; 522pu: No Static or
+Static noise behind the start’s loading screen; 522pt: The start makes
+its channel ready before the loading screen lets go; 522ps: V2.9.7:
+build check list matches the zip; faster pending placement; 522pr: TMDB
+logo’s white corners made see-through; 522pq: TMDB’s logo in the ABOUT
+window; 522pp: ABOUT button with TMDB’s logo and notice on the Videos
+page; 522po: Credits for the online data the app uses (TMDB notice and
+more); 522pn: Movie facts with a TMDB key: voiced names, Wikidata crash;
+522pm: Captions: bad words by audience, cast names from the HUB; 522pl:
+Organizer test: tray, two at once, moves and messages; 522pk: Organizer
+test: Organize page, menus and caption timing; 522pj: Organizer test:
+scrapers and cover art fixes; 522pi: Message system audit: every error
+says what went wrong; 522ph: A crashed game goes back to its list with a
+banner; 522pg: A cartridge game clears the disc swap; 522pf: Game Screen
+Mode: Original, Stretch Fit, Forced 4:3; Screen Size gone; 522pe: Games
+drawn in their core’s shape; 522pd: Video tab settings leave games
+alone; 522pc: Version 2.9.6; 522pb: Guide keeps its shape on any screen;
+522pa: No fault banner on an ordinary channel change; 522oz: The guide
+carries on the show; no Static into the guide; 522oy: Kept copies keep
+up all day on a streaming PC; 522ox: DVD backup folder opens as a disc
+in one press; 522ow: DVD time-jump check starts over per video; 522ov: A
+16:9 DVD reopened is no longer squeezed; 522ou: Pan and Scan: blit line
+once; 522ot: Media player: a file that ends unplayed fails in 2 s;
+522os: Version 2.9.5; 522or: Relayed opens: VLC prefetch 1 MB reads, 4
+MB buffer; 522oq: Streamed change: key frame tables made ahead; kept
+copy not re-read; 522op: Streaming PC keeps the server’s rows through
+the first-schedule retune; 522oo: Music: one round after another,
+nothing at midnight; 522on: One/two-slot: the last series never opens
+the next round; 522om: Watermark picker lists every image type; default
+never copied; 522ol: New round: last played shuffled in past the front;
+522ok: Profile mode: no Regular rows at the start; 522oj: No reopen
+while VLC’s clock reads 0; 522oi: VLC read-ahead 1 s, not 10 s; 522oh:
 send_logs40/41 fixes: the service’s own copy folder, deletion guards, 1
 MB parts never held, the stalled-open resume at the clock; 522og:
 version 2.9.4; the build check’s file list and stamp made again for it;
@@ -2048,8 +2086,8 @@ answer is kept for the whole run and logged as
 never the Captions switches (owner 2026-11-28, 518af).</strong> If the
 caption model could not load (free memory under
 <code>CAPTION_MODEL_MIN_AVAILABLE_RAM_GB</code>), crashed here or is too
-slow here, the Live Captions and Server Captions switches under Advanced
-Settings, Background Scans are off and greyed
+slow here, the Live Captions and Full Captions Scan switches under
+Advanced Settings, Background Scans are off and greyed
 (<code>background_scan_unsafe</code>); TV Captions and DVD Captions stay
 usable and show caption files, caption tracks and saved captions. Lite
 mode no longer locks captions; it still locks Warp Screen and Scan
@@ -6194,12 +6232,13 @@ failure, a probe failure, a database lock timeout, an update failure, a
 job stuck for longer than a set time) plus a short startup summary. The
 tester report stays as it is.</p>
 <h2 id="test-status">Test status</h2>
-<p>The full test suite passes (2680 tests at the last full run on
-2026-12-05, V2.6.6, after 522fr; one share relay timing test,
-TestVersion237RollingBuffer tie case, failed once by a rounding hair in
-a full run and passes alone; the loudness-scan stage 1 test can fail
-once in a long run and passes alone, which is a timing issue, not a code
-fault).</p>
+<p>The full test suite passes (3159 tests in tests/test_suite.py and 473
+in tests/organizer at the last full run on 2026-12-24, V3.2.7, after
+522sf; earlier: 2680 tests on 2026-12-05, V2.6.6, after 522fr; one share
+relay timing test, TestVersion237RollingBuffer tie case, failed once by
+a rounding hair in a full run and passes alone; the loudness-scan stage
+1 test can fail once in a long run and passes alone, which is a timing
+issue, not a code fault).</p>
 <h2 id="adding-to-this-readme">Adding to this README</h2>
 <p>Add a dated entry in Part 3 for each new decision and change Part 1
 if a standing rule changes. State how the feature works; never describe
@@ -6520,7 +6559,7 @@ lite but loudness scans should not be”, 518aj; the Lite loudness hold of
 518aj):</strong> Advanced Settings has a Background Scans button opening
 a sub menu with an on/off switch for each scan that can be turned off:
 Loudness on the left (it turns the Music Loudness scan on and off with
-it, 518au), Server Captions and Live Captions on the right. Music
+it, 518au), Full Captions Scan and Live Captions on the right. Music
 Analysis has no switch here; each visualizer channel’s own Reactive
 Visualizer switch turns it on and off (518av). Enter flips a switch and
 saves it. A switch shows off and greyed when this PC cannot run its scan
@@ -6542,13 +6581,19 @@ caption files always work; it takes its turn in the scan order right
 after loudness). Also kept: the file walk that finds new and changed
 files, and the guide’s future rows, which are planning, not scans.</li>
 <li><strong>Start values (owner 2026-11-29, 518aj):</strong> the System
-tab Captions switch, Live Captions and Server Captions start off; every
-other switch starts on (off on a weak PC). A choice already saved is
-kept.</li>
+tab Captions switch, Live Captions and Full Captions Scan start off;
+every other switch starts on (off on a weak PC). A choice already saved
+is kept.</li>
 <li><strong>The burned-in caption check (owner 2026-11-29,
-518aj):</strong> it runs only while Live Captions or Server Captions is
-on, on the program and on the server PC; a file with a caption file or a
-caption track never needs it.</li>
+518aj):</strong> it runs only while Live Captions or Full Captions Scan
+is on, on the program and on the server PC; a file with a caption file
+or a caption track never needs it.</li>
+<li><strong>The Full Captions Scan switch (owner 2026-12-19):</strong>
+the switch once called Server Captions is named Full Captions Scan,
+since it builds every file’s captions in the background on any PC, not
+only a server’s. Its saved setting keeps the key
+<code>scan_server_captions</code>, so a choice already made is
+kept.</li>
 <li><strong>Captions with Live Captions off:</strong> Captions shows
 only caption files, caption tracks and saved captions.</li>
 <li><strong>Weak PCs boot with the scans off (in place of a weak mode
@@ -12306,34 +12351,35 @@ for the profiles and the regular channels alike. The tray only runs with
 Server Mode on; the caption scan is unchanged (server profiles only).
 Tests: TestTrayFinishesTheRegularChannels; TestServerChannelClocks and
 TestUserNamesTheFilesTheServerScansFirst read the helper.</p></li>
-<li><p>The tray’s background order: profile scans, profile captions,
-regular scans, regular captions (owner 2026-11-25: “yes i want captions
-to scan the rest of the media from the regular channels when it gets to
-it in line. after profile does regular scans, captions scans, regular
-channels scans, then regular captions scans”; and “its ok if server is
-not on, there is no app off background scans. they can just turn them on
-and not create a profile and get background scans”). While the program
-is closed: (1) the facts scan does every server profile’s files; (2) the
-caption scan captions every server profile file, as before; (3) only
-when the caption scan has gone through the whole profile order with
-nothing left to caption (<code>CaptionScanner.profiles_done</code>) does
-the facts scan add the regular channels’ files (item 469); (4) only when
-the facts scan has finished a pass that held the regular files with
-nothing left (<code>FactsScanner.regular_done</code>) does the caption
-scan caption the regular channels’ files: their airings in time order,
-read under the setup in use with the same lead and jump-to-tomorrow
-rules, then every other file the regular channels schedule. Profiles
-keep the front of the line: the facts scan reports
-<code>profiles_idle</code> when the profiles’ files need nothing even
-while it reads regular files, so the caption scan never waits on the
-regular scans; and a profile file that needs captions again closes the
-regular stages until it is done. A file both schedule is scanned and
-captioned once, on the profile’s turn. The log writes one line when the
-regular scans start and one when the regular captions start. With the
-program open nothing here changes (the program scans regular mode
-itself). Background scans need Server Mode on; a PC with no server
-profile gets them by turning Server Mode on. Tests:
-TestTrayFinishesTheRegularChannels.</p></li>
+<li><p>The tray’s background order (the order of priority inside each
+scan; the scans take turns and run side by side, item 522sb): profile
+scans, profile captions, regular scans, regular captions (owner
+2026-11-25: “yes i want captions to scan the rest of the media from the
+regular channels when it gets to it in line. after profile does regular
+scans, captions scans, regular channels scans, then regular captions
+scans”; and “its ok if server is not on, there is no app off background
+scans. they can just turn them on and not create a profile and get
+background scans”). While the program is closed: (1) the facts scan does
+every server profile’s files; (2) the caption scan captions every server
+profile file, as before; (3) only when the caption scan has gone through
+the whole profile order with nothing left to caption
+(<code>CaptionScanner.profiles_done</code>) does the facts scan add the
+regular channels’ files (item 469); (4) only when the facts scan has
+finished a pass that held the regular files with nothing left
+(<code>FactsScanner.regular_done</code>) does the caption scan caption
+the regular channels’ files: their airings in time order, read under the
+setup in use with the same lead and jump-to-tomorrow rules, then every
+other file the regular channels schedule. Profiles keep the front of the
+line: the facts scan reports <code>profiles_idle</code> when the
+profiles’ files need nothing even while it reads regular files, so the
+caption scan never waits on the regular scans; and a profile file that
+needs captions again closes the regular stages until it is done. A file
+both schedule is scanned and captioned once, on the profile’s turn. The
+log writes one line when the regular scans start and one when the
+regular captions start. With the program open nothing here changes (the
+program scans regular mode itself). Background scans need Server Mode
+on; a PC with no server profile gets them by turning Server Mode on.
+Tests: TestTrayFinishesTheRegularChannels.</p></li>
 <li><p>With the program open, the scans follow what each side airs, and
 the profiles of the server you created to share go first (owner
 2026-11-25: “make sure something covers watching the profile on stream
@@ -16099,6 +16145,520 @@ lose the number. artist - song or artist - album - song”). Rename’s
 question has those two choices (Artist - Song the default),
 <code>tidy._song_name</code> writes no number, and the Track number
 first question and its setting are gone.</p>
+<p>522sf. A caption window ends in a pause, so no words repeat across
+two lines (owner 2026-12-24: “it repeats part of the sentence if it ends
+up two or more lines. example. line one. i may have hear something about
+a party at Andrew / line two. Andrew Jackson’s house.”). The cause was
+522rz: each window kept the words that start inside it and the next
+window read on from its end, so a word said across the end (“Andrew”)
+was heard by both; before 522rz the screen had hidden it by dropping the
+second line as the same speech, which is also what showed lines early.
+Cutting at the first word said across the end (tried first) still
+repeated words (“Maybe I’m | I’m tired”), because the model’s word times
+are tenths of a second off. Now <code>media._asr_window_cut_at</code>
+ends a window whose end falls inside speech in the middle of the last
+pause between two lines (at least ASR_WINDOW_CUT_MIN_GAP_SEC, 0.3 s)
+before that speech, never earlier than ASR_WINDOW_CUT_MIN_SHARE (half)
+of the window; with no such pause the window keeps its end and the line
+is cut at its first word said after it (522rz).
+<code>_asr_filter_cues</code> gives the cut as <code>kept.cut_at</code>,
+and the next window starts there: live captions (the piece typed and
+saved to the cut, the carry and the sample-gap check from it), the
+program’s full caption scan (the next planned chunk starts at the cut)
+and the server’s caption scan (each piece saved to the cut, the next
+from it). The improving pass’s unsure stretches, read on their own, keep
+their lines whole (<code>cut_end=False</code>). Checked on the owner’s
+Paranormal Witness S01E04 (240 s read the way the User PC reads it,
+Lite, beam 3): no word repeated across two lines, every sentence whole
+(“Worried, I kept my gun down on my side, and I walked down the
+hallway.” at 27.3 s; “Maybe I’m tired, maybe I’m just got to get more
+sleep.” at 60.4 s), and the lines still start a median 0.29 s after the
+first word is said. Tests:
+TestCaptionsStayInsideTheirWindowAndFollowAConversion.</p>
+<p>522se. Version 3.2.7 (owner 2026-12-24: “v3.2.7”):
+scripts/updater/build_info.py BUILD_VERSION; the build holds 522rz
+(captions inside their window), 522sa (converted files keep their saved
+captions), 522sb (background scans take turns), 522sc (handheld bezel
+screens fit their game) and 522sd (Picture Scaling) on top of 3.2.6.</p>
+<p>522sd. Picture Scaling on every console’s Core Options page (owner
+2026-12-24: “add any options that help make the image look better for
+consoles/handhelds for when they are stretched to fit or forced 4:3 so
+it dont end up fuzzy or hard to play bc of bad up scaling. these
+settings go in the list that is for the core”). The last row of every
+console’s page is the app’s own Picture Scaling (GAME_PICTURE_OPTIONS),
+saved with the console’s choices in “core_options” and never handed to a
+core (<code>core_options.apply_to_core</code> passes over keys the core
+does not declare, <code>change_live</code> keeps it from the core and
+the running game shows it at once). Sharp (the start value, the picture
+as before): every game pixel a block of screen pixels, so at a stretch
+some blocks are a pixel wider than others. Sharp Smooth
+(<code>game_deck._scale_game_picture</code>): the picture is made the
+next whole number of times its size on each side with sharp blocks, then
+smoothed down to the size it is drawn at, so every pixel is the same
+size and the edges stay crisp (a whole multiple stays plain blocks).
+Both game draws use it (the plain picture,
+<code>_libretro_blit_scaled</code>, and the bezel’s screen). Measured
+here: 1.3 to 1.6 ms a frame for a GBA picture at 891x668 to 1440x1080
+(Sharp 0.3 to 0.7 ms). Tests: TestPictureScalingInTheCoreOptions.</p>
+<p>522sc. A handheld bezel’s screen is the game’s own shape (owner
+2026-12-24: “every hand held bezel, when on, to have the inner
+transparent screen, to be make to fit the right size of the game for
+that console. if it needs shrinked, stretched, to make that happen, show
+me image of that working”; “make it as big as you can while staying
+within a 4:3 video aspect ration area and leaving a gap around each
+side, but the screen i the proper size for the games original size. this
+adjusts with resolution but never gets bigger then i just described.”).
+Before, a handheld bezel kept its own shape at 0.90 of the screen and
+the game sat inside its see-through screen with bars where the shapes
+differed. <code>game_deck._handheld_bezel_layout</code> now stretches or
+shrinks the bezel on each side on its own so its see-through screen is
+exactly the game’s shape (the console’s own frame shape in every Game
+Screen Mode, GB and GBC 160x144, GBA 240x160, GG 160x144, NGP and NGPC
+160x152; owner 2026-12-24: “when the bezels are on, they do not get
+affected by the stretch to fit or forced 4:3 options. that would only
+work inside the consoles crt bezel not handhelds”), as big as it can be
+with the whole bezel inside the biggest 4:3 area of the screen at
+GAME_HANDHELD_BEZEL_FIT_MARGIN (0.90) of it, centred, so the same gap is
+round it at every resolution. The game fills the screen exactly. Home
+consoles’ bezels are unchanged. LYNX and PSP have no bezel picture yet.
+Tests: TestHandheldBezelsFitTheirGame.</p>
+<p>522sb. The background scans take turns and run side by side (owner
+2026-12-24, send_logs80 and 81 from the server: “started background
+captions scans and the C never showed up in the tray to show its trying
+to scan captions and the load bar never started”; “it should be sharing
+its resources and both running. thats why they both have a load bar.
+captions takes turns with regular mode video scans and music scans,
+server scans, and background captions scans. my organizer runs along
+side it unless the computer is too weak to do so”). Item 470 had built
+the 2026-11-25 order as walls: the caption scan did nothing until the
+file scan had finished every profile file (<code>profiles_idle</code>),
+the tray’s file scan reached the regular channels only once every
+profile file was captioned (<code>regular_allowed_fn</code>), the
+regular captions waited for the regular file scans
+(<code>_regular_scanned</code>), and the open program held its future
+regular scans while the server worked
+(<code>_server_profiles_first</code>). On the server that night the
+profile file scan kept retrying files it cannot read (the Supernatural
+.mkv burned-in check, two loudness checks, 3 tries each, about one a
+minute, counted again from 0 at every restart), so captions never
+started, and the tray showed nothing because the S bar took its numbers
+only from a pass that reached every file and each pass was cut at
+SERVER_SCAN_REORDER_S. Now: (1) <code>server_scanner.ScanTurns</code>,
+one per service, shared by the file scan (one file a turn, letter S for
+a profile file, R for a regular one) and the caption scan (one piece a
+turn, C); when both wait, the one that did not have the last turn goes
+next, and a scan alone never waits. (2) None of the four walls is left:
+the caption scan captions the profiles’ files then the regular channels’
+in each pass while the file scan works, the file scan’s pass holds the
+profiles’ files then the regular ones, and the program’s future scans
+run beside the server’s (the Media Organizer’s own hold, 522fy, stays).
+The order inside each scan is unchanged: profiles first, what airs
+sooner first. A file whose burned-in check has not answered and still
+has tries left is passed over by the caption scan until it has (a file
+with captions in its picture is never captioned). The improving pass
+still comes after everything else is done. (3) The tray’s line shows the
+scan holding the turn (<code>scans_bar(..., turn_letter)</code>), and a
+file scan pass cut for the new order counts the files it did not reach,
+so the S and R bars have their numbers every pass. (4) Left out as no
+longer read: the profiles-done note in server_scan_state.json,
+SERVER_SCAN_STATE_FRESH_S, the program’s regular_done report,
+FactsScanner.regular_done. Tests: TestTheBackgroundScansTakeTurns,
+TestTrayFinishesTheRegularChannels.</p>
+<p>522sa. A converted file gets its own copy of the saved captions
+(owner 2026-12-24: “when the organizer changes it to an MP4 when it gets
+there, and updates the HUB, does the new file need new captions?”; “yes
+that new mp4 needs access to the captions. the old file is gone at this
+point”). Saved captions are one file per media file in assets/data/saved
+captions, named by the content key, and a converted file has new bytes
+and a new key; the HUB record was carried, but the screen reads
+<code>saved_captions.read(new key)</code>, found nothing and captioned
+the MP4 again from the start.
+<code>saved_captions.carry_to(old_key, new_key, in_folder)</code> writes
+the original’s saved copy again under the new key (the original’s copy
+is left; a copy the new key already has is kept); the Media Organizer’s
+carry (<code>retro_tv_link.carry_hub</code>, given
+<code>saved_captions_folder(base)</code>) and the program’s own carry
+for a file converted outside it
+(<code>MediaLibrary.carry_converted</code>) both call it and name the
+new copy in the new record’s saved_captions_file. Checked on the owner’s
+Paranormal Witness S01E04.avi: its sound times are exact from start to
+end, so the captions keep their seconds in the MP4.</p>
+<p>522rz. A caption keeps only the words said inside its own window
+(owner 2026-12-24, send_logs79, Paranormal Witness S01E04.avi on the
+User PC: “still coming on way to early”; “they seem to end when they are
+dont talking but show up up to 3 secs before they started talking”).
+Found on the owner’s own file, not guessed: VLC plays it in step
+(picture and sound within 0.05 s, from the file and over HTTP), the
+window cut lands within 0.004 s, and the cue starts were on time, but
+each live window reads 8 s past its own end, and a cue that began before
+the end kept the words said after it (“worried I kept my gun down on my
+side and I walked down the hallway” at 1517.3 s holding “down the
+hallway”, said at 1520.8 s; “I just kind of shook it off, maybe I’m
+tired, maybe I’m just got to get more sleep” holding the next sentence
+2.4 s early). The next window read those words again, so the screen
+showed them once, early, under the first cue’s start (the send_logs79
+CAPTION LATE lines “the same words were already on screen”).
+<code>media._asr_cut_at_window_end</code> cuts such a cue at its first
+word said at or after the window’s end (by the cue’s own word times);
+the rest is a cue of the next window’s, carried over only if that window
+did not hear it. Used by <code>_asr_filter_cues</code>, so live captions
+and the full caption scan both have it; the file’s last window keeps
+everything. A word said right on the boundary can still show at the end
+of one caption and the start of the next (“walked down” / “down the
+hallway”).</p>
+<p>522ry. Version 3.2.6 (owner 2026-12-23: “v3.2.6”):
+scripts/updater/build_info.py BUILD_VERSION; the build holds 522rw (Max
+captions a download) and 522rx (cleared channels’ guide rows) on top of
+3.2.5.</p>
+<p>522rx. A cleared channel’s guide rows are unlinked, and a channel the
+server stops sending is dropped (owner 2026-12-23, send_logs78, on a
+server profile shown on the server’s own program: “i think i cleared
+that station and thats why its static and no one cleared the tv guide
+data when it was cleared”; “make sure you agnolige, that this is on a
+server profile, then check regular mode to see if it has the same
+issues. then streaming”). Station 06 had been cleared and turned off;
+its Static was right (“nothing scheduled for this block”), but the guide
+still listed its old plan, with OFF-AIR where it aired nothing. Three
+causes, fixed together. (1) Clear Media
+(<code>_execute_channel_media_clear</code>) dropped the media and the
+saved spot but never the channel’s rows in the HUB, in Regular as on a
+profile; it now unlinks them (<code>_unlink_cleared_channel_rows</code>,
+ScheduleHub.unlink_channel: kept in the HUB under “cleared@<time>:”,
+read by nothing, a row on air ended as aired), except on a server’s
+channel, which the server’s planner already puts aside. (2) The server
+sends only the channels it has rows for, and
+<code>_take_server_rows</code> kept the rows held for a channel it
+stopped sending (off, cleared, no media), so a User and the server’s own
+program aired and listed the old plan until restarted; a server channel
+missing from the server’s set is now dropped, and on a User its copy in
+the HUB is unlinked (“dropped@<time>:”). (3) The hub writer
+(<code>_hub_writer_step</code>) failed every pass on a channel with
+nothing on air (“unsupported operand type(s) for -: ‘NoneType’ and
+‘float’”, from the send_logs72 change of 522rp), so the empty answer
+never reached the HUB; a channel with nothing on air now has no end.</p>
+<p>522rw. Max is a download, offered only on a PC that can run it (owner
+2026-12-23: “make max a download. if you select max, a yes or no pop up
+will come up. to download. will use its name as a download bar. ill
+remove it from the project. make sure we are downloading the updated
+version, mine is updated if that carries over. the exe has to be under
+2gbs and this puts us at 3”; “If the computer could not handle it, it
+should not be an option in the first place. testing it after you
+downloaded it is something a stupid person would do”). Max
+(large-v3-turbo, 1.6 GB) is no longer shipped. It is on the Captions
+Quality button only on a PC with CAPTION_MAX_MIN_LOGICAL (8) logical
+processors and CAPTION_MAX_MIN_TOTAL_RAM_GB (12) whose live caption
+speed test, times Max’s share next to the model it timed
+(CAPTION_MAX_SPEED_SHARE: base.en 0.14, small.en 0.36, measured
+2026-12-23 on the test’s own clip), reads at least CAPTION_MAX_MIN_RATE
+(1.0) seconds of speech per second
+(performance_governor.caption_max_ok); the speed test now saves the
+model it timed, and a saved result without one is measured again.
+Picking Max before its model is here opens DOWNLOAD MAX CAPTIONS? (Yes /
+No): Yes downloads it in the background (media.caption_model_download:
+faster-whisper’s own download, no revision named, so Hugging Face’s
+newest version; a cut download goes on where it stopped) while the
+Captions Quality text lights left to right with the bytes done, and Max
+is picked when it is here, with nothing timed after; No or Back goes on
+to the choice after Max. A press while it downloads does nothing. An
+update never deletes a downloaded Max model (update_helper
+DOWNLOADED_MODEL_FOLDERS), from the next update its helper makes on.
+Max’s own timing (<code>_run_caption_max_test</code>,
+<code>_caption_max_check_due</code>, the captions_max record,
+<code>set_caption_max_rate</code>, caption_speed_test’s size) is gone.
+The tray follows the program’s caption_max_ok
+(set_caption_max_told).</p>
+<p>522rv. Leftover code taken out (owner 2026-12-23: “make sure you have
+been removing leftover code as thing were changed”). With nothing left
+to call them: <code>_warp_bezel_available</code> (retro_tv_emulator.py)
+and <code>game_deck.warp_bezel_available</code>, gone since Warp Screen
+follows CRT TV Bezels alone (522qz); <code>_begin_share_files</code>;
+the Scrapers page’s <code>picked_row</code>, <code>ADDED_GROUP</code>,
+and the HIDE, UNHIDE and REMOVE FOLDER helpers
+(<code>scrapers.hide_folder</code>, <code>ignore_item</code>,
+<code>unhide_row</code>, <code>hidden_itself</code>,
+<code>remove_part_folder</code>,
+<code>media_folders.remove_folder</code>,
+<code>ignored_media.path_ignored</code>, <code>ignore_game</code>,
+<code>ignore_path</code>, <code>bring_back_path</code>,
+<code>bring_back_games</code>), whose buttons were taken out on
+2026-12-20 (522qs); the governor’s <code>GAME_COVER_CARD_LIGHTEN</code>
+and <code>COLOR_GAME_COVER_CARD_TEXT</code>, left when the DVD and CD
+cards went dark grey (522qy). What was hidden before stays hidden
+(ignored_media still reads its list). Two Organizer functions that had
+no caller before this round, <code>scrapers.folder_hidden</code> and
+<code>scrapers.disc_drives</code>, are left for the owner’s word. Tests
+that set up a hidden list write its file directly.</p>
+<p>522ru. A connection to the server that stops sending is replaced at
+once (owner 2026-12-23: “if you lose connection to the server, right
+after it happens, not after you lose the buffer, reset the connection
+instead of trying over and over again to connect the old one. pick back
+up the buffer before its lost. if you arrive to no buffer, you connect
+to the proper scheduled spot in the show”). send_logs74 and 75 (12/22
+22:54): the server read the file at 64 to 85 MB/s, its 30 s cycle kept
+time and the schedule link stayed up, yet each file read waited
+SHARE_RELAY_HTTP_READ_SECONDS (10 s) on a connection that had gone quiet
+while new asks were answered in about 1 s; the server is on Wi-Fi (link
+130 Mb/s). share_relay <code>_HttpHandle._read_on</code>: once a read’s
+answer has started, a connection that sends nothing for
+SHARE_RELAY_HTTP_STALL_SECONDS (3 s, governor) is dropped; the bytes it
+sent are kept and the next read asks on a new connection from there, or
+a new connection is asked at once when it sent none; only when the new
+one sends nothing too is the server counted as not answering. A lost
+buffer already rejoined the schedule where it is now
+(<code>_recover_from_playback_stall</code>, owner 2026-11-29), so that
+part is unchanged. Test: a connection that stops sending is replaced at
+once and reading goes on.</p>
+<p>522rt. The mute picture is the speaker with its X only, and the
+PREPARING banner shows only when it changes what plays (owner
+2026-12-22: “muted looked like a smugged line … just remove muted text”;
+“just saw a server is perparing this channels files red warning banner
+while the show was running fine. i dont need to know that unless it
+effects playback”).</p>
+<p>522rs. Streamed files with their sound stored apart from their
+picture keep their buffer (owner 2026-12-22, send_logs73 to 75: “i keep
+losing my buffer”; “improve how it reads them how it is, fix the issue
+not hide it”). One Piece 012, 013 and 015 ([Dual-Audio] x265 mp4) are
+read at two or three places at once. share_relay: a file keeps up to
+STREAM_BUFFER_WINDOWS_PER_FILE (4) stretches instead of freeing the big
+one for a third; each stretch remembers every place the player reads in
+it (<code>_note_place</code>) and keeps the bytes behind the slowest one
+read within STREAM_BUFFER_PLACE_SECONDS (30 s), up to
+STREAM_BUFFER_TRAIL_SECONDS (300 s) of the file behind the farthest
+(<code>_keep_from</code>); a stretch started just before another fills
+only up to it (<code>limit_by</code>), the other keeps its start for the
+place running into it (<code>_feeding_places</code>), and a read is
+answered by the stretch that already holds the byte. A replay of 015’s
+two read places for 400 s: 98.5 MB read from the server and a second
+stretch before, 51.1 MB and none now. The buffer wheel
+(retro_tv_emulator.py): a wait that ended within
+BUFFER_WHEEL_RECENT_WAIT_SECONDS (3 s) still counts as catching up, the
+wheel gets its whole BUFFER_WHEEL_STUCK_SECONDS once it shows, and it
+takes over a Static that fell first
+(<code>_wheel_takes_over_from_static</code>: no Static, banner or hiss
+while it spins; the show’s sound stays muted until its picture is
+back).</p>
+<p>522rr. The Games page covers are one size, discs have the disc, and
+folder cards are centred (owner 2026-12-22: “pick a size for each games
+cover art and stick with it. strectch or shrink to fit if its not the
+same size”; “games, dvd backups, cd backups, dvd in the optical drive,
+or cd in optical drive all get the disk icon”; “move them up to be
+centered with that line so they line up with the arrow”). game_deck
+draws every cover at the card’s size; an optical drive and a DVD backup
+folder (it holds VIDEO_TS) have the disc picture in the list and on the
+cards; the folder’s middle is the card’s middle, level with the back
+arrow, with its name near the top. A one-file setting opens in its
+file’s folder with that file ticked.</p>
+<p>522rq. A series that has aired all its episodes takes a new place in
+the lineup before it starts again, and movies get a new shuffle each
+pass (owner 2026-12-22: “when a series ends, it should find a new spot
+in the lineup before it restarts the series”). media.py.</p>
+<p>522rp. Guide and schedule fixes from send_logs69 to 72 (owner
+2026-12-22). A pair that airs when a new plan comes is kept as two rows
+(send_logs69/70, “it should not interfere with the two episodes back to
+back”); the same airing is one guide cell, not two (send_logs71, Firefly
+S01E01); a User’s set from the server is put aside at each new plan, so
+shows on air no longer read OFF AIR (send_logs71); the hub’s record for
+the screen is asked at the time the channel plays at
+(<code>_channel_play_epoch</code>), so a show that ended is followed by
+the next one ready instead of a stall, and a gap is no longer taken off
+again at every look until a channel was 4.4 hours behind (send_logs72).
+A channel set up today shows made-up listings from midnight to its first
+show, in its own order, drawn only (guide_table.backfill; owner: “back
+fill the tv guide with fake listings in that order that never really
+played”).</p>
+<p>522ro. Captions read with the lines said before them (owner
+2026-12-22 caption tests on Aladdin S01E01, American Dad S01E01 against
+human subtitles). Each read gets the last lines said
+(<code>_asr_context_prompt</code>, emptied when the picture jumps;
+CAPTION_CONTEXT_CHARS_BY_QUALITY gives Max 400); scan chunks are read in
+whole windows with times kept to the speech; a line starting with one of
+Whisper’s video sign-offs (“Thanks for watching”) is dropped. small.en
+went from 76.9% of the human lines with all fixes; large-v3-turbo
+reached 81.9 to 82.2% (Aladdin) and 94.3% (American Dad).</p>
+<p>522rn. TV Guide Options, song names and file explorer names (owner
+2026-12-22: “it dont add these things, just shows it if available. the
+organizer is for renaming”). Advanced Settings has TV Guide Options: TV
+shows (season, episode, episode name), Movies (year, genre, age rating),
+Visualizer (artist, album); season, episode, year and artist start on.
+The guide’s titles show the parts the file’s name or folders already
+hold (media.guide_title_with_options, the ratings and genres the
+Organizer writes); the visualizer’s corner and the guide preview show
+Song, Artist - Song or Artist - Album - Song (media.song_display_name);
+the file explorers show every part a name holds
+(media.explorer_file_label). Nothing is looked up.</p>
+<p>522rm. Advanced Settings: Remote Remapping under Look For Updates,
+Captions Quality and TV Guide Options under Performance Mode (owner
+2026-12-22). Captions Quality steps through Lite, Standard, Performance
+and Max as this PC allows
+(performance_governor.allowed_caption_qualities; greyed when only Lite
+is allowed) and no longer follows Performance Mode (“performance mode
+does not change the captions choice anymore”). Max is large-v3-turbo, on
+a PC with 8+ logical cores and 12+ GB that can run it (changed by 522rw:
+a download, decided before it is downloaded). Max takes the best setting
+of every caption table and its stretches are graded above all others, so
+a Max scan replaces everything saved lower (“it should replace
+everything below it to the best version”); the tray uses Max only when
+the program timed it there.</p>
+<p>522rl. The tray’s menu: title without “- running”, the letter box
+centred between its lines with the letter centred in it, and the menu as
+wide as its longest line (owner 2026-12-22). server_tray.py
+(SM_CXMENUCHECK taken off the row width, the box filled with the menu
+colour, the letter lifted by its font’s descent).</p>
+<p>522rk. A film in a collection folder is named from its own file
+(owner 2026-12-22: “its searching all young guns movies inside the young
+guns movies folder as young guns movies, instead of young guns and young
+guns II”). organizer/tools/media.py <code>_parse</code> takes the
+folder’s title only for a file with no name of its own, and its year
+only when the names match; a range of years is never taken.</p>
+<p>522rj. The channel sheet rearranged, with a BOTTOM / MIDDLE watermark
+button (owner 2026-12-22). Row 4 is Schedule Length and Holiday
+Schedule; the holiday row is Current Playing Audio Settings, the
+Watermark switch, Add and BOTTOM / MIDDLE (black like Add; bottom by
+default; a tall picture goes to the middle of the bottom, a wide one to
+the middle of the right side, WATERMARK_SHAPE_RATIO); the close row is
+Clear Media, the Password switch and Close. On a server channel the
+watermark group is greyed; BOTTOM / MIDDLE travels with the server’s
+watermark.</p>
+<p>522ri. A channel can be locked with its Password switch (owner
+2026-12-22: “password cant be set as a server profile option in edit.
+but can be turned on when using a profile in kiosk mode”). The switch
+works while Kiosk is on (not while a server profile is edited); turning
+it on is free, off takes the Kiosk PIN; a locked channel shows only the
+PIN box until the right PIN or a channel change (“you can just change
+the channel if you dont now it”). The lock is this PC’s own (config
+password_locked_channels).</p>
+<p>522rh. The list of checked commercials no longer lives in the
+settings (owner 2026-12-21, send_logs66: “fucked up the channel
+changing”): 3.2.0 saved the whole settings file every 25 checks.</p>
+<p>522rg. Loudness checks on the server wait while anyone watches, and a
+User never checks a server’s files itself (owner 2026-12-21,
+send_logs65: “lost the buffer, this didnt happen before”); one line says
+what VLC itself does to the sound (“look at how vlc does its own audio
+equalization”); a short file whose two sides cancel in one speaker is
+removed like a silent one (LOUDNESS_MONO_CANCEL_LU, 2026-12-20: 90s
+Commercials S02.E39), and commercials scanned before that check get it
+once (<code>_queue_mono_checks</code>).</p>
+<p>522rf. ScreenScraper for game covers Libretro Thumbnails has no box
+for (owner 2026-12-21: “i guess add in what we are missing”). It uses
+the program’s developer login, a person may add their own free account
+(its password box shows dots and never copies out), one lookup at a time
+within the quota; the switch is on the Games tab.</p>
+<p>522re. Server channels on a User (owner 2026-12-21). The server’s
+station name shows in the User’s guide; a server channel whose rows have
+not come waits for them instead of working one out (“stop letting the
+user make shit up and wait for the server”); while a server streams, a
+channel with no media is off, so Regular channel 05 no longer gets
+through to a profile; a fresh User’s first stream starts on a channel
+the server streams (send_logs63).</p>
+<p>522rd. Updates (owner 2026-12-21 and 22): from Yes on only the load
+bar is drawn and the mouse pointer hides and takes no clicks; a download
+that matched GitHub’s SHA-256 and still failed says why (send_logs67);
+the folder, file, video, music and disc pictures and the TMDB logo an
+older helper skipped are filled in from the download before any screen
+draws them.</p>
+<p>522rc. The desktop icon is made once for a copy, on its first start
+or after a reset (“if someone wants to delete it, it should not just
+keep coming back”).</p>
+<p>522rb. A built program finds its scripts, tests and tools beside the
+exe when its own copy has none (owner 2026-12-21, a fresh download: “No
+module named ‘server_discovery’”; “double check the other scripts so im
+not right back for the next one”); auto_updater and build_check use the
+same rule.</p>
+<p>522ra. The Media Organizer’s pages (owner 2026-12-20 to 22). Each
+page has CLOSE, REFRESH and a red STOP SCANS at the bottom, each for its
+own tab; the Organize page adds every folder picked (several at once) as
+a row at the top, with SCAN SELECTED, SCAN ALL and REMOVE SELECTED; a
+run carried on elsewhere shows only its own words, how many are left and
+the time left, never loops after its end, and REFRESH clears it in the
+tray too; a row’s load bar keeps its width and is covered by a narrower
+column; no column drags while a pop-up shows; pinning the window to the
+taskbar opens the Organizer.</p>
+<p>522qz. Warp Screen and its switch are greyed until CRT TV Bezels is
+on (owner 2026-12-20), the held Tray switch is greyed with its knob on,
+and every switch answers a click on itself as well as on its name (“for
+all toggles”).</p>
+<p>522qy. Channel 03’s DVD and CD folder and back cards are one dark
+grey with the folder picture below the name (owner 2026-12-20: “change
+the dvd/cd file explorer folder and back button on channel 03 from a
+shared theme color to a dark grey”).</p>
+<p>522qx. The Main Menu is solid at 100% opacity (owner 2026-12-20: “i
+can still see through the menu at full opacity”): pygame’s smoothscale
+dropped its alpha to 251; a solid menu is shrunk as a solid picture. The
+Video tab settings no longer reach the menus, banners or readouts drawn
+over the picture, and they do reach the static lines and snow (“so they
+are the right shade of static”).</p>
+<p>522qw. A movie that just ended never plays again (owner 2026-12-20,
+send_logs55, ch18: “Why am i rewatching the movie that just finished?
+This is unacceptable”): the stretch kept from a start in the middle of
+Meet The Robinsons counts as aired. Off-air spots before the block on
+air are gone (send_logs56/57): a planned row whose time passed is what
+the channel aired.</p>
+<p>522qv. Scrapers covers and matches (owner 2026-12-19 and 20). Game
+covers by the ROM’s checksum as RetroArch does (“do it just like
+retroarch”), Libretro Thumbnails’ names cleaned the same way; videos
+take the best-ranked result of the same name (the file’s year first) as
+Kodi and Plex do, music the best-scored album as MusicBrainz Picard does
+(4829 videos had been left “with more than one match to pick”); SubDL’s
+Cloudflare refusal is named; REMOVE GAMES and REMOVE SELECTED send to
+the Recycle Bin; SCRAPE SELECTED and SCRAPE ALL replace the console
+ones; HIDE, UNHIDE and REMOVE FOLDER are gone (their code in 522rv).</p>
+<p>522qu. The Scrapers tabs keep their own lists and covers (owner
+2026-12-19 and 20: “each menu should end and the next one start fresh to
+load its own”; “needs to not have to try and load every time i change a
+page”). A tab starts empty and takes back only its own list and covers,
+made ready in the background a few seconds after the window opens and
+let go oldest first past PICTURES_KEPT; the consoles with games are
+worked out on a thread and every console is listed (one with none has no
+arrow); a folder click picks it, its arrow opens it; folders start
+closed; the picture area is one width on every tab and each tab keeps
+its own divider place; the video CHANGE buttons are red with no image
+and green with one.</p>
+<p>522qt. The Organizer looks like the program (owner 2026-12-19): the
+program’s chrome arrows in its trees, scroll bars from
+scroll_up/down/thumb/track.png inside their border lines (full while
+nothing scrolls), the block load bar that goes end to end, the
+double-arrow pointer on column dividers, and one taskbar icon with the
+program.</p>
+<p>522qs. The Organizer’s run carries on after an update and its bar
+shows it (owner 2026-12-19: “why it did not resume the scan in the
+organizer (load bar)”): the items done before the cut count; STOP SCANS
+leaves a word so a run the tray carries on stops and is not carried on
+again until START or REFRESH.</p>
+<p>522qr. Heat: the captions and the Organizer back off together and
+never stop (owner 2026-12-19: “if it gets hot they both back off 10% and
+dont go back up as high as they were”; “need to set a lowest background
+scan it will go … at some point we stop giving”).
+organizer/core/speed.py lowers its ceiling each hot spell
+(HEAT_BACKOFF_S) and starts again from the ceiling, not 10%; pc_heat.py
+names the busiest programs; the caption scan has a floor piece that goes
+however busy the PC is, and the tray’s caption models follow the heat
+too (pc_heat.run_caption_follower).</p>
+<p>522qq. Full Captions Scan (owner 2026-12-19: “they are not server
+captions. its all captions running in the background being built”): the
+switch once called Server Captions; its saved key stays; with it off,
+the tray’s C bar goes.</p>
+<p>522qp. A User links only to the computer that holds its profile
+(owner 2026-12-19: “the only computer holding that profile is the
+server. make sure its right”): the hello names the profiles a computer
+holds, and the files are read at the address the link was made at
+(on_linked_at). Coming back to User from Server opens the profile last
+watched (send_logs48).</p>
+<p>522qo. Songs stream like the TV channels (owner 2026-12-19,
+send_logs50: “just copy how the tv stations we spent forever fine tuning
+works and cache the songs, 10 in advance”; “how about we fucking stream
+them”). A song’s kept copy is its header and tags (SONG_KEPT_HEAD_BYTES)
+and end tags (SONG_KEPT_TAIL_BYTES); its first bytes are read beside the
+tune; the tune’s size ask never waits on background asks; the song of a
+music channel left stops reading at once; a music channel stays behind
+its cover until its song is heard (“if there is no music yet, there
+should not be a visualizer yet”).</p>
+<p>522qn. Version 3.2.5 (3.0.0 to 3.2.5, 2026-12-19 to 23): the builds
+sent with 522ql to 522rv.</p>
+<p>522ql. The emulator list holds one entry per game (owner 2026-12-19:
+“i have a bunch of duplicates in my emulator list. one image and one
+listing per game title with the same name”): ROMs added by hand, games
+sorted out of the Organizer’s folders and the console folder’s own are
+one list.</p>
 <p>522qk. The tray’s bars follow the owner’s design (owner 2026-12-18:
 “the tray reads under R for regular mode everything that has been added
 in regular mode across all channels being scanned. for S it does the
