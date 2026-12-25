@@ -107,9 +107,12 @@ def letter_box(right, top, bottom, letter_w, letter_h):
     return box_left, box_top, box_right, box_top + height
 
 
-def letter_lift(descent, internal_leading):
-    """Pixels to draw a capital letter higher than Windows' vertical centring puts it, so the letter itself is centred: its cell is centred, and the cell has the descent below a capital and the internal leading above it."""
-    return int(round((int(descent) - int(internal_leading)) / 2.0))
+def letter_top(inside_top, inside_bottom, ink_top, ink_bottom):
+    """The y to draw a letter's cell at so the letter's own ink (rows ink_top to ink_bottom of its cell, both drawn) is centred in the box's inside (rows inside_top to inside_bottom, both inside); an odd pixel left over goes below."""
+    # WARNING: owner 2026-12-24 ("the C is not centered up and down in that box"; "make sure the other letters also center"): the font's metrics put the C 2 pixels from the top and 7 from the bottom, so each letter's ink is measured (_letter_ink) and centred.
+    room = int(inside_bottom) - int(inside_top) + 1
+    ink = int(ink_bottom) - int(ink_top) + 1
+    return int(inside_top) + (room - ink) // 2 - int(ink_top)
 
 
 def label_lit_width(label_width, fraction, start_px=0):
@@ -344,14 +347,6 @@ class ServerTray:
         class SIZE(ctypes.Structure):
             _fields_ = [("cx", ctypes.c_long), ("cy", ctypes.c_long)]
 
-        class TEXTMETRICW(ctypes.Structure):
-            _fields_ = [("tmHeight", ctypes.c_long), ("tmAscent", ctypes.c_long), ("tmDescent", ctypes.c_long), ("tmInternalLeading", ctypes.c_long),
-                        ("tmExternalLeading", ctypes.c_long), ("tmAveCharWidth", ctypes.c_long), ("tmMaxCharWidth", ctypes.c_long), ("tmWeight", ctypes.c_long),
-                        ("tmOverhang", ctypes.c_long), ("tmDigitizedAspectX", ctypes.c_long), ("tmDigitizedAspectY", ctypes.c_long),
-                        ("tmFirstChar", ctypes.c_wchar), ("tmLastChar", ctypes.c_wchar), ("tmDefaultChar", ctypes.c_wchar), ("tmBreakChar", ctypes.c_wchar),
-                        ("tmItalic", ctypes.c_byte), ("tmUnderlined", ctypes.c_byte), ("tmStruckOut", ctypes.c_byte), ("tmPitchAndFamily", ctypes.c_byte),
-                        ("tmCharSet", ctypes.c_byte)]
-
         class MEASUREITEMSTRUCT(ctypes.Structure):
             _fields_ = [("CtlType", wintypes.UINT), ("CtlID", wintypes.UINT), ("itemID", wintypes.UINT),
                         ("itemWidth", wintypes.UINT), ("itemHeight", wintypes.UINT), ("itemData", ctypes.c_size_t)]
@@ -404,7 +399,15 @@ class ServerTray:
         gdi32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
         gdi32.SetTextColor.argtypes = [wintypes.HDC, wintypes.DWORD]
         gdi32.GetTextExtentPoint32W.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(SIZE)]
-        gdi32.GetTextMetricsW.argtypes = [wintypes.HDC, ctypes.POINTER(TEXTMETRICW)]
+        gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+        gdi32.CreateCompatibleDC.restype = wintypes.HDC
+        gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+        gdi32.CreateCompatibleBitmap.restype = wintypes.HANDLE
+        gdi32.PatBlt.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+        gdi32.TextOutW.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.LPCWSTR, ctypes.c_int]
+        gdi32.GetPixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+        gdi32.GetPixel.restype = wintypes.DWORD
+        gdi32.DeleteDC.argtypes = [wintypes.HDC]
 
         # WARNING: Every row is drawn by this program (owner-drawn) so the menu can use the program's own theme colours and be only as big as its text. Each row's itemData is its key in this table; the Launch on boot row is a checkbox kind with its tick third.
         rows = {1: (TITLE_TEXT, "title"), 2: ("Open Retro TV Emulator", "item"), 3: ("Close Tray", "item"), 4: ("Check for updates", "item"), 5: ("Send logs", "item"),
@@ -412,6 +415,32 @@ class ServerTray:
         draw = {"font": None, "brushes": {}}
         colors = dict(menu_theme_colors(None, None))
         checkbox_span = TRAY_MENU_CHECKBOX_PX + 2 * TRAY_MENU_PAD_X_PX
+
+        def _letter_ink(letter, cell_w, cell_h):
+            """(first, last) pixel row of the letter's ink in its cell in the tray's font, measured once by drawing it off screen; None when it cannot be measured."""
+            key = (letter, draw["font"])
+            if key in draw.setdefault("ink", {}):
+                return draw["ink"][key]
+            found = None
+            mem = gdi32.CreateCompatibleDC(None)
+            if mem:
+                bitmap = gdi32.CreateCompatibleBitmap(mem, cell_w, cell_h)
+                if bitmap:
+                    old_bitmap = gdi32.SelectObject(mem, bitmap)
+                    old_font = gdi32.SelectObject(mem, draw["font"])
+                    gdi32.PatBlt(mem, 0, 0, cell_w, cell_h, 0x00000042)
+                    gdi32.SetBkMode(mem, 1)
+                    gdi32.SetTextColor(mem, 0x00FFFFFF)
+                    gdi32.TextOutW(mem, 0, 0, letter, 1)
+                    rows_with_ink = [y for y in range(cell_h) if any(gdi32.GetPixel(mem, x, y) not in (0, 0xFFFFFFFF) for x in range(cell_w))]
+                    if rows_with_ink:
+                        found = (rows_with_ink[0], rows_with_ink[-1])
+                    gdi32.SelectObject(mem, old_font)
+                    gdi32.SelectObject(mem, old_bitmap)
+                    gdi32.DeleteObject(bitmap)
+                gdi32.DeleteDC(mem)
+            draw["ink"][key] = found
+            return found
 
         def brush(rgb):
             if rgb not in draw["brushes"]:
@@ -489,13 +518,15 @@ class ServerTray:
                 user32.FrameRect(hdc, ctypes.byref(frame), edge_brush)
                 # WARNING: owner 2026-12-18 (send_logs47, "its stalled at 0" while captions were made): the letter shows while its scan runs, even before its bar is one pixel long.
                 if letter and fraction is not None and fraction < 1.0:
-                    # WARNING: owner 2026-12-22 ("center the letters that go in the square"): the capital itself is centred, not the font's cell, whose room for descenders put R, S and C low in the box.
-                    metrics = TEXTMETRICW()
-                    lift = 0
-                    if gdi32.GetTextMetricsW(hdc, ctypes.byref(metrics)):
-                        lift = letter_lift(metrics.tmDescent, metrics.tmInternalLeading)
-                    spot = wintypes.RECT(frame.left, frame.top - lift, frame.right, frame.bottom - lift)
-                    user32.DrawTextW(hdc, letter, -1, ctypes.byref(spot), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
+                    # WARNING: owner 2026-12-22 ("center the letters that go in the square"), 2026-12-24 ("the C is not centered up and down in that box"; "make sure the other letters also center"): each letter's own ink is centred up and down in the box's inside.
+                    ink = _letter_ink(letter, max(1, letter_size.cx), max(1, letter_size.cy))
+                    if ink is None:
+                        spot = wintypes.RECT(frame.left, frame.top, frame.right, frame.bottom)
+                        user32.DrawTextW(hdc, letter, -1, ctypes.byref(spot), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
+                    else:
+                        cell_top = letter_top(inside.top, inside.bottom - 1, ink[0], ink[1])
+                        spot = wintypes.RECT(frame.left, cell_top, frame.right, cell_top + letter_size.cy)
+                        user32.DrawTextW(hdc, letter, -1, ctypes.byref(spot), DT_CENTER | DT_SINGLELINE | DT_NOPREFIX)
             label_size = SIZE()
             gdi32.GetTextExtentPoint32W(hdc, label, len(label), ctypes.byref(label_size))
             if info.itemData == MENU_MEDIA_ORGANIZER:

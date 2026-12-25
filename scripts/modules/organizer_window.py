@@ -75,6 +75,20 @@ def _temp_dir(base_dir):
     return folder
 
 
+def _log_dir(base_dir):
+    """logs/app, where the program's own logs are (owner 2026-12-24: the app logs and the server logs in their own folders)."""
+    try:
+        import performance_governor as _gov
+        name = _gov.LOGS_APP_FOLDER
+    except Exception as gov_error:
+        # WARNING: the fallback name must match LOGS_APP_FOLDER in performance_governor.py.
+        log.warning("[ORGANIZER WINDOW] performance_governor did not load, so the logs folder name falls back to app: %s", gov_error)
+        name = "app"
+    folder = os.path.join(base_dir, "logs", name)
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
 def _pid_alive(pid):
     try:
         return M.engine()._pid_alive(pid)
@@ -464,7 +478,7 @@ def main(argv):
             base_dir = None
     base_dir = base_dir or os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else argv[0]))
     try:
-        logging.basicConfig(level=logging.INFO, filename=os.path.join(_temp_dir(base_dir), LOG_NAME), filemode="w",
+        logging.basicConfig(level=logging.INFO, filename=os.path.join(_log_dir(base_dir), LOG_NAME), filemode="w",
                             format="%(asctime)s %(levelname)s %(name)s: %(message)s", force=True)
     except OSError as exc:
         log.warning("[ORGANIZER WINDOW] its log could not be opened: %s", exc)

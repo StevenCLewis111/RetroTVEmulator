@@ -36,9 +36,10 @@ def _log_swallowed(where, error):
 # SECTION: Tunables
 # ============================================================================
 
-# WARNING: the fallback numbers below must match LOGS_ROTATED_APP_LOGS_KEPT, LOGS_TEMP_FILE_MAX_AGE_DAYS in performance_governor.py; they are used only when that module fails to import.
+# WARNING: the fallback numbers below must match LOGS_ROTATED_APP_LOGS_KEPT, LOGS_TEMP_FILE_MAX_AGE_DAYS and LOGS_APP_FOLDER in performance_governor.py; they are used only when that module fails to import.
 LOGS_ROTATED_APP_LOGS_KEPT = _perf_governor.LOGS_ROTATED_APP_LOGS_KEPT if _perf_governor is not None else 2
 LOGS_TEMP_FILE_MAX_AGE_DAYS = _perf_governor.LOGS_TEMP_FILE_MAX_AGE_DAYS if _perf_governor is not None else 7
+LOGS_APP_FOLDER = _perf_governor.LOGS_APP_FOLDER if _perf_governor is not None else "app"
 
 _ROTATED_APP_LOG = re.compile(r"^app_log\d+\.txt$", re.IGNORECASE)
 
@@ -100,13 +101,20 @@ def prune_logs(logs_dir, now=None):
         freed += size
 
     try:
-        names = os.listdir(logs_dir)
+        names = [(logs_dir, name) for name in os.listdir(logs_dir)]
     except OSError as error:
         _log_swallowed("log_manager: listing the logs folder", error)
         return 0, 0
+    # WARNING: owner 2026-12-24: the program's own logs (and their rotated parts) are in logs/app.
+    app_dir = os.path.join(logs_dir, LOGS_APP_FOLDER)
+    try:
+        names += [(app_dir, name) for name in os.listdir(app_dir)]
+    except OSError:
+        # WARNING: the normal end: no logs/app folder yet (a program that has not started since the move).
+        pass
     rotated = []
-    for name in names:
-        full = os.path.join(logs_dir, name)
+    for folder, name in names:
+        full = os.path.join(folder, name)
         if _ROTATED_APP_LOG.match(name) and os.path.isfile(full):
             try:
                 rotated.append((os.path.getmtime(full), full))

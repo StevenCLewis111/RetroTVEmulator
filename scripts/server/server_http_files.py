@@ -55,13 +55,14 @@ MTIME_HEADER = "X-RetroTV-Mtime-Ns"
 # WARNING: owner 2026-11-30: "lets try the on the fly remux"; /live/<share>/<path>?t=<seconds> sends an AVI repackaged as an MKV as it is read (ffmpeg, nothing re-encoded, nothing stored), starting at the key frame at or before that time; with &probe=1 it answers only that key frame's time, as JSON.
 LIVE_PREFIX = "/live/"
 LIVE_START_HEADER, LIVE_LENGTH_HEADER, LIVE_SIZE_HEADER = "X-RetroTV-Live-Start", "X-RetroTV-Live-Length", "X-RetroTV-Live-Size"
+LIVE_SEEK_HEADER = "X-RetroTV-Live-Seek"
 # WARNING: owner 2026-12-01 ("yeah fix those other formats"): an FLV has no index, so VLC hunted for the tune's place over the network with ask after ask (5 to 17 s in the channel test), and VLC over HTTP opens a .ts or .m2ts from its first second whatever start time it is given; the server starts them from the key frame like an AVI.
 LIVE_EXTENSIONS = (".avi", ".flv", ".ts", ".m2ts")
 # WARNING: the fallback numbers below must match SERVER_LIVE_REMUX_MAX_FILES and SERVER_LIVE_REMUX_PROBE_SECONDS in performance_governor.py; they are used only when that module fails to import.
 LIVE_MAX_FILES = getattr(_gov, "SERVER_LIVE_REMUX_MAX_FILES", 8) if _gov is not None else 8
 LONG_PATH_FROM = getattr(_gov, "SERVER_HTTP_FILES_LONG_PATH_FROM", 248) if _gov is not None else 248
 LIVE_PROBE_SECONDS = getattr(_gov, "SERVER_LIVE_REMUX_PROBE_SECONDS", 5.0) if _gov is not None else 5.0
-_FRAME_LINE = re.compile(r"^\s*\d+,\s*-?\d+,\s*(-?\d+),")
+_FRAME_LINE = re.compile(r"^\s*\d+,\s*(-?\d+),\s*(-?\d+),")
 _TIME_BASE = re.compile(r"^#tb \d+: (\d+)/(\d+)")
 _DURATION = re.compile(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)")
 
@@ -154,8 +155,8 @@ def _quiet_flags():
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def live_probe(target, seconds):
-    """(key frame time or None, the file's length in seconds or 0) of the video `target` at `seconds`, from one short ffmpeg read."""
+def live_probe(target, seconds, decode_time=False):
+    """(key frame time or None, the file's length in seconds or 0) of the video `target` at `seconds`, from one short ffmpeg read: the frame's show time, or its decode time with decode_time (where a stream copied from it really begins)."""
     ffmpeg = _ffmpeg()
     if not ffmpeg:
         return None, 0.0
@@ -178,9 +179,25 @@ def live_probe(target, seconds):
             continue
         found = _FRAME_LINE.match(line)
         if found and base:
-            return max(0.0, int(found.group(1)) * base), length
+            _ticks = int(found.group(1 if decode_time else 2))
+            return max(0.0, _ticks * base), length
     log.warning("[SERVER LIVE REMUX] %s: ffmpeg named no key frame at %.1fs: %s", os.path.basename(target), float(seconds), (done.stderr or "").strip()[-200:])
     return None, length
+
+
+def live_find(target, seconds):
+    """(the time handed to ffmpeg for the stream, the time in the file the stream really begins at, or None, the file's length) of `target` from `seconds`."""
+    # WARNING: owner 2026-12-24, send_logs84 ("nothing lined up with what was being said"; "after commercials its better then it was but its all over the place. not keeping track of timestamps at all"): on Two And A Half Men S01E06.avi a stream copied from the key frame live_probe names starts at the key frame before it (asked 0.0 s the check named 11.386 s and the stream began at 0.0 s; asked 628 s it named 627.335 s and the stream began at 625.708 s), so the User added seconds that were not there to the picture's clock and the captions; the same check run at the named key frame names where that stream really begins, by the frame's decode time, which matched the stream's sound to 5 ms at every place tried.
+    seek, length = live_probe(target, seconds)
+    if seek is None:
+        return None, None, length
+    start, _length = live_probe(target, seek, decode_time=True)
+    if start is None:
+        return seek, None, length
+    if abs(start - seek) > 0.05:
+        log.info("[SERVER LIVE REMUX] %s asked from %.1fs: the stream from the key frame named at %.3fs really begins at %.3fs, so %.3fs is the time sent to the User",
+                 os.path.basename(target), float(seconds), seek, start, start)
+    return seek, start, length
 
 
 def live_is_ts(target):
@@ -260,7 +277,7 @@ class _Handler(BaseHTTPRequestHandler):
             files.note_refused(self.client_address[0], "a start time that is not a number in %s" % self.path)
             return self._refuse(400)
         if (query.get("probe") or [""])[0] == "1":
-            start, length = live_probe(target, seconds)
+            seek, start, length = live_find(target, seconds)
             if start is None:
                 return self._refuse(500)
             try:
@@ -268,7 +285,7 @@ class _Handler(BaseHTTPRequestHandler):
             except OSError as exc:
                 log.warning("[SERVER LIVE REMUX] %s: its size could not be read: %s", os.path.basename(target), exc)
                 size = 0
-            answer = json.dumps({"start": start, "size": size, "length": length}).encode("utf-8")
+            answer = json.dumps({"start": start, "seek": seek, "size": size, "length": length}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(answer)))
@@ -278,10 +295,10 @@ class _Handler(BaseHTTPRequestHandler):
         found_start = found_length = None
         if (query.get("find") or [""])[0] == "1":
             # WARNING: owner 2026-12-01 ("if this allows us to start faster, on schedule, then i guess we should be doing it"): with find=1 the key frame is found here and the stream starts on it at once, its time sent in the answer's headers, so the User makes one ask instead of a probe and then the stream.
-            found_start, found_length = live_probe(target, seconds)
+            found_seek, found_start, found_length = live_find(target, seconds)
             if found_start is None:
                 return self._refuse(500)
-            seconds = found_start
+            seconds = found_seek
         if not files.live_begin(target):
             log.warning("[SERVER LIVE REMUX] %s to %s refused: %d other AVIs are already being sent (SERVER_LIVE_REMUX_MAX_FILES)", os.path.basename(target), self.client_address[0], LIVE_MAX_FILES)
             return self._refuse(503)
@@ -305,6 +322,7 @@ class _Handler(BaseHTTPRequestHandler):
                     log.warning("[SERVER LIVE REMUX] %s: its size could not be read: %s", os.path.basename(target), exc)
                     _size = 0
                 self.send_header(LIVE_START_HEADER, "%.3f" % found_start)
+                self.send_header(LIVE_SEEK_HEADER, "%.3f" % found_seek)
                 self.send_header(LIVE_LENGTH_HEADER, "%.3f" % float(found_length or 0.0))
                 self.send_header(LIVE_SIZE_HEADER, str(_size))
             self.end_headers()

@@ -74,19 +74,36 @@ def now(stale_seconds=60.0):
     return _state["heat"]
 
 
-def caption_share(state, heat, full, organizer_working, now, with_organizer, target_c, backoff, backoff_seconds, floor, others=0.0, room=0.0, others_named=""):
-    """(percent, why) of the PC the caption models may use now: `full`, or `with_organizer` while the Media Organizer works; each time `heat` is over target_c (once a backoff_seconds while it stays hot) state["ceiling"] drops `backoff` below the share in use and never climbs back this run; whatever other programs use (`others`, percent) is left to them with `room` more; never under `floor`."""
+def caption_share(state, heat, full, organizer_working, with_organizer, target_c, backoff, cool_below, floor, others=0.0, room=0.0, others_named=""):
+    """(percent, why) of the PC the caption models may use now, the Organizer's rule (speed.throttle_step): at most `full`, or `with_organizer` while the Media Organizer works; while `heat` is over target_c the share in use drops `backoff` at each look, and climbs back `backoff` at each look once the PC is cool_below under target_c; once each time the PC runs hot (a hot time ends cool_below under target_c) state["ceiling"] is set `backoff` under the most share they had since the PC was last cool; whatever other programs use (`others`, percent) is left to them with `room` more; never under `floor`."""
+    # WARNING: owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan"; "how hard do i have to try to get you to let those two things evenly share the resources? why would i want that one to do what i obviously did not want the other one doing".
     base = min(full, with_organizer) if organizer_working else full
     ceiling = state.get("ceiling") or full
-    share = min(base, ceiling)
+    top = min(base, ceiling)
+    share = min(top, state.get("share") or top)
+    # WARNING: the most share since the PC was last cool counts only up to what the captions may have now, so a share held to with_organizer while the Organizer works is the one a hot time backs off from.
+    peak = max(min(state.get("peak") or share, base), share)
     why = "the Media Organizer is working (captions keep to %d%%)" % with_organizer if organizer_working and base < full else "full share"
-    if heat is not None and heat > target_c and now - state.get("backed_off_at", 0.0) >= backoff_seconds:
-        state["ceiling"] = ceiling = max(floor, share - backoff)
-        state["backed_off_at"] = now
-        share = ceiling
-        why = "the PC ran hot, so the captions may use at most %d%% from now on, this run" % ceiling
-    elif ceiling < base:
-        why = "kept under the %d%% the heat left them" % ceiling
+    if heat is not None and heat > target_c:
+        if not state.get("hot"):
+            state["hot"] = True
+            lower = max(floor, min(ceiling, peak - backoff))
+            if lower < ceiling:
+                state["ceiling"] = ceiling = lower
+                top = min(base, ceiling)
+                why = "the PC ran hot, so the captions may use at most %d%% until it is cool and runs hot again" % ceiling
+        share = max(floor, min(top, share - backoff))
+        if not why.startswith("the PC ran hot"):
+            why = "the PC is over %.0f C, so the captions slow down until it cools" % target_c
+    elif heat is None or heat <= target_c - cool_below:
+        if state.get("hot"):
+            state["hot"] = False
+            peak = share
+        share = min(top, share + backoff)
+        if share < base:
+            why = "kept under the %d%% the heat left them" % top if share >= top else "the PC has cooled, so the captions speed up again"
+    state["share"] = share
+    state["peak"] = max(peak, share)
     # WARNING: owner 2026-12-19 ("its suppose to respect other programs running like firefox so, make sure its doing that and saying hey, lets both back down and make room for it"): another program's use is left to it, for as long as it uses it; this does not lower the ceiling.
     left = int(100 - others - room)
     if others > 0 and left < share:
@@ -109,10 +126,10 @@ def busiest(count=3, at_least=3.0):
 
 
 def run_caption_follower(stop_event, media_mod, organizer_working_fn, live_fn, values, end_with=None):
-    """The caption models' share of the PC, looked at every values["check_s"] until stop_event is set, for the process it runs in (the program or the tray's service): the whole share, or values["with_organizer"] while the Media Organizer works; down values["backoff"] each time the PC runs over values["target_c"] (once a values["backoff_s"] while it stays hot), never back over it this run; what other programs use is left to them with values["room"] more; never under values["floor"]; the whole share while live captions run (live_fn), as they keep up with the picture. Each change is logged with the reason, the heat and the busiest programs."""
-    # WARNING: owner 2026-12-19 ("slow it down enough to make it not hot and run both"; "if the organizer is running, captions maxes out at 50%"; "if it gets hot they both back off 10% and dont go back up as high as they were"; "respect other programs running like firefox"; "background captions scans and not live captions scans"): the program's and the tray's caption models both follow it.
+    """The caption models' share of the PC, looked at every values["check_s"] until stop_event is set, for the process it runs in (the program or the tray's service): the whole share, or values["with_organizer"] while the Media Organizer works; slowed values["backoff"] at each look while the PC is over values["target_c"] and sped up again once it is values["cool_below"] under it, with its highest share set values["backoff"] under the most it had since the PC was last cool, once each time the PC runs hot (the Organizer's rule); what other programs use is left to them with values["room"] more; never under values["floor"]; the whole share while live captions run (live_fn), as they keep up with the picture. Each change is logged with the reason, the heat and the busiest programs."""
+    # WARNING: owner 2026-12-19 ("slow it down enough to make it not hot and run both"; "if the organizer is running, captions maxes out at 50%"; owner 2026-12-24 "the heat thing is a safety ... not floor the scan" for both; "respect other programs running like firefox"; "background captions scans and not live captions scans"): the program's and the tray's caption models both follow it.
     start(values["check_s"], end_with)
-    state = {"ceiling": None, "backed_off_at": 0.0}
+    state = {"ceiling": None, "share": None, "peak": None, "hot": False}
     while not stop_event.wait(values["check_s"]):
         try:
             full = media_mod.helper_cpu_cap_percent()
@@ -123,8 +140,8 @@ def run_caption_follower(stop_event, media_mod, organizer_working_fn, live_fn, v
                 if held != full:
                     media_mod.set_helper_cpu_cap(full, "live captions are running for the picture: they keep their whole share to keep up, and the background caption scans wait on them")
                 continue
-            cap, why = caption_share(state, heat, full, bool(organizer_working_fn()), time.monotonic(), values["with_organizer"], values["target_c"],
-                                     values["backoff"], values["backoff_s"], values["floor"], others_use, values["room"], top)
+            cap, why = caption_share(state, heat, full, bool(organizer_working_fn()), values["with_organizer"], values["target_c"],
+                                     values["backoff"], values["cool_below"], values["floor"], others_use, values["room"], top)
             if abs(cap - held) < max(1, values["backoff"] // 2) and cap != values["floor"]:
                 continue
             media_mod.set_helper_cpu_cap(cap, "%s; the PC is at %s (keep under %.0f C)%s" % (

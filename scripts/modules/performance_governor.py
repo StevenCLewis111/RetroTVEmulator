@@ -1490,7 +1490,9 @@ UPDATE_HELPER_TRAY_FOLLOW_POLL_SECONDS = 0.2
 VLC_CACHE_GEN_TIMEOUT_SECONDS = 180.0
 # VALUES CHANGE HERE (tests/log_manager.py, the logs folder: how many rotated app logs (app_log1.txt and so on) are kept, and the days after which a file in logs/temp is removed)
 LOGS_ROTATED_APP_LOGS_KEPT = 2
-# VALUES CHANGE HERE: the folder under logs/ that holds the last boot's logs, and the starts of the log file names moved there on each start by hand.
+# VALUES CHANGE HERE (owner 2026-12-24: "i want a logs folder that holds both the app logs and the server logs in their own folders, organized, and the send logs button sends the whole logs folder holding both the app and server logs"): the folder under logs/ for the program's own logs, the one for the server's, and in the app folder the one that holds the last boot's logs, with the starts of the log file names moved there on each start by hand.
+LOGS_APP_FOLDER = "app"
+LOGS_SERVER_FOLDER = "server"
 LOGS_LAST_BOOT_FOLDER = "last_boot"
 LOGS_LAST_BOOT_NAMES = ("app_log", "crash_log", "vlc-debug", "vlc-native-", "tester_report")
 LOGS_TEMP_FILE_MAX_AGE_DAYS = 7
@@ -4650,9 +4652,9 @@ ORGANIZER_HEAT_PAUSE_C = 95.0
 ORGANIZER_HEAT_RESUME_C = 88.0
 ORGANIZER_HEAT_READ_SECONDS = 10.0
 ORGANIZER_HEAT_STALE_SECONDS = 60.0
-# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-19 "if it gets hot they both back off 10% and dont go back up as high as they were": the share of each second the conversions' highest share drops each time the PC runs hot, and the seconds between two drops while it stays hot)
-ORGANIZER_HEAT_BACKOFF_STEP = 0.10
-ORGANIZER_HEAT_BACKOFF_SECONDS = 60.0
+# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-24: "the point of reading what the computer can handle to begin with is what should keep it from getting hot and divide the resources as needed. the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again": once each time the PC runs over ORGANIZER_HEAT_TARGET_C, the highest share the conversions may run is set this far under the most they ran since the PC was last cool; and how far under ORGANIZER_HEAT_TARGET_C the PC must come before a new time it runs hot counts again (also the margin under which the share may climb))
+ORGANIZER_HEAT_BACKOFF_STEP = 0.05
+ORGANIZER_HEAT_COOL_BELOW_C = 3.0
 # VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11: the whole PC's load (the conversions' own included) the conversions keep it under, and the lower one while someone watches a Retro TV channel, so streaming and playback keep their room)
 ORGANIZER_LOAD_TARGET = 0.80
 ORGANIZER_LOAD_TARGET_WATCHING = 0.55
@@ -6975,12 +6977,13 @@ GAME_ANALOG_TRIGGER_DEADZONE = 30
 GAME_PORT_DEVICE_NAMES = ("DualShock",)
 # VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-03, send_logs22: how many seconds after a song starts the song player checks once that it can be heard; a line is written only when it cannot)
 MUSIC_SOUND_CHECK_SECONDS = 3.0
-# VALUES CHANGE HERE (retro_tv_emulator.py _caption_heat_loop, owner 2026-12-19 "if the organizer is running, captions maxes out at 50% giving room to the other scan. and if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating": seconds between looks at the PC's hottest temperature; the heat the caption models keep under; their least share of the PC (percent, so they never stop); the percent their highest share drops each time the PC runs hot, and the seconds between two drops while it stays hot; their highest share while the Media Organizer works)
+# VALUES CHANGE HERE (retro_tv_emulator.py _caption_heat_loop, owner 2026-12-19 "if the organizer is running, captions maxes out at 50% giving room to the other scan": seconds between looks at the PC's hottest temperature; the heat the caption models keep under; their least share of the PC (percent, so they never stop); their highest share while the Media Organizer works)
 CAPTION_HEAT_CHECK_SECONDS = 10.0
 CAPTION_HEAT_TARGET_C = 80.0
 CAPTION_HEAT_FLOOR_PERCENT = 20
-CAPTION_HEAT_BACKOFF_PERCENT = 10
-CAPTION_HEAT_BACKOFF_SECONDS = 60.0
+# VALUES CHANGE HERE (pc_heat.caption_share, owner 2026-12-24: "how hard do i have to try to get you to let those two things evenly share the resources? why would i want that one to do what i obviously did not want the other one doing": the background caption scans back off on heat by the Organizer's own numbers, so both follow one rule; change ORGANIZER_HEAT_BACKOFF_STEP and ORGANIZER_HEAT_COOL_BELOW_C to change both)
+CAPTION_HEAT_BACKOFF_PERCENT = int(round(ORGANIZER_HEAT_BACKOFF_STEP * 100))
+CAPTION_HEAT_COOL_BELOW_C = ORGANIZER_HEAT_COOL_BELOW_C
 CAPTION_CAP_WITH_ORGANIZER_PERCENT = 50
 # VALUES CHANGE HERE (retro_tv_emulator.py _caption_heat_loop, owner 2026-12-19 "its suppose to respect other programs running like firefox": percent of the PC kept free beside what the other programs use, so they have room to grow)
 CAPTION_ROOM_FOR_OTHERS_PERCENT = 10

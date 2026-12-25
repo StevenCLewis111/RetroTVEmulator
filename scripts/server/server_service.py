@@ -99,6 +99,36 @@ def _logs_dir(base_dir):
 _service_log_handler = None
 
 
+# WARNING: the fallback name below must match LOGS_SERVER_FOLDER in performance_governor.py; it is used only when that module fails to import.
+LOGS_SERVER_FOLDER = _gov.LOGS_SERVER_FOLDER if _gov is not None else "server"
+SERVER_LOG_NAMES = ("server_service.log", "server_service.log.1", "server_service.log.2", "server_heartbeat.txt")
+
+
+def _server_logs_dir(base_dir):
+    """install folder/logs/server: the server service's own logs, made when missing."""
+    # WARNING: owner 2026-12-24: "i want a logs folder that holds both the app logs and the server logs in their own folders, organized".
+    path = os.path.join(_logs_dir(base_dir), LOGS_SERVER_FOLDER)
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError as folder_error:
+        _log_swallowed("server_service: making the logs/server folder %s (the logs folder is used)" % path, folder_error)
+        return _logs_dir(base_dir)
+    return path
+
+
+def _move_server_logs_into_folder(base_dir):
+    """The service's logs an older version kept in logs go into logs/server (never over a file already there, and a file another process holds is left)."""
+    for name in SERVER_LOG_NAMES:
+        old = os.path.join(_logs_dir(base_dir), name)
+        new = os.path.join(_server_logs_dir(base_dir), name)
+        if not os.path.isfile(old) or os.path.exists(new):
+            continue
+        try:
+            os.replace(old, new)
+        except OSError as move_error:
+            _log_swallowed("server_service: moving %s into logs/server" % name, move_error)
+
+
 def _configure_logging(base_dir):
     """Give the detached process its own small rotating log, written by every module in the process (the caption scan, the sound and picture scan, the link to the Users, the tray), not only by this file."""
     # WARNING: owner logs 2026-11-24: the handler sat on this file's logger alone, so server_captions, server_scanner, server_sync and the others logged into nothing and the caption scan left no line at all; it now sits on the root logger of this process (the service process only; the program never calls this).
@@ -106,7 +136,8 @@ def _configure_logging(base_dir):
     if _service_log_handler is not None:
         return
     try:
-        path = os.path.join(_logs_dir(base_dir), "server_service.log")
+        _move_server_logs_into_folder(base_dir)
+        path = os.path.join(_server_logs_dir(base_dir), "server_service.log")
         handler = logging.handlers.RotatingFileHandler(
             path, maxBytes=1 * 1024 * 1024, backupCount=2, encoding="utf-8")
         handler.setFormatter(logging.Formatter(
@@ -130,10 +161,10 @@ def _pid_path(base_dir):
 
 
 def _tidy_legacy_files(base_dir):
-    """Older versions kept the pid file and the log in the install folder; move them into logs (never over a file already there, and a file another process still holds is simply left)."""
+    """Older versions kept the pid file and the log in the install folder; move them into logs (the pid file) and logs/server (the log), never over a file already there, and a file another process still holds is simply left."""
     for name in (SERVICE_PID_FILENAME, "server_service.log", "server_service.log.1", "server_service.log.2"):
         old = os.path.join(base_dir, name)
-        new = os.path.join(_logs_dir(base_dir), name)
+        new = os.path.join(_logs_dir(base_dir) if name == SERVICE_PID_FILENAME else _server_logs_dir(base_dir), name)
         try:
             if not os.path.isfile(old):
                 continue
@@ -237,7 +268,7 @@ def _write_pid(base_dir):
 
 
 def _heartbeat_path(base_dir):
-    return os.path.join(_logs_dir(base_dir), "server_heartbeat.txt")
+    return os.path.join(_server_logs_dir(base_dir), "server_heartbeat.txt")
 
 
 def write_heartbeat(base_dir, now=None):
@@ -1474,7 +1505,7 @@ def run_service(base_dir):
                     try:
                         import pc_heat
                         _follow = {"check_s": _gov.CAPTION_HEAT_CHECK_SECONDS, "target_c": _gov.CAPTION_HEAT_TARGET_C, "floor": _gov.CAPTION_HEAT_FLOOR_PERCENT,
-                                   "backoff": _gov.CAPTION_HEAT_BACKOFF_PERCENT, "backoff_s": _gov.CAPTION_HEAT_BACKOFF_SECONDS,
+                                   "backoff": _gov.CAPTION_HEAT_BACKOFF_PERCENT, "cool_below": _gov.CAPTION_HEAT_COOL_BELOW_C,
                                    "with_organizer": _gov.CAPTION_CAP_WITH_ORGANIZER_PERCENT, "room": _gov.CAPTION_ROOM_FOR_OTHERS_PERCENT}
                         threading.Thread(target=pc_heat.run_caption_follower, name="CaptionHeat", daemon=True, args=(
                             stop_event, _caption_media,

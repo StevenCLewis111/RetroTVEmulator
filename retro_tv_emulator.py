@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.2.7-172f296942c3"
+BUILD_STAMP = "3.2.8-c487e2317eb7"
 import io
 import ntpath
 import os
@@ -54,6 +54,8 @@ health_monitor = None
 # ============================================================================
 # WARNING: only retro_config.json, the exe and the folders the build ships stay in the app folder; everything the app makes while it runs (temp, watchdog, controllers, the update work folder, playback_runtime.json, the probe marker, the settings save's temporary file) lives in root/logs.
 LOGS_FOLDER_NAME = "logs"
+# WARNING: the fallback name below must match LOGS_APP_FOLDER in performance_governor.py (read here before that module is imported).
+_APP_LOGS_FOLDER = "app"
 _ROOT_FOLDERS_INTO_LOGS = ("temp", "watchdog", "controllers", ".retro_tv_updates")
 _ROOT_FILES_INTO_LOGS = ("playback_runtime.json", "_probe_inflight.json", "update_helper.log", "update_helper.log.1")
 _ROOT_STALE_TEMP_FILES = ("retro_config.json.tmp", "playback_runtime.json.tmp")
@@ -257,7 +259,7 @@ def _set_app_folder_icon(root, main_dir):
 
 def _early_crash_path():
     try:
-        _dir = os.path.join(_app_logs_dir(), "temp")
+        _dir = os.path.join(_app_logs_dir(), _APP_LOGS_FOLDER)
         os.makedirs(_dir, exist_ok=True)
         return os.path.join(_dir, "crash_log.txt")
     except Exception:
@@ -381,7 +383,16 @@ def _server_breadcrumb(_logger, _level, _key, message, *args, **_kwargs):
 
 
 def _log_output_dir():
+    """logs/temp: the program's working files (markers, the state files the tray reads, the Send Logs zip), made when missing; its own log files are in _app_log_files_dir."""
     _dir = os.path.join(_app_logs_dir(), "temp")
+    os.makedirs(_dir, exist_ok=True)
+    return _dir
+
+
+def _app_log_files_dir():
+    """logs/app: the program's own logs (app_log, crash_log, tester_report, vlc-debug, VLC's own logs), made when missing; the server's are in logs/server."""
+    # WARNING: owner 2026-12-24: "i want a logs folder that holds both the app logs and the server logs in their own folders, organized".
+    _dir = os.path.join(_app_logs_dir(), _APP_LOGS_FOLDER)
     os.makedirs(_dir, exist_ok=True)
     return _dir
 
@@ -598,12 +609,57 @@ except Exception as _boot_logs_governor_err:
     _boot_logs_governor = None
     sys.stderr.write("[BOOT LOGS] performance_governor did not load; the last-boot log settings use their fallbacks: %s\n" % _boot_logs_governor_err)
 _LAST_BOOT_FOLDER = getattr(_boot_logs_governor, "LOGS_LAST_BOOT_FOLDER", "last_boot")
+_APP_LOGS_FOLDER = getattr(_boot_logs_governor, "LOGS_APP_FOLDER", _APP_LOGS_FOLDER)
+# WARNING: the fallback name below must match LOGS_SERVER_FOLDER in performance_governor.py.
+_SERVER_LOGS_FOLDER = getattr(_boot_logs_governor, "LOGS_SERVER_FOLDER", "server")
 _LAST_BOOT_NAMES = tuple(getattr(_boot_logs_governor, "LOGS_LAST_BOOT_NAMES", ("app_log", "crash_log", "vlc-debug", "vlc-native-", "tester_report")))
 
 
 def _last_boot_dir():
-    """logs/last_boot: the logs of the run before this one."""
-    return os.path.join(_app_logs_dir(), _LAST_BOOT_FOLDER)
+    """logs/app/last_boot: the program's logs of the run before this one."""
+    return os.path.join(_app_log_files_dir(), _LAST_BOOT_FOLDER)
+
+
+def _move_logs_into_their_folders():
+    """The program's logs an older version left in logs/temp, logs/temp/temp and logs/last_boot go into logs/app and logs/app/last_boot, and the server's in logs into logs/server (never over a file already there, and a file another process holds is left); returns lines for the log, which is not open yet."""
+    # WARNING: owner 2026-12-24: "i want a logs folder that holds both the app logs and the server logs in their own folders, organized".
+    done = []
+    logs = _app_logs_dir()
+    app = _app_log_files_dir()
+    server = os.path.join(logs, _SERVER_LOGS_FOLDER)
+    moves = []
+    for folder in (os.path.join(logs, "temp"), os.path.join(logs, "temp", "temp")):
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            # WARNING: the normal end: no such folder (a new install, or moved already).
+            continue
+        for name in names:
+            low = name.lower()
+            if (low.startswith(_LAST_BOOT_NAMES) or low.startswith("organizer_window_log")) and (".txt" in low or ".log" in low):
+                moves.append((os.path.join(folder, name), os.path.join(app, name)))
+    old_last = os.path.join(logs, _LAST_BOOT_FOLDER)
+    if os.path.isdir(old_last):
+        for name in os.listdir(old_last):
+            moves.append((os.path.join(old_last, name), os.path.join(app, _LAST_BOOT_FOLDER, name)))
+    for name in ("server_service.log", "server_service.log.1", "server_service.log.2", "server_heartbeat.txt"):
+        moves.append((os.path.join(logs, name), os.path.join(server, name)))
+    for old, new in moves:
+        if not os.path.isfile(old) or os.path.exists(new):
+            continue
+        try:
+            os.makedirs(os.path.dirname(new), exist_ok=True)
+            os.replace(old, new)
+            done.append(os.path.relpath(new, logs))
+        except OSError as _move_error:
+            # WARNING: the normal end for a file the server service holds open; it moves its own log when it starts again.
+            done.append("%s left where it is (%s)" % (os.path.relpath(old, logs), _move_error))
+    try:
+        if os.path.isdir(old_last) and not os.listdir(old_last):
+            os.rmdir(old_last)
+    except OSError as _rmdir_error:
+        done.append("logs/last_boot left (%s)" % _rmdir_error)
+    return ["[BOOT LOGS] moved into logs/app and logs/server: %s" % ", ".join(done)] if done else []
 
 
 def _another_copy_is_running():
@@ -634,11 +690,12 @@ def _keep_last_boot_logs():
     if _another_copy_is_running():
         # WARNING: owner 2026-12-03, send_logs24: the TV played all night ("i know what tv i fell asleep watching and woke up to, still playing") while the app's log has nothing after 04:53:53; the logs are moved here before the single-instance check, so a copy that is about to quit as a duplicate must not touch the running copy's logs.
         return ["[BOOT LOGS] another copy of the app is running, so its logs are left where they are (this copy quits as a duplicate)"]
+    moved = _move_logs_into_their_folders()
     if _STARTED_BY_UPDATE_HELPER:
-        # WARNING: owner 2026-12-03, send_logs23: the start after the 2.5.7 update moved the run before it (the one the update was installed from) into last_boot and deleted the PS2 test run before that; a start by the update helper is not a boot of its own, so the logs carry on in logs/temp.
-        return ["[BOOT LOGS] started by the update helper, so the logs of the run before the update stay in logs/temp and this run adds to them; logs/last_boot is left as it was"]
+        # WARNING: owner 2026-12-03, send_logs23: the start after the 2.5.7 update moved the run before it (the one the update was installed from) into last_boot and deleted the PS2 test run before that; a start by the update helper is not a boot of its own, so the logs carry on in logs/app.
+        return moved + ["[BOOT LOGS] started by the update helper, so the logs of the run before the update stay in logs/app and this run adds to them; logs/app/last_boot is left as it was"]
     done = []
-    temp = _log_output_dir()
+    temp = _app_log_files_dir()
     last = _last_boot_dir()
     import shutil as _boot_shutil
     try:
@@ -646,21 +703,15 @@ def _keep_last_boot_logs():
         os.makedirs(last, exist_ok=True)
     except OSError as _last_error:
         return ["[BOOT LOGS] the last boot's logs could not be kept: %s" % _last_error]
-    for folder in (temp, os.path.join(temp, "temp")):
-        try:
-            names = os.listdir(folder)
-        except OSError:
-            # WARNING: the normal end: no logs/temp/temp folder yet (VLC's own logs are made there on first play).
+    for name in os.listdir(temp):
+        if not name.lower().startswith(_LAST_BOOT_NAMES) or not (".txt" in name.lower() or ".log" in name.lower()):
             continue
-        for name in names:
-            if not name.lower().startswith(_LAST_BOOT_NAMES) or not (".txt" in name.lower() or ".log" in name.lower()):
-                continue
-            try:
-                os.replace(os.path.join(folder, name), os.path.join(last, name))
-                done.append(name)
-            except OSError as _move_error:
-                done.append("%s could not be moved (%s)" % (name, _move_error))
-    return ["[BOOT LOGS] the last boot's logs are in %s: %s" % (last, ", ".join(done) if done else "none were left")]
+        try:
+            os.replace(os.path.join(temp, name), os.path.join(last, name))
+            done.append(name)
+        except OSError as _move_error:
+            done.append("%s could not be moved (%s)" % (name, _move_error))
+    return moved + ["[BOOT LOGS] the last boot's logs are in %s: %s" % (last, ", ".join(done) if done else "none were left")]
 
 
 _BOOT_LAST_BOOT_LINES = _keep_last_boot_logs()
@@ -670,7 +721,7 @@ def _remove_retired_log_files():
     """Removes the log files of tools a newer build no longer has, so a sent log never carries an old run's dump."""
     # WARNING: owner 2026-11-27 (send_logs72): the freeze watchdog that wrote freeze_stacks.txt crashed the app and is gone; a copy left by 2.3.0 is removed here.
     try:
-        os.remove(os.path.join(_log_output_dir(), "freeze_stacks.txt"))
+        os.remove(os.path.join(_app_log_files_dir(), "freeze_stacks.txt"))
     except FileNotFoundError:
         # WARNING: the normal end: no build that had the freeze watchdog ran here, or its file is already gone.
         pass
@@ -696,7 +747,7 @@ def _enable_native_crash_stack():
     global _native_crash_stream
     try:
         import faulthandler
-        _native_crash_stream = open(os.path.join(_log_output_dir(), "crash_log.txt"), "a", encoding="utf-8")
+        _native_crash_stream = open(os.path.join(_app_log_files_dir(), "crash_log.txt"), "a", encoding="utf-8")
         faulthandler.enable(file=_native_crash_stream, all_threads=True)
     except Exception as _native_stack_err:
         try:
@@ -805,7 +856,7 @@ media.SETTINGS_CHANGE_LISTENERS.append(lambda: _hub_future_event.set())
 
 def _write_crash_log(exc_type, exc_value, exc_tb):
     try:
-        _crash_path = os.path.join(_log_output_dir(), "crash_log.txt")
+        _crash_path = os.path.join(_app_log_files_dir(), "crash_log.txt")
         import traceback as _tb
         with open(_crash_path, "a", encoding="utf-8") as _f:
             _f.write(f"\n=== CRASH {broadcast_clock.now().replace(tzinfo=None).isoformat()} ===\n")
@@ -857,7 +908,7 @@ def _app_log_namer(default_name):
     return default_name
 
 try:
-    _app_log_dir = _log_output_dir()
+    _app_log_dir = _app_log_files_dir()
     _app_log_path = os.path.join(_app_log_dir, "app_log.txt")
     _app_log_handler = logging.handlers.RotatingFileHandler(
         _app_log_path, maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8")
@@ -1409,9 +1460,9 @@ def _tester_report_tail_lines(path, max_bytes):
 
 
 def _write_tester_report(reason):
-    """Writes temp/tester_report.txt: build and PC facts, whether the previous run ended uncleanly, both crash files and the latest warning, error and failure lines of app_log.txt; returns whether the file was written."""
+    """Writes app/tester_report.txt: build and PC facts, whether the previous run ended uncleanly, both crash files and the latest warning, error and failure lines of app_log.txt; returns whether the file was written."""
     try:
-        _dir = _log_output_dir()
+        _dir = _app_log_files_dir()
         _script = os.path.abspath(sys.argv[0])
         try:
             _built = datetime.datetime.fromtimestamp(os.path.getmtime(_script)).replace(microsecond=0).isoformat()
@@ -1446,7 +1497,7 @@ def _write_tester_report(reason):
         os.replace(_final + ".tmp", _final)
         return True
     except Exception as _swallowed_error:
-        _log_swallowed("_write_tester_report: writing temp/tester_report.txt", _swallowed_error)
+        _log_swallowed("_write_tester_report: writing app/tester_report.txt", _swallowed_error)
         return False
 
 
@@ -2947,8 +2998,8 @@ MUSIC_SOUND_CHECK_SECONDS = float(getattr(performance_governor, "MUSIC_SOUND_CHE
 CAPTION_HEAT_CHECK_SECONDS = float(getattr(performance_governor, "CAPTION_HEAT_CHECK_SECONDS", 10.0)) if performance_governor is not None else 10.0
 CAPTION_HEAT_TARGET_C = float(getattr(performance_governor, "CAPTION_HEAT_TARGET_C", 80.0)) if performance_governor is not None else 80.0
 CAPTION_HEAT_FLOOR_PERCENT = int(getattr(performance_governor, "CAPTION_HEAT_FLOOR_PERCENT", 20)) if performance_governor is not None else 20
-CAPTION_HEAT_BACKOFF_PERCENT = int(getattr(performance_governor, "CAPTION_HEAT_BACKOFF_PERCENT", 10)) if performance_governor is not None else 10
-CAPTION_HEAT_BACKOFF_SECONDS = float(getattr(performance_governor, "CAPTION_HEAT_BACKOFF_SECONDS", 60.0)) if performance_governor is not None else 60.0
+CAPTION_HEAT_BACKOFF_PERCENT = int(getattr(performance_governor, "CAPTION_HEAT_BACKOFF_PERCENT", 5)) if performance_governor is not None else 5
+CAPTION_HEAT_COOL_BELOW_C = float(getattr(performance_governor, "CAPTION_HEAT_COOL_BELOW_C", 3.0)) if performance_governor is not None else 3.0
 CAPTION_CAP_WITH_ORGANIZER_PERCENT = int(getattr(performance_governor, "CAPTION_CAP_WITH_ORGANIZER_PERCENT", 50)) if performance_governor is not None else 50
 CAPTION_ROOM_FOR_OTHERS_PERCENT = int(getattr(performance_governor, "CAPTION_ROOM_FOR_OTHERS_PERCENT", 10)) if performance_governor is not None else 10
 # WARNING: the fallback number below must match VISUALIZER_SONG_WAIT_MAX_S in performance_governor.py; it is used only when that module fails to import.
@@ -20100,7 +20151,7 @@ _vlc_native_logs_lock = threading.Lock()
 
 def _vlc_native_log_args(engine_label):
     """VLC's own file-logging arguments for one engine (main or dvd); the file is read by VlcLogReader from where it stands now, so lines of an earlier run are never read again."""
-    folder = os.path.join(os.path.dirname(VLC_DEBUG_LOG_PATH or os.path.join(_log_output_dir(), "vlc-debug.log")), "temp")
+    folder = os.path.dirname(VLC_DEBUG_LOG_PATH or os.path.join(_app_log_files_dir(), "vlc-debug.log"))
     try:
         os.makedirs(folder, exist_ok=True)
     except OSError as _folder_error:
@@ -20775,7 +20826,7 @@ def initialize_vlc_on_demand():
                 _vlc_debug_log_path = os.path.join(_app_log_dir, "vlc-debug.log")
             except Exception:
                 _vlc_debug_log_path = os.path.join(
-                    _log_output_dir(), "vlc-debug.log")
+                    _app_log_files_dir(), "vlc-debug.log")
             VLC_DEBUG_LOG_PATH = _vlc_debug_log_path
             _vlc_decoder_threads = 2
             try:
@@ -26846,7 +26897,7 @@ def _live_captions_running():
 
 
 def _caption_heat_loop():
-    """Thread: the caption models' share of the PC, looked at every CAPTION_HEAT_CHECK_SECONDS: all of it, or CAPTION_CAP_WITH_ORGANIZER_PERCENT while the Media Organizer works, so its conversions have room; each time the PC runs over CAPTION_HEAT_TARGET_C (once a CAPTION_HEAT_BACKOFF_SECONDS while it stays hot) the share drops CAPTION_HEAT_BACKOFF_PERCENT and never climbs back over it this run; what other programs (Firefox and the like) use is left to them, with CAPTION_ROOM_FOR_OTHERS_PERCENT more; never under CAPTION_HEAT_FLOOR_PERCENT, so captions slow and never stop. The busiest programs are named at each change."""
+    """Thread: the caption models' share of the PC, looked at every CAPTION_HEAT_CHECK_SECONDS: all of it, or CAPTION_CAP_WITH_ORGANIZER_PERCENT while the Media Organizer works, so its conversions have room; the Organizer's heat rule: CAPTION_HEAT_BACKOFF_PERCENT slower at each look while the PC is over CAPTION_HEAT_TARGET_C and faster again once it is CAPTION_HEAT_COOL_BELOW_C under it, the highest share set CAPTION_HEAT_BACKOFF_PERCENT under the most it had since the PC was last cool, once each time the PC runs hot; what other programs (Firefox and the like) use is left to them, with CAPTION_ROOM_FOR_OTHERS_PERCENT more; never under CAPTION_HEAT_FLOOR_PERCENT, so captions slow and never stop. The busiest programs are named at each change."""
     # WARNING: owner 2026-12-19 ("i wanna see what else is running making it so hot. slow it down enough to make it not hot and run both"; "if the organizer is running, captions maxes out at 50% giving room to the other scan. and if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating"): the caption models kept their 83% while the PC sat at 86 to 92 C, and the Organizer's conversions were paused for hours.
     pc_heat.run_caption_follower(_app_shutting_down, media, lambda: bool((_organizer_state() or {}).get("working")), _live_captions_running, caption_follower_values(),
                                  performance_governor.end_with_this_program if performance_governor is not None else None)
@@ -26855,7 +26906,7 @@ def _caption_heat_loop():
 def caption_follower_values():
     """The caption follower's numbers (CAPTION_* in performance_governor.py), for pc_heat.run_caption_follower."""
     return {"check_s": CAPTION_HEAT_CHECK_SECONDS, "target_c": CAPTION_HEAT_TARGET_C, "floor": CAPTION_HEAT_FLOOR_PERCENT, "backoff": CAPTION_HEAT_BACKOFF_PERCENT,
-            "backoff_s": CAPTION_HEAT_BACKOFF_SECONDS, "with_organizer": CAPTION_CAP_WITH_ORGANIZER_PERCENT, "room": CAPTION_ROOM_FOR_OTHERS_PERCENT}
+            "cool_below": CAPTION_HEAT_COOL_BELOW_C, "with_organizer": CAPTION_CAP_WITH_ORGANIZER_PERCENT, "room": CAPTION_ROOM_FOR_OTHERS_PERCENT}
 
 
 def _caption_speed_loop():
@@ -39526,7 +39577,7 @@ def _draw_update_install_overlay(target):
 def _force_recover_from_dead_main_loop(stalled_ms):
     try:
         import traceback as _tb
-        _crash_path = os.path.join(_log_output_dir(), "crash_log.txt")
+        _crash_path = os.path.join(_app_log_files_dir(), "crash_log.txt")
         with open(_crash_path, "a", encoding="utf-8") as _f:
             _f.write(f"\n=== MAIN LOOP FREEZE DETECTED {broadcast_clock.now().replace(tzinfo=None).isoformat()} "
                      f"(heartbeat silent for {stalled_ms}ms) ===\n")

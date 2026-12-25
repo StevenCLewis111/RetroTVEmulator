@@ -173,38 +173,55 @@ def test_a_channel_change_pauses_the_conversions_and_the_lookups_wait(fresh, mon
     assert '_gov.wait_while_tuning(None, "a cover art download")' in inspect.getsource(cover_art._read_url)
 
 
-def test_running_hot_lowers_how_high_the_conversions_climb_back(fresh):
-    # owner 2026-12-19: "if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating"
+def test_running_hot_backs_off_a_few_percent_under_the_share_that_heated_it_once_per_hot_time(fresh):
+    # owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again"
     st = fresh
     st["duty"] = 0.6
-    ev = speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=1000.0)
-    assert ("backed off", "90%") in ev and st["ceiling"] == 0.9 and st["duty"] <= 0.9
-    speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=1030.0)
-    assert st["ceiling"] == 0.9, "one drop a minute while it stays hot"
-    speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=1061.0)
-    assert st["ceiling"] == 0.8
+    ev = speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0)
+    assert ("backed off", "55%") in ev and st["ceiling"] == 0.55 and st["duty"] <= 0.55
+    for n in range(20):
+        assert not [e for e in speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0) if e[0] == "backed off"]
+    assert st["ceiling"] == 0.55, "staying hot never lowers it again; the heat look itself slows the share"
+    assert st["duty"] == speed.DUTY_MIN
     for n in range(60):
-        speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0, now=2000.0 + n)
-    assert st["duty"] == 0.8, "cool again, it climbs back only to where the heat left it"
+        speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0)
+    assert st["duty"] == 0.55, "cool again, it climbs back to a few % under where the heat came"
+    speed.throttle_step(st, 82.0, 0.3, 0.8, 50.0, 100.0)
+    assert st["ceiling"] == 0.5, "a new hot time takes a few % more off the share that heated it"
+
+
+def test_a_hot_time_ends_only_once_the_pc_is_cool_by_its_margin(fresh):
+    st = fresh
+    st["duty"] = 0.8
+    speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0)
+    assert st["ceiling"] == 0.75
+    speed.throttle_step(st, 79.0, 0.3, 0.8, 50.0, 100.0)
+    speed.throttle_step(st, 81.0, 0.3, 0.8, 50.0, 100.0)
+    assert st["ceiling"] == 0.75, "back over the target without cooling by the margin is the same hot time"
+    speed.throttle_step(st, speed.HEAT_TARGET_C - speed.HEAT_COOL_BELOW_C, 0.3, 0.8, 50.0, 100.0)
+    assert st["hot"] is False
 
 
 def test_a_share_the_load_cut_does_not_set_the_heat_ceiling(fresh):
-    # owner 2026-12-19 (live test: the first hot minute held the whole run at 10% after the load had cut the share): the ceiling steps down from where it was
+    # owner 2026-12-19 (live test: the first hot minute held the whole run at 10% after the load had cut the share); owner 2026-12-24 "not floor the scan"
     st = fresh
-    st["duty"] = speed.DUTY_MIN
-    speed.throttle_step(st, 92.0, 0.95, 0.8, 50.0, 100.0, now=1000.0)
-    assert st["ceiling"] == 0.9
+    st["duty"] = 1.0
+    speed.throttle_step(st, None, 0.97, 0.8, 50.0, 100.0)
+    assert st["duty"] < 1.0
+    for n in range(10):
+        speed.throttle_step(st, None, 0.97, 0.8, 50.0, 100.0)
+    assert st["duty"] == speed.DUTY_MIN
+    speed.throttle_step(st, 92.0, 0.95, 0.8, 50.0, 100.0)
+    assert st["ceiling"] == 0.95, "the cap comes off the most it ran since the PC was cool, not the share the load cut"
     for n in range(80):
-        speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0, now=2000.0 + n)
-    assert st["duty"] == 0.9, "once the PC is cool and free it climbs back to the ceiling"
+        speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0)
+    assert st["duty"] == 0.95, "once the PC is cool and free it climbs back to the cap"
 
 
-def test_at_the_lowest_share_the_heat_back_off_is_not_logged_again(fresh):
-    # live test 2026-12-19: "the conversions may run at most 10% of the time from now on" came every minute at the lowest share, also after the run ended
+def test_the_heat_cap_never_goes_under_the_lowest_share_and_is_logged_only_when_it_drops(fresh):
     st = fresh
     st["duty"] = speed.DUTY_MIN
-    st["ceiling"] = speed.DUTY_MIN + speed.HEAT_BACKOFF_STEP
-    first = speed.throttle_step(st, 92.0, 0.9, 0.8, 50.0, 100.0, now=1000.0)
-    again = speed.throttle_step(st, 92.0, 0.9, 0.8, 50.0, 100.0, now=1000.0 + speed.HEAT_BACKOFF_S + 1)
-    assert [e for e in first if e[0] == "backed off"]
-    assert not [e for e in again if e[0] == "backed off"] and st["ceiling"] == speed.DUTY_MIN
+    st["peak"] = speed.DUTY_MIN
+    st["ceiling"] = speed.DUTY_MIN
+    assert not [e for e in speed.throttle_step(st, 92.0, 0.9, 0.8, 50.0, 100.0) if e[0] == "backed off"]
+    assert st["ceiling"] == speed.DUTY_MIN

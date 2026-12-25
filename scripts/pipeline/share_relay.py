@@ -435,6 +435,7 @@ def live_remux(path):
 # WARNING: the fallback numbers below must match SHARE_RELAY_LIVE_READ_BYTES and SHARE_RELAY_LIVE_KEEP_BEHIND_BYTES in performance_governor.py; they are used only when that module fails to import.
 LIVE_READ_BYTES = getattr(_governor, "SHARE_RELAY_LIVE_READ_BYTES", 262144) if _governor is not None else 262144
 LIVE_START_HEADER, LIVE_LENGTH_HEADER, LIVE_SIZE_HEADER = "X-RetroTV-Live-Start", "X-RetroTV-Live-Length", "X-RetroTV-Live-Size"
+LIVE_SEEK_HEADER = "X-RetroTV-Live-Seek"
 LIVE_KEEP_BEHIND_BYTES = getattr(_governor, "SHARE_RELAY_LIVE_KEEP_BEHIND_BYTES", 4194304) if _governor is not None else 4194304
 _live_lock = threading.Lock()
 _live_streams = collections.OrderedDict()
@@ -586,7 +587,7 @@ def _drop_other_live(keep):
 
 
 def _open_live_found(host, live_url, seconds):
-    """(connection, answer, key frame time, length, size) of a live stream the server started on the key frame at or before `seconds` in one ask (find=1); None from a server too old to say (its answer has no key frame time), and the caller asks the old way. Raises OSError when the server does not answer."""
+    """(connection, answer, key frame time, length, size, the time the server handed ffmpeg) of a live stream the server started on the key frame at or before `seconds` in one ask (find=1); None from a server too old to say (its answer has no key frame time), and the caller asks the old way. Raises OSError when the server does not answer."""
     conn = None
     try:
         conn = http.client.HTTPConnection(_host_address(host), HTTP_PORT, timeout=LIVE_PROBE_SECONDS)
@@ -605,7 +606,7 @@ def _open_live_found(host, live_url, seconds):
             return None
         raise OSError("the server could not start the live stream: it answered %s" % answer.status)
     try:
-        return conn, answer, float(start), float(answer.getheader(LIVE_LENGTH_HEADER) or 0), int(answer.getheader(LIVE_SIZE_HEADER) or 0)
+        return conn, answer, float(start), float(answer.getheader(LIVE_LENGTH_HEADER) or 0), int(answer.getheader(LIVE_SIZE_HEADER) or 0), float(answer.getheader(LIVE_SEEK_HEADER) or start)
     except ValueError as exc:
         conn.close()
         raise OSError("the server's live stream headers could not be read: %s" % exc)
@@ -621,7 +622,7 @@ def _start_live(path, seconds):
     began = time.monotonic()
     opened = _open_live_found(host, live_url, seconds)
     if opened is not None:
-        conn, answer, start, length, size = opened
+        conn, answer, start, length, size, seek = opened
         if host in _http_down:
             _since = _http_down.pop(host, None)
             if _since is not None:
@@ -630,7 +631,7 @@ def _start_live(path, seconds):
         rate = size / length if size > 0 and length > 0 else float(BUFFER_FALLBACK_BYTES_PER_SECOND)
         log.info("[LIVE REMUX] %s: the server repackages it from the key frame at %.1fs (asked %.1fs), found and started in %.0f ms",
                  ntpath.basename(str(path)), start, float(seconds), (time.monotonic() - began) * 1000.0)
-        stream = _LiveStream(path, seconds, start, _host_address(host), "%s?t=%.3f" % (live_url, start), rate, opened=(conn, answer))
+        stream = _LiveStream(path, seconds, start, _host_address(host), "%s?t=%.3f" % (live_url, seek), rate, opened=(conn, answer))
         with _live_lock:
             _live_streams[stream.token] = stream
         return stream
@@ -653,6 +654,8 @@ def _start_live(path, seconds):
             raise ValueError("the server answered %s" % answer.status)
         found = json.loads(body.decode("utf-8"))
         start = float(found["start"])
+        # WARNING: owner 2026-12-24, send_logs84: the stream is asked for from the time the server hands ffmpeg ("seek"), which can be a key frame after where that stream really begins ("start"); a server without "seek" sends the two the same.
+        seek = float(found.get("seek", start))
         size = int(found.get("size") or 0)
         length = float(found.get("length") or 0)
     except (ValueError, KeyError, TypeError) as exc:
@@ -665,7 +668,7 @@ def _start_live(path, seconds):
     rate = size / length if size > 0 and length > 0 else float(BUFFER_FALLBACK_BYTES_PER_SECOND)
     log.info("[LIVE REMUX] %s: the server repackages it from the key frame at %.1fs (asked %.1fs), found in %.0f ms",
              ntpath.basename(str(path)), start, float(seconds), (time.monotonic() - began) * 1000.0)
-    stream = _LiveStream(path, seconds, start, address, "%s?t=%.3f" % (live_url, start), rate)
+    stream = _LiveStream(path, seconds, start, address, "%s?t=%.3f" % (live_url, seek), rate)
     with _live_lock:
         _live_streams[stream.token] = stream
     return stream

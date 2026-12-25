@@ -10778,19 +10778,29 @@ class _CueList(list):
 
 
 def _asr_carry_is_covered(cue, new_cues):
-    """True when the chunk after a boundary already produced this cue (same time, or the same words just beside it)."""
+    """True when the chunk after a boundary already produced this cue (same time, or the same words just beside it, punctuation and case left aside)."""
+    # WARNING: owner 2026-12-24 ("all over the / world. / world, they found different"): the carried "world." was not found in "world, they found" by its text (the full stop), so it was added as a line of its own; the words are compared.
     cs, ce, ct = cue
     span = max(0.001, ce - cs)
     a = (ct or "").strip().lower()
+    a_words = _asr_words(a)
     for ns, ne, nt in new_cues:
         if min(ce, ne) - max(cs, ns) >= _ASR_CARRY_COVER_FRAC * span:
             return True
         b = (nt or "").strip().lower()
-        if (a and b and ns <= ce + _ASR_CARRY_NEAR_SEC and ne >= cs - _ASR_CARRY_NEAR_SEC
-                and (a in b or b in a
-                     or difflib.SequenceMatcher(None, a, b).ratio() >= _ASR_DUP_TEXT_SIMILARITY_MIN)):
+        if not (a and b and ns <= ce + _ASR_CARRY_NEAR_SEC and ne >= cs - _ASR_CARRY_NEAR_SEC):
+            continue
+        b_words = _asr_words(b)
+        if (_asr_words_inside(a_words, b_words) or _asr_words_inside(b_words, a_words)
+                or difflib.SequenceMatcher(None, a, b).ratio() >= _ASR_DUP_TEXT_SIMILARITY_MIN):
             return True
     return False
+
+
+def _asr_words_inside(part, whole):
+    """True when the words of part appear one after another in whole (both lists from _asr_words; an empty part never does)."""
+    n = len(part)
+    return bool(n) and any(whole[i:i + n] == part for i in range(len(whole) - n + 1))
 
 
 def _asr_word_agreement(first_text, second_text):

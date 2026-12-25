@@ -13547,8 +13547,7 @@ class TestVlcWritesItsOwnLogAndAThreadReadsIt(unittest.TestCase):
 
     def test_lines_are_read_whole_stamped_and_old_runs_are_skipped(self):
         with tempfile.TemporaryDirectory() as folder:
-            os.makedirs(os.path.join(folder, "temp"))
-            path = os.path.join(folder, "temp", "vlc-native-main.log")
+            path = os.path.join(folder, "vlc-native-main.log")
             with open(path, "wb") as fh:
                 fh.write(b"main debug: from the run before\n")
             ns, lines = self._ns(folder)
@@ -16709,7 +16708,7 @@ def suite_crash_log_and_exit_notice():
         os.makedirs(crash_dir)
         with open(script, "w", encoding="utf-8") as handle:
             handle.write("import os, sys, ctypes\n" + get_function_source("_enable_native_crash_stack")
-                         + "\n_native_crash_stream = None\n_log_output_dir = lambda: sys.argv[1]\n"
+                         + "\n_native_crash_stream = None\n_app_log_files_dir = lambda: sys.argv[1]\n"
                          + "_enable_native_crash_stack()\nctypes.string_at(0)\n")
         proc = _sp.run([sys.executable, script, crash_dir], capture_output=True, text=True, timeout=60)
         crash_file = os.path.join(crash_dir, "crash_log.txt")
@@ -16913,7 +16912,7 @@ def suite_failure_point_text():
         report_ns = {
             "os": os, "sys": type("_SysWithTheScriptPath", (), {"argv": [MAIN_SCRIPT], "__getattr__": lambda self, name: getattr(sys, name)})(),
             "datetime": __import__("datetime"),
-            "_log_output_dir": lambda: folder, "_last_boot_dir": lambda: os.path.join(folder, "last_boot"),
+            "_app_log_files_dir": lambda: folder, "_last_boot_dir": lambda: os.path.join(folder, "last_boot"),
             "broadcast_clock": types.SimpleNamespace(now=lambda: __import__("datetime").datetime(2026, 10, 16, 19, 0, 0)),
             "_boot_environment_text": "OS=TestOS | CPU cores=8 | RAM=16.0GB total | Process=64-bit",
             "_previous_run_unclean": True,
@@ -16948,12 +16947,12 @@ def suite_failure_point_text():
         check("=== app_log.txt health report" in text and "[HEALTH CPU] report 3" in text and "[HEALTH CPU] report 2" in text
               and "[HEALTH CPU] report 1" not in text, "the latest health report lines are kept, up to their own limit")
         check(not reported, "a good report logs no failure of its own (%r)" % (reported,))
-        report_ns["_log_output_dir"] = lambda: os.path.join(folder, "missing", "deeper")
+        report_ns["_app_log_files_dir"] = lambda: os.path.join(folder, "missing", "deeper")
         report_ns["_write_tester_report"]("again")
         check(len(reported) == 1 and "tester_report" in reported[0][0], "a report that cannot be written logs one failure line instead of raising")
     check(report_ns["_write_tester_report"]("again") is False, "a report that cannot be written returns False")
     with tempfile.TemporaryDirectory() as folder2:
-        report_ns["_log_output_dir"] = lambda: folder2
+        report_ns["_app_log_files_dir"] = lambda: folder2
         check(report_ns["_write_tester_report"]("ok") is True, "a report that was written returns True")
     check_tester_report_button_removed()
     start_calls = MAIN_SRC.count('_write_tester_report("start")')
@@ -21673,7 +21672,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.2.7", "build_info.py says 3.2.7 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.2.8", "build_info.py says 3.2.8 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -24350,7 +24349,7 @@ class TestServerLinkStaysUpAndFilesLiveInLogs(unittest.TestCase):
                     "logging.getLogger('server_captions').info('[CAPTION SCAN] hello'); ss.log.info('[SERVER SERVICE] hi'); "
                     "logging.shutdown()") % ([os.path.join(SCRIPTS, d) for d in ("server", "updater", "modules", "GPU", "pipeline", "profile", "media")] + [os.path.join(ROOT, "tests")], tmp)
             subprocess.run([sys.executable, "-c", code], check=True, timeout=60, cwd=tmp)
-            text = open(os.path.join(tmp, "logs", "server_service.log"), encoding="utf-8").read()
+            text = open(os.path.join(tmp, "logs", "server", "server_service.log"), encoding="utf-8").read()
         self.assertIn("server_captions: [CAPTION SCAN] hello", text)
         self.assertEqual(text.count("[SERVER SERVICE] hi"), 1)
 
@@ -24366,7 +24365,21 @@ class TestServerLinkStaysUpAndFilesLiveInLogs(unittest.TestCase):
             ss._tidy_legacy_files(tmp)
             self.assertFalse(os.path.exists(old_pid))
             self.assertFalse(os.path.exists(old_log))
-            self.assertTrue(os.path.isfile(os.path.join(tmp, "logs", "server_service.log")))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "logs", "server", "server_service.log")))
+
+    def test_the_server_logs_an_older_version_left_in_logs_go_into_logs_server(self):
+        """Owner 2026-12-24: "i want a logs folder that holds both the app logs and the server logs in their own folders, organized"."""
+        import server_service as ss
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = os.path.join(tmp, "logs")
+            os.makedirs(logs)
+            for name in ("server_service.log", "server_service.log.1", "server_heartbeat.txt", "update_helper.log"):
+                with open(os.path.join(logs, name), "w") as fh:
+                    fh.write("old")
+            ss._move_server_logs_into_folder(tmp)
+            self.assertEqual(sorted(os.listdir(os.path.join(logs, "server"))), ["server_heartbeat.txt", "server_service.log", "server_service.log.1"])
+            self.assertTrue(os.path.isfile(os.path.join(logs, "update_helper.log")), "the update helper's own log stays at the logs root")
+            self.assertEqual(ss._server_logs_dir(tmp), os.path.join(logs, "server"))
 
 
 class TestServerMenuOpensWithTheRoleAlreadyChosen(unittest.TestCase):
@@ -32555,6 +32568,47 @@ class TestTheServerRepackagesAvisAsItSendsThem(unittest.TestCase):
         self.assertEqual(conn.getresponse().status, 404, "only AVIs, FLVs and transport streams are repackaged")
         conn.close()
 
+    def test_the_server_sends_where_its_stream_really_begins_not_the_key_frame_it_handed_ffmpeg(self):
+        """Owner 2026-12-24, send_logs84 ("nothing lined up with what was being said"; "after commercials its better then it was but its all over the place"): Two And A Half Men S01E06.avi asked from 0.0 s was named 11.386 s and the stream began at 0.0 s; asked 628 s it was named 627.335 s and began at 625.708 s."""
+        shf = self.shf
+        answers = {(0.0, False): (11.386, 1257.1), (11.386, True): (0.0, 1257.1), (628.0, False): (627.335, 1257.1), (627.335, True): (625.708, 1257.1),
+                   (15.0, False): (10.0, 30.0), (10.0, True): (10.0, 30.0)}
+        with mock.patch.object(shf, "live_probe", lambda target, seconds, decode_time=False: answers[(round(seconds, 3), decode_time)]):
+            self.assertEqual(shf.live_find("x.avi", 0.0), (11.386, 0.0, 1257.1), "ffmpeg is handed the named key frame; the User is told where the stream begins")
+            self.assertEqual(shf.live_find("x.avi", 628.0), (627.335, 625.708, 1257.1))
+            self.assertEqual(shf.live_find("x.avi", 15.0), (10.0, 10.0, 30.0))
+        with mock.patch.object(shf, "live_probe", lambda target, seconds, decode_time=False: (None, 0.0)):
+            self.assertEqual(shf.live_find("x.avi", 5.0), (None, None, 0.0))
+        src = inspect.getsource(shf)
+        self.assertIn("seconds = found_seek", src)
+        self.assertIn('self.send_header(LIVE_SEEK_HEADER, "%.3f" % found_seek)', src)
+        self.assertIn('"seek": seek', src)
+        relay = inspect.getsource(self.sr._start_live)
+        self.assertIn('"%s?t=%.3f" % (live_url, seek)', relay)
+        self.assertNotIn('"%s?t=%.3f" % (live_url, start)', relay, "the stream is never asked for from where it begins, which ffmpeg would take back a key frame more")
+
+    def test_the_real_stream_begins_where_the_server_says(self):
+        start_seek, start, _length = self.shf.live_find(self.avi, 15.0)
+        self.assertIsNotNone(start)
+        out = os.path.join(self.tmp, "find_check.mkv")
+        cmd = self.shf.live_command(self.avi, start_seek)
+        cmd[-1] = out
+        cmd[1:1] = ["-y"]
+        cmd[-1:-1] = ["-t", "3"]
+        subprocess.run(cmd, check=True, timeout=60, capture_output=True)
+        first = subprocess.run([self.ffmpeg, "-nostdin", "-loglevel", "error", "-i", out, "-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-f", "framemd5", "-"], capture_output=True, text=True, timeout=60).stdout.strip().splitlines()[-1].split(",")[-1].strip()
+        at = subprocess.run([self.ffmpeg, "-nostdin", "-loglevel", "error", "-i", self.avi, "-map", "0:v:0", "-c", "copy", "-copyts", "-f", "framemd5", "-"], capture_output=True, text=True, timeout=60).stdout.strip().splitlines()
+        base = None
+        times = {}
+        for line in at:
+            if line.startswith("#tb 0:"):
+                num, den = line.split(":")[1].strip().split("/")
+                base = int(num) / float(den)
+            elif not line.startswith("#") and base:
+                parts = [p.strip() for p in line.split(",")]
+                times.setdefault(parts[-1], int(parts[1]) * base)
+        self.assertAlmostEqual(times[first], start, delta=0.06, msg="the stream's first frame is the file's frame at the time the User is told")
+
     def test_flv_and_transport_streams_are_repackaged_too_and_a_ts_stays_a_transport_stream(self):
         """Owner 2026-12-01 ("yeah fix those other formats"): an FLV took 5 to 17 s to open over Wi-Fi and a .ts played from its first second."""
         import server_http_files as shf
@@ -33642,13 +33696,13 @@ class TestOneTimeStepsAndCleanStart(unittest.TestCase):
 
 
 class TestLastBootLogsAreKept(unittest.TestCase):
-    """Owner 2026-12-03: "on boot it clears out no last boot but the boot before that, keeps last boot, and makes the new boot logs"."""
+    """Owner 2026-12-03: "on boot it clears out no last boot but the boot before that, keeps last boot, and makes the new boot logs"; owner 2026-12-24: "i want a logs folder that holds both the app logs and the server logs in their own folders, organized"."""
 
     def _ns(self, logs, relaunch=False, by_update=False, other_copy=False):
         ns = {"os": os, "sys": sys, "_IS_RELAUNCH": relaunch, "_STARTED_BY_UPDATE_HELPER": by_update, "_another_copy_is_running": lambda: other_copy, "_LAST_BOOT_FOLDER": "last_boot",
-              "_LAST_BOOT_NAMES": ("app_log", "crash_log", "vlc-debug", "vlc-native-", "tester_report"),
+              "_LAST_BOOT_NAMES": ("app_log", "crash_log", "vlc-debug", "vlc-native-", "tester_report"), "_APP_LOGS_FOLDER": "app", "_SERVER_LOGS_FOLDER": "server",
               "_app_logs_dir": lambda: logs, "_log_output_dir": lambda: os.path.join(logs, "temp")}
-        for name in ("_last_boot_dir", "_keep_last_boot_logs"):
+        for name in ("_app_log_files_dir", "_last_boot_dir", "_move_logs_into_their_folders", "_keep_last_boot_logs"):
             exec(compile(get_function_source(name), "<extracted:%s>" % name, "exec"), ns)
         return ns
 
@@ -33660,30 +33714,50 @@ class TestLastBootLogsAreKept(unittest.TestCase):
     def test_a_start_by_hand_keeps_only_the_last_boot(self):
         logs = tempfile.mkdtemp()
         try:
-            temp = os.path.join(logs, "temp")
-            self._write(os.path.join(logs, "last_boot", "app_log.txt"), "boot before last")
-            for name in ("app_log.txt", "app_log.txt.1", "crash_log.txt", "vlc-debug.log", "vlc-debug_previous.log", "tester_report.txt", "running.marker"):
-                self._write(os.path.join(temp, name), "last boot")
-            self._write(os.path.join(temp, "temp", "vlc-native-1.log"), "last boot")
+            app = os.path.join(logs, "app")
+            self._write(os.path.join(app, "last_boot", "app_log.txt"), "boot before last")
+            for name in ("app_log.txt", "app_log.txt.1", "crash_log.txt", "vlc-debug.log", "vlc-debug_previous.log", "tester_report.txt", "vlc-native-1.log"):
+                self._write(os.path.join(app, name), "last boot")
+            self._write(os.path.join(logs, "temp", "running.marker"), "working file")
             lines = self._ns(logs)["_keep_last_boot_logs"]()
-            kept = sorted(os.listdir(os.path.join(logs, "last_boot")))
+            kept = sorted(os.listdir(os.path.join(app, "last_boot")))
             self.assertEqual(kept, ["app_log.txt", "app_log.txt.1", "crash_log.txt", "tester_report.txt", "vlc-debug.log", "vlc-debug_previous.log", "vlc-native-1.log"])
-            self.assertEqual(open(os.path.join(logs, "last_boot", "app_log.txt")).read(), "last boot", "the boot before last is gone")
-            self.assertEqual(sorted(os.listdir(temp)), ["running.marker", "temp"])
-            self.assertEqual(os.listdir(os.path.join(temp, "temp")), [], "VLC's own logs from temp/temp are moved too")
-            self.assertTrue(os.path.isfile(os.path.join(temp, "running.marker")), "files that are not logs stay where they are")
+            self.assertEqual(open(os.path.join(app, "last_boot", "app_log.txt")).read(), "last boot", "the boot before last is gone")
+            self.assertEqual(sorted(os.listdir(app)), ["last_boot"])
+            self.assertTrue(os.path.isfile(os.path.join(logs, "temp", "running.marker")), "files that are not logs stay where they are")
             self.assertEqual(len(lines), 1)
             self.assertIn("[BOOT LOGS]", lines[0])
+        finally:
+            shutil.rmtree(logs, ignore_errors=True)
+
+    def test_the_logs_an_older_version_left_go_into_their_folders(self):
+        logs = tempfile.mkdtemp()
+        try:
+            self._write(os.path.join(logs, "last_boot", "app_log.txt"), "boot before last")
+            for name in ("app_log.txt", "crash_log.txt", "tester_report.txt", "organizer_window_log.txt", "running.marker", "watching_now.json"):
+                self._write(os.path.join(logs, "temp", name), "old place")
+            self._write(os.path.join(logs, "temp", "temp", "vlc-native-main.log"), "old place")
+            for name in ("server_service.log", "server_service.log.1", "server_heartbeat.txt", "update_helper.log"):
+                self._write(os.path.join(logs, name), "server")
+            lines = self._ns(logs)["_move_logs_into_their_folders"]()
+            self.assertEqual(sorted(os.listdir(os.path.join(logs, "app"))), ["app_log.txt", "crash_log.txt", "last_boot", "organizer_window_log.txt", "tester_report.txt", "vlc-native-main.log"])
+            self.assertEqual(os.listdir(os.path.join(logs, "app", "last_boot")), ["app_log.txt"])
+            self.assertFalse(os.path.exists(os.path.join(logs, "last_boot")))
+            self.assertEqual(sorted(os.listdir(os.path.join(logs, "server"))), ["server_heartbeat.txt", "server_service.log", "server_service.log.1"])
+            self.assertEqual(sorted(os.listdir(os.path.join(logs, "temp"))), ["running.marker", "temp", "watching_now.json"], "the working files stay")
+            self.assertTrue(os.path.isfile(os.path.join(logs, "update_helper.log")))
+            self.assertIn("[BOOT LOGS] moved into logs/app and logs/server", lines[0])
+            self.assertEqual(self._ns(logs)["_move_logs_into_their_folders"](), [], "nothing left to move")
         finally:
             shutil.rmtree(logs, ignore_errors=True)
 
     def test_a_relaunch_after_a_crash_keeps_writing_the_same_logs(self):
         logs = tempfile.mkdtemp()
         try:
-            self._write(os.path.join(logs, "temp", "crash_log.txt"), "the crash")
+            self._write(os.path.join(logs, "app", "crash_log.txt"), "the crash")
             self.assertEqual(self._ns(logs, relaunch=True)["_keep_last_boot_logs"](), [])
-            self.assertTrue(os.path.isfile(os.path.join(logs, "temp", "crash_log.txt")))
-            self.assertFalse(os.path.exists(os.path.join(logs, "last_boot")))
+            self.assertTrue(os.path.isfile(os.path.join(logs, "app", "crash_log.txt")))
+            self.assertFalse(os.path.exists(os.path.join(logs, "app", "last_boot")))
         finally:
             shutil.rmtree(logs, ignore_errors=True)
 
@@ -33694,9 +33768,9 @@ class TestLastBootLogsAreKept(unittest.TestCase):
             self._write(os.path.join(logs, "last_boot", "app_log.txt"), "the PS2 run")
             self._write(os.path.join(logs, "temp", "app_log.txt"), "the run the update came from")
             lines = self._ns(logs, by_update=True)["_keep_last_boot_logs"]()
-            self.assertEqual(open(os.path.join(logs, "last_boot", "app_log.txt")).read(), "the PS2 run")
-            self.assertEqual(open(os.path.join(logs, "temp", "app_log.txt")).read(), "the run the update came from")
-            self.assertIn("started by the update helper", lines[0])
+            self.assertEqual(open(os.path.join(logs, "app", "last_boot", "app_log.txt")).read(), "the PS2 run")
+            self.assertEqual(open(os.path.join(logs, "app", "app_log.txt")).read(), "the run the update came from", "moved into logs/app, this run adds to it")
+            self.assertIn("started by the update helper", lines[-1])
             self.assertLess(MAIN_SRC.index("_STARTED_BY_UPDATE_HELPER = _started_by_update_helper()"), MAIN_SRC.index("_BOOT_LAST_BOOT_LINES = _keep_last_boot_logs()"))
         finally:
             shutil.rmtree(logs, ignore_errors=True)
@@ -33720,10 +33794,34 @@ class TestLastBootLogsAreKept(unittest.TestCase):
         logs = tempfile.mkdtemp()
         try:
             lines = self._ns(logs)["_keep_last_boot_logs"]()
-            self.assertTrue(os.path.isdir(os.path.join(logs, "last_boot")))
+            self.assertTrue(os.path.isdir(os.path.join(logs, "app", "last_boot")))
             self.assertIn("none were left", lines[0])
         finally:
             shutil.rmtree(logs, ignore_errors=True)
+
+    def test_both_send_logs_buttons_send_the_whole_logs_folder_with_app_and_server_in_their_folders(self):
+        """Owner 2026-12-24: "the send logs button sends the whole logs folder holding both the app and server logs"."""
+        import send_logs_finisher as slf
+        import performance_governor as g
+        self.assertEqual((g.LOGS_APP_FOLDER, g.LOGS_SERVER_FOLDER), ("app", "server"))
+        logs = tempfile.mkdtemp()
+        snap = tempfile.mkdtemp()
+        try:
+            for rel in ("app/app_log.txt", "app/last_boot/app_log.txt", "app/organizer_window_log.txt", "server/server_service.log", "server/server_heartbeat.txt", "temp/watching_now.json", "update_helper.log"):
+                self._write(os.path.join(logs, *rel.split("/")), "line\n")
+            slf.copy_logs(logs, snap, time.time() + 30)
+            got = sorted(os.path.relpath(os.path.join(r, n), snap).replace(os.sep, "/") for r, _d, f in os.walk(snap) for n in f)
+            self.assertEqual(got, ["app/app_log.txt", "app/last_boot/app_log.txt", "app/organizer_window_log.txt", "server/server_heartbeat.txt", "server/server_service.log", "temp/watching_now.json", "update_helper.log"])
+        finally:
+            shutil.rmtree(logs, ignore_errors=True)
+            shutil.rmtree(snap, ignore_errors=True)
+        self.assertIn("send_logs_finisher.copy_logs(logs, snapshot,", open(os.path.join(SCRIPTS, "server", "server_service.py"), encoding="utf-8").read())
+        self.assertIn("send_logs_finisher.copy_logs(logs_dir, snapshot_dir,", MAIN_SRC)
+
+    def test_the_organizer_window_writes_its_log_in_logs_app(self):
+        src = open(os.path.join(SCRIPTS, "modules", "organizer_window.py"), encoding="utf-8").read()
+        self.assertIn("filename=os.path.join(_log_dir(base_dir), LOG_NAME)", src)
+        self.assertIn("name = _gov.LOGS_APP_FOLDER", src)
 
     def test_the_lines_are_logged_and_the_values_live_in_the_governor(self):
         self.assertIn("for _last_boot_line in _BOOT_LAST_BOOT_LINES:", MAIN_SRC)
@@ -45964,7 +46062,7 @@ class TestSendLogs73OnlyResultsTravelAndScanFilesAreCleared(unittest.TestCase):
             self.assertEqual(stored[-1], {"gain": 2.0}, "a server on an older build sends extra columns; only results are kept")
         finally:
             lib._conn.close()
-        self.assertIn('os.remove(os.path.join(_log_output_dir(), "freeze_stacks.txt"))', get_function_source("_remove_retired_log_files"))
+        self.assertIn('os.remove(os.path.join(_app_log_files_dir(), "freeze_stacks.txt"))', get_function_source("_remove_retired_log_files"))
         self.assertIn("\n_remove_retired_log_files()\n", MAIN_SRC)
         selftest = get_function_source("_run_mixer_seek_selftest")
         self.assertLess(selftest.index("shutil.rmtree(test_dir, ignore_errors=True)\n        return"), selftest.index("os.makedirs(test_dir"),
@@ -47329,7 +47427,7 @@ class TestNoAsksForWhatTheServerAlreadySent(unittest.TestCase):
                 pass
         with mock.patch.object(sr.http.client, "HTTPConnection", _Conn), mock.patch.object(sr, "_host_address", lambda host: "192.168.1.20"):
             found = sr._open_live_found("srv", "/live/Videos2/a.avi", 2162.6)
-        self.assertEqual(found[2:], (2156.4, 4906.1, 700000000))
+        self.assertEqual(found[2:], (2156.4, 4906.1, 700000000, 2156.4), "a server that names no time it handed ffmpeg handed it where the stream begins")
         self.assertEqual(asked, ["/live/Videos2/a.avi?t=2162.600&find=1"], "one ask: the stream from the key frame, its time in the answer")
         import server_http_files as shf
         self.assertIn('(query.get("find") or [""])[0] == "1"', inspect.getsource(shf._Handler._live))
@@ -56045,29 +56143,55 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
         self.assertEqual(pc_heat.busiest(count=1), "firefox 30%")
 
     def test_captions_keep_to_half_while_the_organizer_works_and_back_off_on_heat(self):
-        # WARNING: owner 2026-12-19: "if the organizer is running, captions maxes out at 50% giving room to the other scan. and if it gets hot they both back off 10% and dont go back up as high as they were".
+        # WARNING: owner 2026-12-19: "if the organizer is running, captions maxes out at 50% giving room to the other scan"; owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan"; "why would i want that one to do what i obviously did not want the other one doing".
         import pc_heat
         state = {}
-        share = lambda heat, org, now: pc_heat.caption_share(state, heat, 83, org, now, 50, 80.0, 10, 60.0, 20)[0]
-        self.assertEqual(share(70, False, 0), 83)
-        self.assertEqual(share(70, True, 10), 50, "room for the Organizer's conversions")
-        self.assertEqual(share(86, True, 100), 40, "hot: 10 below the share in use")
-        self.assertEqual(share(86, True, 130), 40, "one drop a minute while it stays hot")
-        self.assertEqual(share(86, True, 170), 30)
-        self.assertEqual(share(70, False, 400), 30, "it never climbs back over where the heat left it")
+        share = lambda heat, org: pc_heat.caption_share(state, heat, 83, org, 50, 80.0, 5, 3.0, 20)[0]
+        self.assertEqual(share(70, False), 83)
+        self.assertEqual(share(70, True), 50, "room for the Organizer's conversions")
+        self.assertEqual(share(86, True), 45, "hot: a few % under the share that heated it")
+        self.assertEqual(state["ceiling"], 45)
+        self.assertEqual(share(86, True), 40, "still hot: it keeps slowing at each look, like the Organizer")
+        for n in range(20):
+            share(86, True)
+        self.assertEqual(state["ceiling"], 45, "staying hot never lowers the highest share again")
+        self.assertEqual(share(86, True), 20, "never under the floor: captions never stop")
+        self.assertEqual(share(78, True), 20, "under the target but not cool by the margin: it holds")
         for n in range(10):
-            share(95, False, 1000 + n * 60)
-        self.assertEqual(share(95, False, 2000), 20, "never under the floor: captions never stop")
+            share(70, True)
+        self.assertEqual(share(70, True), 45, "cool again: it climbs back to a few % under where the heat came")
+        self.assertEqual(share(82, True), 40)
+        self.assertEqual(state["ceiling"], 40, "a new hot time takes a few % more off the share that heated it")
+
+    def test_a_share_cut_while_hot_does_not_floor_the_captions(self):
+        import pc_heat
+        state = {}
+        share = lambda heat, org: pc_heat.caption_share(state, heat, 83, org, 50, 80.0, 5, 3.0, 20)[0]
+        share(86, False)
+        for n in range(20):
+            share(86, False)
+        self.assertEqual(share(86, False), 20)
+        for n in range(30):
+            share(60, False)
+        self.assertEqual(share(60, False), 78, "the PC cooled: back to a few % under the 83% that heated it, not the floor")
+        share(84, False)
+        self.assertEqual(state["ceiling"], 73)
 
     def test_captions_make_room_for_other_programs_like_firefox(self):
         # WARNING: owner 2026-12-19: "its suppose to respect other programs running like firefox so, make sure its doing that and saying hey, lets both back down and make room for it".
         import pc_heat
         state = {}
-        share, why = pc_heat.caption_share(state, 70, 83, False, 0, 50, 80.0, 10, 60.0, 20, others=45.0, room=10, others_named="firefox.exe 40%")
+        share, why = pc_heat.caption_share(state, 70, 83, False, 50, 80.0, 5, 3.0, 20, others=45.0, room=10, others_named="firefox.exe 40%")
         self.assertEqual(share, 45)
         self.assertIn("firefox.exe 40%", why)
-        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 5, 50, 80.0, 10, 60.0, 20, others=5.0, room=10)[0], 83, "the room is given back when Firefox lets go")
-        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 9, 50, 80.0, 10, 60.0, 20, others=95.0, room=10)[0], 20, "never under the floor")
+        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 50, 80.0, 5, 3.0, 20, others=5.0, room=10)[0], 83, "the room is given back when Firefox lets go")
+        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 50, 80.0, 5, 3.0, 20, others=95.0, room=10)[0], 20, "never under the floor")
+
+    def test_the_captions_and_the_organizer_back_off_by_the_same_numbers(self):
+        import performance_governor as gov
+        self.assertEqual(gov.CAPTION_HEAT_BACKOFF_PERCENT, int(round(gov.ORGANIZER_HEAT_BACKOFF_STEP * 100)))
+        self.assertEqual(gov.CAPTION_HEAT_COOL_BELOW_C, gov.ORGANIZER_HEAT_COOL_BELOW_C)
+        self.assertEqual(gov.CAPTION_HEAT_TARGET_C, gov.ORGANIZER_HEAT_TARGET_C)
 
     def test_the_cap_is_changed_on_the_running_job_and_kept_for_a_new_one(self):
         with mock.patch.object(media, "_helper_job", {"handle": None, "tried": False}):
@@ -56090,7 +56214,7 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
         import performance_governor as gov
         self.assertEqual((gov.ORGANIZER_HEAT_PAUSE_C, gov.ORGANIZER_HEAT_RESUME_C), (95.0, 88.0))
         self.assertGreater(gov.CAPTION_HEAT_FLOOR_PERCENT, 0)
-        self.assertEqual((gov.CAPTION_CAP_WITH_ORGANIZER_PERCENT, gov.CAPTION_HEAT_BACKOFF_PERCENT, gov.ORGANIZER_HEAT_BACKOFF_STEP), (50, 10, 0.10))
+        self.assertEqual((gov.CAPTION_CAP_WITH_ORGANIZER_PERCENT, gov.CAPTION_HEAT_BACKOFF_PERCENT, gov.ORGANIZER_HEAT_BACKOFF_STEP, gov.ORGANIZER_HEAT_COOL_BELOW_C), (50, 5, 0.05, 3.0))
 
 
 class TestLiveCaptionsKeepTheirSpeed(unittest.TestCase):
@@ -56625,9 +56749,16 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
             above, below = top - (100 + 1), (100 + row_h - 1) - bottom
             self.assertIn(above - below, (-1, 0), "centred between the top border and the line under the title (row %d)" % row_h)
         self.assertIn("letter_box(rect.right, rect.top, rect.bottom, letter_size.cx, letter_size.cy)", src)
-        self.assertEqual(server_tray.letter_lift(5, 1), 2)
-        self.assertEqual(server_tray.letter_lift(4, 4), 0)
-        self.assertIn("spot = wintypes.RECT(frame.left, frame.top - lift, frame.right, frame.bottom - lift)", src)
+        # WARNING: owner 2026-12-24 ("the C is not centered up and down in that box"; "make sure the other letters also center"): his screenshot had the box inside rows 42 to 59 and the C's ink rows 44 to 52 (2 above, 7 below)
+        top = server_tray.letter_top(42, 59, 3, 11)
+        self.assertEqual((top + 3 - 42, 59 - (top + 11)), (4, 5), "the C's 9 rows: 4 above, 5 below")
+        for ink_top, ink_bottom in ((2, 12), (3, 11), (1, 13), (4, 10)):
+            top = server_tray.letter_top(42, 59, ink_top, ink_bottom)
+            above, below = top + ink_top - 42, 59 - (top + ink_bottom)
+            self.assertIn(below - above, (0, 1), "every letter's ink is centred (%d-%d)" % (ink_top, ink_bottom))
+        self.assertIn("ink = _letter_ink(letter, max(1, letter_size.cx), max(1, letter_size.cy))", src)
+        self.assertIn("cell_top = letter_top(inside.top, inside.bottom - 1, ink[0], ink[1])", src)
+        self.assertNotIn("letter_lift", src)
 
     def test_captions_quality_offers_only_what_this_pc_may_use_and_the_captions_follow_it(self):
         """Owner 2026-12-22: "Captions Quality that toggles between the options your computer is allowed to handle. greyed out if its only allowed to use the lite mode model. name them stuff like lite, standard, performance, max"."""
@@ -57247,3 +57378,17 @@ class TestPictureScalingInTheCoreOptions(unittest.TestCase):
         import game_deck as gd
         self.assertIn("_scale_game_picture(surf, (draw_w, draw_h), console)", inspect.getsource(gd._libretro_blit_scaled))
         self.assertIn("_scale_game_picture(surf, (_fit_w, _fit_h), self._libretro_console)", inspect.getsource(gd.ExternalGameDeck._blit_bordered_cached))
+
+
+
+class TestACarriedLineIsFoundByItsWords(unittest.TestCase):
+    """Owner 2026-12-24: "........all over the / world. / world, they found different..... the second line was one word. and it repeated that word on the third line before continuing." """
+
+    def test_a_carried_word_the_next_window_said_with_other_punctuation_is_not_added(self):
+        self.assertTrue(media._asr_carry_is_covered([100.2, 100.6, "world."], [[100.9, 103.5, "world, they found different"]]))
+        self.assertTrue(media._asr_carry_is_covered([100.2, 101.4, "Andrew Jackson's house."], [[101.6, 103.0, "andrew jackson's house, he said"]]))
+
+    def test_a_carried_line_the_next_window_did_not_say_is_kept(self):
+        self.assertFalse(media._asr_carry_is_covered([100.2, 100.6, "world."], [[100.9, 103.5, "they found different"]]))
+        self.assertFalse(media._asr_carry_is_covered([100.2, 100.6, "world."], [[109.0, 111.0, "world, they found"]]), "far away is another saying")
+        self.assertFalse(media._asr_words_inside([], ["world"]))

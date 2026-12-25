@@ -46,8 +46,8 @@ HEAT_PAUSE_C = _g("ORGANIZER_HEAT_PAUSE_C", 95.0)
 HEAT_RESUME_C = _g("ORGANIZER_HEAT_RESUME_C", 88.0)
 HEAT_READ_S = _g("ORGANIZER_HEAT_READ_SECONDS", 10.0)
 HEAT_STALE_S = _g("ORGANIZER_HEAT_STALE_SECONDS", 60.0)
-HEAT_BACKOFF_STEP = _g("ORGANIZER_HEAT_BACKOFF_STEP", 0.10)
-HEAT_BACKOFF_S = _g("ORGANIZER_HEAT_BACKOFF_SECONDS", 60.0)
+HEAT_BACKOFF_STEP = _g("ORGANIZER_HEAT_BACKOFF_STEP", 0.05)
+HEAT_COOL_BELOW_C = _g("ORGANIZER_HEAT_COOL_BELOW_C", 3.0)
 LOAD_TARGET = _g("ORGANIZER_LOAD_TARGET", 0.80)
 LOAD_TARGET_WATCHING = _g("ORGANIZER_LOAD_TARGET_WATCHING", 0.55)
 DUTY_MIN = _g("ORGANIZER_DUTY_MIN", 0.10)
@@ -150,22 +150,24 @@ def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb,
     over_load = (load - load_target) / 0.10 if load is not None else -1.0
     over = max(over_heat, over_load)
     d = state["duty"]
-    # WARNING: owner 2026-12-19 ("if it gets hot they both back off 10% and dont go back up as high as they were bc its causing over heating"): each time the PC runs hot (once a HEAT_BACKOFF_S while it stays hot) the highest share the conversions may climb back to drops HEAT_BACKOFF_STEP below where they ran, and stays there for this run; never under DUTY_MIN.
-    now = time.time() if now is None else now
+    # WARNING: owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again": the load and heat looks below share the PC out; once each time the PC runs hot (a hot time ends HEAT_COOL_BELOW_C under HEAT_TARGET_C) the highest share is set HEAT_BACKOFF_STEP under the most the conversions ran since the PC was last cool, the share that heated it, never a share the load had already cut, and never under DUTY_MIN.
     ceiling = state.get("ceiling", 1.0)
-    if over_heat > 0 and now - state.get("backed_off_at", 0.0) >= HEAT_BACKOFF_S:
-        # WARNING: owner 2026-12-19 (live test: the load had cut the share to 10% within seconds and the first hot minute set the ceiling under that, so the whole run stayed at 10% after the PC cooled; "if this is something that will help the weaker ones function, then yes"): the ceiling comes down HEAT_BACKOFF_STEP from where it was, not from a share the load cut; a PC that keeps running hot still takes it down a step a minute.
-        lower = max(DUTY_MIN, round(ceiling - HEAT_BACKOFF_STEP, 3))
-        state["backed_off_at"] = now
+    peak = max(state.get("peak", d), d)
+    if over_heat > 0 and not state.get("hot"):
+        state["hot"] = True
+        lower = max(DUTY_MIN, min(ceiling, round(peak - HEAT_BACKOFF_STEP, 3)))
         if lower < ceiling:
-            # WARNING: live test 2026-12-19: at the lowest share the same "may run at most 10%" line came every minute, also after the run ended; it is logged only when the ceiling drops.
             events.append(("backed off", "%.0f%%" % (lower * 100)))
         state["ceiling"] = ceiling = lower
+    elif state.get("hot") and heat is not None and heat <= HEAT_TARGET_C - HEAT_COOL_BELOW_C:
+        state["hot"] = False
+        peak = d
     if over > 0:
         d = max(DUTY_MIN, d - DUTY_STEP_DOWN * min(3.0, 1.0 + over))
-    elif (heat is None or heat <= HEAT_TARGET_C - 3.0) and (load is None or load <= load_target - 0.10):
+    elif (heat is None or heat <= HEAT_TARGET_C - HEAT_COOL_BELOW_C) and (load is None or load <= load_target - 0.10):
         d = min(ceiling, d + DUTY_STEP_UP)
     state["duty"] = round(min(d, ceiling), 3)
+    state["peak"] = max(peak, state["duty"])
     return events
 
 

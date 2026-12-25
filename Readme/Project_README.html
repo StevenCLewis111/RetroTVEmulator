@@ -233,8 +233,14 @@ is a clean backup”).</li>
 </ul>
 <h1 id="where-we-are-handoff-keep-this-up-to-date">Where we are
 (handoff, keep this up to date)</h1>
-<p>Updated 2026-12-24, README notes V751 (app V3.2.7); newest item 522sf
-(522sf: Caption windows end in a pause, no repeated words; 522se:
+<p>Updated 2026-12-24, README notes V758 (app V3.2.8); newest item 522sm
+(522sm: An AVI’s stream is timed from where it really begins; 522sl: The
+background caption scans follow the Organizer’s heat rule; 522sk: The
+Organizer’s heat cap backs off a few % once per hot time, never to the
+floor; 522sj: The logs folder holds the app logs and the server logs in
+their own folders; 522si: The tray’s scan letter is centred in its box;
+522sh: Version 3.2.8; 522sg: A held-over caption line is found by its
+words; 522sf: Caption windows end in a pause, no repeated words; 522se:
 Version 3.2.7; 522sd: Picture Scaling on every Core Options page; 522sc:
 Handheld bezel screens fit their game; 522sb: Background scans take
 turns and run side by side; 522sa: A converted file gets its own saved
@@ -6232,9 +6238,9 @@ failure, a probe failure, a database lock timeout, an update failure, a
 job stuck for longer than a set time) plus a short startup summary. The
 tester report stays as it is.</p>
 <h2 id="test-status">Test status</h2>
-<p>The full test suite passes (3159 tests in tests/test_suite.py and 473
-in tests/organizer at the last full run on 2026-12-24, V3.2.7, after
-522sf; earlier: 2680 tests on 2026-12-05, V2.6.6, after 522fr; one share
+<p>The full test suite passes (3169 tests in tests/test_suite.py and 474
+in tests/organizer at the last full run on 2026-12-24, V3.2.8, after
+522sm; earlier: 2680 tests on 2026-12-05, V2.6.6, after 522fr; one share
 relay timing test, TestVersion237RollingBuffer tie case, failed once by
 a rounding hair in a full run and passes alone; the loudness-scan stage
 1 test can fail once in a long run and passes alone, which is a timing
@@ -6293,16 +6299,21 @@ settings and schedule positions; updates never touch it. -
 main/data/project_folder.json remembers where the project folder was at
 the last start and the volume serial number of each drive letter, so a
 moved folder or a drive with a new letter is followed (518ak). -
-root/logs/ holds only logs and the update’s own work:
-server_service.log, the update helper’s log, installed_files.json, the
-pid files, .retro_tv_updates (downloads), controllers (the controller
-setup), watchdog, share_index (the streamed files’ kept headers), and
-logs/temp/ (app_log.txt and its older parts, crash_log.txt,
-vlc-debug.log, and the reports the program and the tray share:
-watching_local.json, program_scan_state.json, server_scan_state.json,
-running.marker), and logs/last_boot/ (the last boot’s logs, moved there
-on each start by hand). A new version keeps temp and last_boot and
-clears the rest (507g, 522dl).</p>
+root/logs/ holds only logs and the update’s own work, and Send logs (the
+program’s and the tray’s) sends the whole folder (522sj): logs/app/ (the
+program’s logs: app_log.txt and its older parts, crash_log.txt,
+vlc-debug.log, VLC’s own vlc-native- logs, tester_report.txt,
+organizer_window_log.txt) with logs/app/last_boot/ (the last boot’s
+logs, moved there on each start by hand); logs/server/ (the server
+service’s logs: server_service.log and its older parts,
+server_heartbeat.txt); logs/temp/ (the working files the program and the
+tray share: watching_local.json, watching_now.json,
+program_scan_state.json, server_scan_state.json, organizer_state.json,
+running.marker, the Send logs job); and at the root the update helper’s
+log, installed_files.json, the pid files, .retro_tv_updates (downloads),
+controllers (the controller setup), watchdog and share_index (the
+streamed files’ kept headers). A new version keeps app, server, temp and
+last_boot and clears the rest (507g, 522dl, 522sj).</p>
 <h2 id="files-changed-only-as-planned-or-with-a-yes-r6">6.2 Files
 changed only as planned or with a yes (R6)</h2>
 <p>server_service.py, server_sync.py, server_files.py,
@@ -16145,6 +16156,179 @@ lose the number. artist - song or artist - album - song”). Rename’s
 question has those two choices (Artist - Song the default),
 <code>tidy._song_name</code> writes no number, and the Track number
 first question and its setting are gone.</p>
+<p>522sm. An AVI the server repackages is timed from where its stream
+really begins (owner 2026-12-24, send_logs84: “im pretty sure this is
+just running the wrong captions. nothing lined up with what was being
+said. music symbol with no music, no captions as they talked then more
+stuff that was never said”; then “after commercials its better then it
+was but its all over the place. not keeping track of timestamps at
+all”). Measured on the owner’s Two And A Half Men S01E06.avi (a key
+frame at 0.0 s, a dark lead-in of tiny frames, the next key frame at
+11.34 s): the server’s key frame check (<code>live_probe</code>, ffmpeg
+-ss then one copied frame) handed 0.000 named the frame at 11.386 s, and
+the stream sent “from 11.386” (<code>live_command</code>) began at the
+file’s first frame: its first frame was the file’s frame 0 and its sound
+matched the file at 0.0 s exactly. The User added 11.4 s that were not
+there to the picture’s clock (<code>set_time_shift</code>), so every
+caption showed 11.4 s before it was said, the show was taken for 10 s
+ahead and played 2% slower for ten minutes, and the break came about 11
+s early in the scene. Later starts were off the same way by one key
+frame gap: asked 300, 628, 666, 1000 and 1200 s, the stream began 1.9,
+1.6, 6.2, 2.0 and 12.6 s before the time sent. Zoboomafoo - Climbing.avi
+(1.6 s) did the same. Now <code>server_http_files.live_find</code> runs
+the check, then the same check once more at the key frame it named, and
+sends that frame’s decode time as the stream’s start; ffmpeg is still
+handed the first key frame (X-RetroTV-Live-Seek, or “seek” in the probe
+answer), and the User asks for the stream from that time and counts the
+picture from the start. On the owner’s file the time sent and the
+stream’s real start (by its sound) agree within 12 ms at all six places.
+A [SERVER LIVE REMUX] line says when the two differ. A server without
+the new header sends the two times the same, as before. One more short
+ffmpeg read per AVI start (100 to 750 ms in the logs). Not changed:
+where the stream begins (a key frame before the time asked, up to 12.6 s
+on this file); the app now knows it and takes it up as it does any start
+behind the clock. Tests:
+test_the_server_sends_where_its_stream_really_begins_not_the_key_frame_it_handed_ffmpeg,
+test_the_real_stream_begins_where_the_server_says,
+test_an_avi_starts_with_one_ask.</p>
+<p>522sl. The background caption scans follow the Organizer’s heat rule,
+by the same numbers (owner 2026-12-24, after 522sk left the caption
+scans’ heat cap as it was: “how hard do i have to try to get you to let
+those two things evenly share the resources? why would i want that one
+to do what i obviously did not want the other one doing”).
+<code>pc_heat.caption_share</code> dropped the caption models’ highest
+share 10% every minute the PC stayed over 80 C and never raised it this
+run, the same walk to the floor 522sk took out of the Organizer. Now it
+works as <code>speed.throttle_step</code> does: while the PC is over
+CAPTION_HEAT_TARGET_C the share in use drops
+CAPTION_HEAT_BACKOFF_PERCENT at each look (10 s) and climbs back by the
+same once the PC is CAPTION_HEAT_COOL_BELOW_C under it; once each time
+the PC runs hot the highest share is set CAPTION_HEAT_BACKOFF_PERCENT
+under the most the captions had since the PC was last cool (counted only
+up to what they may have now, so the 50% they keep while the Organizer
+works is what a hot time backs off from); never under
+CAPTION_HEAT_FLOOR_PERCENT. CAPTION_HEAT_BACKOFF_PERCENT and
+CAPTION_HEAT_COOL_BELOW_C are now worked out from
+ORGANIZER_HEAT_BACKOFF_STEP and ORGANIZER_HEAT_COOL_BELOW_C in
+performance_governor.py (5% and 3 C), so the two always back off alike;
+CAPTION_HEAT_BACKOFF_SECONDS is gone. A change of the captions’ highest
+share (the Organizer starting or stopping, a cooled PC) is now reached a
+step a look, as the Organizer’s is. Unchanged: the 50% while the
+Organizer works, the 20% floor, the room left for other programs, live
+captions keeping their whole share. Both the program’s and the tray
+service’s caption models use it. Tests:
+test_captions_keep_to_half_while_the_organizer_works_and_back_off_on_heat,
+test_a_share_cut_while_hot_does_not_floor_the_captions,
+test_captions_make_room_for_other_programs_like_firefox,
+test_the_captions_and_the_organizer_back_off_by_the_same_numbers.</p>
+<p>522sk. The Organizer’s heat cap is a safety that backs off a few %
+once each time the PC runs hot, never down to the floor (owner
+2026-12-24: “i wanted smart throttling”; “the point of reading what the
+computer can handle to begin with is what should keep it from getting
+hot and divide the resources as needed. the heat thing is a safety. oh
+look it got hot. back it down and not that it got hot so it dont happen
+again. not floor the scan. if it got hot and backed off, a few % should
+probably keep it from getting hot again bc the first read of what the
+computer can handle should have already been pretty close”). send_logs82
+showed the conversions held at 10% for the whole run at 73 C: the 522qr
+cap dropped 10% every minute the PC stayed over 80 C and never came
+back, so a long hot spell walked it to ORGANIZER_DUTY_MIN. Now
+<code>speed.throttle_step</code> lowers the cap once per hot time, to
+ORGANIZER_HEAT_BACKOFF_STEP (now 0.05) under the most the conversions
+ran since the PC was last cool (state[“peak”], the share that heated it,
+never a share the load had already cut), never under ORGANIZER_DUTY_MIN;
+a hot time ends only when the PC comes ORGANIZER_HEAT_COOL_BELOW_C (3 C,
+the margin the share already climbed under) under
+ORGANIZER_HEAT_TARGET_C. While it stays hot, the heat and load looks
+slow the share each few seconds as before; the cap does not fall again
+until the PC has cooled and run hot once more.
+ORGANIZER_HEAT_BACKOFF_SECONDS (the one-a-minute drop) is gone. The 95 C
+pause and 88 C resume, the memory and disk pauses and the load targets
+are unchanged. The background caption scans’ heat cap was left as it was
+here; 522sl gives it the same rule. Tests:
+test_running_hot_backs_off_a_few_percent_under_the_share_that_heated_it_once_per_hot_time,
+test_a_hot_time_ends_only_once_the_pc_is_cool_by_its_margin,
+test_a_share_the_load_cut_does_not_set_the_heat_ceiling,
+test_the_heat_cap_never_goes_under_the_lowest_share_and_is_logged_only_when_it_drops,
+test_conversions_pause_only_at_the_danger_heat.</p>
+<p>522sj. The logs folder holds the app logs and the server logs in
+their own folders, and both Send logs buttons send the whole folder
+(owner 2026-12-24: “sending you the server logs and the app logs should
+be the same thing”; “you dont decide what it sends, i do. i want a logs
+folder that holds both the app logs and the server logs in their own
+folders, organized, and the send logs button sends the whole logs folder
+holding both the app and server logs”). The program’s logs were in
+logs/temp mixed with the working files the program and the tray share,
+its last boot in logs/last_boot, VLC’s own logs in logs/temp/temp, and
+the server service’s log loose in logs. Now: logs/app holds app_log.txt
+(and .1, .2), crash_log.txt, the native crash stack, vlc-debug.log with
+VLC’s own vlc-native- logs beside it, tester_report.txt, the main-loop
+freeze crash and the Organizer window’s organizer_window_log.txt;
+logs/app/last_boot holds the last boot’s logs
+(<code>_app_log_files_dir</code>, <code>_last_boot_dir</code>);
+logs/server holds server_service.log (and .1, .2) and
+server_heartbeat.txt (<code>server_service._server_logs_dir</code>). The
+folder names are LOGS_APP_FOLDER “app” and LOGS_SERVER_FOLDER “server”
+in performance_governor.py. Logs an older version left are moved at the
+start: the program moves its own from logs/temp, logs/temp/temp and
+logs/last_boot into logs/app, and the server’s from logs into
+logs/server (<code>_move_logs_into_their_folders</code>, never over a
+file already there, before the last-boot move and never while another
+copy runs); the service moves its own when it starts
+(<code>_move_server_logs_into_folder</code>), since Windows will not
+move a log the service holds open. Not moved: the working files
+(watching_now.json, organizer_state.json, the scan state files,
+running.marker, the Send logs job and zip) stay in logs/temp, the pid
+files and the update helper’s own log stay at the logs root. Send logs
+already copied the whole logs folder from both the program and the tray
+(<code>send_logs_finisher.copy_logs</code>), so it now carries app/ and
+server/ as folders; it still leaves out config backups, hidden folders
+(.retro_tv_updates downloads), share_index, zips and files that are not
+.txt, .log, .marker or .json. The update helper keeps app and server
+like temp and last_boot (CLEAN_START_KEEP). The log manager also trims
+logs/app’s rotated app logs. Tests:
+test_the_logs_an_older_version_left_go_into_their_folders,
+test_both_send_logs_buttons_send_the_whole_logs_folder_with_app_and_server_in_their_folders,
+test_the_organizer_window_writes_its_log_in_logs_app,
+test_the_server_logs_an_older_version_left_in_logs_go_into_logs_server,
+and the last-boot, crash log, tester report, VLC log and server log
+tests now read the new folders.</p>
+<p>522si. The tray’s scan letter is centred up and down in its box,
+every letter (owner 2026-12-24, screenshot of the tray: “the C is not
+centered up and down in that box”; “make sure the other letters also
+center”). The screenshot had the box’s inside on pixel rows 42 to 59 and
+the C’s ink on rows 44 to 52: 2 rows above, 7 below. The letter was
+placed by the font’s metrics (half the descent less the internal
+leading, <code>letter_lift</code>), which do not say where this font’s
+capitals really sit. Now the tray draws each letter once off screen in
+its own font, finds its first and last rows of ink
+(<code>_letter_ink</code>, kept per letter and font), and places the
+letter so that ink is centred in the box’s inside
+(<code>server_tray.letter_top</code>; an odd pixel left over goes
+below). The C in the screenshot would sit 4 rows from the top and 5 from
+the bottom; S and R are measured the same way. <code>letter_lift</code>
+and the font metrics it read are gone. Tests:
+test_the_tray_title_is_the_name_alone_with_its_box_centred_and_the_menu_as_wide_as_its_text.</p>
+<p>522sh. Version 3.2.8 (owner 2026-12-24: “v3.2.8”):
+scripts/updater/build_info.py BUILD_VERSION; the build holds 522sf
+(caption windows end in a pause) and 522sg (a held-over caption line is
+found by its words) on top of 3.2.7.</p>
+<p>522sg. A line held over a window’s end is found by its words (owner
+2026-12-24: “……..all over the / world. / world, they found different…..
+the second line was one word. and it repeated that word on the third
+line before continuing.”). Live captions hold the lines said after a
+window’s cut, and add them only when the next window did not say them
+(<code>_asr_carry_is_covered</code>). That check compared the raw text:
+the held “world.” is not inside “world, they found different” (the full
+stop against the comma), and the two did not share enough time, so
+“world.” was added as its own line before the next window’s line. The
+check now also compares the words with punctuation and case left aside
+(<code>_asr_words_inside</code>: the held line’s words one after another
+inside the next window’s line, or the other way round), still only for
+lines just beside each other in time. Checked:
+<code>_asr_carry_is_covered([100.2, 100.6, "world."], [[100.9, 103.5, "world, they found different"]])</code>
+was False, is True. Only live captions hold lines this way. Tests:
+TestACarriedLineIsFoundByItsWords.</p>
 <p>522sf. A caption window ends in a pause, so no words repeat across
 two lines (owner 2026-12-24: “it repeats part of the sentence if it ends
 up two or more lines. example. line one. i may have hear something about
