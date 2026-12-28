@@ -8,7 +8,7 @@ config.py: settings for the Organizer.
     C.get("media.sort_movies")          -> "flat"
     C.set("media.sort_movies", "genre")  (saved straight away)
 """
-import os, sys, json, copy, threading, time, shutil
+import os, json, copy, threading, time, shutil
 import logging
 
 # WARNING: owner 2026-12-14 ("i would like the organizer finally properly merged into our project with no leftovers or sign it use to be its own app"): its settings and logs live in the program's assets/data/organizer, named by engine.start (RTVE_ORGANIZER_HOME) before this is first imported; the tests name their own folder the same way.

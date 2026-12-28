@@ -128,18 +128,28 @@ def search_roots(main_dir, player):
 
 
 def _steps(roots, skips):
-    """[(root, top folder or None)] to look through one at a time, so the look can say how far it is inside a drive; None stands for the files at the root itself."""
+    """[(root, top folder or None)] to look through one at a time, so the look can say how far it is inside a drive; None stands for the files at the root itself. A junction or link is not followed (cd_audio.is_link)."""
+    import cd_audio
     steps = []
     for root in roots:
         steps.append((root, None))
         try:
             with os.scandir(root) as it:
-                tops = sorted(e.path for e in it if e.is_dir() and not skips(e.name))
+                tops = sorted(e.path for e in it if e.is_dir() and not cd_audio.is_link(e) and not skips(e.name))
         except OSError as read_error:
             log.info("[FOUND MEDIA] %s could not be read: %s", root, read_error)
             continue
         steps += [(root, top) for top in tops]
     return steps
+
+
+def _is_link_path(path):
+    """True for a junction or a symbolic link, which the look through the drives does not follow (see cd_audio.is_link)."""
+    try:
+        return os.path.islink(path) or bool(getattr(os.path, "isjunction", lambda _p: False)(path))
+    except OSError:
+        # WARNING: the normal end: a folder that can not even be looked at is passed over.
+        return True
 
 
 def _pause(watched):
@@ -185,7 +195,7 @@ def find_videos(roots, optical=(), progress=None, stop=None, watched=None):
                 found.append(os.path.dirname(folder))
                 dirs[:] = []
                 continue
-            dirs[:] = [d for d in dirs if not walk_skips(d)]
+            dirs[:] = [d for d in dirs if not walk_skips(d) and not _is_link_path(os.path.join(folder, d))]
             if any(d.upper() == "VIDEO_TS" for d in dirs):
                 continue
             found += [os.path.join(folder, f) for f in files if plays(folder, f)]

@@ -48,6 +48,8 @@ CAPTION_SCAN_LOOK_AHEAD_HOURS = _gov.CAPTION_SCAN_LOOK_AHEAD_HOURS if _gov is no
 # WARNING: the fallback number below must match CAPTION_SCAN_BREAKS_AHEAD in performance_governor.py; it is used only when that module fails to import.
 CAPTION_SCAN_BREAKS_AHEAD = getattr(_gov, "CAPTION_SCAN_BREAKS_AHEAD", 2) if _gov is not None else 2
 CAPTION_SCAN_REORDER_S = _gov.CAPTION_SCAN_REORDER_S if _gov is not None else 300.0
+# WARNING: the fallback number below must match CAPTION_SCAN_SWITCH_READ_SECONDS in performance_governor.py; it is used only when that module fails to import.
+CAPTION_SCAN_SWITCH_READ_S = _gov.CAPTION_SCAN_SWITCH_READ_SECONDS if _gov is not None else 5.0
 CAPTION_SCAN_IDLE_LOOK_S = _gov.CAPTION_SCAN_IDLE_LOOK_S if _gov is not None else 60.0
 CAPTION_SCAN_REST_CLOSED = _gov.CAPTION_SCAN_REST_CLOSED if _gov is not None else 0.25
 CAPTION_SCAN_REST_OPEN = _gov.CAPTION_SCAN_REST_OPEN if _gov is not None else {"lite": 8.0, "standard": 3.0, "performance": 1.5}
@@ -335,8 +337,8 @@ class CaptionScanner:
         # WARNING: seconds now: {part: {"whole": seconds of the files already captioned, "files": {file: [its length, seconds captioned]}}}, the seconds growing with every piece made.
         self.caption_seconds = {"profiles": {"whole": 0.0, "files": {}, "done": {}}, "regular": {"whole": 0.0, "files": {}, "done": {}}}
 
-    def _count_for_bar(self, part, order, still_needed, probe=None):
-        """Keeps how many files of order (part "profiles" or "regular") there are, which still need captions, and their lengths and the seconds of them captioned already, for the tray's load bar."""
+    def _count_for_bar(self, part, order, still_needed, probe=None, checks=None):
+        """Keeps how many files of order (part "profiles" or "regular") there are, which still need captions, and their lengths and the seconds of them captioned already, for the tray's load bar; checks(path) gives the plan's own check of a file (_wants), so no file is checked again."""
         waiting = {os.path.normcase(os.path.normpath(path)) for _at, path in order if still_needed(path)}
         self.caption_counts[part] = (len(order), waiting)
         whole, files, done = 0.0, {}, {}
@@ -344,7 +346,7 @@ class CaptionScanner:
             norm = os.path.normcase(os.path.normpath(path))
             length = self._length_for_bar(probe, path)
             if norm in waiting:
-                files[norm] = [length, min(length, self._captioned_seconds(probe, path))]
+                files[norm] = [length, min(length, self._captioned_seconds(probe, path, checks))]
             else:
                 whole += length
                 done[norm] = length
@@ -359,11 +361,11 @@ class CaptionScanner:
             _log_swallowed("server_captions: reading the length of %s for the tray's load bar" % os.path.basename(str(path)), length_error)
             return 0.0
 
-    def _captioned_seconds(self, probe, path):
-        """Seconds of the file already captioned as well as this scan makes them (aim_grade); 0 when none are."""
+    def _captioned_seconds(self, probe, path, checks=None):
+        """Seconds of the file already captioned as well as this scan makes them (aim_grade); 0 when none are. checks(path) is the plan's own check of the file, when there is one."""
         import saved_captions
         try:
-            wanted = self._wants(probe, path, set()) if probe is not None else None
+            wanted = (checks(path) if checks is not None else self._wants(probe, path, set())) if probe is not None else None
             saved = wanted[1] if wanted else None
             return saved_captions.covered_seconds(saved_captions.covered_at_least(saved, self.aim_grade())) if saved else 0.0
         except Exception as covered_error:
@@ -580,7 +582,7 @@ class CaptionScanner:
         for a, b in todo:
             pos = a
             while pos < b - 0.05:
-                if not self.pacer.before_piece(self._stop):
+                if not self.pacer.before_piece(self._stop) or self._switched_off():
                     return done
                 if self._left_to_live(key, air_at, pos):
                     log.info("[CAPTION SCAN] %s from %.0fs is left to live captions (a User captions it live, or it airs within %.0f s); the scan moves on",
@@ -614,7 +616,7 @@ class CaptionScanner:
                         if status == "ok":
                             # WARNING: a piece in progress is given up the moment the program opens or someone starts or stops watching (its thread count changes), so the scan never holds the cores the program's start and playback need.
                             def _give_up(_threads=threads_now):
-                                return self._stop.is_set() or self.pacer.threads() != _threads
+                                return self._stop.is_set() or self.pacer.threads() != _threads or self._switched_off()
                             # WARNING: owner 2026-11-24: the title words (prompt) only drop captions that echo them, they are not a hint to the caption model; the server checks every stretch's language (CAPTION_SCAN_LANGUAGE_CHECK) because its captions are shared with every PC whatever its mode.
                             segments = media._asr_transcribe_chunk(model, wav_path, media._ASR_LANGUAGE, media._ASR_BEAM_SIZE,
                                                                    initial_prompt=media._asr_prompt_with_names(None, cast), should_stop=_give_up,
@@ -670,22 +672,45 @@ class CaptionScanner:
             _log_swallowed("server_captions: asking which files Users caption live", keys_error)
             live_keys = set()
 
+        # WARNING: owner 2026-12-25 (send_logs94: "why are my captions scans not going in the tray after the update"; the first caption came 4.5 min after the service started, and 2.5 to 3 min passed at each new order): working out the order checked each file two or three times (the plan, the tray's count, the seconds already captioned), each check reading its saved captions again; one check a file for the whole plan (plan_checks), and one [CAPTION SCAN ORDER] line says how long each part took.
+        plan_checks = {}
+        plan_ms = {"schedule": 0.0, "checks": 0.0, "count": 0.0}
+
+        def _check(path):
+            if path not in plan_checks:
+                _t = time.monotonic()
+                try:
+                    plan_checks[path] = self._wants(probe, path, set())
+                except Exception as need_error:
+                    _log_swallowed("server_captions: checking whether %s still needs captions" % os.path.basename(str(path)), need_error)
+                    plan_checks[path] = None
+                plan_ms["checks"] += (time.monotonic() - _t) * 1000.0
+            return plan_checks[path]
+
         def _needed(path):
-            try:
-                return self._wants(probe, path, set()) is not None
-            except Exception as need_error:
-                _log_swallowed("server_captions: checking whether %s still needs captions" % os.path.basename(str(path)), need_error)
-                return False
-        order, caught_up = scan_plan(airing_order(hub, slots, now, watched=self._watched()), now, _needed)
-        self._count_for_bar("profiles", order, _needed, probe)
+            return _check(path) is not None
+        _t0 = time.monotonic()
+        airings = airing_order(hub, slots, now, watched=self._watched())
+        plan_ms["schedule"] = (time.monotonic() - _t0) * 1000.0
+        order, caught_up = scan_plan(airings, now, _needed)
+        _t1 = time.monotonic()
+        self._count_for_bar("profiles", order, _needed, probe, checks=_check)
+        plan_ms["count"] += (time.monotonic() - _t1) * 1000.0
         if caught_up and not self._caught_up:
             log.info("[CAPTION SCAN] the schedule has caught up with the caption scan: what airs before midnight is left to live captions and the scan jumps to tomorrow")
         self._caught_up = caught_up
         done, finished, wanted_any = self._caption_in_order(order, probe, live_keys, started)
         self.profiles_done = finished and not wanted_any and bool(getattr(self.facts_scanner, "profiles_idle", True))
         # WARNING: owner 2026-12-18: the tray's C bar is every caption to make, so the regular channels' files are counted while the profiles' are still being captioned.
+        # WARNING: the profiles' files were captioned since their checks, so the regular channels' order checks again, once a file.
+        _checked_for_profiles = len(plan_checks)
+        plan_checks.clear()
+        _t2 = time.monotonic()
         regular = self._regular_order(hub, now, _needed)
-        self._count_for_bar("regular", regular, _needed, probe)
+        self._count_for_bar("regular", regular, _needed, probe, checks=_check)
+        plan_ms["count"] += (time.monotonic() - _t2) * 1000.0
+        log.info("[CAPTION SCAN ORDER] %d airing(s); %d profile file(s) and %d regular channel file(s) checked once each: reading the schedule %.1f s, checking which files still need captions %.1f s, the tray's count %.1f s (its checks included)",
+                 len(airings), _checked_for_profiles, len(plan_checks), plan_ms["schedule"] / 1000.0, plan_ms["checks"] / 1000.0, plan_ms["count"] / 1000.0)
         more, _finished, _wanted = self._caption_in_order(regular, probe, live_keys, started)
         # WARNING: owner 2026-11-25: "this happens after all other scans are finished. starting with tomorrows schedule and moving through the media in order across all channels that need it".
         if not (self.profiles_done and _finished and not _wanted and getattr(self.facts_scanner, "idle", False)) or self.aim_grade() <= saved_captions_lowest_mode_grade():
@@ -786,11 +811,29 @@ class CaptionScanner:
             _log_swallowed("server_captions: asking whether %s still waits for its burned-in caption check" % os.path.basename(str(path)), wait_error)
             return False
 
+    def _switched_off(self):
+        """True when the program's Full Captions Scan switch is off; read again at most every CAPTION_SCAN_SWITCH_READ_S, so a piece in progress stops within that time of the switch."""
+        # WARNING: owner 2026-12-26 (send_logs105: "i turned of captions scans to see them speed up and they didnt"): the switch was read only when a pass began (up to CAPTION_SCAN_REORDER_S, 5 min, apart), so the scan carried on after it was turned off; it is read before each file and each piece, and while a piece is being captioned.
+        if self.enabled_fn is None:
+            return False
+        now = time.monotonic()
+        if now - getattr(self, "_switch_read_at", -1e9) >= CAPTION_SCAN_SWITCH_READ_S:
+            self._switch_read_at = now
+            try:
+                off = not self.enabled_fn()
+            except Exception as switch_error:
+                _log_swallowed("server_captions: reading the Full Captions Scan switch", switch_error)
+                off = False
+            if off and not getattr(self, "_switch_off", False):
+                log.info("[CAPTION SCAN] the Full Captions Scan switch is off: the scan stops now")
+            self._switch_off = off
+        return bool(getattr(self, "_switch_off", False))
+
     def _caption_in_order(self, order, probe, live_keys, started):
         """Captions the files of order that still need it; (pieces saved, whether the whole order was gone through, whether any file still needed captions)."""
         done, wanted_any = 0, False
         for air_at, path in order:
-            if self._stop.is_set() or self.pacer.stopped or time.monotonic() - started >= CAPTION_SCAN_REORDER_S:
+            if self._stop.is_set() or self.pacer.stopped or time.monotonic() - started >= CAPTION_SCAN_REORDER_S or self._switched_off():
                 return done, False, wanted_any
             try:
                 wanted = self._wants(probe, path, live_keys)

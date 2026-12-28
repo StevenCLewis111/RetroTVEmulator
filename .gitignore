@@ -3,8 +3,11 @@ assets/models/whisper/models--Systran--faster-whisper-base.en/snapshots/3d3d5dee
 assets/models/whisper/models--Systran--faster-whisper-small.en/snapshots/d1d751a5f8271d482d14ca55d9e2deeebbae577f/model.bin
 assets/models/whisper/models--Systran--faster-whisper-small.en/blobs/*.incomplete
 
-# The audio folder (your own music and sounds stay on this PC); static.wav is kept in the project.
-/assets/audio
+# The audio folder (your own music and sounds stay on this PC); the shipped game music is kept in the project. static.wav (224 MB) is over GitHub's 100 MB limit for one file, so the build adds it from the local copy.
+/assets/audio/*
+!/assets/audio/Game Music/
+/assets/audio/Game Music/*
+!/assets/audio/Game Music/gamemusic.mp3
 
 # Python's compiled copies, made wherever the scripts run.
 __pycache__/
@@ -24,3 +27,6 @@ main/models/whisper/models--Systran--faster-whisper-small.en/blobs/62b2a45b05ee5
 main/models/whisper/models--Systran--faster-whisper-small.en/snapshots/d1d751a5f8271d482d14ca55d9e2deeebbae577f/model.bin
 # The build's own API keys (owner 2026-12-18): packed into the zip and the exe, never pushed to the public repo.
 scripts/organizer/core/builtin_keys.py
+# owner 2026-12-22: the Max caption model (large-v3-turbo, 1.6 GB) is downloaded, never pushed
+assets/models/whisper/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo/
+main/models/whisper/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo/

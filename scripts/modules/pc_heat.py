@@ -74,7 +74,7 @@ def now(stale_seconds=60.0):
     return _state["heat"]
 
 
-def caption_share(state, heat, full, organizer_working, with_organizer, target_c, backoff, cool_below, floor, others=0.0, room=0.0, others_named=""):
+def caption_share(state, heat, full, organizer_working, with_organizer, target_c, backoff, cool_below, floor, others=0.0, room=0.0, others_named="", backoff_every=None, now=None):
     """(percent, why) of the PC the caption models may use now, the Organizer's rule (speed.throttle_step): at most `full`, or `with_organizer` while the Media Organizer works; while `heat` is over target_c the share in use drops `backoff` at each look, and climbs back `backoff` at each look once the PC is cool_below under target_c; once each time the PC runs hot (a hot time ends cool_below under target_c) state["ceiling"] is set `backoff` under the most share they had since the PC was last cool; whatever other programs use (`others`, percent) is left to them with `room` more; never under `floor`."""
     # WARNING: owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan"; "how hard do i have to try to get you to let those two things evenly share the resources? why would i want that one to do what i obviously did not want the other one doing".
     base = min(full, with_organizer) if organizer_working else full
@@ -84,21 +84,37 @@ def caption_share(state, heat, full, organizer_working, with_organizer, target_c
     # WARNING: the most share since the PC was last cool counts only up to what the captions may have now, so a share held to with_organizer while the Organizer works is the one a hot time backs off from.
     peak = max(min(state.get("peak") or share, base), share)
     why = "the Media Organizer is working (captions keep to %d%%)" % with_organizer if organizer_working and base < full else "full share"
+    # WARNING: owner 2026-12-26 ("it backs down a little bit to let the computer cool down ... not drop to 10% not stay at 10% for fucking hours"): the captions follow the Organizer's rule: a hot PC takes `backoff` off the share that heated it, and `backoff` more only if it is still hot `backoff_every` seconds later; the share is never cut on every look.
+    now = time.time() if now is None else now
+    every = 300.0 if backoff_every is None else float(backoff_every)
     if heat is not None and heat > target_c:
-        if not state.get("hot"):
+        state["cool_since"] = None
+        last = state.get("heat_step_at")
+        if not state.get("hot") or last is None or now - float(last) >= every:
+            lower = max(floor, min(ceiling, (peak if not state.get("hot") else share) - backoff))
             state["hot"] = True
-            lower = max(floor, min(ceiling, peak - backoff))
+            state["heat_step_at"] = now
             if lower < ceiling:
                 state["ceiling"] = ceiling = lower
                 top = min(base, ceiling)
                 why = "the PC ran hot, so the captions may use at most %d%% until it is cool and runs hot again" % ceiling
-        share = max(floor, min(top, share - backoff))
+        share = max(floor, min(top, share))
         if not why.startswith("the PC ran hot"):
             why = "the PC is over %.0f C, so the captions slow down until it cools" % target_c
     elif heat is None or heat <= target_c - cool_below:
         if state.get("hot"):
             state["hot"] = False
+            state["heat_step_at"] = None
             peak = share
+        # WARNING: owner 2026-12-26 (send_logs105): as speed.throttle_step, each `every` seconds the PC stays cool gives `backoff` of the heat ceiling back, up to `full`, so hot spells hours apart never leave the captions at the floor for good.
+        if ceiling < full:
+            cool_since = state.get("cool_since")
+            if cool_since is None:
+                state["cool_since"] = now
+            elif now - float(cool_since) >= every:
+                state["ceiling"] = ceiling = min(full, ceiling + backoff)
+                top = min(base, ceiling)
+                state["cool_since"] = now
         share = min(top, share + backoff)
         if share < base:
             why = "kept under the %d%% the heat left them" % top if share >= top else "the PC has cooled, so the captions speed up again"
@@ -141,7 +157,8 @@ def run_caption_follower(stop_event, media_mod, organizer_working_fn, live_fn, v
                     media_mod.set_helper_cpu_cap(full, "live captions are running for the picture: they keep their whole share to keep up, and the background caption scans wait on them")
                 continue
             cap, why = caption_share(state, heat, full, bool(organizer_working_fn()), values["with_organizer"], values["target_c"],
-                                     values["backoff"], values["cool_below"], values["floor"], others_use, values["room"], top)
+                                     values["backoff"], values["cool_below"], values["floor"], others_use, values["room"], top,
+                                     backoff_every=values.get("backoff_every"))
             if abs(cap - held) < max(1, values["backoff"] // 2) and cap != values["floor"]:
                 continue
             media_mod.set_helper_cpu_cap(cap, "%s; the PC is at %s (keep under %.0f C)%s" % (

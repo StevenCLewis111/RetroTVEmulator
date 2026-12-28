@@ -1,5 +1,4 @@
 """Owner 2026-12-19: "how does retroarch scraper grab the right image" ... "do it just like retroarch": the ROM's checksum names the exact release in Libretro's game database, and only a box art of exactly that name is taken."""
-import os
 import zipfile
 import zlib
 

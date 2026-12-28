@@ -45,7 +45,10 @@ DIVIDER_GRAB_PX = getattr(_gov, "ORGANIZER_ORGANIZE_DIVIDER_GRAB_PX", 5) if _gov
 COLS = (("will", "Name Changes", 190), ("res", "Resolution", 86), ("res2", "Res. Changes", 96), ("len", "Length", 62), ("size", "Size", 70),
         ("type", "Type", 84), ("type2", "Type Changes", 130), ("note", "Note", 110))
 DISC_IMAGE_EXTS = (".iso", ".img", ".bin", ".cue", ".nrg", ".mdf", ".mds")
-DELETE_TEXT = "-> Delete folder"
+# WARNING: owner 2026-12-26 ("when the move to delete folder is on it says move to delete folder and when its not it says delete in the column that says what will happen" and "the option itself when right clicked is always delete"): the right-click item is always DELETE; the Name Changes column follows the "Keep deleted files here" switch.
+MOVE_TO_DELETE_TEXT = "-> Move to delete folder"
+DELETE_TEXT = "-> Delete"
+DELETE_MENU = "DELETE"
 DONE_TEXT = "DONE"
 VIDEO_TYPES = ("mp4", "mkv", "m4v", "mov", "avi", "webm")
 AUDIO_TYPES = ("mp3", "m4a", "aac", "flac", "wav", "ogg")
@@ -117,6 +120,15 @@ def _merge_plans(a, b):
     return out
 
 
+def jobs_side(on, name="organize file details"):
+    """Tells the Organizer's jobs that work which is not a job (the SCAN, the files' length and resolution reading) runs or ended, for the tray's Media Organizer label."""
+    try:
+        import jobs
+        jobs.note_side_work(name, on)
+    except Exception as exc:
+        log.debug("[ORGANIZER] could not note the work %s: %s", name, exc)
+
+
 class ScanStopped(Exception):
     """STOP SCANS stopped a SCAN part way."""
 
@@ -135,7 +147,10 @@ class OrganizePage:
         st = o.get("steps") or {}
         self.root_dir = ""
         # WARNING: owner 2026-12-20 ("i selected two folders at once in the organizer and it didnt work. only grabbed one. and when i selected another one after it did not add it to the list it switched them out. i want it to add what i select"): the page holds every folder added; root_dir is the first, for the delete folder's and the library's defaults.
-        self.folders, self._roots_seen = [], set()
+        # WARNING: owner 2026-12-26 ("stop opening all my folders when i open the organizer. they should start closed and remember what i left after opening ... ive fixed this to many times"): no folder opens by itself; the ones the viewer left open are kept in the settings (organize.open_folders) and open again next time; the ones a run opened to show its file (_run_opened) are its own, never kept, and closed again when it moves on.
+        self.folders = []
+        self._kept_open = set(self.C.get("organize.open_folders") or [])
+        self._run_opened = set()
         self.changes, self.named, self.src_of, self.plan, self.info = {}, set(), {}, {}, {}
         self.steps = {"rename": bool(C.get("media.rename", False)), "convert": bool(st.get("convert", False)),
                       "sort": bool(C.get("media.sort", False)), "cleanup": bool(st.get("cleanup", False))}
@@ -157,7 +172,8 @@ class OrganizePage:
         widths = C.get("organize.col_widths") or {}
         self.widths = {"#0": int(widths.get("#0", NAME_W))}
         for c, _t, w in COLS:
-            self.widths[c] = max(COL_MIN_W, int(widths.get(c, w)))
+            # WARNING: owner 2026-12-25: at the 17 px minimum the headings Resolution, Res. Changes and Length were cut; a column never dragged starts as wide as its heading and the sort mark. A width the viewer dragged is kept.
+            self.widths[c] = max(COL_MIN_W, int(widths.get(c, max(w, M.font(M.SMALL_FONT_PX).size(_t + " ^")[0] + 12))))
         self.first_row, self.left_px = 0, 0
         self.rows, self.vals = [], {}
         self.editing, self.drag, self.ctx = None, None, None
@@ -169,10 +185,11 @@ class OrganizePage:
         self.restoring = True
         self.layout = {}
         self.probe_q = queue.Queue()
+        self.probe_counts = {"queued": 0, "done": 0}
         threading.Thread(target=self._prober, name="OrganizerFileInfo", daemon=True).start()
         jobs.listeners.append(lambda j: M.post(lambda: self._job_ended(j)))
         for f in (o.get("folders") or ([o["folder"]] if o.get("folder") else [])):
-            self.open_folder(f)
+            self.open_folder(f, by_viewer=False)
         self._restore_draft()
         self._adopt_running_job()
 
@@ -227,12 +244,6 @@ class OrganizePage:
         self._save_opts()
         self._needs_scan()
 
-    def _summary(self):
-        bits = []
-        for k in self.steps_data.STEPS:
-            bits.append(self.steps_data.TITLES[k] + ": " + (self.steps_data.describe(k, self._get_choice) if self.steps[k] else "off"))
-        return " | ".join(bits)
-
     def _delete_to(self):
         return self.del_box.text.strip()
 
@@ -283,7 +294,7 @@ class OrganizePage:
                 self._save_opts()
         pick("WHERE SHOULD DELETED FILES GO?", got)
 
-    def open_folder(self, d):
+    def open_folder(self, d, by_viewer=True):
         d = os.path.normpath((d or "").strip().strip('"'))
         if not os.path.isdir(d):
             self._say("There's no folder at %s." % d)
@@ -293,6 +304,10 @@ class OrganizePage:
             return
         # WARNING: a folder added that holds folders already listed takes their place in the list.
         self.folders = [f for f in self.folders if not _inside(f, d)] + [d]
+        # WARNING: owner 2026-12-20 ("each folder added ... opened the first time it shows") and 2026-12-26 (folders start closed when the Organizer opens): a folder the viewer just added opens as if they opened it, and stays open until they close it.
+        if by_viewer:
+            self._kept_open.add(d)
+            self.C.set("organize.open_folders", sorted(self._kept_open))
         first = not self.root_dir or _n(self.root_dir) not in {_n(f) for f in self.folders}
         self.root_dir, self.scanned = self.folders[0], False
         self.folder_box.set("; ".join(self.folders))
@@ -357,6 +372,7 @@ class OrganizePage:
         if path not in self.nodes:
             self.nodes[path] = {"dir": is_dir, "open": False, "kids": None, "parent": parent}
             if not is_dir and _kind(path) in ("video", "audio") and _n(path) not in self.info:
+                self.probe_counts["queued"] += 1
                 self.probe_q.put(path)
         return path
 
@@ -404,12 +420,7 @@ class OrganizePage:
         else:
             # WARNING: owner 2026-12-20: each folder added is a row at the top, opened the first time it shows.
             self.top = [self._add_node("", f, True) for f in self.folders]
-            for f in self.folders:
-                if f in was_open or f not in self._roots_seen:
-                    self.nodes[f]["open"] = True
-                    self._fill(f)
-                self._roots_seen.add(f)
-            for p in sorted(was_open, key=len):
+            for p in sorted(was_open | self._kept_open, key=len):
                 if p in self.nodes and self.nodes[p]["dir"]:
                     self.nodes[p]["open"] = True
                     self._fill(p)
@@ -433,7 +444,7 @@ class OrganizePage:
             for d in reversed(chain):
                 if d not in self.nodes:
                     self._add_node(parent, d, True)
-                    self.nodes[d].update(open=True, kids=[])
+                    self.nodes[d].update(open=d in self._kept_open or d in self._run_opened, kids=[])
                     (top if not parent else self.nodes[parent]["kids"]).append(d)
                 parent = d
             if src not in self.nodes:
@@ -461,7 +472,36 @@ class OrganizePage:
         if not n or not n["dir"]:
             return
         n["open"] = not n["open"]
+        self._run_opened.discard(path)
+        self._keep_open_folders()
         self._rows_again()
+
+    def _keep_open_folders(self):
+        """Saves which folders the viewer left open (not the ones a run opened), so the list opens the same way next time."""
+        self._kept_open = {p for p, n in self.nodes.items() if n.get("dir") and n.get("open") and p not in self._run_opened}
+        self.C.set("organize.open_folders", sorted(self._kept_open))
+
+    def _follow_files(self, srcs):
+        """Opens the folders down to the files a run works on now, and closes the folders it opened for files before them that these do not need."""
+        need = set()
+        for src in srcs:
+            home = self._root_of(src)
+            d = os.path.dirname(src)
+            while home and (_n(d) == _n(home) or _inside(d, home)):
+                need.add(_n(d))
+                if _n(d) == _n(home):
+                    break
+                d = os.path.dirname(d)
+        closed = False
+        for p in list(self._run_opened):
+            if _n(p) not in need and p in self.nodes:
+                self.nodes[p]["open"] = False
+                self._run_opened.discard(p)
+                closed = True
+        for src in srcs:
+            self._reveal(src)
+        if closed:
+            self._rows_again()
 
     def _resort(self):
         def again(paths):
@@ -528,7 +568,7 @@ class OrganizePage:
     def _rel(self, p):
         dt = self._delete_to()
         if dt and _n(p).startswith(_n(dt)):
-            return DELETE_TEXT
+            return MOVE_TO_DELETE_TEXT if self.keep_originals else DELETE_TEXT
         for base in (self._library(), self._root_of(p)):
             if base and _n(p).startswith(_n(base) + os.sep):
                 return os.path.relpath(p, base)
@@ -630,7 +670,7 @@ class OrganizePage:
                 return
             for f in (d.get("folders") or [d["root"]]):
                 if os.path.isdir(f) and not any(_n(f) == _n(x) for x in self.folders):
-                    self.open_folder(f)
+                    self.open_folder(f, by_viewer=False)
             n = 0
             for k, v in (d.get("changes") or {}).items():
                 src = (d.get("src_of") or {}).get(k) or k
@@ -670,6 +710,16 @@ class OrganizePage:
             held = bool(engine.run_held_elsewhere())
             self._tray_seen = (held, now)
             self._elsewhere_progress = self._progress_elsewhere() if held else None
+            try:
+                import speed
+                _files = speed.files_elsewhere() if held else []
+            except Exception as exc:
+                log.info("[ORGANIZER] the files the other process works on could not be read: %s", exc)
+                _files = []
+            if _files != getattr(self, "_elsewhere_files", []):
+                self._elsewhere_files = _files
+                if _files or self._run_opened:
+                    self._follow_files(_files)
             try:
                 import speed
                 self._elsewhere_words = speed.message_elsewhere() if held else ""
@@ -719,10 +769,16 @@ class OrganizePage:
     def _prober(self):
         from tools import convert as V, media as MD
         while True:
+            if self.probe_q.empty():
+                # WARNING: owner 2026-12-25 ("stop scans is greyed out while scans are running"): the reading of the files' length and resolution is a scan: STOP SCANS, the load bar and the tray's Media Organizer label show it while it runs.
+                self.probe_counts["queued"] = self.probe_counts["done"] = 0
+                jobs_side(False)
             path = self.probe_q.get()
+            jobs_side(True)
             while self.job:
                 time.sleep(0.5)
             key = _n(path)
+            self.probe_counts["done"] += 1
             if key in self.info:
                 continue
             try:
@@ -772,6 +828,7 @@ class OrganizePage:
                  recycle=True, library=self._library(), height=V.height_of(self.size_v) if (self.size_v and conv) else None,
                  delete_to=self._delete_to())
         self.busy, self.fraction = True, None
+        jobs_side(True, "organize scan")
         # WARNING: each folder looked at (a file picked: its own folder, its suggestions only); what is under a folder already looked at is not looked at again.
         looks, only = [], {}
         for path in (scopes if scopes else list(self.folders)):
@@ -812,6 +869,7 @@ class OrganizePage:
 
     def _got_plan(self, p, err, scope=None):
         self.busy = False
+        jobs_side(False, "organize scan")
         self.latest.pop("step", None)
         self.scanned = bool(p) and not err
         if isinstance(err, ScanStopped):
@@ -921,7 +979,7 @@ class OrganizePage:
         text = (text or "").strip().strip('"')
         if not text:
             return None
-        if text == DELETE_TEXT:
+        if text in (DELETE_TEXT, MOVE_TO_DELETE_TEXT):
             return self._delete_path(src)
         cur, _ = self.dest_of(src)
         if os.path.isabs(text):
@@ -1005,6 +1063,12 @@ class OrganizePage:
         dt = self._delete_to() or os.path.join(self.root_dir, "Delete")
         base = os.path.dirname(self._root_of(src))
         return os.path.join(dt, os.path.relpath(src, base) if _n(src).startswith(_n(base)) else os.path.basename(src))
+
+    def _set_keep_originals(self, keep):
+        """The "Keep deleted files here" switch; the rows' Will words follow it at once (MOVE_TO_DELETE_TEXT or DELETE_TEXT)."""
+        self.keep_originals = bool(keep)
+        self._save_opts()
+        self.vals.clear()
 
     def _to_delete(self, paths):
         if self._locked():
@@ -1180,7 +1244,7 @@ class OrganizePage:
         sel = list(self.sel)
         from tools import tidy
         items = [("RENAME / MOVE...", lambda: self.edit(path)),
-                 ("SEND TO THE DELETE FOLDER", lambda: self._to_delete(sel)),
+                 (DELETE_MENU, lambda: self._to_delete(sel)),
                  ("KEEP AS IT IS", lambda: [self.set_change(i, None) for i in sel])]
         if all(tidy.kept_by_you(i) for i in sel):
             items.append(("STOP LEAVING ALONE", lambda: self._leave_alone(sel, False)))
@@ -1323,7 +1387,11 @@ class OrganizePage:
         OrganizePage.unknown = set()
         self.info.clear()
         self.busy, self.root_dir, self.del_auto, self.library = False, "", "", ""
-        self.folders, self._roots_seen = [], set()
+        jobs_side(False, "organize scan")
+        # WARNING: owner 2026-12-26 ("stop opening all my folders when i open the organizer. they should start closed and remember what i left after opening ... ive fixed this to many times"): no folder opens by itself; the ones the viewer left open are kept in the settings (organize.open_folders) and open again next time; the ones a run opened to show its file (_run_opened) are its own, never kept, and closed again when it moves on.
+        self.folders = []
+        self._kept_open = set(self.C.get("organize.open_folders") or [])
+        self._run_opened = set()
         self.folder_box.set("")
         self.del_box.set("")
         for k in self.steps:
@@ -1352,13 +1420,20 @@ class OrganizePage:
             else:
                 moves[key] = (src, new)
         dt = self._delete_to()
-        items = [dict({"src": a, "dest": b, "kind": "dir", "label": os.path.basename(b)}, **({"cleanup": True} if (self.plan.get(_n(a)) or {}).get("cleanup") else {}))
+
+        def _deleting(dest):
+            # WARNING: owner 2026-12-26 ("when i tell it to delete something with the save to delete folder turned off, it should delete it. not put it in the folder anyways"): a row sent to the delete folder (right-click SEND TO THE DELETE FOLDER, the Delete key, or typed) is a delete; with "Keep deleted files here" off the run deletes it for good, as it does the clean-up items, instead of moving it into the folder.
+            return bool(dt and dest and _n(dest).startswith(_n(dt)) and not self.keep_originals)
+
+        items = [dict({"src": a, "dest": b, "kind": "dir", "label": os.path.basename(b)}, **({"cleanup": True} if (self.plan.get(_n(a)) or {}).get("cleanup") or _deleting(b) else {}))
                  for a, b in sorted(folders, key=lambda f: len(f[0]))]
         for key, (src, dest) in moves.items():
             it = dict(self.plan.get(key) or {"kind": "other", "label": os.path.basename(src)})
             it.update(src=src, dest=dest)
             if dt and _n(dest).startswith(_n(dt)):
                 it.update(convert=None, height=None, kind="other")
+                if _deleting(dest):
+                    it["cleanup"] = True
             elif not self._cv(it) and not it.get("height"):
                 it["convert"] = None
             items.append(it)
@@ -1479,6 +1554,8 @@ class OrganizePage:
         parent, here = home, None
         for part in [x for x in os.path.relpath(src, home).split(os.sep) if x]:
             if parent:
+                if not self.nodes[parent]["open"]:
+                    self._run_opened.add(parent)
                 self.nodes[parent]["open"] = True
                 self._fill(parent)
             kids = self.top if not parent else self.nodes[parent]["kids"]
@@ -1495,10 +1572,10 @@ class OrganizePage:
         active = getattr(j, "active", None)
         if active:
             now = {_n(a["src"]): a["pct"] for a in active}
-            for a in active:
-                if _n(a["src"]) not in self.seen:
+            if any(_n(a["src"]) not in self.seen for a in active):
+                for a in active:
                     self.seen.add(_n(a["src"]))
-                    self._reveal(a["src"])
+                self._follow_files([a["src"] for a in active])
             for src in getattr(j, "done_srcs", []) or []:
                 k = _n(src)
                 if k not in now and self.run_state.get(k) != DONE_TEXT:
@@ -1519,7 +1596,7 @@ class OrganizePage:
                 self.run_state[self.run_now] = DONE_TEXT
                 self.run_pct.pop(self.run_now, None)
             self.run_now = _n(cur)
-            self._reveal(cur)
+            self._follow_files([cur])
         if self.run_now:
             fp = getattr(j, "file_pct", None) or 0.0
             self.run_state[self.run_now] = ("CONVERTING %.0f%%" % fp) if msg.startswith("converting") else "WORKING..."
@@ -1536,6 +1613,7 @@ class OrganizePage:
         self.seen.clear()
         self.run_iid.clear()
         self.run_now = None
+        self._follow_files([])
         if j.status in ("done", "cancelled"):
             from tools import tidy
             tidy.clear_pending()
@@ -1599,7 +1677,16 @@ class OrganizePage:
         return [("REFRESH", self.refresh_all, "danger"), ("STOP SCANS", self.stop_scans, "danger", self._stop_on())]
 
     def _stop_on(self):
-        return bool(self.busy or self.job or self._tray_running())
+        return bool(self.busy or self.job or self._tray_running() or self._probing())
+
+    def _probing(self):
+        """True while the files' length and resolution are still being read."""
+        return self.probe_counts["queued"] > self.probe_counts["done"]
+
+    def _probe_fraction(self):
+        """How much of the files' length and resolution reading is done, 0 to 1."""
+        q = self.probe_counts["queued"]
+        return min(1.0, self.probe_counts["done"] / float(q)) if q else 0.0
 
     def stop_scans(self):
         """STOP SCANS: the SCAN looking through the folder, the START run here, and a START run the tray carries on stop; nothing is cleared (owner 2026-12-20)."""
@@ -1611,6 +1698,16 @@ class OrganizePage:
             jobs.cancel(self.job.id)
         if self._tray_running():
             tidy.ask_stop()
+        if self._probing():
+            dropped = 0
+            while True:
+                try:
+                    self.probe_q.get_nowait()
+                    dropped += 1
+                except queue.Empty:
+                    break
+            self.probe_counts["queued"] = self.probe_counts["done"]
+            log.info("[ORGANIZER] STOP SCANS: the length and resolution of %d file(s) are not read now", dropped)
         log.info("[ORGANIZER] STOP SCANS pressed on Organize")
         self._say("Stopping...")
 
@@ -1639,7 +1736,7 @@ class OrganizePage:
         M.label(s, (right, y + bh // 2), "Keep deleted files here", M.SMALL_FONT_PX, anchor="midleft", bold=False)
         for k, (text, v) in enumerate((("ON", True), ("OFF", False))):
             M.button(s, (right + kw + M.GAP + k * (tw + 6), y + (bh - sbh) // 2, tw, sbh), text,
-                     lambda v=v: (setattr(self, "keep_originals", v), self._save_opts()), kind="tab", active=self.keep_originals == v, small=True)
+                     lambda v=v: self._set_keep_originals(v), kind="tab", active=self.keep_originals == v, small=True)
         M.button(s, (body.right - ow, y + (bh - sbh) // 2, ow, sbh), "OPEN", self._browse_delete, small=True, enabled=not self.job)
         y += bh + 8
         M.label(s, (body.x, y + sbh // 2), "What to do:", M.SMALL_FONT_PX, col["title"], anchor="midleft")
@@ -1652,12 +1749,17 @@ class OrganizePage:
         w = M.button_width("UNDO LAST", small=True)
         M.button(s, (x + M.GAP, y, w, sbh), "UNDO LAST", self._undo, small=True, enabled=not self.job)
         ssw, sw, stw = M.button_width("SCAN SELECTED", small=True), M.button_width("SCAN ALL", small=True), M.button_width("START", small=True)
-        M.button(s, (body.right - ssw - sw - stw - 12, y, ssw, sbh), "SCAN SELECTED", self.suggest_selected, kind="go", small=True, enabled=self._scan_selected_on())
-        M.button(s, (body.right - sw - stw - 6, y, sw, sbh), "SCAN ALL", self.suggest, kind="go", small=True, enabled=self._scan_on())
-        M.button(s, (body.right - stw, y, stw, sbh), "START", self.do_it, kind="go", small=True, enabled=self._start_on())
+        go_w = ssw + sw + stw + 12
+        # WARNING: owner 2026-12-25: at the 17 px minimum SCAN SELECTED sat on top of CLEAN UP and UNDO LAST; when they do not fit beside the steps, the three go to the right end of a row of their own below.
+        go_below = x + M.GAP + w + M.GAP > body.right - go_w
+        go_y = y + sbh + 6 if go_below else y
+        M.button(s, (body.right - go_w, go_y, ssw, sbh), "SCAN SELECTED", self.suggest_selected, kind="go", small=True, enabled=self._scan_selected_on())
+        M.button(s, (body.right - sw - stw - 6, go_y, sw, sbh), "SCAN ALL", self.suggest, kind="go", small=True, enabled=self._scan_on())
+        M.button(s, (body.right - stw, go_y, stw, sbh), "START", self.do_it, kind="go", small=True, enabled=self._start_on())
+        # WARNING: owner 2026-12-25 ("remove the text above it that say renaming off and discribes stuff about converting ... you can clearly see whats on by the buttons"): no summary line of the steps under the buttons.
         y += sbh + 6
-        M.label(s, (body.x, y), M.fit_text(self._summary(), M.SMALL_FONT_PX - 1, body.w, False), M.SMALL_FONT_PX - 1, col["muted"], bold=False)
-        y += M.SMALL_FONT_PX + 4
+        if go_below:
+            y += sbh + 6
         elsewhere = not self.job and self._tray_running()
         elsewhere_done = getattr(self, "_elsewhere_progress", None) if elsewhere else None
         words = getattr(self, "_elsewhere_words", "") if elsewhere else ""
@@ -1666,9 +1768,11 @@ class OrganizePage:
             M.label(s, (body.x, y), M.fit_text(status, M.SMALL_FONT_PX, body.w, False), M.SMALL_FONT_PX, bold=False)
             y += M.SMALL_FONT_PX + 4
         # WARNING: owner 2026-12-19 ("why it did not resume the scan in the organizer (load bar)"): after an update the program carried the run on, and this window's bar stood empty; a run another process carries out fills it from that process's word.
-        working = self.busy or bool(self.job) or elsewhere
-        frac = (elsewhere_done if elsewhere_done is not None else M.SWEEP) if elsewhere else (self.fraction if self.fraction is not None else (M.SWEEP if working else 0))
-        M.load_bar(s, (body.x, y, body.w, 10), frac if working or frac else 0)
+        probing = self._probing() and not (self.busy or self.job or elsewhere)
+        working = self.busy or bool(self.job) or elsewhere or probing
+        frac = (elsewhere_done if elsewhere_done is not None else M.SWEEP) if elsewhere else (
+            self._probe_fraction() if probing else (self.fraction if self.fraction is not None else (M.SWEEP if working else 0)))
+        M.load_bar(s, (body.x, y, body.w, 10), frac if working or frac else None)
         y += 10 + 6
         view = pygame.Rect(body.x, y, body.w, body.bottom - y)
         panel = pygame.Surface(view.size, pygame.SRCALPHA)
@@ -1684,7 +1788,6 @@ class OrganizePage:
 
     def _draw_tree(self, s, view):
         col = M.colours()
-        f = M.font(M.SMALL_FONT_PX, False)
         head_h = M.ROW_PX
         inner = pygame.Rect(view.x + 1, view.y + 1, view.w - 2 - M.SCROLL_W, view.h - 2 - M.SCROLL_W)
         ids = self._col_ids()
@@ -1754,7 +1857,7 @@ class OrganizePage:
                     was_clip = s.get_clip()
                     s.set_clip(pygame.Rect(cx, row.y, w, row.h).clip(was_clip))
                     M.load_bar(s, (cx + 6, row.centery - 4, ROW_BAR_PX, 8), pct / 100.0)
-                    M.label(s, (cx + 12 + ROW_BAR_PX, row.centery), "%.0f%%" % pct, M.SMALL_FONT_PX - 2, anchor="midleft", bold=False)
+                    M.label(s, (cx + 12 + ROW_BAR_PX, row.centery), "%.0f%%" % pct, M.SMALL_FONT_PX, anchor="midleft", bold=False)
                     s.set_clip(was_clip)
                 elif v:
                     M.cell_text(s, v, M.SMALL_FONT_PX, ink if c in ("will", "type2", "res2") else col["text"], cx + 6, row.centery, cx + w - 4)
@@ -1929,12 +2032,10 @@ class OrganizePage:
         if node["dir"] and arrow_x - 4 <= pos[0] <= arrow_x + 14:
             self._toggle(path)
             return
-        if double:
-            if node["dir"] and self._column_at(pos[0]) == "#0":
-                self._toggle(path)
-            else:
-                self.sel, self.focus = [path], path
-                self.edit(path)
+        # WARNING: owner 2026-12-26 ("clicking on the folder opened it. thats not suppose to happen. the arrow opens it, not clicking on it"): two quick clicks on a folder's name counted as a double click and opened it; only its arrow opens or closes a folder, so a double click on a folder is a plain click.
+        if double and not node["dir"]:
+            self.sel, self.focus = [path], path
+            self.edit(path)
             return
         if mods & pygame.KMOD_CTRL:
             (self.sel.remove if path in self.sel else self.sel.append)(path)

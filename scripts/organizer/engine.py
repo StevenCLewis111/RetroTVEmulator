@@ -21,6 +21,20 @@ def home_for(base_dir):
     return os.path.join(media.main_dir_for_base(base_dir), media.SCAN_DATA_FOLDER_NAME, "organizer")
 
 
+def _remove_old_restart_list(path):
+    """Deletes the old AI chat's restart list of conversions when it is still there; nothing has read it since 522ss."""
+    # WARNING: owner 2026-12-24 ("yes, clear things no longer needed, if its there and should not be, lets remove it"): logs/pending_jobs.json in the Organizer's folder was written for a restart that nothing read.
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        # WARNING: the normal end: the file was never made here or was already deleted.
+        return
+    except OSError as remove_error:
+        log.warning("[ORGANIZER] the old restart list %s could not be deleted: %s", path, remove_error)
+        return
+    log.info("[ORGANIZER] deleted the old restart list %s (left from the old AI chat; nothing reads it)", path)
+
+
 def start(base_dir, watch_link=False):
     """Makes the Organizer's work ready in this process (the program or the tray service) once: its code on the path, its settings
     folder and the program's ffmpeg named, its settings loaded, its log lines in this process's own log, its watch on the PC's load
@@ -48,6 +62,7 @@ def start(base_dir, watch_link=False):
                     sys.path.insert(0, p)
             import config as C
             C.load()
+            _remove_old_restart_list(C.path("logs", "pending_jobs.json"))
             if os.path.normcase(os.path.normpath(C.get("retro_tv.project") or "")) != os.path.normcase(os.path.normpath(str(base_dir))):
                 C.set("retro_tv.project", str(base_dir))
                 C.set("retro_tv.ignore", False)

@@ -483,6 +483,4 @@ LANGS = {"en": "english eng en", "es": "spanish español espanol spa es esp cast
          "hu": "hungarian hun hu", "ro": "romanian rum ron ro", "uk": "ukrainian ukr uk", "vi": "vietnamese vie vi", "th": "thai tha th",
          "id": "indonesian ind id", "ms": "malay may msa ms"}
 _WORD_LANG = {w: code for code, words in LANGS.items() for w in words.split()}
-# WARNING: 'en', 'it', 'no'… count only as their own part of the name
-SHORT_CODES = {w for w in _WORD_LANG if len(w) <= 3}
 

@@ -9,6 +9,10 @@ models with these libraries, each in its own folder here:
 - tokenizers (Hugging Face), Apache License 2.0.
 - huggingface_hub (Hugging Face), Apache License 2.0.
 - PyAV (the PyAV authors), BSD 3-Clause License, reads a show's sound.
+- What huggingface_hub and onnxruntime need, each in its own folder:
+  tqdm (MPL 2.0 and MIT), PyYAML (Kirill Simonov, MIT), filelock (MIT),
+  packaging (Donald Stufft, Apache 2.0 or BSD 2-Clause) and hf_xet (Hugging
+  Face, Apache 2.0).
 - Whisper models: the tiny, base.en and small.en models in main/models/whisper,
   OpenAI's Whisper models (MIT License, Copyright (c) 2022 OpenAI) converted for
   CTranslate2 by SYSTRAN (the Systran/faster-whisper-* models, MIT License).

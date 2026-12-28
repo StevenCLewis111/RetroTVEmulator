@@ -1,6 +1,5 @@
 """found by running the whole program on a made-up library with the brain off"""
 import os
-import pytest
 import config as C
 from tools import tidy, in_place as IP, title_index as TI
 

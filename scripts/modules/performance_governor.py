@@ -859,6 +859,8 @@ CAPTION_SCAN_LOOK_AHEAD_HOURS = 48.0
 # VALUES CHANGE HERE (server_captions.py, owner 2026-11-27: "commercials and bumpers have their own stay ahead by 2 commercial breaks rule": the commercials of this many coming breaks of every channel are captioned right after every channel's item on air, before any channel's next show)
 CAPTION_SCAN_BREAKS_AHEAD = 2
 CAPTION_SCAN_REORDER_S = 300.0
+# VALUES CHANGE HERE (server_captions._switched_off, owner 2026-12-26 send_logs105: "i turned of captions scans to see them speed up and they didnt"): how often, at most, the caption scan reads the Full Captions Scan switch again while it works, so it stops within this many seconds of the switch being turned off.
+CAPTION_SCAN_SWITCH_READ_SECONDS = 5.0
 CAPTION_SCAN_IDLE_LOOK_S = 60.0
 # VALUES CHANGE HERE (server_captions.py: the rest after each piece as a share of the time it took, with the program closed and, with it open, by its performance mode; streaming to a User multiplies it by SERVER_SCAN_STREAMING_PAUSE_FACTOR)
 CAPTION_SCAN_REST_CLOSED = 0.25
@@ -1165,6 +1167,8 @@ SEASON_MOVIE_NUMBER_BASE = 1000
 MOVIE_HEAVY_RATIO = 2
 MOVIES_PER_BLOCK = 2
 RANDOM_REPEAT_HOLD_BACK = 10
+# VALUES CHANGE HERE (media.repeat_hold_back, owner 2026-12-26: "keep track of the last 10% of shows played in series set to play randomly instead of in order and for movie bundles and song bundles so they dont play the last thing they played first or toward the first shows/songs/movies on the new line up"): a new round of a random series, a movie round or a song round (never a series set to play in order or a Marathon channel, which play in order) keeps the last this percent of the round before (at least one, never all of it) out of its first NEW_ROUND_HELD_START_PERCENT and spreads them at random through the other 90%; RANDOM_REPEAT_HOLD_BACK above is left for commercials.
+RANDOM_REPEAT_HOLD_BACK_PERCENT = 10
 # VALUES CHANGE HERE (media.py _draw_from_shuffle_bag, owner 2026-12-15: when a round of movies or of a random show's episodes has all played and a new round is shuffled, the last RANDOM_REPEAT_HOLD_BACK that played (as many as the list allows, never all of it) are shuffled in no nearer the front than this percent of the new round, at least one spot; the rest of the round fills the front; mirrored in media.py)
 NEW_ROUND_HELD_START_PERCENT = 10
 # VALUES CHANGE HERE (schedule_planner.visualizer_lineup, owner 2026-12-16: a music channel's schedule is one round after another with no daily reshuffle; a PC that was off longer than this many days starts a new chain at today's midnight instead of walking every round it missed; mirrored in schedule_planner.py)
@@ -1534,6 +1538,8 @@ GUIDE_TABLE_IDLE_WAKE_SECONDS = 60.0
 NAME_CELL_SIDE_PAD = 10
 GUIDE_ROW_CACHE_TTL_S = 20.0
 GUIDE_ROW_CACHE_MAX = 24
+# VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-25: seconds of an already-aired item the schedule still names past which the skip is logged as a warning (the server's rows repeat a show))
+PLAY_AHEAD_WARN_S = 60.0
 
 # VALUES CHANGE HERE (ui.py, Server Mode toggle: False greys it out in Advanced Settings (the row can still be reached with the keys and controller but cannot be turned on or off); True lets it be switched again)
 SERVER_TOGGLE_ENABLED = True
@@ -1886,11 +1892,13 @@ OPTIONS_RIGHT_TOGGLE_OFFSET_PX = 260
 CHANNEL_GRID_GROUP_SHIFT_LEFT_PX = 40
 CHANNEL_GRID_LEFT_COL_SHIFT_PX = 50
 
-# VALUES CHANGE HERE (ui.py, TV guide in 4:3 (used by the guide drawing and by the channel name length limit, which must agree): clock cell padding, header cell padding, gap between the two clocks in pixels, and the header-to-clock font size ratio)
+# VALUES CHANGE HERE (ui.py, TV guide in 4:3 (used by the guide drawing and by the channel name length limit, which must agree): clock cell padding, and header cell padding in pixels; the date and time are one space apart)
 GUIDE_43_CLOCK_CELL_PAD_PX = 10
 GUIDE_43_HDR_CELL_PAD_PX = 12
-GUIDE_43_CLOCK_PAIR_GAP_PX = 8
-GUIDE_43_HDR_TO_CLOCK_RATIO = 22.0 / 17.0
+# VALUES CHANGE HERE (Big Text guide time headers, as a multiple of the clock size; owner 2026-12-25: same size as the date and time, was 22.0 / 17.0)
+GUIDE_43_HDR_TO_CLOCK_RATIO = 1.0
+# VALUES CHANGE HERE (Big Text guide show titles, as a multiple of the size that shows at the 17 px minimum; was 2.0 before 2026-12-25)
+GUIDE_43_ROW_FONT_TO_MIN_RATIO = 1.8
 
 # VALUES CHANGE HERE (ui.py, settings menu layout in pixels: options toggle box width; remote remap label column, key box width and height, gap between the two columns; channel settings header gap, bottom space, smallest top and title top; Holiday rows spread evenly between the title and the Close button (top and bottom space, smallest and largest row height, row padding, toggle width, gap); Video tab slider row space, largest and smallest slider spacing; Theme tab last block space, largest and smallest block spacing, smallest first gap and its trim)
 OPTIONS_TOGGLE_BOX_W_PX = 18 + 24
@@ -2267,6 +2275,8 @@ BURNED_IN_LONG_END_FRAC = 0.86
 BURNED_IN_SAMPLE_FRACTIONS = (0.06, 0.14, 0.22, 0.30, 0.38, 0.46, 0.54, 0.62, 0.70, 0.78, 0.86, 0.94)
 BURNED_IN_FALLBACK_OFFSETS_S = (20.0, 60.0, 120.0, 180.0, 240.0, 300.0)
 BURNED_IN_FRAME_TIMEOUT_S = 20.0
+# VALUES CHANGE HERE (media_library.detect_burned_in_if_needed and file_profile.missing, owner 2026-12-24 send_logs86: six Supernatural files gave no frame to the burned-in check and were tried again every 8 minutes all day, which held the server scan at 961 of 967 and the caption improving behind it: how many times a file's burned-in check may answer "could not tell" before it is left for the caption scan to listen to)
+BURNED_IN_UNSURE_TRIES_MAX = 3
 BURNED_IN_REGION_TOP_FRAC = 0.55
 BURNED_IN_REGION_LEFT_FRAC = 0.125
 BURNED_IN_REGION_RIGHT_FRAC = 0.875
@@ -3537,10 +3547,9 @@ HEALTH_STALL_LOUD_MS = 300
 CAPTION_SCAN_FFMPEG_WAIT_S = 300.0
 HEALTH_STALL_LOUD_MAX_PER_MINUTE = 6
 HEALTH_STALL_CPU_EVERY_SECONDS = 1.0
-# VALUES CHANGE HERE (owner 2026-11-30, send_logs106: "navigation the new menu you did is jumping keys or freezing or moving too fast" on the Games tab's Scans page, with no key in the log: every key the open menu takes is written as one [MENU KEY] line, and a menu page that takes this many ms or more to draw writes one [MENU BUILD] line, at most once per MENU_BUILD_LOG_EVERY_SECONDS for the same page)
-MENU_KEY_LOG_ENABLED = True
+# VALUES CHANGE HERE (owner 2026-11-30, send_logs106: "navigation the new menu you did is jumping keys or freezing or moving too fast" on the Games tab's Scans page: a menu page that takes this many ms or more to draw writes one [MENU BUILD] line, at most once per MENU_BUILD_LOG_EVERY_SECONDS for the same page (owner 2026-12-24 "clean up all old heavy debugging": send_logs85's slow PC drew every page in 45 to 64 ms and wrote 101 such lines); every key is in the timeline)
 MENU_BUILD_SLOW_MS = 40.0
-MENU_BUILD_LOG_EVERY_SECONDS = 2.0
+MENU_BUILD_LOG_EVERY_SECONDS = 60.0
 
 # VALUES CHANGE HERE (health_monitor.py, stuck threads: seconds a thread may sit on one line of code before it is reported stuck; the shorter limit for the screen thread; seconds a short job thread may wait before it is reported; seconds between full dumps of every thread; ms a watched lock may be held before it is reported; how many places each busy thread lists)
 HEALTH_STUCK_SECONDS = 10.0
@@ -3879,6 +3888,9 @@ LOUDNESS_NO_STATS_REMOVE_AFTER = 2
 # VALUES CHANGE HERE: how many LU quieter the one-speaker mix (left plus right, halved) must be than the two sides for a file's sound to count as cancelling out (a normal stereo file is 3 to 6 LU quieter), and the longest file in seconds this check is run on (commercials and other short files; the whole file is read)
 LOUDNESS_MONO_CANCEL_LU = 12.0
 LOUDNESS_MONO_CHECK_MAX_SECONDS = 180.0
+# VALUES CHANGE HERE (media.one_sided and the program's channel mode, owner 2026-12-24: "funny enough if this is the commercial, its audio is fine outside the app. but ive always had issues with no audio in the app for this commercial"; 90s Commercials - S01.E38 has its sound in the right channel only, the left at -77 dB): how many LU quieter one side must be than the other for a file to play its loud side through both speakers, and the dB taken off while it does (the same sound on two speakers measures 3 dB louder than on one)
+LOUDNESS_ONE_SIDE_LU = 20.0
+LOUDNESS_ONE_SIDE_BOTH_SPEAKERS_DB = 3.0
 
 
 # ============================================================================
@@ -4076,7 +4088,13 @@ POPUP_YES_NO_OFFSET = 100
 POPUP_YES_NO_SIZE = (110, 36)
 # VALUES CHANGE HERE (ui.py popup body text and retro_tv_emulator.py busy/update bar: the body text of the Yes/No popups starts at this size and may shrink to the minimum, which is the smallest text the menus use so a CRT can read it (the popup grows wider instead of shrinking the text further); the busy bar's text size, its smallest width, its height and its bar height)
 POPUP_BODY_FONT_START = 19
-POPUP_BODY_FONT_MIN = 17
+# VALUES CHANGE HERE (every menu, sub menu and pop-up, owner 2026-12-25: "make sure all new stuff added is respecing our minimum text size for visibility on crt tvs"): the smallest text any menu draws, in the menu's design pixels; text that does not fit at it is wrapped or cut, never drawn smaller
+MENU_MIN_FONT_PX = 17
+# VALUES CHANGE HERE (ui.py controller pick pop-ups, owner 2026-12-25: the minimum text size): pixels kept clear between a pop-up's widest line and each side of its box when the box widens to fit the line
+POPUP_TEXT_MARGIN_PX = 24
+# VALUES CHANGE HERE (ui.py DVD Button Mapping, owner 2026-12-25: "so the longest text fits"): pixels kept clear between the widest key name and each side of its key box; every key box takes that width
+DVD_MAP_KEY_BOX_PAD_PX = 12
+POPUP_BODY_FONT_MIN = MENU_MIN_FONT_PX
 # VALUES CHANGE HERE (ui.py: the pixels a Yes/No popup grows by for each body line past its third, so the buttons sit under the last line)
 POPUP_BODY_EXTRA_LINE_PX = 24
 BUSY_OVERLAY_FONT = 22
@@ -4158,6 +4176,11 @@ COLOR_MENU_LOCKED_CELL = (48, 48, 55)
 COLOR_MENU_LOCKED_TEXT = (150, 150, 160)
 COLOR_MENU_EDGE_LOCKED = (145, 145, 155)
 COLOR_MENU_SERVER_LABEL = (175, 175, 185)
+# VALUES CHANGE HERE (ui.py Channels tab, owner 2026-12-25: a server channel's label on the channel name's line (owner chose "SRV" at the menu minimum over a 10 px SERVER): its words, its largest and smallest text size, and the gap in pixels between the face edge, the name, SERVER and the light)
+CHANNEL_SERVER_LABEL_TEXT = "SRV"
+CHANNEL_SERVER_LABEL_MAX_PX = 19
+CHANNEL_SERVER_LABEL_MIN_PX = MENU_MIN_FONT_PX
+CHANNEL_SERVER_LABEL_GAP_PX = 6
 COLOR_MENU_LOCK_DIM = (0, 0, 0, 145)
 COLOR_MENU_LOCK_TEXT = (190, 190, 200)
 
@@ -4266,6 +4289,8 @@ SERVER_PLAN_RETRY_SECONDS = 120.0
 SERVER_PLAN_LENGTHS_RECHECK_SECONDS = 300.0
 # VALUES CHANGE HERE (server_planner.py, owner 2026-12-11 "add some logs in case it happens again we can track it": seconds the show on air's start may move between two planning passes of the same file before a [SERVER PLAN] warning names it and what the pass worked from)
 SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS = 2.0
+# VALUES CHANGE HERE (server_planner.py, owner 2026-12-25: seconds a file in a channel's rows ahead must stay missing before the server plans those rows again; a drive that did not answer for a moment changes nothing)
+SERVER_PLAN_MISSING_CONFIRM_SECONDS = 600.0
 # VALUES CHANGE HERE (share_relay.verify_recent, owner 2026-12-02, send_logs17: how many pieces the player was handed the relay keeps a fingerprint of; how many of the last ones a check reads again from the share and compares when the picture stops or VLC cannot read the file; the fewest seconds between two checks of one file)
 SHARE_RELAY_VERIFY_PIECES_KEPT = 64
 SHARE_RELAY_VERIFY_PIECES_CHECKED = 8
@@ -4654,6 +4679,8 @@ ORGANIZER_HEAT_READ_SECONDS = 10.0
 ORGANIZER_HEAT_STALE_SECONDS = 60.0
 # VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-24: "the point of reading what the computer can handle to begin with is what should keep it from getting hot and divide the resources as needed. the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again": once each time the PC runs over ORGANIZER_HEAT_TARGET_C, the highest share the conversions may run is set this far under the most they ran since the PC was last cool; and how far under ORGANIZER_HEAT_TARGET_C the PC must come before a new time it runs hot counts again (also the margin under which the share may climb))
 ORGANIZER_HEAT_BACKOFF_STEP = 0.05
+# VALUES CHANGE HERE (organizer speed.py, owner 2026-12-26: "back down a little": seconds a PC still over the heat target waits before the next HEAT_BACKOFF_STEP comes off, so it has time to cool between steps)
+ORGANIZER_HEAT_BACKOFF_EVERY_SECONDS = 300.0
 ORGANIZER_HEAT_COOL_BELOW_C = 3.0
 # VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11: the whole PC's load (the conversions' own included) the conversions keep it under, and the lower one while someone watches a Retro TV channel, so streaming and playback keep their room)
 ORGANIZER_LOAD_TARGET = 0.80
@@ -6744,6 +6771,15 @@ def _helper_job(kernel32):
         return _end_job["handle"]
 
 
+def _helper_has_ended(process):
+    """True when a started helper program has already ended (its exit code is there)."""
+    try:
+        return process.poll() is not None
+    except Exception as poll_error:
+        log_swallowed("performance_governor: asking whether a helper program has ended", poll_error)
+        return False
+
+
 def end_with_this_program(process):
     """Windows: puts a started helper program in this program's kill-on-close job, so Windows ends it when this program ends; nothing on other systems; False with one error line when Windows refuses."""
     if os.name != "nt" or process is None or getattr(process, "_handle", None) is None:
@@ -6753,7 +6789,11 @@ def end_with_this_program(process):
         job = _helper_job(kernel32)
         kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         if not kernel32.AssignProcessToJobObject(job, ctypes.c_void_p(int(process._handle))):
-            raise OSError("AssignProcessToJobObject failed (error %d)" % ctypes.get_last_error())
+            _code = ctypes.get_last_error()
+            # WARNING: owner 2026-12-25 (send_logs95: "could not be tied ... AssignProcessToJobObject failed (error 5)" once at each start, for the caption scan's first helper): Windows answers 5 (access denied) for a helper that has already ended; it cannot keep running, so that is no failure.
+            if _helper_has_ended(process):
+                return False
+            raise OSError("AssignProcessToJobObject failed (error %d)" % _code)
         if not _end_job["logged"]:
             _end_job["logged"] = True
             log.info("[GOVERNOR] helper programs (ffmpeg, the caption model) end when this program ends: they are in its job (first: pid %s)", process.pid)
@@ -6801,7 +6841,11 @@ def keep_off_playback_cores(process):
             raise OSError("OpenProcess failed (error %d)" % ctypes.get_last_error())
         try:
             if not kernel32.SetProcessAffinityMask(handle, mask):
-                raise OSError("SetProcessAffinityMask failed (error %d)" % ctypes.get_last_error())
+                _code = ctypes.get_last_error()
+                # WARNING: owner 2026-12-25 (send_logs95: "SetProcessAffinityMask failed (error 5)" with the same helper): a helper that has already ended needs no cores.
+                if _helper_has_ended(process):
+                    return False
+                raise OSError("SetProcessAffinityMask failed (error %d)" % _code)
         finally:
             kernel32.CloseHandle(handle)
         if not _heavy_work_logged["cores"]:
@@ -6954,7 +6998,8 @@ GAME_GRID_COVER_SHAPES = {"DVD": 0.70, "CD": 1.0}
 # VALUES CHANGE HERE (game_deck.py, the ROM list as covers, owner 2026-12-03: a card's width to its height (box art is upright) until the list's own covers have loaded; the smallest letters a name on a card is written in; the most lines a game's name takes on a card with no cover; how many fitted covers are kept)
 GAME_ROM_CARD_WIDTH_RATIO = 0.72
 GAME_ROM_CARD_NAME_LINES = 4
-GAME_ROM_CARD_NAME_MIN_PX = 10
+# VALUES CHANGE HERE (owner 2026-12-25 "the missing image, video/game text in the channel 03 picker page, can be updated": a card name is never under the 17 px menu minimum; was 10)
+GAME_ROM_CARD_NAME_MIN_PX = MENU_MIN_FONT_PX
 GAME_ROM_COVER_CACHE_MAX = 120
 # VALUES CHANGE HERE (game_deck.py: the plain card a game with no cover shows its name on)
 COLOR_GAME_ROM_CARD = (34, 40, 58)
@@ -7042,9 +7087,11 @@ ORGANIZER_TITLE_INDEX_MIN_VOTES_VIDEO = 200
 ORGANIZER_MENU_TITLE_PX = 30
 ORGANIZER_MENU_TAB_H = 34
 ORGANIZER_MENU_BUTTON_H = 30
-ORGANIZER_MENU_SMALL_BUTTON_H = 22
-ORGANIZER_MENU_FONT_PX = 15
-ORGANIZER_MENU_SMALL_FONT_PX = 13
+# VALUES CHANGE HERE (owner 2026-12-25: small Organizer buttons are 26 px tall so the 17 px text does not touch their edges; was 22)
+ORGANIZER_MENU_SMALL_BUTTON_H = 26
+# VALUES CHANGE HERE (owner 2026-12-25 "do the text for the organizer and scrapper tabs": the Organizer's text is never under the 17 px menu minimum; were 15 and 13)
+ORGANIZER_MENU_FONT_PX = MENU_MIN_FONT_PX
+ORGANIZER_MENU_SMALL_FONT_PX = MENU_MIN_FONT_PX
 # VALUES CHANGE HERE (organizer_menu.py text boxes, owner 2026-12-18 "i cant hold down the arrow and it move steady": seconds Left, Right, Backspace or Delete is held before it repeats, and seconds between repeats)
 ORGANIZER_TEXT_REPEAT_DELAY_S = 0.4
 ORGANIZER_TEXT_REPEAT_EVERY_S = 0.035
@@ -7126,3 +7173,60 @@ ORGANIZER_WINDOW_EXPLORER_MARGIN_PX = 12
 ORGANIZER_EXPLORER_READING_SHOWN_AFTER_S = 0.15
 # VALUES CHANGE HERE (main script, owner 2026-12-14 "make our mouse pointer and its double arrow divider drag icon, smaller by 20%": the double arrow's height in pixels while the pointer is on a column divider, was 32)
 MOUSE_DIVIDER_CURSOR_PX = 26
+
+# VALUES CHANGE HERE (timeline.py, owner 2026-12-24: "all in one coherent log/debugging system that is light and does not bog down the program, or spam errors. pipelining it together so we are not running the same tests twice, or unnecessary tests, or miss whats happening along the way in the logs"): the size of logs/app/timeline.txt and logs/server/timeline.txt before it becomes timeline1.txt; how long the same line is counted instead of written again; how many lines may wait for the writer; and the log tags copied into the timeline besides every warning and error)
+TIMELINE_MAX_BYTES = 4 * 1024 * 1024
+TIMELINE_REPEAT_SECONDS = 60.0
+TIMELINE_QUEUE_MAX = 20000
+TIMELINE_MIRROR_TAGS = ("[BOOT TUNE]", "[BOOT CHANNEL]", "[GUIDE OPEN]", "[GUIDE EXIT]", "[UPDATE]", "[CH03 MUSIC]", "[STATIC SOUND]",
+                        "[ORGANIZER THROTTLE]", "[HELPER CPU CAP]", "[HEALTH VITALS]", "[HEALTH STALL]", "[HEALTH STUCK]", "[GOVERNOR] mode",
+                        "[CAPTION SCAN]", "[BURNED-IN SCAN]", "[SERVER SERVICE]", "[SERVER LIVE REMUX]", "[LIVE REMUX]", "[SEND LOGS]",
+                        "[SURF]", "[CLOCK SWITCH]", "[KEEP ON TIME]", "[LOUDNESS PROBE]", "[AUDIO FOLLOW]", "[SETTINGS]", "[MENU BUILD]")
+# VALUES CHANGE HERE (server_sync.py, owner 2026-12-24 ("clean up all old heavy debugging you find"; send_logs86 held 976 "connection ended before its hello was read" lines in seven hours): how long the same connection line is counted instead of written again)
+SERVER_SYNC_REPEAT_LOG_SECONDS = 60.0
+
+# VALUES CHANGE HERE (timeline.RepeatFoldingHandler, owner 2026-12-24 README 522su point 3: "stop the lack of information"): how long a log line with exactly the same text is counted instead of written again in app_log.txt and server_service.log (the count is written when that time is up), and how many different lines are held for counting at once)
+LOG_REPEAT_SECONDS = 60.0
+LOG_REPEAT_LINES_MAX = 2000
+
+# VALUES CHANGE HERE (media_library._start_library_tally, owner 2026-12-24 README 522su point 4): how often each process writes the [LIBRARY TALLY] line (how many files each check has done and how many it could not); the first comes a minute after the library opens)
+LIBRARY_TALLY_SECONDS = 3600.0
+
+# VALUES CHANGE HERE (retro_tv_emulator._check_players_belong, owner 2026-12-24: "stops all its video, audio on exit"): how long after a tune the once-a-second check waits before a player that does not belong to the channel on air is stopped and named in a [PLAYER LEAK] line)
+PLAYER_CHECK_SETTLE_MS = 3000
+
+# VALUES CHANGE HERE (server_sync.ScheduleBroadcaster._watch_steps, owner 2026-12-24, send_logs86 and 88): how long one step of the server's schedule link loop may run before a [SERVER LINK STEP] warning names it and where it waits (a User's link ends after CLIENT_READ_TIMEOUT_S with no message)
+SERVER_LINK_STEP_WARN_SECONDS = 10.0
+
+# VALUES CHANGE HERE (server_tray, owner 2026-12-25: "it should show the loading as it loads if the tray is open"): how often the tray's open menu reads its load bars again and is drawn again when one moved)
+TRAY_MENU_REFRESH_MS = 1000
+
+# VALUES CHANGE HERE (media.caption_repeat_trim, owner 2026-12-25 send_logs92: "multiple examples of the first line, repeating as the beginning of the second line"): how many of a caption's first words must repeat the last words of the caption just before it before they are taken off (one word alone, as "No. No.", is speech said twice)
+CAPTION_REPEAT_MIN_WORDS = 2
+# VALUES CHANGE HERE (media.caption_repeat_trim): how far apart in seconds two captions may be for the later one's first words to count as a repeat of the earlier one's last words
+CAPTION_REPEAT_MAX_GAP_SEC = 1.5
+# VALUES CHANGE HERE (owner 2026-12-26: "captions are still repeating ... hes not going to hurt you, / hes not going to hurt you, hes harmless": seconds after a caption ends within which a caption that starts with that whole caption has those words taken off; a shorter overlap of words keeps CAPTION_REPEAT_MAX_GAP_SEC)
+CAPTION_REPEAT_WHOLE_MAX_GAP_SEC = 10.0
+
+# VALUES CHANGE HERE (server_sync._send_message, owner 2026-12-25 send_logs93: "did you ever figure out why it was disconnecting so much"): the slowest pace in bytes a second a computer on the schedule link may take a message at before the link is dropped; a message bigger than the link's own time limit allows at this pace gets the time it needs (a 1 MB piece of an index copy over Wi-Fi had 2 s and the User was dropped at 03:47:57)
+LINK_SEND_MIN_BYTES_PER_S = 262144
+
+# VALUES CHANGE HERE (retro_tv_emulator._channel_lock_idle_move, owner 2026-12-25: "check this gap for burn in protection and the new password protection ... if you pause on that station and walk away, it jumps to the next channel if you go inactive after 60 secs of no activity"): seconds a locked channel's PIN box may stay up with no key, button or mouse before the TV moves on to the next channel
+CHANNEL_LOCK_IDLE_SECONDS = 60
+
+# VALUES CHANGE HERE (replace_when_free, owner 2026-12-25 send_logs95 and 96: "logs just for you to look for errors, warnings, failures"): how many times a small state file being read by another program at that moment is tried again, and how long to wait between tries, before its write is given up (Windows refuses to replace a file another program has open: watching_now.json, organizer_state.json, server_heartbeat.txt, tray_progress.json)
+FILE_REPLACE_TRIES = 5
+FILE_REPLACE_WAIT_S = 0.05
+
+
+def replace_when_free(source, target):
+    """os.replace(source, target), tried again FILE_REPLACE_TRIES times FILE_REPLACE_WAIT_S apart while Windows refuses it because another program has target open for a moment; the last refusal is raised."""
+    import time as _time
+    for attempt in range(max(1, int(FILE_REPLACE_TRIES))):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt + 1 >= max(1, int(FILE_REPLACE_TRIES)):
+                raise
+            _time.sleep(float(FILE_REPLACE_WAIT_S))

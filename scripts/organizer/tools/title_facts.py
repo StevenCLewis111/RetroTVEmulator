@@ -11,7 +11,7 @@ and keeps them in the HUB: the show or movie in hub_title_facts, and on the vide
 (caption_words.audience_of). Caption making then reads them there (media.caption_title_hints) and looks nothing up.
 """
 import os, re, threading, time
-import config as C, logs
+import logs
 
 log = logs.get(__name__)
 

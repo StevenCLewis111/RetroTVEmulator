@@ -22,6 +22,8 @@ import hashlib
 import json
 import logging
 import os
+import sys
+import traceback
 import select
 import socket
 import struct
@@ -54,6 +56,46 @@ def _log_swallowed(where, error):
         return _gov.log_swallowed(where, error)
     log.warning("[FAILURE] %s: %s: %s", where, type(error).__name__, error)
     return None
+
+
+# WARNING: the fallback number below must match SERVER_SYNC_REPEAT_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
+SERVER_SYNC_REPEAT_LOG_SECONDS = _gov.SERVER_SYNC_REPEAT_LOG_SECONDS if _gov is not None else 60.0
+# WARNING: the fallback number below must match SERVER_LINK_STEP_WARN_SECONDS in performance_governor.py; it is used only when that module fails to import.
+SERVER_LINK_STEP_WARN_SECONDS = getattr(_gov, "SERVER_LINK_STEP_WARN_SECONDS", 10.0) if _gov is not None else 10.0
+# WARNING: the fallback number below must match LINK_SEND_MIN_BYTES_PER_S in performance_governor.py; it is used only when that module fails to import.
+LINK_SEND_MIN_BYTES_PER_S = _gov.LINK_SEND_MIN_BYTES_PER_S if _gov is not None else 262144
+_counted_lines = {}
+_counted_lock = threading.Lock()
+
+
+def _who_ended(error, wait_s=None):
+    """Which side ended a link, in a few words, from the error it ended with."""
+    # WARNING: owner 2026-12-24 (README 522su point 7): a connection line names the other computer and which side ended the link.
+    if isinstance(error, ConnectionAbortedError):
+        return "this PC ended it (Windows or a firewall here dropped the link)"
+    if isinstance(error, ConnectionResetError):
+        return "the other computer ended it (reset)"
+    if isinstance(error, (socket.timeout, TimeoutError)):
+        return "the other computer did not answer in %.0f s" % wait_s if wait_s else "the other computer did not answer in time"
+    if isinstance(error, json.JSONDecodeError) or isinstance(error, ValueError):
+        return "the other computer sent something that is not this program's message"
+    if isinstance(error, ConnectionError):
+        return "the other computer closed it"
+    return "ended by %s" % type(error).__name__
+
+
+def _log_counted(key, message, *args):
+    """Writes a connection line the first time in SERVER_SYNC_REPEAT_LOG_SECONDS; the times it comes again meanwhile are counted and said with the next one written."""
+    # WARNING: owner 2026-12-24 ("clean up all old heavy debugging you find"): send_logs86 held 976 "connection ended before its hello was read" lines in seven hours.
+    now = time.monotonic()
+    with _counted_lock:
+        held = _counted_lines.get(key)
+        if held is not None and now - held[0] < SERVER_SYNC_REPEAT_LOG_SECONDS:
+            held[1] += 1
+            return
+        _counted_lines[key] = [now, 0]
+        more = held[1] if held is not None else 0
+    log.info(message + ("" if not more else " (and %d more like it in the %.0f s before)" % (more, now - held[0])), *args)
 
 
 # WARNING: the fallback values below must match their names in performance_governor.py; they are used only when that module fails to import.
@@ -294,7 +336,18 @@ def _send_message(sock: socket.socket, message: dict) -> None:
     payload = json.dumps(message, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     if len(payload) > MAX_FRAME:
         raise ValueError("schedule payload is too large")
-    sock.sendall(struct.pack("!I", len(payload)) + payload)
+    frame = struct.pack("!I", len(payload)) + payload
+    # WARNING: owner 2026-12-25 (send_logs93, 03:47:57: part 3 of 14 of an index copy, about 1.4 MB, had the link's 2 s and the User was dropped): the time limit covers the whole message, so a big one gets the time it needs at LINK_SEND_MIN_BYTES_PER_S.
+    limit = sock.gettimeout()
+    need = len(frame) / float(max(1, LINK_SEND_MIN_BYTES_PER_S))
+    if limit is None or need <= limit:
+        sock.sendall(frame)
+        return
+    sock.settimeout(need)
+    try:
+        sock.sendall(frame)
+    finally:
+        sock.settimeout(limit)
 
 
 def _recv_exact(sock: socket.socket, size: int) -> bytes:
@@ -352,6 +405,8 @@ class ScheduleBroadcaster:
         # WARNING: index_provider(content key) -> the kept header and index copy of that video, made from this server's own drive (bytes), or None; owner 2026-11-27: "do the server build it change".
         self.index_provider = index_provider
         self._index_queue = []
+        # WARNING: owner 2026-12-25 (send_logs95, 03:49:52 and 06:47:54: a copy of 14 parts held the link loop 10 to 14 s): a copy in parts goes one part a pass (_index_sending), so the keep-alive and the rest go on between its parts.
+        self._index_sending = None
         self._captions_sent = None
         self._captions_pushed_at = -1e9
         self._captions_queue = []
@@ -367,9 +422,13 @@ class ScheduleBroadcaster:
         self._files_digest = {}
         self._files_checked = {}
         self._files_entries = {}
+        # WARNING: owner 2026-12-25 (send_logs93: "did you ever figure out why it was disconnecting so much"): the file list is read on its own thread; _files_building holds the profiles being read, _files_built the lists read and not yet taken by the link loop.
+        self._files_building = set()
+        self._files_built = {}
         self._pending_files_clients = set()
         # WARNING: owner 2026-11-27: "i dont want unnecessary transfer of information"; the digest of the file list each User said it already holds when it joined, so a User holding the current list is told so in one short message instead of being sent all of it again.
         self._client_has_files = {}
+        self._peer_of = {}
         # WARNING: clock_provider(channels, slot_id) -> {channel: {"now": ..., "next": [...]}} (server_clock.ChannelClocks); None sends no clocks.
         self.clock_provider = clock_provider
         self._clocks_sent_at = {}
@@ -389,6 +448,7 @@ class ScheduleBroadcaster:
         self._revisions = {}
         self._last_payloads = {}
         self._last_playback_keys = {}
+        self._last_plan_keys = {}
         self._slot_cache = {}
         self._last_ping = 0.0
         # WARNING: {client socket: (slot id or None, channel, monotonic time reported, [files of that channel the User named, on air first])}
@@ -399,6 +459,36 @@ class ScheduleBroadcaster:
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="retro-tv-schedule-server", daemon=True)
         self._thread.start()
+        if getattr(self, "_step_watch", None) is None or not self._step_watch.is_alive():
+            self._step_watch = threading.Thread(target=self._watch_steps, name="retro-tv-schedule-watch", daemon=True)
+            self._step_watch.start()
+
+    def _step(self, name):
+        """Marks the step the schedule link's loop is on now (None while it waits between passes); a step that ran SERVER_LINK_STEP_WARN_SECONDS or more writes its whole time when it ends."""
+        now = time.monotonic()
+        held = getattr(self, "_step_now", None)
+        self._step_now = None if name is None else (name, now)
+        if held is not None and now - held[1] >= SERVER_LINK_STEP_WARN_SECONDS:
+            log.warning("[SERVER LINK STEP] '%s' took %.0f s; no link was taken and no keep-alive sent meanwhile", held[0], now - held[1])
+
+    def _watch_steps(self):
+        """Every second: when the loop has been on one step SERVER_LINK_STEP_WARN_SECONDS or more, writes once which step and where in the code it is waiting."""
+        # WARNING: owner 2026-12-24 (send_logs86 and 88: the User's link timed out about every 5 minutes and reconnected for 3 to 4 minutes): the schedule link's one loop takes new links, sends every message and the keep-alive, so a step that holds it holds them all; this names the step and the code it waits in.
+        warned = None
+        while not self._stop.is_set():
+            self._stop.wait(1.0)
+            held = getattr(self, "_step_now", None)
+            if held is None or held is warned or time.monotonic() - held[1] < SERVER_LINK_STEP_WARN_SECONDS:
+                continue
+            warned = held
+            where = "unknown"
+            try:
+                frame = sys._current_frames().get(self._thread.ident) if self._thread is not None else None
+                if frame is not None:
+                    where = " < ".join("%s:%d %s" % (os.path.basename(f.filename), f.lineno, f.name) for f in reversed(traceback.extract_stack(frame)[-6:]))
+            except Exception as stack_error:
+                _log_swallowed("server_sync: reading where the schedule link's loop waits", stack_error)
+            log.warning("[SERVER LINK STEP] the schedule link's loop has been on '%s' for %.0f s; it waits in %s", held[0], time.monotonic() - held[1], where)
 
     def stop(self):
         self._stop.set()
@@ -461,10 +551,13 @@ class ScheduleBroadcaster:
                 # WARNING: the normal end: nothing arrived from this computer within its read wait; it is read again on the next pass.
                 continue
             except (OSError, ConnectionError, ValueError, json.JSONDecodeError) as read_error:
-                log.info("[SERVER DIAG] a User's schedule link ended or sent something unreadable; it is dropped: %s: %s", type(read_error).__name__, read_error)
+                _peer = self._peer_of.get(client, "unknown")
+                _log_counted(("read ended", _peer, type(read_error).__name__), "[SERVER DIAG] the schedule link from %s ended or sent something unreadable; it is dropped: %s (%s: %s)",
+                             _peer, _who_ended(read_error), type(read_error).__name__, read_error)
                 with self._lock:
                     self._clients.discard(client)
                     self._slot_of.pop(client, None)
+                    self._peer_of.pop(client, None)
                     self._pending_snapshot_clients.discard(client)
                     self._pending_files_clients.discard(client)
                     self._client_has_files.pop(client, None)
@@ -589,6 +682,9 @@ class ScheduleBroadcaster:
         """Sends one asked-for kept copy per pass, to the User that asked, whole: in numbered parts when it is bigger than one message; one it cannot make is answered as missing, so the User reads it over HTTP itself."""
         if self.index_provider is None:
             return
+        if self._index_sending is not None:
+            self._send_index_part()
+            return
         # WARNING: owner 2026-12-15 (send_logs40: while the User changed channels the server held every copy for minutes, so each change read the start of its file from the server): a copy is what makes a change quick, so it is never held for a channel change; it goes in small parts that never fill the link.
         with self._lock:
             if not self._index_queue:
@@ -611,13 +707,8 @@ class ScheduleBroadcaster:
                 log.warning("[STREAM INDEX] %s: the copy is %.1f MB, more than %d parts; the User is told there is no copy and reads it itself", key, len(data) / 1048576.0, INDEX_COPY_MAX_PARTS)
                 data = None
             else:
-                for number in range(parts):
-                    chunk = data[number * INDEX_COPY_PART_BYTES:(number + 1) * INDEX_COPY_PART_BYTES]
-                    piece = dict(message, part=number, parts=parts, total=len(data), data=base64.b64encode(chunk).decode("ascii"))
-                    if not self._broadcast(piece, [client]):
-                        log.warning("[STREAM INDEX] %s: part %d of %d could not be sent; the User asks again", key, number + 1, parts)
-                        return
-                log.info("[STREAM INDEX] %s: %.1f MB sent whole to a User in %d parts in %.1f s", key, len(data) / 1048576.0, parts, time.monotonic() - started)
+                self._index_sending = {"client": client, "key": key, "data": data, "message": message, "parts": parts, "next": 0, "started": started}
+                self._send_index_part()
                 return
         if data:
             message["data"] = base64.b64encode(data).decode("ascii")
@@ -625,6 +716,27 @@ class ScheduleBroadcaster:
             message["missing"] = True
         if self._broadcast(message, [client]):
             log.info("[STREAM INDEX] %s: %s to a User in %.1f s", key, "%.1f MB sent" % (len(data) / 1048576.0) if data else "no copy could be made, the User reads it itself", time.monotonic() - started)
+
+    def _send_index_part(self):
+        """Sends the next part of the copy being sent (_index_sending) to the User that asked; the copy is let go when its last part went, the User left, or a part could not be sent (the User asks again)."""
+        job = self._index_sending
+        with self._lock:
+            alive = job["client"] in self._clients
+        if not alive:
+            log.info("[STREAM INDEX] %s: the User left after %d of %d parts; the rest is not sent", job["key"], job["next"], job["parts"])
+            self._index_sending = None
+            return
+        number = job["next"]
+        chunk = job["data"][number * INDEX_COPY_PART_BYTES:(number + 1) * INDEX_COPY_PART_BYTES]
+        piece = dict(job["message"], part=number, parts=job["parts"], total=len(job["data"]), data=base64.b64encode(chunk).decode("ascii"))
+        if not self._broadcast(piece, [job["client"]]):
+            log.warning("[STREAM INDEX] %s: part %d of %d could not be sent; the User asks again", job["key"], number + 1, job["parts"])
+            self._index_sending = None
+            return
+        job["next"] = number + 1
+        if job["next"] >= job["parts"]:
+            log.info("[STREAM INDEX] %s: %.1f MB sent whole to a User in %d parts in %.1f s", job["key"], len(job["data"]) / 1048576.0, job["parts"], time.monotonic() - job["started"])
+            self._index_sending = None
 
     def _captions_item(self, key):
         return self.captions.item_for(key)
@@ -699,7 +811,8 @@ class ScheduleBroadcaster:
                 _send_message(client, message)
                 sent.append(client)
             except (OSError, ConnectionError, ValueError) as send_error:
-                log.info("[SERVER DIAG] a User's schedule link could not be sent to; it is dropped: %s: %s", type(send_error).__name__, send_error)
+                _peer = self._peer_of.get(client, "unknown")
+                _log_counted(("send failed", _peer), "[SERVER DIAG] the schedule link to %s could not be sent to; it is dropped: %s (%s: %s)", _peer, _who_ended(send_error), type(send_error).__name__, send_error)
                 dead.append(client)
         if dead:
             with self._lock:
@@ -709,6 +822,7 @@ class ScheduleBroadcaster:
                     self._pending_snapshot_clients.discard(client)
                     self._pending_files_clients.discard(client)
                     self._client_has_files.pop(client, None)
+                    self._peer_of.pop(client, None)
                     self._pending_clock_clients.discard(client)
                     self._pending_rows_clients.discard(client)
             for client in dead:
@@ -729,6 +843,8 @@ class ScheduleBroadcaster:
     def _admit(self, client, address):
         """Runs in its own thread: a new connection gets the server's hello and is let in once it says which profile it watches."""
         host = address[0]
+        step = "sending the hello"
+        began = time.monotonic()
         try:
             try:
                 held = sorted(str(k) for k in (self.slots() or {}))
@@ -738,6 +854,7 @@ class ScheduleBroadcaster:
             # WARNING: owner 2026-12-19 ("it looks at the profile name and the only computer holding that profile is the server. make sure its right"): the hello names the profiles this computer holds, so a User that reached another computer by the server's name tries the next address.
             _send_message(client, {"protocol": PROTOCOL, "type": "hello", "server": self.remote_id, **({"slots": held} if held is not None else {})})
             client.settimeout(JOIN_ANSWER_S)
+            step = "waiting for its join"
             reply = recv_message(client)
             if reply.get("type") != "join":
                 client.close()
@@ -752,9 +869,11 @@ class ScheduleBroadcaster:
                 self._pending_clock_clients.add(client)
                 self._pending_rows_clients.add(client)
                 self._client_has_files[client] = str(reply.get("have_digest") or "")
-            log.info("[SERVER SYNC] a computer connected peer=%s profile=%s", host, slot)
+                self._peer_of[client] = host
+            _log_counted(("connected", host), "[SERVER SYNC] a computer connected peer=%s profile=%s", host, slot)
         except (OSError, ConnectionError, ValueError, json.JSONDecodeError) as hello_error:
-            log.info("[SERVER SYNC] a computer's connection ended before its hello was read; it is closed: %s: %s", type(hello_error).__name__, hello_error)
+            _log_counted(("hello ended", host, type(hello_error).__name__), "[SERVER SYNC] the link from %s ended while %s, %.1f s after it opened: %s (%s: %s); it is closed",
+                         host, step, time.monotonic() - began, _who_ended(hello_error, JOIN_ANSWER_S), type(hello_error).__name__, hello_error)
             try: client.close()
             except OSError:
                 # WARNING: the normal end: the link was already closed.
@@ -768,26 +887,25 @@ class ScheduleBroadcaster:
         with self._lock:
             waiting = [c for c in self._pending_files_clients if self._may_see(c, slot_id)]
         due = now - self._files_checked.get(slot_id, -1e9) >= SERVER_FILES_REFRESH_S
-        if not due and not waiting and slot_id in self._files_entries:
+        with self._lock:
+            built = self._files_built.pop(slot_id, None)
+        if not due and not waiting and built is None and slot_id in self._files_entries:
             return
+        # WARNING: owner 2026-12-25 (send_logs93: 04:35:09, "sending profile server1's file list" took 10 s and the User closed its link that second; the User ends a link after CLIENT_READ_TIMEOUT_S with no message): reading every file's facts and its fingerprint ran on the link loop, which sent nothing meanwhile, not even the keep-alive. The list is read on its own thread (_start_files_build) and the loop takes it when it is done.
+        if due:
+            self._start_files_build(slot_id, channels, now)
         changed = False
-        if due or slot_id not in self._files_entries:
-            self._files_checked[slot_id] = now
-            try:
-                entries = list(self.files_provider(channels) or [])
-            except Exception as exc:
-                _server_breadcrumb(
-                    log, logging.WARNING, f"schedule-files-provider:{self.port}",
-                    "[SERVER DIAG] File facts provider failed port=%s: %s", self.port, exc)
-                return
-            digest = files_digest(entries)
+        previous = previous_digest = None
+        if built is not None:
+            entries, digest = built
             changed = digest != self._files_digest.get(slot_id)
             previous = self._files_entries.get(slot_id)
+            if changed and previous is not None:
+                previous_digest = self._files_digest.get(slot_id)
             self._files_entries[slot_id] = entries
             self._files_digest[slot_id] = digest
-            previous_digest = None
-            if changed and previous is not None:
-                previous_digest = files_digest(previous)
+        if slot_id not in self._files_entries:
+            return
         entries = self._files_entries.get(slot_id, [])
         digest = self._files_digest.get(slot_id, "")
         with self._lock:
@@ -820,6 +938,34 @@ class ScheduleBroadcaster:
             return
         log.info("[SERVER SYNC] slot %s: sending the whole file list, %d files (digest %s), to %s", slot_id, len(entries), digest[:8], "every User" if targets is None else "%d waiting User(s)" % len(targets))
         self._send_parts(slot_id, "files", entries, digest, targets=targets, skip=set(holding))
+
+    def _start_files_build(self, slot_id, channels, now):
+        """Reads the profile's file list (files_provider) and its fingerprint on a thread of its own, one at a time for each profile; the link loop takes the result from _files_built."""
+        with self._lock:
+            if slot_id in self._files_building:
+                return
+            self._files_building.add(slot_id)
+        self._files_checked[slot_id] = now
+
+        def work():
+            started = time.monotonic()
+            result = None
+            try:
+                entries = list(self.files_provider(channels) or [])
+                result = (entries, files_digest(entries))
+            except Exception as exc:
+                _server_breadcrumb(
+                    log, logging.WARNING, f"schedule-files-provider:{self.port}",
+                    "[SERVER DIAG] File facts provider failed port=%s: %s", self.port, exc)
+            took = time.monotonic() - started
+            if took >= SERVER_LINK_STEP_WARN_SECONDS:
+                log.info("[SERVER SYNC] profile %s's file list took %.0f s to read; the schedule link went on meanwhile", slot_id, took)
+            with self._lock:
+                self._files_building.discard(slot_id)
+                if result is not None:
+                    self._files_built[slot_id] = result
+
+        threading.Thread(target=work, name="retro-tv-files-list", daemon=True).start()
 
     def _send_parts(self, slot_id, kind, entries, digest, extra=None, targets=None, skip=()):
         """Sends a list of file entries as numbered parts of SERVER_FILES_BATCH files; a User that took the whole list is no longer waiting for one."""
@@ -919,13 +1065,16 @@ class ScheduleBroadcaster:
             log.info("[SERVER DIAG] Schedule broadcaster listening host=%s port=%s",
                      self.host, self.port)
             while not self._stop.is_set():
+                self._step("taking a new link")
                 try:
                     client, address = server.accept(); client.settimeout(2.0)
                     threading.Thread(target=self._admit, args=(client, address), daemon=True, name="retro-tv-admit").start()
                 except socket.timeout:
                     # WARNING: the normal end: no computer connected during this wait.
                     pass
+                self._step("reading what the Users watch")
                 self._read_watching()
+                self._step("listing the profiles")
                 try:
                     slots = dict(self.slots() or {})
                 except Exception as exc:
@@ -935,6 +1084,7 @@ class ScheduleBroadcaster:
                         self.port, exc,
                     )
                     slots = {}
+                self._step("reading the playback settings")
                 try:
                     playback = sanitize_playback(
                         self.playback_provider() if self.playback_provider else None)
@@ -949,6 +1099,7 @@ class ScheduleBroadcaster:
                     anyone = bool(self._clients)
                 for slot_id, path in slots.items():
                     try:
+                        self._step("reading profile %s" % slot_id)
                         channels, reread = self._read_slot(path)
                         # WARNING: owner 2026-11-18: the slot file is read and compared only when it changed on disk or the playback settings did; it used to be read, parsed and written out again twice a second for every slot, with or without a User.
                         playback_key = json.dumps(playback, sort_keys=True)
@@ -961,16 +1112,31 @@ class ScheduleBroadcaster:
                             if changed:
                                 self._last_payloads[slot_id] = payload
                                 self._revisions[slot_id] = self._revisions.get(slot_id, 0) + 1
-                                if self.on_slot_changed is not None:
+                                # WARNING: owner 2026-12-26 ("why does it have to check every few mins if it changed"): the program on this PC writes where each channel is (its playback log) into the profile at every show, which woke the planner every few minutes; the planner is told only when what a schedule is planned from changed (a channel's settings, lineups or start number), never for the playback log.
+                                plan_key = json.dumps({str(k): ({f: v for f, v in c.items() if f != "playback_log"}, (c.get("playback_log") or {}).get("intro_seed"))
+                                                       if isinstance(c, dict) else c for k, c in (channels or {}).items()}, sort_keys=True, default=str)
+                                plan_changed = plan_key != self._last_plan_keys.get(slot_id)
+                                self._last_plan_keys[slot_id] = plan_key
+                                if plan_changed and self.on_slot_changed is not None:
                                     try:
                                         self.on_slot_changed(slot_id)
                                     except Exception as exc:
                                         log.warning("[SERVER SYNC] telling the planner that slot %s changed failed: %s", slot_id, exc)
                         if not anyone:
                             continue
+                        self._step("sending profile %s's file list" % slot_id)
                         self._send_files(slot_id, channels)
+                        if self.files_provider is not None and slot_id not in self._files_entries:
+                            # WARNING: the file facts always go out before the schedule they describe; while the profile's first list is still being read, its clocks, rows and schedule wait, and a changed schedule is kept for every User of the profile.
+                            if changed:
+                                with self._lock:
+                                    self._pending_snapshot_clients.update(c for c in self._clients if self._may_see(c, slot_id))
+                            continue
+                        self._step("sending profile %s's channel clocks" % slot_id)
                         self._send_clocks(slot_id, channels)
+                        self._step("sending profile %s's schedule rows" % slot_id)
                         self._send_rows(slot_id, channels)
+                        self._step("sending profile %s's schedule" % slot_id)
                         with self._lock:
                             pending_now = bool(self._pending_snapshot_clients)
                         if not changed and not pending_now:
@@ -1002,12 +1168,16 @@ class ScheduleBroadcaster:
                         )
                 # WARNING: a User reads with a time limit; without a message every few seconds an unchanged schedule looked like a lost server and the link dropped and reconnected over and over.
                 if anyone:
+                    self._step("sending saved captions")
                     self._send_captions()
+                    self._step("sending a stream index copy")
                     self._send_index_copy()
                 _now = time.monotonic()
                 if _now - self._last_ping >= SERVER_KEEPALIVE_S:
+                    self._step("sending the keep-alive")
                     self._last_ping = _now
                     self._broadcast({"protocol": PROTOCOL, "type": "ping", "utc_offset_s": local_utc_offset_s(), "server_time": station_clock.now_epoch()})
+                self._step(None)
                 self._wait_answering(self.poll_interval)
         except OSError as exc:
             _server_breadcrumb(
@@ -1481,6 +1651,7 @@ class ScheduleClient:
     def _run(self):
         connection_state = None
         while not self._stop.is_set():
+            up_since = None
             try:
                 self._status("connecting")
                 self.sock = self._connect()
@@ -1489,6 +1660,7 @@ class ScheduleClient:
                     self._stop.wait(max(self.retry_interval, 5.0))
                     continue
                 self._status("connected")
+                up_since = time.monotonic()
                 self._file_parts = {}
                 if connection_state != "connected":
                     log.info("[SERVER DIAG] Schedule connection established "
@@ -1527,7 +1699,9 @@ class ScheduleClient:
                     _server_breadcrumb(
                         log, logging.WARNING, f"schedule-client-offline:{self.host}:{self.port}",
                         "[SERVER DIAG] Schedule server offline host=%s port=%s "
-                        "slot=%s: %s", self.host, self.port, self.slot_id, exc,
+                        "slot=%s, %s: %s (%s: %s)", self.host, self.port, self.slot_id,
+                        ("after %.0f s connected" % (time.monotonic() - up_since)) if up_since is not None else "before it connected",
+                        _who_ended(exc, CLIENT_READ_TIMEOUT_S), type(exc).__name__, exc,
                     )
                     connection_state = "offline"
             finally:

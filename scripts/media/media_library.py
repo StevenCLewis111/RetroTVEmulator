@@ -288,7 +288,7 @@ SCAN_FACT_COLUMNS = (
     "captions_blob", "captions_source", "captions_reason", "caption_kind", "caption_srt_path",
     "unplayable_strikes", "unplayable_reason", "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason",
     "loudness_timeout_streak", "loudness_next_retry_ts", "share_index_kept", "share_index_at",
-    "remux_file", "remux_size", "remux_version", "remux_reason", "real_end_checked")
+    "remux_file", "remux_size", "remux_version", "remux_reason", "real_end_checked", "burned_in_unsure_tries", "audio_one_side")
 OWNER_COLUMNS = (
     "manual_gain_db", "loudness_off_gain_db", "audio_track_id", "audio_track_name", "audio_track_index",
     "learn_series_key", "learn_change_db", "learn_change_at", "learn_baseline_db", "learn_applied_db", "learn_slider_db",
@@ -340,6 +340,10 @@ _LIBRARY_ADDED_COLUMNS = (
     ("remux_version", "INTEGER"),
     ("remux_reason", "TEXT"),
     ("real_end_checked", "INTEGER"),
+    # WARNING: owner 2026-12-24 (send_logs86): how many times the burned-in check could not tell (BURNED_IN_UNSURE_TRIES_MAX), shared by every caller of detect_burned_in_if_needed.
+    ("burned_in_unsure_tries", "INTEGER"),
+    # WARNING: owner 2026-12-24: "left" or "right" when the file's sound is on that side only (media.one_sided), "" when it is on both; read by the program's channel mode.
+    ("audio_one_side", "TEXT"),
     # WARNING: owner 2026-12-18 ("make sure the video has this info already and is added to the HUB info ... so that it can be grabbed from the prep location"): the Media Organizer
     # WARNING: links each video to its show or movie in hub_title_facts and keeps its rating and audience here, ahead of caption making.
     ("title_key", "TEXT"),
@@ -395,6 +399,8 @@ class MediaLibrary:
         self._clear_guesses_of_measured_files()
         for _version in self.MUSIC_GAIN_CLEARS:
             self._clear_music_gains_once(_version)
+        self._retry_unsure_burned_in_once()
+        _start_library_tally(self)
 
     # WARNING: owner 2026-11-30: "clear the visualizer music gain on next version that is V2.4.3 so it can fix the audio"; asked which, the owner picked "Presses and measured gain".
     MUSIC_GAIN_COLUMNS = ("gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db", "gain_checked", "gain_windows", "track_gains",
@@ -403,6 +409,25 @@ class MediaLibrary:
     # WARNING: owner 2026-12-01: "clear music gains for next version for testing and get us to V2.4.5"; each version named here clears every song's gain once per library.
     MUSIC_GAIN_CLEARS = ("2.4.3", "2.4.5")
     MUSIC_SUFFIXES = (".mp3", ".wav", ".flac", ".ogg", ".m4a", ".wma", ".aac", ".opus", ".aif", ".aiff")
+
+    def _retry_unsure_burned_in_once(self):
+        """Once per library: the burned-in check's tries are cleared on every file it could not tell, so each gets BURNED_IN_UNSURE_TRIES_MAX tries again and its line says what ffmpeg wrote, which those tries were made without."""
+        # WARNING: owner 2026-12-25 ("so have it rescan them with the new updated logs so it can find out"): Supernatural S01E12 to S01E17 used up their tries on the server before 522sn kept ffmpeg's own error.
+        name = "burned_in_unsure_retried_3_3_0"
+        try:
+            if self._conn.execute("SELECT 1 FROM library_once WHERE name=?", (name,)).fetchone():
+                return
+            cleared = self._conn.execute("UPDATE library SET burned_in_unsure_tries=NULL WHERE COALESCE(burned_in_unsure_tries, 0) > 0").rowcount
+            self._conn.execute("INSERT INTO library_once(name, done_at) VALUES (?,?)", (name, time.time()))
+            self._conn.commit()
+            if cleared:
+                log.info("[BURNED-IN SCAN] V3.3.0: %d file(s) the check could not tell are checked again, %d tries each, with ffmpeg's own error in their lines", cleared, int(BURNED_IN_UNSURE_TRIES_MAX))
+        except Exception as _swallowed_error:
+            _log_swallowed("_retry_unsure_burned_in_once", _swallowed_error)
+            try:
+                self._conn.rollback()
+            except Exception as _rollback_error:
+                _log_swallowed("_retry_unsure_burned_in_once: rollback", _rollback_error)
 
     def _clear_music_gains_once(self, version="2.4.3"):
         """Once per library for each version of MUSIC_GAIN_CLEARS: every song's gain is cleared, the owner's own presses in every setup (regular, server profiles, streamed servers) and the measured loudness, so the songs are measured again and play at the gain the scan finds; videos are not touched."""
@@ -867,7 +892,7 @@ class MediaLibrary:
                                 held["content_key"] = str(new_key)
                                 self._conn.execute('INSERT OR IGNORE INTO "%s" (%s) VALUES (%s)' % (table, ", ".join('"%s"' % c for c in held), ", ".join("?" * len(held))), list(held.values()))
                 except sqlite3.Error as carry_error:
-                    log.warning("[MOVED FILES] could not carry what the HUB knew of %s to its converted copy: %s", os.path.basename(str(new_path)), carry_error)
+                    log.warning("[MOVED FILES] could not carry what the HUB knew of %s to its converted copy: %s", _media_failed_name(str(new_path)), carry_error)
         self.store_path_key(norm, st.st_size, st.st_mtime, str(new_key))
         for held in [k for k in list(self._screen_memo) if isinstance(k, tuple) and len(k) == 2 and k[1] == norm]:
             self._screen_memo.pop(held, None)
@@ -933,6 +958,23 @@ class MediaLibrary:
         with self._lock:
             rows = self._conn.execute("SELECT caption_srt_path FROM library WHERE caption_srt_path IS NOT NULL").fetchall()
         return {os.path.normcase(os.path.normpath(str(r[0]))) for r in rows if r[0]}
+
+    def scan_tally_text(self) -> str:
+        """How far each check has got over the whole library, in one line: files known, headers read, picture boxes, loudness, captions, the burned-in check's sure and unsure files, broken and silent files."""
+        if not self._take_for_reading():
+            return ""
+        try:
+            row = self._conn.execute(
+                "SELECT COUNT(*), SUM(header_probed_at IS NOT NULL), SUM(picture_box IS NOT NULL), SUM(gain IS NOT NULL), "
+                "SUM(captions_blob IS NOT NULL OR saved_captions_file IS NOT NULL), SUM(captions_source = ?), "
+                "SUM(COALESCE(burned_in_unsure_tries, 0) > 0), SUM(COALESCE(burned_in_unsure_tries, 0) >= ?), "
+                "SUM(confirmed_unplayable = 1), SUM(confirmed_no_audio = 1), SUM(audio_one_side IS NOT NULL) FROM library",
+                (_BI_SOURCE_BAKED, int(BURNED_IN_UNSURE_TRIES_MAX))).fetchone()
+        finally:
+            self._lock.release()
+        n = [int(v or 0) for v in row]
+        return ("%d files: header read %d, picture box %d, loudness %d, captions %d; burned-in: captions in the picture %d, could not tell %d (%d given up); "
+                "broken %d, no sound %d, sound on one side %d" % tuple(n))
 
     def get_entry(self, content_key: str) -> Optional[dict]:
         """The library row of one content key as a dictionary, or None; on the screen thread while the database is busy, the row last seen (None when none was)."""
@@ -1413,10 +1455,10 @@ def read_real_end(file_path: str, stated: float, ffmpeg_path: Optional[str] = No
                 timeout=REAL_END_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL,
             )
     except subprocess.TimeoutExpired:
-        log.error("[LENGTH CHECK] the end of %s could not be read in %.0f s", os.path.basename(file_path), REAL_END_TIMEOUT_SECONDS)
+        log.error("[LENGTH CHECK] the end of %s could not be read in %.0f s", _media_failed_name(file_path), REAL_END_TIMEOUT_SECONDS)
         return None
     except Exception as run_error:
-        log.error("[LENGTH CHECK] the end of %s could not be read: %s", os.path.basename(file_path), run_error)
+        log.error("[LENGTH CHECK] the end of %s could not be read: %s", _media_failed_name(file_path), run_error)
         return None
     return parse_real_end((result.stderr or "") + "\n" + (result.stdout or ""))
 
@@ -1694,15 +1736,21 @@ def _pb_gpu_decode_args(ffmpeg: str) -> list:
     return ["-hwaccel", hwaccel]
 
 
-def _pb_gpu_decode_failed(file_path: str, returncode) -> None:
+def _media_failed_name(path):
+    """media.failed_file_name: the file name for a failure line, the file's full path written at its first failure."""
+    import media as _media
+    return _media.failed_file_name(path)
+
+
+def _pb_gpu_decode_failed(file_path: str, returncode, said="") -> None:
     """Counts one failed GPU decode; once the governor's limit is reached the picture-box scan decodes on the CPU for the rest of the run."""
     # WARNING: with no governor the GPU decode is never switched on (_pb_gpu_decode_args returns no GPU arguments), so the fallback limit of 1 only guards a call that cannot happen.
     failure_limit = int(_governor.SCAN_GPU_DECODE_FAILURE_LIMIT) if _governor is not None else 1
     with _pb_gpu_lock:
         _pb_gpu_state["failures"] += 1
         count = _pb_gpu_state["failures"]
-    log.warning("[PICTURE BOX] GPU decode of %s failed (exit %s), sample redone on the CPU (%d of %d)",
-                os.path.basename(file_path), returncode, count, failure_limit)
+    log.warning("[PICTURE BOX] GPU decode of %s failed (exit %s%s), sample redone on the CPU (%d of %d)",
+                _media_failed_name(file_path), returncode, (": " + said) if said else "", count, failure_limit)
     if count >= failure_limit:
         log.warning("[PICTURE BOX] GPU decode switched off for this run after %d failures; scans decode on the CPU", count)
 
@@ -1741,7 +1789,8 @@ def _pb_run_sample(file_path: str, ffmpeg: str, t: float, timeout: float):
                 result = None
             # WARNING: a GPU decode that fails must be redone on the CPU in the same slot, or a file the GPU cannot decode would be reported as unreadable and could be removed as broken.
             if gpu_args and (result is None or getattr(result, "returncode", 0) != 0 or not result.stdout):
-                _pb_gpu_decode_failed(file_path, "timeout" if result is None else getattr(result, "returncode", None))
+                _pb_gpu_decode_failed(file_path, "timeout" if result is None else getattr(result, "returncode", None),
+                                      "" if result is None else _media._helper_said(result))
                 result = _media._heavy_run(
                     _command([]), capture_output=True,
                     timeout=timeout, stdin=subprocess.DEVNULL,
@@ -1888,7 +1937,7 @@ BURNED_IN_DETECTOR_VERSION = 5
 _BI_SOURCE_BAKED = "baked"
 _BI_SOURCE_CLEAN = "clean"
 
-# WARNING: the fallback numbers below must match BURNED_IN_FRAME_W, BURNED_IN_FRAME_H, BURNED_IN_SAMPLE_FRACTIONS, BURNED_IN_FALLBACK_OFFSETS_S, BURNED_IN_FRAME_TIMEOUT_S, BURNED_IN_REGION_TOP_FRAC, BURNED_IN_REGION_LEFT_FRAC, BURNED_IN_REGION_RIGHT_FRAC, BURNED_IN_BRIGHT_MIN, BURNED_IN_DARK_MAX, BURNED_IN_OUTLINE_REACH_PX, BURNED_IN_ROW_MIN_TEXT_FRAC, BURNED_IN_ROW_MIN_TRANSITIONS, BURNED_IN_BAND_MIN_H_FRAC, BURNED_IN_BAND_MAX_H_FRAC, BURNED_IN_BAND_MIN_WIDTH_FRAC, BURNED_IN_BAND_CENTER_RANGE, BURNED_IN_BAND_MIN_GLYPH_CLUSTERS, BURNED_IN_BAND_MAX_FILL, BURNED_IN_BAND_CONTRAST_RATIO, BURNED_IN_POSITION_TOLERANCE_FRAC, BURNED_IN_MIN_POSITIVE_FRAMES, BURNED_IN_MAX_BANDS_PER_FRAME, BURNED_IN_EARLY_STOP_FRAMES, BURNED_IN_MIN_AGREEING_SHARE, BURNED_IN_MIN_POSITIVE_SHARE, BURNED_IN_STATIC_BAND_TOLERANCE_FRAC, BURNED_IN_STATIC_BAND_MAX_SHARE, BURNED_IN_REFERENCE_FRAME_H, BURNED_IN_BAND_GAP_ROWS, BURNED_IN_BAND_MAX_GLYPH_RUN_FRAC, BURNED_IN_EDGE_MARGIN_FRAC, BURNED_IN_SYMBOL_MAX_WIDTH_FRAC, BURNED_IN_SYMBOL_ASPECT, BURNED_IN_SYMBOL_FILL, BURNED_IN_SYMBOL_MIN_AREA_FRAC, BURNED_IN_SYMBOL_CENTRE_TOLERANCE, BURNED_IN_SYMBOL_JOIN_FRAC, BURNED_IN_SYMBOL_OTHERS_RATIO, BURNED_IN_BAND_MIN_BOTTOM_FRAC, BURNED_IN_BAR_ROW_MAX, BURNED_IN_BAR_MIN_FRAC, BURNED_IN_BAR_MAX_TOTAL_FRAC, BURNED_IN_BLACK_CARD_MEDIAN, BURNED_IN_BLACK_CARD_DARK_FRAC, BURNED_IN_LONG_FILE_S, BURNED_IN_LONG_START_FRAC, BURNED_IN_LONG_END_FRAC in performance_governor.py; they are used only when that module fails to import.
+# WARNING: the fallback numbers below must match BURNED_IN_FRAME_W, BURNED_IN_FRAME_H, BURNED_IN_SAMPLE_FRACTIONS, BURNED_IN_FALLBACK_OFFSETS_S, BURNED_IN_FRAME_TIMEOUT_S, BURNED_IN_REGION_TOP_FRAC, BURNED_IN_REGION_LEFT_FRAC, BURNED_IN_REGION_RIGHT_FRAC, BURNED_IN_BRIGHT_MIN, BURNED_IN_DARK_MAX, BURNED_IN_OUTLINE_REACH_PX, BURNED_IN_ROW_MIN_TEXT_FRAC, BURNED_IN_ROW_MIN_TRANSITIONS, BURNED_IN_BAND_MIN_H_FRAC, BURNED_IN_BAND_MAX_H_FRAC, BURNED_IN_BAND_MIN_WIDTH_FRAC, BURNED_IN_BAND_CENTER_RANGE, BURNED_IN_BAND_MIN_GLYPH_CLUSTERS, BURNED_IN_BAND_MAX_FILL, BURNED_IN_BAND_CONTRAST_RATIO, BURNED_IN_POSITION_TOLERANCE_FRAC, BURNED_IN_MIN_POSITIVE_FRAMES, BURNED_IN_MAX_BANDS_PER_FRAME, BURNED_IN_EARLY_STOP_FRAMES, BURNED_IN_MIN_AGREEING_SHARE, BURNED_IN_MIN_POSITIVE_SHARE, BURNED_IN_STATIC_BAND_TOLERANCE_FRAC, BURNED_IN_STATIC_BAND_MAX_SHARE, BURNED_IN_REFERENCE_FRAME_H, BURNED_IN_BAND_GAP_ROWS, BURNED_IN_BAND_MAX_GLYPH_RUN_FRAC, BURNED_IN_EDGE_MARGIN_FRAC, BURNED_IN_SYMBOL_MAX_WIDTH_FRAC, BURNED_IN_SYMBOL_ASPECT, BURNED_IN_SYMBOL_FILL, BURNED_IN_SYMBOL_MIN_AREA_FRAC, BURNED_IN_SYMBOL_CENTRE_TOLERANCE, BURNED_IN_SYMBOL_JOIN_FRAC, BURNED_IN_SYMBOL_OTHERS_RATIO, BURNED_IN_BAND_MIN_BOTTOM_FRAC, BURNED_IN_BAR_ROW_MAX, BURNED_IN_BAR_MIN_FRAC, BURNED_IN_BAR_MAX_TOTAL_FRAC, BURNED_IN_BLACK_CARD_MEDIAN, BURNED_IN_BLACK_CARD_DARK_FRAC, BURNED_IN_LONG_FILE_S, BURNED_IN_LONG_START_FRAC, BURNED_IN_LONG_END_FRAC, BURNED_IN_UNSURE_TRIES_MAX in performance_governor.py; they are used only when that module fails to import.
 _BI_FRAME_W = _governor.BURNED_IN_FRAME_W if _governor is not None else 960
 _BI_FRAME_H = _governor.BURNED_IN_FRAME_H if _governor is not None else 540
 _BI_LONG_FILE_S = _governor.BURNED_IN_LONG_FILE_S if _governor is not None else 600.0
@@ -1897,6 +1946,7 @@ _BI_LONG_END_FRAC = _governor.BURNED_IN_LONG_END_FRAC if _governor is not None e
 _BI_SAMPLE_FRACTIONS = _governor.BURNED_IN_SAMPLE_FRACTIONS if _governor is not None else (0.06, 0.14, 0.22, 0.30, 0.38, 0.46, 0.54, 0.62, 0.70, 0.78, 0.86, 0.94)
 _BI_FALLBACK_OFFSETS_S = _governor.BURNED_IN_FALLBACK_OFFSETS_S if _governor is not None else (20.0, 60.0, 120.0, 180.0, 240.0, 300.0)
 _BI_FRAME_TIMEOUT_S = _governor.BURNED_IN_FRAME_TIMEOUT_S if _governor is not None else 20.0
+BURNED_IN_UNSURE_TRIES_MAX = _governor.BURNED_IN_UNSURE_TRIES_MAX if _governor is not None else 3
 _BI_REGION_TOP_FRAC = _governor.BURNED_IN_REGION_TOP_FRAC if _governor is not None else 0.55
 _BI_REGION_LEFT_FRAC = _governor.BURNED_IN_REGION_LEFT_FRAC if _governor is not None else 0.125
 _BI_REGION_RIGHT_FRAC = _governor.BURNED_IN_REGION_RIGHT_FRAC if _governor is not None else 0.875
@@ -2124,8 +2174,8 @@ def _bi_frame_text_bands(gray):
     return found
 
 
-def _bi_grab_frame(file_path, ffmpeg, t, timeout):
-    """One scaled gray frame as a numpy array, or None when ffmpeg timed out or produced nothing."""
+def _bi_grab_frame(file_path, ffmpeg, t, timeout, errors=None):
+    """One scaled gray frame as a numpy array, "timeout" when ffmpeg ran out of time, or None when it produced nothing; what ffmpeg wrote about the failure is added to errors."""
     import numpy as np
     cmd = [
         ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
@@ -2147,6 +2197,9 @@ def _bi_grab_frame(file_path, ffmpeg, t, timeout):
         return None
     data = result.stdout or b""
     if len(data) != _BI_FRAME_W * _BI_FRAME_H:
+        if errors is not None:
+            said = (result.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+            errors.append("exit %s at %.0fs: %s" % (result.returncode, t, said[-1][:200] if said else "no frame and no error text"))
         return None
     return np.frombuffer(data, dtype=np.uint8).reshape(_BI_FRAME_H, _BI_FRAME_W)
 
@@ -2198,6 +2251,7 @@ def detect_burned_in_captions(file_path, duration=None, ffmpeg_path=None,
 
     positives = []
     positive_times = []
+    ffmpeg_errors = []
     decoded = 0
     timeouts = 0
     planned = 0
@@ -2207,7 +2261,7 @@ def detect_burned_in_captions(file_path, duration=None, ffmpeg_path=None,
         times = _bi_sample_times(duration, extra=extra)
         planned += len(times)
         for t in times:
-            frame = _bi_grab_frame(file_path, ffmpeg, t, frame_timeout)
+            frame = _bi_grab_frame(file_path, ffmpeg, t, frame_timeout, ffmpeg_errors)
             if isinstance(frame, str):
                 timeouts += 1
                 continue
@@ -2235,6 +2289,8 @@ def detect_burned_in_captions(file_path, duration=None, ffmpeg_path=None,
     if decoded == 0:
         if diag is not None:
             diag["reason"] = "no_frames"
+            if ffmpeg_errors:
+                diag["ffmpeg"] = ffmpeg_errors[0]
         return None
     # WARNING: samples lost to timeouts mean a struggling drive; that must not be stored as "clean".
     if timeouts and decoded < planned // 2:
@@ -2344,7 +2400,7 @@ class ProbeLibrary:
         result = combined_header_probe(file_path, ffmpeg_path=self.ffmpeg_path)
         if not result.ok:
             log.warning("[MEDIA LIBRARY] header probe failed for %s: %s",
-                        os.path.basename(file_path), result.error)
+                        _media_failed_name(file_path), result.error)
             return
         try:
             import media as _media
@@ -2553,9 +2609,21 @@ class ProbeLibrary:
         return True
 
     def file_changed_on_disk(self, file_path: str) -> bool:
-        """True when the library keyed this path before and the file's size or modified time no longer match what was recorded."""
+        """True when the library keyed this path before and the file's size or modified time no longer match what was recorded, or the file is gone (so the hubs forget it)."""
         try:
             st = _stat_any(file_path)
+        except FileNotFoundError as _gone:
+            # WARNING: owner 2026-12-25 (send_logs96: a half-made .converting.mp4 renamed long ago was looked at again at every sweep): a file that is gone counts as changed, so the hubs forget it and no one asks for it again. Gone means the server answered that it does not have it (a server path), or its folder is there without it; a drive that is unplugged or asleep is not a file gone.
+            _server_path = str(file_path).startswith("\\\\")
+            try:
+                _folder_there = (not _server_path) and os.path.isdir(os.path.dirname(os.path.abspath(str(file_path))))
+            except OSError as _folder_error:
+                _log_swallowed("ProbeLibrary.file_changed_on_disk: looking for the folder of a file that is gone", _folder_error)
+                _folder_there = False
+            if _server_path or _folder_there:
+                return True
+            _log_swallowed("ProbeLibrary.file_changed_on_disk: st = os.stat(file_path)", _gone)
+            return False
         except OSError as _swallowed_error:
             _log_swallowed("ProbeLibrary.file_changed_on_disk: st = os.stat(file_path)", _swallowed_error)
             return False
@@ -2597,6 +2665,10 @@ class ProbeLibrary:
         if diag is None:
             diag = {}
         entry = self.library.get_entry(content_key)
+        # WARNING: owner 2026-12-24 (send_logs86): the caption scan's caption source look and the server scan both reached this check; the tries are kept on the file's record so every caller shares one limit.
+        unsure_tries = int((entry or {}).get("burned_in_unsure_tries") or 0)
+        if unsure_tries >= BURNED_IN_UNSURE_TRIES_MAX:
+            return None
         if entry is None or not entry.get("header_probed_at"):
             entry = self.get_or_probe_sync(file_path)
         if entry is not None and entry.get("width") is None and entry.get("header_probed_at"):
@@ -2605,8 +2677,21 @@ class ProbeLibrary:
             verdict = detect_burned_in_captions(
                 file_path, duration=(entry or {}).get("duration"),
                 ffmpeg_path=self.ffmpeg_path, diag=diag)
-        log.info("[BURNED-IN SCAN] %s -> %s (%s)", os.path.basename(file_path),
-                 {True: "captions are part of the picture", False: "no captions in the picture", None: "could not tell, will retry"}[verdict],
+        if verdict is None:
+            unsure_tries += 1
+            self.library.upsert_fields(content_key, burned_in_unsure_tries=unsure_tries)
+            said = ("could not tell, try %d of %d" % (unsure_tries, BURNED_IN_UNSURE_TRIES_MAX) if unsure_tries < BURNED_IN_UNSURE_TRIES_MAX
+                    else "could not tell %d times, not asked again; its captions are made by listening" % unsure_tries)
+        else:
+            said = "captions are part of the picture" if verdict else "no captions in the picture"
+        if verdict is None:
+            # WARNING: owner 2026-12-24 (README 522su point 2): a file that could not be read is named by its full path and what ffmpeg was given to open.
+            try:
+                diag["opened"] = _probe_target(file_path)
+            except Exception as _target_error:
+                diag["opened"] = "unknown (%s)" % _target_error
+            diag["path"] = file_path
+        log.info("[BURNED-IN SCAN] %s -> %s (%s)", os.path.basename(file_path), said,
                  ", ".join(f"{key}={value}" for key, value in diag.items()) or "no details")
         if verdict is None:
             return None
@@ -2614,6 +2699,7 @@ class ProbeLibrary:
             content_key,
             captions_source=_BI_SOURCE_BAKED if verdict else _BI_SOURCE_CLEAN,
             captions_reason=f"burned_in_v{BURNED_IN_DETECTOR_VERSION}",
+            burned_in_unsure_tries=None,
         )
         return verdict
 
@@ -2687,6 +2773,39 @@ def _title_facts_dict(row):
         except ValueError:
             out[k] = []
     return out
+
+
+# WARNING: the fallback number below must match LIBRARY_TALLY_SECONDS in performance_governor.py; it is used only when that module fails to import.
+LIBRARY_TALLY_SECONDS = getattr(_governor, "LIBRARY_TALLY_SECONDS", 3600.0) if _governor is not None else 3600.0
+_library_tally_started = set()
+_library_tally_lock = threading.Lock()
+
+
+def _start_library_tally(library):
+    """Writes the library's tally a little after it opens and then every LIBRARY_TALLY_SECONDS, on its own background thread, once per library file in a process."""
+    # WARNING: owner 2026-12-24 (README 522su point 4): a log that shows only failures can not tell "these files fail" from "every file fails"; the tally says how many each check has done and how many it could not.
+    key = os.path.normcase(os.path.abspath(str(library.db_path)))
+    with _library_tally_lock:
+        if key in _library_tally_started:
+            return
+        _library_tally_started.add(key)
+
+    def _run():
+        delay = 60.0
+        while True:
+            time.sleep(delay)
+            delay = max(60.0, float(LIBRARY_TALLY_SECONDS))
+            try:
+                text = library.scan_tally_text()
+            except sqlite3.ProgrammingError:
+                # WARNING: the normal end: the library was closed, so its tally ends with it.
+                return
+            except Exception as tally_error:
+                log.warning("[LIBRARY TALLY] the library at %s could not be counted: %s", library.db_path, tally_error)
+                continue
+            if text:
+                log.info("[LIBRARY TALLY] %s", text)
+    threading.Thread(target=_run, name="LibraryTally", daemon=True).start()
 
 
 _shared_probe_library = None

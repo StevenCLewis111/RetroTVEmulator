@@ -125,6 +125,16 @@ def songs_for(path):
     return ([str(path)] if is_song(path) else []), 0
 
 
+def is_link(entry):
+    """True for a folder entry that is a junction or a symbolic link, which a look through the drives does not follow."""
+    # WARNING: owner send_logs88 and 89 2026-12-25: a user's folder holds Windows' old-name junctions (Application Data, Cookies, Local Settings, My Documents, NetHood, PrintHood, Recent, SendTo, Start Menu, Templates) that refuse to be listed, 1,932 refused folders in one service log; the folders they stand for are looked through under their own names.
+    try:
+        return entry.is_symlink() or bool(getattr(entry, "is_junction", lambda: False)())
+    except OSError:
+        # WARNING: the normal end: an entry that can not even be looked at is treated as a link and passed over.
+        return True
+
+
 def albums_under(folder, limit=None, skip=None):
     """Every backed-up CD under `folder` (itself included): the folders that hold music files directly, by name; looks at no more than ALBUM_LOOK_MAX_FOLDERS folders, never into a folder skip(name) turns away."""
     limit = ALBUM_LOOK_MAX_FOLDERS if limit is None else limit
@@ -140,7 +150,7 @@ def albums_under(folder, limit=None, skip=None):
             continue
         if any(e.is_file() and is_song(e.name) for e in entries):
             found.append(current)
-        waiting.extend(e.path for e in entries if e.is_dir() and not e.name.startswith((".", "$")) and not (skip and skip(e.name)))
+        waiting.extend(e.path for e in entries if e.is_dir() and not is_link(e) and not e.name.startswith((".", "$")) and not (skip and skip(e.name)))
     if waiting:
         log.info("[CD] %s: only its first %d folders were looked through for CDs", folder, limit)
     return sorted(found, key=lambda p: _natural(os.path.basename(p)))

@@ -7,7 +7,7 @@ jobs.py: long tasks (like converting a video) run in the background, so the prog
     jobs.cancel(id)             stop one (its half-made file is removed by the work function)
     jobs.listeners.append(fn)   fn(job) is called when a job finishes (the Organizer menu shows what happened)
 """
-import itertools, queue, threading, time, traceback, os, json
+import itertools, queue, threading, time, traceback
 import logs
 
 log = logs.get(__name__)
@@ -27,8 +27,6 @@ class Job:
         self.proc, self.cancelled, self.done = None, False, threading.Event()
         # WARNING: how fast a conversion runs (× real time), and on what
         self.speed, self.how = None, ""
-        # WARNING: how to start it again after a restart: {"fn", "args", ...}
-        self.resume = None
 
     def progress_text(self):
         """'9% · 0.3× real time · about 24 min left · on the processor'"""
@@ -87,9 +85,8 @@ def _run(job):
             job.status, job.message = "failed", str(e)[:600]
             log.error("job %d failed:\n%s", job.id, traceback.format_exc())
         job.ended, job.proc = time.time(), None
-        # WARNING: the app is closing: it stays on the list for next time
+        # WARNING: the app is closing: the job is not reported to the listeners as ended
         if _stopping: return
-        if job.resume: save()
         log.info("job %d %s in %.1fs: %s", job.id, job.status, job.ended - job.started, job.message[:200])
         job.done.set()
         for fn in list(listeners):
@@ -98,53 +95,20 @@ def _run(job):
 
 for _n in range(2): threading.Thread(target=_worker, name=f"jobs{_n}", daemon=True).start()
 
-def submit(title, work, kind="convert", resume=None, now=False):
-    """resume = {"fn": name, "args": {...}}: if the app closes before it's done, it starts again next time (see pending()).
-    now: starts at once, never waiting behind a running conversion (moving and renaming files takes seconds)"""
-    job = Job(title, work, kind); job.resume = resume
+def submit(title, work, kind="convert", now=False):
+    """now: starts at once, never waiting behind a running conversion (moving and renaming files takes seconds)"""
+    job = Job(title, work, kind)
     if now:
         with _lock: _all.append(job); del _all[:-50]
         threading.Thread(target=_run, args=(job,), name="now", daemon=True).start()
         return job
     with _lock: _all.append(job); del _all[:-50]
-    if resume: save()
     _q.put(job); return job
 
-# WARNING: ---------------------------------------------------------------- unfinished work survives a restart
 _stopping = False
-_saving = threading.Lock()
-
-def _pending_path():
-    import config as C
-    return C.path("logs", "pending_jobs.json")
-
-def save():
-    """write down the jobs that aren't finished yet (with how to restart them)"""
-    with _lock: todo = [dict(j.resume, title=j.title) for j in _all if j.resume and j.status in ("waiting", "running") and not j.cancelled]
-    p = _pending_path()
-    with _saving:
-        try:
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p + ".tmp", "w", encoding="utf-8") as f: json.dump(todo, f, ensure_ascii=False, indent=1)
-            os.replace(p + ".tmp", p)
-        except OSError: log.warning("couldn't save the unfinished jobs", exc_info=True)
-
-def pending():
-    """the jobs that were still waiting or running when the app last closed (and forgets them: they're started again)"""
-    p = _pending_path()
-    try:
-        with open(p, encoding="utf-8") as f: todo = json.load(f)
-    except (OSError, ValueError) as _caught:
-        logs.failed("jobs.pending: with open(p, encoding='utf-8') as f:", _caught)
-        return []
-    # WARNING: kept once, in case starting them again goes wrong
-    try: os.replace(p, p + ".last")
-    except OSError as _caught:
-        logs.failed("jobs.pending: os.replace(p, p + '.last')", _caught)
-    return [t for t in todo if isinstance(t, dict) and t.get("fn")]
 
 def shutdown():
-    """the app is closing: stop the helpers (FFmpeg) without forgetting what they were doing"""
+    """the app is closing: stop the helpers (FFmpeg)"""
     global _stopping
     _stopping = True
     with _lock: live = [j for j in _all if j.status in ("waiting", "running")]
@@ -152,7 +116,7 @@ def shutdown():
         if j.proc:
             try: j.proc.kill()
             except Exception as _failed: logs.failed("jobs.shutdown", _failed)
-    if live: log.info("closing with %d job(s) unfinished: they start again next time", len(live))
+    if live: log.info("closing with %d job(s) unfinished", len(live))
 
 import atexit; atexit.register(shutdown)
 
@@ -168,14 +132,25 @@ def cancel(job_id):
     j = get(job_id)
     if not j or j.status in ("done", "failed", "cancelled"): return None
     j.cancelled = True
-    # WARNING: stopped on purpose: not started again next time
-    if j.resume: save()
     if j.proc:
         try: j.proc.kill()
         except Exception as _failed: logs.failed("jobs.cancel", _failed)
     return j
 
 def busy(): return any(j.status in ("waiting", "running") for j in recent(50))
+
+# WARNING: owner 2026-12-25 ("its also missing its tiny bit to show its working"): the Organize page's SCAN and file reading and the Scrapers' runs are not jobs, so the tray was never told of them; each says here when it starts and ends.
+_side_work = set()
+
+def note_side_work(name, on):
+    """the Organizer's work that is not a job (a SCAN, the reading of the files' length and resolution, a Scrapers run) starting (on) or ending"""
+    with _lock:
+        if on: _side_work.add(str(name))
+        else: _side_work.discard(str(name))
+
+def side_work():
+    """True while any of the Organizer's work that is not a job runs"""
+    with _lock: return bool(_side_work)
 
 def overall_progress():
     """how much of the work in hand is done, 0 to 1 (the jobs waiting or running, each counted by its percent), None when nothing is in hand; the tray's Media Organizer label lights that far"""

@@ -35,8 +35,6 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(title_index, "_path", lambda: str(tmp_path / "titles.db"))
     from tools import name_tags                                   # uploader names it learned (kept in each test's own settings)
     name_tags._learned = None
-    import jobs                                                   # unfinished conversions are written down here, not in the app
-    monkeypatch.setattr(jobs, "_pending_path", lambda: str(tmp_path / "pending_jobs.json"))
     from tools import tidy as _tidy                                # a Start that was cut off is written down here, not in the app's folder
     monkeypatch.setattr(_tidy, "pending_path", lambda: str(tmp_path / "organize_pending.json"))
     monkeypatch.setattr(_tidy, "draft_path", lambda: str(tmp_path / "organize_draft.json"))

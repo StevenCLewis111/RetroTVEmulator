@@ -130,7 +130,8 @@ def _atomic_json_write(path, payload):
                 os.fsync(handle.fileno())
             except OSError as fsync_error:
                 _log_swallowed("auto_updater: flushing %s to the disk" % os.path.basename(path), fsync_error)
-        os.replace(tmp_path, path)
+        # WARNING: owner 2026-12-25 (send_logs95: "could not write the update progress: Access is denied" while the helper read tray_progress.json): the replace waits out a reader (replace_when_free).
+        (_perf_governor.replace_when_free if _perf_governor is not None else os.replace)(tmp_path, path)
     finally:
         try:
             os.unlink(tmp_path)
@@ -706,8 +707,11 @@ def prune_update_folder(base_dir, now=None, min_age=None, keep_staged=True):
     try:
         with open(record_path, "r", encoding="utf-8") as handle:
             record = json.load(handle)
+    except FileNotFoundError:
+        # WARNING: the normal end: no update is staged (owner 2026-12-25, send_logs95 and 96 wrote this as a failure at every check).
+        record = None
     except (OSError, ValueError) as _caught:
-        _log_swallowed("prune_update_folder: with open(record_path, 'r', encoding='utf-8') as handle:", _caught)
+        _log_swallowed("prune_update_folder: reading the staged update record", _caught)
         record = None
     if isinstance(record, dict):
         payload = str(record.get("staged_path", ""))

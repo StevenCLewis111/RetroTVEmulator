@@ -570,7 +570,7 @@ def remove_moved_folders(code_root):
 # SECTION: The main folder renamed assets, scripts/assets renamed scripts/modules
 # ============================================================================
 # WARNING: owner 2026-12-13: "changing the name of the folder in root/scripts/assets to root/scripts/modules so that i can change the main folder to assets folder"; "you make sure when project is updated, it corrects the build that is being updated". The build before this one installs it with its own helper, which keeps the old main folder (protected) and lays the new build's assets folder beside it, so the program's start moves main into assets before anything opens a saved file.
-# WARNING: owner 2026-12-13: these moves come out of the updater at the first beta build (CHANGE_LIST Unfinished "Beta clean-up").
+# WARNING: owner 2026-12-13: these moves come out of the updater at the first beta build (README 5.3, "The beta clean-up").
 
 # VALUES CHANGE HERE: the old and new name of each renamed folder, relative to the code folder.
 RENAMED_DATA_FOLDER = ("main", "assets")
@@ -1709,7 +1709,7 @@ UPDATE_REBOOT_HOLD_SECONDS = _governor_value("UPDATE_HELPER_REBOOT_HOLD_SECONDS"
 
 
 def _processes_running_from(install_dir):
-    """(pid, exe path) of every running process whose program file sits in install_dir's top folder (the program, the Media Organizer, the server service and their helpers all run the same exe); Windows only, an empty list elsewhere or when the list cannot be read. Never raises."""
+    """(pid, exe path) of every running process whose program file sits anywhere under install_dir (the program, the Media Organizer and the server service run the same exe in its top folder; ffmpeg and the other tools run from _internal\\tools); Windows only, an empty list elsewhere or when the list cannot be read. Never raises."""
     if os.name != "nt":
         return []
     try:
@@ -1746,7 +1746,8 @@ def _processes_running_from(install_dir):
                 length = wintypes.DWORD(32768)
                 if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(length)):
                     exe = buf.value
-                    if exe.lower().endswith(".exe") and os.path.normcase(os.path.dirname(os.path.abspath(exe))) == folder:
+                    # WARNING: owner 2026-12-26 (send_logs99, 01:10: "i updated through the tray, did that fail?"): the Organizer's ffmpeg.exe in _internal\\tools was still open, so the install was undone; every exe under the install folder is closed, not only those in its top folder.
+                    if exe.lower().endswith(".exe") and os.path.normcase(os.path.abspath(exe)).startswith(folder + os.sep):
                         found.append((int(pid), exe))
             finally:
                 kernel32.CloseHandle(handle)
@@ -1867,9 +1868,14 @@ def _follow_tray_download(progress, progress_path, parent_pid):
     started = time.monotonic()
     unpack_from = None
     failure = ""
+    last_state = {}
     while True:
         try:
             state = _read_json(progress_path)
+            last_state = state
+        except PermissionError:
+            # WARNING: the normal end: the service was replacing the progress file at that moment, which Windows refuses a read during; the last progress read is shown and the file is read again on the next look.
+            state = last_state
         except Exception as _caught:
             _log_swallowed("_follow_tray_download: state = _read_json(progress_path)", _caught)
             state = {}

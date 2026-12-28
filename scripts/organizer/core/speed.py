@@ -47,6 +47,7 @@ HEAT_RESUME_C = _g("ORGANIZER_HEAT_RESUME_C", 88.0)
 HEAT_READ_S = _g("ORGANIZER_HEAT_READ_SECONDS", 10.0)
 HEAT_STALE_S = _g("ORGANIZER_HEAT_STALE_SECONDS", 60.0)
 HEAT_BACKOFF_STEP = _g("ORGANIZER_HEAT_BACKOFF_STEP", 0.05)
+HEAT_BACKOFF_EVERY_S = _g("ORGANIZER_HEAT_BACKOFF_EVERY_SECONDS", 300.0)
 HEAT_COOL_BELOW_C = _g("ORGANIZER_HEAT_COOL_BELOW_C", 3.0)
 LOAD_TARGET = _g("ORGANIZER_LOAD_TARGET", 0.80)
 LOAD_TARGET_WATCHING = _g("ORGANIZER_LOAD_TARGET_WATCHING", 0.55)
@@ -142,30 +143,51 @@ def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb,
         return events
     state["paused"] = None
     if was:
-        # WARNING: carries on gently, and speeds up from the next look as the PC allows
-        state["duty"] = DUTY_MIN
+        # WARNING: carries on gently, and speeds up from the next look as the PC allows; owner 2026-12-26 ("a little"): after a heat pause it carries on HEAT_BACKOFF_STEP under the share it had, not at the least share.
+        if was.startswith("heat"):
+            state["ceiling"] = max(DUTY_MIN, round(state.get("ceiling", 1.0) - HEAT_BACKOFF_STEP, 3))
+            state["duty"] = state["ceiling"]
+            state["hot"], state["heat_step_at"] = True, time.time() if now is None else now
+        else:
+            state["duty"] = DUTY_MIN
         events.append(("resumed", was.split(":")[0]))
         return events
-    over_heat = (heat - HEAT_TARGET_C) / 5.0 if heat is not None else -1.0
+    # WARNING: owner 2026-12-26 ("it backs down a little bit to let the computer cool down ... a fucking little. not drop to 10% not stay at 10% for fucking hours"): the heat never cuts the share on every look; a hot PC takes HEAT_BACKOFF_STEP off the share that heated it, and if it is still hot HEAT_BACKOFF_EVERY_S later, HEAT_BACKOFF_STEP more, so it has time to cool between steps. Owner 2026-12-19 ("dont go back up as high as they were") and 2026-12-24 ("a few % should probably keep it from getting hot again"): once cool it climbs back to that cap, not above it. Only the whole PC's load (other programs) cuts the share look by look.
+    now = time.time() if now is None else now
     over_load = (load - load_target) / 0.10 if load is not None else -1.0
-    over = max(over_heat, over_load)
     d = state["duty"]
-    # WARNING: owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again": the load and heat looks below share the PC out; once each time the PC runs hot (a hot time ends HEAT_COOL_BELOW_C under HEAT_TARGET_C) the highest share is set HEAT_BACKOFF_STEP under the most the conversions ran since the PC was last cool, the share that heated it, never a share the load had already cut, and never under DUTY_MIN.
     ceiling = state.get("ceiling", 1.0)
     peak = max(state.get("peak", d), d)
-    if over_heat > 0 and not state.get("hot"):
+    hot_now = heat is not None and heat > HEAT_TARGET_C
+    if hot_now:
+        state["cool_since"] = None
+        last = state.get("heat_step_at")
+        if not state.get("hot") or last is None or now - float(last) >= HEAT_BACKOFF_EVERY_S:
+            base = min(ceiling, peak if not state.get("hot") else d)
+            lower = max(DUTY_MIN, round(base - HEAT_BACKOFF_STEP, 3))
+            if lower < ceiling:
+                events.append(("backed off", "%.0f%%" % (lower * 100)))
+            ceiling = min(ceiling, lower)
+            state["heat_step_at"] = now
         state["hot"] = True
-        lower = max(DUTY_MIN, min(ceiling, round(peak - HEAT_BACKOFF_STEP, 3)))
-        if lower < ceiling:
-            events.append(("backed off", "%.0f%%" % (lower * 100)))
-        state["ceiling"] = ceiling = lower
     elif state.get("hot") and heat is not None and heat <= HEAT_TARGET_C - HEAT_COOL_BELOW_C:
         state["hot"] = False
+        state["heat_step_at"] = None
         peak = d
-    if over > 0:
-        d = max(DUTY_MIN, d - DUTY_STEP_DOWN * min(3.0, 1.0 + over))
+    if over_load > 0:
+        d = max(DUTY_MIN, d - DUTY_STEP_DOWN * min(3.0, 1.0 + over_load))
     elif (heat is None or heat <= HEAT_TARGET_C - HEAT_COOL_BELOW_C) and (load is None or load <= load_target - 0.10):
+        # WARNING: owner 2026-12-26 (send_logs105, the conversions ran 10% of the time for two hours at 64-79 C and 8-48% load): each hot spell took HEAT_BACKOFF_STEP off the ceiling and nothing ever gave it back, so after a few hours of spells the ceiling sat at DUTY_MIN for good; owner 2026-12-24 ("if it got hot and backed off, a few % should probably keep it from getting hot again"): the ceiling stays a few % under where the heat came while the PC cools, and each HEAT_BACKOFF_EVERY_S the PC stays cool gives HEAT_BACKOFF_STEP of it back, up to the whole second.
+        if ceiling < 1.0:
+            cool_since = state.get("cool_since")
+            if cool_since is None:
+                state["cool_since"] = now
+            elif now - float(cool_since) >= HEAT_BACKOFF_EVERY_S:
+                ceiling = min(1.0, round(ceiling + HEAT_BACKOFF_STEP, 3))
+                state["cool_since"] = now
+                events.append(("given back", "%.0f%%" % (ceiling * 100)))
         d = min(ceiling, d + DUTY_STEP_UP)
+    state["ceiling"] = ceiling
     state["duty"] = round(min(d, ceiling), 3)
     state["peak"] = max(peak, state["duty"])
     return events
@@ -335,6 +357,7 @@ def throttle_look(load, memory_free_pct, now=None):
     for kind, words in throttle_step(_throttle, heat, load, target, memory_free_pct, disk, now):
         if kind == "paused": log.warning("[ORGANIZER THROTTLE] conversions paused (%s)", words)
         elif kind == "backed off": log.info("[ORGANIZER THROTTLE] the PC ran hot (%s): the conversions may run at most %s of the time from now on, this run", "%.0f C" % heat if heat is not None else "heat not known", words)
+        elif kind == "given back": log.info("[ORGANIZER THROTTLE] the PC stayed cool (%s): the conversions may run up to %s of the time again", "%.0f C" % heat if heat is not None else "heat not known", words)
         else: log.info("[ORGANIZER THROTTLE] conversions carry on (the %s is fine again), at %.0f%% of the time to start", words, _throttle["duty"] * 100)
     d = _throttle["duty"]
     vitals = "heat %s (keep under %.0f C), PC load %.0f%% (keep under %.0f%%)%s%s" % (
@@ -514,7 +537,7 @@ def tell_program():
     if not base: return
     try:
         import server_scanner, jobs
-        busy = jobs.busy()
+        busy = jobs.busy() or jobs.side_work()
         if not busy:
             # WARNING: owner 2026-12-19 ("why it did not resume the scan in the organizer (load bar)"): the program carried the Organize run on after the update while the Organizer window, with nothing of its own, wrote "not working" over it every few seconds, so the tray and the program saw the run stop and start; a process with no work leaves the word of another one that works.
             other = server_scanner.read_organizer_state(base)
@@ -522,7 +545,8 @@ def tell_program():
                 return
         # WARNING: owner 2026-12-20 ("when i return to the organizer, and it is still running the renaming, conversion, or sorting, why does it not say the same thing it use too, showing how many are left and expected time to finish"): the running job's own words (what it does now, how many are left, the time left) go with the progress, so the Organizer of another process says them too.
         running = next((j for j in jobs.recent(50) if j.status == "running"), None)
-        server_scanner.write_organizer_state(base, busy, jobs.overall_progress(), getattr(running, "message", "") if running else "")
+        now_files = [a.get("src") for a in (getattr(running, "active", None) or []) if a.get("src")] or ([running.now_src] if running is not None and getattr(running, "now_src", None) else [])
+        server_scanner.write_organizer_state(base, busy, jobs.overall_progress(), getattr(running, "message", "") if running else "", now_files)
     except Exception: log.debug("couldn't tell the program", exc_info=True)
 
 
@@ -550,6 +574,21 @@ def run_elsewhere():
     if other and other.get("working") and other.get("pid") not in (None, os.getpid()) and _pid_running(other.get("pid")):
         return True, other.get("progress")
     return False, None
+
+def files_elsewhere():
+    """The files the Organize run another process carries out works on now (their full paths), or []."""
+    base = _project()
+    if not base: return []
+    try:
+        import server_scanner, jobs
+        if jobs.busy(): return []
+        other = server_scanner.read_organizer_state(base)
+    except Exception as _caught:
+        logs.failed("speed.files_elsewhere", _caught)
+        return []
+    if other and other.get("working") and other.get("pid") not in (None, os.getpid()) and _pid_running(other.get("pid")):
+        return list(other.get("now") or [])
+    return []
 
 def message_elsewhere():
     """The words of the Organize run another process carries out (what it does now, how many are left, the time left), or ""."""

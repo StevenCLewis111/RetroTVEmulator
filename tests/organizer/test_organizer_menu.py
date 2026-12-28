@@ -203,8 +203,9 @@ def test_rename_one_then_the_rest_and_start_without_asking(organize):
     assert ("aarm_103_y.avi", "Aaahh!!! Real Monsters S01E03.avi") in sh["pairs"], "each fixed name whole under its file"
     frame(M); press_label(M, next(t for t, *_ in M._menu["shown"] if t.startswith("THIS FOLDER")))
     assert os.path.basename(pg.changes[os.path.normcase(str(show / "aarm_103_y.avi"))]) == "Aaahh!!! Real Monsters S01E03.avi"
+    pg.keep_originals = True
     pg.set_change(str(show / "notes.txt"), pg._delete_path(str(show / "notes.txt")))
-    assert vals(pg, show / "notes.txt")["will"] == "-> Delete folder"
+    assert vals(pg, show / "notes.txt")["will"] == "-> Move to delete folder"
     pg.do_it(); job = pg.job; jobs.wait(job, 60)
     settle(M, pg)
     assert sorted(os.listdir(show)) == ["Aaahh!!! Real Monsters S01E01 - The Switch.avi", "Aaahh!!! Real Monsters S01E02.avi", "Aaahh!!! Real Monsters S01E03.avi"]
@@ -273,7 +274,7 @@ def test_the_right_click_menu_opens_on_a_row_and_runs_its_item(organize):
     f = str(show / "aarm_102_x.avi")
     rect = next(r for r, p in pg._row_rects if p == f)
     click(M, rect.center, button=3)
-    assert pg.ctx and [t for t, _a in pg.ctx["items"]][:3] == ["RENAME / MOVE...", "SEND TO THE DELETE FOLDER", "KEEP AS IT IS"]
+    assert pg.ctx and [t for t, _a in pg.ctx["items"]][:3] == ["RENAME / MOVE...", "DELETE", "KEEP AS IT IS"]
     frame(M)
     r = next(r for r, a, lvl, _c in pg.ctx["rects"] if lvl == 0 and a is not None and not isinstance(a, list) and r.y == pg.ctx["rects"][1][0].y)
     click(M, r.center)
@@ -742,7 +743,7 @@ def test_the_scrapers_bar_is_always_there_and_captions_have_a_key_box():
     # owner 2026-12-18 (send_logs47): "the scraper page load bar being stalled at 0"; the Captions scrape had ended at once: "NO SUBDL KEY"
     import inspect, organizer_scrapers as S
     src = inspect.getsource(S)
-    assert "M.load_bar(s, (body.x, y, body.w, 10), (self.fraction if self.fraction is not None else M.SWEEP) if self.running and not choosing else 0)" in src
+    assert "M.load_bar(s, (body.x, y, body.w, 10), (self.fraction if self.fraction is not None else M.SWEEP) if self.running and not choosing else None)" in src
     assert '("KEY", self._subdl_key, "button", idle)' in src
     assert 'self._key_sheet("SUBDL", "SUBDL_API_KEY",' in src and 'self._key_sheet("TMDB", "TMDB_API_KEY",' in src
 
@@ -777,7 +778,7 @@ def test_while_a_titles_picture_choices_load_the_wheel_spins_in_the_picture_box_
     assert pg.mode == "busy" and pg.running and pg.loading_choices
     frame(M)
     assert wheels, "the wheel spins in the picture box"
-    assert bars and all(b[2] == 0 for b in bars), "the load bar stays, empty, while the choices load"
+    assert bars and all(b[2] is None for b in bars), "the load bar stays, empty, while the choices load"
     go.set(); settle(M, pg)
     assert not pg.loading_choices and pg.mode == "notfound"
 
@@ -1071,7 +1072,7 @@ def test_the_scrapers_bar_is_drawn_empty_while_nothing_runs(menu, tmp_path, monk
     real_bar = M.load_bar
     monkeypatch.setattr(M, "load_bar", lambda *a: bars.append(a) or real_bar(*a))
     pg = scrapers(M)
-    assert not pg.running and bars and bars[-1][2] == 0
+    assert not pg.running and bars and bars[-1][2] is None
 
 
 def test_a_scroll_bar_is_full_until_it_can_scroll_and_shrinks_the_more_there_is(menu):
@@ -1227,7 +1228,9 @@ def test_a_pinned_organizer_window_opens_the_organizer_with_its_own_icon(monkeyp
     loop = inspect.getsource(W._window_loop)
     assert "_pin_as_organizer(" in loop and '".ico"' in loop
     pin = inspect.getsource(W._pin_as_organizer)
-    assert "SHGetPropertyStoreForWindow" in pin and "TASKBAR_ID" in pin
+    assert "window_pin.set_pin_properties(" in pin and "TASKBAR_ID" in pin
+    import window_pin
+    assert "SHGetPropertyStoreForWindow" in inspect.getsource(window_pin.set_pin_properties)
 
 
 def test_change_stays_red_or_green_and_picks_a_picture_while_the_page_is_busy(menu, tmp_path, monkeypatch):
@@ -1502,3 +1505,110 @@ def test_every_console_is_listed_and_an_empty_one_has_no_arrow():
     assert [(r[1], r[4]) for r in tree] == [(OS.CONSOLE_GROUP + "NES", 0), (OS.CONSOLE_GROUP + "SNES", 1), (OS.CONSOLE_GROUP + "N64", 0)]
     src = open(OS.__file__, encoding="utf-8").read()
     assert "M.tree_arrow(s, (x, cy), M.TREE_ARROW_PX, path in self.open_folders, ink) if count else M.TREE_ARROW_PX" in src
+
+
+def _a_new_organize_page(M):
+    """The Organize page made again, as when the Organizer is opened again."""
+    M._menu["pages"].pop("Organize", None)
+    pg = M._page("Organize")
+    return pg
+
+
+def test_folders_start_closed_and_open_again_the_way_they_were_left(organize):
+    """owner 2026-12-26: "stop opening all my folders when i open the organizer. they should start closed and remember what i left after opening"."""
+    M, pg, folder = organize
+    show = folder / "Real Monsters"
+    pg._toggle(str(folder))
+    assert not pg.nodes[str(folder)]["open"], "the viewer closed the folder they added"
+    again = _a_new_organize_page(M)
+    again.reload()
+    assert not again.nodes[str(folder)]["open"], "a folder left closed stays closed when the Organizer opens"
+    assert [os.path.basename(p) for p, _d in again.rows] == ["Cartoons"]
+    again._toggle(str(folder)); again._toggle(str(show))
+    third = _a_new_organize_page(M)
+    third.reload()
+    assert third.nodes[str(folder)]["open"] and third.nodes[str(show)]["open"], "the folders left open open again"
+
+
+def test_a_run_opens_the_folder_of_its_file_and_closes_it_when_it_moves_on(organize, isolated):
+    """owner 2026-12-26: "its not opening the folder location of the file that is loading and closing that folder if it was the one to open it when it opens the next folder its converting a file in"."""
+    M, pg, folder = organize
+    other = folder / "Rugrats"; other.mkdir(); (other / "rugrats_101.avi").write_bytes(b"x" * 10)
+    pg.reload()
+    pg._toggle(str(folder))
+    pg._toggle(str(folder))
+    assert pg.nodes[str(folder)]["open"] and not pg.nodes[str(folder / "Real Monsters")]["open"]
+    pg._follow_files([str(folder / "Real Monsters" / "aarm_101_the_switch.avi")])
+    assert pg.nodes[str(folder / "Real Monsters")]["open"], "the folder of the file being converted is opened"
+    pg._follow_files([str(other / "rugrats_101.avi")])
+    assert pg.nodes[str(other)]["open"], "the next file's folder is opened"
+    assert not pg.nodes[str(folder / "Real Monsters")]["open"], "the folder the run opened is closed again"
+    assert pg.nodes[str(folder)]["open"], "a folder the viewer opened is never closed by the run"
+    pg._follow_files([])
+    assert not pg.nodes[str(other)]["open"]
+    import config as C
+    assert str(other) not in (C.get("organize.open_folders") or []), "the run's folders are not kept as the viewer's"
+
+
+def test_only_the_arrow_opens_a_folder_never_a_click_or_double_click_on_its_name(organize):
+    """owner 2026-12-26: "clicking on the folder opened it. thats not suppose to happen. the arrow opens it. not clicking on it"."""
+    M, pg, folder = organize
+    show = str(folder / "Real Monsters")
+    frame(M)
+    rect = next(r for r, p in pg._row_rects if p == show)
+    on_name = (rect.x + 120, rect.centery)
+    for double in (False, True, False, True):
+        pg.press(on_name, 1, double, 0)
+        if M._menu.get("drag"):
+            pg.drag_end(M._menu["drag"], on_name)
+            M._menu["drag"] = None
+        frame(M)
+        assert not pg.nodes[show]["open"], "a click on the name (double: %s) left the folder as it was" % double
+    depth = dict(pg.rows).get(show, 0)
+    arrow = (pg.layout["inner"].x - pg.left_px + 6 + depth * 16 + 4, rect.centery)
+    pg.press(arrow, 1, False, 0)
+    assert pg.nodes[show]["open"], "the arrow opens it"
+
+
+def test_a_row_sent_to_the_delete_folder_is_deleted_for_good_when_keep_deleted_files_is_off(organize):
+    """owner 2026-12-26: "when i tell it to delete something with the save to delete folder turned off, it should delete it. not put it in the folder anyways"."""
+    M, pg, folder = organize
+    f = str(folder / "Real Monsters" / "aarm_102_x.avi")
+    pg.keep_originals = False
+    pg._to_delete([f])
+    item = next(i for i in pg.build()["items"] if os.path.normcase(i["src"]) == os.path.normcase(f))
+    assert item.get("cleanup") is True, "deleted for good, as the clean-up items are"
+    pg.keep_originals = True
+    item = next(i for i in pg.build()["items"] if os.path.normcase(i["src"]) == os.path.normcase(f))
+    assert not item.get("cleanup"), "with the switch on it goes into the delete folder"
+
+
+def test_with_keep_deleted_files_off_a_row_sent_to_delete_is_gone_after_the_run(organize):
+    M, pg, folder = organize
+    import jobs
+    show = folder / "Real Monsters"
+    notes = str(show / "notes.txt")
+    pg.keep_originals = False
+    pg._to_delete([notes])
+    pg.do_it()
+    assert M._menu["popup"]["title"] == "PROCEED?", "deleting for good asks first, as the clean-up does"
+    frame(M); press_label(M, "YES, PROCEED")
+    jobs.wait(pg.job, 60)
+    settle(M, pg)
+    assert not os.path.exists(notes)
+    assert not os.path.exists(folder.parent / "Delete" / "Cartoons" / "Real Monsters" / "notes.txt"), "not put in the delete folder"
+
+
+def test_the_delete_words_follow_the_keep_deleted_files_switch(organize):
+    """owner 2026-12-26: "when the move to delete folder is on it says move to delete folder and when its not it says delete" and "the option itself when right clicked is always delete"."""
+    M, pg, folder = organize
+    show = folder / "Real Monsters"
+    open_row(pg, show)
+    notes = str(show / "notes.txt")
+    pg._to_delete([notes])
+    for keep, will, menu in ((False, "-> Delete", "DELETE"), (True, "-> Move to delete folder", "DELETE")):
+        pg._set_keep_originals(keep)
+        assert vals(pg, show / "notes.txt")["will"] == will
+        pg._context((10, 10), notes)
+        assert [t for t, _a in pg.ctx["items"]][1] == menu
+        pg.ctx = None

@@ -4392,7 +4392,7 @@ def suite_rebuild_keeps_airing_entry():
 
 MAIN_SCRIPT_NUMBER_FACTS = {
     "ERROR_ALREADY_EXISTS", "_WH_KEYBOARD_LL", "_SW_HIDE", "HWND_TOPMOST", "HWND_NOTOPMOST", "GWL_STYLE", "SW_RESTORE", "_GWLP_WNDPROC",
-    "CH03_MUSIC_CHANNEL_ID", "_VLC_CHANNEL_STEREO", "_VLC_CHANNEL_MONO", "_VLC_ADJUST_ENABLE", "_FE_ATTR_HIDDEN", "_FE_ATTR_SYSTEM",
+    "CH03_MUSIC_CHANNEL_ID", "_VLC_CHANNEL_STEREO", "_VLC_CHANNEL_MONO", "_VLC_CHANNEL_LEFT", "_VLC_CHANNEL_RIGHT", "_VLC_ADJUST_ENABLE", "_FE_ATTR_HIDDEN", "_FE_ATTR_SYSTEM",
     "SCAN_CLASS_NOW", "SCAN_CLASS_COMMERCIAL", "SCAN_CLASS_NEXT", "SCAN_CLASS_DEEP",
     "SAVE_ROW", "LOAD_ROW", "AUTO_SAVE_ROW", "AUTO_LOAD_ROW",
     "DVD_FIXED_GAIN",
@@ -4565,8 +4565,13 @@ def suite_ui_numbers_in_governor():
     shared = ("COLOR_TEXT_WHITE", "COLOR_ARCADE_GOLD", "COLOR_ACTION_RED", "COLOR_SCREEN_BLACK")
     check(all(("%s = performance_governor.%s" % (n, n)) in src for n in shared),
           "ui.py uses the colour names the main script uses for the same colours")
-    check(src.count("_HDR_FONT_PX_16_9 = GUIDE_HDR_FONT_PX") == 2 and src.count("_MIN_GUIDE_FONT_PX = GUIDE_MIN_FONT_PX") == 2,
-          "both guide drawings read one header and one smallest font size")
+    check(src.count("_HDR_FONT_PX_16_9 = GUIDE_HDR_FONT_PX") == 1 and src.count("_MIN_GUIDE_FONT_PX = GUIDE_MIN_FONT_PX") == 2
+          and src.count("_guide_43_header_font_px(col_width, _min_font_pt)") == 2,
+          "both guide drawings read one header and one smallest font size, and size the Big Text top row the same way")
+    check(src.count("date_txt = now_dt.strftime('%m/%d')") == 2 and "date_txt = now_dt.strftime('%m/%d/%Y')" not in src,
+          "the Big Text clock leaves out the year, in the drawing and in the live clock repaint")
+    check(src.count('clock_txt = now_dt.strftime("%I:%M %p")') == 2 and "%I:%M:%S" not in src,
+          "neither guide's clock shows seconds, in the drawing or in the live clock repaint")
     check("[UI] could not import performance_governor" in src, "a failed governor import in ui.py writes a line")
 
 
@@ -7854,7 +7859,7 @@ def suite_channel_surf():
                "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: now)),
                "app_state": {"channel_switch_static_until": static_until, "surf_origin": origin},
                "static_audio": types.SimpleNamespace(stop=lambda: _stops.append(1)),
-               "_static_sound_stop": lambda where: _stops.append(1)}
+               "_static_sound_stop": lambda where: _stops.append(1), "sys": sys, "_log_swallowed": lambda *a: None}
         for _name in ("_configured_transition_style", "_surf_origin_active", "_static_transition_running", "_stop_transition_static"):
             exec(compile(get_function_source(_name), "<extracted:%s>" % _name, "exec"), _ns)
         return _ns, _stops
@@ -9694,7 +9699,8 @@ def suite_static_sound():
     ns = {"app_state": {}, "static_audio": sound, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: ticks[0])),
           "log": types.SimpleNamespace(info=lambda msg, *a: lines.append(msg % a)), "_log_swallowed": lambda where, e: lines.append("FAILURE " + where),
           "_effective_audio_gain": lambda: 0.5, "_effective_loudness_gain": lambda g: 1.0, "_STATIC_AUDIO_GAIN": 0.25,
-          "_STATIC_LOOP_CROSSFADE_MS": 200.0,
+          "_STATIC_LOOP_CROSSFADE_MS": 200.0, "timeline": types.SimpleNamespace(note=lambda *a, **k: None, owner=lambda *a, **k: None),
+          "_static_sound_owner": lambda: "ch05 (test)",
           "_static_sound_state": {"last_stop": "", "last_stop_ms": 0, "stop_counts": {}, "logged_restart": "",
                                    "sound_id": None, "length_ms": 0.0,
                                    "primary_channel": None, "primary_started_ms": 0,
@@ -9754,6 +9760,7 @@ def suite_static_sound():
     ns2 = {"app_state": {}, "static_audio": sound2, "pygame": ns["pygame"], "log": ns["log"], "_log_swallowed": ns["_log_swallowed"],
            "_effective_audio_gain": ns["_effective_audio_gain"], "_effective_loudness_gain": ns["_effective_loudness_gain"],
            "_STATIC_AUDIO_GAIN": ns["_STATIC_AUDIO_GAIN"], "_STATIC_LOOP_CROSSFADE_MS": ns["_STATIC_LOOP_CROSSFADE_MS"],
+           "timeline": ns["timeline"], "_static_sound_owner": ns["_static_sound_owner"],
            "_static_sound_state": {"last_stop": "", "last_stop_ms": 0, "stop_counts": {}, "logged_restart": "",
                                     "sound_id": None, "length_ms": 0.0,
                                     "primary_channel": None, "primary_started_ms": 0,
@@ -11021,7 +11028,7 @@ class TestTheGuideReadsAPreparedTableOfItsSevenDays(unittest.TestCase):
 
     def _ns(self):
         ns = {"guide_table": guide_table, "ui": ui, "broadcast_clock": types.SimpleNamespace(seconds_since_midnight=lambda n: n.hour * 3600 + n.minute * 60 + n.second),
-              "_GUIDE_TABLE_RECENT_S": 6 * 3600.0, "_GUIDE_TABLE_HIDDEN_DAYS": 1}
+              "_GUIDE_TABLE_RECENT_S": 6 * 3600.0, "_GUIDE_TABLE_HIDDEN_DAYS": 1, "_server_guide_rows": lambda ch: None}
         for name in ("_guide_table_span", "_guide_table_layer", "_guide_table_build", "_guide_table_shift"):
             exec(main_function_code(name), ns)
         return ns
@@ -13777,10 +13784,10 @@ class TestStereoReassertKeepsTheSound(unittest.TestCase):
 
         eng = types.SimpleNamespace(player=_Player(), _closed=False)
         ns = {"vlc_engine": eng, "dvd_engine": None, "db": types.SimpleNamespace(config={"audio_stereo": not mono}),
-              "_VLC_CHANNEL_STEREO": 1, "_VLC_CHANNEL_MONO": 7, "_STEREO_TOGGLE_MUTE_SEC": 0.0, "app_state": {},
+              "_VLC_CHANNEL_STEREO": 1, "_VLC_CHANNEL_LEFT": 3, "_VLC_CHANNEL_RIGHT": 4, "_VLC_CHANNEL_MONO": 7, "_STEREO_TOGGLE_MUTE_SEC": 0.0, "app_state": {},
               "log": types.SimpleNamespace(info=lambda m, *a: lines.append(m % a), warning=lambda *a, **k: None),
-              "_log_swallowed": lambda *a: None, "threading": threading, "time": time}
-        for name in ("_desired_vlc_channel", "_apply_live_stereo_mode"):
+              "_log_swallowed": lambda *a: None, "threading": threading, "time": time, "_file_one_side": lambda path: ""}
+        for name in ("_engine_one_side", "_desired_vlc_channel", "_apply_live_stereo_mode"):
             exec(compile(get_function_source(name), "<%s>" % name, "exec"), ns)
         ns["_apply_live_stereo_mode"](reason="reassert")
         return calls
@@ -15044,7 +15051,6 @@ class TestF6TheMouseInTheMenuStage1(unittest.TestCase):
         self.assertIn('mouse_target(menu_canvas, (tx, tab_y, tab_w, tab_h), {"menu_layer": "TAB_SELECTION", "active_menu_tab": tab_name}, enter=False,\n                     hover_state={"menu_tab_hover": tab_name})', src)
         self.assertIn('mouse_state=lambda _c: {"clear_confirm_selection": _c, "clear_confirm_focus": "buttons"}', src)
         self.assertIn('mouse_state=lambda _c: {"games_slots_confirm_sel": _c}', src)
-        self.assertIn('mouse_state=lambda _c: {"restart_confirm_selection": _c}', MAIN_SRC)
         self.assertIn('_mouse_add_menu(cached.get("targets"), surface', src)
 
     def test_a_click_presses_enter_through_the_keyboard_code(self):
@@ -17013,7 +17019,7 @@ class TestFailurePointTextGameDeck(_SectionCase):
 
 
 def suite_failure_point_text_other_scripts():
-    for name, expected in (("media.py", 69), ("performance_governor.py", 13), ("ui.py", 19), ("libretro_core.py", 5), ("media_library.py", 33)):
+    for name, expected in (("media.py", 69), ("performance_governor.py", 13), ("ui.py", 19), ("libretro_core.py", 5), ("media_library.py", 34)):
         converted_handler_checks(name, expected)
     check(gov.log_swallowed.__doc__ and "[FAILURE]" in gov.log_swallowed.__doc__, "the shared helper lives in performance_governor.py")
 
@@ -19635,6 +19641,12 @@ class TestShareRelayKnowsWhereATimeIsInAnAvi(unittest.TestCase):
         self.assertIn("_avi_keyframes(view)", open(share_relay.__file__, encoding="utf-8").read())
 
 
+def _caption_media():
+    """The media module, for tests that load the screen's caption functions on their own (the repeat check lives in media)."""
+    import media
+    return media
+
+
 class TestTwoPeopleTalkingAtOnceGetTwoRows(unittest.TestCase):
     """Owner 2026-11-16: a caption shows when the clock reaches its start time stamp and clears at its end time stamp; a caption that is under its minimum time, or one that starts while another is up, shares the screen on two rows with a dash before the text; a caption longer than its rows is shown in pages."""
 
@@ -19642,7 +19654,7 @@ class TestTwoPeopleTalkingAtOnceGetTwoRows(unittest.TestCase):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         a = src.index("# WARNING: the fallback number below must match CAPTION_SAME_SPEECH_FRAC")
         b = src.index("def _caption_cues_for(path):")
-        ns = {"re": re, "performance_governor": None, "_CAPTION_MIN_SHOW_MS": 1200, "_CAPTION_SHARE_MIN_MS": 600, "_CAPTION_TALK_OVER_MS": 300, "_CAPTION_BLOCK_MAX_CHARS": 84, "_CAPTION_ROW_MARK": "- ", "_CAPTION_NEW_SPEAKER_MARK": ">> ", "_CAPTION_NEW_SPEAKER_GAP_MS": 1500}
+        ns = {"re": re, "performance_governor": None, "_CAPTION_MIN_SHOW_MS": 1200, "_CAPTION_SHARE_MIN_MS": 600, "_CAPTION_TALK_OVER_MS": 300, "_CAPTION_BLOCK_MAX_CHARS": 84, "_CAPTION_ROW_MARK": "- ", "_CAPTION_NEW_SPEAKER_MARK": ">> ", "_CAPTION_NEW_SPEAKER_GAP_MS": 1500, "media": _caption_media(), "log": logging.getLogger("test_captions")}
         exec(src[a:b], ns)
         return ns
 
@@ -21672,7 +21684,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.2.8", "build_info.py says 3.2.8 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.3.8", "build_info.py says 3.3.8 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -25316,10 +25328,6 @@ class TestAProfileOnThisComputerOpensAsTheUsersOwnCopy(unittest.TestCase):
         self.assertIn("_cover_hold = _channel_cover_hold(ch, current_playback_state)", draw)
         self.assertEqual(gov.SERVER_PICK_BLANK_MAX_SECONDS, 10.0)
 
-    def test_the_server_label_is_centred_under_the_channel_name(self):
-        ui_src = open(_script("ui.py"), encoding="utf-8").read()
-        self.assertIn("(cell_x + cell_text_x_offset + (lbl_ch_name.get_width() - lbl_server.get_width()) // 2,", ui_src)
-
 
 class TestHolidaysWorkOnAServerProfile(unittest.TestCase):
     """Owner 2026-11-12: holidays interrupt on the server's channels when the server set up a holiday folder, and on a channel this User added to the profile when this User added holiday media; the Watermark Add button is never greyed and its pick is kept for a streamed channel."""
@@ -27560,7 +27568,7 @@ class TestVersion237AShownCaptionNeverComesBackAlone(unittest.TestCase):
         src = MAIN_SRC
         a = src.index("# WARNING: the fallback number below must match CAPTION_SAME_SPEECH_FRAC")
         b = src.index("def _caption_cues_for(path):")
-        ns = {"re": re, "performance_governor": None, "_CAPTION_MIN_SHOW_MS": 1330, "_CAPTION_SHARE_MIN_MS": 1330, "_CAPTION_TALK_OVER_MS": 300, "_CAPTION_BLOCK_MAX_CHARS": 84, "_CAPTION_ROW_MARK": "- ", "_CAPTION_NEW_SPEAKER_MARK": ">> ", "_CAPTION_NEW_SPEAKER_GAP_MS": 1500}
+        ns = {"re": re, "performance_governor": None, "_CAPTION_MIN_SHOW_MS": 1330, "_CAPTION_SHARE_MIN_MS": 1330, "_CAPTION_TALK_OVER_MS": 300, "_CAPTION_BLOCK_MAX_CHARS": 84, "_CAPTION_ROW_MARK": "- ", "_CAPTION_NEW_SPEAKER_MARK": ">> ", "_CAPTION_NEW_SPEAKER_GAP_MS": 1500, "media": _caption_media(), "log": logging.getLogger("test_captions")}
         exec(src[a:b], ns)
         return ns
 
@@ -31062,6 +31070,9 @@ class _PlanHub:
     def show_on_air(self, channel, now_epoch):
         return None
 
+    def planned_rows_between(self, channel, start_epoch, end_epoch, with_airing=False):
+        return []
+
 
 class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
     """Owner 2026-11-24: "the profile created by the server is one .json, one schedule. all is shared and all is the same. the only time it should be building its own scheduling is if you are not using there server building your own channels with local media, or you build the profile with your local media to share." """
@@ -31330,7 +31341,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         placed = []
         hub = types.SimpleNamespace(place_rows=lambda key, block, rows, now_epoch=None: (placed.append(len(rows)), (block, len(rows), 0, False))[1],
                                     set_aside_other_sets=lambda key, keep, now_epoch: 0, planned_rows_between=lambda key, a, b, with_airing=False: [],
-                                    show_on_air=lambda key, now_epoch: None)
+                                    show_on_air=lambda key, now_epoch: None, plan_state=lambda key, name: None, set_plan_state=lambda key, name, value: None)
         now = datetime.datetime(2026, 11, 25, 13, 30)
         held = media.get_duration_hub()
         self.addCleanup(media.set_duration_hub, held)
@@ -31389,6 +31400,250 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         self.assertEqual(src.count("if not channel_is_active(ch_info):"), 3)
 
 
+class TestTheWrittenRowsAreTheSchedule(unittest.TestCase):
+    """owner 2026-12-25 (send_logs97/98: the guide named the movie before Holes): "i want it to work correctly, built correctly, pipelined correctly so it gets the correct answer every time"."""
+
+    def setUp(self):
+        import media_library as ml
+        self.tmp = tempfile.mkdtemp()
+        self.lib = ml.MediaLibrary(os.path.join(self.tmp, "library.sqlite3"))
+        self.hub = ml.ScheduleHub(self.lib)
+        self.ch = _sched_record_channel("full_day", "interrupt_half_hour", "random_slots", True)
+        self.ch["playback_log"].pop("sched_block_key", None)
+        self.t0 = datetime.datetime(2026, 12, 25, 18, 0, 0)
+
+    def tearDown(self):
+        try:
+            self.lib.close()
+        except Exception:
+            pass
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _plan(self, at, exists=lambda p: True, ch=None, logs=None):
+        import server_planner
+        with patch.object(media, "_cached_path_exists", exists):
+            if logs is None:
+                return server_planner.plan_channel(self.hub, "05", ch or self.ch, {}, at, exists)
+            class _Keep(logging.Handler):
+                def emit(self, record):
+                    logs.append(record.getMessage())
+            keep = _Keep(level=logging.INFO)
+            old_level = server_planner.log.level
+            server_planner.log.addHandler(keep)
+            server_planner.log.setLevel(logging.INFO)
+            try:
+                return server_planner.plan_channel(self.hub, "05", ch or self.ch, {}, at, exists)
+            finally:
+                server_planner.log.removeHandler(keep)
+                server_planner.log.setLevel(old_level)
+
+    def _ahead(self, at, hours=30):
+        e = at.timestamp()
+        return [(r["path"], round(float(r["planned_start"]), 1), round(float(r["used_length"]), 1))
+                for r in self.hub.planned_rows_between("05", e, e + 3600 * hours, with_airing=True)]
+
+    def _show_on_air(self, at):
+        e = at.timestamp()
+        for step in range(0, 7200, 30):
+            found = self.hub.show_on_air("05", e + step)
+            if found is not None:
+                return e + step, found
+        self.fail("no show on air in the two hours after %s" % at)
+
+    def _back_to_back(self, rows):
+        for (p1, s1, l1), (p2, s2, l2) in zip(rows, rows[1:]):
+            self.assertAlmostEqual(s1 + l1, s2, delta=1.0, msg="%s ends at %.1f but %s starts at %.1f" % (p1, s1 + l1, p2, s2))
+
+    def test_a_later_pass_never_changes_the_written_rows(self):
+        self.assertGreater(self._plan(self.t0) or 0, 0)
+        first = self._ahead(self.t0)
+        self.assertTrue(first)
+        self._back_to_back(first)
+        later = self.t0 + datetime.timedelta(minutes=4)
+        logs = []
+        self._plan(later, logs=logs)
+        self.assertTrue(any("the rows already written stand" in l for l in logs) or not any("planned again" in l for l in logs), logs)
+        self.assertFalse(any("planned again" in l for l in logs), logs)
+        self.assertEqual(self._ahead(later), [r for r in first if r[1] + r[2] > later.timestamp()], "nothing written moves")
+
+    def test_a_file_that_does_not_answer_for_a_moment_changes_nothing(self):
+        self._plan(self.t0)
+        first = self._ahead(self.t0)
+        gone = next(p for p, s, _l in first if s > self.t0.timestamp() + 3600 and "/ads/" not in p.lower())
+        at = self.t0 + datetime.timedelta(minutes=4)
+        self._plan(at, exists=lambda p: os.path.normcase(p) != os.path.normcase(gone))
+        self.assertEqual(self._ahead(at), [r for r in first if r[1] + r[2] > at.timestamp()], "a file missing for a moment moves nothing")
+        back = self.t0 + datetime.timedelta(minutes=8)
+        self._plan(back)
+        self.assertEqual(self._ahead(back), [r for r in first if r[1] + r[2] > back.timestamp()])
+
+    def test_rows_written_while_a_movie_did_not_answer_stand_once_it_answers_again(self):
+        """send_logs98 18:08 to 19:36: a pass worked ch31 out with a different movie lineup from the one airing and every pass after it fought the rows; now the rows written are kept."""
+        movie = next(p for p, _s, _l in (lambda: (self._plan(self.t0 - datetime.timedelta(days=30)), self._ahead(self.t0 - datetime.timedelta(days=30)))[1])() if "/movies/" in p.lower())
+        self.hub.clear_channel("05")
+        away = lambda p: os.path.normcase(p) != os.path.normcase(movie)
+        self._plan(self.t0, exists=away)
+        first = self._ahead(self.t0)
+        for minutes in (4, 8, 12, 30, 60, 90):
+            at = self.t0 + datetime.timedelta(minutes=minutes)
+            logs = []
+            self._plan(at, logs=logs)
+            self.assertFalse(any("planned again" in l for l in logs), logs)
+            self.assertEqual(self._ahead(at)[:40], [r for r in first if r[1] + r[2] > at.timestamp()][:40], "the rows airing and ahead never move")
+
+    def test_rows_that_stand_and_reach_the_eighth_day_are_not_planned_at_all(self):
+        """owner 2026-12-26: "cant just put something in the places where its changed so it just picks up on the changes if or when they happen?"."""
+        import server_planner
+        import schedule_planner
+        self._plan(self.t0)
+        e = self.t0.timestamp()
+        self.assertGreaterEqual(max(float(r["planned_start"]) + float(r["used_length"]) for r in self.hub.planned_rows_between("05", e, e + 3600 * 240, with_airing=True)),
+                                server_planner.plan_reach(self.t0) - 0.5, "the rows reach the end of the eighth day")
+        with patch.object(schedule_planner, "project_station", side_effect=AssertionError("planned again")):
+            for minutes in (4, 30, 120, 300):
+                self.assertEqual(self._plan(self.t0 + datetime.timedelta(minutes=minutes)), 0)
+
+    def test_the_rows_reach_whole_days_and_midnight_adds_the_next_one(self):
+        import server_planner
+        self.assertEqual(datetime.datetime.fromtimestamp(server_planner.plan_reach(self.t0)), datetime.datetime(2027, 1, 2))
+        self._plan(self.t0)
+        added = 0
+        for day in range(1, 6):
+            midnight = datetime.datetime(2026, 12, 25 + day, 0, 0, 5)
+            logs = []
+            added += self._plan(midnight, logs=logs) or 0
+            self.assertFalse(any("planned again" in l for l in logs), logs)
+            rows = self._ahead(midnight, hours=24 * 9)
+            self._back_to_back(rows)
+            self.assertGreaterEqual(rows[-1][1] + rows[-1][2], server_planner.plan_reach(midnight) - 0.5, "the eighth day is there at %s" % midnight)
+            between = midnight + datetime.timedelta(hours=9, minutes=17)
+            self.assertEqual(self._plan(between), 0, "nothing between midnights")
+        self.assertGreater(added, 0, "the midnights added the new days")
+
+    def test_a_file_still_missing_after_the_wait_is_planned_around_from_the_show_on_air(self):
+        import server_planner
+        self._plan(self.t0)
+        first = self._ahead(self.t0)
+        _at, on_air = self._show_on_air(self.t0)
+        gone = next(p for p, s, _l in first if s > on_air["show_end"] + 3600 and "/ads/" not in p.lower())
+        missing = lambda p: os.path.normcase(p) != os.path.normcase(gone)
+        at = self.t0 + datetime.timedelta(minutes=1)
+        self._plan(at, exists=missing)
+        later = at + datetime.timedelta(seconds=server_planner.MISSING_CONFIRM_S + 5)
+        logs = []
+        self._plan(later, exists=missing, logs=logs)
+        self.assertTrue(any("planned again from the end of the show on air" in l and "missing" in l for l in logs), logs)
+        rows = self._ahead(later)
+        self._back_to_back(rows)
+        self.assertNotIn(gone, [p for p, _s, _l in rows if _s > later.timestamp()])
+        self.assertTrue(any("1 file(s) in its rows ahead have been missing" in l for l in logs), logs)
+
+    def test_new_days_are_added_where_the_written_rows_end_and_nothing_airs_twice_in_a_row(self):
+        self._plan(self.t0)
+        for days in (1, 2, 3, 4):
+            at = self.t0 + datetime.timedelta(days=days, minutes=7)
+            self._plan(at)
+            rows = self._ahead(at, hours=72)
+            self._back_to_back(rows)
+            e = at.timestamp()
+            shows = [(r["path"], float((r.get("guide_entry") or {}).get("seek_offset", 0) or 0))
+                     for r in self.hub.planned_rows_between("05", e, e + 3600 * 72, with_airing=True) if r["kind"] != "commercial"]
+            # WARNING: the parts of one show between its breaks are the same file, each further into it; the same file again from the same place or earlier is a repeat.
+            self.assertFalse(any(a[0] == b[0] and b[1] <= a[1] for a, b in zip(shows, shows[1:])), "a show aired again right after itself")
+
+    def test_a_settings_change_plans_again_and_keeps_the_show_on_air(self):
+        self._plan(self.t0)
+        at_e, on_air = self._show_on_air(self.t0)
+        changed = copy.deepcopy(self.ch)
+        changed["commercials_enabled"] = False
+        at = datetime.datetime.fromtimestamp(at_e + 60)
+        logs = []
+        self._plan(at, ch=changed, logs=logs)
+        self.assertTrue(any("its settings, lineups, start number or holiday changed" in l for l in logs), logs)
+        now_on = self.hub.show_on_air("05", at.timestamp())
+        self.assertEqual((now_on["path"], round(now_on["planned_start"])), (on_air["path"], round(on_air["planned_start"])), "the show on air goes on")
+        self._back_to_back(self._ahead(at))
+
+
+class TestACaptionNeverStartsWithTheWholeCaptionBeforeIt(unittest.TestCase):
+    """owner 2026-12-26: "captions are still repeating / hes not going to hurt you, / hes not going to hurt you, hes harmless / i dont need it doubled up"."""
+
+    def test_the_whole_caption_before_is_taken_off_after_a_pause(self):
+        before, now = "He's not going to hurt you,", "He's not going to hurt you, he's harmless."
+        for gap in (0.2, 1.4, 3.0, 9.5):
+            k = media.caption_repeats_before(before, now, gap)
+            self.assertEqual(k, 6, "gap %.1f s" % gap)
+            self.assertEqual(media.caption_repeat_trim(before, now), "he's harmless.")
+        self.assertEqual(media.caption_repeats_before(before, now, 12.0), 0, "a repeat long after is someone saying it again")
+
+    def test_only_a_few_shared_words_keep_the_short_window(self):
+        before, now = "I told you we would be late again", "late again, and nobody cares"
+        self.assertEqual(media.caption_repeats_before(before, now, 1.0), 2)
+        self.assertEqual(media.caption_repeats_before(before, now, 3.0), 0)
+
+    def test_the_screen_and_the_recovered_lines_both_use_it(self):
+        self.assertIn("media.caption_repeats_before(_before_cue[2], text, (start_ms - _before_cue[1]) / 1000.0)", MAIN_SRC)
+        src = open(_script("media.py"), encoding="utf-8").read()
+        self.assertIn("_k = caption_repeats_before(_before.text, text, float(c.start) - float(_before.end))", src)
+
+
+class TestTheShowOrSongCarriesOnIntoTheGuide(unittest.TestCase):
+    """owner 2026-12-26: "went from music visualizer to the tv guide with hitting 04 on the number pad. the song instead of continuing on the tv guide, had a nice long drop out while it reloaded"."""
+
+    def test_the_carry_on_check_asks_the_row_the_guide_starts_on(self):
+        body = get_function_source("change_channel")
+        a = body.index("_guide_entry_row = menu_nav.guide_start_row(menu_nav.guide_rows(db.channels_db), old_ch, app_state.get(\"highlighted_guide_channel\", \"05\"))")
+        self.assertLess(a, body.index("_warm_hl = str(_guide_entry_row or app_state.get(\"highlighted_guide_channel\", \"05\")).zfill(2)"))
+        self.assertLess(a, body.index("_warm_hl_vis = str(_guide_entry_row or app_state.get(\"highlighted_guide_channel\", \"05\")).zfill(2)"))
+        self.assertNotIn("_warm_hl = str(app_state.get(\"highlighted_guide_channel\", \"05\")).zfill(2)", body)
+
+    def test_the_guide_starts_on_the_channel_watched_not_the_one_last_highlighted(self):
+        import menu_nav
+        rows = ["05", "06", "21", "31", "40"]
+        self.assertEqual(menu_nav.guide_start_row(rows, "31", "21"), "31")
+        self.assertEqual(menu_nav.guide_start_row(rows, "40", "21"), "40")
+
+
+class TestAnUpdateClosesTheToolsTheInstallFolderRuns(unittest.TestCase):
+    """owner 2026-12-26 (send_logs99): "i updated through the tray, did that fail? why am i prompted to update when i open the app if i already updated"."""
+
+    def test_every_exe_under_the_install_folder_is_closed_not_only_the_top_folders(self):
+        src = open(_script("update_helper.py"), encoding="utf-8").read()
+        body = src[src.index("def _processes_running_from(install_dir):"):][:4000]
+        self.assertIn("os.path.normcase(os.path.abspath(exe)).startswith(folder + os.sep)", body)
+        self.assertNotIn("os.path.normcase(os.path.dirname(os.path.abspath(exe))) == folder", body)
+
+    def test_no_ffmpeg_try_starts_once_the_organizer_is_closing(self):
+        import importlib
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer", "core"))
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "organizer"))
+        convert = importlib.import_module("tools.convert")
+        jobs = convert.jobs
+        job = types.SimpleNamespace(check=lambda: None, cancelled=False, percent=0, lane_threads=None)
+        started = []
+        with patch.object(jobs, "_stopping", True), patch.object(convert.subprocess, "Popen", lambda *a, **k: started.append(a)):
+            with self.assertRaises(jobs.Cancelled):
+                convert.run_ffmpeg(job, "in.avi", os.path.join(tempfile.gettempdir(), "never_made.mp4"), [([], ["-c", "copy"]), ([], ["-c:v", "libx264"])], 60.0)
+        self.assertEqual(started, [], "no ffmpeg.exe is started while the Organizer closes")
+
+
+class TestTheProgramsPlaceInTheProfileDoesNotWakeThePlanner(unittest.TestCase):
+    """owner 2026-12-26: "if the server is the one that has to send the info if its changed, why does it have to check every few mins if it changed it"."""
+
+    def test_only_what_a_schedule_is_planned_from_wakes_the_planner(self):
+        src = open(_script("server_sync.py"), encoding="utf-8").read()
+        body = src[src.index("payload = json.dumps({\"c\": channels, \"p\": playback}"):][:2600]
+        self.assertIn('{f: v for f, v in c.items() if f != "playback_log"}', body)
+        self.assertIn('(c.get("playback_log") or {}).get("intro_seed")', body)
+        self.assertIn("if plan_changed and self.on_slot_changed is not None:", body)
+        self.assertLess(body.index("self._revisions[slot_id] = self._revisions.get(slot_id, 0) + 1"), body.index("if plan_changed"),
+                        "the Users still get every change of the profile")
+
+    def test_a_pass_that_changed_nothing_sends_nothing_new(self):
+        src = open(_script("server_planner.py"), encoding="utf-8").read()
+        self.assertIn("            if written or self._changed_this_pass:\n                self.generation += 1", src)
+
+
 class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
     """Owner 2026-11-24: "the profile is built. a schedule is made, its stored in the HUB, its shared with the user", with the program closed too, and "keeping a constant 7 day cache of scheduled info" moved on at midnight."""
 
@@ -31411,6 +31666,15 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
                 return 0
 
             def show_on_air(self, channel, now_epoch):
+                return None
+
+            def planned_rows_between(self, channel, start_epoch, end_epoch, with_airing=False):
+                return []
+
+            def plan_state(self, channel, name):
+                return None
+
+            def set_plan_state(self, channel, name, value):
                 return None
         now = datetime.datetime.now()
         with patch.object(media, "_cached_path_exists", lambda p: True):
@@ -31658,7 +31922,7 @@ class TestAnEditedProfilesNewChannelGetsAStartNumber(unittest.TestCase):
 class TestUsersPlayTheServersHubRows(unittest.TestCase):
     """Owner 2026-11-24: "when it updates and restarts, it starts downloading the servers schedule, when its done, after the channel changes or next show plays, its ready to switch over and the old schedule is removed. one time removal of the old style of user schedule"."""
 
-    NAMES = ("_server_row", "_block_name_of_slot", "_take_server_rows", "_editing_slot", "_is_server_channel", "_server_rows_from_hub", "_hub_server_raw_rows", "_switch_to_server_rows", "_station_playback_state",
+    NAMES = ("_server_row", "_block_name_of_slot", "_take_server_rows", "_ml_note_server_rows_change", "_following_the_hub", "_editing_slot", "_is_server_channel", "_server_rows_from_hub", "_hub_server_raw_rows", "_switch_to_server_rows", "_station_playback_state",
              "_edited_channel_start_number", "_server_rows_state", "_place_server_rows", "_mark_server_rows_progress", "_entry_parts", "_schedule_pending_state", "_forget_server_rows",
              "_scheduler_rows_wait_note", "_scheduler_rows_none_note", "_server_channel_has_no_media")
 
@@ -31666,7 +31930,7 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
         asked = []
         saved = []
         hub = hub or types.SimpleNamespace(forget_show_facts=lambda ch: None, rows_between=lambda *a, **k: [], planned_rows_between=lambda *a, **k: [])
-        ns = {"os": os, "media": media, "log": logging.getLogger("test"), "threading": threading, "time": time,
+        ns = {"os": os, "media": media, "contextlib": contextlib, "schedule_planner": __import__("schedule_planner"), "log": logging.getLogger("test"), "threading": threading, "time": time,
               "station_clock": types.SimpleNamespace(now_epoch=lambda: now[0]),
               "app_state": {"current_channel": watched}, "SCHEDULE_PENDING_REASON": "schedule_pending", "SERVER_SCHEDULE_GAP_REASON": "server_schedule_gap",
               "HUB_PREPARED_AHEAD_SECONDS": 3600.0, "HUB_PREPARED_ITEMS_MAX": 240,
@@ -34185,7 +34449,7 @@ class TestPictureSettingsShowBehindSeeThroughPanels(unittest.TestCase):
 
     def test_the_panel_check_covers_every_translucent_panel(self):
         body = "def _translucent_panel_up" + self._src().split("def _translucent_panel_up", 1)[1].split("\ndef _take_picture_layer", 1)[0]
-        for key in ("show_menu", "show_splash", "show_quit_confirm", "show_restart_confirm", "show_clear_confirm", "file_explorer_active"):
+        for key in ("show_menu", "show_splash", "show_quit_confirm", "show_clear_confirm", "file_explorer_active"):
             self.assertIn('"%s"' % key, body)
 
     def test_the_picture_is_adjusted_on_the_cpu_before_the_panel_is_drawn_and_the_shader_skips_it(self):
@@ -34466,11 +34730,15 @@ class TestTheServerMakesEachStreamedFilesWholeKeptCopy(unittest.TestCase):
         sent = []
         data = bytes(range(256)) * ((server_sync.INDEX_COPY_PART_BYTES * 2 + 1000) // 256)
         b = object.__new__(server_sync.ScheduleBroadcaster)
-        b._lock, b._index_queue, b._clients = threading.Lock(), [("c", "k1")], {"c"}
+        b._lock, b._index_queue, b._clients, b._index_sending = threading.Lock(), [("c", "k1")], {"c"}, None
         b.index_provider = lambda key: data
         b._broadcast = lambda message, clients: (sent.append(message), True)[1]
         with patch.object(server_sync._gov, "tune_in_progress", lambda: True):
             b._send_index_copy()
+            self.assertEqual(len(sent), 1, "owner 2026-12-25 (send_logs95): one part a pass, so the link loop goes on between parts")
+            b._send_index_copy()
+            b._send_index_copy()
+        self.assertIsNone(b._index_sending, "let go once its last part went")
         self.assertEqual(len(sent), 3, "send_logs40: a copy is never held for a channel change")
         self.assertEqual([m["part"] for m in sent], [0, 1, 2])
         self.assertTrue(all(len(base64.b64decode(m["data"])) <= server_sync.INDEX_COPY_PART_BYTES for m in sent), "each part is small enough to go well within the link's 2 s")
@@ -34647,7 +34915,7 @@ class TestManualGainWithLoudnessScanOff(unittest.TestCase):
     def test_the_player_always_applies_the_files_gain(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         body = src[src.index("def set_volume(self, val, mute_flag=False):"):][:900]
-        self.assertIn("_applied_gain = self.file_gain * _mono_makeup_gain()\n", body)
+        self.assertIn("_applied_gain = self.file_gain * _mono_makeup_gain() * _one_side_gain(self)\n", body)
         self.assertNotIn("_loudness_active", body)
 
 
@@ -35783,7 +36051,7 @@ class TestAudioOutputFollow(unittest.TestCase):
               "post_status_notice": lambda t, good=False: posted.append((t, good)),
               "_AUDIO_FOLLOW_POLL_SECONDS": 2.0, "_AUDIO_FOLLOW_SETTLE_POLLS": 2, "_AUDIO_FOLLOW_MIN_GAP_SECONDS": 5.0,
               "_AUDIO_FOLLOW_MIXER_WAIT_SECONDS": 20.0, "_AUDIO_FOLLOW_MUTE_SECONDS": 0.0,
-              "_VLC_CHANNEL_STEREO": 1, "_VLC_CHANNEL_MONO": 7, "_desired_vlc_channel": lambda: 1,
+              "_VLC_CHANNEL_STEREO": 1, "_VLC_CHANNEL_MONO": 7, "_desired_vlc_channel": lambda eng=None: 1,
               "vlc_engine": None, "dvd_engine": None, "db": None, "app_state": {}, "_SILENT_MIXER": {"on": False},
               "_static_sound_play": lambda: None, "load_custom_static_sound": lambda: None}
         ns.update(extra)
@@ -44164,7 +44432,7 @@ class TestMainScriptAudit(unittest.TestCase):
     """Owner 2026-11-25 audit of retro_tv_emulator.py: every tunable number in the governor (Windows and VLC codes, the menu rows and the reserved mixer channel are named facts), every caught failure writes a line or is a named normal end, one throttled-line writer, and no unused code"""
 
     FACTS = ("AUTO_LOAD_ROW", "AUTO_SAVE_ROW", "CH03_MUSIC_CHANNEL_ID", "DVD_FIXED_GAIN", "ERROR_ALREADY_EXISTS", "GWL_STYLE", "HWND_NOTOPMOST", "HWND_TOPMOST",
-             "LOAD_ROW", "SAVE_ROW", "SW_RESTORE", "_GWLP_WNDPROC", "_SW_HIDE", "_VLC_ADJUST_ENABLE", "_VLC_CHANNEL_MONO", "_VLC_CHANNEL_STEREO", "_WH_KEYBOARD_LL")
+             "LOAD_ROW", "SAVE_ROW", "SW_RESTORE", "_GWLP_WNDPROC", "_SW_HIDE", "_VLC_ADJUST_ENABLE", "_VLC_CHANNEL_MONO", "_VLC_CHANNEL_STEREO", "_VLC_CHANNEL_LEFT", "_VLC_CHANNEL_RIGHT", "_WH_KEYBOARD_LL")
 
     def test_numbers_live_in_the_governor(self):
         _before = len(_FAILED)
@@ -46000,6 +46268,11 @@ class TestSendLogs73OnlyResultsTravelAndScanFilesAreCleared(unittest.TestCase):
         b._client_has_files = {holder: digest, newcomer: ""}
         b._broadcast = lambda message, clients=None: sent.append((message["type"], set(clients or ()))) or list(clients or ())
         b._send_files("server1", {})
+        self.assertEqual(sent, [], "the list is read on its own thread; nothing goes before it is read")
+        deadline = time.time() + 5
+        while time.time() < deadline and "server1" not in b._files_built:
+            time.sleep(0.01)
+        b._send_files("server1", {})
         kinds = {kind: who for kind, who in sent}
         self.assertEqual(kinds.get("files_same"), {holder})
         self.assertEqual(kinds.get("files"), {newcomer}, "only the User without the list gets all of it")
@@ -46681,6 +46954,492 @@ def _run_with_one_temp_folder(main):
         tempfile.tempdir = previous
         shutil.rmtree(run_temp, ignore_errors=True)
 
+
+
+class TestACaptionThatRepeatsTheOneBeforeItIsShownWithoutTheRepeat(unittest.TestCase):
+    """owner 2026-12-25 (send_logs92, The Flash S01E14): "still seeing repeat captions ... multiple examples of the first line, repeating as the beginning of the second line"."""
+
+    def test_the_first_words_that_repeat_the_last_words_before_are_taken_off(self):
+        import media
+        self.assertEqual(media.caption_repeat_trim("Now, I believe you and I", "you and I have spent quite a lot"), "have spent quite a lot")
+        self.assertEqual(media.caption_repeat_trim("Where are you going?", "Where are you going? I told you to stay."), "I told you to stay.")
+        self.assertEqual(media.caption_repeat_trim("Run, Barry.", "Run, Barry."), "")
+        self.assertEqual(media.caption_repeat_trim("No.", "No. Stop."), "No. Stop.", "one word said twice is speech")
+        self.assertEqual(media.caption_repeat_trim("a party at Andrew", "Andrew Jackson's house."), "Andrew Jackson's house.")
+        import performance_governor as pg
+        self.assertEqual((pg.CAPTION_REPEAT_MIN_WORDS, pg.CAPTION_REPEAT_MAX_GAP_SEC), (2, 1.5))
+
+    def _ns(self):
+        src = MAIN_SRC
+        a = src.index("# WARNING: the fallback number below must match CAPTION_SAME_SPEECH_FRAC")
+        b = src.index("def _caption_cues_for(path):")
+        ns = {"re": re, "performance_governor": None, "_CAPTION_MIN_SHOW_MS": 1330, "_CAPTION_SHARE_MIN_MS": 1330, "_CAPTION_TALK_OVER_MS": 300, "_CAPTION_BLOCK_MAX_CHARS": 84, "_CAPTION_ROW_MARK": "- ", "_CAPTION_NEW_SPEAKER_MARK": ">> ", "_CAPTION_NEW_SPEAKER_GAP_MS": 1500, "media": _caption_media(), "log": logging.getLogger("test_captions")}
+        exec(src[a:b], ns)
+        return ns
+
+    def test_the_screen_never_shows_the_same_words_at_the_end_of_one_caption_and_the_start_of_the_next(self):
+        ns = self._ns()
+        cues = [(1000, 1600, "Where are you going?"), (1700, 4000, "Where are you going? I told you to stay.")]
+        items, texts = [], []
+        with self.assertLogs("test_captions", level="INFO") as logs:
+            for t in range(1000, 4000, 100):
+                items = ns["_caption_update_items"](items, cues, t)
+                texts.append(" | ".join(it["text"] for it in items))
+        self.assertTrue(all(x.count("Where are you going") <= 1 for x in texts), texts)
+        self.assertTrue(any("I told you to stay." in x for x in texts))
+        self.assertTrue(any("[CAPTION REPEAT]" in line for line in logs.output))
+
+    def test_a_caption_that_is_only_the_repeat_is_not_shown_and_far_apart_lines_are_left_alone(self):
+        ns = self._ns()
+        items = []
+        for t in range(0, 3000, 100):
+            items = ns["_caption_update_items"](items, [(0, 900, "Run, Barry."), (1000, 2000, "Run, Barry.")], t)
+            self.assertFalse(any(it["start"] == 1000 for it in items))
+        items = []
+        seen = set()
+        for t in range(0, 9000, 100):
+            items = ns["_caption_update_items"](items, [(0, 900, "Run, Barry."), (5000, 6500, "Run, Barry. Run!")], t)
+            seen |= {it["text"] for it in items}
+        # WARNING: owner 2026-12-26 ("i dont want it doubled up"): a caption that starts with the whole caption before it, up to CAPTION_REPEAT_WHOLE_MAX_GAP_SEC later, shows without it.
+        self.assertIn("Run!", seen)
+        self.assertNotIn("Run, Barry. Run!", seen)
+        items = []
+        seen = set()
+        for t in range(0, 16000, 100):
+            items = ns["_caption_update_items"](items, [(0, 900, "Run, Barry."), (13000, 14500, "Run, Barry. Run!")], t)
+            seen |= {it["text"] for it in items}
+        self.assertIn("Run, Barry. Run!", seen, "said again long after is new speech")
+
+    def test_a_recovered_line_is_checked_against_the_caption_before_it(self):
+        import media
+        src = inspect.getsource(media._asr_recover_gaps)
+        self.assertIn("caption_repeats_before(_before.text, text, float(c.start) - float(_before.end))", src)
+        self.assertIn("c.text = text = _left", src)
+
+
+class TestTheServerLinkKeepsSendingWhileTheFileListIsRead(unittest.TestCase):
+    """owner 2026-12-25 (send_logs93): "did you ever figure out why it was disconnecting so much"; 04:35:09 the file list held the link loop 10 s and the User closed its link that second; 03:47:57 a 1.4 MB piece of an index copy had 2 s and the User was dropped."""
+
+    def test_a_slow_file_list_does_not_hold_the_link_loop(self):
+        import server_sync as ss
+        gate = threading.Event()
+        b = ss.ScheduleBroadcaster(lambda: [], port=0)
+        b.files_provider = lambda channels: gate.wait(5) and [{"p": "a.mkv"}]
+        b._broadcast = lambda message, clients=None: list(clients or ())
+        started = time.monotonic()
+        b._send_files("server1", {})
+        b._send_files("server1", {})
+        self.assertLess(time.monotonic() - started, 1.0, "the loop goes on while the list is read")
+        self.assertNotIn("server1", b._files_entries)
+        self.assertEqual(b._files_building, {"server1"}, "one read at a time for a profile")
+        gate.set()
+        deadline = time.time() + 5
+        while time.time() < deadline and "server1" not in b._files_built:
+            time.sleep(0.01)
+        b._send_files("server1", {})
+        self.assertEqual(b._files_entries["server1"], [{"p": "a.mkv"}])
+        self.assertEqual(b._files_digest["server1"], ss.files_digest([{"p": "a.mkv"}]))
+        src = inspect.getsource(ss.ScheduleBroadcaster._run)
+        self.assertIn("if self.files_provider is not None and slot_id not in self._files_entries:", src, "the schedule waits for the profile's first list")
+
+    def test_a_big_message_gets_the_time_its_size_needs(self):
+        import server_sync as ss
+        import performance_governor as pg
+        self.assertEqual(pg.LINK_SEND_MIN_BYTES_PER_S, 262144)
+
+        class Sock:
+            def __init__(self):
+                self.limit, self.seen = 2.0, []
+            def gettimeout(self):
+                return self.limit
+            def settimeout(self, value):
+                self.limit = value
+            def sendall(self, data):
+                self.seen.append((len(data), self.limit))
+        sock = Sock()
+        ss._send_message(sock, {"type": "ping"})
+        ss._send_message(sock, {"type": "index_copy", "data": "x" * (1400 * 1024)})
+        self.assertEqual(sock.seen[0][1], 2.0, "a small message keeps the link's limit")
+        self.assertGreater(sock.seen[1][1], 5.0, "about 1.4 MB at 256 KB a second")
+        self.assertEqual(sock.limit, 2.0, "the link's own limit comes back")
+
+
+class TestTheCaptionPlanChecksEachFileOnce(unittest.TestCase):
+    """owner 2026-12-25 (send_logs94): "why are my captions scans not going in the tray after the update, i know the were not done"; the first caption came 4.5 min after the service started and each new order took 2.5 to 3 min, with each file checked two or three times."""
+
+    def test_one_check_a_file_for_the_plan_and_one_line_with_the_times(self):
+        import server_captions
+        src = inspect.getsource(server_captions.CaptionScanner.scan_once)
+        self.assertIn("plan_checks[path] = self._wants(probe, path, set())", src)
+        self.assertIn('self._count_for_bar("profiles", order, _needed, probe, checks=_check)', src)
+        self.assertIn("plan_checks.clear()", src, "the regular channels are checked again after the profiles were captioned")
+        self.assertIn("[CAPTION SCAN ORDER]", src)
+        sc = server_captions.CaptionScanner.__new__(server_captions.CaptionScanner)
+        sc.caption_counts, sc.caption_seconds = {}, {}
+        sc._length_for_bar = lambda probe, path: 60.0
+        calls = []
+        sc._wants = lambda probe, path, live: calls.append(path) or ("k", None)
+        seen = {}
+
+        def check(path):
+            if path not in seen:
+                seen[path] = sc._wants(None, path, set())
+            return seen[path]
+        order = [(0, "a.mkv"), (10, "b.mkv"), (20, "a.mkv")]
+        sc._count_for_bar("profiles", order, lambda p: check(p) is not None, probe=object(), checks=check)
+        self.assertEqual(sorted(calls), ["a.mkv", "b.mkv"], "each file is read once for the count and its captioned seconds")
+
+
+class TestALockedChannelIsSilentUntilThePin(unittest.TestCase):
+    """owner 2026-12-26: "fix password when its on for the channel. i can hear the volume in the background. i should not see or hear anything until the password is put in"."""
+
+    def _ns(self, hidden, muted=False, song_busy=True, song_vol=0.8):
+        src = MAIN_SRC
+        a = src.index("def _channel_lock_hold_silence():")
+        b = src.index("def _close_kiosk_pin_popup():")
+
+        class _P:
+            def __init__(s): s.m = muted
+            def audio_get_mute(s): return s.m
+            def audio_set_mute(s, v): s.m = bool(v)
+
+        class _E:
+            player = _P()
+
+        class _M:
+            def __init__(s): s.v = song_vol
+            def get_busy(s): return song_busy
+            def get_volume(s): return s.v
+            def set_volume(s, v): s.v = v
+
+        class _C:
+            def __init__(s, n): pass
+            def set_volume(s, v): pass
+
+        ns = {"app_state": {"current_channel": "07"}, "channel_lock_hides_screen": lambda ch=None: hidden["v"],
+              "_mute_guard_engine": lambda ch: _E, "music_player": _M(), "_music_level": lambda g: 0.5,
+              "pygame": type("pg", (), {"mixer": type("mx", (), {"Channel": _C})}),
+              "log": logging.getLogger("test_lock_silence"), "_log_swallowed": lambda *a: None}
+        exec(src[a:b], ns)
+        return ns, _E
+
+    def test_sound_turned_back_on_behind_the_pin_box_is_muted_again_each_frame(self):
+        hidden = {"v": True}
+        ns, eng = self._ns(hidden)
+        ns["_channel_lock_hold_silence"]()
+        self.assertTrue(eng.player.m, "the show is muted")
+        self.assertEqual(ns["music_player"].v, 0.0, "the song is silent")
+        eng.player.audio_set_mute(False)
+        ns["_channel_lock_hold_silence"]()
+        self.assertTrue(eng.player.m, "a first picture or settle that unmuted it is undone the next frame")
+
+    def test_after_the_pin_the_song_gets_its_level_back(self):
+        hidden = {"v": True}
+        ns, eng = self._ns(hidden)
+        ns["_channel_lock_hold_silence"]()
+        hidden["v"] = False
+        ns["_channel_lock_hold_silence"]()
+        self.assertEqual(ns["music_player"].v, 0.5)
+        self.assertNotIn("_channel_lock_silenced", ns["app_state"])
+
+    def test_it_runs_every_frame_and_the_picture_stays_covered_under_any_popup(self):
+        self.assertIn("_channel_lock_idle_move(now_ticks)\n    _channel_lock_hold_silence()", MAIN_SRC)
+        self.assertIn('== "channel_lock_tune" or channel_lock_hides_screen():', MAIN_SRC)
+
+
+class TestALockedChannelLeftAloneMovesOn(unittest.TestCase):
+    """owner 2026-12-25: "check this gap for burn in protection and the new password protection ... if you pause on that station and walk away, it jumps to the next channel if you go inactive after 60 secs of no activity"."""
+
+    def _ns(self, hidden=True):
+        src = MAIN_SRC
+        a = src.index("def _channel_lock_idle_move(now_ticks):")
+        b = src.index("def _channel_lock_sound(ch):")
+        ns = {"app_state": {"show_clear_confirm": True, "clear_confirm_target": "channel_lock_tune", "current_channel": "07",
+                            "last_input_time": 1000, "clear_confirm_shown_at": 2000, "_chsurf_display_gate": False},
+              "CHANNEL_LOCK_IDLE_SECONDS": 60, "channel_lock_hides_screen": lambda ch=None: hidden,
+              "log": logging.getLogger("test_lock"), "steps": [], "closed": []}
+        ns["_surf_step"] = lambda step: ns["steps"].append(step)
+        ns["_close_kiosk_pin_popup"] = lambda: ns["closed"].append(True)
+        exec(src[a:b], ns)
+        return ns
+
+    def test_after_60_s_with_no_input_the_box_closes_and_the_tv_goes_up_one(self):
+        ns = self._ns()
+        ns["_channel_lock_idle_move"](2000 + 59999)
+        self.assertEqual(ns["steps"], [], "not before 60 s")
+        ns["_channel_lock_idle_move"](2000 + 60000)
+        self.assertEqual((ns["steps"], ns["closed"]), ([1], [True]))
+        import performance_governor as pg
+        self.assertEqual(pg.CHANNEL_LOCK_IDLE_SECONDS, 60)
+        self.assertIn("_check_players_belong(now_ticks)\n    _channel_lock_idle_move(now_ticks)", MAIN_SRC)
+
+    def test_a_press_starts_the_minute_again_and_an_unlocked_channel_stays(self):
+        ns = self._ns()
+        ns["app_state"]["last_input_time"] = 50000
+        ns["_channel_lock_idle_move"](2000 + 60000)
+        self.assertEqual(ns["steps"], [])
+        ns = self._ns(hidden=False)
+        ns["_channel_lock_idle_move"](10 ** 7)
+        self.assertEqual(ns["steps"], [], "a channel unlocked with the PIN plays on")
+        ns = self._ns()
+        ns["app_state"]["clear_confirm_target"] = "kiosk_pin_off"
+        ns["_channel_lock_idle_move"](10 ** 7)
+        self.assertEqual(ns["steps"], [], "only a locked channel's box")
+
+
+class TestSendLogs95And96Failures(unittest.TestCase):
+    """owner 2026-12-25: "logs just for you to look for errors, warnings, failures, etc" (send_logs95 from the server, 96 from the User)."""
+
+    def test_a_frame_with_no_line_number_does_not_stop_the_monitor_pass(self):
+        import health_monitor as hm
+        frame = types.SimpleNamespace(f_code=types.SimpleNamespace(co_name="run", co_filename="x.py"), f_lineno=None)
+        self.assertEqual(hm._place(frame), "run (x.py:?)")
+        self.assertEqual(hm._where_text((frame.f_code, None)), "run (x.py:?)")
+        self.assertIn("(at %s:%s %s)", inspect.getsource(hm.Monitor.run) if hasattr(hm, "Monitor") else open(hm.__file__, encoding="utf-8").read())
+
+    def test_a_state_file_being_read_is_replaced_once_the_reader_lets_go(self):
+        import performance_governor as pg
+        self.assertEqual((pg.FILE_REPLACE_TRIES, pg.FILE_REPLACE_WAIT_S), (5, 0.05))
+        calls = []
+
+        def busy_twice(a, b):
+            calls.append((a, b))
+            if len(calls) < 3:
+                raise PermissionError(5, "Access is denied")
+        with mock.patch.object(pg.os, "replace", busy_twice), mock.patch("time.sleep", lambda s: None):
+            pg.replace_when_free("a.tmp", "a.json")
+        self.assertEqual(len(calls), 3)
+        with mock.patch.object(pg.os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError(5, "Access is denied"))), mock.patch("time.sleep", lambda s: None):
+            with self.assertRaises(PermissionError):
+                pg.replace_when_free("a.tmp", "a.json")
+        import server_scanner, server_service, auto_updater
+        self.assertEqual(inspect.getsource(server_scanner.write_watching_state).count("replace_when_free if"), 1)
+        self.assertEqual(inspect.getsource(server_scanner.write_organizer_state).count("replace_when_free if"), 1)
+        self.assertEqual(inspect.getsource(server_service.write_heartbeat).count("replace_when_free if"), 1)
+        self.assertEqual(inspect.getsource(auto_updater._atomic_json_write).count("replace_when_free if"), 1)
+
+    def test_a_helper_that_already_ended_is_no_failure(self):
+        import performance_governor as pg
+        self.assertTrue(pg._helper_has_ended(types.SimpleNamespace(poll=lambda: 0)))
+        self.assertFalse(pg._helper_has_ended(types.SimpleNamespace(poll=lambda: None)))
+        src = inspect.getsource(pg.end_with_this_program) + inspect.getsource(pg.keep_off_playback_cores)
+        self.assertEqual(src.count("if _helper_has_ended(process):"), 2)
+
+
+class TestAnAudioStreamThatStopsEarlyIsNotTheFilesEnd(unittest.TestCase):
+    """owner 2026-12-25: "ok do whatever you can with what you have added to the to do list ... or needs a closer look" (send_logs96, Supernatural S01E13: the audio stream ended at 2210.9 s of 2437.6 s and the windows after it were all "empty", never captioned)."""
+
+    def _session(self, status, length):
+        import media
+        sess = media.LiveCaptionSession.__new__(media.LiveCaptionSession)
+        sess.file_path = "S01E13.mkv"
+        sess._file_length = length
+        stream = types.SimpleNamespace(covers=lambda pos: True, window=lambda *a, **k: status, why_no_audio=lambda: "ffmpeg ended with code 0", closed=[])
+        stream.close = lambda: stream.closed.append(True)
+        sess._audio = stream
+        return sess, stream
+
+    def test_empty_before_the_end_cuts_the_window_from_the_file(self):
+        import media
+        sess, stream = self._session("empty", 2437.6)
+        with mock.patch.object(media, "_asr_extract_chunk", lambda *a, **k: "ok") as _cut:
+            self.assertEqual(sess._extract_window(2210.9, 38.0, "w.wav"), "ok")
+        self.assertEqual(stream.closed, [True])
+        self.assertIsNone(sess._audio, "the next window starts a new stream at its own place")
+
+    def test_empty_at_the_end_is_the_files_end(self):
+        import media
+        sess, stream = self._session("empty", 2437.6)
+        with mock.patch.object(media, "_asr_extract_chunk", lambda *a, **k: self.fail("no cut at the file's end")):
+            self.assertEqual(sess._extract_window(2437.0, 0.6, "w.wav"), "empty")
+        self.assertEqual(stream.closed, [])
+
+
+class TestAFileThatIsGoneIsForgottenAndACopyGoesAPartAPass(unittest.TestCase):
+    """owner 2026-12-25: "ok do whatever you can with what you have added to the to do list" (S936: the User asked for One Piece 756's .converting.mp4, renamed long ago, at every sweep; S937: an index copy held the server's link loop 10 to 14 s)."""
+
+    def test_a_404_is_not_found_and_the_sweep_forgets_a_file_that_is_gone(self):
+        import share_relay, media_library as ml
+        src = inspect.getsource(share_relay._open_http)
+        self.assertIn('raise FileNotFoundError(errno.ENOENT, "the server answered 404 for %s"', src)
+        lib = ml.ProbeLibrary.__new__(ml.ProbeLibrary)
+        lib.library = types.SimpleNamespace(path_key_stamp=lambda p: (1, 1.0))
+        with mock.patch.object(ml, "_stat_any", lambda p: (_ for _ in ()).throw(FileNotFoundError(2, "gone"))):
+            self.assertTrue(lib.file_changed_on_disk("\\\\srv\\Drive F\\a.converting.mp4"), "the server said it has no such file")
+            folder = tempfile.mkdtemp(prefix="retro_tv_tests_")
+            self.assertTrue(lib.file_changed_on_disk(os.path.join(folder, "gone.mkv")), "its folder is there without it")
+            self.assertFalse(lib.file_changed_on_disk(os.path.join(folder, "no_such_folder", "a.mkv")), "an unplugged drive or a missing folder is not a file gone")
+
+
+class TestTheFileExplorerAndGameCardsKeepTheMinimum(unittest.TestCase):
+    """owner 2026-12-25: "you can update the size of text in the file explorer now" and "the missing image, video/game text in the channel 03 picker page, can be updated"."""
+
+    def _src(self):
+        return open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
+
+    def test_no_file_explorer_font_is_under_the_minimum(self):
+        import ast as _ast
+        src = self._src()
+        fn = [n for n in _ast.parse(src).body if isinstance(n, _ast.FunctionDef) and n.name == "_fe_render"][0]
+        low = [n.lineno for n in _ast.walk(fn) if isinstance(n, _ast.Call) and getattr(n.func, "id", "") == "_cached_sys_font"
+               and len(n.args) > 1 and isinstance(n.args[1], _ast.Constant) and isinstance(n.args[1].value, int) and n.args[1].value < 17]
+        self.assertEqual(low, [])
+        self.assertIn("_FE_MIN_FONT = performance_governor.MENU_MIN_FONT_PX", src)
+
+    def test_the_add_location_box_is_as_wide_as_its_text_plus_a_margin(self):
+        src = self._src()
+        self.assertIn('_text_w = _cached_sys_font("Courier New", _FE_MIN_FONT, bold=True).size("+ Add Location")[0]', src)
+        self.assertIn("w = min(rp_w - 8, max(_FE_ADDLOC_W, _text_w + 2 * _FE_ADDLOC_TEXT_MARGIN))", src)
+
+    def test_a_game_card_name_is_never_under_the_minimum(self):
+        import performance_governor as pg
+        self.assertEqual(pg.GAME_ROM_CARD_NAME_MIN_PX, pg.MENU_MIN_FONT_PX)
+
+
+class TestAServerChannelsLabelSitsBesideItsName(unittest.TestCase):
+    """owner 2026-12-25: "Change to SERVER to be of the right of the Channel ## text and make it smaller if needed to fit. but just the server text", then option B: "SRV" at the menu minimum."""
+
+    def test_the_label_is_srv_at_the_minimum_or_larger_on_the_names_line(self):
+        import performance_governor as pg
+        self.assertEqual(pg.CHANNEL_SERVER_LABEL_TEXT, "SRV")
+        self.assertEqual(pg.CHANNEL_SERVER_LABEL_MIN_PX, pg.MENU_MIN_FONT_PX)
+        src = open(os.path.join(ROOT, "scripts/modules/ui.py"), encoding="utf-8").read()
+        self.assertNotIn('f_ch_btn.render("SERVER"', src)
+        self.assertIn("_name_y + (lbl_ch_name.get_height() - lbl_server.get_height()) // 2", src)
+
+    def test_srv_fits_between_the_name_and_the_light_at_the_minimum(self):
+        import ui
+        name_w = ui._get_font("Courier New", 22, bold=True).size("Channel 05")[0]
+        room = (225 - ui.CHANNEL_TILE_LIGHT_INSET - ui.CHANNEL_TILE_LIGHT_RADIUS - ui.CHANNEL_SERVER_LABEL_GAP_PX) - (ui.CHANNEL_TILE_FACE_INSET + ui.CHANNEL_SERVER_LABEL_GAP_PX) - name_w - ui.CHANNEL_SERVER_LABEL_GAP_PX
+        self.assertLessEqual(ui._get_font("Courier New", ui.CHANNEL_SERVER_LABEL_MIN_PX, bold=True).size("SRV")[0], room)
+
+
+class TestTheMediaOrganizerKeepsTheMinimumTextSize(unittest.TestCase):
+    """owner 2026-12-25: "do the text for the organizer and scrapper tabs and stuff but show it to me in images before commiting it" and "are those all images for after its done, if so make the changes"."""
+
+    def _src(self, rel):
+        return open(os.path.join(ROOT, rel), encoding="utf-8").read()
+
+    def test_the_organizer_text_sizes_are_the_minimum(self):
+        import performance_governor as pg
+        self.assertEqual(pg.ORGANIZER_MENU_FONT_PX, pg.MENU_MIN_FONT_PX)
+        self.assertEqual(pg.ORGANIZER_MENU_SMALL_FONT_PX, pg.MENU_MIN_FONT_PX)
+        self.assertGreaterEqual(pg.ORGANIZER_MENU_SMALL_BUTTON_H, 26)
+        for rel in ("scripts/modules/organizer_scrapers.py", "scripts/modules/organizer_organize.py"):
+            self.assertNotRegex(self._src(rel), r"SMALL_FONT_PX - [0-9]")
+
+    def test_the_organizer_explorer_has_no_font_under_the_minimum(self):
+        src = self._src("scripts/modules/organizer_explorer.py")
+        self.assertNotRegex(src, r"_font\((1[0-6]|[0-9])\)")
+        self.assertIn('_font(MIN_FONT).size("+ Add Location")[0] + 2 * ADDLOC_TEXT_MARGIN', src)
+
+    def test_the_steps_summary_line_is_gone(self):
+        """owner 2026-12-25: "remove the text above it that say renaming off and discribes stuff about converting"."""
+        org = self._src("scripts/modules/organizer_organize.py")
+        self.assertNotIn("def _summary(", org)
+        self.assertNotIn("self._summary()", org)
+
+    def test_a_file_being_converted_takes_its_clean_name_with_rename_off(self):
+        """owner 2026-12-25: "make that name the name of the file. whats the point of changing the file name if your going to use the long name anyways"."""
+        tidy = self._src("scripts/organizer/tools/tidy.py")
+        self.assertEqual(tidy.count("if not renaming and not conv: base = own"), 2)
+        self.assertNotIn("if not renaming: base = own", tidy)
+        self.assertIn("if renaming or conv else own", tidy)
+        self.assertIn('if info.get("split") and (renaming or conv): base +=', tidy)
+
+    def test_a_row_too_wide_breaks_onto_more_lines_and_the_scan_buttons_move_down(self):
+        self.assertIn("n_rows = len(self._rows_that_fit(body.w))", self._src("scripts/modules/organizer_scrapers.py"))
+        org = self._src("scripts/modules/organizer_organize.py")
+        self.assertIn("go_below = x + M.GAP + w + M.GAP > body.right - go_w", org)
+        self.assertIn('M.font(M.SMALL_FONT_PX).size(_t + " ^")[0] + 12', org)
+
+
+class TestTheBigTextGuideTopRowKeepsTheMinimumOnScreen(unittest.TestCase):
+    """owner 2026-12-25: "make the text slightly smaller, give that extra room to making the text bigger for the top time row", "the big text tv guide does not show the year", "the time clock should not show its seconds in either tv guide" and "make the columns of what time it is the same size text as the date and time text", and the Regular guide held to 17 px on screen too."""
+
+    def test_the_top_row_shows_at_least_17_px_and_the_headers_match_the_clock(self):
+        import ui
+        import performance_governor as pg
+        self.assertEqual(pg.GUIDE_43_HDR_TO_CLOCK_RATIO, 1.0)
+        self.assertEqual(pg.GUIDE_43_ROW_FONT_TO_MIN_RATIO, 1.8)
+        for real_h, col_width in ((720, 2560 // 7), (768, 1920 // 5), (480, 1920 // 5), (1440, 1920 // 5)):
+            min_pt = max(17, -(-17 * 1440 // real_h))
+            clock_pt, hdr_pt = ui._guide_43_header_font_px(col_width, min_pt)
+            self.assertEqual(clock_pt, hdr_pt)
+            self.assertGreaterEqual(clock_pt * real_h / 1440.0, 17 if real_h <= 1440 else 0)
+
+    def test_the_regular_guide_keeps_the_minimum_on_screen_too(self):
+        src = open(os.path.join(ROOT, "scripts/modules/ui.py"), encoding="utf-8").read()
+        self.assertIn("    if 0 < _guide_scale_y < 1.0:\n        _min_font_pt = max(_MIN_GUIDE_FONT_PX, int(math.ceil(_MIN_GUIDE_FONT_PX / _guide_scale_y)))", src)
+        self.assertIn("_CLOCK_FONT_PX_16_9 = max(_CLOCK_FONT_PX_16_9, _min_font_pt)", src)
+        self.assertIn('font_row_lg = _get_font("Courier New", max(17, _min_font_pt), bold=True)', src)
+        self.assertEqual(src.count('pair_gap = font.size(" ")[0]') + src.count('pair_gap = font_clock.size(" ")[0]'), 2)
+
+    def test_the_channel_name_cap_fits_the_regular_name_cell(self):
+        import ui
+        for real_h in (480, 600, 720, 768, 1080):
+            limit = ui.compute_channel_name_char_limit(real_h=real_h)
+            f = ui._get_font("Courier New", max(17, -(-17 * 1080 // real_h)), bold=True)
+            self.assertLessEqual(f.size("M" * limit)[0], 1920 // 6 - 2 * ui._NAME_CELL_SIDE_PAD)
+
+    def test_the_clock_fits_its_cell_without_the_year(self):
+        import ui
+        clock_pt, _ = ui._guide_43_header_font_px(2560 // 7, 34)
+        f = ui._get_font("Courier New", clock_pt, bold=True)
+        width = f.size("12/25")[0] + f.size(" ")[0] + f.size("09:38 PM")[0]
+        self.assertLessEqual(width, 2560 // 7 - ui.GUIDE_43_CLOCK_CELL_PAD_PX)
+
+
+class TestTheInAppSubMenusKeepTheMinimumTextSize(unittest.TestCase):
+    """owner 2026-12-25: "audit our menu text and make sure all new stuff added is respecing our minimum text size for visibility on crt tvs" and "exclude the file explorer and organizer for now and do the in app sub menus"."""
+
+    def test_one_minimum_for_every_menu(self):
+        import performance_governor as pg
+        self.assertEqual(pg.MENU_MIN_FONT_PX, 17)
+        self.assertEqual(pg.POPUP_BODY_FONT_MIN, pg.MENU_MIN_FONT_PX)
+
+    def test_no_sub_menu_font_is_made_under_the_minimum(self):
+        import ast as _ast
+        for rel, skip in (("scripts/modules/ui.py", ()), ("scripts/modules/game_deck.py", ("_cached_font",))):
+            src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+            low = []
+            for node in _ast.walk(_ast.parse(src)):
+                if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name) and node.func.id in ("_get_font", "_cached_font") and len(node.args) > 1:
+                    size = node.args[1]
+                    if isinstance(size, _ast.Constant) and isinstance(size.value, int) and size.value < 17:
+                        low.append((rel, node.lineno, size.value))
+            self.assertEqual(low, [], "a menu font under 17 px")
+
+    def test_a_key_hint_never_shrinks_under_the_minimum(self):
+        self.assertEqual(inspect.signature(ui.draw_key_hint_fitted).parameters["min_px"].default, ui.MENU_MIN_FONT_PX)
+        used = []
+        real = ui._get_font
+        with mock.patch.object(ui, "_get_font", lambda name, size, bold=False: used.append(size) or real(name, size, bold)):
+            ui.draw_key_hint_fitted(pygame.Surface((400, 60)), [("enter",), "CONFIRM", ("esc",), "CANCEL"], 200, 30, "Courier New", 15, (255, 255, 255), 40, min_px=11)
+        self.assertTrue(used and min(used) >= 17, used)
+
+    def test_a_controller_mapping_value_fits_its_box_at_the_minimum(self):
+        import game_deck as gd
+        src = inspect.getsource(gd.ExternalGameDeck.render_controller_mapping_ui)
+        self.assertIn("PAGE_VAL_BOX_W = max(_gov.GAME_MAP_VALUE_BOX_W_PX,", src)
+        self.assertNotIn('_cached_font("Courier New", 10', src)
+        self.assertIn('f_small  = _cached_font("Courier New", _gov.MENU_MIN_FONT_PX, bold=True)', src)
+
+    def test_the_controller_pick_pop_ups_widen_to_their_longest_line(self):
+        for fn in (ui._render_pick_layout_popup_unskinned, ui._render_controller_pick_wait_popup_unskinned):
+            self.assertIn("box_w, box_h = max(500, max(_get_font(\"Courier New\", MENU_MIN_FONT_PX, bold=True).size(t)[0] for t in _lines) + 2 * POPUP_TEXT_MARGIN_PX), 200", inspect.getsource(fn))
+
+    def test_every_dvd_key_box_fits_the_widest_key_name(self):
+        import performance_governor as pg
+        self.assertEqual(pg.DVD_MAP_KEY_BOX_PAD_PX, 12)
+        src = inspect.getsource(ui._render_dvd_button_mapping_popup_unskinned)
+        self.assertIn("kb_w_all = max(110, max(f_key.size(str(_n))[0] for _n in _key_names) + 2 * DVD_MAP_KEY_BOX_PAD_PX)", src)
+        self.assertIn("kb_w, kb_h = kb_w_all, 30", src)
+
+    def test_the_dead_restart_pop_up_is_gone(self):
+        # WARNING: owner 2026-12-25 ("this is dead. we have not used ESDE.exe for like 9-10 months. that was a dead end"): nothing ever opened it; its only words were the ES-DE warning.
+        for gone in ("show_restart_confirm", "_draw_restart_popup", "ES-DE", "restart_confirm_selection"):
+            self.assertNotIn(gone, MAIN_SRC)
 
 if __name__ == "__main__":
     run_logged(__file__, lambda: _run_with_one_temp_folder(lambda: unittest.main(verbosity=2)))
@@ -47433,6 +48192,546 @@ class TestNoAsksForWhatTheServerAlreadySent(unittest.TestCase):
         self.assertIn('(query.get("find") or [""])[0] == "1"', inspect.getsource(shf._Handler._live))
 
 
+class TestTheBurnedInCheckHasOneTryLimit(unittest.TestCase):
+    """Owner 2026-12-24, send_logs86 ("it says server scan bar is at 100% ... it should not be scanning at all, captions should be"): six Supernatural files gave the burned-in check no frame and were tried again every 8 minutes all day."""
+
+    def test_three_unsure_answers_end_the_check_for_every_caller(self):
+        import media_library as ml
+        import file_profile
+        import performance_governor as gov
+        self.assertEqual(gov.BURNED_IN_UNSURE_TRIES_MAX, 3)
+        tmp = tempfile.mkdtemp()
+        lib = ml.ProbeLibrary(ml.MediaLibrary(os.path.join(tmp, "p.sqlite3")), use_vlc_fallback=False)
+        try:
+            path = os.path.join(tmp, "Supernatural S01E12.mkv")
+            with open(path, "wb") as fh:
+                fh.write(b"x" * 4000)
+            with mock.patch.object(ml, "combined_header_probe", lambda *a, **k: ml.HeaderProbeResult(ok=True, duration=2580.0, width=1280, height=720)):
+                lib.get_or_probe_sync(path)
+            calls = []
+
+            def _no_frames(file_path, duration=None, ffmpeg_path=None, frame_timeout=None, diag=None):
+                calls.append(file_path)
+                diag.update(positive_frames=0, decoded=0, timeouts=0, reason="no_frames", ffmpeg="exit 1 at 155s: Invalid data found when processing input")
+                return None
+            with mock.patch.object(ml, "detect_burned_in_captions", _no_frames), self.assertLogs("media_library", "INFO") as said:
+                for _ in range(6):
+                    self.assertIsNone(lib.detect_burned_in_if_needed(path))
+            self.assertEqual(len(calls), 3, "the server scan and the caption scan's caption source look share the three tries")
+            text = "\n".join(said.output)
+            self.assertIn("could not tell, try 1 of 3", text)
+            self.assertIn("could not tell 3 times, not asked again; its captions are made by listening", text)
+            self.assertIn("ffmpeg=exit 1 at 155s: Invalid data found when processing input", text, "what ffmpeg said is in the line")
+            entry = lib.get_cached(path)
+            self.assertEqual(file_profile.missing({**entry, "real_end_checked": 1}, is_audio=False, burned_verdict=None, want_gain=False), [],
+                             "the file counts as scanned once the tries are used up")
+            self.assertEqual(file_profile.missing({**entry, "real_end_checked": 1, "burned_in_unsure_tries": 2}, is_audio=False, burned_verdict=None, want_gain=False), ["burned"])
+            self.assertIn("burned_in_unsure_tries", ml.SCAN_FACT_COLUMNS, "Clear HUB Data starts the tries again")
+        finally:
+            lib.library.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_frame_that_will_not_decode_keeps_what_ffmpeg_said(self):
+        import media_library as ml
+        failed = types.SimpleNamespace(stdout=b"", stderr=b"[matroska] something\nError while decoding stream #0:0: Invalid data found\n", returncode=1)
+        errors = []
+        with mock.patch("media._heavy_run", lambda *a, **k: failed):
+            self.assertIsNone(ml._bi_grab_frame("x.mkv", "ffmpeg", 155.0, 5, errors))
+        self.assertEqual(errors, ["exit 1 at 155s: Error while decoding stream #0:0: Invalid data found"])
+
+
+class TestAOneSidedFilePlaysItsSideOnBothSpeakers(unittest.TestCase):
+    """Owner 2026-12-24 ("funny enough if this is the commercial, its audio is fine outside the app. but ive always had issues with no audio in the app for this commercial"): 90s Commercials - S01.E38 has its sound in the right channel only."""
+
+    def test_the_check_measures_each_side_and_names_the_one_with_sound(self):
+        import shutil as _sh
+        import media
+        ffmpeg = _sh.which("ffmpeg")
+        if not ffmpeg:
+            self.skipTest("no ffmpeg on this machine")
+        tmp = tempfile.mkdtemp()
+        try:
+            right = os.path.join(tmp, "right.wav")
+            both = os.path.join(tmp, "both.wav")
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-af", "pan=stereo|c0=0*c0|c1=c0", right], check=True, timeout=60)
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-ac", "2", both], check=True, timeout=60)
+            with mock.patch.object(media, "_resolve_ffmpeg_path", lambda: ffmpeg), mock.patch.object(media, "_scan_audio_stream_index", lambda path: 0):
+                one = media.mono_mix_loudness(right)
+                two = media.mono_mix_loudness(both)
+            self.assertEqual(len(one), 4)
+            self.assertEqual(media.one_sided(one), "right")
+            self.assertLess(one[2], -60.0)
+            self.assertIsNone(media.one_sided(two))
+            self.assertFalse(media.mono_mix_cancels(one), "a one-sided file is not taken for one whose sides cancel")
+        finally:
+            _sh.rmtree(tmp, ignore_errors=True)
+        self.assertEqual(media.one_sided((-20.5, -26.5, -70.0, -20.5)), "right", "S01.E38 as measured")
+        self.assertEqual(media.one_sided((-20.5, -23.5, -23.5, -23.5)), None, "S02.E20 as measured")
+        self.assertIsNone(media.one_sided((-80.0, -80.0, -80.0, -90.0)), "a silent file has no side")
+
+    def test_the_player_plays_that_side_on_both_speakers_a_little_quieter(self):
+        import performance_governor as gov
+        import server_files
+        self.assertEqual((gov.LOUDNESS_ONE_SIDE_LU, gov.LOUDNESS_ONE_SIDE_BOTH_SPEAKERS_DB), (20.0, 3.0))
+        self.assertIn("audio_one_side", server_files.FACT_COLUMNS, "a User PC gets the side from the server")
+        sides = {"r.mp4": "right", "l.mp4": "left", "n.mp4": ""}
+        config = {"audio_stereo": True}
+        ns = {"db": types.SimpleNamespace(config=config), "_VLC_CHANNEL_STEREO": 1, "_VLC_CHANNEL_LEFT": 3, "_VLC_CHANNEL_RIGHT": 4, "_VLC_CHANNEL_MONO": 7,
+              "ONE_SIDE_BOTH_SPEAKERS_DB": 3.0, "_file_one_side": lambda path: sides.get(path, "")}
+        for name in ("_engine_one_side", "_one_side_gain", "_desired_vlc_channel"):
+            exec(compile(get_function_source(name), "<extracted:%s>" % name, "exec"), ns)
+        eng = lambda path: types.SimpleNamespace(current_filepath=path)
+        self.assertEqual([ns["_desired_vlc_channel"](eng(p)) for p in ("r.mp4", "l.mp4", "n.mp4")], [4, 3, 1])
+        self.assertAlmostEqual(ns["_one_side_gain"](eng("r.mp4")), 10 ** (-3.0 / 20), places=6)
+        self.assertEqual(ns["_one_side_gain"](eng("n.mp4")), 1.0)
+        config["audio_stereo"] = False
+        self.assertEqual(ns["_desired_vlc_channel"](eng("r.mp4")), 7, "Mono Audio mixes every file into one, a one-sided one too")
+        self.assertEqual(ns["_one_side_gain"](eng("r.mp4")), 1.0)
+        self.assertIn("_applied_gain = self.file_gain * _mono_makeup_gain() * _one_side_gain(self)", MAIN_SRC)
+        self.assertIn('"mono_mix_checked_v2.json"', MAIN_SRC, "every coming commercial is read once more for its side")
+
+
+class TestEveryPlayerBelongsToTheChannelOnAir(unittest.TestCase):
+    """owner 2026-12-24 ("make sure each one starts and works on only its channels video or audio when it comes on, and stops all its video, audio on exit"): once a second, with the channel settled, a player that does not belong to the channel on air is stopped and named."""
+
+    def _run(self, ch, music_busy=False, owner="", ch03_music=False, settled=True, vis=False, static_on=False):
+        calls = []
+
+        class _Busy:
+            def get_busy(self):
+                return True
+
+        class _Music:
+            def get_busy(self):
+                return music_busy
+
+            def stop(self):
+                calls.append("song stop")
+
+        class _Log:
+            def __init__(self):
+                self.lines = []
+
+            def warning(self, text, *args):
+                self.lines.append(text % args)
+        lg = _Log()
+        notes = []
+        ns = {
+            "app_state": {"current_channel": ch, "music_owner": owner, "_tune_started_ticks": 0 if settled else 99000, "_last_channel_change_note": "ch05 -> %s" % ch},
+            "PLAYER_CHECK_SETTLE_MS": 3000, "_player_check_state": {"next_ms": 0},
+            "_surf_origin_active": lambda: False, "_channel_transition_over": lambda: True, "_load_in_flight_for": lambda c: False,
+            "_ch03_music_is_playing": lambda: ch03_music, "_stop_ch03_menu_music": lambda: calls.append("ch03 stop"),
+            "game_deck": None, "dvd_engine": None, "vlc_engine": None, "music_player": _Music(),
+            "db": type("D", (), {"channels_db": {"07": {"is_visualizer": vis}}, "config": {}})(),
+            "log": lg, "timeline": type("T", (), {"note": staticmethod(lambda *a, **k: notes.append(a))})(),
+            "_log_swallowed": lambda *a: None,
+            "_static_sound_state": {"primary_channel": _Busy() if static_on else None, "secondary_channel": None, "owner": "ch03 (_draw_x line 1)"},
+            "_static_sound_stop": lambda where: calls.append("static stop"),
+        }
+        exec(get_function_source("_check_players_belong"), ns)
+        ns["_check_players_belong"](100000)
+        return calls, lg.lines, notes
+
+    def test_channel_three_music_left_on_another_channel_is_stopped_and_named(self):
+        calls, lines, notes = self._run("05", ch03_music=True)
+        self.assertEqual(calls, ["ch03 stop"])
+        self.assertTrue(lines and lines[0].startswith("[PLAYER LEAK] channel 3's game music was still playing on ch05"), lines)
+        self.assertTrue(notes)
+
+    def test_a_song_on_a_video_channel_is_stopped_but_not_on_a_visualizer_or_the_guide_preview(self):
+        self.assertEqual(self._run("05", music_busy=True)[0], ["song stop"])
+        self.assertEqual(self._run("07", music_busy=True, vis=True)[0], [])
+        self.assertEqual(self._run("04", music_busy=True, owner="guide_preview")[0], [])
+        self.assertEqual(self._run("04", music_busy=True, owner="live_visualizer")[0], ["song stop"])
+
+    def test_the_static_noise_on_channel_three_once_settled_is_stopped_and_its_asker_named(self):
+        calls, lines, _notes = self._run("03", static_on=True)
+        self.assertEqual(calls, ["static stop"])
+        self.assertIn("last asked for by ch03 (_draw_x line 1)", lines[0])
+        self.assertEqual(self._run("05", static_on=True)[0], [], "a channel on Static keeps its noise")
+
+    def test_nothing_is_touched_while_the_channel_is_still_settling(self):
+        self.assertEqual(self._run("05", ch03_music=True, settled=False)[0], [])
+
+    def test_it_runs_on_every_frame_of_the_screen_loop(self):
+        self.assertIn("    _note_mode_change()\n    _check_players_belong(now_ticks)\n", MAIN_SRC)
+
+
+class TestTheServerLinkLoopNamesASlowStep(unittest.TestCase):
+    """owner 2026-12-24 (send_logs86 and 88): the server's schedule link loop stopped for minutes about every 5 minutes, so the User's link timed out and its reconnects waited unanswered; a step that runs SERVER_LINK_STEP_WARN_SECONDS or more is named with where it waits."""
+
+    def test_a_slow_step_is_named_while_it_runs_and_when_it_ends(self):
+        import server_sync as ss
+        old = ss.SERVER_LINK_STEP_WARN_SECONDS
+        ss.SERVER_LINK_STEP_WARN_SECONDS = 0.5
+        calls = {"n": 0}
+
+        def slots():
+            calls["n"] += 1
+            if calls["n"] == 2:
+                time.sleep(1.8)
+            return {}
+        b = ss.ScheduleBroadcaster(slots, host="127.0.0.1", port=0)
+        try:
+            with self.assertLogs(ss.log, level="WARNING") as caught:
+                b.start()
+                time.sleep(3.5)
+        finally:
+            b._stop.set()
+            ss.SERVER_LINK_STEP_WARN_SECONDS = old
+            time.sleep(1.1)
+        text = "\n".join(caught.output)
+        self.assertIn("has been on 'listing the profiles'", text)
+        self.assertIn("slots", text, "the waiting code is named")
+        self.assertIn("'listing the profiles' took", text)
+
+    def test_every_step_of_the_loop_is_marked(self):
+        import server_sync as ss
+        src = inspect.getsource(ss.ScheduleBroadcaster._run)
+        for name in ("taking a new link", "reading what the Users watch", "listing the profiles", "sending saved captions", "sending a stream index copy", "sending the keep-alive"):
+            self.assertIn('self._step("%s")' % name, src)
+        self.assertIn("self._step(None)", src)
+
+
+class TestAFullPathCacheIsNotSweptOnEveryRead(unittest.TestCase):
+    """owner send_logs89 2026-12-25: a cache over its cap whose entries were all too new to drop was swept again on every status read; 14,513 reads of a channel lineup on the screen thread froze it 50 s."""
+
+    def test_a_sweep_that_frees_nothing_waits_for_the_cache_to_grow(self):
+        held = dict(media._path_exists_cache)
+        floor = media._path_sweep_size_floor[0]
+        swept = []
+        real = media._sweep_path_exists_cache
+        try:
+            media._path_exists_cache.clear()
+            now = 10 ** 9
+            for i in range(media._PATH_EXISTS_CACHE_MAX_ENTRIES + 500):
+                media._path_exists_cache["/srv/f%06d.mkv" % i] = (media.PATH_PRESENT, now)
+            media._path_sweep_size_floor[0] = 0
+            media._sweep_path_exists_cache = lambda n: (swept.append(n), real(n))
+            media._last_path_exists_cache_sweep_ms = now
+            for _ in range(200):
+                media._maybe_sweep_path_exists_cache(now)
+            self.assertEqual(len(swept), 1, "one sweep, then none until the cache grows a tenth more")
+            for i in range(int(len(media._path_exists_cache) * 0.11)):
+                media._path_exists_cache["/srv/g%06d.mkv" % i] = (media.PATH_PRESENT, now)
+            media._maybe_sweep_path_exists_cache(now)
+            self.assertEqual(len(swept), 2)
+        finally:
+            media._sweep_path_exists_cache = real
+            media._path_exists_cache.clear()
+            media._path_exists_cache.update(held)
+            media._path_sweep_size_floor[0] = floor
+
+
+class TestTheDriveLookPassesOverJunctionsAndLinks(unittest.TestCase):
+    """owner send_logs88 and 89 2026-12-25: the look for backed-up CDs went into Windows' old-name junctions in the user's folder (Cookies, Application Data, Recent ...), which refuse to be listed (1,932 refused folders in one log)."""
+
+    def test_a_linked_folder_is_not_followed_and_its_album_is_found_once(self):
+        import cd_audio, tempfile
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "real", "Album"))
+        open(os.path.join(root, "real", "Album", "01.mp3"), "wb").close()
+        try:
+            os.symlink(os.path.join(root, "real"), os.path.join(root, "link"))
+        except (OSError, NotImplementedError):
+            self.skipTest("this PC can not make a link")
+        self.assertEqual(cd_audio.albums_under(root), [os.path.join(root, "real", "Album")])
+
+    def test_the_video_walk_and_the_top_folders_pass_over_links_too(self):
+        import found_media
+        self.assertIn("_is_link_path(os.path.join(folder, d))", inspect.getsource(found_media.find_videos))
+        self.assertIn("cd_audio.is_link(e)", inspect.getsource(found_media._steps))
+
+
+class TestUnsureBurnedInFilesAreCheckedAgainOnce(unittest.TestCase):
+    """owner 2026-12-25 ("so have it rescan them with the new updated logs so it can find out"): files that used up their tries before ffmpeg's error was kept get them back once."""
+
+    def test_the_tries_are_cleared_once_per_library(self):
+        import media_library as ml, tempfile
+        path = os.path.join(tempfile.mkdtemp(), "lib.sqlite3")
+        lib = ml.MediaLibrary(path)
+        lib._conn.execute("INSERT INTO library(content_key, burned_in_unsure_tries) VALUES ('a', 3), ('b', 1), ('c', NULL)")
+        lib._conn.execute("DELETE FROM library_once WHERE name='burned_in_unsure_retried_3_3_0'")
+        lib._conn.commit()
+        lib._retry_unsure_burned_in_once()
+        self.assertEqual(lib._conn.execute("SELECT COUNT(*) FROM library WHERE burned_in_unsure_tries IS NOT NULL").fetchone()[0], 0)
+        lib._conn.execute("UPDATE library SET burned_in_unsure_tries=3 WHERE content_key='a'")
+        lib._conn.commit()
+        lib._retry_unsure_burned_in_once()
+        self.assertEqual(lib._conn.execute("SELECT burned_in_unsure_tries FROM library WHERE content_key='a'").fetchone()[0], 3, "only once")
+        lib.close()
+
+
+class TestTheTaskbarPinKeepsItsPicture(unittest.TestCase):
+    """owner 2026-12-25 ("it also keeps losing its icon ... in the task bar"; "without having to run command prompt commands"): the shortcuts that start this copy take their picture from icon.ico, and Windows is told to draw them again."""
+
+    def _run(self, answer, frozen=True):
+        import tempfile, types
+        icon = os.path.join(tempfile.mkdtemp(), "icon.ico")
+        open(icon, "wb").close()
+        ran = []
+        ns = {"_desktop_icon_target": lambda: (r"C:\RTV\Retro TV Emulator.exe", "", r"C:\RTV", icon),
+              "sys": types.SimpleNamespace(frozen=frozen), "os": os, "_log_swallowed": lambda *a: None, "DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS": 1,
+              "subprocess": types.SimpleNamespace(run=lambda cmd, **k: ran.append(cmd))}
+        exec(get_function_source("_point_shortcut_icons_at_ico"), ns)
+        sent = []
+        line = ns["_point_shortcut_icons_at_ico"](lambda cmd: (sent.append(cmd), answer)[1])
+        return line, sent, ran, icon
+
+    def test_only_shortcuts_that_start_this_exe_get_icon_ico(self):
+        line, sent, ran, icon = self._run("0")
+        self.assertIn("User Pinned\\TaskBar", sent[0])
+        self.assertIn("$s.TargetPath.Equals('C:\\RTV\\Retro TV Emulator.exe','OrdinalIgnoreCase')", sent[0])
+        self.assertIn("$s.IconLocation='%s,0'" % icon, sent[0])
+        self.assertEqual(ran, [], "nothing changed, so Windows is not asked to redraw")
+        self.assertIn("already shows icon.ico", line)
+
+    def test_a_change_has_windows_draw_the_pictures_again(self):
+        line, _sent, ran, _icon = self._run("1")
+        self.assertTrue(ran and ran[0][0].endswith("ie4uinit.exe") and ran[0][1] == "-show", ran)
+        self.assertIn("1 shortcut(s)", line)
+
+    def test_a_source_run_changes_nothing(self):
+        line, sent, _ran, _icon = self._run("1", frozen=False)
+        self.assertEqual(sent, [])
+
+    def test_it_runs_with_the_desktop_icon_job(self):
+        self.assertIn("_point_shortcut_icons_at_ico(_ps)", get_function_source("_desktop_icon_job"))
+
+
+class TestOneServerFileUnderItsNameAndItsAddressIsOneFile(unittest.TestCase):
+    """owner send_logs90 2026-12-25 ("it was an obvious repeat of the episode"): after the server's files moved from its name to its address, the clock switch took the episode on screen for another file and, with the player stalled, opened it again from 0 s."""
+
+    def setUp(self):
+        import server_remote_files as srf
+        self.srf = srf
+        self.held = dict(srf._share_aliases)
+        srf._share_aliases.clear()
+        srf._share_aliases["mediaserver"] = "192.168.1.20"
+        self.ns = {"server_remote_files": srf, "os": os, "_log_swallowed": lambda *a: None}
+        exec(get_function_source("_same_server_file"), self.ns)
+
+    def tearDown(self):
+        self.srf._share_aliases.clear()
+        self.srf._share_aliases.update(self.held)
+
+    def test_the_name_and_the_address_name_one_file(self):
+        same = self.ns["_same_server_file"]
+        self.assertTrue(same(r"\\mediaserver\drive f\videos\supernatural s01e13.mkv", r"\\192.168.1.20\drive f\videos\supernatural s01e13.mkv"))
+        self.assertFalse(same(r"\\mediaserver\drive f\videos\supernatural s01e13.mkv", r"\\192.168.1.20\drive f\videos\supernatural s01e14.mkv"))
+        self.assertFalse(same(r"\\otherserver\drive f\videos\supernatural s01e13.mkv", r"\\192.168.1.20\drive f\videos\supernatural s01e13.mkv"))
+        self.assertFalse(same("", r"\\192.168.1.20\x.mkv"))
+
+    def test_the_clock_switch_and_the_repeat_guard_use_it(self):
+        self.assertIn("if loaded_path and loaded_path != sched_path and _same_server_file(loaded_path, sched_path):", MAIN_SRC)
+        self.assertIn("(r[0] == _file or _same_server_file(r[0], _file))", get_function_source("_aired_just_now"))
+
+
+class TestTheOrganizersBarAndStopScansShowItsWork(unittest.TestCase):
+    """owner 2026-12-25: "stop removing our starting of the load bar. it is suppose to have a tiny bit there from the start"; "the letters that act as a load bar in the tray for Media Organizer, its also missing its tiny bit"; "stop scans is greyed out while scans are running"."""
+
+    @classmethod
+    def setUpClass(cls):
+        for sub in (("organizer",), ("organizer", "core")):
+            p = os.path.join(SCRIPTS, *sub)
+            if p not in sys.path:
+                sys.path.append(p)
+
+    def test_the_bar_shows_its_round_start_at_nothing_done(self):
+        import pygame, organizer_menu as M
+        surf = pygame.Surface((200, 10))
+        for frac in (0, 0.0):
+            surf.fill((0, 0, 0))
+            M.load_bar(surf, (0, 0, 200, 10), frac)
+            green = sum(1 for x in range(200) if surf.get_at((x, 5))[:3] == tuple(M.colours()["green"][:3]))
+            self.assertTrue(4 <= green <= 10, (frac, green))
+
+    def test_the_bar_is_empty_while_nothing_runs(self):
+        # WARNING: owner 2026-12-25: "nothing is scanning right now that i can tell, why is it acting like it started a scan in the load bar".
+        import pygame, organizer_menu as M, organizer_organize as OO, organizer_scrapers as OS
+        surf = pygame.Surface((200, 10))
+        surf.fill((0, 0, 0))
+        M.load_bar(surf, (0, 0, 200, 10), None)
+        green = sum(1 for x in range(200) if surf.get_at((x, 5))[:3] == tuple(M.colours()["green"][:3]))
+        self.assertEqual(green, 0)
+        self.assertIn("M.load_bar(s, (body.x, y, body.w, 10), frac if working or frac else None)", inspect.getsource(OO))
+        self.assertIn("if self.running and not choosing else None)", inspect.getsource(OS))
+
+    def test_work_that_is_not_a_job_tells_the_tray(self):
+        import jobs
+        self.assertFalse(jobs.side_work())
+        jobs.note_side_work("organize file details", True)
+        try:
+            self.assertTrue(jobs.side_work())
+        finally:
+            jobs.note_side_work("organize file details", False)
+        self.assertFalse(jobs.side_work())
+        import speed
+        self.assertIn("busy = jobs.busy() or jobs.side_work()", inspect.getsource(speed.tell_program))
+
+    def test_stop_scans_is_lit_while_the_files_are_read_and_empties_that_queue(self):
+        import organizer_organize as OO, queue
+        page = OO.OrganizePage.__new__(OO.OrganizePage)
+        page.busy, page.job = False, None
+        page._tray_running = lambda: False
+        page.probe_q = queue.Queue()
+        page.probe_counts = {"queued": 3, "done": 1}
+        for p in ("a.mkv", "b.mkv"):
+            page.probe_q.put(p)
+        self.assertTrue(page._stop_on())
+        self.assertAlmostEqual(page._probe_fraction(), 1 / 3.0)
+        page._say = lambda *a, **k: None
+        page._scan_stop = False
+        page.stop_scans()
+        self.assertTrue(page.probe_q.empty())
+        self.assertFalse(page._stop_on())
+
+
+class TestAPinOfTheProgramShowsIconIco(unittest.TestCase):
+    """owner 2026-12-25 ("still happening. as soon as i pin the icon it messes up"): the program's window names the icon file, command and name a pin keeps, as the Organizer's window does, through one shared window_pin.set_pin_properties."""
+
+    def test_the_window_names_its_pin(self):
+        self.assertIn('window_pin.set_pin_properties(pygame.display.get_wm_info()["window"], _pin_command, _pin_icon, "Retro TV Emulator", "retro.tv.emulator.app")', MAIN_SRC)
+        self.assertLess(MAIN_SRC.index('SetCurrentProcessExplicitAppUserModelID("retro.tv.emulator.app")'), MAIN_SRC.index("window_pin.set_pin_properties("))
+
+    def test_the_organizer_uses_the_same_one(self):
+        import organizer_window, window_pin
+        self.assertIn("window_pin.set_pin_properties(hwnd, _relaunch_command(base_dir), icon_ico, TITLE, TASKBAR_ID)", inspect.getsource(organizer_window._pin_as_organizer))
+        self.assertFalse(hasattr(organizer_window, "set_pin_properties"))
+        self.assertIn("(2, command), (3, icon_ico), (4, title), (5, taskbar_id)", inspect.getsource(window_pin.set_pin_properties))
+
+
+class TestTheOpenTrayMenusBarsMove(unittest.TestCase):
+    """owner 2026-12-25 ("the server bar, and other load bars in the tray dont load while you look at it, you have to exit and come back to see progress"): while the menu is open a timer reads the bars again and has the menu drawn again when one moved."""
+
+    def test_the_timer_runs_only_while_the_menu_is_open_and_redraws_it(self):
+        src = open(os.path.join(SCRIPTS, "server", "server_tray.py"), encoding="utf-8").read()
+        opened = src.index("choice = user32.TrackPopupMenu(")
+        self.assertLess(src.index("user32.SetTimer(hwnd, TRAY_BAR_TIMER_ID, int(TRAY_MENU_REFRESH_MS), None)"), opened)
+        self.assertGreater(src.index("user32.KillTimer(hwnd, TRAY_BAR_TIMER_ID)"), opened)
+        self.assertIn("if msg == WM_TIMER and wparam == TRAY_BAR_TIMER_ID:\n                    moved = read_bars()\n                    if moved:\n                        repaint_bars(hwnd, moved)", src)
+        self.assertIn('shown = user32.FindWindowW("#32768", None)', src)
+        self.assertEqual(gov.TRAY_MENU_REFRESH_MS, 1000)
+
+    def test_only_the_rows_whose_bar_moved_are_painted_again_and_each_row_paints_in_one_copy(self):
+        """owner 2026-12-27: "why does the tray look like a flicker rolls down the tray ... have the load bar move forward when progress is made vs refreshing the whole tray every few secs" and "adding the new load progress to the end of the load bar or letters for organizer"."""
+        src = open(os.path.join(SCRIPTS, "server", "server_tray.py"), encoding="utf-8").read()
+        repaint = src[src.index("def repaint_bars(hwnd, moved):"):src.index("def read_bars(say_failures=False):")]
+        self.assertIn("user32.GetMenuItemRect(hwnd, menu, place, ctypes.byref(box))", repaint)
+        self.assertIn("user32.InvalidateRect(shown, ctypes.byref(wintypes.RECT(left, corner.y, right, far.y)), False)", repaint)
+        self.assertIn('("scan_fraction", [1, draw.get("under_title")]), ("organizer_fraction", [8])', repaint)
+        self.assertIn("left = max(left, int(ends[key]))", repaint, "only from where the bar ended last time")
+        self.assertIn('draw.setdefault("bar_end", {})["scan_fraction"] = rect.left + filled', src)
+        self.assertIn('draw.setdefault("bar_end", {})["organizer_fraction"] = text_rect.left + lit', src)
+        draw = src[src.index("def draw_row(info):"):src.index("def paint_row(info, hdc):")]
+        self.assertIn("gdi32.BitBlt(target, rect.left, rect.top, w, h, mem, rect.left, rect.top, SRCCOPY)", draw)
+
+
+class TestOneTimelineForEachProcess(unittest.TestCase):
+    """Owner 2026-12-24: "all in one coherent log/debugging system that is light and does not bog down the program, or spam errors. pipelining it together so we are not running the same tests twice, or unnecessary tests, or miss whats happening along the way in the logs"."""
+
+    def _run(self, fn):
+        import timeline
+        folder = tempfile.mkdtemp()
+        try:
+            with mock.patch.dict(timeline._state, {"path": os.path.join(folder, timeline.FILE_NAME), "thread": None, "dropped": 0}), \
+                    mock.patch.object(timeline, "_queue", queue.Queue()), mock.patch.dict(timeline._owners, clear=True):
+                fn(timeline)
+                items = []
+                while not timeline._queue.empty():
+                    items.append(timeline._queue.get_nowait())
+                return items
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_an_owner_line_is_written_only_when_the_owner_changes(self):
+        def fn(tl):
+            tl.owner("static noise", "ch05 (Static)")
+            tl.owner("static noise", "ch05 (Static)")
+            tl.owner("static noise", "ch03 (transition)")
+            tl.owner("static noise", None)
+        texts = [item[3] for item in self._run(fn)]
+        self.assertEqual(texts, ["static noise now for ch05 (Static)", "static noise now for ch03 (transition) (was ch05 (Static))",
+                                 "static noise stopped (it was for ch03 (transition))"])
+
+    def test_a_repeated_line_is_counted_and_said_once_with_its_count(self):
+        import timeline
+        folder = tempfile.mkdtemp()
+        try:
+            q = queue.Queue()
+            written = []
+            with mock.patch.object(timeline, "_queue", q), mock.patch.object(timeline, "_write", lambda lines: written.extend(lines)), \
+                    mock.patch.object(timeline, "TIMELINE_REPEAT_SECONDS", 0.3):
+                worker = threading.Thread(target=timeline._writer, daemon=True)
+                worker.start()
+                for _ in range(5):
+                    timeline.note("warning", "[FAILURE] x", key="x")
+                time.sleep(1.6)
+            text = "".join(written)
+            self.assertEqual(text.count("[FAILURE] x"), 2, "the first line, then one line with the count")
+            self.assertIn("said 4 more time(s)", text)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_warnings_tagged_lines_and_prints_reach_the_timeline_and_nothing_else(self):
+        import timeline
+        def fn(tl):
+            handler = tl.MirrorHandler()
+            for level, text in ((logging.WARNING, "[FAILURE] boom"), (logging.INFO, "[GUIDE OPEN] from ch05"), (logging.INFO, "[SCHEDULER] chatter")):
+                handler.emit(logging.LogRecord("x", level, __file__, 1, text, (), None))
+            tee = tl.PrintTee(None)
+            tee.write("[BOOT] a print\nhalf")
+        items = self._run(fn)
+        self.assertEqual([(i[2], i[3]) for i in items], [("warning", "[FAILURE] boom"), ("log", "[GUIDE OPEN] from ch05"), ("print", "[BOOT] a print")])
+
+    def test_the_program_and_the_service_each_start_one(self):
+        self.assertIn("timeline.start(_app_log_dir)", MAIN_SRC)
+        self.assertIn("_log_queue, timeline.RepeatFoldingHandler(_app_log_handler), timeline.MirrorHandler(), respect_handler_level=False)", MAIN_SRC)
+        service = open(os.path.join(SCRIPTS, "server", "server_service.py"), encoding="utf-8").read()
+        self.assertIn("timeline.start(_server_logs_dir(base_dir))", service)
+        self.assertIn("root.addHandler(timeline.RepeatFoldingHandler(handler))", service)
+
+    def test_a_line_said_again_unchanged_is_counted_not_written(self):
+        import timeline as tl
+        got = []
+
+        class _Keep(logging.Handler):
+            def emit(self, record):
+                got.append(record.getMessage())
+        folding = tl.RepeatFoldingHandler(_Keep())
+        old = tl.LOG_REPEAT_SECONDS
+        try:
+            tl.LOG_REPEAT_SECONDS = 60.0
+            for text in ("same", "same", "same", "other", "same"):
+                folding.handle(logging.LogRecord("x", logging.INFO, __file__, 1, text, (), None))
+            self.assertEqual(got, ["same", "other"], "an unchanged line inside the time is counted")
+            folding.close()
+            self.assertEqual(len(got), 3)
+            self.assertTrue(got[2].startswith('[REPEATED] the line "same" came 3 more times'), got[2])
+        finally:
+            tl.LOG_REPEAT_SECONDS = old
+        for where, needle in ((get_function_source("change_channel"), 'timeline.note("channel"'),
+                              (get_function_source("_static_sound_play"), 'timeline.owner("static noise", _static_sound_state["owner"])'),
+                              (get_function_source("_static_sound_stop"), 'timeline.owner("static noise", None)'),
+                              (get_function_source("_start_ch03_menu_music"), 'timeline.owner("game music"'),
+                              (get_function_source("_timeline_settings_changed"), 'timeline.note("setting"')):
+            self.assertIn(needle, where)
+        import server_scanner
+        self.assertIn('_timeline_note("turn"', inspect.getsource(server_scanner.ScanTurns.turn))
+
+    def test_a_connection_line_said_again_within_a_minute_is_counted(self):
+        import server_sync
+        lines = []
+        server_sync._counted_lines.clear()
+        with mock.patch.object(server_sync.log, "info", lambda m, *a: lines.append(m % a)):
+            for _ in range(4):
+                server_sync._log_counted("hello ended", "[SERVER SYNC] ended: %s", "reset")
+            server_sync._counted_lines["hello ended"][0] -= 61.0
+            server_sync._log_counted("hello ended", "[SERVER SYNC] ended: %s", "reset")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("(and 3 more like it in the", lines[1])
+
+
 class TestMusicAndShowsShareOneLoudnessRule(unittest.TestCase):
     """Owner 2026-12-01: "just use the same exact loudness scans for music as you do for shows. they take turns anyways"."""
 
@@ -47681,14 +48980,14 @@ class TestAGuideRowThatComesUpDifferentIsLogged(unittest.TestCase):
             ui._note_guide_row("07", 31, 55800, 5, list(stops), "the saved picture of the row, made 3.0 s before (guide table version 4 then)")
 
     def test_a_row_with_other_spots_in_the_same_window_names_both_versions(self):
-        ui._note_guide_row("07", 31, 55800, 5, [{"abs": 55800}, {"abs": 57600}], "the saved picture of the row, made 12.0 s before (guide table version 4 then)")
+        ui._note_guide_row("07", 31, 55800, 5, [{"abs": 55800, "kind": "show"}, {"abs": 57600, "kind": "show"}], "the saved picture of the row, made 12.0 s before (guide table version 4 then)")
         with self.assertLogs(ui.log, level="WARNING") as seen:
-            ui._note_guide_row("07", 31, 55800, 5, [{"abs": 55800}, {"abs": 56700}, {"abs": 57600}], "drawn fresh from the guide table")
+            ui._note_guide_row("07", 31, 55800, 5, [{"abs": 55800, "kind": "show"}, {"abs": 56700, "key": ("offair", 56700)}, {"abs": 57600, "kind": "break"}], "drawn fresh from the guide table")
         line = seen.output[0]
         self.assertIn("[GUIDE ROW] ch07 came up with different spots in the same window (15:30:00 to 18:00:00): 2 spot(s) -> 3", line)
         self.assertIn("before: the saved picture of the row, made 12.0 s before (guide table version 4 then)", line)
         self.assertIn("now: drawn fresh from the guide table", line)
-        self.assertIn("spots before 15:30:00, 16:00:00, now 15:30:00, 15:45:00, 16:00:00", line)
+        self.assertIn("spots before 15:30:00 show, 16:00:00 show, now 15:30:00 show, 15:45:00 offair, 16:00:00 break", line, "owner 2026-12-25 (send_logs96): each spot says what it is")
 
     def test_a_new_window_is_not_a_change(self):
         ui._note_guide_row("07", 31, 55800, 5, [{"abs": 55800}], "drawn fresh from the guide table")
@@ -48276,8 +49575,8 @@ class TestEveryFreezeAndMenuKeyIsWritten(unittest.TestCase):
         self.assertEqual((gov.HEALTH_STALL_LOUD_MS, hm._STALL_LOUD_MS), (300, 300))
 
     def test_each_menu_key_and_each_slow_menu_page_writes_a_line(self):
-        self.assertIn("_note_menu_key(event, now_ticks)", MAIN_SRC)
-        self.assertIn("[MENU KEY]", get_function_source("_note_menu_key"))
+        self.assertIn("_timeline_presses(events, now_ticks)", MAIN_SRC, "every key is in the timeline (owner 2026-12-24)")
+        self.assertIn('timeline.note("press"', get_function_source("_timeline_presses"))
         import ui
         lines = []
         with mock.patch.object(ui.log, "warning", lambda *a: lines.append(a[0] % a[1:])):
@@ -48651,7 +49950,7 @@ class TestTheServerPlansAgainWhenALengthArrives(unittest.TestCase):
         with patch("media_library.ScheduleHub", lambda library: hub), \
                 patch.object(server_planner.server_clock, "_slot_scope", lambda slot: contextlib.nullcontext()), \
                 patch.object(server_planner.station_clock, "arm_in", lambda key, seconds, fn: armed.append((key, seconds))), \
-                patch.object(server_planner, "plan_channel", lambda hub_, key, ch, cfg, now, exists: planned.append(key) or 3), \
+                patch.object(server_planner, "plan_channel", lambda hub_, key, ch, cfg, now, exists, **kw: planned.append(key) or 3), \
                 patch.object(server_planner, "waiting_for_lengths", lambda ch, cfg, exists: frozenset(waiting.get(ch.get("tag"), ()))), \
                 patch.object(server_planner.log, "info", lambda fmt, *a: lines.append(fmt % a)), \
                 patch.object(server_planner.log, "warning", lambda fmt, *a: lines.append(fmt % a)):
@@ -49422,9 +50721,11 @@ class TestTheAuditOfDecember4(unittest.TestCase):
     def test_the_licences_folder_credits_every_shipped_and_downloaded_part(self):
         folder = os.path.join(ROOT, "assets", "licenses")
         credits = open(os.path.join(folder, "CREDITS.txt"), encoding="utf-8").read()
-        for name in ("PYTHON", "PYGAME", "NUMPY", "CV2", "PSUTIL", "CERTIFI", "VLC", "python-vlc", "FFMPEG", "7zip", "Faster Whisper", "YAMNET", "MUSIC", "LIBRETRO"):
+        for name in ("PYTHON", "PYGAME", "NUMPY", "CV2", "PSUTIL", "CERTIFI", "VLC", "python-vlc", "FFMPEG", "7zip", "Faster Whisper", "YAMNET", "MUSIC", "LIBRETRO", "PILLOW", "GUESSIT", "PYTHON LIBRARIES", "MUTAGEN", "SEND2TRASH", "PILLOW-HEIF"):
             self.assertTrue(os.path.isdir(os.path.join(folder, name)), name)
             self.assertIn(name, credits)
+        # WARNING: owner 2026-12-24 ("yes if you can confirm they are leftovers remove them"): PyTorch, Transformers, Accelerate, PEFT and SciPy are left out of the build, so they have no licence folder.
+        self.assertFalse(os.path.isdir(os.path.join(folder, "TORCH")))
         cores = open(os.path.join(folder, "LIBRETRO", "CORES.txt"), encoding="utf-8").read()
         for console, names in gov.CORE_DOWNLOAD_CORES.items():
             for name in names:
@@ -51722,7 +53023,8 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
             self.assertIsNone(server_scanner.organizer_fraction(base), "done: plain again")
         tray_src = inspect.getsource(server_tray.ServerTray)
         self.assertIn("if info.itemData == MENU_MEDIA_ORGANIZER:", tray_src)
-        self.assertIn('draw["organizer_fraction"] = self.organizer_fraction()', tray_src)
+        self.assertIn('("organizer_fraction", self.organizer_fraction, ', tray_src)
+        self.assertIn("read_bars(True)", tray_src)
         self.assertIn("tray.organizer_fraction = lambda: server_scanner.organizer_fraction(base_dir)", inspect.getsource(server_service.run_service))
 
     def test_the_trays_media_organizer_item_opens_the_organizer_window_without_the_program(self):
@@ -53930,13 +55232,53 @@ class TestTheServersMidnightPlanNeverCutsTheShowOnAir(unittest.TestCase):
         self.assertEqual([r["planned_start"] for r in kept], [base - 3500, base + 100, base + 130], "kept as the HUB has them")
         rows = out[0][1]
         self.assertEqual([r["path"] for r in rows], ["/m/new.mp4", "/m/later.mp4"], "nothing of the new plan airs before The Interview ends")
-        self.assertEqual((rows[0]["planned_start"], rows[0]["used_length"]), (base + 1900, 3491.0))
-        self.assertEqual((rows[0]["guide_entry"]["seek_offset"], rows[0]["guide_entry"]["duration"]), (109.0, 3491.0))
+        # WARNING: owner 2026-12-25: the show the pass had on air at the kept show's end starts from its own start there, never partway in; the rows after it move on by as much.
+        self.assertEqual((rows[0]["planned_start"], rows[0]["used_length"]), (base + 1900, 3600.0))
+        self.assertEqual((rows[0]["guide_entry"]["seek_offset"], rows[0]["guide_entry"]["duration"]), (0.0, 3600.0))
+        self.assertEqual(rows[1]["planned_start"], base + 5500, "later.mp4 moves on by the 109 s new.mp4 starts later")
         self.assertIn("[SERVER PLAN] ch06: this pass would have cut the show on air The Interview.mp4 (the HUB has it until", logs.output[0])
         self.assertIn("its 3 row(s) to that end are kept", logs.output[0])
         same = [("x", [{"path": "/m/The Interview.mp4", "kind": "episode", "planned_start": base - 3500, "used_length": 5400.0}])]
         self.assertEqual(server_planner._keep_show_on_air("06", same, base, held), (same, []), "the same show at the same start: nothing changes")
         self.assertEqual(server_planner._keep_show_on_air("06", sets, base, None), (sets, []))
+
+    def test_a_pass_never_plans_again_the_show_the_kept_rows_aired_to_its_end(self):
+        """owner 2026-12-25 (send_logs97/98, ch31): "im watching Holes ... the tv guide ... is still saying im watching the last movie and this one isnt even on yet"."""
+        import server_planner
+        end = 1_800_000_000.0
+        rr = "/m/Richie Rich.mp4"
+        held = {"path": rr, "slot_key": "2026_359_Full Day@1", "planned_start": end - 5437, "show_end": end,
+                "rows": [{"path": rr, "kind": "episode", "planned_start": end - 5437, "used_length": 5437.0, "guide_entry": {"seek_offset": 0.0}}]}
+        sets = [("2026_359_Full Day@2", [
+            {"position": 0, "path": "/m/To Wong Foo.mp4", "kind": "episode", "planned_start": end - 379 - 6200, "used_length": 6200.0, "guide_entry": None},
+            {"position": 1, "path": rr, "kind": "episode", "planned_start": end - 379, "used_length": 5437.0, "guide_entry": {"seek_offset": 0.0, "duration": 5437.0}},
+            {"position": 2, "path": "/m/ad.mp4", "kind": "commercial", "planned_start": end + 5058, "used_length": 30.0, "guide_entry": None},
+            {"position": 3, "path": "/m/Pitch Perfect 3.mp4", "kind": "episode", "planned_start": end + 5088, "used_length": 5600.0, "guide_entry": None},
+            {"position": 4, "path": "/m/Heart and Souls.mp4", "kind": "episode", "planned_start": end + 10688, "used_length": 6000.0, "guide_entry": None}])]
+        with self.assertLogs(server_planner.log, level="WARNING") as logs:
+            out, kept = server_planner._keep_show_on_air("31", sets, end - 1200, held)
+        rows = out[0][1]
+        self.assertEqual([r["path"] for r in rows], ["/m/ad.mp4", "/m/Pitch Perfect 3.mp4", "/m/Heart and Souls.mp4"], "Richie Rich is not planned again")
+        self.assertEqual([r["planned_start"] for r in rows], [end, end + 30, end + 5630], "the rows after it start where the kept Richie Rich ends")
+        self.assertTrue(any("1 row(s) of Richie Rich.mp4, which the kept rows aired to its end" in line and "move -5058 s" in line for line in logs.output))
+
+    def test_a_pass_drops_every_part_of_the_kept_show_and_the_breaks_between_them(self):
+        import server_planner
+        end = 1_800_000_000.0
+        show = "/m/Bones S01E01.mp4"
+        held = {"path": show, "slot_key": "s@1", "planned_start": end - 2500, "show_end": end,
+                "rows": [{"path": show, "kind": "episode", "planned_start": end - 2500, "used_length": 2500.0, "guide_entry": {"seek_offset": 0.0}}]}
+        sets = [("s@2", [
+            {"position": 0, "path": show, "kind": "episode", "planned_start": end - 100, "used_length": 1200.0, "guide_entry": {"seek_offset": 0.0}},
+            {"position": 1, "path": "/m/ad1.mp4", "kind": "commercial", "planned_start": end + 1100, "used_length": 30.0, "guide_entry": None},
+            {"position": 2, "path": show, "kind": "episode", "planned_start": end + 1130, "used_length": 1300.0, "guide_entry": {"seek_offset": 1200.0}},
+            {"position": 3, "path": "/m/ad2.mp4", "kind": "commercial", "planned_start": end + 2430, "used_length": 30.0, "guide_entry": None},
+            {"position": 4, "path": "/m/Bones S01E02.mp4", "kind": "episode", "planned_start": end + 2460, "used_length": 2500.0, "guide_entry": None}])]
+        with self.assertLogs(server_planner.log, level="WARNING"):
+            out, _kept = server_planner._keep_show_on_air("05", sets, end - 600, held)
+        rows = out[0][1]
+        self.assertEqual([r["path"] for r in rows], ["/m/ad2.mp4", "/m/Bones S01E02.mp4"], "both parts of the aired episode and the break between them are left out")
+        self.assertEqual([r["planned_start"] for r in rows], [end, end + 30])
 
     def test_the_hub_reads_the_show_on_air_with_its_parts_and_breaks(self):
         tmp = tempfile.mkdtemp()
@@ -54063,7 +55405,8 @@ class TestAnItemPlayedToItsEndInABreakIsNotPlayedAgain(unittest.TestCase):
         clock = {"t": 1000.0}
         ns = {"app_state": {"_ended_recently": {"07": [(os.path.normcase(os.path.normpath("/m/s02e53.mp4")), 0.0, 60.0, 990.0, "ad"),
                                                        (os.path.normcase(os.path.normpath("/m/added.mp4")), 0.0, 11.0, 999.0, "ad")]}},
-              "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "ENDED_RECENTLY_SECONDS": 900.0, "ENDED_PART_END_SLACK_S": 2.0}
+              "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "ENDED_RECENTLY_SECONDS": 900.0, "ENDED_PART_END_SLACK_S": 2.0,
+              "_same_server_file": lambda a, b: False}
         aired = load_function("_aired_just_now", ns)
         self.assertTrue(aired("07", {"file": "/m/s02e53.mp4", "seek_slot_offset": 0}), "the one before the added commercial")
         self.assertTrue(aired("07", {"file": "/m/added.mp4"}))
@@ -54086,7 +55429,8 @@ class TestAMovieNeverAirsTwiceOnAStreamingChannel(unittest.TestCase):
 
     def _aired_ns(self, clock):
         ns = {"app_state": {}, "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]),
-              "ENDED_RECENTLY_KEPT": 4, "ENDED_RECENTLY_SECONDS": 900.0, "ENDED_RECENTLY_SHOWS_KEPT": 12, "ENDED_PART_END_SLACK_S": 2.0}
+              "ENDED_RECENTLY_KEPT": 4, "ENDED_RECENTLY_SECONDS": 900.0, "ENDED_RECENTLY_SHOWS_KEPT": 12, "ENDED_PART_END_SLACK_S": 2.0,
+              "_same_server_file": lambda a, b: False}
         for name in ("_note_aired", "_aired_just_now"):
             exec(compile(get_function_source(name), name, "exec"), ns)
         return ns
@@ -54539,10 +55883,9 @@ class TestEveryPopUpGrowsWithTheMenu(unittest.TestCase):
         for inner in ("_render_dvd_button_mapping_popup_unskinned(design", "_render_quit_prompt_unskinned(design", "_render_pick_layout_popup_unskinned(design",
                       "_render_controller_pick_wait_popup_unskinned(design", "_render_clear_confirm_popup_unskinned(design"):
             self.assertIn("return draw_at_menu_scale(surface, db, lambda design: " + inner, src)
-        self.assertIn("draw_at_menu_scale(_overlay_target(screen), db, _draw_restart_popup)", MAIN_SRC)
         self.assertIn("draw_at_menu_scale(screen, db, lambda _fe_design: _fe_render(_fe_design, active_theme,", MAIN_SRC)
         self.assertEqual(MAIN_SRC.count("_fe_design_pos(_real_to_virtual_pos("), 5, "every mouse read of the File Explorer is turned into its design surface")
-        self.assertEqual(MAIN_SRC.count("draw_at_menu_scale(") - MAIN_SRC.count("def draw_at_menu_scale("), 8, "the four before, the three Games pages and the Organizer menu (owner 2026-12-14)")
+        self.assertEqual(MAIN_SRC.count("draw_at_menu_scale(") - MAIN_SRC.count("def draw_at_menu_scale("), 7, "the four before less the dead restart pop-up (owner 2026-12-25), the three Games pages and the Organizer menu (owner 2026-12-14)")
 
     def test_a_popup_and_its_mouse_buttons_scale_with_the_menu(self):
         import ui as ui_mod
@@ -54858,14 +56201,14 @@ class TestTheTraysLineIsALoadBarForEveryServerScan(unittest.TestCase):
         sc = server_captions.CaptionScanner(lambda: {}, lambda: None, types.SimpleNamespace(idle=True), server_captions.CaptionPacer())
         self.assertIsNone(sc.caption_fraction("all"))
         sc._length_for_bar = lambda probe, path: 100.0
-        sc._captioned_seconds = lambda probe, path: 0.0
+        sc._captioned_seconds = lambda probe, path, checks=None: 0.0
         sc._count_for_bar("profiles", [(1.0, "a"), (2.0, "shared")], lambda p: p != "a")
         sc._count_for_bar("regular", [(1.0, "shared"), (2.0, "r")], lambda p: True)
         self.assertAlmostEqual(sc.caption_fraction("all"), 100.0 / 300.0, msg="a, shared and r: a done, a shared file counted once")
         sc._piece_for_bar("shared", 50.0)
         self.assertAlmostEqual(sc.caption_fraction("all"), 150.0 / 300.0)
         src = inspect.getsource(server_captions.CaptionScanner.scan_once)
-        self.assertLess(src.index('self._count_for_bar("regular", regular, _needed, probe)'), src.index("more, _finished, _wanted = self._caption_in_order(regular, probe, live_keys, started)"),
+        self.assertLess(src.index('self._count_for_bar("regular", regular, _needed, probe, checks=_check)'), src.index("more, _finished, _wanted = self._caption_in_order(regular, probe, live_keys, started)"),
                         "the regular files are counted before they are captioned")
 
     def test_the_captions_bar_drops_off_while_the_full_captions_scan_is_off(self):
@@ -54874,7 +56217,7 @@ class TestTheTraysLineIsALoadBarForEveryServerScan(unittest.TestCase):
         import server_scanner
         sc = server_captions.CaptionScanner(lambda: {}, lambda: None, types.SimpleNamespace(idle=True), server_captions.CaptionPacer())
         sc._length_for_bar = lambda probe, path: 100.0
-        sc._captioned_seconds = lambda probe, path: 0.0
+        sc._captioned_seconds = lambda probe, path, checks=None: 0.0
         sc._count_for_bar("profiles", [(1.0, "a"), (2.0, "b")], lambda p: True)
         switch = {"on": True}
         sc.enabled_fn = lambda: switch["on"]
@@ -54899,7 +56242,7 @@ class TestTheTraysLineIsALoadBarForEveryServerScan(unittest.TestCase):
         sc._count_for_bar("profiles", [(1.0, "a"), (2.0, "b"), (3.0, "c"), (4.0, "d")], lambda p: p != "a")
         self.assertEqual(sc.caption_fraction("profiles"), 0.25)
         self.assertIsNone(sc.caption_fraction("regular"))
-        self.assertIn('self._count_for_bar("regular", regular, _needed, probe)', inspect.getsource(server_captions.CaptionScanner.scan_once))
+        self.assertIn('self._count_for_bar("regular", regular, _needed, probe, checks=_check)', inspect.getsource(server_captions.CaptionScanner.scan_once))
 
     def test_the_tray_captions_bar_moves_with_every_piece_not_every_file(self):
         """owner 2026-12-18 (send_logs46): "i dont think ive seen the captions load bar in the tray move for a while"; a movie takes about an hour, so a bar of whole files stood still."""
@@ -54907,7 +56250,7 @@ class TestTheTraysLineIsALoadBarForEveryServerScan(unittest.TestCase):
         sc = server_captions.CaptionScanner(lambda: {}, lambda: None, types.SimpleNamespace(idle=True), server_captions.CaptionPacer())
         lengths = {"done.mp4": 1200.0, "movie.mp4": 6000.0}
         probe = types.SimpleNamespace(file_fields=lambda path, names: {"duration": lengths[os.path.basename(path)]})
-        sc._captioned_seconds = lambda probe, path: 1800.0 if path.endswith("movie.mp4") else 0.0
+        sc._captioned_seconds = lambda probe, path, checks=None: 1800.0 if path.endswith("movie.mp4") else 0.0
         sc._count_for_bar("profiles", [(1.0, "done.mp4"), (2.0, "movie.mp4")], lambda p: p.endswith("movie.mp4"), probe)
         self.assertAlmostEqual(sc.caption_fraction("profiles"), (1200 + 1800) / 7200.0)
         sc._piece_for_bar("movie.mp4", 60.0)
@@ -55671,7 +57014,7 @@ class TestNewRoundShufflesTheLastPlayedIn522ol(unittest.TestCase):
             rounds = [seq[k:k + n] for k in range(0, len(seq), n)]
             for r in rounds:
                 self.assertEqual(sorted(r), list(range(n)))
-            held_n = min(media.RANDOM_REPEAT_HOLD_BACK, n - 1)
+            held_n = media.repeat_hold_back(n)
             front = max(1, -(-n * media.NEW_ROUND_HELD_START_PERCENT // 100))
             for prev, cur in zip(rounds, rounds[1:]):
                 held = set(prev[-held_n:])
@@ -55681,6 +57024,12 @@ class TestNewRoundShufflesTheLastPlayedIn522ol(unittest.TestCase):
         import performance_governor as pg
         self.assertEqual(pg.NEW_ROUND_HELD_START_PERCENT, 10)
         self.assertEqual(pg.RANDOM_REPEAT_HOLD_BACK, 10)
+        self.assertEqual(pg.RANDOM_REPEAT_HOLD_BACK_PERCENT, 10)
+
+    def test_the_last_ten_percent_of_a_round_is_held_back(self):
+        """owner 2026-12-26: "keep track of the last 10% of shows played in series set to play randomly ... and for movie bundles and song bundles"."""
+        media = self._media()
+        self.assertEqual([media.repeat_hold_back(n) for n in (1, 2, 5, 10, 11, 120, 500)], [0, 1, 1, 1, 2, 12, 50])
 
 
 class TestWatermarkPickerAndDefault522om(unittest.TestCase):
@@ -55852,7 +57201,7 @@ class TestMusicChainOfRounds522oo(unittest.TestCase):
         for r in full:
             self.assertEqual(sorted(r), sorted(p for p, _a in songs))
         for a, b in zip(full, full[1:]):
-            self.assertFalse(set(a[-10:]) & set(b[:2]))
+            self.assertFalse(set(a[-media.repeat_hold_back(len(a)):]) & set(b[:2]))
             self.assertNotEqual(a, b)
 
     def test_nothing_moves_the_song_on_air(self):
@@ -56142,40 +57491,41 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
         self.assertEqual(pc_heat.look(), (42.0, "firefox 30%, chrome 12%"))
         self.assertEqual(pc_heat.busiest(count=1), "firefox 30%")
 
-    def test_captions_keep_to_half_while_the_organizer_works_and_back_off_on_heat(self):
-        # WARNING: owner 2026-12-19: "if the organizer is running, captions maxes out at 50% giving room to the other scan"; owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan"; "why would i want that one to do what i obviously did not want the other one doing".
+    def test_captions_keep_to_half_while_the_organizer_works_and_back_off_a_little_on_heat(self):
+        # WARNING: owner 2026-12-19: "if the organizer is running, captions maxes out at 50% giving room to the other scan"; owner 2026-12-26: "it backs down a little bit to let the computer cool down ... a fucking little. not drop to 10%".
         import pc_heat
         state = {}
-        share = lambda heat, org: pc_heat.caption_share(state, heat, 83, org, 50, 80.0, 5, 3.0, 20)[0]
+        clock = [0.0]
+        share = lambda heat, org: pc_heat.caption_share(state, heat, 83, org, 50, 80.0, 5, 3.0, 20, backoff_every=300.0, now=clock[0])[0]
         self.assertEqual(share(70, False), 83)
         self.assertEqual(share(70, True), 50, "room for the Organizer's conversions")
         self.assertEqual(share(86, True), 45, "hot: a few % under the share that heated it")
         self.assertEqual(state["ceiling"], 45)
-        self.assertEqual(share(86, True), 40, "still hot: it keeps slowing at each look, like the Organizer")
         for n in range(20):
-            share(86, True)
-        self.assertEqual(state["ceiling"], 45, "staying hot never lowers the highest share again")
-        self.assertEqual(share(86, True), 20, "never under the floor: captions never stop")
-        self.assertEqual(share(78, True), 20, "under the target but not cool by the margin: it holds")
+            clock[0] += 10.0
+            self.assertEqual(share(86, True), 45, "still hot for minutes: it holds, it is not cut on every look")
+        clock[0] += 300.0
+        self.assertEqual(share(86, True), 40, "still hot after the wait: a little more")
+        self.assertEqual(share(78, True), 40, "under the target but not cool by the margin: it holds")
         for n in range(10):
+            clock[0] += 10.0
             share(70, True)
-        self.assertEqual(share(70, True), 45, "cool again: it climbs back to a few % under where the heat came")
-        self.assertEqual(share(82, True), 40)
-        self.assertEqual(state["ceiling"], 40, "a new hot time takes a few % more off the share that heated it")
+        self.assertEqual(share(70, True), 40, "cool again: it runs at the share the heat left it")
+        clock[0] += 10.0
+        self.assertEqual(share(82, True), 35)
+        self.assertEqual(state["ceiling"], 35, "a new hot time takes a few % more off, never a big drop")
 
-    def test_a_share_cut_while_hot_does_not_floor_the_captions(self):
+    def test_staying_hot_for_hours_never_floors_the_captions(self):
         import pc_heat
         state = {}
-        share = lambda heat, org: pc_heat.caption_share(state, heat, 83, org, 50, 80.0, 5, 3.0, 20)[0]
-        share(86, False)
-        for n in range(20):
-            share(86, False)
-        self.assertEqual(share(86, False), 20)
-        for n in range(30):
-            share(60, False)
-        self.assertEqual(share(60, False), 78, "the PC cooled: back to a few % under the 83% that heated it, not the floor")
-        share(84, False)
-        self.assertEqual(state["ceiling"], 73)
+        clock = [0.0]
+        share = lambda heat: pc_heat.caption_share(state, heat, 83, False, 50, 80.0, 5, 3.0, 20, backoff_every=300.0, now=clock[0])[0]
+        share(86)
+        for n in range(60):
+            clock[0] += 5.0
+            share(86)
+        self.assertEqual(share(86), 73, "five minutes hot: two small steps, not the floor")
+        self.assertGreaterEqual(min(share(86) for _ in range(5)), 20)
 
     def test_captions_make_room_for_other_programs_like_firefox(self):
         # WARNING: owner 2026-12-19: "its suppose to respect other programs running like firefox so, make sure its doing that and saying hey, lets both back down and make room for it".
@@ -56748,6 +58098,8 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
             left, top, right, bottom = server_tray.letter_box(240, 100, 100 + row_h, 10, 18)
             above, below = top - (100 + 1), (100 + row_h - 1) - bottom
             self.assertIn(above - below, (-1, 0), "centred between the top border and the line under the title (row %d)" % row_h)
+            bar_top = server_tray.load_bar_rows(100 + row_h, 100 + row_h)[0][0]
+            self.assertLessEqual(bottom, bar_top, "owner 2026-12-25: the box ends above the load bar (row %d)" % row_h)
         self.assertIn("letter_box(rect.right, rect.top, rect.bottom, letter_size.cx, letter_size.cy)", src)
         # WARNING: owner 2026-12-24 ("the C is not centered up and down in that box"; "make sure the other letters also center"): his screenshot had the box inside rows 42 to 59 and the C's ink rows 44 to 52 (2 above, 7 below)
         top = server_tray.letter_top(42, 59, 3, 11)
@@ -57392,3 +58744,244 @@ class TestACarriedLineIsFoundByItsWords(unittest.TestCase):
         self.assertFalse(media._asr_carry_is_covered([100.2, 100.6, "world."], [[100.9, 103.5, "they found different"]]))
         self.assertFalse(media._asr_carry_is_covered([100.2, 100.6, "world."], [[109.0, 111.0, "world, they found"]]), "far away is another saying")
         self.assertFalse(media._asr_words_inside([], ["world"]))
+
+
+class TestServerGuideIsWhatPlays(unittest.TestCase):
+    """owner 2026-12-26 (send_logs102): "it should just fucking show what going to play, the block is as long as when it starts and when it ends. lining up with the right time and showing the right show"."""
+
+    def _ns(self, rows, past_cells):
+        src = MAIN_SRC
+        a = src.index("def _server_guide_rows(ch):")
+        b = src.index("def _guide_table_build(hub, ch, layers, kinds, span):")
+        import guide_table
+        import ui as _ui
+        put = {}
+        gt = types.SimpleNamespace(LAYER_PAST=guide_table.LAYER_PAST, LAYER_PLAN=guide_table.LAYER_PLAN, LAYER_FUTURE=guide_table.LAYER_FUTURE,
+                                   backfill=lambda merged, midnight: merged,
+                                   put=lambda ch, s, e, cells: put.setdefault("cells", cells) is not None)
+        ns = {"_server_rows": {"05": rows}, "_server_rows_live": {"05"}, "_is_server_channel": lambda ch: True,
+              "guide_table": gt, "ui": _ui, "_guide_table_layer": lambda hub, ch, layer, s, e, n: list(past_cells)}
+        exec(src[a:b], ns)
+        return ns, put
+
+    @staticmethod
+    def _row(start, length, path, kind="episode"):
+        return {"start": start, "length": length, "kind": kind, "slot": "b@1", "position": 0,
+                "entry": {"path": path, "is_commercial": kind == "commercial"}}
+
+    def test_a_row_runs_to_the_next_rows_start_and_a_row_that_never_plays_is_left_out(self):
+        ns, _put = self._ns([], [])
+        rows = [self._row(1000, 1900, "a.mkv"), self._row(2800, 0.2, "b.mkv"), self._row(2800, 1800, "c.mkv")]
+        cells = ns["_server_guide_cells"](rows, 0, 10 ** 6)
+        self.assertEqual([(c[0], c[1], c[2]["path"]) for c in cells], [(1000, 2800, "a.mkv"), (2800, 4600, "c.mkv")])
+
+    def test_a_replan_does_not_split_the_show_on_air_and_history_only_fills_before_the_servers_rows(self):
+        past = [(0.0, 900.0, {"path": "old.mkv"}), (900.0, 3000.0, {"path": "show.mkv"})]
+        rows = [self._row(900, 2700, "show.mkv"), self._row(3600, 1800, "next.mkv")]
+        ns, put = self._ns(rows, past)
+        layers = {}
+        ns["_guide_table_build_server"](None, "05", layers, rows, (0.0, 10 ** 6, 2000.0))
+        got = [(c[0], c[1], c[2].get("path")) for c in put["cells"]]
+        self.assertEqual(got, [(0.0, 900.0, "old.mkv"), (900.0, 3600.0, "show.mkv"), (3600.0, 5400.0, "next.mkv")],
+                         "one cell per show, each from its start to its end, no OFF-AIR between")
+
+    def test_the_guide_table_reads_the_servers_rows_and_new_rows_tell_it(self):
+        build = MAIN_SRC[MAIN_SRC.index("def _guide_table_build(hub, ch, layers, kinds, span):"):]
+        self.assertIn("_srv_rows = _server_guide_rows(ch)", build[:800])
+        self.assertIn("_ml_note_server_rows_change(_ch)", MAIN_SRC)
+
+    def test_a_server_with_no_kept_inputs_keeps_its_written_rows(self):
+        import server_planner as sp
+        held = {}
+        hub = types.SimpleNamespace(plan_state=lambda ch, name: held.get(name),
+                                    set_plan_state=lambda ch, name, value: held.__setitem__(name, value))
+        live = [{"planned_start": 50.0, "used_length": 100.0, "path": "", "length_source": "measured", "kind": "episode"}]
+        self.assertIsNone(sp._why_plan_again(hub, "05", {"x": 1}, live, 100.0, lambda p: True, None))
+        self.assertEqual(held[sp.PLAN_INPUTS], {"x": 1})
+        self.assertIsNotNone(sp._why_plan_again(hub, "05", {"x": 2}, live, 100.0, lambda p: True, None))
+
+    def test_back_to_back_shows_leave_no_off_air_sliver(self):
+        import ui as _ui
+        src = inspect.getsource(_ui)
+        self.assertIn("show_abs_start - _last_show_end_abs <= 0.5 and last_drawn_pixel_x > col_width", src)
+
+
+class TestPlansDrawFromTheHubsBundles(unittest.TestCase):
+    """owner 2026-12-26 (send_logs103/104): "everything goes through the HUB ... including what has already played, it is not dropped or rescheduled at any point unless all shows are confirmed done"."""
+
+    FILMS = ["/m/Movies/f%02d.mp4" % i for i in range(20)]
+
+    def _bundles(self):
+        return {"members": {media.MOVIE_BUNDLE_KEY: list(self.FILMS)}, "files": {f: media.MOVIE_BUNDLE_KEY for f in self.FILMS}}
+
+    def _rows(self, files):
+        return [{"kind": "movie", "path": f, "planned_start": 1000.0 + i * 6000} for i, f in enumerate(files)]
+
+    def test_a_movie_the_hub_aired_this_round_is_not_drawn_again_until_every_movie_has_aired(self):
+        aired = self.FILMS[:7]
+        ledger = media.bundle_ledger_from_rows(self._rows(aired), self._bundles(), 0.0)
+        ledger["active"] = True
+        entries = [{"path": f, "duration": 6000} for f in self.FILMS]
+        with media.drawing_from_hub_bundles(ledger):
+            picked, _ = media.draw_from_shuffle_bag_by_file(None, entries, 13, "seed", bundle=media.MOVIE_BUNDLE_KEY)
+        got = [p["path"] for p in picked]
+        self.assertEqual(sorted(got), sorted(self.FILMS[7:]), "the 13 not aired, each once")
+
+    def test_a_new_round_does_not_open_with_the_last_ten_percent_of_the_round_before(self):
+        ledger = media.bundle_ledger_from_rows(self._rows(self.FILMS), self._bundles(), 0.0)
+        ledger["active"] = True
+        b = ledger["bundles"][media.MOVIE_BUNDLE_KEY]
+        self.assertEqual(b["held"], set(self.FILMS[-2:]))
+        entries = [{"path": f, "duration": 6000} for f in self.FILMS]
+        with media.drawing_from_hub_bundles(ledger):
+            picked, _ = media.draw_from_shuffle_bag_by_file(None, entries, 2, "seed", bundle=media.MOVIE_BUNDLE_KEY)
+        self.assertFalse({p["path"] for p in picked} & set(self.FILMS[-2:]))
+
+    def test_draws_before_the_ledger_starts_are_not_changed(self):
+        ledger = media.bundle_ledger_from_rows(self._rows(self.FILMS[:7]), self._bundles(), 10 ** 9)
+        media._ledger_at(0)
+        entries = [{"path": f, "duration": 6000} for f in self.FILMS]
+        plain, _ = media.draw_from_shuffle_bag_by_file(None, entries, 5, "seed", bundle=media.MOVIE_BUNDLE_KEY)
+        with media.drawing_from_hub_bundles(ledger):
+            media._ledger_at(0)
+            same, _ = media.draw_from_shuffle_bag_by_file(None, entries, 5, "seed", bundle=media.MOVIE_BUNDLE_KEY)
+        self.assertEqual(plain, same)
+
+    def test_the_server_plans_with_the_hubs_bundles_and_writes_them_on_its_rows(self):
+        import server_planner as sp
+        src = inspect.getsource(sp.plan_channel)
+        self.assertIn("with schedule_planner.following_the_hub(hub, channel_key, snap, now, bundles,", src)
+        self.assertIn("media.schedule_rows_from_timeline(timeline, start, bundles)", src)
+        self.assertIn("_ledger_at(cursor_abs)", inspect.getsource(media.replay_missed_blocks))
+
+
+class TestHeldBackItemsAreSpreadThroughTheRestOfTheRound(unittest.TestCase):
+    """owner 2026-12-26: "A new round ... keeps the last 10% of the round before away from its front and is randomly spread into the other 90% of the scheduled media"."""
+
+    def test_the_held_back_land_anywhere_after_the_first_ten_percent(self):
+        n, spots = 100, set()
+        for seed in range(40):
+            st, seq = None, []
+            for _ in range(2 * n):
+                (i,), st = media._draw_from_shuffle_bag(st, n, 1, "spread%d" % seed)
+                seq.append(i)
+            held, new = set(seq[n - media.repeat_hold_back(n):n]), seq[n:]
+            at = [k for k, i in enumerate(new) if i in held]
+            self.assertTrue(all(k >= 10 for k in at), "never in the first 10%")
+            spots.update(at)
+        self.assertLess(min(spots), 30, "some land early in the other 90%")
+        self.assertGreater(max(spots), 80, "some land late")
+
+
+class TestHubBundlesStepTwo(unittest.TestCase):
+    """owner 2026-12-26: the rest of the plan of the HUB's bundles: a re-planned block on air, random shows that pair short episodes, holiday days."""
+
+    def _bundles(self, files):
+        return {"members": {"show": list(files)}, "files": {f: "show" for f in files}}
+
+    def test_a_replanned_block_draws_what_aired_in_it_again_and_then_follows_the_round(self):
+        eps = ["/tv/S/e%02d.mkv" % i for i in range(10)]
+        before = [{"kind": "episode", "path": f, "planned_start": i} for i, f in enumerate(eps[:3])]
+        inside = [{"kind": "episode", "path": eps[5], "planned_start": 50}]
+        ledger = media.bundle_ledger_from_rows(before, self._bundles(eps), 0.0, replay_rows=inside)
+        b = ledger["bundles"]["show"]
+        self.assertEqual(b["replay"], [eps[5]])
+        cur = {"bag": [5, 0, 7], "cycle": 1, "last": None, "recent": [5]}
+        idx, _ = media._bundle_choice(b, 5, cur, [[f] for f in eps], len(eps))
+        self.assertEqual(idx, 5, "what aired in the block is drawn as it aired")
+        media._ledger_note(b, [eps[5]])
+        idx, _ = media._bundle_choice(b, 5, cur, [[f] for f in eps], len(eps))
+        self.assertNotEqual(idx, 5, "drawn again after that it gives way")
+
+    def test_a_random_show_of_short_episodes_skips_what_the_hub_aired(self):
+        eps = [{"path": "/tv/Sh/e%02d.mkv" % i, "duration": 600} for i in range(10)]
+        files = [e["path"] for e in eps]
+        aired = [{"kind": "episode", "path": f, "planned_start": i} for i, f in enumerate(files[:4])]
+        ledger = media.bundle_ledger_from_rows(aired, self._bundles(files), 0.0)
+        ledger["active"] = True
+        with media.drawing_from_hub_bundles(ledger):
+            picked, _ = media.draw_random_short_pairs(None, eps, 3, "seed", 900, bundle="show")
+        got = [p for t in picked for p in (t.get("pair_ep1_path"), t.get("pair_ep2_path"), t.get("path")) if p and p.endswith(".mkv") and not t.get("is_pair") or p in (t.get("pair_ep1_path"), t.get("pair_ep2_path"))]
+        self.assertFalse(set(got) & set(files[:4]), got)
+
+    def test_holiday_days_keep_their_own_place_for_now(self):
+        self.assertIn("@_outside_hub_bundles\ndef project_holiday_days(", inspect.getsource(media))
+        self.assertIn("@_outside_hub_bundles\ndef build_holiday_cycle(", inspect.getsource(media))
+
+
+class TestEveryScheduleFollowsTheHub(unittest.TestCase):
+    """owner 2026-12-26: "you know if its a bug for the server, its a bug for regular schedule media outside the server" and "that kinda logic should be pipelined so all channels act as they should without updating every section of code"."""
+
+    def test_the_server_this_computers_scheduler_and_its_future_rows_open_the_one_function(self):
+        import server_planner as sp
+        self.assertIn("schedule_planner.following_the_hub(", inspect.getsource(sp.plan_channel))
+        self.assertIn("with _following_the_hub(_key):\n        return _scheduler_playback_state(", MAIN_SRC)
+        fut = MAIN_SRC[MAIN_SRC.index("def _hub_future_for_channel("):]
+        self.assertIn("with schedule_planner.following_the_hub(", fut[:6000])
+
+    def test_the_record_is_read_only_when_a_draw_needs_it(self):
+        calls = []
+        with media.drawing_from_hub_bundles(lambda: calls.append(1) or media.bundle_ledger_from_rows([], None, 0.0, active=True)):
+            self.assertEqual(calls, [])
+            media._active_bundle("x", [["/a"]])
+        self.assertEqual(calls, [1])
+
+
+class TestCommercialLapsFollowTheHub(unittest.TestCase):
+    """owner 2026-12-26: "holidays, commericals i needed"."""
+
+    def test_a_commercials_lap_is_the_hubs_record(self):
+        ads = ["/c/a%d.mp4" % i for i in range(5)]
+        rows = [{"kind": "commercial", "path": p, "used_length": 30.0, "planned_start": float(i)} for i, p in enumerate(ads[:3])]
+        ledger = media.bundle_ledger_from_rows(rows, None, 0.0, active=True)
+        ceiling = media.commercial_bundle_ceiling(30.0)
+        with media.drawing_from_hub_bundles(ledger):
+            lap, recent = media._ledger_ads(ceiling, ads)
+            self.assertEqual(lap, ads[:3])
+            media._ledger_ad_taken(ceiling, ads[3])
+            media._ledger_ad_taken(ceiling, ads[4])
+            lap, recent = media._ledger_ads(ceiling, ads)
+        self.assertEqual(lap, [], "every commercial of the bundle aired, so a new lap begins")
+        self.assertEqual(recent, ads, "the lap before is the latest aired, for the hold-back")
+
+    def test_the_timeline_reads_the_lap_from_the_hub_and_counts_each_one_it_takes(self):
+        src = inspect.getsource(media)
+        self.assertIn("_from_hub = _ledger_ads(_ceiling, _present_paths)", src)
+        self.assertIn("_ledger_ad_taken(ceiling, com[\"path\"])", src)
+
+
+class TestHeatCeilingsAreGivenBack(unittest.TestCase):
+    """owner 2026-12-26 (send_logs105): the conversions ran 10% of the time for two hours at 64-79 C; the captions share follows the same rule."""
+
+    def test_the_captions_heat_ceiling_comes_back_while_the_pc_stays_cool(self):
+        import pc_heat
+        st, t = {}, 0.0
+        for _ in range(12):
+            pc_heat.caption_share(st, 85.0, 100, False, 50, 80.0, 5, 3.0, 10, backoff_every=300.0, now=t)
+            t += 301.0
+        low = st["ceiling"]
+        self.assertLess(low, 60)
+        for _ in range(200):
+            t += 60.0
+            share, _why = pc_heat.caption_share(st, 70.0, 100, False, 50, 80.0, 5, 3.0, 10, backoff_every=300.0, now=t)
+        self.assertEqual(st["ceiling"], 100)
+        self.assertEqual(share, 100)
+
+
+class TestTheCaptionScanStopsSoonAfterItsSwitch(unittest.TestCase):
+    """owner 2026-12-26 (send_logs105): "i turned of captions scans to see them speed up and they didnt"."""
+
+    def test_the_switch_is_read_before_each_file_and_piece_and_while_a_piece_is_captioned(self):
+        import server_captions as sc
+        src = inspect.getsource(sc)
+        self.assertIn("time.monotonic() - started >= CAPTION_SCAN_REORDER_S or self._switched_off():", src)
+        self.assertIn("if not self.pacer.before_piece(self._stop) or self._switched_off():", src)
+        self.assertIn("self.pacer.threads() != _threads or self._switched_off()", src)
+
+    def test_the_switch_is_read_again_at_most_every_few_seconds(self):
+        import server_captions as sc
+        reads = []
+        scan = types.SimpleNamespace(enabled_fn=lambda: reads.append(1) or False)
+        self.assertTrue(sc.CaptionScanner._switched_off(scan))
+        self.assertTrue(sc.CaptionScanner._switched_off(scan))
+        self.assertEqual(len(reads), 1)

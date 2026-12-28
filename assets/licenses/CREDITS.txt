@@ -5,7 +5,8 @@ version 3 (RetroTVEmulator/license.txt). It is built on the work below; each
 folder here holds that work's licence.
 
 Shipped with the app
-- Python (Python Software Foundation): PYTHON
+- Python (Python Software Foundation), with the parts the Windows Python
+  carries (the Microsoft C runtime, OpenSSL, libffi, bzip2, Tcl/Tk): PYTHON
 - pygame, SDL 2 and the libraries pygame bundles: PYGAME
 - NumPy: NUMPY
 - OpenCV (opencv-python): CV2
@@ -20,6 +21,16 @@ Shipped with the app
 - YAMNet sound model and the AudioSet class names (Google): YAMNET
 - The menu music (MondaMusic, Pixabay Content License): MUSIC
 - The libretro API (The RetroArch team, MIT): LIBRETRO
+- Pillow, the Media Organizer's pictures (MIT-CMU): PILLOW
+- guessit, babelfish and rebulk, reading show names from file names
+  (LGPL v3 or later, BSD 3-Clause, MIT): GUESSIT
+- mutagen, reading songs' tags (GPL v2 or later): MUTAGEN
+- Send2Trash, the Organizer's Recycle Bin (BSD 3-Clause): SEND2TRASH
+- pillow-heif with libheif, libde265 and x265, HEIC pictures (BSD 3-Clause;
+  as shipped GPL v2 or later): PILLOW-HEIF
+- The smaller libraries the ones above pull in (attrs, brotli, cffi,
+  charset-normalizer, click, typer, rich, Jinja2, MarkupSafe, pydantic, regex,
+  safetensors, tzdata): PYTHON LIBRARIES
 
 The app's own art and sound
 The pictures in main/images (the controller pictures, the key and pad

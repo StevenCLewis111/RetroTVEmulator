@@ -108,6 +108,80 @@ def state_at_block_start(channel_key, snap, now, path_exists, order_seed_for, fo
     return {"show_pos": _pos, "commercial_next_pos": _commercial, "show_order": _orders, "overrun_end": _overrun}
 
 
+# ============================================================================
+# SECTION: Every plan follows the HUB's bundles
+# ============================================================================
+# WARNING: owner 2026-12-26: "everything goes through the HUB ... including what has already played, it is not dropped or rescheduled at any point unless all shows are confirmed done" and "that kinda logic should be pipelined so all channels act as they should without updating every section of code": the rule lives in media's draws (the random bag, the paired shorts, the in-order take) and in this one function; every place that works a schedule out (the server's planner, this computer's scheduler and its future rows) opens it once.
+
+
+def channel_bundles(ch_info, path_exists):
+    """The series and movie bundles of every file in a channel's lineups and holiday lineups (media.bundles_of_tracks), or None when they cannot be read."""
+    try:
+        lineups = list((ch_info.get("schedules") or {}).values()) + list((ch_info.get("holiday_schedules") or {}).values())
+        items = [it for block in lineups if isinstance(block, list) for it in block]
+        return media.bundles_of_tracks(media.build_raw_tracks(items, path_exists))
+    except Exception as error:
+        _log_swallowed("channel_bundles: reading the channel's bundles", error)
+        return None
+
+
+_LEDGER_KEPT = {}
+
+
+def following_the_hub(hub, channel_key, ch_info, now, bundles=None, standing=None, from_epoch=None, path_exists=None):
+    """The context a channel's schedule is worked out in: its draws follow the HUB's record of each bundle (every row the channel aired, and the standing rows given).
+    from_epoch set (the rows that stand end there): the plan follows the record from there, with the standing rows counted.
+    from_epoch None: the block on air is worked out from its start; the record is what aired before the block began, what aired in it since is drawn again as it aired, and every draw after follows the round."""
+    def _ledger():
+        nonlocal bundles
+        _key = None
+        if from_epoch is None and bundles is None:
+            # WARNING: this computer's scheduler asks often and works the cycle on air out again each time, so the record of a block on air is kept until the HUB marks another row of the channel aired or its lineups change; owner 2026-12-26 ("we stay away from scans that happen ever min. i would rather put something that happens at the end of every show or commercial that pings the HUB to say, hey i finished"): the HUB writer gives every channel, watched or not, a pass as soon as its item on air ends (_hub_writer_next_stale), and that pass marks the item aired (_sync_hub_rows_for_block), which is what changes past_signature.
+            try:
+                _key = (str(channel_key).zfill(2), media.block_key_containing(ch_info.get("block_mode", "full_day"), now),
+                        hub.past_signature(str(channel_key).zfill(2)),
+                        hash(tuple(str(it.get("path") if isinstance(it, dict) else it) for block in list((ch_info.get("schedules") or {}).values()) + list((ch_info.get("holiday_schedules") or {}).values()) if isinstance(block, list) for it in block)))
+            except Exception as error:
+                _log_swallowed("following_the_hub: the key of the kept record", error)
+                _key = None
+            if _key is not None and _LEDGER_KEPT.get(_key[0], (None,))[0] == _key:
+                return copy.deepcopy(_LEDGER_KEPT[_key[0]][1])
+        if bundles is None and path_exists is not None:
+            bundles = channel_bundles(ch_info, path_exists)
+        built = _ledger_built()
+        if _key is not None:
+            _LEDGER_KEPT[_key[0]] = (_key, copy.deepcopy(built))
+        return built
+
+    def _ledger_built():
+        now_epoch = now.timestamp()
+        now_abs = now.toordinal() * 86400 + media.seconds_since_midnight_of(now)
+        aired = []
+        try:
+            aired = list(hub.rows_between(str(channel_key).zfill(2), 0.0, now_epoch, now_epoch, full=True))
+        except Exception as error:
+            _log_swallowed("following_the_hub: reading what the channel aired", error)
+        if from_epoch is not None:
+            rows = aired + [r for r in standing or () if float(r.get("planned_start") or 0) >= now_epoch - 0.5 or r.get("state") == "airing"]
+            return media.bundle_ledger_from_rows(rows, bundles, now_abs + (float(from_epoch) - now_epoch))
+        mode = ch_info.get("block_mode", "full_day")
+        key = media.block_key_containing(mode, now) or ""
+        parsed = media._parse_block_key(key)
+        block_abs = None
+        if parsed:
+            for name, start_hour, _end in media._block_layout(mode):
+                if name == parsed[1]:
+                    block_abs = parsed[0] * 86400 + start_hour * 3600
+        if block_abs is None:
+            block_abs = now_abs
+        block_epoch = now_epoch - (now_abs - block_abs)
+        before = [r for r in aired if float(r.get("planned_start") or 0) < block_epoch - 0.5]
+        inside = [r for r in aired if float(r.get("planned_start") or 0) >= block_epoch - 0.5]
+        return media.bundle_ledger_from_rows(before, bundles, block_abs, replay_rows=inside, active=True)
+
+    return media.drawing_from_hub_bundles(_ledger)
+
+
 def project_station(channel_key, snap, now, path_exists, order_seed_for, forced_holiday_key, hours_ahead, require_block_on_air=True):
     """(records, holiday_today): the (block name, key, start second, timeline, length) records of what a Full Day or block station airs until hours_ahead hours from now, holiday days included, in start order, and whether today is one of its holiday days; with require_block_on_air, None when the block on air is not the last block the scheduler built (the program leaves that channel to its scheduler). Without it (the server service, where no scheduler runs the profile), the records start from the last block built, so the blocks since then and the one on air are worked out the same way the catch-up does."""
     _commercials, _holiday_of, _is_holiday = _station_inputs(snap, now, path_exists, forced_holiday_key)
@@ -177,7 +251,7 @@ def visualizer_round_order(members, prev_order, seed):
     n = len(order)
     if n <= 1:
         return order
-    hold = min(media.RANDOM_REPEAT_HOLD_BACK, n - 1)
+    hold = media.repeat_hold_back(n)
     in_round = set(order)
     held_set = set([p for p in list(prev_order or []) if p in in_round][-hold:]) if hold else set()
     others = [p for p in order if p not in held_set]

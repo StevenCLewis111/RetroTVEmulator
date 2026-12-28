@@ -85,7 +85,7 @@ _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None
 _APP_MODULES = frozenset((
     "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "libretro_core", "libretro_gl", "libretro_d3d11", "core_options", "ui",
     "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "menu_skin", "game_library", "caption_check", "caption_words", "cd_audio", "cd_player", "ignored_media", "media_folders", "found_media", "window_shape", "core_download", "server_http_files",
-    "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize", "buffer_wheel", "organizer_explorer", "pc_heat", "rom_database",
+    "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize", "buffer_wheel", "organizer_explorer", "pc_heat", "timeline", "window_pin", "rom_database",
     "media", "media_library", "menu_nav", "guide_table", "saved_captions",
     "loudness_pipeline", "music_pipeline", "scan_capacity", "scan_pipeline", "share_relay",
     "drive_profile", "file_profile", "project_move",
@@ -158,7 +158,8 @@ def _names_on_line(code, line):
 def _place(frame):
     """One frame as function (file.py:line)."""
     code = frame.f_code
-    return "%s (%s:%d)" % (code.co_name, os.path.basename(code.co_filename or "?"), frame.f_lineno)
+    # WARNING: owner 2026-12-25 (send_logs96: "the monitor pass failed ... %d format: a real number is required, not NoneType", 01:11:46 and 03:51:38): Python 3.12 gives a frame no line number for a moment (f_lineno None), so the line is written as text.
+    return "%s (%s:%s)" % (code.co_name, os.path.basename(code.co_filename or "?"), frame.f_lineno if frame.f_lineno is not None else "?")
 
 
 def where(frame):
@@ -183,7 +184,7 @@ def _where_text(where):
     """A place kept as (code, line) as function (file.py:line); text and None are passed through."""
     if isinstance(where, tuple):
         code, line = where
-        return "%s (%s:%d)" % (code.co_name, os.path.basename(code.co_filename or "?"), line)
+        return "%s (%s:%s)" % (code.co_name, os.path.basename(code.co_filename or "?"), line if line is not None else "?")
     return where
 
 
@@ -1084,7 +1085,9 @@ class _Monitor:
                     self.report_thread = threading.Thread(target=self.report, kwargs={"snap": snap}, daemon=True, name="HealthReport")
                     self.report_thread.start()
             except Exception as error:
-                log.warning("[HEALTH] the monitor pass failed (tried again next pass): %s", error)
+                _tb = traceback.extract_tb(error.__traceback__)[-1:] if error.__traceback__ is not None else []
+                log.warning("[HEALTH] the monitor pass failed (tried again next pass): %s%s", error,
+                            (" (at %s:%s %s)" % (os.path.basename(_tb[0].filename), _tb[0].lineno, _tb[0].name)) if _tb else "")
                 failed = True
             if failed:
                 time.sleep(1.0)

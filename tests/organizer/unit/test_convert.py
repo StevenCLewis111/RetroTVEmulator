@@ -1,6 +1,6 @@
 """Converting real (generated) video, music and pictures: copying vs re-encoding, falling back from the graphics card,
 shrinking to a size, gif clips, folders, cancelling, and never touching the original."""
-import os, shutil, subprocess, time
+import shutil, subprocess
 import pytest
 import config as C, jobs
 from tools import convert as V

@@ -1,5 +1,5 @@
 """The Scrapers tab's Music part (owner 2026-12-09: "a scrap for cd cover art for those albums" for the CD player on Channel 03)."""
-import io, os, struct
+import io, os
 from PIL import Image
 
 

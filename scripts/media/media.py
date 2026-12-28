@@ -1294,15 +1294,26 @@ def _sweep_path_exists_cache(now_ms):
                 _path_folder_index.pop(os.path.dirname(path), None)
 
 
+_path_sweep_size_floor = [0]
+
+
+def _path_sweep_due_by_size():
+    """True when the cache is over _PATH_EXISTS_CACHE_MAX_ENTRIES and has grown by a tenth since a size sweep that could not bring it under."""
+    size = len(_path_exists_cache)
+    return size > _PATH_EXISTS_CACHE_MAX_ENTRIES and size > _path_sweep_size_floor[0] * 1.1
+
+
 def _maybe_sweep_path_exists_cache(now_ms):
     """Best-effort periodic + size-triggered sweep."""
     global _last_path_exists_cache_sweep_ms
     due_by_time = (now_ms - _last_path_exists_cache_sweep_ms) >= _PATH_EXISTS_CACHE_SWEEP_INTERVAL_MS
-    due_by_size = len(_path_exists_cache) > _PATH_EXISTS_CACHE_MAX_ENTRIES
+    due_by_size = _path_sweep_due_by_size()
     if not (due_by_time or due_by_size):
         return
     _sweep_path_exists_cache(now_ms)
     _last_path_exists_cache_sweep_ms = now_ms
+    # WARNING: owner send_logs89 2026-12-25 (the screen froze 50 s and the program was restarted): a library bigger than the cap whose statuses were all newer than _PATH_STALE_KEEP_MS stayed over the cap after a sweep, so every status read swept every entry again (a server's 14,513 files read for a channel lineup on the screen thread); a sweep that leaves the cache over the cap waits for it to grow a tenth more.
+    _path_sweep_size_floor[0] = len(_path_exists_cache) if len(_path_exists_cache) > _PATH_EXISTS_CACHE_MAX_ENTRIES else 0
 
 
 # WARNING: must match _DRIVE_CHECK_TIMEOUT_MS below.
@@ -1423,7 +1434,7 @@ def file_exists(path):
         try:
             answer = relay.http_exists([path]) if relay else None
         except Exception as _exists_err:
-            log.warning("[SERVER HTTP] could not ask the server whether %s is there: %s", os.path.basename(str(path)), _exists_err)
+            log.warning("[SERVER HTTP] could not ask the server whether %s is there: %s", failed_file_name(str(path)), _exists_err)
             return False
         if answer is None:
             log.info("[SERVER HTTP] the server did not answer whether %s is there; it is taken as not there for now", os.path.basename(str(path)))
@@ -1728,7 +1739,7 @@ def _path_status(p):
     now_ms = _now_ms()
     # WARNING: a held status is read without the cache lock (one dict read, whole under Python's own lock); the lock is taken only when a sweep is due. The screen thread waited for this lock behind the scans on a 4-core PC.
     if ((now_ms - _last_path_exists_cache_sweep_ms) >= _PATH_EXISTS_CACHE_SWEEP_INTERVAL_MS
-            or len(_path_exists_cache) > _PATH_EXISTS_CACHE_MAX_ENTRIES):
+            or _path_sweep_due_by_size()):
         with _path_exists_cache_lock:
             _maybe_sweep_path_exists_cache(now_ms)
     cached = _path_exists_cache.get(p)
@@ -3977,6 +3988,7 @@ def replay_missed_blocks(channel_key, ch_info, show_pos, prev_block_key, block_k
         counted = 0.0
         for _cycle in range(64):
             start_pos = copy.deepcopy(sim_pos)
+            _ledger_at(cursor_abs)
             lineup, sim_pos, used_order = build_block_rotation(
                 raw_tracks, ch_info, sim_pos, day_seed, block_secs, channel_key,
                 show_orders.get(name), order_seed, pending_tracks=pending_tracks)
@@ -3989,10 +4001,12 @@ def replay_missed_blocks(channel_key, ch_info, show_pos, prev_block_key, block_k
                 commercial_state=sim_commercial)
             if not timeline or total <= 0:
                 break
+            _ledger_was = _ledger_pause()
             sim_pos, _how = cycle_positions_at_block_end(
                 raw_tracks, ch_info, start_pos, day_seed, block_secs, channel_key,
                 show_orders.get(name), order_seed, lineup, timeline, total,
                 block_span - counted, sim_pos, pending_tracks=pending_tracks)
+            _ledger_resume(_ledger_was)
             record_timeline, record_total = timeline_through_block_end(timeline, total, block_span - counted)
             if record_total > block_span - counted + OVERRUN_NOISE_S:
                 overrun_end = float(cursor_abs) + float(record_total)
@@ -4076,6 +4090,21 @@ def active_block_overrun_end(playback_log, now_epoch):
     return max(active) if active else None
 
 
+def _outside_hub_bundles(fn):
+    """Runs a holiday day's lineup with the HUB's bundles paused: a holiday lineup keeps its own saved place (README 5.0)."""
+    import functools
+
+    @functools.wraps(fn)
+    def _run(*args, **kwargs):
+        was = _ledger_pause()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _ledger_resume(was)
+    return _run
+
+
+@_outside_hub_bundles
 def project_holiday_days(channel_key, ch_info, now, path_exists, commercial_tracks, order_seed_for, holiday_key_of, missed_day_seeds, hours_ahead=48.0):
     """What the channel will air on its holiday days from the end of the holiday cycle on air (or the start of the first later holiday day) until hours_ahead hours from now, as the same (block name, key, start second, timeline, length) records replay_missed_blocks gives, worked out the way the scheduler builds a holiday day: one cycle after another from the day's saved positions, each day carrying on from the one before; an empty list when today is a holiday day the scheduler has not built or has not caught up on."""
     # WARNING: this works only on copies of the channel's saved holiday state and plays nothing (R16, R18); the scheduler's own holiday branch in calculate_slotted_playback_state is the rule it follows, so a change there must be made here too.
@@ -5085,11 +5114,21 @@ def _movie_runtime_budget(movie_pool, block_duration_seconds,
 
 # WARNING: the fallback number below must match RANDOM_REPEAT_HOLD_BACK in performance_governor.py; it is used only when that module fails to import.
 RANDOM_REPEAT_HOLD_BACK = _perf_governor.RANDOM_REPEAT_HOLD_BACK if _perf_governor is not None else 10
+# WARNING: the fallback number below must match RANDOM_REPEAT_HOLD_BACK_PERCENT in performance_governor.py; it is used only when that module fails to import.
+RANDOM_REPEAT_HOLD_BACK_PERCENT = _perf_governor.RANDOM_REPEAT_HOLD_BACK_PERCENT if _perf_governor is not None else 10
+
+
+def repeat_hold_back(n):
+    """How many of the last played a new round of n items holds back from its front: RANDOM_REPEAT_HOLD_BACK_PERCENT of n, rounded up, at least one, never all of it."""
+    n = int(n or 0)
+    if n <= 1:
+        return 0
+    return min(n - 1, max(1, -(-n * RANDOM_REPEAT_HOLD_BACK_PERCENT // 100)))
 # WARNING: the fallback number below must match NEW_ROUND_HELD_START_PERCENT in performance_governor.py; it is used only when that module fails to import.
 NEW_ROUND_HELD_START_PERCENT = _perf_governor.NEW_ROUND_HELD_START_PERCENT if _perf_governor is not None else 10
 
 
-def _draw_from_shuffle_bag(state, n, count, seed_prefix, hold_back=RANDOM_REPEAT_HOLD_BACK):
+def _draw_from_shuffle_bag(state, n, count, seed_prefix, hold_back=None):
     """Draw `count` indices from a persistent per-cycle shuffle bag with a don't-repeat window."""
     import random as _random
 
@@ -5108,7 +5147,9 @@ def _draw_from_shuffle_bag(state, n, count, seed_prefix, hold_back=RANDOM_REPEAT
         recent = [last] if isinstance(last, int) else []
 
     # WARNING: owner 2026-12-15 ("the last 10 if you have that many need to be shuffled 10% into the shuffle list"): up to hold_back of the last played, never the whole list, so the front of a new round always has something else to open it.
-    eff_hold_back = min(hold_back, n - 1) if n > 1 else 0
+    # WARNING: owner 2026-12-26: the last RANDOM_REPEAT_HOLD_BACK_PERCENT of the round are held back (repeat_hold_back), not a fixed count.
+    eff_hold_back = repeat_hold_back(n) if hold_back is None else (min(hold_back, n - 1) if n > 1 else 0)
+    hold_back = eff_hold_back
 
     picked = []
     for _ in range(count):
@@ -5248,7 +5289,182 @@ def _unaired_part(entry, files, drawn):
     return items[0] if len(items) == 1 else _build_bundle_track(items)
 
 
-def draw_from_shuffle_bag_by_file(state, entries, count, seed_prefix, hold_back=RANDOM_REPEAT_HOLD_BACK, hold_new_pass=False):
+# ============================================================================
+# SECTION: The HUB's bundles while a plan is worked out
+# ============================================================================
+# WARNING: owner 2026-12-26 (send_logs103/104, Pitch Perfect 3 on ch31 twice in 21 hours): "everything goes through the HUB ... including what has already played, it is not dropped or rescheduled at any point unless all shows are confirmed done"; the planner's own saved place was a re-run that did not match what aired, so while a plan is worked out each series, the movie round and each random show draw from the HUB's record of its bundle: what aired, and the rows that stand.
+_bundle_ledger = threading.local()
+
+
+def _entry_files_of_row(row):
+    """Every file a HUB row airs: its file, both episodes of a pair, every episode of a leftovers bundle."""
+    entry = row.get("guide_entry") or {}
+    files = [row.get("path")]
+    files += [entry.get("pair_ep1_path"), entry.get("pair_ep2_path")]
+    files += list(entry.get("bundle_item_paths") or ())
+    return [f for f in dict.fromkeys(files) if f]
+
+
+def bundle_ledger_from_rows(rows, bundles, from_abs, replay_rows=(), active=False):
+    """The ledger a plan draws from: for each bundle, the files that aired or stand in its current round in airing order, the last file it aired or holds, and the last RANDOM_REPEAT_HOLD_BACK_PERCENT of its round before; from_abs is the broadcast second from which the plan's draws follow it."""
+    files_of = (bundles or {}).get("files") or {}
+    members = (bundles or {}).get("members") or {}
+    ledger = {"from_abs": float(from_abs), "active": bool(active), "bundles": {}}
+    for row in sorted(rows or (), key=lambda r: float(r.get("planned_start") or 0.0)):
+        if row.get("kind") == "commercial" and row.get("path") and row.get("used_length"):
+            ledger.setdefault("ads", {}).setdefault(commercial_bundle_ceiling(float(row["used_length"])), []).append(row["path"])
+            continue
+        if row.get("kind") not in ("episode", "movie"):
+            continue
+        for f in _entry_files_of_row(row):
+            key = files_of.get(f)
+            if key:
+                _ledger_note(_ledger_bundle(ledger, key, members.get(key) or ()), [f])
+    # WARNING: replay_rows aired after from_abs (a pass that plans the block on air again from its start): the plan's draws that come to them again are let through once, so the part of the block that aired is drawn as it aired and only what comes after now follows the round.
+    for row in replay_rows or ():
+        if row.get("kind") not in ("episode", "movie"):
+            continue
+        for f in _entry_files_of_row(row):
+            key = files_of.get(f)
+            if key:
+                _ledger_bundle(ledger, key, members.get(key) or ())["replay"].append(f)
+    return ledger
+
+
+def _ledger_bundle(ledger, key, files):
+    b = ledger["bundles"].get(key)
+    if b is None:
+        b = ledger["bundles"][key] = {"files": set(files), "done": [], "done_set": set(), "last": None, "held": set(), "front_left": 0, "replay": []}
+    elif files:
+        b["files"] |= set(files)
+    return b
+
+
+def _ledger_note(b, files):
+    """Counts files as aired or placed in the bundle's round; when every file of the bundle is in it, a new round begins and the last RANDOM_REPEAT_HOLD_BACK_PERCENT are held from its front (NEW_ROUND_HELD_START_PERCENT)."""
+    for f in files:
+        if f in b["replay"]:
+            b["replay"].remove(f)
+        if b["front_left"] > 0:
+            b["front_left"] -= 1
+        if f not in b["done_set"]:
+            b["done"].append(f)
+            b["done_set"].add(f)
+        b["last"] = f
+        if b["files"] and b["files"] <= b["done_set"]:
+            n = len(b["files"])
+            b["held"] = set(b["done"][-repeat_hold_back(n):]) if repeat_hold_back(n) else set()
+            b["front_left"] = max(1, -(-n * NEW_ROUND_HELD_START_PERCENT // 100)) if b["held"] else 0
+            b["done"], b["done_set"] = [], set()
+
+
+@contextlib.contextmanager
+def drawing_from_hub_bundles(ledger):
+    """While a channel is planned: its draws follow the HUB's bundles (bundle_ledger_from_rows) from the ledger's from_abs on."""
+    before = getattr(_bundle_ledger, "value", None)
+    _bundle_ledger.value = ledger
+    try:
+        yield
+    finally:
+        _bundle_ledger.value = before
+
+
+def _current_ledger():
+    """The ledger of the plan being worked out, built on first use when it was given as a function (so a scheduler call that draws nothing reads nothing)."""
+    ledger = getattr(_bundle_ledger, "value", None)
+    if callable(ledger):
+        try:
+            ledger = ledger()
+        except Exception as error:
+            _log_swallowed("_current_ledger: reading the HUB's bundles", error)
+            ledger = None
+        _bundle_ledger.value = ledger
+    return ledger
+
+
+def _ledger_at(abs_second):
+    """Called as the plan reaches each part of a block: the ledger counts from its from_abs on."""
+    ledger = _current_ledger()
+    if ledger is not None:
+        ledger["active"] = float(abs_second) >= ledger["from_abs"] - 0.5
+
+
+def _ledger_ads(ceiling, pool_paths):
+    """For a commercial length bundle while a plan follows the HUB: (the commercials aired or placed in its current lap, in order; the latest aired, for the hold-back), or None when no ledger counts."""
+    ledger = _current_ledger()
+    if ledger is None or not ledger.get("active"):
+        return None
+    pool = set(pool_paths)
+    lap, before = [], []
+    for p in ledger.setdefault("ads", {}).get(ceiling, []):
+        if p not in pool:
+            continue
+        if pool and pool <= set(lap):
+            before, lap = lap, []
+        if p not in lap:
+            lap.append(p)
+    if pool and pool <= set(lap):
+        before, lap = lap, []
+    return lap, (before + lap)[-RANDOM_REPEAT_HOLD_BACK:]
+
+
+def _ledger_ad_taken(ceiling, path):
+    ledger = _current_ledger()
+    if ledger is not None and ledger.get("active"):
+        ledger.setdefault("ads", {}).setdefault(ceiling, []).append(path)
+
+
+def _ledger_pause():
+    """Stops the ledger counting while the plan works out positions again for a lineup it already drew (its draws were counted once); returns what to give _ledger_resume."""
+    ledger = _current_ledger()
+    if ledger is None:
+        return None
+    was = ledger.get("active")
+    ledger["active"] = False
+    return was
+
+
+def _ledger_resume(was):
+    ledger = getattr(_bundle_ledger, "value", None)
+    if ledger is not None and was is not None:
+        ledger["active"] = was
+
+
+def _active_bundle(key, entries_files):
+    ledger = _current_ledger()
+    if ledger is None or not ledger.get("active") or not key:
+        return None
+    return _ledger_bundle(ledger, key, [f for fs in entries_files for f in fs])
+
+
+def _bundle_choice(b, index, current, entry_files, n):
+    """The entry a draw takes under the HUB's bundle: the drawn one unless it already aired or stands in the round (or is one of the last round's held back while the new round's front fills); then the first in the bag that did not, and the drawn one goes back to the bag's end."""
+    def _done(i):
+        return any(f in b["done_set"] for f in entry_files[i])
+
+    def _held(i):
+        return b["front_left"] > 0 and any(f in b["held"] for f in entry_files[i])
+
+    if b["replay"] and all(f in b["replay"] for f in entry_files[index]):
+        return index, current
+    if not (_done(index) or _held(index)):
+        return index, current
+    bag = list(current["bag"])
+    alt = next((i for i in bag if not _done(i) and not _held(i)), None)
+    if alt is None:
+        alt = next((i for i in range(n) if i != index and not _done(i) and not _held(i)), None)
+    if alt is None:
+        alt = next((i for i in range(n) if i != index and not _done(i)), None)
+    if alt is None:
+        return index, current
+    bag = [i for i in bag if i != alt] + ([index] if index not in bag else [])
+    recent = list(current["recent"])
+    if recent and recent[-1] == index:
+        recent[-1] = alt
+    return alt, dict(current, bag=bag, last=alt, recent=recent)
+
+
+def draw_from_shuffle_bag_by_file(state, entries, count, seed_prefix, hold_back=None, hold_new_pass=False, bundle=None):
     """Draws `count` entries from a show's (or the movie list's) shuffle bag saved by file; with hold_new_pass set, nothing is drawn once every entry of the pass has aired; returns (entries, the new saved bag)."""
     # WARNING: hold_new_pass is set while files of the show are not scanned, so a new pass cannot start before each of them has aired once.
     if not entries:
@@ -5271,6 +5487,10 @@ def draw_from_shuffle_bag_by_file(state, entries, count, seed_prefix, hold_back=
         (index,), current = _draw_from_shuffle_bag(current, n, 1, seed_prefix, hold_back)
         if current["cycle"] != cycle_before:
             drawn = []
+        _b = _active_bundle(bundle, entry_files)
+        if _b is not None and n > 1:
+            index, current = _bundle_choice(_b, index, current, entry_files, n)
+            _ledger_note(_b, entry_files[index])
         if n == 1 and current["cycle"] < 1:
             current = dict(current, cycle=1)
         part = entries[index] if n == 1 else _unaired_part(entries[index], entry_files[index], drawn)
@@ -5309,7 +5529,7 @@ def _short_pairs_state(state, paths, seed_prefix):
     return {"pass": [], "aired": [], "carry": None, "cycle": 0, "last": None}
 
 
-def draw_random_short_pairs(state, episodes, count, seed_prefix, threshold_seconds, hold_new_pass=False):
+def draw_random_short_pairs(state, episodes, count, seed_prefix, threshold_seconds, hold_new_pass=False, bundle=None):
     """Draws `count` entries of a random show whose short episodes air two at a time: each round is a shuffle of the show's files; a short one is paired with a random short one still unaired this round; the short one left with no partner is skipped, counts as aired for this round and opens the next round with a random partner; returns (entries, the new saved round)."""
     # WARNING: a short episode never airs alone while the show has another short one; with hold_new_pass set (files not scanned yet) no new round starts.
     by_path = {}
@@ -5324,10 +5544,37 @@ def draw_random_short_pairs(state, episodes, count, seed_prefix, threshold_secon
     def _new_round():
         st["cycle"] += 1
         order = list(paths)
-        random.Random("%s:%d" % (seed_prefix, st["cycle"])).shuffle(order)
-        if len(order) > 1 and order[0] == st["last"]:
+        rng = random.Random("%s:%d" % (seed_prefix, st["cycle"]))
+        rng.shuffle(order)
+        # WARNING: owner 2026-12-26: "A new round ... keeps the last 10% of the round before away from its front and is randomly spread into the other 90% of the scheduled media" (as _draw_from_shuffle_bag does).
+        _hold = repeat_hold_back(len(order))
+        _held = set((st["aired"] or [])[-_hold:]) if _hold else set()
+        if _held and len(_held) < len(order):
+            _others = [p for p in order if p not in _held]
+            _front = min(len(_others), max(1, -(-len(order) * NEW_ROUND_HELD_START_PERCENT // 100)))
+            _tail = _others[_front:] + [p for p in order if p in _held]
+            rng.shuffle(_tail)
+            order = _others[:_front] + _tail
+        elif len(order) > 1 and order[0] == st["last"]:
             order.append(order.pop(0))
         st["pass"], st["aired"] = order, []
+
+    _b = None
+
+    def _hub_choice(path, among):
+        """The HUB's bundle decides (as _bundle_choice): a file that aired or stands in the round, or one of the last round's held back while the front fills, gives way to the first in among that did not."""
+        if _b is None:
+            return path
+        def _no(p):
+            if p in _b["replay"]:
+                return False
+            return p in _b["done_set"] or (_b["front_left"] > 0 and p in _b["held"])
+        if not _no(path):
+            return path
+        alt = next((p for p in among if p != path and not _no(p)), None)
+        if alt is None:
+            alt = next((p for p in paths if p != path and not _no(p)), None)
+        return path if alt is None else alt
 
     picked = []
     guard = 0
@@ -5346,12 +5593,23 @@ def draw_random_short_pairs(state, episodes, count, seed_prefix, threshold_secon
                 first = st["pass"].pop(0)
         else:
             first = st["pass"].pop(0)
+        _b = _active_bundle(bundle, [[p] for p in paths])
+        _chosen = _hub_choice(first, st["pass"])
+        if _chosen != first:
+            if _chosen in st["pass"]:
+                st["pass"].remove(_chosen)
+            st["pass"].append(first)
+            first = _chosen
         if first not in short or len(short) < 2:
             picked.append(by_path[first])
             st["aired"].append(first)
             st["last"] = first
+            if _b is not None:
+                _ledger_note(_b, [first])
             continue
-        partner = next((p for p in st["pass"] if p in short), None)
+        partner = next((p for p in st["pass"] if p in short and (_b is None or _hub_choice(p, ()) == p)), None)
+        if partner is None:
+            partner = next((p for p in st["pass"] if p in short), None)
         if partner is None:
             st["carry"] = first
             continue
@@ -5359,6 +5617,8 @@ def draw_random_short_pairs(state, episodes, count, seed_prefix, threshold_secon
         picked.append(_build_pair_track(by_path[first], by_path[partner]))
         st["aired"].extend([first, partner])
         st["last"] = partner
+        if _b is not None:
+            _ledger_note(_b, [first, partner])
     return picked, {"v": RANDOM_SHORT_PAIRS_STATE_VERSION, "pass": st["pass"], "aired": st["aired"],
                     "carry": st["carry"], "cycle": st["cycle"], "last": st["last"]}
 
@@ -5396,7 +5656,8 @@ def _rotation_take_random(show_pos, name, count, eps, day_seed, hold_new_pass=Fa
     if saved is None and key != name:
         saved = show_pos.get(name)
     picked, show_pos[key] = draw_from_shuffle_bag_by_file(
-        saved, eps, count, f"{day_seed}:{name}", hold_new_pass=hold_new_pass)
+        saved, eps, count, f"{day_seed}:{name}", hold_new_pass=hold_new_pass,
+        bundle=MOVIE_BUNDLE_KEY if name == MOVIE_ROTATION_KEY else _normalize_show_key(name))
     if key != name and name in show_pos:
         del show_pos[name]
     return picked
@@ -5575,6 +5836,13 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         stored = show_pos.get(state_key, show_pos.get(show_name, 0))
         known = show_raw_episodes.get(show_name) or []
         waiting = pending_by_show.get(show_name)
+        _b = _active_bundle(_normalize_show_key(show_name), [_entry_row_files(e) for e in known if isinstance(e, dict)])
+        if _b is not None and _b["last"] and not waiting and known:
+            # WARNING: owner 2026-12-26: an in-order series goes on from the episode after the last one the HUB aired or holds, not from the planner's own saved place.
+            _known_entries = pair_short_episodes(known, pair_threshold_seconds) if pair_threshold_seconds > 0 else known
+            _at = next((i for i, e in enumerate(_known_entries) if isinstance(e, dict) and _b["last"] in _entry_row_files(e)), None)
+            if _at is not None:
+                stored = sequential_state_from_entry_index(known, _known_entries, (_at + 1) % len(_known_entries))
         if waiting:
             if state_key not in show_pos and show_name not in show_pos:
                 stored = {"next": None, "owed": []}
@@ -5585,6 +5853,10 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         out, show_pos[state_key] = take_sequential_entries(
             known, stored, count, pair_threshold_seconds,
             blocked=[_episode_path(w) for w in waiting] if waiting else None)
+        if _b is not None:
+            for _e in out:
+                if isinstance(_e, dict):
+                    _ledger_note(_b, _entry_row_files(_e))
         return out
 
     def _take_random(show_name, count, eps):
@@ -5594,10 +5866,11 @@ def build_show_rotation(raw_tracks, scheduling_mode, show_pos, day_seed, pair_th
         if pair_threshold_seconds > 0 and sum(1 for ep in raw if _episode_duration(ep) < pair_threshold_seconds) >= 2:
             picked, show_pos[state_key] = draw_random_short_pairs(
                 state, raw, count, f"{day_seed}:{show_name}", pair_threshold_seconds,
-                hold_new_pass=bool(pending_by_show.get(show_name)))
+                hold_new_pass=bool(pending_by_show.get(show_name)), bundle=_normalize_show_key(show_name))
             return picked
         picked, show_pos[state_key] = draw_from_shuffle_bag_by_file(
-            state, eps, count, f"{day_seed}:{show_name}", hold_new_pass=bool(pending_by_show.get(show_name)))
+            state, eps, count, f"{day_seed}:{show_name}", hold_new_pass=bool(pending_by_show.get(show_name)),
+            bundle=_normalize_show_key(show_name))
         return picked
 
     def _limited(key, count):
@@ -6218,6 +6491,7 @@ def holiday_rotation_settings(ch_info):
             "pair_threshold_minutes": (ch_info or {}).get("pair_threshold_minutes", 15)}
 
 
+@_outside_hub_bundles
 def build_holiday_cycle(raw_tracks, ch_info, commercial_tracks, tail_start_pos, start_commercial, seed,
                         channel_id, fixed_show_order, order_seed, cutoff_seconds, kept_lineup=None,
                         pending_tracks=None):
@@ -6438,7 +6712,7 @@ def note_random_episode_played(show_pos, show_name, entries, played_index, chann
         "v": RANDOM_STATE_VERSION,
         "bag": [k for k in bag_state["bag"] if k != played_key],
         "cycle": bag_state["cycle"], "last": played_key,
-        "recent": (bag_state["recent"] + [played_key])[-RANDOM_REPEAT_HOLD_BACK:],
+        "recent": (bag_state["recent"] + [played_key])[-max(1, repeat_hold_back(len(keys))):],
         "drawn": drawn}
 
 
@@ -6648,6 +6922,12 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
         _saved_drawn = _saved.get("drawn")
         _present_paths = {_it["path"] for _it in _items}
         _bundle_drawn[_ceiling] = [p for p in dict.fromkeys(_saved_drawn) if p in _present_paths] if isinstance(_saved_drawn, list) else []
+        _from_hub = _ledger_ads(_ceiling, _present_paths)
+        if _from_hub is not None:
+            # WARNING: owner 2026-12-26 ("holidays, commericals i needed"): a commercial bundle's lap is the HUB's record of what aired or stands, not the saved place a re-run stepped to.
+            _bundle_drawn[_ceiling], _hub_recent = _from_hub
+            if _hub_recent:
+                _bundle_recent[_ceiling] = _hub_recent
 
     def _lap_order(ceiling):
         """The bundle's commercials not yet aired in its current lap, shuffled; a lap that has just begun holds the latest aired ones to its end."""
@@ -6721,6 +7001,7 @@ def build_block_timeline(video_tracks, commercial_tracks, commercial_placement, 
                 continue
             del remaining[position]
             _bundle_drawn[ceiling].append(com["path"])
+            _ledger_ad_taken(ceiling, com["path"])
             return com
         return None
 
@@ -7631,6 +7912,49 @@ def ffmpeg_found():
     return bool(path) and os.path.isfile(path)
 
 
+_failed_files_named = cache_manager.flags("files named at their first failure")
+
+
+def failed_file_name(path):
+    """The file name for a failure line; the first failure of a file in this run also writes its full path and what ffmpeg opens for it."""
+    # WARNING: owner 2026-12-24 (README 522su point 2): a file that fails is named once by its full path and what was opened, so the drive or share it is on can be told.
+    text = str(path or "")
+    name = os.path.basename(text)
+    if text and text not in _failed_files_named:
+        _failed_files_named.add(text)
+        try:
+            opened = probe_target(text)
+        except Exception as _target_error:
+            opened = "unknown (%s)" % _target_error
+        log.info("[FILE PATH] %s is %s%s", name, text, "" if opened == text else "; ffmpeg opens it as %s" % opened)
+    return name
+
+
+def _helper_said(result):
+    """The last line a helper program wrote to its error output, or "no error text"; for the line that says why it failed."""
+    # WARNING: owner 2026-12-24 (README 522su point 1): a helper program that fails is logged with its exit code and its own last error line.
+    raw = getattr(result, "stderr", None) or b""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    lines = [line for line in text.strip().splitlines() if line.strip()]
+    return lines[-1].strip()[:200] if lines else "no error text"
+
+
+def _note_ffmpeg_version(path):
+    """Writes once, on a background thread, which version the found ffmpeg is, or that it does not start, so a log of failures shows whether the program itself runs."""
+    # WARNING: owner 2026-12-24 (README 522su point 5): which ffmpeg each process uses and whether it runs is written at the first use.
+    def _run():
+        try:
+            result = _heavy_run([path, "-hide_banner", "-version"], capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
+            first = (result.stdout or b"").decode("utf-8", "replace").strip().splitlines()
+            if result.returncode == 0 and first:
+                log.info("[FFMPEG] %s (%s)", first[0][:160], path)
+            else:
+                log.warning("[FFMPEG] %s did not run: exit %s, %s", path, result.returncode, _helper_said(result))
+        except Exception as error:
+            log.warning("[FFMPEG] %s did not run: %s", path, error)
+    threading.Thread(target=_run, name="ffmpeg-version", daemon=True).start()
+
+
 def _resolve_ffmpeg_path():
     global _ffmpeg_exe_path, _ffmpeg_resolved
     if _ffmpeg_resolved:
@@ -7653,12 +7977,14 @@ def _resolve_ffmpeg_path():
             if os.path.exists(candidate):
                 _ffmpeg_exe_path = candidate
                 log.info("[FFMPEG] Using bundled binary: %s", candidate)
+                _note_ffmpeg_version(candidate)
                 return _ffmpeg_exe_path
 
     found_on_path = shutil.which(exe_name)
     if found_on_path:
         log.info("[FFMPEG] No bundled binary found; using PATH copy: %s", found_on_path)
         _ffmpeg_exe_path = found_on_path
+        _note_ffmpeg_version(found_on_path)
         return _ffmpeg_exe_path
 
     log.warning("[FFMPEG] No bundled binary and none found on PATH -- "
@@ -8190,7 +8516,7 @@ def _caption_file_is_usable(path):
         try:
             return file_size(path) > 0 and bool(parse_caption_cues(path))
         except OSError as _size_err:
-            log.warning("[CAPTIONS] the server's caption file %s could not be sized over HTTP: %s", os.path.basename(str(path)), _size_err)
+            log.warning("[CAPTIONS] the server's caption file %s could not be sized over HTTP: %s", failed_file_name(str(path)), _size_err)
             return False
     return os.path.isfile(path) and os.path.getsize(path) > 0 and bool(parse_caption_cues(path))
 
@@ -8209,15 +8535,16 @@ def _build_caption_srt(command_before_output, out_path, timeout, label, use_io_s
         command = list(command_before_output) + ["-f", "srt", part_path]
         if use_io_slot:
             with _fast_disk_io_slot(label):
-                _heavy_run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=timeout, stdin=subprocess.DEVNULL)
+                made = _heavy_run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout, stdin=subprocess.DEVNULL)
         else:
-            _heavy_run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=timeout, stdin=subprocess.DEVNULL)
+            made = _heavy_run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=timeout, stdin=subprocess.DEVNULL)
         if _caption_file_is_usable(part_path):
             os.replace(part_path, out_path)
             return True
-        log.warning("[CAPTION FILE] %s came out empty or unreadable (try %d of %d)", label, attempt, CAPTION_FILE_BUILD_TRIES)
+        log.warning("[CAPTION FILE] %s came out empty or unreadable (try %d of %d; ffmpeg exit %s: %s)", label, attempt, CAPTION_FILE_BUILD_TRIES,
+                    getattr(made, "returncode", "?"), _helper_said(made))
     try:
         if os.path.isfile(part_path):
             os.remove(part_path)
@@ -8372,7 +8699,7 @@ def resolve_caption_source(file_path):
     _step("file facts")
     saved_srt = facts["caption_srt_path"]
     if facts["caption_kind"] == "embedded" and saved_srt and _cached_path_exists(saved_srt) and not _caption_file_is_usable(saved_srt):
-        log.warning("[CAPTION FILE] the saved captions %s are empty or unreadable, so they are made again", os.path.basename(saved_srt))
+        log.warning("[CAPTION FILE] the saved captions %s are empty or unreadable, so they are made again", failed_file_name(saved_srt))
     elif facts["caption_kind"] in ("embedded", "sidecar") and saved_srt and _cached_path_exists(saved_srt):
         newer_sidecar = None if facts["caption_kind"] == "sidecar" else _find_sidecar_caption_file(file_path)
         _step("caption file look")
@@ -9547,7 +9874,7 @@ def _asr_has_center(file_path):
     try:
         found = _header_has_center_channel(_scan_header_text(file_path), 0)
     except Exception as _center_err:
-        log.warning("[ASR] could not tell whether %s has a centre channel: %s", os.path.basename(str(file_path)), _center_err)
+        log.warning("[ASR] could not tell whether %s has a centre channel: %s", failed_file_name(str(file_path)), _center_err)
         found = False
     if len(_asr_center_cache) > 512:
         _asr_center_cache.clear()
@@ -9656,6 +9983,47 @@ _ASR_CARRY_NEAR_SEC = _perf_governor.ASR_CARRY_NEAR_SEC if _perf_governor is not
 
 def _asr_words(text):
     return re.findall(r"[a-z0-9']+", (text or "").lower())
+
+
+# WARNING: the fallback numbers below must match CAPTION_REPEAT_MIN_WORDS and CAPTION_REPEAT_MAX_GAP_SEC in performance_governor.py; they are used only when that module fails to import.
+CAPTION_REPEAT_MIN_WORDS = _perf_governor.CAPTION_REPEAT_MIN_WORDS if _perf_governor is not None else 2
+CAPTION_REPEAT_MAX_GAP_SEC = _perf_governor.CAPTION_REPEAT_MAX_GAP_SEC if _perf_governor is not None else 1.5
+# WARNING: the fallback number below must match CAPTION_REPEAT_WHOLE_MAX_GAP_SEC in performance_governor.py; it is used only when that module fails to import.
+CAPTION_REPEAT_WHOLE_MAX_GAP_SEC = _perf_governor.CAPTION_REPEAT_WHOLE_MAX_GAP_SEC if _perf_governor is not None else 10.0
+
+
+def caption_repeat_count(prev_text, text):
+    """How many of text's first words repeat the last words of prev_text (the caption just before it), punctuation and case left aside; 0 when fewer than CAPTION_REPEAT_MIN_WORDS repeat."""
+    words = _asr_words(text)
+    prev = _asr_words(prev_text)
+    for k in range(min(len(prev), len(words)), CAPTION_REPEAT_MIN_WORDS - 1, -1):
+        if k > 0 and prev[-k:] == words[:k]:
+            return k
+    return 0
+
+
+def caption_repeats_before(prev_text, text, gap_sec):
+    """How many of text's first words repeat the caption before it, gap_sec after it ended: its last words within CAPTION_REPEAT_MAX_GAP_SEC, or the whole of it within CAPTION_REPEAT_WHOLE_MAX_GAP_SEC; 0 when none."""
+    # WARNING: owner 2026-12-26 ("hes not going to hurt you, / hes not going to hurt you, hes harmless ... i dont want it doubled up"): a caption that starts with the whole caption before it came after a pause longer than the 1.5 s the overlap of words was looked for in, and showed doubled.
+    k = caption_repeat_count(prev_text, text)
+    if not k or gap_sec is None:
+        return 0
+    if float(gap_sec) <= CAPTION_REPEAT_MAX_GAP_SEC:
+        return k
+    if float(gap_sec) <= CAPTION_REPEAT_WHOLE_MAX_GAP_SEC and k == len(_asr_words(prev_text)):
+        return k
+    return 0
+
+
+def caption_repeat_trim(prev_text, text):
+    """text with its first words taken off where they repeat the last words of prev_text (owner 2026-12-25 send_logs92: "the first line, repeating as the beginning of the second line"); text unchanged when nothing repeats, "" when all of it does."""
+    k = caption_repeat_count(prev_text, text)
+    if not k:
+        return text
+    tokens = list(re.finditer(r"[a-z0-9']+", (text or "").lower()))
+    if k >= len(tokens):
+        return ""
+    return text[tokens[k].start():]
 
 
 def _asr_prompt_vocab(prompt):
@@ -10119,6 +10487,29 @@ def _asr_recover_gaps(model, audio, sampling_rate, raw_spans, out, own_len, lang
                                 if _w and _w <= set(_asr_words(nc.text)):
                                     reason = "repeats the words of a neighbouring cue"
                                     break
+                    if not reason:
+                        # WARNING: owner 2026-12-25 (send_logs92, The Flash S01E14, "the first line, repeating as the beginning of the second line"): a recovered line read with padding around its gap can start with the last words of the caption before it; those words are taken off, and a line that is nothing but them is dropped.
+                        _before = [nc for nc in out if nc is not c and float(nc.end) <= float(c.start) + 0.5
+                                   and float(c.start) - float(nc.end) <= CAPTION_REPEAT_WHOLE_MAX_GAP_SEC]
+                        _before = max(_before, key=lambda nc: float(nc.end)) if _before else None
+                        _k = caption_repeats_before(_before.text, text, float(c.start) - float(_before.end)) if _before is not None else 0
+                        if _k:
+                            _left = caption_repeat_trim(_before.text, text)
+                            if not _left.strip():
+                                reason = "repeats the words of a neighbouring cue"
+                            else:
+                                log.info("[ASR RECOVER] window %.1f-%.1fs: %r starts with %d word(s) of the caption before it (%r); kept as %r",
+                                         ga, gb, text[:60], _k, str(_before.text)[-60:], _left[:60])
+                                _times = getattr(c, "word_times", None)
+                                if _times and len(_times) == len(_asr_words(text)):
+                                    c.start = _times[_k]
+                                    c.word_times = _times[_k:]
+                                else:
+                                    c.word_times = None
+                                _wl = getattr(c, "word_list", None)
+                                if _wl and len(_wl) == len(_asr_words(text)):
+                                    c.word_list = _wl[_k:]
+                                c.text = text = _left
                     if reason:
                         log.info("[ASR RECOVER] window %.1f-%.1fs: dropped %r at %.1f-%.1fs (%s; word confidence %s, avg_logprob %s, no_speech %s)",
                                  ga, gb, text[:60], float(c.start), float(c.end), reason,
@@ -11066,9 +11457,9 @@ def caption_speed_test(should_stop=None):
     try:
         made = _heavy_run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-stream_loop", str(max(0, int(_CAPTION_SPEED_TEST_REPEATS) - 1)),
                                "-i", probe_target(sample), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
         if made.returncode != 0:
-            log.warning("[CAPTION SPEED] ffmpeg could not prepare the speech clip (exit %s)", made.returncode)
+            log.warning("[CAPTION SPEED] ffmpeg could not prepare the speech clip (exit %s): %s", made.returncode, _helper_said(made))
             return None
         with wave.open(wav_path, "rb") as w:
             speech_sec = w.getnframes() / float(w.getframerate() or 16000)
@@ -11326,7 +11717,7 @@ def _asr_probe_media(file_path):
         import media_library as _ml
         facts = _ml.shared_probe_library().header_facts(file_path)
     except Exception as e:
-        log.warning("[ASR] the library could not give the length of %s: %s", os.path.basename(file_path), e)
+        log.warning("[ASR] the library could not give the length of %s: %s", failed_file_name(file_path), e)
         return None
     if not facts or not facts.get("ok"):
         if _cached_path_exists(file_path):
@@ -11385,7 +11776,11 @@ def _asr_extract_chunk(file_path, start_sec, length_sec, out_wav_path, timeout=1
         size = 0
     if size > 44:
         return "ok"
-    return "empty" if result.returncode == 0 else "failed"
+    if result.returncode == 0:
+        return "empty"
+    log.warning("[ASR] ffmpeg could not cut %.1f-%.1fs of %s (exit %s): %s", start_sec, start_sec + length_sec,
+                failed_file_name(str(file_path)), result.returncode, _helper_said(result))
+    return "failed"
 
 
 # WARNING: the fallback number below must match LIVE_CAPTION_STREAM_RATE in performance_governor.py; it is used only when that module fails to import.
@@ -11429,7 +11824,7 @@ class _LiveAudioStream:
             # WARNING: owner logs 2026-11-27 (send_logs83): the stream gave no audio for 120 s and nothing said why; ffmpeg's errors (error level only, a few lines) are kept so a stream that fails can name its cause.
             threading.Thread(target=self._keep_errors, daemon=True, name="LiveCaptionAudioErrors").start()
         except Exception as e:
-            log.warning("[ASR] the audio stream for %s could not start: %s", os.path.basename(self.file_path), e)
+            log.warning("[ASR] the audio stream for %s could not start: %s", failed_file_name(self.file_path), e)
             self._failed = True
             return self
         self._thread = threading.Thread(target=self._read_loop, daemon=True, name="LiveCaptionAudio")
@@ -11518,7 +11913,7 @@ class _LiveAudioStream:
                 w.write(b"RIFF" + struct.pack("<I", 36 + len(chunk)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, self._RATE, self._RATE * 2, 2, 16)
                         + b"data" + struct.pack("<I", len(chunk)) + chunk)
         except OSError as e:
-            log.warning("[ASR] a caption window could not be written for %s: %s", os.path.basename(self.file_path), e)
+            log.warning("[ASR] a caption window could not be written for %s: %s", failed_file_name(self.file_path), e)
             return "failed"
         return "ok"
 
@@ -11953,9 +12348,14 @@ class LiveCaptionSession:
             stream = self._audio = _LiveAudioStream(
                 self.file_path, pos, _asr_audio_filter(self.file_path, _ASR_LIVE_AUDIO_FILTER), _ASR_LIVE_ACCURATE_SEEK_MARGIN_SEC).start()
         status = stream.window(pos, length, wav_path, timeout=_LIVE_CAPTION_STREAM_WAIT_SEC)
-        if status == "failed":
-            log.warning("[ASR] %s: the audio stream gave the window at %.1fs nothing in %.0f s (%s); the window is cut from the file on its own",
-                        os.path.basename(str(self.file_path)), pos, _LIVE_CAPTION_STREAM_WAIT_SEC, stream.why_no_audio())
+        _length = getattr(self, "_file_length", None)
+        # WARNING: owner 2026-12-25 (send_logs96, Supernatural S01E13: the audio stream ended at 2210.9 s of a 2437.6 s file and every window after it came back "empty", so the last 3.8 minutes had no captions): "empty" before the file's end means the stream's ffmpeg stopped early, not that the file ended; the window is cut from the file on its own, as for a failure, with what ffmpeg said.
+        _ended_early = status == "empty" and _length is not None and pos < float(_length) - 1.0
+        if status == "failed" or _ended_early:
+            log.warning("[ASR] %s: the audio stream gave the window at %.1fs %s (%s); the window is cut from the file on its own",
+                        os.path.basename(str(self.file_path)), pos,
+                        ("nothing, %.1f s before the file's end" % (float(_length) - pos)) if _ended_early else ("nothing in %.0f s" % _LIVE_CAPTION_STREAM_WAIT_SEC),
+                        stream.why_no_audio())
             stream.close()
             self._audio = None
             return _asr_extract_chunk(self.file_path, pos, length, wav_path,
@@ -12088,7 +12488,7 @@ class LiveCaptionSession:
             self._run_locked()
         except Exception as e:
             log.warning("[LIVE ASR] session failed for %s: %s",
-                        os.path.basename(self.file_path), e)
+                        failed_file_name(self.file_path), e)
             self.status = ASR_REASON_TRANSCRIBE_FAILED
         finally:
             if self._audio is not None:
@@ -12771,6 +13171,8 @@ LOUDNESS_SILENT_LUFS = _perf_governor.LOUDNESS_SILENT_LUFS if _perf_governor is 
 LOUDNESS_NO_STATS_REMOVE_AFTER = _perf_governor.LOUDNESS_NO_STATS_REMOVE_AFTER if _perf_governor is not None else 2
 # WARNING: the fallback numbers below must match LOUDNESS_MONO_CANCEL_LU and LOUDNESS_MONO_CHECK_MAX_SECONDS in performance_governor.py; they are used only when that module fails to import.
 LOUDNESS_MONO_CANCEL_LU = _perf_governor.LOUDNESS_MONO_CANCEL_LU if _perf_governor is not None else 12.0
+# WARNING: the fallback number below must match LOUDNESS_ONE_SIDE_LU in performance_governor.py; it is used only when that module fails to import.
+LOUDNESS_ONE_SIDE_LU = _perf_governor.LOUDNESS_ONE_SIDE_LU if _perf_governor is not None else 20.0
 LOUDNESS_MONO_CHECK_MAX_SECONDS = _perf_governor.LOUDNESS_MONO_CHECK_MAX_SECONDS if _perf_governor is not None else 180.0
 MONO_CANCEL_REASON = "its sound cancels out when its two sides are mixed into one speaker (out of phase)"
 _no_stats_count = cache_manager.memo("loudness scans with nothing to measure")
@@ -13263,14 +13665,17 @@ def _lufs_window_ffmpeg_inner(file_path, target_lufs, start_sec=None, length_sec
 
 
 def mono_mix_loudness(file_path, timeout=60, stream_index=None):
-    """(two-sides loudness, one-speaker loudness) in LUFS of the whole file in one audio-only decode: the sound made two sides (a surround mix folded down), measured as it is and as left plus right halved; None when it cannot be read."""
+    """(two-sides loudness, one-speaker loudness, left alone, right alone) in LUFS of the whole file in one audio-only decode: the sound made two sides (a surround mix folded down), measured as it is, as left plus right halved, and each side by itself; None when it cannot be read."""
     import subprocess
     _stream = _scan_audio_stream_index(file_path) if stream_index is None else int(stream_index)
-    graph = (f"[0:a:{_stream}]aformat=channel_layouts=stereo,asplit=2[s0][s1];"
+    graph = (f"[0:a:{_stream}]aformat=channel_layouts=stereo,asplit=4[s0][s1][s2][s3];"
              "[s0]ebur128=framelog=info:peak=true[full];"
-             "[s1]pan=mono|c0=0.5*c0+0.5*c1,ebur128=framelog=info[mono]")
+             "[s1]pan=mono|c0=0.5*c0+0.5*c1,ebur128=framelog=info[mono];"
+             "[s2]pan=mono|c0=c0,ebur128=framelog=info[left];"
+             "[s3]pan=mono|c0=c1,ebur128=framelog=info[right]")
     cmd = [_resolve_ffmpeg_path(), "-nostdin", "-nostats", "-i", probe_target(file_path), "-filter_complex", graph,
-           "-map", "[full]", "-f", "null", "-", "-map", "[mono]", "-f", "null", "-"]
+           "-map", "[full]", "-f", "null", "-", "-map", "[mono]", "-f", "null", "-",
+           "-map", "[left]", "-f", "null", "-", "-map", "[right]", "-f", "null", "-"]
     _sem = _LOUDNESS_PROBE_SEMAPHORE
     _acquire_idle(_sem)
     try:
@@ -13286,21 +13691,47 @@ def mono_mix_loudness(file_path, timeout=60, stream_index=None):
     if isinstance(stderr, bytes):
         stderr = stderr.decode("utf-8", errors="replace")
     instances = _parse_ebur128_log(stderr)
+    # WARNING: the graph's four meters are numbered in the order they are written: the two sides as they are (the one with a true peak), the one-speaker mix, the left side, the right side.
     full = next((inst for inst in instances.values() if inst["tpk"] is not None), None)
-    mono = next((inst for inst in instances.values() if inst is not full), None)
-    if full is None or mono is None:
+    others = [instances[key] for key in sorted(instances, key=lambda k: int(k)) if instances[key] is not full]
+    if full is None or len(others) < 3:
         return None
-    full_i = _bs1770_integrated([m for t, m in zip(full["t"], full["m"]) if t >= 0.4 - 1e-6])
-    mono_i = _bs1770_integrated([m for t, m in zip(mono["t"], mono["m"]) if t >= 0.4 - 1e-6])
-    return (-70.0 if full_i is None else full_i), (-70.0 if mono_i is None else mono_i)
+
+    def _integrated(inst):
+        value = _bs1770_integrated([m for t, m in zip(inst["t"], inst["m"]) if t >= 0.4 - 1e-6])
+        return -70.0 if value is None else value
+    return _integrated(full), _integrated(others[0]), _integrated(others[1]), _integrated(others[2])
 
 
 def mono_mix_cancels(levels):
-    """True when (two-sides, one-speaker) loudness says the sound is there on its two sides but cancels in one speaker: the sides are louder than silent and the one-speaker mix is at least LOUDNESS_MONO_CANCEL_LU quieter."""
+    """True when (two-sides, one-speaker, ...) loudness says the sound is there on its two sides but cancels in one speaker: the sides are louder than silent and the one-speaker mix is at least LOUDNESS_MONO_CANCEL_LU quieter."""
     if not levels:
         return False
-    full_i, mono_i = levels
+    full_i, mono_i = levels[0], levels[1]
     return full_i > LOUDNESS_SILENT_LUFS and (full_i - mono_i) >= LOUDNESS_MONO_CANCEL_LU
+
+
+def one_sided(levels):
+    """"left" or "right" when mono_mix_loudness's levels say the sound is on that side only (the other at least LOUDNESS_ONE_SIDE_LU quieter, the loud one louder than silent), else None."""
+    # WARNING: owner 2026-12-24 ("ive always had issues with no audio in the app for this commercial"): 90s Commercials - S01.E38 has its sound in the right channel only, so a PC whose speakers give the left side heard nothing.
+    if not levels or len(levels) < 4:
+        return None
+    left, right = levels[2], levels[3]
+    if max(left, right) <= LOUDNESS_SILENT_LUFS or abs(left - right) < LOUDNESS_ONE_SIDE_LU:
+        return None
+    return "left" if left > right else "right"
+
+
+def note_audio_one_side(file_path, side):
+    """Keeps in the file's library record which side its sound is on (one_sided), or that it is on both (None)."""
+    try:
+        import media_library as _ml
+        lib = _ml.shared_probe_library()
+        key = lib.keys.resolve(file_path)
+        if key:
+            lib.library.upsert_fields(key, audio_one_side=side or "")
+    except Exception as note_error:
+        _log_swallowed("note_audio_one_side: %s" % os.path.basename(str(file_path)), note_error)
 
 
 def _combine_lufs_readings(readings):
@@ -13697,6 +14128,9 @@ def _extract_embedded_subtitle_text(file_path, stream_index, semaphore=None, sem
                 os.path.basename(file_path),
             )
             return "", True
+    if result.returncode != 0:
+        log.warning("[LOUDNESS PROBE] ffmpeg could not read subtitle stream %s of %s (exit %s): %s",
+                    stream_index, failed_file_name(file_path), result.returncode, _helper_said(result))
     return result.stdout or "", False
 
 
@@ -14143,6 +14577,8 @@ def _get_media_loudness_gain_impl(file_path, target_lufs=TARGET_LUFS,
         # WARNING: owner 2026-12-20: a short file whose two sides cancel in one speaker has nothing a one-speaker TV can play; it is removed like a silent file (LOUDNESS_MONO_CANCEL_LU).
         if raise_on_no_audio and not music and 0 < float(_dur_info.get("duration_sec") or 0) <= LOUDNESS_MONO_CHECK_MAX_SECONDS:
             _levels = mono_mix_loudness(file_path)
+            if _levels is not None:
+                note_audio_one_side(file_path, one_sided(_levels))
             if mono_mix_cancels(_levels):
                 _media_warning(
                     "loudness_mono_cancels",
@@ -16019,7 +16455,7 @@ __all__ = [
     "LiveCaptionSession",
     "LoudnessProbeTimeoutError", "MOVIES_PER_BLOCK", "MOVIE_HEAVY_RATIO",
     "MOVIE_LENGTH_THRESHOLD_SECONDS", "MOVIE_ROTATION_KEY", "MUSIC_GAIN_FLOOR",
-    "MUSIC_LOUDNESS_PROBE_MAX_CONCURRENT", "MUSIC_TARGET_LUFS", "NoAudioStreamError", "mono_mix_loudness", "mono_mix_cancels", "MONO_CANCEL_REASON", "LOUDNESS_MONO_CHECK_MAX_SECONDS",
+    "MUSIC_LOUDNESS_PROBE_MAX_CONCURRENT", "MUSIC_TARGET_LUFS", "NoAudioStreamError", "mono_mix_loudness", "mono_mix_cancels", "one_sided", "note_audio_one_side", "MONO_CANCEL_REASON", "LOUDNESS_MONO_CHECK_MAX_SECONDS",
     "PATH_MISSING", "PATH_PRESENT", "PATH_UNKNOWN", "RANDOM_REPEAT_HOLD_BACK",
     "RetroDatabase",
     "SELECTION_BORDER_WIDTH", "SHORTCUT_EXTENSIONS", "SHORT_EPISODE_PAIRING_VERSION",

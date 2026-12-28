@@ -381,15 +381,16 @@ def sweep_block(rect, now=None):
 
 
 def load_bar(surface, rect, fraction):
-    """The program's green load bar (as every load bar): the track, and the green part done; SWEEP while work runs with no count yet draws a block going end to end."""
+    """The program's green load bar (as every load bar): the track, and the green part done; None while nothing runs leaves it empty; SWEEP while work runs with no count yet draws a block going end to end."""
     rect = pygame.Rect(rect)
     pygame.draw.rect(surface, (30, 30, 36), rect, border_radius=rect.h // 2)
     if fraction == SWEEP:
         # WARNING: owner 2026-12-19: "its suppose to be a block that goes back and forth from end to end not it load back and forth from empty to full".
         pygame.draw.rect(surface, colours()["green"], sweep_block(rect), border_radius=rect.h // 2)
-    elif fraction is not None and fraction > 0:
+    elif fraction is not None:
+        # WARNING: owner 2026-12-25 ("stop removing our starting of the load bar. it is suppose to have a tiny bit there from the start, to show it started"; then "nothing is scanning right now ... why is it acting like it started a scan in the load bar"): None means nothing runs and the bar stands empty; any number, 0 included, means work has started and the bar shows at least its round start, one bar-height wide, and fills from there.
         done = rect.copy()
-        done.w = max(rect.h, int(rect.w * min(1.0, fraction)))
+        done.w = max(rect.h, int(rect.w * min(1.0, max(0.0, float(fraction or 0.0)))))
         pygame.draw.rect(surface, colours()["green"], done, border_radius=rect.h // 2)
     pygame.draw.rect(surface, colours()["border"], rect, 1, border_radius=rect.h // 2)
 

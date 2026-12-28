@@ -445,20 +445,6 @@ def _mb(path):
     try: return _get(MUSICBRAINZ + path + ("&" if "?" in path else "?") + "fmt=json", headers={"User-Agent": MB_UA})
     finally: _mb_last[0] = time.time()
 
-def disc_drives():
-    """the drives that hold an audio CD now (Track01.cda and on)"""
-    import string, cd_audio
-    out = []
-    for letter in string.ascii_uppercase[2:]:
-        root = letter + ":\\"
-        if os.path.exists(root) and cd_audio.disc_tracks(root): out.append(root)
-    return out
-
-def cds(folder):
-    """every backed-up CD (a folder of songs) under the folder"""
-    import cd_audio
-    return cd_audio.albums_under(folder)
-
 def cd_cover(target):
     """where a CD's cover is: a folder's boxart/CDs/<folder name>.png; a drive's the one written down for its disc, or None"""
     import cd_audio

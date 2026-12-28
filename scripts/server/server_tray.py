@@ -35,12 +35,18 @@ MF_GRAYED, MF_OWNERDRAW = 0x1, 0x100
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_BOTTOMALIGN = 0x2, 0x100, 0x8, 0x20
 WM_MEASUREITEM, WM_DRAWITEM = 0x002C, 0x002B
 ODS_SELECTED = 0x1
+SRCCOPY = 0x00CC0020
 MIM_BACKGROUND = 0x2
 DT_LEFT, DT_CENTER, DT_VCENTER, DT_SINGLELINE, DT_NOPREFIX = 0x0, 0x1, 0x4, 0x20, 0x800
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
 SM_CXSMICON, SM_CYSMICON = 49, 50
 IDI_APPLICATION = 32512
 MENU_OPEN_APP, MENU_STOP, MENU_CHECK_UPDATES, MENU_SEND_LOGS, MENU_LAUNCH_ON_BOOT, MENU_MEDIA_ORGANIZER = 1, 3, 4, 5, 6, 8
+# WARNING: Windows codes: WM_TIMER, and the tray's own timer number for reading the bars while its menu is open.
+WM_TIMER = 0x0113
+TRAY_BAR_TIMER_ID = 0x5254
+_TRAY_CHOICE_NAMES = {MENU_OPEN_APP: "Open Retro TV Emulator", MENU_STOP: "Close Tray", MENU_CHECK_UPDATES: "Check for updates", MENU_SEND_LOGS: "Send logs",
+                      MENU_LAUNCH_ON_BOOT: "Launch on boot", MENU_MEDIA_ORGANIZER: "Media Organizer"}
 TIP_TEXT = "Retro TV Server - running"
 # WARNING: owner 2026-12-22 ("remove the running tag after the name at the top"): the menu's title is the name alone; the hover tip keeps "- running".
 TITLE_TEXT = "Retro TV Server"
@@ -57,6 +63,8 @@ try:
 except Exception as _governor_error:
     _gov = None
     log.warning("[FAILURE] server_tray: performance_governor did not import, so the built-in numbers are used: %s", _governor_error)
+# WARNING: the fallback number below must match TRAY_MENU_REFRESH_MS in performance_governor.py; it is used only when that module fails to import.
+TRAY_MENU_REFRESH_MS = getattr(_gov, "TRAY_MENU_REFRESH_MS", 1000) if _gov is not None else 1000
 
 
 def _log_swallowed(where, error):
@@ -86,6 +94,17 @@ TRAY_MENU_LETTER_BOX_PAD_Y_PX = _gov.TRAY_MENU_LETTER_BOX_PAD_Y_PX if _gov is no
 COLOR_LOAD_BAR = tuple(getattr(_gov, "COLOR_LOADING_GREEN", (0, 255, 128))) if _gov is not None else (0, 255, 128)
 
 
+def _note_tray_press(what):
+    """One line in the service's log and timeline for each tray press."""
+    # WARNING: owner 2026-12-24 ("every button pressed"): each pick in the tray's menu, and a double click on its icon, is written.
+    log.info("[SERVER TRAY] pressed: %s", what)
+    try:
+        import timeline
+        timeline.note("press", "tray: %s" % what)
+    except Exception as _swallowed_error:
+        _log_swallowed("_note_tray_press: the timeline", _swallowed_error)
+
+
 def load_bar_rows(title_bottom, next_top, height=None):
     """((top, bottom) of the load bar inside the title row, (top, bottom) inside the row under it): `height` pixels with the title's last pixel row, the line, in the middle; the row under the title paints its share."""
     height = TRAY_MENU_LOAD_BAR_PX if height is None else height
@@ -95,14 +114,16 @@ def load_bar_rows(title_bottom, next_top, height=None):
 
 
 def letter_box(right, top, bottom, letter_w, letter_h):
-    """(left, top, right, bottom) of the box round the load bar's letter: its right side PAD_X in from the row's right edge, as tall as the letter and its padding, centred between the menu's top border (the row's first pixel row) and the line under the title (its last)."""
+    """(left, top, right, bottom) of the box round the load bar's letter: its right side PAD_X in from the row's right edge, as tall as the letter and its padding but ending above the load bar, centred between the menu's top border (the row's first pixel row) and the line under the title (its last)."""
     # WARNING: owner 2026-12-18: "in the tray, i wanna box in the letter at top right saying what the load bar is loading"
     # WARNING: owner 2026-12-22 ("move the square centered between its top and bottom border (its to high right now)"): centred on the space between the two lines, not on the space above the load bar.
     box_right = int(right) - TRAY_MENU_PAD_X_PX
     box_left = box_right - int(letter_w) - 2 * TRAY_MENU_LETTER_BOX_PAD_X_PX
     inside_top, inside_bottom = int(top) + 1, int(bottom) - 1
     room = inside_bottom - inside_top
-    height = min(room, int(letter_h) + 2 * TRAY_MENU_LETTER_BOX_PAD_Y_PX)
+    # WARNING: owner 2026-12-25 ("shrink the square with the C inside it in the up and down direction. the load bar will go on top of it the way it is now"): the box ends where the load bar starts and keeps as much room above it, so it stays centred and the bar never reaches it.
+    bar_gap = max(0, inside_bottom - load_bar_rows(int(bottom), int(bottom))[0][0])
+    height = max(1, min(room - 2 * bar_gap, int(letter_h) + 2 * TRAY_MENU_LETTER_BOX_PAD_Y_PX))
     box_top = inside_top + (room - height) // 2
     return box_left, box_top, box_right, box_top + height
 
@@ -394,6 +415,16 @@ class ServerTray:
         gdi32.CreateFontW.argtypes = [ctypes.c_int] * 5 + [wintypes.DWORD] * 8 + [wintypes.LPCWSTR]
         gdi32.CreateFontW.restype = wintypes.HANDLE
         gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HANDLE]
+        gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+        gdi32.CreateCompatibleDC.restype = wintypes.HDC
+        gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+        gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
+        gdi32.SetViewportOrgEx.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+        gdi32.BitBlt.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+        gdi32.DeleteDC.argtypes = [wintypes.HDC]
+        user32.GetMenuItemRect.argtypes = [wintypes.HWND, wintypes.HMENU, wintypes.UINT, ctypes.POINTER(wintypes.RECT)]
+        user32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+        user32.InvalidateRect.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.BOOL]
         gdi32.SelectObject.restype = wintypes.HANDLE
         gdi32.DeleteObject.argtypes = [wintypes.HANDLE]
         gdi32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
@@ -465,10 +496,31 @@ class ServerTray:
             info.itemWidth, info.itemHeight = width, height
 
         def draw_row(info):
+            """Paints a row into a picture of its own first and puts it on the menu in one copy, so a row being painted again never shows its blank background between the fill and the words."""
+            # WARNING: owner 2026-12-27 ("why does the tray look like a flicker rolls down the tray ... have the load bar move forward when progress is made vs refreshing the whole tray every few secs"): each row filled its background and then drew its words straight on the menu, so every repaint flashed.
+            target, rect = info.hDC, info.rcItem
+            w, h = rect.right - rect.left, rect.bottom - rect.top
+            mem = gdi32.CreateCompatibleDC(target) if w > 0 and h > 0 else None
+            bmp = gdi32.CreateCompatibleBitmap(target, w, h) if mem else None
+            if not (mem and bmp):
+                if mem:
+                    gdi32.DeleteDC(mem)
+                paint_row(info, target)
+                return
+            old = gdi32.SelectObject(mem, bmp)
+            gdi32.SetViewportOrgEx(mem, -rect.left, -rect.top, None)
+            try:
+                paint_row(info, mem)
+                gdi32.BitBlt(target, rect.left, rect.top, w, h, mem, rect.left, rect.top, SRCCOPY)
+            finally:
+                gdi32.SelectObject(mem, old)
+                gdi32.DeleteObject(bmp)
+                gdi32.DeleteDC(mem)
+
+        def paint_row(info, hdc):
             row = rows.get(info.itemData, ("", "item"))
             label, kind = row[0], row[1]
             ticked = bool(row[2]) if len(row) > 2 else False
-            hdc = info.hDC
             rect = info.rcItem
             hovered = bool(info.itemState & ODS_SELECTED) and kind not in ("title", "status")
             edge_brush = brush(colors["edge"])
@@ -478,6 +530,7 @@ class ServerTray:
                 user32.FillRect(hdc, ctypes.byref(line), edge_brush)
                 letter, fraction = bar_letter_and_fraction(draw.get("scan_fraction"))
                 filled = load_bar_width(rect.right - rect.left, fraction)
+                draw.setdefault("bar_end", {})["scan_fraction"] = rect.left + filled
                 if filled:
                     top, bottom = load_bar_rows(rect.bottom, rect.bottom)[0]
                     bar = wintypes.RECT(rect.left, top, rect.left + filled, bottom)
@@ -533,6 +586,8 @@ class ServerTray:
                 first = SIZE()
                 gdi32.GetTextExtentPoint32W(hdc, label, 1, ctypes.byref(first))
                 lit = label_lit_width(label_size.cx, draw.get("organizer_fraction"), first.cx)
+                draw.setdefault("bar_end", {})["organizer_fraction"] = text_rect.left + lit
+                draw["bar_end"]["organizer_label_end"] = text_rect.left + label_size.cx
                 if lit:
                     # WARNING: owner 2026-12-20 ("the load bar covering the name Media Organizer in the tray, should be green not yello"): the lit part is the load bars' green.
                     gdi32.SetTextColor(hdc, colorref(COLOR_LOAD_BAR))
@@ -567,24 +622,15 @@ class ServerTray:
             user32.SetMenuInfo(menu, ctypes.byref(info))
             user32.AppendMenuW(menu, MF_GRAYED | MF_OWNERDRAW, 0, 1)
             draw["under_title"] = None
+            draw["menu"], draw["places"] = menu, {1: 0}
 
             def _append(flags, command, data):
                 # WARNING: owner 2026-12-14: the row right under the title paints the lower half of the scan load bar, whichever row that is.
                 if draw["under_title"] is None:
                     draw["under_title"] = data
+                draw["places"][data] = len(draw["places"])
                 user32.AppendMenuW(menu, flags, command, data)
-            draw["organizer_fraction"] = None
-            if self.organizer_fraction:
-                try:
-                    draw["organizer_fraction"] = self.organizer_fraction()
-                except Exception:
-                    log.warning("[SERVER TRAY] the Media Organizer's load bar could not be read; its label is drawn plain", exc_info=True)
-            draw["scan_fraction"] = None
-            if self.scan_fraction:
-                try:
-                    draw["scan_fraction"] = self.scan_fraction()
-                except Exception:
-                    log.warning("[SERVER TRAY] the scan load bar could not be read; the title line is drawn plain", exc_info=True)
+            read_bars(True)
             _status = None
             if self.scan_status:
                 try:
@@ -613,8 +659,14 @@ class ServerTray:
             user32.SetForegroundWindow(hwnd)
             # WARNING: the menu opens with its bottom right corner just above the icon, so it grows up and to the left, away from the screen edge the tray sits against, and leaves the icon showing.
             anchor_x, anchor_y = menu_anchor(icon_rect(hwnd), (point.x, point.y))
-            choice = user32.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN, anchor_x, anchor_y, 0, hwnd, None)
+            # WARNING: owner 2026-12-25 ("the server bar, and other load bars in the tray dont load while you look at it, you have to exit and come back to see progress"): while the menu is open a timer reads the bars again every TRAY_MENU_REFRESH_MS and has the open menu drawn again when one moved.
+            user32.SetTimer(hwnd, TRAY_BAR_TIMER_ID, int(TRAY_MENU_REFRESH_MS), None)
+            try:
+                choice = user32.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN, anchor_x, anchor_y, 0, hwnd, None)
+            finally:
+                user32.KillTimer(hwnd, TRAY_BAR_TIMER_ID)
             user32.PostMessageW(hwnd, 0, 0, 0)
+            draw["menu"] = None
             user32.DestroyMenu(menu)
             for handle in list(draw["brushes"].values()) + [draw["font"]]:
                 if handle:
@@ -622,16 +674,74 @@ class ServerTray:
             draw["brushes"].clear()
             draw["font"] = None
             callback = {MENU_OPEN_APP: self.on_open_app, MENU_MEDIA_ORGANIZER: self.on_media_organizer, MENU_STOP: self.on_stop, MENU_CHECK_UPDATES: self.on_check_updates, MENU_SEND_LOGS: self.on_send_logs, MENU_LAUNCH_ON_BOOT: self.on_toggle_launch_on_boot}.get(choice)
+            _note_tray_press(_TRAY_CHOICE_NAMES.get(choice, "nothing (the menu was closed)"))
             if callback:
                 callback()
 
+        def repaint_bars(hwnd, moved):
+            """Asks the open menu to paint again only the new part of each bar that moved: from where the bar ended last time to the end of its row (the scan bar, across the title and the row under it) or to the end of the words (the Media Organizer's lit letters); a bar that went back (a new round) gets its whole row."""
+            # WARNING: owner 2026-12-27 ("still dont understand why we have to refresh all that and make it look janky vs adding the new load progress to the end of the load bar or letters for organizer"): only the piece the bar grew by changes on screen.
+            shown = user32.FindWindowW("#32768", None)
+            menu = draw.get("menu")
+            if not (shown and menu):
+                return
+            ends = draw.get("bar_end", {})
+            for key, rows_of in (("scan_fraction", [1, draw.get("under_title")]), ("organizer_fraction", [8])):
+                if key not in moved:
+                    continue
+                was, now_value = moved[key], draw.get(key)
+                _l0, old_f = bar_letter_and_fraction(was)
+                _l1, new_f = bar_letter_and_fraction(now_value)
+                grew = old_f is not None and new_f is not None and new_f >= old_f and _l0 == _l1
+                for data in rows_of:
+                    place = draw.get("places", {}).get(data)
+                    if place is None:
+                        continue
+                    box = wintypes.RECT()
+                    if not user32.GetMenuItemRect(hwnd, menu, place, ctypes.byref(box)):
+                        user32.InvalidateRect(shown, None, False)
+                        return
+                    corner = wintypes.POINT(box.left, box.top)
+                    far = wintypes.POINT(box.right, box.bottom)
+                    user32.ScreenToClient(shown, ctypes.byref(corner))
+                    user32.ScreenToClient(shown, ctypes.byref(far))
+                    left, right = corner.x, far.x
+                    if grew and ends.get(key) is not None:
+                        left = max(left, int(ends[key]))
+                        if key == "organizer_fraction" and ends.get("organizer_label_end") is not None:
+                            right = min(right, int(ends["organizer_label_end"]) + 1)
+                    if right > left:
+                        user32.InvalidateRect(shown, ctypes.byref(wintypes.RECT(left, corner.y, right, far.y)), False)
+
+        def read_bars(say_failures=False):
+            """Reads the Media Organizer's and the scan's bars into draw; returns the names of the bars that moved since the last read."""
+            before = {"organizer_fraction": draw.get("organizer_fraction"), "scan_fraction": draw.get("scan_fraction")}
+            # WARNING: returns {bar name: its value before} for each bar that moved, so repaint_bars knows where the bar ended.
+            for key, read, words in (("organizer_fraction", self.organizer_fraction, "the Media Organizer's load bar could not be read; its label is drawn plain"),
+                                     ("scan_fraction", self.scan_fraction, "the scan load bar could not be read; the title line is drawn plain")):
+                value = None
+                if read:
+                    try:
+                        value = read()
+                    except Exception:
+                        if say_failures:
+                            log.warning("[SERVER TRAY] " + words, exc_info=True)
+                draw[key] = value
+            return {k: v for k, v in before.items() if draw.get(k) != v}
+
         def window_proc(hwnd, msg, wparam, lparam):
             try:
+                if msg == WM_TIMER and wparam == TRAY_BAR_TIMER_ID:
+                    moved = read_bars()
+                    if moved:
+                        repaint_bars(hwnd, moved)
+                    return 0
                 if msg == WM_APP_TRAY:
                     mouse = lparam & 0xFFFF
                     if mouse in (WM_RBUTTONUP, WM_CONTEXTMENU):
                         show_menu(hwnd)
                     elif mouse == WM_LBUTTONDBLCLK and self.on_open_app:
+                        _note_tray_press("a double click on the icon (Open Retro TV Emulator)")
                         self.on_open_app()
                     return 0
                 if msg == WM_MEASUREITEM and draw["font"]:

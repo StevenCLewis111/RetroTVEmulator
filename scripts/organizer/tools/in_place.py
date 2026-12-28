@@ -45,12 +45,6 @@ def is_category(folder):
     _cat[folder] = out
     return out
 
-# WARNING: kept for older callers
-class _Hint:
-    @staticmethod
-    def match(name): return bool(CATEGORY_NAMES.match(name))
-CATEGORY_HINT = _Hint()
-
 
 def _spaces(n):
     """dots and underscores between words become spaces (only when the name has no spaces of its own)"""

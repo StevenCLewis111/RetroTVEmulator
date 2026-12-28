@@ -155,6 +155,8 @@ def _list_archive_entries(archive_path):
                 capture_output=True, text=True, timeout=30, **_SEVENZIP_RUN_KW,
             )
             if list_r.returncode != 0:
+                log.warning("[GAMES] 7-Zip could not list %s (exit %s): %s", os.path.basename(archive_path), list_r.returncode,
+                            ((list_r.stderr or "").strip().splitlines() or ["no error text"])[-1][:200])
                 return None
             entries = []
             cur = None
@@ -243,7 +245,7 @@ try:
         build_core_for_console, lr_id_for, _remembered_file,
         RETRO_DEVICE_ID_JOYPAD_UP,     RETRO_DEVICE_ID_JOYPAD_DOWN,
         RETRO_DEVICE_ID_JOYPAD_LEFT,   RETRO_DEVICE_ID_JOYPAD_RIGHT,
-        RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_INDEX_ANALOG_BUTTON,
+        RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_INDEX_ANALOG_RIGHT,
         RETRO_DEVICE_ID_ANALOG_X,       RETRO_DEVICE_ID_ANALOG_Y,
         GAME_FRAME_TIMER,
     )
@@ -2627,7 +2629,8 @@ def render_stick_deadzone_ui(surface, rect, ui_color, db, cursor, rows, sticks=N
 
     f_title = _cached_font("Courier New", 24, bold=True)
     f_opt = _cached_font("Courier New", 19, bold=True)
-    f_small = _cached_font("Courier New", 14, bold=True)
+    # WARNING: owner 2026-12-25 ("make sure all new stuff added is respecing our minimum text size for visibility on crt tvs"): no text on this page under MENU_MIN_FONT_PX.
+    f_small = _cached_font("Courier New", _gov.MENU_MIN_FONT_PX, bold=True)
     center_x = base_w // 2
     enabled = stick_switch_on(config, player)
     labels = {
@@ -7673,8 +7676,9 @@ class ExternalGameDeck:
         bg_layer.fill(MIDNIGHT_NAVY + (menu_opacity,))
         surface.blit(bg_layer, (x, y))
 
+        # WARNING: owner 2026-12-25 ("make sure all new stuff added is respecing our minimum text size for visibility on crt tvs"): no text on this page under MENU_MIN_FONT_PX.
         f_label  = _cached_font("Courier New", 17, bold=True)
-        f_small  = _cached_font("Courier New", 14, bold=True)
+        f_small  = _cached_font("Courier New", _gov.MENU_MIN_FONT_PX, bold=True)
         f_title  = _cached_font("Courier New", 22, bold=True)
         f_opt    = _cached_font("Courier New", 19, bold=True)
 
@@ -7813,7 +7817,7 @@ class ExternalGameDeck:
             if not hasattr(self, '_wf_fallback_fonts'):
                 self._wf_fallback_fonts = (
                     pygame.font.SysFont("Courier New", 18, bold=True),
-                    pygame.font.SysFont("Courier New", 12),
+                    pygame.font.SysFont("Courier New", _gov.MENU_MIN_FONT_PX),
                 )
             f_nf_big, f_nf_sml = self._wf_fallback_fonts
             lbl_nf1  = f_nf_big.render("IMAGE NOT FOUND", True, _gov.COLOR_GAME_WIREFRAME_MISSING_TEXT)
@@ -7863,6 +7867,13 @@ class ExternalGameDeck:
             fx, fy = spot
             return (int(draw_x + fx * iw), int(draw_y + fy * ih))
 
+        # WARNING: owner 2026-12-25 (the minimum text size): a value box is as wide as this page's widest value at MENU_MIN_FONT_PX, never narrower than GAME_MAP_VALUE_BOX_W_PX, so no value is drawn smaller to fit; the stick rows use the same width.
+        _page_values = ["..."] + [_ctrl_label_for_btn(b) for b in list(LEFT_BTNS) + list(RIGHT_BTNS)]
+        if console == "N64":
+            _page_values += ["L-Joy U", "L-Joy D", "L-Joy L", "L-Joy R"]
+        PAGE_VAL_BOX_W = max(_gov.GAME_MAP_VALUE_BOX_W_PX,
+                             max(f_small.size(str(v))[0] for v in _page_values) + 2 * _gov.GAME_MAP_VALUE_BOX_PAD_PX)
+
         def _draw_btn_label(btn, right_edge, row_y, align_right=True, fixed_box_x=None):
             is_active = (active_btn == btn)
             hotspot = _btn_screen_pos(btn)
@@ -7873,7 +7884,7 @@ class ExternalGameDeck:
             name_surf = f_label.render(btn, True, name_col)
             value_text = "..." if is_active else _ctrl_label_for_btn(btn)
 
-            VAL_BOX_W, VAL_BOX_H = _gov.GAME_MAP_VALUE_BOX_W_PX, name_surf.get_height() + _gov.GAME_MAP_VALUE_BOX_PAD_PX
+            VAL_BOX_W, VAL_BOX_H = PAGE_VAL_BOX_W, name_surf.get_height() + _gov.GAME_MAP_VALUE_BOX_PAD_PX
             BOX_GAP = _gov.GAME_MAP_VALUE_BOX_GAP_PX
 
             if align_right:
@@ -7898,9 +7909,6 @@ class ExternalGameDeck:
             pygame.draw.rect(surface, box_border, (box_x, box_y, VAL_BOX_W, VAL_BOX_H), SELECTION_BORDER_WIDTH, border_radius=4)
 
             val_surf = f_small.render(value_text, True, _gov.COLOR_TEXT_WHITE)
-            if val_surf.get_width() > VAL_BOX_W - 6:
-                f_val_tiny = _cached_font("Courier New", 10, bold=True)
-                val_surf = f_val_tiny.render(value_text, True, _gov.COLOR_TEXT_WHITE)
             surface.blit(val_surf, (box_x + VAL_BOX_W // 2 - val_surf.get_width() // 2,
                                      box_y + VAL_BOX_H // 2 - val_surf.get_height() // 2))
 
@@ -7953,7 +7961,7 @@ class ExternalGameDeck:
                             "JoyLeft": "L-Joy L", "JoyRight": "L-Joy R"}
 
             sample_h  = f_label.get_height()
-            VAL_BOX_W, VAL_BOX_H = _gov.GAME_MAP_VALUE_BOX_W_PX, sample_h + _gov.GAME_MAP_VALUE_BOX_PAD_PX
+            VAL_BOX_W, VAL_BOX_H = PAGE_VAL_BOX_W, sample_h + _gov.GAME_MAP_VALUE_BOX_PAD_PX
             BOX_GAP   = _gov.GAME_MAP_VALUE_BOX_GAP_PX
             f_joy_dim = (ui_color[0] // 4, ui_color[1] // 4, ui_color[2] // 4)
 
@@ -7983,9 +7991,6 @@ class ExternalGameDeck:
                 pygame.draw.rect(surface, _gov.COLOR_GAME_VALUE_BOX, (box_x, box_y, VAL_BOX_W, VAL_BOX_H), border_radius=4)
                 pygame.draw.rect(surface, _gov.COLOR_GAME_VALUE_BOX_EDGE, (box_x, box_y, VAL_BOX_W, VAL_BOX_H), 2, border_radius=4)
                 val_surf = f_small.render(joy_defaults[jkey], True, _gov.COLOR_TEXT_WHITE)
-                if val_surf.get_width() > VAL_BOX_W - 6:
-                    f_val_tiny = _cached_font("Courier New", 10, bold=True)
-                    val_surf = f_val_tiny.render(joy_defaults[jkey], True, _gov.COLOR_TEXT_WHITE)
                 surface.blit(val_surf, (box_x + VAL_BOX_W // 2 - val_surf.get_width() // 2,
                                          box_y + VAL_BOX_H // 2 - val_surf.get_height() // 2))
                 fx, fy = joy_hotspots.get(jkey, (0.5, 0.5))

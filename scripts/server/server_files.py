@@ -46,7 +46,7 @@ FACT_COLUMNS = (
     "gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db",
     "manual_gain_db", "gain_checked", "track_gains",
     "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason",
-    "captions_source", "captions_reason", "real_end_checked",
+    "captions_source", "captions_reason", "real_end_checked", "audio_one_side",
 )
 
 _MEDIA_SUFFIXES = (

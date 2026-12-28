@@ -114,6 +114,26 @@ class Sub:
 
 
 # WARNING: ---------------------------------------------------------------- which lanes this computer has
+def short_name(path):
+    """The name a file is shown by on the work line: the Organizer's own reading of it (tools.media.parse, nothing looked up), "Show S01E05" for an episode, "Title (Year)" for a film, so the line keeps room for how far it is and the time left; the file's own name when it reads as neither."""
+    # WARNING: owner 2026-12-26 (screenshot "converting [AnimeRG] One Piece - 642 [1080p] [Multi-Sub] [x265] [pseudo].mkv (13%) → MP4 ·"): "simplify these names the same way our program does so that we can see the rest of the text when they are not renamed yet"; the long name pushed "51 of 215 · about 5 min each, about 14 h left" off the line.
+    import os
+    try:
+        from tools import media as M
+        info = M.parse(path) or {}
+        title = M.clean(info.get("title") or "")
+        if title and info.get("kind") == "episode" and info.get("season") is not None and info.get("episodes"):
+            return f"{title} {M.ep_code(info['season'], info['episodes'])}"
+        if title and info.get("kind") == "seriesmovie" and info.get("season") is not None and info.get("episodes"):
+            return f"{title} S{int(info['season']):02d}M{int(info['episodes'][0]):02d}"
+        if title and info.get("kind") == "movie":
+            return f"{title} ({info['year']})" if info.get("year") else title
+    except Exception as parse_error:
+        import logs
+        logs.failed("lanes.short_name: reading the file's name", parse_error)
+    return os.path.splitext(os.path.basename(path))[0]
+
+
 def _learned(): return dict(C.get("convert.lane_caps") or {})
 
 def _remember(lane):
@@ -333,7 +353,8 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
         parent.speed = sum(sp) if sp else None
         parent.file_started = live[0].started
         import os
-        names = ", ".join(os.path.basename(s.dest0) for s in live[:3]) + (f" and {len(live) - 3} more" if len(live) > 3 else "")
+        # WARNING: owner 2026-12-26 (send_logs101: "thats the same episode it has said its doing for a long time now"): a re-encode held to 10% of the time by the PC's heat showed only "1 of 215" for hours; each file shows how far along it is.
+        names = ", ".join(f"{short_name(s.dest0)} ({s.file_pct:.0f}%)" for s in live[:3]) + (f" and {len(live) - 3} more" if len(live) > 3 else "")
         part = finished + sum(s.file_pct for s in live) / 100.0
         carried = int(getattr(parent, "carried_done", 0) or 0)
         parent.overall = (carried + part) / max(1, total + carried) * 100

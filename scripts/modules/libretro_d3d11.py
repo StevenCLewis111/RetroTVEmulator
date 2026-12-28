@@ -83,8 +83,6 @@ _TEX2D_GetDesc = 10
 _DXGIDEVICE_GetAdapter = 7
 _ADAPTER_GetDesc = 8
 
-D3DCOMPILE_FN = ctypes.c_void_p
-
 
 class retro_hw_render_interface_d3d11(ctypes.Structure):
     _fields_ = [

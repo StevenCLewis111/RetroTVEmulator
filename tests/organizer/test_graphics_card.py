@@ -1,6 +1,6 @@
 """The start-up check of the graphics cards (tools/hardware.py, borrowed from the Retro TV Emulator, and tools/gpu.py), and
 the converter using whichever card works: Intel Quick Sync, NVIDIA NVENC, AMD AMF, or the processor."""
-import os, json, pytest
+import pytest
 import config as C
 from tools import hardware as H, gpu as G, convert as V
 

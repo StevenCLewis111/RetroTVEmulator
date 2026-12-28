@@ -778,7 +778,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
             else:
                 d = os.path.join(lib, "TV Shows", *genre, show, RT.season_folder(show, season))
             # WARNING: Sort alone: only where it goes, never what it's called
-            if not renaming: base = own
+            # WARNING: owner 2026-12-25 (screenshot "converting [AnimeRG] One Piece - 106 [1080p] [Dual-Audio] [Multi-Sub] [x265] [pseudo].mkv → MP4": "make that name the name of the file. whats the point of changing the file name if your going to use the long name anyways"): a file being converted becomes a new file, so it takes its clean name even when Rename is off.
+            if not renaming and not conv: base = own
             sh = shows.setdefault(show.lower(), {"name": show, "info": info.get("show"), "have": set(), "movies": [], "genre": info["genre"]})
             if info["kind"] == "seriesmovie": sh["movies"].append((season, info["episodes"][0]))
             else: sh["have"].update((season, e) for e in info["episodes"])
@@ -797,13 +798,14 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
                 base = M.clean(title) + _movie_tags(info) + q
                 d = os.path.join(lib, "Movies", *mdirs, *([M.clean(title)] if mv_folders else []))
             # WARNING: Sort alone: only where it goes, never what it's called
-            if not renaming: base = own
+            # WARNING: owner 2026-12-25 (screenshot "converting [AnimeRG] One Piece - 106 [1080p] [Dual-Audio] [Multi-Sub] [x265] [pseudo].mkv → MP4": "make that name the name of the file. whats the point of changing the file name if your going to use the long name anyways"): a file being converted becomes a new file, so it takes its clean name even when Rename is off.
+            if not renaming and not conv: base = own
             # WARNING: a film stays in its own folder too
             if o.get("layout") == "in_place":
                 d = os.path.dirname(path)
             label = title
             # WARNING: one film in parts
-            if info.get("split") and renaming: base += f" Part {int(info['split'])}"; label = f"{title} Part {int(info['split'])}"
+            if info.get("split") and (renaming or conv): base += f" Part {int(info['split'])}"; label = f"{title} Part {int(info['split'])}"
             movies.append(info)
         dest = os.path.join(d, base + ext)
         final = os.path.join(d, base + "." + conv) if conv else dest
@@ -832,7 +834,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
         layout = C.get("media.music_layout", "album")
         gdir = [M.clean(s["genre"])] if mu_genre else []
         own = os.path.splitext(os.path.basename(path))[0]
-        base = _song_name(s, artist, album, title, layout) if renaming else own
+        # WARNING: owner 2026-12-25 (screenshot "converting [AnimeRG] One Piece - 106 [1080p] [Dual-Audio] [Multi-Sub] [x265] [pseudo].mkv → MP4": "make that name the name of the file. whats the point of changing the file name if your going to use the long name anyways"): a file being converted becomes a new file, so it takes its clean name even when Rename is off.
+        base = _song_name(s, artist, album, title, layout) if renaming or conv else own
         # WARNING: Rename alone: the song stays in its own folder
         if o.get("sort") is False and renaming:
             d = os.path.dirname(path)

@@ -179,7 +179,6 @@ def series(title):
     return _cached(f"wd:series:{title.lower()}", make)
 
 # WARNING: ---------------------------------------------------------------- is it a cartoon, and how is it rated?
-RATING_ORDER = ["G", "PG", "PG-13", "R", "NC-17"]
 BBFC = {"U": "G", "UC": "G", "PG": "PG", "12": "PG-13", "12A": "PG-13", "15": "R", "18": "NC-17", "R18": "NC-17"}
 
 def _rating_from(label):

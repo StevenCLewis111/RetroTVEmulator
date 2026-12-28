@@ -99,6 +99,15 @@ def tmdb_logo_path():
             return path
     return None
 
+
+def _note_side_work(on):
+    """Tells the Organizer's jobs that a Scrapers run started or ended, for the tray's Media Organizer label (owner 2026-12-25: "its also missing its tiny bit to show its working")."""
+    try:
+        import jobs
+        jobs.note_side_work("scrapers run", on)
+    except Exception as exc:
+        log.debug("[ORGANIZER] could not note the Scrapers run: %s", exc)
+
 class ScrapersPage:
     """The Scrapers page's state, drawing and clicks."""
 
@@ -729,6 +738,7 @@ class ScrapersPage:
         if self.running:
             return
         self.running, self._stop, self.fraction = True, False, None
+        _note_side_work(True)
         self._run_part = self.part
         self._looked_at = time.monotonic()
 
@@ -753,6 +763,7 @@ class ScrapersPage:
 
             def back():
                 self.running, self.fraction, self.loading_choices = False, None, False
+                _note_side_work(False)
                 if isinstance(result, Exception):
                     why = str(result) or result.__class__.__name__
                     self._say(why)
@@ -825,7 +836,9 @@ class ScrapersPage:
         for p in PARTS:
             M.button(s, (x, body.y, tw, M.TAB_H), p.upper(), lambda n=p: self.show(n), kind="tab", active=self.part == p)
             x += tw + M.GAP
-        box = pygame.Rect(body.x, body.y + M.TAB_H + M.GAP, body.w, M.SMALL_BUTTON_H + 2 * M.GAP)
+        # WARNING: owner 2026-12-25: at the 17 px minimum the Games row ran past the page's right edge; a row too wide goes on as many lines as it needs, and the box grows to hold them.
+        n_rows = len(self._rows_that_fit(body.w))
+        box = pygame.Rect(body.x, body.y + M.TAB_H + M.GAP, body.w, n_rows * M.SMALL_BUTTON_H + (n_rows - 1) * M.GAP + 2 * M.GAP)
         pygame.draw.rect(s, col["border"], box, 1)
         self._draw_groups(s, box)
         y = box.bottom + M.GAP
@@ -840,7 +853,7 @@ class ScrapersPage:
         # WARNING: owner 2026-12-19 ("you have removed the load bar from the scraper until it loads, it should stay there like in the organizer"): the bar is always drawn, empty while nothing runs, as on the Organize page.
         # WARNING: owner 2026-12-18 ("the buffer happened in the load bar instead of the buffer wheel in the far right image area"): while one title's picture choices load, the wheel in the picture box shows it and the bar stays empty.
         choosing = self.loading_choices and self._choices_part == self.part
-        M.load_bar(s, (body.x, y, body.w, 10), (self.fraction if self.fraction is not None else M.SWEEP) if self.running and not choosing else 0)
+        M.load_bar(s, (body.x, y, body.w, 10), (self.fraction if self.fraction is not None else M.SWEEP) if self.running and not choosing else None)
         view = pygame.Rect(body.x, y + 10 + M.GAP, body.w, body.bottom - (y + 10 + M.GAP))
         lay["view"] = view
         panel = pygame.Surface(view.size, pygame.SRCALPHA)
@@ -957,18 +970,33 @@ class ScrapersPage:
         box.on_enter = lambda _t: (M.close_sheet(), keep())
         M.sheet("%s KEY" % source, text, box=box, buttons=[("SAVE", keep, "go"), ("CANCEL", None, "danger")])
 
+    def _group_width(self, name, buttons):
+        return M.font(M.SMALL_FONT_PX).size(name)[0] + 8 + sum(self._bw(b[0]) + 6 for b in buttons)
+
+    def _rows_that_fit(self, box_w):
+        """The page's rows of button groups, a row too wide for box_w broken between its groups onto more rows."""
+        out = []
+        for groups in self._groups():
+            line, used = [], 0
+            for g in groups:
+                w = self._group_width(*g)
+                if line and used + w + 4 * (len(line) + 2) > box_w:
+                    out.append(line)
+                    line, used = [], 0
+                line.append(g)
+                used += w
+            if line:
+                out.append(line)
+        return out
+
     def _draw_groups(self, s, box):
         col = M.colours()
-        rows = self._groups()
+        rows = self._rows_that_fit(box.w)
         row_h = M.SMALL_BUTTON_H
         top = box.y + (box.h - len(rows) * row_h - (len(rows) - 1) * M.GAP) // 2
         for r_i, groups in enumerate(rows):
             y = top + r_i * (row_h + M.GAP)
-            widths = []
-            for name, buttons in groups:
-                w = M.font(M.SMALL_FONT_PX).size(name)[0] + 8
-                w += sum(self._bw(b[0]) + 6 for b in buttons)
-                widths.append(w)
+            widths = [self._group_width(name, buttons) for name, buttons in groups]
             gap = max(4, (box.w - sum(widths)) // (len(groups) + 1))
             x = box.x + gap
             for (name, buttons), w in zip(groups, widths):
@@ -1040,7 +1068,6 @@ class ScrapersPage:
         edge = rows_area.right - change_w if buttons else rows_area.right
         clip = s.get_clip()
         s.set_clip(rows_area)
-        f = M.font(M.SMALL_FONT_PX, False)
         self._change_at = []
         for k in range(shown):
             r_i = self.first_row + k
@@ -1060,7 +1087,7 @@ class ScrapersPage:
                 x = self._icon(s, "folder", x + arrow_w + 4, cy)
                 M.cell_text(s, name, M.SMALL_FONT_PX, ink, x, cy, edge - 4)
                 if buttons:
-                    tag = M.font(M.SMALL_FONT_PX - 2).render(HIDDEN_TEXT if gone else "%d items" % count, True, ink)
+                    tag = M.font(M.SMALL_FONT_PX).render(HIDDEN_TEXT if gone else "%d items" % count, True, ink)
                     s.blit(tag, tag.get_rect(center=((edge + rows_area.right) // 2, cy)))
                 continue
             _t, i, depth = r
@@ -1074,7 +1101,7 @@ class ScrapersPage:
                 ink = col["green"] if self.flags.get(item) else col["text"]
             M.cell_text(s, item[1], M.SMALL_FONT_PX, ink, x, cy, edge - 4)
             if buttons and gone:
-                tag = M.font(M.SMALL_FONT_PX - 2).render(HIDDEN_TEXT, True, col["muted"])
+                tag = M.font(M.SMALL_FONT_PX).render(HIDDEN_TEXT, True, col["muted"])
                 s.blit(tag, tag.get_rect(center=((edge + rows_area.right) // 2, cy)))
             elif buttons:
                 cw = change_w - 24
@@ -1209,7 +1236,7 @@ class ScrapersPage:
                 y += line_h
             y += 3
         s.set_clip(clip)
-        M.label(s, (area.right - 6, area.bottom - 4), os.path.basename(self.sel), M.SMALL_FONT_PX - 2, col["muted"], anchor="bottomright", bold=False)
+        M.label(s, (area.right - 6, area.bottom - 4), os.path.basename(self.sel), M.SMALL_FONT_PX, col["muted"], anchor="bottomright", bold=False)
 
     def _draw_big(self, s, area):
         col = M.colours()

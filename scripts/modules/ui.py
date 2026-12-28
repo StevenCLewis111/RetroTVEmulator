@@ -83,11 +83,17 @@ POPUP_YES_NO_SIZE = performance_governor.POPUP_YES_NO_SIZE if performance_govern
 # WARNING: these fallbacks must match POPUP_BODY_FONT_START and POPUP_BODY_FONT_MIN in performance_governor.py; they are used only when that module fails to import.
 POPUP_BODY_FONT_START = performance_governor.POPUP_BODY_FONT_START if performance_governor is not None else 19
 POPUP_BODY_FONT_MIN = performance_governor.POPUP_BODY_FONT_MIN if performance_governor is not None else 17
+# WARNING: the fallback number below must match MENU_MIN_FONT_PX in performance_governor.py; it is used only when that module fails to import.
+MENU_MIN_FONT_PX = performance_governor.MENU_MIN_FONT_PX if performance_governor is not None else 17
+# WARNING: the fallback number below must match POPUP_TEXT_MARGIN_PX in performance_governor.py; it is used only when that module fails to import.
+POPUP_TEXT_MARGIN_PX = performance_governor.POPUP_TEXT_MARGIN_PX if performance_governor is not None else 24
+# WARNING: the fallback number below must match DVD_MAP_KEY_BOX_PAD_PX in performance_governor.py; it is used only when that module fails to import.
+DVD_MAP_KEY_BOX_PAD_PX = performance_governor.DVD_MAP_KEY_BOX_PAD_PX if performance_governor is not None else 12
 # WARNING: this fallback must match POPUP_BODY_EXTRA_LINE_PX in performance_governor.py; it is used only when that module fails to import.
 POPUP_BODY_EXTRA_LINE_PX = performance_governor.POPUP_BODY_EXTRA_LINE_PX if performance_governor is not None else 24
 # WARNING: these fallbacks must match MENU_BUILD_SLOW_MS and MENU_BUILD_LOG_EVERY_SECONDS in performance_governor.py; they are used only when that module fails to import.
 MENU_BUILD_SLOW_MS = getattr(performance_governor, "MENU_BUILD_SLOW_MS", 40.0) if performance_governor is not None else 40.0
-MENU_BUILD_LOG_EVERY_SECONDS = getattr(performance_governor, "MENU_BUILD_LOG_EVERY_SECONDS", 2.0) if performance_governor is not None else 2.0
+MENU_BUILD_LOG_EVERY_SECONDS = getattr(performance_governor, "MENU_BUILD_LOG_EVERY_SECONDS", 60.0) if performance_governor is not None else 60.0
 # WARNING: these fallbacks must match MENU_LABEL_FONT_PX and MENU_BUTTON_FONT_PX in performance_governor.py (the text sizes the Server Menu uses; the smallest menu text is 17 and nothing in that menu goes below it).
 MENU_LABEL_FONT_PX = performance_governor.MENU_LABEL_FONT_PX if performance_governor is not None else 22
 MENU_BUTTON_FONT_PX = performance_governor.MENU_BUTTON_FONT_PX if performance_governor is not None else 19
@@ -143,6 +149,11 @@ COLOR_MENU_LOCKED_CELL = performance_governor.COLOR_MENU_LOCKED_CELL if performa
 COLOR_MENU_LOCKED_TEXT = performance_governor.COLOR_MENU_LOCKED_TEXT if performance_governor is not None else (150, 150, 160)
 COLOR_MENU_EDGE_LOCKED = performance_governor.COLOR_MENU_EDGE_LOCKED if performance_governor is not None else (145, 145, 155)
 COLOR_MENU_SERVER_LABEL = performance_governor.COLOR_MENU_SERVER_LABEL if performance_governor is not None else (175, 175, 185)
+# WARNING: the fallback values below must match CHANNEL_SERVER_LABEL_TEXT, CHANNEL_SERVER_LABEL_MAX_PX, CHANNEL_SERVER_LABEL_MIN_PX and CHANNEL_SERVER_LABEL_GAP_PX in performance_governor.py; they are used only when that module fails to import.
+CHANNEL_SERVER_LABEL_TEXT = performance_governor.CHANNEL_SERVER_LABEL_TEXT if performance_governor is not None else "SRV"
+CHANNEL_SERVER_LABEL_MAX_PX = performance_governor.CHANNEL_SERVER_LABEL_MAX_PX if performance_governor is not None else 19
+CHANNEL_SERVER_LABEL_MIN_PX = performance_governor.CHANNEL_SERVER_LABEL_MIN_PX if performance_governor is not None else 17
+CHANNEL_SERVER_LABEL_GAP_PX = performance_governor.CHANNEL_SERVER_LABEL_GAP_PX if performance_governor is not None else 6
 COLOR_MENU_LOCK_DIM = performance_governor.COLOR_MENU_LOCK_DIM if performance_governor is not None else (0, 0, 0, 145)
 COLOR_MENU_LOCK_TEXT = performance_governor.COLOR_MENU_LOCK_TEXT if performance_governor is not None else (190, 190, 200)
 COLOR_MENU_PLAYER_SQUARE = performance_governor.COLOR_MENU_PLAYER_SQUARE if performance_governor is not None else (80, 220, 120)
@@ -806,16 +817,6 @@ def menu_panel_rect(real_w, real_h, db=None):
     return env_x + (env_w - fit_w) // 2, env_y + (env_h - fit_h) // 2, fit_w, fit_h
 
 
-def menu_scale_for(real_w, real_h, db=None):
-    """How many screen pixels one design pixel of the menus is on a surface of real_w by real_h, down the screen (menu_scales)."""
-    return menu_scales(real_w, real_h, db)[1]
-
-
-def design_factor(real_w, real_h, db=None):
-    """Screen pixels per pixel of the design surface draw_at_menu_scale draws on, down the screen, for a surface of real_w by real_h (1.0 when it draws straight on the surface)."""
-    return design_factors(real_w, real_h, db)[1]
-
-
 def design_factors(real_w, real_h, db=None):
     """(across, down): screen pixels per pixel of the design surface draw_at_menu_scale draws on for a surface of real_w by real_h; (1.0, 1.0) when it draws straight on the surface."""
     across, down = menu_scales(real_w, real_h, db)
@@ -1010,7 +1011,7 @@ def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
     f_body  = _get_font("Courier New", 22, bold=True)
     f_key   = f_body
     f_btn   = _get_font("Courier New", 19, bold=True)
-    f_small = _get_font("Courier New", 12, bold=False)
+    f_small = _get_font("Courier New", MENU_MIN_FONT_PX, bold=False)
 
     title = _menu_title_surface("DVD BUTTON MAPPING")
     _blit_menu_title(surface, title, win_x + win_w // 2 - title.get_width() // 2, win_y + 18)
@@ -1028,6 +1029,9 @@ def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
     list_w = win_w - 60
     row_h  = 44
     row_y  = win_y + 104
+    # WARNING: owner 2026-12-25 ("make all 3 buttons longer side to side for the black buttons in the blue button to the right so the longest text fits"): every key box is one width, the widest key name on the page (or PRESS…) plus DVD_MAP_KEY_BOX_PAD_PX each side, never under 110.
+    _key_names = ["PRESS…"] + [_remote_key_label(get_dvd_binding(db, _a)) for _a, _l in DVD_MAP_ACTIONS]
+    kb_w_all = max(110, max(f_key.size(str(_n))[0] for _n in _key_names) + 2 * DVD_MAP_KEY_BOX_PAD_PX)
     for idx, (action, label) in enumerate(DVD_MAP_ACTIONS):
         ry = row_y + idx * (row_h + 8)
         is_cap_row = capturing and idx == capture_idx
@@ -1038,7 +1042,7 @@ def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
         surface.blit(lbl, (list_x + 14, ry + row_h // 2 - lbl.get_height() // 2))
 
         key_txt = "PRESS…" if is_cap_row else _remote_key_label(get_dvd_binding(db, action))
-        kb_w, kb_h = 110, 30
+        kb_w, kb_h = kb_w_all, 30
         kb_x = list_x + list_w - kb_w - 12
         kb_y = ry + row_h // 2 - kb_h // 2
         menu_skin.rect(surface, KEY_BG, (kb_x, kb_y, kb_w, kb_h), border_radius=4)
@@ -1553,11 +1557,27 @@ def clamp_guide_time_idx(raw_idx, num_cols):
 _NAME_CELL_SIDE_PAD = performance_governor.NAME_CELL_SIDE_PAD if performance_governor is not None else 10
 
 
-# WARNING: the fallback numbers below must match GUIDE_43_CLOCK_CELL_PAD_PX, GUIDE_43_HDR_CELL_PAD_PX, GUIDE_43_CLOCK_PAIR_GAP_PX, GUIDE_43_HDR_TO_CLOCK_RATIO in performance_governor.py; they are used only when that module fails to import.
+# WARNING: the fallback numbers below must match GUIDE_43_CLOCK_CELL_PAD_PX, GUIDE_43_HDR_CELL_PAD_PX, GUIDE_43_HDR_TO_CLOCK_RATIO in performance_governor.py; they are used only when that module fails to import.
 GUIDE_43_CLOCK_CELL_PAD_PX = performance_governor.GUIDE_43_CLOCK_CELL_PAD_PX if performance_governor is not None else 10
 GUIDE_43_HDR_CELL_PAD_PX = performance_governor.GUIDE_43_HDR_CELL_PAD_PX if performance_governor is not None else 12
-GUIDE_43_CLOCK_PAIR_GAP_PX = performance_governor.GUIDE_43_CLOCK_PAIR_GAP_PX if performance_governor is not None else 8
-GUIDE_43_HDR_TO_CLOCK_RATIO = performance_governor.GUIDE_43_HDR_TO_CLOCK_RATIO if performance_governor is not None else 22.0 / 17.0
+GUIDE_43_HDR_TO_CLOCK_RATIO = performance_governor.GUIDE_43_HDR_TO_CLOCK_RATIO if performance_governor is not None else 1.0
+# WARNING: the fallback number below must match GUIDE_43_ROW_FONT_TO_MIN_RATIO in performance_governor.py; it is used only when that module fails to import.
+GUIDE_43_ROW_FONT_TO_MIN_RATIO = performance_governor.GUIDE_43_ROW_FONT_TO_MIN_RATIO if performance_governor is not None else 1.8
+
+
+def _guide_43_header_font_px(col_width, min_font_pt):
+    """(clock_px, header_px) for the Big Text guide's top row: the largest sizes whose clock (date without the year, then the time without seconds) and time header fit their cells, never under min_font_pt (the size that shows at the 17 px minimum on this screen)."""
+    # WARNING: owner 2026-12-25: the top row came out near 11 px on a 720-line screen; it now has the same on-screen minimum as the rows.
+    for _clock_pt in range(72, int(min_font_pt) - 1, -1):
+        _hdr_pt = max(_clock_pt, round(_clock_pt * GUIDE_43_HDR_TO_CLOCK_RATIO))
+        _fc = _get_font("Courier New", _clock_pt, bold=True)
+        _fh = _get_font("Courier New", _hdr_pt, bold=True)
+        _clock_total_w = _fc.size("00/00 00:00 AM")[0]
+        if (_clock_total_w <= col_width - GUIDE_43_CLOCK_CELL_PAD_PX
+                and _fh.size("WED 12:00 PM")[0] <= col_width - GUIDE_43_HDR_CELL_PAD_PX):
+            return _clock_pt, _hdr_pt
+    _floor = int(min_font_pt)
+    return _floor, max(_floor, round(_floor * GUIDE_43_HDR_TO_CLOCK_RATIO))
 
 
 def compute_channel_name_char_limit(real_h=None, db=None):
@@ -1572,30 +1592,6 @@ def compute_channel_name_char_limit(real_h=None, db=None):
         _canvas_w, _, _canvas_cols = guide_canvas_layout(db)
         col_width = _canvas_w // (_canvas_cols + 1)
 
-    _CLOCK_CELL_PAD = GUIDE_43_CLOCK_CELL_PAD_PX
-    _HDR_CELL_PAD = GUIDE_43_HDR_CELL_PAD_PX
-    _CLOCK_PAIR_GAP = GUIDE_43_CLOCK_PAIR_GAP_PX
-    _HDR_TO_CLOCK_RATIO = GUIDE_43_HDR_TO_CLOCK_RATIO
-    _HDR_FONT_PX_16_9 = GUIDE_HDR_FONT_PX
-    _CLOCK_FONT_PX_16_9 = GUIDE_CLOCK_FONT_PX
-    _CLOCK_FONT_PX_4_3 = _CLOCK_FONT_PX_16_9
-    _HDR_FONT_PX_4_3 = _HDR_FONT_PX_16_9
-    for _clock_pt in range(60, 16, -1):
-        _hdr_pt = max(_clock_pt, round(_clock_pt * _HDR_TO_CLOCK_RATIO))
-        _fc = _get_font("Courier New", _clock_pt, bold=True)
-        _fh = _get_font("Courier New", _hdr_pt, bold=True)
-        _clock_total_w = (_fc.size("00/00/0000")[0] + _CLOCK_PAIR_GAP
-                           + _fc.size("00:00:00 AM")[0])
-        _hdr_total_w = _fh.size("WED 12:00 PM")[0]
-        if (_clock_total_w <= col_width - _CLOCK_CELL_PAD
-                and _hdr_total_w <= col_width - _HDR_CELL_PAD):
-            _CLOCK_FONT_PX_4_3 = _clock_pt
-            _HDR_FONT_PX_4_3 = _hdr_pt
-            break
-
-    font_hdr = _get_font("Courier New", _HDR_FONT_PX_4_3, bold=True)
-    font_clock = _get_font("Courier New", _CLOCK_FONT_PX_4_3, bold=True)
-
     _MIN_GUIDE_FONT_PX = GUIDE_MIN_FONT_PX
     _guide_scale_y = (real_h / h) if real_h else 1.0
     if 0 < _guide_scale_y < 1.0:
@@ -1603,6 +1599,10 @@ def compute_channel_name_char_limit(real_h=None, db=None):
                             int(_math.ceil(_MIN_GUIDE_FONT_PX / _guide_scale_y)))
     else:
         _min_font_pt = _MIN_GUIDE_FONT_PX
+
+    _CLOCK_FONT_PX_4_3, _HDR_FONT_PX_4_3 = _guide_43_header_font_px(col_width, _min_font_pt)
+    font_hdr = _get_font("Courier New", _HDR_FONT_PX_4_3, bold=True)
+    font_clock = _get_font("Courier New", _CLOCK_FONT_PX_4_3, bold=True)
 
     _hdr_text_h = max(font_hdr.get_height(), font_clock.get_height())
     header_height = max(32, _hdr_text_h + 14)
@@ -2538,9 +2538,11 @@ def draw_key_hint(target, parts, x, center_y, font, color, key_h=None, gap=None,
     return width, height
 
 
-def draw_key_hint_fitted(target, parts, x, center_y, font_name, font_px, color, max_w, center=True, min_px=11):
+def draw_key_hint_fitted(target, parts, x, center_y, font_name, font_px, color, max_w, center=True, min_px=MENU_MIN_FONT_PX):
     """draw_key_hint with the largest font (and keys to match) from font_px down to min_px whose line fits max_w; returns its (width, height)."""
-    size = font_px
+    # WARNING: owner 2026-12-25 ("make sure all new stuff added is respecing our minimum text size for visibility on crt tvs"): no menu text under MENU_MIN_FONT_PX.
+    min_px = max(int(min_px), MENU_MIN_FONT_PX)
+    size = max(int(font_px), min_px)
     while True:
         font = _get_font(font_name, size, bold=True)
         if key_hint_size(parts, font, None)[0] <= max_w or size <= min_px:
@@ -2985,17 +2987,20 @@ def _note_guide_row(ch_str, time_idx, window_start, num_cols, stops, how):
     # WARNING: owner 2026-11-30 (send_logs109: "its changing full blocks to a bunch of small blocks"): this only writes what happened; it changes nothing that is drawn.
     try:
         _sig = tuple(round(float(_s.get("abs", 0) or 0)) for _s in (stops or []))
+        # WARNING: owner 2026-12-25 (send_logs96: spots came twice at one time, 04:43:31 twice, and which one moved between two draws of the same guide table version): each spot is written with its kind (show, break, offair, col), so the next logs say what the second one at a time is.
+        _kinds = tuple(str(_s.get("kind") or (_s.get("key") or ("?",))[0]) for _s in (stops or []))
         _now = time.monotonic()
         _prev = _guide_row_seen.get(ch_str)
-        _guide_row_seen[ch_str] = {"time_idx": time_idx, "sig": _sig, "how": how, "at": _now}
+        _guide_row_seen[ch_str] = {"time_idx": time_idx, "sig": _sig, "kinds": _kinds, "how": how, "at": _now}
         if _prev is None or _prev["time_idx"] != time_idx or _prev["sig"] == _sig:
             return
         _shown = 12
+        _prev_kinds = _prev.get("kinds") or ("?",) * len(_prev["sig"])
         log.warning("[GUIDE ROW] ch%s came up with different spots in the same window (%s to %s): %d spot(s) -> %d; before: %s, %.1f s ago; now: %s; guide table version now %s; spots before %s%s, now %s%s",
                     ch_str, _guide_spot_clock(window_start), _guide_spot_clock(window_start + num_cols * 1800),
                     len(_prev["sig"]), len(_sig), _prev["how"], _now - _prev["at"], how, guide_table.version(),
-                    ", ".join(_guide_spot_clock(_a) for _a in _prev["sig"][:_shown]), " ..." if len(_prev["sig"]) > _shown else "",
-                    ", ".join(_guide_spot_clock(_a) for _a in _sig[:_shown]), " ..." if len(_sig) > _shown else "")
+                    ", ".join("%s %s" % (_guide_spot_clock(_a), _k) for _a, _k in list(zip(_prev["sig"], _prev_kinds))[:_shown]), " ..." if len(_prev["sig"]) > _shown else "",
+                    ", ".join("%s %s" % (_guide_spot_clock(_a), _k) for _a, _k in list(zip(_sig, _kinds))[:_shown]), " ..." if len(_sig) > _shown else "")
     except Exception as _row_note_err:
         log.warning("[GUIDE ROW] ch%s: the row's spots could not be compared with the last draw: %s", ch_str, _row_note_err)
 
@@ -3108,11 +3113,14 @@ def _build_and_cache_guide_frame(surface, app_state, db, theme, target_rect=None
 def _guide_clock_texts(clock_box):
     """Return the (clock, date) strings the guide clock box shows right now."""
     now_dt = broadcast_clock.now().replace(tzinfo=None)
-    clock_txt = now_dt.strftime("%I:%M:%S %p")
+    # WARNING: owner 2026-12-25: neither guide's clock shows seconds.
+    clock_txt = now_dt.strftime("%I:%M %p")
     if clock_box["is_4_3"]:
-        date_txt = now_dt.strftime('%m/%d/%Y')
+        # WARNING: owner 2026-12-25: the Big Text clock leaves out the year so the top row's text can be larger.
+        date_txt = now_dt.strftime('%m/%d')
     else:
-        date_txt = f"{now_dt.strftime('%a').upper()} {now_dt.strftime('%m/%d/%Y')}"
+        # WARNING: owner 2026-12-25: the Regular clock leaves out the year too, so it fits its cell at the on-screen minimum.
+        date_txt = f"{now_dt.strftime('%a').upper()} {now_dt.strftime('%m/%d')}"
     return clock_txt, date_txt
 
 
@@ -3130,7 +3138,8 @@ def _draw_guide_clock_overlay(canvas, clock_box, texts=None):
     menu_skin.rect(canvas, clock_box["bg_color"], (bx, by, bw, bh))
     menu_skin.rect(canvas, clock_box["border_color"], (bx, by, bw, bh), 1)
 
-    pair_gap = 8
+    # WARNING: owner 2026-12-25: the guide clocks' text grew; a fixed 8 px gap left the date and time touching, so the gap is one space of the clock's own font.
+    pair_gap = font.size(" ")[0]
     pair_total_w = lbl_date.get_width() + pair_gap + lbl_clock.get_width()
     pair_left_x = bx + (bw - pair_total_w) // 2
     pair_y = by + (bh - lbl_clock.get_height()) // 2
@@ -3272,42 +3281,29 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
     _HDR_FONT_PX_16_9 = GUIDE_HDR_FONT_PX
     _CLOCK_FONT_PX_16_9 = GUIDE_CLOCK_FONT_PX
 
-    if is_4_3:
-        _CLOCK_CELL_PAD = GUIDE_43_CLOCK_CELL_PAD_PX
-        _HDR_CELL_PAD = GUIDE_43_HDR_CELL_PAD_PX
-        _CLOCK_PAIR_GAP = GUIDE_43_CLOCK_PAIR_GAP_PX
-        _HDR_TO_CLOCK_RATIO = GUIDE_43_HDR_TO_CLOCK_RATIO
-        _CLOCK_FONT_PX_4_3 = _CLOCK_FONT_PX_16_9
-        _HDR_FONT_PX_4_3 = _HDR_FONT_PX_16_9
-        for _clock_pt in range(60, 16, -1):
-            _hdr_pt = max(_clock_pt, round(_clock_pt * _HDR_TO_CLOCK_RATIO))
-            _fc = _get_font("Courier New", _clock_pt, bold=True)
-            _fh = _get_font("Courier New", _hdr_pt, bold=True)
-            _clock_total_w = (_fc.size("00/00/0000")[0] + _CLOCK_PAIR_GAP
-                               + _fc.size("00:00:00 AM")[0])
-            _hdr_total_w = _fh.size("WED 12:00 PM")[0]
-            if (_clock_total_w <= col_width - _CLOCK_CELL_PAD
-                    and _hdr_total_w <= col_width - _HDR_CELL_PAD):
-                _CLOCK_FONT_PX_4_3 = _clock_pt
-                _HDR_FONT_PX_4_3 = _hdr_pt
-                break
-    else:
-        _HDR_FONT_PX_4_3 = _HDR_FONT_PX_16_9
-        _CLOCK_FONT_PX_4_3 = _CLOCK_FONT_PX_16_9
-
-    font_hdr = _get_font("Courier New", _HDR_FONT_PX_4_3 if is_4_3 else _HDR_FONT_PX_16_9, bold=True)
-    font_row_lg = _get_font("Courier New", 17, bold=True)
-    font_clock = _get_font("Courier New", _CLOCK_FONT_PX_4_3 if is_4_3 else _CLOCK_FONT_PX_16_9, bold=True)
-
     _MIN_GUIDE_FONT_PX = GUIDE_MIN_FONT_PX
     _guide_scale_y = (real_h / h) if h else 1.0
-    if is_4_3 and 0 < _guide_scale_y < 1.0:
+    # WARNING: owner 2026-12-25: both layouts keep the 17 px minimum on screen; the Regular one used to shrink to about 11 px on a 720-line screen.
+    if 0 < _guide_scale_y < 1.0:
         _min_font_pt = max(_MIN_GUIDE_FONT_PX, int(math.ceil(_MIN_GUIDE_FONT_PX / _guide_scale_y)))
     else:
         _min_font_pt = _MIN_GUIDE_FONT_PX
 
     if is_4_3:
-        font_row_lg = _get_font("Courier New", _min_font_pt * 2, bold=True)
+        _CLOCK_FONT_PX_4_3, _HDR_FONT_PX_4_3 = _guide_43_header_font_px(col_width, _min_font_pt)
+    else:
+        _HDR_FONT_PX_16_9 = max(_HDR_FONT_PX_16_9, _min_font_pt)
+        _CLOCK_FONT_PX_16_9 = max(_CLOCK_FONT_PX_16_9, _min_font_pt)
+        _HDR_FONT_PX_4_3 = _HDR_FONT_PX_16_9
+        _CLOCK_FONT_PX_4_3 = _CLOCK_FONT_PX_16_9
+
+    font_hdr = _get_font("Courier New", _HDR_FONT_PX_4_3 if is_4_3 else _HDR_FONT_PX_16_9, bold=True)
+    font_row_lg = _get_font("Courier New", max(17, _min_font_pt), bold=True)
+    font_clock = _get_font("Courier New", _CLOCK_FONT_PX_4_3 if is_4_3 else _CLOCK_FONT_PX_16_9, bold=True)
+
+    if is_4_3:
+        # WARNING: owner 2026-12-25: the show titles are a little smaller than before (twice the minimum) so the top time row can be larger.
+        font_row_lg = _get_font("Courier New", max(_min_font_pt, round(_min_font_pt * GUIDE_43_ROW_FONT_TO_MIN_RATIO)), bold=True)
         font_ch_num = _get_font("Courier New", max(13, int(_min_font_pt * 1.35)), bold=True)
     else:
         font_ch_num = font_row_lg
@@ -3317,15 +3313,12 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
     _base_pw = int(_layout_w * _pw_ratio)
     _base_ph = int(_base_pw * (9.0 / 16.0))
 
-    if is_4_3:
-        _hdr_text_h = max(font_hdr.get_height(), font_clock.get_height())
-        header_height = max(32, _hdr_text_h + 14)
-    else:
-        header_height = 32
+    _hdr_text_h = max(font_hdr.get_height(), font_clock.get_height())
+    header_height = max(32, _hdr_text_h + 14)
 
     _header_growth = header_height - 32
     ph = _base_ph - _header_growth
-    pw = int(ph * (16.0 / 9.0)) if is_4_3 else _base_pw
+    pw = int(ph * (16.0 / 9.0))
     px = (w - pw) // 2
     py = 15
     app_state["guide_preview_bounds"] = (px, py, pw, ph)
@@ -3335,18 +3328,22 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
     menu_skin.rect(surface, UNSELECTED_BLUE, (0, grid_top_y, w, h - grid_top_y))
     
     now_dt = broadcast_clock.now().replace(tzinfo=None)
-    clock_txt = now_dt.strftime("%I:%M:%S %p")
+    # WARNING: owner 2026-12-25: neither guide's clock shows seconds.
+    clock_txt = now_dt.strftime("%I:%M %p")
     if is_4_3:
-        date_txt = now_dt.strftime('%m/%d/%Y')
+        # WARNING: owner 2026-12-25: the Big Text clock leaves out the year so the top row's text can be larger.
+        date_txt = now_dt.strftime('%m/%d')
     else:
-        date_txt = f"{now_dt.strftime('%a').upper()} {now_dt.strftime('%m/%d/%Y')}"
+        # WARNING: owner 2026-12-25: the Regular clock leaves out the year too, so it fits its cell at the on-screen minimum.
+        date_txt = f"{now_dt.strftime('%a').upper()} {now_dt.strftime('%m/%d')}"
     lbl_clock = font_clock.render(clock_txt, True, MINT_GREEN)
     lbl_date = font_clock.render(date_txt, True, MINT_GREEN)
 
     menu_skin.rect(surface, DARKER_TIME_BLUE, (0, grid_top_y, col_width, header_height))
     menu_skin.rect(surface, CYAN_GRID, (0, grid_top_y, col_width, header_height), 1)
 
-    pair_gap = 8
+    # WARNING: owner 2026-12-25: the gap must match _draw_guide_clock_overlay's, one space of the clock's font.
+    pair_gap = font_clock.size(" ")[0]
     pair_total_w = lbl_date.get_width() + pair_gap + lbl_clock.get_width()
     pair_left_x = (col_width - pair_total_w) // 2
     pair_y = grid_top_y + (header_height - lbl_clock.get_height()) // 2
@@ -3513,8 +3510,7 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
         display_station_name = str(ch_info.get("name", f"STATION {ch_str}")).upper()
         
         dynamic_font_size = max(13, int(row_height * 0.32))
-        if is_4_3:
-            dynamic_font_size = max(dynamic_font_size, _min_font_pt)
+        dynamic_font_size = max(dynamic_font_size, _min_font_pt)
         font_row_sm = _get_font("Courier New", dynamic_font_size, bold=True)
         
         lbl_ch_top = font_ch_num.render(f"CH {ch_str}", True, MINT_GREEN)
@@ -4418,6 +4414,10 @@ def _render_tv_guide_impl(surface, app_state, db, theme, target_rect=None, prese
                 cell_x = col_width + int(col_start_float * col_width + 1e-6)
                 pixel_cell_width = int((col_end_float - col_start_float) * col_width)
                 pixel_cell_width = max(pixel_cell_width, 2)
+                if cell_x > last_drawn_pixel_x and show_abs_start - _last_show_end_abs <= 0.5 and last_drawn_pixel_x > col_width:
+                    # WARNING: owner 2026-12-26 (send_logs102, OFF-AIR spots all over): a show that starts the moment the one before it ends left a pixel or two between the cells from rounding, and that sliver was an OFF-AIR spot of its own (and a stop for the highlight); the show's cell starts where the one before it was drawn to.
+                    pixel_cell_width += cell_x - last_drawn_pixel_x
+                    cell_x = last_drawn_pixel_x
                 
                 if cell_x >= w:
                     _is_target_show = (is_highlighted_row and
@@ -5992,13 +5992,21 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
 
             lbl_ch_name = f_ch_label.render(f"Channel {str(ch_num).zfill(2)}", True, TEXT_WHITE)
             if ch_server_locked:
-                menu_canvas.blit(lbl_ch_name,
-                                 (cell_x + cell_text_x_offset, cell_y + 7))
-                lbl_server = f_ch_btn.render("SERVER", True, COLOR_MENU_SERVER_LABEL)
-                # WARNING: owner 2026-11-12: SERVER sits centred directly under the channel name, not in the corner.
-                menu_canvas.blit(lbl_server,
-                                 (cell_x + cell_text_x_offset + (lbl_ch_name.get_width() - lbl_server.get_width()) // 2,
-                                  cell_y + cell_h - lbl_server.get_height() - 5))
+                # WARNING: owner 2026-12-25 (screenshot of Channel 05 and 09: "i dont like how these get pushed out of its area. Change to SERVER to be of the right of the Channel ## text and make it smaller if needed to fit. but just the server text"): SERVER sits on the name's line, to its right; the two are centred together between the tile's face edge and the light, and only the label is made smaller, down to CHANNEL_SERVER_LABEL_MIN_PX, to fit; the owner then chose "SRV" (CHANNEL_SERVER_LABEL_TEXT) at the menu minimum over a 10 px SERVER.
+                _row_left = cell_x + CHANNEL_TILE_FACE_INSET + CHANNEL_SERVER_LABEL_GAP_PX
+                _row_right = cell_x + cell_w - CHANNEL_TILE_LIGHT_INSET - CHANNEL_TILE_LIGHT_RADIUS - CHANNEL_SERVER_LABEL_GAP_PX
+                _room = _row_right - _row_left - lbl_ch_name.get_width() - CHANNEL_SERVER_LABEL_GAP_PX
+                _server_px = CHANNEL_SERVER_LABEL_MIN_PX
+                for _server_px in range(CHANNEL_SERVER_LABEL_MAX_PX, CHANNEL_SERVER_LABEL_MIN_PX - 1, -1):
+                    if _get_font("Courier New", _server_px, bold=True).size(CHANNEL_SERVER_LABEL_TEXT)[0] <= _room:
+                        break
+                lbl_server = _get_font("Courier New", _server_px, bold=True).render(CHANNEL_SERVER_LABEL_TEXT, True, COLOR_MENU_SERVER_LABEL)
+                _row_w = lbl_ch_name.get_width() + CHANNEL_SERVER_LABEL_GAP_PX + lbl_server.get_width()
+                _name_x = _row_left + max(0, (_row_right - _row_left - _row_w) // 2)
+                _name_y = cell_y + cell_text_y_offset
+                menu_canvas.blit(lbl_ch_name, (_name_x, _name_y))
+                menu_canvas.blit(lbl_server, (_name_x + lbl_ch_name.get_width() + CHANNEL_SERVER_LABEL_GAP_PX,
+                                              _name_y + (lbl_ch_name.get_height() - lbl_server.get_height()) // 2))
             else:
                 menu_canvas.blit(lbl_ch_name,
                                  (cell_x + (cell_w - lbl_ch_name.get_width()) // 2, cell_y + cell_text_y_offset))
@@ -6687,7 +6695,8 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 if _is_six_block:
                     _pad = 16
                     _slot_font = f_ch_label
-                    for _try_size in range(22, 9, -1):
+                    # WARNING: owner 2026-12-25 ("make sure all new stuff added is respecing our minimum text size for visibility on crt tvs"): no menu text under MENU_MIN_FONT_PX.
+                    for _try_size in range(22, MENU_MIN_FONT_PX - 1, -1):
                         _cand_font = _get_font("Courier New", _try_size, bold=True)
                         _widest = max(
                             _cand_font.render(f"{n.upper()} (9999)", True, TEXT_WHITE).get_width()
@@ -6697,7 +6706,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                             _slot_font = _cand_font
                             break
                     else:
-                        _slot_font = _get_font("Courier New", 10, bold=True)
+                        _slot_font = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True)
                 else:
                     _slot_font = f_ch_label
 
@@ -6885,7 +6894,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         row_w = content_w - 60
 
         if not tracks:
-            f_msg = _get_font("Courier New", 16, bold=True)
+            f_msg = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True)
             lbl_none = f_msg.render("No audio tracks found for the current file.", True, TEXT_WHITE)
             menu_canvas.blit(lbl_none, (cx + content_w // 2 - lbl_none.get_width() // 2, list_top + 20))
         else:
@@ -7944,7 +7953,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                         _aa_rounded_rect(menu_canvas, NEON_GREEN, (_mt_sw_x, _mt_sw_y, _mt_sw_w, _mt_sw_h), SELECTION_BORDER_WIDTH, border_radius=12)
                     _mt_hx = _mt_sw_x + _mt_sw_w - 14 if _switch_on else _mt_sw_x + 14
                     menu_skin.circle(menu_canvas, TEXT_WHITE, (_mt_hx, _mt_sw_y + _mt_sw_h // 2), 9)
-                    _mt_on_lbl = _get_font("Courier New", 14, bold=True).render(
+                    _mt_on_lbl = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True).render(
                         "ON" if _switch_on else "OFF", True,
                         COLOR_MENU_VALUE_MINT if _switch_on else COLOR_MENU_HINT_TEXT)
                     menu_canvas.blit(_mt_on_lbl, (_mt_sw_x - _mt_on_lbl.get_width() - 8,
@@ -7954,12 +7963,13 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             con_prof_cfg     = all_profiles_cfg.get(console_key, {})
             active_profile   = int(con_prof_cfg.get("active", 1))
 
-            prof_section_y = grid_y + len(grid_row_ids) * (cell_h + y_gap) + 8
+            # WARNING: owner 2026-12-25 (the minimum text size): SAVE PROFILES grew from 13 to MENU_MIN_FONT_PX, so it starts 4 px nearer the buttons above and the profile rows stay where they were, clear of the panel's bottom line.
+            prof_section_y = grid_y + len(grid_row_ids) * (cell_h + y_gap) + 4
             prof_cell_h = 38
             prof_gap    = 6
 
             if console_key != "MENU":
-                f_prof_label = _get_font("Courier New", 13, bold=True)
+                f_prof_label = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True)
                 sec_lbl = f_prof_label.render("SAVE PROFILES", True, COLOR_MENU_SECTION_LABEL)
                 menu_canvas.blit(sec_lbl, (row_x + 20, prof_section_y))
                 prof_section_y += sec_lbl.get_height() + 4
@@ -8045,7 +8055,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 _flash_msg = app_state.get("_games_menu_flash_msg")
                 _flash_at  = app_state.get("_games_menu_flash_at")
                 if _flash_msg and _flash_at is not None and (pygame.time.get_ticks() - _flash_at) < 2000:
-                    f_flash = _get_font("Courier New", 15, bold=True)
+                    f_flash = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True)
                     lbl_flash = f_flash.render(_flash_msg, True, COLOR_MENU_FLASH_TEXT)
                     menu_canvas.blit(lbl_flash, (cx + content_w // 2 - lbl_flash.get_width() // 2,
                                                   content_y + content_h - 52 - lbl_flash.get_height() - 10))
@@ -8093,7 +8103,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         _flash_msg = app_state.get("_games_menu_flash_msg")
         _flash_at = app_state.get("_games_menu_flash_at")
         if _flash_msg and _flash_at is not None and (pygame.time.get_ticks() - _flash_at) < 2000:
-            lbl_flash = _get_font("Courier New", 15, bold=True).render(_flash_msg, True, COLOR_MENU_FLASH_TEXT)
+            lbl_flash = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True).render(_flash_msg, True, COLOR_MENU_FLASH_TEXT)
             menu_canvas.blit(lbl_flash, (cx + content_w // 2 - lbl_flash.get_width() // 2,
                                           content_y + content_h - 52 - lbl_flash.get_height() - 10))
         _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, _sc_sel == len(_sc_rows), f_ch_btn, NEON_GREEN,
@@ -8162,7 +8172,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
         else:
             _ss_hint = [("w", "a", "s", "d"), "NAVIGATE", ("enter",), "SAVE" if _ss_mode == "save" else "LOAD", ("esc",), "BACK"]
         draw_key_hint_fitted(menu_canvas, _ss_hint, cx + content_w // 2, content_y + content_h - 72,
-                             "Courier New", 15, COLOR_MENU_POPUP_HINT, content_w - 260)
+                             "Courier New", MENU_MIN_FONT_PX, COLOR_MENU_POPUP_HINT, content_w - 260)
 
     # ========================================================================
     # SECTION: Games tab: save profile
@@ -8316,7 +8326,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                 hx = sw_x + sw_w - (sw_h // 2 + 2) if toggle_val else sw_x + (sw_h // 2 + 2)
                 menu_skin.circle(menu_canvas, TEXT_WHITE if not greyed else COLOR_MENU_KNOB_GREYED,
                                    (hx, sw_y + sw_h // 2), sw_h // 2 - 3)
-                on_lbl = _get_font("Courier New", 14, bold=True).render(
+                on_lbl = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True).render(
                     "ON" if toggle_val else "OFF", True,
                     COLOR_MENU_VALUE_MINT if toggle_val and not greyed else COLOR_MENU_HINT_TEXT)
                 menu_canvas.blit(on_lbl, (sw_x - on_lbl.get_width() - 8, sw_y + sw_h // 2 - on_lbl.get_height() // 2))
@@ -8373,12 +8383,12 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
                          mouse_state={"menu_layer": "GAMES_SAVE_PROFILE", "games_profile_row": back_row})
 
         if not is_active:
-            note = _get_font("Courier New", 11).render(
+            note = _get_font("Courier New", MENU_MIN_FONT_PX).render(
                 "Set as active profile to enable auto-save / auto-load", True, COLOR_MENU_CARD_EDGE)
             menu_canvas.blit(note, (cx + content_w // 2 - note.get_width() // 2,
                                     close_y - note.get_height() - 8))
         elif _outer_bezel_blocks:
-            note = _get_font("Courier New", 11).render(
+            note = _get_font("Courier New", MENU_MIN_FONT_PX).render(
                 "Turn off the System Bezel (Channels tab) to use this console's own TV Bezel",
                 True, COLOR_MENU_CARD_EDGE)
             menu_canvas.blit(note, (cx + content_w // 2 - note.get_width() // 2,
@@ -8468,7 +8478,9 @@ def _render_pick_layout_popup_unskinned(surface, theme, db, game_deck, player_nu
     import colorsys
 
     real_w, real_h = surface.get_size()
-    box_w, box_h = 500, 200
+    # WARNING: owner 2026-12-25 (the minimum text size): the box is as wide as its widest line at MENU_MIN_FONT_PX plus its margins, never under 500, so no line is drawn smaller to fit.
+    _lines = [f"PLAYER {player_num}'S CONTROLLER NEEDS TO BE MAPPED MANUALLY"]
+    box_w, box_h = max(500, max(_get_font("Courier New", MENU_MIN_FONT_PX, bold=True).size(t)[0] for t in _lines) + 2 * POPUP_TEXT_MARGIN_PX), 200
     box_x = (real_w - box_w) // 2
     box_y = (real_h - box_h) // 2
 
@@ -8503,9 +8515,9 @@ def _render_pick_layout_popup_unskinned(surface, theme, db, game_deck, player_nu
     menu_skin.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
 
     f_title = _get_font("Courier New", 20, bold=True)
-    f_sub   = _get_font("Courier New", 15, bold=True)
+    f_sub   = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True)
     f_btn   = _get_font("Courier New", 17, bold=True)
-    f_hint  = _get_font("Courier New", 15, bold=True)
+    f_hint  = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True)
 
     title = f_title.render("DIDN'T REGISTER BUTTON LAYOUT", True, COLOR_ARCADE_GOLD)
     surface.blit(title, (real_w // 2 - title.get_width() // 2, box_y + 24))
@@ -8537,7 +8549,10 @@ def _render_controller_pick_wait_popup_unskinned(surface, theme, db, game_deck, 
     import colorsys
 
     real_w, real_h = surface.get_size()
-    box_w, box_h = 500, 200
+    # WARNING: owner 2026-12-25 (the minimum text size): the box is as wide as its widest line at MENU_MIN_FONT_PX plus its margins, never under 500, so no line is drawn smaller to fit.
+    _lines = ["PRESS ANY BUTTON ON THE CONTROLLER TO USE",
+              "IT WILL CONTROL MENU / LIST NAVIGATION" if player_num is None else f"IT WILL BECOME PLAYER {player_num}'S CONTROLLER"]
+    box_w, box_h = max(500, max(_get_font("Courier New", MENU_MIN_FONT_PX, bold=True).size(t)[0] for t in _lines) + 2 * POPUP_TEXT_MARGIN_PX), 200
     box_x = (real_w - box_w) // 2
     box_y = (real_h - box_h) // 2
 
@@ -8572,8 +8587,8 @@ def _render_controller_pick_wait_popup_unskinned(surface, theme, db, game_deck, 
     menu_skin.rect(surface, ui_color, (box_x, box_y, box_w, box_h), 2, border_radius=4)
 
     f_title = _get_font("Courier New", 20, bold=True)
-    f_sub   = _get_font("Courier New", 15, bold=True)
-    f_hint  = _get_font("Courier New", 15, bold=True)
+    f_sub   = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True)
+    f_hint  = _get_font("Courier New", MENU_MIN_FONT_PX, bold=True)
 
     is_menu_pick = player_num is None
     title_txt = "PICK CONTROLLER \u2014 MENU NAVIGATION" if is_menu_pick else f"PICK CONTROLLER \u2014 PLAYER {player_num}"

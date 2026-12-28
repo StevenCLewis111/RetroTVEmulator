@@ -42,15 +42,8 @@ except Exception:
 
 RETRO_HW_CONTEXT_NONE = 0
 RETRO_HW_CONTEXT_OPENGL = 1
-RETRO_HW_CONTEXT_OPENGLES2 = 2
 RETRO_HW_CONTEXT_OPENGL_CORE = 3
-RETRO_HW_CONTEXT_OPENGLES3 = 4
-RETRO_HW_CONTEXT_OPENGLES_VERSION = 5
-RETRO_HW_CONTEXT_VULKAN = 6
 RETRO_HW_CONTEXT_D3D11 = 7
-RETRO_HW_CONTEXT_D3D10 = 8
-RETRO_HW_CONTEXT_D3D12 = 9
-RETRO_HW_CONTEXT_D3D9 = 10
 CONTEXT_NAMES = {0: "none", 1: "OpenGL", 2: "OpenGL ES 2", 3: "OpenGL core", 4: "OpenGL ES 3", 5: "OpenGL ES (versioned)",
                  6: "Vulkan", 7: "Direct3D 11", 8: "Direct3D 10", 9: "Direct3D 12", 10: "Direct3D 9"}
 # WARNING: only desktop OpenGL is offered; every graphics-card core the app runs (Flycast, Dolphin, LRPS2) can draw with it, and the others are answered no so the core moves on to OpenGL.

@@ -43,10 +43,15 @@ MOVED_LENGTH_MATCH_S = _gov.MOVED_FILE_LENGTH_MATCH_SECONDS if _gov is not None 
 MOVED_RETRY_S = _gov.SERVER_MOVED_FILE_RETRY_SECONDS if _gov is not None else 600.0
 # WARNING: the fallback below must match SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
 ON_AIR_MOVE_LOG_S = getattr(_gov, "SERVER_PLAN_ON_AIR_MOVE_LOG_SECONDS", 2.0) if _gov is not None else 2.0
+# WARNING: the fallback number below must match SERVER_PLAN_MISSING_CONFIRM_SECONDS in performance_governor.py; it is used only when that module fails to import.
+MISSING_CONFIRM_S = getattr(_gov, "SERVER_PLAN_MISSING_CONFIRM_SECONDS", 600.0) if _gov is not None else 600.0
 # WARNING: the fallback below must match INTRO_SEED_AVI_TRIES in performance_governor.py; it is used only when that module fails to import.
 INTRO_SEED_AVI_TRIES = getattr(_gov, "INTRO_SEED_AVI_TRIES", 24) if _gov is not None else 24
 # WARNING: the name under which the HUB keeps, per channel, where the server's blocks ended (plan_state); a profile with no built block is planned from it.
 DAY_PROGRESS = "day_progress"
+# WARNING: owner 2026-12-25 ("i want it to work correctly, built correctly, pipelined correctly so it gets the correct answer every time"): what a channel's written rows were planned from, and since when a file in its rows ahead has been missing.
+PLAN_INPUTS = "plan_inputs"
+MISSING_SINCE = "missing_since"
 
 
 # ============================================================================
@@ -431,6 +436,32 @@ def _keep_show_on_air(channel_key, sets, now_epoch, held_on_air):
                      "length_source": row.get("length_source") or "measured",
                      "continuation": bool(row.get("kind") != "commercial" and (entry.get("seek_offset", 0) or 0) > 0),
                      "guide_entry": entry or None})
+    # WARNING: owner 2026-12-25 (send_logs97/98, ch31 18:42:44: "im watching Holes ... the tv guide ... is still saying im watching the last movie"): this pass had Richie Rich from 18:53:22, so the row it had on air at the kept show's end was the rest of Richie Rich from 378.9 s, the movie the kept rows had just aired to its end; it was written, the User would not air it again and played 5058 s ahead of its rows from then on, so the guide named a movie the screen had passed. The kept show's own file in this pass's rows at and after its end (its parts and the breaks between them) is dropped, and the rows after it move up to start where the kept show ends, so nothing airs twice and no hole is left.
+    held_key = os.path.normcase(os.path.normpath(str(held_on_air["path"] or "")))
+    timed = sorted(((float(r["planned_start"]), r) for _k, rs in sets for r in rs if r.get("planned_start") is not None), key=lambda item: item[0])
+    late = [(start, row) for start, row in timed if start + float(row.get("used_length") or 0) > end + 0.5]
+    dropped = set()
+    for n, (start, row) in enumerate(late):
+        if row.get("kind") == "commercial":
+            next_show = next((r for _s, r in late[n + 1:] if r.get("kind") != "commercial"), None)
+            if next_show is not None and os.path.normcase(os.path.normpath(str(next_show.get("path") or ""))) == held_key:
+                dropped.add(id(row))
+                continue
+            break
+        if os.path.normcase(os.path.normpath(str(row.get("path") or ""))) != held_key:
+            break
+        dropped.add(id(row))
+    pull = 0.0
+    straddle = next(((start, row) for start, row in late if id(row) not in dropped and start < end - 0.5), None)
+    if straddle is not None:
+        pull = end - straddle[0]
+    if dropped:
+        after = [start for start, row in timed if id(row) not in dropped and start >= end - 0.5]
+        last_dropped_stop = max(start + float(row.get("used_length") or 0) for start, row in timed if id(row) in dropped)
+        first_next = min(after) if after else last_dropped_stop
+        pull = end - first_next if straddle is None else pull
+        log.warning("[SERVER PLAN] ch%s: this pass had %d row(s) of %s, which the kept rows aired to its end, at and after %s; they are left out and the %d row(s) after them move %+.0f s to start at %s",
+                    channel_key, len(dropped), os.path.basename(str(held_on_air["path"] or "").replace("\\", "/")), _clock_text(end), len(after), pull, _clock_text(end))
     out = []
     for set_key, rows in sets:
         kept = []
@@ -438,16 +469,18 @@ def _keep_show_on_air(channel_key, sets, now_epoch, held_on_air):
             if row.get("planned_start") is None:
                 kept.append(row)
                 continue
+            if id(row) in dropped:
+                continue
             start = float(row["planned_start"])
             stop = start + float(row.get("used_length") or 0)
             if start >= end - 0.5:
+                if pull:
+                    row = dict(row)
+                    row["planned_start"] = start + pull
                 kept.append(row)
             elif stop > end + 0.5:
+                # WARNING: owner 2026-12-25 ("cant i just watch a movie from beginning to end", 2026-12-13, and "pipelined correctly so it gets the correct answer every time"): the show this pass had on air at the kept show's end is not joined partway in; it starts from its own start where the kept show ends, and every row after it moves on by as much.
                 row = dict(row)
-                row["used_length"] = stop - end
-                if row.get("guide_entry"):
-                    row["guide_entry"] = media.guide_entry_cut(row["guide_entry"], stop - end, front=end - start)
-                row["continuation"] = row.get("kind") != "commercial"
                 row["planned_start"] = end
                 kept.append(row)
         if kept:
@@ -564,7 +597,123 @@ def _keep_progress(hub, channel_key, snap, now, path_exists, order_seed_for, for
         log.warning("[SERVER PLAN] ch%s: where the blocks end could not be kept in the HUB (%s); the next pass starts from what is kept there now: %s", channel_key, base or "none", error)
 
 
-def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
+# ============================================================================
+# SECTION: The written rows are the schedule
+# ============================================================================
+
+
+def plan_inputs(ch_info, config, channel_key):
+    """A short fingerprint of everything a channel's plan is worked out from (its settings and lineups, its start number, the profile's settings, the holiday forcing it now); a pass whose fingerprint matches the one its rows were written from only adds what comes after them."""
+    # WARNING: owner 2026-12-25 (send_logs97/98): every pass worked the whole 192 hours out again and wrote it over the rows ahead, so a file on F: that did not answer for a moment, or a length measured since, made ch31's day come out 84 minutes different from what was airing; the patch at the show on air then aired Richie Rich twice. The written rows are now the schedule, and only a change of what they were planned from plans them again.
+    import hashlib
+    import json
+    import media
+    own = {k: v for k, v in (ch_info or {}).items() if k != "playback_log"}
+    plog = (ch_info or {}).get("playback_log") or {}
+    facts = {"channel": own, "start_number": plog.get("intro_seed"), "config": config or {},
+             "holiday": media.holiday_forced_key_for_channel(config or {}, channel_key)}
+    return hashlib.sha1(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def plan_reach(now):
+    """The moment a channel's rows must reach: the midnight that ends the eighth day, counting today (the guide's seven days and the one waiting to take day 7's place at midnight)."""
+    # WARNING: owner 2026-12-26 ("when it hits midnight ... day 8 takes the place of day 7 and a new day 8 cache is sent over"): the rows reach whole days, so a pass between midnights has nothing to add and sends nothing.
+    import datetime as _dt
+    days = max(1, int(round(HOURS_AHEAD / 24.0)))
+    end_day = now.date() + _dt.timedelta(days=days)
+    return _dt.datetime(end_day.year, end_day.month, end_day.day).timestamp()
+
+
+def _block_of(slot_key):
+    return str(slot_key).split("#g")[0]
+
+
+def _rows_end(rows):
+    ends = [float(r["planned_start"]) + float(r.get("used_length") or 0) for r in rows if r.get("planned_start") is not None]
+    return max(ends) if ends else None
+
+
+def _why_plan_again(hub, channel_key, inputs, live, now_epoch, path_exists, force):
+    """Why a pass plans a channel's rows again instead of only adding to them, in words for the log, or None when the written rows stand."""
+    import media
+    if force:
+        return force
+    if not live:
+        return "the HUB holds no rows ahead for it"
+    kept = hub.plan_state(channel_key, PLAN_INPUTS)
+    if kept is None:
+        # WARNING: owner 2026-12-26 (send_logs102: "almost looks like a line going down around 3:15 to 3.20am that cuts off media and is replaced with off air spots"): the server's first pass after its update to V3.3.5 found no kept inputs and planned every channel again at 03:11:56, cutting every show on air; rows written before the inputs were kept stand, and these inputs are kept from now on.
+        hub.set_plan_state(channel_key, PLAN_INPUTS, inputs)
+        kept = inputs
+    if kept != inputs:
+        return "its settings, lineups, start number or holiday changed"
+    ahead = [r for r in live if float(r["planned_start"]) > now_epoch]
+    since = hub.plan_state(channel_key, MISSING_SINCE)
+    since = dict(since) if isinstance(since, dict) else {}
+    seen_missing = {}
+    gone = []
+    for row in ahead:
+        path = str(row.get("path") or "")
+        if not path or path in seen_missing:
+            continue
+        if path_exists(path):
+            seen_missing[path] = False
+            continue
+        seen_missing[path] = True
+        first = float(since.get(path, now_epoch))
+        since[path] = first
+        if now_epoch - first >= MISSING_CONFIRM_S:
+            gone.append(path)
+    since = {p: t for p, t in since.items() if seen_missing.get(p)}
+    hub.set_plan_state(channel_key, MISSING_SINCE, since)
+    if gone:
+        return "%d file(s) in its rows ahead have been missing for %.0f s or more (%s)" % (
+            len(gone), MISSING_CONFIRM_S, ", ".join(os.path.basename(g.replace("\\", "/")) for g in gone[:3]))
+    for row in ahead:
+        if row.get("length_source") != "estimate" or row.get("kind") == "commercial":
+            continue
+        entry = row.get("guide_entry") or {}
+        seconds, kind = media.read_track_duration(row.get("path") or "", 0)
+        if kind == media.DURATION_MEASURED and seconds and abs(max(0.0, float(seconds) - float(entry.get("seek_offset", 0) or 0)) - float(row.get("used_length") or 0)) > MOVED_LENGTH_MATCH_S:
+            return "%s was planned with a guessed length and its measured one is %.0f s" % (os.path.basename(str(row.get("path") or "").replace("\\", "/")), float(seconds))
+    return None
+
+
+def _add_after_written(hub, channel_key, sets, live, now_epoch, reach=None):
+    """Writes the sets of this pass the HUB does not hold yet, each one starting where the rows before it end (the written rows are never planned again); returns (rows written, set keys written)."""
+    live_blocks = {}
+    for r in live:
+        if r.get("slot_key"):
+            live_blocks.setdefault(_block_of(r.get("slot_key")), []).append(int(r.get("position") or 0))
+    frontier = _rows_end(live)
+    written, keys = 0, []
+    for set_key, rows in sorted(sets, key=lambda item: min((float(r["planned_start"]) for r in item[1] if r.get("planned_start") is not None), default=0.0)):
+        if _block_of(set_key) in live_blocks:
+            # WARNING: a set the HUB holds only the front of (an earlier pass stopped at the hours-ahead edge) gets the rest of its rows, from where the written rows end; the rows it holds stay as they are.
+            last = max(live_blocks[_block_of(set_key)])
+            rows = [r for r in rows if int(r.get("position") or 0) > last]
+            if not rows:
+                continue
+        timed = [r for r in rows if r.get("planned_start") is not None]
+        if not timed:
+            continue
+        first = min(float(r["planned_start"]) for r in timed)
+        end = _rows_end(timed)
+        if frontier is not None and end <= frontier + 0.5:
+            continue
+        if reach is not None and frontier is not None and frontier >= reach - 0.5:
+            break
+        shift = (frontier - first) if frontier is not None else 0.0
+        if abs(shift) > 0.5:
+            rows = [dict(r, planned_start=float(r["planned_start"]) + shift) if r.get("planned_start") is not None else r for r in rows]
+            log.info("[SERVER PLAN] ch%s: %s is added after the rows already written, moved %+.0f s to start at %s where they end", channel_key, set_key, shift, _clock_text(frontier))
+        written += hub.place_rows(channel_key, set_key, rows, now_epoch=now_epoch)[1]
+        keys.append(set_key)
+        frontier = _rows_end(rows)
+    return written, keys
+
+
+def plan_channel(hub, channel_key, ch_info, config, now, path_exists, force=None):
     """Works one channel of a profile out from its saved positions (or, when the profile holds no built block, from where the server kept that the last block ended) and writes the rows of every block from the one on air to HOURS_AHEAD hours ahead into the hub (the caller has set the profile's scope), never cutting the show the HUB has on air, then puts aside the sets an earlier pass wrote that this one no longer holds; a Marathon or Visualizer channel goes to plan_loop_channel. Returns the number of rows written, or None when the channel cannot be planned here (no start number saved yet)."""
     import media
     import schedule_planner
@@ -581,11 +730,22 @@ def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
         base, days = _kept_progress_start(hub, channel_key, snap, now)
     forced = media.holiday_forced_key_for_channel(config, channel_key)
     order_seed_for = lambda offset: "%d:%d" % (seed, int(offset))
-    projected = schedule_planner.project_station(channel_key, snap, now, path_exists, order_seed_for,
-                                                 forced, HOURS_AHEAD, require_block_on_air=False)
+    now_epoch = now.timestamp()
+    reach = plan_reach(now)
+    inputs = plan_inputs(ch_info, config, channel_key)
+    live = hub.planned_rows_between(channel_key, now_epoch, reach + 3600.0 * 24, with_airing=True)
+    why = _why_plan_again(hub, channel_key, inputs, live, now_epoch, path_exists, force)
+    frontier = _rows_end(live)
+    if why is None and frontier is not None and frontier >= reach - 0.5:
+        # WARNING: owner 2026-12-26 ("cant just put something in the places where its changed so it just picks up on the changes if or when they happen?"): rows that stand and already reach the eighth day's end need no planning at all.
+        return 0
+    bundles = schedule_planner.channel_bundles(snap, path_exists)
+    with schedule_planner.following_the_hub(hub, channel_key, snap, now, bundles,
+                                            standing=live if why is None else None, from_epoch=frontier if why is None else None):
+        projected = schedule_planner.project_station(channel_key, snap, now, path_exists, order_seed_for,
+                                                     forced, max(HOURS_AHEAD, (reach - now_epoch) / 3600.0 + 24.0), require_block_on_air=False)
     if projected is None or not projected[0]:
         return None
-    now_epoch = now.timestamp()
     first_start = None
     sets = []
     for _name, key, abs_start, timeline, total in projected[0]:
@@ -593,12 +753,18 @@ def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
         if start + float(total or 0) <= now_epoch:
             continue
         first_start = start if first_start is None else min(first_start, start)
-        rows = media.schedule_rows_from_timeline(timeline, start)
+        rows = media.schedule_rows_from_timeline(timeline, start, bundles)
         if rows:
             sets.append(("%s@%d" % (key, int(abs_start)), rows))
     if built:
         # WARNING: owner logs 2026-11-25 (send_logs60, tray6): the plan starts where the cycle on air ends, so both computers found the server's rows starting 8 to 10 hours away and each worked the hours between out on its own; the cycle on air comes from the ledger the program keeps of it.
         sets.extend(_cycle_on_air_rows(ch_info, built, now, first_start))
+    if why is None:
+        written, added = _add_after_written(hub, channel_key, sets, live, now_epoch, reach)
+        if added:
+            log.info("[SERVER PLAN] ch%s: the rows already written stand; %d set(s) added after them (%d row(s))", channel_key, len(added), written)
+        return written
+    log.info("[SERVER PLAN] ch%s: planned again from the end of the show on air: %s", channel_key, why)
     held_on_air = hub.show_on_air(channel_key, now_epoch)
     _log = snap.get("playback_log") or {}
     note_on_air_move(channel_key, sets, now_epoch,
@@ -636,6 +802,7 @@ def plan_channel(hub, channel_key, ch_info, config, now, path_exists):
         put_aside = hub.set_aside_other_sets(channel_key, kept, now_epoch)
         if put_aside:
             log.info("[SERVER PLAN] ch%s: %d set(s) an earlier pass wrote were put aside (this pass planned those hours again), so every computer reads one schedule", channel_key, put_aside)
+    hub.set_plan_state(channel_key, PLAN_INPUTS, inputs)
     return written
 
 
@@ -756,6 +923,8 @@ class ProfilePlanner:
         self._thread = None
         # WARNING: generation moves on after every planning run, so the rows sent to the Users are read from the HUB again only then.
         self.generation = 0
+        self._changed_this_pass = False
+        self._missing_seen = False
         self._rows_cache = {}
         self._retry_only = None
         self._last_empty = set()
@@ -809,6 +978,7 @@ class ProfilePlanner:
             slots = list(server_scanner.read_slots(slot_paths))
         for slot_id, channels, config in slots:
             written, parts, empty = 0, [], []
+            self._changed_this_pass = False
             with server_clock._slot_scope(slot_id):
                 if only is None:
                     _listed = {str(k).zfill(2) for k, v in (channels or {}).items() if isinstance(v, dict)}
@@ -845,7 +1015,8 @@ class ProfilePlanner:
                             ch_info.setdefault("playback_log", {})["intro_seed"] = _saved
                             log.info("[SERVER PLAN] slot %s ch%s: the channel had no start number; the server drew one and saved it in the profile's file, so it is planned now", slot_id, key)
                     try:
-                        got = plan_channel(hub, key, ch_info, config, now, path_exists)
+                        _force = {"force": "%d file(s) left out for want of a length are measured now" % len(_waiting_before - _waiting_now)} if lengths_only else {}
+                        got = plan_channel(hub, key, ch_info, config, now, path_exists, **_force)
                     except Exception as exc:
                         log.warning("[SERVER PLAN] slot %s channel %s could not be planned: %s", slot_id, key, exc)
                         parts.append("ch%s failed" % key)
@@ -854,7 +1025,10 @@ class ProfilePlanner:
                         continue
                     _ahead = hub.planned_rows_between(key, now_epoch, now_epoch + 3600.0 * HOURS_AHEAD)
                     held = len(_ahead)
-                    self._log_show_plan(slot_id, key, _ahead)
+                    if got:
+                        self._log_show_plan(slot_id, key, _ahead)
+                    if hub.plan_state(key, MISSING_SINCE):
+                        self._missing_seen = True
                     if got is None:
                         _why = why_not_planned(ch_info)
                         parts.append("ch%s not planned: %s" % (key, _why))
@@ -871,7 +1045,9 @@ class ProfilePlanner:
             done[slot_id] = written
             if lengths_only and not parts:
                 continue
-            self.generation += 1
+            # WARNING: owner 2026-12-26: the rows sent to the Users change only when a pass changed them; a pass that found every channel's rows standing sends nothing new.
+            if written or self._changed_this_pass:
+                self.generation += 1
             log.info("[SERVER PLAN] slot %s: the next %.0f hours are in the HUB (%d row(s) written): %s", slot_id, HOURS_AHEAD, written,
                      "; ".join(parts) or "the profile has no channels 05 to 44")
             if empty:
@@ -882,6 +1058,10 @@ class ProfilePlanner:
             station_clock.arm_in("server_plan:retry", PLAN_RETRY_S, self._wake_for_retry)
         if any(self._waiting.values()):
             station_clock.arm_in("server_plan:lengths", PLAN_LENGTHS_RECHECK_S, self._wake_for_lengths)
+        if self._missing_seen:
+            # WARNING: owner 2026-12-26: a file in the rows ahead that went missing is looked at once more when its wait ends, instead of on a pass every few minutes.
+            station_clock.arm_in("server_plan:missing", MISSING_CONFIRM_S + 5.0, self.wake)
+            self._missing_seen = False
         return done
 
     def _heal_moved(self, slots, path_exists):
@@ -937,6 +1117,7 @@ class ProfilePlanner:
         try:
             n = hub.set_aside_other_sets(channel_key, (), now_epoch)
             ended = hub.end_planned_airing(channel_key, now_epoch)
+            self._changed_this_pass = self._changed_this_pass or bool(n or ended)
         except Exception as exc:
             log.warning("[SERVER PLAN] slot %s ch%s: the old plan could not be put aside: %s", slot_id, channel_key, exc)
             return 0

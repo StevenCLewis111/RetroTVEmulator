@@ -1,5 +1,5 @@
 """mass renaming with no learned names: manual settings only (Rename / Sort), reading messy names like 103 = S01E03"""
-import os, io, contextlib, pytest
+import os, io, contextlib
 import config as C
 from tools import tidy as T, media as M, lookup as L, in_place as IP
 

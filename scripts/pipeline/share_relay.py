@@ -6,6 +6,7 @@ Only files whose index the player reads first (mkv, mp4, m4v, mov, avi, webm, fl
 """
 import collections
 import hashlib
+import errno
 import http.client
 import json
 import logging
@@ -1214,6 +1215,9 @@ def _open_http(path, _retry=False):
         handle = _HttpHandle(host, url, _known_facts(path), path)
     except _HttpRefused as exc:
         log.warning("[SHARE RELAY HTTP] %s answered %s for %s; it cannot be read (the share is not used)", host, exc, ntpath.basename(str(path)))
+        # WARNING: owner 2026-12-25 (send_logs96: One Piece 756's .converting.mp4, renamed long ago, asked for again at every sweep): a 404 is the server saying the file is not there, which a caller can tell from a server that did not answer.
+        if exc.args and exc.args[0] == 404:
+            raise FileNotFoundError(errno.ENOENT, "the server answered 404 for %s" % ntpath.basename(str(path)))
         raise OSError("the server answered %s for %s" % (exc, ntpath.basename(str(path))))
     except (OSError, http.client.HTTPException, ValueError) as exc:
         # WARNING: owner 2026-11-28 (plan step B4): a server whose name stopped resolving is read at its last known address; one more try is made there at once.

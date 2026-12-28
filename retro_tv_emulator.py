@@ -10,8 +10,8 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.2.8-c487e2317eb7"
-import io
+BUILD_STAMP = "3.3.8-bc8d3fd9428c"
+import contextlib
 import ntpath
 import os
 import sys
@@ -853,6 +853,26 @@ media.set_native_libraries_reporter(_loaded_native_libraries_note)
 media.set_caption_memory_refusal_handler(lambda total_gb, available_gb, needed_gb: _on_caption_memory_refused(total_gb, available_gb, needed_gb))
 media.set_captions_watched_check(lambda: _captions_switched_on() and not _is_game_actively_playing())
 media.SETTINGS_CHANGE_LISTENERS.append(lambda: _hub_future_event.set())
+_timeline_settings_seen = {}
+
+
+def _timeline_settings_changed():
+    """One timeline line for each setting whose value is not the one seen at the last save asked for: its name, the value before and the value now."""
+    # WARNING: owner 2026-12-24 ("every button pressed ... what each one reported when it was called"): every save of the settings goes through here, whoever changed them.
+    try:
+        if db is None:
+            return
+        for key, value in list(db.config.items()):
+            if isinstance(value, (dict, list)) and len(repr(value)) > 200:
+                continue
+            if key in _timeline_settings_seen and _timeline_settings_seen[key] != value:
+                timeline.note("setting", "%s: %r -> %r" % (key, _timeline_settings_seen[key], value), key=("setting", key))
+            _timeline_settings_seen[key] = value
+    except Exception as _swallowed_error:
+        _log_swallowed("_timeline_settings_changed", _swallowed_error)
+
+
+media.SETTINGS_CHANGE_LISTENERS.append(_timeline_settings_changed)
 
 def _write_crash_log(exc_type, exc_value, exc_tb):
     try:
@@ -907,6 +927,8 @@ def _app_log_namer(default_name):
         return os.path.join(directory, f"{stem}{num[1:]}{txt_ext}")
     return default_name
 
+# WARNING: imported before the log file is set up, so the program's timeline calls work even when that setup fails (the timeline then writes nowhere).
+import timeline
 try:
     _app_log_dir = _app_log_files_dir()
     _app_log_path = os.path.join(_app_log_dir, "app_log.txt")
@@ -940,8 +962,11 @@ try:
     _root_logger.setLevel(logging.INFO)
     _root_logger.addHandler(_queue_handler)
 
+    # WARNING: owner 2026-12-24 ("all in one coherent log/debugging system that is light and does not bog down the program"): logs/app/timeline.txt holds one line per press, channel change, setting change and sound or picture start and stop, with the warnings and the tagged lines of this log beside them, in order; the program's prints go there too (a built program has no console).
+    timeline.start(_app_log_dir)
+    timeline.tee_prints()
     _log_listener = logging.handlers.QueueListener(
-        _log_queue, _app_log_handler, respect_handler_level=False)
+        _log_queue, timeline.RepeatFoldingHandler(_app_log_handler), timeline.MirrorHandler(), respect_handler_level=False)
     _log_listener.start()
 except Exception as _log_setup_e:
     try:
@@ -1054,6 +1079,40 @@ def _desktop_icon_job():
         log.info("[DESKTOP ICON] %s", _make_desktop_icon(os.path.join(resolve_main_dir(), "data", "desktop_icon.json"), _ps))
     except Exception as _desktop_icon_error:
         log.warning("[DESKTOP ICON] could not make the desktop icon: %s", _desktop_icon_error)
+    try:
+        log.info("[DESKTOP ICON] %s", _point_shortcut_icons_at_ico(_ps))
+    except Exception as _pin_icon_error:
+        log.warning("[DESKTOP ICON] the taskbar pin's and shortcuts' pictures could not be checked: %s", _pin_icon_error)
+
+
+def _point_shortcut_icons_at_ico(run_powershell):
+    """Gives every taskbar pin, desktop and Start menu shortcut that starts this copy the picture in icon.ico, so it keeps its picture while the exe is away (put aside by an antivirus, mid-update); Windows is told to show the pictures again when one changed. A line for the log."""
+    # WARNING: owner 2026-12-25 ("it also keeps losing its icon bc of this and it turns into white paper icon instead ... in the task bar"; "if this fixes it for the user without having to run command prompt commands, then yes"): a pin the viewer made takes its picture from the exe, which Microsoft Defender put in quarantine; only shortcuts whose target is this exe are changed, and only their picture.
+    program, _args, _start_in, icon = _desktop_icon_target()
+    if not getattr(sys, "frozen", False) or not os.path.isfile(icon):
+        return "the shortcuts' pictures are left as they are (%s)" % ("a source run" if not getattr(sys, "frozen", False) else "no icon.ico at %s" % icon)
+    q = lambda text: str(text).replace("'", "''")
+    script = ("$sh=New-Object -ComObject WScript.Shell; $n=0; "
+              "$roots=@((Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'), [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')); "
+              "foreach($r in $roots){ if($r -and (Test-Path -LiteralPath $r)){ Get-ChildItem -LiteralPath $r -Filter *.lnk -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "
+              "try { $s=$sh.CreateShortcut($_.FullName); if($s.TargetPath -and $s.TargetPath.Equals('%s','OrdinalIgnoreCase')){ "
+              "$loc=$s.IconLocation; $c=$loc.LastIndexOf(','); if($c -gt 0){ $loc=$loc.Substring(0,$c) }; "
+              "if(-not $loc.Equals('%s','OrdinalIgnoreCase')){ $s.IconLocation='%s,0'; $s.Save(); $n++ } } } catch {} } } }; $n") % (q(program), q(icon), q(icon))
+    changed = int((run_powershell(script) or "0").strip().splitlines()[-1] or 0)
+    if not changed:
+        return "every shortcut that starts this copy already shows icon.ico"
+    # WARNING: Windows keeps the picture it drew in its icon cache; SHChangeNotify(SHCNE_ASSOCCHANGED) and ie4uinit -show have the taskbar and the desktop draw them again.
+    try:
+        import ctypes
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
+    except Exception as _swallowed_error:
+        _log_swallowed("_point_shortcut_icons_at_ico: SHChangeNotify", _swallowed_error)
+    try:
+        subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "ie4uinit.exe"), "-show"], capture_output=True,
+                       timeout=DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as _swallowed_error:
+        _log_swallowed("_point_shortcut_icons_at_ico: ie4uinit -show", _swallowed_error)
+    return "%d shortcut(s) that start this copy (a taskbar pin among them, when there is one) now take their picture from %s; Windows was told to draw them again" % (changed, icon)
 
 
 
@@ -1071,7 +1130,6 @@ COLOR_LOADING_BAR_TRACK = performance_governor.COLOR_LOADING_BAR_TRACK if perfor
 COLOR_LOADING_GREEN = performance_governor.COLOR_LOADING_GREEN if performance_governor is not None else (0, 255, 128)
 COLOR_TEXT_WHITE = performance_governor.COLOR_TEXT_WHITE if performance_governor is not None else (255, 255, 255)
 COLOR_ARCADE_GOLD = performance_governor.COLOR_ARCADE_GOLD if performance_governor is not None else (255, 220, 0)
-COLOR_ACTION_RED = performance_governor.COLOR_ACTION_RED if performance_governor is not None else (255, 60, 60)
 COLOR_BANNER_TEXT = performance_governor.COLOR_BANNER_TEXT if performance_governor is not None else (255, 255, 255)
 COLOR_BANNER_FILL = performance_governor.COLOR_BANNER_FILL if performance_governor is not None else (120, 20, 20, 210)
 COLOR_BANNER_EDGE = performance_governor.COLOR_BANNER_EDGE if performance_governor is not None else (255, 90, 90, 255)
@@ -2875,6 +2933,18 @@ else:
         except Exception as _boot_style_err:
             log.warning(f"Could not restore maximize box at boot: {_boot_style_err}")
 pygame.display.set_caption("Retro TV Emulator")
+if sys.platform == "win32":
+    # WARNING: owner 2026-12-25 ("still happening. as soon as i pin the icon it messes up"): a pin made from the running window took its picture from the exe, which Windows had cached blank while Microsoft Defender held the exe; the window names the pin's icon file (icon.ico), its command and its name, as the Organizer's window does.
+    try:
+        import window_pin
+        _pin_program, _pin_args, _pin_start, _pin_icon = _desktop_icon_target()
+        _pin_command = ('"%s" %s' % (_pin_program, _pin_args)).strip()
+        if window_pin.set_pin_properties(pygame.display.get_wm_info()["window"], _pin_command, _pin_icon, "Retro TV Emulator", "retro.tv.emulator.app"):
+            log.info("[WINDOW ICON] a pin of this window starts %s and shows %s", _pin_command, _pin_icon)
+        else:
+            log.warning("[WINDOW ICON] Windows did not take the pin's command and icon; a pin shows the exe's own picture")
+    except Exception as _pin_err:
+        log.warning("[WINDOW ICON] the pin's command and icon could not be set: %s", _pin_err)
 
 try:
     screen.fill((0, 0, 0))
@@ -5736,7 +5806,7 @@ def _mouse_cursor_made(name, height, centred):
 def _mouse_menu_open():
     """True while the menu or one of its popups is on screen (the places the mouse works)."""
     return bool(app_state.get("show_menu", False) or app_state.get("show_clear_confirm", False)
-                or app_state.get("show_restart_confirm", False) or app_state.get("show_splash", False))
+                or app_state.get("show_splash", False))
 
 
 def _mouse_menu_active():
@@ -5877,24 +5947,52 @@ def _mouse_menu_event(event):
         pygame.event.post(pygame.event.Event(pygame.KEYUP, key=_enter, mod=0, scancode=0, synthetic=True, mouse=True))
 
 
-# WARNING: the fallback below must match MENU_KEY_LOG_ENABLED in performance_governor.py; it is used only when that module fails to import.
-MENU_KEY_LOG_ENABLED = getattr(performance_governor, "MENU_KEY_LOG_ENABLED", True) if performance_governor is not None else True
-_menu_key_last = {"ticks": None}
+_timeline_press_last = {"ticks": None}
+_TIMELINE_PRESS_TYPES = tuple(t for t in (getattr(pygame, n, None) for n in (
+    "KEYDOWN", "MOUSEBUTTONDOWN", "JOYBUTTONDOWN", "JOYHATMOTION", "CONTROLLERBUTTONDOWN")) if t is not None)
 
 
-def _note_menu_key(event, now_ticks):
-    """One [MENU KEY] line for each key the open menu takes: the key, whether it is a held key's repeat or came from the mouse, the menu page and highlight it found, the time since the key before and how late this frame is."""
-    # WARNING: owner 2026-11-30, send_logs106: "navigation ... is jumping keys or freezing or moving too fast"
-    try:
-        _since = None if _menu_key_last["ticks"] is None else now_ticks - _menu_key_last["ticks"]
-        _menu_key_last["ticks"] = now_ticks
-        _frame_late = int(globals().get("_last_frame_gap_ms") or 0)
-        log.info("[MENU KEY] %s%s on %s/%s at selection %s; %s since the key before; this frame came %d ms after the frame before",
-                 pygame.key.name(event.key) or event.key, " (from the mouse)" if getattr(event, "mouse", False) else (" (posted)" if getattr(event, "synthetic", False) else ""),
-                 app_state.get("active_menu_tab"), app_state.get("menu_layer"), app_state.get("menu_selection_index"),
-                 "%d ms" % _since if _since is not None else "first key", _frame_late)
-    except Exception as _swallowed_error:
-        _log_swallowed("_note_menu_key", _swallowed_error)
+def _timeline_where():
+    """Where a press lands, in a few words: the menu page and row, the guide, a popup or the channel."""
+    if app_state.get("show_menu", False):
+        return "menu %s/%s row %s" % (app_state.get("active_menu_tab"), app_state.get("menu_layer"), app_state.get("menu_selection_index"))
+    if app_state.get("file_explorer_active", False):
+        return "file explorer"
+    if app_state.get("show_quit_confirm", False) or app_state.get("clear_confirm_target"):
+        return "popup %s" % (app_state.get("clear_confirm_target") or "quit")
+    ch = str(app_state.get("current_channel", "")).zfill(2)
+    if ch == "04":
+        return "the guide on ch%s" % str(app_state.get("highlighted_guide_channel", "")).zfill(2)
+    return "ch%s" % ch
+
+
+def _timeline_presses(events, now_ticks):
+    """One timeline line for each key, mouse button or controller press read this frame: what was pressed, where, the time since the press before and how late this frame is."""
+    # WARNING: owner 2026-12-24 ("every button pressed"); owner 2026-11-30, send_logs106: "navigation ... is jumping keys or freezing or moving too fast".
+    for event in events:
+        if event.type not in _TIMELINE_PRESS_TYPES:
+            continue
+        try:
+            if event.type == pygame.KEYDOWN:
+                what = pygame.key.name(event.key) or str(event.key)
+                # WARNING: a letter, digit, symbol or space is written only as a typing key, so a PIN, a name or a key typed into a box can not be read back from the timeline; a typed channel number shows in the channel line it leads to.
+                if len(what) == 1 or what == "space" or what.startswith("["):
+                    what = "a typing key"
+                what += " (from the mouse)" if getattr(event, "mouse", False) else (" (posted)" if getattr(event, "synthetic", False) else "")
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                what = "mouse button %s" % event.button
+            elif getattr(pygame, "JOYHATMOTION", None) == event.type:
+                if event.value == (0, 0):
+                    continue
+                what = "pad hat %s" % (event.value,)
+            else:
+                what = "pad button %s" % getattr(event, "button", "?")
+            since = _timeline_press_last["ticks"]
+            _timeline_press_last["ticks"] = now_ticks
+            timeline.note("press", "%s on %s; %s since the press before; this frame came %d ms after the one before" % (
+                what, _timeline_where(), "%d ms" % (now_ticks - since) if since is not None else "first press", int(globals().get("_last_frame_gap_ms") or 0)))
+        except Exception as _swallowed_error:
+            _log_swallowed("_timeline_presses", _swallowed_error)
 
 
 def _real_to_virtual_pos(real_pos, screen=None):
@@ -6094,7 +6192,7 @@ def _ui_layer_expected_this_frame():
     """True when something that is not broadcast picture is drawn over it after the overlays: a menu, popup, splash or file explorer, the volume or channel readout, a status banner or the Visualizer song card."""
     now = pygame.time.get_ticks()
     return bool(app_state.get("show_menu", False) or app_state.get("show_splash", False)
-                or app_state.get("show_quit_confirm", False) or app_state.get("show_restart_confirm", False)
+                or app_state.get("show_quit_confirm", False)
                 or app_state.get("show_clear_confirm", False) or app_state.get("file_explorer_active", False)
                 or now < app_state.get("osd_volume_timer", 0) or now < app_state.get("osd_channel_timer", 0)
                 or not _channel_transition_over() or app_state.get("_vis_card_text")
@@ -6104,7 +6202,7 @@ def _ui_layer_expected_this_frame():
 def _translucent_panel_up():
     """True while a menu, popup, splash or the file explorer is open: panels drawn see-through over the picture."""
     return bool(app_state.get("show_menu", False) or app_state.get("show_splash", False)
-                or app_state.get("show_quit_confirm", False) or app_state.get("show_restart_confirm", False)
+                or app_state.get("show_quit_confirm", False)
                 or app_state.get("show_clear_confirm", False) or app_state.get("file_explorer_active", False)
                 or organizer_menu.is_open())
 
@@ -7660,7 +7758,7 @@ def _setting_on(config_key, default=False):
 def _lite_menu_screen_active(game_deck_ref):
     """True while a menu, list or guide screen is showing (not video, not a launched game)."""
     if (app_state.get("show_menu", False) or app_state.get("show_splash", False)
-            or app_state.get("show_quit_confirm", False) or app_state.get("show_restart_confirm", False)):
+            or app_state.get("show_quit_confirm", False)):
         return True
     if app_state.get("current_channel") == "04":
         return True
@@ -8477,6 +8575,9 @@ def _caption_same_words(a, b):
     return len(wa & wb) / float(min(len(wa), len(wb))) >= _CAPTION_SAME_SPEECH_FRAC
 
 
+_caption_repeat_logged = {"key": None}
+
+
 def _caption_update_items(items, cues, now_ms, min_show_ms=None, share_min_ms=None, shown_keys=None):
     """Owner 2026-11-16, the one rule for what is on screen. A cue is shown when the clock reaches its start time stamp and cleared when its end time stamp passes, but never before it has been up min_show_ms when nothing else needs its place. A cue that starts while another is still on (inside its end, or inside its minimum time) or at the same time shares the screen: two rows, the earlier on top; a caption that would leave within share_min_ms of the new one starting leaves at once instead, so two rows never flash up for a moment. More than two at once keeps the two that started last. Returns the new list of items, each {key, start, end, text, shown_at}; a clock that moved back (a seek) drops what was shown after it."""
     # WARNING: owner 2026-11-24
@@ -8490,9 +8591,11 @@ def _caption_update_items(items, cues, now_ms, min_show_ms=None, share_min_ms=No
             del shown_keys[_k]
         have |= set(shown_keys)
     prev_end = None
+    prev_cue = None
     for start_ms, end_ms, text in cues:
         if start_ms > now_ms:
             break
+        _before_cue, prev_cue = prev_cue, (start_ms, end_ms, text)
         gap_ms = None if prev_end is None else start_ms - prev_end
         prev_end = end_ms if prev_end is None else max(prev_end, end_ms)
         if now_ms >= max(end_ms, start_ms + min_show_ms):
@@ -8505,6 +8608,19 @@ def _caption_update_items(items, cues, now_ms, min_show_ms=None, share_min_ms=No
             continue
         if any(_caption_same_words(text, it["text"]) and start_ms < it["end"] and it["start"] < end_ms for it in kept):
             continue
+        # WARNING: owner 2026-12-25 (send_logs92, The Flash S01E14: "multiple examples of the first line, repeating as the beginning of the second line"): a caption whose first words repeat the last words of the caption just before it is shown without them, and not at all when that is all it says; one [CAPTION REPEAT] line for each names both.
+        if (_before_cue is not None
+                and media.caption_repeats_before(_before_cue[2], text, (start_ms - _before_cue[1]) / 1000.0)):
+            _left = media.caption_repeat_trim(_before_cue[2], text)
+            if _caption_repeat_logged.get("key") != key:
+                _caption_repeat_logged["key"] = key
+                log.info("[CAPTION REPEAT] cue %.1f-%.1fs %r starts with the last words of the caption before it (%.1f-%.1fs %r); %s",
+                         start_ms / 1000.0, end_ms / 1000.0, text, _before_cue[0] / 1000.0, _before_cue[1] / 1000.0, _before_cue[2],
+                         ("shown as %r" % _left) if _left.strip() else "not shown")
+            if not _left.strip():
+                have.add(key)
+                continue
+            text = _left
         # WARNING: owner 2026-11-25: "second lines popping up and disappearing quickly"; a caption that follows the one on screen (not two people talking at once) never shares the screen with it: it joins it as one block while the old one has been up less than min_show_ms and both fit, otherwise it takes its place.
         talk_over = [it for it in kept if start_ms <= it["end"] - _CAPTION_TALK_OVER_MS]
         follows = [it for it in kept if it not in talk_over]
@@ -10062,6 +10178,8 @@ CATCH_UP_SPEED_MIN_SECONDS = performance_governor.CATCH_UP_SPEED_MIN_SECONDS if 
 # WARNING: the fallback numbers below must match ENDED_RECENTLY_KEPT and ENDED_RECENTLY_SECONDS in performance_governor.py; they are used only when that module fails to import.
 ENDED_RECENTLY_KEPT = int(getattr(performance_governor, "ENDED_RECENTLY_KEPT", 4)) if performance_governor is not None else 4
 ENDED_RECENTLY_SECONDS = float(getattr(performance_governor, "ENDED_RECENTLY_SECONDS", 900.0)) if performance_governor is not None else 900.0
+# WARNING: the fallback number below must match PLAY_AHEAD_WARN_S in performance_governor.py; it is used only when that module fails to import.
+PLAY_AHEAD_WARN_S = performance_governor.PLAY_AHEAD_WARN_S if performance_governor is not None else 60.0
 # WARNING: the fallback number below must match ENDED_PART_END_SLACK_S in performance_governor.py; it is used only when that module fails to import.
 ENDED_PART_END_SLACK_S = float(getattr(performance_governor, "ENDED_PART_END_SLACK_S", 2.0)) if performance_governor is not None else 2.0
 # WARNING: the fallback number below must match KEEP_ON_TIME_COUNT_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
@@ -11175,8 +11293,9 @@ def _aired_just_now(ch_key, t_state):
     _offset = float(t_state.get("seek_slot_offset") or 0)
     _part_end = _offset + float(t_state.get("duration") or 0)
     _now = time.monotonic()
+    # WARNING: owner send_logs90 2026-12-25: a server's file is the same file under the server's name and under its address (_same_server_file); a stretch aired under one is aired under the other.
     # WARNING: owner 2026-12-20 (send_logs55, ch18 21:23:53: "Why am i rewatching the movie that just finished? This is unacceptable"): Meet The Robinsons was joined at 4693 s when the program started and played to its end, so the stretch kept ran from 4693 s, not from the film's start; the schedule, 5 s behind this computer, still named the film, and the advance opened it again from 0 s. A part whose own end this channel just aired was aired, wherever it was joined.
-    return any(r[0] == _file and _now - r[3] <= ENDED_RECENTLY_SECONDS and (
+    return any((r[0] == _file or _same_server_file(r[0], _file)) and _now - r[3] <= ENDED_RECENTLY_SECONDS and (
                    r[1] - 0.5 < _offset < max(r[1] + 0.5, r[2] - 1.0)
                    or (_part_end > _offset and _offset - 0.5 <= r[1] < _part_end and abs(r[2] - _part_end) <= ENDED_PART_END_SLACK_S))
                for r in (app_state.get("_ended_recently") or {}).get(ch_key, []))
@@ -11887,7 +12006,8 @@ _mono_checked_file = {"set": None}
 
 
 def _mono_checked_path():
-    return os.path.join(resolve_main_dir(), "data", "mono_mix_checked.json")
+    # WARNING: owner 2026-12-24: the check also notes a file whose sound is on one side only (media.one_sided); the list has a new name so every coming commercial is read once more for it.
+    return os.path.join(resolve_main_dir(), "data", "mono_mix_checked_v2.json")
 
 
 def _mono_checked_on_disk():
@@ -11984,6 +12104,11 @@ def _run_mono_checks():
                 continue
             if _levels is None:
                 continue
+            _side = media.one_sided(_levels)
+            media.note_audio_one_side(_fp, _side)
+            if _side:
+                log.info("[LOUDNESS PROBE] %s: its sound is on the %s side only (%.1f against %.1f LUFS); it plays that side through both speakers",
+                         os.path.basename(_fp), _side, max(_levels[2], _levels[3]), min(_levels[2], _levels[3]))
             if media.mono_mix_cancels(_levels):
                 log.warning("[LOUDNESS PROBE] %s: %.1f LUFS on its two sides but %.1f LUFS mixed into one speaker; %s, so no break picks it again",
                             os.path.basename(_fp), _levels[0], _levels[1], media.MONO_CANCEL_REASON)
@@ -14365,7 +14490,7 @@ from media import (
 import ui
 import organizer_menu
 import cover_art
-from ui import draw_popup_yes_no, draw_at_menu_scale, design_factor, design_factors, render_loading_screen, render_controls_splash, render_tv_guide_async, guide_preload_tick, render_settings_overlay_menu, render_quit_prompt, render_clear_confirm_popup, menu_panel_rect, get_guide_visible_rows, get_guide_num_cols, get_system_menu_rows, _gpu_render_mode_options, get_games_sub_menu_rows, get_channels_settings_menu_rows, get_advanced_settings_menu_rows, preload_games_tab_assets, REMOTE_REMAP_ACTIONS, NUMBER_REMAP_ACTIONS, DEFAULT_REMOTE_BINDINGS as CANONICAL_REMOTE_KEYS, render_dvd_button_mapping_popup, DVD_MAP_ACTIONS, DVD_MAP_DEFAULTS, clamp_guide_time_idx, render_pick_layout_popup, render_controller_pick_wait_popup, get_cached_row_stops, get_current_guide_time_idx, invalidate_guide_cache, CAPTIONS_COLOR_BOX_SEL, \
+from ui import draw_at_menu_scale, design_factors, render_loading_screen, render_controls_splash, render_tv_guide_async, guide_preload_tick, render_settings_overlay_menu, render_quit_prompt, render_clear_confirm_popup, menu_panel_rect, get_guide_visible_rows, get_guide_num_cols, get_system_menu_rows, _gpu_render_mode_options, get_games_sub_menu_rows, get_channels_settings_menu_rows, get_advanced_settings_menu_rows, preload_games_tab_assets, REMOTE_REMAP_ACTIONS, NUMBER_REMAP_ACTIONS, DEFAULT_REMOTE_BINDINGS as CANONICAL_REMOTE_KEYS, render_dvd_button_mapping_popup, DVD_MAP_ACTIONS, DVD_MAP_DEFAULTS, clamp_guide_time_idx, render_pick_layout_popup, render_controller_pick_wait_popup, get_cached_row_stops, get_current_guide_time_idx, invalidate_guide_cache, CAPTIONS_COLOR_BOX_SEL, \
     get_server_picker_entries, _render_tv_guide_impl as _guide_render_row_impl, _guide_build_lock, \
     UPDATER_AND_SERVER_FEATURES_ENABLED, SERVER_TOGGLE_ENABLED, GPU_RENDER_MODE_ENABLED, NUM_CONTROL_PAGES
 from visualizers import VisualizerDeck
@@ -14383,6 +14508,10 @@ _FE_UP_H = performance_governor.FILE_EXPLORER_UP_H if performance_governor is no
 _FE_UP_FONT = performance_governor.FILE_EXPLORER_UP_FONT if performance_governor is not None else 20
 _FE_ITEM_FONT = performance_governor.FILE_EXPLORER_ITEM_FONT if performance_governor is not None else 25
 _FE_LEFT_ITEM_FONT = performance_governor.FILE_EXPLORER_LEFT_ITEM_FONT if performance_governor is not None else 21
+# WARNING: the fallback number below must match MENU_MIN_FONT_PX in performance_governor.py; it is used only when that module fails to import.
+_FE_MIN_FONT = performance_governor.MENU_MIN_FONT_PX if performance_governor is not None else 17
+# WARNING: the fallback number below must match POPUP_TEXT_MARGIN_PX in performance_governor.py; it is used only when that module fails to import.
+_FE_ADDLOC_TEXT_MARGIN = performance_governor.POPUP_TEXT_MARGIN_PX if performance_governor is not None else 24
 # WARNING: the fallback numbers below must match FE_FOOTER_H, FE_LEFT_W, FE_LEFT_ROW_H, FE_LEFT_REMOVE_W, FE_COL_H, FE_ROW_H, FE_BTN_H in performance_governor.py; they are used only when that module fails to import.
 _FE_FOOTER_H = performance_governor.FE_FOOTER_H if performance_governor is not None else 108
 _FE_LEFT_W = performance_governor.FE_LEFT_W if performance_governor is not None else 215
@@ -14527,7 +14656,9 @@ def _fe_get_saved_rows_top(content_y):
 
 def _fe_get_addloc_rect(rp_x, rp_w, content_y, content_h):
     h = _FE_BTN_H - 6
-    w = _FE_ADDLOC_W
+    # WARNING: owner 2026-12-25: at the 17 px minimum "+ Add Location" filled its box edge to edge; the box is as wide as the text plus POPUP_TEXT_MARGIN_PX each side (never past the panel).
+    _text_w = _cached_sys_font("Courier New", _FE_MIN_FONT, bold=True).size("+ Add Location")[0]
+    w = min(rp_w - 8, max(_FE_ADDLOC_W, _text_w + 2 * _FE_ADDLOC_TEXT_MARGIN))
     x = rp_x + (rp_w - w) // 2
     n_saved = len(_fe_get_saved_locations())
     y = _fe_get_saved_rows_top(content_y) + n_saved * _FE_LEFT_ROW_H + 12
@@ -15453,6 +15584,7 @@ def _start_ch03_menu_music():
         if _mm_burst_active:
             app_state["_ch03_static_mute_active"] = True
         _get_ch03_music_channel().play(sound)
+        timeline.owner("game music", "ch03: %s" % os.path.basename(str(track)))
         app_state["ch03_menu_music_track"] = track
         app_state["ch03_menu_music_started_at"] = pygame.time.get_ticks()
     except Exception as _e:
@@ -15465,6 +15597,7 @@ def _stop_ch03_menu_music():
         _get_ch03_music_channel().stop()
     except Exception as e:
         log.warning("_stop_ch03_menu_music: channel.stop() failed: %s", e)
+    timeline.owner("game music", None)
     app_state["ch03_menu_music_track"] = ""
     app_state["ch03_menu_music_started_at"] = 0
 
@@ -19190,7 +19323,8 @@ def _fe_render(screen, active_theme, fe_rect):
     pygame.draw.rect(screen, COLOR_FE_PATH_BG, pb_rect)
     pygame.draw.rect(screen, COLOR_FE_PATH_EDGE, pb_rect, 1)
     path_tx = cwd if cwd else "Computer"
-    f_path  = _cached_sys_font("Courier New", 16, bold=True)
+    # WARNING: owner 2026-12-25 ("you can update the size of text in the file explorer now"): every line of the File Explorer is at least the 17 px menu minimum.
+    f_path  = _cached_sys_font("Courier New", _FE_MIN_FONT, bold=True)
     p_lbl   = f_path.render(path_tx, True, UI_C)
     clip_s  = pygame.Surface((pb_rect.w - 8, pb_rect.h), pygame.SRCALPHA)
     clip_s.fill((0, 0, 0, 0))
@@ -19202,7 +19336,7 @@ def _fe_render(screen, active_theme, fe_rect):
     screen.blit(lp, (fx, content_y))
     pygame.draw.line(screen, COLOR_FE_DIVIDER, (fx + _FE_LEFT_W, content_y), (fx + _FE_LEFT_W, content_y + content_h), 1)
 
-    f_lhdr = _cached_sys_font("Courier New", 14, bold=True)
+    f_lhdr = _cached_sys_font("Courier New", _FE_MIN_FONT, bold=True)
     f_litem = _cached_sys_font("Courier New", _FE_LEFT_ITEM_FONT, bold=True)
     f_btn_sym = _cached_sys_font("Courier New", 19, bold=True)
 
@@ -19268,7 +19402,7 @@ def _fe_render(screen, active_theme, fe_rect):
     pygame.draw.rect(screen, COLOR_FE_COLUMN_HEADER_BG, (right_x, content_y, right_w, _FE_COL_H))
     pygame.draw.line(screen, COLOR_FE_LINE, (right_x, content_y + _FE_COL_H - 1),
                      (right_x + right_w, content_y + _FE_COL_H - 1), 1)
-    f_col = _cached_sys_font("Courier New", 16, bold=True)
+    f_col = _cached_sys_font("Courier New", _FE_MIN_FONT, bold=True)
     screen.blit(f_col.render("Name", True, GREY), (right_x + 8, content_y + (_FE_COL_H - f_col.size("Name")[1]) // 2))
 
     alp = pygame.Surface((rp_w, content_h), pygame.SRCALPHA)
@@ -19277,7 +19411,7 @@ def _fe_render(screen, active_theme, fe_rect):
     pygame.draw.line(screen, COLOR_FE_LINE, (rp_x, content_y), (rp_x, content_y + content_h), 1)
 
     pygame.draw.rect(screen, COLOR_FE_SECTION_HEADER_BG, (rp_x, content_y, rp_w, _FE_ADDLOC_HDR_H))
-    f_rphdr = _cached_sys_font("Courier New", 14, bold=True)
+    f_rphdr = _cached_sys_font("Courier New", _FE_MIN_FONT, bold=True)
     rphdr_lbl = f_rphdr.render("SAVED LOCATIONS", True, COLOR_FE_SECTION_HEADER_TEXT)
     screen.blit(rphdr_lbl, (rp_x + (rp_w - rphdr_lbl.get_width()) // 2,
                              content_y + (_FE_ADDLOC_HDR_H - rphdr_lbl.get_height()) // 2))
@@ -19319,7 +19453,7 @@ def _fe_render(screen, active_theme, fe_rect):
     addloc_bc = COLOR_FE_ADD_BUTTON_HOVER if is_addloc_hov else COLOR_FE_ADD_BUTTON
     pygame.draw.rect(screen, addloc_bc, addloc_rect)
     pygame.draw.rect(screen, UI_C, addloc_rect, 1)
-    f_addloc = _cached_sys_font("Courier New", 15, bold=True)
+    f_addloc = _cached_sys_font("Courier New", _FE_MIN_FONT, bold=True)
     addloc_lbl = f_addloc.render("+ Add Location", True, WHITE)
     screen.blit(addloc_lbl, (addloc_rect.x + (addloc_rect.w - addloc_lbl.get_width()) // 2,
                               addloc_rect.y + (addloc_rect.h - addloc_lbl.get_height()) // 2))
@@ -19521,7 +19655,7 @@ def _fe_render(screen, active_theme, fe_rect):
 
     _banner_text = _fe_banner_text()
     if _banner_text:
-        _f_banner = _cached_sys_font("Courier New", 16, bold=True)
+        _f_banner = _cached_sys_font("Courier New", _FE_MIN_FONT, bold=True)
         _banner_lbl = _f_banner.render(_banner_text, True, COLOR_TEXT_WHITE)
         _bn_w, _bn_h = _banner_lbl.get_width() + 30, _banner_lbl.get_height() + 14
         _bn_x, _bn_y = fx + (fw - _bn_w) // 2, fy + 10
@@ -20417,7 +20551,12 @@ def _rebuild_main_engine_for_scaler():
 
 # WARNING: these must match the libvlc_audio_output_channel_t values.
 _VLC_CHANNEL_STEREO = 1
+_VLC_CHANNEL_LEFT = 3
+_VLC_CHANNEL_RIGHT = 4
 _VLC_CHANNEL_MONO = 7
+# WARNING: the fallback number below must match LOUDNESS_ONE_SIDE_BOTH_SPEAKERS_DB in performance_governor.py; it is used only when that module fails to import.
+ONE_SIDE_BOTH_SPEAKERS_DB = performance_governor.LOUDNESS_ONE_SIDE_BOTH_SPEAKERS_DB if performance_governor is not None else 3.0
+_one_side_memo = {}
 _last_stereo_reassert_mono = 0.0
 # WARNING: the fallback numbers below must match STEREO_TOGGLE_MUTE_SECONDS in performance_governor.py; they are used only when that module fails to import.
 _STEREO_TOGGLE_MUTE_SEC = performance_governor.STEREO_TOGGLE_MUTE_SECONDS if performance_governor is not None else 0.2
@@ -20432,16 +20571,50 @@ def _mono_makeup_gain():
     return 1.0
 
 
-def _desired_vlc_channel():
-    """Mono when the Mono/Stereo toggle says so, otherwise plain Stereo."""
+def _file_one_side(path):
+    """"left" or "right" when the file's library record says its sound is on that side only (media.one_sided), else ""; read once per file."""
+    if not path:
+        return ""
+    if path not in _one_side_memo:
+        side = ""
+        lib = _get_probe_library()
+        if lib is not None:
+            try:
+                side = str((lib.get_cached(path) or {}).get("audio_one_side") or "")
+            except Exception as _side_error:
+                _log_swallowed("_file_one_side: reading the record of %s" % os.path.basename(str(path)), _side_error)
+        if len(_one_side_memo) > 512:
+            _one_side_memo.clear()
+        _one_side_memo[path] = side
+    return _one_side_memo[path]
+
+
+def _engine_one_side(eng):
+    """The side a player's file has its sound on alone ("" for both sides, or while Mono Audio mixes every file into one)."""
+    if eng is None or (db is not None and not db.config.get("audio_stereo", True)):
+        return ""
+    return _file_one_side(getattr(eng, "current_filepath", "") or "")
+
+
+def _one_side_gain(eng):
+    """The gain that keeps a one-sided file played through both speakers as loud as it measured: ONE_SIDE_BOTH_SPEAKERS_DB off while it does, else 1.0."""
+    return 10 ** (-ONE_SIDE_BOTH_SPEAKERS_DB / 20.0) if _engine_one_side(eng) else 1.0
+
+
+def _desired_vlc_channel(eng=None):
+    """Mono when the Mono/Stereo toggle says so; the one side through both speakers for a file whose sound is on that side only; otherwise plain Stereo."""
+    # WARNING: owner 2026-12-24 ("ive always had issues with no audio in the app for this commercial"): 90s Commercials - S01.E38 has its sound in the right channel only.
     mono = db is not None and not db.config.get("audio_stereo", True)
-    return _VLC_CHANNEL_MONO if mono else _VLC_CHANNEL_STEREO
+    if mono:
+        return _VLC_CHANNEL_MONO
+    side = _engine_one_side(eng)
+    if side:
+        return _VLC_CHANNEL_LEFT if side == "left" else _VLC_CHANNEL_RIGHT
+    return _VLC_CHANNEL_STEREO
 
 
 def _apply_live_stereo_mode(reason="toggle"):
-    """Switch the running VLC players between mono and stereo IN PLACE."""
-    want = _desired_vlc_channel()
-    label = "mono" if want == _VLC_CHANNEL_MONO else "stereo"
+    """Switch the running VLC players between mono, stereo and a one-sided file's side through both speakers IN PLACE."""
     changed = 0
     _muted_by_us = []
     if reason == "toggle":
@@ -20465,6 +20638,8 @@ def _apply_live_stereo_mode(reason="toggle"):
         player = getattr(eng, "player", None)
         if player is None:
             continue
+        want = _desired_vlc_channel(eng)
+        label = {_VLC_CHANNEL_MONO: "mono", _VLC_CHANNEL_LEFT: "left side on both speakers", _VLC_CHANNEL_RIGHT: "right side on both speakers"}.get(want, "stereo")
         try:
             cur = player.audio_get_channel()
         except Exception as _swallowed_error:
@@ -20685,14 +20860,14 @@ def _reopen_mixer_for_new_output():
 def _refresh_vlc_audio_output():
     """Restarts the sound output of the playing VLC players so they open the current default device: a short detour to another channel mode and back, the same restart the Mono Audio toggle causes, with the sound muted meanwhile; returns how many players were restarted."""
     _muted = []
-    _want = _desired_vlc_channel()
-    _detour = 2 if _want == _VLC_CHANNEL_STEREO else _VLC_CHANNEL_STEREO
     for _name, _eng in (("main", vlc_engine), ("dvd", dvd_engine)):
         if _eng is None or getattr(_eng, "_closed", False):
             continue
         _player = getattr(_eng, "player", None)
         if _player is None:
             continue
+        _want = _desired_vlc_channel(_eng)
+        _detour = 2 if _want == _VLC_CHANNEL_STEREO else _VLC_CHANNEL_STEREO
         try:
             if not _player.is_playing():
                 continue
@@ -20784,7 +20959,18 @@ def _reassert_live_stereo_mode_throttled():
     """Once-per-frame hook that re-applies the chosen channel mode to running players about every 2 s."""
     global _last_stereo_reassert_mono
     _t = time.monotonic()
-    if _t - _last_stereo_reassert_mono < 2.0:
+    # WARNING: owner 2026-12-24: a new file is given its channel mode at once, so a one-sided commercial is not heard on one side for its first 2 s.
+    _files = tuple(getattr(_eng, "current_filepath", "") or "" for _eng in (vlc_engine, dvd_engine))
+    _new_file = _files != app_state.get("_stereo_mode_files")
+    # WARNING: VLC has no sound output to set until the file plays, so a new file counts as new until its player plays.
+    try:
+        _playing = all(_eng is None or not getattr(_eng, "current_filepath", "") or _eng.player.is_playing() for _eng in (vlc_engine, dvd_engine))
+    except Exception as _swallowed_error:
+        _log_swallowed("_reassert_live_stereo_mode_throttled: is_playing", _swallowed_error)
+        _playing = True
+    if _playing:
+        app_state["_stereo_mode_files"] = _files
+    if _t - _last_stereo_reassert_mono < 2.0 and not _new_file:
         return
     _last_stereo_reassert_mono = _t
     try:
@@ -21781,6 +21967,8 @@ def initialize_vlc_on_demand():
                             _tune_stage("opened")
                             log.info("[ATTEMPT %s] OPENED: file=%s%s", _attempt_id, filepath,
                                      " (after %d open retr%s)" % (_tries, "y" if _tries == 1 else "ies") if _tries else "")
+                            timeline.note("picture", "the %s player opened %s at %.1f s for ch%s" % (
+                                self.engine_label, os.path.basename(str(filepath)), float(seek_seconds or 0), str(app_state.get("current_channel", "")).zfill(2)))
                             return True
 
                         if not verify_off_thread:
@@ -22374,6 +22562,9 @@ def initialize_vlc_on_demand():
                     """Stops playback and returns the _stop_done Event, which is set when player.stop() has finished."""
                     if not self.player:
                         return None
+                    if getattr(self, "current_filepath", ""):
+                        timeline.note("picture", "the %s player stops %s" % (getattr(self, "engine_label", "VLC"), os.path.basename(str(self.current_filepath))),
+                                      key=("player stop", getattr(self, "engine_label", "VLC"), self.current_filepath))
                     if self._wedged:
                         return None
                     # WARNING: owner 2026-11-28 (plan step B4, send_logs89): a stop sent into a file opened straight from a share that is not answering never returns (the player was replaced 17 times in 12 minutes and its stuck threads froze the program); that player is set aside untouched and a new one is made.
@@ -22700,7 +22891,7 @@ def initialize_vlc_on_demand():
                 def set_volume(self, val, mute_flag=False):
                     if self.player:
                         # WARNING: owner 2026-11-14: file_gain already holds only the owner's own dB while Loudness Scan is off (_lookup_file_gain), so it is always applied.
-                        _applied_gain = self.file_gain * _mono_makeup_gain()
+                        _applied_gain = self.file_gain * _mono_makeup_gain() * _one_side_gain(self)
                         self._last_set_volume = 0 if mute_flag else _vlc_volume_for(_loudness_amplitude(val, _applied_gain))
                         self.player.audio_set_volume(self._last_set_volume)
 
@@ -23347,11 +23538,13 @@ def _run_mixer_seek_selftest():
             test_path = os.path.join(test_dir, "tone" + ext)
             if not os.path.exists(test_path):
                 try:
-                    subprocess.run(
+                    _made = subprocess.run(
                         [ffmpeg_path, "-nostdin", "-hide_banner", "-y", "-f", "lavfi", "-i",
                          "sine=frequency=440:duration=%d" % _MIXER_SEEK_TEST_SECONDS,
                          "-c:a", _MIXER_SEEK_TEST_ENCODERS[ext], test_path],
                         capture_output=True, timeout=20, stdin=subprocess.DEVNULL, **popen_kwargs)
+                    if _made.returncode != 0:
+                        log.warning("[MIXER SEEK TEST] ffmpeg could not make the %s test tone (exit %s): %s", ext, _made.returncode, media._helper_said(_made))
                 except Exception as _swallowed_error:
                     _log_swallowed("_run_mixer_seek_selftest: subprocess.run( [ffmpeg_path, '-nostdin', '-hide_banner', '-", _swallowed_error)
                     continue
@@ -26906,7 +27099,9 @@ def _caption_heat_loop():
 def caption_follower_values():
     """The caption follower's numbers (CAPTION_* in performance_governor.py), for pc_heat.run_caption_follower."""
     return {"check_s": CAPTION_HEAT_CHECK_SECONDS, "target_c": CAPTION_HEAT_TARGET_C, "floor": CAPTION_HEAT_FLOOR_PERCENT, "backoff": CAPTION_HEAT_BACKOFF_PERCENT,
-            "cool_below": CAPTION_HEAT_COOL_BELOW_C, "with_organizer": CAPTION_CAP_WITH_ORGANIZER_PERCENT, "room": CAPTION_ROOM_FOR_OTHERS_PERCENT}
+            "cool_below": CAPTION_HEAT_COOL_BELOW_C, "with_organizer": CAPTION_CAP_WITH_ORGANIZER_PERCENT, "room": CAPTION_ROOM_FOR_OTHERS_PERCENT,
+            # WARNING: owner 2026-12-26 ("back down a little"): the same wait between heat steps as the Organizer's.
+            "backoff_every": (performance_governor.ORGANIZER_HEAT_BACKOFF_EVERY_SECONDS if performance_governor is not None else 300.0)}
 
 
 def _caption_speed_loop():
@@ -28803,6 +28998,29 @@ def _channel_lock_on_tune(old_ch, new_ch):
         _close_kiosk_pin_popup()
 
 
+# WARNING: the fallback number below must match CHANNEL_LOCK_IDLE_SECONDS in performance_governor.py; it is used only when that module fails to import.
+CHANNEL_LOCK_IDLE_SECONDS = performance_governor.CHANNEL_LOCK_IDLE_SECONDS if performance_governor is not None else 60
+
+
+def _channel_lock_idle_move(now_ticks):
+    """A locked channel's PIN box left up with no input for CHANNEL_LOCK_IDLE_SECONDS: the box closes and the TV moves on to the next channel, so a still picture never sits on the screen (burn-in)."""
+    # WARNING: owner 2026-12-25 ("if you pause on that station and walk away, it jumps to the next channel if you go inactive after 60 secs of no activity"): the box stayed up until the right PIN or a channel change, however long.
+    if not (app_state.get("show_clear_confirm", False) and app_state.get("clear_confirm_target") == "channel_lock_tune"):
+        return
+    if not channel_lock_hides_screen():
+        return
+    _since = max(int(app_state.get("last_input_time", 0) or 0), int(app_state.get("clear_confirm_shown_at", 0) or 0))
+    if now_ticks - _since < CHANNEL_LOCK_IDLE_SECONDS * 1000:
+        return
+    if app_state.get("_chsurf_display_gate", False):
+        return
+    log.info("[CHANNEL LOCK] ch%s: its PIN box was up %d s with no input; the TV moves on to the next channel",
+             str(app_state.get("current_channel", "")).zfill(2), (now_ticks - _since) // 1000)
+    _close_kiosk_pin_popup()
+    app_state["_chsurf_display_gate"] = True
+    _surf_step(1)
+
+
 def _channel_lock_sound(ch):
     """Keeps a locked channel's sound off until its PIN is typed (and back on afterwards unless the TV is muted)."""
     _engine = _mute_guard_engine(ch)
@@ -28814,6 +29032,36 @@ def _channel_lock_sound(ch):
             _engine.player.audio_set_mute(_want)
     except Exception as _swallowed_error:
         _log_swallowed("_channel_lock_sound: audio_set_mute", _swallowed_error)
+
+
+def _channel_lock_hold_silence():
+    """Each frame: while a locked channel waits for its PIN, its show's sound stays muted and its song's at zero, whatever opened, settled or lifted the sound meanwhile; once it is unlocked or left, a song still playing gets its own level back."""
+    # WARNING: owner 2026-12-26 ("fix password when its on for the channel. i can hear the volume in the background. i should not see or hear anything until the password is put in"): the lock muted the sound only at the tune, and the show's first picture, its settled volume, the next item and the music channel's own player turned it back on.
+    if channel_lock_hides_screen():
+        _engine = _mute_guard_engine(app_state.get("current_channel", ""))
+        try:
+            if _engine is not None and not bool(_engine.player.audio_get_mute()):
+                _engine.player.audio_set_mute(True)
+        except Exception as _swallowed_error:
+            _log_swallowed("_channel_lock_hold_silence: muting the show", _swallowed_error)
+        try:
+            if music_player.get_busy() and float(music_player.get_volume() or 0.0) > 0.0:
+                music_player.set_volume(0.0)
+                pygame.mixer.Channel(1).set_volume(0.0)
+        except Exception as _swallowed_error:
+            _log_swallowed("_channel_lock_hold_silence: silencing the song", _swallowed_error)
+        if not app_state.get("_channel_lock_silenced"):
+            app_state["_channel_lock_silenced"] = True
+            log.info("[CHANNEL LOCK] ch%s: no picture and no sound until the PIN is typed", str(app_state.get("current_channel", "")).zfill(2))
+        return
+    if app_state.pop("_channel_lock_silenced", False):
+        try:
+            if music_player.get_busy():
+                _level = _music_level(app_state.get("active_music_gain", 1.0))
+                music_player.set_volume(_level)
+                pygame.mixer.Channel(1).set_volume(_level)
+        except Exception as _swallowed_error:
+            _log_swallowed("_channel_lock_hold_silence: giving the song its level back", _swallowed_error)
 
 
 def _close_kiosk_pin_popup():
@@ -32176,8 +32424,14 @@ def _hub_future_for_channel(channel_key, now=None, force=False):
             return 0
         _t0 = time.perf_counter()
         _snap = _hub_future_snapshot(_info)
-        _projected = schedule_planner.project_station(_channel, _snap, now, _cached_path_exists, lambda _offset: _start_order_seed(_snap, _offset),
-                                                      _forced, _HUB_FUTURE_HOURS_AHEAD)
+        import media_library as _ml_future
+        _hub_now = _ml_future.shared_schedule_hub()
+        _now_e = now.timestamp()
+        with schedule_planner.following_the_hub(_hub_now, _channel, _snap, now, path_exists=_cached_path_exists,
+                                                standing=_hub_now.planned_rows_between(_hub_channel_key(_channel), _now_e, _now_e + 9 * 86400.0, with_airing=True),
+                                                from_epoch=_now_e):
+            _projected = schedule_planner.project_station(_channel, _snap, now, _cached_path_exists, lambda _offset: _start_order_seed(_snap, _offset),
+                                                          _forced, _HUB_FUTURE_HOURS_AHEAD)
         if _projected is None:
             return 0
         _records, _holiday_today = _projected
@@ -32297,7 +32551,7 @@ def _guide_table_shift(hub, ch, layers, span, old_end):
     # WARNING: owner 2026-11-27: "when today ends at midnight. clear that days schedule, shift day 2 to day one ... and add day 8 to day 7. one shift in the already known schedule. then buffer in one new day at the end"
     start, end, now_e = span
     _have = layers.get(ch)
-    if _have is None:
+    if _have is None or _server_guide_rows(ch) is not None:
         return _guide_table_build(hub, ch, layers, {"all"}, span)
     for name in guide_table.LAYERS:
         kept = [c for c in (_have.get(name) or []) if c[1] > start]
@@ -32366,8 +32620,58 @@ def _guide_table_load(scope):
         return None
 
 
+def _server_guide_rows(ch):
+    """The rows the server sent for a channel that airs from them (the same list playback reads), or None for a channel this computer plans itself."""
+    _rows = _server_rows.get(ch)
+    if not _rows or not (ch in _server_rows_live or _is_server_channel(ch)):
+        return None
+    return _rows
+
+
+def _server_guide_cells(rows, start, end):
+    """The guide cells of the server's rows, the way playback reads them: a row runs from its start until its length is up or the next row begins, whichever comes first (the item on air is the one that began last), so the guide shows what plays."""
+    cells = []
+    for _n, _row in enumerate(rows):
+        _s = float(_row["start"])
+        _e = _s + float(_row["length"])
+        if _n + 1 < len(rows):
+            _e = min(_e, float(rows[_n + 1]["start"]))
+        if _e - _s <= 0.5 or _e <= start or _s >= end:
+            continue
+        _entry = dict(_row["entry"])
+        _entry["duration"] = _e - _s
+        cells.append((_s, _e, _entry))
+    return cells
+
+
+def _guide_table_build_server(hub, ch, layers, rows, span):
+    """A server channel's guide table: from the server's first row on, the server's rows exactly as playback reads them; before it, what this computer's hub saw air. Returns (the table's cell count, True when a cell changed)."""
+    # WARNING: owner 2026-12-26 (send_logs102: "it should just fucking show what going to play, the block is as long as when it starts and when it ends"): the guide laid the hub's history, its copy of the server's sets and their generations together, so a re-plan split shows at the moment it came (03:11:56 on every channel) and later dropped the split part as OFF-AIR; playback reads the server's rows alone, and so does the guide now.
+    start, end, now_e = span
+    _first = float(rows[0]["start"])
+    _past = []
+    for _s, _e, _entry in _guide_table_layer(hub, ch, guide_table.LAYER_PAST, start, end, now_e):
+        if _s >= _first - 0.5:
+            continue
+        if _e > _first:
+            _entry = dict(_entry)
+            _entry["duration"] = _first - _s
+            _e = _first
+        _past.append((_s, _e, _entry))
+    _plan = _server_guide_cells(rows, start, end)
+    layers[ch] = {guide_table.LAYER_PAST: _past, guide_table.LAYER_PLAN: _plan, guide_table.LAYER_FUTURE: []}
+    _merged = ui._guide_merge_cells([(e, s, en, "") for s, en, e in _past + _plan])
+    _midnight = start + ui.GUIDE_PAST_HALF_HOURS * 1800.0
+    if 0.0 <= now_e - _midnight < 86400.0:
+        _merged = guide_table.backfill(_merged, _midnight)
+    return len(_merged), guide_table.put(ch, start, end, [(s, en, e) for e, s, en, _b in _merged])
+
+
 def _guide_table_build(hub, ch, layers, kinds, span):
     """Reads again the layers of one channel the noted kinds of change touch (all of them when the channel has none yet) and puts the channel's table together; returns (the table's cell count, True when a cell changed)."""
+    _srv_rows = _server_guide_rows(ch)
+    if _srv_rows is not None:
+        return _guide_table_build_server(hub, ch, layers, _srv_rows, span)
     start, end, now_e = span
     _have = layers.get(ch)
     if _have is None or "all" in kinds or "history" in kinds:
@@ -32962,6 +33266,14 @@ def _server_rows_scope_of_pick(pick):
     return "user:%s:%s:" % ((pick or {}).get("host", ""), (pick or {}).get("slot_id", ""))
 
 
+def _ml_note_server_rows_change(ch):
+    try:
+        import media_library as _ml
+        _ml.note_schedule_change(ch, "plan")
+    except Exception as _swallowed_error:
+        _log_swallowed("_take_server_rows: telling the guide's table", _swallowed_error)
+
+
 def _take_server_rows(channels, unlink_dropped=False):
     """Keeps the rows the server sent for each streamed channel (paths already moved to the shares); a channel not yet on them becomes ready to switch, and a channel on them has its rows written to this computer's hub again. `channels` is the server's whole set: a server channel held here that it no longer holds rows for (turned off, cleared, no media) is dropped, and with unlink_dropped (a User's copy) its rows in this computer's HUB are unlinked too."""
     # WARNING: Wine test 2026-12-16 (and owner send_logs42, a channel with media OFF-AIR in every block): rows taken here were never marked as held for this setup, so the retune for "the server's first schedule arrived" 22 s later took the setup for a new one and dropped them; the channels went back to the rows kept from the last run (ch09 Family Ties Up where the server now plans Cartoon Hour), and the server does not send an unchanged schedule again, so a User aired an old plan until it ran out. The rows are held for the setup they came in.
@@ -32974,8 +33286,12 @@ def _take_server_rows(channels, unlink_dropped=False):
         _rows = sorted((r for r in (_server_row(x) for x in (_raw or [])) if r is not None), key=lambda r: (r["start"], r["slot"], r["position"]))
         if not _rows:
             continue
+        _was = _server_rows.get(_ch)
         _server_rows[_ch] = _rows
         _server_rows_on_air.pop(_ch, None)
+        if _was is None or [(r["start"], r["length"], r["entry"].get("path")) for r in _was] != [(r["start"], r["length"], r["entry"].get("path")) for r in _rows]:
+            # WARNING: the guide reads a server channel's rows from this list (_guide_table_build_server), so a new list tells the guide's table at once.
+            _ml_note_server_rows_change(_ch)
         if _ch in _server_rows_live:
             _queue_server_rows_place(_ch)
         else:
@@ -33175,6 +33491,34 @@ def _local_profile_rows_worker():
             _app_shutting_down.wait(1.0)
 
 
+def _mode_now():
+    """Which of the four modes the program is in: server profile edit, server profile viewing (a server profile of this PC on screen), server profile streaming (a server's channels over the network) or regular."""
+    if _editing_slot() is not None:
+        return "server profile edit"
+    if app_state.get("active_local_profile") is not None:
+        return "server profile viewing"
+    if globals().get("server_schedule_client") is not None:
+        return "server profile streaming"
+    return "regular"
+
+
+_mode_logged = [None]
+
+
+def _note_mode_change():
+    """Writes one line to the log and the timeline when the mode changes, so every line after it is known to be in that mode."""
+    # WARNING: owner 2026-12-24 (README 522su point 8): the mode is written when it changes, not on every line, so the log stays light.
+    try:
+        mode = _mode_now()
+    except Exception as _swallowed_error:
+        _log_swallowed("_note_mode_change: reading the mode", _swallowed_error)
+        return
+    if mode != _mode_logged[0]:
+        log.info("[MODE] %s%s", mode, "" if _mode_logged[0] is None else " (was %s)" % _mode_logged[0])
+        timeline.note("mode", "mode: %s" % mode)
+        _mode_logged[0] = mode
+
+
 def _editing_slot():
     """The server profile whose channel file is open here for editing (Manage Server), or None."""
     if db is None:
@@ -33276,7 +33620,20 @@ def _station_playback_state(channel_key, epoch=None, snap_internal_advance=False
     if _key in _server_rows_live or _is_server_channel(_key):
         # WARNING: owner 2026-11-27: a server's channel is never worked out by this computer's scheduler, not even for a moment while the rows load.
         return _server_rows_state(_key, _epoch)
-    return _scheduler_playback_state(_key, snap_internal_advance, trust_recent_stop, allow_cold_anchor_resume)
+    with _following_the_hub(_key):
+        return _scheduler_playback_state(_key, snap_internal_advance, trust_recent_stop, allow_cold_anchor_resume)
+
+
+def _following_the_hub(channel_key):
+    """The context this computer's scheduler works a channel out in: every draw follows the HUB's record of each bundle (schedule_planner.following_the_hub), the same rule the server's plan follows."""
+    _info = db.channels_db.get(str(channel_key).zfill(2), {}) if db is not None else {}
+    try:
+        import media_library as _ml_sched
+        return schedule_planner.following_the_hub(_ml_sched.shared_schedule_hub(), str(channel_key).zfill(2), _info, datetime.datetime.now(),
+                                                  path_exists=_cached_path_exists)
+    except Exception as _swallowed_error:
+        _log_swallowed("_following_the_hub: opening the HUB's bundles", _swallowed_error)
+        return contextlib.nullcontext()
 
 
 _rows_wait_noted = {}
@@ -35758,9 +36115,25 @@ _static_sound_state = {
 _STATIC_LOOP_CROSSFADE_MS = performance_governor.STATIC_LOOP_CROSSFADE_MS if performance_governor is not None else 200.0
 
 
+def _static_sound_owner():
+    """Who wants the Static noise on this frame, in a few words: the function that drew the Static and the channel on air."""
+    try:
+        frame = sys._getframe(2)
+        while frame is not None and frame.f_code.co_name in ("_render_transition_static", "_draw_static_channel", "_draw_schedule_pending"):
+            frame = frame.f_back
+        where = "%s line %d" % (frame.f_code.co_name, frame.f_lineno) if frame is not None else "?"
+    except Exception as _swallowed_error:
+        _log_swallowed("_static_sound_owner", _swallowed_error)
+        where = "?"
+    return "ch%s (%s)" % (str(app_state.get("current_channel", "")).zfill(2), where)
+
+
 def _static_sound_play():
     """Starts the Static noise, or keeps it going: a one-shot loop of the noise is played, and a fresh copy is started _STATIC_LOOP_CROSSFADE_MS before it ends and blended in, so the loop point is never heard as a stop-and-restart."""
     # WARNING: a mixer channel keeps the volume another sound gave it, so each new channel is set back to full once it is not blending; the noise's own volume is the Sound-level volume, which reaches every channel playing it.
+    # WARNING: owner 2026-12-24 ("that static either belonged to another channel or the transition, and it should have stayed with that other channel or transition"): the timeline names each new owner of the noise.
+    _static_sound_state["owner"] = _static_sound_owner()
+    timeline.owner("static noise", _static_sound_state["owner"])
     app_state["_static_sound_frame"] = app_state.get("_nav_frame_id", 0)
     if 'static_audio' not in globals() or static_audio is None:
         return
@@ -35835,6 +36208,8 @@ def _static_sound_stop(where):
     _secondary_busy = secondary is not None and secondary.get_busy()
     if not _primary_busy and not _secondary_busy:
         return
+    timeline.owner("static noise", None)
+    timeline.note("sound", "static noise stopped by %s on ch%s" % (where, str(app_state.get("current_channel", "")).zfill(2)), key=("static stop", where))
     if _primary_busy:
         primary.stop()
     if _secondary_busy:
@@ -35850,10 +36225,17 @@ def _static_sound_stop(where):
 
 
 def _stop_transition_static():
+    """Stops the Static noise unless a Static-style burst or flip is running; the stop is named after the function and line that asked for it."""
     # WARNING: this must do nothing while a Static-style burst or flip is running, or the noise is cut every frame and never heard.
     if _static_transition_running():
         return
-    _static_sound_stop("a transition that is not Static style")
+    try:
+        _caller = sys._getframe(1)
+        _where = "%s line %d (no Static burst running)" % (_caller.f_code.co_name, _caller.f_lineno)
+    except Exception as _swallowed_error:
+        _log_swallowed("_stop_transition_static: naming the caller", _swallowed_error)
+        _where = "no Static burst running"
+    _static_sound_stop(_where)
 
 
 def _mute_guard_engine(ch):
@@ -37453,6 +37835,66 @@ def _drain_screen_thread_jobs():
             log.exception("[PLAYBACK THREAD] a step handed to the screen thread failed")
 
 
+# WARNING: the fallback number below must match PLAYER_CHECK_SETTLE_MS in performance_governor.py; it is used only when that module fails to import.
+PLAYER_CHECK_SETTLE_MS = getattr(performance_governor, "PLAYER_CHECK_SETTLE_MS", 3000) if performance_governor is not None else 3000
+_player_check_state = {"next_ms": 0}
+
+
+def _check_players_belong(now_ticks):
+    """Once a second, with a channel settled (no flip, burst, black shield, load or tune under PLAYER_CHECK_SETTLE_MS old): a player that makes sound is stopped or muted, with a [PLAYER LEAK] warning and a timeline line naming it, when it does not belong to the channel on air."""
+    # WARNING: owner 2026-12-24 ("make sure each one starts and works on only its channels video or audio when it comes on, and stops all its video, audio on exit"): each player belongs to one kind of channel; channel 3's music, game, DVD and CD to channel 3, the song player to a Visualizer channel or the guide's preview, the video player to every channel but 3.
+    if now_ticks < _player_check_state["next_ms"]:
+        return
+    _player_check_state["next_ms"] = now_ticks + 1000
+    ch = str(app_state.get("current_channel", "")).zfill(2)
+    if (_surf_origin_active() or not _channel_transition_over() or app_state.get("is_loading", False)
+            or _load_in_flight_for(ch) or now_ticks - (app_state.get("_tune_started_ticks") or 0) < PLAYER_CHECK_SETTLE_MS):
+        return
+    found = []
+    if ch == "03":
+        _st = _static_sound_state
+        if any(c is not None and c.get_busy() for c in (_st["primary_channel"], _st["secondary_channel"])):
+            found.append("the Static noise (last asked for by %s)" % _st.get("owner", "unknown"))
+            _static_sound_stop("the player check on ch03")
+    if ch != "03":
+        if _ch03_music_is_playing():
+            found.append("channel 3's game music")
+            _stop_ch03_menu_music()
+        _core = getattr(game_deck, "_libretro_core", None) if game_deck is not None else None
+        if _core is not None and getattr(_core, "is_loaded", False) and not getattr(_core, "_muted", True):
+            found.append("channel 3's game sound")
+            game_deck.set_libretro_volume(db.config.get("global_volume", 70) if db else 70, True)
+        if dvd_engine is not None and game_deck is not None and getattr(game_deck, "dvd_playback_active", False):
+            try:
+                if dvd_engine.player.is_playing() and not dvd_engine.player.audio_get_mute():
+                    found.append("channel 3's DVD sound")
+                    dvd_engine.player.audio_set_mute(True)
+            except Exception as _swallowed_error:
+                _log_swallowed("_check_players_belong: the DVD player", _swallowed_error)
+        _cd = getattr(game_deck, "cd_player", None) if game_deck is not None else None
+        if _cd is not None and getattr(game_deck, "cd_playback_active", False) and not getattr(_cd, "_muted", True):
+            found.append("channel 3's CD sound")
+            _cd.mute(True)
+    _ch_info = db.channels_db.get(ch, {}) if db is not None else {}
+    _song_allowed = _ch_info.get("is_visualizer", False) or (ch == "04" and app_state.get("music_owner") == "guide_preview")
+    if not _song_allowed and music_player.get_busy():
+        found.append("the song player (%s)" % (app_state.get("music_owner") or "no owner"))
+        music_player.stop()
+        app_state["music_owner"] = ""
+    if ch == "03" and vlc_engine is not None:
+        try:
+            if vlc_engine.player.is_playing() and not vlc_engine.player.audio_get_mute():
+                found.append("the video player")
+                vlc_engine.player.audio_set_mute(True)
+                vlc_engine.stop(block=False)
+        except Exception as _swallowed_error:
+            _log_swallowed("_check_players_belong: the video player", _swallowed_error)
+    for what in found:
+        log.warning("[PLAYER LEAK] %s was still playing on ch%s, where it does not belong; it is stopped (last channel change: %s)",
+                    what, ch, app_state.get("_last_channel_change_note", "unknown"))
+        timeline.note("sound", "leak: %s on ch%s, stopped" % (what, ch))
+
+
 def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advance=False, is_boot=False, pre_captured_position=None, snap_internal_advance=None):
     """Tunes the TV to a channel (or the same channel again for the next item); on any thread but the playback thread it hands the tune to the playback thread and returns at once."""
     if is_boot and not app_state.get("_boot_tune_ticks"):
@@ -37484,6 +37926,12 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         _static_sound_stop("change_channel")
     
     old_ch = app_state.get("current_channel", "05")
+    if not internal_advance:
+        app_state["_last_channel_change_note"] = "ch%s -> ch%s by %s; transition %s%s" % (
+            str(old_ch).zfill(2), str(new_ch).zfill(2),
+            "the start" if is_boot else ("Up/Down" if is_surfing else ("the guide" if str(old_ch).zfill(2) == "04" else "a tune")),
+            _configured_transition_style(), "; the same channel again" if str(old_ch).zfill(2) == str(new_ch).zfill(2) else "")
+        timeline.note("channel", app_state["_last_channel_change_note"])
     if str(old_ch).zfill(2) != str(new_ch).zfill(2):
         _drop_channel_loads(f"the viewer went from ch{str(old_ch).zfill(2)} to ch{str(new_ch).zfill(2)}")
 
@@ -37663,9 +38111,13 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
 
     _guide_entry_warm_skip_stop = False
     _guide_entry_warm_target_file = None
+    # WARNING: owner 2026-12-26 ("went from music visualizer to the tv guide ... the song ... had a nice long drop out while it reloaded"; send_logs97 ch31: "starts on ch31 (watching ch31, last highlighted ch21)" and Holes opened again): the guide starts on the channel being watched, so whether the playing show or song carries on into the guide is asked of that row, the one guide_start_row picks below, not of the row last highlighted in the guide.
+    _guide_entry_row = None
+    if new_ch == "04" and old_ch and old_ch != "04" and db is not None:
+        _guide_entry_row = menu_nav.guide_start_row(menu_nav.guide_rows(db.channels_db), old_ch, app_state.get("highlighted_guide_channel", "05"))
     if (_GUIDE_WARM_CONTINUATION_ENABLED and new_ch == "04" and old_ch and old_ch != "04"
             and vlc_engine is not None):
-        _warm_hl = str(app_state.get("highlighted_guide_channel", "05")).zfill(2)
+        _warm_hl = str(_guide_entry_row or app_state.get("highlighted_guide_channel", "05")).zfill(2)
         try:
             if int(_warm_hl) < 5:
                 _warm_hl = "05"
@@ -37706,7 +38158,7 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
     _guide_entry_warm_music_file = None
     if (_GUIDE_WARM_CONTINUATION_ENABLED and new_ch == "04" and old_ch and old_ch != "04"
             and app_state.get("music_owner") == "live_visualizer"):
-        _warm_hl_vis = str(app_state.get("highlighted_guide_channel", "05")).zfill(2)
+        _warm_hl_vis = str(_guide_entry_row or app_state.get("highlighted_guide_channel", "05")).zfill(2)
         try:
             if int(_warm_hl_vis) < 5:
                 _warm_hl_vis = "05"
@@ -37895,8 +38347,11 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         # WARNING: owner logs 2026-11-28 (send_logs85, 03:41:44): Bones ended 0.11 s before its slot, the schedule still named its last part, the advance snapped to that part's start and 21 minutes of it played again (and at 08:43:12 a commercial played twice); an item this channel aired is never opened again by an advance: the seconds its slot still has are played ahead and the next item is asked for.
         _left = float(t_state.get("duration") or 0) - (float(t_state.get("seek") or 0) - float(t_state.get("seek_slot_offset") or 0))
         _server_rows_ahead[_adv_key] = _server_rows_ahead.get(_adv_key, 0.0) + max(0.0, _left) + 0.02
-        log.info("[PLAY AHEAD] ch%s: the schedule still had %s (from %.1f s) on air for %.2f s, and this channel already aired it; the next item is opened instead of the same one again",
-                 _adv_key, os.path.basename(str(t_state["file"])), float(t_state.get("seek_slot_offset") or 0), max(0.0, _left))
+        # WARNING: owner 2026-12-25 (send_logs97, ch31 18:59:43): the schedule repeated 5058 s of Richie Rich and this channel ran that far ahead of the guide; a skip longer than PLAY_AHEAD_WARN_S means the server's rows repeat a show (server_planner._keep_show_on_air), so it is a warning.
+        (log.warning if _left > PLAY_AHEAD_WARN_S else log.info)(
+            "[PLAY AHEAD] ch%s: the schedule still had %s (from %.1f s) on air for %.2f s, and this channel already aired it; the next item is opened instead of the same one again%s",
+            _adv_key, os.path.basename(str(t_state["file"])), float(t_state.get("seek_slot_offset") or 0), max(0.0, _left),
+            "; the schedule repeats a show this channel aired, so the channel now plays ahead of the guide" if _left > PLAY_AHEAD_WARN_S else "")
         t_state = calculate_slotted_playback_state(new_ch, snap_internal_advance=True)
     if internal_advance and t_state.get("mode") in ("Video", "Commercial") and t_state.get("file"):
         _into_slot = float(t_state.get("seek") or 0) - float(t_state.get("seek_slot_offset") or 0)
@@ -38585,7 +39040,7 @@ def _gain_shortcut_file():
     """The file the hold-Enter gain shortcut changes: the song or video on the live station on screen; an empty string when a menu or box is open, the channel is 03, 04 or Static, or Loudness Scan is off."""
     if db is None:
         return ""
-    for _flag in ("show_menu", "show_splash", "show_quit_confirm", "show_restart_confirm", "file_explorer_active"):
+    for _flag in ("show_menu", "show_splash", "show_quit_confirm", "file_explorer_active"):
         if app_state.get(_flag, False):
             return ""
     _ch = str(app_state.get("current_channel", "")).zfill(2)
@@ -38985,6 +39440,16 @@ def _note_drive_unreachable(ch, path, why):
         log.warning("%s ch%s: %s does not answer (%s); no re-tune and no skip, the channel keeps its place and plays the moment the drive answers",
                     _unreachable_tag(path), _key[0], media._drive_root_of(path) or path, why)
     _fault_static_labels[_key[0]] = _unreachable_label(path)
+
+
+def _same_server_file(a, b):
+    """True when two paths name one file of a server, one under the server's name and one under the address its shares are read at now (server_remote_files.current_location)."""
+    try:
+        return bool(a) and bool(b) and os.path.normcase(os.path.normpath(server_remote_files.current_location(str(a)))) == os.path.normcase(
+            os.path.normpath(server_remote_files.current_location(str(b))))
+    except Exception as _swallowed_error:
+        _log_swallowed("_same_server_file", _swallowed_error)
+        return False
 
 
 def _drive_back(root):
@@ -41296,6 +41761,10 @@ while True:
     events = pygame.event.get()
     now_ticks = pygame.time.get_ticks()
     app_state["_nav_frame_id"] = app_state.get("_nav_frame_id", 0) + 1
+    _note_mode_change()
+    _check_players_belong(now_ticks)
+    _channel_lock_idle_move(now_ticks)
+    _channel_lock_hold_silence()
 
     _loop_gap_ms = now_ticks - app_state.get("_loop_prev_ticks", now_ticks)
     app_state["_loop_prev_ticks"] = now_ticks
@@ -41359,7 +41828,6 @@ while True:
                                     or app_state.get("show_clear_confirm", False)
                                     or app_state.get("show_splash", False)
                                     or app_state.get("show_quit_confirm", False)
-                                    or app_state.get("show_restart_confirm", False)
                                     or app_state.get("file_explorer_active", False)))
                 if not _mnav_released and _mnav_same_layer and _mnav_repeat_ok:
                     events.append(pygame.event.Event(
@@ -41460,6 +41928,8 @@ while True:
             target_burn_in_safe_ch = str(app_state.get("highlighted_guide_channel", "05")).zfill(2)
             app_state["loaded_preview_path_cache"] = ""
             change_channel(target_burn_in_safe_ch)
+            # WARNING: owner 2026-12-24 (README 522su point 6): a frame that ends before its last checks says so in the timeline; the Static check runs on the next frame.
+            timeline.note("frame", "frame ended early: the guide sat idle and tuned ch%s" % target_burn_in_safe_ch, key=("frame early", "guide idle"))
             continue
 
     try:
@@ -41620,9 +42090,8 @@ while True:
     except Exception as _pic_tick_e:
         _log_warn_throttled("picture_adjust_tick", "[PICTURE ADJUST] checking the Video tab values failed: %s", _pic_tick_e)
 
+    _timeline_presses(events, now_ticks)
     for event in events:
-        if event.type == pygame.KEYDOWN and MENU_KEY_LOG_ENABLED and app_state.get("show_menu", False):
-            _note_menu_key(event, now_ticks)
         # WARNING: owner 2026-12-03 (the X did nothing after a PS2 game): SDL sends QUIT only when its last window closes, and the hidden window the OpenGL game cores draw through (libretro_gl._hidden_window) stays until the app quits, so after such a game the X brought only WINDOWCLOSE; both are the app's close.
         if event.type == pygame.QUIT or event.type == pygame.WINDOWCLOSE:
             _close_from =("; asked by %s %.1f s ago" % (_CLOSE_SOURCE[-1][0], time.monotonic() - _CLOSE_SOURCE[-1][1])) if _CLOSE_SOURCE else "; no Windows close message was seen (an SDL quit, or the app's own)"
@@ -44727,6 +45196,7 @@ while True:
 
         _present_cpu_window()
         clock.tick(60)
+        timeline.note("frame", "frame ended early: the start's loading screen", key=("frame early", "loading screen"))
         continue
 
     # ========================================================================
@@ -45218,6 +45688,13 @@ while True:
                 loaded_path = os.path.normpath(_vlc_mrl_path(current_media.get_mrl())).lower()
             sched_path = os.path.normpath(current_playback_state["file"]).lower()
             _finish_first = False
+            if loaded_path and loaded_path != sched_path and _same_server_file(loaded_path, sched_path):
+                # WARNING: owner send_logs90 2026-12-25 ("it was an obvious repeat of the episode"): at 01:19 the server's files moved from its name to its address (use_address_the_link_found), so the schedule named \\<address>\...\S01E13.mkv while the player held \\<name>\...\S01E13.mkv; the clock switch took them for two files, and at 01:51, with the player stalled while the server did not answer, it opened "the next one", the same episode, from 0 s.
+                if app_state.get("_clock_switch_same_logged") != (loaded_path, sched_path):
+                    app_state["_clock_switch_same_logged"] = (loaded_path, sched_path)
+                    log.info("[CLOCK SWITCH] ch%s: the player and the schedule name the same file, %s, under the server's name and its address; it plays on",
+                             ch, os.path.basename(sched_path))
+                loaded_path = sched_path
             if loaded_path and loaded_path != sched_path:
                 try:
                     _cs_pos_ms = vlc_engine.player.get_time()
@@ -45243,8 +45720,9 @@ while True:
                 _finish_first = vlc_engine.player.get_state() == vlc.State.Playing and (
                     _clock_switch_lets_file_finish(_cs_pos_ms, _cs_len_ms)
                     or (_cs_pos_ms is not None and _cs_end_ms and 0 <= _cs_pos_ms < _cs_end_ms - 40))
-                if app_state.get("_clock_switch_logged") != (loaded_path, sched_path):
-                    app_state["_clock_switch_logged"] = (loaded_path, sched_path)
+                # WARNING: owner send_logs90 2026-12-25: the line was written once per pair of files, so the later cut (the player stalled) that reopened the episode left no line; a new verdict for the same pair is written too.
+                if app_state.get("_clock_switch_logged") != (loaded_path, sched_path, _finish_first):
+                    app_state["_clock_switch_logged"] = (loaded_path, sched_path, _finish_first)
                     log.info("[CLOCK SWITCH] ch%s: the clock has moved from %s (at %s of %s ms; its record: %s, part from %.1f s for %.1f s, cut for a break %s) to %s -> %s",
                              ch, os.path.basename(loaded_path), _cs_pos_ms, _cs_len_ms,
                              os.path.basename(str(_cs_anchor.get("file") or "")) or "none",
@@ -45460,7 +45938,6 @@ while True:
                         app_state.get("show_menu", False)
                         or app_state.get("show_splash", False)
                         or app_state.get("show_quit_confirm", False)
-                        or app_state.get("show_restart_confirm", False)
                     )
                     game_deck.render_libretro(screen, _deck_render_rect, crt_cfg=crt_cfg,
                                                overlay_open=_menu_overlay_open)
@@ -46015,6 +46492,7 @@ while True:
                 app_state["_stall_recovery_inflight"] = True
                 app_state["_stall_retune_next_ticks"] = now_ticks + STALL_RETUNE_GAP_MS
                 _recover_from_playback_stall(ch, _stalled_ms, _stall_threshold)
+                timeline.note("frame", "frame ended early: ch%s re-tuned after its picture stalled %d ms" % (str(ch).zfill(2), _stalled_ms), key=("frame early", "stall"))
                 continue
 
             _keep_playback_on_schedule(ch, current_state, now_ticks)
@@ -46769,7 +47247,6 @@ while True:
         _overlay_active = (app_state.get("show_menu", False)
                             or app_state.get("show_splash", False)
                             or app_state.get("show_quit_confirm", False)
-                            or app_state.get("show_restart_confirm", False)
                             or app_state.get("file_explorer_active", False))
 
         OSD_COLOR = _osd_ui_color()
@@ -47108,81 +47585,6 @@ while True:
 
     elif app_state.get("show_quit_confirm", False):
         render_quit_prompt(_overlay_target(screen), active_theme, db)
-        
-    elif app_state.get("show_restart_confirm", False):
-        elapsed_popup_ms = now_ticks_ms - app_state.get("restart_confirm_shown_at", now_ticks_ms)
-        if elapsed_popup_ms >= CONFIRM_POPUP_IDLE_CLOSE_MS:
-            log.warning("[ANTI-BURN-IN SHIELD] Restart popup timed out. Reverting changes.")
-            app_state["show_restart_confirm"] = False
-        else:
-            def _draw_restart_popup(rs_surf):
-                """The restart pop-up drawn on rs_surf at the menu's design size."""
-                w_w, w_h = rs_surf.get_size()
-            
-                native_box_w = 650
-                native_box_h = 240
-            
-                box_w = min(native_box_w, w_w - 20)
-                box_h = min(native_box_h, w_h - 20)
-                box_x = (w_w - box_w) // 2
-                box_y = (w_h - box_h) // 2
-            
-                scale_factor = 1.0 if w_w >= native_box_w else (w_w / 1920.0)
-            
-                import colorsys
-                bg_hue = db.config.get("theme_bg_hue", 220) / 360.0 if db is not None else 220/360.0
-                ui_hue = db.config.get("theme_ui_hue", 140) / 360.0 if db is not None else 140/360.0
-                r, g, b = colorsys.hsv_to_rgb(ui_hue, 0.9, 1.0)
-                NEON_GREEN = (int(r * 255), int(g * 255), int(b * 255))
-                r, g, b = colorsys.hsv_to_rgb(bg_hue, 0.6, 0.15)
-                MIDNIGHT_NAVY = (int(r * 255), int(g * 255), int(b * 255))
-                TEXT_WHITE  = COLOR_TEXT_WHITE
-                ARCADE_GOLD = COLOR_ARCADE_GOLD
-                ACTION_RED  = COLOR_ACTION_RED
-            
-                slider_val = db.config.get("menu_opacity", 50) if db is not None else 50
-                menu_opacity = int((slider_val / 100.0) * 255)
-                popup_surface = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
-                popup_surface.fill(MIDNIGHT_NAVY + (menu_opacity,))
-                rs_surf.blit(popup_surface, (box_x, box_y))
-            
-                border_thickness = 2 if w_w >= native_box_w else max(1, int(2 * scale_factor))
-                pygame.draw.rect(rs_surf, NEON_GREEN, (box_x, box_y, box_w, box_h), border_thickness)
-            
-                size_lg = 18 if w_w >= native_box_w else max(10, int(18 * scale_factor))
-                size_sm = 15 if w_w >= native_box_w else max(6, int(15 * scale_factor))
-                size_info = 12 if w_w >= native_box_w else max(6, int(12 * scale_factor))
-            
-                font_lg = _cached_sys_font("Courier New", size_lg, bold=True)
-                font_sm = _cached_sys_font("Courier New", size_sm, bold=True)
-                font_info = _cached_sys_font("Courier New", size_info, bold=True)
-            
-                lbl_w1 = font_lg.render("RESTART IS REQUIRED TO", True, ARCADE_GOLD)
-                lbl_w2 = font_lg.render("MAKE THIS CHANGE", True, ARCADE_GOLD)
-                lbl_setup_warning = font_info.render("Make sure ES-DE.exe is already setup before turning on channel 03", True, ACTION_RED)
-            
-                padding_y1 = 20 if w_w >= native_box_w else max(5, int(20 * scale_factor))
-                padding_y2 = 45 if w_w >= native_box_w else max(10, int(45 * scale_factor))
-                padding_y3 = 75 if w_w >= native_box_w else max(15, int(75 * scale_factor))
-            
-                rs_surf.blit(lbl_w1, (box_x + (box_w // 2) - (lbl_w1.get_width() // 2), box_y + padding_y1))
-                rs_surf.blit(lbl_w2, (box_x + (box_w // 2) - (lbl_w2.get_width() // 2), box_y + padding_y2))
-                rs_surf.blit(lbl_setup_warning, (box_x + (box_w // 2) - (lbl_setup_warning.get_width() // 2), box_y + padding_y3))
-            
-                current_choice = app_state.get("restart_confirm_selection", "No")
-                button_y = box_y + (135 if w_w >= native_box_w else max(25, int(135 * scale_factor)))
-                # WARNING: every Yes/No popup draws its buttons through ui.draw_popup_yes_no: Yes green on the left, No red on the right (owner 2026-11-03).
-                draw_popup_yes_no(rs_surf, box_x + box_w // 2, button_y, current_choice, True, font_sm, NEON_GREEN,
-                                  mouse_state=lambda _c: {"restart_confirm_selection": _c})
-            
-                time_left_sec = max(0, 20 - int(elapsed_popup_ms / 1000.0))
-                lbl_foot = font_sm.render(f"AUTO-CLOSE IN {time_left_sec}S TO REVERT", True, ACTION_RED)
-                footer_y = box_y + box_h - (25 if w_w >= native_box_w else max(5, int(25 * scale_factor)))
-                rs_surf.blit(lbl_foot, (box_x + (box_w // 2) - (lbl_foot.get_width() // 2), footer_y))
-
-            # WARNING: owner 2026-12-13 ("make sure this translates to all other menus ... yes no pop ups, controls menu, esc pop up"): the pop-up is drawn at its design size and scaled by the Main Menu's own scale on this screen.
-            draw_at_menu_scale(_overlay_target(screen), db, _draw_restart_popup)
-            
 
     else:
         pass
@@ -47222,8 +47624,8 @@ while True:
             if app_state.get("update_install_active", False):
                 _draw_update_install_overlay(_popup_target)
         else:
-            if app_state.get("clear_confirm_target") == "channel_lock_tune":
-                # WARNING: owner 2026-12-22: a locked channel shows nothing but the PIN box until the right PIN is typed.
+            if app_state.get("clear_confirm_target") == "channel_lock_tune" or channel_lock_hides_screen():
+                # WARNING: owner 2026-12-22: a locked channel shows nothing but the PIN box until the right PIN is typed; owner 2026-12-26 ("i should not see or hear anything until the password is put in"): another popup over a locked channel keeps the picture covered too.
                 _popup_target.fill((0, 0, 0))
             render_clear_confirm_popup(_popup_target, active_theme, db, app_state)
 
@@ -47261,7 +47663,6 @@ while True:
             app_state.get("show_menu", False)
             or app_state.get("show_splash", False)
             or app_state.get("show_quit_confirm", False)
-            or app_state.get("show_restart_confirm", False)
             or app_state.get("file_explorer_active", False)
             # WARNING: Wine test 2026-12-18: the Organizer opened from the tray while the game station's screen saver was up stayed under the saver, and the Organizer took every key, so nothing could wake it; the Organizer is a menu like the others here.
             or organizer_menu.is_open()
@@ -47517,7 +47918,6 @@ while True:
             and not app_state.get("show_menu", False)
             and not app_state.get("show_splash", False)
             and not app_state.get("show_quit_confirm", False)
-            and not app_state.get("show_restart_confirm", False)
             and not app_state.get("file_explorer_active", False)):
         # WARNING: the grey cover is Black-style only; painting it in Static style hides the static the flip must show.
         if _configured_transition_style() != "static":

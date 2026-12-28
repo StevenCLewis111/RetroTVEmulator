@@ -15,7 +15,7 @@ Ways to tidy (organize_folder's "how"):
     duplicates  identical copies (same content) into "To delete\\Duplicates", keeping the oldest
     rules       only your own rules ("invoices go to Documents\\Finances")
 """
-import os, re, time, json, shutil
+import os, time, json, shutil
 import config as C, logs
 from tools.safe_paths import resolve, NotAllowed
 
@@ -39,9 +39,6 @@ TYPES = {
     "3D and Design": ".stl .obj .fbx .blend .3mf .gcode .vrm .ai .eps .indd .fig",
     "Subtitles": ".srt .ass .ssa .sub .vtt",
 }
-EXT_TO_TYPE = {ext: folder for folder, exts in TYPES.items() for ext in exts.split()}
-MONTHS = ["01 January", "02 February", "03 March", "04 April", "05 May", "06 June", "07 July", "08 August",
-          "09 September", "10 October", "11 November", "12 December"]
 
 # WARNING: (how, folder) -> plan, so what runs is exactly what you were shown
 _plans = {}
@@ -173,7 +170,5 @@ def undo_last_organize():
     msg = f"Undid \"{todo['title']}\" from {todo['at']}: put {back} item{'s' * (back != 1)} back."
     return msg + (" Problems: " + "; ".join(problems) if problems else "")
 
-
-BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 

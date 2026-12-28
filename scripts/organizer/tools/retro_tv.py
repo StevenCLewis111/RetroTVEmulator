@@ -18,7 +18,7 @@ How the emulator reads a library (from its README and scripts/media/media.py):
   - Commercials and bumpers: clips of 5 minutes or less (anything longer is rejected as a commercial).
   - The guide drops years, release tags and episode markers from what it shows, but clean names work best.
 """
-import os, re
+import os
 import logging
 # WARNING: logs.failed: a failure carried past is written down once
 import logs
@@ -26,7 +26,6 @@ import logs
 NAME = "Retro TV Emulator"
 VIDEO_OK = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".m2ts"}
 MUSIC_OK = {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".wma"}
-CAPTIONS_OK = {".srt", ".vtt", ".ass", ".ssa", ".sub", ".smi"}
 try:
     import performance_governor as _gov
 except Exception as _gov_error:
@@ -34,7 +33,6 @@ except Exception as _gov_error:
     _gov = None
 # WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_RETRO_TV_*, COMMERCIAL_MAX_SECONDS); they are used only when that module fails to import.
 COMMERCIAL_MAX_SECONDS = getattr(_gov, "COMMERCIAL_MAX_SECONDS", 300) if _gov is not None else 300
-SKIPPED_WORDS = re.compile(r"(?i)(?:^|[ ._()\[\]-])(?:unaired[ ._-]*pilot|unaired|bonus|extras?|featurette|trailer|sample)(?:$|[ ._()\[\]-])")
 
 
 def needs_converting(path):

@@ -36,13 +36,43 @@ class ConvertError(RuntimeError): pass
 def ext(p): return os.path.splitext(p)[1].lower().lstrip(".")
 
 # WARNING: ---------------------------------------------------------------- finding FFmpeg and reading files
+_ffmpeg_noted = set()
+
+
+def _note_ffmpeg(path):
+    """Writes once per ffmpeg, on a background thread, its path and version, or that it does not start."""
+    # WARNING: owner 2026-12-24 (README 522su point 5): which ffmpeg the Organizer uses and whether it runs is written at the first use.
+    if path in _ffmpeg_noted:
+        return
+    _ffmpeg_noted.add(path)
+    import threading
+
+    def _run():
+        try:
+            r = subprocess.run([path, "-hide_banner", "-version"], capture_output=True, text=True, errors="replace", timeout=15,
+                               stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            first = (r.stdout or "").strip().splitlines()
+            if r.returncode == 0 and first:
+                log.info("[FFMPEG] %s (%s)", first[0][:160], path)
+            else:
+                said = (r.stderr or "").strip().splitlines()
+                log.warning("[FFMPEG] %s did not run: exit %s, %s", path, r.returncode, said[-1][:200] if said else "no error text")
+        except Exception as error:
+            log.warning("[FFMPEG] %s did not run: %s", path, error)
+    threading.Thread(target=_run, name="ffmpeg-version", daemon=True).start()
+
+
 def ffmpeg():
     # WARNING: owner 2026-12-09: inside the Retro TV Emulator the tray names the app's own ffmpeg (tools/ffmpeg.exe), so the Organizer carries no copy of its own.
     p = C.get("convert.ffmpeg") or os.environ.get("RTVE_FFMPEG") or shutil.which("ffmpeg")
-    if p and (os.path.exists(p) or shutil.which(p)): return p
+    if p and (os.path.exists(p) or shutil.which(p)):
+        _note_ffmpeg(p)
+        return p
     try:
         import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
+        p = imageio_ffmpeg.get_ffmpeg_exe()
+        _note_ffmpeg(p)
+        return p
     except Exception:
         raise ConvertError("The program's FFmpeg (tools\\ffmpeg.exe) was not found, so videos cannot be read or converted.")
 
@@ -145,8 +175,6 @@ def left_out(info, to):
                 "Convert to mkv instead to keep them.")
     if info["subs"] and to in ("avi", "webm"): return f"The subtitles were left out: a .{to} can't hold them."
     return ""
-
-RESOLUTIONS = [("2160p (4K)", 2160), ("1440p", 1440), ("1080p", 1080), ("720p", 720), ("480p", 480), ("360p", 360)]
 
 def height_of(v):
     """'720p', '720', '4k', 'full hd', 'hd' -> 720 / 2160 / 1080 / 720; '', 'keep', 'original' -> None"""
@@ -330,6 +358,9 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
     last = ""
     for i, (pre, args) in enumerate(attempts):
         job.check()
+        # WARNING: owner 2026-12-26 (send_logs99, 01:10:19): the service was closing for an update, shutdown ended try 1 and try 2 started a new ffmpeg.exe, which held the file the update had to replace; no try starts once the Organizer is closing.
+        if jobs._stopping:
+            _rm(dst); raise jobs.Cancelled()
         gpu_try = _which_card(args) is not None
         # WARNING: the graphics card decodes too
         hw = ["-hwaccel", "auto"] if gpu_try and speed.hw_decode() and "-hwaccel" not in pre and "-init_hw_device" not in pre else []
@@ -374,7 +405,7 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
                     warned = True; log.warning("slow conversion: %.2fx real time %s (%s)", sp, job.how, " ".join(args)[:200])
         if stalled: job.proc.stdout.close()
         code = job.proc.wait(); errf.seek(0); last = errf.read().decode(errors="replace").strip()[-800:]; errf.close()
-        if job.cancelled:
+        if job.cancelled or jobs._stopping:
             _rm(dst); raise jobs.Cancelled()
         if code == 0 and os.path.exists(dst) and os.path.getsize(dst) > 0:
             progress(100.0)
@@ -473,9 +504,8 @@ def convert_one(job, src, to, quality, start=None, seconds=None, target_mb=None,
     dst = dst or out_path(src, to, folder, tag)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     if job is not None:
-        # WARNING: shown in the chat as it goes
+        # WARNING: shown on the Organizer's job line as it goes
         job.src, job.dst, job.file_n, job.file_count, job.file_pct = src, dst, share[0] + 1, share[1], 0.0
-        if job.resume is not None and share[1] == 1 and job.resume.get("dst") != dst: job.resume["dst"] = dst; jobs.save()
     if how == "image":
         convert_image(src, dst, to, quality, max_size); return dst, "done"
     info = probe(src)
@@ -611,7 +641,7 @@ def tell_emulator(moves):
     except Exception: log.exception("retro tv link"); return ""
 
 def _start_file(src, to, args, dst=None, replace=False):
-    """one file, in the background; it's written down so it starts again if the app closes first"""
+    """one file, in the background"""
     def work(job):
         if replace:
             try: out, how = replace_one(job, src, to, args.get("quality"), args.get("height"))
@@ -620,14 +650,9 @@ def _start_file(src, to, args, dst=None, replace=False):
             job.dst = out
             job.message = f"{os.path.basename(out)} took the original's place ({how}); the original was deleted after the copy was checked." + tell_emulator([(src, out)])
             return out
-        d = job.resume.get("dst") if job.resume else None
-        # WARNING: finished just before the app closed
-        if d and os.path.isfile(d) and os.path.getsize(d) > 0:
-            job.dst = d; job.message = f"{os.path.basename(d)}, {_size(os.path.getsize(d))} (it was already finished)."; return d
-        out, how = convert_one(job, src, to, dst=d, **args)
+        out, how = convert_one(job, src, to, dst=dst, **args)
         job.message = f"{os.path.basename(out)}, {_size(os.path.getsize(out))} ({how})."; return out
-    return jobs.submit(f"{os.path.basename(src)} → {to}", work,
-                       resume={"fn": "convert_file", "src": src, "to": to, "args": args, "dst": dst, "replace": replace})
+    return jobs.submit(f"{os.path.basename(src)} → {to}", work)
 
 def _folder_names(files, d, target, to):
     """where each file ends up: in its own place, same name, new type (two files with one name get their old type added)"""
@@ -647,7 +672,7 @@ def _start_folder(d, files, to, quality, only="", dsts=None, height=None):
         ok, bad, went = 0, [], []
         for i, (p, dst) in enumerate(zip(files, names)):
             job.check()
-            # WARNING: done before a restart: already replaced
+            # WARNING: a file gone from its folder since the list was made is passed over
             if not os.path.isfile(p): continue
             try:
                 out, _how = replace_one(job, p, to, quality or "normal", height, root=d, share=(i, len(files)), final=dst)
@@ -657,30 +682,7 @@ def _start_folder(d, files, to, quality, only="", dsts=None, height=None):
         job.message = (f"{ok} converted, checked and put in place of their originals (originals deleted)."
                        + (f" {len(bad)} kept as they were: " + "; ".join(bad) if bad else "") + tell_emulator(went))
         return d
-    return jobs.submit(f"{len(files)} files in {os.path.basename(d)} → {to}", work,
-                       resume={"fn": "convert_folder", "folder": d, "to": to, "quality": quality or "normal", "only": only or "", "height": height,
-                               "pairs": [list(x) for x in zip(files, names)] if dsts else None})
-
-def resume_pending():
-    """start again the conversions that weren't finished when the app closed. Returns the jobs."""
-    started = []
-    for t in jobs.pending():
-        try:
-            if t["fn"] == "convert_file" and os.path.isfile(t["src"]):
-                started.append(_start_file(t["src"], t["to"], t.get("args") or {}, t.get("dst"), t.get("replace", False)))
-            elif t["fn"] == "convert_folder" and os.path.isdir(t["folder"]):
-                # WARNING: the list you edited on the Review tab
-                if t.get("pairs"):
-                    pairs = [(a, b) for a, b in t["pairs"] if os.path.isfile(a)]
-                    if pairs: started.append(_start_folder(t["folder"], [a for a, _ in pairs], t["to"], t.get("quality"),
-                                                           t.get("only", ""), dsts=[b for _, b in pairs], height=t.get("height")))
-                    continue
-                d, files = _folder_files(t["folder"], t["to"], t.get("only", ""))
-                if files: started.append(_start_folder(d, files, t["to"], t.get("quality"), t.get("only", ""), height=t.get("height")))
-            else: log.info("not resuming %s: its file or folder is gone", t.get("title"))
-        except Exception: log.exception("couldn't resume %s", t.get("title"))
-    if started: log.info("resumed %d unfinished conversion(s)", len(started))
-    return started
+    return jobs.submit(f"{len(files)} files in {os.path.basename(d)} → {to}", work)
 
 def _folder_files(folder, to, only):
     d = resolve(folder)

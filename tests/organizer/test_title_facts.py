@@ -1,6 +1,6 @@
 """owner 2026-12-18: each video's show or movie facts (rating, audience, cast names) are found by the Organizer ahead of time and kept in the
 HUB, where caption making reads them: bad words are heard again or masked by the title's audience, and the cast names are the model's hint."""
-import json, os, types
+import os, types
 import config as C
 from tools import retro_tv_link as L, title_facts as TF
 import caption_words as W

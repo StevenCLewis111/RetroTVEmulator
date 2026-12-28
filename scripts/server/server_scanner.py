@@ -298,7 +298,8 @@ def write_watching_state(base_dir, watching):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"watching": bool(watching), "at": time.time()}, fh)
-        os.replace(tmp, path)
+        # WARNING: owner 2026-12-25 (send_logs95: Access is denied while the program read the file at that moment): the replace waits out a reader (replace_when_free).
+        (_gov.replace_when_free if _gov is not None else os.replace)(tmp, path)
     except OSError as state_error:
         _log_swallowed("server_scanner: writing whether someone is watching", state_error)
         return False
@@ -320,7 +321,7 @@ def read_watching_state(base_dir, now=None):
     return watching and (time.time() if now is None else now) - at <= PROGRAM_STATE_FRESH_S
 
 
-def write_organizer_state(base_dir, working, progress=None, message=None):
+def write_organizer_state(base_dir, working, progress=None, message=None, now_files=None):
     """The Media Organizer's word to the program (logs/temp/organizer_state.json): whether it is converting, renaming or looking things up now; written every few seconds while its work runs."""
     # WARNING: owner 2026-12-09: "that will tell our retro tv emulator loudness, picturebox, duration, etc scans slow down to allow it to do so but say enough to keep up with whats going to play next".
     path = os.path.join(base_dir, "logs", "temp", ORGANIZER_STATE_FILE)
@@ -329,8 +330,11 @@ def write_organizer_state(base_dir, working, progress=None, message=None):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"working": bool(working), "progress": None if progress is None else max(0.0, min(1.0, float(progress))), "at": time.time(), "pid": os.getpid(),
-                       "message": str(message or "")[:400]}, fh)
-        os.replace(tmp, path)
+                       "message": str(message or "")[:400],
+                       # WARNING: owner 2026-12-26 ("its not opening the folder location of the file that is loading ... so we dont gotta hunt down the file"): the files the run works on now, so an Organizer window that does not carry the run can open their folders too.
+                       "now": [str(f) for f in (now_files or ())][:8]}, fh)
+        # WARNING: owner 2026-12-25 (send_logs95: Access is denied while the program read the file at that moment): the replace waits out a reader (replace_when_free).
+        (_gov.replace_when_free if _gov is not None else os.replace)(tmp, path)
     except OSError as state_error:
         _log_swallowed("server_scanner: writing the Media Organizer's state", state_error)
         return False
@@ -359,6 +363,8 @@ def read_organizer_state(base_dir, now=None):
     out = {"working": working, "progress": progress if working else None, "pid": data.get("pid")}
     if working and data.get("message"):
         out["message"] = str(data.get("message"))
+    if working and isinstance(data.get("now"), list) and any(data["now"]):
+        out["now"] = [str(f) for f in data["now"] if f]
     return out
 
 
@@ -401,6 +407,15 @@ def scan_fraction(progress):
     return min(1.0, done / float(total))
 
 
+def _timeline_note(kind, text, key=None):
+    """One line in this process's timeline (timeline.py); nothing when it is not there."""
+    try:
+        import timeline
+        timeline.note(kind, text, key=key)
+    except Exception as timeline_error:
+        _log_swallowed("server_scanner: writing the timeline", timeline_error)
+
+
 class ScanTurns:
     """The turns the background scans take on this PC: the file scan (one file) and the caption scan (one piece) never work at the same moment, and when both wait the one that did not have the last turn goes next. letter is the S, R or C of the scan holding the turn, or of the last one to hold it."""
     # WARNING: owner 2026-12-24: "it should be sharing its resources and both running. thats why they both have a load bar. captions takes turns with regular mode video scans and music scans, server scans, and background captions scans."
@@ -425,6 +440,8 @@ class ScanTurns:
                         break
                     self._cond.wait(0.5)
                 if self._holder is None:
+                    if self._last != who:
+                        _timeline_note("turn", "the %s scan (%s) takes the turn%s" % (who, letter, " from the %s scan" % self._last if self._last else ""), key=("turn", who))
                     self._holder, self.letter, held = who, letter, True
             finally:
                 self._waiting[who] -= 1

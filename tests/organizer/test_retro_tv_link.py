@@ -1,5 +1,5 @@
 """Moves the Organizer makes are written into the Retro TV Emulator's saved files, so channels and schedules keep playing."""
-import os, time, json, sqlite3
+import os, json, sqlite3
 import config as C
 from tools import retro_tv_link as L
 

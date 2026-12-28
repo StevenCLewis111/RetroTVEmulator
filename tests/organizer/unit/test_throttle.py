@@ -16,22 +16,21 @@ def fresh(monkeypatch):
     speed.let_all_go()
 
 
-def test_heat_over_its_mark_slows_the_conversions_and_room_speeds_them_up(fresh):
-    # owner 2026-12-11 (send_logs8: 94 C at about 60% load): "THROTTLING THE SCAN DOWN TO WHAT THE COMPUTER CAN ACTUALLY HANDLE"
+def test_heat_over_its_mark_backs_off_a_little_and_room_lets_it_back_up(fresh):
+    # owner 2026-12-26: "it backs down a little bit to let the computer cool down ... a fucking little. not drop to 10% not stay at 10% for fucking hours"
     st = fresh
-    speed.throttle_step(st, 84.0, 0.5, 0.8, 50.0, 100.0)
-    assert st["duty"] < 1.0 and st["paused"] is None, "over the heat mark: less of each second, never stopped"
-    slow = st["duty"]
-    st2 = dict(st, duty=1.0)
-    speed.throttle_step(st2, 89.0, 0.5, 0.8, 50.0, 100.0)
-    assert st2["duty"] < slow, "far over the mark falls faster"
-    for _ in range(40):
-        speed.throttle_step(st, 88.0, 0.5, 0.8, 50.0, 100.0)
-    assert st["duty"] == speed.DUTY_MIN, "it never goes below its least share while not paused"
-    for _ in range(40):
-        speed.throttle_step(st, 70.0, 0.4, 0.8, 50.0, 100.0)
-    # owner 2026-12-19: "dont go back up as high as they were": it climbs back only to where the heat left it
-    assert st["duty"] == st["ceiling"] and st["ceiling"] < 1.0, "cool and quiet again: back up to the highest share the heat left it"
+    t = 1000.0
+    speed.throttle_step(st, 84.0, 0.5, 0.8, 50.0, 100.0, now=t)
+    assert st["duty"] == 0.95 and st["paused"] is None, "over the heat mark: a little less of each second, never stopped"
+    for n in range(40):
+        speed.throttle_step(st, 92.0, 0.5, 0.8, 50.0, 100.0, now=t + n * 4)
+    assert st["duty"] == 0.95, "staying hot for a few minutes takes nothing more off; every look is not a cut"
+    speed.throttle_step(st, 92.0, 0.5, 0.8, 50.0, 100.0, now=t + speed.HEAT_BACKOFF_EVERY_S + 1)
+    assert st["duty"] == 0.9, "still hot after the wait: a little more"
+    for n in range(40):
+        speed.throttle_step(st, 70.0, 0.4, 0.8, 50.0, 100.0, now=t + 400 + n * 4)
+    # owner 2026-12-19: "dont go back up as high as they were"
+    assert st["duty"] == st["ceiling"] == 0.9, "cool and quiet again: it runs at the share the heat left it"
 
 
 def test_the_whole_pcs_load_counts_its_own_conversions_too(fresh):
@@ -47,17 +46,17 @@ def test_the_whole_pcs_load_counts_its_own_conversions_too(fresh):
 def test_too_hot_pauses_them_until_it_has_cooled(fresh):
     # owner 2026-12-11: "EVEN STOPPING IT UNTIL IT HAS WHAT IT NEEDS TO CONTINUE"
     st = fresh
-    # owner 2026-12-19: "neither overheat but neither stop": hot runs the least share of each second; only 95 C pauses them
-    ev = speed.throttle_step(st, 91.0, 0.5, 0.8, 50.0, 100.0)
-    assert st["paused"] is None and st["duty"] > 0.0, "91 C slows them, it does not stop them"
-    for _ in range(12):
-        speed.throttle_step(st, 91.0, 0.5, 0.8, 50.0, 100.0)
-    assert st["duty"] == speed.DUTY_MIN
-    ev = speed.throttle_step(st, 96.0, 0.5, 0.8, 50.0, 100.0)
+    # owner 2026-12-19: "neither overheat but neither stop": only 95 C pauses them; owner 2026-12-26: hot backs off "a little", never to the least share
+    ev = speed.throttle_step(st, 91.0, 0.5, 0.8, 50.0, 100.0, now=0.0)
+    assert st["paused"] is None and st["duty"] == 0.95, "91 C slows them a little, it does not stop them"
+    for n in range(12):
+        speed.throttle_step(st, 91.0, 0.5, 0.8, 50.0, 100.0, now=4.0 * n)
+    assert st["duty"] == 0.95
+    ev = speed.throttle_step(st, 96.0, 0.5, 0.8, 50.0, 100.0, now=60.0)
     assert st["duty"] == 0.0 and st["paused"].startswith("heat") and ev[0][0] == "paused"
-    assert speed.throttle_step(st, 90.0, 0.3, 0.8, 50.0, 100.0) == [] and st["duty"] == 0.0, "still too hot: still paused"
-    ev = speed.throttle_step(st, 87.0, 0.3, 0.8, 50.0, 100.0)
-    assert ev == [("resumed", "heat")] and st["paused"] is None and st["duty"] == speed.DUTY_MIN, "carries on gently"
+    assert speed.throttle_step(st, 90.0, 0.3, 0.8, 50.0, 100.0, now=70.0) == [] and st["duty"] == 0.0, "still too hot: still paused"
+    ev = speed.throttle_step(st, 87.0, 0.3, 0.8, 50.0, 100.0, now=80.0)
+    assert ev == [("resumed", "heat")] and st["paused"] is None and st["duty"] == 0.9, "carries on a little under the share it had"
 
 
 def test_short_memory_or_a_full_drive_pauses_them_too(fresh):
@@ -126,7 +125,7 @@ def test_every_change_is_written_to_the_log(fresh, caplog):
         speed.throttle_look(0.5, 50.0, now=1100.0)
     text = "\n".join(r.getMessage() for r in caplog.records)
     assert "[ORGANIZER THROTTLE] conversions paused (heat: the PC is at 96 C" in text
-    assert "[ORGANIZER THROTTLE] conversions carry on (the heat is fine again), at 10% of the time to start" in text
+    assert "[ORGANIZER THROTTLE] conversions carry on (the heat is fine again), at 95% of the time to start" in text, "owner 2026-12-26: a little under the share it had, not the least share"
     assert "[ORGANIZER THROTTLE] now: " in text and "heat 96 C (keep under 80 C)" in text
     speed._tracked.clear()
 
@@ -173,21 +172,20 @@ def test_a_channel_change_pauses_the_conversions_and_the_lookups_wait(fresh, mon
     assert '_gov.wait_while_tuning(None, "a cover art download")' in inspect.getsource(cover_art._read_url)
 
 
-def test_running_hot_backs_off_a_few_percent_under_the_share_that_heated_it_once_per_hot_time(fresh):
-    # owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again"
+def test_running_hot_backs_off_a_few_percent_under_the_share_that_heated_it(fresh):
+    # owner 2026-12-24: "the heat thing is a safety. oh look it got hot. back it down ... not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again"; owner 2026-12-26: "back down a little"
     st = fresh
     st["duty"] = 0.6
-    ev = speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0)
-    assert ("backed off", "55%") in ev and st["ceiling"] == 0.55 and st["duty"] <= 0.55
+    ev = speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=0.0)
+    assert ("backed off", "55%") in ev and st["ceiling"] == 0.55 and st["duty"] == 0.55
     for n in range(20):
-        assert not [e for e in speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0) if e[0] == "backed off"]
-    assert st["ceiling"] == 0.55, "staying hot never lowers it again; the heat look itself slows the share"
-    assert st["duty"] == speed.DUTY_MIN
+        assert not [e for e in speed.throttle_step(st, 84.0, 0.3, 0.8, 50.0, 100.0, now=10.0 * n) if e[0] == "backed off"]
+    assert st["duty"] == 0.55, "staying hot for minutes holds the share; it never falls to the least share"
     for n in range(60):
-        speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0)
-    assert st["duty"] == 0.55, "cool again, it climbs back to a few % under where the heat came"
-    speed.throttle_step(st, 82.0, 0.3, 0.8, 50.0, 100.0)
-    assert st["ceiling"] == 0.5, "a new hot time takes a few % more off the share that heated it"
+        speed.throttle_step(st, 60.0, 0.2, 0.8, 50.0, 100.0, now=1000.0 + n)
+    assert st["duty"] == 0.55, "cool again, it runs a few % under where the heat came"
+    speed.throttle_step(st, 82.0, 0.3, 0.8, 50.0, 100.0, now=2000.0)
+    assert st["ceiling"] == 0.5 and st["duty"] == 0.5, "a new hot time takes a few % more off, never a big drop"
 
 
 def test_a_hot_time_ends_only_once_the_pc_is_cool_by_its_margin(fresh):
@@ -225,3 +223,29 @@ def test_the_heat_cap_never_goes_under_the_lowest_share_and_is_logged_only_when_
     st["ceiling"] = speed.DUTY_MIN
     assert not [e for e in speed.throttle_step(st, 92.0, 0.9, 0.8, 50.0, 100.0) if e[0] == "backed off"]
     assert st["ceiling"] == speed.DUTY_MIN
+
+
+def test_hot_spells_hours_apart_do_not_leave_the_share_at_the_lowest_for_good(fresh):
+    # owner 2026-12-26 (send_logs105): the conversions ran 10% of the time for two hours at 64-79 C and 8-48% load
+    st = fresh
+    t = 1000.0
+    for spell in range(30):
+        speed.throttle_step(st, 84.0, 0.2, 0.8, 50.0, 100.0, now=t)
+        t += speed.HEAT_BACKOFF_EVERY_S + 1
+        speed.throttle_step(st, 84.0, 0.2, 0.8, 50.0, 100.0, now=t)
+        for _ in range(3):
+            t += 5
+            speed.throttle_step(st, 70.0, 0.2, 0.8, 50.0, 100.0, now=t)
+    assert st["ceiling"] < 0.5, "many hot spells close together take it down a few % at a time"
+    for _ in range(int(20 * speed.HEAT_BACKOFF_EVERY_S / 5) + 40):
+        t += 5
+        speed.throttle_step(st, 70.0, 0.2, 0.8, 50.0, 100.0, now=t)
+    assert st["duty"] == 1.0 and st["ceiling"] == 1.0, "cool and the PC idle: given back a few % each while, to the whole second"
+
+
+def test_the_work_line_names_a_file_the_way_the_organizer_reads_it():
+    # owner 2026-12-26: "simplify these names the same way our program does so that we can see the rest of the text when they are not renamed yet"
+    from tools import lanes
+    assert lanes.short_name(r"F:\Videos\Series\Cartoons\One Piece\One Piece Season 17\[AnimeRG] One Piece - 642 [1080p] [Multi-Sub] [x265] [pseudo].mkv") == "One Piece S17E642"
+    assert lanes.short_name(r"F:\Videos\Movies\Drama\Mean.Girls.2004.1080p.BluRay.x264.mkv") == "Mean Girls (2004)"
+    assert lanes.short_name(r"F:\x\random clip.mkv") == "random clip"

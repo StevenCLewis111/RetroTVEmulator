@@ -49,6 +49,9 @@ BTN_W = _g("FE_BTN_W", 210)
 BTN_W_SM = _g("FE_BTN_W_SM", 85)
 ADDLOC_HDR_H = _g("FE_ADDLOC_HDR_H", 40)
 ADDLOC_W = _g("FE_ADDLOC_W", 150)
+# WARNING: owner 2026-12-25: every line here is at least the 17 px menu minimum, as in the program's File Explorer.
+MIN_FONT = _g("MENU_MIN_FONT_PX", 17)
+ADDLOC_TEXT_MARGIN = _g("POPUP_TEXT_MARGIN_PX", 24)
 ICON_W = _g("FE_ICON_W", 20)
 ICON_H = _g("FE_ICON_H", 20)
 ICON_GAP = _g("FE_ICON_GAP", 8)
@@ -466,7 +469,9 @@ class Explorer:
     def _addloc_rect(self, rp_x, rp_w, content_y, content_h):
         h = BTN_H - 6
         y = self._saved_rows_top(content_y) + len(self.saved_locations()) * LEFT_ROW_H + 12
-        return pygame.Rect(rp_x + (rp_w - ADDLOC_W) // 2, min(y, content_y + content_h - h - 8), ADDLOC_W, h)
+        # WARNING: as in the program's File Explorer, the box is as wide as "+ Add Location" plus ADDLOC_TEXT_MARGIN each side, never past the panel.
+        w = min(rp_w - 8, max(ADDLOC_W, _font(MIN_FONT).size("+ Add Location")[0] + 2 * ADDLOC_TEXT_MARGIN))
+        return pygame.Rect(rp_x + (rp_w - w) // 2, min(y, content_y + content_h - h - 8), w, h)
 
     def button_rects(self):
         fx, fy, fw, fh = self.rect
@@ -600,7 +605,7 @@ class Explorer:
         p = self._parts()
         fx, fy, fw, fh = p["fx"], p["fy"], p["fw"], p["fh"]
         mx, my = pointer if pointer else (-1, -1)
-        UI_C, BG_C, PANEL_C, SEL_C, ITEM_BG, alpha = self.UI_C, self.BG_C, self.PANEL_C, self.SEL_C, self.ITEM_BG, self.alpha
+        UI_C, BG_C, PANEL_C, ITEM_BG, alpha = self.UI_C, self.BG_C, self.PANEL_C, self.ITEM_BG, self.alpha
         content_y, content_h, right_x, right_w = p["content_y"], p["content_h"], p["right_x"], p["right_w"]
         rp_x, rp_w, items_y, items_h, footer_y, tb_y = p["rp_x"], p["rp_w"], p["items_y"], p["items_h"], p["footer_y"], p["tb_y"]
 
@@ -622,7 +627,7 @@ class Explorer:
         path_box = pygame.Rect(up.right + 6, tb_y + (TOOLBAR_H - 30) // 2, fw - (up.right + 6 - fx) - 6, 30)
         pygame.draw.rect(screen, PATH_BG, path_box)
         pygame.draw.rect(screen, PATH_EDGE, path_box, 1)
-        pl = _font(16).render(self.cwd if self.cwd else "Computer", True, UI_C)
+        pl = _font(MIN_FONT).render(self.cwd if self.cwd else "Computer", True, UI_C)
         clip = screen.get_clip()
         screen.set_clip(path_box.inflate(-8, 0))
         screen.blit(pl, (path_box.x + 4, path_box.y + (path_box.h - pl.get_height()) // 2))
@@ -641,7 +646,7 @@ class Explorer:
 
         pygame.draw.rect(screen, COLUMN_HEADER_BG, (right_x, content_y, right_w, COL_H))
         pygame.draw.line(screen, LINE, (right_x, content_y + COL_H - 1), (right_x + right_w, content_y + COL_H - 1), 1)
-        name = _font(16).render("Name", True, TEXT_GREY)
+        name = _font(MIN_FONT).render("Name", True, TEXT_GREY)
         screen.blit(name, (right_x + 8, content_y + (COL_H - name.get_height()) // 2))
 
         self._draw_saved(screen, rp_x, rp_w, content_y, content_h, mx, my)
@@ -681,7 +686,7 @@ class Explorer:
         if self.reading and time.monotonic() - self.reading_since >= READING_SHOWN_AFTER_S:
             self._draw_busy(screen, "READING FOLDER...")
         if self.banner and time.monotonic() < self.banner_until:
-            b = _font(16).render(self.banner, True, TEXT_WHITE)
+            b = _font(MIN_FONT).render(self.banner, True, TEXT_WHITE)
             bw, bh = b.get_width() + 30, b.get_height() + 14
             bx = fx + (fw - bw) // 2
             pygame.draw.rect(screen, BANNER_BG, (bx, fy + 10, bw, bh))
@@ -691,7 +696,7 @@ class Explorer:
 
     def _draw_left(self, screen, fx, header, hdr_y, top, rows, lst, key, mx, my):
         pygame.draw.rect(screen, SECTION_HEADER_BG, (fx, hdr_y, LEFT_W, LEFT_ROW_H))
-        h = _font(14).render("  " + header.upper(), True, SECTION_HEADER_TEXT)
+        h = _font(MIN_FONT).render("  " + header.upper(), True, SECTION_HEADER_TEXT)
         screen.blit(h, (fx + 2, hdr_y + (LEFT_ROW_H - h.get_height()) // 2))
         n = len(lst)
         self.left_scroll[key] = scroll = max(0, min(max(0, n - rows), self.left_scroll[key]))
@@ -731,7 +736,7 @@ class Explorer:
         screen.blit(panel, (rp_x, content_y))
         pygame.draw.line(screen, LINE, (rp_x, content_y), (rp_x, content_y + content_h), 1)
         pygame.draw.rect(screen, SECTION_HEADER_BG, (rp_x, content_y, rp_w, ADDLOC_HDR_H))
-        h = _font(14).render("SAVED LOCATIONS", True, SECTION_HEADER_TEXT)
+        h = _font(MIN_FONT).render("SAVED LOCATIONS", True, SECTION_HEADER_TEXT)
         screen.blit(h, (rp_x + (rp_w - h.get_width()) // 2, content_y + (ADDLOC_HDR_H - h.get_height()) // 2))
         top, bottom = self._saved_rows_top(content_y), content_y + content_h
         for i, path in enumerate(self.saved_locations()):
@@ -760,7 +765,7 @@ class Explorer:
         add = self._addloc_rect(rp_x, rp_w, content_y, content_h)
         pygame.draw.rect(screen, ADD_BUTTON_HOVER if add.collidepoint(mx, my) else ADD_BUTTON, add)
         pygame.draw.rect(screen, self.UI_C, add, 1)
-        a = _font(15).render("+ Add Location", True, TEXT_WHITE)
+        a = _font(MIN_FONT).render("+ Add Location", True, TEXT_WHITE)
         screen.blit(a, (add.x + (add.w - a.get_width()) // 2, add.y + (add.h - a.get_height()) // 2))
 
     def _draw_rows(self, screen, p, mx, my):

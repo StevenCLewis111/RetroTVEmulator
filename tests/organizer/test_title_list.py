@@ -1,5 +1,5 @@
 """0.12.34: she knows titles already (her offline list), asks you when two could be it, and takes your answer"""
-import os, sys, sqlite3
+import os, sys
 HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "organizer")
 sys.path[:0] = [HERE, os.path.join(HERE, "core")]
 from tools import title_index as TI, lookup as L

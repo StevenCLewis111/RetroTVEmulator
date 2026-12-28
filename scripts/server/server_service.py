@@ -143,9 +143,14 @@ def _configure_logging(base_dir):
         handler.setFormatter(logging.Formatter(
             "%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
         root = logging.getLogger()
-        root.addHandler(handler)
+        import timeline
+        root.addHandler(timeline.RepeatFoldingHandler(handler))
         root.setLevel(logging.INFO)
         _service_log_handler = handler
+        # WARNING: owner 2026-12-24 ("the tray, back ground scans, each core and each thread and what was on each one and when for throttling, taking turns, priority"): logs/server/timeline.txt holds this process's scan turns, throttle changes, warnings and prints in order, as the program's does in logs/app.
+        timeline.start(_server_logs_dir(base_dir))
+        root.addHandler(timeline.MirrorHandler())
+        timeline.tee_prints()
     except Exception as log_file_error:
         logging.basicConfig(level=logging.INFO)
         _log_swallowed("server_service: opening the service's log file (the log goes to the console)", log_file_error)
@@ -278,7 +283,8 @@ def write_heartbeat(base_dir, now=None):
     try:
         with open(tmp, "w", encoding="ascii") as fh:
             fh.write(repr(time.time() if now is None else float(now)))
-        os.replace(tmp, path)
+        # WARNING: owner 2026-12-25 (send_logs96: Access is denied while the program read the heartbeat at that moment): the replace waits out a reader (replace_when_free).
+        (_gov.replace_when_free if _gov is not None else os.replace)(tmp, path)
     except OSError as caught_error:
         _log_swallowed("server_service: writing the heartbeat", caught_error)
 
@@ -366,8 +372,8 @@ def _saved_cpu_only(base_dir):
 
 def _saved_caption_quality(base_dir):
     """The caption settings row the tray's caption scan uses: the program's saved Captions Quality when this PC may use it, else the best this PC may use (owner 2026-12-22: the performance mode no longer decides it)."""
-    # WARNING: the saved performance mode is still read here so the tray's governor follows it for everything else (thread counts, lanes).
-    mode = _saved_performance_mode(base_dir)
+    # WARNING: reading the saved performance mode hands it to the tray's governor (_saved_performance_mode), which everything else follows (thread counts, lanes).
+    _saved_performance_mode(base_dir)
     picked = None
     try:
         import performance_governor
