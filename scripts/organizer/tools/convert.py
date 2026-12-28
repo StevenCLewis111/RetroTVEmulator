@@ -14,10 +14,12 @@ How it keeps things safe and quick
 The converter is FFmpeg: the copy bundled with the imageio-ffmpeg add-on (installed by setup.bat), or your own
 (settings convert.ffmpeg, or ffmpeg on the PATH).
 """
-import os, re, fnmatch, shutil, subprocess, tempfile, time
+import sys
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
+import os, re, shutil, subprocess, tempfile, time
 import logging
 import config as C, logs, jobs, speed
-from tools.safe_paths import resolve
 
 log = logs.get(__name__)
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -30,6 +32,13 @@ IMAGE_OUT = {"jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "ico", "gif", "
 PIL_FORMAT = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "bmp": "BMP", "tif": "TIFF", "tiff": "TIFF", "ico": "ICO",
               "gif": "GIF", "pdf": "PDF"}
 CRF = {"best": 18, "normal": 22, "small": 28}
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
 
 class ConvertError(RuntimeError): pass
 
@@ -49,7 +58,7 @@ def _note_ffmpeg(path):
 
     def _run():
         try:
-            r = subprocess.run([path, "-hide_banner", "-version"], capture_output=True, text=True, errors="replace", timeout=15,
+            r = subprocess.run([path, "-hide_banner", "-version"], capture_output=True, text=True, errors="replace", timeout=_wait_s("WAIT_ORGANIZER_CONVERT_RUN_TIMEOUT", 15),
                                stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             first = (r.stdout or "").strip().splitlines()
             if r.returncode == 0 and first:
@@ -59,7 +68,7 @@ def _note_ffmpeg(path):
                 log.warning("[FFMPEG] %s did not run: exit %s, %s", path, r.returncode, said[-1][:200] if said else "no error text")
         except Exception as error:
             log.warning("[FFMPEG] %s did not run: %s", path, error)
-    threading.Thread(target=_run, name="ffmpeg-version", daemon=True).start()
+    job_manager.thread("ffmpeg-version", _run, lane="organizer", loop=True).start()
 
 
 def ffmpeg():
@@ -98,6 +107,10 @@ def probe(path):
         r = subprocess.run([ffmpeg(), "-hide_banner", "-i", path], capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW,
                            timeout=_probe_timeout())
         t = r.stderr
+        if "Input #0" not in (t or ""):
+            # WARNING: owner 2026-12-27 (audit, logging rule 1): a file ffmpeg could not read writes ffmpeg's exit code and its own last error line.
+            _said = [line.strip() for line in (t or "").splitlines() if line.strip()]
+            log.warning("ffmpeg could not read %s: exit %s, %s", path, r.returncode, _said[-1][:200] if _said else "no error text")
     except subprocess.TimeoutExpired:
         log.warning("reading %s took longer than %.0f s: its length and size are taken as not known", path, _probe_timeout())
         t = ""
@@ -422,7 +435,7 @@ def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
             G.forget(fam, "resizes")
             if fam == "qsv": _QSV["scale"] = False
             log.warning("resizing on the graphics card didn't work; resizing on the processor from now on")
-        _rm(dst); log.warning("ffmpeg try %d failed: %s", i + 1, last)
+        _rm(dst); log.warning("ffmpeg try %d failed: exit %s, %s", i + 1, code, (last.splitlines()[-1][:200] if last else "no error text"))
     raise ConvertError("The conversion didn't work: " + (last.splitlines()[-1] if last else "FFmpeg gave no reason"))
 
 def _rm(p):
@@ -633,69 +646,6 @@ def replace_one(job, src, to, quality="normal", height=None, root=None, delete_t
             if os.path.basename(d).lower().startswith("converted ("): break
             d = os.path.dirname(d)
     return final, how
-
-def tell_emulator(moves):
-    try:
-        from tools import retro_tv_link
-        return retro_tv_link.follow(moves)
-    except Exception: log.exception("retro tv link"); return ""
-
-def _start_file(src, to, args, dst=None, replace=False):
-    """one file, in the background"""
-    def work(job):
-        if replace:
-            try: out, how = replace_one(job, src, to, args.get("quality"), args.get("height"))
-            except ConvertError as e:
-                job.message = f"{os.path.basename(src)} was kept: {e}"; return None
-            job.dst = out
-            job.message = f"{os.path.basename(out)} took the original's place ({how}); the original was deleted after the copy was checked." + tell_emulator([(src, out)])
-            return out
-        out, how = convert_one(job, src, to, dst=dst, **args)
-        job.message = f"{os.path.basename(out)}, {_size(os.path.getsize(out))} ({how})."; return out
-    return jobs.submit(f"{os.path.basename(src)} → {to}", work)
-
-def _folder_names(files, d, target, to):
-    """where each file ends up: in its own place, same name, new type (two files with one name get their old type added)"""
-    seen, out = {}, []
-    for p in files:
-        stem = os.path.splitext(os.path.basename(p))[0]
-        key = os.path.join(os.path.dirname(p), stem).lower()
-        name = stem if key not in seen else f"{stem} ({ext(p)})"
-        seen[key] = True
-        out.append(os.path.join(os.path.dirname(p), f"{name}.{to}"))
-    return out
-
-
-def _start_folder(d, files, to, quality, only="", dsts=None, height=None):
-    names = dsts or _folder_names(files, d, None, to)
-    def work(job):
-        ok, bad, went = 0, [], []
-        for i, (p, dst) in enumerate(zip(files, names)):
-            job.check()
-            # WARNING: a file gone from its folder since the list was made is passed over
-            if not os.path.isfile(p): continue
-            try:
-                out, _how = replace_one(job, p, to, quality or "normal", height, root=d, share=(i, len(files)), final=dst)
-                ok += 1; went.append((p, out))
-            except jobs.Cancelled: raise
-            except Exception as e: bad.append(f"{os.path.basename(p)} ({e})")
-        job.message = (f"{ok} converted, checked and put in place of their originals (originals deleted)."
-                       + (f" {len(bad)} kept as they were: " + "; ".join(bad) if bad else "") + tell_emulator(went))
-        return d
-    return jobs.submit(f"{len(files)} files in {os.path.basename(d)} → {to}", work)
-
-def _folder_files(folder, to, only):
-    d = resolve(folder)
-    pat = (only or "*").lower()
-    out = []
-    for root, dirs, files in os.walk(d):
-        dirs[:] = [x for x in dirs if not x.startswith(".") and not x.startswith("Converted (")]
-        for n in sorted(files):
-            p = os.path.join(root, n)
-            # WARNING: half-made by a conversion, not a source
-            if ".converting." in n.lower(): continue
-            if fnmatch.fnmatch(n.lower(), pat) and can_make(p, to) and ext(p) != to: out.append(p)
-    return d, out
 
 _conv_plans = {}
 

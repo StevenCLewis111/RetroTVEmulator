@@ -59,6 +59,17 @@ try:
 except Exception as _governor_import_error:
     logging.getLogger(__name__).warning("[MEDIA] could not import performance_governor, using the fallback values written in media.py: %s", _governor_import_error)
     _perf_governor = None
+# WARNING: owner 2026-12-27 ("Create one that feeds both locations properly so they get the same answers"): what a file's own name says (season, episode, a show's movie tag, an extra) is read by name_reader, the same reader the Media Organizer uses.
+import name_reader
+# WARNING: owner 2026-12-27: background jobs are started through job_manager (named, in a lane, off the playback processors).
+import job_manager
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _heavy_run(command, playing=None, **kwargs):
@@ -1172,6 +1183,9 @@ MUSIC_LOUDNESS_PROBE_MAX_CONCURRENT = _perf_governor.MUSIC_LOUDNESS_PROBE_MAX_CO
 _MUSIC_LOUDNESS_PROBE_SEMAPHORE = threading.BoundedSemaphore(MUSIC_LOUDNESS_PROBE_MAX_CONCURRENT)
 
 _LIVE_PLAYBACK_PRIORITY = threading.Event()
+# WARNING: owner 2026-12-27 ("i want to get ride of any constant check we can in place of stuff that lets it know when instead"): set while no live open holds the priority, so a background read waits for it to clear instead of looking every 20 ms.
+_LIVE_PLAYBACK_CLEAR = threading.Event()
+_LIVE_PLAYBACK_CLEAR.set()
 # WARNING: the fallback number below must match LIVE_PLAYBACK_PRIORITY_MAX_WAIT_S in performance_governor.py; it is used only when that module fails to import.
 _LIVE_PLAYBACK_PRIORITY_MAX_WAIT_S = _perf_governor.LIVE_PLAYBACK_PRIORITY_MAX_WAIT_S if _perf_governor is not None else 2.5
 
@@ -1180,9 +1194,11 @@ def set_live_playback_priority(active):
     """Mark live playback as opening (True) or finished opening (False) so background work yields."""
     # WARNING: pair every True with a False in a finally.
     if active:
+        _LIVE_PLAYBACK_CLEAR.clear()
         _LIVE_PLAYBACK_PRIORITY.set()
     else:
         _LIVE_PLAYBACK_PRIORITY.clear()
+        _LIVE_PLAYBACK_CLEAR.set()
 
 
 def _yield_to_live_playback(label=""):
@@ -1197,10 +1213,7 @@ def _yield_to_live_playback(label=""):
         return
     _wait_start = _now_ms()
     _deadline_ms = _wait_start + (_LIVE_PLAYBACK_PRIORITY_MAX_WAIT_S * 1000)
-    while _LIVE_PLAYBACK_PRIORITY.is_set():
-        if _now_ms() >= _deadline_ms:
-            break
-        time.sleep(0.02)
+    _LIVE_PLAYBACK_CLEAR.wait(max(0.0, (_deadline_ms - _now_ms()) / 1000.0))
 
 def _acquire_idle(semaphore, timeout=None):
     """Takes a semaphore; when it is taken by another thread the scan place this thread holds is handed back while it waits. True when it was taken."""
@@ -1931,7 +1944,7 @@ def _wake_drive_prober(root):
         wake = _drive_probers.get(root)
         if wake is None:
             wake = _drive_probers[root] = threading.Event()
-            threading.Thread(target=_drive_prober_loop, args=(root, wake), daemon=True, name="_drive_probe_worker-%s" % root).start()
+            job_manager.thread('_drive_probe_worker-%s' % root, _drive_prober_loop, args=(root, wake), lane="drive", loop=True).start()
     wake.set()
 
 
@@ -2012,7 +2025,7 @@ def _drive_health_monitor_loop():
                 "_drive_health_monitor_loop: iteration failed: %s",
                 e,
             )
-        if _media_shutting_down.wait(0.5):
+        if _media_shutting_down.wait(_wait_s("WAIT_MEDIA_DRIVE_HEALTH_MONITOR_LOOP_WAIT", 0.5)):
             return
 
 
@@ -2214,7 +2227,7 @@ def hold_drive(path):
         if _listing_drive_retest_running:
             return
         _listing_drive_retest_running = True
-    threading.Thread(target=_listing_drive_retest_loop, daemon=True, name="listing-drive-retest").start()
+    job_manager.thread("listing-drive-retest", _listing_drive_retest_loop, lane="drive", loop=True).start()
 
 
 def is_drive_held(path):
@@ -2444,7 +2457,7 @@ def probe_file_level_recovery(root, candidate_path):
                 "checking_since": now_ms,
                 "path": candidate_path,
             }
-            threading.Thread(target=_file_probe_worker, args=(root, candidate_path), daemon=True).start()
+            threading.Thread(target=_file_probe_worker, args=(root, candidate_path), daemon=True, name="FileProbeWorker").start()
             return _prior_result
         return entry.get("last_result")
 
@@ -2678,7 +2691,7 @@ def get_disc_info(drive_root):
     # WARNING: owner 2026-12-11 (send_logs9: Windows took over 12 s to name a disc being spun up): an empty drive answers at once, so a read that has run DISC_READING_SHOW_MS or more is a disc going in; the players list its drive meanwhile.
     result["reading"] = bool(result.get("checking") and now - result.get("check_started", now) >= _DISC_READING_SHOW_MS)
     if need_probe:
-        threading.Thread(target=_disc_info_probe_worker, args=(drive_root,), daemon=True).start()
+        threading.Thread(target=_disc_info_probe_worker, args=(drive_root,), daemon=True, name="DiscInfoProbeWorker").start()
     return result
 
 
@@ -2890,18 +2903,12 @@ def _flex_path_parts(path):
 # WARNING: the fallback number below must match SEASON_MOVIE_NUMBER_BASE in performance_governor.py; it is used only when that module fails to import.
 SEASON_MOVIE_NUMBER_BASE = int(getattr(_perf_governor, "SEASON_MOVIE_NUMBER_BASE", 1000)) if _perf_governor is not None else 1000
 # WARNING: owner 2026-12-03: a movie's tag says where it belongs: S04M02 is season 4's second movie (after the season), S01E11M01 the first movie after season 1 episode 11, and a bare M01 / M02 ties films named differently in one folder together in that order (after the series, or after the season its Season folder names). The bare form needs two or three digits so a stray "m4" in a title is not read as one.
-_MOVIE_TAG_RE = re.compile(r"(?i)(?:^|[^a-z0-9])(?:s(\d+)[\s._-]*(?:e(\d+)[\s._-]*)?m(\d+)|m(\d{2,3}))(?:$|[^a-z0-9])")
 _SEASON_MOVIE_RE = r"\bs(\d+)[\s._-]*(?:e\d+[\s._-]*)?m(\d+)\b|(?:^|[^a-z0-9])m\d{2,3}(?:$|[^a-z0-9])"
 
 
 def movie_tag_parts(text):
     """(season or None, the episode it airs after or 0 for the season's end, movie number) a name's movie tag carries, or None: S04M02 -> (4, 0, 2), S01E11M01 -> (1, 11, 1), M02 -> (None, 0, 2)."""
-    m = _MOVIE_TAG_RE.search(str(text))
-    if not m:
-        return None
-    if m.group(4) is not None:
-        return None, 0, int(m.group(4))
-    return int(m.group(1)), int(m.group(2) or 0), int(m.group(3))
+    return name_reader.movie_tag(text)
 
 
 def movie_tag_number(after_episode, movie):
@@ -2931,30 +2938,20 @@ def season_movie_tag(season, number):
     season, number = int(season or 0), int(number or 0)
     if number >= SEASON_MOVIE_NUMBER_BASE:
         after, movie = number // SEASON_MOVIE_NUMBER_BASE - 1, number % SEASON_MOVIE_NUMBER_BASE
-        if season >= SEASON_MOVIE_NUMBER_BASE:
-            return "M%02d" % movie
-        return "S%02dE%02dM%02d" % (season, after, movie) if after > 0 else "S%02dM%02d" % (season, movie)
+        return name_reader.movie_tag_text(None if season >= SEASON_MOVIE_NUMBER_BASE else season, after, movie)
     return "S%02dE%02d" % (season, number)
 
 
 def _flex_episode_marker(text):
-    low = str(text).lower()
-    # WARNING: owner 2026-12-03: "S04M02 is the second movie for season 4", "if its S01E11M01 ... it would play after season one episode 11"; a movie tag is read first (S01E11M01 would otherwise read as episode 11) and kept under movie_tag_number, so each is its own entry; a bare M01 carries no season (None), which its folder or the series' end gives it.
-    tag = movie_tag_parts(low)
-    if tag:
-        return tag[0], movie_tag_number(tag[1], tag[2])
-    m = re.search(r"\bs(\d+)[\s._-]*[ex][\s._-]*(\d+)\b", low)
-    if m:
-        return int(m.group(1)), int(m.group(2))
-    m = re.search(r"\b(\d{1,2})[\s._-]*x[\s._-]*(\d{1,3})\b", low)
-    if m:
-        return int(m.group(1)), int(m.group(2))
-    m = re.search(r"\bseason[\s._-]*(\d+).*?\bepisode[\s._-]*(\d+)\b", low)
-    if m:
-        return int(m.group(1)), int(m.group(2))
-    m = re.search(r"\bep(?:isode)?[\s._-]*(\d+)\b", low)
-    if m:
-        return 0, int(m.group(1))
+    """(season, number) a file name says (name_reader.read): a show's movie is kept under movie_tag_number, an episode with no season reads season 0; None for an extra (S01X01) or no marker."""
+    # WARNING: owner 2026-12-03: "S04M02 is the second movie for season 4", "if its S01E11M01 ... it would play after season one episode 11"; owner 2026-12-27: the name is read by name_reader, the Media Organizer's reader too, so an extra (S01X01) is never episode 1.
+    said = name_reader.read(text)
+    if said["kind"] == "seriesmovie":
+        return said["season"], movie_tag_number(said["after"], said["movie"])
+    if said["kind"] == "episode":
+        return said["season"], said["episode"]
+    if said["kind"] == "episode_number":
+        return 0, said["episode"]
     return None
 
 
@@ -2980,7 +2977,8 @@ def _flex_is_non_episode_track(track):
     """Exclude obvious extras while preserving normal and aired pilots."""
     path = track.get("path", track.get("file", "")) if isinstance(track, dict) else str(track)
     stem = os.path.splitext(os.path.basename(str(path)))[0]
-    return bool(re.search(
+    # WARNING: owner 2026-12-27: an extra's tag (S01X01, S07E17X01) is an extra here as it is in the Media Organizer (name_reader.read).
+    return name_reader.read(stem)["kind"] == "extra" or bool(re.search(
         r"(?i)(?:^|[ ._()\[\]-])(?:unaired[ ._-]*pilot|unaired|bonus|extras?|featurette|trailer|sample)(?:$|[ ._()\[\]-])",
         stem,
     ))
@@ -4090,21 +4088,6 @@ def active_block_overrun_end(playback_log, now_epoch):
     return max(active) if active else None
 
 
-def _outside_hub_bundles(fn):
-    """Runs a holiday day's lineup with the HUB's bundles paused: a holiday lineup keeps its own saved place (README 5.0)."""
-    import functools
-
-    @functools.wraps(fn)
-    def _run(*args, **kwargs):
-        was = _ledger_pause()
-        try:
-            return fn(*args, **kwargs)
-        finally:
-            _ledger_resume(was)
-    return _run
-
-
-@_outside_hub_bundles
 def project_holiday_days(channel_key, ch_info, now, path_exists, commercial_tracks, order_seed_for, holiday_key_of, missed_day_seeds, hours_ahead=48.0):
     """What the channel will air on its holiday days from the end of the holiday cycle on air (or the start of the first later holiday day) until hours_ahead hours from now, as the same (block name, key, start second, timeline, length) records replay_missed_blocks gives, worked out the way the scheduler builds a holiday day: one cycle after another from the day's saved positions, each day carrying on from the one before; an empty list when today is a holiday day the scheduler has not built or has not caught up on."""
     # WARNING: this works only on copies of the channel's saved holiday state and plays nothing (R16, R18); the scheduler's own holiday branch in calculate_slotted_playback_state is the rule it follows, so a change there must be made here too.
@@ -4117,83 +4100,101 @@ def project_holiday_days(channel_key, ch_info, now, path_exists, commercial_trac
     horizon = now.toordinal() * 86400 + now_seconds + float(hours_ahead) * 3600.0
     states = {}
     records = []
+    placed = []
 
     def _record(day, block_key, anchor, boundary, cycle, cutoff):
         timeline, total = timeline_through_block_end(cycle["timeline"], cycle["total"], cutoff)
         records.append(("Holiday", block_key, day.toordinal() * 86400 + int(anchor) + int(round(boundary)), timeline, total))
+        placed.extend((day.toordinal() * 86400 + float(anchor) + float(boundary) + float(e.get("start_time") or 0.0), e) for e in timeline if isinstance(e, dict))
 
-    for ordinal in range(now.toordinal(), int(horizon // 86400) + 1):
-        day = datetime.date.fromordinal(ordinal)
-        holiday_key = holiday_key_of(day)
-        if not holiday_key:
-            continue
-        raw_tracks, pending_tracks = holiday_day_tracks(ch_info, holiday_key, path_exists)
-        if not raw_tracks:
-            continue
-        salt = 9000 + (sum(ord(c) for c in holiday_key) % 1000)
-        day_seed = day.year * 1000 + day.timetuple().tm_yday + int(channel_key) + salt
-        order_seed = order_seed_for(salt)
-        block_key = "%d_%d_Holiday_%s" % (day.year, day.timetuple().tm_yday, holiday_key)
-        state = states.get(holiday_key)
-        if state is None:
-            state = states[holiday_key] = copy.deepcopy(saved_logs.get(holiday_key) or {})
-        is_today = ordinal == now.toordinal()
-        anchor = anchors.get(block_key)
-        _overrun_anchor = False
-        if is_today and anchor is None:
-            _overrun_end = active_block_overrun_end(playback_log, day.toordinal() * 86400)
-            if _overrun_end is not None:
-                anchor = _overrun_end - day.toordinal() * 86400
-                _overrun_anchor = True
-        if is_today:
-            if state.get("block_key") != block_key or not holiday_cycle_record_ok(state, block_key):
-                if not _overrun_anchor:
+    now_abs = now.toordinal() * 86400 + now_seconds
+    # WARNING: owner 2026-12-27 ("it should pull from the pipeline vs have its own setup"): the holiday cycles draw from the HUB's record of what aired before now (holiday_record), and each cycle worked out here counts its draws, the way the scheduler will when it builds them. Each later day starts from that record and what this projection placed before the day began, the way the scheduler's record of what aired is at that day's start (the part of the day before's last cycle past midnight never airs).
+    hub_record = _current_ledger()
+    record = holiday_record(now_abs, hub_record)
+    with drawing_from_hub_bundles(record):
+        for ordinal in range(now.toordinal(), int(horizon // 86400) + 1):
+            day = datetime.date.fromordinal(ordinal)
+            holiday_key = holiday_key_of(day)
+            if not holiday_key:
+                continue
+            if ordinal != now.toordinal() and record is not None:
+                record = holiday_record(now_abs, hub_record)
+                holiday_record_note(record, [e for at, e in placed if at < ordinal * 86400 - 0.5])
+                _bundle_ledger.value = record
+            raw_tracks, pending_tracks = holiday_day_tracks(ch_info, holiday_key, path_exists)
+            if not raw_tracks:
+                continue
+            salt = 9000 + (sum(ord(c) for c in holiday_key) % 1000)
+            day_seed = day.year * 1000 + day.timetuple().tm_yday + int(channel_key) + salt
+            order_seed = order_seed_for(salt)
+            block_key = "%d_%d_Holiday_%s" % (day.year, day.timetuple().tm_yday, holiday_key)
+            state = states.get(holiday_key)
+            if state is None:
+                state = states[holiday_key] = copy.deepcopy(saved_logs.get(holiday_key) or {})
+            is_today = ordinal == now.toordinal()
+            anchor = anchors.get(block_key)
+            _overrun_anchor = False
+            if is_today and anchor is None:
+                _overrun_end = active_block_overrun_end(playback_log, day.toordinal() * 86400)
+                if _overrun_end is not None:
+                    anchor = _overrun_end - day.toordinal() * 86400
+                    _overrun_anchor = True
+            if is_today:
+                if state.get("block_key") != block_key or not holiday_cycle_record_ok(state, block_key):
+                    if not _overrun_anchor:
+                        return []
+                    cycle = build_holiday_cycle(
+                        raw_tracks, ch_info, commercial_tracks, state.get("show_pos") or {},
+                        state.get("commercial_pos"), day_seed, channel_key, state.get("show_order"),
+                        order_seed, 86400 - anchor, pending_tracks=pending_tracks)
+                    if not cycle["timeline"] or cycle["total"] <= 0:
+                        return []
+                    boundary, index = 0.0, 0
+                    store_holiday_cycle(state, cycle, block_key, boundary, index)
+                else:
+                    boundary, index = float(state.get("cycle_boundary") or 0), int(state.get("cycle_index") or 0)
+                    # WARNING: owner 2026-12-27: the rest of the cycle on air has not aired yet, so the record counts it here; the scheduler finds it aired when it builds the next cycle.
+                    _rest = [(day.toordinal() * 86400 + float(anchor) + boundary + float(e.get("start_time") or 0.0), e) for e in (state.get("timeline") or [])
+                             if isinstance(e, dict) and e.get("path") and float(anchor) + boundary + float(e.get("start_time") or 0.0) >= now_seconds - 0.5]
+                    holiday_record_note(record, [e for _at, e in _rest])
+                    placed.extend(_rest)
+                if now_seconds - anchor >= boundary + float(state.get("total_duration") or 0):
                     return []
+            else:
+                anchor = 0 if anchor is None else anchor
+                seeds = missed_day_seeds(state.get("block_key"), "Holiday_%s" % holiday_key, channel_key, salt,
+                                         datetime.datetime.combine(day, datetime.time()))
+                if seeds:
+                    # WARNING: owner 2026-12-27: the missed days did not air, so the catch-up runs without the HUB's record, in the scheduler too.
+                    with drawing_from_hub_bundles(None):
+                        state["show_pos"], _order, _report = fast_forward_show_pos(
+                            raw_tracks, "random_slots", state.get("show_pos") or {}, seeds,
+                            pair_threshold_seconds=max(0, ch_info.get("pair_threshold_minutes", 15)) * 60,
+                            episode_order_mode="random", fixed_show_order=copy.deepcopy(state.get("show_order")),
+                            block_duration_seconds=86400, channel_id=channel_key, order_seed=order_seed,
+                            pending_tracks=pending_tracks)
                 cycle = build_holiday_cycle(
-                    raw_tracks, ch_info, commercial_tracks, state.get("show_pos") or {},
-                    state.get("commercial_pos"), day_seed, channel_key, state.get("show_order"),
-                    order_seed, 86400 - anchor, pending_tracks=pending_tracks)
+                    raw_tracks, ch_info, commercial_tracks, state.get("show_pos") or {}, state.get("commercial_pos"),
+                    day_seed, channel_key, state.get("show_order"), order_seed, 86400 - anchor, pending_tracks=pending_tracks)
                 if not cycle["timeline"] or cycle["total"] <= 0:
-                    return []
+                    continue
                 boundary, index = 0.0, 0
                 store_holiday_cycle(state, cycle, block_key, boundary, index)
-            else:
-                boundary, index = float(state.get("cycle_boundary") or 0), int(state.get("cycle_index") or 0)
-            if now_seconds - anchor >= boundary + float(state.get("total_duration") or 0):
-                return []
-        else:
-            anchor = 0 if anchor is None else anchor
-            seeds = missed_day_seeds(state.get("block_key"), "Holiday_%s" % holiday_key, channel_key, salt,
-                                     datetime.datetime.combine(day, datetime.time()))
-            if seeds:
-                state["show_pos"], _order, _report = fast_forward_show_pos(
-                    raw_tracks, "random_slots", state.get("show_pos") or {}, seeds,
-                    pair_threshold_seconds=max(0, ch_info.get("pair_threshold_minutes", 15)) * 60,
-                    episode_order_mode="random", fixed_show_order=copy.deepcopy(state.get("show_order")),
-                    block_duration_seconds=86400, channel_id=channel_key, order_seed=order_seed,
+                _record(day, block_key, anchor, boundary, cycle, 86400 - anchor - boundary)
+            end_offset = 86400 - anchor
+            for _guard in range(500):
+                next_boundary = boundary + float(state.get("total_duration") or 0)
+                if next_boundary >= end_offset:
+                    break
+                cycle = build_holiday_cycle(
+                    raw_tracks, ch_info, commercial_tracks, state.get("show_pos") or {}, state.get("commercial_pos"),
+                    day_seed + index + 1, channel_key, state.get("show_order"), order_seed, end_offset - next_boundary,
                     pending_tracks=pending_tracks)
-            cycle = build_holiday_cycle(
-                raw_tracks, ch_info, commercial_tracks, state.get("show_pos") or {}, state.get("commercial_pos"),
-                day_seed, channel_key, state.get("show_order"), order_seed, 86400 - anchor, pending_tracks=pending_tracks)
-            if not cycle["timeline"] or cycle["total"] <= 0:
-                continue
-            boundary, index = 0.0, 0
-            store_holiday_cycle(state, cycle, block_key, boundary, index)
-            _record(day, block_key, anchor, boundary, cycle, 86400 - anchor - boundary)
-        end_offset = 86400 - anchor
-        for _guard in range(500):
-            next_boundary = boundary + float(state.get("total_duration") or 0)
-            if next_boundary >= end_offset:
-                break
-            cycle = build_holiday_cycle(
-                raw_tracks, ch_info, commercial_tracks, state.get("show_pos") or {}, state.get("commercial_pos"),
-                day_seed + index + 1, channel_key, state.get("show_order"), order_seed, end_offset - next_boundary,
-                pending_tracks=pending_tracks)
-            if not cycle["timeline"] or cycle["total"] <= 0:
-                break
-            boundary, index = next_boundary, index + 1
-            store_holiday_cycle(state, cycle, block_key, boundary, index)
-            _record(day, block_key, anchor, boundary, cycle, end_offset - boundary)
+                if not cycle["timeline"] or cycle["total"] <= 0:
+                    break
+                boundary, index = next_boundary, index + 1
+                store_holiday_cycle(state, cycle, block_key, boundary, index)
+                _record(day, block_key, anchor, boundary, cycle, end_offset - boundary)
     return records
 
 
@@ -5305,11 +5306,13 @@ def _entry_files_of_row(row):
     return [f for f in dict.fromkeys(files) if f]
 
 
-def bundle_ledger_from_rows(rows, bundles, from_abs, replay_rows=(), active=False):
+def bundle_ledger_from_rows(rows, bundles, from_abs, replay_rows=(), active=False, abs_minus_epoch=None):
     """The ledger a plan draws from: for each bundle, the files that aired or stand in its current round in airing order, the last file it aired or holds, and the last RANDOM_REPEAT_HOLD_BACK_PERCENT of its round before; from_abs is the broadcast second from which the plan's draws follow it."""
     files_of = (bundles or {}).get("files") or {}
     members = (bundles or {}).get("members") or {}
-    ledger = {"from_abs": float(from_abs), "active": bool(active), "bundles": {}}
+    ledger = {"from_abs": float(from_abs), "active": bool(active), "bundles": {},
+              # WARNING: owner 2026-12-27 ("update it to pipeline its work but make sure it still does its specific job"): the rows and bundles are kept, so a holiday day can take its own record from them (holiday_record).
+              "rows": list(rows or ()) + list(replay_rows or ()), "bundle_map": bundles, "abs_minus_epoch": abs_minus_epoch}
     for row in sorted(rows or (), key=lambda r: float(r.get("planned_start") or 0.0)):
         if row.get("kind") == "commercial" and row.get("path") and row.get("used_length"):
             ledger.setdefault("ads", {}).setdefault(commercial_bundle_ceiling(float(row["used_length"])), []).append(row["path"])
@@ -5329,6 +5332,37 @@ def bundle_ledger_from_rows(rows, bundles, from_abs, replay_rows=(), active=Fals
             if key:
                 _ledger_bundle(ledger, key, members.get(key) or ())["replay"].append(f)
     return ledger
+
+
+def holiday_record(cut_abs, ledger=None):
+    """The HUB's record a holiday day's cycles draw from, cut at the broadcast second cut_abs (where the first cycle to build starts): every row that aired before it, counted once (no row is let through again, as a block worked out again from its start would), and each cycle drawn after it counts its own draws; None when no HUB record is in use, so the holiday draws as it did on its own. The scheduler and the look-ahead both take it, so they draw the same files."""
+    # WARNING: owner 2026-12-27 ("lets finish updating the Holiday option to play correctly and get all its info the same way a regular channel does. it should pull from the pipeline vs have its own setup"; "make sure it still does its specific job"): a holiday day still builds its own cycles from its own saved holiday state; which files they take follows the HUB's record, as every other block's do.
+    ledger = _current_ledger() if ledger is None else ledger
+    if ledger is None or ledger.get("abs_minus_epoch") is None:
+        return None
+    cut_epoch = float(cut_abs) - float(ledger["abs_minus_epoch"])
+    rows = [r for r in ledger.get("rows") or () if float(r.get("planned_start") or 0.0) < cut_epoch - 0.5
+            and str(r.get("state") or "aired") in ("aired", "airing")]
+    return bundle_ledger_from_rows(rows, ledger.get("bundle_map"), cut_abs, active=True, abs_minus_epoch=ledger["abs_minus_epoch"])
+
+
+def holiday_record_note(record, entries):
+    """Counts timeline entries in a holiday record as placed (the rest of the cycle on air, which the look-ahead has not seen air yet): a show's files in its bundle, a commercial in its length bundle's lap, as the HUB's rows would count them."""
+    if record is None:
+        return
+    files_of = (record.get("bundle_map") or {}).get("files") or {}
+    members = (record.get("bundle_map") or {}).get("members") or {}
+    for e in entries:
+        if not isinstance(e, dict) or not e.get("path"):
+            continue
+        if e.get("is_commercial"):
+            if e.get("duration"):
+                record.setdefault("ads", {}).setdefault(commercial_bundle_ceiling(float(e["duration"])), []).append(e["path"])
+            continue
+        for f in _entry_files_of_row({"path": e["path"], "guide_entry": e}):
+            key = files_of.get(f)
+            if key:
+                _ledger_note(_ledger_bundle(record, key, members.get(key) or ()), [f])
 
 
 def _ledger_bundle(ledger, key, files):
@@ -6491,7 +6525,6 @@ def holiday_rotation_settings(ch_info):
             "pair_threshold_minutes": (ch_info or {}).get("pair_threshold_minutes", 15)}
 
 
-@_outside_hub_bundles
 def build_holiday_cycle(raw_tracks, ch_info, commercial_tracks, tail_start_pos, start_commercial, seed,
                         channel_id, fixed_show_order, order_seed, cutoff_seconds, kept_lineup=None,
                         pending_tracks=None):
@@ -6507,10 +6540,15 @@ def build_holiday_cycle(raw_tracks, ch_info, commercial_tracks, tail_start_pos, 
     lineup = kept + list(tail)
     timeline, total, commercial_state = build_channel_timeline(
         lineup, commercial_tracks, ch_info, seed, commercial_state=copy.deepcopy(commercial_copy))
-    positions, how = cycle_positions_at_block_end(
-        raw_tracks, settings, start_copy, seed, HOLIDAY_DAY_SECONDS, channel_id, fixed_show_order,
-        order_seed, lineup, timeline, total, cutoff_seconds, full_positions,
-        pending_tracks=pending_tracks, kept_entries=len(kept))
+    # WARNING: as a regular block's: the positions at the day's end are worked out with the HUB's record paused, so the cycle's draws are counted once.
+    _ledger_was = _ledger_pause()
+    try:
+        positions, how = cycle_positions_at_block_end(
+            raw_tracks, settings, start_copy, seed, HOLIDAY_DAY_SECONDS, channel_id, fixed_show_order,
+            order_seed, lineup, timeline, total, cutoff_seconds, full_positions,
+            pending_tracks=pending_tracks, kept_entries=len(kept))
+    finally:
+        _ledger_resume(_ledger_was)
     return {"lineup": lineup, "timeline": timeline, "total": total, "positions": positions, "how": how,
             "show_order": show_order, "commercial_state": commercial_state, "start_positions": start_copy,
             "start_commercial": commercial_copy, "kept": len(kept)}
@@ -7700,12 +7738,12 @@ def get_media_duration(file_path):
                 while media.get_parsed_status() not in complete_flags:
                     if time.time() - start_time > 5:
                         break
-                    time.sleep(0.10)
+                    time.sleep(_wait_s("WAIT_MEDIA_GET_MEDIA_DURATION_SLEEP", 0.10))
             else:
                 while media.get_parsed_status() == pending_status:
                     if time.time() - start_time > 5:
                         break
-                    time.sleep(0.10)
+                    time.sleep(_wait_s("WAIT_MEDIA_GET_MEDIA_DURATION_SLEEP_2", 0.10))
             
             duration_ms = media.get_duration()
             _parse_ms = (time.time() - start_time) * 1000.0
@@ -7793,7 +7831,7 @@ def get_media_video_dimensions(file_path):
             result = _heavy_run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", probe_target(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=15, stdin=subprocess.DEVNULL
+                timeout=_wait_s("WAIT_MEDIA_GET_MEDIA_VIDEO_DIMENSIONS_TIMEOUT", 15), stdin=subprocess.DEVNULL
             )
         match = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", result.stderr)
         if not match:
@@ -7944,7 +7982,7 @@ def _note_ffmpeg_version(path):
     # WARNING: owner 2026-12-24 (README 522su point 5): which ffmpeg each process uses and whether it runs is written at the first use.
     def _run():
         try:
-            result = _heavy_run([path, "-hide_banner", "-version"], capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
+            result = _heavy_run([path, "-hide_banner", "-version"], capture_output=True, timeout=_wait_s("WAIT_MEDIA_RUN_TIMEOUT", 15), stdin=subprocess.DEVNULL)
             first = (result.stdout or b"").decode("utf-8", "replace").strip().splitlines()
             if result.returncode == 0 and first:
                 log.info("[FFMPEG] %s (%s)", first[0][:160], path)
@@ -7952,7 +7990,7 @@ def _note_ffmpeg_version(path):
                 log.warning("[FFMPEG] %s did not run: exit %s, %s", path, result.returncode, _helper_said(result))
         except Exception as error:
             log.warning("[FFMPEG] %s did not run: %s", path, error)
-    threading.Thread(target=_run, name="ffmpeg-version", daemon=True).start()
+    job_manager.thread("ffmpeg-version", _run, lane="probe").start()
 
 
 def _resolve_ffmpeg_path():
@@ -8943,8 +8981,8 @@ def _wait_out_tune_hold(stream_too=True):
     if _perf_governor is None:
         return
     try:
-        while _perf_governor.caption_tune_hold(stream_too=stream_too):
-            time.sleep(0.1)
+        # WARNING: owner 2026-12-27: woken by the channel change and the streamed show's buffer, not a look every 0.1 s.
+        _perf_governor.wait_while_held(lambda: _perf_governor.caption_tune_hold(stream_too=stream_too))
     except Exception as _swallowed_error:
         _log_swallowed("_wait_out_tune_hold", _swallowed_error)
 
@@ -9096,7 +9134,7 @@ def caption_model_download(size, on_progress=None, every_s=0.5):
         while not stop.wait(every_s):
             if on_progress is not None and total:
                 on_progress(min(_caption_model_bytes_here(size), total), total)
-    watcher = threading.Thread(target=_watch, daemon=True, name="CaptionModelDownloadWatch")
+    watcher = job_manager.thread("CaptionModelDownloadWatch", _watch, lane="caption", loop=True)
     watcher.start()
     began = time.monotonic()
     log.info("[ASR DOWNLOAD] %s model: downloading %s into %s", size, "%.1f MB" % (total / 1048576.0) if total else "an unknown size", resolve_whisper_model_dir())
@@ -9106,7 +9144,7 @@ def caption_model_download(size, on_progress=None, every_s=0.5):
         log.warning("[ASR DOWNLOAD] %s model: the download stopped after %.0f s: %s", size, time.monotonic() - began, download_error)
     finally:
         stop.set()
-        watcher.join(2.0)
+        watcher.join(_wait_s("WAIT_MEDIA_CAPTION_MODEL_DOWNLOAD_JOIN", 2.0))
     here = caption_model_present(size)
     if here and on_progress is not None and total:
         on_progress(total, total)
@@ -9277,7 +9315,7 @@ class _RemoteWhisperModel:
         except Exception as _swallowed_error:
             _log_swallowed("_RemoteWhisperModel.close: self._link.close()", _swallowed_error)
         try:
-            self._process.wait(timeout=5)
+            self._process.wait(timeout=_wait_s("WAIT_MEDIA_CLOSE_TIMEOUT", 5))
         except Exception as _swallowed_error:
             _log_swallowed("_RemoteWhisperModel.close: self._process.wait(timeout=5)", _swallowed_error)
             self._process.kill()
@@ -9298,13 +9336,12 @@ def _pause_caption_models_for_tune():
     def _go_on_when_settled():
         began = time.monotonic()
         try:
-            while _perf_governor.caption_tune_hold(stream_too=False) and time.monotonic() - began < _perf_governor.TUNE_PAUSE_HELPERS_MAX_SECONDS:
-                time.sleep(_perf_governor.TUNE_PAUSE_CHECK_SECONDS)
+            _perf_governor.wait_while_held(lambda: _perf_governor.caption_tune_hold(stream_too=False), _perf_governor.TUNE_PAUSE_HELPERS_MAX_SECONDS)
         except Exception as _settle_error:
             _log_swallowed("_pause_caption_models_for_tune: asking whether the channel change settled", _settle_error)
         for m in paused:
             m.go_on()
-    threading.Thread(target=_go_on_when_settled, name="CaptionModelPause", daemon=True).start()
+    job_manager.thread("CaptionModelPause", _go_on_when_settled, lane="caption", loop=True).start()
 
 
 if _perf_governor is not None:
@@ -9468,11 +9505,11 @@ def _start_caption_model_process(threads, size=None, essential=True):
             link.append(listener.accept())
         except Exception as _swallowed_error:
             _log_swallowed("_start_caption_model_process: link.append(listener.accept())", _swallowed_error)
-    acceptor = threading.Thread(target=_accept, daemon=True, name="CaptionWorkerAccept")
+    acceptor = job_manager.thread("CaptionWorkerAccept", _accept, lane="caption", loop=True)
     acceptor.start()
     deadline = time.monotonic() + CAPTION_WORKER_START_SECONDS
     while acceptor.is_alive() and process.poll() is None and time.monotonic() < deadline:
-        acceptor.join(0.5)
+        acceptor.join(_wait_s("WAIT_MEDIA_START_CAPTION_MODEL_PROCESS_JOIN", 0.5))
     listener.close()
     reply = None
     if link:
@@ -9654,7 +9691,7 @@ def _whisper_idle_watch_start():
                 release_whisper_model("idle for %d seconds" % int(hold_s))
                 idle_since = None
 
-    _whisper_idle_thread = threading.Thread(target=_job, daemon=True, name="whisper-idle-watch")
+    _whisper_idle_thread = job_manager.thread("whisper-idle-watch", _job, lane="caption", loop=True)
     _whisper_idle_thread.start()
 
 
@@ -9732,6 +9769,11 @@ def _language_model_now():
     return model
 
 
+# WARNING: owner 2026-12-27 ("i want to get ride of any constant check we can in place of stuff that lets it know when instead"): set once no language model load is under way.
+_language_model_done = threading.Event()
+_language_model_done.set()
+
+
 def start_language_model(check=None):
     """Starts the language model in its own process, on a background thread, when the check this PC uses (or check) is not "off" and it is not loaded, loading or failed already. One thread, below normal priority like every caption process; the memory check comes first."""
     if (check or caption_language_check()) == "off":
@@ -9740,6 +9782,7 @@ def start_language_model(check=None):
         if _language_model["model"] is not None or _language_model["loading"] or _language_model["failed"]:
             return
         _language_model["loading"] = True
+        _language_model_done.clear()
 
     def _job():
         try:
@@ -9757,7 +9800,8 @@ def start_language_model(check=None):
             log.warning("[ASR] the language model could not start: %s", e)
         finally:
             _language_model["loading"] = False
-    threading.Thread(target=_job, daemon=True, name="LanguageModelLoad").start()
+            _language_model_done.set()
+    job_manager.thread("LanguageModelLoad", _job, lane="caption", loop=True).start()
 
 
 def language_model_failed():
@@ -9767,9 +9811,9 @@ def language_model_failed():
 
 def wait_for_language_model(timeout):
     """Waits up to timeout seconds while the language model is loading; returns it, or None."""
-    deadline = time.monotonic() + float(timeout)
-    while _language_model["loading"] and time.monotonic() < deadline:
-        time.sleep(0.2)
+    # WARNING: owner 2026-12-27 ("i want to get ride of any constant check we can in place of stuff that lets it know when instead"): the load ending wakes it.
+    if _language_model["loading"]:
+        _language_model_done.wait(float(timeout))
     return _language_model_now()
 
 
@@ -9845,7 +9889,7 @@ def release_whisper_model(reason):
             finally:
                 _ASR_SEMAPHORE.release()
 
-        _whisper_unload_thread = threading.Thread(target=_job, daemon=True, name="whisper-unload")
+        _whisper_unload_thread = job_manager.thread("whisper-unload", _job, lane="caption", loop=True)
         _whisper_unload_thread.start()
     return True
 
@@ -11457,7 +11501,7 @@ def caption_speed_test(should_stop=None):
     try:
         made = _heavy_run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-stream_loop", str(max(0, int(_CAPTION_SPEED_TEST_REPEATS) - 1)),
                                "-i", probe_target(sample), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=_wait_s("WAIT_MEDIA_CAPTION_SPEED_TEST_TIMEOUT", 60))
         if made.returncode != 0:
             log.warning("[CAPTION SPEED] ffmpeg could not prepare the speech clip (exit %s): %s", made.returncode, _helper_said(made))
             return None
@@ -11538,7 +11582,7 @@ def _atomic_write_text(path, text):
             return True
         except OSError as e:
             last_err = e
-            time.sleep(0.05)
+            time.sleep(_wait_s("WAIT_MEDIA_ATOMIC_WRITE_TEXT_SLEEP", 0.05))
     log.warning("[ASR] could not replace %s: %s", path, last_err)
     try:
         os.remove(tmp_path)
@@ -11858,7 +11902,7 @@ class _LiveAudioStream:
             while not self._closed:
                 with self._cond:
                     while not self._closed and self._end_locked() >= self._want_until:
-                        self._cond.wait(0.5)
+                        self._cond.wait(_wait_s("WAIT_MEDIA_READ_LOOP_WAIT", 0.5))
                 if self._closed:
                     break
                 data = self._proc.stdout.read(self._RATE * 2)
@@ -11894,7 +11938,7 @@ class _LiveAudioStream:
             while self._end_locked() < need_end and not self._eof and not self._closed:
                 if time.monotonic() >= deadline:
                     return "failed"
-                self._cond.wait(0.25)
+                self._cond.wait(_wait_s("WAIT_MEDIA_WINDOW_WAIT", 0.25))
             if self._closed or (self._failed and self._end_locked() < need_end):
                 return "failed"
             first = self.t0 + self._dropped / 2.0 / self._RATE
@@ -12532,7 +12576,7 @@ class LiveCaptionSession:
         while time.monotonic() < _end:
             if self._stopped():
                 return False
-            time.sleep(0.5)
+            time.sleep(_wait_s("WAIT_MEDIA_PAUSE_AFTER_FAILURES_SLEEP", 0.5))
         return True
 
     def _run_locked(self):
@@ -12541,10 +12585,11 @@ class LiveCaptionSession:
         if self._stopped():
             return
         # WARNING: owner logs 2026-11-24 14:01: loading the caption model during a channel tune (6.9 s of disk and processor on a 4-core PC) cost 155 lost pictures right after the new channel opened; a model not loaded yet waits until the tune hold ends (the governor ends it after 5 s of steady picture, 15 s at most).
-        while _whisper_model is None and _perf_governor is not None and _perf_governor.tune_in_progress():
+        if _whisper_model is None and _perf_governor is not None and _perf_governor.tune_in_progress():
+            # WARNING: owner 2026-12-27: woken by the channel change settling, not a look every 0.25 s.
+            _perf_governor.wait_while_held(lambda: _whisper_model is None and _perf_governor.tune_in_progress() and not self._stopped())
             if self._stopped():
                 return
-            time.sleep(0.25)
         model = _get_whisper_model()
         if model is None:
             self.status = ASR_REASON_UNAVAILABLE
@@ -12699,7 +12744,7 @@ class LiveCaptionSession:
                 _pf_deadline = time.monotonic() + _LIVE_CAPTION_PREFETCH_MAX_WAIT_SEC
                 while (not self._stopped() and not _prefetch_may_run()
                        and time.monotonic() < _pf_deadline):
-                    self._stop.wait(0.25)
+                    self._stop.wait(_wait_s("WAIT_MEDIA_RUN_LOCKED_WAIT", 0.25))
                 if self._stopped():
                     break
             # WARNING: recovery must never leave less than _ASR_RECOVER_KEEP_LEAD_SEC of lead over playback.
@@ -12978,7 +13023,7 @@ class CaptionFeed:
         self._thread = None
 
     def start(self):
-        self._thread = threading.Thread(target=self._run, daemon=True, name="CaptionFeed")
+        self._thread = job_manager.thread("CaptionFeed", self._run, lane="caption", loop=True)
         self._thread.start()
         return self
 
@@ -13369,10 +13414,13 @@ def _probe_duration_seconds_fast(file_path):
             result = _heavy_run(
                 [_resolve_ffmpeg_path(), "-nostdin", "-hide_banner", "-i", probe_target(file_path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=15, stdin=subprocess.DEVNULL
+                timeout=_wait_s("WAIT_MEDIA_PROBE_DURATION_SECONDS_FAST_TIMEOUT", 15), stdin=subprocess.DEVNULL
             )
         m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", result.stderr)
         if not m:
+            # WARNING: owner 2026-12-27 (audit, logging rule 1): a helper that gives no answer writes its exit code and its own last error line.
+            _media_warning("duration_fast_no_answer", "[MEDIA DURATION] ffmpeg gave no length for %s: exit %s, %s",
+                           failed_file_name(file_path), result.returncode, _helper_said(result))
             return None
         h, mi, s = m.groups()
         total = int(h) * 3600 + int(mi) * 60 + float(s)
@@ -13695,6 +13743,9 @@ def mono_mix_loudness(file_path, timeout=60, stream_index=None):
     full = next((inst for inst in instances.values() if inst["tpk"] is not None), None)
     others = [instances[key] for key in sorted(instances, key=lambda k: int(k)) if instances[key] is not full]
     if full is None or len(others) < 3:
+        # WARNING: owner 2026-12-27 (audit, logging rule 1): a helper that gives no answer writes its exit code and its own last error line.
+        _media_warning("loudness_mono_no_answer", "[LOUDNESS PROBE] the one-speaker mix check of %s gave no answer: exit %s, %s",
+                       failed_file_name(file_path), result.returncode, _helper_said(result))
         return None
 
     def _integrated(inst):
@@ -14921,7 +14972,7 @@ def _run_ffmpeg_interruptible(cmd, timeout, should_abort=None, poll_interval=0.4
             if should_abort is not None and should_abort():
                 proc.terminate()
                 try:
-                    proc.communicate(timeout=3.0)
+                    proc.communicate(timeout=_wait_s("WAIT_MEDIA_RUN_FFMPEG_INTERRUPTIBLE_TIMEOUT", 3.0))
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.communicate()
@@ -14931,7 +14982,7 @@ def _run_ffmpeg_interruptible(cmd, timeout, should_abort=None, poll_interval=0.4
             if (time.monotonic() - _start) >= timeout + _paused:
                 proc.kill()
                 try:
-                    proc.communicate(timeout=3.0)
+                    proc.communicate(timeout=_wait_s("WAIT_MEDIA_RUN_FFMPEG_INTERRUPTIBLE_TIMEOUT_2", 3.0))
                 except subprocess.TimeoutExpired:
                     proc.communicate()
                 raise subprocess.TimeoutExpired(cmd, timeout)
@@ -15114,6 +15165,8 @@ class RetroDatabase:
         self.config = {}
         self.channels_db = {}
         self.ready_flag = False
+        # WARNING: owner 2026-12-27 ("i want to get ride of any constant check we can in place of stuff that lets it know when instead"): set with ready_flag, so what waits for the settings to load is woken by it.
+        self.ready_event = threading.Event()
         self._save_lock = threading.Lock()
         self._save_request_lock = threading.Lock()
         self._save_generation = 0
@@ -15158,7 +15211,7 @@ class RetroDatabase:
         self._remote_locked_channels = set()
         self.remote_playback = {}
 
-        threading.Thread(target=self.load_settings_async, daemon=True).start()
+        job_manager.thread("LoadSettingsAsync", self.load_settings_async, lane="writer").start()
 
     # ========================================================================
     # SECTION: Config & channels loading
@@ -15956,9 +16009,11 @@ class RetroDatabase:
                         self.apply_remote_schedule(_start_overlay, None, None, local=True)
                     self._load_playback_anchors()
                     self.ready_flag = True
+                    self.ready_event.set()
                     self._start_resume_probe(self.channels_db)
                 else:
                     self.ready_flag = True
+                    self.ready_event.set()
                     self._load_channels_from_path(self.channels_path)
 
                 if self.channels_path == self.config_path or self.user_profile_path is None:
@@ -16035,6 +16090,7 @@ class RetroDatabase:
         if not getattr(self, "_recovered_from_load_error", False):
             self.save_settings()
         self.ready_flag = True
+        self.ready_event.set()
         self._start_resume_probe(self.channels_db)
 
     def _next_save_generation(self):
@@ -16166,11 +16222,7 @@ class RetroDatabase:
         if force:
             self._write_runtime_snapshot(anchors_snapshot, generation)
         else:
-            threading.Thread(
-                target=self._write_runtime_snapshot,
-                args=(anchors_snapshot, generation),
-                daemon=True,
-            ).start()
+            job_manager.start("WriteRuntimeSnapshot", self._write_runtime_snapshot, args=(anchors_snapshot, generation), lane="writer")
 
     def _load_playback_anchors(self):
         """Merge runtime_path's anchors back into an already-built channels_db."""
@@ -16267,11 +16319,7 @@ class RetroDatabase:
         if force:
             self._write_channels_snapshot(channels_snapshot, path, generation)
         else:
-            threading.Thread(
-                target=self._write_channels_snapshot,
-                args=(channels_snapshot, path, generation),
-                daemon=True,
-            ).start()
+            job_manager.start("WriteChannelsSnapshot", self._write_channels_snapshot, args=(channels_snapshot, path, generation), lane="writer")
 
     def settings_change_count(self):
         """A number that moves on every time a settings save is asked for, so a reader can tell the channels or settings may have changed."""
@@ -16308,8 +16356,7 @@ class RetroDatabase:
             if self._deferred_save_due is None:
                 self._deferred_save_due = time.monotonic() + SETTINGS_SAVE_DELAY_SECONDS
             if self._deferred_save_thread is None or not self._deferred_save_thread.is_alive():
-                self._deferred_save_thread = threading.Thread(
-                    target=self._deferred_save_worker, name="SettingsWriter", daemon=True)
+                self._deferred_save_thread = job_manager.thread("SettingsWriter", self._deferred_save_worker, lane="writer", loop=True)
                 self._deferred_save_thread.start()
             self._deferred_save_cond.notify_all()
 

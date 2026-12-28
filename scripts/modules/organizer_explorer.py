@@ -10,6 +10,8 @@ import logging
 import os
 import sys
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 
 import pygame
@@ -289,7 +291,7 @@ class Explorer:
                     log.warning("[ORGANIZER EXPLORER] reading the drive and quick-access lists failed: %s", exc)
                 finally:
                     self._left["busy"] = False
-            threading.Thread(target=again, daemon=True, name="OrganizerExplorerLeft").start()
+            job_manager.thread("OrganizerExplorerLeft", again, lane="organizer", loop=True).start()
         return self._left["pc"] or [], self._left["qa"] or []
 
     def _left_layout(self, content_h):
@@ -372,7 +374,7 @@ class Explorer:
                     self.items = items
                     return
             self._pushed_out(path, status)
-        threading.Thread(target=read, daemon=True, name="OrganizerExplorerRead").start()
+        job_manager.thread("OrganizerExplorerRead", read, lane="organizer", loop=True).start()
 
     def _pushed_out(self, path, status):
         """As _fe_push_out: out of a drive that does not answer (the program holds it, hidden until it works again), or up out of a folder that is gone or unreadable, with the program's banner saying why."""

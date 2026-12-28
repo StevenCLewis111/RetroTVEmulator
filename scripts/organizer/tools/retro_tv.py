@@ -72,8 +72,9 @@ def episode_name(show, season, episodes, title="", segment=None, extra=None):
 
 def season_movie_name(show, season, number, after_episode=None, title=""):
     """a show's movie: 'Pokemon S01M01 - Mewtwo Strikes Back', or S01E11M01 to play after episode 11, or M01 after the series"""
-    tag = (f"S{int(season):02d}E{int(after_episode):02d}M{int(number):02d}" if season and after_episode else
-           f"S{int(season):02d}M{int(number):02d}" if season else f"M{int(number):02d}")
+    # WARNING: owner 2026-12-27: the tag is written by name_reader, the reader the TV app and the Organizer share.
+    import name_reader
+    tag = name_reader.movie_tag_text(season, after_episode, number)
     return f"{show} {tag}" + (f" - {title}" if title else "")
 
 # WARNING: ---------------------------------------------------------------- a movie's name: the year only when it's needed

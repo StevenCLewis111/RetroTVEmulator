@@ -1,13 +1,16 @@
 import logging, os, subprocess, sys, time
 import pytest
 import speed
+import pc_heat
+
+RULE = pc_heat.heat_rule()
 
 
 @pytest.fixture
 def fresh(monkeypatch):
     # every test starts from a throttle letting the conversions run all of each second
-    state = {"duty": 1.0, "paused": None, "heat": None, "heat_at": 0.0, "logged_duty": 1.0, "logged_at": 0.0,
-             "reported_at": 0.0, "held_total": 0.0, "no_heat_said": False}
+    state = {"duty": 1.0, "paused": None, "logged_duty": 1.0, "logged_at": 0.0,
+             "reported_at": 0.0, "held_total": 0.0}
     monkeypatch.setattr(speed, "_throttle", state)
     monkeypatch.setattr(speed, "_tracked", [])
     monkeypatch.setattr(speed, "_dests", {})
@@ -25,7 +28,7 @@ def test_heat_over_its_mark_backs_off_a_little_and_room_lets_it_back_up(fresh):
     for n in range(40):
         speed.throttle_step(st, 92.0, 0.5, 0.8, 50.0, 100.0, now=t + n * 4)
     assert st["duty"] == 0.95, "staying hot for a few minutes takes nothing more off; every look is not a cut"
-    speed.throttle_step(st, 92.0, 0.5, 0.8, 50.0, 100.0, now=t + speed.HEAT_BACKOFF_EVERY_S + 1)
+    speed.throttle_step(st, 92.0, 0.5, 0.8, 50.0, 100.0, now=t + RULE["every_s"] + 1)
     assert st["duty"] == 0.9, "still hot after the wait: a little more"
     for n in range(40):
         speed.throttle_step(st, 70.0, 0.4, 0.8, 50.0, 100.0, now=t + 400 + n * 4)
@@ -109,18 +112,20 @@ def test_the_no_progress_clock_leaves_out_the_paused_time(fresh):
     assert "if speed.run_clock() - moved > STALL_SECONDS" in src and "speed.track(job.proc, dst)" in src
 
 
-def test_every_change_is_written_to_the_log(fresh, caplog):
+def test_every_change_is_written_to_the_log(fresh, caplog, monkeypatch):
     # owner 2026-12-11: "add some logs in case it happens again we can track it"
     class P:
         pid = 4242
         def poll(self): return None
     speed._tracked.append(P())
-    fresh["heat"], fresh["heat_at"] = 96.0, time.time()
+    heat = [96.0]
+    # owner 2026-12-27: the heat comes from pc_heat's one reader
+    monkeypatch.setattr(pc_heat, "now", lambda stale_seconds=None: heat[0])
     with caplog.at_level(logging.INFO, logger="retro_tv.organizer.speed"):
         speed.throttle_look(0.5, 50.0, now=1000.0)
-        fresh["heat"], fresh["heat_at"] = 85.0, time.time()
+        heat[0] = 85.0
         speed.throttle_look(0.5, 50.0, now=1010.0)
-        fresh["heat"], fresh["heat_at"] = 70.0, time.time()
+        heat[0] = 70.0
         speed.throttle_look(0.5, 50.0, now=1020.0)
         speed.throttle_look(0.5, 50.0, now=1100.0)
     text = "\n".join(r.getMessage() for r in caplog.records)
@@ -139,7 +144,7 @@ def test_no_more_films_start_while_they_are_held_back(fresh, monkeypatch):
     assert "if speed.paused(): last_bad[0] = clock(); return 0" in src
     assert 'if lv != "full" or speed.duty() < 1.0: last_bad[0] = clock(); return 1' in src
     import performance_governor as G
-    assert (G.ORGANIZER_HEAT_TARGET_C, G.ORGANIZER_HEAT_PAUSE_C, G.ORGANIZER_HEAT_RESUME_C) == (80.0, 95.0, 88.0)
+    assert (G.PC_HEAT_TARGET_C, G.ORGANIZER_HEAT_PAUSE_C, G.ORGANIZER_HEAT_RESUME_C) == (80.0, 95.0, 88.0)
 
 
 def test_a_channel_change_pauses_the_conversions_and_the_lookups_wait(fresh, monkeypatch, caplog):
@@ -196,7 +201,7 @@ def test_a_hot_time_ends_only_once_the_pc_is_cool_by_its_margin(fresh):
     speed.throttle_step(st, 79.0, 0.3, 0.8, 50.0, 100.0)
     speed.throttle_step(st, 81.0, 0.3, 0.8, 50.0, 100.0)
     assert st["ceiling"] == 0.75, "back over the target without cooling by the margin is the same hot time"
-    speed.throttle_step(st, speed.HEAT_TARGET_C - speed.HEAT_COOL_BELOW_C, 0.3, 0.8, 50.0, 100.0)
+    speed.throttle_step(st, RULE["target_c"] - RULE["cool_below"], 0.3, 0.8, 50.0, 100.0)
     assert st["hot"] is False
 
 
@@ -231,13 +236,13 @@ def test_hot_spells_hours_apart_do_not_leave_the_share_at_the_lowest_for_good(fr
     t = 1000.0
     for spell in range(30):
         speed.throttle_step(st, 84.0, 0.2, 0.8, 50.0, 100.0, now=t)
-        t += speed.HEAT_BACKOFF_EVERY_S + 1
+        t += RULE["every_s"] + 1
         speed.throttle_step(st, 84.0, 0.2, 0.8, 50.0, 100.0, now=t)
         for _ in range(3):
             t += 5
             speed.throttle_step(st, 70.0, 0.2, 0.8, 50.0, 100.0, now=t)
     assert st["ceiling"] < 0.5, "many hot spells close together take it down a few % at a time"
-    for _ in range(int(20 * speed.HEAT_BACKOFF_EVERY_S / 5) + 40):
+    for _ in range(int(20 * RULE["every_s"] / 5) + 40):
         t += 5
         speed.throttle_step(st, 70.0, 0.2, 0.8, 50.0, 100.0, now=t)
     assert st["duty"] == 1.0 and st["ceiling"] == 1.0, "cool and the PC idle: given back a few % each while, to the whole second"

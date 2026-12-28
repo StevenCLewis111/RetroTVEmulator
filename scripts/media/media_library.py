@@ -8,6 +8,7 @@ video (the app reads the stored result).
 """
 from __future__ import annotations
 
+import sys
 import hashlib
 import json
 import logging
@@ -22,6 +23,8 @@ except ImportError as _caught:
 import subprocess
 import random
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -44,6 +47,13 @@ try:
 except Exception as _governor_import_error:
     _governor = None
     logging.getLogger(__name__).warning("[MEDIA LIBRARY] could not import performance_governor, using the fallback values written in media_library.py: %s", _governor_import_error)
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _time_critical():
@@ -1071,9 +1081,8 @@ def _step_aside_for_playback():
     """On a background thread, waits (at most PLAYBACK_STEP_ASIDE_MAX_S) while the playback thread is working on a step, so its next database turn comes first."""
     if _governor is None or _time_critical():
         return
-    _until = time.monotonic() + _PLAYBACK_STEP_ASIDE_MAX_S
-    while _governor.playback_needs_the_pc() and time.monotonic() < _until:
-        time.sleep(0.05)
+    # WARNING: owner 2026-12-27 ("i want to get ride of any constant check we can in place of stuff that lets it know when instead"): the playback step ending (or the channel change settling) wakes it.
+    _governor.wait_while_held(_governor.playback_needs_the_pc, _PLAYBACK_STEP_ASIDE_MAX_S)
 
 # WARNING: the fallback numbers below must match SCREEN_THREAD_SHARE_CHECK_WAIT_S and SCREEN_THREAD_SHARE_DOWN_FOR_S in performance_governor.py; they are used only when that module fails to import.
 _SHARE_CHECK_WAIT_S = _governor.SCREEN_THREAD_SHARE_CHECK_WAIT_S if _governor is not None else 0.4
@@ -1177,7 +1186,7 @@ def stat_for_screen_thread(path):
                 _share_down_until.pop(root, None)
         except OSError as exc:
             box["err"] = exc
-    worker = threading.Thread(target=_ask, daemon=True, name="ShareStat")
+    worker = job_manager.thread("ShareStat", _ask, lane="server", loop=True)
     worker.start()
     worker.join(_SHARE_CHECK_WAIT_S)
     if worker.is_alive():
@@ -1305,7 +1314,7 @@ class PathKeyResolver:
         with self._key_lock:
             self._key_queue.setdefault(norm_path, file_path)
             if self._key_thread is None or not self._key_thread.is_alive():
-                self._key_thread = threading.Thread(target=self._key_worker, name="PathKeyer", daemon=True)
+                self._key_thread = job_manager.thread("PathKeyer", self._key_worker, lane="misc", loop=True)
                 self._key_thread.start()
         self._key_wake.set()
 
@@ -1318,7 +1327,7 @@ class PathKeyResolver:
                     item = (norm_path, self._key_queue.pop(norm_path))
             if item is None:
                 self._key_wake.clear()
-                if not self._key_wake.wait(timeout=30.0):
+                if not self._key_wake.wait(timeout=_wait_s("WAIT_MEDIA_LIBRARY_KEY_WORKER_TIMEOUT", 30.0)):
                     with self._key_lock:
                         if not self._key_queue:
                             self._key_thread = None
@@ -1328,7 +1337,7 @@ class PathKeyResolver:
                 self.resolve(item[1])
             except Exception as _swallowed_error:
                 _log_swallowed("PathKeyResolver._key_worker: keying a queued file", _swallowed_error)
-            time.sleep(0.01)
+            time.sleep(_wait_s("WAIT_MEDIA_LIBRARY_KEY_WORKER_SLEEP", 0.01))
 
 
 # ============================================================================
@@ -1460,7 +1469,11 @@ def read_real_end(file_path: str, stated: float, ffmpeg_path: Optional[str] = No
     except Exception as run_error:
         log.error("[LENGTH CHECK] the end of %s could not be read: %s", _media_failed_name(file_path), run_error)
         return None
-    return parse_real_end((result.stderr or "") + "\n" + (result.stdout or ""))
+    real = parse_real_end((result.stderr or "") + "\n" + (result.stdout or ""))
+    if real is None:
+        # WARNING: owner 2026-12-27 (audit, logging rule 1): a helper that gives no answer writes its exit code and its own last error line.
+        log.warning("[LENGTH CHECK] the end of %s could not be read: exit %s, %s", _media_failed_name(file_path), result.returncode, _media._helper_said(result))
+    return real
 
 
 def combined_header_probe(file_path: str, ffmpeg_path: Optional[str] = None,
@@ -1477,11 +1490,18 @@ def combined_header_probe(file_path: str, ffmpeg_path: Optional[str] = None,
                 timeout=timeout, stdin=subprocess.DEVNULL,
             )
     except subprocess.TimeoutExpired:
+        _media._media_warning("header_probe_timeout", "[MEDIA PROBE] the header of %s could not be read in %.0f s", _media_failed_name(file_path), timeout)
         return HeaderProbeResult(ok=False, error="timeout")
     except Exception as e:
+        _media._media_warning("header_probe_error", "[MEDIA PROBE] the header of %s could not be read: %s", _media_failed_name(file_path), e)
         return HeaderProbeResult(ok=False, error=str(e))
 
-    return parse_header(result.stderr or "")
+    parsed = parse_header(result.stderr or "")
+    if not parsed.ok:
+        # WARNING: owner 2026-12-27 (audit, logging rule 1): every caller of the header probe (lengths, sizes, the HUB's probe, the carried length) gets this one counted line with ffmpeg's exit code and its own last error line.
+        _media._media_warning("header_probe_no_input", "[MEDIA PROBE] ffmpeg could not read the header of %s: exit %s, %s",
+                              _media_failed_name(file_path), result.returncode, _media._helper_said(result))
+    return parsed
 
 
 def parse_header(err: str) -> HeaderProbeResult:
@@ -1727,6 +1747,9 @@ def _pb_gpu_decode_args(ffmpeg: str) -> list:
                 if isinstance(out, bytes):
                     out = out.decode("utf-8", errors="replace")
                 _pb_gpu_state["available"] = hwaccel in [w.strip() for w in out.splitlines()]
+                if listed.returncode != 0:
+                    # WARNING: owner 2026-12-27 (audit, logging rule 1): ffmpeg's exit code and its own last error line.
+                    log.warning("[PICTURE BOX] 'ffmpeg -hwaccels' failed: exit %s, %s", listed.returncode, _media_helper_said(listed))
             except Exception as e:
                 log.warning("[PICTURE BOX] GPU decode check failed at 'ffmpeg -hwaccels' (scans decode on the CPU): %s", e)
             log.info("[PICTURE BOX] GPU decode %s: hwaccel %s %s in this ffmpeg", "ON" if _pb_gpu_state["available"] else "off",
@@ -1734,6 +1757,12 @@ def _pb_gpu_decode_args(ffmpeg: str) -> list:
         if not _pb_gpu_state["available"]:
             return []
     return ["-hwaccel", hwaccel]
+
+
+def _media_helper_said(result):
+    """media._helper_said: the last line a helper program wrote to its error output."""
+    import media as _media
+    return _media._helper_said(result)
 
 
 def _media_failed_name(path):
@@ -1805,6 +1834,7 @@ def _pb_run_sample(file_path: str, ffmpeg: str, t: float, timeout: float):
     if isinstance(stderr, bytes):
         stderr = stderr.decode("utf-8", errors="replace")
     sample = _PbSampleText(stderr)
+    sample.returncode = result.returncode
     raw = result.stdout if isinstance(result.stdout, (bytes, bytearray)) else b""
     frame_size = _PB_FLAT_W * _PB_FLAT_H
     sample.frames = [bytes(raw[k:k + frame_size]) for k in range(0, len(raw) - frame_size + 1, frame_size)]
@@ -1837,6 +1867,7 @@ def detect_picture_box(file_path: str, duration: Optional[float] = None,
             if "Input #0" not in text:
                 if diag is not None:
                     diag["stderr"] = text[-2000:]
+                    diag["exit"] = getattr(text, "returncode", None)
                 return None
             vm = _VIDEO_DIMS_RE.search(text)
             if not vm:
@@ -2805,7 +2836,7 @@ def _start_library_tally(library):
                 continue
             if text:
                 log.info("[LIBRARY TALLY] %s", text)
-    threading.Thread(target=_run, name="LibraryTally", daemon=True).start()
+    job_manager.thread("LibraryTally", _run, lane="probe", loop=True).start()
 
 
 _shared_probe_library = None
@@ -3143,7 +3174,7 @@ class DurationHub(_PathMemoHub):
             self._pending_estimates[key] = (str(path), saved, basis, bool(replace))
             self._estimate_idle.clear()
             if self._estimate_thread is None or not self._estimate_thread.is_alive():
-                self._estimate_thread = threading.Thread(target=self._estimate_writer, name="EstimateWriter", daemon=True)
+                self._estimate_thread = job_manager.thread("EstimateWriter", self._estimate_writer, lane="writer", loop=True)
                 self._estimate_thread.start()
         self._estimate_wake.set()
         return int(saved)
@@ -3160,7 +3191,7 @@ class DurationHub(_PathMemoHub):
                     if not self._pending_estimates:
                         self._estimate_idle.set()
                 self._estimate_wake.clear()
-                if not self._estimate_wake.wait(timeout=30.0):
+                if not self._estimate_wake.wait(timeout=_wait_s("WAIT_MEDIA_LIBRARY_ESTIMATE_WRITER_TIMEOUT", 30.0)):
                     with self._lock:
                         if not self._pending_estimates:
                             self._estimate_thread = None

@@ -7,12 +7,15 @@ WARNING: owner 2026-11-10: a server set up with media and then closed before the
 """
 from __future__ import annotations
 
+import sys
 import json
 import logging
 import contextlib
 import ntpath
 import os
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 
 import drive_profile
@@ -36,6 +39,13 @@ except Exception as _governor_error:
 
 # WARNING: owner 2026-11-26: every memo that grows with the library or with time is made by the cache manager, so none can grow without a limit.
 import cache_manager
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _log_swallowed(where, error):
@@ -130,7 +140,7 @@ class DriveKeepAwake:
         self._busy_logged = []
 
     def start(self):
-        self._thread = threading.Thread(target=self._run, name="DriveKeepAwake", daemon=True)
+        self._thread = job_manager.thread("DriveKeepAwake", self._run, lane="server", loop=True)
         self._thread.start()
 
     def stop(self):
@@ -438,7 +448,7 @@ class ScanTurns:
                     others_wait = any(n for w, n in self._waiting.items() if w != who)
                     if self._holder is None and not (self._last == who and others_wait):
                         break
-                    self._cond.wait(0.5)
+                    self._cond.wait(_wait_s("WAIT_SERVER_SCANNER_TURN_WAIT", 0.5))
                 if self._holder is None:
                     if self._last != who:
                         _timeline_note("turn", "the %s scan (%s) takes the turn%s" % (who, letter, " from the %s scan" % self._last if self._last else ""), key=("turn", who))
@@ -810,7 +820,7 @@ class FactsScanner:
         self._path_places = {}
 
     def start(self):
-        self._thread = threading.Thread(target=self._run, daemon=True, name="ServerFactsScan")
+        self._thread = job_manager.thread("ServerFactsScan", self._run, lane="server", loop=True)
         self._thread.start()
 
     def stop(self):

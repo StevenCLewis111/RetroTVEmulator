@@ -16,6 +16,7 @@ are off app, in their own organizer" and "base it off of what we already had bui
 A cover or caption that surely belongs to its file is taken by Start Scan; the rest wait for Search By Hand. Rename gives a file a new name on
 disk (and its cover and the emulator's saved places follow, retro_tv_link.follow), so the next search finds it.
 """
+import sys
 import io, json, os, re, time, urllib.error, urllib.parse, urllib.request, zipfile
 import logging
 import config as C, logs
@@ -45,6 +46,13 @@ CAPTION_TYPES = (".srt", ".vtt", ".ass", ".ssa", ".sub", ".smi")
 # WARNING: owner 2026-12-17 ("see what dont work"; "make sure everything says what it should when an error goes off"): what kept a scrape from looking (a source that could not be reached, a missing key), in the viewer's words, so the page says it instead of Not Found; failures counts the lookups that could not be made, so an item they hit is not tagged not found.
 _problems = []
 failures = [0]
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def start_run():
@@ -104,7 +112,7 @@ def _get(url, headers=None, raw=False):
 def _wait():
     try:
         import speed; time.sleep(speed.lookup_gap())
-    except Exception as _failed: logs.failed("scrapers._wait", _failed); time.sleep(0.4)
+    except Exception as _failed: logs.failed("scrapers._wait", _failed); time.sleep(_wait_s("WAIT_ORGANIZER_SCRAPERS_WAIT_SLEEP", 0.4))
 
 def _write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -204,11 +212,6 @@ def item_hidden(item):
     kind, name, target = item
     if kind not in ("DVD", "CD", "CAPTIONS") and ignored_media.game_ignored(main_dir(), kind, name): return True
     return bool(target) and ignored_media.under_ignored(main_dir(), target)
-
-def folder_hidden(path):
-    """True when the folder, or one it is in, was hidden"""
-    import ignored_media
-    return ignored_media.under_ignored(main_dir(), path)
 
 def consoles_with_games():
     """the consoles ROMs were found for (on or off in the emulator, hidden ones too: they show greyed), in the emulator's order"""
@@ -343,7 +346,7 @@ def keep_covers_small_once(should_stop=None):
     def pause():
         try:
             import speed; time.sleep(1.0 if speed.someone_watching() else 0.02)
-        except Exception as _failed: logs.failed("scrapers.pause", _failed); time.sleep(0.02)
+        except Exception as _failed: logs.failed("scrapers.pause", _failed); time.sleep(_wait_s("WAIT_ORGANIZER_SCRAPERS_PAUSE_SLEEP", 0.02))
     result = cover_art.keep_all_small(main_dir(), should_stop=should_stop, pause=pause)
     if should_stop and should_stop(): return None
     C.set("covers.kept_small_once", True)

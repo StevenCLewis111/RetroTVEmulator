@@ -6,11 +6,19 @@ swap.py: the check every converted copy passes before it replaces its original.
 The copy's length matches the original (within 2 seconds, or 1%), its last minute plays, it really is a video and it
 is the size asked for. A copy that fails is never used: the original stays.
 """
+import sys
 import os, re, subprocess
 import logs
 
 log = logs.get(__name__)
 DUP = re.compile(r"^(.*?)\s\((\d+)\)$")
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
 
 def _probe(p):
     from tools import convert as V
@@ -22,7 +30,7 @@ def plays_to_the_end(p, duration):
     from tools import convert as V
     try:
         r = subprocess.run([V.ffmpeg(), "-hide_banner", "-v", "error", "-ss", str(max(0, duration - 60)), "-i", p, "-t", "50",
-                            "-map", "0:v:0", "-f", "null", "-"], capture_output=True, text=True, timeout=300, creationflags=V.NO_WINDOW)
+                            "-map", "0:v:0", "-f", "null", "-"], capture_output=True, text=True, timeout=_wait_s("WAIT_ORGANIZER_SWAP_PLAYS_TO_THE_END_TIMEOUT", 300), creationflags=V.NO_WINDOW)
         return r.returncode == 0 and "Invalid data" not in r.stderr
     except Exception as _failed: logs.failed("swap.plays_to_the_end", _failed); return False
 

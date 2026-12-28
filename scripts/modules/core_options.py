@@ -13,6 +13,8 @@ import logging
 import os
 import sys
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 
 log = logging.getLogger(__name__)
 
@@ -248,7 +250,7 @@ def read_list_in_background(config, console, dll_path, system_dir, save_dir, on_
             except Exception as exc:
                 _log_swallowed("core_options.read_list_in_background: on_done", exc)
 
-    thread = threading.Thread(target=_run, daemon=True, name="CoreOptionsRead")
+    thread = job_manager.thread("CoreOptionsRead", _run, lane="misc", loop=True)
     _reading[console] = thread
     thread.start()
 

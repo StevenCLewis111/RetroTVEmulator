@@ -37,6 +37,13 @@ _owners_lock = threading.Lock()
 # ============================================================================
 
 
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 def start(folder):
     """Starts the timeline in folder (logs/app or logs/server); a second call is ignored."""
     if _state["thread"] is not None:
@@ -79,7 +86,7 @@ def _writer():
     last_sweep = time.monotonic()
     while True:
         try:
-            item = _queue.get(timeout=1.0)
+            item = _queue.get(timeout=_wait_s("WAIT_TIMELINE_WRITER_TIMEOUT", 1.0))
         except queue.Empty:
             item = None
         lines = []

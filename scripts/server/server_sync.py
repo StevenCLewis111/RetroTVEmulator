@@ -28,6 +28,8 @@ import select
 import socket
 import struct
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import uuid
 import time
 from typing import Callable, Mapping
@@ -48,6 +50,13 @@ try:
 except Exception as _governor_error:
     _gov = None
     log.warning("[FAILURE] server_sync: performance_governor did not import, so the built-in numbers are used: %s", _governor_error)
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _log_swallowed(where, error):
@@ -107,9 +116,8 @@ SERVER_FILES_BATCH = _gov.SERVER_FILES_BATCH if _gov is not None else 300
 SERVER_CLOCKS_REFRESH_S = _gov.SERVER_CLOCKS_REFRESH_S if _gov is not None else 5.0
 SERVER_CLOCKS_RESEND_S = _gov.SERVER_CLOCKS_RESEND_S if _gov is not None else 10.0
 CLIENT_RESYNC_MAX_PER_MIN = _gov.CLIENT_RESYNC_MAX_PER_MIN if _gov is not None else 3
+SERVER_HUB_UPDATE_EVERY_S = getattr(_gov, "SERVER_HUB_UPDATE_EVERY_S", 5.0) if _gov is not None else 5.0
 WATCHING_REPORT_S = _gov.WATCHING_REPORT_S if _gov is not None else 5.0
-# WARNING: the fallback number below must match WATCHING_CHANGE_CHECK_S in performance_governor.py; it is used only when that module fails to import.
-WATCHING_CHANGE_CHECK_S = getattr(_gov, "WATCHING_CHANGE_CHECK_S", 0.25) if _gov is not None else 0.25
 # WARNING: the fallbacks must match SERVER_CLOCK_CHECK_EVERY_SECONDS, SERVER_CLOCK_SAMPLES and SERVER_TIME_ASK_GAP_SECONDS in performance_governor.py; they are used only when that module fails to import.
 TIME_CHECK_EVERY_S = getattr(_gov, "SERVER_CLOCK_CHECK_EVERY_SECONDS", 120.0) if _gov is not None else 120.0
 TIME_ASKS_PER_CHECK = getattr(_gov, "SERVER_CLOCK_SAMPLES", 5) if _gov is not None else 5
@@ -451,16 +459,17 @@ class ScheduleBroadcaster:
         self._last_plan_keys = {}
         self._slot_cache = {}
         self._last_ping = 0.0
+        self._last_update_beat = -1e9
         # WARNING: {client socket: (slot id or None, channel, monotonic time reported, [files of that channel the User named, on air first])}
         self._watching = {}
 
     def start(self):
         if self._thread and self._thread.is_alive(): return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="retro-tv-schedule-server", daemon=True)
+        self._thread = job_manager.thread("retro-tv-schedule-server", self._run, lane="server", loop=True)
         self._thread.start()
         if getattr(self, "_step_watch", None) is None or not self._step_watch.is_alive():
-            self._step_watch = threading.Thread(target=self._watch_steps, name="retro-tv-schedule-watch", daemon=True)
+            self._step_watch = job_manager.thread("retro-tv-schedule-watch", self._watch_steps, lane="server", loop=True)
             self._step_watch.start()
 
     def _step(self, name):
@@ -476,7 +485,7 @@ class ScheduleBroadcaster:
         # WARNING: owner 2026-12-24 (send_logs86 and 88: the User's link timed out about every 5 minutes and reconnected for 3 to 4 minutes): the schedule link's one loop takes new links, sends every message and the keep-alive, so a step that holds it holds them all; this names the step and the code it waits in.
         warned = None
         while not self._stop.is_set():
-            self._stop.wait(1.0)
+            self._stop.wait(_wait_s("WAIT_SERVER_SYNC_WATCH_STEPS_WAIT", 1.0))
             held = getattr(self, "_step_now", None)
             if held is None or held is warned or time.monotonic() - held[1] < SERVER_LINK_STEP_WARN_SECONDS:
                 continue
@@ -508,7 +517,7 @@ class ScheduleBroadcaster:
             except (OSError, ValueError):
                 # WARNING: the normal end: the link was already closed.
                 pass
-        if self._thread: self._thread.join(timeout=2.0)
+        if self._thread: self._thread.join(timeout=_wait_s("WAIT_SERVER_SYNC_STOP_TIMEOUT", 2.0))
         self._thread = None
 
     def watching(self, slot_id=None):
@@ -965,7 +974,7 @@ class ScheduleBroadcaster:
                 if result is not None:
                     self._files_built[slot_id] = result
 
-        threading.Thread(target=work, name="retro-tv-files-list", daemon=True).start()
+        job_manager.thread("retro-tv-files-list", work, lane="server", loop=True).start()
 
     def _send_parts(self, slot_id, kind, entries, digest, extra=None, targets=None, skip=()):
         """Sends a list of file entries as numbered parts of SERVER_FILES_BATCH files; a User that took the whole list is no longer waiting for one."""
@@ -1068,7 +1077,7 @@ class ScheduleBroadcaster:
                 self._step("taking a new link")
                 try:
                     client, address = server.accept(); client.settimeout(2.0)
-                    threading.Thread(target=self._admit, args=(client, address), daemon=True, name="retro-tv-admit").start()
+                    job_manager.thread("retro-tv-admit", self._admit, args=(client, address), lane="server", loop=True).start()
                 except socket.timeout:
                     # WARNING: the normal end: no computer connected during this wait.
                     pass
@@ -1097,7 +1106,13 @@ class ScheduleBroadcaster:
                     playback = {}
                 with self._lock:
                     anyone = bool(self._clients)
-                for slot_id, path in slots.items():
+                    newcomers = bool(self._pending_snapshot_clients or self._pending_rows_clients or self._pending_clock_clients or self._pending_files_clients)
+                # WARNING: owner 2026-12-27 ("Combine the HUB transfers from the server into one pipelined transfer that takes turns, at the same time, transferring all available updates. that way its one transfer ever so often compared to several happening unchecked and unorganized"): the HUB's updates (each profile's file list, clocks, rows and schedule, then the saved captions and the index copy) go out together, in that order, once every SERVER_HUB_UPDATE_EVERY_S; a User that just linked is served at once. The rows used to be read from the HUB every half second.
+                _beat_now = time.monotonic()
+                beat = newcomers or _beat_now - self._last_update_beat >= SERVER_HUB_UPDATE_EVERY_S
+                if beat:
+                    self._last_update_beat = _beat_now
+                for slot_id, path in (slots.items() if beat else ()):
                     try:
                         self._step("reading profile %s" % slot_id)
                         channels, reread = self._read_slot(path)
@@ -1167,7 +1182,7 @@ class ScheduleBroadcaster:
                             "path=%s: %s", slot_id, path, exc,
                         )
                 # WARNING: a User reads with a time limit; without a message every few seconds an unchanged schedule looked like a lost server and the link dropped and reconnected over and over.
-                if anyone:
+                if anyone and beat:
                     self._step("sending saved captions")
                     self._send_captions()
                     self._step("sending a stream index copy")
@@ -1240,6 +1255,8 @@ class ScheduleClient:
         self.on_schedule, self.on_status = on_schedule, on_status
         self.timeout, self.retry_interval = float(timeout), float(retry_interval)
         self._stop = threading.Event(); self._thread = None; self.sock = None
+        # WARNING: owner 2026-12-27 ("make all changes (make sure your cleaning up code during these changes, no leftovers)"): set by note_watching_changed when this User's channel changes, so the watching report goes at once instead of looking four times a second.
+        self._watching_changed = threading.Event()
 
     def _connect(self):
         """The schedule link's socket: each name or address of connect_hosts in turn (only the server's name without it); the last failure is raised when none answers."""
@@ -1569,10 +1586,15 @@ class ScheduleClient:
                 "[SERVER DIAG] Channel clocks callback failed host=%s port=%s: %s", self.host, self.port, exc)
 
     def start(self):
-        self._stop.clear(); self._thread = threading.Thread(target=self._run, daemon=True, name="retro-tv-schedule-client"); self._thread.start()
+        self._stop.clear(); self._thread = job_manager.thread("retro-tv-schedule-client", self._run, lane="server", loop=True); self._thread.start()
+
+    def note_watching_changed(self):
+        """The User's channel changed: the watching report is sent at once."""
+        self._watching_changed.set()
 
     def stop(self):
         self._stop.set()
+        self._watching_changed.set()
         # WARNING: snapshot the socket first; the worker's finally block can clear self.sock between this check and the close call.
         sock = self.sock
         if sock is not None:
@@ -1584,7 +1606,7 @@ class ScheduleClient:
             except (OSError, ValueError):
                 # WARNING: the normal end: the link was already closed.
                 pass
-        if self._thread: self._thread.join(timeout=2.0)
+        if self._thread: self._thread.join(timeout=_wait_s("WAIT_SERVER_SYNC_STOP_TIMEOUT_2", 2.0))
 
     def _handshake(self, sock):
         """Reads the server's hello and says which profile this computer watches; True once the server let this connection in, False (status "outdated") for a server of another protocol."""
@@ -1636,17 +1658,9 @@ class ScheduleClient:
                 except (OSError, ConnectionError, ValueError):
                     # WARNING: the normal end: the connection dropped; the worker's next read notices and connects again.
                     return
-            # WARNING: owner 2026-12-14 (the server's scans pause while a User changes channel): a new channel is reported at once, the same channel every WATCHING_REPORT_S.
-            _sent_channel, _waited = channel, 0.0
-            while _waited < WATCHING_REPORT_S and not self._stop.is_set() and self.sock is sock:
-                self._stop.wait(WATCHING_CHANGE_CHECK_S)
-                _waited += WATCHING_CHANGE_CHECK_S
-                try:
-                    if self.watching_provider is not None and self.watching_provider() != _sent_channel:
-                        break
-                except Exception as recheck_error:
-                    _log_swallowed("server_sync: looking whether this User changed channel", recheck_error)
-                    break
+            # WARNING: owner 2026-12-14 (the server's scans pause while a User changes channel): a new channel is reported at once (note_watching_changed), the same channel every WATCHING_REPORT_S.
+            self._watching_changed.wait(WATCHING_REPORT_S)
+            self._watching_changed.clear()
 
     def _run(self):
         connection_state = None
@@ -1667,8 +1681,8 @@ class ScheduleClient:
                              "host=%s port=%s slot=%s",
                              self.host, self.port, self.slot_id)
                 connection_state = "connected"
-                threading.Thread(target=self._report_watching, args=(self.sock,), daemon=True, name="retro-tv-watching-report").start()
-                threading.Thread(target=self._ask_time, args=(self.sock,), daemon=True, name="retro-tv-time-ask").start()
+                job_manager.thread("retro-tv-watching-report", self._report_watching, args=(self.sock,), lane="server", loop=True).start()
+                job_manager.thread("retro-tv-time-ask", self._ask_time, args=(self.sock,), lane="server", loop=True).start()
                 self._tell_captions_held(self.sock)
                 while not self._stop.is_set():
                     message = recv_message(self.sock)

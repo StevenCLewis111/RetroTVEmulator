@@ -7,6 +7,8 @@ from __future__ import annotations
 import logging
 import os
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 
 import server_clock
 import server_scanner
@@ -933,7 +935,7 @@ class ProfilePlanner:
         self._lengths_only = False
 
     def start(self):
-        self._thread = threading.Thread(target=self._run, daemon=True, name="ProfilePlanner")
+        self._thread = job_manager.thread("ProfilePlanner", self._run, lane="server", loop=True)
         self._thread.start()
 
     def stop(self):

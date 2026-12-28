@@ -11,6 +11,8 @@ and keeps them in the HUB: the show or movie in hub_title_facts, and on the vide
 (caption_words.audience_of). Caption making then reads them there (media.caption_title_hints) and looks nothing up.
 """
 import os, re, threading, time
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import logs
 
 log = logs.get(__name__)
@@ -141,7 +143,7 @@ def note_videos_later(paths):
         _later["paths"].extend(paths)
         if _later["thread"] is not None and _later["thread"].is_alive():
             return
-        _later["thread"] = threading.Thread(target=_later_loop, name="OrganizerTitleFacts", daemon=True)
+        _later["thread"] = job_manager.thread("OrganizerTitleFacts", _later_loop, lane="organizer", loop=True)
         _later["thread"].start()
 
 

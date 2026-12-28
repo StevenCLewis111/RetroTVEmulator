@@ -8,11 +8,19 @@ config.py: settings for the Organizer.
     C.get("media.sort_movies")          -> "flat"
     C.set("media.sort_movies", "genre")  (saved straight away)
 """
+import sys
 import os, json, copy, threading, time, shutil
 import logging
 
 # WARNING: owner 2026-12-14 ("i would like the organizer finally properly merged into our project with no leftovers or sign it use to be its own app"): its settings and logs live in the program's assets/data/organizer, named by engine.start (RTVE_ORGANIZER_HOME) before this is first imported; the tests name their own folder the same way.
 APP = os.environ.get("RTVE_ORGANIZER_HOME", "") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "home")
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 def path(*p): return os.path.join(APP, *p)
 
 SETTINGS_FILE = path("config", "settings.json")
@@ -135,12 +143,12 @@ def _read(path):
             with open(path, encoding="utf-8") as f: d = json.load(f)
             if not isinstance(d, dict): raise ValueError("not a settings file")
             return d
-        except PermissionError: time.sleep(0.15)
-        except OSError: time.sleep(0.15)
+        except PermissionError: time.sleep(_wait_s("WAIT_ORGANIZER_CONFIG_READ_SLEEP", 0.15))
+        except OSError: time.sleep(_wait_s("WAIT_ORGANIZER_CONFIG_READ_SLEEP_2", 0.15))
         except ValueError:
             if attempt >= 2: raise
             # WARNING: half-written by the other copy: wait and look again
-            time.sleep(0.15)
+            time.sleep(_wait_s("WAIT_ORGANIZER_CONFIG_READ_SLEEP_3", 0.15))
     raise ValueError("couldn't open it")
 
 def load():
@@ -187,7 +195,7 @@ def save():
                         logging.getLogger(__name__).warning("[FAILURE] %s: %s: %s", "save: shutil.copyfile(SETTINGS_FILE, SETTINGS_FILE + '.bak')", type(_caught).__name__, _caught)
                 os.replace(tmp, SETTINGS_FILE); return
             # WARNING: the other copy of the Organizer is reading it right now
-            except PermissionError: time.sleep(0.15)
+            except PermissionError: time.sleep(_wait_s("WAIT_ORGANIZER_CONFIG_SAVE_SLEEP", 0.15))
         os.replace(tmp, SETTINGS_FILE)
 
 def get(key, default=None):

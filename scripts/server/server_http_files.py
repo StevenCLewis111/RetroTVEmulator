@@ -17,6 +17,7 @@ or run.
 """
 from __future__ import annotations
 
+import sys
 import ipaddress
 import json
 import logging
@@ -66,6 +67,13 @@ _FRAME_LINE = re.compile(r"^\s*\d+,\s*(-?\d+),\s*(-?\d+),")
 _TIME_BASE = re.compile(r"^#tb \d+: (\d+)/(\d+)")
 _DURATION = re.compile(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)")
 
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _end_with_the_service(process):
@@ -181,7 +189,9 @@ def live_probe(target, seconds, decode_time=False):
         if found and base:
             _ticks = int(found.group(1 if decode_time else 2))
             return max(0.0, _ticks * base), length
-    log.warning("[SERVER LIVE REMUX] %s: ffmpeg named no key frame at %.1fs: %s", os.path.basename(target), float(seconds), (done.stderr or "").strip()[-200:])
+    _said = [line.strip() for line in (done.stderr or "").splitlines() if line.strip()]
+    log.warning("[SERVER LIVE REMUX] %s: ffmpeg named no key frame at %.1fs: exit %s, %s", os.path.basename(target), float(seconds), done.returncode,
+                _said[-1][:200] if _said else "no error text")
     return None, length
 
 
@@ -336,7 +346,7 @@ class _Handler(BaseHTTPRequestHandler):
                     log.info("[SERVER LIVE REMUX] %s to %s from %.1fs: the first %d KB left %.0f ms after the ask",
                              os.path.basename(target), self.client_address[0], seconds, len(chunk) // 1024, (time.monotonic() - began) * 1000.0)
                 sent += len(chunk)
-            if process.wait(timeout=5) not in (0, None):
+            if process.wait(timeout=_wait_s("WAIT_SERVER_HTTP_FILES_LIVE_TIMEOUT", 5)) not in (0, None):
                 log.warning("[SERVER LIVE REMUX] %s: ffmpeg ended with %s after %.0f MB: %s", os.path.basename(target), process.returncode,
                             sent / 1048576.0, process.stderr.read().decode("utf-8", "replace").strip()[-300:])
         except (ConnectionError, OSError) as exc:

@@ -163,7 +163,7 @@ def following_the_hub(hub, channel_key, ch_info, now, bundles=None, standing=Non
             _log_swallowed("following_the_hub: reading what the channel aired", error)
         if from_epoch is not None:
             rows = aired + [r for r in standing or () if float(r.get("planned_start") or 0) >= now_epoch - 0.5 or r.get("state") == "airing"]
-            return media.bundle_ledger_from_rows(rows, bundles, now_abs + (float(from_epoch) - now_epoch))
+            return media.bundle_ledger_from_rows(rows, bundles, now_abs + (float(from_epoch) - now_epoch), abs_minus_epoch=now_abs - now_epoch)
         mode = ch_info.get("block_mode", "full_day")
         key = media.block_key_containing(mode, now) or ""
         parsed = media._parse_block_key(key)
@@ -177,7 +177,7 @@ def following_the_hub(hub, channel_key, ch_info, now, bundles=None, standing=Non
         block_epoch = now_epoch - (now_abs - block_abs)
         before = [r for r in aired if float(r.get("planned_start") or 0) < block_epoch - 0.5]
         inside = [r for r in aired if float(r.get("planned_start") or 0) >= block_epoch - 0.5]
-        return media.bundle_ledger_from_rows(before, bundles, block_abs, replay_rows=inside, active=True)
+        return media.bundle_ledger_from_rows(before, bundles, block_abs, replay_rows=inside, active=True, abs_minus_epoch=now_abs - now_epoch)
 
     return media.drawing_from_hub_bundles(_ledger)
 

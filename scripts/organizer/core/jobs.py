@@ -8,6 +8,8 @@ jobs.py: long tasks (like converting a video) run in the background, so the prog
     jobs.listeners.append(fn)   fn(job) is called when a job finishes (the Organizer menu shows what happened)
 """
 import itertools, queue, threading, time, traceback
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import logs
 
 log = logs.get(__name__)
@@ -72,35 +74,34 @@ def _worker():
         finally: _running.release()
 
 def _run(job):
-    if True:
-        if job.cancelled: job.status = "cancelled"; job.done.set(); return
-        job.status, job.started = "running", time.time()
-        log.info("job %d started: %s", job.id, job.title)
-        try:
-            job.result = job.work(job); job.status = "done"
-        except Cancelled as _caught:
-            logs.failed("jobs._run: job.result = job.work(job)", _caught)
-            job.status, job.message = "cancelled", "Stopped."
-        except Exception as e:
-            job.status, job.message = "failed", str(e)[:600]
-            log.error("job %d failed:\n%s", job.id, traceback.format_exc())
-        job.ended, job.proc = time.time(), None
-        # WARNING: the app is closing: the job is not reported to the listeners as ended
-        if _stopping: return
-        log.info("job %d %s in %.1fs: %s", job.id, job.status, job.ended - job.started, job.message[:200])
-        job.done.set()
-        for fn in list(listeners):
-            try: fn(job)
-            except Exception: log.exception("job listener failed")
+    if job.cancelled: job.status = "cancelled"; job.done.set(); return
+    job.status, job.started = "running", time.time()
+    log.info("job %d started: %s", job.id, job.title)
+    try:
+        job.result = job.work(job); job.status = "done"
+    except Cancelled as _caught:
+        logs.failed("jobs._run: job.result = job.work(job)", _caught)
+        job.status, job.message = "cancelled", "Stopped."
+    except Exception as e:
+        job.status, job.message = "failed", str(e)[:600]
+        log.error("job %d failed:\n%s", job.id, traceback.format_exc())
+    job.ended, job.proc = time.time(), None
+    # WARNING: the app is closing: the job is not reported to the listeners as ended
+    if _stopping: return
+    log.info("job %d %s in %.1fs: %s", job.id, job.status, job.ended - job.started, job.message[:200])
+    job.done.set()
+    for fn in list(listeners):
+        try: fn(job)
+        except Exception: log.exception("job listener failed")
 
-for _n in range(2): threading.Thread(target=_worker, name=f"jobs{_n}", daemon=True).start()
+for _n in range(2): job_manager.thread(f"jobs{_n}", _worker, lane="organizer", loop=True).start()
 
 def submit(title, work, kind="convert", now=False):
     """now: starts at once, never waiting behind a running conversion (moving and renaming files takes seconds)"""
     job = Job(title, work, kind)
     if now:
         with _lock: _all.append(job); del _all[:-50]
-        threading.Thread(target=_run, args=(job,), name="now", daemon=True).start()
+        job_manager.thread("now", _run, args=(job,), lane="organizer", loop=True).start()
         return job
     with _lock: _all.append(job); del _all[:-50]
     _q.put(job); return job
@@ -138,6 +139,16 @@ def cancel(job_id):
     return j
 
 def busy(): return any(j.status in ("waiting", "running") for j in recent(50))
+
+
+def wait_until_idle():
+    """waits until no job is waiting or running, woken by each job's own end (job.done), not a look on a timer"""
+    # WARNING: owner 2026-12-27 ("i want to get ride of any constant check we can in place of stuff that lets it know when instead"): the Organizer window waited for its work by looking every WORK_WAIT_LOOK_S.
+    while True:
+        left = [j for j in recent(50) if j.status in ("waiting", "running")]
+        if not left:
+            return
+        left[0].done.wait()
 
 # WARNING: owner 2026-12-25 ("its also missing its tiny bit to show its working"): the Organize page's SCAN and file reading and the Scrapers' runs are not jobs, so the tray was never told of them; each says here when it starts and ends.
 _side_work = set()

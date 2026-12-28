@@ -10,6 +10,8 @@ import logging
 import os
 import string
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 
 log = logging.getLogger(__name__)
@@ -282,7 +284,7 @@ class FoundMediaKeeper:
         self._thread = None
 
     def start(self):
-        self._thread = threading.Thread(target=self._run, daemon=True, name="FoundMediaKeeper")
+        self._thread = job_manager.thread("FoundMediaKeeper", self._run, lane="misc", loop=True)
         self._thread.start()
 
     def stop(self):

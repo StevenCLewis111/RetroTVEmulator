@@ -6,11 +6,14 @@ Does not own: the schedule transport (server_sync.py) or slot storage.
 """
 from __future__ import annotations
 
+import sys
 import json
 import logging
 import os
 import socket
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 import uuid
 from typing import Callable, Iterable
@@ -27,6 +30,13 @@ except Exception as _governor_error:
 
 # WARNING: owner 2026-11-26: every memo that grows with the library or with time is made by the cache manager, so none can grow without a limit.
 import cache_manager
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _log_swallowed(where, error):
@@ -151,7 +161,7 @@ class ServerAnnouncer:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="retro-tv-announcer", daemon=True)
+        self._thread = job_manager.thread("retro-tv-announcer", self._run, lane="server", loop=True)
         self._thread.start()
 
     def stop(self):
@@ -231,13 +241,13 @@ class ServerListener:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="retro-tv-listener", daemon=True)
+        self._thread = job_manager.thread("retro-tv-listener", self._run, lane="server", loop=True)
         self._thread.start()
 
     def stop(self):
         self._stop.set()
         if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=2.0)
+            self._thread.join(timeout=_wait_s("WAIT_SERVER_DISCOVERY_STOP_TIMEOUT", 2.0))
         self._thread = None
 
     def _run(self):

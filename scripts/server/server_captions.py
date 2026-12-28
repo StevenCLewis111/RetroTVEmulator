@@ -16,6 +16,8 @@ import contextlib
 import os
 import tempfile
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 
 import server_clock
@@ -427,7 +429,7 @@ class CaptionScanner:
         return max(0.0, min(1.0, 1.0 - len(waiting) / float(len(lengths))))
 
     def start(self):
-        self._thread = threading.Thread(target=self._run, daemon=True, name="ServerCaptionScan")
+        self._thread = job_manager.thread("ServerCaptionScan", self._run, lane="server", loop=True)
         self._thread.start()
 
     def stop(self):

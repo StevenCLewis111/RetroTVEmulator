@@ -63,7 +63,9 @@ def check_at_boot(main_stamp, scripts_dir=None):
         # WARNING: owner 2026-12-21: a build with no scripts folder of its own runs the one beside the exe, so that is the one checked.
         if not os.path.isdir(scripts_dir):
             scripts_dir = os.path.join(os.path.dirname(sys.executable), "scripts")
-    thread = threading.Thread(target=_check, args=(main_stamp, scripts_dir), name="BuildCheck", daemon=True)
+    # WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): the check runs as a job_manager job; it is imported here because make_manifest.py reads this file on its own, without the program's modules folder.
+    import job_manager
+    thread = job_manager.thread("BuildCheck", _check, args=(main_stamp, scripts_dir), lane="update", loop=True)
     thread.start()
     return thread
 

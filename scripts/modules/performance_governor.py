@@ -25,6 +25,8 @@ import os
 import platform
 import re
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 from dataclasses import dataclass, field
 
@@ -1592,8 +1594,6 @@ CLIENT_READ_TIMEOUT_S = 15.0
 SERVER_FILES_REFRESH_S = 30.0
 # VALUES CHANGE HERE (server_sync.py, owner 2026-11-14: a User tells the server which channel it is watching every WATCHING_REPORT_S seconds, and the server treats a report as current for WATCHING_FRESH_S seconds; the server scans a watched channel's files first)
 WATCHING_REPORT_S = 5.0
-# VALUES CHANGE HERE (server_sync.py, owner 2026-12-14: how often, in seconds, a User looks whether it changed channel between its reports, so a channel change reaches the server at once and its scans pause)
-WATCHING_CHANGE_CHECK_S = 0.25
 # VALUES CHANGE HERE (retro_tv_emulator.py _write_program_scan_state and server_scanner.py read_program_scan_state, owner 2026-11-14: while the program shows regular mode it tells the tray every WATCHING_REPORT_S seconds whether its own quick scans (airing now, commercials, next shows) are done, re-checking that every PROGRAM_CAUGHT_UP_CHECK_S seconds; the tray scans a server profile at full pace once they are done, and holds back until then; a report older than PROGRAM_STATE_FRESH_S seconds counts as unknown, which holds the tray back)
 PROGRAM_CAUGHT_UP_CHECK_S = 15.0
 PROGRAM_STATE_FRESH_S = 45.0
@@ -1644,12 +1644,13 @@ SERVER_FILES_BATCH = 300
 # VALUES CHANGE HERE (server_sync.py: how often the server sends every User the channel clocks, and how many times a minute a User may ask for its whole file list again before it reads the missing files itself)
 SERVER_CLOCKS_REFRESH_S = 5.0
 CLIENT_RESYNC_MAX_PER_MIN = 3
+# VALUES CHANGE HERE (server_sync.py, owner 2026-12-27 "Combine the HUB transfers from the server into one pipelined transfer ... one transfer ever so often": seconds between the server's HUB update beats; at each beat every profile's file list, clocks, rows and schedule go out in turn, then the saved captions and the index copy; a User that just linked does not wait for the beat. Keep it at or under SERVER_CLOCKS_REFRESH_S so the clocks never go stale)
+SERVER_HUB_UPDATE_EVERY_S = 5.0
 # VALUES CHANGE HERE (owner logs 2026-11-27 send_logs80/81: the most seconds the server lets pass without sending the channel clocks, unchanged or not; it must stay under SERVER_CLOCKS_STALE_S, after which a User stops checking its hub against them)
 SERVER_CLOCKS_RESEND_S = 10.0
-# VALUES CHANGE HERE (server_service.py: how often the server service writes its heartbeat, and how old a heartbeat may be before the program ends that service and starts it again; main script: how often a User checks its own hub against the server's clocks, how many seconds the two may differ, and how long the clocks may be missing before they are called stale; a difference is only written to the log, the User keeps playing and catches up at a channel change or in a commercial break)
+# VALUES CHANGE HERE (server_service.py: how often the server service writes its heartbeat, and how old a heartbeat may be before the program ends that service and starts it again; main script: how many seconds a User's own hub and the server's clocks may differ (the User checks each time the clocks arrive, owner 2026-12-27), and how long the clocks may be missing before they are called stale; a difference is only written to the log, the User keeps playing and catches up at a channel change or in a commercial break)
 SERVER_HEARTBEAT_EVERY_S = 5.0
 SERVER_HEARTBEAT_STALE_S = 90.0
-SERVER_CHECKIN_EVERY_S = 10.0
 SERVER_CHECKIN_START_TOLERANCE_S = 8.0
 SERVER_CLOCKS_STALE_S = 20.0
 SERVER_PREPARING_NOTICE_EVERY_S = 60.0
@@ -2920,6 +2921,7 @@ def set_game_active(active):
             _game_state["ticks"].clear()
             _game_state["behind_since"] = None
             _game_state["steady_since"] = None
+    _tune_news(blocking=False)
 
 
 def game_active():
@@ -3695,7 +3697,6 @@ STACKED_GAIN_MIN_DB = -48.0
 # VALUES CHANGE HERE (owner 2026-12-01: "just use the same exact loudness scans for music as you do for shows. they take turns anyways": one loudness rule for shows, commercials and visualizer music; the dB the volume slider spans from its top to its bottom, and the dB added to every file so a file at the scan's target plays at slider 70 as loud as a typical show did before (VLC cubes its volume number, so the amplitude's cube root is handed to it))
 VOLUME_SLIDER_RANGE_DB = -54.0
 VOLUME_LEVEL_MAKEUP_DB = 10.8
-STATIC_AUDIO_GAIN_PRECACHED = 0.25
 SHOW_SMOOTH_TOLERANCE_DB = 0.3
 
 # VALUES CHANGE HERE (main script, captions: seconds before a TV caption lookup is tried again)
@@ -4588,7 +4589,7 @@ def caption_watch_start(on_shed):
                 return
 
         _caption_watch["stop"] = stop
-        _caption_watch["thread"] = threading.Thread(target=_run, daemon=True, name="CaptionMemoryWatch")
+        _caption_watch["thread"] = job_manager.thread("CaptionMemoryWatch", _run, lane="caption", loop=True)
         _caption_watch["thread"].start()
 
 
@@ -4667,21 +4668,53 @@ PROJECT_MOVE_LIBRARY_TIMEOUT_SECONDS = 30.0
 PROJECT_MOVE_LIKE_MAX_MOVES = 8
 # VALUES CHANGE HERE (main script, owner 2026-12-09: seconds between looks at the Media Organizer's inbox of moves while the program is open)
 ORGANIZER_MOVES_CHECK_SECONDS = 5.0
+# VALUES CHANGE HERE (main script, owner 2026-12-27 "just getting told by windows instead of checking": once Windows tells the program when the Organizer writes its inbox, the inbox is still read this often without word, a backstop; ORGANIZER_MOVES_CHECK_SECONDS stays where Windows cannot tell)
+ORGANIZER_MOVES_BACKSTOP_SECONDS = 300.0
+# VALUES CHANGE HERE (main script _schedule_broadcaster_controller, owner 2026-12-27 "make all changes": the server controller is woken by a settings change, a server link and shutdown; this is its longest wait without word, for the tray service's heartbeat and the Organizer's report, which other programs write; it looked every second before)
+SERVER_CONTROLLER_BACKSTOP_SECONDS = 5.0
+# VALUES CHANGE HERE (main script _wait_for_settings, owner 2026-12-27: the longest one wait for the settings to be read lasts before the loop looks whether the program is closing; the settings being read end it at once)
+SETTINGS_READY_WAIT_SECONDS = 60.0
 # VALUES CHANGE HERE (the Media Organizer's core/speed.py, owner 2026-12-09: "video playback is still most important and should not get bogged down by that app converting stuff in the back ground but should run as many scans as it can"; the program's own load level (0 calm to 4 at its limit, its smart throttle) from which the Organizer runs one conversion at a time, and from which it runs gently: half the cores at low priority)
 ORGANIZER_BALANCED_FROM_PROGRAM_LEVEL = 2
 ORGANIZER_GENTLE_FROM_PROGRAM_LEVEL = 3
-# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11 "THROTTLING THE SCAN DOWN TO WHAT THE COMPUTER CAN ACTUALLY HANDLE WITHOUT STOPPING THE SCAN AND EVEN STOPPING IT UNTIL IT HAS WHAT IT NEEDS TO CONTINUE", send_logs8: the server reached 94 C converting at about 60% load: the PC's hottest temperature the conversions keep it under (they run less of each second above it); the temperature at which they are paused outright, and the one they carry on at; seconds between temperature readings, and seconds after which a reading is too old to use)
-ORGANIZER_HEAT_TARGET_C = 80.0
+# VALUES CHANGE HERE (pc_heat.py, the one heat rule the Organizer's conversions, the caption models and the governor's Throttle all follow, owner 2026-12-27 "create one that provides the info to all 3 locations properly"; owner 2026-12-11 "THROTTLING THE SCAN DOWN TO WHAT THE COMPUTER CAN ACTUALLY HANDLE WITHOUT STOPPING THE SCAN AND EVEN STOPPING IT UNTIL IT HAS WHAT IT NEEDS TO CONTINUE", send_logs8: the server reached 94 C converting at about 60% load: the PC's hottest temperature the conversions keep it under (they run less of each second above it); the temperature at which they are paused outright, and the one they carry on at; seconds between temperature readings, and seconds after which a reading is too old to use)
+PC_HEAT_TARGET_C = 80.0
 # VALUES CHANGE HERE (owner 2026-12-19 "slow it down enough to make it not hot and run both ... so neither overheat but neither stop": the conversions are no longer paused at 90 C but run their least share of each second (ORGANIZER_DUTY_MIN) from 80 C up; they are paused only at 95 C, the PC's own danger point, and carry on at 88 C)
 ORGANIZER_HEAT_PAUSE_C = 95.0
 ORGANIZER_HEAT_RESUME_C = 88.0
-ORGANIZER_HEAT_READ_SECONDS = 10.0
-ORGANIZER_HEAT_STALE_SECONDS = 60.0
-# VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-24: "the point of reading what the computer can handle to begin with is what should keep it from getting hot and divide the resources as needed. the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again": once each time the PC runs over ORGANIZER_HEAT_TARGET_C, the highest share the conversions may run is set this far under the most they ran since the PC was last cool; and how far under ORGANIZER_HEAT_TARGET_C the PC must come before a new time it runs hot counts again (also the margin under which the share may climb))
-ORGANIZER_HEAT_BACKOFF_STEP = 0.05
-# VALUES CHANGE HERE (organizer speed.py, owner 2026-12-26: "back down a little": seconds a PC still over the heat target waits before the next HEAT_BACKOFF_STEP comes off, so it has time to cool between steps)
-ORGANIZER_HEAT_BACKOFF_EVERY_SECONDS = 300.0
-ORGANIZER_HEAT_COOL_BELOW_C = 3.0
+# VALUES CHANGE HERE (pc_heat.heat_ceiling, owner 2026-12-24: "the point of reading what the computer can handle to begin with is what should keep it from getting hot and divide the resources as needed. the heat thing is a safety. oh look it got hot. back it down and not that it got hot so it dont happen again. not floor the scan. if it got hot and backed off, a few % should probably keep it from getting hot again": once each time the PC runs over ORGANIZER_HEAT_TARGET_C, the highest share the conversions may run is set this far under the most they ran since the PC was last cool; and how far under ORGANIZER_HEAT_TARGET_C the PC must come before a new time it runs hot counts again (also the margin under which the share may climb))
+PC_HEAT_BACKOFF_STEP = 0.05
+# VALUES CHANGE HERE (pc_heat.heat_ceiling, owner 2026-12-26: "back down a little": seconds a PC still over the heat target waits before the next PC_HEAT_BACKOFF_STEP comes off, so it has time to cool between steps)
+PC_HEAT_BACKOFF_EVERY_SECONDS = 300.0
+PC_HEAT_COOL_BELOW_C = 3.0
+# VALUES CHANGE HERE (pc_heat.py, owner 2026-12-27 "create one that provides the info to all 3 locations properly": seconds between the one PowerShell's looks at the PC's heat and the other programs' use, and how old a reading may be before it counts as not known)
+PC_HEAT_READ_SECONDS = 10.0
+PC_HEAT_STALE_SECONDS = 60.0
+# VALUES CHANGE HERE (Throttle, owner 2026-12-27 "create one that provides the info to all 3 locations properly": the level the governor's Throttle narrows the background scans to while the PC is over PC_HEAT_TARGET_C (pc_heat.is_hot, the same rule the conversions and captions follow); 0 leaves the heat to the conversions and captions alone)
+PC_HEAT_THROTTLE_LEVEL = 1
+# VALUES CHANGE HERE (job_manager.py, owner 2026-12-27 "i want every job named and given its spot when it runs, on its thread, on its core ... merging threads and taking more turns to make it work vs running everything side by side": how many one-off background jobs of each lane run at once on each kind of PC (the boot scan's tier); the rest wait their turn, first come first served. Long-running loops hold no turn. The screen, the video player and channel changes are never in a lane)
+JOB_LANE_SLOTS = {
+    "probe": {"WEAK": 1, "LOW": 1, "REFERENCE": 2, "STRONG": 3},
+    "drive": {"WEAK": 1, "LOW": 1, "REFERENCE": 1, "STRONG": 1},
+    "writer": {"WEAK": 1, "LOW": 1, "REFERENCE": 1, "STRONG": 1},
+    "boot": {"WEAK": 1, "LOW": 1, "REFERENCE": 2, "STRONG": 3},
+    "caption": {"WEAK": 1, "LOW": 1, "REFERENCE": 1, "STRONG": 1},
+    "misc": {"WEAK": 1, "LOW": 2, "REFERENCE": 3, "STRONG": 4},
+    "hub": {"WEAK": 1, "LOW": 1, "REFERENCE": 2, "STRONG": 2},
+    "server": {"WEAK": 2, "LOW": 2, "REFERENCE": 3, "STRONG": 4},
+    "organizer": {"WEAK": 1, "LOW": 1, "REFERENCE": 2, "STRONG": 2},
+    "update": {"WEAK": 1, "LOW": 1, "REFERENCE": 1, "STRONG": 1},
+}
+# VALUES CHANGE HERE (job_manager.py, owner Wine test 2026-12-27: a background snapshot write waited 46 s and a moved-file search 60 s behind long jobs of their lanes; the lanes whose one-off jobs take turns at the job manager. The heavy scans, probes and caption work take their turns at the governor's scan places and gates (one place for that, not two), so their lanes are not listed; the boot warm-ups and the updates take theirs here)
+JOB_TURN_LANES = ("boot", "update")
+# VALUES CHANGE HERE (job_manager.py: a one-off job that held its lane's turn this many seconds is written to the log when it lets it go)
+JOB_LONG_TURN_LOG_SECONDS = 30.0
+# VALUES CHANGE HERE (job_manager.py: the longest a one-off job waits for its turn before it runs anyway, beside the job holding the lane, so a job another job waits on can never stall it for good)
+JOB_TURN_MAX_WAIT_SECONDS = 60.0
+# VALUES CHANGE HERE (performance_governor.wait_while_held, owner 2026-12-27 "get ride of any constant check we can in place of stuff that lets it know when instead": the waits for a channel change to settle and for the streamed show's buffer are woken by the change itself; this is only the longest one waits without word, a backstop)
+HELD_WAIT_LONGEST_LOOK_SECONDS = 5.0
+# VALUES CHANGE HERE (job_manager.py: a job that waited at least this many seconds for its turn is written to the log; the same job again only every 50th time)
+JOB_WAIT_LOG_SECONDS = 10.0
 # VALUES CHANGE HERE (organizer core/speed.py, owner 2026-12-11: the whole PC's load (the conversions' own included) the conversions keep it under, and the lower one while someone watches a Retro TV channel, so streaming and playback keep their room)
 ORGANIZER_LOAD_TARGET = 0.80
 ORGANIZER_LOAD_TARGET_WATCHING = 0.55
@@ -4858,6 +4891,7 @@ class Throttle:
         self._own_note = ""
         self._relax_cooldown = RELAX_COOLDOWN_SECONDS
         self._last_step_down = None
+        self._heat_state = {}
         self._lock = threading.Lock()
 
     def note_event(self, kind, now=None):
@@ -4974,6 +5008,13 @@ class Throttle:
         if signals.get("drive_degraded"):
             reasons.append("drive_degraded")
             target = max(target, DRIVE_DEGRADED_LEVEL)
+        if "pc_heat_c" in signals and PC_HEAT_THROTTLE_LEVEL > 0:
+            # WARNING: owner 2026-12-27 ("create one that provides the info to all 3 locations properly"): the PC's heat from pc_heat's one reader, hot by the same rule the conversions and caption models follow (pc_heat.is_hot).
+            import pc_heat
+            heat = signals.get("pc_heat_c")
+            if pc_heat.is_hot(self._heat_state, heat, pc_heat.heat_rule()):
+                reasons.append("pc_heat=%s" % ("%.0fC" % heat if heat is not None else "not known"))
+                target = max(target, PC_HEAT_THROTTLE_LEVEL)
         if target > 0 and signals.get("background_active") is False:
             self._unattributed_target = target
             self._unattributed_reason = ", ".join(reasons)
@@ -5079,6 +5120,8 @@ class Throttle:
         elif self.level < old:
             self._last_step_down = now
         if self.level != old:
+            _wake_gate_waiters()
+            _tune_news(blocking=False)
             log.info("[GOVERNOR] level %d->%d reason=%s%s", old, self.level, reason,
                      " (shadow)" if SHADOW_MODE else "")
 
@@ -5254,13 +5297,13 @@ def format_status(throttle, profile, signals, mode=None):
     kind = signals.get("busy_kind") or "screen"
     own = throttle.own_load(kind)
     return ("[GOVERNOR] status ch=%s level=%d factor=%.2f screen=%s frame_time=%s busy=%s own=%s busy_avg=%s "
-            "busy_worst=%s flip_avg=%s cpu=%s "
+            "busy_worst=%s flip_avg=%s cpu=%s heat=%s "
             "lost_pic=%s lost_aud=%s drive_degraded=%s event=%s bg=%s mode=%s%s" % (
                 signals.get("channel", "n/a"), throttle.level, throttle.factor(profile, mode),
                 kind, _fmt("frame_time_ms", "%.1fms"), ratio,
                 ("%d%%" % round(own * 100.0)) if own is not None else "learning",
                 _fmt("busy_avg_ms", "%.1fms"), _fmt("busy_worst_ms", "%.0fms"),
-                _fmt("flip_avg_ms", "%.1fms"), _fmt("system_cpu_pct", "%.0f%%"),
+                _fmt("flip_avg_ms", "%.1fms"), _fmt("system_cpu_pct", "%.0f%%"), _fmt("pc_heat_c", "%.0fC"),
                 _fmt("lost_pictures", "%d"), _fmt("lost_audio", "%d"),
                 "yes" if signals.get("drive_degraded") else "no",
                 "yes" if throttle.in_event() else "no", signals.get("background_lanes") or "none",
@@ -5270,6 +5313,18 @@ def format_status(throttle, profile, signals, mode=None):
 # ============================================================================
 # SECTION: Activity tracking and gates (Step 8)
 # ============================================================================
+
+
+_gate_news = threading.Condition()
+
+
+def _wake_gate_waiters():
+    """Wakes the jobs waiting at gate(): a lane let a job go or the load level changed. Never waits for the lock."""
+    if _gate_news.acquire(blocking=False):
+        try:
+            _gate_news.notify_all()
+        finally:
+            _gate_news.release()
 
 
 class ActivityTracker:
@@ -5287,6 +5342,7 @@ class ActivityTracker:
         with self._lock:
             self._inflight[lane] = max(0, self._inflight[lane] - 1)
             self._last_end[lane] = now
+        _wake_gate_waiters()
 
 
     def try_begin(self, lane, limit):
@@ -5400,6 +5456,13 @@ def _stream_key(path):
 
 
 def note_stream_buffer(path, ahead_seconds, left_seconds, now=None):
+    """See _note_stream_buffer_now (it wakes every wait_while_held)."""
+    result = _note_stream_buffer_now(path, ahead_seconds, left_seconds, now)
+    _tune_news(blocking=False)
+    return result
+
+
+def _note_stream_buffer_now(path, ahead_seconds, left_seconds, now=None):
     """Called on each governor tick with the streamed file on screen, the seconds of it the player holds ahead of the picture and the seconds left of it (path None when no streamed show is playing). Returns "hold" when this call starts holding the background reads over the share, "release" when it lets them go, else None."""
     # WARNING: a show nearly over cannot hold more than is left of it, so both marks are cut to what is left; the hold never outlives the show it was for.
     now = time.monotonic() if now is None else now
@@ -5528,7 +5591,53 @@ def pause_with_background_helpers(process):
     _note_pausable(process)
 
 
+_tune_cond = threading.Condition()
+
+
+def _tune_news(blocking=True):
+    """Wakes every wait_while_held: the channel-change state or the streamed show's buffer changed. On the screen and playback paths it never waits for the lock (blocking False); a waiter that misses one wakes at the hold's own end time."""
+    if _tune_cond.acquire(blocking=blocking):
+        try:
+            _tune_cond.notify_all()
+        finally:
+            _tune_cond.release()
+
+
+def wake_held_waiters():
+    """Wakes every wait_while_held: something a waiter's test reads changed (the program's own scan holds, a game starting or stopping, the program closing). Never waits for the lock."""
+    _tune_news(blocking=False)
+
+
+def wait_while_held(held, longest=None, stop_event=None):
+    """Waits while held() is true: woken at once by every change of the channel-change state (a tune, its first picture, its end) and of the streamed show's buffer, and at the latest when the hold's own end time comes; at most `longest` seconds (None: no limit); returns the seconds it waited. A stop_event set while it waits is seen at the next of those."""
+    # WARNING: owner 2026-12-27 ("i want to get ride of any constant check we can in place of stuff that lets it know when instead"): the waits for a channel change to settle and for the streamed show's buffer looked every 0.1 to 0.5 s; they are woken by the change itself now.
+    began = time.monotonic()
+    deadline = None if longest is None else began + float(longest)
+    with _tune_cond:
+        while held():
+            if stop_event is not None and stop_event.is_set():
+                break
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                break
+            ends = [t for t in (_gate_state.get("tune_until", 0.0), _gate_state.get("caption_until", 0.0),
+                                _gate_state.get("tune_began", 0.0) + TUNE_BUFFERS_MAX_SECONDS) if t > now]
+            if deadline is not None:
+                ends.append(deadline)
+            # WARNING: HELD_WAIT_LONGEST_LOOK_SECONDS is only a backstop for a change that came without word; the changes themselves wake it.
+            ends.append(now + HELD_WAIT_LONGEST_LOOK_SECONDS)
+            _tune_cond.wait(max(0.01, min(ends) - now))
+    return time.monotonic() - began
+
+
 def hold_background_for_tune():
+    """See _hold_background_for_tune_now (it wakes every wait_while_held)."""
+    result = _hold_background_for_tune_now()
+    _tune_news(blocking=False)
+    return result
+
+
+def _hold_background_for_tune_now():
     """Holds every background gate that has not admitted its work yet while a channel is being tuned, until TUNE_BACKGROUND_HOLD_SECONDS after this channel button at least, and pauses the background helper programs already running (pause_background_helpers)."""
     now = time.monotonic()
     pause_background_helpers("a channel change")
@@ -5547,6 +5656,13 @@ def hold_background_for_tune():
 
 
 def release_tune_hold(now=None):
+    """See _release_tune_hold_now (it wakes every wait_while_held)."""
+    result = _release_tune_hold_now(now)
+    _tune_news(blocking=False)
+    return result
+
+
+def _release_tune_hold_now(now=None):
     """The new channel's show is playing: background work stays held until the picture has been steady TUNE_STEADY_SECONDS (as the throttle measures it on this PC), or TUNE_STEADY_MAX_SECONDS at most, and never before TUNE_BACKGROUND_HOLD_SECONDS after the last channel button."""
     now = time.monotonic() if now is None else now
     _gate_state["tune_until"] = max(now + TUNE_STEADY_MAX_SECONDS, _gate_state.get("tune_floor_until", 0.0))
@@ -5555,6 +5671,13 @@ def release_tune_hold(now=None):
 
 
 def note_tune_first_picture(now=None):
+    """See _note_tune_first_picture_now (it wakes every wait_while_held)."""
+    result = _note_tune_first_picture_now(now)
+    _tune_news(blocking=False)
+    return result
+
+
+def _note_tune_first_picture_now(now=None):
     """The new channel's first picture is up: live captions may start TUNE_CAPTION_START_DELAY_SECONDS from now and the other background work once the picture has run TUNE_STEADY_SECONDS (the steady count starts here, never earlier)."""
     now = time.monotonic() if now is None else now
     if _gate_state.get("tune_picture_at") is not None:
@@ -5580,6 +5703,13 @@ def caption_tune_hold(now=None, stream_too=True):
 
 
 def note_tune_steady(steady, now=None):
+    """See _note_tune_steady_now (it wakes every wait_while_held)."""
+    result = _note_tune_steady_now(steady, now)
+    _tune_news(blocking=False)
+    return result
+
+
+def _note_tune_steady_now(steady, now=None):
     """Called by the throttle on each update after a tune: steady is true when this update saw no frames over their time and no lost pictures; TUNE_STEADY_SECONDS of steady updates end the hold."""
     started = _gate_state.get("tune_settling_since")
     if started is None:
@@ -5678,6 +5808,13 @@ def tune_in_progress():
 
 
 def hold_background_for_seconds(seconds, why):
+    """See _hold_background_for_seconds_now (it wakes every wait_while_held)."""
+    result = _hold_background_for_seconds_now(seconds, why)
+    _tune_news(blocking=False)
+    return result
+
+
+def _hold_background_for_seconds_now(seconds, why):
     """The server: a User changed channel; background work that has not started waits, and the helper programs already running pause, until `seconds` after the last such change."""
     now = time.monotonic()
     _gate_state["tune_until"] = max(_gate_state.get("tune_until", 0.0), now + float(seconds))
@@ -5688,12 +5825,7 @@ def wait_while_tuning(stop_event=None, what=""):
     """Holds the calling background work at its next step while a tune holds background work (tune_in_progress), at most TUNE_PAUSE_HELPERS_MAX_SECONDS; returns the seconds it waited."""
     if is_time_critical_thread() or not tune_in_progress():
         return 0.0
-    began = time.monotonic()
-    while tune_in_progress() and time.monotonic() - began < TUNE_PAUSE_HELPERS_MAX_SECONDS:
-        if stop_event is not None and stop_event.is_set():
-            break
-        time.sleep(TUNE_PAUSE_CHECK_SECONDS)
-    waited = time.monotonic() - began
+    waited = wait_while_held(tune_in_progress, TUNE_PAUSE_HELPERS_MAX_SECONDS, stop_event)
     if waited >= 1.0 and what:
         log.info("[GOVERNOR] %s waited %.1fs for the channel change to settle", what, waited)
     return waited
@@ -5734,15 +5866,14 @@ def pause_background_helpers(why):
         if fresh and _pausable["paused"]:
             log.info("[GOVERNOR] %d background helper program(s) paused for %s; they go on once it settles", len(fresh), why)
         if _pausable["paused"] and (_pausable["watcher"] is None or not _pausable["watcher"].is_alive()):
-            _pausable["watcher"] = threading.Thread(target=_resume_when_settled, name="HelperPauseWatch", daemon=True)
+            _pausable["watcher"] = job_manager.thread("HelperPauseWatch", _resume_when_settled, lane="misc", loop=True)
             _pausable["watcher"].start()
 
 
 def _resume_when_settled():
     """HelperPauseWatch thread: lets the paused helper programs go on once the tune hold ends, or TUNE_PAUSE_HELPERS_MAX_SECONDS after the first was paused."""
     began = time.monotonic()
-    while tune_in_progress() and time.monotonic() - began < TUNE_PAUSE_HELPERS_MAX_SECONDS:
-        time.sleep(TUNE_PAUSE_CHECK_SECONDS)
+    wait_while_held(tune_in_progress, TUNE_PAUSE_HELPERS_MAX_SECONDS)
     with _pausable["lock"]:
         held = list(_pausable["paused"].items())
         _pausable["paused"].clear()
@@ -5816,6 +5947,7 @@ _playback_step = {"running": False}
 def note_playback_step(running):
     """Called by the playback thread: True while it changes a channel or opens the next item, False when that step is done."""
     _playback_step["running"] = bool(running)
+    _tune_news(blocking=False)
 
 
 def playback_needs_the_pc():
@@ -5954,7 +6086,9 @@ def gate(lane, priority=False, timeout=None, label=""):
                     if deadline is not None and time.monotonic() >= deadline:
                         _gate_state["waits"] += 1
                         break
-                    time.sleep(GATE_POLL_SECONDS)
+                    # WARNING: owner 2026-12-27 ("get ride of any constant check we can in place of stuff that lets it know when instead"): a job let go or a change of the load level wakes it at once; GATE_POLL_SECONDS is now only the longest it waits for that, for the parts of the test that follow the clock (the quiet-PC time).
+                    with _gate_news:
+                        _gate_news.wait(GATE_POLL_SECONDS)
                     if _may_start():
                         admitted = True
                         break
@@ -6615,8 +6749,19 @@ SERVER_DIAGNOSTICS_REMINDER_SECONDS = 60.0
 # VALUES CHANGE HERE (owner log 2026-11-18 13:57: on the screen thread, an answer of the scheduler that the hub does not keep (Static, or no hub) is used again for this many seconds while a background thread asks again; the screen thread asks the scheduler itself only the first time it sees a channel)
 SCREEN_SCHEDULER_ASK_GAP_S = 0.5
 
-# VALUES CHANGE HERE: how much the end of one Static loop and the start of the next overlap, so the loop point is heard as a blend, not a restart.
-STATIC_LOOP_CROSSFADE_MS = 200.0
+# VALUES CHANGE HERE (owner 2026-12-27: "make sure it sounds just like our static. the same."): the Static noise is made in code to the measure of the recorded static.wav (48 kHz stereo, 19.5 minutes). Each row is (Hz, the left-plus-right level in dB, the left-minus-right level in dB), against the level from 1 to 4 kHz; None is no sound at that pitch, and the levels between rows are drawn straight between them. The recording is the same in both ears below 4.1 kHz, differs between the ears from 4.2 to 6.3 kHz, and has nothing above 6.5 kHz.
+STATIC_SOUND_SHAPE = (
+    (0, -5.9, None), (120, -5.6, None), (160, -4.8, None), (250, -4.0, None), (400, -3.3, None), (500, -2.8, None),
+    (640, -1.8, None), (800, -0.9, None), (1000, 0.0, None), (4100, -0.1, None), (4200, -0.1, -21.8), (4300, -0.2, -16.4),
+    (4600, -0.2, -16.5), (4700, -0.4, -15.0), (4800, -0.6, -15.0), (4900, -1.1, -15.5), (5000, -2.0, -16.4),
+    (5100, -3.5, -17.4), (5200, -5.4, -20.2), (5300, -8.2, -22.9), (5400, -11.4, -25.8), (5500, -14.6, -28.9),
+    (5600, -15.8, -30.3), (5700, -17.0, -31.6), (5800, -18.7, -33.6), (5900, -21.4, -35.6), (6000, -25.4, -39.6),
+    (6100, -30.8, -45.3), (6200, -37.8, -52.3), (6300, -46.3, -63.2), (6400, -64.7, None), (6500, None, None),
+)
+# VALUES CHANGE HERE (owner 2026-12-27: "i just want it set to one acceptable gain across both and loudness scans or on and off does not effect it. set it to what it would normally be on a crt tv"): the Static noise's one loudness, as 16-bit sample values (the left-plus-right half, root mean square). 2471 is -17 LUFS at full volume, the level every scanned show plays at (LOUDNESS_TARGET_LUFS plus LOUDNESS_STATION_LEVEL_DB): on a CRT the hiss came out of the same volume knob as the show, at about a show's level. The Loudness Scan switch does not touch it; only the volume slider and mute do. 4473 is the recording's own level (-12 LUFS).
+STATIC_SOUND_MID_RMS = 2471.0
+# VALUES CHANGE HERE: how many seconds of Static noise are made at the start and looped without a break (about 3.5 MB of memory at 44.1 kHz stereo); the loop ends where it began, so the loop point is not heard.
+STATIC_SOUND_LOOP_SECONDS = 20.0
 
 # VALUES CHANGE HERE: reading a file's audio-stream header (os.stat plus ffmpeg) is bounded to this long, and a failure (a broken or slow network share) is remembered for this long before it is tried again, so a share problem can't pile up overlapping blocked threads every time a file is retried.
 AUDIO_HEADER_STAT_TIMEOUT_MS = 2500.0
@@ -6676,8 +6821,7 @@ def give_way_to_the_stream(command):
         return 0.0
     began = time.monotonic()
     with scan_slot_idle():
-        while stream_needs_the_link(shared):
-            time.sleep(STREAM_LINK_WAIT_POLL_SECONDS)
+        wait_while_held(lambda: stream_needs_the_link(shared))
     waited = time.monotonic() - began
     if waited >= 1.0:
         log.info("[GOVERNOR] a scan of %s waited %.1fs for the streamed show's buffer to reach its floor", os.path.basename(shared), waited)
@@ -7024,11 +7168,7 @@ GAME_PORT_DEVICE_NAMES = ("DualShock",)
 MUSIC_SOUND_CHECK_SECONDS = 3.0
 # VALUES CHANGE HERE (retro_tv_emulator.py _caption_heat_loop, owner 2026-12-19 "if the organizer is running, captions maxes out at 50% giving room to the other scan": seconds between looks at the PC's hottest temperature; the heat the caption models keep under; their least share of the PC (percent, so they never stop); their highest share while the Media Organizer works)
 CAPTION_HEAT_CHECK_SECONDS = 10.0
-CAPTION_HEAT_TARGET_C = 80.0
 CAPTION_HEAT_FLOOR_PERCENT = 20
-# VALUES CHANGE HERE (pc_heat.caption_share, owner 2026-12-24: "how hard do i have to try to get you to let those two things evenly share the resources? why would i want that one to do what i obviously did not want the other one doing": the background caption scans back off on heat by the Organizer's own numbers, so both follow one rule; change ORGANIZER_HEAT_BACKOFF_STEP and ORGANIZER_HEAT_COOL_BELOW_C to change both)
-CAPTION_HEAT_BACKOFF_PERCENT = int(round(ORGANIZER_HEAT_BACKOFF_STEP * 100))
-CAPTION_HEAT_COOL_BELOW_C = ORGANIZER_HEAT_COOL_BELOW_C
 CAPTION_CAP_WITH_ORGANIZER_PERCENT = 50
 # VALUES CHANGE HERE (retro_tv_emulator.py _caption_heat_loop, owner 2026-12-19 "its suppose to respect other programs running like firefox": percent of the PC kept free beside what the other programs use, so they have room to grow)
 CAPTION_ROOM_FOR_OTHERS_PERCENT = 10
@@ -7167,7 +7307,6 @@ ORGANIZER_SCRAPERS_GRID_WHEEL_STEPS = 3
 # VALUES CHANGE HERE (organizer_menu.py, owner 2026-12-20: "cache existing known game, video, music images ... and hang on to them": how many pictures, made to their box's size, the Organizer keeps in memory; a cover made small is about 34 KB, so 6000 is about 200 MB)
 ORGANIZER_PICTURES_KEPT = 6000
 ORGANIZER_WINDOW_RAISE_LOOK_S = 1.0
-ORGANIZER_WINDOW_WORK_WAIT_LOOK_S = 2.0
 # VALUES CHANGE HERE (organizer_window.py and organizer_explorer.py, owner 2026-12-18 "the file explorer that opens in the organizer should be the same file explorer we use in the app": the window's File Explorer fills the window but for this many pixels of the Organizer round its edge; READING FOLDER... shows only for a folder that takes longer than these seconds to read, as the program's explorer)
 ORGANIZER_WINDOW_EXPLORER_MARGIN_PX = 12
 ORGANIZER_EXPLORER_READING_SHOWN_AFTER_S = 0.15
@@ -7230,3 +7369,177 @@ def replace_when_free(source, target):
             if attempt + 1 >= max(1, int(FILE_REPLACE_TRIES)):
                 raise
             _time.sleep(float(FILE_REPLACE_WAIT_S))
+
+
+# ============================================================================
+# SECTION: Waits and time limits (WAIT_*)
+# ============================================================================
+# VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_MAIN_MODULE_MS = 100
+WAIT_MAIN_MODULE_MS_2 = 50
+WAIT_MAIN_PROBE_AND_PATCH_DURATIONS_MS = 300
+WAIT_MAIN_MUSIC_PRECACHE_WORKER_MS = 1000
+WAIT_MAIN_PROBE_UPCOMING_MEDIA_MS = 1000
+WAIT_MAIN_CAPTION_PRECACHE_WORKER_MS = 1000
+WAIT_MAIN_WAIT_FOR_OLD_APP_TO_CLOSE_SLEEP = 0.2
+WAIT_MAIN_PENDING_STORE_WORKER_WAIT = 1.0
+WAIT_MAIN_WAIT_WHILE_WARM_LOOPS_REST_WAIT = 1.0
+WAIT_MAIN_PREWARM_BOOT_CHANNEL_READY_WAIT = 0.1
+WAIT_MAIN_PREWARM_OTHER_CHANNELS_NOW_PLAYING_SLEEP = 0.05
+WAIT_MAIN_BOOT_CAPACITY_RUN_SLEEP = 0.05
+WAIT_MAIN_BOOT_CAPACITY_RUN_TIMEOUT = 10.0
+WAIT_MAIN_CAPTION_SPEED_LOOP_WAIT = 1.0
+WAIT_MAIN_SCAN_CAPACITY_LOOP_WAIT = 1.0
+WAIT_MAIN_COPY_LOGS_WHILE_PAUSED_WAIT = 0.5
+WAIT_MAIN_TIDY_LOGS_FOLDER_WAIT = 60.0
+WAIT_MAIN_BACKGROUND_SUBSYSTEM_WORKER_WAIT = 0.1
+WAIT_MAIN_NEW_CHANNEL_FIRST_SHOW_WORKER_WAIT = 1.0
+WAIT_MAIN_HUB_ROW_SYNC_WORKER_WAIT = 1.0
+WAIT_MAIN_SCREEN_ASK_LOOP_WAIT = 1.0
+WAIT_MAIN_SERVER_ROWS_PLACE_LOOP_WAIT = 5.0
+WAIT_MAIN_WATCHDOG_HOLD_MUTE_DURING_BUFFERING_SLEEP = 0.1
+WAIT_MAIN_PLAYBACK_WATCH_LOOP_WAIT = 0.5
+WAIT_MAIN_BACKGROUND_WATCHDOG_SCHEDULER_WAIT = 1.0
+WAIT_MAIN_ACQUIRE_SINGLE_INSTANCE_SLEEP = 0.2
+WAIT_MAIN_WATCH_SLEEP = 0.75
+WAIT_MAIN_PENDING_PROBE_WORKER_WAIT = 1.0
+WAIT_MAIN_WORKER_TIMEOUT = 1.0
+WAIT_MAIN_RUN_SLEEP = 0.3
+WAIT_MAIN_PROBE_UPCOMING_MEDIA_WAIT_2 = 0.25
+WAIT_MAIN_BOOT_SERVER_CHECK_SLEEP = 0.1
+WAIT_MAIN_WAKE_MEDIA_DRIVES_WAIT = 0.05
+WAIT_MAIN_PREWARM_BOOT_CHANNEL_PATHS_SLEEP = 0.05
+WAIT_MAIN_SAVED_CAPTIONS_LOOP_TIMEOUT = 1.0
+WAIT_MAIN_GUIDE_TABLE_WORKER_WAIT = 0.5
+WAIT_MAIN_VLC_LOG_WRITER_LOOP_WAIT = 30.0
+WAIT_MAIN_LAND_AFTER_OPEN_SLEEP = 0.02
+WAIT_MAIN_ONE_SLEEP = 0.05
+WAIT_MAIN_SERVER_LINK_TEST_TIMEOUT = 10.0
+WAIT_MAIN_PROBE_AND_PATCH_DURATIONS_SLEEP = 0.05
+WAIT_MAIN_PRIME_MISSING_DURATIONS_SLEEP = 0.5
+WAIT_MAIN_PROBE_UPCOMING_MEDIA_WAIT_3 = 0.25
+WAIT_MAIN_BOOT_READY_STREAMED_CHANNEL_SLEEP = 0.1
+WAIT_MAIN_WAIT_WAIT = 2.0
+WAIT_MAIN_GUIDE_TABLE_WORKER_WAIT_2 = 0.25
+WAIT_MAIN_VERIFY_MUTE_LANDED_SLEEP = 0.2
+WAIT_MAIN_MODULE_SLEEP = 0.05
+WAIT_MAIN_PROBE_AND_PATCH_DURATIONS_SLEEP_2 = 0.2
+WAIT_MAIN_RUN_MIXER_SEEK_SELFTEST_TIMEOUT = 20
+WAIT_MAIN_PLAYBACK_THREAD_LOOP_WAIT = 0.5
+WAIT_MAIN_DUMP_DVD_TITLE_MAP_SLEEP = 0.05
+WAIT_MAIN_APPLY_NATIVE_DIMS_WHEN_READY_SLEEP = 0.02
+WAIT_MAIN_APPLY_DVD_NATIVE_DIMS_WHEN_READY_SLEEP = 0.02
+WAIT_MAIN_APPLY_VOLUME_WHEN_READY_MS = 50
+WAIT_MAIN_APPLY_SAVED_AUDIO_TRACK_WHEN_READY_MS = 50
+WAIT_MAIN_SEEK_WHEN_READY_MS = 150
+WAIT_MAIN_CHANGE_CHANNEL_MS = 100
+WAIT_MAIN_APPLY_PREFERRED_AUDIO_TRACK_WHEN_READY_MS = 100
+WAIT_MAIN_SEEK_WHEN_READY_WAIT_2 = 0.1
+WAIT_MAIN_APPLY_VOLUME_WHEN_READY_MS_2 = 150
+WAIT_MAIN_SEEK_WHEN_READY_WAIT_3 = 0.02
+# VALUES CHANGE HERE (scripts/media/media.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_MEDIA_DRIVE_HEALTH_MONITOR_LOOP_WAIT = 0.5
+WAIT_MEDIA_CAPTION_MODEL_DOWNLOAD_JOIN = 2.0
+WAIT_MEDIA_START_CAPTION_MODEL_PROCESS_JOIN = 0.5
+WAIT_MEDIA_CAPTION_SPEED_TEST_TIMEOUT = 60
+WAIT_MEDIA_GET_MEDIA_VIDEO_DIMENSIONS_TIMEOUT = 15
+WAIT_MEDIA_RUN_TIMEOUT = 15
+WAIT_MEDIA_CLOSE_TIMEOUT = 5
+WAIT_MEDIA_PAUSE_AFTER_FAILURES_SLEEP = 0.5
+WAIT_MEDIA_PROBE_DURATION_SECONDS_FAST_TIMEOUT = 15
+WAIT_MEDIA_ATOMIC_WRITE_TEXT_SLEEP = 0.05
+WAIT_MEDIA_WINDOW_WAIT = 0.25
+WAIT_MEDIA_GET_MEDIA_DURATION_SLEEP = 0.1
+WAIT_MEDIA_GET_MEDIA_DURATION_SLEEP_2 = 0.1
+WAIT_MEDIA_RUN_LOCKED_WAIT = 0.25
+WAIT_MEDIA_READ_LOOP_WAIT = 0.5
+WAIT_MEDIA_RUN_FFMPEG_INTERRUPTIBLE_TIMEOUT = 3.0
+WAIT_MEDIA_RUN_FFMPEG_INTERRUPTIBLE_TIMEOUT_2 = 3.0
+# VALUES CHANGE HERE (scripts/media/media_library.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_MEDIA_LIBRARY_KEY_WORKER_SLEEP = 0.01
+WAIT_MEDIA_LIBRARY_KEY_WORKER_TIMEOUT = 30.0
+WAIT_MEDIA_LIBRARY_ESTIMATE_WRITER_TIMEOUT = 30.0
+# VALUES CHANGE HERE (scripts/modules/game_deck.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_GAME_DECK_FIND_7ZIP_EXE_TIMEOUT = 5
+WAIT_GAME_DECK_LIST_ARCHIVE_ENTRIES_TIMEOUT = 30
+WAIT_GAME_DECK_EXTRACT_ROM_FROM_ZIP_TIMEOUT = 30
+# VALUES CHANGE HERE (scripts/modules/libretro_core.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_LIBRETRO_CORE_LOG_AFTER_CORE_END_SLEEP = 1.0
+# VALUES CHANGE HERE (scripts/modules/organizer_organize.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_ORGANIZE_PROBER_SLEEP = 0.01
+WAIT_ORGANIZER_ORGANIZE_PROBER_SLEEP_2 = 0.5
+# VALUES CHANGE HERE (scripts/modules/timeline.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_TIMELINE_WRITER_TIMEOUT = 1.0
+# VALUES CHANGE HERE (scripts/organizer/core/config.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_CONFIG_READ_SLEEP = 0.15
+WAIT_ORGANIZER_CONFIG_READ_SLEEP_2 = 0.15
+WAIT_ORGANIZER_CONFIG_READ_SLEEP_3 = 0.15
+WAIT_ORGANIZER_CONFIG_SAVE_SLEEP = 0.15
+# VALUES CHANGE HERE (scripts/organizer/core/speed.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_SPEED_WATCH_SLEEP = 4
+# VALUES CHANGE HERE (scripts/organizer/tools/convert.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_CONVERT_RUN_TIMEOUT = 15
+# VALUES CHANGE HERE (scripts/organizer/tools/gpu.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_GPU_DETECT_TIMEOUT = 20
+# VALUES CHANGE HERE (scripts/organizer/tools/hardware.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_HARDWARE_ADAPTERS_TIMEOUT = 10
+# VALUES CHANGE HERE (scripts/organizer/tools/lanes.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_LANES_RUN_PHASE_JOIN = 5
+WAIT_ORGANIZER_LANES_RUN_PHASE_JOIN_2 = 30
+# VALUES CHANGE HERE (scripts/organizer/tools/lookup.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_LOOKUP_GET_TIMEOUT = 10
+WAIT_ORGANIZER_LOOKUP_GET_SLEEP = 1
+WAIT_ORGANIZER_LOOKUP_GET_SLEEP_2 = 1.5
+# VALUES CHANGE HERE (scripts/organizer/tools/media.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_MEDIA_WEB_JSON_TIMEOUT = 8
+# VALUES CHANGE HERE (scripts/organizer/tools/retro_tv_link.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_RETRO_TV_LINK_CARRY_HUB_TIMEOUT = 30
+WAIT_ORGANIZER_RETRO_TV_LINK_WATCH_SLEEP = 60
+# VALUES CHANGE HERE (scripts/organizer/tools/scrapers.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_SCRAPERS_WAIT_SLEEP = 0.4
+WAIT_ORGANIZER_SCRAPERS_PAUSE_SLEEP = 0.02
+# VALUES CHANGE HERE (scripts/organizer/tools/swap.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_SWAP_PLAYS_TO_THE_END_TIMEOUT = 300
+# VALUES CHANGE HERE (scripts/organizer/tools/title_index.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_ORGANIZER_TITLE_INDEX_DB_TIMEOUT = 30
+WAIT_ORGANIZER_TITLE_INDEX_DOWNLOAD_TIMEOUT = 60
+# VALUES CHANGE HERE (scripts/pipeline/share_relay.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_SHARE_RELAY_HOLD_FOR_TUNE_SLEEP = 0.05
+WAIT_SHARE_RELAY_FILL_WAIT = 1.0
+# VALUES CHANGE HERE (scripts/server/server_discovery.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_SERVER_DISCOVERY_STOP_TIMEOUT = 2.0
+# VALUES CHANGE HERE (scripts/server/server_files.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_SERVER_FILES_SHARES_FROM_POWERSHELL_TIMEOUT = 20
+WAIT_SERVER_FILES_RUN_TASK_AND_WAIT_SLEEP = 0.5
+WAIT_SERVER_FILES_READ_FILE_FACTS_TIMEOUT = 2.0
+# VALUES CHANGE HERE (scripts/server/server_http_files.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_SERVER_HTTP_FILES_LIVE_TIMEOUT = 5
+# VALUES CHANGE HERE (scripts/server/server_scanner.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_SERVER_SCANNER_TURN_WAIT = 0.5
+# VALUES CHANGE HERE (scripts/server/server_service.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_SERVER_SERVICE_STOP_SERVICE_SLEEP = 0.2
+WAIT_SERVER_SERVICE_STOP_SERVICE_SLEEP_2 = 0.2
+WAIT_SERVER_SERVICE_STOP_SERVICE_TIMEOUT = 15
+WAIT_SERVER_SERVICE_ASK_YES_NO_TIMEOUT = 600
+WAIT_SERVER_SERVICE_TRAY_MESSAGE_TIMEOUT = 600
+# VALUES CHANGE HERE (scripts/server/server_sync.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_SERVER_SYNC_WATCH_STEPS_WAIT = 1.0
+WAIT_SERVER_SYNC_STOP_TIMEOUT = 2.0
+WAIT_SERVER_SYNC_STOP_TIMEOUT_2 = 2.0
+# VALUES CHANGE HERE (scripts/server/server_tray.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_SERVER_TRAY_START_WAIT = 5.0
+WAIT_SERVER_TRAY_STOP_TIMEOUT = 2.0
+# VALUES CHANGE HERE (scripts/updater/auto_updater.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_AUTO_UPDATER_LAUNCH_STAGED_UPDATE_SLEEP = 0.1
+WAIT_AUTO_UPDATER_DOWNLOAD_PACKAGE_SLEEP = 0.002
+# VALUES CHANGE HERE (scripts/updater/update_helper.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
+WAIT_UPDATE_HELPER_TASKKILL_TIMEOUT = 15
+WAIT_UPDATE_HELPER_INIT_WAIT = 3.0
+WAIT_UPDATE_HELPER_CLOSE_JOIN = 2.0
+WAIT_UPDATE_HELPER_ASK_SERVER_SERVICE_TO_CLOSE_SLEEP = 0.2
+WAIT_UPDATE_HELPER_RESTART_COMPUTER_TIMEOUT = 30
+WAIT_UPDATE_HELPER_APPLY_UPDATE_SLEEP = 0.25
+WAIT_UPDATE_HELPER_CLOSE_PROGRAM_SLEEP = 0.2
+WAIT_UPDATE_HELPER_STOP_SERVER_SERVICE_SLEEP = 0.2
+WAIT_UPDATE_HELPER_APPLY_UPDATE_SLEEP_2 = 0.25
+WAIT_UPDATE_HELPER_CLOSE_PROGRAM_SLEEP_2 = 0.2

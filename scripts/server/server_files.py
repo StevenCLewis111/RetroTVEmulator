@@ -30,6 +30,13 @@ except Exception as _governor_error:
     log.warning("[FAILURE] server_files: performance_governor did not import, so the built-in numbers are used: %s", _governor_error)
 
 
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 def _log_swallowed(where, error):
     """Writes the shared, counted [FAILURE] line through performance_governor (a plain warning when it did not import)."""
     if _gov is not None:
@@ -230,11 +237,16 @@ def _shares_from_powershell():
     """The same list from Windows' own share command, for a PC whose registry list could not be read."""
     try:
         import subprocess
-        out = subprocess.run(
+        done = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
              "Get-SmbShare | Where-Object { -not $_.Special } | Select-Object Name,Path | ConvertTo-Json -Compress"],
-            capture_output=True, text=True, timeout=20,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+            capture_output=True, text=True, timeout=_wait_s("WAIT_SERVER_FILES_SHARES_FROM_POWERSHELL_TIMEOUT", 20),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        out = (done.stdout or "").strip()
+        if done.returncode != 0:
+            # WARNING: owner 2026-12-27 (audit, logging rule 1): PowerShell's exit code and its own last error line.
+            _said = [line.strip() for line in (done.stderr or "").splitlines() if line.strip()]
+            log.warning("[SERVER DIAG] PowerShell could not list the shares: exit %s, %s", done.returncode, _said[-1][:200] if _said else "no error text")
         data = json.loads(out) if out else []
         if isinstance(data, dict):
             data = [data]
@@ -302,7 +314,7 @@ def read_file_facts(db_path, paths, shares):
     if db_path and os.path.isfile(db_path):
         try:
             uri = "file:" + db_path.replace("\\", "/").replace("?", "%3f") + "?mode=ro"
-            conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+            conn = sqlite3.connect(uri, uri=True, timeout=_wait_s("WAIT_SERVER_FILES_READ_FILE_FACTS_TIMEOUT", 2.0))
         except sqlite3.Error as exc:
             log.warning("[SERVER DIAG] could not open the media library to share file facts: %s", exc)
             conn = None
@@ -509,7 +521,7 @@ def _run_task_and_wait(task, result_path, wait_s=None, run=None, sleep=time.slee
         except OSError:
             # WARNING: the normal end: Windows still holds the result file open (the script finishing, or a virus scanner reading it); it is read again on the next pass.
             pass
-        sleep(0.5)
+        sleep(_wait_s("WAIT_SERVER_FILES_RUN_TASK_AND_WAIT_SLEEP", 0.5))
     log.warning("[SERVER FILES] the task %r wrote no result to %s within %.0f s", task, result_path, wait_s)
     return ""
 

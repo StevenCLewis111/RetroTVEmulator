@@ -85,7 +85,7 @@ _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None
 _APP_MODULES = frozenset((
     "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "libretro_core", "libretro_gl", "libretro_d3d11", "core_options", "ui",
     "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "menu_skin", "game_library", "caption_check", "caption_words", "cd_audio", "cd_player", "ignored_media", "media_folders", "found_media", "window_shape", "core_download", "server_http_files",
-    "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize", "buffer_wheel", "organizer_explorer", "pc_heat", "timeline", "window_pin", "rom_database",
+    "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize", "buffer_wheel", "organizer_explorer", "pc_heat", "name_reader", "job_manager", "folder_watch", "timeline", "window_pin", "rom_database",
     "media", "media_library", "menu_nav", "guide_table", "saved_captions",
     "loudness_pipeline", "music_pipeline", "scan_capacity", "scan_pipeline", "share_relay",
     "drive_profile", "file_profile", "project_move",
@@ -105,6 +105,19 @@ _WAIT_NAMES = frozenset(("sleep", "wait", "join", "get", "acquire", "accept", "r
 
 _GROUP_TARGET = re.compile(r"^Thread-\d+ \((?P<target>[^)]*)\)$")
 _GROUP_NUMBER = re.compile(r"[-_]?\d+$")
+
+
+_helpers_failed = set()
+
+
+def _helper_failed_once(what, done):
+    """Writes once per helper (logging rules 1 and 3) that a helper program the health monitor runs failed, with its exit code and its own last error line."""
+    # WARNING: owner 2026-12-27 (audit, logging rule 1): these reads run every report; a failure is written once, not every report.
+    if done.returncode == 0 or what in _helpers_failed:
+        return
+    _helpers_failed.add(what)
+    said = [line.strip() for line in (done.stderr or "").splitlines() if line.strip()]
+    log.warning("[HEALTH] %s failed: exit %s, %s; it is not written again this run", what, done.returncode, said[-1][:200] if said else "no error text")
 
 
 def thread_group(name):
@@ -892,8 +905,10 @@ class _Monitor:
                   "$o.cpu=@(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter \"Name='_Total'\" | Select-Object PercentofMaximumFrequency,PercentProcessorPerformance);"
                   "$o.acpi=@(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature);"
                   "$o | ConvertTo-Json -Depth 4 -Compress")
-        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
-                             timeout=_VITALS_TIMEOUT_S, creationflags=0x08000000).stdout.strip()
+        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
+                              timeout=_VITALS_TIMEOUT_S, creationflags=0x08000000)
+        _helper_failed_once("the Windows sensor read (PowerShell)", done)
+        out = (done.stdout or "").strip()
         if not out:
             return []
         data = json.loads(out)
@@ -921,8 +936,10 @@ class _Monitor:
         """The NVIDIA graphics card's temperature, load and power through nvidia-smi, or ''."""
         if not self.gpu_tool:
             return ""
-        out = subprocess.run([self.gpu_tool, "--query-gpu=name,temperature.gpu,utilization.gpu,clocks.sm,power.draw", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=_VITALS_TIMEOUT_S, creationflags=0x08000000 if os.name == "nt" else 0).stdout.strip()
+        done = subprocess.run([self.gpu_tool, "--query-gpu=name,temperature.gpu,utilization.gpu,clocks.sm,power.draw", "--format=csv,noheader,nounits"],
+                              capture_output=True, text=True, timeout=_VITALS_TIMEOUT_S, creationflags=0x08000000 if os.name == "nt" else 0)
+        _helper_failed_once("the graphics card read (nvidia-smi)", done)
+        out = (done.stdout or "").strip()
         fields = [f.strip() for f in out.splitlines()[0].split(",")] if out else []
         if len(fields) < 5:
             return ""
@@ -1116,8 +1133,10 @@ def log_previous_shutdown_events():
         return
     query = "*[System[(EventID=41 or EventID=6008 or EventID=1074 or EventID=1001 or EventID=6006 or EventID=6005)]]"
     try:
-        out = subprocess.run(["wevtutil", "qe", "System", "/q:" + query, "/c:%d" % _SHUTDOWN_EVENTS_READ, "/rd:true", "/f:xml"],
-                             capture_output=True, text=True, timeout=_VITALS_TIMEOUT_S, creationflags=0x08000000).stdout
+        done = subprocess.run(["wevtutil", "qe", "System", "/q:" + query, "/c:%d" % _SHUTDOWN_EVENTS_READ, "/rd:true", "/f:xml"],
+                              capture_output=True, text=True, timeout=_VITALS_TIMEOUT_S, creationflags=0x08000000)
+        _helper_failed_once("the event log read (wevtutil)", done)
+        out = done.stdout or ""
     except Exception as error:
         log.warning("[BOOT EVENTS] could not read Windows' event log: %s", error)
         return

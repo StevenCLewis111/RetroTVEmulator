@@ -24,6 +24,13 @@ import sys
 import tempfile
 import time
 
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 # ============================================================================
 # SECTION: Server-path bootstrap & constants
 # ============================================================================
@@ -1131,7 +1138,7 @@ class _ProgressWindow(_NullProgress):
         self._ok = False
         self._thread = threading.Thread(target=self._run, name="UpdateProgressWindow", daemon=True)
         self._thread.start()
-        self._ready.wait(3.0)
+        self._ready.wait(_wait_s("WAIT_UPDATE_HELPER_INIT_WAIT", 3.0))
 
     def _run(self):
         try:
@@ -1210,7 +1217,7 @@ class _ProgressWindow(_NullProgress):
             time.sleep(PROGRESS_ERROR_SHOW_SECONDS)
         with self._lock:
             self._closing = True
-        self._thread.join(2.0)
+        self._thread.join(_wait_s("WAIT_UPDATE_HELPER_CLOSE_JOIN", 2.0))
 
 
 def preview_progress_bar(seconds=20.0, install_dir=None):
@@ -1632,19 +1639,29 @@ def _close_program(install_dir, parent_pid):
         if pid in (os.getpid(), parent_pid) or not _pid_alive(pid):
             return False
         log.info("[UPDATE DIAG] The program (pid=%s) is open; it is closed for the install and started again after it", pid)
-        subprocess.run(["taskkill", "/PID", str(pid)], capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        _taskkill(["/PID", str(pid)])
         deadline = time.monotonic() + PROGRAM_CLOSE_WAIT_SECONDS
         while _pid_alive(pid) and time.monotonic() < deadline:
-            time.sleep(0.2)
+            time.sleep(_wait_s("WAIT_UPDATE_HELPER_CLOSE_PROGRAM_SLEEP", 0.2))
         if _pid_alive(pid):
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            _taskkill(["/PID", str(pid), "/T", "/F"])
             deadline = time.monotonic() + 5.0
             while _pid_alive(pid) and time.monotonic() < deadline:
-                time.sleep(0.2)
+                time.sleep(_wait_s("WAIT_UPDATE_HELPER_CLOSE_PROGRAM_SLEEP_2", 0.2))
         return True
     except Exception as exc:
         log.info("[UPDATE DIAG] The program was not closed (%s)", exc)
         return False
+
+
+def _taskkill(args):
+    """Runs taskkill with args; a taskkill that fails writes its exit code and its own last error line (logging rule 1)."""
+    # WARNING: owner 2026-12-27 (audit, logging rule 1): a helper program that fails is written with its exit code and its own last error line.
+    done = subprocess.run(["taskkill"] + list(args), capture_output=True, text=True, timeout=_wait_s("WAIT_UPDATE_HELPER_TASKKILL_TIMEOUT", 15), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if done.returncode != 0:
+        said = [line.strip() for line in ((done.stderr or "") + "\n" + (done.stdout or "")).splitlines() if line.strip()]
+        log.warning("[UPDATE DIAG] taskkill %s failed: exit %s, %s", " ".join(args), done.returncode, said[-1][:200] if said else "no error text")
+    return done
 
 
 def _stop_server_service(install_dir):
@@ -1665,11 +1682,10 @@ def _stop_server_service(install_dir):
         if _ask_server_service_to_close(install_dir, pid):
             return
         log.info("[UPDATE DIAG] The server service (pid=%s) did not close when asked within %.0f s; it is ended (its tray icon may stay until the mouse passes over it)", pid, SERVER_SERVICE_CLOSE_WAIT_SECONDS)
-        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        _taskkill(["/PID", str(pid), "/F"])
         deadline = time.monotonic() + 5.0
         while _pid_alive(pid) and time.monotonic() < deadline:
-            time.sleep(0.2)
+            time.sleep(_wait_s("WAIT_UPDATE_HELPER_STOP_SERVER_SERVICE_SLEEP", 0.2))
     except Exception as exc:
         log.info("[UPDATE DIAG] Server service not stopped (%s)", exc)
 
@@ -1690,7 +1706,7 @@ def _ask_server_service_to_close(install_dir, pid):
         return False
     deadline = time.monotonic() + SERVER_SERVICE_CLOSE_WAIT_SECONDS
     while _pid_alive(pid) and time.monotonic() < deadline:
-        time.sleep(0.2)
+        time.sleep(_wait_s("WAIT_UPDATE_HELPER_ASK_SERVER_SERVICE_TO_CLOSE_SLEEP", 0.2))
     if not _pid_alive(pid):
         log.info("[UPDATE DIAG] The server service (pid=%s) closed when asked; its tray icon is gone", pid)
         return True
@@ -1762,7 +1778,7 @@ def _close_other_programs_of(install_dir, parent_pid, lister=None, alive=None, r
     # WARNING: owner 2026-12-10: "so make it close it during an update"; the Media Organizer opened from the tray runs the program's own exe and held it open, so the install stopped with "another program still has it open"
     lister = lister or _processes_running_from
     alive = alive or _pid_alive
-    run = run or (lambda args: subprocess.run(args, capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
+    run = run or (lambda args: _taskkill(args[1:]))
     try:
         others = [(pid, exe) for pid, exe in lister(install_dir) if pid not in (os.getpid(), parent_pid)]
     except Exception as exc:
@@ -1928,7 +1944,7 @@ def _restart_computer():
     """Asks Windows to restart now, closing anything still open; True when the command was accepted."""
     try:
         result = subprocess.run([_windows_system_exe("shutdown.exe"), "/r", "/t", "0", "/f", "/c", "Retro TV Emulator update installed"],
-                                capture_output=True, text=True, timeout=30,
+                                capture_output=True, text=True, timeout=_wait_s("WAIT_UPDATE_HELPER_RESTART_COMPUTER_TIMEOUT", 30),
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
     except Exception as exc:
         log.warning("[UPDATE DIAG] The restart command could not run: %s", exc)
@@ -1985,7 +2001,7 @@ def apply_update(metadata_path):
     progress.update("WAITING FOR THE APP TO CLOSE...", PROGRESS_WAIT_BAR)
     deadline = time.monotonic() + WAIT_FOR_PARENT_SECONDS
     while _pid_alive(parent_pid) and time.monotonic() < deadline:
-        time.sleep(0.25)
+        time.sleep(_wait_s("WAIT_UPDATE_HELPER_APPLY_UPDATE_SLEEP", 0.25))
     if _pid_alive(parent_pid):
         _server_breadcrumb(
             log, logging.ERROR, "update-parent-wait",
@@ -2110,7 +2126,7 @@ def apply_update(metadata_path):
                 progress.close()
                 progress = _NullProgress()
                 starting_open = False
-            time.sleep(0.25)
+            time.sleep(_wait_s("WAIT_UPDATE_HELPER_APPLY_UPDATE_SLEEP_2", 0.25))
         if starting_open:
             time.sleep(max(0.0, starting_until - time.monotonic()))
             progress.close()

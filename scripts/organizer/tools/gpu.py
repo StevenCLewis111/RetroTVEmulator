@@ -7,6 +7,8 @@ real film. No card that works (or none at all): the processor converts, as it al
 The tests run again only when the computer changes (the hardware fingerprint, FFmpeg's build) or after 30 days; any other
 start reads what was found last time. Logged at start-up, and shown on Settings → General."""
 import json, logging, os, subprocess, sys, threading, time
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 # WARNING: logs.failed: a failure carried past is written down once
 import logs
 
@@ -32,6 +34,13 @@ FAMILIES = {
 ORDER = ("nvenc", "qsv", "amf")
 
 _caps, _lock, _done = None, threading.Lock(), threading.Event()
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _ffmpeg():
@@ -94,7 +103,7 @@ def detect(force=False):
     else:
         found = {"hardware": info, "cards": [c["name"] for c in info["cards"]], "ffmpeg": ff, "families": {},
                  "best": None, "fingerprint": fp, "at": time.time(), "checked": time.strftime("%Y-%m-%d %H:%M")}
-        listed = _run([ff, "-hide_banner", "-encoders"], timeout=20)[1] if ff else ""
+        listed = _run([ff, "-hide_banner", "-encoders"], timeout=_wait_s("WAIT_ORGANIZER_GPU_DETECT_TIMEOUT", 20))[1] if ff else ""
         vendors = {c["vendor"] for c in info["cards"]}
         for fam in ORDER:
             f = FAMILIES[fam]
@@ -194,7 +203,7 @@ def start(force=False):
     """at start-up (and Check again on Settings): in the background, so nothing waits for it"""
     global _caps
     if force: _caps = None; _done.clear()
-    threading.Thread(target=detect, kwargs={"force": force}, daemon=True, name="graphics-card check").start()
+    job_manager.thread("graphics-card check", detect, kwargs={'force': force}, lane="organizer", loop=True).start()
 
 
 def caps(wait=30):

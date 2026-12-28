@@ -22,6 +22,8 @@ import os
 import shutil
 import tempfile
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 
 log = logging.getLogger("retro_tv.cache_manager")
@@ -502,7 +504,7 @@ def start():
     with _registry_lock:
         if _sweeper["thread"] is not None:
             return
-        thread = threading.Thread(target=_sweep_loop, args=(_sweeper["stop"],), name="cache-manager", daemon=True)
+        thread = job_manager.thread("cache-manager", _sweep_loop, args=(_sweeper['stop'],), lane="misc", loop=True)
         _sweeper["thread"] = thread
     thread.start()
 

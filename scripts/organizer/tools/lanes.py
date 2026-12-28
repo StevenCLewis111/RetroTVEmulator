@@ -14,7 +14,10 @@ finish (an update) or stops them all (a close).
 
 The Organizer's own "Start" uses run_phase(); the rest of this file is plain logic that tests drive with a fake clock.
 """
+import sys
 import collections, logging, threading, time
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 
 import config as C
 # WARNING: logs.failed: a failure carried past is written down once
@@ -40,6 +43,13 @@ MIN_AGE = getattr(_gov, "ORGANIZER_LANES_MIN_AGE", 12.0) if _gov is not None els
 GAIN = getattr(_gov, "ORGANIZER_LANES_GAIN", 1.12) if _gov is not None else 1.12
 DEEP_QUEUE = getattr(_gov, "ORGANIZER_LANES_DEEP_QUEUE", 8) if _gov is not None else 8
 EASY_HEIGHT = getattr(_gov, "ORGANIZER_LANES_EASY_HEIGHT", 480) if _gov is not None else 480
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 class Lane:
@@ -125,7 +135,8 @@ def short_name(path):
         if title and info.get("kind") == "episode" and info.get("season") is not None and info.get("episodes"):
             return f"{title} {M.ep_code(info['season'], info['episodes'])}"
         if title and info.get("kind") == "seriesmovie" and info.get("season") is not None and info.get("episodes"):
-            return f"{title} S{int(info['season']):02d}M{int(info['episodes'][0]):02d}"
+            import name_reader
+            return f"{title} {name_reader.movie_tag_text(info['season'], info.get('after'), info['episodes'][0])}"
         if title and info.get("kind") == "movie":
             return f"{title} ({info['year']})" if info.get("year") else title
     except Exception as parse_error:
@@ -279,7 +290,7 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
     def start(lane, entry, now):
         it, src, dest = entry
         sub = Sub(parent, lane, it, src, dest, now)
-        sub.thread = threading.Thread(target=runner, args=(sub,), name=f"convert {lane.name}", daemon=True)
+        sub.thread = job_manager.thread(f"convert {lane.name}", runner, args=(sub,), lane="organizer", loop=True)
         lane.subs.append(sub); subs.append(sub); sub.thread.start()
 
     def reap(now):
@@ -374,7 +385,7 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
             now = clock()
             if parent.cancelled:
                 for s in list(subs): s.stop()
-                for s in list(subs): s.thread.join(30)
+                for s in list(subs): s.thread.join(_wait_s("WAIT_ORGANIZER_LANES_RUN_PHASE_JOIN_2", 30))
                 raise jobs.Cancelled()
             reap(now)
             soft_stop = bool(getattr(parent, "stop_after", False))
@@ -393,6 +404,6 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
             show(now)
             if sleep is time.sleep: wake.wait(tick); wake.clear()
             else: sleep(tick)
-        for s in list(subs): s.thread.join(5)
+        for s in list(subs): s.thread.join(_wait_s("WAIT_ORGANIZER_LANES_RUN_PHASE_JOIN", 5))
     finally:
         parent.proc = None

@@ -15,6 +15,7 @@ Lookups
                With no key the genre comes from the offline title list, and collections are skipped.
 Results are kept in logs/media_cache.json (TV refreshed weekly, so new episodes show up).
 """
+import sys
 import os, re, json, time, threading, urllib.request, urllib.parse, urllib.error
 import config as C, logs
 
@@ -34,6 +35,13 @@ GENRE_NAMES = {"Science-Fiction": "Sci-Fi", "Science Fiction": "Sci-Fi", "Action
 BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 _cache, _cache_lock, _last_call = None, threading.Lock(), [0.0]
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
 
 # WARNING: ---------------------------------------------------------------- cache + web
 def _cache_path(): return C.path("logs", "media_cache.json")
@@ -72,7 +80,7 @@ def web_json(url, headers=None):
     req = urllib.request.Request(url, headers={"User-Agent": "RetroTVEmulator-MediaOrganizer/1.0 ( https://github.com/StevenCLewis111/RetroTVEmulator )", "Accept": "application/json", **(headers or {})})
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(req, timeout=8) as r:
+            with urllib.request.urlopen(req, timeout=_wait_s("WAIT_ORGANIZER_MEDIA_WEB_JSON_TIMEOUT", 8)) as r:
                 out = json.load(r); L.note(host, True); return out
         except urllib.error.HTTPError as e:
             if e.code == 404: L.note(host, True); return None
@@ -111,8 +119,8 @@ def clean(name):
 
 # WARNING: ---------------------------------------------------------------- reading file names
 _MULTI_EP = re.compile(r"(?i)(s\d{1,2}[ ._-]?e\d{1,3})\s*(?:[+&]|and|-)\s*e?(\d{1,3})(?!\d)")
-# WARNING: S01X01, S07E17X01: extras
-_EXTRA = re.compile(r"(?i)\bs(\d{1,2})(?:e(\d{1,3}))?x(\d{1,3})\b")
+# WARNING: owner 2026-12-27 ("Create one that feeds both locations properly so they get the same answers"): an extra's tag (S01X01, S07E17X01) and a show's movie tag (S04M01, S01E11M01, M01) are read by name_reader, the TV app's reader too.
+import name_reader
 _GLUED = re.compile(r"(?i)(s\d{1,2}e\d{1,3})(?=[a-z]{2})")
 _SEASON_EPISODE = re.compile(r"(?i)\bseason[\s._-]*(\d{1,2})[\s._,-]*episodes?[\s._-]*(\d{1,3})(?!\d)")
 _BOTH = re.compile(r"(?i)e\d{1,3}e\d{1,3}")
@@ -151,14 +159,14 @@ def _parse(path):
         return _parse_simple(name, parent_name, path)
     from tools import in_place as IP
     # WARNING: "The Office S01X01 The Accountants": an
-    x = _EXTRA.search(name)
+    x = name_reader.extra_tag(name)
     # WARNING: extra, never taken for episode 1
     if x:
-        g = dict(guessit(name[:x.start()].strip(" ._-") + os.path.splitext(name)[1]))
+        g = dict(guessit(name[:name_reader.extra_start(name)].strip(" ._-") + os.path.splitext(name)[1]))
         show = str(g.get("title") or "").strip() or show_folder(path)
         if show:
-            return {"kind": "episode", "title": show, "year": g.get("year"), "season": int(x.group(1)),
-                    "episodes": [int(x.group(2))] if x.group(2) else [], "extra": int(x.group(3)), "quality": "", "source": ""}
+            return {"kind": "episode", "title": show, "year": g.get("year"), "season": x[0],
+                    "episodes": [x[1]] if x[1] is not None else [], "extra": x[2], "quality": "", "source": ""}
     # WARNING: extras: left where they are
     if _BONUS.search(os.path.splitext(name)[0]) and not _EPCODE_ANY.search(name): return None
     # WARNING: written S07E21E22 (before the rewrites below)

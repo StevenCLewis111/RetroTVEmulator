@@ -65,6 +65,13 @@ except Exception as _governor_error:
     logging.getLogger("retro_tv.server_service").warning("[FAILURE] server_service: performance_governor did not import, so the built-in numbers are used: %s", _governor_error)
 
 
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 def _log_swallowed(where, error):
     """Writes the shared, counted [FAILURE] line through performance_governor (a plain warning when it did not import)."""
     if _gov is not None:
@@ -601,7 +608,7 @@ def stop_service(base_dir, wait_s=5.0, close_wait_s=0.0, keep_if=None):
         if keep_if is not None and keep_if():
             log.info("[SERVER SERVICE] pid=%s is kept: Server Mode was turned on again before it closed", pid)
             return False
-        time.sleep(0.2)
+        time.sleep(_wait_s("WAIT_SERVER_SERVICE_STOP_SERVICE_SLEEP", 0.2))
     if not _pid_alive(pid):
         log.info("[SERVER SERVICE] pid=%s closed on its own (Server Mode is off)", pid)
         return True
@@ -609,15 +616,19 @@ def stop_service(base_dir, wait_s=5.0, close_wait_s=0.0, keep_if=None):
         log.warning("[SERVER SERVICE] pid=%s did not close on its own in %.0f s; it is ended by force", pid, float(close_wait_s))
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            _killed = subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, text=True, timeout=_wait_s("WAIT_SERVER_SERVICE_STOP_SERVICE_TIMEOUT", 15),
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if _killed.returncode != 0:
+                # WARNING: owner 2026-12-27 (audit, logging rule 1): taskkill's exit code and its own last error line.
+                _said = [line.strip() for line in ((_killed.stderr or "") + "\n" + (_killed.stdout or "")).splitlines() if line.strip()]
+                log.warning("[SERVER SERVICE] taskkill could not end pid=%s: exit %s, %s", pid, _killed.returncode, _said[-1][:200] if _said else "no error text")
         else:
             os.kill(pid, 15)
     except Exception as exc:
         log.warning("[SERVER SERVICE] Could not stop pid=%s for the update: %s", pid, exc)
     deadline = time.monotonic() + wait_s
     while _pid_alive(pid) and time.monotonic() < deadline:
-        time.sleep(0.2)
+        time.sleep(_wait_s("WAIT_SERVER_SERVICE_STOP_SERVICE_SLEEP_2", 0.2))
     gone = not _pid_alive(pid)
     if gone:
         try:
@@ -884,10 +895,33 @@ def _organizer_engine(base_dir):
         return None
 
 
+class _StopEvent(threading.Event):
+    """The service's stop: setting it also wakes each event in also_wakes (a loop that waits to be told of something else, so it ends at once on a stop)."""
+
+    def __init__(self):
+        super().__init__()
+        self.also_wakes = []
+
+    def set(self):
+        super().set()
+        for wake in list(self.also_wakes):
+            wake.set()
+
+
 def _carry_on_organizer_work(base_dir, stop_event):
     """An Organize run a shut-down, the tray's close or the program's close cut off carries on here while the program is not open (the program carries it on itself while it is); looked at every ORGANIZER_CARRY_ON_CHECK_SECONDS."""
     # WARNING: owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm"; owner 2026-12-11: "if i close the organizer it will run in the background using the tray".
     engine = None
+    # WARNING: owner 2026-12-27 ("just getting told by windows instead of checking"): Windows tells it when the Organizer's job list or the program's running marker changes; ORGANIZER_CARRY_ON_CHECK_SECONDS stays as the look for a program that ended without a clean quit (its marker stays) and for a folder Windows cannot watch.
+    told = threading.Event()
+    stop_event.also_wakes.append(told)
+    try:
+        import folder_watch
+        engine = _organizer_engine(base_dir)
+        for folder in ([os.path.join(engine.home_for(base_dir), "logs")] if engine is not None else []) + [os.path.join(_logs_dir(base_dir), "temp")]:
+            folder_watch.watch(folder, lambda _path: told.set())
+    except Exception as exc:
+        log.warning("[ORGANIZER] Windows could not be asked to tell the tray of a cut-off run; it is looked at on its timer: %s", exc)
     while True:
         try:
             if not _app_is_open(base_dir):
@@ -897,7 +931,9 @@ def _carry_on_organizer_work(base_dir, stop_event):
                     engine.carry_on_unfinished(base_dir)
         except Exception as exc:
             log.error("[ORGANIZER] carrying on its unfinished work failed; it is looked at again: %s", exc, exc_info=True)
-        if stop_event.wait(ORGANIZER_CARRY_ON_CHECK_SECONDS):
+        told.wait(ORGANIZER_CARRY_ON_CHECK_SECONDS)
+        told.clear()
+        if stop_event.is_set():
             return
 
 
@@ -1000,7 +1036,7 @@ def _tray_message(text, question=False, base_dir=None):
             kwargs = {"cwd": tempfile.gettempdir(), "close_fds": True}
             if os.name == "nt":
                 kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-            code = subprocess.run(command, timeout=600, **kwargs).returncode
+            code = subprocess.run(command, timeout=_wait_s("WAIT_SERVER_SERVICE_TRAY_MESSAGE_TIMEOUT", 600), **kwargs).returncode
             if code == 0:
                 return True
             log.warning("[SERVER TRAY] the helper could not show the message (code %s)", code)
@@ -1025,7 +1061,7 @@ def _ask_yes_no(auto_updater, base_dir, text):
         kwargs = {"cwd": tempfile.gettempdir(), "close_fds": True}
         if os.name == "nt":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-        code = subprocess.run(command, timeout=600, **kwargs).returncode
+        code = subprocess.run(command, timeout=_wait_s("WAIT_SERVER_SERVICE_ASK_YES_NO_TIMEOUT", 600), **kwargs).returncode
         if code in (0, 1):
             return code == 0
         log.warning("[SERVER TRAY] the helper could not show the question (code %s)", code)
@@ -1171,7 +1207,7 @@ def run_service(base_dir):
         return 1
 
     # WARNING: owner 2026-11-30: Users read over HTTP, so Stop Server closes the HTTP file server first (the Users stop reading at once), then stops the service; the Windows sharing an older version made is taken away by the program once (_remove_old_windows_sharing).
-    stop_event = threading.Event()
+    stop_event = _StopEvent()
     _http_holder = {"files": None}
     def _stop_from_tray():
         try:
@@ -1187,16 +1223,15 @@ def run_service(base_dir):
         on_stop=_stop_from_tray,
         on_open_app=lambda: _open_app(base_dir),
         on_media_organizer=lambda: open_organizer_window(base_dir),
-        on_check_updates=lambda: threading.Thread(
-            target=check_for_updates_from_tray, args=(base_dir, stop_event), daemon=True, name="TrayUpdateCheck").start(),
-        on_send_logs=lambda: threading.Thread(
-            target=send_logs_from_tray, args=(base_dir,), daemon=True, name="TraySendLogs").start(),
+        on_check_updates=lambda: job_manager.thread("TrayUpdateCheck", check_for_updates_from_tray, args=(base_dir, stop_event), lane="server", loop=True).start(),
+        on_send_logs=lambda: job_manager.thread("TraySendLogs", send_logs_from_tray, args=(base_dir,), lane="server", loop=True).start(),
         launch_on_boot=lambda: launch_on_boot_enabled(base_dir),
         on_toggle_launch_on_boot=lambda: set_launch_on_boot(base_dir, not launch_on_boot_enabled(base_dir)),
         icon_paths=icon_candidates(base_dir),
         menu_colors=lambda: _tray_menu_colors(base_dir),
     )
-    threading.Thread(target=_carry_on_organizer_work, args=(base_dir, stop_event), name="OrganizerCarryOn", daemon=True).start()
+    import job_manager
+    job_manager.thread("OrganizerCarryOn", _carry_on_organizer_work, args=(base_dir, stop_event), lane="organizer", loop=True).start()
     announcer = None
     broadcaster = None
     scanner = None
@@ -1446,7 +1481,8 @@ def run_service(base_dir):
                                 log.info("[SERVER SERVICE] %s; the Media Organizer is told so", "someone is watching a channel: playback comes first" if now_watching else "no one is watching a channel now")
                         except Exception as _watching_error:
                             log.warning("[SERVER SERVICE] could not tell the Media Organizer whether someone is watching: %s", _watching_error)
-                threading.Thread(target=_tell_organizer_watching, name="WatchingForOrganizer", daemon=True).start()
+                import job_manager
+                job_manager.thread("WatchingForOrganizer", _tell_organizer_watching, lane="organizer", loop=True).start()
                 try:
                     import performance_governor as _scan_gov
                     _scan_cpu = _scan_gov.SystemCpuSampler()
@@ -1510,14 +1546,9 @@ def run_service(base_dir):
                 if _gov is not None:
                     try:
                         import pc_heat
-                        _follow = {"check_s": _gov.CAPTION_HEAT_CHECK_SECONDS, "target_c": _gov.CAPTION_HEAT_TARGET_C, "floor": _gov.CAPTION_HEAT_FLOOR_PERCENT,
-                                   "backoff": _gov.CAPTION_HEAT_BACKOFF_PERCENT, "cool_below": _gov.CAPTION_HEAT_COOL_BELOW_C,
-                                   "with_organizer": _gov.CAPTION_CAP_WITH_ORGANIZER_PERCENT, "room": _gov.CAPTION_ROOM_FOR_OTHERS_PERCENT}
-                        threading.Thread(target=pc_heat.run_caption_follower, name="CaptionHeat", daemon=True, args=(
-                            stop_event, _caption_media,
-                            lambda: bool((server_scanner.read_organizer_state(base_dir) or {}).get("working")),
-                            lambda: bool(_app_is_open(base_dir) and (server_scanner.read_program_scan_state(base_dir) or {}).get("live_captions")),
-                            _follow, _gov.end_with_this_program)).start()
+                        import job_manager
+                        _follow = pc_heat.follower_values(_gov)
+                        job_manager.start("CaptionHeat", pc_heat.run_caption_follower, args=(stop_event, _caption_media, lambda: bool((server_scanner.read_organizer_state(base_dir) or {}).get('working')), lambda: bool(_app_is_open(base_dir) and (server_scanner.read_program_scan_state(base_dir) or {}).get('live_captions')), _follow, _gov.end_with_this_program), lane="caption", loop=True)
                     except Exception as follow_error:
                         log.warning("[CAPTION SCAN] the caption models' share does not follow the heat here: %s", follow_error)
                 # WARNING: owner 2026-11-27: the watched channel first at every step of the caption order: what Users report watching and what the program on this PC shows.

@@ -10,6 +10,7 @@ when it's a month old. Only movies, TV movies, series, mini-series and specials 
     match(name, year, kind)         [{tconst, title, year, kind, runtime, genres, votes, score}], best first
     decide(cands, year)             ("sure", best) | ("ask", top few) | ("none", [])
 """
+import sys
 import os, re, gzip, sqlite3, time, unicodedata, difflib, urllib.request
 import logging
 import config as C, logs
@@ -28,6 +29,13 @@ MIN_VOTES_VIDEO = getattr(_gov, "ORGANIZER_TITLE_INDEX_MIN_VOTES_VIDEO", 200) if
 # WARNING: 2: straight-to-video films too (Steve's Library, 2026-12-08). An older list is made again once.
 VERSION = 2
 _state = {"building": False, "step": "", "pct": 0}
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
 
 def _path(): return C.path("logs", "titles.db")
 def ready():
@@ -55,7 +63,7 @@ def norm(t):
     return re.sub(r"^(?:the|a|an)\s+", "", t)
 
 def _db():
-    con = sqlite3.connect(_path(), timeout=30)
+    con = sqlite3.connect(_path(), timeout=_wait_s("WAIT_ORGANIZER_TITLE_INDEX_DB_TIMEOUT", 30))
     con.execute("CREATE TABLE IF NOT EXISTS t (tconst TEXT PRIMARY KEY, kind TEXT, title TEXT, original TEXT, year INTEGER, "
                 "end_year INTEGER, runtime INTEGER, genres TEXT, votes INTEGER, norm TEXT, onorm TEXT, first TEXT)")
     return con
@@ -63,7 +71,7 @@ def _db():
 def _download(name, progress):
     """stream one of IMDb's .tsv.gz files, line by line"""
     req = urllib.request.Request(f"{BASE}/{name}", headers={"User-Agent": "RetroTVEmulator-MediaOrganizer/1.0 ( https://github.com/StevenCLewis111/RetroTVEmulator )"})
-    r = urllib.request.urlopen(req, timeout=60)
+    r = urllib.request.urlopen(req, timeout=_wait_s("WAIT_ORGANIZER_TITLE_INDEX_DOWNLOAD_TIMEOUT", 60))
     total = int(r.headers.get("Content-Length") or 0)
     class Counting:
         def __init__(self, f): self.f, self.n = f, 0

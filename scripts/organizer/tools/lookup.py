@@ -8,6 +8,7 @@ lookup.py: finding out about titles online, with no accounts or keys.
 
 Everything is cached in logs/media_cache.json (shared with media.py), so a big library is only looked up once.
 """
+import sys
 import re, json, time, urllib.parse, urllib.request, urllib.error
 import logs
 from tools import media as M
@@ -28,6 +29,13 @@ failed = [0]
 # WARNING: what was looked up before
 _strikes, _down_until = {}, {}
 DOWN_FOR, STRIKES = 600, 3
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
 
 def is_down(host): return time.time() < _down_until.get(host, 0)
 
@@ -63,7 +71,7 @@ def _get(url, accept="application/json", wait=0.0, last=None):
     for attempt in range(2):
         if is_down(host): break
         try:
-            with urllib.request.urlopen(req, timeout=10) as r:
+            with urllib.request.urlopen(req, timeout=_wait_s("WAIT_ORGANIZER_LOOKUP_GET_TIMEOUT", 10)) as r:
                 out = r.read().decode("utf-8", "replace"); note(host, True); return out
         except urllib.error.HTTPError as e:
             if e.code == 404: note(host, True); return None
@@ -75,12 +83,12 @@ def _get(url, accept="application/json", wait=0.0, last=None):
                 time.sleep(max(after, 2)); continue
             if e.code in (500, 502, 503, 504):
                 note(host, False)
-                if attempt == 0: time.sleep(1.5); continue
+                if attempt == 0: time.sleep(_wait_s("WAIT_ORGANIZER_LOOKUP_GET_SLEEP_2", 1.5)); continue
             log.warning("lookup refused (%s): %s", e.code, url[:120]); failed[0] += 1; return None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             note(host, False)
             if attempt == 1: log.warning("lookup failed: %s (%s)", url[:120], e); failed[0] += 1; return None
-            time.sleep(1)
+            time.sleep(_wait_s("WAIT_ORGANIZER_LOOKUP_GET_SLEEP", 1))
     failed[0] += 1
     return None
 
@@ -302,33 +310,32 @@ def film_facts(title, year=None, prefer_animated=False):
 
 def _facts_of(qid, ent, title="", year=None):
     """rating, genres, animated… from a film's Wikidata entity"""
-    if True:
-        # WARNING: type, genre, audience
-        kinds = _claim_ids(ent, "P31") + _claim_ids(ent, "P136") + _claim_ids(ent, "P2360")
-        mpa, bbfc, fsk = _claim_ids(ent, "P1657"), _claim_ids(ent, "P2629"), _claim_ids(ent, "P1981")
-        labels = {k: (_label(e) or "") for k, e in _entities(list(dict.fromkeys(kinds + mpa + bbfc + fsk)), "labels").items()}
-        desc = (ent.get("descriptions", {}).get("en", {}) or {}).get("value", "")
-        # WARNING: Wikipedia's own words: "is a 2009 American animated film"
-        wp = _wp_text.get(qid, "")
-        words = (" ".join(labels.get(k, "") for k in kinds) + " " + desc + " " + wp).lower()
-        rating = next((r for r in (_rating_from(labels.get(k)) for k in mpa) if r), None)
-        if not rating:
-            for k in bbfc:
-                m = re.search(r"(R18|12A|UC|U|PG|12|15|18)\b", labels.get(k, "").upper())
-                if m: rating = BBFC[m.group(1)]; break
-        if not rating:
-            for k in fsk:
-                m = re.search(r"\b(0|6|12|16|18)\b", labels.get(k, ""))
-                if m: rating = FSK[m.group(1)]; break
-        # WARNING: Mary Poppins, Enchanted: not cartoons
-        live = "live-action" in words or "live action" in words
-        # WARNING: saved for the genre sort too
-        genres = genre_from([labels.get(k, "") for k in _claim_ids(ent, "P136")] + [wp])
-        return {"qid": qid, "name": _label(ent) or title, "year": _year(ent) or year, "genres": genres,
-                "animated": bool(re.search(r"animat|cartoon|anime|stop[- ]motion|computer-generated|claymation", words)) and not live,
-                "adult_animation": bool(re.search(r"adult anim|erotic|pornograph|adult swim", words)),
-                "family_film": bool(re.search(r"children|family film|family-oriented|kids|preschool|fairy tale", words)),
-                "rating": rating}
+    # WARNING: type, genre, audience
+    kinds = _claim_ids(ent, "P31") + _claim_ids(ent, "P136") + _claim_ids(ent, "P2360")
+    mpa, bbfc, fsk = _claim_ids(ent, "P1657"), _claim_ids(ent, "P2629"), _claim_ids(ent, "P1981")
+    labels = {k: (_label(e) or "") for k, e in _entities(list(dict.fromkeys(kinds + mpa + bbfc + fsk)), "labels").items()}
+    desc = (ent.get("descriptions", {}).get("en", {}) or {}).get("value", "")
+    # WARNING: Wikipedia's own words: "is a 2009 American animated film"
+    wp = _wp_text.get(qid, "")
+    words = (" ".join(labels.get(k, "") for k in kinds) + " " + desc + " " + wp).lower()
+    rating = next((r for r in (_rating_from(labels.get(k)) for k in mpa) if r), None)
+    if not rating:
+        for k in bbfc:
+            m = re.search(r"(R18|12A|UC|U|PG|12|15|18)\b", labels.get(k, "").upper())
+            if m: rating = BBFC[m.group(1)]; break
+    if not rating:
+        for k in fsk:
+            m = re.search(r"\b(0|6|12|16|18)\b", labels.get(k, ""))
+            if m: rating = FSK[m.group(1)]; break
+    # WARNING: Mary Poppins, Enchanted: not cartoons
+    live = "live-action" in words or "live action" in words
+    # WARNING: saved for the genre sort too
+    genres = genre_from([labels.get(k, "") for k in _claim_ids(ent, "P136")] + [wp])
+    return {"qid": qid, "name": _label(ent) or title, "year": _year(ent) or year, "genres": genres,
+            "animated": bool(re.search(r"animat|cartoon|anime|stop[- ]motion|computer-generated|claymation", words)) and not live,
+            "adult_animation": bool(re.search(r"adult anim|erotic|pornograph|adult swim", words)),
+            "family_film": bool(re.search(r"children|family film|family-oriented|kids|preschool|fairy tale", words)),
+            "rating": rating}
 
 # WARNING: ---------------------------------------------------------------- full details for the Library (and covers)
 

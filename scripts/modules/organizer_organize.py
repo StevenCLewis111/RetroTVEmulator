@@ -7,12 +7,15 @@ does the work).
     What to do: [RENAME: ON] [CONVERT: OFF] [SORT: OFF] [CLEAN UP: OFF] [UNDO LAST]                  [SCAN] [START]
     | Name            | Name Changes             | Resolution | Res. Changes | Length | Size | Type | Type Changes | Note |
 """
+import sys
 import json
 import logging
 import os
 import queue
 import re
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 
 import pygame
@@ -52,6 +55,13 @@ DELETE_MENU = "DELETE"
 DONE_TEXT = "DONE"
 VIDEO_TYPES = ("mp4", "mkv", "m4v", "mov", "avi", "webm")
 AUDIO_TYPES = ("mp3", "m4a", "aac", "flac", "wav", "ogg")
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _n(p):
@@ -186,7 +196,7 @@ class OrganizePage:
         self.layout = {}
         self.probe_q = queue.Queue()
         self.probe_counts = {"queued": 0, "done": 0}
-        threading.Thread(target=self._prober, name="OrganizerFileInfo", daemon=True).start()
+        job_manager.thread("OrganizerFileInfo", self._prober, lane="organizer", loop=True).start()
         jobs.listeners.append(lambda j: M.post(lambda: self._job_ended(j)))
         for f in (o.get("folders") or ([o["folder"]] if o.get("folder") else [])):
             self.open_folder(f, by_viewer=False)
@@ -776,7 +786,7 @@ class OrganizePage:
             path = self.probe_q.get()
             jobs_side(True)
             while self.job:
-                time.sleep(0.5)
+                time.sleep(_wait_s("WAIT_ORGANIZER_ORGANIZE_PROBER_SLEEP_2", 0.5))
             key = _n(path)
             self.probe_counts["done"] += 1
             if key in self.info:
@@ -797,7 +807,7 @@ class OrganizePage:
                 hit = {"res": "", "len": ""}
             self.info[key] = hit
             M.post(lambda p=path: self.vals.pop(p, None))
-            time.sleep(0.01)
+            time.sleep(_wait_s("WAIT_ORGANIZER_ORGANIZE_PROBER_SLEEP", 0.01))
 
     # ========================================================================
     # SECTION: SCAN (the Organizer's suggestions)
@@ -865,7 +875,7 @@ class OrganizePage:
                 log.error("[ORGANIZER] SCAN failed: %s", exc, exc_info=True)
                 p, err = None, exc
             M.post(lambda: self._got_plan(p, err, (looks, only) if scopes else None))
-        threading.Thread(target=work, name="OrganizerScan", daemon=True).start()
+        job_manager.thread("OrganizerScan", work, lane="organizer", loop=True).start()
 
     def _got_plan(self, p, err, scope=None):
         self.busy = False
@@ -1349,7 +1359,7 @@ class OrganizePage:
         def work():
             msg = O.undo_last_organize()
             M.post(lambda: (self._say(msg), M.note(msg), self.reload()))
-        threading.Thread(target=work, name="OrganizerUndo", daemon=True).start()
+        job_manager.thread("OrganizerUndo", work, lane="organizer", loop=True).start()
 
     # ========================================================================
     # SECTION: REFRESH

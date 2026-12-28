@@ -5,6 +5,8 @@ import logging
 import os
 import re
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 
 import pygame
@@ -151,7 +153,7 @@ class ScrapersPage:
             self.consoles = self.sc.consoles_with_games()
         except Exception as exc:
             log.error("[ORGANIZER] the consoles with games could not be read: %s", exc, exc_info=True)
-        threading.Thread(target=self._covers_small_once, name="OrganizerCoversSmall", daemon=True).start()
+        job_manager.thread("OrganizerCoversSmall", self._covers_small_once, lane="organizer", loop=True).start()
 
     def _covers_small_once(self):
         """The covers kept before are gone through once: each kept smaller and each picture once."""
@@ -257,7 +259,7 @@ class ScrapersPage:
                 log.warning("[ORGANIZER] the tabs could not be made ready in the background: %s", exc, exc_info=True)
             finally:
                 self._warming = False
-        threading.Thread(target=work, name="OrganizerTabsReady", daemon=True).start()
+        job_manager.thread("OrganizerTabsReady", work, lane="organizer", loop=True).start()
 
     def _picture_state(self):
         """What the picture box shows on this tab, kept while another tab is shown."""
@@ -325,7 +327,7 @@ class ScrapersPage:
             M.post(back)
         if not self._refreshing:
             self._refreshing = "consoles"
-        threading.Thread(target=work, name="OrganizerScrapersConsoles", daemon=True).start()
+        job_manager.thread("OrganizerScrapersConsoles", work, lane="organizer", loop=True).start()
 
     def _cover_folders(self):
         return self._folders_for(self.part, self._listed_consoles())
@@ -420,7 +422,7 @@ class ScrapersPage:
                 if self._refresh_again and part == self.part:
                     self._show_covers()
             M.post(back)
-        threading.Thread(target=work, name="OrganizerScrapersList", daemon=True).start()
+        job_manager.thread("OrganizerScrapersList", work, lane="organizer", loop=True).start()
 
     def _take_flags(self, got):
         """A piece of the list's cover states, read after the list was shown: the CHANGE colours, and the picked item's picture once its cover is known."""
@@ -727,7 +729,7 @@ class ScrapersPage:
                 else:
                     self._say("CHANGE: that picture could not be used")
             M.post(back)
-        threading.Thread(target=go, name="OrganizerOwnCover", daemon=True).start()
+        job_manager.thread("OrganizerOwnCover", go, lane="organizer", loop=True).start()
 
     # ========================================================================
     # SECTION: Running work
@@ -781,7 +783,7 @@ class ScrapersPage:
                     self._look_on_open(due)
                 self._show_covers()
             M.post(back)
-        threading.Thread(target=go, name="OrganizerScrapers", daemon=True).start()
+        job_manager.thread("OrganizerScrapers", go, lane="organizer", loop=True).start()
 
     def tick(self):
         if self.running and time.monotonic() - self._looked_at >= LOOK_AGAIN_S:

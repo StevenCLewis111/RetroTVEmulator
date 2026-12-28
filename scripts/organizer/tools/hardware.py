@@ -52,6 +52,13 @@ GPU_TABLE = (
 DECODER_NAMES = {"h264": {"h264"}, "hevc": {"hevc", "h265"}, "vp9": {"vp9"}, "av1": {"av1"}}
 
 
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 # WARNING: ---------------------------------------------------------------- the graphics cards (DirectX, as the emulator does it)
 class _GUID(ctypes.Structure):
     _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16), ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_uint8 * 8)]
@@ -119,7 +126,7 @@ def adapters():
                 if name: found.append({"name": name, "vendor": _vendor_of(name), "vram_mb": int(ram) // 2**20 if ram.isdigit() else 0,
                                        "software": bool(re.search(r"(?i)basic display|basic render|remote display", name))})
     else:
-        code, out = _run(["lspci"], timeout=10)
+        code, out = _run(["lspci"], timeout=_wait_s("WAIT_ORGANIZER_HARDWARE_ADAPTERS_TIMEOUT", 10))
         for line in out.splitlines() if code == 0 else []:
             if re.search(r"VGA|3D|Display", line):
                 name = line.split(": ", 1)[-1].strip(); found.append({"name": name, "vendor": _vendor_of(name), "vram_mb": 0, "software": False})

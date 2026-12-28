@@ -70,7 +70,7 @@ def test_the_hidden_rows_of_a_whole_list_match_the_one_at_a_time_answers(tmp_pat
     folders = [str(drive), str(drive / "Kids"), str(drive / "Kids" / "Old")]
     hidden, hidden_folders = S.hidden_rows(items, folders)
     assert hidden == {i for i in items if S.item_hidden(i)}
-    assert hidden_folders == {f for f in folders if S.folder_hidden(f)} == {str(drive / "Kids"), str(drive / "Kids" / "Old")}
+    assert hidden_folders == {f for f in folders if ignored_media.under_ignored(str(main), f)} == {str(drive / "Kids"), str(drive / "Kids" / "Old")}
 
 
 def test_a_hidden_drive_hides_what_is_on_it_but_not_inside_a_folder_added_there(tmp_path, monkeypatch):

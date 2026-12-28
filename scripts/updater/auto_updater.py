@@ -36,6 +36,13 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 # ============================================================================
 # SECTION: Server-path bootstrap
 # ============================================================================
@@ -598,7 +605,7 @@ def _download_package(url, destination, timeout=DEFAULT_TIMEOUT_SECONDS, progres
                     if progress_callback is not None:
                         progress_callback(total, content_length)
                     # WARNING: a short pause after every block hands the CPU and the disk back to the playing video and the main loop.
-                    time.sleep(0.002)
+                    time.sleep(_wait_s("WAIT_AUTO_UPDATER_DOWNLOAD_PACKAGE_SLEEP", 0.002))
     except UpdateError:
         raise
     except (urllib.error.URLError, OSError) as exc:
@@ -986,7 +993,7 @@ def launch_staged_update(base_dir, staged, relaunch_command, parent_pid=None, re
                     "[UPDATE DIAG] The update helper ended right after it started (exit code %s); the update was not installed and the app stays open", code, interval=0.0,
                 )
                 raise UpdateError(f"The update helper closed as soon as it started (exit code {code}), so nothing was installed")
-            time.sleep(0.1)
+            time.sleep(_wait_s("WAIT_AUTO_UPDATER_LAUNCH_STAGED_UPDATE_SLEEP", 0.1))
     return process.pid
 
 

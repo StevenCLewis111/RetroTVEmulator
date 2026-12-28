@@ -14,6 +14,8 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 from dataclasses import dataclass
 
@@ -319,8 +321,7 @@ class GPUGate:
         prepared = self._prepared
         if prepared is not None and prepared.key == key:
             return prepared
-        self._prep_thread = threading.Thread(target=self._prepare_worker, args=(width, height, effects),
-                                             name="GPUSelfCheckPrep", daemon=True)
+        self._prep_thread = job_manager.thread("GPUSelfCheckPrep", self._prepare_worker, args=(width, height, effects), lane="misc", loop=True)
         self._prep_thread.start()
         return None
 

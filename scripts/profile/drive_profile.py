@@ -3,6 +3,8 @@ import json
 import logging
 import os
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import time
 
 log = logging.getLogger(__name__)
@@ -162,7 +164,7 @@ class DriveReaders:
                 if state is None:
                     state = {"wake": threading.Event(), "done": threading.Event(), "busy": False, "job": None, "result": False}
                     self._workers[root] = state
-                    threading.Thread(target=self._worker, args=(root,), daemon=True, name="%s-%s" % (self._name, root)).start()
+                    job_manager.thread('%s-%s' % (self._name, root), self._worker, args=(root,), lane="drive", loop=True).start()
                 if state["busy"]:
                     results[root] = "busy"
                     continue

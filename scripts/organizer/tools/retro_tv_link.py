@@ -26,11 +26,21 @@ While the emulator is open (its running marker, server_service._app_is_open):
     4. when the emulator is closed, the pending moves are made again and every old file still waiting goes to the
        delete folder (checked every minute)
 """
+import sys
 import os, json, time, sqlite3, threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import config as C, logs
 
 log = logs.get(__name__)
 _PATH_ENDS = ("\\", "/", ":")
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
 
 def project():
     # WARNING: owner 2026-12-10: "remove the retro tv folder spot bc its linked to the project now": the program's folder is the one the tray named (RTVE_PROJECT); the saved one only when there is none.
@@ -108,7 +118,7 @@ def carry_hub(lib, moves, captions_folder=None):
     file's scan results and your own choices across, and its own copy of the old file's saved captions (captions_folder:
     the emulator's saved captions folder). Returns how many files were carried."""
     n = 0
-    conn = sqlite3.connect(lib, timeout=30)
+    conn = sqlite3.connect(lib, timeout=_wait_s("WAIT_ORGANIZER_RETRO_TV_LINK_CARRY_HUB_TIMEOUT", 30))
     try:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(library)")]
         if not cols or not [r for r in conn.execute("SELECT name FROM sqlite_master WHERE name='path_keys'")]: return 0
@@ -438,7 +448,7 @@ def follow(moves):
 
 def _watch(notify):
     while True:
-        time.sleep(60)
+        time.sleep(_wait_s("WAIT_ORGANIZER_RETRO_TV_LINK_WATCH_SLEEP", 60))
         try:
             base = project()
             if not base: continue
@@ -478,5 +488,5 @@ def _old_copies_out(notify):
     except Exception: log.exception("old copies")
 
 def start(notify=lambda text: None):
-    threading.Thread(target=_old_copies_out, args=(notify,), name="old copies", daemon=True).start()
-    threading.Thread(target=_watch, args=(notify,), name="retro tv link", daemon=True).start()
+    job_manager.thread("old copies", _old_copies_out, args=(notify,), lane="organizer", loop=True).start()
+    job_manager.thread("retro tv link", _watch, args=(notify,), lane="organizer", loop=True).start()

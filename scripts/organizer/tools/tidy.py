@@ -21,6 +21,8 @@ import os, time, re, json, shutil
 import config as C, logs
 from tools.safe_paths import resolve, NotAllowed
 from tools import media as M, in_place as IP, organize as O, lookup as L, retro_tv as RT
+# WARNING: owner 2026-12-27: what a file's own name says is read by name_reader, the TV app's reader too.
+import name_reader
 
 log = logs.get(__name__)
 MUSIC = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".wma", ".aac", ".aiff", ".aif", ".ape", ".alac", ".wv", ".mka"}
@@ -47,7 +49,8 @@ OPTIONS = {"videos": True, "music": True, "genres": True, "video_to_mp4": True, 
            # WARNING: in_place: shows stay where they live, names made tidy around them
            "layout": "in_place"}
                                                           # WARNING: (tools/in_place.py); sorted: into TV Shows\… and Movies\…                               #   go to the delete folder                               # originals go to this folder instead of the Recycle Bin
-SERIES_MOVIE = re.compile(r"^(.*?)[ ._-]+S(\d{1,2})[ ._-]?M(\d{1,3})(?![0-9])", re.I)
+# WARNING: the show's name before a show's movie tag; the tag itself is read by name_reader.read.
+SERIES_MOVIE = re.compile(r"^(.*?)[ ._-]+S\d{1,2}[ ._-]?(?:E\d{1,3}[ ._-]?)?M\d{1,3}(?![0-9])", re.I)
 JUNKWORDS = re.compile(r"[\[(](?:official\s*(?:music\s*)?video|official\s*audio|lyrics?(?:\s*video)?|audio|hd|hq|4k|\d{3}\s*kbps|"
                        r"explicit|clean|visualizer|remaster(?:ed)?(?:\s*\d{4})?|\d{4}\s*remaster(?:ed)?)[\])]", re.I)
 
@@ -149,10 +152,13 @@ def _title_is_episode_title(path, p):
 def video(path):
     """dict(kind=episode|seriesmovie|movie, name, year, season, episodes, ep_title, genre, show, related, quality) or None"""
     base = os.path.splitext(os.path.basename(path))[0]
-    m = SERIES_MOVIE.match(base.replace("_", " "))
+    # WARNING: owner 2026-12-27 ("Create one that feeds both locations properly so they get the same answers"): a show's movie tag is read by name_reader, as the TV app reads it: S04M01, and S01E11M01 (it plays after episode 11), which this read as a film called "... S01E11M01" before.
+    said = name_reader.read(base.replace("_", " "))
+    m = SERIES_MOVIE.match(base.replace("_", " ")) if said["kind"] == "seriesmovie" and said["season"] is not None else None
     if m:
-        p = {"kind": "seriesmovie", "title": re.sub(r"[._]", " ", m.group(1)).strip(" -"), "year": None, "season": int(m.group(2)),
-             "episodes": [int(m.group(3))], "quality": (M.QUALITY.search(base).group(1).lower() if M.QUALITY.search(base) else "")}
+        p = {"kind": "seriesmovie", "title": re.sub(r"[._]", " ", m.group(1)).strip(" -"), "year": None, "season": said["season"],
+             "episodes": [said["movie"]], "after": said["after"] or None,
+             "quality": (M.QUALITY.search(base).group(1).lower() if M.QUALITY.search(base) else "")}
     else:
         p = M.parse(path)
         if not p: return None
@@ -274,7 +280,12 @@ def _tags(path):
     try:
         import subprocess
         from tools import convert as V
-        r = subprocess.run([V.ffmpeg(), "-hide_banner", "-i", path], capture_output=True, text=True, errors="replace", creationflags=V.NO_WINDOW)
+        # WARNING: owner 2026-12-11 ("it stalled out trying to scan the files"): every read has the Organizer's time limit (convert._probe_timeout); owner 2026-12-27 (audit): this one had none.
+        r = subprocess.run([V.ffmpeg(), "-hide_banner", "-i", path], capture_output=True, text=True, errors="replace", creationflags=V.NO_WINDOW,
+                           timeout=V._probe_timeout())
+        if "Input #0" not in (r.stderr or ""):
+            _said = [line.strip() for line in (r.stderr or "").splitlines() if line.strip()]
+            log.warning("ffmpeg could not read the tags of %s: exit %s, %s", path, r.returncode, _said[-1][:200] if _said else "no error text")
         meta = {}
         for line in r.stderr.splitlines():
             m = re.match(r"\s{4}(\w+)\s*:\s*(.+)$", line)
@@ -766,14 +777,14 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
             if not renaming:
                 own_folder = M.show_folder(path)
                 if own_folder and IP._like(own_folder, show): show = M.clean(own_folder)
-            code = f"S{season:02d}M{info['episodes'][0]:02d}" if info["kind"] == "seriesmovie" else M.ep_code(season, info["episodes"]) + (f"X{info['extra']:02d}" if info.get("extra") else "")
+            code = name_reader.movie_tag_text(season, info.get("after"), info["episodes"][0]) if info["kind"] == "seriesmovie" else M.ep_code(season, info["episodes"]) + (f"X{info['extra']:02d}" if info.get("extra") else "")
             ep_title = M.clean(info["ep_title"]) if info.get("ep_title") else ""
-            base = (RT.season_movie_name(show, season, info["episodes"][0], title=ep_title) if info["kind"] == "seriesmovie"
+            base = (RT.season_movie_name(show, season, info["episodes"][0], info.get("after"), title=ep_title) if info["kind"] == "seriesmovie"
                     else RT.episode_name(show, season, info["episodes"], ep_title, info.get("segment"), info.get("extra"))) + q
             if o.get("layout") == "in_place":
                 d, show, season = IP.place(path, show, season, folder, official=(info.get("show") or {}).get("name"))
-                code = f"S{season:02d}M{info['episodes'][0]:02d}" if info["kind"] == "seriesmovie" else M.ep_code(season, info["episodes"]) + (f"X{info['extra']:02d}" if info.get("extra") else "")
-                base = (RT.season_movie_name(show, season, info["episodes"][0], title=ep_title) if info["kind"] == "seriesmovie"
+                code = name_reader.movie_tag_text(season, info.get("after"), info["episodes"][0]) if info["kind"] == "seriesmovie" else M.ep_code(season, info["episodes"]) + (f"X{info['extra']:02d}" if info.get("extra") else "")
+                base = (RT.season_movie_name(show, season, info["episodes"][0], info.get("after"), title=ep_title) if info["kind"] == "seriesmovie"
                         else RT.episode_name(show, season, info["episodes"], ep_title, info.get("segment"), info.get("extra"))) + q
             else:
                 d = os.path.join(lib, "TV Shows", *genre, show, RT.season_folder(show, season))
@@ -795,7 +806,10 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
                 g = series_genre.setdefault(series.lower(), mdirs)
                 d = os.path.join(lib, "Movies", *g, M.clean(f"{series} Movies")); base = RT.numbered(n, M.clean(title)) + q
             else:
-                base = M.clean(title) + _movie_tags(info) + q
+                # WARNING: owner 2026-12-27 ("so they get the same answers"): a bare M01 / M02 is the order the TV app plays films of one folder in (name_reader.read); a rename keeps it.
+                _said = name_reader.read(own)
+                order_tag = " " + name_reader.movie_tag_text(None, 0, _said["movie"]) if _said["kind"] == "seriesmovie" and _said["season"] is None else ""
+                base = M.clean(title) + order_tag + _movie_tags(info) + q
                 d = os.path.join(lib, "Movies", *mdirs, *([M.clean(title)] if mv_folders else []))
             # WARNING: Sort alone: only where it goes, never what it's called
             # WARNING: owner 2026-12-25 (screenshot "converting [AnimeRG] One Piece - 106 [1080p] [Dual-Audio] [Multi-Sub] [x265] [pseudo].mkv → MP4": "make that name the name of the file. whats the point of changing the file name if your going to use the long name anyways"): a file being converted becomes a new file, so it takes its clean name even when Rename is off.

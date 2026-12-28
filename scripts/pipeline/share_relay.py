@@ -4,6 +4,7 @@ Why (owner 2026-11-14, CRT logs): opening an mkv or mp4 on the share means readi
 
 Only files whose index the player reads first (mkv, mp4, m4v, mov, avi, webm, flv) on a share path (two backslashes) go through here; everything else is opened directly as before. Any failure marks the file for a while and the next open of it goes straight to the share.
 """
+import sys
 import collections
 import hashlib
 import errno
@@ -186,6 +187,13 @@ _sent_upto = {}
 # WARNING: owner 2026-11-28 (A2, "measure the real buffer"): per streamed file, what the relay really did for the player since the last look (stream_truth): requests, how many times the player waited for bytes still on their way, that waiting, the bytes that were ready in memory and the time the buffer's reads were paced.
 _truth = {}
 _truth_lock = threading.Lock()
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _truth_add(path, **amounts):
@@ -832,7 +840,7 @@ def hold_for_tune():
         return
     _tune_hold["held"] += 1
     while tune_holding():
-        time.sleep(0.05)
+        time.sleep(_wait_s("WAIT_SHARE_RELAY_HOLD_FOR_TUNE_SLEEP", 0.05))
 
 
 def _facts_key(path):
@@ -3668,7 +3676,7 @@ def _fill(buf):
                         log.warning("[SHARE RELAY HTTP] %s: the server stopped answering while it buffered (%s); it is asked again until %.0fs pass with no bytes",
                                     name, lost, RECONNECT_SECONDS)
                     with buf.cond:
-                        buf.cond.wait(1.0)
+                        buf.cond.wait(_wait_s("WAIT_SHARE_RELAY_FILL_WAIT", 1.0))
                     continue
                 if refill.pop("lost", None):
                     log.info("[SHARE RELAY HTTP] %s: the server answers again %.1fs after the last bytes; buffering goes on", name, time.monotonic() - buf.bytes_at)

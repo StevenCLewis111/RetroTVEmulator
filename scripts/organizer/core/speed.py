@@ -18,8 +18,12 @@ much of the time it runs follows the PC's temperature and the whole PC's load (F
 the PC is too hot, short of memory, or the drive it writes to is nearly full, and carries on by itself once it has room again.
 """
 import os, sys, time, threading, logging, shutil, subprocess
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 # WARNING: logs.failed: a failure carried past is written down once
 import logs
+# WARNING: owner 2026-12-27 ("create one that provides the info to all 3 locations properly"): the PC's heat, the other programs' use and the heat rule come from pc_heat, the one reader and rule the program, the tray's service and the Organizer share.
+import pc_heat
 
 log = logging.getLogger("retro_tv.organizer.speed")
 LEVELS = ("gentle", "balanced", "full")
@@ -31,6 +35,13 @@ _tracked = []
 _dests = {}
 
 
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 def _g(name, fallback):
     try:
         import performance_governor as G
@@ -39,16 +50,10 @@ def _g(name, fallback):
         logs.failed("speed._g", _failed)
         return fallback
 
-# WARNING: the fallback numbers below must match the ORGANIZER_HEAT_*, ORGANIZER_LOAD_TARGET*, ORGANIZER_DUTY_*, ORGANIZER_MEMORY_*,
-# WARNING: ORGANIZER_DISK_* and ORGANIZER_THROTTLE_REPORT_SECONDS values in performance_governor.py; they are used only when that module fails to import.
-HEAT_TARGET_C = _g("ORGANIZER_HEAT_TARGET_C", 80.0)
+# WARNING: the fallback numbers below must match the ORGANIZER_HEAT_PAUSE_C, ORGANIZER_HEAT_RESUME_C, ORGANIZER_LOAD_TARGET*, ORGANIZER_DUTY_*, ORGANIZER_MEMORY_*,
+# WARNING: ORGANIZER_DISK_* and ORGANIZER_THROTTLE_REPORT_SECONDS values in performance_governor.py; they are used only when that module fails to import. The heat target, back-off and give-back are the one heat rule (pc_heat.heat_rule).
 HEAT_PAUSE_C = _g("ORGANIZER_HEAT_PAUSE_C", 95.0)
 HEAT_RESUME_C = _g("ORGANIZER_HEAT_RESUME_C", 88.0)
-HEAT_READ_S = _g("ORGANIZER_HEAT_READ_SECONDS", 10.0)
-HEAT_STALE_S = _g("ORGANIZER_HEAT_STALE_SECONDS", 60.0)
-HEAT_BACKOFF_STEP = _g("ORGANIZER_HEAT_BACKOFF_STEP", 0.05)
-HEAT_BACKOFF_EVERY_S = _g("ORGANIZER_HEAT_BACKOFF_EVERY_SECONDS", 300.0)
-HEAT_COOL_BELOW_C = _g("ORGANIZER_HEAT_COOL_BELOW_C", 3.0)
 LOAD_TARGET = _g("ORGANIZER_LOAD_TARGET", 0.80)
 LOAD_TARGET_WATCHING = _g("ORGANIZER_LOAD_TARGET_WATCHING", 0.55)
 DUTY_MIN = _g("ORGANIZER_DUTY_MIN", 0.10)
@@ -61,8 +66,8 @@ DISK_PAUSE_GB = _g("ORGANIZER_DISK_PAUSE_FREE_GB", 2.0)
 DISK_RESUME_GB = _g("ORGANIZER_DISK_RESUME_FREE_GB", 4.0)
 REPORT_S = _g("ORGANIZER_THROTTLE_REPORT_SECONDS", 60.0)
 
-_throttle = {"duty": 1.0, "paused": None, "heat": None, "heat_at": 0.0, "logged_duty": 1.0, "logged_at": 0.0,
-             "reported_at": 0.0, "held_total": 0.0, "no_heat_said": False}
+_throttle = {"duty": 1.0, "paused": None, "logged_duty": 1.0, "logged_at": 0.0,
+             "reported_at": 0.0, "held_total": 0.0}
 
 def why():
     """'full speed (nothing else is busy)' for Settings and the progress line"""
@@ -145,7 +150,7 @@ def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb,
     if was:
         # WARNING: carries on gently, and speeds up from the next look as the PC allows; owner 2026-12-26 ("a little"): after a heat pause it carries on HEAT_BACKOFF_STEP under the share it had, not at the least share.
         if was.startswith("heat"):
-            state["ceiling"] = max(DUTY_MIN, round(state.get("ceiling", 1.0) - HEAT_BACKOFF_STEP, 3))
+            state["ceiling"] = max(DUTY_MIN, round(state.get("ceiling", 1.0) - pc_heat.heat_rule()["step"], 3))
             state["duty"] = state["ceiling"]
             state["hot"], state["heat_step_at"] = True, time.time() if now is None else now
         else:
@@ -154,38 +159,21 @@ def throttle_step(state, heat, load, load_target, memory_free_pct, disk_free_gb,
         return events
     # WARNING: owner 2026-12-26 ("it backs down a little bit to let the computer cool down ... a fucking little. not drop to 10% not stay at 10% for fucking hours"): the heat never cuts the share on every look; a hot PC takes HEAT_BACKOFF_STEP off the share that heated it, and if it is still hot HEAT_BACKOFF_EVERY_S later, HEAT_BACKOFF_STEP more, so it has time to cool between steps. Owner 2026-12-19 ("dont go back up as high as they were") and 2026-12-24 ("a few % should probably keep it from getting hot again"): once cool it climbs back to that cap, not above it. Only the whole PC's load (other programs) cuts the share look by look.
     now = time.time() if now is None else now
+    rule = pc_heat.heat_rule()
     over_load = (load - load_target) / 0.10 if load is not None else -1.0
     d = state["duty"]
-    ceiling = state.get("ceiling", 1.0)
     peak = max(state.get("peak", d), d)
-    hot_now = heat is not None and heat > HEAT_TARGET_C
-    if hot_now:
-        state["cool_since"] = None
-        last = state.get("heat_step_at")
-        if not state.get("hot") or last is None or now - float(last) >= HEAT_BACKOFF_EVERY_S:
-            base = min(ceiling, peak if not state.get("hot") else d)
-            lower = max(DUTY_MIN, round(base - HEAT_BACKOFF_STEP, 3))
-            if lower < ceiling:
-                events.append(("backed off", "%.0f%%" % (lower * 100)))
-            ceiling = min(ceiling, lower)
-            state["heat_step_at"] = now
-        state["hot"] = True
-    elif state.get("hot") and heat is not None and heat <= HEAT_TARGET_C - HEAT_COOL_BELOW_C:
-        state["hot"] = False
-        state["heat_step_at"] = None
+    was_hot = bool(state.get("hot"))
+    # WARNING: owner 2026-12-27 ("create one that provides the info to all 3 locations properly"): the back-off and give-back are pc_heat.heat_ceiling, the same one the caption models use; the give-back waits while the PC's load is high.
+    ceiling, event = pc_heat.heat_ceiling(state, heat, d, peak, 1.0, DUTY_MIN, rule["step"], now, rule,
+                                          may_give_back=over_load <= 0 and (load is None or load <= load_target - 0.10))
+    if event:
+        events.append((event, "%.0f%%" % (ceiling * 100)))
+    if pc_heat.cooled_down(was_hot, state):
         peak = d
     if over_load > 0:
         d = max(DUTY_MIN, d - DUTY_STEP_DOWN * min(3.0, 1.0 + over_load))
-    elif (heat is None or heat <= HEAT_TARGET_C - HEAT_COOL_BELOW_C) and (load is None or load <= load_target - 0.10):
-        # WARNING: owner 2026-12-26 (send_logs105, the conversions ran 10% of the time for two hours at 64-79 C and 8-48% load): each hot spell took HEAT_BACKOFF_STEP off the ceiling and nothing ever gave it back, so after a few hours of spells the ceiling sat at DUTY_MIN for good; owner 2026-12-24 ("if it got hot and backed off, a few % should probably keep it from getting hot again"): the ceiling stays a few % under where the heat came while the PC cools, and each HEAT_BACKOFF_EVERY_S the PC stays cool gives HEAT_BACKOFF_STEP of it back, up to the whole second.
-        if ceiling < 1.0:
-            cool_since = state.get("cool_since")
-            if cool_since is None:
-                state["cool_since"] = now
-            elif now - float(cool_since) >= HEAT_BACKOFF_EVERY_S:
-                ceiling = min(1.0, round(ceiling + HEAT_BACKOFF_STEP, 3))
-                state["cool_since"] = now
-                events.append(("given back", "%.0f%%" % (ceiling * 100)))
+    elif pc_heat.is_cool(heat, rule) and (load is None or load <= load_target - 0.10):
         d = min(ceiling, d + DUTY_STEP_UP)
     state["ceiling"] = ceiling
     state["duty"] = round(min(d, ceiling), 3)
@@ -277,11 +265,6 @@ def let_all_go():
 import atexit; atexit.register(let_all_go)
 
 
-_HEAT_SCRIPT = ("$ErrorActionPreference='SilentlyContinue';while($true){if(-not (Get-Process -Id %d)){exit};$t=@();"
-                "foreach($z in @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation)){if($z.Temperature){$t+=[double]$z.Temperature-273.15}};"
-                "foreach($z in @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature)){if($z.CurrentTemperature){$t+=[double]$z.CurrentTemperature/10-273.15}};"
-                "if($t.Count){[Console]::Out.WriteLine(($t|Measure-Object -Maximum).Maximum)}else{[Console]::Out.WriteLine('none')};[Console]::Out.Flush();Start-Sleep -Seconds %d}")
-
 def end_with_the_organizer(proc):
     """puts a program the Organizer started (an FFmpeg conversion, the temperature reader) in the Organizer's kill-on-close job, so Windows ends it
     when the Organizer ends (performance_governor.end_with_this_program)"""
@@ -293,45 +276,15 @@ def end_with_the_organizer(proc):
     return G.end_with_this_program(proc)
 
 
-def _heat_reader():
-    """one PowerShell kept running (asking Windows the temperatures every HEAT_READ_S, the same zones the program's health line reads), so
-    the throttle has the PC's hottest temperature without starting a program each time; it ends with the Organizer"""
-    if sys.platform != "win32": return
-    try:
-        proc = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _HEAT_SCRIPT % (os.getpid(), max(2, int(HEAT_READ_S)))],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, creationflags=0x08000000 | 0x00004000)
-        end_with_the_organizer(proc)
-    except Exception as e:
-        log.warning("[ORGANIZER THROTTLE] the PC's temperature can't be read here (%s); heat is not used to slow conversions", e); return
-    for line in proc.stdout:
-        line = line.strip()
-        try: t = float(line)
-        except ValueError as _caught:
-            logs.failed("speed._heat_reader: t = float(line)", _caught)
-            t = None
-        if t is not None and 0 < t < 150:
-            _throttle["heat"], _throttle["heat_at"] = t, time.time()
-        elif not _throttle["no_heat_said"]:
-            _throttle["no_heat_said"] = True
-            log.warning("[ORGANIZER THROTTLE] Windows gives no temperature on this PC; heat is not used to slow conversions (the load still is)")
-
-
 def _busiest_programs():
     """'name 45%, name 20%' of the busiest programs since the last report (pc_heat.busiest), or ''."""
-    try:
-        import pc_heat
-    except ImportError as _caught:
-        logs.failed("speed._busiest_programs: import pc_heat", _caught)
-        return ""
     # WARNING: owner 2026-12-20: the busiest programs come from pc_heat's PowerShell reader, outside this process; its first report may name none yet.
-    pc_heat.start(10.0)
     return pc_heat.busiest()
 
 
 def heat_now():
-    """the PC's hottest temperature from the last reading, or None when there's none or it is old"""
-    if _throttle["heat"] is None or time.time() - _throttle["heat_at"] > HEAT_STALE_S: return None
-    return _throttle["heat"]
+    """the PC's hottest temperature from the last reading of pc_heat's one reader, or None when there's none or it is old"""
+    return pc_heat.now()
 
 
 def _disk_free_gb():
@@ -361,7 +314,7 @@ def throttle_look(load, memory_free_pct, now=None):
         else: log.info("[ORGANIZER THROTTLE] conversions carry on (the %s is fine again), at %.0f%% of the time to start", words, _throttle["duty"] * 100)
     d = _throttle["duty"]
     vitals = "heat %s (keep under %.0f C), PC load %.0f%% (keep under %.0f%%)%s%s" % (
-        "%.0f C" % heat if heat is not None else "not known", HEAT_TARGET_C, (load or 0) * 100, target * 100,
+        "%.0f C" % heat if heat is not None else "not known", pc_heat.heat_rule()["target_c"], (load or 0) * 100, target * 100,
         ", memory %.0f%% free" % memory_free_pct if memory_free_pct is not None else "", ", %.1f GB free on the drive written" % disk if disk is not None else "")
     busy = any(p.poll() is None for p in list(_tracked))
     last = _throttle["logged_duty"]
@@ -628,7 +581,7 @@ def _watch():
         log.warning("can't watch the PC; staying at full speed", exc_info=True); return
     last_sys, pending, seen = w.system(), None, {}
     while True:
-        time.sleep(4)
+        time.sleep(_wait_s("WAIT_ORGANIZER_SPEED_WATCH_SLEEP", 4))
         try:
             tell_program()
             state = program_state()
@@ -666,6 +619,7 @@ def _watch():
         except Exception: log.debug("speed watch", exc_info=True)
 
 def start():
-    threading.Thread(target=_watch, name="speed", daemon=True).start()
-    threading.Thread(target=_duty_loop, name="speed-throttle", daemon=True).start()
-    threading.Thread(target=_heat_reader, name="speed-heat", daemon=True).start()
+    job_manager.thread("speed", _watch, lane="organizer", loop=True).start()
+    job_manager.thread("speed-throttle", _duty_loop, lane="organizer", loop=True).start()
+    # WARNING: owner 2026-12-27: one PowerShell reads the heat and the other programs' use (pc_heat.start); it ends with the Organizer.
+    pc_heat.start(None, end_with_the_organizer)

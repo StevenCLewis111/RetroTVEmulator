@@ -16,6 +16,8 @@ import logging
 import os
 import sys
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +67,13 @@ except Exception as _governor_error:
     log.warning("[FAILURE] server_tray: performance_governor did not import, so the built-in numbers are used: %s", _governor_error)
 # WARNING: the fallback number below must match TRAY_MENU_REFRESH_MS in performance_governor.py; it is used only when that module fails to import.
 TRAY_MENU_REFRESH_MS = getattr(_gov, "TRAY_MENU_REFRESH_MS", 1000) if _gov is not None else 1000
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 def _log_swallowed(where, error):
@@ -255,9 +264,9 @@ class ServerTray:
         if self._thread and self._thread.is_alive():
             return self.available
         self._ready.clear()
-        self._thread = threading.Thread(target=self._run, name="retro-tv-server-tray", daemon=True)
+        self._thread = job_manager.thread("retro-tv-server-tray", self._run, lane="server", loop=True)
         self._thread.start()
-        self._ready.wait(5.0)
+        self._ready.wait(_wait_s("WAIT_SERVER_TRAY_START_WAIT", 5.0))
         return self.available
 
     def stop(self):
@@ -269,7 +278,7 @@ class ServerTray:
             except Exception:
                 log.debug("[SERVER TRAY] close message failed", exc_info=True)
         if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=2.0)
+            self._thread.join(timeout=_wait_s("WAIT_SERVER_TRAY_STOP_TIMEOUT", 2.0))
         self._thread = None
 
     # ============================================================

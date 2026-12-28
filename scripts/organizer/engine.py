@@ -8,6 +8,8 @@ import logging
 import os
 import sys
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 
 log = logging.getLogger("retro_tv.organizer")
 
@@ -199,7 +201,7 @@ def _run_and_release(plan, job):
                 jobs.cancel(job.id)
                 return
     if getattr(job, "id", None) is not None:
-        threading.Thread(target=watch_list, name="OrganizerCarryOnStopWatch", daemon=True).start()
+        job_manager.thread("OrganizerCarryOnStopWatch", watch_list, lane="organizer", loop=True).start()
     try:
         result = tidy.run(plan, job)
         ended = not getattr(job, "cancelled", False)
@@ -213,6 +215,17 @@ def _run_and_release(plan, job):
             tidy.clear_pending()
             log.info("[ORGANIZER] the carried-on Organize run ended; its list is taken away so it does not start again: %s", str(getattr(job, "message", "") or "")[:300])
         release_run()
+
+
+def wait_until_idle():
+    """Waits until the Organizer's jobs in this process are all done (jobs.wait_until_idle: woken by each job's end)."""
+    if not _state["started"]:
+        return
+    try:
+        import jobs
+        jobs.wait_until_idle()
+    except Exception as exc:
+        log.warning("[ORGANIZER] waiting for its jobs to end could not be done: %s", exc)
 
 
 def busy():

@@ -46,6 +46,21 @@ import random
 import re
 import shutil
 import sys
+import builtins as _test_builtins
+# WARNING: owner 2026-12-27: functions the tests run on their own (get_function_source) call _wait_s for their waits, as the program's modules do; it reads the same WAIT_* values.
+_test_builtins._wait_s = lambda name, fallback: getattr(sys.modules.get("performance_governor"), name, fallback) if sys.modules.get("performance_governor") is not None else fallback
+
+
+class _JobManagerForRunAloneFunctions:
+    """The job manager as the functions the tests run on their own (get_function_source) see it: the real module, read on first use."""
+
+    def __getattr__(self, attr):
+        import job_manager
+        return getattr(job_manager, attr)
+
+
+# WARNING: owner 2026-12-27: those functions start their background threads through job_manager, as the program's modules do.
+_test_builtins.job_manager = _JobManagerForRunAloneFunctions()
 import tempfile
 import textwrap
 import threading
@@ -5148,10 +5163,10 @@ def suite_one_scan_order_for_new_files():
         part = part[:part.index("_probe_and_patch_durations")]
         check("_settle_added_media_async(ch_key, new_paths)" in part and "_note_scan_work_added()" in part, "a commercial or holiday save tells the ordered scans too (after the one look at the added files, owner 2026-12-05)")
     start = MAIN_SRC.index("_scan_files_added_generation = [0]")
-    ns = {"time": time, "_app_shutting_down": threading.Event(), "_channel_ready_wake": threading.Event()}
+    ns = {"time": time, "threading": threading, "_app_shutting_down": threading.Event(), "_channel_ready_wake": threading.Event()}
     exec(MAIN_SRC[start:MAIN_SRC.index("def _background_scan_should_pause", start)], ns)
     t0 = time.monotonic()
-    threading.Timer(0.3, lambda: ns["_scan_work_generation"].__setitem__(0, ns["_scan_work_generation"][0] + 1)).start()
+    threading.Timer(0.3, ns["_note_scan_generation"]).start()
     stopped = ns["_scan_idle_wait"](20.0)
     took = time.monotonic() - t0
     check(not stopped and took < 1.5, "a scan resting between passes wakes as soon as new work is published (%.2fs)" % took)
@@ -5160,7 +5175,7 @@ def suite_one_scan_order_for_new_files():
           "adding files wakes the snapshot first, not the scans")
     snap = MAIN_SRC[MAIN_SRC.index("def _scan_snapshot_worker"):]
     snap = snap[:snap.index("_logged_missing_probe_paths = cache_manager.flags(")]
-    check(snap.index("_scan_snapshot = fresh") < snap.index("_scan_work_generation[0] += 1")
+    check(snap.index("_scan_snapshot = fresh") < snap.index("_note_scan_generation()")
           and "_scan_idle_wait(max(0.0, SCAN_SNAPSHOT_INTERVAL_S - _rest), _scan_files_added_generation)" in snap,
           "the snapshot rebuilds at once when files are added and only then wakes the scans, so they see the new files")
     for waits in ("if _scan_idle_wait(DURATION_PRECACHE_IDLE_SLEEP_SECONDS", "if _scan_idle_wait(PICTURE_BOX_IDLE_SLEEP_SECONDS",
@@ -6860,6 +6875,7 @@ SCHED_RECORD_FUNCS = [
 
 SCHED_RECORD_ENGINE_STUBS = {
     "_time_critical_thread": lambda: False,
+    "_wait_s": lambda name, fallback: fallback,
     "_recover_moved_channel_async": lambda *a, **k: None,
     "_publish_prepared_items": lambda *a, **k: None,
     "_keep_next_blocks": lambda *a, **k: None,
@@ -8151,8 +8167,21 @@ class TestVisualizerGuideAdmission(_SectionCase):
 # SECTION: Duration scan runs ahead of the scan chain
 # ============================================================================
 
+def _scans_paused_wait(ns):
+    """Stands in for _wait_while_scans_paused in a namespace of cut-out scan functions: waits while held() (default _background_scan_should_pause) on ns' _app_shutting_down, PICTURE_BOX_PAUSE_RECHECK_SECONDS or 5 s at a time; True when it is set."""
+    def _wait(held=None):
+        held = held or ns["_background_scan_should_pause"]
+        stop = ns["_app_shutting_down"]
+        while held():
+            if stop.wait(ns.get("PICTURE_BOX_PAUSE_RECHECK_SECONDS", ns.get("DURATION_PRECACHE_PAUSE_RECHECK_SECONDS", 5.0))):
+                return True
+        return bool(getattr(stop, "is_set", lambda: False)())
+    return _wait
+
+
 def _exec_emulator_functions(ns, *names):
-    """Cuts the named top-level functions out of retro_tv_emulator.py and runs them into ns."""
+    """Cuts the named top-level functions out of retro_tv_emulator.py and runs them into ns (with _wait_while_scans_paused stood in for when they wait on it)."""
+    ns.setdefault("_wait_while_scans_paused", _scans_paused_wait(ns))
     for name in names:
         exec(compile(get_function_source(name), "<extracted:%s>" % name, "exec"), ns)
 
@@ -8217,6 +8246,7 @@ def suite_duration_scan_ahead():
         "DURATION_PRECACHE_IDLE_SLEEP_SECONDS": 20.0,
     }
     _exec_emulator_functions(ns, "_scan_duration_reported")
+    ns.setdefault("_wait_while_scans_paused", _scans_paused_wait(ns))
     exec(compile(get_function_source("_duration_scan_worker"), "<extracted:_duration_scan_worker>", "exec"), ns)
     ns["_duration_scan_worker"]()
     check(probed == ["/m/now.mkv", "/m/next.mkv", "/m/bad.mkv", "/m/deep.mkv"],
@@ -8227,7 +8257,7 @@ def suite_duration_scan_ahead():
     worker_src = get_function_source("_duration_scan_worker")
     check("_probe_one_loudness" not in worker_src and "_pipeline_stage_picture_box" not in worker_src,
           "the duration scan never waits for a picture box or loudness scan")
-    check("threading.Thread(target=_duration_scan_worker" in MAIN_SRC, "the duration scan thread is started with the other scans")
+    check('job_manager.start("DurationScan", _duration_scan_worker' in MAIN_SRC, "the duration scan thread is started with the other scans")
     chain_stage_src = MAIN_SRC.split("def _pipeline_stage_duration")[1].split("def _pipeline_scan_file")[0]
     check("_probe_duration_gated" not in chain_stage_src, "the scan chain no longer probes duration itself")
 
@@ -8304,6 +8334,7 @@ def suite_picture_box_lane():
                "_scan_burned_in_reported": lambda p, lookups: True, "_pipeline_stage_burned_in": lambda p: True, "_log_swallowed": lambda where, error: None})
     _exec_emulator_functions(ns, "_scan_picture_box_known", "_scan_picture_box_reported",
                              "_picture_box_lane_hold_reason", "_picture_box_lane_wait")
+    ns.setdefault("_wait_while_scans_paused", _scans_paused_wait(ns))
     exec(compile(get_function_source("_picture_box_scan_worker"), "<extracted:_picture_box_scan_worker>", "exec"), ns)
     ns["_picture_box_scan_worker"]()
     check(scanned == ["/m/now.mkv", "/m/next.mkv", "/m/deep.mkv"],
@@ -8318,7 +8349,7 @@ def suite_picture_box_lane():
     chain_file = chain_src.split("def _pipeline_scan_file")[1].split("_preempted = False")[0]
     check("_pipeline_stage_picture_box" not in chain_file and "_picture_box_scan_one" not in chain_file,
           "the loudness chain no longer runs or waits for a picture-box scan")
-    check('threading.Thread(target=_picture_box_scan_worker, daemon=True, name="PictureBoxScan")' in MAIN_SRC,
+    check('job_manager.thread("PictureBoxScan", _picture_box_scan_worker, lane="misc", loop=True).start()' in MAIN_SRC,
           "the picture-box scan thread is started with the other scans")
 
     clock = {"t": 0.0}
@@ -8342,6 +8373,7 @@ def suite_picture_box_lane():
     ns2 = dict(ns, _order_scan_pipeline=gather, _app_shutting_down=stop2, _pipeline_stage_picture_box=stage2,
                time=types.SimpleNamespace(monotonic=lambda: clock["t"]))
     done.clear()
+    ns2.setdefault("_wait_while_scans_paused", _scans_paused_wait(ns2))
     exec(compile(get_function_source("_picture_box_scan_worker"), "<extracted:_picture_box_scan_worker>", "exec"), ns2)
     ns2["_picture_box_scan_worker"]()
     check(scanned2[:2] == ["/m/a.mkv", "/m/c.mkv"], "after the re-check time the list is gathered again and the file that now airs goes first (got %s)" % scanned2)
@@ -9674,18 +9706,16 @@ def suite_static_sound():
             self.busy = False
 
     class FakeSound:
-        def __init__(self, length_ms=1000.0):
+        def __init__(self):
             self.volume = None
             self.channels = []
+            self.loops = []
             self.free = True
-            self.length_ms = length_ms
-
-        def get_length(self):
-            return self.length_ms / 1000.0
 
         def play(self, loops=0):
             if not self.free:
                 return None
+            self.loops.append(loops)
             ch = FakeChannel()
             self.channels.append(ch)
             return ch
@@ -9693,59 +9723,36 @@ def suite_static_sound():
         def set_volume(self, v):
             self.volume = v
 
-    sound = FakeSound(length_ms=1000.0)
+    def _state():
+        return {"last_stop": "", "last_stop_ms": 0, "stop_counts": {}, "logged_restart": "", "sound_id": None, "channel": None}
+
+    sound = FakeSound()
     lines = []
     ticks = [1000]
     ns = {"app_state": {}, "static_audio": sound, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: ticks[0])),
           "log": types.SimpleNamespace(info=lambda msg, *a: lines.append(msg % a)), "_log_swallowed": lambda where, e: lines.append("FAILURE " + where),
-          "_effective_audio_gain": lambda: 0.5, "_effective_loudness_gain": lambda g: 1.0, "_STATIC_AUDIO_GAIN": 0.25,
-          "_STATIC_LOOP_CROSSFADE_MS": 200.0, "timeline": types.SimpleNamespace(note=lambda *a, **k: None, owner=lambda *a, **k: None),
-          "_static_sound_owner": lambda: "ch05 (test)",
-          "_static_sound_state": {"last_stop": "", "last_stop_ms": 0, "stop_counts": {}, "logged_restart": "",
-                                   "sound_id": None, "length_ms": 0.0,
-                                   "primary_channel": None, "primary_started_ms": 0,
-                                   "secondary_channel": None, "secondary_started_ms": 0}}
+          "_effective_audio_gain": lambda: 0.5,
+          "timeline": types.SimpleNamespace(note=lambda *a, **k: None, owner=lambda *a, **k: None),
+          "_static_sound_owner": lambda: "ch05 (test)", "_static_sound_state": _state()}
     for name in ("_static_sound_play", "_static_sound_stop"):
         exec(compile(get_function_source(name), "<extracted:%s>" % name, "exec"), ns)
     ns["_static_sound_play"]()
-    primary = sound.channels[-1]
-    check(len(sound.channels) == 1 and primary.volume == 1.0 and sound.volume == 0.5,
-          "the Static noise starts at the current volume, on a channel set back to full volume")
-    ns["_static_sound_play"]()
-    check(len(sound.channels) == 1 and not lines, "a playing Static noise with no loop end near is left alone")
-
-    ticks[0] = 1000 + 850
-    ns["_static_sound_play"]()
-    check(len(sound.channels) == 2, "150 ms before the loop ends, a second copy starts to blend into")
-    secondary = sound.channels[-1]
-    check(secondary.volume == 0.0 and primary.volume == 1.0, "the new loop starts silent, the old one still at full volume")
-    check(lines[-1].startswith("[STATIC SOUND] blending the next loop in,"), "the blend is logged once")
-
-    ticks[0] = 1000 + 950
-    ns["_static_sound_play"]()
-    check(abs(primary.volume - 0.5) < 0.01 and abs(secondary.volume - 0.5) < 0.01,
-          "halfway through the crossfade, the old loop is fading out and the new one is fading in by the same amount")
-    check(len(sound.channels) == 2, "no third copy starts while the blend is still running")
-
-    ticks[0] = 1000 + 1200
-    ns["_static_sound_play"]()
-    check(primary.busy is False and secondary.volume == 1.0 and len(sound.channels) == 2,
-          "once the blend finishes the old loop is stopped and the new one is the only one left, at full volume")
-
-    ticks[0] = 1000 + 1400
-    ns["_static_sound_play"]()
-    check(len(sound.channels) == 2, "the new loop (now the only one) keeps playing with no third copy yet")
+    check(len(sound.channels) == 1 and sound.channels[0].volume == 1.0 and sound.volume == 0.5,
+          "the Static noise starts at the current volume, on a channel set to full volume")
+    check(sound.loops == [-1], "the sound system loops it without a break (loops=-1); nothing starts it again at the loop point")
+    for step in range(1, 40):
+        ticks[0] = 1000 + step * 1000
+        ns["_static_sound_play"]()
+    check(len(sound.channels) == 1 and not lines, "a playing Static noise is left alone, frame after frame and past its length, with no second copy and no line")
 
     ns["_static_sound_stop"]("change_channel")
-    check(not any(ch.busy for ch in sound.channels) and lines[-1] == "[STATIC SOUND] stopped by change_channel",
-          "a stop silences every channel and says who stopped it")
+    check(not sound.channels[0].busy and lines[-1] == "[STATIC SOUND] stopped by change_channel", "a stop silences it and says who stopped it")
     ns["_static_sound_stop"]("change_channel")
     check(lines[-1] == "[STATIC SOUND] stopped by change_channel", "stopping a noise that is not playing does nothing and writes nothing more")
 
-    ticks[0] = 1000 + 1650
+    ticks[0] += 250
     ns["_static_sound_play"]()
-    check(lines[-1] == "[STATIC SOUND] started again; last stopped by change_channel 250 ms before",
-          "starting it again names the last stop")
+    check(lines[-1] == "[STATIC SOUND] started again; last stopped by change_channel 250 ms before", "starting it again names the last stop")
     for _ in range(12):
         ns["_static_sound_stop"]("visualizer: content is playing")
         ns["_static_sound_play"]()
@@ -9756,32 +9763,62 @@ def suite_static_sound():
     ns["_static_sound_play"]()
     check(lines[-1] == "FAILURE _static_sound_play: starting the Static noise", "no free mixer channel writes a failure line")
 
-    sound2 = FakeSound(length_ms=1000.0)
-    ns2 = {"app_state": {}, "static_audio": sound2, "pygame": ns["pygame"], "log": ns["log"], "_log_swallowed": ns["_log_swallowed"],
-           "_effective_audio_gain": ns["_effective_audio_gain"], "_effective_loudness_gain": ns["_effective_loudness_gain"],
-           "_STATIC_AUDIO_GAIN": ns["_STATIC_AUDIO_GAIN"], "_STATIC_LOOP_CROSSFADE_MS": ns["_STATIC_LOOP_CROSSFADE_MS"],
-           "timeline": ns["timeline"], "_static_sound_owner": ns["_static_sound_owner"],
-           "_static_sound_state": {"last_stop": "", "last_stop_ms": 0, "stop_counts": {}, "logged_restart": "",
-                                    "sound_id": None, "length_ms": 0.0,
-                                    "primary_channel": None, "primary_started_ms": 0,
-                                    "secondary_channel": None, "secondary_started_ms": 0}}
-    for name in ("_static_sound_play", "_static_sound_stop"):
-        exec(compile(get_function_source(name), "<extracted2:%s>" % name, "exec"), ns2)
-    ticks[0] = 2000
-    ns2["_static_sound_play"]()
-    ticks[0] = 2000 + 900
-    ns2["_static_sound_play"]()
-    sound2.channels[0].busy = False
-    ticks[0] = 2000 + 901
-    ns2["_static_sound_play"]()
-    check(sound2.channels[1].volume == 1.0 and len(sound2.channels) == 2,
-          "if the old loop runs out mid-blend, the new one is taken to full volume at once instead of staying half-faded")
+    sound2 = FakeSound()
+    ns["static_audio"] = sound2
+    sound.free = True
+    ns["_static_sound_play"]()
+    check(len(sound2.channels) == 1, "a new Sound (the sound system reopened) is started on its own channel, not taken as already playing")
+
+    import numpy as np
+    import performance_governor as _gov
+    gen = {"np": np, "_STATIC_SOUND_SHAPE": _gov.STATIC_SOUND_SHAPE, "_STATIC_SOUND_MID_RMS": _gov.STATIC_SOUND_MID_RMS,
+           "_STATIC_SOUND_LOOP_SECONDS": _gov.STATIC_SOUND_LOOP_SECONDS}
+    exec(compile(get_function_source("_static_noise_samples"), "<extracted:_static_noise_samples>", "exec"), gen)
+    rate = 44100
+    stereo = gen["_static_noise_samples"](rate, 2, seconds=20.0, seed=5).astype(np.float64)
+    mono = gen["_static_noise_samples"](rate, 1, seconds=20.0, seed=5).astype(np.float64)
+    check(stereo.shape == (rate * 20, 2) and mono.shape == (rate * 20, 1), "stereo for a stereo sound system, one channel for a mono one")
+    mid = (stereo[:, 0] + stereo[:, 1]) / 2.0
+    check(abs(mid.std() - _gov.STATIC_SOUND_MID_RMS) < 2.0, "the left-plus-right half is at the recording's loudness")
+    check(np.allclose(mono[:, 0], mid, atol=1.0), "the mono noise is the left-plus-right half, what a mono sound system made of the recording")
+    check(0.985 < np.corrcoef(stereo[:, 0], stereo[:, 1])[0, 1] < 0.995, "the two ears are as alike as in the recording (0.99)")
+    check(np.abs(stereo).max() < 32767, "no sample is clipped")
+    window = 8192
+    pitches = np.fft.rfftfreq(window, 1.0 / rate)
+
+    def _power(signal):
+        cut = signal[:len(signal) // window * window].reshape(-1, window) * np.hanning(window)
+        return (np.abs(np.fft.rfft(cut, axis=1)) ** 2).mean(axis=0)
+
+    mid_power = _power(mid)
+    side_power = _power((stereo[:, 0] - stereo[:, 1]) / 2.0)
+    ref = mid_power[(pitches > 1000) & (pitches < 3000)].mean()
+    for hz, mid_db, side_db in _gov.STATIC_SOUND_SHAPE:
+        if hz < 60 or hz > 6300:
+            continue
+        band = (pitches > hz - 60) & (pitches < hz + 60)
+        got_mid = 10 * np.log10(mid_power[band].mean() / ref)
+        check(mid_db is not None and abs(got_mid - mid_db) < 1.5, "the noise at %d Hz is at the recording's %.1f dB (made: %.1f dB)" % (hz, mid_db, got_mid))
+        if side_db is not None:
+            got_side = 10 * np.log10(side_power[band].mean() / ref)
+            check(abs(got_side - side_db) < 2.5, "the ears differ at %d Hz by the recording's %.1f dB (made: %.1f dB)" % (hz, side_db, got_side))
+    check(10 * np.log10(mid_power[pitches > 6800].mean() / ref) < -60, "nothing above 6.5 kHz, as in the recording")
+    check(10 * np.log10(side_power[(pitches > 200) & (pitches < 4000)].mean() / ref) < -60, "the ears are the same below 4.1 kHz, as in the recording")
+    steps = np.abs(np.diff(np.vstack([stereo, stereo[:1]]), axis=0))
+    check(steps[-1].max() <= np.percentile(steps, 99.99), "the end runs into the start like any other two samples, so the loop point is not heard")
+    check(not np.array_equal(gen["_static_noise_samples"](rate, 2, seconds=1.0, seed=1), gen["_static_noise_samples"](rate, 2, seconds=1.0, seed=2)),
+          "each start makes its own noise")
 
     src = MAIN_SRC
-    check(src.count("static_audio.play(") == 2 and "static_audio.play(loops=0)" in src,
-          "the Static noise plays as a one-shot, never pygame's own infinite loop, so the file's own start and end are never heard as the only loop point")
-    check("primary.stop()" in get_function_source("_static_sound_play") and "secondary.stop()" in get_function_source("_static_sound_stop"),
-          "the old loop is stopped by its own channel, not by stopping the Sound (which would also cut a blend already running)")
+    check(src.count("static_audio.play(") == 1 and "static_audio.play(loops=-1)" in src, "the noise is started in one place, looped by the sound system")
+    check("static.wav" not in src and "load_custom_static_sound" not in src, "no sound file is read for the Static noise")
+    check(not hasattr(_gov, "STATIC_LOOP_CROSSFADE_MS") and "_STATIC_LOOP_CROSSFADE_MS" not in src, "the two-copy blend is gone with its value")
+    sets = re.findall(r"static_audio\.set_volume\(([^\n]*)\)", src) + re.findall(r"\bs\.set_volume\(([^\n]*)\)", get_function_source("make_static_sound"))
+    check(len(sets) == 5 and not any("loudness" in v for v in sets),
+          "owner 2026-12-27: the Static noise has one loudness, set by the volume and mute only; the Loudness Scan switch never touches it (%s)" % sets)
+    check("static_audio" not in get_function_source("_apply_loudness_setting_live"), "turning Loudness Scan on or off leaves the Static noise alone")
+    check(not hasattr(_gov, "STATIC_AUDIO_GAIN_PRECACHED") and "_STATIC_AUDIO_GAIN" not in src, "the fixed static gain the switch used to throw away is gone")
+    check(src.count("static_audio = make_static_sound()") == 2, "the noise is made at the start and again when the sound system reopens")
 
 
 class TestStaticSound(_SectionCase):
@@ -9865,7 +9902,8 @@ def suite_pan_scan_dims_hub():
         hub = ml.GainHub(probe)
         lib_probe = probe
         facts_hub = ml.FileFactsHub(lib_probe)
-        ns = {"db": fake_db, "np": np, "os": os, "time": time, "threading": threading, "log": mock.MagicMock(),
+        import job_manager
+        ns = {"db": fake_db, "np": np, "os": os, "time": time, "threading": threading, "job_manager": job_manager, "log": mock.MagicMock(),
               "media": types.SimpleNamespace(**{**vars(media), "get_file_facts_hub": lambda: facts_hub}),
               "_log_swallowed": lambda where, error: None, "_log_probe_failure": lambda *args, **kw: None,
               "_get_probe_library": lambda: lib_probe, "_get_gain_hub": lambda: hub,
@@ -11124,7 +11162,7 @@ class TestTheGuideReadsAPreparedTableOfItsSevenDays(unittest.TestCase):
         self.assertIn("_saved = _guide_table_load(_now_scope)", src, "a start reads back the table an earlier run built")
         self.assertIn("_ml.schedule_changed.wait(min(_GUIDE_TABLE_IDLE_WAKE_S, max(0.5, _to_midnight)))", src)
         self.assertIn("_kinds = {\"all\"} if _whole else set(_changes.get(_ch, ()))", src)
-        self.assertIn('threading.Thread(target=_guide_table_worker, daemon=True, name="GuideTable").start()', MAIN_SRC)
+        self.assertIn('job_manager.thread("GuideTable", _guide_table_worker, lane="hub", loop=True).start()', MAIN_SRC)
         self.assertEqual((gov.GUIDE_TABLE_SETTLE_SECONDS, gov.GUIDE_TABLE_RECENT_HOURS, gov.GUIDE_TABLE_IDLE_WAKE_SECONDS), (1.0, 6.0, 60.0))
         for name, value in (("_GUIDE_TABLE_SETTLE_S", "1.0"), ("_GUIDE_TABLE_RECENT_S", "6.0"), ("_GUIDE_TABLE_IDLE_WAKE_S", "60.0")):
             self.assertRegex(MAIN_SRC, re.escape(name) + r" = .* else " + re.escape(value))
@@ -12266,7 +12304,7 @@ def suite_hub_future_worker():
         worker = get_function_source("_hub_future_worker")
         check("_HUB_FUTURE_START_DELAY_SECONDS" in worker and worker.index("_HUB_FUTURE_START_DELAY_SECONDS") < worker.index("_hub_future_for_channel("), "the worker waits after boot before it works out anything")
         check("_python_heavy_should_pause()" in worker and "_background_scan_pace_seconds(" in worker, "the worker stops while the governor holds background work and paces itself between channels")
-        check('target=_hub_future_worker' in src and src.index("target=_hub_future_worker") > src.index('_mark_boot_step("vlc_engine")'), "the worker thread starts after the boot steps, never inside the boot path")
+        check('"HubFutureRows", _hub_future_worker' in src and src.index('"HubFutureRows", _hub_future_worker') > src.index('_mark_boot_step("vlc_engine")'), "the worker thread starts after the boot steps, never inside the boot path")
         check("schedule_planner.project_station(_channel, _snap, now, _cached_path_exists," in get_function_source("_hub_future_for_channel"), "the projection uses the same file check as the scheduler")
     finally:
         ml.shared_schedule_hub = original
@@ -12286,7 +12324,11 @@ def suite_hub_future_holiday_rows():
             start = datetime.datetime(2026, 10, 29, 0, 0, 5)
             steps = int((datetime.datetime(2026, 11, 1, 3, 0, 0) - start).total_seconds() // 120)
             snap_index = int((datetime.datetime(2026, 10, 29, 10, 0, 5) - start).total_seconds() // 120)
-            _sns, truth, (snap, now) = _holiday_truth_run(channel, start, steps, 120, snap_index)
+            # WARNING: owner 2026-12-27: the station runs through the HUB's record as the look-ahead does, and the HUB the look-ahead reads holds what it aired up to the snapshot.
+            aired = _AiredHub()
+            _sns, truth, (snap, now) = _holiday_truth_run(channel, start, steps, 120, snap_index, hub=aired)
+            _aired_then = [r for r in aired.rows if r["planned_start"] <= now.timestamp()]
+            hub.rows_between = lambda ch, a, b, at, full=True, _rows=_aired_then: [r for r in _rows if a <= r["planned_start"] < b and r["planned_start"] <= at]
             clock, ticks = [now], [0]
             sns = _sched_record_ns({"05": snap}, clock, ticks)
             warnings = []
@@ -12793,7 +12835,7 @@ class TestNov8BootMemoryAndGraphics(unittest.TestCase):
         """Owner logs 2026-11-24 14:01: the model loaded during the tune to channel 06 and 155 pictures were lost."""
         body = open(_script("media.py"), encoding="utf-8").read()
         body = body[body.index("    def _run_locked(self):"):][:1400]
-        self.assertIn("while _whisper_model is None and _perf_governor is not None and _perf_governor.tune_in_progress():", body)
+        self.assertIn("_perf_governor.wait_while_held(lambda: _whisper_model is None and _perf_governor.tune_in_progress() and not self._stopped())", body)
         self.assertLess(body.index("tune_in_progress()"), body.index("model = _get_whisper_model()"))
 
     def test_a_channel_with_captions_on_keeps_the_model_between_shows(self):
@@ -13814,7 +13856,7 @@ class TestStallBannerAndKeepAwake(unittest.TestCase):
     def test_drives_are_woken_again_every_so_often(self):
         self.assertEqual(gov.DRIVE_KEEP_AWAKE_INTERVAL_SECONDS, 120.0)
         self.assertGreater(gov.DRIVE_KEEP_AWAKE_READ_TIMEOUT_SECONDS, 0)
-        self.assertIn("_keep_media_drives_awake_loop, daemon=True", MAIN_SRC)
+        self.assertIn('job_manager.start("DriveKeepAwakeLoop", _keep_media_drives_awake_loop, lane="drive", loop=True)', MAIN_SRC)
         loop = get_function_source("_keep_media_drives_awake_loop")
         self.assertIn("_boot_drive_wake_done.wait()", loop, "the loop starts after the boot wake-up")
         self.assertIn("_app_shutting_down.wait(_DRIVE_KEEP_AWAKE_INTERVAL_S)", loop, "it stops with the app")
@@ -14044,7 +14086,7 @@ class TestLog1103ScanFixes(unittest.TestCase):
 
     def test_saved_files_lengths_are_looked_up_off_the_screen_thread(self):
         settle = get_function_source("_settle_added_media_async")
-        self.assertIn('name="MediaAdded"', settle)
+        self.assertIn('job_manager.thread("MediaAdded",', settle)
         self.assertIn("hub_lengths.read(real)", get_function_source("_settle_added_media"))
         self.assertEqual(MAIN_SRC.count("_settle_added_media_async(ch_key, new_paths)"), 2, "commercials and holidays too")
 
@@ -14157,7 +14199,7 @@ class TestV365FixesFromTheTesterLogs(unittest.TestCase):
         self.assertIn("_load_ch03_music_sound(_track)", warm)
         self.assertIn("ui._control_key_trimmed(_name)", warm)
         self.assertIn("ui._control_key_raw.pop(_name, None)", warm)
-        self.assertIn('target=_warm_ch03_entry_assets', MAIN_SRC)
+        self.assertIn('"Ch03Warm", _warm_ch03_entry_assets', MAIN_SRC)
         self.assertNotIn("_pan_scan_content_key", MAIN_SRC)
 
     def test_a_read_key_serves_every_spelling_of_the_path_and_the_cache_stays_small(self):
@@ -14989,7 +15031,7 @@ class TestAutoPlayGuardIsOneLookup(unittest.TestCase):
         self.assertIn('FindWindowExW(None, hwnd, None, "AutoPlay")', src, "and every further window of that title")
         self.assertIn("IsWindowVisible(hwnd)", src)
         self.assertIn("PostMessageW(hwnd, WM_CLOSE, 0, 0)", src)
-        self.assertIn("time.sleep(0.75)", src)
+        self.assertIn('time.sleep(_wait_s("WAIT_MAIN_WATCH_SLEEP", 0.75))', src)
 
 
 class TestVisualizerGainOnlyOnScreen(unittest.TestCase):
@@ -18568,7 +18610,31 @@ def suite_holiday_cycle_functions():
           "a rebuild whose aired entries include a file no longer in the list says so and changes nothing")
 
 
-def _holiday_truth_run(channel, start, steps, step_seconds, snapshot_at=None):
+class _AiredHub:
+    """A HUB that holds only what the test's station aired (rows with their state), for following_the_hub."""
+
+    def __init__(self):
+        self.rows = []
+
+    def rows_between(self, channel, start_epoch, end_epoch, now_epoch, full=True):
+        return [r for r in self.rows if start_epoch <= r["planned_start"] < end_epoch and r["planned_start"] <= now_epoch]
+
+    def past_signature(self, channel):
+        return len(self.rows)
+
+
+def _holiday_rows_of(h_log, anchor_abs, upto_abs, abs_minus_epoch):
+    """The rows of a holiday cycle's timeline that started before upto_abs, as the HUB records them."""
+    rows = []
+    for e in h_log.get("timeline") or []:
+        at = anchor_abs + float(h_log.get("cycle_boundary") or 0) + float(e.get("start_time") or 0)
+        if at < upto_abs:
+            rows.append({"planned_start": at - abs_minus_epoch, "path": e.get("path"), "kind": "commercial" if e.get("is_commercial") else "episode",
+                         "used_length": e.get("duration"), "state": "aired", "guide_entry": e})
+    return rows
+
+
+def _holiday_truth_run(channel, start, steps, step_seconds, snapshot_at=None, hub=None):
     channels = {"05": channel}
     clock, ticks = [start], [0]
     ns = _sched_record_ns(channels, clock, ticks)
@@ -18586,7 +18652,23 @@ def _holiday_truth_run(channel, start, steps, step_seconds, snapshot_at=None):
         for i in range(steps):
             clock[0] = start + datetime.timedelta(seconds=i * step_seconds)
             ticks[0] += 10000
-            ns["_scheduler_playback_state"]("05")
+            if hub is None:
+                ns["_scheduler_playback_state"]("05")
+            else:
+                # WARNING: owner 2026-12-27: the station runs through the pipeline, its draws following the HUB's record of what it aired.
+                import schedule_planner
+                with schedule_planner.following_the_hub(hub, "05", channel, clock[0], path_exists=lambda p: True):
+                    ns["_scheduler_playback_state"]("05")
+                _now_abs = clock[0].toordinal() * 86400 + media.seconds_since_midnight_of(clock[0])
+                _offset = _now_abs - clock[0].timestamp()
+                _seen = {(r["planned_start"], r["path"]) for r in hub.rows}
+                for h_log in (channel.get("holiday_playback_log") or {}).values():
+                    if h_log.get("block_key") and h_log.get("timeline"):
+                        _y, _yday, _rest = h_log["block_key"].split("_", 2)
+                        _day = datetime.date(int(_y), 1, 1) + datetime.timedelta(days=int(_yday) - 1)
+                        _anchor = _day.toordinal() * 86400 + channel["playback_log"]["block_anchors"].get(h_log["block_key"], 0)
+                        hub.rows.extend(r for r in _holiday_rows_of(h_log, _anchor, _now_abs + 0.5, _offset) if (r["planned_start"], r["path"]) not in _seen)
+                hub.rows.sort(key=lambda r: r["planned_start"])
             for h_log in (channel.get("holiday_playback_log") or {}).values():
                 block_key = h_log.get("block_key")
                 if block_key and h_log.get("timeline"):
@@ -18599,16 +18681,23 @@ def _holiday_truth_run(channel, start, steps, step_seconds, snapshot_at=None):
     return ns, truth, snapshot
 
 
-def _holiday_projection_problems(ns, truth, snapshot, hours, ads_on):
+def _holiday_projection_problems(ns, truth, snapshot, hours, ads_on, hub=None):
     channel, now = snapshot
     items = channel["schedules"].get("Commercials", [])
     ads = media.build_commercial_tracks(items, lambda p: True) if ads_on and items else []
     forced = ""
     before = json.dumps([channel.get("holiday_playback_log"), channel["playback_log"]], sort_keys=True, default=str)
-    records = media.project_holiday_days(
-        "05", channel, now, lambda p: True, ads, lambda off: ns["_start_order_seed"](channel, off),
-        lambda d: media.holiday_key_for_date(d, forced, now.date()) if channel.get("holiday_schedules", {}).get(media.holiday_key_for_date(d, forced, now.date())) else None,
-        ns["_missed_block_day_seeds"], hours)
+    import schedule_planner
+    _args = ("05", channel, now, lambda p: True, ads, lambda off: ns["_start_order_seed"](channel, off),
+             lambda d: media.holiday_key_for_date(d, forced, now.date()) if channel.get("holiday_schedules", {}).get(media.holiday_key_for_date(d, forced, now.date())) else None,
+             ns["_missed_block_day_seeds"], hours)
+    if hub is None:
+        records = media.project_holiday_days(*_args)
+    else:
+        _at_snapshot = _AiredHub()
+        _at_snapshot.rows = [r for r in hub.rows if r["planned_start"] <= now.timestamp()]
+        with schedule_planner.following_the_hub(_at_snapshot, "05", channel, now, path_exists=lambda p: True, standing=[], from_epoch=now.timestamp()):
+            records = media.project_holiday_days(*_args)
     problems = []
     if json.dumps([channel.get("holiday_playback_log"), channel["playback_log"]], sort_keys=True, default=str) != before:
         problems.append("the channel's saved state changed")
@@ -18622,6 +18711,22 @@ def _holiday_projection_problems(ns, truth, snapshot, hours, ads_on):
         elif got[1][:len(paths)] != paths or not paths:
             problems.append("different files at %d (%s)" % (abs_start, key))
     return records, problems
+
+
+def suite_holiday_days_follow_the_hub_and_match_the_station():
+    """Owner 2026-12-27: "lets finish updating the Holiday option to play correctly and get all its info the same way a regular channel does. it should pull from the pipeline vs have its own setup"."""
+    for label, make, ads_on in (("simple", _holiday_simple_channel, False), ("pairs, movies and commercials", _holiday_rich_channel, True)):
+        channel = make()
+        hub = _AiredHub()
+        start = datetime.datetime(2026, 10, 29, 0, 0, 5)
+        steps = int((datetime.datetime(2026, 11, 1, 3, 0, 0) - start).total_seconds() // 120)
+        snap_index = int((datetime.datetime(2026, 10, 29, 10, 0, 5) - start).total_seconds() // 120)
+        ns, truth, snapshot = _holiday_truth_run(channel, start, steps, 120, snap_index, hub=hub)
+        records, problems = _holiday_projection_problems(ns, truth, snapshot, 70.0, ads_on, hub=hub)
+        check(len(records) >= 7, "%s: through the HUB, the rest of today and the next days are projected (%d cycles)" % (label, len(records)))
+        check(not problems, "%s: through the HUB, every projected cycle holds the files the running station aired (%s)" % (label, problems[:3]))
+        aired = [r["path"] for r in hub.rows if r["kind"] == "episode"]
+        check(len(aired) > 0, "%s: the station aired holiday episodes into the HUB" % label)
 
 
 def suite_holiday_days_match_continuous_run():
@@ -18673,6 +18778,7 @@ class TestHolidayDayCycles(_SectionCase):
 
     def test_holiday_days_match_continuous_run(self):
         self.run_section(suite_holiday_days_match_continuous_run)
+        self.run_section(suite_holiday_days_follow_the_hub_and_match_the_station)
 
     def test_holiday_cycle_functions(self):
         self.run_section(suite_holiday_cycle_functions)
@@ -19098,8 +19204,8 @@ class TestBootDriveWake(unittest.TestCase):
 
     def test_the_wake_is_started_after_the_database_and_awaited_before_probing(self):
         worker = MAIN_SRC[MAIN_SRC.index("def _background_subsystem_worker("):]
-        self.assertLess(worker.index('_mark_boot_step("db")'), worker.index("target=_wake_media_drives"))
-        self.assertLess(worker.index("target=_wake_media_drives"), worker.index("target=_prewarm_boot_channel_paths"))
+        self.assertLess(worker.index('_mark_boot_step("db")'), worker.index('"BootDriveWake", _wake_media_drives'))
+        self.assertLess(worker.index('"BootDriveWake", _wake_media_drives'), worker.index('"PrewarmBootChannelPaths", _prewarm_boot_channel_paths'))
         prewarm = get_function_source("_prewarm_boot_channel_paths")
         self.assertLess(prewarm.index("_boot_drive_wake_done.wait("), prewarm.index("_gather_other_channels_now_playing_targets("))
         self.assertTrue(hasattr(gov, "BOOT_DRIVE_WAKE_SECONDS"))
@@ -20744,7 +20850,7 @@ def suite_audio_track_english_first():
     check(ns["_audio_track_rows"]([(2, "Track 2 - [English]")], [{"lang": "eng", "desc": "x"}])[0][1] == "Track 2 - [English]",
           "a label that already names its language is shown as VLC gives it")
     src = read(MAIN_SCRIPT)
-    check("self._apply_preferred_audio_track_when_ready(filepath, timeout_ms)" in src,
+    check("yield from self._preferred_audio_track_steps(filepath, timeout_ms)" in src,
           "a file with no saved track choice gets the English-first pick at start")
     check("_refresh_audio_track_picker, args=(_picker_file, time.monotonic())" in src,
           "the Audio Track menu keeps re-reading the track list while it is open")
@@ -21684,7 +21790,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.3.8", "build_info.py says 3.3.8 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.3.9", "build_info.py says 3.3.9 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -22967,8 +23073,8 @@ class TestChannel03Audit(unittest.TestCase):
         self.assertIn("self._dvd_jump_watch_pos = None", start)
 
     def test_disc_size_check_uses_the_shape_not_the_stored_frame(self):
-        i = MAIN_SRC.index("def _apply_dvd_native_dims_when_ready(")
-        body = MAIN_SRC[i:MAIN_SRC.index("def _apply_volume_when_ready(", i)]
+        i = MAIN_SRC.index("def _dvd_native_dims_steps(")
+        body = MAIN_SRC[i:MAIN_SRC.index("def _volume_steps(", i)]
         self.assertIn("self._display_dims_from_player(require_sar=True)", body)
         self.assertNotIn("video_get_size", body)
         j = MAIN_SRC.index("def _display_dims_from_player(self, require_sar=False)")
@@ -23346,7 +23452,7 @@ class TestScansNeverBlockThemselves(unittest.TestCase):
 
     def test_tune_in_loudness_scans_take_turns_and_drop_when_the_viewer_leaves(self):
         prime = main_function_source("_prime_channel_block_loudness")
-        self.assertIn("_loudness_prime_turns.acquire(timeout=1.0)", prime)
+        self.assertIn('_loudness_prime_turns.acquire(timeout=_wait_s("WAIT_MAIN_WORKER_TIMEOUT", 1.0))', prime)
         self.assertIn("_loudness_prime_turns.release()", prime)
         self.assertLess(prime.index("_loudness_prime_turns.acquire"), prime.index("_mark_loudness_priority_active()"))
         self.assertGreaterEqual(prime.count('!= ch_str'), 2, "left while settling, left while waiting")
@@ -25550,11 +25656,12 @@ class TestTheServerStartsWithTheProgramAndTheTrayClosesWhenItIsTurnedOff(unittes
 
     def _controller(self):
         i = MAIN_SRC.index("    def _schedule_broadcaster_controller():")
-        return MAIN_SRC[i:MAIN_SRC.index("    if UPDATER_AND_SERVER_FEATURES_ENABLED:\n        threading.Thread(target=_schedule_broadcaster_controller")]
+        return MAIN_SRC[i:MAIN_SRC.index('    if UPDATER_AND_SERVER_FEATURES_ENABLED:\n        job_manager.thread("ScheduleBroadcasterController", _schedule_broadcaster_controller')]
 
     def test_the_controller_waits_for_the_settings_and_starts_the_server_on_the_first_pass(self):
         c = self._controller()
-        self.assertLess(c.index('getattr(db, "ready_flag", False)'), c.index("_server_service_should_run()"))
+        self.assertLess(c.index("_wait_for_settings(SETTINGS_READY_WAIT_SECONDS)"), c.index("_server_service_should_run()"))
+        self.assertIn('return bool(getattr(db, "ready_flag", False))', get_function_source("_wait_for_settings"), "the settings wait ends only once they are read")
         self.assertIn("_reconcile_server_service(force=first_pass)", c)
         self.assertIn("server_service.set_autostart(db.base_dir, True)", c)
         self.assertNotIn("set_autostart(db.base_dir, False)", c, "the start-at-login entry is not removed again every second")
@@ -26023,10 +26130,11 @@ class TestVersion237ConsolesFromTheList(unittest.TestCase):
             os.makedirs(lynx)
             open(os.path.join(lynx, "lynxboot.img"), "wb").write(b"x")
             gd.ensure_console_folders(tmp)
-            self.assertEqual(sorted(os.listdir(sat)), ["Add mpr-17933.bin Here.txt", "Add sega_101.bin Here.txt"], "the old general hint goes")
-            self.assertEqual(os.listdir(lynx), ["lynxboot.img"], "a folder that holds its BIOS gets no hint")
+            self.assertEqual(sorted(os.listdir(sat)), ["Add Bios Here.txt", "Add mpr-17933.bin Here.txt", "Add sega_101.bin Here.txt"], "owner 2026-12-27: the general note stays")
+            self.assertEqual(open(os.path.join(sat, "Add Bios Here.txt"), encoding="utf-8").read(), "Add BIOS here.\n\nThis folder needs:\n- sega_101.bin\n- mpr-17933.bin\n", "an empty note gets the list")
+            self.assertEqual(sorted(os.listdir(lynx)), ["Add Bios Here.txt", "lynxboot.img"], "a folder that holds its BIOS gets no per-file hint, only the note")
             dc = os.listdir(os.path.join(tmp, "assets", "cores", "DREAMCAST", "system", "dc"))
-            self.assertEqual(sorted(dc), ["Add dc_boot.bin Here.txt", "Add dc_flash.bin Here.txt"])
+            self.assertEqual(sorted(dc), ["Add Bios Here.txt", "Add dc_boot.bin Here.txt", "Add dc_flash.bin Here.txt"])
             self.assertTrue(os.path.isfile(os.path.join(tmp, "assets", "cores", "GAMECUBE", "system", "dolphin-emu", "Add Dolphin Sys Folder Here.txt")))
             self.assertTrue(os.path.isfile(os.path.join(tmp, "assets", "cores", "PSX", "system", "Add scph5501.bin Here.txt")))
             for name, console in (("sega_101.bin", "SATURN"), ("MPR-17933.BIN", "SATURN"), ("saturn_bios.bin", "SATURN"), ("mpr-18811-mx.ic1", "SATURN"),
@@ -26916,7 +27024,7 @@ class TestVersion237OneScheduler(unittest.TestCase):
             if short[0] and len(calls) > 3:
                 short[0] = False
             return short[0]
-        with mock.patch.object(pg, "stream_needs_the_link", needs), mock.patch.object(pg, "STREAM_LINK_WAIT_POLL_SECONDS", 0.01):
+        with mock.patch.object(pg, "stream_needs_the_link", needs), mock.patch.object(pg, "HELD_WAIT_LONGEST_LOOK_SECONDS", 0.01):
             got = []
             t = threading.Thread(target=lambda: got.append(pg.give_way_to_the_stream(["ffmpeg", "-i", r"\\srv\Videos\x.mkv"])))
             t.start()
@@ -27388,7 +27496,7 @@ class TestVersion237ClearScanData(unittest.TestCase):
         self.assertIn("_start_clear_scan_data(_cc_target)", MAIN_SRC[MAIN_SRC.index("elif _cc_target in CLEAR_DATA_TARGETS:"):][:900])
         body = get_function_source("_clear_scan_data")
         for step in ("clear_scan_facts(_chosen)", "_remove_server_boot_caches()", "saved_captions.clear_all()", "clear_saved_caption_notes()",
-                     "cache_manager.clear_file_memos()", "_scan_done_sticky.clear()", "_scan_files_added_generation[0] += 1"):
+                     "cache_manager.clear_file_memos()", "_scan_done_sticky.clear()", "_note_scan_generation(_scan_files_added_generation)"):
             self.assertIn(step, body, step)
         self.assertNotIn("_ask_for_fresh_list(", body, "owner 2026-11-29: nothing is downloaded again until a profile is picked again")
 
@@ -27886,8 +27994,9 @@ class TestVersion237BackgroundScansUngreyedAndCaptionDefaults(unittest.TestCase)
               "BACKGROUND_SCAN_KINDS": ("scan_loudness", "scan_server_captions", "scan_live_captions"),
               "LITE_HELD_BACKGROUND_SCANS": ("scan_music_analysis",),
               "log": types.SimpleNamespace(info=lambda *a: None),
-              "_scan_done_sticky": {"07": {"/m/Flubber.mp4", "/m/Galaxy Quest.mp4"}}, "_scan_files_added_generation": [0]}
-        for name in ("_lite_holds_background_scans", "_background_scan_held", "_background_scan_switch_on", "_background_scan_unavailable",
+              "_scan_done_sticky": {"07": {"/m/Flubber.mp4", "/m/Galaxy Quest.mp4"}}, "_scan_files_added_generation": [0],
+              "_scan_work_generation": [0], "_scan_work_cond": threading.Condition()}
+        for name in ("_note_scan_generation", "_lite_holds_background_scans", "_background_scan_held", "_background_scan_switch_on", "_background_scan_unavailable",
                      "_burned_in_check_wanted", "_toggle_background_scan", "_background_scan_defaults_for_this_pc"):
             exec(main_function_code(name), ns)
         return ns, saved
@@ -28555,7 +28664,7 @@ class TestFirstVisitIsNotHeldUpByASlowPictureBoxScan(unittest.TestCase):
         src = self._src()
         i = src.index("def _bootstrap_libvlc(")
         body = src[i:i + 9000]
-        self.assertIn("name=\"VlcPluginReadAhead\"", body)
+        self.assertIn('job_manager.thread("VlcPluginReadAhead",', body)
         self.assertIn("[VLC] plugin files read ahead: %d file(s)", body)
 
     def test_the_update_popup_logs_when_it_opens(self):
@@ -29931,13 +30040,15 @@ class TestTuneHoldPausesEverythingUntilTheChannelHasPlayed(unittest.TestCase):
             calls["n"] += 1
             return calls["n"] < 4
 
+        import performance_governor as pg
         old = media._perf_governor
-        media._perf_governor = types.SimpleNamespace(caption_tune_hold=_in_progress)
+        media._perf_governor = types.SimpleNamespace(caption_tune_hold=_in_progress, wait_while_held=pg.wait_while_held)
         try:
-            media._wait_out_tune_hold()
+            with mock.patch.object(pg, "HELD_WAIT_LONGEST_LOOK_SECONDS", 0.01):
+                media._wait_out_tune_hold()
         finally:
             media._perf_governor = old
-        self.assertEqual(calls["n"], 4, "it looked again every 0.1 s until the hold ended")
+        self.assertEqual(calls["n"], 4, "owner 2026-12-27: it waits, woken by the change, until the hold ended")
         import inspect
         self.assertIn("_wait_out_tune_hold(stream_too=not juggled)", inspect.getsource(media._asr_slot))
 
@@ -31044,34 +31155,33 @@ class TestNoStaticWhileAPickedServersFirstScheduleIsOnItsWay(unittest.TestCase):
 
 
 
-class _PlanHub:
-    """A hub that keeps what the server's planner writes."""
+def _real_hub(test):
+    """A real ScheduleHub on a library of its own, removed after the test; the planner tests write to and read from it as the server does."""
+    import media_library as _ml_real
+    tmp = tempfile.mkdtemp()
+    test.addCleanup(shutil.rmtree, tmp, True)
+    return _ml_real.ScheduleHub(_ml_real.MediaLibrary(os.path.join(tmp, "library.sqlite3")))
 
-    def __init__(self):
-        self.calls, self.state, self.put_aside = [], {}, []
 
-    def place_rows(self, channel, key, rows, now_epoch=None):
-        self.calls.append((channel, key, rows))
-        return key, len(rows), 0, False
+def _real_hub_sets(hub, standing_only=True):
+    """[(channel, slot_key, rows)] of every set in a real HUB, rows in position order; standing_only leaves out the sets put aside."""
+    with hub.library._lock:
+        found = hub.library._conn.execute(
+            "SELECT channel, slot_key, position, path, kind, planned_start, used_length FROM hub_schedule_row r "
+            + ("WHERE NOT EXISTS (SELECT 1 FROM hub_schedule_set s WHERE s.channel = r.channel AND s.slot_key = r.slot_key AND s.state = 'set_aside') " if standing_only else "")
+            + "ORDER BY channel, slot_key, position").fetchall()
+    sets = {}
+    for channel, slot_key, position, path, kind, start, length in found:
+        sets.setdefault((str(channel).rsplit(":", 1)[-1], str(slot_key)), []).append(
+            {"position": position, "path": path, "kind": kind, "planned_start": start, "used_length": length})
+    return [(c, k, rows) for (c, k), rows in sets.items()]
 
-    def set_aside_other_sets(self, channel, keep, now_epoch):
-        self.put_aside.append(channel)
-        return 0
 
-    def end_planned_airing(self, channel, now_epoch):
-        return 0
-
-    def plan_state(self, channel, name):
-        return copy.deepcopy(self.state.get((channel, name)))
-
-    def set_plan_state(self, channel, name, value):
-        self.state[(channel, name)] = copy.deepcopy(value)
-
-    def show_on_air(self, channel, now_epoch):
-        return None
-
-    def planned_rows_between(self, channel, start_epoch, end_epoch, with_airing=False):
-        return []
+def _hub_set_aside_channels(hub):
+    """The channels of a real HUB with a set put aside."""
+    with hub.library._lock:
+        found = hub.library._conn.execute("SELECT DISTINCT channel FROM hub_schedule_set WHERE state = 'set_aside'").fetchall()
+    return {str(c).rsplit(":", 1)[-1] for (c,) in found}
 
 
 class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
@@ -31167,7 +31277,7 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
     def test_the_rows_are_never_written_back_and_the_look_runs_from_boot(self):
         place = get_function_source("_place_server_rows")
         self.assertIn("if channel_key not in _server_rows_live or channel_key in _server_rows_local:\n        return", place)
-        self.assertIn('threading.Thread(target=_local_profile_rows_worker, daemon=True, name="LocalProfileRows").start()', MAIN_SRC)
+        self.assertIn('job_manager.thread("LocalProfileRows", _local_profile_rows_worker, lane="hub", loop=True).start()', MAIN_SRC)
         self.assertIn("_server_rows_local.clear()", get_function_source("_forget_server_rows"))
         self.assertEqual(gov.LOCAL_PROFILE_ROWS_LOOK_SECONDS, 30.0)
 
@@ -31182,8 +31292,11 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         path = os.path.join(tmp, "slot.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump({"channels": channels, "config": {}}, fh)
-        hub = _PlanHub()
-        hub.planned_rows_between = lambda key, a, b, with_airing=False: [None] * held_after
+        hub = _real_hub(self)
+        if held_after:
+            _now_e = time.time()
+            for _key in channels:
+                hub.place_rows(_key, "2026_001_Full Day@1", [{"position": i, "path": "held%d.mkv" % i, "kind": "episode", "planned_start": _now_e + 600 * i, "used_length": 600.0, "length_source": "measured"} for i in range(held_after)], now_epoch=_now_e)
         armed = []
         planner = server_planner.ProfilePlanner(lambda: {"server1": path}, lambda: types.SimpleNamespace(library=None))
         lines = []
@@ -31201,8 +31314,10 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
     def test_an_old_plan_is_put_aside_for_a_channel_the_profile_no_longer_plans(self):
         """Owner 2026-12-11: "make sure what you did is fixing the playback failure bc its not updating the HUB information as new media is added most likely" """
         import server_planner
-        hub = _PlanHub()
-        hub.planned_rows_between = lambda key, a, b, with_airing=False: []
+        hub = _real_hub(self)
+        _now_e = time.time()
+        for _key in ("05", "06", "07", "08"):
+            hub.place_rows(_key, "2026_001_Full Day@1", [{"position": 0, "path": "old.mkv", "kind": "episode", "planned_start": _now_e + 600, "used_length": 600.0, "length_source": "measured"}], now_epoch=_now_e)
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         path = os.path.join(tmp, "slot.json")
@@ -31216,10 +31331,11 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
                 patch.object(server_planner, "save_start_number", lambda *a: None), \
                 patch.object(server_planner, "plan_channel", lambda hub_, key, ch, cfg, now, exists: 7 if ch.get("playback_log", {}).get("intro_seed") else None):
             planner.plan_all()
-        self.assertIn("05", hub.put_aside, "its media changed and no start number could be saved: the old plan is not played")
-        self.assertIn("06", hub.put_aside, "off")
-        self.assertIn("08", hub.put_aside, "a channel the profile does not have")
-        self.assertNotIn("07", hub.put_aside, "a channel it plans keeps its plan")
+        put_aside = _hub_set_aside_channels(hub)
+        self.assertIn("05", put_aside, "its media changed and no start number could be saved: the old plan is not played")
+        self.assertIn("06", put_aside, "off")
+        self.assertIn("08", put_aside, "a channel the profile does not have")
+        self.assertNotIn("07", put_aside, "a channel it plans keeps its plan")
 
     def test_a_moved_lineup_file_is_found_in_the_hub_by_name_and_length(self):
         """Owner 2026-12-11: "grab the new location and start scanning the new media. if it matches by name another HUB entry, same length, proved to be the same file. then update that info. if not create it a new HUB entry. that easy" """
@@ -31321,8 +31437,9 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
         self.assertFalse(server_planner.channel_is_active({"active": False}))
         done, lines, armed = self._run({"05": {"playback_log": {"intro_seed": 5}, "schedules": {"Full Day": [{"path": "a.mkv"}]}}, "06": {"active": False}})
         self.assertEqual(done, {"server1": 7})
-        self.assertIn("ch05 7 new, 10 ahead in the HUB", lines[0])
-        self.assertIn("ch06 off", lines[0])
+        summary = next(line for line in lines if "ahead in the HUB" in line)
+        self.assertIn("ch05 7 new, 10 ahead in the HUB", summary)
+        self.assertIn("ch06 off", summary)
         self.assertEqual(armed, [])
 
     def test_the_service_installs_the_length_reader_so_a_channel_is_planned(self):
@@ -31705,31 +31822,31 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
         ch = self._channel(1)
         ch["playback_log"].pop("intro_seed")
         self.assertIsNone(server_planner.plan_channel(None, "05", ch, {}, datetime.datetime.now(), lambda p: True))
-        self.assertIsNone(server_planner.plan_channel(_PlanHub(), "06", {"is_visualizer": True}, {}, datetime.datetime.now(), lambda p: True))
-        self.assertIsNone(server_planner.plan_channel(_PlanHub(), "07", {"scheduling_mode": "marathon", "playback_log": {"intro_seed": 5}}, {}, datetime.datetime.now(), lambda p: True))
+        self.assertIsNone(server_planner.plan_channel(_real_hub(self), "06", {"is_visualizer": True}, {}, datetime.datetime.now(), lambda p: True))
+        self.assertIsNone(server_planner.plan_channel(_real_hub(self), "07", {"scheduling_mode": "marathon", "playback_log": {"intro_seed": 5}}, {}, datetime.datetime.now(), lambda p: True))
 
     def test_a_visualizer_is_planned_day_by_day_and_keeps_its_lineup_of_the_day_in_the_hub(self):
         import server_planner
-        hub = _PlanHub()
+        hub = _real_hub(self)
         songs = [{"path": "/m/s%d.mp3" % i, "duration": 200 + i} for i in range(6)]
         ch = {"is_visualizer": True, "active": True, "schedules": {"Music Tracks": songs}}
         now = datetime.datetime.now()
         with patch.object(media, "file_is_confirmed_bad", lambda p: False), patch.object(media, "read_track_duration", lambda p, d: (None, None)):
             written = server_planner.plan_channel(hub, "05", ch, {}, now, lambda p: True)
-            kept = dict(hub.state[("05", "visualizer_lineup")])
+            kept = dict(hub.plan_state("05", "visualizer_lineup"))
             again = server_planner.plan_channel(hub, "05", ch, {}, now, lambda p: True)
         self.assertGreater(written, 100)
         self.assertEqual(again, written)
-        self.assertEqual(hub.state[("05", "visualizer_lineup")], kept, "the lineup of the day is kept, not dealt again")
-        days = sorted({k for _c, k, _r in hub.calls})
+        self.assertEqual(hub.plan_state("05", "visualizer_lineup"), kept, "the lineup of the day is kept, not dealt again")
+        days = sorted({k for _c, k, _r in _real_hub_sets(hub)})
         self.assertGreaterEqual(len(days), 8, "today and the days ahead")
         self.assertTrue(all("_Music@" in k for k in days))
-        ends = [r["planned_start"] + r["used_length"] for _c, _k, rows in hub.calls for r in rows]
+        ends = [r["planned_start"] + r["used_length"] for _c, _k, rows in _real_hub_sets(hub) for r in rows]
         self.assertGreaterEqual(max(ends), now.timestamp() + 3600 * (server_planner.HOURS_AHEAD - 24))
 
     def test_a_marathon_with_no_anchor_gets_the_schedulers_half_hour_anchor(self):
         import server_planner
-        hub = _PlanHub()
+        hub = _real_hub(self)
         ch = _sched_record_channel("full_day", "interrupt_half_hour", "random_slots", True)
         ch["scheduling_mode"] = "marathon"
         ch["schedules"]["Marathon"] = list(ch["schedules"].get("Full Day", []))
@@ -31737,9 +31854,9 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
         now = datetime.datetime(2026, 11, 6, 10, 47, 0)
         with patch.object(media, "_cached_path_exists", lambda p: True):
             written = server_planner.plan_channel(hub, "05", ch, {}, now, lambda p: True)
-        self.assertEqual(hub.state[("05", "marathon_anchor")], now.toordinal() * 86400 + 10 * 3600 + 1800)
+        self.assertEqual(hub.plan_state("05", "marathon_anchor"), now.toordinal() * 86400 + 10 * 3600 + 1800)
         self.assertGreater(written or 0, 0)
-        self.assertTrue(all("_Marathon@" in k for _c, k, _r in hub.calls))
+        self.assertTrue(all("_Marathon@" in k for _c, k, _r in _real_hub_sets(hub)))
 
 
 class TestAnAddedFileTheHubKnewUnderAnotherNameIsNotScannedAgain(unittest.TestCase):
@@ -31879,8 +31996,8 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
         self.assertEqual(made, [])
 
     def test_it_starts_with_the_program_on_its_own_thread(self):
-        self.assertIn('threading.Thread(target=_desktop_icon_job, daemon=True, name="DesktopIcon").start()', MAIN_SRC)
-        self.assertLess(MAIN_SRC.index("_fresh_start_result = _wipe_saved_data_for_fresh_start("), MAIN_SRC.index('name="DesktopIcon").start()'), "owner 2026-12-21: after the reset's wipe")
+        self.assertIn('job_manager.thread("DesktopIcon", _desktop_icon_job, lane="misc").start()', MAIN_SRC)
+        self.assertLess(MAIN_SRC.index("_fresh_start_result = _wipe_saved_data_for_fresh_start("), MAIN_SRC.index('job_manager.thread("DesktopIcon",'), "owner 2026-12-21: after the reset's wipe")
         self.assertIn('"desktop_icon.json"', MAIN_SRC.split("_FRESH_START_MAIN_FILES =", 1)[1][:700], "Reset All Settings deletes the record")
         self.assertEqual(gov.DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS, 30.0)
 
@@ -34346,8 +34463,8 @@ class TestServerChannelsBootFromASavedCopy(unittest.TestCase):
 
     def test_the_boot_starts_the_saved_server_in_the_first_seconds_and_the_warm_up_waits_for_it(self):
         src = MAIN_SRC
-        i = src.index('_mark_boot_step("db")\n    threading.Thread(target=_start_saved_server_from_cache')
-        self.assertLess(i, src.index('name="BootDriveWake"'))
+        i = src.index('_mark_boot_step("db")\n    job_manager.thread("ServerCacheBoot", _start_saved_server_from_cache')
+        self.assertLess(i, src.index('"BootDriveWake", _wake_media_drives'))
         start = get_function_source("_start_saved_server_from_cache")
         self.assertIn("_connect_remote_server(entry, cached=cache)", start)
         self.assertIn('app_state["_server_pick_is_automatic"] = True', start)
@@ -34862,7 +34979,7 @@ class TestVolumeIsKeptUntilThePlayerReportsIt(unittest.TestCase):
 
     def test_the_start_up_volume_is_reasserted_until_the_player_reports_it(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        body = src[src.index("def _apply_volume_when_ready"):src.index("def _apply_saved_audio_track_when_ready")]
+        body = src[src.index("def _volume_steps"):src.index("def _saved_audio_track_steps")]
         self.assertIn("audio_get_volume()", body)
         self.assertIn("_stable_reads", body)
         self.assertIn("_settle_hard_deadline", body)
@@ -36305,7 +36422,7 @@ class TestWakeLock(unittest.TestCase):
     def test_the_screen_loop_and_exit_call_it(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         self.assertIn("    _service_audio_follow()\n    _service_wake_lock()\n", src)
-        self.assertIn("    _app_shutting_down.set()\n    _service_wake_lock()\n", src)
+        self.assertIn("    _signal_shutdown()\n    _service_wake_lock()\n", src)
 
 
 class TestSleepDoesNotKillTheProgram(unittest.TestCase):
@@ -36458,6 +36575,7 @@ class TestMissingFileDiagnosis(unittest.TestCase):
     def test_the_same_file_is_checked_once_a_minute(self):
         ns, started, fake = self._ns()
         ns["threading"] = types.SimpleNamespace(Thread=fake, Event=threading.Event)
+        ns["job_manager"] = types.SimpleNamespace(thread=lambda name, target, args=(), kwargs=None, lane="misc", loop=False, daemon=True: fake(target=target, args=args, daemon=daemon, name=name))
         ns["_diagnose_missing_file"]("\\\\srv\\share\\a.mkv", "13")
         ns["_diagnose_missing_file"]("\\\\srv\\share\\a.mkv", "13")
         ns["_diagnose_missing_file"]("", "13")
@@ -37082,7 +37200,7 @@ class TestMovedFileRecovery(unittest.TestCase):
             else:
                 sys.modules["media_library"] = saved
         started = []
-        ns["threading"] = types.SimpleNamespace(Thread=lambda **kw: types.SimpleNamespace(start=lambda: started.append(kw["name"])))
+        ns["job_manager"] = types.SimpleNamespace(thread=lambda name, target, **kw: types.SimpleNamespace(start=lambda: started.append(name)))
         ns["_recover_moved_channel_async"]("05", [{"path": "a"}])
         ns["_recover_moved_channel_async"]("05", [{"path": "a"}])
         self.assertEqual(started, ["MovedChannelSearch"], "one search per channel every MOVED_CHANNEL_SEARCH_GAP_SECONDS")
@@ -37221,6 +37339,7 @@ class TestStuckShareWorkIsBounded(unittest.TestCase):
               "_get_gain_hub": lambda: None, "_app_shutting_down": threading.Event(), "_python_heavy_should_pause": lambda: False,
               "_log_swallowed": lambda *a, **k: None, "_log_warn_throttled": lambda *a, **k: None, "SWEEP_SLOW_STAT_SECONDS": 2.0,
               "_hub_forget_path": lambda p: None, "log": logging.getLogger("t")}
+        ns["_wait_while_scans_paused"] = _scans_paused_wait(ns)
         exec(src[a:b], ns)
         ns["_forget_changed_files"]()
         self.assertEqual(sum(1 for p in stats if p.startswith("\\\\slow")), 1)
@@ -38190,7 +38309,7 @@ class TestTrayCheckForUpdates(unittest.TestCase):
 
     def test_the_service_runs_the_check_on_its_own_thread_not_the_tray_thread(self):
         src = inspect.getsource(self.service.run_service)
-        self.assertIn("on_check_updates=lambda: threading.Thread(", src)
+        self.assertIn("on_check_updates=lambda: job_manager.thread(", src)
         self.assertIn("check_for_updates_from_tray", src)
 
     def test_the_tray_reuses_the_updater_and_has_no_download_or_install_copy(self):
@@ -38560,7 +38679,7 @@ class TestUpdateDownloadYieldsToTheVideo(unittest.TestCase):
 
     def test_download_loop_is_small_blocks_with_a_pause(self):
         self.assertIn("response.read(256 * 1024)", self.UPDATER_SRC)
-        self.assertIn("time.sleep(0.002)", self.UPDATER_SRC)
+        self.assertIn('time.sleep(_wait_s("WAIT_AUTO_UPDATER_DOWNLOAD_PACKAGE_SLEEP", 0.002))', self.UPDATER_SRC)
         self.assertIn("slowest disk write", self.UPDATER_SRC)
 
     def test_worker_lowers_priority_and_frames_are_watched(self):
@@ -40099,6 +40218,7 @@ class TestNothingOfTheServerRunsWhileServersAreOff(unittest.TestCase):
 
         ns = {"db": db, "app_state": app_state, "time": time, "log": logging.getLogger("t"), "started": started,
               "threading": types.SimpleNamespace(Thread=_T, Event=threading.Event, Lock=threading.Lock),
+              "job_manager": types.SimpleNamespace(thread=lambda name, target, args=(), kwargs=None, lane="misc", loop=False, daemon=True: _T(target=target, args=args, daemon=daemon, name=name)),
               "_prime_wake": threading.Event(), "performance_governor": None,
               "_NEW_CHANNEL_SCAN_ACTIVE": threading.Event(), "_FILE_WALK_ACTIVE": threading.Event(), "playback_busy": lambda: False,
               "_local_profile_watch_worker": None, "_idle_server_scan_worker": None, "_server_channel_warm_worker": None,
@@ -40344,7 +40464,7 @@ class TestAnEmptyFolderWalkLooksAgainAndSaysWhy(unittest.TestCase):
 
         ns = {"app_state": state, "time": time, "os": os, "log": logging.getLogger("t"),
               "_is_drive_responsive": lambda p: True, "_FE_EMPTY_WALK_RETRIES": 2, "_FE_EMPTY_WALK_RETRY_SECONDS": 0.0,
-              "_app_shutting_down": threading.Event(), "_FILE_WALK_ACTIVE": threading.Event(),
+              "_app_shutting_down": threading.Event(), "_FILE_WALK_ACTIVE": threading.Event(), "_wake_scan_waiters": lambda: None,
               "media": types.SimpleNamespace(iter_files_resolving_shortcuts=walker, note_paths_present=lambda found: None)}
         for name in ("_fe_walk_tally_text", "_fe_walk_picked_folders", "_fe_expand_worker"):
             exec(get_function_source(name), ns)
@@ -41069,7 +41189,7 @@ class TestScanCapacityTest(unittest.TestCase):
             gov.set_measured_capacity({})
 
     def test_the_test_is_wired_and_never_runs_on_a_busy_pc(self):
-        self.assertIn('name="ScanCapacity"', MAIN_SRC)
+        self.assertIn('job_manager.thread("ScanCapacity",', MAIN_SRC)
         loop = get_function_source("_scan_capacity_loop")
         self.assertIn("performance_governor.pc_is_quiet()", loop)
         self.assertIn("set_measured_capacity(store.workers())", loop)
@@ -41608,7 +41728,7 @@ class TestUserChecksItsHubAgainstTheServer(unittest.TestCase):
             self.assertNotIn("forget", result)
             self.assertNotIn("reapply", result)
         main = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        loop = main[main.index("def _server_checkin_loop("):main.index('name="ServerCheckin"')]
+        loop = main[main.index("def _server_checkin_loop("):main.index('job_manager.thread("ServerCheckin",')]
         self.assertNotIn("forget_show_facts", loop)
         self.assertNotIn("_apply_remote_schedule_message", loop)
 
@@ -41633,11 +41753,12 @@ class TestUserChecksItsHubAgainstTheServer(unittest.TestCase):
 
     def test_the_main_app_runs_the_check_in_beside_the_client(self):
         main = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        self.assertIn('name="ServerCheckin"', main)
+        self.assertIn('job_manager.thread("ServerCheckin",', main)
         self.assertIn("server_checkin.ServerCheckin()", main)
         self.assertIn("SERVER IS PREPARING THIS CHANNEL'S FILES", main)
-        self.assertEqual((gov.SERVER_CHECKIN_EVERY_S, gov.SERVER_CHECKIN_START_TOLERANCE_S, gov.SERVER_CLOCKS_STALE_S, gov.SERVER_PREPARING_NOTICE_EVERY_S),
-                         (10.0, 8.0, 20.0, 60.0))
+        self.assertEqual((gov.SERVER_CHECKIN_START_TOLERANCE_S, gov.SERVER_CLOCKS_STALE_S, gov.SERVER_PREPARING_NOTICE_EVERY_S), (8.0, 20.0, 60.0))
+        self.assertFalse(hasattr(gov, "SERVER_CHECKIN_EVERY_S"), "owner 2026-12-27: the check-in runs when the clocks arrive")
+        self.assertIn("_checkin_wake.set()", get_function_source("_connect_remote_server"))
         self.assertFalse(hasattr(gov, "SERVER_CHECKIN_REAPPLY_AFTER"))
 
 
@@ -42979,7 +43100,7 @@ class TestTheCaptionFeedUsesSavedCaptionsAndLiveForTheGaps(_SavedCaptionsRoot, u
         self.assertIn("live_session = CaptionFeed(\n                    path, start_sec=start_sec, position_fn=_tv_playback_seconds).start()", MAIN_SRC)
         self.assertIn("session = CaptionFeed(next_path, start_sec=0.0).start()", MAIN_SRC)
         self.assertNotIn("LiveCaptionSession(", MAIN_SRC)
-        self.assertIn("    _start_saved_captions()\n    threading.Thread(target=_caption_precache_worker", MAIN_SRC)
+        self.assertIn('    _start_saved_captions()\n    job_manager.start("CaptionPrecache", _caption_precache_worker', MAIN_SRC)
 
 
 class TestTheServerSendsSavedCaptionsAndKeepsWhatUsersSend(_SavedCaptionsRoot, unittest.TestCase):
@@ -43381,7 +43502,7 @@ class TestSpeechThatIsNotEnglishIsMarked(_LanguageCheckFakes, unittest.TestCase)
         self.assertIn("_caption_memory_allows_load(notify=False)", start)
         self.assertIn("essential=False", start)
         self.assertIn("_CAPTION_LANGUAGE_MODEL_THREADS", start)
-        self.assertIn("threading.Thread(", start)
+        self.assertIn('job_manager.thread("LanguageModelLoad",', start)
 
     def test_the_server_scan_checks_every_stretch(self):
         import server_captions
@@ -43745,7 +43866,7 @@ class TestTheCaptionSpeedTest(unittest.TestCase):
         self.assertIn('store.note("captions", 0, rate, 0.0, model=_model)', loop)
         self.assertIn("performance_governor.set_caption_speed(rate, _model)", loop)
         self.assertIn('performance_governor.set_caption_speed(_held["rate"], _held.get("model"))', loop)
-        self.assertIn('threading.Thread(target=_caption_speed_loop, daemon=True, name="CaptionSpeed").start()', main)
+        self.assertIn('job_manager.start("CaptionSpeed", _caption_speed_loop, lane="caption", loop=True)', main)
         import scan_capacity
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
@@ -44718,7 +44839,7 @@ class TestVersion221Fixes(unittest.TestCase):
 
     def test_the_tune_in_loudness_scan_waits_for_a_steady_picture(self):
         body = get_function_source("_prime_channel_block_loudness")
-        self.assertIn("while performance_governor is not None and performance_governor.tune_in_progress():", body)
+        self.assertIn("performance_governor.wait_while_held(performance_governor.tune_in_progress, None, _app_shutting_down)", body)
         self.assertLess(body.index("performance_governor.tune_in_progress()"), body.index("_probe_and_apply_loudness_blocking("))
         self.assertLess(body.index('if _read_file_probe_facts(norm_p).get("gain") is not None:'), body.index("tune_in_progress()"),
                         "a gain already known is used at once")
@@ -44874,7 +44995,7 @@ class TestF10DownloadCores(unittest.TestCase):
         body = get_function_source("_start_download_cores")
         self.assertIn("_record_tool_copies(written)", body)
         self.assertIn("game_deck._assign_default_cores_after_scan(placed)", body)
-        self.assertIn('name="CoreDownload"', body)
+        self.assertIn('job_manager.thread("CoreDownload",', body)
         self.assertLess(body.index("core_download.download_missing(cores_dir, consoles, progress=_progress)"), body.index("core_download.download_rest(cores_dir, consoles)"))
         self.assertIn("core_download.missing_cores(", get_function_source("_download_cores_available"), "the button stays live until every console has all its cores")
         page = inspect.getsource(ui)
@@ -46205,7 +46326,7 @@ class TestSendLogs70StaticCaptionsAndCaching(unittest.TestCase):
             self.assertNotIn(gone, MAIN_SRC, "one pipeline: the HUB buffer manager readies every channel")
         self.assertIn("share_relay.wants(path) and not share_relay.live_remux(path) and _in_kept_copy_window(path):", get_function_source("_record_gaps"), "each file is decided by where it is")
         self.assertIn('if not (record.get("share_index_kept") and _whole):', get_function_source("_record_gaps"))
-        self.assertIn('threading.Thread(target=_hub_buffer_worker, daemon=True, name="HubBuffer").start()', MAIN_SRC)
+        self.assertIn('job_manager.thread("HubBuffer", _hub_buffer_worker, lane="hub", loop=True).start()', MAIN_SRC)
         self.assertNotIn("_prime_channels_pass()", get_function_source("_server_channel_warm_worker"), "the server worker no longer primes on its own")
         self.assertIn("_fill_record_gap(ch, row, records.get(row[\"path_key\"]), gap, budget)", get_function_source("_hub_buffer_pass"))
 
@@ -46704,8 +46825,8 @@ class TestSendLogs71ScheduleFfmpegAndFreezes(unittest.TestCase):
         self.assertIn("with _ml.schedule_scope_for(_scope):", body)
         self.assertIn("_server_rows_scope_of_pick(pick)", body)
         connect = MAIN_SRC[MAIN_SRC.index('    app_state["active_remote_server"] = _picked\n'):][:300]
-        self.assertIn('threading.Thread(target=_resume_server_rows, args=(_picked,), daemon=True, name="ServerRowsResume").start()', connect)
-        self.assertEqual(MAIN_SRC.count('name="ServerRowsResume"'), 1)
+        self.assertIn('job_manager.thread("ServerRowsResume", _resume_server_rows, args=(_picked,), lane="server", loop=True).start()', connect)
+        self.assertEqual(MAIN_SRC.count('job_manager.thread("ServerRowsResume",'), 1)
         ns = {}
         exec(main_function_code("_server_rows_scope_of_pick"), ns)
         gain = get_function_source("_gain_context")
@@ -46877,7 +46998,7 @@ class TestTheHubHoldsOneRecordPerFileAndEveryChannelsBuffer(unittest.TestCase):
         self.assertNotIn("_prime_channel_block_loudness", get_function_source("_fill_record_gap"))
 
     def test_the_manager_replaces_the_old_workers_and_reports_every_channel(self):
-        self.assertIn('threading.Thread(target=_hub_buffer_worker, daemon=True, name="HubBuffer").start()', MAIN_SRC)
+        self.assertIn('job_manager.thread("HubBuffer", _hub_buffer_worker, lane="hub", loop=True).start()', MAIN_SRC)
         for gone in ("def _channel_primer_worker(", "def _warm_channel_file_facts(", "def _prime_rush_pass(", "_prime_snapshot_zone", "def _prime_zone_add("):
             self.assertNotIn(gone, MAIN_SRC)
         body = get_function_source("_hub_buffer_pass")
@@ -48325,7 +48446,7 @@ class TestEveryPlayerBelongsToTheChannelOnAir(unittest.TestCase):
             "db": type("D", (), {"channels_db": {"07": {"is_visualizer": vis}}, "config": {}})(),
             "log": lg, "timeline": type("T", (), {"note": staticmethod(lambda *a, **k: notes.append(a))})(),
             "_log_swallowed": lambda *a: None,
-            "_static_sound_state": {"primary_channel": _Busy() if static_on else None, "secondary_channel": None, "owner": "ch03 (_draw_x line 1)"},
+            "_static_sound_state": {"channel": _Busy() if static_on else None, "owner": "ch03 (_draw_x line 1)"},
             "_static_sound_stop": lambda where: calls.append("static stop"),
         }
         exec(get_function_source("_check_players_belong"), ns)
@@ -49539,7 +49660,7 @@ class TestTheOldWindowsSharingIsTakenAwayOnItsOwn(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def test_it_starts_on_its_own_and_takes_away_no_hub_data(self):
-        self.assertIn('threading.Thread(target=_remove_old_windows_sharing, daemon=True, name="RemoveOldWindowsSharing").start()', MAIN_SRC)
+        self.assertIn('job_manager.thread("RemoveOldWindowsSharing", _remove_old_windows_sharing, lane="server", loop=True).start()', MAIN_SRC)
         body = get_function_source("_remove_old_windows_sharing")
         for word in ("rmtree", "os.remove", "hub", "pop("):
             self.assertNotIn(word, body)
@@ -49944,7 +50065,7 @@ class TestTheServerPlansAgainWhenALengthArrives(unittest.TestCase):
 
     def _pass(self, planner, waiting, only=None, lengths_only=False):
         import server_planner
-        hub = _PlanHub()
+        hub = _real_hub(self)
         hub.planned_rows_between = lambda key, a, b, with_airing=False: [None] * 5
         planned, armed, lines = [], [], []
         with patch("media_library.ScheduleHub", lambda library: hub), \
@@ -50273,7 +50394,7 @@ class TestASongTunedInTheMiddleIsReadAtItsPlace(unittest.TestCase):
         self.assertIn('share_relay.tune_read(os.path.normpath(str(hl_state["file"])), _tune_read_seconds(hl_state), hl_state.get("duration"))', MAIN_SRC)
 
 
-_GL_DRIVER = 'import sys, os, ctypes, json, tempfile, threading, logging\nroot = sys.argv[1]; so = sys.argv[2]\nfor sub in ("modules", "media", "pipeline", "server", "updater", "profile", "GPU"):\n    sys.path.insert(0, os.path.join(root, "scripts", sub))\nlines = []\nclass H(logging.Handler):\n    def emit(self, r): lines.append(r.getMessage())\nlogging.getLogger().addHandler(H()); logging.getLogger().setLevel(logging.INFO)\nimport pygame; pygame.display.init(); pygame.display.set_mode((64, 64))\nimport libretro_core as lc\nout = {}\ntmp = tempfile.mkdtemp(); rom = os.path.join(tmp, "a.gltest"); open(rom, "wb").write(b"x")\nout["read_alone"] = lc.read_core_options(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\nout["dll"] = core.load_dll()\nout["options"] = core.option_info()\nloaded = []\nt = threading.Thread(target=lambda: loaded.append(core.load_rom(rom))); t.start(); t.join()\nout["loaded_on_other_thread"] = loaded[0]; out["uses_gpu"] = core.uses_gpu()\ndef px(s, x, y): return list(s.get_at((x, y)))[:3]\nsurfs = []\nfor i in range(5):\n    s = core.run_frame()\n    if s is None:\n        break\n    surfs.append((s.get_size(), px(s, 0, 0), px(s, s.get_width() - 1, s.get_height() - 1), px(s, s.get_width() // 2, s.get_height() // 2)))\nout["frames"] = surfs\nst = core._serialize_state(); out["state"] = list(st) if st else None\nth = []\nthreading.Thread(target=lambda: th.append(core._serialize_state())).start()\nimport time; time.sleep(0.5); out["state_other_thread"] = list(th[0]) if th and th[0] else None\ncounts = (ctypes.c_int * 4)(); core._dll.gl_test_counts(counts); out["counts_running"] = list(counts)\ncore.unload_game(); core._dll.gl_test_counts(counts); out["counts_after_unload_game"] = list(counts); out["gl_after"] = core._hw_ctx is None\nloaded2 = core.load_rom(rom); s = core.run_frame(); out["reload"] = [loaded2, s.get_size(), px(s, 0, 0)] if s else [loaded2, None, None]\ncore._dll.gl_test_counts(counts); out["counts_reload"] = list(counts)\ncore.unload()\nout["log"] = [l for l in lines if "GAME GPU" in l]\nout["core_log"] = [l for l in lines if "CORE LOG" in l or "LIBRETRO ENV" in l]\nprint("RESULT" + json.dumps(out))\nimport libretro_d3d11 as d3\nlines.clear()\nd3.available = lambda: True\ndef _fail(self):\n    d3.mark_failed("a test device that cannot be made"); return False\nd3.D3D11Context.create = _fail\ncore2 = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore2.load_dll(); ok = core2.load_rom(rom); asked = type(core2._hw_ctx).__name__\ns = core2.run_frame()\nout2 = {"loaded": ok, "first_ask": asked, "after": type(core2._hw_ctx).__name__, "picture": [s.get_size(), px(s, 0, 0)] if s else None,\n        "failed": core2.gpu_failed(), "log": [l for l in lines if "GAME GPU" in l]}\ncore2.unload()\nprint("FALLBACK" + json.dumps(out2))\n'
+_GL_DRIVER = 'import sys, os, ctypes, json, tempfile, threading, logging\nroot = sys.argv[1]; so = sys.argv[2]\nfor sub in ("modules", "media", "pipeline", "server", "updater", "profile", "GPU"):\n    sys.path.insert(0, os.path.join(root, "scripts", sub))\nlines = []\nclass H(logging.Handler):\n    def emit(self, r): lines.append(r.getMessage())\nlogging.getLogger().addHandler(H()); logging.getLogger().setLevel(logging.INFO)\nimport pygame; pygame.display.init(); pygame.display.set_mode((64, 64))\nimport libretro_core as lc\nout = {}\ntmp = tempfile.mkdtemp(); rom = os.path.join(tmp, "a.gltest"); open(rom, "wb").write(b"x")\nout["read_alone"] = lc.read_core_options(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\nout["dll"] = core.load_dll()\nout["options"] = core.option_info()\nloaded = []\nt = threading.Thread(target=lambda: loaded.append(core.load_rom(rom))); t.start(); t.join()\nout["loaded_on_other_thread"] = loaded[0]; out["uses_gpu"] = (core._hw_ctx is not None)\ndef px(s, x, y): return list(s.get_at((x, y)))[:3]\nsurfs = []\nfor i in range(5):\n    s = core.run_frame()\n    if s is None:\n        break\n    surfs.append((s.get_size(), px(s, 0, 0), px(s, s.get_width() - 1, s.get_height() - 1), px(s, s.get_width() // 2, s.get_height() // 2)))\nout["frames"] = surfs\nst = core._serialize_state(); out["state"] = list(st) if st else None\nth = []\nthreading.Thread(target=lambda: th.append(core._serialize_state())).start()\nimport time; time.sleep(0.5); out["state_other_thread"] = list(th[0]) if th and th[0] else None\ncounts = (ctypes.c_int * 4)(); core._dll.gl_test_counts(counts); out["counts_running"] = list(counts)\ncore.unload_game(); core._dll.gl_test_counts(counts); out["counts_after_unload_game"] = list(counts); out["gl_after"] = core._hw_ctx is None\nloaded2 = core.load_rom(rom); s = core.run_frame(); out["reload"] = [loaded2, s.get_size(), px(s, 0, 0)] if s else [loaded2, None, None]\ncore._dll.gl_test_counts(counts); out["counts_reload"] = list(counts)\ncore.unload()\nout["log"] = [l for l in lines if "GAME GPU" in l]\nout["core_log"] = [l for l in lines if "CORE LOG" in l or "LIBRETRO ENV" in l]\nprint("RESULT" + json.dumps(out))\nimport libretro_d3d11 as d3\nlines.clear()\nd3.available = lambda: True\ndef _fail(self):\n    d3.mark_failed("a test device that cannot be made"); return False\nd3.D3D11Context.create = _fail\ncore2 = lc.LibretroCore(so, os.path.join(tmp, "sys"), os.path.join(tmp, "save"))\ncore2.load_dll(); ok = core2.load_rom(rom); asked = type(core2._hw_ctx).__name__\ns = core2.run_frame()\nout2 = {"loaded": ok, "first_ask": asked, "after": type(core2._hw_ctx).__name__, "picture": [s.get_size(), px(s, 0, 0)] if s else None,\n        "failed": core2.gpu_failed(), "log": [l for l in lines if "GAME GPU" in l]}\ncore2.unload()\nprint("FALLBACK" + json.dumps(out2))\n'
 
 
 class TestGameCoresDrawWithTheGraphicsCard(unittest.TestCase):
@@ -50360,14 +50481,14 @@ class TestGameCoresDrawWithTheGraphicsCard(unittest.TestCase):
         core = lc.LibretroCore("/nowhere/core.dll", tempfile.mkdtemp(), tempfile.mkdtemp())
         req = lc.retro_hw_render_callback(context_type=lg.RETRO_HW_CONTEXT_D3D11, version_major=11)
         self.assertFalse(core._cb_environment(lc.RETRO_ENVIRONMENT_SET_HW_RENDER, ctypes.cast(ctypes.pointer(req), ctypes.c_void_p).value))
-        self.assertFalse(core.uses_gpu())
+        self.assertFalse((core._hw_ctx is not None))
         pref = ctypes.c_uint(0)
         self.assertTrue(core._cb_environment(lc.RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, ctypes.cast(ctypes.pointer(pref), ctypes.c_void_p).value))
         self.assertEqual(pref.value, lg.RETRO_HW_CONTEXT_OPENGL_CORE)
         self.assertFalse(core._cb_environment(lc.RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, None))
         req = lc.retro_hw_render_callback(context_type=lg.RETRO_HW_CONTEXT_OPENGL_CORE, version_major=3, version_minor=3, depth=True)
         self.assertTrue(core._cb_environment(lc.RETRO_ENVIRONMENT_SET_HW_RENDER, ctypes.cast(ctypes.pointer(req), ctypes.c_void_p).value))
-        self.assertTrue(core.uses_gpu() and req.get_proc_address and req.get_current_framebuffer)
+        self.assertTrue((core._hw_ctx is not None) and req.get_proc_address and req.get_current_framebuffer)
         with patch.object(lg, "_hidden_window", lambda: None), patch.object(lg, "last_reason", lambda: "a test"):
             self.assertFalse(core._start_hw())
         self.assertEqual(core.gpu_failed(), "no OpenGL context: a test")
@@ -50775,7 +50896,8 @@ class TestTheAuditOfDecember4(unittest.TestCase):
         for needed in ("scph5501.bin", "bios_CD_U.bin", "mpr-17933.bin", "pcsx2/bios", "lynxboot.img", "dc_boot.bin",
                        "assets/cores/GAMECUBE/system/dolphin-emu/Sys", "assets/cores/PSP/system/PPSSPP", "neogeo.zip"):
             self.assertIn(needed, text)
-        self.assertEqual(text, open(os.path.join(ROOT, "Readme.txt"), encoding="utf-8").read())
+        self.assertFalse(any(name != "README.txt" and name.lower() == "readme.txt" for name in os.listdir(ROOT)),
+                         "one tutorial file: a second name that differs only by case is the same file on Windows")
 
 
 class TestTheOwnersAnswersOfDecember4(unittest.TestCase):
@@ -52643,6 +52765,7 @@ class TestRemovingTheWatchedProfileGoesBackToTheRegularChannels(unittest.TestCas
               "_local_server_entries": lambda: [], "request_server_scan": lambda why: calls.append("scan"),
               "_log_swallowed": lambda *a, **k: None, "_remove_server_sharing": lambda *a, **k: None,
               "_forget_server_pick": lambda: calls.append("forget"), "_reconcile_server_service": lambda *a, **k: None,
+              "_server_controller_wake": threading.Event(),
               "_restart_playback_after_source_change": lambda reason, restore_channel=False, target_channel=None: calls.append(("restart", restore_channel))}
         for name in ("_disconnect_remote_server", "_execute_server_reset"):
             body = re.search(r"^def %s\(.*?(?=^\S)" % name, MAIN_SRC, re.S | re.M).group(0)
@@ -52965,7 +53088,7 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
     def test_the_tray_carries_on_an_organize_run_a_close_cut_off_while_the_program_is_closed(self):
         """owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm" """
         import server_service, media
-        self.assertIn('target=_carry_on_organizer_work, args=(base_dir, stop_event), name="OrganizerCarryOn"', inspect.getsource(server_service.run_service))
+        self.assertIn('job_manager.thread("OrganizerCarryOn", _carry_on_organizer_work, args=(base_dir, stop_event)', inspect.getsource(server_service.run_service))
         self.assertEqual(gov.ORGANIZER_CARRY_ON_CHECK_SECONDS, 30.0)
         calls = []
         class Engine:
@@ -52977,7 +53100,9 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
             def start(base, watch_link=False): calls.append(("start", watch_link))
             @staticmethod
             def carry_on_unfinished(base): calls.append(("carry",))
-        stop = threading.Event()
+            @staticmethod
+            def home_for(base): return base
+        stop = server_service._StopEvent()
         with tempfile.TemporaryDirectory() as base:
             with patch.object(server_service, "_organizer_engine", lambda b: Engine), patch.object(server_service, "_app_is_open", lambda b: True), \
                     patch.object(server_service, "ORGANIZER_CARRY_ON_CHECK_SECONDS", 0.01):
@@ -52990,14 +53115,14 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
             self.assertEqual(calls, [("start", True), ("carry",)])
         engine_src = open(os.path.join(SCRIPTS, "organizer", "engine.py"), encoding="utf-8").read()
         self.assertIn("if not claim_run():\n            return None", engine_src, "one process carries out a run")
-        self.assertIn("threading.Thread(target=_organizer_carry_on", get_function_source("_organizer_carry_on_tick"), "the program carries it on at its start")
+        self.assertIn('job_manager.thread("OrganizerCarryOn", _organizer_carry_on', get_function_source("_organizer_carry_on_tick"), "the program carries it on at its start")
 
     def test_the_service_tells_the_organizer_when_someone_is_watching(self):
         """owner 2026-12-11: "is it the converter slowing down the server, bc it needs to prioritize playback and streaming" """
         import server_service, server_scanner
         src = inspect.getsource(server_service.run_service)
         self.assertIn("server_scanner.write_watching_state(base_dir, now_watching)", src)
-        self.assertIn('name="WatchingForOrganizer"', src)
+        self.assertIn('job_manager.thread("WatchingForOrganizer",', src)
         self.assertEqual(gov.SERVER_WATCHING_STATE_SECONDS, 5.0)
         with tempfile.TemporaryDirectory() as base:
             self.assertFalse(server_scanner.read_watching_state(base), "no service: no one")
@@ -53059,7 +53184,7 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         self.assertIn("settings = _Settings(base_dir)", src)
         self.assertIn('M.open("Organize", base_dir, settings)', src)
         self.assertIn("M.render(design, (0, 0, DESIGN_W, DESIGN_H))", src)
-        self.assertIn("while engine.busy():", src)
+        self.assertIn("engine.wait_until_idle()", src, "owner 2026-12-27: woken by each job's end")
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "logs", "temp"))
             with open(os.path.join(tmp, "logs", "temp", organizer_window.PID_NAME), "w") as fh:
@@ -53142,7 +53267,7 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
             with open(os.path.join(data, "organizer_moves_done.json"), encoding="utf-8") as fh:
                 self.assertEqual(sorted(json.load(fh)["released"]), sorted([old1, old2]), "the Organizer may put the old files away")
             self.assertEqual(ns["_follow_organizer_moves"](), 0, "an inbox already read is not read again")
-        self.assertIn('threading.Thread(target=_organizer_moves_worker, daemon=True, name="OrganizerMovesWatch").start()', MAIN_SRC)
+        self.assertIn('job_manager.thread("OrganizerMovesWatch", _organizer_moves_worker, lane="organizer", loop=True).start()', MAIN_SRC)
         self.assertIn("tell_open_emulator(keep)", open(os.path.join(SCRIPTS, "organizer", "tools", "retro_tv_link.py"), encoding="utf-8").read())
 
 
@@ -55168,7 +55293,7 @@ class TestTheServersMidnightPlanNeverCutsTheShowOnAir(unittest.TestCase):
         return ch
 
     def _first_rows_of(self, hub, day_key):
-        rows = [r for _c, k, rows in hub.calls if k.startswith(day_key + "@") for r in rows]
+        rows = [r for _c, k, rows in _real_hub_sets(hub) if k.startswith(day_key + "@") for r in rows]
         return sorted((round(r["planned_start"]), r["path"]) for r in rows if r.get("planned_start") is not None)
 
     def test_the_pass_after_midnight_starts_the_day_where_the_pass_before_it_did(self):
@@ -55176,22 +55301,22 @@ class TestTheServersMidnightPlanNeverCutsTheShowOnAir(unittest.TestCase):
         day = datetime.datetime(2026, 12, 12, 14, 9, 0)
         after = datetime.datetime(2026, 12, 13, 0, 0, 7)
         key13 = "2026_347_Full Day"
-        hub = _PlanHub()
+        hub = _real_hub(self)
         with patch.object(media, "_cached_path_exists", lambda p: True):
             self.assertGreater(server_planner.plan_channel(hub, "06", self._channel(), {}, day, lambda p: True) or 0, 0)
             planned_at_day = self._first_rows_of(hub, key13)
-            kept = hub.state[("06", server_planner.DAY_PROGRESS)]["days"]
+            kept = hub.plan_state("06", server_planner.DAY_PROGRESS)["days"]
             self.assertEqual(sorted(kept), ["2026_345_Full Day", "2026_346_Full Day"], "the day before and the day on air")
-            hub.calls.clear()
-            server_planner.plan_channel(hub, "06", self._channel(), {}, after, lambda p: True)
+            # WARNING: the HUB holds the 14:09 pass's rows, which stand; the pass after midnight is made to plan (force) so it is the pass that steps the kept days forward.
+            server_planner.plan_channel(hub, "06", self._channel(), {}, after, lambda p: True, force="the test plans the day after midnight")
             planned_after = self._first_rows_of(hub, key13)
-            fresh = _PlanHub()
+            fresh = _real_hub(self)
             server_planner.plan_channel(fresh, "06", self._channel(), {}, after, lambda p: True)
         self.assertTrue(planned_at_day and planned_after)
         self.assertEqual(planned_after[:40], planned_at_day[:40], "12/13 starts at the same second with the same files as the 14:09 pass planned")
-        self.assertEqual(sorted(hub.state[("06", server_planner.DAY_PROGRESS)]["days"]), ["2026_345_Full Day", "2026_346_Full Day", "2026_347_Full Day"],
+        self.assertEqual(sorted(hub.plan_state("06", server_planner.DAY_PROGRESS)["days"]), ["2026_345_Full Day", "2026_346_Full Day", "2026_347_Full Day"],
                          "12/12 still runs past midnight, so the pass starts from 12/11 and the movie on air is in its plan")
-        on_air = [r for _c, _k, rows in hub.calls for r in rows if r.get("kind") != "commercial" and r["planned_start"] <= after.timestamp() < r["planned_start"] + r["used_length"]]
+        on_air = [r for _c, _k, rows in _real_hub_sets(hub) for r in rows if r.get("kind") != "commercial" and r["planned_start"] <= after.timestamp() < r["planned_start"] + r["used_length"]]
         self.assertTrue(on_air, "the pass after midnight plans the show on air itself")
         fresh_rows = self._first_rows_of(fresh, key13)
         self.assertEqual(fresh_rows[0][0], round(schedule_planner_epoch(after.toordinal() * 86400)),
@@ -55200,20 +55325,20 @@ class TestTheServersMidnightPlanNeverCutsTheShowOnAir(unittest.TestCase):
 
     def test_a_kept_older_day_is_stepped_forward_once_and_the_profiles_own_block_still_wins(self):
         import server_planner
-        hub = _PlanHub()
+        hub = _real_hub(self)
         with patch.object(media, "_cached_path_exists", lambda p: True):
             server_planner.plan_channel(hub, "06", self._channel(), {}, datetime.datetime(2026, 12, 10, 14, 0), lambda p: True)
             with self.assertLogs(server_planner.log, level="INFO") as logs:
-                server_planner.plan_channel(hub, "06", self._channel(), {}, datetime.datetime(2026, 12, 12, 14, 0), lambda p: True)
-        self.assertEqual(sorted(hub.state[("06", server_planner.DAY_PROGRESS)]["days"]), ["2026_344_Full Day", "2026_345_Full Day", "2026_346_Full Day"],
+                server_planner.plan_channel(hub, "06", self._channel(), {}, datetime.datetime(2026, 12, 12, 14, 0), lambda p: True, force="the test plans the day again")
+        self.assertEqual(sorted(hub.plan_state("06", server_planner.DAY_PROGRESS)["days"]), ["2026_344_Full Day", "2026_345_Full Day", "2026_346_Full Day"],
                          "stepped from 12/10, the last block kept, through 12/11 to the day on air")
         self.assertTrue(any("kept where 2026_345_Full Day ended (the next block starts at" in line for line in logs.output))
         own = self._channel()
         own["playback_log"]["sched_block_key"] = "2026_345_Full Day"
-        hub2 = _PlanHub()
+        hub2 = _real_hub(self)
         with patch.object(media, "_cached_path_exists", lambda p: True):
             server_planner.plan_channel(hub2, "06", own, {}, datetime.datetime(2026, 12, 12, 14, 0), lambda p: True)
-        self.assertNotIn(("06", server_planner.DAY_PROGRESS), hub2.state, "a profile a program keeps is planned from its own block")
+        self.assertIsNone(hub2.plan_state("06", server_planner.DAY_PROGRESS), "a profile a program keeps is planned from its own block")
 
     def test_a_pass_that_would_cut_the_show_on_air_keeps_the_hubs_rows_to_its_end(self):
         import server_planner
@@ -55923,7 +56048,7 @@ class TestHelperProgramsEndWithTheirProgram(unittest.TestCase):
         convert = read(os.path.join(ROOT, "scripts", "organizer", "tools", "convert.py"))
         self.assertIn("speed.end_with_the_organizer(job.proc)", convert)
         speed = read(os.path.join(ROOT, "scripts", "organizer", "core", "speed.py"))
-        self.assertIn("        end_with_the_organizer(proc)\n", speed)
+        self.assertIn("    pc_heat.start(None, end_with_the_organizer)\n", speed, "owner 2026-12-27: the Organizer's heat reader is pc_heat's one reader, tied to the Organizer")
 
     def test_programs_meant_to_outlive_it_break_away_and_are_never_tied(self):
         for name in ("_build_relaunch_command(after_update=True)",):
@@ -56440,8 +56565,9 @@ class TestScansPauseWhileChannelsChange(unittest.TestCase):
         import performance_governor as pg
         src = inspect.getsource(pg.start_heavy_work)
         self.assertIn("if not (heavy_work_is_playing() if playing is None else bool(playing)):", src)
-        self.assertIn('pause_background_helpers("a channel change")', inspect.getsource(pg.hold_background_for_tune))
-        self.assertEqual((pg.TUNE_PAUSE_HELPERS_MAX_SECONDS, pg.TUNE_PAUSE_CHECK_SECONDS, pg.SERVER_TUNE_SETTLE_SECONDS, pg.WATCHING_CHANGE_CHECK_S), (45.0, 0.25, 30.0, 0.25))
+        self.assertIn('pause_background_helpers("a channel change")', inspect.getsource(pg._hold_background_for_tune_now))
+        self.assertEqual((pg.TUNE_PAUSE_HELPERS_MAX_SECONDS, pg.TUNE_PAUSE_CHECK_SECONDS, pg.SERVER_TUNE_SETTLE_SECONDS), (45.0, 0.25, 30.0))
+        self.assertFalse(hasattr(pg, "WATCHING_CHANGE_CHECK_S"), "owner 2026-12-27: the watching report is told of a channel change")
         self.assertIn("timeout + paused_seconds(process)", inspect.getsource(pg.run_heavy_work))
 
     def test_a_show_captioned_live_in_parts_is_completed_by_the_scan_and_each_mode_improves_the_ones_below(self):
@@ -56573,10 +56699,11 @@ class TestScansPauseWhileChannelsChange(unittest.TestCase):
         self.assertIn("performance_governor.tune_in_progress()", get_function_source("_background_scan_should_pause"))
         self.assertIn("_background_scan_should_pause()", get_function_source("_python_heavy_should_pause"))
         sweep = get_function_source("_forget_changed_files")
-        self.assertLess(sweep.index("while _python_heavy_should_pause():"), sweep.index("library.file_changed_on_disk(_path)"), "the sweep asks before every file")
+        self.assertLess(sweep.index("if _wait_while_scans_paused(_python_heavy_should_pause):"), sweep.index("library.file_changed_on_disk(_path)"), "the sweep asks before every file")
         src = get_function_source("_wait_out_channel_change_hold")
         held = [True, True, False]
-        ns = {"performance_governor": types.SimpleNamespace(tune_in_progress=lambda: held.pop(0), TUNE_PAUSE_CHECK_SECONDS=0.25), "time": time,
+        ns = {"performance_governor": types.SimpleNamespace(tune_in_progress=lambda: held.pop(0), TUNE_PAUSE_CHECK_SECONDS=0.25,
+                                                            wait_while_held=lambda held_fn, longest=None, stop_event=None: [None for _ in iter(held_fn, False)]), "time": time,
               "_app_shutting_down": types.SimpleNamespace(wait=lambda s: False), "log": logging.getLogger("t"), "_log_warn_throttled": lambda *a, **k: None}
         exec(src, ns)
         self.assertFalse(ns["_wait_out_channel_change_hold"]("x"))
@@ -56599,7 +56726,7 @@ class TestScansPauseWhileChannelsChange(unittest.TestCase):
             self.assertTrue(pg.tune_sound_settling(), "from the channel button")
             pg._gate_state["tune_sound_settled"] = True
             self.assertFalse(pg.tune_sound_settling(), "until the picture is steady")
-            src = inspect.getsource(pg.note_tune_steady)
+            src = inspect.getsource(pg._note_tune_steady_now)
             self.assertEqual(src.count('_gate_state["tune_sound_settled"] = True'), 2, "both ends of the settling mark it")
             self.assertIn("ignore_audio=_change_sound", get_function_source("_governor_read_vlc_loss"))
         finally:
@@ -56667,7 +56794,7 @@ class TestScansPauseWhileChannelsChange(unittest.TestCase):
         self.assertIn('broadcaster.on_user_tuned = lambda: _gov.hold_background_for_seconds(_gov.SERVER_TUNE_SETTLE_SECONDS, "a User\'s channel change")', inspect.getsource(server_service))
         self.assertIn('_gov.wait_while_tuning(self._stop, "the server\'s file scan")', inspect.getsource(server_scanner))
         self.assertIn('_gov.wait_while_tuning(stop_event, "the server\'s caption scan")', inspect.getsource(server_captions.CaptionPacer.before_piece))
-        self.assertIn("self.watching_provider() != _sent_channel", inspect.getsource(server_sync))
+        self.assertIn("self._watching_changed.wait(WATCHING_REPORT_S)", inspect.getsource(server_sync.ScheduleClient._report_watching), "a new channel is reported as soon as it is noted")
 
     def test_wait_while_tuning_holds_and_lets_go(self):
         import performance_governor as pg
@@ -57496,7 +57623,7 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
         import pc_heat
         state = {}
         clock = [0.0]
-        share = lambda heat, org: pc_heat.caption_share(state, heat, 83, org, 50, 80.0, 5, 3.0, 20, backoff_every=300.0, now=clock[0])[0]
+        share = lambda heat, org: pc_heat.caption_share(state, heat, 83, org, 50, 20, now=clock[0])[0]
         self.assertEqual(share(70, False), 83)
         self.assertEqual(share(70, True), 50, "room for the Organizer's conversions")
         self.assertEqual(share(86, True), 45, "hot: a few % under the share that heated it")
@@ -57519,7 +57646,7 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
         import pc_heat
         state = {}
         clock = [0.0]
-        share = lambda heat: pc_heat.caption_share(state, heat, 83, False, 50, 80.0, 5, 3.0, 20, backoff_every=300.0, now=clock[0])[0]
+        share = lambda heat: pc_heat.caption_share(state, heat, 83, False, 50, 20, now=clock[0])[0]
         share(86)
         for n in range(60):
             clock[0] += 5.0
@@ -57531,17 +57658,39 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
         # WARNING: owner 2026-12-19: "its suppose to respect other programs running like firefox so, make sure its doing that and saying hey, lets both back down and make room for it".
         import pc_heat
         state = {}
-        share, why = pc_heat.caption_share(state, 70, 83, False, 50, 80.0, 5, 3.0, 20, others=45.0, room=10, others_named="firefox.exe 40%")
+        share, why = pc_heat.caption_share(state, 70, 83, False, 50, 20, others=45.0, room=10, others_named="firefox.exe 40%")
         self.assertEqual(share, 45)
         self.assertIn("firefox.exe 40%", why)
-        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 50, 80.0, 5, 3.0, 20, others=5.0, room=10)[0], 83, "the room is given back when Firefox lets go")
-        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 50, 80.0, 5, 3.0, 20, others=95.0, room=10)[0], 20, "never under the floor")
+        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 50, 20, others=5.0, room=10)[0], 83, "the room is given back when Firefox lets go")
+        self.assertEqual(pc_heat.caption_share(state, 70, 83, False, 50, 20, others=95.0, room=10)[0], 20, "never under the floor")
 
-    def test_the_captions_and_the_organizer_back_off_by_the_same_numbers(self):
+    def test_the_captions_the_organizer_and_the_throttle_follow_one_heat_rule(self):
+        # WARNING: owner 2026-12-27: "create one that provides the info to all 3 locations properly".
         import performance_governor as gov
-        self.assertEqual(gov.CAPTION_HEAT_BACKOFF_PERCENT, int(round(gov.ORGANIZER_HEAT_BACKOFF_STEP * 100)))
-        self.assertEqual(gov.CAPTION_HEAT_COOL_BELOW_C, gov.ORGANIZER_HEAT_COOL_BELOW_C)
-        self.assertEqual(gov.CAPTION_HEAT_TARGET_C, gov.ORGANIZER_HEAT_TARGET_C)
+        import pc_heat
+        rule = pc_heat.heat_rule()
+        self.assertEqual((rule["target_c"], rule["step"], rule["every_s"], rule["cool_below"]),
+                         (gov.PC_HEAT_TARGET_C, gov.PC_HEAT_BACKOFF_STEP, gov.PC_HEAT_BACKOFF_EVERY_SECONDS, gov.PC_HEAT_COOL_BELOW_C))
+        for gone in ("ORGANIZER_HEAT_TARGET_C", "ORGANIZER_HEAT_BACKOFF_STEP", "ORGANIZER_HEAT_COOL_BELOW_C", "CAPTION_HEAT_TARGET_C", "CAPTION_HEAT_BACKOFF_PERCENT", "CAPTION_HEAT_COOL_BELOW_C"):
+            self.assertFalse(hasattr(gov, gone), gone + " was a copy of the one heat rule")
+        self.assertIn("heat_ceiling(state, heat, share, peak, full, floor, step, now, rule)", inspect.getsource(pc_heat.caption_share))
+        speed_src = open(os.path.join(ROOT, "scripts", "organizer", "core", "speed.py"), encoding="utf-8").read()
+        self.assertIn("pc_heat.heat_ceiling(state, heat, d, peak, 1.0, DUTY_MIN", speed_src)
+        self.assertNotIn("_HEAT_SCRIPT", speed_src, "one PowerShell reads the heat for every process (pc_heat)")
+        self.assertIn("pc_heat.is_hot(self._heat_state, heat", inspect.getsource(gov.Throttle._target))
+        self.assertIn('_signals["pc_heat_c"] = pc_heat.now()', get_function_source("_governor_feed_tick"))
+        self.assertIn("_follow = pc_heat.follower_values(_gov)", open(os.path.join(ROOT, "scripts", "server", "server_service.py"), encoding="utf-8").read())
+
+    def test_the_throttle_narrows_the_scans_while_the_pc_is_hot(self):
+        import performance_governor as gov
+        t = gov.Throttle(16.0, "heat-test")
+        base = {"background_active": True, "background_lanes": "loudness"}
+        self.assertEqual(t._target(dict(base, pc_heat_c=70.0))[0], 0)
+        target, reason, _imm = t._target(dict(base, pc_heat_c=86.0))
+        self.assertEqual(target, gov.PC_HEAT_THROTTLE_LEVEL)
+        self.assertIn("pc_heat=86C", reason)
+        self.assertEqual(t._target(dict(base, pc_heat_c=78.0))[0], gov.PC_HEAT_THROTTLE_LEVEL, "not cool by the margin yet: still hot")
+        self.assertEqual(t._target(dict(base, pc_heat_c=76.0))[0], 0, "cool again")
 
     def test_the_cap_is_changed_on_the_running_job_and_kept_for_a_new_one(self):
         with mock.patch.object(media, "_helper_job", {"handle": None, "tried": False}):
@@ -57557,14 +57706,14 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
         self.assertIn('values["with_organizer"]', follower)
         self.assertIn('others_use, top = look()', follower)
         self.assertIn('"; busiest programs: " + top if top else ""', follower)
-        self.assertIn("target=pc_heat.run_caption_follower", open(os.path.join(ROOT, "scripts", "server", "server_service.py"), encoding="utf-8").read(), "the tray's caption models follow it too")
-        self.assertIn('threading.Thread(target=_caption_heat_loop, daemon=True, name="CaptionHeat").start()', MAIN_SRC)
+        self.assertIn('"CaptionHeat", pc_heat.run_caption_follower', open(os.path.join(ROOT, "scripts", "server", "server_service.py"), encoding="utf-8").read(), "the tray's caption models follow it too")
+        self.assertIn('job_manager.start("CaptionHeat", _caption_heat_loop, lane="caption", loop=True)', MAIN_SRC)
 
     def test_conversions_pause_only_at_the_danger_heat(self):
         import performance_governor as gov
         self.assertEqual((gov.ORGANIZER_HEAT_PAUSE_C, gov.ORGANIZER_HEAT_RESUME_C), (95.0, 88.0))
         self.assertGreater(gov.CAPTION_HEAT_FLOOR_PERCENT, 0)
-        self.assertEqual((gov.CAPTION_CAP_WITH_ORGANIZER_PERCENT, gov.CAPTION_HEAT_BACKOFF_PERCENT, gov.ORGANIZER_HEAT_BACKOFF_STEP, gov.ORGANIZER_HEAT_COOL_BELOW_C), (50, 5, 0.05, 3.0))
+        self.assertEqual((gov.CAPTION_CAP_WITH_ORGANIZER_PERCENT, gov.PC_HEAT_BACKOFF_STEP, gov.PC_HEAT_COOL_BELOW_C), (50, 0.05, 3.0))
 
 
 class TestLiveCaptionsKeepTheirSpeed(unittest.TestCase):
@@ -57748,7 +57897,7 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         queue = get_function_source("_queue_mono_checks")
         self.assertIn("if media._is_network_path(_fp):\n                continue", queue)
         run = get_function_source("_run_mono_checks")
-        self.assertIn("while _background_scan_should_pause() or _someone_watching_from_here():", run)
+        self.assertIn("if _wait_while_scans_paused(lambda: _background_scan_should_pause() or _someone_watching_from_here()):", run)
         self.assertIn("server_scanner.read_watching_state(_app_root_dir())", get_function_source("_someone_watching_from_here"))
 
     def test_only_the_servers_channels_are_on_while_it_streams(self):
@@ -57763,7 +57912,7 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         # WARNING: owner 2026-12-21: the pointer and the Yes/No popup go once Yes starts the update; the video plays on under the bar.
         self.assertIn('if app_state.get("update_install_active", False):\n        return False', get_function_source("_mouse_menu_active"))
         self.assertIn('and not app_state.get("update_install_active", False)', get_function_source("_mouse_pointer_sync"))
-        block = MAIN_SRC.split('    if app_state.get("show_clear_confirm", False):\n        _popup_target = _overlay_target(screen)', 1)[1][:900]
+        block = MAIN_SRC.split('    if app_state.get("show_clear_confirm", False):\n        _popup_target = _overlay_target(screen)', 1)[1][:1600]
         self.assertLess(block.index("_draw_update_install_overlay(_popup_target)"), block.index("            render_clear_confirm_popup(_popup_target"))
 
     def test_the_station_name_goes_with_a_streamed_channel(self):
@@ -58376,7 +58525,7 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         click = MAIN_SRC[MAIN_SRC.index('elif _as_row_id == "caption_quality":'):MAIN_SRC.index('elif _as_row_id == "tv_guide_options":')]
         self.assertIn('_open_confirm("caption_max_download", focus="buttons")', click)
         self.assertIn("not app_state.get(\"_caption_max_download\")", click, "a press while it downloads does nothing")
-        self.assertIn('threading.Thread(target=_caption_max_download, daemon=True, name="CaptionMaxDownload").start()', MAIN_SRC)
+        self.assertIn('job_manager.start("CaptionMaxDownload", _caption_max_download, lane="caption")', MAIN_SRC)
         self.assertEqual(MAIN_SRC.count("        _caption_max_declined()"), 2, "No and Back both go on past Max")
         ready = get_function_source("_caption_max_download")
         self.assertIn("media.caption_model_download(_size, _shown)", ready)
@@ -58449,7 +58598,7 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         take = get_function_source("_take_server_rows")
         self.assertIn("_c not in _sent and _is_server_channel(_c)", take, "a server channel the server stopped sending is dropped")
         self.assertIn('unlink_channel(_hub_channel_key(_ch), "dropped@%d:" % int(time.time()))', take)
-        self.assertIn("_take_server_rows(_channels, unlink_dropped=True)", MAIN_SRC, "a User's copy is unlinked; the server's own program leaves the service's rows to its planner")
+        self.assertIn("_take_server_rows(_remote_rows_through_hub(_channels), unlink_dropped=True)", MAIN_SRC, "a User's copy is unlinked; the server's own program leaves the service's rows to its planner")
         self.assertEqual(MAIN_SRC.count("_take_server_rows(_raw)"), 1)
         step = get_function_source("_hub_writer_step")
         self.assertIn("_hub_writer_item_ends[channel_key] = None if _ends is None else _ends - (_play_epoch - _epoch)", step,
@@ -58634,7 +58783,7 @@ class TestTheBackgroundScansTakeTurns(unittest.TestCase):
         import server_captions, server_scanner
         piece = inspect.getsource(server_captions.CaptionScanner.caption_file)
         self.assertLess(piece.index("with self._scan_turn():"), piece.index("model = self._model_for_now()"))
-        self.assertLess(piece.index("if not self.pacer.before_piece(self._stop):"), piece.index("with self._scan_turn():"), "the rest before a piece is not held in a turn")
+        self.assertLess(piece.index("if not self.pacer.before_piece(self._stop) or self._switched_off():"), piece.index("with self._scan_turn():"), "the rest before a piece is not held in a turn")
         files = inspect.getsource(server_scanner.FactsScanner.scan_once)
         self.assertIn('self.turns.turn("files", "S" if place < self._profile_items else "R", self._stop)', files)
         self.assertLess(files.index("scanned = self._scan_file(probe, path)"), files.index("self._stop.wait(pause)"))
@@ -58905,8 +59054,9 @@ class TestHubBundlesStepTwo(unittest.TestCase):
         self.assertFalse(set(got) & set(files[:4]), got)
 
     def test_holiday_days_keep_their_own_place_for_now(self):
-        self.assertIn("@_outside_hub_bundles\ndef project_holiday_days(", inspect.getsource(media))
-        self.assertIn("@_outside_hub_bundles\ndef build_holiday_cycle(", inspect.getsource(media))
+        self.assertNotIn("_outside_hub_bundles", inspect.getsource(media), "owner 2026-12-27: holiday days follow the HUB's record like every block")
+        self.assertIn("record = holiday_record(now_abs, hub_record)", inspect.getsource(media.project_holiday_days))
+        self.assertIn("media.drawing_from_hub_bundles(media.holiday_record(_h_block_abs))", MAIN_SRC)
 
 
 class TestEveryScheduleFollowsTheHub(unittest.TestCase):
@@ -58950,6 +59100,234 @@ class TestCommercialLapsFollowTheHub(unittest.TestCase):
         self.assertIn("_ledger_ad_taken(ceiling, com[\"path\"])", src)
 
 
+class TestOneNameReaderForTheAppAndTheOrganizer(unittest.TestCase):
+    """owner 2026-12-27: "Create one that feeds both locations properly so they get the same answers"."""
+
+    def test_the_app_and_the_organizer_read_names_with_name_reader(self):
+        import name_reader
+        self.assertIn("name_reader.read(text)", inspect.getsource(media._flex_episode_marker))
+        self.assertIn("return name_reader.movie_tag(text)", inspect.getsource(media.movie_tag_parts))
+        org = os.path.join(ROOT, "scripts", "organizer", "tools")
+        self.assertIn("name_reader.extra_tag(name)", open(os.path.join(org, "media.py"), encoding="utf-8").read())
+        tidy_src = open(os.path.join(org, "tidy.py"), encoding="utf-8").read()
+        self.assertIn('said = name_reader.read(base.replace("_", " "))', tidy_src)
+        self.assertIn("name_reader.movie_tag_text(season, after_episode, number)", open(os.path.join(org, "retro_tv.py"), encoding="utf-8").read())
+        self.assertFalse(hasattr(media, "_MOVIE_TAG_RE"), "one movie-tag pattern, in name_reader")
+
+    def test_both_get_the_same_answer_for_the_names_that_differed(self):
+        self.assertEqual(media._flex_episode_marker("Pokemon S01E11M01 Mewtwo"), (1, media.movie_tag_number(11, 1)))
+        self.assertIsNone(media._flex_episode_marker("The Office S01X01 The Accountants"), "an extra is never episode 1")
+        self.assertTrue(media._flex_is_non_episode_track({"path": "/tv/The Office/Season 1/The Office S01X01 The Accountants.mkv"}))
+        self.assertEqual(media._flex_episode_marker("Show S02E05"), (2, 5))
+        self.assertEqual(media._flex_episode_marker("Episode 4 - Title"), (0, 4))
+        self.assertEqual(media.season_movie_tag(1, media.movie_tag_number(11, 1)), "S01E11M01")
+        self.assertEqual(media.season_movie_tag(media.SEASON_MOVIE_NUMBER_BASE, media.movie_tag_number(0, 2)), "M02")
+        tidy_src = open(os.path.join(ROOT, "scripts", "organizer", "tools", "tidy.py"), encoding="utf-8").read()
+        pattern = re.search(r'SERIES_MOVIE = re\.compile\(r"(.*?)", re\.I\)', tidy_src).group(1)
+        self.assertEqual(re.match(pattern, "Pokemon S01E11M01 Mewtwo", re.I).group(1), "Pokemon", "the Organizer reads S01E11M01 as Pokemon's movie, as the app does")
+
+
+class TestTheServersRowsGoThroughTheHub(unittest.TestCase):
+    """Owner 2026-12-27: "so the server feeds the HUB the information then the Guide grabs it from the HUB. it works exactly the same except the HUB delivers the info after it gets it from the server"."""
+
+    def _ns(self, hub, live):
+        import media_library
+        logged = []
+        saved = {"server_rows_switched": {"user:host:server1:": [ch for ch in live]}}
+        ns = {"os": os, "time": time, "log": types.SimpleNamespace(info=lambda f, *a: logged.append(f % a), warning=lambda f, *a: logged.append(f % a)),
+              "db": types.SimpleNamespace(config=saved, save_settings=lambda: None, channels_db={}), "station_clock": types.SimpleNamespace(now_epoch=lambda: 1000.0),
+              "_server_rows": {}, "_server_rows_live": set(live), "_server_rows_local": set(), "_server_rows_placed": {}, "_server_rows_marked": {},
+              "_server_rows_scope_key": lambda: "user:host:server1:", "_is_server_channel": lambda ch: True, "LOCAL_PROFILE_ROWS_HOURS_AHEAD": 12.0,
+              "SERVER_ROWS_BEHIND_S": 10800.0, "_log_swallowed": lambda where, error: logged.append(where)}
+        fake_ml = types.ModuleType("media_library")
+        fake_ml.shared_schedule_hub = lambda: hub
+        for name in ("_server_row", "_place_server_rows", "_hub_server_raw_rows", "_remote_rows_through_hub"):
+            exec(get_function_source(name), ns)
+        return ns, logged, fake_ml
+
+    def test_a_live_channels_rows_are_written_to_the_hub_and_read_back_from_it(self):
+        hub = _real_hub(self)
+        ns, logged, fake_ml = self._ns(hub, ["05"])
+        sent = {"05": [[990.0, 30.0, "episode", "2026_328_Full Day@1", 0, {"path": "/m/a.mp4"}], [1020.0, 30.0, "commercial", "2026_328_Full Day@1", 1, {"path": "/m/c.mp4"}]],
+                "06": [[1000.0, 30.0, "episode", "2026_328_Full Day@1", 0, {"path": "/m/b.mp4"}]]}
+        with patch.dict(sys.modules, {"media_library": fake_ml}):
+            out = ns["_remote_rows_through_hub"](sent)
+        self.assertEqual([(ch, key, [r["path"] for r in rows]) for ch, key, rows in _real_hub_sets(hub)], [("05", "2026_328_Full Day@1", ["/m/a.mp4", "/m/c.mp4"])],
+                         "the live channel's rows are in the HUB; a channel not switched yet is not written")
+        self.assertEqual([(r[0], r[5]["path"]) for r in out["05"]], [(990.0, "/m/a.mp4"), (1020.0, "/m/c.mp4")], "what is handed on is the HUB's answer")
+        self.assertIs(out["06"], sent["06"], "a channel not on the server's rows yet keeps them as sent until it switches")
+        self.assertEqual([line for line in logged if "could not" in line or "gave back no rows" in line], [])
+
+    def test_the_server_sends_its_hub_updates_together_on_one_beat(self):
+        import server_sync
+        run = inspect.getsource(server_sync.ScheduleBroadcaster._run)
+        self.assertIn("beat = newcomers or _beat_now - self._last_update_beat >= SERVER_HUB_UPDATE_EVERY_S", run)
+        self.assertIn("for slot_id, path in (slots.items() if beat else ()):", run)
+        self.assertIn("if anyone and beat:", run)
+        self.assertLess(run.index("self._send_files(slot_id, channels)"), run.index("self._send_clocks(slot_id, channels)"))
+        self.assertLess(run.index("self._send_clocks(slot_id, channels)"), run.index("self._send_rows(slot_id, channels)"))
+        import performance_governor as gov
+        self.assertLessEqual(gov.SERVER_HUB_UPDATE_EVERY_S, gov.SERVER_CLOCKS_REFRESH_S)
+
+
+class TestTheJobManager(unittest.TestCase):
+    """Owner 2026-12-27: "i want every job named and given its spot when it runs, on its thread, on its core ... merging threads and taking more turns"; "it just stays away from the core/threads set aside for playback, channel changing"."""
+
+    def test_one_off_jobs_of_a_lane_take_turns_and_loops_hold_none(self):
+        import job_manager
+        with mock.patch.object(job_manager, "lane_slots", lambda lane: 1), mock.patch.dict(job_manager._lanes, clear=True):
+            order, gate = [], threading.Event()
+
+            def first():
+                order.append("first starts")
+                gate.wait(5)
+                order.append("first ends")
+
+            def second():
+                order.append("second runs")
+
+            a = job_manager.start("TestFirst", first, lane="boot")
+            time.sleep(0.1)
+            b = job_manager.start("TestSecond", second, lane="boot")
+            loop_ran = threading.Event()
+            c = job_manager.start("TestLoop", loop_ran.set, lane="boot", loop=True)
+            free_ran = threading.Event()
+            d = job_manager.start("TestWriter", free_ran.set, lane="writer")
+            self.assertTrue(free_ran.wait(2), "owner Wine test 2026-12-27: a lane whose work takes turns at the governor (or is quick, like a write) takes no second turn here")
+            self.assertTrue(loop_ran.wait(2), "a long-running loop never waits for a turn")
+            time.sleep(0.1)
+            self.assertEqual(order, ["first starts"], "the second one-off waits for the first's turn to end")
+            self.assertIn("TestFirst", [j[0] for j in job_manager.running()])
+            gate.set()
+            for t in (a, b, c, d):
+                t.join(5)
+            self.assertEqual(order, ["first starts", "first ends", "second runs"])
+            self.assertEqual(a.name, "TestFirst", "every job runs on a thread named for it")
+
+    def test_every_background_thread_is_made_by_the_manager(self):
+        # WARNING: owner 2026-12-27: "stop leaving me with half finished shit"; every thread outside playback, channel changes, the screen, the HUB writer, live captions, streaming and the game is the manager's.
+        left = {}
+        for folder, _dirs, files in os.walk(os.path.join(ROOT, "scripts")):
+            for name in files:
+                path = os.path.join(folder, name)
+                if not name.endswith(".py") or "__pycache__" in path or name in ("job_manager.py", "update_helper.py", "station_clock.py", "timeline.py"):
+                    continue
+                for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
+                    if isinstance(node, ast.Call) and ast.unparse(node.func) in ("threading.Thread", "Thread"):
+                        kw = {k.arg: ast.unparse(k.value) for k in node.keywords}
+                        left[kw.get("name", "?")] = name
+        for node in ast.walk(ast.parse(MAIN_SRC)):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("threading.Thread", "Thread"):
+                kw = {k.arg: ast.unparse(k.value) for k in node.keywords}
+                left[kw.get("name", "?")] = "retro_tv_emulator.py"
+        allowed = re.compile(r"(?i)WhenReady|Seek|Volume|AudioTrack|DumpDvd|Unmute|Mute|OpenAfterStop|audio-follow|LiveCaption|LiveRemux|HubWriter|VlcLog|Playback|Screen|Vlc|vlc|AudioDevice|ChannelReady|Libretro|libretro|GamePad|Xi|Hid|visualizer|Watchdog|StationClock|Ch03MusicPick|stereo-toggle|NextItemPrep|ReadAheadFile|picbox|prime-|ShareRelay|ServerHttpFiles|PictureEndCheck|PictureResync|OnDemandDurationProbe|FileProbeWorker|DiscInfoProbeWorker|PathExistsProbe|HubRowSync|AiringWarm|boot-ready|boot-loudness|content-activate|listing-read-ahead|loudness-other-tracks|MusicSeekAfterOpen")
+        stray = sorted(n for n in left if not allowed.search(n))
+        self.assertEqual(stray, [], "a background thread started outside the job manager")
+
+    def test_lanes_are_sized_by_the_pc_and_jobs_stay_off_the_playback_cores(self):
+        import job_manager
+        import performance_governor as gov
+        self.assertEqual(gov.JOB_LANE_SLOTS["writer"]["STRONG"], 1)
+        self.assertEqual(gov.JOB_LANE_SLOTS["probe"]["WEAK"], 1)
+        src = inspect.getsource(job_manager._pin_this_thread)
+        self.assertIn("G.background_core_mask(own.value)", src, "the same processors the heavy helper programs are kept off")
+        self.assertIn("SetThreadAffinityMask", src)
+        for started in ('job_manager.start("DurationScan", _duration_scan_worker, lane="probe", loop=True)',
+                        'job_manager.start("PanScanSave", _write',):
+            self.assertIn(started, MAIN_SRC)
+        for kept in ("SeekWhenReady", "ApplyVolumeWhenReady", "DoUnmute", "HubWriter"):
+            self.assertNotIn('job_manager.start("%s"' % kept, MAIN_SRC, kept + " belongs to playback or the HUB writer and is left alone")
+
+
+class TestEveryWaitLivesInTheGovernor(unittest.TestCase):
+    """Owner 2026-12-27: "update the performance governor to hold the stuff it was suppose to"."""
+
+    def test_no_fixed_wait_or_time_limit_is_written_in_the_code(self):
+        import performance_governor as gov
+        found, unnamed = [], []
+        for folder, _dirs, files in os.walk(os.path.join(ROOT, "scripts")):
+            for name in files:
+                path = os.path.join(folder, name)
+                if not name.endswith(".py") or name in ("performance_governor.py", "make_manifest.py") or "__pycache__" in path:
+                    continue
+                tree = ast.parse(open(path, encoding="utf-8").read())
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.Call):
+                        continue
+                    tail = ast.unparse(node.func).split(".")[-1]
+                    if tail in ("sleep", "wait", "join") and node.args and isinstance(node.args[0], ast.Constant) and type(node.args[0].value) in (int, float) and node.args[0].value > 0:
+                        found.append("%s:%d" % (name, node.lineno))
+                    for k in node.keywords:
+                        if k.arg == "timeout" and isinstance(k.value, ast.Constant) and type(k.value.value) in (int, float) and k.value.value > 0:
+                            found.append("%s:%d" % (name, node.lineno))
+                    if ast.unparse(node.func) == "_wait_s" and isinstance(node.args[0], ast.Constant):
+                        wanted = node.args[0].value
+                        if getattr(gov, wanted, None) != node.args[1].value:
+                            unnamed.append("%s:%d %s" % (name, node.lineno, wanted))
+        main = ast.parse(MAIN_SRC)
+        for node in ast.walk(main):
+            if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in ("sleep", "wait", "join") and node.args and isinstance(node.args[0], ast.Constant) and type(node.args[0].value) in (int, float) and node.args[0].value > 0:
+                found.append("retro_tv_emulator.py:%d" % node.lineno)
+        self.assertEqual(found, [], "a wait or time limit written straight into the code")
+        self.assertEqual(unnamed, [], "a WAIT_* name missing from performance_governor.py, or its fallback differs")
+
+
+class TestTheClipOpenStepsRunOnOneThreadAndWakeOnVlcEvents(unittest.TestCase):
+    """Owner 2026-12-27: "fine if its just tidy with a small gain but wont ruin what we have built or change how it works. then do it. i want to get ride of any constant check we can in place of stuff that lets it know when instead"."""
+
+    def _runner(self):
+        start = MAIN_SRC.index("    def _run_clip_open_steps(self, steps):")
+        start = MAIN_SRC.rindex("\n", 0, start) + 1
+        src = MAIN_SRC[start:MAIN_SRC.index("\n                def ", start + 10)]
+        ns = {"time": time, "log": logging.getLogger("t")}
+        exec("class _E:\n" + "\n".join("    " + line for line in textwrap.dedent(src).splitlines()), ns)
+        engine = ns["_E"]()
+        engine._state_cond = threading.Condition()
+        engine._vlc_event_count = 0
+        return engine
+
+    def test_steps_run_side_by_side_and_an_event_wakes_the_ones_that_wait_for_one(self):
+        engine = self._runner()
+        order = []
+
+        def waits_for_vlc():
+            order.append("event step looks")
+            yield ("event", 5.0)
+            order.append("event step woke")
+
+        def on_a_timer():
+            order.append("timer step looks")
+            yield ("time", 0.2)
+            order.append("timer step again")
+
+        started = time.monotonic()
+        t = threading.Thread(target=engine._run_clip_open_steps, args=([("a", waits_for_vlc()), ("b", on_a_timer())],))
+        t.start()
+        time.sleep(0.05)
+        self.assertEqual(order, ["event step looks", "timer step looks"], "both start at once, as their own threads did")
+        with engine._state_cond:
+            engine._vlc_event_count += 1
+            engine._state_cond.notify_all()
+        t.join(3)
+        self.assertLess(time.monotonic() - started, 1.0, "the VLC event woke the step that waited for one; it did not wait its 5 s")
+        self.assertEqual(sorted(order[2:]), ["event step woke", "timer step again"])
+
+    def test_the_clip_open_starts_one_thread_and_the_steps_keep_their_checks(self):
+        body = MAIN_SRC[MAIN_SRC.index('_open_steps = [("volume", self._volume_steps(filepath))]'):MAIN_SRC.index('name="ClipAudioTrack").start()')]
+        self.assertLess(body.index("self._volume_steps(filepath)"), body.index("self._native_dims_steps("), "owner Wine test 2026-12-27: the volume step first")
+        self.assertLess(body.index('name="ClipOpenSteps").start()'), body.index("self._saved_audio_track_steps(_fp)"), "the audio track step (it reads the header) on its own thread")
+        for step in ("self._dvd_title_map_steps()", "self._saved_audio_track_steps(_fp)", "self._volume_steps(filepath)",
+                     "self._native_dims_steps(filepath, _norm_fp, self._seek_generation)", "self._dvd_native_dims_steps(self._seek_generation)"):
+            self.assertIn(step, body)
+        for gone in ('name="RunAudioTrackApply"', 'name="ApplyVolumeWhenReady"', 'name="ApplyNativeDimsWhenReady"', 'name="DumpDvdTitleMap"'):
+            self.assertNotIn(gone, MAIN_SRC)
+        for event in ("MediaPlayerVout", "MediaPlayerESAdded", "MediaPlayerTimeChanged"):
+            self.assertIn('"%s"' % event, MAIN_SRC)
+        steps = MAIN_SRC[MAIN_SRC.index("def _native_dims_steps("):MAIN_SRC.index("def _reapply_track_gain(")]
+        self.assertNotIn("time.sleep(", steps, "no step sleeps on a timer while it waits for VLC")
+        self.assertNotIn("pygame.time.wait(", steps)
+
+
 class TestHeatCeilingsAreGivenBack(unittest.TestCase):
     """owner 2026-12-26 (send_logs105): the conversions ran 10% of the time for two hours at 64-79 C; the captions share follows the same rule."""
 
@@ -58957,13 +59335,13 @@ class TestHeatCeilingsAreGivenBack(unittest.TestCase):
         import pc_heat
         st, t = {}, 0.0
         for _ in range(12):
-            pc_heat.caption_share(st, 85.0, 100, False, 50, 80.0, 5, 3.0, 10, backoff_every=300.0, now=t)
+            pc_heat.caption_share(st, 85.0, 100, False, 50, 10, now=t)
             t += 301.0
         low = st["ceiling"]
         self.assertLess(low, 60)
         for _ in range(200):
             t += 60.0
-            share, _why = pc_heat.caption_share(st, 70.0, 100, False, 50, 80.0, 5, 3.0, 10, backoff_every=300.0, now=t)
+            share, _why = pc_heat.caption_share(st, 70.0, 100, False, 50, 10, now=t)
         self.assertEqual(st["ceiling"], 100)
         self.assertEqual(share, 100)
 

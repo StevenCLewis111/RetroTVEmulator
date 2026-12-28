@@ -21,6 +21,8 @@ import pygame
 import pygame.gfxdraw
 import menu_nav as _nav
 import performance_governor as _gov
+# WARNING: owner 2026-12-27: background jobs are started through job_manager (named, in a lane, off the playback processors).
+import job_manager
 import ui as _ui
 import media as _media_listing
 import game_library as _game_library
@@ -61,6 +63,13 @@ except Exception:
 _SEVENZIP_RUN_KW = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if sys.platform == "win32" else {}
 
 
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
+
+
 def _bundled_7zip_candidates():
     """The app's own 7-Zip places, nearest first: 7z.exe (opens .7z, .zip and .rar) before 7za.exe (7-Zip Extra: .7z and .zip, no .rar), each in _internal\\tools\\7zip in the built app, then tools\\7zip beside the main script in the project."""
     # WARNING: owner 2026-11-03: portable, no install needed
@@ -99,7 +108,7 @@ def _find_7zip_exe():
             r = subprocess.run(
                 [path, "i"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=5, **_SEVENZIP_RUN_KW,
+                timeout=_wait_s("WAIT_GAME_DECK_FIND_7ZIP_EXE_TIMEOUT", 5), **_SEVENZIP_RUN_KW,
             )
             if r.returncode == 0:
                 if path in bundled:
@@ -152,7 +161,7 @@ def _list_archive_entries(archive_path):
                 return None
             list_r = subprocess.run(
                 [_7ZIP_EXE, "l", "-slt", archive_path],
-                capture_output=True, text=True, timeout=30, **_SEVENZIP_RUN_KW,
+                capture_output=True, text=True, timeout=_wait_s("WAIT_GAME_DECK_LIST_ARCHIVE_ENTRIES_TIMEOUT", 30), **_SEVENZIP_RUN_KW,
             )
             if list_r.returncode != 0:
                 log.warning("[GAMES] 7-Zip could not list %s (exit %s): %s", os.path.basename(archive_path), list_r.returncode,
@@ -635,7 +644,14 @@ BIOS_HINT_FILES = {
     "GAMECUBE": ("Add Dolphin Sys Folder Here.txt",),
     "PSP": ("Add PPSSPP Data Here (ppge_atlas.zim and the rest).txt",),
 }
-OLD_BIOS_HINT = "Add Bios Here.txt"
+# WARNING: owner 2026-12-27 ("ill leave it as an extra instruction. add bios here then the list of bios"): the general note stays in each BIOS folder and lists the files its core looks for there.
+BIOS_NOTE = "Add Bios Here.txt"
+
+
+def bios_note_text(console):
+    """The general note's words for a console: "Add BIOS here." and the BIOS files its core looks for in this folder (BIOS_HINT_FILES)."""
+    wanted = [re.sub(r"^Add ", "", hint[:-len(".txt")]).replace(" Here", "", 1) for hint in BIOS_HINT_FILES.get(console, ())]
+    return "Add BIOS here.\n\nThis folder needs:\n" + "".join("- %s\n" % name for name in wanted)
 
 
 def bios_hint_dir(base_dir, console):
@@ -671,12 +687,14 @@ def _ensure_bios_hints(folder, console):
                     wrote = True
                 except OSError as _hint_error:
                     log.warning("[GAMES] could not write the BIOS hint %s in %s: %s", hint, folder, _hint_error)
-    old = os.path.join(folder, OLD_BIOS_HINT)
-    if OLD_BIOS_HINT in names and os.path.getsize(old) == 0:
+    note = os.path.join(folder, BIOS_NOTE)
+    if console in BIOS_FILE_NAMES and (BIOS_NOTE not in names or os.path.getsize(note) == 0):
         try:
-            os.remove(old)
-        except OSError as _old_error:
-            log.warning("[GAMES] could not take away the old BIOS hint %s: %s", old, _old_error)
+            with open(note, "w", encoding="utf-8") as fh:
+                fh.write(bios_note_text(console))
+            wrote = True
+        except OSError as _note_error:
+            log.warning("[GAMES] could not write the BIOS note %s: %s", note, _note_error)
     return wrote
 
 
@@ -3860,7 +3878,7 @@ def _xi_nav_worker():
 
 
 if _WIN:
-    threading.Thread(target=_xi_nav_worker, daemon=True).start()
+    threading.Thread(target=_xi_nav_worker, daemon=True, name="XiNavWorker").start()
 
 
 # ============================================================================
@@ -4202,7 +4220,7 @@ class ExternalGameDeck:
         self._libretro_disconnect_player = None
         self._libretro_multitap_auto_engaged = False
         self._libretro_multitap_pending = False
-        threading.Thread(target=self._preload_logos_async, daemon=True).start()
+        job_manager.start("PreloadLogosAsync", self._preload_logos_async, lane="boot")
 
     # ========================================================================
     # SECTION: Config, console folders & profile sync
@@ -4656,7 +4674,7 @@ class ExternalGameDeck:
             except Exception as e:
                 log.warning("[LIBRETRO] Bezel prepare failed for %s: %s", console, e)
 
-        th = threading.Thread(target=_run, name="BorderPrep", daemon=True)
+        th = job_manager.thread("BorderPrep", _run, lane="misc", loop=True)
         th.start()
         return th, holder
 
@@ -5758,7 +5776,7 @@ class ExternalGameDeck:
                 self._disc_drive_looking.discard(key)
                 if (was is None or was[0]) != found:
                     self._disc_drives_stale = True
-            threading.Thread(target=_look, daemon=True, name="DiscDriveLook").start()
+            job_manager.start("DiscDriveLook", _look, lane="drive")
         return True if hit is None else hit[0]
 
     def _cover_top(self, console, folder):
@@ -6079,11 +6097,7 @@ class ExternalGameDeck:
         self._scan_started_ticks = pygame.time.get_ticks()
         self._pending_scan_is_background = is_background
 
-        self._scan_thread = threading.Thread(
-            target=self._scan_roms_worker,
-            args=(req_id, console, target_folder, exts),
-            daemon=True,
-        )
+        self._scan_thread = job_manager.thread("ScanRomsWorker", self._scan_roms_worker, args=(req_id, console, target_folder, exts), lane="misc", loop=True)
         self._scan_thread.start()
 
     _ROM_TAG_RE = _game_library.ROM_TAG_RE
@@ -6646,8 +6660,7 @@ class ExternalGameDeck:
         if self.dvd_is_disc_image or not self.dvd_file_path:
             return flow
         flow["stage"] = "lookup"
-        threading.Thread(target=self._dvd_caption_lookup_job, args=(flow,), daemon=True,
-                         name="DVDCaptionsLookup").start()
+        job_manager.thread("DVDCaptionsLookup", self._dvd_caption_lookup_job, args=(flow,), lane="caption").start()
         return flow
 
     @staticmethod
@@ -6798,7 +6811,7 @@ class ExternalGameDeck:
                 if self.dvd_file_path == video_path:
                     self._dvd_captions_asr_srt_path = srt_path
                     self._dvd_captions_asr_state = "done"
-        threading.Thread(target=_job, daemon=True, name="DVDCaptionsASR").start()
+        job_manager.thread("DVDCaptionsASR", _job, lane="caption").start()
 
     def _maybe_auto_apply_dvd_captions(self, vlc):
         """Per-frame tick that turns DVD captions on once, shortly after a title starts, when the DVD Captions toggle is on."""
@@ -10045,7 +10058,7 @@ class ExternalGameDeck:
 
                 list_r = subprocess.run(
                     [_7ZIP_EXE, "l", "-slt", archive_path],
-                    capture_output=True, text=True, timeout=30, **_SEVENZIP_RUN_KW,
+                    capture_output=True, text=True, timeout=_wait_s("WAIT_GAME_DECK_EXTRACT_ROM_FROM_ZIP_TIMEOUT", 30), **_SEVENZIP_RUN_KW,
                 )
                 if list_r.returncode != 0:
                     log.warning(f"[LIBRETRO] 7z list failed for {base_name}: "
@@ -10208,7 +10221,7 @@ class ExternalGameDeck:
         self._libretro_launch_thread = threading.Thread(
             target=self._launch_libretro_worker,
             args=(req_id, console, rom_path, _display_name, _reuse_core),
-            daemon=True,
+            daemon=True, name="LaunchLibretroWorker",
         )
         self._libretro_launch_thread.start()
 

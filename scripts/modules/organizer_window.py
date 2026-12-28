@@ -35,7 +35,6 @@ FPS = _gov.ORGANIZER_WINDOW_FPS if _gov is not None else 30
 IDLE_AFTER_S = _gov.ORGANIZER_WINDOW_IDLE_AFTER_S if _gov is not None else 3.0
 IDLE_FPS = _gov.ORGANIZER_WINDOW_IDLE_FPS if _gov is not None else 8
 RAISE_LOOK_S = _gov.ORGANIZER_WINDOW_RAISE_LOOK_S if _gov is not None else 1.0
-WORK_WAIT_LOOK_S = _gov.ORGANIZER_WINDOW_WORK_WAIT_LOOK_S if _gov is not None else 2.0
 HIDDEN_LOOK_S = _gov.ORGANIZER_WINDOW_HIDDEN_LOOK_S if _gov is not None else 0.25
 TRAY_LOOK_S = _gov.ORGANIZER_WINDOW_TRAY_LOOK_S if _gov is not None else 10.0
 WARM_AFTER_S = _gov.ORGANIZER_WINDOW_WARM_AFTER_S if _gov is not None else 3.0
@@ -380,8 +379,8 @@ def _window_loop(base_dir, raise_path):
     log.info("[ORGANIZER WINDOW] closed")
     # WARNING: the Organizer's work carries on after its window closes, as it does after the program's menu closes; this process ends when the work is done.
     engine = M.engine()
-    while engine.busy():
-        time.sleep(WORK_WAIT_LOOK_S)
+    # WARNING: owner 2026-12-27 ("get ride of any constant check we can in place of stuff that lets it know when instead"): woken by each job's own end.
+    engine.wait_until_idle()
     log.info("[ORGANIZER WINDOW] its work is done; the process ends")
     return 0
 

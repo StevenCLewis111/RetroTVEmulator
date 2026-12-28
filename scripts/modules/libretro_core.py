@@ -18,6 +18,8 @@ import ctypes
 import ctypes.wintypes
 import json
 import threading
+# WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
+import job_manager
 import collections
 import time
 import logging
@@ -60,6 +62,13 @@ except Exception as _governor_import_error:
 # ============================================================================
 # SECTION: Game frame timing (log-only)
 # ============================================================================
+
+
+def _wait_s(name, fallback):
+    """Seconds of a wait or time limit named in performance_governor.py (WAIT_*; a name ending _MS is milliseconds, for pygame.time.wait); the number written at the call when that module is not loaded."""
+    # WARNING: owner 2026-12-27 ("update the performance governor to hold the stuff it was suppose to"): every fixed wait and time limit lives in performance_governor.py; the number at each call is its fallback and must match.
+    _wait_gov = sys.modules.get("performance_governor")
+    return getattr(_wait_gov, name, fallback) if _wait_gov is not None else fallback
 
 
 class GameFrameTimer:
@@ -271,7 +280,7 @@ class _BackgroundStateWriter:
         with self._lock:
             self._pending[path] = (data, max(1, int(attempts)), float(retry_seconds), on_fail)
             if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._run, daemon=True, name="StateWriter")
+                self._thread = job_manager.thread("StateWriter", self._run, lane="probe", loop=True)
                 self._thread.start()
 
     def cancel(self, path):
@@ -1199,7 +1208,7 @@ def _log_after_core_end(core_name, threads_at_load):
         import psutil
         process = psutil.Process(os.getpid())
         process.cpu_percent(None)
-        time.sleep(1.0)
+        time.sleep(_wait_s("WAIT_LIBRETRO_CORE_LOG_AFTER_CORE_END_SLEEP", 1.0))
         cpu = process.cpu_percent(None)
         threads = process.num_threads()
     except Exception as check_error:
@@ -1731,10 +1740,6 @@ class LibretroCore:
         self._hw_failed = ""
         log.info("[GAME GPU] %s asked to draw with %s: taken", os.path.basename(self.dll_path), ctx.describe_request())
         return True
-
-    def uses_gpu(self):
-        """True when the loaded core draws with the graphics card."""
-        return self._hw_ctx is not None
 
     def crashed(self):
         """Why the core faulted while running the game; empty while it has not."""
@@ -2365,6 +2370,7 @@ class LibretroCore:
         log.info("[LIBRETRO] Core unloaded.")
         _after = threading.Timer(GAME_END_CHECK_SECONDS, _log_after_core_end, args=(os.path.basename(self.dll_path), getattr(self, "_threads_at_load", None)))
         _after.daemon = True
+        _after.name = "GameEndCheck"
         _after.name = "GameEndCheck"
         _after.start()
 
