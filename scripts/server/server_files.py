@@ -54,6 +54,8 @@ FACT_COLUMNS = (
     "manual_gain_db", "gain_checked", "track_gains",
     "confirmed_unplayable", "confirmed_no_audio", "no_audio_reason",
     "captions_source", "captions_reason", "real_end_checked", "audio_one_side",
+    # WARNING: owner 2026-12-27 ("that Hub list is sent to the streaming computer to have all the same relevant information. What do you know, the streaming computer now knows what the rating is"): the file's show or movie (title_key) and its rating and audience go with the file, and the title's own facts with the first file of it (entry["t"]), so captions made on a User PC follow the title's rating as the server's do.
+    "title_key", "content_rating", "audience",
 )
 
 _MEDIA_SUFFIXES = (
@@ -334,6 +336,7 @@ def read_file_facts(db_path, paths, shares):
         _ordered = sorted(paths, key=str.lower)
         _located = {path: share_location(path, shares) for path in _ordered}
         _captions = caption_files_beside([path for path in _ordered if _located[path][0] is not None])
+        _titles_sent = set()
         for path in _ordered:
             share, rel = _located[path]
             entry = {"p": path, "s": share, "r": rel}
@@ -355,6 +358,18 @@ def read_file_facts(db_path, paths, shares):
                     if not str(entry["f"].get("captions_reason") or "").startswith("burned_in_v"):
                         entry["f"].pop("captions_source", None)
                         entry["f"].pop("captions_reason", None)
+                    _title_key = entry["f"].get("title_key")
+                    if _title_key and _titles_sent is not None and _title_key not in _titles_sent:
+                        _titles_sent.add(_title_key)
+                        try:
+                            _title = conn.execute("SELECT kind, name, content_rating, audience, genres, names, source FROM hub_title_facts WHERE title_key = ?",
+                                                  (_title_key,)).fetchone()
+                        except sqlite3.Error as exc:
+                            # WARNING: one line for the whole list: a HUB that cannot be read for one title cannot be read for the next either.
+                            log.warning("[SERVER DIAG] the shows' and movies' facts could not be read; this list goes out without them: %s", exc)
+                            _titles_sent, _title = None, None
+                        if _title is not None:
+                            entry["t"] = dict(zip(("kind", "name", "content_rating", "audience", "genres", "names", "source"), _title))
             entries.append(entry)
     finally:
         if conn is not None:

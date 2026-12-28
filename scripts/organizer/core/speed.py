@@ -17,7 +17,7 @@ second: FFmpeg is paused and let go again many times a minute, so it keeps every
 much of the time it runs follows the PC's temperature and the whole PC's load (FFmpeg's own included), and it is paused outright while
 the PC is too hot, short of memory, or the drive it writes to is nearly full, and carries on by itself once it has room again.
 """
-import os, sys, time, threading, logging, shutil, subprocess
+import os, sys, time, logging, shutil
 # WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
 import job_manager
 # WARNING: logs.failed: a failure carried past is written down once

@@ -416,6 +416,8 @@ class ScheduleBroadcaster:
         # WARNING: owner 2026-12-25 (send_logs95, 03:49:52 and 06:47:54: a copy of 14 parts held the link loop 10 to 14 s): a copy in parts goes one part a pass (_index_sending), so the keep-alive and the rest go on between its parts.
         self._index_sending = None
         self._captions_sent = None
+        # WARNING: owner 2026-12-27 ("should probably fix this to where it does not update the computer it took the captions from in that case. no point if its the same captions"): {(User, content key): the server's copy as it stood once it took that User's captions and held nothing the User lacks}; the push leaves that User out until the copy changes again.
+        self._captions_given = {}
         self._captions_pushed_at = -1e9
         self._captions_queue = []
         self._captions_last_sent = {}
@@ -574,6 +576,8 @@ class ScheduleBroadcaster:
                     self._pending_rows_clients.discard(client)
                     self._watching.pop(client, None)
                     self._live_caption_keys.pop(client, None)
+                    for _given in [g for g in self._captions_given if g[0] is client]:
+                        del self._captions_given[_given]
                 try: client.close()
                 except OSError:
                     # WARNING: the normal end: the link was already closed.
@@ -586,7 +590,7 @@ class ScheduleBroadcaster:
                 self._take_captions_have(client, message)
                 continue
             if message.get("type") == "captions_put":
-                self._take_captions_put(message)
+                self._take_captions_put(client, message)
                 continue
             if message.get("type") == "index_want":
                 with self._lock:
@@ -673,19 +677,32 @@ class ScheduleBroadcaster:
             self._captions_queue.extend((client, key) for key in wanted)
         log.info("[SERVER CAPTIONS] a User holds %d saved caption file(s); %d of this server's %d are sent to it", len(have), len(wanted), len(mine))
 
-    def _take_captions_put(self, message):
+    def _take_captions_put(self, client, message):
         """A User sent what it captioned live: each file is saved where this server holds nothing yet for that stretch or holds it at a lower grade (between copies of the same grade the first wins, a later one changes nothing); the next push passes it on to the other Users."""
         if self.captions is None:
             return
-        taken = 0
+        taken = {}
         for item in (message.get("items") or [])[:SERVER_CAPTIONS_PER_MESSAGE]:
             try:
                 if self.captions.add_item(item, "user"):
-                    taken += 1
+                    taken[str(item["key"])] = sum((float(b) - float(a)) * float(g) for a, b, g in (item.get("grades") or []))
             except (KeyError, TypeError, ValueError) as exc:
                 log.warning("[SERVER CAPTIONS] a User's captions could not be read: %s", exc)
-        if taken:
-            log.info("[SERVER CAPTIONS] kept %d file(s) of captions a User made live", taken)
+        if not taken:
+            return
+        try:
+            mine = self.captions.held(refresh=True)
+        except Exception as exc:
+            log.warning("[SERVER CAPTIONS] the saved captions could not be listed: %s", exc)
+            mine = {}
+        given = 0
+        with self._lock:
+            for key, sent in taken.items():
+                # WARNING: graded seconds as captions_have compares them: a copy no better than the one the User sent holds nothing that User lacks.
+                if key in mine and mine[key][3] <= sent + 1.0:
+                    self._captions_given[(client, key)] = mine[key]
+                    given += 1
+        log.info("[SERVER CAPTIONS] kept %d file(s) of captions a User made live; %d of them are not sent back to that User (the server's copy holds nothing more)", len(taken), given)
 
     def _send_index_copy(self):
         """Sends one asked-for kept copy per pass, to the User that asked, whole: in numbered parts when it is bigger than one message; one it cannot make is answered as missing, so the User reads it over HTTP itself."""
@@ -768,8 +785,10 @@ class ScheduleBroadcaster:
                 if changed:
                     with self._lock:
                         clients = list(self._clients)
-                        self._captions_queue.extend((client, key) for client in clients for key in changed)
-                    log.info("[SERVER CAPTIONS] %d file(s) of new saved captions are sent to %d User(s)", len(changed), len(clients))
+                        _queued = [(client, key) for client in clients for key in changed if self._captions_given.get((client, key)) != mine[key]]
+                        self._captions_queue.extend(_queued)
+                    log.info("[SERVER CAPTIONS] %d file(s) of new saved captions are sent to %d User(s); %d copy(ies) left out where the User they came from holds them already",
+                             len(changed), len({c for c, _k in _queued}), len(clients) * len(changed) - len(_queued))
             self._captions_sent = dict(mine)
         with self._lock:
             if not self._captions_queue:

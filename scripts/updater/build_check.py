@@ -10,7 +10,6 @@ import json
 import logging
 import os
 import sys
-import threading
 
 log = logging.getLogger("retro_tv.build_check")
 

@@ -76,7 +76,7 @@ _BUSY_PROGRAM_MIN_PERCENT = _governor.HEALTH_BUSY_PROGRAM_MIN_PERCENT if _govern
 # WARNING: the fallback number below must match HEALTH_PROCESS_SNAPSHOT_BYTES in performance_governor.py; it is used only when that module fails to import.
 _HEALTH_PROCESS_SNAPSHOT_BYTES = int(getattr(_governor, "HEALTH_PROCESS_SNAPSHOT_BYTES", 1048576)) if _governor is not None else 1048576
 _NEVER_STUCK = tuple(_governor.HEALTH_NEVER_STUCK_THREADS) if _governor is not None else (
-    "OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors")
+    "OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors", "FolderWatch", "PcHeat")
 _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None else (
     "content-activate", "vlc-open", "vlc-stop", "pre-show-picbox", "first-scan-picbox", "prime-", "HubRowSync",
     "NewChannelFirstShow", "_probe_and_patch_durations", "compressor-bake")

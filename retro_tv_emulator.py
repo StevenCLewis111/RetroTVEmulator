@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.3.9-4e3d0212c549"
+BUILD_STAMP = "3.3.9-c21be6ff69f4"
 import contextlib
 import ntpath
 import os
@@ -3466,18 +3466,6 @@ try:
     pygame.mixer.set_reserved(3)
 except Exception as _reserve_err:
     log.warning(f"pygame.mixer.set_reserved(3) failed: {_reserve_err}")
-
-def resource_path(rel_path):
-    parts = rel_path.split(os.sep)
-    if parts and parts[0] == "assets":
-        return os.path.join(resolve_main_dir(), *parts[1:])
-    try:
-        meipass = getattr(sys, "_MEIPASS", None)
-        if meipass:
-            return os.path.join(meipass, rel_path)
-    except Exception as e:
-        log.warning("resource_path: _MEIPASS lookup failed for %s: %s", rel_path, e)
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), rel_path)
 
 
 _tv_border_cache = {}
@@ -21334,7 +21322,6 @@ def initialize_vlc_on_demand():
                     pass
 
                 def _dvd_title_map_steps(self, timeout_ms=8000):
-                    import time as _tm
                     try:
                         import vlc
                     except Exception as _swallowed_error:
@@ -21347,7 +21334,7 @@ def initialize_vlc_on_demand():
                                                            vlc.State.Paused):
                                 break
                         except Exception as _swallowed_error:
-                            _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper._dump_dvd_title_map: if self.player.get_state() in (vlc.State.Playing, vlc.State.Paused):", _swallowed_error)
+                            _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper._dvd_title_map_steps: if self.player.get_state() in (vlc.State.Playing, vlc.State.Paused):", _swallowed_error)
                         yield ("event", _wait_s("WAIT_MAIN_DUMP_DVD_TITLE_MAP_SLEEP", 0.05))
                     try:
                         descs = self.player.get_full_title_descriptions()
@@ -22143,29 +22130,14 @@ def initialize_vlc_on_demand():
                                 if item[3] == "event":
                                     item[2] = min(item[2], woke)
 
-                def _apply_native_dims_when_ready(self, filepath, norm_fp, generation, timeout_ms=1200):
-                    """Looks for the source's real pixel size until VLC has it (_native_dims_steps on its own)."""
-                    self._run_clip_open_steps([("picture size", self._native_dims_steps(filepath, norm_fp, generation, timeout_ms))])
 
                 def _apply_dvd_native_dims_when_ready(self, generation, timeout_ms=1500):
-                    """DVD counterpart to _apply_native_dims_when_ready() (_dvd_native_dims_steps on its own)."""
+                    """Looks for the DVD's real pixel size until VLC has it (_dvd_native_dims_steps on its own)."""
                     self._run_clip_open_steps([("DVD picture size", self._dvd_native_dims_steps(generation, timeout_ms))])
 
-                def _apply_volume_when_ready(self, filepath, timeout_ms=5000):
-                    """Applies the saved volume once the clip plays and holds it while VLC settles (_volume_steps on its own)."""
-                    self._run_clip_open_steps([("volume", self._volume_steps(filepath, timeout_ms))])
 
-                def _apply_saved_audio_track_when_ready(self, filepath, timeout_ms=4000):
-                    """Puts back the file's saved audio track, or picks the preferred-language one (_saved_audio_track_steps on its own)."""
-                    self._run_clip_open_steps([("audio track", self._saved_audio_track_steps(filepath, timeout_ms))])
 
-                def _apply_preferred_audio_track_when_ready(self, filepath, timeout_ms=4000):
-                    """For a file with no saved track choice, the preferred-language track (_preferred_audio_track_steps on its own)."""
-                    self._run_clip_open_steps([("audio track", self._preferred_audio_track_steps(filepath, timeout_ms))])
 
-                def _dump_dvd_title_map(self, timeout_ms=8000):
-                    """Writes the DVD's title map once it plays (_dvd_title_map_steps on its own)."""
-                    self._run_clip_open_steps([("DVD title map", self._dvd_title_map_steps(timeout_ms))])
 
                 def _native_dims_steps(self, filepath, norm_fp, generation, timeout_ms=1200):
                     """Polls the open VLC player for the source's real pixel size."""
@@ -22184,7 +22156,7 @@ def initialize_vlc_on_demand():
                                     if db is not None:
                                         db.save_settings_async()
                                 except Exception as e:
-                                    log.warning("_apply_native_dims_when_ready: failed to persist dims for %s: %s", filepath, e)
+                                    log.warning("_native_dims_steps: failed to persist dims for %s: %s", filepath, e)
                                 try:
                                     _refresh_gate = (getattr(self, "current_filepath", None) == filepath
                                             and getattr(self, "_seek_generation", None) == generation
@@ -22201,14 +22173,14 @@ def initialize_vlc_on_demand():
                                                  getattr(self, "is_dvd_iso", False),
                                                  self._configured_screen_mode())
                                 except Exception as e:
-                                    log.warning("_apply_native_dims_when_ready: geometry refresh failed for %s: %s", filepath, e)
+                                    log.warning("_native_dims_steps: geometry refresh failed for %s: %s", filepath, e)
                                 return
                         yield ("event", _wait_s("WAIT_MAIN_APPLY_NATIVE_DIMS_WHEN_READY_SLEEP", 0.02))
                     log.info("[NATIVE DIMS POLL:%s] TIMEOUT file=%s gen=%s -- no size from VLC within %sms, falling back to the slow ffmpeg probe entirely",
                              self.engine_label, filepath, generation, timeout_ms)
 
                 def _dvd_native_dims_steps(self, generation, timeout_ms=1500):
-                    """DVD counterpart to _apply_native_dims_when_ready()."""
+                    """DVD counterpart to _native_dims_steps()."""
                     deadline = pygame.time.get_ticks() + timeout_ms
                     while pygame.time.get_ticks() < deadline:
                         if (not getattr(self, "is_dvd_iso", False)
@@ -22227,7 +22199,7 @@ def initialize_vlc_on_demand():
                                             and self._configured_screen_mode() in ("normal", "crop", "panscan")):
                                         self.refresh_screen_mode_geometry()
                                 except Exception as e:
-                                    log.warning("_apply_dvd_native_dims_when_ready: geometry refresh failed: %s", e)
+                                    log.warning("_dvd_native_dims_steps: geometry refresh failed: %s", e)
                                 return
                         yield ("event", _wait_s("WAIT_MAIN_APPLY_DVD_NATIVE_DIMS_WHEN_READY_SLEEP", 0.02))
 
@@ -22240,7 +22212,7 @@ def initialize_vlc_on_demand():
                         try:
                             state = self.player.get_state()
                         except Exception as _swallowed_error:
-                            _log_swallowed("_apply_volume_when_ready: state = self.player.get_state()", _swallowed_error)
+                            _log_swallowed("_volume_steps: state = self.player.get_state()", _swallowed_error)
                             return
                         if state in (_vlc.State.Ended, _vlc.State.Error, _vlc.State.Stopped):
                             return
@@ -22261,14 +22233,14 @@ def initialize_vlc_on_demand():
                                         try:
                                             self.player.audio_set_mute(True)
                                         except Exception as _swallowed_error:
-                                            _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper._apply_volume_when_ready: self.player.audio_set_mute(True)", _swallowed_error)
+                                            _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper._volume_steps: self.player.audio_set_mute(True)", _swallowed_error)
                                         if not _watchdog_armed:
                                             _arm_mute_guard_watchdog(app_state.get("current_channel"), filepath)
                                             _watchdog_armed = True
                                     try:
                                         _reported = self.player.audio_get_volume()
                                     except Exception as _swallowed_error:
-                                        _log_swallowed("_apply_volume_when_ready: audio_get_volume", _swallowed_error)
+                                        _log_swallowed("_volume_steps: audio_get_volume", _swallowed_error)
                                         _reported = -1
                                     if _reported >= 0 and abs(_reported - (getattr(self, "_last_set_volume", None) or 0)) <= 2:
                                         _stable_reads += 1
@@ -22287,9 +22259,9 @@ def initialize_vlc_on_demand():
                                     log.info("%s", _gain_applied_text(app_state.get("current_channel", ""), filepath, self.file_gain,
                                                                      getattr(self, "_last_set_volume", None), min(MAX_COMFORTABLE_VOLUME, VLC_VOLUME_CEILING)))
                                 except (OSError, ValueError, TypeError, KeyError, AttributeError) as _swallowed_error:
-                                    _log_swallowed("_apply_volume_when_ready: the [GAIN APPLIED] line", _swallowed_error)
+                                    _log_swallowed("_volume_steps: the [GAIN APPLIED] line", _swallowed_error)
                             except Exception as e:
-                                log.warning("_apply_volume_when_ready: set_volume failed: %s", e)
+                                log.warning("_volume_steps: set_volume failed: %s", e)
                             return
                         yield ("event", _wait_s("WAIT_MAIN_APPLY_VOLUME_WHEN_READY_MS", 50) / 1000.0)
 
@@ -22308,7 +22280,7 @@ def initialize_vlc_on_demand():
                         try:
                             state = self.player.get_state()
                         except Exception as _swallowed_error:
-                            _log_swallowed("_apply_saved_audio_track_when_ready: state = self.player.get_state()", _swallowed_error)
+                            _log_swallowed("_saved_audio_track_steps: state = self.player.get_state()", _swallowed_error)
                             return
                         if state in (_vlc.State.Ended, _vlc.State.Error, _vlc.State.Stopped):
                             return
@@ -22316,7 +22288,7 @@ def initialize_vlc_on_demand():
                             try:
                                 tracks = self.player.audio_get_track_description() or []
                             except Exception as _swallowed_error:
-                                _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper._apply_saved_audio_track_when_ready: tracks = self.player.audio_get_track_description() or []", _swallowed_error)
+                                _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper._saved_audio_track_steps: tracks = self.player.audio_get_track_description() or []", _swallowed_error)
                                 tracks = []
                             if tracks:
                                 break
@@ -28131,12 +28103,11 @@ def _governor_any_drive_degraded():
 
 # WARNING: the fallback number below must match PLAYBACK_PULSE_EVERY_SECONDS in performance_governor.py; it is used only when that module fails to import.
 PLAYBACK_PULSE_EVERY_S = performance_governor.PLAYBACK_PULSE_EVERY_SECONDS if performance_governor is not None else 10.0
-# WARNING: the fallback numbers below must match STREAM_BUFFER_FLOOR_SECONDS and STREAM_LINK_WAIT_POLL_SECONDS in performance_governor.py; they are used only when that module fails to import.
+# WARNING: the fallback numbers below must match STREAM_BUFFER_FLOOR_SECONDS and STREAM_BUFFER_HOLD_MAX_SECONDS in performance_governor.py; they are used only when that module fails to import.
 STREAM_BUFFER_FLOOR_S = performance_governor.STREAM_BUFFER_FLOOR_SECONDS if performance_governor is not None else 60.0
 STREAM_BUFFER_HOLD_MAX_S = performance_governor.STREAM_BUFFER_HOLD_MAX_SECONDS if performance_governor is not None else 90.0
 # WARNING: the fallback number below must match SCAN_DEADLINE_LOOKUP_SECONDS in performance_governor.py; it is used only when that module fails to import.
 SCAN_DEADLINE_LOOKUP_S = performance_governor.SCAN_DEADLINE_LOOKUP_SECONDS if performance_governor is not None else 30.0
-STREAM_LINK_WAIT_POLL_S = performance_governor.STREAM_LINK_WAIT_POLL_SECONDS if performance_governor is not None else 0.25
 
 
 def _excuse_program_freeze_from_picture_watch(now_ticks, gap_ms):
@@ -28399,7 +28370,7 @@ def _wait_for_stream_buffer(path=None, deadline=None):
     """Background threads only: waits while the streamed show on screen is short of its buffer, so the link to the server goes to the show; never waits on the screen or playback thread, for the show's own file, or past the deadline (monotonic). Returns False when the program is closing."""
     if performance_governor is None or _time_critical_thread():
         return not _app_shutting_down.is_set()
-    # WARNING: owner 2026-12-27: woken by each change of the streamed show's buffer, not a look every STREAM_LINK_WAIT_POLL_S.
+    # WARNING: owner 2026-12-27: woken by each change of the streamed show's buffer.
     performance_governor.wait_while_held(lambda: performance_governor.stream_needs_the_link(path),
                                          None if deadline is None else max(0.0, deadline - time.monotonic()), _app_shutting_down)
     return not _app_shutting_down.is_set()
@@ -31232,7 +31203,7 @@ def _wait_out_channel_change_hold(what):
         return False
     began = time.monotonic()
     try:
-        # WARNING: owner 2026-12-27: woken by the channel change settling, not a look every TUNE_PAUSE_CHECK_SECONDS.
+        # WARNING: owner 2026-12-27: woken by the channel change settling.
         performance_governor.wait_while_held(performance_governor.tune_in_progress, None, _app_shutting_down)
         if _app_shutting_down.is_set():
             return True
@@ -32016,7 +31987,7 @@ def _picture_box_lane_wait():
                 log.info("[PICTURE BOX] lane waiting: the playing file's first-start scans run in sequence (%s)", _why)
             else:
                 log.info("[PICTURE BOX] lane waiting: %s (the governor's load level or a new channel's first show)", _why)
-        # WARNING: owner 2026-12-27: woken when what holds the lane changes, not a look every PICTURE_BOX_PAUSE_RECHECK_SECONDS.
+        # WARNING: owner 2026-12-27: woken when what holds the lane changes.
         def _still_held_by(kind=_kind):
             _seen[:] = [_picture_box_lane_hold_reason()]
             return _seen[0][0] == kind
@@ -36012,11 +35983,8 @@ def _static_noise_samples(freq, channels, seconds=None, seed=None):
 
 def make_static_sound():
     """The Static noise as a pygame Sound, made in code for the sound system's own rate and channels; _static_sound_play loops it without a break."""
-    try:
-        _mixer_freq, _mixer_fmt, _mixer_ch = pygame.mixer.get_init()
-    except Exception as _swallowed_error:
-        _log_swallowed("make_static_sound: _mixer_freq, _mixer_fmt, _mixer_ch = pygame.mixer.get_init()", _swallowed_error)
-        _mixer_freq, _mixer_ch = 44100, 2
+    # WARNING: with no audio device the sound system is not started (get_init gives None) and the silent stand-ins take the Sound; the noise is made at 44.1 kHz stereo for them, which is the normal path there, not a failure.
+    _mixer_freq, _mixer_fmt, _mixer_ch = pygame.mixer.get_init() or (44100, -16, 2)
     _mixer_ch = _mixer_ch if _mixer_ch in (1, 2) else 2
     s = pygame.mixer.Sound(buffer=_static_noise_samples(_mixer_freq, _mixer_ch).tobytes())
     s.set_volume(_effective_audio_gain())
@@ -36295,16 +36263,19 @@ _static_sound_state = {
 
 
 def _static_sound_owner():
-    """Who wants the Static noise on this frame, in a few words: the function that drew the Static and the channel on air."""
+    """Who the Static noise is for, in a few words: the channel on air and which Static it is (the guide preview's, a channel change's, or the channel's own); it reads the same on every frame of one Static, so the timeline gets a line only when the owner really changes."""
+    # WARNING: owner 2026-12-27 ("fix that, nothing should be spamming our log record"): never the line of code that drew the Static; two places draw a channel's Static on one frame, and naming them would flip the owner every frame.
     try:
-        frame = sys._getframe(2)
-        while frame is not None and frame.f_code.co_name in ("_render_transition_static", "_draw_static_channel", "_draw_schedule_pending"):
-            frame = frame.f_back
-        where = "%s line %d" % (frame.f_code.co_name, frame.f_lineno) if frame is not None else "?"
+        if _guide_open():
+            which = "the guide preview's Static"
+        elif _static_transition_running():
+            which = "the channel change's Static"
+        else:
+            which = "the channel's Static"
     except Exception as _swallowed_error:
-        _log_swallowed("_static_sound_owner", _swallowed_error)
-        where = "?"
-    return "ch%s (%s)" % (str(app_state.get("current_channel", "")).zfill(2), where)
+        _log_swallowed("_static_sound_owner: which Static is on screen", _swallowed_error)
+        which = "the channel's Static"
+    return "ch%s (%s)" % (str(app_state.get("current_channel", "")).zfill(2), which)
 
 
 def _static_sound_play():

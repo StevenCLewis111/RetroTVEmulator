@@ -1,5 +1,5 @@
 """owner 2026-12-18: each video's show or movie facts (rating, audience, cast names) are found by the Organizer ahead of time and kept in the
-HUB, where caption making reads them: bad words are heard again or masked by the title's audience, and the cast names are the model's hint."""
+HUB, where caption making reads them: bad words are heard again and left out, masked or kept by the title's audience, and the cast names are the model's hint."""
 import os, types
 import config as C
 from tools import retro_tv_link as L, title_facts as TF
@@ -11,9 +11,16 @@ def test_who_a_title_is_for_and_what_captions_do_with_bad_words():
     assert W.audience_of("PG-13") == "general" and W.audience_of("R") == "adult"
     assert W.audience_of(None, ["Comedy", "Family"]) == "family" and W.audience_of(None, ["Drama"]) == "general"
     assert W.audience_of(None, [], adult_animation=True) == "adult" and W.audience_of() == "unknown"
-    assert [W.word_rule(a) for a in ("family", "general", "adult", "unknown")] == ["rehear", "mask", "keep", "mask"]
-    assert W.mask("What a cute pussy, you bitch!") == "What a cute p****, you b****!"
-    assert W.mask("Pussycat, Moby Dick, hell, a stubborn ass") == "Pussycat, Moby Dick, hell, a stubborn ass", "whole words only"
+    assert [W.word_rule(a) for a in ("family", "general", "adult", "unknown")] == ["rehear", "rehear", "keep", "rehear"]
+    assert W.drop("Pussycat, Moby Dick, hell, a stubborn ass") == "Pussycat, Moby Dick, hell, a stubborn ass", "whole words only"
+    # owner 2026-12-27: "i dont want my swear words bleeped out, i want them not there bc they dont belong"
+    assert W.drop("What a cute pussy, you bitch!") == "What a cute, you!" and W.drop("Shit!") == "" and W.drop("Oh shit, the fuckin car.") == "Oh, the car."
+    # owner 2026-12-28: "in pg 13 same way but they say stuff like shit, damn, god damn ... should be written as heard but know its not fuck, pussy"
+    assert [W.clean("Oh shit, what the fuck", a) for a in ("family", "general", "unknown", "adult")] == \
+        ["Oh, what the", "Oh shit, what the", "Oh shit, what the", "Oh shit, what the fuck"]
+    assert W.blocked_in("goddamn bitch pussy", "general") == ["pussy"] and W.blocked_in("goddamn bitch pussy", "adult") == []
+    assert "Shit" in W.token_spellings("family") and "Shit" not in W.token_spellings("general") and " fuck" in W.token_spellings("general")
+    assert "*" not in "".join(W.clean(t, "family") + W.clean(t, "general") for t in ("you bitch", "fuck off", "shit")), "nothing is ever starred"
 
 
 def _program(tmp_path):
@@ -56,7 +63,7 @@ def test_a_movies_rating_decides_its_audience(isolated, tmp_path, monkeypatch):
     assert facts["content_rating"] == "R" and facts["audience"] == "adult" and facts["names"] == ["Abel", "Ruth"]
 
 
-def test_a_family_line_is_heard_again_with_the_words_blocked_then_masked(monkeypatch):
+def test_a_family_line_is_heard_again_with_the_words_blocked_then_left_out(monkeypatch):
     import media
     cue = types.SimpleNamespace(start=1.0, end=2.0, text="What a cute pussy.", word_list=[("What", 0.9), ("pussy.", 0.4)])
     read_with = []
@@ -65,14 +72,28 @@ def test_a_family_line_is_heard_again_with_the_words_blocked_then_masked(monkeyp
         read_with.append(suppress_tokens)
         return [object()]
     monkeypatch.setattr(media, "_asr_read", fake_read)
-    monkeypatch.setattr(media, "_asr_blocked_token_ids", lambda: [123, 456])
+    monkeypatch.setattr(media, "_asr_blocked_token_ids", lambda audience="family": [123, 456])
     monkeypatch.setattr(media, "_asr_split_segment", lambda seg, off: [types.SimpleNamespace(start=1.0, end=2.0, text="What a cute pussycat.", word_list=None)])
     import numpy as np
     out, reheard, masked = media._asr_blocked_words(None, np.zeros(16000 * 4, dtype=np.float32), 0.0, "en", [cue], "family")
     assert read_with == [[123, 456]] and reheard == 1 and masked == 0 and out[0].text == "What a cute pussycat."
-    cue.text = "What a cute pussy."
-    out, reheard, masked = media._asr_blocked_words(None, np.zeros(16000 * 4, dtype=np.float32), 0.0, "en", [cue], "general")
-    assert reheard == 0 and masked == 1 and out[0].text == "What a cute p****."
+    monkeypatch.setattr(media, "_asr_split_segment", lambda seg, off: [types.SimpleNamespace(start=1.0, end=2.0, text="Shut up, bitch.", word_list=None)])
+    cue.text = "Shut up, bitch."
+    out, reheard, left_out = media._asr_blocked_words(None, np.zeros(16000 * 4, dtype=np.float32), 0.0, "en", [cue], "family")
+    assert reheard == 1 and left_out == 1 and out[0].text == "Shut up.", "a word still heard on the second read is left out, never starred"
+    monkeypatch.setattr(media, "_asr_split_segment", lambda seg, off: [types.SimpleNamespace(start=1.0, end=2.0, text="Bitch!", word_list=None)])
+    cue.text = "Bitch!"
+    out, _r, _m = media._asr_blocked_words(None, np.zeros(16000 * 4, dtype=np.float32), 0.0, "en", [cue], "family")
+    assert out == [], "a line that was only the word is not shown"
+    monkeypatch.setattr(media, "_asr_split_segment", lambda seg, off: [types.SimpleNamespace(start=1.0, end=2.0, text="Oh shit, a cute pussy.", word_list=None)])
+    cue.text = "Oh shit, a cute pussy."
+    read_with.clear()
+    monkeypatch.setattr(media, "_asr_blocked_token_ids", lambda audience="family": [123] if audience == "general" else [123, 456])
+    out, reheard, left_out = media._asr_blocked_words(None, np.zeros(16000 * 4, dtype=np.float32), 0.0, "en", [cue], "general")
+    assert read_with == [[123]] and reheard == 1 and left_out == 1 and out[0].text == "Oh shit, a cute.", "a PG-13 title keeps its mild words and loses the strong ones"
+    cue.text = "Oh shit, damn it."
+    out, reheard, _l = media._asr_blocked_words(None, np.zeros(16000 * 4, dtype=np.float32), 0.0, "en", [cue], "general")
+    assert reheard == 0 and out[0].text == "Oh shit, damn it.", "only the mild words: written as heard, not heard again"
     cue.text = "What a cute pussy."
     out, _r, _m = media._asr_blocked_words(None, np.zeros(16000 * 4, dtype=np.float32), 0.0, "en", [cue], "adult")
     assert out[0].text == "What a cute pussy."
@@ -81,9 +102,12 @@ def test_a_family_line_is_heard_again_with_the_words_blocked_then_masked(monkeyp
 def test_saved_captions_follow_the_titles_rule_when_shown(monkeypatch):
     import media
     monkeypatch.setattr(media, "caption_title_hints", lambda path: ("unknown", []))
-    assert media._masked_saved({"cues": [[0, 1, "you bitch"], [1, 2, "hello"]]}, "x.mkv")["cues"] == [[0, 1, "you b****"], [1, 2, "hello"]]
+    assert media._cleaned_saved({"cues": [[0, 1, "you bitch"], [1, 2, "fuck you"], [2, 3, "hello"]]}, "x.mkv")["cues"] == [[0, 1, "you bitch"], [1, 2, "you"], [2, 3, "hello"]]
+    monkeypatch.setattr(media, "caption_title_hints", lambda path: ("family", []))
+    assert media._cleaned_cue_rows([[0, 1, "you bitch"], [1, 2, "Shit!"], [2, 3, "hello"]], "x.mkv") == [[0, 1, "you"], [2, 3, "hello"]], \
+        "a family title's saved captions show without the word, and a line of only the word is not shown"
     monkeypatch.setattr(media, "caption_title_hints", lambda path: ("adult", []))
-    assert media._masked_cue_rows([[0, 1, "you bitch"]], "x.mkv") == [[0, 1, "you bitch"]]
+    assert media._cleaned_cue_rows([[0, 1, "you bitch"]], "x.mkv") == [[0, 1, "you bitch"]]
     assert media._asr_hint_names(["Homer Simpson", "Bart"], ["bart", "Milhouse"]) == ["Homer Simpson", "Bart", "Milhouse"]
 
 

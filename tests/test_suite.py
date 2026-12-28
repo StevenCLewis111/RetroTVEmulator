@@ -9817,6 +9817,15 @@ def suite_static_sound():
     check(len(sets) == 5 and not any("loudness" in v for v in sets),
           "owner 2026-12-27: the Static noise has one loudness, set by the volume and mute only; the Loudness Scan switch never touches it (%s)" % sets)
     check("static_audio" not in get_function_source("_apply_loudness_setting_live"), "turning Loudness Scan on or off leaves the Static noise alone")
+    owner_ns = {"app_state": {"current_channel": "7"}, "_guide_open": lambda: False, "_static_transition_running": lambda: False,
+                "_log_swallowed": lambda *a: None}
+    exec(compile(get_function_source("_static_sound_owner"), "<extracted:_static_sound_owner>", "exec"), owner_ns)
+    _first = owner_ns["_static_sound_owner"]()
+    _second = (lambda: owner_ns["_static_sound_owner"]())()
+    check(_first == _second == "ch07 (the channel's Static)",
+          "owner 2026-12-27 (\"nothing should be spamming our log record\"): the owner reads the same from every place that draws one Static, so the timeline gets one line, not one a frame")
+    owner_ns["_static_transition_running"] = lambda: True
+    check(owner_ns["_static_sound_owner"]() == "ch07 (the channel change's Static)", "a channel change's Static is a new owner")
     check(not hasattr(_gov, "STATIC_AUDIO_GAIN_PRECACHED") and "_STATIC_AUDIO_GAIN" not in src, "the fixed static gain the switch used to throw away is gone")
     check(src.count("static_audio = make_static_sound()") == 2, "the noise is made at the start and again when the sound system reopens")
 
@@ -23078,7 +23087,7 @@ class TestChannel03Audit(unittest.TestCase):
         self.assertIn("self._display_dims_from_player(require_sar=True)", body)
         self.assertNotIn("video_get_size", body)
         j = MAIN_SRC.index("def _display_dims_from_player(self, require_sar=False)")
-        dims = MAIN_SRC[j:MAIN_SRC.index("def _apply_native_dims_when_ready(", j)]
+        dims = MAIN_SRC[j:MAIN_SRC.index("def _run_clip_open_steps(", j)]
         self.assertEqual(dims.count("if require_sar"), 4)
         self.assertIn("if require_sar and (sar_num <= 0 or sar_den <= 0):", dims)
 
@@ -24808,6 +24817,34 @@ class TestServerSharesItsFilesFactsAndTheUserStreamsFromTheShare(unittest.TestCa
         self.assertNotIn("learn_change_db", entry["f"])
         self.assertNotIn("audio_track_id", entry["f"])
 
+    def test_the_titles_rating_audience_and_cast_reach_the_user_with_its_files(self):
+        """Owner 2026-12-27: "that Hub list is sent to the streaming computer to have all the same relevant information ... the streaming computer now knows what the rating is"."""
+        import server_files, server_remote_files as rf
+        import media_library as ml
+        paths = [r"C:\vids\Movies\Free Guy.mp4", r"C:\vids\Movies\Free Guy part 2.mp4"]
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, "server_lib.sqlite3")
+            lib = ml.MediaLibrary(db)
+            for n, path in enumerate(paths):
+                lib.store_path_key(os.path.normpath(os.path.abspath(path)).lower(), 1000 + n, 1700000000.5, "key-%d" % n)
+                lib.upsert_fields("key-%d" % n, size=1000 + n, duration=60.0, title_key="movie:free guy|2021", content_rating="PG-13", audience="general")
+            lib.store_title_facts("movie:free guy|2021", "movie", "Free Guy", "general", content_rating="PG-13", genres=["Comedy"], names=["Guy", "Millie"], source="tmdb")
+            lib._conn.close()
+            entries = server_files.read_file_facts(db, paths, {"vid": r"C:\vids"})
+            self.assertEqual(entries[0]["f"]["audience"], "general")
+            self.assertEqual(entries[0]["f"]["content_rating"], "PG-13")
+            self.assertEqual(entries[0]["t"]["names"], '["Guy", "Millie"]', "the title's facts go with its first file")
+            self.assertNotIn("t", entries[1], "and only once per title")
+            user = ml.MediaLibrary(os.path.join(tmp, "user_lib.sqlite3"))
+            mapper = rf.RemoteFileMap("10.0.0.5", lambda: user)
+            mapper.update(entries)
+            unc = os.path.normpath(os.path.abspath(r"\\10.0.0.5\vid\Movies\Free Guy part 2.mp4")).lower()
+            facts = user.title_facts_for_path(unc)
+            self.assertEqual((facts["audience"], facts["content_rating"], facts["names"]), ("general", "PG-13", ["Guy", "Millie"]),
+                             "the User finds the rating and the cast for any of the title's files, as the server does")
+            self.assertFalse(rf.RemoteFileMap._save_title(user, entries[0]), "the same facts again are not written again")
+            user._conn.close()
+
     def test_the_user_builds_share_paths_only_on_the_connected_server(self):
         import server_remote_files as rf
         self.assertEqual(rf.unc_path("10.0.0.5", "vid", r"CH 06\a.avi"), r"\\10.0.0.5\vid\CH 06\a.avi")
@@ -25370,7 +25407,7 @@ class TestDriveCheckWaitsAreNotReportedAsStuckAndLateCuesSayWhere(unittest.TestC
         self.assertIn(group, hm._NEVER_STUCK)
         gov = __import__("performance_governor") if "performance_governor" in sys.modules else None
         src = open(_script("performance_governor.py"), encoding="utf-8").read()
-        self.assertIn('"NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors")', src)
+        self.assertIn('"NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors", "FolderWatch", "PcHeat")', src)
 
     def test_the_late_cue_log_line_gives_the_picture_position_and_how_far_ahead_the_store_reaches(self):
         i = MAIN_SRC.index("[CAPTION LATE]")
@@ -27220,7 +27257,7 @@ class TestVersion237NoFalseStuckReportsFromSendLogs92(unittest.TestCase):
     def test_the_fallback_list_matches_the_governor(self):
         src = open(os.path.join(ROOT, "tests", "health_monitor.py"), encoding="utf-8").read()
         fallback = src[src.index("_NEVER_STUCK = "):src.index("_JOB_STARTS = ")]
-        self.assertIn('"LiveCaptionAudioErrors")', fallback)
+        self.assertIn('"LiveCaptionAudioErrors", "FolderWatch", "PcHeat")', fallback)
 
     def test_a_turn_at_the_caption_model_is_read_as_a_wait(self):
         from tests import health_monitor as hm
@@ -42880,7 +42917,7 @@ class TestTheStreamedShowKeepsItsBufferAhead(unittest.TestCase):
         gov = self.gov
         gov.note_stream_buffer(r"\\srv\a.mkv", 1.0, 600, now=1.0)
         ns = {"performance_governor": gov, "_time_critical_thread": lambda: True, "_app_shutting_down": threading.Event(),
-              "time": time, "STREAM_LINK_WAIT_POLL_S": 0.01}
+              "time": time}
         exec(main_function_code("_wait_for_stream_buffer"), ns)
         t0 = time.monotonic()
         self.assertTrue(ns["_wait_for_stream_buffer"]())
@@ -43137,9 +43174,27 @@ class TestTheServerSendsSavedCaptionsAndKeepsWhatUsersSend(_SavedCaptionsRoot, u
 
     def test_a_users_live_captions_are_kept_first_copy_wins(self):
         b, _sent = self._broadcaster()
-        b._take_captions_put({"items": [{"key": "k9", "length": 60.0, "covered": [[0.0, 60.0]], "cues": [[1.0, 2.0, "first"]]}]})
-        b._take_captions_put({"items": [{"key": "k9", "length": 60.0, "covered": [[0.0, 60.0]], "cues": [[1.0, 2.0, "second"]]}]})
+        b._take_captions_put("userA", {"items": [{"key": "k9", "length": 60.0, "covered": [[0.0, 60.0]], "cues": [[1.0, 2.0, "first"]]}]})
+        b._take_captions_put("userB", {"items": [{"key": "k9", "length": 60.0, "covered": [[0.0, 60.0]], "cues": [[1.0, 2.0, "second"]]}]})
         self.assertEqual([c[2] for c in self.sc.read("k9")["cues"]], ["first"])
+
+    def test_captions_a_user_sent_are_not_sent_back_to_it_unless_the_server_has_more(self):
+        """Owner 2026-12-27: "should probably fix this to where it does not update the computer it took the captions from in that case. no point if its the same captions"."""
+        b, sent = self._broadcaster()
+        b._send_captions()
+        item = {"key": "k7", "length": 60.0, "grades": [[0.0, 30.0, 2]], "cues": [[1.0, 2.0, "made on A"]]}
+        b._take_captions_put("userA", {"items": [item]})
+        b._captions_pushed_at = -1e9
+        b._send_captions()
+        b._send_captions()
+        self.assertEqual(sorted(c[0] for _m, c in sent), ["userB"], "only the other User gets the copy userA made")
+        del sent[:]
+        self.sc.add("k7", [[40.0, 41.0, "the server's"]], [[30.0, 60.0, 2]], 60.0, "server")
+        b._captions_pushed_at = -1e9
+        b._captions_last_sent = {}
+        b._send_captions()
+        b._send_captions()
+        self.assertEqual(sorted(c[0] for _m, c in sent), ["userA", "userB"], "once the server's copy holds more, userA gets it too")
 
     def test_the_watching_report_names_the_files_a_user_captions_live(self):
         import server_sync
@@ -56566,7 +56621,7 @@ class TestScansPauseWhileChannelsChange(unittest.TestCase):
         src = inspect.getsource(pg.start_heavy_work)
         self.assertIn("if not (heavy_work_is_playing() if playing is None else bool(playing)):", src)
         self.assertIn('pause_background_helpers("a channel change")', inspect.getsource(pg._hold_background_for_tune_now))
-        self.assertEqual((pg.TUNE_PAUSE_HELPERS_MAX_SECONDS, pg.TUNE_PAUSE_CHECK_SECONDS, pg.SERVER_TUNE_SETTLE_SECONDS), (45.0, 0.25, 30.0))
+        self.assertEqual((pg.TUNE_PAUSE_HELPERS_MAX_SECONDS, pg.SERVER_TUNE_SETTLE_SECONDS), (45.0, 30.0))
         self.assertFalse(hasattr(pg, "WATCHING_CHANGE_CHECK_S"), "owner 2026-12-27: the watching report is told of a channel change")
         self.assertIn("timeout + paused_seconds(process)", inspect.getsource(pg.run_heavy_work))
 
@@ -56702,7 +56757,7 @@ class TestScansPauseWhileChannelsChange(unittest.TestCase):
         self.assertLess(sweep.index("if _wait_while_scans_paused(_python_heavy_should_pause):"), sweep.index("library.file_changed_on_disk(_path)"), "the sweep asks before every file")
         src = get_function_source("_wait_out_channel_change_hold")
         held = [True, True, False]
-        ns = {"performance_governor": types.SimpleNamespace(tune_in_progress=lambda: held.pop(0), TUNE_PAUSE_CHECK_SECONDS=0.25,
+        ns = {"performance_governor": types.SimpleNamespace(tune_in_progress=lambda: held.pop(0),
                                                             wait_while_held=lambda held_fn, longest=None, stop_event=None: [None for _ in iter(held_fn, False)]), "time": time,
               "_app_shutting_down": types.SimpleNamespace(wait=lambda s: False), "log": logging.getLogger("t"), "_log_warn_throttled": lambda *a, **k: None}
         exec(src, ns)

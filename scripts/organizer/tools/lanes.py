@@ -57,6 +57,8 @@ class Lane:
         self.name, self.gpu, self.device, self.cap = name, gpu, device, max(1, cap)
         self.only_card, self.easy_only, self.threads = only_card, easy_only, threads
         self.target, self.locked, self.trial, self.changed = 1, cap <= 1, None, 0.0
+        # WARNING: owner 2026-12-28 ("make the changes needed to fix it"): the lane's speed at its present number of films, read twice before one more is tried, 2 x RATE_WINDOW apart so the two readings never share a moment; the faster reading is the base, so a slow moment of the computer shorter than one reading cannot make the extra film look like a gain
+        self.base_reads = []
         self.fails = self.ok = 0
         self.disabled = False
         # WARNING: eased off to keep the computer from running flat out: no new films here (the running ones finish)
@@ -290,6 +292,8 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
     def start(lane, entry, now):
         it, src, dest = entry
         sub = Sub(parent, lane, it, src, dest, now)
+        # WARNING: the work line is drawn every tick; the file's name is read once here, not on every draw.
+        sub.shown_name = short_name(sub.dest0)
         sub.thread = job_manager.thread(f"convert {lane.name}", runner, args=(sub,), lane="organizer", loop=True)
         lane.subs.append(sub); subs.append(sub); sub.thread.start()
 
@@ -323,10 +327,16 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
             tr = lane.trial
             if tr is None:
                 if (len(queue) >= 2 and level() == "full" and now - lane.changed >= TRY_AFTER and len(lane.subs) >= lane.target):
-                    base = lane_agg(lane, now)
-                    if base and lane.target < lane.cap:
-                        lane.trial = {"base": base, "at": now, "n": lane.target + 1}; lane.target += 1
-                        log.info("%s: trying %d films at once (now %.1f× real time in all)", lane.name, lane.target, base)
+                    read = lane_agg(lane, now)
+                    if read and lane.target < lane.cap and (not lane.base_reads or now - lane.base_reads[-1][0] >= 2 * RATE_WINDOW):
+                        lane.base_reads = (lane.base_reads + [(now, read)])[-2:]
+                    if len(lane.base_reads) >= 2 and lane.target < lane.cap:
+                        base = max(r for _t, r in lane.base_reads)
+                        lane.base_reads = []
+                        lane.trial = {"base": base, "at": now, "n": lane.target + 1, "passed": 0}; lane.target += 1
+                        log.info("%s: trying %d films at once (now %.1f× real time in all, the faster of two readings)", lane.name, lane.target, base)
+                else:
+                    lane.base_reads = []
                 continue
             if now - tr["at"] < JUDGE_AFTER: continue
             agg = lane_agg(lane, now)
@@ -334,7 +344,13 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
                 if now - tr["at"] > 90: lane.trial = None; lane.target = max(1, lane.target - 1); lane.locked = True; _remember(lane)
                 continue
             if agg >= tr["base"] * GAIN:
-                log.info("%s: %d films at once is faster (%.1f× → %.1f×): kept", lane.name, tr["n"], tr["base"], agg)
+                tr["passed"] += 1
+                # WARNING: owner 2026-12-28: the extra film is kept only when it is faster on two checks JUDGE_AFTER apart; it is saved for good (_remember), so one lucky reading must not decide it
+                if tr["passed"] < 2:
+                    log.info("%s: %d films at once looks faster (%.1f× → %.1f×); checked once more before it is kept", lane.name, tr["n"], tr["base"], agg)
+                    tr["at"] = now
+                    continue
+                log.info("%s: %d films at once is faster on two checks (%.1f× → %.1f×): kept", lane.name, tr["n"], tr["base"], agg)
                 lane.trial, lane.changed = None, now
                 if lane.target >= lane.cap: lane.locked = True; _remember(lane)
             else:
@@ -363,9 +379,8 @@ def run_phase(parent, todo, work, lanes, on_ok, on_fail, heights=None, level=Non
         sp = [s.speed for s in live if s.speed]
         parent.speed = sum(sp) if sp else None
         parent.file_started = live[0].started
-        import os
         # WARNING: owner 2026-12-26 (send_logs101: "thats the same episode it has said its doing for a long time now"): a re-encode held to 10% of the time by the PC's heat showed only "1 of 215" for hours; each file shows how far along it is.
-        names = ", ".join(f"{short_name(s.dest0)} ({s.file_pct:.0f}%)" for s in live[:3]) + (f" and {len(live) - 3} more" if len(live) > 3 else "")
+        names = ", ".join(f"{s.shown_name} ({s.file_pct:.0f}%)" for s in live[:3]) + (f" and {len(live) - 3} more" if len(live) > 3 else "")
         part = finished + sum(s.file_pct for s in live) / 100.0
         carried = int(getattr(parent, "carried_done", 0) or 0)
         parent.overall = (carried + part) / max(1, total + carried) * 100

@@ -429,7 +429,6 @@ def _keep_show_on_air(channel_key, sets, now_epoch, held_on_air):
     end = float(held_on_air["show_end"])
     if end <= now_epoch + 1.0:
         return sets, []
-    import media
     held = []
     for row in held_on_air["rows"]:
         entry = row.get("guide_entry") or {}

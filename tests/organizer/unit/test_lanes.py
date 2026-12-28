@@ -17,30 +17,67 @@ def _parent():
 def _items(n): return [({"id": k}, f"s{k}.avi", f"d{k}.mp4") for k in range(n)]
 
 
-def _drive(todo, lanes, work, **kw):
+class _Clock:
+    """a pretend clock for the tests that judge speed: it moves only when run_phase sleeps, and every pretend film takes each step before
+    run_phase goes on, so a busy test machine cannot make one film look slower than it is"""
+    def __init__(self):
+        self.t, self.step, self.cond, self.seen = 0.0, 0, threading.Condition(), {}
+
+    def now(self): return self.t
+
+    def sleep(self, dt):
+        with self.cond:
+            self.t += dt; self.step += 1; self.cond.notify_all()
+            give_up = time.time() + 2.0
+            while any(v < self.step for v in self.seen.values()) and time.time() < give_up:
+                self.cond.wait(0.05)
+
+
+def _drive(todo, lanes, work, clock=None, **kw):
     done, failed = [], []
     parent = kw.pop("parent", None) or _parent()
+    if clock is not None:
+        kw.update(clock=clock.now, sleep=clock.sleep)
     L.run_phase(parent, todo, work, lanes, lambda i, s, d, r: done.append(i["id"]), lambda i, s, d, e: failed.append(i["id"]),
                 level=kw.pop("level", lambda: "full"), tick=0.01, **kw)
     return done, failed, parent
 
 
-def _film(curve, seconds=4.0, running=None):
-    """a pretend conversion of a film `seconds` long: it advances at (curve[films running together] / films) × real time"""
+def _film(curve, seconds=4.0, running=None, clock=None, slow=None):
+    """a pretend conversion of a film `seconds` long: it advances at (curve[films running together] / films) × real time, or × the pretend
+    clock's time, one step at a time with it; slow=(from, to) on the pretend clock is a moment the computer was busy (half speed)"""
     count = running if running is not None else {}
     lock = threading.Lock()
     def work(sub, item, dest, lane):
         key = sub.lane.name
         with lock: count[key] = count.get(key, 0) + 1
+        me = object()
         try:
-            sub.duration = seconds; sub.file_pct = 0.0; last = time.time()
+            sub.duration = seconds; sub.file_pct = 0.0
+            if clock is not None:
+                with clock.cond: clock.seen[me] = clock.step; last = clock.t
+            else:
+                last = time.time()
             while sub.file_pct < 100:
-                sub.check(); time.sleep(0.01)
+                sub.check()
+                if clock is not None:
+                    with clock.cond:
+                        if clock.step == clock.seen[me]: clock.cond.wait(0.05)
+                        if clock.step == clock.seen[me]: continue
+                        now, clock.seen[me] = clock.t, clock.step
+                        n = max(1, count[key])
+                        busy = 0.5 if slow is not None and slow[0] <= now < slow[1] else 1.0
+                        sub.file_pct = min(100.0, sub.file_pct + curve.get(n, curve[max(curve)]) / n * busy * (now - last) / seconds * 100); last = now
+                        clock.cond.notify_all()
+                    continue
+                time.sleep(0.01)
                 now = time.time(); n = max(1, count[key])
                 sub.file_pct = min(100.0, sub.file_pct + curve.get(n, curve[max(curve)]) / n * (now - last) / seconds * 100); last = now
             return dest, "ok"
         finally:
             with lock: count[key] -= 1
+            if clock is not None:
+                with clock.cond: clock.seen.pop(me, None); clock.cond.notify_all()
     work.count = count
     return work
 
@@ -56,8 +93,9 @@ def test_a_lane_that_gains_keeps_the_extra_film_and_one_that_doesnt_goes_back(mo
     kept = {}
     monkeypatch.setattr(L, "_remember", lambda lane: kept.update({lane.name: lane.target}))
     lane = L.Lane("card", cap=3)
-    work = _film({1: 10, 2: 18, 3: 19})                        # 2 films add 80%, a 3rd adds only 5%
-    done, failed, _ = _drive(_items(40), [lane], work)
+    clock = _Clock()
+    work = _film({1: 10, 2: 18, 3: 19}, clock=clock)           # 2 films add 80%, a 3rd adds only 5%
+    done, failed, _ = _drive(_items(40), [lane], work, clock=clock)
     assert len(done) == 40 and not failed
     assert lane.target == 2 and lane.locked and kept == {"card": 2}
 
@@ -65,8 +103,21 @@ def test_a_lane_that_gains_keeps_the_extra_film_and_one_that_doesnt_goes_back(mo
 def test_a_lane_that_gains_nothing_stays_at_one(monkeypatch):
     monkeypatch.setattr(L, "_remember", lambda lane: None)
     lane = L.Lane("card", cap=3)
-    done, failed, _ = _drive(_items(20), [lane], _film({1: 10, 2: 10, 3: 10}))
+    clock = _Clock()
+    done, failed, _ = _drive(_items(20), [lane], _film({1: 10, 2: 10, 3: 10}, clock=clock), clock=clock)
     assert len(done) == 20 and lane.target == 1 and lane.locked
+
+
+def test_one_slow_moment_of_the_computer_does_not_make_an_extra_film_look_faster(monkeypatch):
+    """owner 2026-12-28 ("make the changes needed to fix it"): the one-film speed is read twice and the faster reading is the base, and the
+    extra film must be faster on two checks; a busy moment shorter than one reading (RATE_WINDOW, 0.1 s here) never keeps two films for good"""
+    monkeypatch.setattr(L, "_remember", lambda lane: None)
+    for busy_from in (0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4):
+        clock = _Clock()
+        lane = L.Lane("card", cap=3)
+        done, failed, _ = _drive(_items(20), [lane], _film({1: 10, 2: 10, 3: 10}, clock=clock, slow=(busy_from, busy_from + 0.06)), clock=clock)
+        assert len(done) == 20 and not failed
+        assert lane.target == 1 and lane.locked, "a busy moment at %.2fs kept %d films" % (busy_from, lane.target)
 
 
 def test_busy_computer_means_one_film_at_a_time():

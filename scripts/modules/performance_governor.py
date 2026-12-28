@@ -417,9 +417,8 @@ GATE_POLL_SECONDS = 0.25
 
 # VALUES CHANGE HERE (owner 2026-12-15: "are scans not pausing/slowing to a crawl and waiting for the channel changing to stop for more the 30 secs"; from the channel button, background work that has not started yet (scans, schedule rows, probes, warm-ahead reads) waits until this many seconds after the last channel change, and longer while the new show's picture is not steady yet (TUNE_STEADY_SECONDS, TUNE_STEADY_MAX_SECONDS); every new change starts the seconds again)
 TUNE_BACKGROUND_HOLD_SECONDS = 30.0
-# VALUES CHANGE HERE (owner 2026-12-14: "if a caption or any other scan or transfer is happening when a channel change happens, it slows drastically or even pauses if needed to get good channel changing right away. the scans hold to check if your done changing channels before proceeding": the background helper programs already running (ffmpeg scans) are paused at a tune and go on once the tune hold ends, or after this many seconds at most; how often the pause looks whether the hold ended; and on the server, how many seconds after a User last changed channel its scans stay paused)
+# VALUES CHANGE HERE (owner 2026-12-14: "if a caption or any other scan or transfer is happening when a channel change happens, it slows drastically or even pauses if needed to get good channel changing right away. the scans hold to check if your done changing channels before proceeding": the background helper programs already running (ffmpeg scans) are paused at a tune and go on once the tune hold ends, or after this many seconds at most; and on the server, how many seconds after a User last changed channel its scans stay paused)
 TUNE_PAUSE_HELPERS_MAX_SECONDS = 45.0
-TUNE_PAUSE_CHECK_SECONDS = 0.25
 SERVER_TUNE_SETTLE_SECONDS = 30.0
 BOOT_PREWARM_GATE_WAIT_SECONDS = 5.0
 WHISPER_GATE_KEEP_LEAD_SECONDS = 10.0
@@ -3577,8 +3576,8 @@ HEALTH_PROCESS_SNAPSHOT_BYTES = 1048576
 # VALUES CHANGE HERE (health_monitor.py: the same thread stuck again within this many seconds of its last full report is only counted)
 HEALTH_STUCK_REPEAT_SECONDS = 600.0
 
-# VALUES CHANGE HERE (health_monitor.py: threads whose long waits are normal and are never reported stuck; name starts of short job threads, which are reported when they wait too long)
-HEALTH_NEVER_STUCK_THREADS = ("OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors")
+# VALUES CHANGE HERE (health_monitor.py: threads whose long waits are normal and are never reported stuck; name starts of short job threads, which are reported when they wait too long). FolderWatch waits inside Windows' ReadDirectoryChangesW and PcHeat reads the temperature reader's output line by line: both sit on one line by design.
+HEALTH_NEVER_STUCK_THREADS = ("OsKeyHookPump", "ScanCapacity", "OsKeyHookWatchdog", "retro-tv-listener", "_readerthread", "_monitor", "VlcLogWriter", "SettingsWriter", "HealthMonitor", "HealthReport", "NextItemPrep", "_drive_probe_worker", "PathExistsProbe", "LiveCaptionAudioErrors", "FolderWatch", "PcHeat")
 HEALTH_JOB_THREAD_STARTS = ("content-activate", "vlc-open", "vlc-stop", "pre-show-picbox", "first-scan-picbox", "prime-", "HubRowSync", "NewChannelFirstShow", "_probe_and_patch_durations", "compressor-bake")
 
 # VALUES CHANGE HERE (main script, playback: ms a playing file may stall before it is called stalled, and the longer limit for its first buffering; ms the sound is held after a seek; ms from the end that counts as ending; seconds a stuck stop may take; seconds of the short wait for a quick stop; seconds the picture-size probe may hold up an open; ms of grace for the first frame after a seek; seconds from the end a seek is kept away from; seconds an open is checked for an error, the longer window when it may be retried, seconds Stopped must last to count as a failed open, and the seconds before each retry; failed plays on one drive before that drive is held; seconds the sound is muted while stereo or mono is switched; failures before a file is set aside as unplayable; ms a channel's failure message stays; ms between sweeps for dead drives; seconds a DVD's audio track count is kept)
@@ -5381,10 +5380,9 @@ def background_activity(lane):
 # ============================================================================
 # SECTION: The streamed show's buffer (background reads over the share give way to it)
 # ============================================================================
-# VALUES CHANGE HERE (owner 2026-11-23: "use our throttling system to bring those background works down to make sure our streaming buffer stays ahead"; owner 2026-11-28, plan step C1: "scans read the share only while every buffer is over its floor": below STREAM_BUFFER_FLOOR_SECONDS held ahead the background reads and scans of other files over the server's share wait, and go on again once it has held the floor for STREAM_BUFFER_SETTLE_SECONDS; a hold that has not reached the floor in STREAM_BUFFER_HOLD_MAX_SECONDS lets go until the floor is reached once (the link cannot fill it, and the scans must not stop for good); how often a waiting background read looks again)
+# VALUES CHANGE HERE (owner 2026-11-23: "use our throttling system to bring those background works down to make sure our streaming buffer stays ahead"; owner 2026-11-28, plan step C1: "scans read the share only while every buffer is over its floor": below STREAM_BUFFER_FLOOR_SECONDS held ahead the background reads and scans of other files over the server's share wait, and go on again once it has held the floor for STREAM_BUFFER_SETTLE_SECONDS; a hold that has not reached the floor in STREAM_BUFFER_HOLD_MAX_SECONDS lets go until the floor is reached once (the link cannot fill it, and the scans must not stop for good))
 STREAM_BUFFER_SETTLE_SECONDS = 3.0
 STREAM_BUFFER_HOLD_MAX_SECONDS = 90.0
-STREAM_LINK_WAIT_POLL_SECONDS = 0.25
 # VALUES CHANGE HERE (owner 2026-11-28, plan step B1, the rolling buffer in share_relay.py: seconds of a streamed file held in memory ahead of the player at most, and the seconds under which it is filled again up to that ceiling; counted at the file's own bytes per second)
 # VALUES CHANGE HERE (owner 2026-11-29, playback plan step 3: about 5 minutes ahead on the channel being watched, as Netflix keeps)
 STREAM_BUFFER_CEILING_SECONDS = 300.0

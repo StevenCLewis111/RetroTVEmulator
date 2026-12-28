@@ -9334,7 +9334,6 @@ def _pause_caption_models_for_tune():
     log.info("[ASR] the caption model's piece for the channel left is paused at the channel change; it is never saved, and the gap is captioned later")
 
     def _go_on_when_settled():
-        began = time.monotonic()
         try:
             _perf_governor.wait_while_held(lambda: _perf_governor.caption_tune_hold(stream_too=False), _perf_governor.TUNE_PAUSE_HELPERS_MAX_SECONDS)
         except Exception as _settle_error:
@@ -10729,24 +10728,33 @@ _caption_title_memo = {}
 
 
 def caption_words_rule(audience):
-    """caption_words.word_rule for an audience: 'rehear', 'mask' or 'keep'."""
+    """caption_words.word_rule for an audience: 'rehear' or 'keep'."""
     import caption_words
     return caption_words.word_rule(audience)
 
 
-def _masked_cue_rows(cues, file_path):
-    """[start, end, text] rows with caption_words.BLOCKED_WORDS masked unless the file's title is for adults (caption_title_hints); saved
-    captions made before a title's audience was known follow the same rule when they are shown."""
+def _cleaned_cue_rows(cues, file_path):
+    """[start, end, text] rows with the words the file's title never says left out (caption_words.clean for its audience, caption_title_hints);
+    a row left with no words is not shown. Saved captions made before a title's audience was known follow the same rule when they are shown."""
     import caption_words
-    if not cues or caption_words.word_rule(caption_title_hints(file_path)[0]) == "keep":
+    audience = caption_title_hints(file_path)[0] if cues else "unknown"
+    if not cues or caption_words.word_rule(audience) == "keep":
         return cues
-    return [list(c[:2]) + [caption_words.mask(c[2])] + list(c[3:]) if len(c) >= 3 and caption_words.blocked_in(c[2]) else c for c in cues]
+    out = []
+    for c in cues:
+        if len(c) >= 3 and caption_words.blocked_in(c[2], audience):
+            text = caption_words.clean(c[2], audience)
+            if not text:
+                continue
+            c = list(c[:2]) + [text] + list(c[3:])
+        out.append(c)
+    return out
 
 
-def _masked_saved(data, file_path):
-    """A saved caption copy (saved_captions.read) with its cues masked as _masked_cue_rows does; None stays None."""
+def _cleaned_saved(data, file_path):
+    """A saved caption copy (saved_captions.read) with its cues cleaned as _cleaned_cue_rows does; None stays None."""
     if data and data.get("cues"):
-        data["cues"] = _masked_cue_rows(data["cues"], file_path)
+        data["cues"] = _cleaned_cue_rows(data["cues"], file_path)
     return data
 
 
@@ -10781,12 +10789,13 @@ def _asr_hint_names(cast, learned):
 _blocked_token_memo = {}
 
 
-def _asr_blocked_token_ids():
-    """The caption model's token numbers for caption_words.BLOCKED_WORDS spelled as one token, read from the loaded model's tokenizer.json; []
-    when it cannot be read (the line is then only masked)."""
+def _asr_blocked_token_ids(audience="family"):
+    """The caption model's token numbers for the words a title of this audience never says (caption_words.words_for) spelled as one token,
+    read from the loaded model's tokenizer.json; [] when it cannot be read (the words still heard are then left out)."""
     size = _whisper_model_size[0] or _ASR_MODEL_SIZE
-    if size in _blocked_token_memo:
-        return _blocked_token_memo[size]
+    memo_key = (size, caption_words_rule(audience), audience == "family")
+    if memo_key in _blocked_token_memo:
+        return _blocked_token_memo[memo_key]
     ids = []
     try:
         import glob
@@ -10796,29 +10805,31 @@ def _asr_blocked_token_ids():
         found = glob.glob(os.path.join(resolve_whisper_model_dir(), _whisper_repo_folder(size), "snapshots", "*", "tokenizer.json"))
         if found:
             tok = Tokenizer.from_file(found[0])
-            for spelling in caption_words.token_spellings():
+            for spelling in caption_words.token_spellings(audience):
                 one = tok.encode(spelling, add_special_tokens=False).ids
                 if len(one) == 1 and one[0] not in ids:
                     ids.append(one[0])
     except Exception as _swallowed_error:
         _log_swallowed("_asr_blocked_token_ids: reading the tokenizer", _swallowed_error)
-    _blocked_token_memo[size] = ids
+    _blocked_token_memo[memo_key] = ids
     return ids
 
 
 def _asr_blocked_words(model, clip, clip_start_sec, language, cues, audience, initial_prompt=None):
-    """owner 2026-12-18 ("in a kids movie it said the word pussy. thats not ok"): a cue holding a caption_words.BLOCKED_WORDS word is, for a
-    family title, heard once more with those words blocked so the model picks the word really said; whatever is still such a word is masked
-    (p****), unless the title is for adults. Returns (cues, how many were heard again, how many were masked)."""
+    """owner 2026-12-18 ("in a kids movie it said the word pussy. thats not ok") and 2026-12-28 ("if its PG it should know its PG and correct
+    itself ... in pg 13 same way but ... shit, damn, god damn ... written as heard"): a cue holding a word its title never says
+    (caption_words.words_for) is heard once more with those words blocked, so the model picks the word really said; one still heard is left
+    out (caption_words.clean), and a cue left with no words is not kept. An adult title keeps every word. Returns (cues, how many were heard
+    again, how many had a word left out)."""
     import caption_words
     rule = caption_words.word_rule(audience)
-    if rule == "keep" or not any(caption_words.blocked_in(c.text) for c in cues):
+    if rule == "keep" or not any(caption_words.blocked_in(c.text, audience) for c in cues):
         return cues, 0, 0
     rate = 16000
-    ids = _asr_blocked_token_ids() if rule == "rehear" else []
-    out, reheard, masked = [], 0, 0
+    ids = _asr_blocked_token_ids(audience)
+    out, reheard, left_out = [], 0, 0
     for cue in cues:
-        if not caption_words.blocked_in(cue.text):
+        if not caption_words.blocked_in(cue.text, audience):
             out.append(cue)
             continue
         heard = []
@@ -10835,13 +10846,16 @@ def _asr_blocked_words(model, clip, clip_start_sec, language, cues, audience, in
             reheard += 1
             log.info("[CAPTION WORDS] heard again with those words blocked: %r -> %r", cue.text[:120], " ".join(c.text.strip() for c in heard)[:120])
         for c in (heard or [cue]):
-            if caption_words.blocked_in(c.text):
-                c.text = caption_words.mask(c.text)
+            if caption_words.blocked_in(c.text, audience):
+                c.text = caption_words.clean(c.text, audience)
                 if getattr(c, "word_list", None):
-                    c.word_list = [(caption_words.mask(w), p) for w, p in c.word_list]
-                masked += 1
+                    c.word_list = [(caption_words.clean(w, audience), p) for w, p in c.word_list]
+                    c.word_list = [(w, p) for w, p in c.word_list if w]
+                left_out += 1
+                if not c.text:
+                    continue
             out.append(c)
-    return out, reheard, masked
+    return out, reheard, left_out
 
 
 def _asr_read(model, audio, language, beam_size, initial_prompt=None, temperature=None, logprob_fallback=True, suppress_tokens=None):
@@ -10921,7 +10935,7 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
     # WARNING: the sound model reads the chunk once, inside the same caption turn as the speech (so it is paced and throttled with it); _asr_filter_cues keeps a tag only where no kept speech caption is.
     if (caption_sound_tags() if sound_tags is None else sound_tags):
         out.extend(_asr_sound_cues(model, audio, sampling_rate, out.music_secs))
-    # WARNING: owner 2026-12-18: a clip of a title whose swear and sexual words are heard again or masked (caption_words.word_rule) is held until it is read, as an "unsure" one is, so no such word shows before it is checked.
+    # WARNING: owner 2026-12-18: a clip of a title whose swear and sexual words are heard again (caption_words.word_rule) is held until it is read, as an "unsure" one is, so no such word shows before it is checked.
     _words_checked = audience is not None and caption_words_rule(audience) != "keep"
     for span in _merged_spans:
         if _asked_to_stop(should_stop):
@@ -11023,15 +11037,15 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
                     log.warning("[ASR INAUDIBLE] the second read %.1fs into the chunk failed, the captions stay as they were: %s", span_start_sec, _inaudible_error)
             if _clip_cues and audience is not None and not _asked_to_stop(should_stop):
                 try:
-                    _clip_cues, _reheard, _masked = _asr_blocked_words(model, clip, span_start_sec, language, _clip_cues, audience, initial_prompt)
-                    if _reheard or _masked:
-                        log.info("[CAPTION WORDS] %s title, %.1fs into the chunk: %d line(s) heard again, %d word line(s) masked", audience, span_start_sec, _reheard, _masked)
+                    _clip_cues, _reheard, _left_out = _asr_blocked_words(model, clip, span_start_sec, language, _clip_cues, audience, initial_prompt)
+                    if _reheard or _left_out:
+                        log.info("[CAPTION WORDS] %s title, %.1fs into the chunk: %d line(s) heard again, %d line(s) with a word left out", audience, span_start_sec, _reheard, _left_out)
                 except Exception as _words_error:
-                    log.warning("[CAPTION WORDS] the blocked words %.1fs into the chunk could not be heard again; they are masked: %s", span_start_sec, _words_error)
+                    log.warning("[CAPTION WORDS] the words %.1fs into the chunk the title never says could not be heard again; they are left out: %s", span_start_sec, _words_error)
                     import caption_words
                     for _c in _clip_cues:
-                        if audience != "adult" and caption_words.blocked_in(_c.text):
-                            _c.text = caption_words.mask(_c.text)
+                        _c.text = caption_words.clean(_c.text, audience)
+                    _clip_cues = [_c for _c in _clip_cues if _c.text]
             out.extend(_clip_cues)
             if on_clip is not None and _clip_cues:
                 try:
@@ -13083,7 +13097,7 @@ class CaptionFeed:
         stamp = saved_captions.held().get(self._key)
         if stamp != self._saved_stamp:
             self._saved_stamp = stamp
-            self._saved = _masked_saved(saved_captions.read(self._key), self.file_path) if stamp is not None else None
+            self._saved = _cleaned_saved(saved_captions.read(self._key), self.file_path) if stamp is not None else None
 
     def _read_typed(self):
         """Reads the pieces typed since the last look (saved_captions.read_typed); when the typing file was saved and begun again, its finished pieces are in the saved copy now and only the new ones are kept here."""
@@ -13092,7 +13106,7 @@ class CaptionFeed:
         import saved_captions
         pieces, self._typed_offset, started_over, self._typed_saves = saved_captions.read_typed(self._key, self._typed_offset, self._typed_saves)
         for _piece in pieces:
-            _piece["cues"] = _masked_cue_rows(_piece.get("cues") or [], self.file_path)
+            _piece["cues"] = _cleaned_cue_rows(_piece.get("cues") or [], self.file_path)
         if not (pieces or started_over):
             return
         typed = {} if started_over else {c: {"cues": list(p["cues"]), "done": p["done"], "grade": p["grade"], "length": p["length"]} for c, p in self._typed.items()}

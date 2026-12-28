@@ -54,7 +54,6 @@ def _note_ffmpeg(path):
     if path in _ffmpeg_noted:
         return
     _ffmpeg_noted.add(path)
-    import threading
 
     def _run():
         try:

@@ -27,7 +27,7 @@ While the emulator is open (its running marker, server_service._app_is_open):
        delete folder (checked every minute)
 """
 import sys
-import os, json, time, sqlite3, threading
+import os, json, time, sqlite3
 # WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
 import job_manager
 import config as C, logs

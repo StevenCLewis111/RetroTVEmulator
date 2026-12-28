@@ -197,6 +197,17 @@ def _name_lost(host):
 _GAIN_GROUP = ("gain", "gain_target_lufs", "gain_scan_version", "gain_convergence_db", "track_gains", "gain_checked")
 
 
+def _json_list(value):
+    """A list the server sent as a list or as the JSON text its HUB keeps it in; [] for anything else."""
+    if isinstance(value, list):
+        return [str(v) for v in value]
+    try:
+        out = json.loads(value) if isinstance(value, str) and value else []
+    except ValueError:
+        return []
+    return [str(v) for v in out] if isinstance(out, list) else []
+
+
 def _stored(value):
     """A fact as one comparable text, so a value the library keeps as JSON text equals the same value sent as a list or dictionary."""
     if isinstance(value, str):
@@ -305,7 +316,7 @@ class RemoteFileMap:
         refreshed = []
         _originals = {}
         library = None
-        _tally = {"files": 0, "no_gain": 0, "no_box": 0, "no_length": 0, "caption_files": 0}
+        _tally = {"files": 0, "no_gain": 0, "no_box": 0, "no_length": 0, "caption_files": 0, "titles": 0}
         _captions = {}
         for entry in entries or []:
             if not isinstance(entry, dict) or not entry.get("p"):
@@ -338,6 +349,18 @@ class RemoteFileMap:
                             refreshed.append(unc)
                     except Exception as exc:
                         log.warning("[SERVER SYNC] could not save server facts for %s: %s", unc, exc)
+            if isinstance(entry.get("t"), dict) and isinstance(entry.get("f"), dict) and entry["f"].get("title_key"):
+                if library is None:
+                    try:
+                        library = self._library_provider()
+                    except Exception as exc:
+                        log.warning("[SERVER SYNC] could not open this PC's library for server file facts: %s", exc)
+                        library = False
+                if library:
+                    try:
+                        _tally["titles"] += 1 if self._save_title(library, entry) else 0
+                    except Exception as exc:
+                        log.warning("[SERVER SYNC] could not save the server's facts of %s: %s", entry["f"].get("title_key"), exc)
         _SERVER_OWNED.clear()
         _SERVER_OWNED.update(_norm(_u) for _u in mapping.values())
         _folders = {}
@@ -358,8 +381,8 @@ class RemoteFileMap:
         # WARNING: owner 2026-11-13: file facts change every few seconds while the server scans; only a change in where files live may rebuild the schedule, or the lineup flips between shows.
         if _tally["files"] and _tally != getattr(self, "_last_tally", None):
             self._last_tally = dict(_tally)
-            log.info("[SERVER SYNC] what the server's library sent for %d file(s): %d without a loudness gain, %d without a picture box, %d without a length (this PC must read those itself); %d with a caption file beside them, %d the server did not say about",
-                     _tally["files"], _tally["no_gain"], _tally["no_box"], _tally["no_length"], _tally["caption_files"], _tally["files"] - len(_captions))
+            log.info("[SERVER SYNC] what the server's library sent for %d file(s): %d without a loudness gain, %d without a picture box, %d without a length (this PC must read those itself); %d with a caption file beside them, %d the server did not say about; %d show or movie facts (rating, audience, cast names) newly kept",
+                     _tally["files"], _tally["no_gain"], _tally["no_box"], _tally["no_length"], _tally["caption_files"], _tally["files"] - len(_captions), _tally["titles"])
         self.mapping_changed = (mapping != self._unc_by_server_path) or not self._had_update
         self._had_update = True
         self._unc_by_server_path = mapping
@@ -400,6 +423,21 @@ class RemoteFileMap:
         if fields or not have:
             library.upsert_fields(key, size=int(size), **fields)
         return bool(fields)
+
+    @staticmethod
+    def _save_title(library, entry):
+        """Keeps the show's or movie's facts the server sent with its first file (entry["t"]: rating, audience, genres, cast names) in this PC's HUB, when they differ from what it holds; True when they were saved."""
+        # WARNING: owner 2026-12-27: the server's Media Organizer finds each title's rating; this PC keeps the server's facts as they are, so its captions follow the same rating (caption_title_hints).
+        title_key, sent = str(entry["f"]["title_key"]), entry["t"]
+        held = library.title_facts(title_key) or {}
+        fresh = {"kind": sent.get("kind") or "movie", "name": sent.get("name") or "", "content_rating": sent.get("content_rating"),
+                 "audience": sent.get("audience") or "unknown", "genres": _json_list(sent.get("genres")), "names": _json_list(sent.get("names")),
+                 "source": sent.get("source")}
+        if all(held.get(k) == v for k, v in fresh.items()):
+            return False
+        library.store_title_facts(title_key, fresh["kind"], fresh["name"], fresh["audience"], content_rating=fresh["content_rating"],
+                                  genres=fresh["genres"], names=fresh["names"], source=fresh["source"])
+        return True
 
     def rewrite(self, channels):
         """(a copy of the channels with every known server file path replaced by its share location, how many server file paths stayed unchanged)."""
