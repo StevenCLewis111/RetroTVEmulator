@@ -21428,6 +21428,13 @@ def initialize_vlc_on_demand():
                         log.info("[ATTEMPT %s] not started: the channel on screen is no longer the one this load was for: %s",
                                  _attempt_id, os.path.basename(str(filepath)))
                         return _PLAYBACK_STALE
+                    if channel_lock_hides_screen():
+                        # WARNING: owner 2026-12-28 ("instead of that channel no delivering video or audio until the password is put in, its starting and being interrupted poorly"): a locked channel's show is not opened at all while its PIN is asked for; the PIN re-tunes it from the clock (_channel_lock_unlocked), so it comes on where the schedule is
+                        _lock_ch = str(app_state.get("current_channel", "")).zfill(2)
+                        if app_state.get("_channel_lock_held_open") != _lock_ch:
+                            app_state["_channel_lock_held_open"] = _lock_ch
+                            log.info("[CHANNEL LOCK] ch%s: %s is not opened until the PIN is typed", _lock_ch, os.path.basename(str(filepath)))
+                        return _PLAYBACK_STALE
                     # WARNING: taken first, before the stop, the picture-box wait and the size probe, so _seek_at_open counts every second the open waited.
                     _requested_seek = seek_seconds
                     _requested_at = time.monotonic() if clock_from is None else min(time.monotonic(), float(clock_from))
@@ -29042,8 +29049,9 @@ def channel_lock_hides_screen(ch=None):
 
 
 def _channel_lock_on_tune(old_ch, new_ch):
-    """A channel change: leaving a channel forgets its PIN, and a locked channel asks for the Kiosk PIN; the channel plays on behind the cover so the schedule never stops."""
+    """A channel change: leaving a channel forgets its PIN, and a locked channel asks for the Kiosk PIN; nothing of the locked channel is opened until the PIN is typed (play_file_segmented), and the PIN tunes it in where the schedule is then."""
     _old, _new = str(old_ch).zfill(2), str(new_ch).zfill(2)
+    app_state.pop("_channel_lock_held_open", None)
     _was_hidden = channel_lock_hides_screen(_old)
     if _old != _new and app_state.get("_channel_unlocked") == _old:
         app_state["_channel_unlocked"] = None
@@ -29123,6 +29131,18 @@ def _channel_lock_hold_silence():
                 pygame.mixer.Channel(1).set_volume(_level)
         except Exception as _swallowed_error:
             _log_swallowed("_channel_lock_hold_silence: giving the song its level back", _swallowed_error)
+
+
+def _channel_lock_unlocked(ch):
+    """The PIN was typed for a locked channel (or its Password switch turned off with it): the channel is tuned in from the clock now, as a channel change would."""
+    app_state.pop("_channel_lock_held_open", None)
+    _ch = str(ch).zfill(2)
+    if str(app_state.get("current_channel", "")).zfill(2) != _ch:
+        return
+    try:
+        change_channel(_ch, force_reload=True, internal_advance=True, snap_internal_advance=False)
+    except Exception:
+        log.exception("[CHANNEL LOCK] ch%s: tuning in after the PIN failed", _ch)
 
 
 def _close_kiosk_pin_popup():
@@ -42775,13 +42795,14 @@ while True:
                             app_state["_channel_unlocked"] = str(app_state.get("clear_confirm_channel", "")).zfill(2)
                             log.info("[CHANNEL LOCK] ch%s: unlocked with the PIN for this visit", app_state["_channel_unlocked"])
                             _close_kiosk_pin_popup()
-                            _channel_lock_sound(app_state["_channel_unlocked"])
+                            _channel_lock_unlocked(app_state["_channel_unlocked"])
                         elif _pin_result == "lock_off":
                             _lock_ch = str(app_state.get("clear_confirm_channel", "")).zfill(2)
                             ui.set_channel_password_switch(db, _lock_ch, False)
                             db.save_settings()
                             log.info("[CHANNEL LOCK] ch%s: the Password switch was turned off with the PIN", _lock_ch)
                             _close_kiosk_pin_popup()
+                            _channel_lock_unlocked(_lock_ch)
                         elif _pin_result == "cancel":
                             if app_state.get("clear_confirm_target") == "channel_lock_tune":
                                 # WARNING: owner 2026-12-22 ("you can just change the channel if you dont now it or dont wanna put it in"): a locked channel's PIN box stays up until the right PIN or a channel change; nothing behind it is shown.
@@ -44148,7 +44169,11 @@ while True:
                             else:
                                 ui.set_channel_password_switch(db, target_ch_str, True)
                                 db.save_settings()
-                                log.info("[CHANNEL LOCK] ch%s: the Password switch was turned on", target_ch_str)
+                                if str(app_state.get("current_channel", "")).zfill(2) == target_ch_str:
+                                    # WARNING: owner 2026-12-28: a locked channel opens nothing until its PIN is typed; the channel being watched when its switch is turned on goes on for this visit, and the lock asks next time it is tuned to
+                                    app_state["_channel_unlocked"] = target_ch_str
+                                log.info("[CHANNEL LOCK] ch%s: the Password switch was turned on%s", target_ch_str,
+                                         " (this visit goes on; the PIN is asked the next time it is tuned to)" if app_state.get("_channel_unlocked") == target_ch_str else "")
                             continue
                         if _wm_row is not None and sub_row == _wm_row and 1 <= sub_col <= 3 and menu_nav.watermark_is_greyed(db.config, ch_info):
                             # WARNING: owner 2026-11-16: the watermark of a server's channel is the server's own, so a User PC cannot set it.
@@ -46603,6 +46628,12 @@ while True:
             # WARNING: owner log 2026-11-20 15:57: the Video render section has already drawn this channel's Static (the loading black, the server waits, snow, grey and the banner); painting Static again here covered the loading black with snow and restarted the noise every frame, so media added on Static never showed its black wait and the sound cut in and out.
             if music_player.get_busy():
                 music_player.stop()
+
+        elif current_state["mode"] in ("Video", "Commercial") and channel_lock_hides_screen(ch):
+            # WARNING: owner 2026-12-28: a locked channel opens nothing until its PIN is typed (play_file_segmented), so no picture is not a stall: no re-tune, no catch-up, no failure Static and no Static noise behind the PIN box
+            if music_player.get_busy():
+                music_player.stop()
+            _static_sound_stop("a locked channel waits for its PIN; nothing of it plays")
 
         elif current_state["mode"] in ("Video", "Commercial") and not (
                 not app_state.get("is_playing_video", False)

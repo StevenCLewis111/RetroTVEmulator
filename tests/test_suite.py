@@ -58243,6 +58243,32 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         self.assertIn("_channel_lock_on_tune(old_ch, new_ch)", get_function_source("change_channel"))
         self.assertIn("channel_lock_hides_screen(ch)", get_function_source("_lift_buffering_mute"), "the sound stays off until the PIN")
 
+    def test_a_locked_channel_opens_nothing_until_the_pin_then_tunes_in_from_the_clock(self):
+        """Owner 2026-12-28 (send_logs107, ch23 How High unmuted 515 ms in behind the PIN box): "instead of that channel no delivering video or audio until the password is put in"."""
+        play = MAIN_SRC[MAIN_SRC.index("def play_file_segmented(self, filepath, seek_seconds"):]
+        play = play[:play.index("def _open_handed_over():")]
+        self.assertLess(play.index("if _attempt_stale():"), play.index("if channel_lock_hides_screen():"))
+        self.assertLess(play.index("if channel_lock_hides_screen():"), play.index('_tune_stage("play requested")'),
+                        "nothing is stopped, waited for or handed to VLC for a locked channel")
+        held = play[play.index("if channel_lock_hides_screen():"):play.index('_tune_stage("play requested")')]
+        self.assertIn("return _PLAYBACK_STALE", held, "the tune treats it as a load it does not wait for")
+        calls = []
+        ns = {"app_state": {"current_channel": "23", "_channel_lock_held_open": "23"}, "log": logging.getLogger("t"),
+              "change_channel": lambda ch, **kw: calls.append((ch, kw))}
+        exec(get_function_source("_channel_lock_unlocked"), ns)
+        ns["_channel_lock_unlocked"]("23")
+        self.assertEqual(calls, [("23", {"force_reload": True, "internal_advance": True, "snap_internal_advance": False})],
+                         "the PIN tunes the channel in where the schedule is")
+        self.assertNotIn("_channel_lock_held_open", ns["app_state"])
+        ns["app_state"]["current_channel"] = "24"
+        ns["_channel_lock_unlocked"]("23")
+        self.assertEqual(len(calls), 1, "a PIN for a channel already left tunes nothing")
+        keys = MAIN_SRC[MAIN_SRC.index('elif _pin_result == "unlock":'):MAIN_SRC.index('elif _pin_result == "cancel":')]
+        self.assertEqual(keys.count("_channel_lock_unlocked("), 2, "the PIN and turning the switch off with it both tune it in")
+        switch = MAIN_SRC[MAIN_SRC.index('log.info("[CHANNEL LOCK] ch%s: the Password switch was turned on%s"') - 600:
+                          MAIN_SRC.index('log.info("[CHANNEL LOCK] ch%s: the Password switch was turned on%s"')]
+        self.assertIn('app_state["_channel_unlocked"] = target_ch_str', switch, "the channel being watched goes on when its switch is turned on")
+
     def test_the_password_switch_needs_kiosk_and_never_works_while_a_profile_is_edited(self):
         """Owner 2026-12-22: "its greyed out until kiosk mode comes on"; "password cant be set as a server profile option in edit. but can be turned on when using a profile in kiosk mode"."""
         db = types.SimpleNamespace(config={"kiosk_mode_enabled": False}, channels_path="a", config_path="a")
