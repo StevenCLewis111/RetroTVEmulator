@@ -13289,8 +13289,9 @@ def check_media_truly_ended(
     min_play_time_ms=1500,
     debounce_ms=200,
     proximity_ms=2000,
+    short_end_ms=0,
 ):
-    """Decide whether a terminal engine read really means the file finished rather than a spurious state glitch."""
+    """Decide whether a terminal engine read really means the file finished rather than a spurious state glitch; an "ended" read within short_end_ms of the known length is the file's real end (its last seconds do not play)."""
     # WARNING: unknown length or position counts as NOT near the end, never as about to finish.
     tracking["_media_end_debounce_time"] = debounce_ms
 
@@ -13314,7 +13315,8 @@ def check_media_truly_ended(
                 # WARNING: a confirmed finish needs real position/length data or a sustained multi-second stuck streak.
                 _near_end = False
                 if length_ms and length_ms > 0 and pos_ms is not None and pos_ms >= 0:
-                    _near_end = pos_ms >= (length_ms - proximity_ms)
+                    # WARNING: owner 2026-12-29 (send_logs114: The Waterboy ended 4.7 s before its known length): "move on to the next show and use the slow down/speed up by 2% to get you back on track", "this is only for the end of a movie off by a few secs".
+                    _near_end = pos_ms >= (length_ms - max(proximity_ms, short_end_ms if state == "ended" else 0))
                 _glitch_since = tracking.get("_media_end_glitch_since_ms") or now_ms
                 _stuck_ms = now_ms - _glitch_since
                 if _near_end or _stuck_ms >= max(1500, debounce_ms + proximity_ms):

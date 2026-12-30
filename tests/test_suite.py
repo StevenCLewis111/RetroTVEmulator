@@ -21800,7 +21800,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.4.1", "build_info.py says 3.4.1 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.4.2", "build_info.py says 3.4.2 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -45595,6 +45595,34 @@ class TestTheGuidePreviewWaitsItsChannelsTimeThenFallsToStatic(unittest.TestCase
         self.assertIn("and (pygame.time.get_ticks() - _guide_load_started_ms) > _first_load_static_ms(hl_ch, held=False)", draw)
 
 
+class TestAMovieThatEndsAFewSecondsEarlyMovesOn(unittest.TestCase):
+    """Owner 2026-12-29: "move on to the next show and use the slow down/speed up by 2% to get you back on track", "this is only for the end of a movie off by a few secs"."""
+
+    def _ended(self, pos_ms, length_ms, state="ended"):
+        import media
+        tracking = {}
+        first = media.check_media_truly_ended(state=state, pos_ms=pos_ms, length_ms=length_ms, now_ms=100000, last_play_started_at_ms=0,
+                                              tracking=tracking, debounce_ms=200, proximity_ms=2000, short_end_ms=gov.END_SHORT_MS)
+        return first, media.check_media_truly_ended(state=state, pos_ms=pos_ms, length_ms=length_ms, now_ms=100250, last_play_started_at_ms=0,
+                                                     tracking=tracking, debounce_ms=200, proximity_ms=2000, short_end_ms=gov.END_SHORT_MS)
+
+    def test_the_waterboy_ending_4_7_s_early_is_its_end(self):
+        self.assertEqual(self._ended(5374631, 5379373), ((False, None), (True, "ended")), "after the 200 ms check, not 2.2 s")
+
+    def test_an_end_far_from_the_length_is_still_a_glitch(self):
+        self.assertEqual(self._ended(3000000, 5379373)[1], (False, None))
+        self.assertEqual(self._ended(5379373 - gov.END_SHORT_MS - 500, 5379373)[1], (False, None))
+
+    def test_a_stop_is_not_an_end_of_file(self):
+        self.assertEqual(self._ended(5374631, 5379373, state="stopped")[1], (False, None), "only the player's ended counts as the file's end")
+
+    def test_the_value_and_the_next_item_opening_now(self):
+        self.assertEqual(gov.END_SHORT_MS, 10000)
+        self.assertIn("short_end_ms=_END_SHORT_MS,", MAIN_SRC)
+        self.assertIn("the next show opens now and the channel plays %.2f s ahead of its rows", MAIN_SRC)
+        self.assertIn('_off = _seconds_off_schedule(ch_key)', get_function_source("_plan_show_speed"), "the 2% speed takes up the seconds ahead")
+
+
 class TestTheBufferWheel(unittest.TestCase):
     """Owner 2026-11-29: "you can add this instead of static fall back on top of a grey screen, have it light up with the selected highlight theme color in a circle one by one for a buffer wheel. if buffer fails, then fall back to an error that says buffer failed retrying or cant connect to server retrying message"; "this is for only if you lose your buffer, not between channels"."""
 
@@ -45609,8 +45637,8 @@ class TestTheBufferWheel(unittest.TestCase):
               "BUFFER_NO_SERVER_LABEL": "CAN'T CONNECT TO SERVER, RETRYING",
               "_drive_unreachable_for": lambda p: unreachable,
               "log": types.SimpleNamespace(info=lambda f, *a: lines.append(f % a), warning=lambda f, *a: lines.append(f % a)),
-              "BUFFER_WHEEL_STUCK_S": 10.0, "BUFFER_WHEEL_SETTLE_S": 5.0, "BUFFER_FAILED_LABEL": "BUFFER FAILED, RETRYING"}
-        for name in ("_buffer_wheel_state", "_buffer_wheel_ends"):
+              "BUFFER_WHEEL_STUCK_S": 10.0, "BUFFER_WHEEL_SETTLE_S": 5.0, "BUFFER_FAILED_LABEL": "BUFFER FAILED, RETRYING", "vlc_engine": None}
+        for name in ("_buffer_wheel_state", "_buffer_wheel_ends", "_end_of_show_wheel"):
             exec(get_function_source(name), ns)
         return ns, lines
 
@@ -45629,6 +45657,36 @@ class TestTheBufferWheel(unittest.TestCase):
         self.assertEqual(ns["_buffer_wheel_state"]("09", r"\\srv\Show.mkv"), "failed")
         self.assertEqual(ns["_buffer_wheel_state"]("09", r"\\srv\Show.mkv"), "failed")
         self.assertEqual(sum("BUFFER FAILED, RETRYING" in l for l in lines), 1)
+
+    def test_a_show_that_ends_early_spins_the_wheel_until_the_next_picture(self):
+        """Owner 2026-12-29: "that should have been a buffer wheel not an error. errors show up when the buffer wheel fails"."""
+        for path in (r"\\srv\The Waterboy.mp4", r"F:\Movies\The Waterboy.mp4"):
+            ns, lines = self._ns(None, wants=path.startswith("\\\\"))
+            ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_glitch_since_ms": 59000})
+            self.assertEqual(ns["_buffer_wheel_state"]("23", path), "spin", path)
+            self.assertEqual(sum("The Waterboy.mp4 before its known length" in l for l in lines), 1)
+            self.assertIn("takes over", lines, "the Static it fell to first ends")
+            ns["vlc_engine"]._media_end_tracking = {}
+            self.assertEqual(ns["_buffer_wheel_state"]("23", r"\\srv\Hot Tub Time Machine 2.mp4"), "spin", "the next item's open is under the wheel too")
+            ns["app_state"]["_last_new_frame_ticks"] = 60500
+            self.assertIsNone(ns["_buffer_wheel_state"]("23", r"\\srv\Hot Tub Time Machine 2.mp4"), "its picture is back")
+            ns["_buffer_wheel_ends"]("23", "the picture is back")
+            self.assertIsNone(ns["app_state"]["_buffer_wheel"])
+
+    def test_the_end_wheel_fails_to_static_after_its_ten_seconds(self):
+        ns, lines = self._ns(None)
+        ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_glitch_since_ms": 59000})
+        self.assertEqual(ns["_buffer_wheel_state"]("23", r"\\srv\The Waterboy.mp4"), "spin")
+        ns["app_state"]["_buffer_wheel"]["since"] -= 11
+        self.assertIsNone(ns["_buffer_wheel_state"]("23", r"\\srv\The Waterboy.mp4"))
+        self.assertIsNone(ns["_buffer_wheel_state"]("23", r"\\srv\The Waterboy.mp4"), "it does not start again")
+        self.assertEqual(sum("no picture came for 10 s" in l for l in lines), 1)
+
+    def test_a_short_stop_after_an_end_is_not_a_wheel(self):
+        ns, _lines = self._ns(None)
+        ns["app_state"]["_last_new_frame_ticks"] = 60000
+        ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_glitch_since_ms": 60500})
+        self.assertIsNone(ns["_buffer_wheel_state"]("23", r"\\srv\The Waterboy.mp4"), "the last picture is held for the first 2 s")
 
     def test_a_lost_server_is_its_own_error_and_a_local_show_never_spins(self):
         ns, _lines = self._ns("catching_up")
@@ -49920,8 +49978,9 @@ class TestSendLogs108Fixes(unittest.TestCase):
               "share_relay": types.SimpleNamespace(wants=lambda p: True, buffer_state=lambda p, s, r=0.0: "catching_up", http_down=lambda p: False),
               "_wheel_takes_over_from_static": lambda ch: None, "BUFFER_WHEEL_RECENT_WAIT_S": 3.0,
               "_drive_unreachable_for": lambda p: False, "log": types.SimpleNamespace(info=lambda *a: None, warning=lambda *a: None),
-              "BUFFER_WHEEL_STUCK_S": 10.0, "BUFFER_WHEEL_SETTLE_S": 5.0, "BUFFER_FAILED_LABEL": "x", "BUFFER_NO_SERVER_LABEL": "y"}
+              "BUFFER_WHEEL_STUCK_S": 10.0, "BUFFER_WHEEL_SETTLE_S": 5.0, "BUFFER_FAILED_LABEL": "x", "BUFFER_NO_SERVER_LABEL": "y", "vlc_engine": None}
         exec(get_function_source("_buffer_wheel_state"), ns)
+        exec(get_function_source("_end_of_show_wheel"), ns)
         self.assertIsNone(ns["_buffer_wheel_state"]("08", r"\\srv\Bee.avi"), "20 ms after a picture is a channel filling, not a lost buffer")
         ns["pygame"] = types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 63500))
         self.assertEqual(ns["_buffer_wheel_state"]("08", r"\\srv\Bee.avi"), "spin",
@@ -54874,7 +54933,9 @@ class TestTheDiscCoverListIsAFolderGrid(unittest.TestCase):
         d._draw_rom_card(surf, 0, 100, 150, 120, 170, False)
         d._draw_rom_card(surf, 1, 300, 150, 120, 170, True)
         self.assertEqual(tuple(surf.get_at((50, 75))[:3]), tuple(gov.COLOR_GAME_COVER_NAV_CARD), "dark grey, not the theme colour")
-        src = inspect.getsource(self.gd.ExternalGameDeck._draw_cover_nav_card)
+        src = inspect.getsource(self.gd.ExternalGameDeck._draw_card_name_over_icon)
+        self.assertIn('self._draw_card_name_over_icon(screen, rect, name, "disc" if _is_disc_folder(full_path) else "folder", tuple(_gov.COLOR_GAME_COVER_NAV_CARD_TEXT))',
+                      inspect.getsource(self.gd.ExternalGameDeck._draw_cover_nav_card))
         self.assertLess(src.index("for n, line in enumerate(lines):"), src.index("screen.blit(icon,"), "the name first, the folder under it")
         self.assertEqual(tuple(surf.get_at((300 - 60 - 2, 150))[:3]), d.ui_color, "the highlight still shows round it")
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "assets", "images", "controls", gov.GAME_COVER_BACK_ARROW_FILE)), "the owner's back arrow")
@@ -58272,8 +58333,36 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         self.assertIn('== "add_roms"', MAIN_SRC[MAIN_SRC.index("_fe_draw_row_icon(screen, right_x + 4"):][:600])
         deck = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
         card = deck[deck.index("    def _draw_cover_nav_card"):deck.index("    def _wrap_card_name")]
-        self.assertIn('_ui.browser_icon("disc" if _is_disc_folder(full_path) else "folder", size)', card)
+        self.assertIn('"disc" if _is_disc_folder(full_path) else "folder"', card)
         self.assertIn("self._draw_cover_nav_card(screen, rect, display_name, full_path)", deck)
+
+    def test_long_dvd_names_stay_inside_the_list_and_the_cards(self):
+        """Owner 2026-12-29: "names that are too long on the dvd folders. it goes over the edges. it needs to double line or get cut off and scroll when highlighted"."""
+        import game_deck as gd
+        pygame.font.init()
+        font = pygame.font.SysFont("Courier New", 18, bold=True)
+        lines = gd.ExternalGameDeck._wrap_card_name("THE_SOPRANOS_COMPLETE_SERIES_SEASON_1_DISC_1", font, 150, most=2)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all(font.size(line)[0] <= 150 for line in lines), lines)
+        self.assertTrue(lines[-1].endswith("…"))
+        state = {"row": None, "t0": 0.0}
+        text = "A Very Long DVD Backup Folder Name That Runs Past The Edge.iso"
+        self.assertLessEqual(gd._core_opts_label(font, text, (255, 255, 255), 300, False, 0.0, state).get_width(), 300)
+        self.assertEqual(gd._core_opts_label(font, text, (255, 255, 255), 300, True, 0.0, state).get_width(), 300, "highlighted: a 300 px window that scrolls")
+        deck = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
+        rows = deck[deck.index("        _disc = console in DISC_CONSOLES"):deck.index("    def _disc_list_left")]
+        self.assertIn("_name_room = int(w * (float(_gov.GAME_GRID_RIGHT_SHARE) - float(_gov.GAME_GRID_LEFT_SHARE)))", rows)
+        self.assertIn("lbl = _core_opts_label(self._font_mid, display_name, color, max(1, _column + _name_room - text_x), selected, _now, _scroll)", rows)
+        self.assertIn("widest = min(widest, int(room))", deck[deck.index("    def _disc_list_left"):deck.index("    def _disc_list_row_icon")])
+
+    def test_a_dvd_backup_file_with_no_cover_has_the_disc(self):
+        """Owner 2026-12-29: "the dvd backup files are also missing the disc icon that should be on them that we use for the file explorer"."""
+        deck = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
+        card = deck[deck.index("    def _draw_rom_card"):deck.index("    _back_arrow_raw")]
+        self.assertIn('if self.active_console in DISC_CONSOLES and _ui.browser_icon_kind(full_path, False) == "disc":', card)
+        self.assertIn('self._draw_card_name_over_icon(screen, rect, display_name, "disc", colour)', card)
+        import ui
+        self.assertEqual(ui.browser_icon_kind("D:\\Movies\\Alien.iso", False), "disc")
 
     def test_a_series_that_ends_moves_to_a_new_spot_in_the_lineup(self):
         """Owner 2026-12-22: "when a series ends, it should find a new spot in the lineup before it restarts the series"."""
@@ -59645,6 +59734,53 @@ class TestTheDvdFixesTouchOnlyTheDiscsTheyAreFor(unittest.TestCase):
                      "dvdnav debug:      - pgc_length=384000", self.LATE, "dvdnav debug: buttonUpdate not done b=1 t=1", "dvdnav debug: DVDNAV_STILL_FRAME"):
             screen.note_line(line)
         self.assertEqual((screen.restart_clip, screen.show_again, screen.first_due, screen.frame()), (False, "", 0.0, None))
+
+    def test_the_case_screen_after_a_clip_comes_up_every_time(self):
+        """owner 2026-12-29 (Deal or No Deal): "instead of after the video finishes it goes to the next menu, you have to press enter after the video freezes at the end with no way to know you need to do that"."""
+        import dvd_fixes
+        still = "dvdnav debug: DVDNAV_STILL_FRAME"
+        for late in (True, False):
+            screen = dvd_fixes.DiscScreen(self._disc("Deal or No Deal"))
+            for line in ("dvdnav debug:      - vtsN=1", "dvdnav debug:      - domain=2", "dvdnav debug:      - cellN=1", "dvdnav debug:      - pgc_length=45000",
+                         "dvdnav debug: buttonUpdate not done b=2 t=1", *([self.LATE] if late else [])):
+                screen.note_line(line)
+            self.assertEqual(screen.still_move(), "", "nothing is pressed while the clip still plays")
+            screen.note_line(still)
+            with mock.patch.object(dvd_fixes.time, "monotonic", side_effect=[100.0, 100.5, 100.0 + dvd_fixes.STILL_AGAIN_S]):
+                self.assertEqual([screen.still_move() for _ in range(3)], ["up", "", "up"], "pressed again only when the disc did not move on")
+            for line in ("dvdnav debug: buttonUpdate not done b=2 t=2", "dvdnav debug:      - cellN=4", still):
+                screen.note_line(line)
+            self.assertEqual(screen.still_move(), "", "the player picks the case")
+
+    def test_the_case_screen_comes_up_though_vlc_holds_its_picture_back(self):
+        """owner 2026-12-30 (Deal or No Deal): "when that video is done, it should go to the next menu or something but the video just freezes"; VLC said that the disc waits 5 to 8 seconds late."""
+        import dvd_fixes
+        screen = dvd_fixes.DiscScreen(self._disc("Deal or No Deal"))
+        for line in ("dvdnav debug:      - vtsN=1", "dvdnav debug:      - domain=2", "dvdnav debug:      - cellN=1", "dvdnav debug:      - pgc_length=45000", "dvdnav debug: buttonUpdate not done b=2 t=1"):
+            screen.note_line(line)
+        screen.began = 100.0
+        with mock.patch.object(dvd_fixes.time, "monotonic", side_effect=[100.0 + dvd_fixes.STILL_WAIT_S - 0.1, 100.0 + dvd_fixes.STILL_WAIT_S]):
+            self.assertEqual([screen.still_move(), screen.still_move()], ["", "up"])
+        # WARNING: his videos (longer clips) and a disc without the setting are never moved on.
+        for disc, length in ((self._disc("Deal or No Deal"), 486000), (dvd_fixes.NO_DISC, 45000)):
+            other = dvd_fixes.DiscScreen(disc)
+            other.vts, other.title, other.length, other.began = 1, 1, length, 0.0
+            self.assertEqual(other.still_move(), "")
+
+    def test_a_clip_plays_out_before_the_next_one_is_started_again(self):
+        """owner 2026-12-30 (Deal or No Deal): "check some of the videos that feel like they get cut off before he finishes talking"."""
+        import dvd_fixes
+        screen = dvd_fixes.DiscScreen(self._disc("Deal or No Deal"))
+        with mock.patch.object(dvd_fixes.time, "monotonic", side_effect=[100.0, 100.8, 105.4]):
+            for line in ("dvdnav debug:      - cellN=1", "main debug: Received first picture", "dvdnav debug:      - cellN=1"):
+                screen.note_line(line)
+        self.assertAlmostEqual(screen.clip_before_plays, 0.8 + dvd_fixes.CLIP_SOUND_BEHIND_S)
+        for length, now, plays in ((450000, 106.0, True), (450000, 106.7, False), (270000, 105.5, False)):
+            screen.length = length
+            with mock.patch.object(dvd_fixes.time, "monotonic", return_value=now):
+                self.assertEqual(screen.clip_before_still_plays(), plays, (length, now))
+        for disc in dvd_fixes.DISCS.values():
+            self.assertEqual(dvd_fixes.LET_CLIP_END in disc.fixes, disc.name.startswith("Deal"), disc.name)
 
     def test_a_clip_vlc_drops_is_started_again_once_but_not_a_screen_that_plays_round_and_round(self):
         import dvd_fixes

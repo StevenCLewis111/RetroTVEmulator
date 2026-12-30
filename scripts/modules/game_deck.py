@@ -2543,7 +2543,7 @@ def _mouse_panel_target(real_surface, target, base, rect, state, **kwargs):
 _core_opts_scroll = {"row": None, "t0": 0.0, "seen": 0.0, "first": 0}
 
 
-def _core_opts_label(font, text, colour, room, highlighted, now):
+def _core_opts_label(font, text, colour, room, highlighted, now, state=None):
     """One Core Options label no wider than room: a label that fits is drawn whole; a longer one scrolls sideways while its row is highlighted (as Advanced Settings labels do) and ends in "…" otherwise."""
     whole = font.render(text, True, colour)
     over = whole.get_width() - room
@@ -2553,7 +2553,7 @@ def _core_opts_label(font, text, colour, room, highlighted, now):
         while font.size(text)[0] > room and len(text) > 4:
             text = text[:-2].rstrip() + "…"
         return font.render(text, True, colour)
-    state = _core_opts_scroll
+    state = _core_opts_scroll if state is None else state
     offset = _ui._marquee_offset(over, now - state["t0"], _gov.ADVANCED_MENU_SCROLL_SPEED_PX, _gov.ADVANCED_MENU_SCROLL_PAUSE_SECONDS)
     clip = pygame.Surface((room, whole.get_height()), pygame.SRCALPHA)
     clip.blit(whole, (-offset, 0))
@@ -7142,10 +7142,11 @@ class ExternalGameDeck:
         if vlc is None:
             return
         _dvd_fixes.flush_vlc_log()
-        if state.show_again and _dvd_fixes.SHOW_STILLS in fixes:
-            arrow, state.show_again = state.show_again, ""
-            log.info("[DVD FIXES] VLC dropped the picture of a still screen; pressing %s brings it up", arrow)
-            vlc.navigate(arrow)
+        if _dvd_fixes.SHOW_STILLS in fixes:
+            arrow = state.still_move()
+            if arrow:
+                log.info("[DVD FIXES] the disc waits on a still screen after a clip; pressing %s brings it up", arrow)
+                vlc.navigate(arrow)
         if _dvd_fixes.FIRST_BUTTON in fixes:
             arrow = state.first_button_move()
             if arrow:
@@ -7221,6 +7222,8 @@ class ExternalGameDeck:
 
     def _restart_dvd_clip(self, state, vlc):
         """Starts the clip now playing again: VLC drops the pictures of a clip that starts its clock over, and sets its own clock anew at a jump."""
+        if _dvd_fixes.LET_CLIP_END in self._dvd_disc.fixes and state.clip_before_still_plays():
+            return
         reader = self._dvd_disc_buttons
         if state.cell == 1:
             start = 0.0
@@ -9333,7 +9336,13 @@ class ExternalGameDeck:
         # WARNING: owner 2026-12-12 (a screenshot of the DVD player's folders, each centred on its own: "these folders should all line up and the text follow the folder"): on the DVD and CD pickers the pictures stand in one column, each name right after its picture, the column's left edge set by the list's widest row so the block stays centred and does not move as the list scrolls.
         _disc = console in DISC_CONSOLES
         _gap = int(_gov.DISC_LIST_ICON_GAP_PX * _scale)
-        _column = self._disc_list_left(cx, _scale, _gap) if _disc else None
+        # WARNING: owner 2026-12-29 ("names that are too long on the dvd folders. it goes over the edges. it needs to double line or get cut off and scroll when highlighted"): a row is no wider than the area the cover grid fills; a longer name ends in "…" and scrolls sideways while highlighted.
+        _name_room = int(w * (float(_gov.GAME_GRID_RIGHT_SHARE) - float(_gov.GAME_GRID_LEFT_SHARE)))
+        _column = self._disc_list_left(cx, _scale, _gap, _name_room) if _disc else None
+        _now = time.monotonic()
+        _scroll = self.__dict__.setdefault("_disc_name_scroll", {"row": None, "t0": 0.0})
+        if _scroll["row"] != self.rom_index:
+            _scroll["row"], _scroll["t0"] = self.rom_index, _now
         for row in range(visible):
             i = self.rom_scroll + row
             if i >= len(self.roms): break
@@ -9346,8 +9355,8 @@ class ExternalGameDeck:
             row_y = list_start_y + row * line_h
             if _disc:
                 display_name, icon = self._disc_list_row_icon(display_name, full_path, _scale)
-                lbl = self._font_mid.render(display_name, True, color)
                 text_x = _column + ((icon.get_width() + _gap) if icon is not None else 0)
+                lbl = _core_opts_label(self._font_mid, display_name, color, max(1, _column + _name_room - text_x), selected, _now, _scroll)
                 if icon is not None:
                     screen.blit(icon, (_column, row_y + (lbl.get_height() - icon.get_height()) // 2))
                 screen.blit(lbl, (text_x, row_y))
@@ -9367,9 +9376,9 @@ class ExternalGameDeck:
         if _busy_due:
             self._draw_romlist_busy_overlay(screen, x, y, w, h)
 
-    def _disc_list_left(self, cx, scale, gap):
-        """the left edge of the DVD or CD picker's picture column: its widest row (picture, gap and name) centred on cx; worked out once per list"""
-        key = (id(self.roms), len(self.roms), round(float(scale), 3), id(self._font_mid))
+    def _disc_list_left(self, cx, scale, gap, room=None):
+        """the left edge of the DVD or CD picker's picture column: its widest row (picture, gap and name, no wider than room) centred on cx; worked out once per list"""
+        key = (id(self.roms), len(self.roms), round(float(scale), 3), id(self._font_mid), room)
         held = self.__dict__.get("_disc_list_left_held")
         if held and held[0] == key:
             return cx - held[1] // 2
@@ -9377,6 +9386,8 @@ class ExternalGameDeck:
         for name, path in self.roms[:int(_gov.DISC_LIST_WIDEST_ROWS)]:
             shown, icon = self._disc_list_row_icon(name, path, scale)
             widest = max(widest, (icon.get_width() + gap if icon is not None else 0) + self._font_mid.size(shown)[0])
+        if room is not None:
+            widest = min(widest, int(room))
         self.__dict__["_disc_list_left_held"] = (key, widest)
         return cx - widest // 2
 
@@ -9463,12 +9474,16 @@ class ExternalGameDeck:
                 colour = _gov.COLOR_GAME_MISSING_ROM_SELECTED if selected else _gov.COLOR_GAME_MISSING_ROM
             else:
                 colour = self.ui_color if selected else self.list_text_color
-            font = _cached_font("Courier New", max(int(_gov.GAME_ROM_CARD_NAME_MIN_PX), min(22, int(card_w / 9))), bold=True)
-            lines = self._wrap_card_name(display_name, font, card_w - 16)
-            top = cy - len(lines) * font.get_height() // 2
-            for n, line in enumerate(lines):
-                lbl = font.render(line, True, colour)
-                screen.blit(lbl, (cx - lbl.get_width() // 2, top + n * font.get_height()))
+            if self.active_console in DISC_CONSOLES and _ui.browser_icon_kind(full_path, False) == "disc":
+                # WARNING: owner 2026-12-29 ("the dvd backup files are also missing the disc icon that should be on them that we use for the file explorer"): a backup file with no cover has the file explorer's disc under its name, laid out as a folder card is.
+                self._draw_card_name_over_icon(screen, rect, display_name, "disc", colour)
+            else:
+                font = _cached_font("Courier New", max(int(_gov.GAME_ROM_CARD_NAME_MIN_PX), min(22, int(card_w / 9))), bold=True)
+                lines = self._wrap_card_name(display_name, font, card_w - 16)
+                top = cy - len(lines) * font.get_height() // 2
+                for n, line in enumerate(lines):
+                    lbl = font.render(line, True, colour)
+                    screen.blit(lbl, (cx - lbl.get_width() // 2, top + n * font.get_height()))
             edge = rect
         if selected:
             pygame.draw.rect(screen, self.ui_color, edge.inflate(8, 8), SELECTION_BORDER_WIDTH, border_radius=8)
@@ -9501,9 +9516,13 @@ class ExternalGameDeck:
                 pygame.draw.polygon(screen, tuple(_gov.COLOR_GAME_COVER_NAV_CARD_TEXT), [(rect.centerx - r, rect.centery), (rect.centerx + r * 0.6, rect.centery - r * 0.8), (rect.centerx + r * 0.6, rect.centery + r * 0.8)])
             return
         name = display_name.split("] ", 1)[1] if display_name.startswith(("[DIR] ", "[DRIVE] ")) else display_name
-        size = max(12, int(rect.width * float(_gov.GAME_COVER_FOLDER_ICON_SHARE)))
         # WARNING: owner 2026-12-22 ("on the game page if a dvd or cd in optical drive shows up as a folder to click on, it has the disk instead of the folder icon"): an optical drive and a DVD backup folder have the disc, as in the list view (_disc_list_row_icon).
-        icon = _ui.browser_icon("disc" if _is_disc_folder(full_path) else "folder", size)
+        self._draw_card_name_over_icon(screen, rect, name, "disc" if _is_disc_folder(full_path) else "folder", tuple(_gov.COLOR_GAME_COVER_NAV_CARD_TEXT))
+
+    def _draw_card_name_over_icon(self, screen, rect, name, icon_kind, colour):
+        """A card's name near its top and the file explorer's picture (icon_kind) in its middle: the folder and disc cards of the DVD and CD pickers' cover grid."""
+        size = max(12, int(rect.width * float(_gov.GAME_COVER_FOLDER_ICON_SHARE)))
+        icon = _ui.browser_icon(icon_kind, size)
         font = _cached_font("Courier New", max(int(_gov.GAME_ROM_CARD_NAME_MIN_PX), min(22, int(rect.width / 9))), bold=True)
         # WARNING: owner 2026-12-20 ("add the folder symbol below the names on folders") and 2026-12-22 ("put the words more toward the top though so that long names have room for multiple rows of text before it hits the folder icon" ... "no i dont want the folder lower, I DID NOT ASK FOR THAT"): the folder stays where it sits under a one-line name centred on the card; only the name moves up, starting near the card's top, with as many lines as fit above the folder.
         pad = max(6, int(rect.height * float(_gov.GAME_COVER_FOLDER_EDGE_SHARE)))
@@ -9514,7 +9533,7 @@ class ExternalGameDeck:
         most = max(1, (icon_top - 6 - text_top) // max(1, font.get_height()))
         lines = self._wrap_card_name(name, font, rect.width - 12, most=most)
         for n, line in enumerate(lines):
-            lbl = font.render(line, True, tuple(_gov.COLOR_GAME_COVER_NAV_CARD_TEXT))
+            lbl = font.render(line, True, colour)
             screen.blit(lbl, (rect.centerx - lbl.get_width() // 2, text_top + n * font.get_height()))
         if icon is not None:
             screen.blit(icon, (rect.centerx - icon.get_width() // 2, icon_top))
@@ -9522,7 +9541,16 @@ class ExternalGameDeck:
     @staticmethod
     def _wrap_card_name(name, font, room, most=None):
         """A game's name broken into the lines that fit `room` pixels across, at most GAME_ROM_CARD_NAME_LINES of them (the last ending in … when cut)."""
-        words, lines, line = str(name).split(), [], ""
+        words, lines, line = [], [], ""
+        for word in str(name).split():
+            # WARNING: owner 2026-12-29 ("names that are too long on the dvd folders. it goes over the edges. it needs to double line"): a word wider than the card (a folder name with no spaces) is broken where it fills the line, so no line runs past the card.
+            while font.size(word)[0] > room and len(word) > 1:
+                cut = len(word) - 1
+                while cut > 1 and font.size(word[:cut])[0] > room:
+                    cut -= 1
+                words.append(word[:cut])
+                word = word[cut:]
+            words.append(word)
         for word in words:
             trial = (line + " " + word).strip()
             if font.size(trial)[0] <= room or not line:
@@ -9535,6 +9563,8 @@ class ExternalGameDeck:
         most = int(_gov.GAME_ROM_CARD_NAME_LINES) if most is None else int(most)
         if len(lines) > most:
             lines = lines[:most]
+            while len(lines[-1]) > 1 and font.size(lines[-1].rstrip() + "…")[0] > room:
+                lines[-1] = lines[-1][:-1]
             lines[-1] = lines[-1].rstrip() + "…"
         return lines
 

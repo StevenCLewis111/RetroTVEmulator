@@ -35,12 +35,14 @@ FRAME_HIGHLIGHT = "frame_highlight"
 DISC_FIRST_BUTTON = "disc_first_button"
 # WARNING: The same for a screen whose first button is known by hand. Setting `first_buttons`: (title set, clip) -> (the button, the arrow that goes to it).
 FIRST_BUTTON = "first_button"
-# WARNING: VLC drops the one picture of a still screen that follows a clip, so the clip's last picture stays up; the app presses an arrow, which brings the screen up. Setting `still_screens`: {(title, title set): the arrow}.
+# WARNING: VLC drops the one picture of a still screen that follows a clip, so the clip's last picture stays up; the app presses an arrow, which brings the screen up. VLC does not always say that it dropped the picture, so the arrow is pressed every time. Setting `still_screens`: {(title, title set): the arrow}.
 SHOW_STILLS = "show_stills"
 # WARNING: The app shows the disc's still screens itself, picture and picked button. VLC's video reader keeps the last picture of the clip before a still screen back until the still arrives, shows that, and never shows the still (VLC 3.0.23, avcodec: it is told of the end of the screen with the still itself, and lets go of one picture only).
 DRAW_STILLS = "draw_stills"
 # WARNING: Clips that follow one another in one file each start their clock over; VLC then drops the pictures of the next one. The app starts that clip again, which has VLC set its clock anew. Setting `clip_runs`: the title sets with such clips (never one whose clip plays round and round from its start by a jump back: a restart would not let it end).
 RESTART_CLIPS = "restart_clips"
+# WARNING: VLC names a clip up to a second before the clip before it is over on screen. With RESTART_CLIPS, the clip is started again only once that one has played out; started again at once, the last words before it are cut off.
+LET_CLIP_END = "let_clip_end"
 
 # WARNING: The skip-forward key goes to the end of the clip now playing, as SKIP / NEXT does on a DVD remote (a game disc's clips are shorter than the app's 30 second skip, and VLC takes many of them for menus). A screen with buttons is not skipped.
 CLIP_SKIP = "clip_skip"
@@ -65,7 +67,7 @@ _SCENE_IT = frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, SHORT_CLIPS, RESTA
 DISCS = {
     "ca42023732e19e8bed499410247742a2": Disc(
         "Deal or No Deal DVD game",
-        frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, SHORT_CLIPS, SHOW_STILLS, RESTART_CLIPS, FRAME_HIGHLIGHT, FIRST_BUTTON}),
+        frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, SHORT_CLIPS, SHOW_STILLS, RESTART_CLIPS, LET_CLIP_END, FRAME_HIGHLIGHT, FIRST_BUTTON}),
         frames={**{screen: _DEAL_OFFER_BOXES for screen in _DEAL_OFFERS}, (6, 1): _DEAL_KEEP_BOXES},
         first_buttons={(vts, 2): (2, "down") for vts in (11, 12, 13)},
         still_screens={(1, 1): "up"},
@@ -112,6 +114,14 @@ _CLIP_MIN_TICKS = 2 * 90000
 # VALUES CHANGE HERE: VLC drops a clip's pictures within this long of its start, and the same clip is not started again sooner than this after the last time (a busy PC would never get past it)
 _DROPPED_WITHIN_S = 1.5
 _RESTART_AGAIN_S = 5.0
+# VALUES CHANGE HERE: seconds until the arrow that brings up a still screen is pressed again when the disc did not move on
+STILL_AGAIN_S = 1.5
+# VALUES CHANGE HERE: seconds after a still screen starts that VLC may take to say the disc waits on it; the clip before it plays its last moment in them
+STILL_WAIT_S = 2.0
+# VALUES CHANGE HERE: LET_CLIP_END: seconds a clip's sound is behind its first picture, and the longest the next clip waits for it. A clip shorter than CLIP_SHORT_S is not waited for: VLC has read it to its end by then, and it starts 4 seconds late.
+CLIP_SOUND_BEHIND_S = 0.35
+CLIP_SHORT_S = 3.5
+CLIP_ENDS_WITHIN_S = 1.2
 # VALUES CHANGE HERE: how long after a clip starts the app looks for its buttons and how often, and how far the picture is behind VLC's reading of the disc
 SCREEN_LOOK_S = 2.0
 SCREEN_LOOK_EVERY_S = 0.15
@@ -144,14 +154,16 @@ class DiscScreen:
         self.cell = 0
         self.button = 0
         self.title = 0
-        self.late = False
-        # WARNING: The arrow that brings up a still screen whose picture VLC dropped, or "".
+        # WARNING: The arrow that brings up the still screen the disc now waits on, or "", and when it is pressed.
         self.show_again = ""
+        self.show_again_due = 0.0
         self.length = 0
         self.end = 0
         self.ends_before = -1
         # WARNING: VLC is dropping the pictures of the clip that just started: the main thread starts it again.
         self.restart_clip = False
+        # WARNING: How long after VLC named the clip now playing its first picture came (0 until it has), and so how long the clip before it still plays once VLC has named this one.
+        self.picture_after, self.clip_before_plays = 0.0, 0.0
         # WARNING: The clip that was started again last (its title's length, its number in it), and when: a clip is started again once, however busy the PC is.
         self.restarted = None
         self.restarted_at = 0.0
@@ -167,11 +179,13 @@ class DiscScreen:
 
     def note_line(self, text):
         if "is called too late" in text:
-            self.late = True
             if "ignored" in text and self.area in (0, dvd_buttons.TITLES) and self.vts in self.disc.clip_runs and self.length >= _CLIP_MIN_TICKS:
                 now, clip = time.monotonic(), (self.length, self.cell)
                 if now - self.began < _DROPPED_WITHIN_S and (clip != self.restarted or now - self.restarted_at > _RESTART_AGAIN_S):
                     self.restart_clip, self.restarted, self.restarted_at = True, clip, now
+            return
+        if text.endswith("Received first picture") and not self.picture_after:
+            self.picture_after = time.monotonic() - self.began
             return
         if "dvdnav" not in text:
             return
@@ -184,8 +198,8 @@ class DiscScreen:
             self.button, self.title = int(picked.group(1) or picked.group(3)), int(picked.group(2) or 0)
             return
         if text.endswith("DVDNAV_STILL_FRAME"):
-            self.show_again = self.disc.still_screens.get((self.title, self.vts), "") if self.late else ""
-            self.late = False
+            # WARNING: owner 2026-12-29 (Deal or No Deal: "you have to press enter after the video freezes at the end with no way to know you need to do that"): the arrow was pressed only when VLC had written that the picture was late, 10 of the 25 times in a whole game; the other times the clip stood still.
+            self.show_again = self.disc.still_screens.get((self.title, self.vts), "")
             self.still = True
             return
         name, _, value = text.rpartition("=")
@@ -203,8 +217,9 @@ class DiscScreen:
         elif name.endswith("- cell_start"):
             self.ends_before = int(value)
         elif name.endswith("- cellN"):
-            self.cell, self.late, self.show_again, self.restart_clip, self.length = int(value), False, "", False, 0
+            self.cell, self.show_again, self.show_again_due, self.restart_clip, self.length = int(value), "", 0.0, False, 0
             self.end, self.ends_before, self.still = 0, -1, False
+            self.clip_before_plays, self.picture_after = min(CLIP_ENDS_WITHIN_S, self.picture_after + CLIP_SOUND_BEHIND_S), 0.0
             self.began = time.monotonic()
             self.clips += 1
             self.first_due = self.began + _FIRST_BUTTON_DELAY_S if (self.vts, self.cell) in self.disc.first_buttons else 0.0
@@ -216,6 +231,22 @@ class DiscScreen:
             return None
         return dvd_buttons.Place(self.area, 0 if self.area == dvd_buttons.MAIN_MENUS else self.vts, self.length, self.cell, self.end, self.ends_before, title, chapter,
                                  max(0, self.subtitles) if {WHOLE_OVERLAY, DISC_SUBTITLES} & self.disc.fixes else 0)
+
+    def clip_before_still_plays(self):
+        """True while the clip before the one VLC has just named is not over on screen (LET_CLIP_END)."""
+        return self.length >= CLIP_SHORT_S * 90000 and time.monotonic() - self.began < self.clip_before_plays
+
+    def still_move(self):
+        """The arrow that brings up the still screen the disc waits on, again every STILL_AGAIN_S until the disc has moved on; "" when there is none to press now."""
+        now = time.monotonic()
+        arrow = self.show_again
+        if not arrow and not self.still and 0 < self.length < _CLIP_MIN_TICKS and now - self.began >= STILL_WAIT_S:
+            # WARNING: owner 2026-12-30 (Deal or No Deal: "when you pick cases to remove and the video of the guy comes up, when that video is done ... the video just freezes"): after his videos VLC holds the still screen's picture for a later time and says that the disc waits only once that has passed, 5 to 8 seconds; the clip before it is over by then.
+            arrow = self.disc.still_screens.get((self.title, self.vts), "")
+        if not arrow or now < self.show_again_due:
+            return ""
+        self.show_again_due = now + STILL_AGAIN_S
+        return arrow
 
     def first_button_move(self):
         """The arrow that moves the pick to the button the disc asks for first; "" when it is there already or the screen has none."""

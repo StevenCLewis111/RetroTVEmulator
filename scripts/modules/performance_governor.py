@@ -3665,6 +3665,8 @@ AUDIO_SYNC_HOLD_MS = 500
 # VALUES CHANGE HERE (extra milliseconds the last picture is held and the sound stays muted when a show, a break clip or the return to the show changes media on the SAME channel; 0 = none, the new media goes in at once and the mute lifts at its first picture frame; owner 2026-11-06, 14.3)
 SAME_CHANNEL_AUDIO_HOLD_MS = 0
 END_PROXIMITY_MS = 2000
+# VALUES CHANGE HERE (owner 2026-12-29, send_logs114: "move on to the next show and use the slow down/speed up by 2% to get you back on track", "this is only for the end of a movie off by a few secs": milliseconds before a file's known length within which the player's "ended" is the file's real end, so the next item opens at once instead of after the 2.2 s glitch check; the seconds left go to the 2% speed)
+END_SHORT_MS = 10000
 # VALUES CHANGE HERE (main script, owner 2026-11-24 "commercial either cut audio off too soon at the end of the commercial or cut commercial short": when the clock moves to the next item while the file on screen has no more than this many milliseconds of its own left, it plays to its end and the next item opens from its first second, instead of being muted and cut)
 CLOCK_SWITCH_FINISH_GRACE_MS = 1500
 WEDGED_STOP_TIMEOUT_SECONDS = 5

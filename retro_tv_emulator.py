@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.4.1-9ff678cb4be0"
+BUILD_STAMP = "3.4.2-f59982f4d0a3"
 import contextlib
 import ntpath
 import os
@@ -5678,9 +5678,13 @@ def _buffer_wheel_state(ch_key, file_path):
     # WARNING: owner 2026-11-29: "this is for only if you lose your buffer, not between channels, this is in place of direct static fall back for catching up on buffer. it should spin until it catches up. if its not catching up, cant buffer, lost server, etc, then it falls back to static bc it errored out".
     _path = str(file_path or "")
     _held = app_state.get("_buffer_wheel")
-    if _held and (_held.get("ch") != str(ch_key).zfill(2) or _held.get("file") != _path):
+    if _held and (_held.get("ch") != str(ch_key).zfill(2) or (_held.get("file") != _path and _held.get("kind") != "end")):
         _held = None
         app_state["_buffer_wheel"] = None
+    if _held and _held.get("kind") == "end" or (not _held and _path):
+        _end_wheel = _end_of_show_wheel(ch_key, _path, _held)
+        if _end_wheel is not False:
+            return _end_wheel
     try:
         if share_relay is None or not _path or not share_relay.wants(_path):
             return None
@@ -5720,6 +5724,32 @@ def _buffer_wheel_state(ch_key, file_path):
     if _held and _now - _held.get("waited_at", 0) < BUFFER_WHEEL_SETTLE_S:
         return "spin"
     return None
+
+
+def _end_of_show_wheel(ch_key, path, held):
+    """The wheel while a show the player ended before its known length waits for its end to be confirmed and the next item's first picture: "spin" for up to BUFFER_WHEEL_STUCK_S, None after (Static and its banner), False when no show has ended (the buffer rules decide)."""
+    # WARNING: owner 2026-12-29 (send_logs114, 22:01:46: The Waterboy ended 4.7 s before its known length, the end is confirmed only after 2.2 s and Static with its banner came at 2.0 s, 1.1 s before Hot Tub Time Machine 2's picture): "that should have been a buffer wheel not an error. errors show up when the buffer wheel fails".
+    _key = str(ch_key).zfill(2)
+    _now = time.monotonic()
+    _ticks = pygame.time.get_ticks()
+    _stopped_ms = _ticks - int(app_state.get("_last_new_frame_ticks") or _ticks)
+    if held is not None:
+        if held.get("failed_noted"):
+            return None
+        if _stopped_ms < STALL_FORCES_STATIC_MS:
+            return None
+        if _now - held.get("since", _now) < BUFFER_WHEEL_STUCK_S:
+            return "spin"
+        log.warning("[BUFFER WHEEL] ch%s: no picture came for %.0f s after %s ended; Static and its banner", _key, BUFFER_WHEEL_STUCK_S, os.path.basename(str(held.get("file") or path)))
+        app_state["_buffer_wheel"] = dict(held, failed_noted=True)
+        return None
+    _tracking = getattr(vlc_engine, "_media_end_tracking", None) if vlc_engine is not None else None
+    if not (isinstance(_tracking, dict) and _tracking.get("_media_end_glitch_since_ms")) or _stopped_ms < STALL_FORCES_STATIC_MS:
+        return False
+    log.info("[BUFFER WHEEL] ch%s: the player ended %s before its known length; the wheel spins while its end is confirmed and the next item opens", _key, os.path.basename(path))
+    _wheel_takes_over_from_static(ch_key)
+    app_state["_buffer_wheel"] = {"ch": _key, "file": path, "since": _now, "waited_at": _now, "kind": "end"}
+    return "spin"
 
 
 def _wheel_takes_over_from_static(ch_key):
@@ -10062,6 +10092,8 @@ SAME_CHANNEL_AUDIO_HOLD_MS = performance_governor.SAME_CHANNEL_AUDIO_HOLD_MS if 
 
 # WARNING: the fallback numbers below must match END_PROXIMITY_MS and CLOCK_SWITCH_FINISH_GRACE_MS in performance_governor.py; they are used only when that module fails to import.
 _END_PROXIMITY_MS = performance_governor.END_PROXIMITY_MS if performance_governor is not None else 2000
+# WARNING: the 10000 fallback must match END_SHORT_MS in performance_governor.py; it is used only when that module fails to import.
+_END_SHORT_MS = performance_governor.END_SHORT_MS if performance_governor is not None else 10000
 _CLOCK_SWITCH_FINISH_GRACE_MS = performance_governor.CLOCK_SWITCH_FINISH_GRACE_MS if performance_governor is not None else 1500
 
 
@@ -45618,7 +45650,11 @@ while True:
                 tracking=_tracking,
                 debounce_ms=200,
                 proximity_ms=_END_PROXIMITY_MS,
+                short_end_ms=_END_SHORT_MS,
             )
+            if _finished and _reason == "ended" and _len_ms and _pos_ms is not None and _len_ms - _pos_ms > _END_PROXIMITY_MS:
+                log.info("[PLAYBACK] the player ended %s %.1f s before its known length (%s of %s ms); that is its end: the next item opens now and the 2%% speed takes up the seconds",
+                         os.path.basename(str(_owner_playback_state.get("file", ""))), (_len_ms - _pos_ms) / 1000.0, _pos_ms, _len_ms)
             if (vlc_state in ("ended", "stopped") and not _finished and _was_debouncing
                     and not _tracking.get("_media_end_check_start_time") and _len_ms and _pos_ms is not None):
                 log.info(

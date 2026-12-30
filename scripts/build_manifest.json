@@ -11,7 +11,7 @@
   "media/found_media.py": "f26a94d7d9a784da7451b75669c6505f55446858ff80120329f5ad660fa15b4b",
   "media/guide_table.py": "3f415f3733a852b14740feb60ffd00bf1080de7c2e55df15db74f345d0864509",
   "media/ignored_media.py": "5835d2c5ac1c0d23ef043607509ee97d9c87ec1d2cbe71f5f062c2a24681523a",
-  "media/media.py": "d72fb4d2305972334b6cac5bc08d666b45b405a2fed4c582479a106c7a06fe47",
+  "media/media.py": "484f2b0d3aa85460bdb8126c62474ce8089cc297c9083c0086b92339a75cee84",
   "media/media_folders.py": "c30f2ec571c875099ba02f23707bc54914f77842fdf8496e2bf711a8ce5481bd",
   "media/media_library.py": "72ba033de75d55ceb88224225113d12c5fb1a907099685525962d25d4517ba76",
   "media/menu_nav.py": "7e4c6784a74f621dd54a16905e407db35493f76a090c36f3f1b573356798a67b",
@@ -24,9 +24,9 @@
   "modules/core_options.py": "ec6d17ba9040a9228653c334820d3d1b65de677800a7cb5e862d419767f78ca9",
   "modules/cover_art.py": "0b4b467321c8308a56bcb601291bb3f0364311da30f06d9c0235c8a79eb6d60f",
   "modules/dvd_buttons.py": "c9caa9726a8fbadd309f70b476960cddddf49ed0c20d60df646d01bed7dd2d15",
-  "modules/dvd_fixes.py": "f0a1bd2e31afa6b5b869dc527fc00cc94c5e84c0566d70a7381858fc98277ee1",
+  "modules/dvd_fixes.py": "31bb2c86e0cd16f5970d3a4b144c11918096e0e445c4a3f0e02f19642d71988f",
   "modules/folder_watch.py": "2d719bf3233349fd28f4f16a38ac080b2d180481aa0b4d4c23e1cb7a84214fd4",
-  "modules/game_deck.py": "129b180f404aaa25853b6e0d3165024fdd552db31f5aa83b813c60fc4991f445",
+  "modules/game_deck.py": "6f1016e3552923c85e2cce827ef16dbdf58bdbe0c760b8439cbd7f19980c5b00",
   "modules/game_library.py": "1c8a0093e7094489b08072e0891642fd48a75874e9c326b056d2f48b45092148",
   "modules/job_manager.py": "16afffa3f40cda1baa771986e616d3dd6bb057ca384c2d7d8d56c536187722ca",
   "modules/libretro_core.py": "447e9f76d224a21f30ccdb4e78c4e534ef54ae981dfabe9ef45edeb58f65e3e3",
@@ -40,7 +40,7 @@
   "modules/organizer_scrapers.py": "8d3554405ef0a59a7af9df4bf38269fc6b07226ee1699258d9886383f1bf08fc",
   "modules/organizer_window.py": "0e60a57c57ea1fd9254442f7e30e022bc2116d2a4f2b94eb1b90fdd1b9070461",
   "modules/pc_heat.py": "fe015d3b41d52e19ff83da8be0eebda8529107417ab05e373b4b25deddfd3128",
-  "modules/performance_governor.py": "6ad12de1a635e62effc95a87bdcf063f0f75fcac31d51eb2a3bd12b8898691b0",
+  "modules/performance_governor.py": "a93c242c28df838bbe14ef6a11f4d64870cb29e9506a78aa500a64b9d11983d8",
   "modules/rom_database.py": "066489fd879dafaa93bbab7c461bbe0cf58c640c27524aa05dc681f9e486dabb",
   "modules/schedule_planner.py": "a87bb03f3934b46a23b0d19481e342dcf3e623585dd2c119f9782309382f3826",
   "modules/station_clock.py": "a83486494468b0d07acbf5a1849ce1e70cef0193d4ae7a8c094297933a61d2cd",
@@ -101,11 +101,11 @@
   "server/server_tray.py": "b8224b0f0fdbdd6d5824931ade7aec8ed2fdd3968a503e63adeb1a182cadf47e",
   "updater/auto_updater.py": "9ee1b9275f1766f31309b8688067cd0f1cd99819a96c8eab55f38eb60ef89753",
   "updater/build_check.py": "bafd8dafd6b43fecee5b49cff81f2d38f01615c41cec0ec52f27151977042882",
-  "updater/build_info.py": "78fe37fe58e8db9466677c4d9f6d937542c13984f05395f069447bc5ec9342ed",
+  "updater/build_info.py": "1c29bea861dfabc7207482ad792cfb3993b4ff9d6ac26a0fdcc0f0f91cd7c406",
   "updater/cacert.pem": "d87887200c9a705dccc937b9b83b5e67e47024c4a4b7f9dd15700c72e0f55453",
   "updater/make_manifest.py": "39ed738e24f1b08b73b9a9b14cccaf5f0b7fcbbc0002d9430966cdbaf1c367b4",
   "updater/update_helper.py": "81b979002ebfacec2e5b23a2ff3ef304b94410361f50fd20b1d5ab48bca0e28a",
   "updater/write_build_info.py": "d07a1f617808cb605230941931240f876446a731af3218e178bac5089ef3255d"
  },
- "stamp": "3.4.1-9ff678cb4be0"
+ "stamp": "3.4.2-f59982f4d0a3"
 }
