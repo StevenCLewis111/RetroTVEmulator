@@ -83,7 +83,7 @@ _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None
 
 # WARNING: a stall is named by the innermost frame in one of these scripts; a script left out here is passed over and the stall is put on whoever called it. TestHelpersFolderAudit checks that every script of the program is listed.
 _APP_MODULES = frozenset((
-    "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "libretro_core", "libretro_gl", "libretro_d3d11", "core_options", "ui",
+    "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "dvd_fixes", "dvd_buttons", "libretro_core", "libretro_gl", "libretro_d3d11", "core_options", "ui",
     "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "menu_skin", "game_library", "caption_check", "caption_words", "cd_audio", "cd_player", "ignored_media", "media_folders", "found_media", "window_shape", "core_download", "server_http_files",
     "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize", "buffer_wheel", "organizer_explorer", "pc_heat", "name_reader", "job_manager", "folder_watch", "timeline", "window_pin", "rom_database",
     "media", "media_library", "menu_nav", "guide_table", "saved_captions",

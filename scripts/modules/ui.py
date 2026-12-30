@@ -356,6 +356,11 @@ def _menu_clear_rect(cx, content_y, content_h):
     return pygame.Rect(cx + inset, content_y + content_h - up, w, h)
 
 
+# VALUES CHANGE HERE: the words of the remapping windows' reset button
+RESET_BUTTON_LABEL = "Reset to Default"
+# WARNING: the fallback number below must match RESET_BUTTON_PAD_PX in performance_governor.py; it is used only when that module fails to import.
+RESET_BUTTON_PAD_PX = performance_governor.RESET_BUTTON_PAD_PX if performance_governor is not None else 22
+
 # VALUES CHANGE HERE: the words the Send Logs button can show; its width fits the longest so it does not change size while it reports.
 SEND_LOGS_BUTTON_WORDS = ("Send Logs", "Sending...", "Logs Sent", "Send Failed", "Not Set Up")
 
@@ -426,6 +431,14 @@ def _draw_menu_close(canvas, cx, content_w, content_y, content_h, focused, font,
     _draw_shared_button(canvas, _rect, COLOR_BUTTON_CLOSE, "Close", focused, font, focus_color)
     if mouse_state is not None:
         mouse_target(canvas, _rect, mouse_state)
+
+
+def _draw_reset_button(canvas, center_x, y, focused, font, focus_color):
+    """Draws the Reset to Default button of a remapping window, centred on center_x between its other buttons; returns its rect."""
+    w, h = font.size(RESET_BUTTON_LABEL)[0] + 2 * RESET_BUTTON_PAD_PX, MENU_CLOSE_BUTTON_PLACE[3]
+    rect = pygame.Rect(center_x - w // 2, y, w, h)
+    _draw_shared_button(canvas, rect, COLOR_BUTTON_CLEAR, RESET_BUTTON_LABEL, focused, font, focus_color)
+    return rect
 
 
 def _draw_menu_clear(canvas, cx, content_y, content_h, focused, has_media, font, focus_color):
@@ -965,6 +978,17 @@ DVD_MAP_ACTIONS = [
     (menu_nav.DVD_RETURN_MENU,  "Return to Main Menu"),
 ]
 DVD_MAP_DEFAULTS = {action: menu_nav.dvd_default_binding(action) for action in menu_nav.DVD_ACTIONS}
+DVD_MAP_TAB_NAMES = ("Keyboard / Remote", "Controller")
+
+
+def dvd_map_binding_name(db, action, tab):
+    """The name of the key (tab 0) or the controller button (tab 1) a DVD player action has now."""
+    if not tab:
+        return _remote_key_label(get_dvd_binding(db, action))
+    # WARNING: game_deck imports this module, so it is taken once both are loaded.
+    import game_deck
+    stored = (db.config.get("dvd_pad_bindings") or {}) if db is not None else {}
+    return game_deck.dvd_pad_button_name(stored.get(action, game_deck.DVD_PAD_DEFAULTS[action]))
 
 
 def get_dvd_binding(db, action):
@@ -990,6 +1014,7 @@ def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
     cursor      = app_state.get("dvd_map_cursor", 0)
     capturing   = app_state.get("dvd_map_capturing", False)
     capture_idx = app_state.get("dvd_map_capture_idx", 0)
+    tab         = app_state.get("dvd_map_tab", 0)
 
     ui_hue = db.config.get("theme_ui_hue", 140) / 360.0 if db is not None else 140 / 360.0
     r, g, b = colorsys.hsv_to_rgb(ui_hue, 0.9, 1.0)
@@ -1001,7 +1026,7 @@ def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
     DIM        = COLOR_MENU_DIM_TEXT
 
     sw, sh = surface.get_size()
-    win_w, win_h = 640, 460
+    win_w, win_h = 640, 520
     win_x = (sw - win_w) // 2
     win_y = (sh - win_h) // 2
 
@@ -1019,18 +1044,36 @@ def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
     _reject_flash = app_state.get("_dvd_map_reject_flash")
     if _reject_flash is not None and (pygame.time.get_ticks() - _reject_flash) < 2000:
         _reject_key  = app_state.get("_dvd_map_reject_key")
-        _reject_name = _remote_key_label(_reject_key) if _reject_key is not None else "KEY"
-        _warn_txt = f"  {_reject_name} is already used — remap it first  "
+        _reject_name = _reject_key if isinstance(_reject_key, str) else _remote_key_label(_reject_key) if _reject_key is not None else "KEY"
+        _warn_txt = f"  {_reject_name} is already used — {'pick another button' if tab else 'remap it first'}  "
         _warn_surf = f_small.render(_warn_txt, True, COLOR_MENU_WARNING_RED)
         _warn_x = win_x + win_w // 2 - _warn_surf.get_width() // 2
-        surface.blit(_warn_surf, (_warn_x, win_y + 68))
+        surface.blit(_warn_surf, (_warn_x, win_y + 118))
 
     list_x = win_x + 30
     list_w = win_w - 60
     row_h  = 44
-    row_y  = win_y + 104
+    row_y  = win_y + 152
+
+    def _mouse(rect, at):
+        if not capturing:
+            mouse_target(surface, rect, {"dvd_map_cursor": at}, modal=True)
+
+    tab_gap, tab_h = 12, 40
+    tab_w = (list_w - tab_gap) // 2
+    for at, name in enumerate(DVD_MAP_TAB_NAMES):
+        tab_rect = (list_x + at * (tab_w + tab_gap), win_y + 70, tab_w, tab_h)
+        cell_at  = menu_nav.dvd_map_index(menu_nav.DVD_MAP_TABS[at])
+        focused  = not capturing and cursor == cell_at
+        menu_skin.rect(surface, ROW_BG if at == tab else KEY_BG, tab_rect, border_radius=5)
+        if focused:
+            _aa_rounded_rect(surface, NEON_GREEN, tab_rect, SELECTION_BORDER_WIDTH, border_radius=5)
+        tab_lbl = f_btn.render(name, True, NEON_GREEN if focused else COLOR_ARCADE_GOLD if at == tab else DIM)
+        surface.blit(tab_lbl, (tab_rect[0] + tab_w // 2 - tab_lbl.get_width() // 2, tab_rect[1] + tab_h // 2 - tab_lbl.get_height() // 2))
+        _mouse(tab_rect, cell_at)
+
     # WARNING: owner 2026-12-25 ("make all 3 buttons longer side to side for the black buttons in the blue button to the right so the longest text fits"): every key box is one width, the widest key name on the page (or PRESS…) plus DVD_MAP_KEY_BOX_PAD_PX each side, never under 110.
-    _key_names = ["PRESS…"] + [_remote_key_label(get_dvd_binding(db, _a)) for _a, _l in DVD_MAP_ACTIONS]
+    _key_names = ["PRESS…"] + [dvd_map_binding_name(db, _a, tab) for _a, _l in DVD_MAP_ACTIONS]
     kb_w_all = max(110, max(f_key.size(str(_n))[0] for _n in _key_names) + 2 * DVD_MAP_KEY_BOX_PAD_PX)
     for idx, (action, label) in enumerate(DVD_MAP_ACTIONS):
         ry = row_y + idx * (row_h + 8)
@@ -1041,7 +1084,7 @@ def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
         lbl = f_body.render(label, True, NEON_GREEN if is_cap_row else TEXT_WHITE)
         surface.blit(lbl, (list_x + 14, ry + row_h // 2 - lbl.get_height() // 2))
 
-        key_txt = "PRESS…" if is_cap_row else _remote_key_label(get_dvd_binding(db, action))
+        key_txt = "PRESS…" if is_cap_row else dvd_map_binding_name(db, action, tab)
         kb_w, kb_h = kb_w_all, 30
         kb_x = list_x + list_w - kb_w - 12
         kb_y = ry + row_h // 2 - kb_h // 2
@@ -1061,9 +1104,15 @@ def _render_dvd_button_mapping_popup_unskinned(surface, app_state, db):
     if map_focused:
         _aa_rounded_rect(surface, NEON_GREEN, (mb_x, btn_y, mb_w, btn_h), SELECTION_BORDER_WIDTH, border_radius=5)
     surface.blit(mb_lbl, (mb_x + mb_w // 2 - mb_lbl.get_width() // 2, btn_y + btn_h // 2 - mb_lbl.get_height() // 2))
+    _mouse((mb_x, btn_y, mb_w, btn_h), 0)
+
+    reset_at = menu_nav.dvd_map_index(menu_nav.DVD_MAP_RESET)
+    reset_rect = _draw_reset_button(surface, (mb_x + mb_w + _menu_close_rect(win_x, win_w, win_y, win_h).x) // 2, btn_y, not capturing and cursor == reset_at, f_btn, NEON_GREEN)
+    _mouse(reset_rect, reset_at)
 
     close_focused = (not capturing) and cursor == 1
     _draw_menu_close(surface, win_x, win_w, win_y, win_h, close_focused, f_btn, NEON_GREEN)
+    _mouse(_menu_close_rect(win_x, win_w, win_y, win_h), 1)
 
 
 # ============================================================================
@@ -2135,7 +2184,7 @@ def get_games_sub_menu_rows(db, app_state, console_key, is_on):
 
     if console_key == "DVD":
         splash_rows = ["splash_toggle", "splash_select_image", "splash_select_video"]
-        return (splash_rows + ["dvd_captions_toggle", "dvd_resume_toggle"]
+        return (splash_rows + ["dvd_captions_toggle", "dvd_resume_toggle", "dvd_beginning_toggle"]
                 + ["dvd_button_mapping", "dvd_screen_mode", "dvd_audio_track", "disc_cover_art"])
 
     if console_key == "CD":
@@ -2192,7 +2241,8 @@ def _draw_console_splash_panel(menu_canvas, db, console_key, cx, content_w, top_
     lbl_splash_txt = f_body.render("Splash Screen:", True, neon_green if is_splash_focused else text_white)
     menu_canvas.blit(lbl_splash_txt, (right_col_x, splash_row_y + 4))
 
-    sw_x = right_col_x + 210
+    # WARNING: owner 2026-12-29: the DVD page's four switches end where the Image button ends, so "Beginning Credits:" has room.
+    sw_x = right_col_x + (right_col_w - 55 if console_key == "DVD" else 210)
     sw_bg = off_green if splash_on else COLOR_MENU_SWITCH_OFF
     menu_skin.rect(menu_canvas, sw_bg, (sw_x, splash_row_y, 55, 24), border_radius=12)
     _mouse_row((right_col_x, splash_row_y - 4, sw_x + 55 - right_col_x, 32), "splash_toggle")
@@ -2643,14 +2693,14 @@ def _render_controls_splash_unskinned(surface, theme, db=None, app_state=None):
         (("enter",),       "ENTER",          "CONFIRM YES / NO SELECTION"),
     ]
     dvd_controls_pad = [
-        (("pad_down",),               "DOWN",           "PLAY / PAUSE"),
-        (("pad_left",),               "LEFT",           "TAP TO SKIP BACK  •  HOLD TO SEEK"),
-        (("pad_right",),              "RIGHT",          "TAP TO SKIP AHEAD  •  HOLD TO SEEK"),
+        (("pad_x",),                  "X BUTTON",       "PLAY / PAUSE"),
+        (None,                        "L1",             "TAP TO SKIP BACK  •  HOLD TO SEEK"),
+        (None,                        "R1",             "TAP TO SKIP AHEAD  •  HOLD TO SEEK"),
         (("pad_dpad",),               "D-PAD",          "NAVIGATION  (DISC MENUS, YES / NO)"),
         (("pad_y",),                  "Y BUTTON",       "RETURN TO MAIN MENU  (DVD OPTION)"),
         (("pad_a",),                  "A BUTTON",       "SELECT"),
         (("pad_b",),                  "B BUTTON",       "BACK"),
-        (("pad_start", "pad_select"), "START / SELECT", "QUIT DVD"),
+        (("pad_start", "pad_select"), "START + SELECT", "QUIT DVD"),
     ]
 
     PAGES = [{"title": title, "rows": rows} for title, rows in zip(
@@ -5738,11 +5788,16 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             _aa_rounded_rect(menu_canvas, NEON_GREEN, (bx_numbers, btn_y, numbers_btn_w, btn_h), focus_thickness, border_radius=box_radius)
         menu_canvas.blit(numbers_lbl, (bx_numbers + (numbers_btn_w // 2) - (numbers_lbl.get_width() // 2), btn_y + btn_text_y_offset))
 
-        is_cl_focused = (not is_capturing) and rr_sel == 2
+        _reset_mid = (bx_numbers + numbers_btn_w + _menu_close_rect(cx, content_w, content_y, content_h).x) // 2
+        _reset_rect = _draw_reset_button(menu_canvas, _reset_mid, btn_y, not is_capturing and rr_sel == menu_nav.REMAP_RESET, f_ch_btn, NEON_GREEN)
+        if not is_capturing:
+            _mouse_menu(tuple(_reset_rect), "REMOTE_REMAP_LIST", menu_nav.REMAP_RESET)
+
+        is_cl_focused = (not is_capturing) and rr_sel == menu_nav.REMAP_CLOSE
         close_btn_y = btn_y
 
         _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, is_cl_focused, f_ch_btn, NEON_GREEN,
-                         mouse_state=None if is_capturing else {"menu_layer": "REMOTE_REMAP_LIST", "menu_selection_index": 2})
+                         mouse_state=None if is_capturing else {"menu_layer": "REMOTE_REMAP_LIST", "menu_selection_index": menu_nav.REMAP_CLOSE})
 
     # ========================================================================
     # SECTION: System tab: server menu
@@ -7835,7 +7890,7 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             lbl_captions_txt = f_ch_label.render("Captions:", True, NEON_GREEN if is_captions_focused else (COLOR_MENU_TEXT_GREYED if _cap_mode_locked else TEXT_WHITE))
             menu_canvas.blit(lbl_captions_txt, (_cap_right_col_x, _captions_row_y + 4))
 
-            _cap_sw_x = _cap_right_col_x + 210
+            _cap_sw_x = _cap_right_col_x + _cap_right_col_w - 55
             _cap_sw_bg = COLOR_MENU_BUTTON_GREYED if _cap_mode_locked else (OFF_GREEN if captions_on else COLOR_MENU_SWITCH_OFF)
             menu_skin.rect(menu_canvas, _cap_sw_bg, (_cap_sw_x, _captions_row_y, 55, 24), border_radius=12)
             _mouse_gs((_cap_right_col_x, _captions_row_y - 4, _cap_sw_x + 55 - _cap_right_col_x, 32), dvd_full_rows.index("dvd_captions_toggle"))
@@ -7862,6 +7917,11 @@ def _build_settings_overlay_menu(surface, theme, app_state, db):
             menu_skin.circle(menu_canvas, TEXT_WHITE, (_res_handle_x, _resume_row_y + 12), 9)
             if is_resume_focused:
                 menu_skin.circle(menu_canvas, NEON_GREEN, (_res_handle_x, _resume_row_y + 12), 11, SELECTION_BORDER_WIDTH)
+
+            _begin_idx = dvd_full_rows.index("dvd_beginning_toggle")
+            _draw_menu_switch(menu_canvas, "Beginning Credits:", _cap_right_col_x, top_y + (cell_h + y_gap) * 4, _cap_sw_x,
+                              bool(db.config.get("dvd_beginning_credits", False)) if db is not None else False,
+                              sub_row == _begin_idx, lambda r, _i=_begin_idx: _mouse_gs(r, _i), focus_color=NEON_GREEN)
 
             is_close_focused = (sub_row == dvd_full_rows.index("close"))
             _draw_menu_close(menu_canvas, cx, content_w, content_y, content_h, is_close_focused, f_ch_btn, NEON_GREEN)
@@ -8968,6 +9028,9 @@ def _render_clear_confirm_popup_unskinned(surface, theme, db=None, app_state=Non
         "channel_schedule": "CLEAR BROADCAST FILES?",
         "channel_music": "CLEAR MUSIC TRACKS?",
         "reset_settings": "RESET ALL SETTINGS?",
+        "remap_reset_keys": "RESET KEYBOARD AND REMOTE KEYS?",
+        "dvd_map_reset_keys": "RESET DVD KEYBOARD / REMOTE KEYS?",
+        "dvd_map_reset_pad": "RESET DVD CONTROLLER BUTTONS?",
         "clear_roms": "CLEAR ALL ADDED ROMS?",
         "clear_cores": "CLEAR ALL CORES?",
         "clear_bios": "CLEAR ALL BIOS?",

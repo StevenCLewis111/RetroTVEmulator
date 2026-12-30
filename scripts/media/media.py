@@ -8515,7 +8515,8 @@ def _find_sidecar_caption_file(file_path):
     base, _ = os.path.splitext(file_path)
     for ext in CAPTION_SIDECAR_EXTS:
         candidate = base + ext
-        if _cached_path_exists(candidate):
+        # WARNING: owner 2026-12-29 (send_logs108: "both captions scans is on ... neither load bar is active in the tray"): drive F: was slow to answer for some seconds, every caption file asked about read as there, and the captions scan passed over all 1690 videos as captioned until the server was started again. Only a caption file the drive says is there counts.
+        if _path_status(candidate) == PATH_PRESENT:
             return candidate
     if _on_server_share(file_path):
         # WARNING: owner 2026-11-30: "yes we are moving over to HTTP fully"; a server's folder is never listed over the share (the server names its caption file, above).
@@ -10899,6 +10900,22 @@ def _asr_speech_after(raw_spans, start_sample, end_sample):
     return sum(max(0, min(sp["end"], end_sample) - max(sp["start"], start_sample)) for sp in raw_spans) / 16000.0
 
 
+def _asr_read_wav(wav_path):
+    """The sound of a chunk file as the caption model takes it (16 kHz, one channel, -1 to 1), read straight from the file; None when it is not such a plain WAV, so the library's own reader is used."""
+    # WARNING: owner send_logs109 2026-12-29: faster-whisper's decode_audio runs a whole garbage collection after every read, which holds every thread, the screen too: the picture stopped about 240 ms at each caption chunk, twice a minute. The app writes its chunks in this format itself, so nothing has to be converted.
+    import wave
+    try:
+        with wave.open(wav_path, "rb") as fh:
+            if (fh.getnchannels(), fh.getsampwidth(), fh.getframerate(), fh.getcomptype()) != (1, 2, 16000, "NONE"):
+                return None
+            data = fh.readframes(fh.getnframes())
+    except (OSError, EOFError, wave.Error, TypeError):
+        # WARNING: the normal end for a file that is not a plain WAV or was cut short: the library's reader decides.
+        return None
+    import numpy as _np
+    return _np.frombuffer(data[:len(data) // 2 * 2], dtype="<i2").astype(_np.float32) / 32768.0
+
+
 def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=None,
                           temperature=None, should_stop=None, own_len=None, recover_budget_sec=0.0, on_clip=None,
                           language_check=None, sound_tags=None, thin_recheck=None, logprob_fallback=True, audience=None):
@@ -10917,7 +10934,9 @@ def _asr_transcribe_chunk(model, wav_path, language, beam_size, initial_prompt=N
         out.language_check = "off"
         return out
 
-    audio = decode_audio(wav_path)
+    audio = _asr_read_wav(wav_path)
+    if audio is None:
+        audio = decode_audio(wav_path)
     sampling_rate = 16000
     raw_spans = model.speech_spans(audio, _ASR_VAD_THRESHOLD, _ASR_VAD_PARAMETERS["min_silence_duration_ms"], _ASR_VAD_MIN_SPEECH_MS)
     out = _SegList()

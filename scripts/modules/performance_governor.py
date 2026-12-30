@@ -189,6 +189,8 @@ CAPTION_CADENCE = {
 
 # VALUES CHANGE HERE (DVD player captions for regular video files, in milliseconds: wait for the caption-source lookup, wait for VLC to list a caption track, check interval, keep VLC's own subtitle track off after a burned-in file starts, check interval for that)
 DVD_CAPTIONS_LOOKUP_TIMEOUT_MS = 20000
+# WARNING: the longest the DVD load screen waits for the disc to say which one it is (a drive that has to spin up, or a busy PC); the disc then plays without its fixes.
+DVD_DISC_LOOK_TIMEOUT_MS = 20000
 DVD_CAPTIONS_TRACK_TIMEOUT_MS = 8000
 DVD_CAPTIONS_POLL_MS = 500
 DVD_CAPTIONS_SUPPRESS_WATCH_MS = 20000
@@ -633,6 +635,9 @@ HUB_BUFFER_HEAVY_PER_PASS = 4
 HUB_SHOW_HEADS_UP_SECONDS = 60.0
 # VALUES CHANGE HERE (main script, the cache manager, owner 2026-11-28: when a channel has more to fill than one pass's HUB_BUFFER_HEAVY_PER_PASS, the next part starts this many seconds later, for those channels only)
 HUB_MORE_WORK_PAUSE_SECONDS = 1.0
+# VALUES CHANGE HERE (main script, each channel's show clock, owner send_logs109 2026-12-29: seconds until a channel is looked at again when its show ended while it was being looked at, and when no rows could be read for it)
+HUB_SHOW_OVER_RETRY_SECONDS = 1.0
+HUB_NO_ROWS_RETRY_SECONDS = 60.0
 # VALUES CHANGE HERE (owner 2026-11-27, no extra reads: a share's drive speed is taken from a header-and-index read that took at least this long; a quicker one came from the copy already on this PC)
 INDEX_SPEED_MIN_READ_SECONDS = 0.2
 # VALUES CHANGE HERE (owner 2026-11-27: seconds a User waits for the server's copy of a video's header and index before it reads it over the share itself)
@@ -4094,6 +4099,8 @@ MENU_MIN_FONT_PX = 17
 POPUP_TEXT_MARGIN_PX = 24
 # VALUES CHANGE HERE (ui.py DVD Button Mapping, owner 2026-12-25: "so the longest text fits"): pixels kept clear between the widest key name and each side of its key box; every key box takes that width
 DVD_MAP_KEY_BOX_PAD_PX = 12
+# VALUES CHANGE HERE: the room each side of the words on the Reset to Default button of the remapping windows
+RESET_BUTTON_PAD_PX = 22
 POPUP_BODY_FONT_MIN = MENU_MIN_FONT_PX
 # VALUES CHANGE HERE (ui.py: the pixels a Yes/No popup grows by for each body line past its third, so the buttons sit under the last line)
 POPUP_BODY_EXTRA_LINE_PX = 24

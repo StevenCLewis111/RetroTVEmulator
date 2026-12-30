@@ -10039,6 +10039,7 @@ def suite_file_facts_hub():
         broken = make_file("broken.mkv", 3250)
         library_hub.note(broken, confirmed_unplayable=True)
         with patch.object(media, "get_file_facts_hub", return_value=library_hub), \
+             patch.object(media, "_path_status", lambda path: media.PATH_PRESENT if os.path.exists(path) else media.PATH_MISSING), \
              patch.object(media, "_cached_path_exists", os.path.exists), \
              patch.object(media, "_probe_embedded_subtitle_streams", return_value=[]), \
              patch.object(media, "_burned_in_verdict", return_value=False):
@@ -21799,7 +21800,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.3.9", "build_info.py says 3.3.9 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.4.0", "build_info.py says 3.4.0 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -39759,11 +39760,11 @@ class TestTheCacheManagerActsPerChannelOnItsShowClock(unittest.TestCase):
         clock = types.SimpleNamespace(now_epoch=lambda: 1000.0, arm_in=lambda key, sec, fn: armed.__setitem__(key, (sec, fn)),
                                       cancel=lambda key: cancelled.append(key))
         asked = []
-        ns = {"station_clock": clock, "HUB_SHOW_HEADS_UP_S": 60.0, "threading": threading,
+        ns = {"station_clock": clock, "HUB_SHOW_HEADS_UP_S": 60.0, "HUB_SHOW_OVER_RETRY_S": 1.0, "threading": threading,
               "_hub_asks_lock": threading.Lock(), "_hub_asks": {"full": False, "switch": set(), "prepare": set(), "changed": set()},
               "_prime_wake": threading.Event(), "_channel_ready_wake_up": lambda *a: asked.append("lineup"),
               "_hub_future_wake_up": lambda *a: None}
-        for name in ("_hub_cache_ask", "_hub_take_asks", "_show_clock_arm", "_on_show_heads_up", "_on_show_end", "_hub_note_schedule_change"):
+        for name in ("_hub_cache_ask", "_hub_take_asks", "_show_clock_arm", "_show_clock_look_again", "_on_show_heads_up", "_on_show_end", "_hub_note_schedule_change"):
             exec(main_function_code(name), ns)
         return ns, armed, cancelled, asked
 
@@ -39786,7 +39787,22 @@ class TestTheCacheManagerActsPerChannelOnItsShowClock(unittest.TestCase):
         self.assertIn("show_heads_up:09", cancelled)
         self.assertEqual(armed["show_end:09"][0], 20.5)
         ns["_show_clock_arm"]("09", {"start": 0.0, "length": 10.0})
-        self.assertEqual(armed["show_end:09"][0], 20.5, "a show already over arms nothing")
+        self.assertEqual(armed["show_end:09"][0], 1.0, "a show already over: the channel is looked at again in a moment")
+
+    def test_a_channel_goes_on_being_prepared_when_the_clock_is_nudged_back_at_a_shows_end(self):
+        """owner send_logs109 2026-12-29: channel changes got slower by the hour; the clock moved back 0.52 s, the show ended during the pass, and the channel was never prepared again."""
+        now = [1299.98]
+        armed = {}
+        ns, _armed, _cancelled, _asked = self._ns()
+        ns["station_clock"].now_epoch = lambda: now[0]
+        ns["station_clock"].arm_in = lambda key, sec, fn: armed.__setitem__(key, (sec, fn))
+        now[0] = 1300.2
+        ns["_show_clock_arm"]("27", {"start": 900.0, "length": 400.0})
+        armed["show_end:27"][1]("show_end:27")
+        self.assertEqual(ns["_hub_take_asks"]()[1], {"27"}, "the channel moves on to its next show")
+        body = get_function_source("_hub_buffer_pass")
+        self.assertIn("_show_clock_look_again(ch, HUB_NO_ROWS_RETRY_S)", body, "a channel with no rows is looked at again too")
+        self.assertIn("_show_clock_look_again(_ch, HUB_NO_ROWS_RETRY_S)", get_function_source("_hub_buffer_worker"), "and one whose pass failed")
 
     def test_schedule_changes_ask_only_that_channel_and_the_airing_marks_ask_nothing(self):
         ns, armed, cancelled, asked = self._ns()
@@ -59444,3 +59460,387 @@ class TestTheCaptionScanStopsSoonAfterItsSwitch(unittest.TestCase):
         self.assertTrue(sc.CaptionScanner._switched_off(scan))
         self.assertTrue(sc.CaptionScanner._switched_off(scan))
         self.assertEqual(len(reads), 1)
+
+
+class TestTheDvdFixesTouchOnlyTheDiscsTheyAreFor(unittest.TestCase):
+    """owner 2026-12-28 (Deal or No Deal DVD game): "lets start with not letting the changes we make here effect anything but this dvd"; and (Seinfeld Scene It?): "certain things only work for the disc we created it for until another disc needs it then we pipeline that new function/job to any disc that needs it"."""
+
+    LATE = "main error: ES_OUT_SET_(GROUP_)PCR  is called too late (jitter of 4291 ms ignored)"
+
+    @staticmethod
+    def _disc(name):
+        import dvd_fixes
+        return next(disc for disc in dvd_fixes.DISCS.values() if name in disc.name)
+
+    def test_a_disc_that_is_not_listed_gets_no_fix_and_no_vlc_option(self):
+        import dvd_fixes
+        with tempfile.TemporaryDirectory() as folder:
+            os.makedirs(os.path.join(folder, "VIDEO_TS"))
+            with open(os.path.join(folder, "VIDEO_TS", "VIDEO_TS.IFO"), "wb") as fh:
+                fh.write(b"DVDVIDEO-VMG" + bytes(8192))
+            disc = dvd_fixes.disc_at(folder)
+            self.assertIs(disc, dvd_fixes.NO_DISC)
+            self.assertFalse(disc.fixes)
+            self.assertFalse(dvd_fixes.vlc_options(disc))
+            self.assertIs(dvd_fixes.disc_at(os.path.join(folder, "not there")), dvd_fixes.NO_DISC)
+
+    def test_beginning_credits_starts_every_disc_at_its_beginning_and_is_off_by_default(self):
+        """owner 2026-12-29: "a toggle in the dvd menu called Beginning Credits that is default off and only works for our dvd games at all times, and when on is attached to all dvd backups"."""
+        import dvd_fixes
+        import game_deck
+        import ui
+        begin = dvd_fixes._VLC_OPTIONS[dvd_fixes.START_AT_BEGINNING]
+        for disc in [dvd_fixes.NO_DISC, *dvd_fixes.DISCS.values()]:
+            plain, asked = dvd_fixes.vlc_options(disc), dvd_fixes.vlc_options(disc, True)
+            self.assertEqual(begin in plain, dvd_fixes.START_AT_BEGINNING in disc.fixes, disc.name)
+            self.assertEqual(asked.count(begin), 1, disc.name)
+            self.assertEqual([option for option in asked if option != begin], [option for option in plain if option != begin], disc.name)
+        deck = game_deck.ExternalGameDeck.__new__(game_deck.ExternalGameDeck)
+        deck._dvd_disc, deck.dvd_file_path, deck.dvd_gain_lookup = dvd_fixes.NO_DISC, "movie.iso", None
+        for switch, is_disc, seek, wanted in ((False, True, 0, []), (True, True, 0, [begin]), (True, True, 900, []), (True, False, 0, [])):
+            deck.dvd_beginning_credits, deck.dvd_is_disc_image = switch, is_disc
+            deck.vlc_engine = types.SimpleNamespace(play_file_segmented=lambda *a, **k: False, set_volume=lambda *a: None)
+            deck._play_dvd_main(seek_seconds=seek)
+            self.assertEqual(deck.dvd_vlc_options("movie.iso"), wanted, (switch, is_disc, seek))
+        self.assertIn('db_config.get("dvd_beginning_credits", False)', inspect.getsource(game_deck.ExternalGameDeck.refresh_from_config))
+        rows = ["status"] + ui.get_games_sub_menu_rows(None, {}, "DVD", True) + ["close"]
+        self.assertIn("dvd_beginning_toggle", rows)
+        self.assertIn('row_id == "dvd_beginning_toggle"', MAIN_SRC)
+
+    def test_a_menus_overlay_waits_for_the_menus_opening_clip(self):
+        """Johnny English 2026-12-29: the red box of Special Features stood over the doors that were still opening."""
+        import dvd_buttons
+        reader = dvd_buttons.DiscButtons.__new__(dvd_buttons.DiscButtons)
+        table = bytearray(0xEA + 48)
+        table[0xE8:0xEA] = (0xEA).to_bytes(2, "big")
+        # WARNING: the first clip runs 7 seconds and 2 of 30 frames.
+        table[0xEA + 4:0xEA + 8] = bytes((0, 0, 0x07, 0xC2))
+        reader._chains = lambda place: ([0], bytes(table))
+        place = dvd_buttons.Place(dvd_buttons.SET_MENUS, 1, 639000, 1, 10, 0, 0, 0)
+        self.assertEqual(reader._clip_before(place), 0.0)
+        self.assertAlmostEqual(reader._clip_before(place._replace(cell=2)), 7.066, places=2)
+
+    def test_a_tool_does_nothing_for_a_disc_that_does_not_name_its_settings(self):
+        import dvd_fixes
+        screen = dvd_fixes.DiscScreen()
+        for line in ("dvdnav debug:      - vtsN=11", "dvdnav debug:      - domain=2", "dvdnav debug:      - cellN=2",
+                     "dvdnav debug:      - pgc_length=384000", self.LATE, "dvdnav debug: buttonUpdate not done b=1 t=1", "dvdnav debug: DVDNAV_STILL_FRAME"):
+            screen.note_line(line)
+        self.assertEqual((screen.restart_clip, screen.show_again, screen.first_due, screen.frame()), (False, "", 0.0, None))
+
+    def test_a_clip_vlc_drops_is_started_again_once_but_not_a_screen_that_plays_round_and_round(self):
+        import dvd_fixes
+        deal = self._disc("Deal or No Deal")
+        for vts, length, wanted in ((4, 384000, True), (4, 45000, False), (6, 384000, False), (1, 384000, False)):
+            screen = dvd_fixes.DiscScreen(deal)
+            screen.vts = vts
+            for line in ("dvdnav debug:      - cellN=1", "dvdnav debug:      - pgc_length=%d" % length, self.LATE):
+                screen.note_line(line)
+            self.assertEqual(screen.restart_clip, wanted, (vts, length))
+        screen = dvd_fixes.DiscScreen(deal)
+        screen.vts = 4
+        asked = []
+        for length in (384000, 384000, 384000, 357000):
+            for line in ("dvdnav debug:      - cellN=1", "dvdnav debug:      - pgc_length=%d" % length, self.LATE):
+                screen.note_line(line)
+            asked.append(screen.restart_clip)
+        self.assertEqual(asked, [True, False, False, True])
+
+    def test_the_clip_playing_is_known_once_vlc_has_said_all_of_it(self):
+        import dvd_buttons
+        import dvd_fixes
+        screen = dvd_fixes.DiscScreen(self._disc("Scene It"))
+        lines = ("- vtsN=2", "- domain=2", "- cellN=3", "- cell_length=900", "- pg_length=900", "- pgc_length=2700000", "- cell_start=500")
+        for line in lines[:-1]:
+            screen.note_line("dvdnav debug:      " + line)
+            self.assertIsNone(screen.place(6, 1))
+        screen.note_line("dvdnav debug:      " + lines[-1])
+        self.assertEqual(screen.place(6, 1), dvd_buttons.Place(dvd_buttons.TITLES, 2, 2700000, 3, 900, 500, 6, 1))
+
+    def test_the_buttons_and_their_pictures_are_read_from_the_disc(self):
+        import dvd_buttons
+        pack = bytearray(dvd_buttons.SECTOR)
+        pack[38:45] = dvd_buttons._NAV_PCI
+        info = 45 + 0x60
+        pack[info + 1], pack[info + 17], pack[info + 20] = 1, 2, 2
+        for number, (left, top, right, bottom) in enumerate(((10, 20, 50, 60), (100, 20, 150, 60))):
+            at = info + 46 + number * 18
+            pack[at:at + 6] = bytes((1 << 6 | left >> 4, (left & 15) << 4 | right >> 8, right & 255, top >> 4, (top & 15) << 4 | bottom >> 8, bottom & 255))
+        # WARNING: The second button's step: pick button 3, then go on.
+        pack[info + 46 + 18 + 10:info + 46 + 36] = bytes((0x56, 0, 0, 0, 3 << 2, 0, 0, 0))
+        buttons, _colours, forced = dvd_buttons._buttons_in(bytes(pack))
+        self.assertEqual(buttons, [((10, 20, 50, 60), 1, 0), ((100, 20, 150, 60), 1, 3)])
+        self.assertEqual(forced, 2)
+        # WARNING: An overlay of 4 by 2: a line of colour 1, a line of colour 0 to its end.
+        overlay = bytes((0, 28, 0, 8)) + bytes((0x11, 0x00, 0x00, 0x00)) + bytes((0, 0, 0, 8)) + bytes((5, 0, 0, 3, 0, 0, 1, 6, 0, 4, 0, 6, 1, 255, 255))
+        left, top, width, rows = dvd_buttons._overlay(overlay)
+        self.assertEqual((left, top, width, rows), (0, 0, 4, [bytes((1, 1, 1, 1)), bytes(4)]))
+        palette = bytes((0, 16, 128, 128)) + bytes((0, 235, 128, 128)) + bytes(56)
+        picture = dvd_buttons._button_picture((0, 0, 3, 1), 0x001000F0, (left, top, width, rows), palette)
+        self.assertEqual(picture[:4], (0, 0, 4, 2))
+        self.assertEqual(picture[4], bytes((255, 255, 255, 255)) * 4 + bytes((0, 0, 0, 0)) * 4)
+
+    def test_a_story_disc_turns_one_page_at_a_time(self):
+        import dvd_buttons
+        import dvd_fixes
+        reader = dvd_buttons.DiscButtons.__new__(dvd_buttons.DiscButtons)
+        reader._chains = lambda place: ([0], b"")
+        reader._cells = lambda ifo, chain: [(0, 99), (100, 299), (300, 399)]
+        place = dvd_buttons.Place(dvd_buttons.TITLES, 3, 1080000, 2, 300, 100, 3, 2)
+        self.assertEqual(reader.page_at(place, 1), 301 / 400)
+        self.assertEqual(reader.page_at(place, -1), 0.0)
+        self.assertEqual(reader.page_at(place._replace(cell=1), -1), 0.0)
+        self.assertEqual(reader.page_at(place._replace(cell=3), 1), 399 / 400, "the last page goes to its end, so the disc goes on to what follows")
+        for name in ("Amusement Park", "Day of Love"):
+            self.assertEqual(self._disc(name).fixes, {dvd_fixes.PAGE_TURN, dvd_fixes.BUTTONS_IN_TITLES, dvd_fixes.START_AT_BEGINNING})
+        self.assertNotIn(dvd_fixes.PAGE_TURN, self._disc("Scene It").fixes | self._disc("Deal or No Deal").fixes)
+
+    def test_a_restarted_question_still_starts_on_its_own_first_button(self):
+        """Nickelodeon Scene It? 2026-12-28: YES / NO came up with no button picked and NO counted as YES, when the clip was started again before its screen was looked for."""
+        import dvd_buttons
+        import dvd_fixes
+        import game_deck as deck
+        menu = dvd_buttons.Place(dvd_buttons.TITLES, 4, 100, 3, 10, 5, 17, 1)
+        question = dvd_buttons.Place(dvd_buttons.TITLES, 4, 900, 1, 90, 0, 17, 2)
+        screen = dvd_buttons.Screen(17.0, (720, 480), [], 1)
+        player = types.SimpleNamespace(get_title=lambda: 17, get_chapter=lambda: 1, set_position=lambda to: None)
+        for looked_first in (True, False):
+            state = types.SimpleNamespace(area=dvd_buttons.TITLES, clips=2, cell=1, began=time.monotonic(), restart_clip=True, place=lambda title, chapter: question)
+            me = types.SimpleNamespace(
+                _dvd_disc_buttons=types.SimpleNamespace(known=lambda place: True, screen=lambda place: screen), _dvd_disc_screen=state,
+                _dvd_disc=self._disc("Nickelodeon"), _dvd_button_place=menu, _dvd_button_before=None, _dvd_button_began=0.0, _dvd_button_clip=1, _dvd_button_screen=None,
+                _dvd_button_look_at=0.0, _dvd_clip_restarted=-1, _dvd_point_left=False, _dvd_stills={})
+            engine = types.SimpleNamespace(player=player)
+            find, restart = deck.ExternalGameDeck._find_dvd_button_screen, deck.ExternalGameDeck._restart_dvd_clip
+            if looked_first:
+                find(me, state, engine)
+            restart(me, state, engine)
+            me._dvd_button_look_at = 0.0
+            find(me, state, engine)
+            state.clips, me._dvd_button_look_at = 3, 0.0
+            find(me, state, engine)
+            self.assertTrue(me._dvd_point_left, "looked first: %s" % looked_first)
+            state.clips, me._dvd_button_look_at = 4, 0.0
+            find(me, state, engine)
+            self.assertFalse(me._dvd_point_left, "a screen that plays round again keeps the button the user picked")
+        self.assertTrue(dvd_fixes.POINT_FOR_S > 10)
+
+    def test_a_still_screen_is_read_from_the_disc_and_shown_only_while_the_disc_waits_on_it(self):
+        """Robots 2026-12-28: the photo stayed up in place of each question of the disc's photo game; VLC never shows a still screen that follows a clip."""
+        import dvd_buttons
+        import dvd_fixes
+        import game_deck as deck
+
+        def pack(part, data):
+            body = b"\0\0\1" + part + (len(data) + 3).to_bytes(2, "big") + b"\x80\0\0" + data
+            return (b"\0\0\1\xba" + bytes(10) + body).ljust(dvd_buttons.SECTOR, b"\xff")
+
+        sectors = pack(b"\xe0", b"first ") + pack(b"\xbd", b"sound") + pack(b"\xe0", b"second")
+        self.assertEqual(dvd_buttons._video_bytes(sectors), b"first second")
+        robots = self._disc("Robots")
+        self.assertIn(dvd_fixes.DRAW_STILLS, robots.fixes)
+        state = dvd_fixes.DiscScreen(robots)
+        for line, still in (("     - cellN=1", False), ("DVDNAV_STILL_FRAME", True), ("     - cellN=1", False), ("DVDNAV_STILL_FRAME", True), ("     - vtsN=8", False)):
+            state.note_line("dvdnav debug: " + line)
+            self.assertEqual(state.still, still, line)
+        self.assertIsNone(dvd_fixes.decode_still("", b"picture", (4, 2)))
+        self.assertIsNone(dvd_fixes.decode_still("ffmpeg", b"", (4, 2)))
+        place, surface = object(), pygame.Surface((8, 4))
+        me = types.SimpleNamespace(_dvd_disc_screen=types.SimpleNamespace(still=False, clips=3), _dvd_button_place=place, _dvd_button_clip=3,
+                                   _dvd_stills={place: (b"\xff\0\0" * 8, (4, 2))}, _dvd_still_surface=(None, None))
+        draw = deck.ExternalGameDeck._draw_dvd_still
+        pygame.display.set_mode((8, 4))
+        self.assertFalse(draw(me, surface, (0, 0, 8, 4)), "the clip before it is still playing")
+        me._dvd_disc_screen.still = True
+        self.assertTrue(draw(me, surface, (0, 0, 8, 4)))
+        self.assertEqual(tuple(surface.get_at((4, 2)))[:3], (255, 0, 0))
+        me._dvd_disc_screen.clips = 4
+        self.assertFalse(draw(me, surface, (0, 0, 8, 4)), "the picture of another screen")
+
+    def test_each_controller_button_of_the_dvd_player_does_one_thing_menu_or_movie(self):
+        """owner 2026-12-28: "directional buttons are to navigate, ... A is select, B is esc, start select to quit, r1 is fast forward, l1 is rewind, X is play/pause ... Y is back to main menu"; "i dont want shared buttons depending on if a video is playing"."""
+        import game_deck as gd
+        pad = gd.dvd_pad_map()
+        self.assertEqual({gd._nav.dvd_action(pad[bit]) for bit in (gd._XI_UP, gd._XI_DOWN, gd._XI_LEFT, gd._XI_RIGHT, gd._XI_A, gd._XI_B)}, {None})
+        self.assertEqual([gd._nav.key_to_direction(pad[bit]) for bit in (gd._XI_UP, gd._XI_DOWN, gd._XI_LEFT, gd._XI_RIGHT)],
+                         [gd._nav.UP, gd._nav.DOWN, gd._nav.LEFT, gd._nav.RIGHT])
+        self.assertTrue(gd._nav.is_accept(pad[gd._XI_A]) and gd._nav.is_back(pad[gd._XI_B]))
+        self.assertEqual([gd._nav.dvd_action(pad[bit]) for bit in (gd._XI_X, gd._XI_LB, gd._XI_RB, gd._XI_Y)],
+                         [gd._nav.DVD_PLAY_PAUSE, gd._nav.DVD_REWIND, gd._nav.DVD_FAST_FORWARD, gd._nav.DVD_RETURN_MENU])
+        kept = dict(gd._NAV_MAP)
+        try:
+            gd.apply_menu_nav_mapping({})
+            self.assertFalse({gd._XI_START, gd._XI_BACK} & set(gd.dvd_pad_map()), "Start or Select alone does nothing")
+        finally:
+            gd._NAV_MAP.clear()
+            gd._NAV_MAP.update(kept)
+
+    def test_the_arrows_and_enter_do_nothing_while_a_clip_has_no_buttons(self):
+        """owner 2026-12-28: "dont let other buttons work for stuff it should not. like pressing enter or WASD while a video is up and it cause skipping"."""
+        import dvd_buttons
+        import dvd_fixes
+        import game_deck as deck
+        up = deck.ExternalGameDeck._dvd_buttons_are_up
+        place, screen = object(), dvd_buttons.Screen(1.0, (720, 480), [], 1)
+
+        def me(name, shown, playing_for, known=True, clip=4):
+            return types.SimpleNamespace(
+                _dvd_disc_screen=types.SimpleNamespace(clips=4, began=time.monotonic() - playing_for), _dvd_disc=self._disc(name) if name else dvd_fixes.NO_DISC,
+                _dvd_disc_buttons=types.SimpleNamespace(known=lambda which: known), _dvd_button_clip=clip, _dvd_button_place=place, _dvd_button_screen=shown)
+
+        for name in ("Deal or No Deal", "Scene It", "Amusement Park", "Day of Love"):
+            self.assertFalse(up(me(name, None, 5.0)), "a clip with no buttons")
+            self.assertFalse(up(me(name, screen, 0.5)), "its buttons come up later")
+            self.assertTrue(up(me(name, screen, 1.5)))
+            self.assertFalse(up(me(name, None, 0.5, known=False)), "not looked at yet")
+            self.assertTrue(up(me(name, None, 5.0, clip=3)), "a clip the app cannot tell of is left to VLC")
+        self.assertTrue(up(me("", None, 5.0)), "every other disc")
+
+    def test_the_dvd_button_map_has_a_tab_for_the_keys_and_one_for_the_controller(self):
+        """owner 2026-12-28: "add a tab to the dvd remapping. one says remote, other says controller. so you can remap the controller, keyboard and remote"."""
+        import game_deck as gd
+        self.assertEqual(ui.DVD_MAP_TAB_NAMES, ("Keyboard / Remote", "Controller"))
+        for tab in (0, 1):
+            table, memory = menu_nav.dvd_map_table(tab), {}
+            self.assertEqual(table.step(menu_nav.DVD_MAP_BUTTONS, menu_nav.UP, memory), menu_nav.DVD_MAP_TABS[tab])
+            self.assertEqual(table.step(menu_nav.DVD_MAP_TABS[tab], menu_nav.DOWN, memory), menu_nav.DVD_MAP_BUTTONS)
+        self.assertEqual([menu_nav.dvd_map_index(menu_nav.dvd_map_cell(n)) for n in range(4)], [0, 1, 2, 3])
+        db = types.SimpleNamespace(config={}, save_settings=lambda: None)
+        names = lambda: [ui.dvd_map_binding_name(db, action, 1) for action, _label in ui.DVD_MAP_ACTIONS]
+        self.assertEqual(names(), ["X", "L1", "R1", "Y"])
+        held = [0]
+        state = {"dvd_map_capturing": True, "dvd_map_tab": 1, "menu_layer": "DVD_BTN_MAP", "show_menu": True, "_dvd_map_pad_held": None}
+        ns = {"pygame": pygame, "DVD_MAP_ACTIONS": ui.DVD_MAP_ACTIONS}
+        exec(get_function_source("set_dvd_pad_binding") + "\n\n" + get_function_source("_tick_dvd_pad_capture"), ns)
+        try:
+            with patch.object(gd, "_menu_nav_gpstate", lambda: types.SimpleNamespace(wButtons=held[0], bLT=0, bRT=0)):
+                # WARNING: a button still down from before, A (select) and one used a moment ago are not taken; each other press is the next action's.
+                for down in (gd._XI_X, 0, gd._XI_A, 0, gd._XI_Y, 0, gd._XI_Y, 0, gd._XI_LS, 0, gd._XI_RS, 0, gd._XI_X, 0):
+                    held[0] = down
+                    ns["_tick_dvd_pad_capture"](db, state)
+            self.assertFalse(state["dvd_map_capturing"], "all four are mapped")
+            self.assertEqual(names(), ["Y", "L3", "R3", "X"])
+            pad = gd.dvd_pad_map()
+            self.assertEqual([gd._nav.dvd_action(pad[bit]) for bit in (gd._XI_Y, gd._XI_LS, gd._XI_RS, gd._XI_X)], [action for action, _label in ui.DVD_MAP_ACTIONS])
+            self.assertIsNone(pad.get(gd._XI_LB))
+        finally:
+            gd.set_dvd_pad_bindings(None)
+        for bit in (gd._XI_UP, gd._XI_A, gd._XI_B, gd._XI_START, gd._XI_BACK):
+            self.assertTrue(gd.dvd_pad_button_taken(bit))
+
+    def test_a_menu_key_can_be_given_to_the_dvd_player_only_once_the_remote_mapping_has_freed_it(self):
+        """owner 2026-12-28: "the keyboard remapping for dvd player should not let it map to any already mapped button like wasd, enter, esc, unless those button have been remapped in the keyboard remapping"."""
+        capture = MAIN_SRC[MAIN_SRC.index("_remote_binds = db.config.get(\"remote_bindings\""):]
+        capture = capture[:capture.index("_idx = app_state.get(\"dvd_map_capture_idx\"")]
+        self.assertNotIn("_reserved.add(pygame.K_", capture, "a freed key is free, M and C too")
+        self.assertIn("_remote_binds.get(_rb_action, _rb_default_key)", capture)
+        for key in (pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d, pygame.K_RETURN, pygame.K_ESCAPE):
+            self.assertIn(key, ui.DEFAULT_REMOTE_BINDINGS.values())
+        deck = types.SimpleNamespace(mode="DVD_PLAYER", dvd_bindings={menu_nav.DVD_PLAY_PAUSE: pygame.K_w, menu_nav.DVD_REWIND: pygame.K_r})
+        ns = {"menu_nav": menu_nav, "game_deck": deck}
+        exec(get_function_source("_take_dvd_player_key"), ns)
+
+        def pressed(raw, arrives_as, **state):
+            event = types.SimpleNamespace(key=arrives_as)
+            ns["_take_dvd_player_key"](event, raw, dict({"current_channel": "03"}, **state))
+            return event.key
+
+        self.assertEqual(menu_nav.dvd_action(pressed(pygame.K_w, pygame.K_w)), menu_nav.DVD_PLAY_PAUSE, "W, freed and mapped to Play / Pause")
+        self.assertEqual(menu_nav.key_to_direction(pressed(pygame.K_i, pygame.K_w)), menu_nav.UP, "the key that is Up now still moves up")
+        self.assertEqual(pressed(pygame.K_w, pygame.K_w, show_menu=True), pygame.K_w, "the menus are not the DVD player")
+        deck.mode = "ROMLIST"
+        self.assertEqual(pressed(pygame.K_w, pygame.K_w), pygame.K_w)
+
+    def test_the_remapping_windows_reset_to_their_defaults(self):
+        """owner 2026-12-28: "does our remapping windows have a reset button so it goes back to default settings"; "i want it in the keyboard remapping and both tabs for the dvd remapping"."""
+        import game_deck as gd
+        table, memory = menu_nav.dvd_map_table(1), {}
+        self.assertEqual([table.step(menu_nav.DVD_MAP_BUTTONS, menu_nav.RIGHT, memory), table.step(menu_nav.DVD_MAP_RESET, menu_nav.RIGHT, memory)], [menu_nav.DVD_MAP_RESET, menu_nav.CLOSE])
+        deck = types.SimpleNamespace(refresh_from_config=lambda config: None)
+        ns = {"CANONICAL_REMOTE_KEYS": ui.DEFAULT_REMOTE_BINDINGS, "DVD_MAP_DEFAULTS": ui.DVD_MAP_DEFAULTS, "game_deck": deck}
+        exec("\n\n".join(get_function_source(name) for name in ("_reset_dvd_keys", "_reset_dvd_pad", "_reset_remote_keys")), ns)
+        keys = {action: ui.get_dvd_binding for action in menu_nav.DVD_ACTIONS}
+
+        def db(**config):
+            return types.SimpleNamespace(config=config, save_settings=lambda: None)
+
+        mine = db(dvd_bindings={action: pygame.K_F1 + n for n, action in enumerate(menu_nav.DVD_ACTIONS)}, remote_bindings={"w": pygame.K_i})
+        ns["_reset_dvd_keys"](mine)
+        self.assertEqual({action: get(mine, action) for action, get in keys.items()}, ui.DVD_MAP_DEFAULTS)
+        self.assertEqual(mine.config["remote_bindings"], {"w": pygame.K_i}, "only its own keys")
+        mine = db(dvd_bindings={menu_nav.DVD_RETURN_MENU: pygame.K_F9}, remote_bindings={"w": pygame.K_BACKSPACE})
+        ns["_reset_dvd_keys"](mine)
+        self.assertEqual(ui.get_dvd_binding(mine, menu_nav.DVD_RETURN_MENU), pygame.K_F9, "Backspace is Up now, so it is not given a second job")
+        mine = db(dvd_bindings={menu_nav.DVD_PLAY_PAUSE: pygame.K_w, menu_nav.DVD_REWIND: pygame.K_F2}, remote_bindings={"w": pygame.K_i, "1": pygame.K_F5})
+        ns["_reset_remote_keys"](mine)
+        self.assertEqual([ui._get_remote_binding(mine, action) for action in ("w", "1")], [pygame.K_w, pygame.K_1])
+        self.assertEqual(ui.get_dvd_binding(mine, menu_nav.DVD_PLAY_PAUSE), ui.DVD_MAP_DEFAULTS[menu_nav.DVD_PLAY_PAUSE], "W is Up again")
+        self.assertEqual(ui.get_dvd_binding(mine, menu_nav.DVD_REWIND), pygame.K_F2)
+        gd.set_dvd_pad_bindings({menu_nav.DVD_PLAY_PAUSE: gd._XI_LS})
+        try:
+            mine = db(dvd_pad_bindings={menu_nav.DVD_PLAY_PAUSE: gd._XI_LS})
+            ns["_reset_dvd_pad"](mine)
+            self.assertEqual(gd.dvd_pad_map()[gd._XI_X], menu_nav.dvd_canonical(menu_nav.DVD_PLAY_PAUSE))
+            self.assertEqual(ui.dvd_map_binding_name(mine, menu_nav.DVD_PLAY_PAUSE, 1), "X")
+        finally:
+            gd.set_dvd_pad_bindings(None)
+
+    def test_a_story_disc_keeps_all_its_choices_and_words_on_screen(self):
+        """Hourglass of Summer 2026-12-29: VLC showed one choice of four and then none, and kept one line of the story up while its picture stood still."""
+        import dvd_buttons
+        import dvd_fixes
+        disc = self._disc("Hourglass of Summer")
+        self.assertEqual(disc.fixes, {dvd_fixes.BUTTONS_IN_TITLES, dvd_fixes.START_AT_BEGINNING, dvd_fixes.WHOLE_OVERLAY, dvd_fixes.DISC_SUBTITLES, dvd_fixes.DRAW_STILLS})
+        for name in ("Deal or No Deal", "Scene It", "Amusement Park", "Day of Love", "Robots"):
+            self.assertFalse(self._disc(name).fixes & {dvd_fixes.WHOLE_OVERLAY, dvd_fixes.DISC_SUBTITLES}, "only the disc they were made for")
+        state = dvd_fixes.DiscScreen(disc)
+        for value, stream, off in ((1, 1, False), (0, 0, False), (128, 0, True)):
+            state.note_line("dvdnav debug:      - physical_wide=%d" % value)
+            self.assertEqual((state.subtitles, state.subtitles_off), (stream, off), "the language the disc's own menu sets")
+        # WARNING: An overlay of 4 by 2 (a line of colour 1, a line of colour 0) that comes up at once and goes after 88 of the format's 1024-tick steps; colour 1 is palette colour 1, colour 0 cannot be seen.
+        overlay = bytes((0, 38, 0, 8, 0x11, 0, 0, 0)) + bytes((0, 0, 0, 32, 1, 3, 0, 0x10, 4, 0, 0xF0, 5, 0, 0, 3, 0, 0, 1, 6, 0, 4, 0, 6, 255)) + bytes((0, 88, 0, 32, 2, 255))
+        up, gone = dvd_buttons._overlay_times(overlay)
+        self.assertEqual((up, round(gone, 2)), (0.0, 1.0))
+        palette = bytes((0, 16, 128, 128)) + bytes((0, 235, 128, 128)) + bytes(56)
+        picture = dvd_buttons._seen_part(dvd_buttons._overlay(overlay), dvd_buttons._overlay_colours(overlay), palette)
+        self.assertEqual(picture, (0, 0, 4, 1, bytes((255, 255, 255, 255)) * 4), "only the part that can be seen")
+        lines = dvd_buttons.TitleSubtitles(None, [(100, 199), (300, 399)], 1, palette, (720, 480))
+        lines._places, lines._times = [0, 50, 100], [0.0, 0.5, 1.0]
+        lines._lines = [[1.0, 2.0, b"", "one"], [3.0, None, b"", "two"], [5.0, 6.0, b"", None]]
+        self.assertEqual([lines.time_at(part) for part in (0.0, 0.3, 0.6)], [0.0, 0.5, 1.0])
+        self.assertEqual([lines.line_at(now) for now in (0.5, 1.5, 2.5, 4.9, 5.5)], [None, (0, "one"), None, (1, "two"), None])
+
+
+class TestACaptionChunkNeverStopsThePicture(unittest.TestCase):
+    def test_the_apps_own_chunk_is_read_without_the_librarys_reader(self):
+        """owner send_logs109 2026-12-29: the picture stopped about 240 ms at every caption chunk, in the garbage collection at the end of the library's reader."""
+        import gc
+        import struct
+        import wave
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "chunk.wav")
+            for rate, plain in ((16000, True), (44100, False)):
+                with wave.open(path, "wb") as fh:
+                    fh.setnchannels(1)
+                    fh.setsampwidth(2)
+                    fh.setframerate(rate)
+                    fh.writeframes(struct.pack("<4h", 0, 16384, -32768, 32767))
+                with mock.patch.object(gc, "collect", side_effect=AssertionError("a collection stops every thread")):
+                    got = media._asr_read_wav(path)
+                self.assertEqual(None if got is None else [round(float(v), 4) for v in got], [0.0, 0.5, -1.0, 1.0] if plain else None)
+            self.assertIsNone(media._asr_read_wav(os.path.join(folder, "gone.wav")))
+        self.assertIn("audio = _asr_read_wav(wav_path)", inspect.getsource(media._asr_transcribe_chunk))
+
+
+class TestASlowDriveNeverMakesAVideoLookCaptioned(unittest.TestCase):
+    def test_only_a_caption_file_that_is_there_counts(self):
+        """owner 2026-12-29 (send_logs108): the captions scan went quiet, with no load bar, each time a drive was slow to answer, until the server was started again."""
+        with tempfile.TemporaryDirectory() as folder:
+            video = os.path.join(folder, "Explorers.mp4")
+            for status, there, found in ((media.PATH_UNKNOWN, False, None), (media.PATH_MISSING, False, None), (media.PATH_PRESENT, True, "Explorers.srt")):
+                if there:
+                    with open(os.path.join(folder, "Explorers.srt"), "w", encoding="utf-8") as fh:
+                        fh.write("1")
+                with mock.patch.object(media, "_path_status", return_value=status):
+                    got = media._find_sidecar_caption_file(video)
+                self.assertEqual(got and os.path.basename(got), found, status)

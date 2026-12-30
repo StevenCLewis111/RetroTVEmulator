@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.3.9-c21be6ff69f4"
+BUILD_STAMP = "3.4.0-078a366e4788"
 import contextlib
 import ntpath
 import os
@@ -12149,6 +12149,9 @@ HUB_BUFFER_SONGS = getattr(performance_governor, "HUB_BUFFER_SONGS", 10) if perf
 HUB_BUFFER_REPORT_S = getattr(performance_governor, "HUB_BUFFER_REPORT_SECONDS", 60.0) if performance_governor is not None else 60.0
 HUB_BUFFER_HEAVY_PER_PASS = getattr(performance_governor, "HUB_BUFFER_HEAVY_PER_PASS", 4) if performance_governor is not None else 4
 HUB_SHOW_HEADS_UP_S = getattr(performance_governor, "HUB_SHOW_HEADS_UP_SECONDS", 60.0) if performance_governor is not None else 60.0
+# WARNING: the fallback numbers below must match HUB_SHOW_OVER_RETRY_SECONDS and HUB_NO_ROWS_RETRY_SECONDS in performance_governor.py; they are used only when that module fails to import.
+HUB_SHOW_OVER_RETRY_S = getattr(performance_governor, "HUB_SHOW_OVER_RETRY_SECONDS", 1.0) if performance_governor is not None else 1.0
+HUB_NO_ROWS_RETRY_S = getattr(performance_governor, "HUB_NO_ROWS_RETRY_SECONDS", 60.0) if performance_governor is not None else 60.0
 HUB_MORE_WORK_PAUSE_S = getattr(performance_governor, "HUB_MORE_WORK_PAUSE_SECONDS", 1.0) if performance_governor is not None else 1.0
 # WARNING: the fallback number below must match INDEX_FROM_SERVER_WAIT_SECONDS in performance_governor.py; it is used only when that module fails to import.
 INDEX_FROM_SERVER_WAIT_S = getattr(performance_governor, "INDEX_FROM_SERVER_WAIT_SECONDS", 20.0) if performance_governor is not None else 20.0
@@ -12192,12 +12195,20 @@ def _show_clock_arm(ch, item):
     now = station_clock.now_epoch()
     end = float(item["start"]) + float(item["length"])
     if end <= now:
+        # WARNING: owner send_logs109 2026-12-29 (channel changes slower by the hour): the station clock had been moved back half a second, so the pass read the show's last moment as still on, and the show was over by the time the clock was started: nothing was started, and the channel got no header copy or tune card again until the next start. It looks again in a moment instead.
+        _show_clock_look_again(ch, HUB_SHOW_OVER_RETRY_S)
         return
     if end - HUB_SHOW_HEADS_UP_S > now:
         station_clock.arm_in("show_heads_up:" + ch, end - HUB_SHOW_HEADS_UP_S - now, _on_show_heads_up)
     else:
         station_clock.cancel("show_heads_up:" + ch)
     station_clock.arm_in("show_end:" + ch, end - now + 0.5, _on_show_end)
+
+
+def _show_clock_look_again(ch, seconds):
+    """Keeps a channel's show clock going when there is no show on air to start it for (the show ended during the pass, or no rows were read): the channel is looked at again after this many seconds."""
+    station_clock.cancel("show_heads_up:" + ch)
+    station_clock.arm_in("show_end:" + ch, seconds, _on_show_end)
 
 
 def _on_show_heads_up(key):
@@ -12604,6 +12615,8 @@ def _hub_buffer_pass(channels=None, prepare=False, only_if_changed=False):
         _hub_window_seen[ch] = _hub_window_sig(rows_by_ch.get(ch, []))
         if items:
             _show_clock_arm(ch, items[0])
+        else:
+            _show_clock_look_again(ch, HUB_NO_ROWS_RETRY_S)
     _hub_note_waiting(cards, records, order)
     with _tune_cards_lock:
         if channels is None:
@@ -12789,6 +12802,11 @@ def _hub_buffer_worker():
             _server_warm_wake.set()
         except Exception as _buffer_err:
             _log_warn_throttled("hub_buffer", "[READY] the cache manager failed: %s", _buffer_err)
+            # WARNING: the asks were already taken, so a pass that failed would leave these channels with no show clock.
+            if full:
+                station_clock.arm_in("hub_full_again", HUB_NO_ROWS_RETRY_S, lambda _key: _hub_cache_ask(None))
+            for _ch in switch:
+                _show_clock_look_again(_ch, HUB_NO_ROWS_RETRY_S)
 
 
 def _server_channel_warm_worker(stop):
@@ -15397,6 +15415,79 @@ def translate_remote_key(db_inst, raw_key):
         if bindings.get(action, canon_key) == raw_key:
             return canon_key
     return raw_key
+
+
+def _take_dvd_player_key(event, raw_key, state):
+    """In the DVD player, turns a key mapped to one of its actions into that action, by the key that was really pressed."""
+    # WARNING: owner 2026-12-28: a key such as W can be mapped here once the remote mapping has moved its own job to another key; that other key then arrives as W, so only the key really pressed may be compared.
+    if (state.get("current_channel") != "03" or state.get("show_menu") or state.get("show_splash") or state.get("show_quit_confirm")
+            or game_deck is None or getattr(game_deck, "mode", "") != "DVD_PLAYER"):
+        return
+    event.key = menu_nav.dvd_translate(game_deck.dvd_bindings, raw_key) if raw_key in (game_deck.dvd_bindings or {}).values() else event.key
+    event.dvd_key_taken = True
+
+
+def set_dvd_pad_binding(db_inst, action, bit):
+    """Saves the controller button of one DVD player action, and has the DVD player use it at once."""
+    from game_deck import DVD_PAD_DEFAULTS, set_dvd_pad_bindings
+    bindings = dict(DVD_PAD_DEFAULTS, **(db_inst.config.get("dvd_pad_bindings") or {}))
+    bindings[action] = bit
+    db_inst.config["dvd_pad_bindings"] = bindings
+    db_inst.save_settings()
+    set_dvd_pad_bindings(bindings)
+
+
+def _reset_dvd_keys(db_inst):
+    """Reset to Default on the DVD button map's Keyboard / Remote tab."""
+    # WARNING: an action whose own default key is in use in the keyboard and remote remapping keeps the key it has, so no key ever has two jobs.
+    in_use = {(db_inst.config.get("remote_bindings") or {}).get(action, key) for action, key in CANONICAL_REMOTE_KEYS.items()}
+    now = db_inst.config.get("dvd_bindings") or {}
+    db_inst.config["dvd_bindings"] = {action: now[action] for action, key in DVD_MAP_DEFAULTS.items() if key in in_use and action in now}
+    db_inst.save_settings()
+    if game_deck is not None:
+        game_deck.refresh_from_config(db_inst.config)
+
+
+def _reset_dvd_pad(db_inst):
+    """Reset to Default on the DVD button map's Controller tab."""
+    from game_deck import set_dvd_pad_bindings
+    db_inst.config["dvd_pad_bindings"] = {}
+    db_inst.save_settings()
+    set_dvd_pad_bindings(None)
+
+
+def _reset_remote_keys(db_inst):
+    """Reset to Default in the keyboard and remote remapping: the remote's keys and the number keys."""
+    # WARNING: a DVD player action that was given a key which is a menu key again now goes back to its own default.
+    db_inst.config["remote_bindings"] = {}
+    menu_keys = set(CANONICAL_REMOTE_KEYS.values())
+    db_inst.config["dvd_bindings"] = {action: key for action, key in (db_inst.config.get("dvd_bindings") or {}).items() if key not in menu_keys}
+    db_inst.save_settings()
+    if game_deck is not None:
+        game_deck.refresh_from_config(db_inst.config)
+
+
+_REMAP_RESETS = {"remap_reset_keys": _reset_remote_keys, "dvd_map_reset_keys": _reset_dvd_keys, "dvd_map_reset_pad": _reset_dvd_pad}
+
+
+def _tick_dvd_pad_capture(db_inst, state):
+    """The DVD button map's Controller tab while it waits for buttons: takes the next button pressed for the action being mapped."""
+    if not (state.get("dvd_map_capturing") and state.get("dvd_map_tab") and state.get("menu_layer") == "DVD_BTN_MAP" and state.get("show_menu")):
+        return
+    from game_deck import dvd_pad_button_name, dvd_pad_button_taken, dvd_pad_new_press
+    bit, state["_dvd_map_pad_held"] = dvd_pad_new_press(state.get("_dvd_map_pad_held"))
+    if not bit:
+        return
+    used = state.setdefault("_dvd_map_used_keys", [])
+    if bit in used or dvd_pad_button_taken(bit):
+        state["_dvd_map_reject_flash"] = pygame.time.get_ticks()
+        state["_dvd_map_reject_key"]   = dvd_pad_button_name(bit)
+        return
+    at = state.get("dvd_map_capture_idx", 0)
+    set_dvd_pad_binding(db_inst, DVD_MAP_ACTIONS[at][0], bit)
+    used.append(bit)
+    state["dvd_map_capture_idx"] = at + 1
+    state["dvd_map_capturing"] = at + 1 < len(DVD_MAP_ACTIONS)
 
 
 def set_dvd_binding(db_inst, action, key_code):
@@ -20333,6 +20424,8 @@ def _vlc_native_log_read(path, state):
             continue
         if "stale plugins cache" in text and not _vlc_cache_rebuild_started.is_set():
             _start_vlc_cache_rebuild()
+        if path.endswith("vlc-native-dvd.log") and game_deck is not None:
+            game_deck.dvd_note_vlc_line(text)
         try:
             _vlc_log_queue.put_nowait(stamp + text)
         except queue.Full:
@@ -21708,6 +21801,11 @@ def initialize_vlc_on_demand():
                         seek_seconds = _seek_at_open()
                         try:
                             media = self.instance.media_new(media_source)
+                            # WARNING: owner 2026-12-28: only for a disc listed in dvd_fixes.py; every other disc keeps VLC's jump to its menu (--dvdnav-menu), unless Beginning Credits is on in the DVD menu.
+                            if is_dvd_iso and self.engine_label == "dvd" and game_deck is not None:
+                                for _disc_option in game_deck.dvd_vlc_options(filepath):
+                                    media.add_option(_disc_option)
+                                    log.info("[DVD FIXES] VLC opens this disc with %s", _disc_option)
                             # WARNING: owner 2026-11-29, playback plan step 2: the player keeps its speed from one file to the next, so every open sets it: the catch-up speed for the show it was planned for, normal speed for everything else.
                             try:
                                 self.player.set_rate(_open_rate_for(self, filepath))
@@ -41926,6 +42024,7 @@ while True:
 
     _sweep_all_recovered_dead_drives()
     _commit_requested_scheduling_modes()
+    _tick_dvd_pad_capture(db, app_state)
 
     if (app_state.get("show_menu", False)
             and app_state.get("menu_layer") not in ("REMOTE_REMAP_CAPTURE", "NUMBER_REMAP_CAPTURE")
@@ -42472,6 +42571,7 @@ while True:
                     and app_state.get("menu_layer") not in ("REMOTE_REMAP_CAPTURE", "NUMBER_REMAP_CAPTURE")
                     and not (app_state.get("menu_layer") == "DVD_BTN_MAP" and app_state.get("dvd_map_capturing", False))):
                 event.key = translate_remote_key(db, event.key)
+                _take_dvd_player_key(event, _raw_key_before_translate, app_state)
 
             if (not getattr(event, "synthetic", False)
                     and event.key in _NAV_DUP_CHECK_KEYS
@@ -42880,6 +42980,8 @@ while True:
                     if app_state.get("clear_confirm_selection") == "Yes":
                         if _cc_target == "reset_settings":
                             _execute_system_reset_all_settings()
+                        elif _cc_target in _REMAP_RESETS:
+                            _REMAP_RESETS[_cc_target](db)
                         elif _cc_target in CLEAR_DATA_TARGETS:
                             if _cc_target == "clear_server_hub_data" and _on_a_server_profile():
                                 # WARNING: owner 2026-11-29: "when you clear server data, it clears the profile your on (if your on one) and forgets it. so you would have to go back to the server, and reconnect to a profile to have it start re downloading scan data"; the leave is Clear User Choice's own, on the screen thread, before the clear.
@@ -44048,7 +44150,7 @@ while True:
 
                     _rr_dir = menu_nav.key_to_direction(event.key)
                     if _rr_dir is not None:
-                        app_state["menu_selection_index"] = menu_nav.ring_move(app_state, "REMOTE_REMAP_LIST", rr_sel, 3, _rr_dir)
+                        app_state["menu_selection_index"] = menu_nav.ring_move(app_state, "REMOTE_REMAP_LIST", rr_sel, menu_nav.REMAP_CLOSE + 1, _rr_dir)
                         continue
 
                     if menu_nav.is_accept(event.key):
@@ -44070,6 +44172,8 @@ while True:
                             app_state["_remap_used_keys"]   = []
                             app_state["_remap_reject_flash"] = None
                             app_state["_remap_last_accept"]  = None
+                        elif rr_sel == menu_nav.REMAP_RESET:
+                            _open_confirm("remap_reset_keys", shown_at=pygame.time.get_ticks())
                         else:
                             app_state["menu_layer"] = "SYSTEM_ADVANCED_SUB_MENU"
                             _as_rows_now = get_advanced_settings_menu_rows(db, app_state)
@@ -44769,6 +44873,11 @@ while True:
                             # WARNING: switching Resume off keeps every saved place (owner 2026-11-06); the places are written whether or not it is on.
                             db.save_settings()
                             if game_deck is not None: game_deck.refresh_from_config(db.config)
+                        elif row_id == "dvd_beginning_toggle":
+                            # WARNING: owner 2026-12-29: off by default; the next disc put in starts at its own beginning (warnings, logos, opening credits) in place of its menu.
+                            db.config["dvd_beginning_credits"] = not db.config.get("dvd_beginning_credits", False)
+                            db.save_settings()
+                            if game_deck is not None: game_deck.refresh_from_config(db.config)
                         elif row_id == "splash_toggle":
                             if console_key == "DVD":
                                 enabled = not db.config.get("dvd_splash_enabled", False)
@@ -44854,6 +44963,7 @@ while True:
                         elif row_id == "dvd_button_mapping":
                             app_state["menu_layer"] = "DVD_BTN_MAP"
                             app_state["dvd_map_cursor"] = 0
+                            app_state["dvd_map_tab"] = 0
                             app_state["dvd_map_capturing"] = False
                             app_state["dvd_map_capture_idx"] = 0
                         elif row_id == "dvd_audio_track":
@@ -44928,6 +45038,9 @@ while True:
                         app_state["dvd_map_capturing"] = False
                         pygame.event.clear(pygame.KEYDOWN)
 
+                    if _capturing and app_state.get("dvd_map_tab", 0):
+                        # WARNING: the Controller tab waits for the controller (_tick_dvd_pad_capture); Escape, handled above, stops it.
+                        continue
                     if _capturing:
 
                         # WARNING: the fallback numbers below must match KEY_CAPTURE_SAME_PRESS_MS in performance_governor.py; they are used only when that module fails to import.
@@ -44948,8 +45061,7 @@ while True:
                             _rb_key = _remote_binds.get(_rb_action, _rb_default_key)
                             if _rb_key is not None:
                                 _reserved.add(_rb_key)
-                        _reserved.add(pygame.K_c)
-                        _reserved.add(pygame.K_m)
+                        # WARNING: owner 2026-12-28: "should not let it map to any already mapped button like wasd, enter, esc, unless those button have been remapped in the keyboard remapping making the available".
                         _reserved.update(app_state.get("_dvd_map_used_keys", []))
                         if event.key in _reserved:
                             app_state["_dvd_map_reject_flash"] = pygame.time.get_ticks()
@@ -44978,7 +45090,7 @@ while True:
                     _cursor = app_state.get("dvd_map_cursor", 0)
                     _dm_dir = menu_nav.key_to_direction(event.key)
                     if _dm_dir is not None:
-                        _dm_to = menu_nav.navigate(app_state, "DVD_BTN_MAP", menu_nav.dvd_map_table(), menu_nav.dvd_map_cell(_cursor), _dm_dir)
+                        _dm_to = menu_nav.navigate(app_state, "DVD_BTN_MAP", menu_nav.dvd_map_table(app_state.get("dvd_map_tab", 0)), menu_nav.dvd_map_cell(_cursor), _dm_dir)
                         if _dm_to is not None:
                             app_state["dvd_map_cursor"] = menu_nav.dvd_map_index(_dm_to)
                         continue
@@ -44989,7 +45101,13 @@ while True:
                             app_state["_dvd_map_last_accept"] = None
                             app_state["_dvd_map_reject_flash"] = None
                             app_state["_dvd_map_used_keys"] = []
+                            app_state["_dvd_map_pad_held"] = None
                             pygame.event.clear(pygame.KEYDOWN)
+                        elif menu_nav.dvd_map_cell(_cursor) in menu_nav.DVD_MAP_TABS:
+                            app_state["dvd_map_tab"] = menu_nav.DVD_MAP_TABS.index(menu_nav.dvd_map_cell(_cursor))
+                            app_state["_dvd_map_reject_flash"] = None
+                        elif menu_nav.dvd_map_cell(_cursor) == menu_nav.DVD_MAP_RESET:
+                            _open_confirm("dvd_map_reset_pad" if app_state.get("dvd_map_tab", 0) else "dvd_map_reset_keys", shown_at=pygame.time.get_ticks())
                         else:
                             _close_dvd_map()
                     continue
@@ -47964,6 +48082,7 @@ while True:
                              or getattr(game_deck, "dvd_playback_active", False))),
             dvd_in_menu=bool(game_deck is not None
                              and (getattr(game_deck, "dvd_in_menu", False)
+                                  or game_deck.dvd_buttons_in_titles()
                                   or getattr(game_deck, "dvd_exit_confirm", False)
                                   or getattr(game_deck, "dvd_return_menu_confirm", False))),
         )

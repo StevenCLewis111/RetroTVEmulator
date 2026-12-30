@@ -1098,7 +1098,7 @@ def games_scans_table():
     return _games_scans_table
 
 
-GAMES_SUB_RIGHT_COLUMN = ("dvd_captions_toggle", "dvd_resume_toggle", "splash_toggle", "splash_select_image", "splash_select_video",
+GAMES_SUB_RIGHT_COLUMN = ("dvd_captions_toggle", "dvd_resume_toggle", "dvd_beginning_toggle", "splash_toggle", "splash_select_image", "splash_select_video",
                           "change_bios", "relocate_roms_folder", "clear_console_roms")
 GAMES_SUB_CONSOLE_LEFT = ("core_select", "controller_map", "core_options")
 GAMES_SUB_DVD_LEFT = ("dvd_button_mapping", "dvd_screen_mode", "dvd_audio_track")
@@ -1208,7 +1208,7 @@ def _splash_pair(t, toggle_up, below):
 def _build_games_dvd(t, rows, last_console):
     status, toggle, video = GAMES_SUB_STATUS, GAMES_SUB_SPLASH_TOGGLE, GAMES_SUB_SPLASH_VIDEO
     mapping, mode, audio = GAMES_SUB_DVD_LEFT
-    captions, resume = "dvd_captions_toggle", "dvd_resume_toggle"
+    captions, resume, beginning = "dvd_captions_toggle", "dvd_resume_toggle", "dvd_beginning_toggle"
     above = None if last_console else status
     t.link(status, DOWN, Remember(mapping))
     t.remember[status] = {DOWN: (mapping, toggle)}
@@ -1218,7 +1218,9 @@ def _build_games_dvd(t, rows, last_console):
     t.link(toggle, LEFT, above)
     t.link(captions, DOWN, resume)
     t.link(resume, UP, captions)
-    t.link(resume, DOWN, CLOSE)
+    t.link(resume, DOWN, beginning)
+    t.link(beginning, UP, resume)
+    t.link(beginning, DOWN, CLOSE)
     t.link(captions, LEFT, mode)
     t.link(resume, LEFT, audio)
     # WARNING: owner 2026-12-09: COVER ART sits under CHANGE AUDIO SELECTION and opens the Cover Art sub menu.
@@ -1229,9 +1231,10 @@ def _build_games_dvd(t, rows, last_console):
     t.link(mode, RIGHT, captions)
     t.link(audio, RIGHT, resume)
     if GAMES_SUB_COVER_ART in rows:
-        t.link(GAMES_SUB_COVER_ART, RIGHT, resume)
-    t.link(CLOSE, UP, Remember(resume))
-    t.remember[CLOSE] = (resume, left[-1])
+        t.link(GAMES_SUB_COVER_ART, RIGHT, beginning)
+    t.link(beginning, LEFT, left[-1])
+    t.link(CLOSE, UP, Remember(beginning))
+    t.remember[CLOSE] = (beginning, left[-1])
 
 
 def _build_games_cd(t, rows, last_console):
@@ -1342,16 +1345,24 @@ def _build_games_console(t, rows, last_console):
 # SECTION: DVD button map
 # ============================================================================
 
-# WARNING: these two buttons must match the Map Buttons and Close buttons in render_dvd_button_mapping_popup in ui.py, and dvd_map_cursor 0 and 1.
+# WARNING: the buttons of the keyboard and remote remapping, in the order of menu_selection_index; they must match ui.py.
+REMAP_REMOTE, REMAP_NUMBERS, REMAP_RESET, REMAP_CLOSE = range(4)
+
+# WARNING: owner 2026-12-28: "add a tab to the dvd remapping. one says remote, other says controller. so you can remap the controller, keyboard and remote" (a remote sends keys as a keyboard does, so the two share a tab).
+# WARNING: these buttons must match those in render_dvd_button_mapping_popup in ui.py, and dvd_map_cursor 0 (Map Buttons), 1 (Close), 2 and 3 (the tabs), 4 (Reset to Default).
 DVD_MAP_BUTTONS = "map_buttons"
-DVD_MAP_CELLS = (DVD_MAP_BUTTONS, CLOSE)
+DVD_MAP_TAB_KEYS = "tab_keys"
+DVD_MAP_TAB_PAD = "tab_controller"
+DVD_MAP_TABS = (DVD_MAP_TAB_KEYS, DVD_MAP_TAB_PAD)
+DVD_MAP_RESET = "reset"
+DVD_MAP_CELLS = (DVD_MAP_BUTTONS, CLOSE) + DVD_MAP_TABS + (DVD_MAP_RESET,)
 
 _dvd_map_tables = {}
 
 
 def dvd_map_cell(selection):
-    """Returns the cell name for a dvd_map_cursor value: Map Buttons for 0, Close for anything else."""
-    return DVD_MAP_BUTTONS if selection == 0 else CLOSE
+    """Returns the cell name for a dvd_map_cursor value; Close for a value it does not know."""
+    return DVD_MAP_CELLS[selection] if selection in range(len(DVD_MAP_CELLS)) else CLOSE
 
 
 def dvd_map_index(cell):
@@ -1359,17 +1370,23 @@ def dvd_map_index(cell):
     return DVD_MAP_CELLS.index(cell)
 
 
-def dvd_map_table():
-    """Returns the cached NavTable of the DVD button map: two buttons side by side, and every key moves between them."""
-    table = _dvd_map_tables.get(0)
+def dvd_map_table(tab=0):
+    """Returns the cached NavTable of the DVD button map: the two tabs above three buttons side by side; Up from the buttons goes to the tab that is open (0 or 1)."""
+    table = _dvd_map_tables.get(tab)
     if table is None:
         table = NavTable()
         table.known(*DVD_MAP_CELLS)
-        table.link(DVD_MAP_BUTTONS, DOWN, CLOSE)
-        table.link(DVD_MAP_BUTTONS, RIGHT, CLOSE)
-        table.link(CLOSE, UP, DVD_MAP_BUTTONS)
-        table.link(CLOSE, LEFT, DVD_MAP_BUTTONS)
-        _dvd_map_tables[0] = table
+        table.link(DVD_MAP_BUTTONS, RIGHT, DVD_MAP_RESET)
+        table.link(DVD_MAP_RESET, RIGHT, CLOSE)
+        table.link(DVD_MAP_RESET, LEFT, DVD_MAP_BUTTONS)
+        table.link(CLOSE, LEFT, DVD_MAP_RESET)
+        table.link(DVD_MAP_TAB_KEYS, RIGHT, DVD_MAP_TAB_PAD)
+        table.link(DVD_MAP_TAB_PAD, LEFT, DVD_MAP_TAB_KEYS)
+        for button in (DVD_MAP_BUTTONS, DVD_MAP_RESET, CLOSE):
+            table.link(button, UP, DVD_MAP_TABS[tab])
+        for cell in DVD_MAP_TABS:
+            table.link(cell, DOWN, DVD_MAP_BUTTONS)
+        _dvd_map_tables[tab] = table
     return table
 
 
@@ -2792,7 +2809,7 @@ __all__ = [
     "GAMES_SUB_MENU_LEFT", "GAMES_SUB_MENU_RIGHT", "GAMES_SUB_RIGHT_COLUMN", "games_sub_cell", "games_sub_index", "games_sub_table",
     "GAMES_SUB_COVER_ART", "GAMES_SUB_CD_LEFT", "GAMES_SUB_CD_SHUFFLE", "DISC_COVER_CELLS", "disc_cover_table", "disc_cover_cell",
     "MENU_CUSTOMIZE_CELLS", "MENU_CUSTOMIZE_SWATCH", "customize_cells",
-    "DVD_MAP_BUTTONS", "dvd_map_cell", "dvd_map_index", "dvd_map_table",
+    "DVD_MAP_BUTTONS", "DVD_MAP_TABS", "dvd_map_cell", "dvd_map_index", "dvd_map_table",
     "SAVE_PROFILE_ACTIVE", "SAVE_PROFILE_LEFT", "SAVE_PROFILE_RIGHT", "save_profile_rows", "save_profile_cell", "save_profile_index", "save_profile_table",
     "STICK_DZ_SWITCH", "STICK_DZ_DEADZONE", "STICK_DZ_SENSITIVITY", "STICK_DZ_AXIS", "STICK_DZ_RESET", "STICK_DZ_PLAYERS", "STICK_DZ_PLAYER_COUNT", "stick_dz_player_step", "STICK_DZ_SETTINGS", "stick_dz_rows", "stick_dz_cell", "stick_dz_index", "stick_dz_table",
     "CTRL_MAP_SQUARES", "CTRL_MAP_BUTTONS", "CTRL_MAP_STICK", "ctrl_map_rows", "ctrl_map_cell", "ctrl_map_index", "ctrl_map_table", "ctrl_map_squares_step",
