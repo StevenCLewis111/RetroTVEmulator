@@ -21800,7 +21800,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.4.0", "build_info.py says 3.4.0 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.4.1", "build_info.py says 3.4.1 (%s)" % vals)
 
 
 def suite_interior_cut_ends_on_clock():
@@ -24035,7 +24035,7 @@ class TestServerMenuFlow(unittest.TestCase):
 
     def test_switching_the_channel_file_stops_and_retunes_playback(self):
         src = self._main()
-        helper = src[src.index("def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None):"):src.index("def _execute_manage_server():")]
+        helper = src[src.index("def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None, fresh_load=True):"):src.index("def _execute_manage_server():")]
         self.assertIn("vlc_engine.stop(block=False)", helper)
         self.assertIn("change_channel(_target, force_reload=True", helper)
         manage = src[src.index("def _execute_manage_server():"):src.index("def _local_server_entries():")]
@@ -24129,11 +24129,11 @@ class TestMenuTitlesMatch(unittest.TestCase):
 
 
 class TestUserFallsBackWhenTheServerIsLost(unittest.TestCase):
-    """A User streaming from a server goes back to their own channel file, with a red banner that times out, when the server is unreachable or no longer offers the picked server."""
+    """A User streaming from a server goes back to their own channel file, with a red banner that times out, when the server no longer offers the picked server; a server that does not answer is waited for."""
 
     def _ns(self, **extra):
         ns = {"app_state": {}, "db": types.SimpleNamespace(server_listener=None), "log": logging.getLogger("t"),
-              "_SERVER_OFFLINE_FALLBACK_MS": 20000, "_SERVER_SLOT_GONE_FALLBACK_MS": 15000,
+              "_SERVER_SLOT_GONE_FALLBACK_MS": 15000,
               "_log_swallowed": lambda *a, **k: None, "calls": []}
         ns["_disconnect_remote_server"] = lambda reason="": ns["calls"].append(("disconnect", reason))
         ns["_restart_playback_after_source_change"] = lambda reason, restore_channel=False: ns["calls"].append(("restart", reason))
@@ -24151,24 +24151,14 @@ class TestUserFallsBackWhenTheServerIsLost(unittest.TestCase):
     def _listener(entries):
         return types.SimpleNamespace(get_discovered_entries=lambda: entries)
 
-    def test_a_short_drop_does_nothing_and_a_long_one_falls_back_with_the_banner(self):
+    def test_a_server_that_does_not_answer_is_waited_for_and_never_left(self):
+        """Owner 2026-12-29: "if you stop looking for it when you have a profile selected but the server is down how do you plan on knowing when it comes back up"."""
         ns = self._ns()
         ns["app_state"].update(active_remote_server={"name": "Den", "host": "10.0.0.5", "slot_id": "server1"}, remote_server_status="offline")
-        ns["_remote_server_lost_tick"](1000)
-        ns["_remote_server_lost_tick"](15000)
+        for t in (1000, 21000, 60000, 600000, 3600000):
+            ns["_remote_server_lost_tick"](t)
         self.assertEqual(ns["calls"], [])
-        ns["app_state"]["remote_server_status"] = "connected"
-        ns["_remote_server_lost_tick"](17000)
-        ns["app_state"]["remote_server_status"] = "offline"
-        ns["_remote_server_lost_tick"](18000)
-        ns["_remote_server_lost_tick"](37000)
-        self.assertEqual(ns["calls"], [], "coming back reset the count")
-        ns["_remote_server_lost_tick"](38100)
-        kinds = [c[0] for c in ns["calls"]]
-        self.assertEqual(kinds, ["disconnect", "restart", "notice"])
-        self.assertIn("DISCONNECTED FROM SERVER", ns["calls"][2][1])
-        self.assertIn("Den", ns["calls"][2][1])
-        self.assertEqual(ns["app_state"]["user_scan_entries"], [])
+        self.assertIsNotNone(ns["app_state"]["active_remote_server"])
 
     def test_a_server_that_stops_offering_the_picked_one_falls_back_sooner(self):
         entries = [{"host": "10.0.0.5", "slot_id": "server2", "name": "Other"}]
@@ -24196,17 +24186,41 @@ class TestUserFallsBackWhenTheServerIsLost(unittest.TestCase):
         self.assertEqual(ns["calls"], [])
         ns["app_state"].update(active_remote_server={"name": "Den", "host": "h", "slot_id": "s"})
         ns["_remote_server_lost_tick"](100000)
-        ns["app_state"]["_srv_offline_since"] = 0
+        ns["app_state"]["_srv_gone_since"] = 0
         ns["_remote_server_lost_tick"](100500)
         self.assertEqual(ns["calls"], [], "asked again inside one second, so not counted")
 
     def test_the_banner_is_the_shared_red_one_and_the_numbers_match_the_governor(self):
         self.assertIn("post_status_notice(\"DISCONNECTED FROM SERVER", MAIN_SRC)
         self.assertIn("_remote_server_lost_tick(pygame.time.get_ticks())", MAIN_SRC)
-        self.assertEqual(gov.SERVER_OFFLINE_FALLBACK_S, 20.0)
+        self.assertFalse(hasattr(gov, "SERVER_OFFLINE_FALLBACK_S"))
         self.assertEqual(gov.SERVER_SLOT_GONE_FALLBACK_S, 15.0)
-        self.assertIn("performance_governor.SERVER_OFFLINE_FALLBACK_S if performance_governor is not None else 20.0", MAIN_SRC)
         self.assertIn("performance_governor.SERVER_SLOT_GONE_FALLBACK_S if performance_governor is not None else 15.0", MAIN_SRC)
+
+
+class TestAChannelWaitsOnStaticWhileItsServerIsDown(unittest.TestCase):
+    """Owner 2026-12-29: "once it goes static, it should not pickup a prebuffered commercial or next show. it should wait on the server to come back up"."""
+
+    def test_the_link_to_the_server_decides(self):
+        state = {}
+        ns = {"app_state": state, "media": types.SimpleNamespace(share_unreachable=lambda p: False, local_drive_unreachable=lambda p: "")}
+        for name in ("_server_link_down_for", "_drive_unreachable_for"):
+            exec(get_function_source(name), ns)
+        share = "\\\\den\\Drive F\\Videos\\Commercials\\a.mp4"
+        for remote, status, want in ((None, "offline", False), ({"name": "Den"}, "connected", False), ({"name": "Den"}, "offline", True),
+                                     ({"name": "Den"}, "connecting", True)):
+            state.update(active_remote_server=remote, remote_server_status=status)
+            self.assertEqual(ns["_server_link_down_for"](share), want, (remote, status))
+            self.assertEqual(ns["_drive_unreachable_for"](share), want, "the stall re-tune is held while it is down")
+        self.assertFalse(ns["_server_link_down_for"]("F:\\Videos\\a.mp4"), "a file of this PC is never held")
+
+    def test_no_show_or_break_is_opened_while_the_server_is_down(self):
+        play = MAIN_SRC[MAIN_SRC.index("                def play_file_segmented(self, filepath"):]
+        play = play[:play.index('_tune_stage("play requested")')]
+        self.assertIn("if _server_link_down_for(filepath):", play)
+        guard = play[play.index("if _server_link_down_for(filepath):"):]
+        self.assertIn('_note_drive_unreachable(str(app_state.get("current_channel", "")).zfill(2), filepath, "the server does not answer")', guard)
+        self.assertIn("return _PLAYBACK_STALE", guard)
 
 
 class TestServerFilesStayApartAndTheServerKeepsServing(unittest.TestCase):
@@ -24322,7 +24336,7 @@ class TestServerFilesStayApartAndTheServerKeepsServing(unittest.TestCase):
         self.assertEqual(ns["calls"], [], "only the channel on screen moves")
 
     def test_a_new_channel_file_with_the_screen_channel_off_moves_to_the_closest_channel_that_is_on(self):
-        src = MAIN_SRC[MAIN_SRC.index("def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None):"):MAIN_SRC.index("def _execute_manage_server():")]
+        src = MAIN_SRC[MAIN_SRC.index("def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None, fresh_load=True):"):MAIN_SRC.index("def _execute_manage_server():")]
         self.assertIn("_nearest_allowed_channel(_now_on, _allowed_channel_keys())", src)
         self.assertIn('_now_on not in ("03", "04")', src)
         self.assertIn("change_channel(_target, force_reload=True", src)
@@ -24382,7 +24396,7 @@ class TestChannelButtonsShowAStarterBar(unittest.TestCase):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         publish = src[src.index("def _publish_channel_scan_progress(snap):"):src.index("def _scan_snapshot_worker():")]
         self.assertIn('app_state["_channel_scan_progress_ready"] = True', publish)
-        restart = src[src.index("def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None):"):src.index("def _execute_manage_server():")]
+        restart = src[src.index("def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None, fresh_load=True):"):src.index("def _execute_manage_server():")]
         self.assertIn('app_state["_channel_scan_progress_ready"] = False', restart)
         self.assertIn('app_state["_channel_scan_progress"] = {}', restart)
 
@@ -27790,8 +27804,8 @@ class TestVersion237FixesFromSendLogs91(unittest.TestCase):
         self.assertEqual(media.local_drive_unreachable(""), "")
         i = MAIN_SRC.index('if _stall_is_now_static and (_drive_gone or media.local_drive_unreachable(current_state.get("file"))):')
         self.assertLess(i, MAIN_SRC.index('_fault_static_labels[str(ch).zfill(2)] = "PLAYBACK STALLED'))
-        ns = {"media": media, "_server_wait_label": lambda: "CAN'T REACH THE SERVER"}
-        for name in ("_drive_banner_label", "_unreachable_label", "_drive_unreachable_for", "_unreachable_tag"):
+        ns = {"media": media, "_server_wait_label": lambda: "CAN'T REACH THE SERVER", "app_state": {}}
+        for name in ("_drive_banner_label", "_unreachable_label", "_drive_unreachable_for", "_server_link_down_for", "_unreachable_tag"):
             exec(main_function_code(name), ns)
         self.assertEqual(ns["_drive_banner_label"]({"D:\\"}), "CHECK YOUR DRIVE \u2014 D: isn't responding")
         with mock.patch.dict(media._drive_health, {root: {"responsive": False}}, clear=False):
@@ -28432,7 +28446,7 @@ class TestAPickedServerOpensOnTheRightChannelWithABlackScreen(unittest.TestCase)
     def test_the_first_schedule_tunes_once_to_the_channel_it_opens_on(self):
         ns = self._fn("_server_first_tune_tick")
         exec(compile(re.search(r"^def _channel_to_open_on_server\(.*?(?=^\S)", self.src, re.S | re.M).group(0), "x", "exec"), ns)
-        ns["_restart_playback_after_source_change"] = lambda reason, restore_channel=False, target_channel=None: ns["calls"].append(target_channel)
+        ns["_restart_playback_after_source_change"] = lambda reason, restore_channel=False, target_channel=None, fresh_load=True: ns["calls"].append(target_channel)
         ns["db"].config["server_last_channels"] = {"den": "14"}
         ns["app_state"].update(_server_first_tune="Den", active_remote_server={"name": "Den"}, _remote_schedule_received=False, current_channel="21")
         ns["_server_first_tune_tick"]()
@@ -32645,13 +32659,16 @@ class TestChannelFileLoadedAfterStartProbesTheFirstFileLikeTheStart(unittest.Tes
     def test_the_retune_primes_the_channel_before_tuning_and_never_for_the_guide(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         body = "def _restart_playback_after_source_change" + src.split("def _restart_playback_after_source_change", 1)[1].split("\n\n\ndef ", 1)[0]
-        for current, expect in (("05", ["prime05", "tune05"]), ("04", ["tune04"])):
+        # WARNING: owner 2026-12-29: a change of mode never opens on 04 (or 03); it opens on the mode's last channel, else 05, which is primed like any other.
+        for current, expect in (("05", ["prime05", "tune05"]), ("04", ["prime05", "tune05"])):
             calls = []
             ns = {"_clear_last_video_frame": lambda: None, "SERVER_PICK_BLANK_MAX_SECONDS": 10.0, "pygame": pygame, "app_state": {"current_channel": current}, "log": logging.getLogger("t"), "vlc_engine": None,
                   "_guide_dirty_event": threading.Event(), "_forget_rows_of_the_setup_left": lambda: None, "_server_rows_scope_key": lambda: "s", "_rows_held_scope": ["s"], "db": types.SimpleNamespace(channels_db={current: {"active": True}}),
                   "_nearest_allowed_channel": lambda c, keys: c, "_allowed_channel_keys": lambda: {current},
                   "_prime_channel_block_durations": lambda ch, synchronous=False: calls.append("prime" + ch),
+                  "_regular_file_open": lambda: False,
                   "change_channel": lambda ch, **kw: calls.append("tune" + ch)}
+            ns["db"].config = {}
             exec(body, ns)
             ns["_restart_playback_after_source_change"]("profile x")
             self.assertEqual(calls, expect)
@@ -34392,10 +34409,45 @@ class TestServerWithoutMediaIsNotOfferedAndGamesChannelStays(unittest.TestCase):
         self.assertIn("server_discovery.slot_has_media(current_paths.get(str(slot_id), \"\"))", src)
         self.assertIn("_has_media(db.get_server_slot_path(slot_id))", MAIN_SRC)
 
-    def test_a_viewer_on_03_or_04_stays_put_when_a_server_is_picked(self):
-        body = MAIN_SRC[MAIN_SRC.index("def _channel_to_open_on_server(name):"):][:1800]
-        self.assertIn('if _now_on in ("03", "04") and _now_on in _allowed_channel_keys():', body)
-        self.assertLess(body.index('_now_on in ("03", "04")'), body.index('"server_last_channels"'))
+    def test_a_change_of_mode_never_opens_on_03_or_04(self):
+        """Owner 2026-12-29: "i shut off the server. turned it off. and i ended up on channel 03. i should never be sent to the tv guide or channel 03. always default channel 05 or the last channel you were on when last viewing that mode"."""
+        self.assertNotIn('_now_on in ("03", "04")', get_function_source("_channel_to_open_on_server"), "a picked server is not opened on 03 or 04 either")
+        calls = []
+        for regular, saved_regular, servers, allowed, kept, want in (
+                (True, "12", {}, ["03", "04", "05", "12"], "03", "12"),
+                (True, "", {}, ["03", "04", "05"], "04", "05"),
+                (False, "", {"den": "21"}, ["03", "04", "05", "21"], "03", "21"),
+                (False, "", {"den": "30"}, ["03", "04", "05", "21"], "04", "05")):
+            del calls[:]
+            ns = {"app_state": {"current_channel": kept, "channel_before_server": kept, "user_selected_server_name": "Den"},
+                  "db": types.SimpleNamespace(config={"server_last_channels": servers}), "log": logging.getLogger("t"),
+                  "_server_rows_scope_key": lambda: "x", "_rows_held_scope": ["x"], "_forget_rows_of_the_setup_left": lambda: None,
+                  "vlc_engine": None, "_clear_last_video_frame": lambda: None, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 0)),
+                  "SERVER_PICK_BLANK_MAX_SECONDS": 1.0, "_guide_dirty_event": threading.Event(), "_regular_file_open": lambda r=regular: r,
+                  "_regular_return_channel": lambda s=saved_regular: s or "05", "_allowed_channel_keys": lambda a=allowed: list(a),
+                  "_nearest_allowed_channel": lambda ch, keys: keys[0] if keys else None, "_prime_channel_block_durations": lambda ch: None,
+                  "_channel_is_server_streamed": lambda ch: False,
+                  "change_channel": lambda ch, **kw: calls.append(ch)}
+            exec(get_function_source("_restart_playback_after_source_change"), ns)
+            ns["_restart_playback_after_source_change"]("Server Mode turned off", restore_channel=True)
+            self.assertEqual(calls, [want], "kept %s, regular=%s: opened on %s" % (kept, regular, calls))
+
+    def test_a_change_of_mode_starts_a_fresh_load_wait(self):
+        """Owner 2026-12-29: "error messages showed on the server computer (local media) when picking the server. show came right up and it still showed an error"."""
+        for reason, kw, fresh in (("profile Steven", {}, True), ("the server's first schedule arrived", {"fresh_load": False}, False)):
+            seen = {}
+            state = {"current_channel": "05", "_tune_started_ticks": 4000, "_last_new_frame_ticks": 4000, "_had_first_frame_this_tune": False}
+            ns = {"app_state": state, "db": types.SimpleNamespace(config={}, channels_db={"05": {"active": True}}), "log": logging.getLogger("t"),
+                  "_server_rows_scope_key": lambda: "x", "_rows_held_scope": ["x"], "_forget_rows_of_the_setup_left": lambda: None,
+                  "vlc_engine": None, "_clear_last_video_frame": lambda: None, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 32000)),
+                  "SERVER_PICK_BLANK_MAX_SECONDS": 1.0, "_guide_dirty_event": threading.Event(), "_regular_file_open": lambda: False,
+                  "_regular_return_channel": lambda: "05", "_allowed_channel_keys": lambda: ["05"], "_nearest_allowed_channel": lambda ch, keys: keys[0],
+                  "_prime_channel_block_durations": lambda ch: None, "_channel_is_server_streamed": lambda ch: False,
+                  "change_channel": lambda ch, **k: seen.update(tune=state["_tune_started_ticks"], frame=state["_last_new_frame_ticks"])}
+            exec(get_function_source("_restart_playback_after_source_change"), ns)
+            ns["_restart_playback_after_source_change"](reason, target_channel="05", **kw)
+            self.assertEqual(seen, {"tune": 0, "frame": 0} if fresh else {"tune": 4000, "frame": 4000}, reason)
+        self.assertIn("_restart_playback_after_source_change(\"the server's first schedule arrived\", target_channel=_first_target, fresh_load=False)", MAIN_SRC)
 
 
 def tempfile_dir():
@@ -34695,6 +34747,72 @@ class TestHalfUpdatedInstallStillStarts(unittest.TestCase):
             self.assertEqual(failed, [os.path.join("x", "a.bin")])
             with open(os.path.join(install, "x", "b.bin"), encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), "old")
+
+    def test_a_held_exe_is_moved_aside_and_the_new_one_put_in_its_place(self):
+        """Owner 2026-12-29 (send_logs110 and 111: "the update failed through the tray", "it failed again in app"): Retro TV Emulator.exe stayed held after every program was closed and both installs were undone."""
+        import update_helper as h
+        with tempfile.TemporaryDirectory() as tmp:
+            install, staged = os.path.join(tmp, "install"), os.path.join(tmp, "staged")
+            for root, text in ((install, "old"), (staged, "new")):
+                os.makedirs(root, exist_ok=True)
+                for name in ("Retro TV Emulator.exe", "notes.txt"):
+                    with open(os.path.join(root, name), "w", encoding="utf-8") as handle:
+                        handle.write(text)
+            real = h._copy_with_retry
+            held = {os.path.join(install, "Retro TV Emulator.exe"), os.path.join(install, "notes.txt")}
+
+            def held_until_moved(source, target, attempts=40, delay=0.25):
+                if target in held and os.path.exists(target) and not os.path.exists(target + ".old"):
+                    raise PermissionError(13, "Permission denied")
+                return real(source, target, attempts=2, delay=0.01)
+            files = [(os.path.join(staged, "Retro TV Emulator.exe"), "Retro TV Emulator.exe")]
+            with mock.patch.object(h, "_copy_with_retry", side_effect=held_until_moved), \
+                    mock.patch.object(h, "_stop_server_service"), mock.patch.object(h, "_close_other_programs_of"):
+                h._apply_payload(install, files)
+                with self.assertRaises(PermissionError, msg="a held file that is not a program file still fails the install, as before"):
+                    h._apply_payload(install, [(os.path.join(staged, "notes.txt"), "notes.txt")])
+            with open(os.path.join(install, "Retro TV Emulator.exe"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "new")
+            self.assertTrue(os.path.exists(os.path.join(install, "Retro TV Emulator.exe.old")))
+            h._sweep_update_leftovers(install)
+            self.assertFalse(os.path.exists(os.path.join(install, "Retro TV Emulator.exe.old")), "the moved-aside copy is removed once nothing holds it")
+        self.assertIn("held by %s", inspect.getsource(h._copy_with_retry), "a file that stays held names the program holding it")
+
+    def test_the_downloaded_versions_own_helper_installs_the_update(self):
+        """Owner 2026-12-29 ("yes fix it so it is right for future updates"): a fix to the helper is used by the very update that brings it, from the program and from the tray."""
+        import update_helper as h
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = os.path.join(tmp, "staged")
+            os.makedirs(os.path.join(staged, "_internal"))
+            running = os.path.join(tmp, "running_helper.exe")
+            for path, text in ((running, "old helper"), (os.path.join(staged, "_internal", h.HELPER_EXE_NAME), "new helper")):
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            record = os.path.join(tmp, "pending.json")
+            metadata = {"install_dir": tmp, "staged_path": "", "tray_progress": os.path.join(tmp, "tray.json"), "parent_pid": 5, "version": "3.4.2"}
+            started, closed = [], []
+            progress = types.SimpleNamespace(close=lambda: closed.append(True))
+            with mock.patch.object(h.sys, "frozen", True, create=True), mock.patch.object(h.sys, "executable", running):
+                self.assertTrue(h._hand_to_new_helper(record, metadata, staged, progress, start=lambda cmd, **kw: started.append(cmd)))
+                self.assertEqual(started[0][1:], ["--apply", record])
+                with open(started[0][0], encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), "new helper", "the new helper runs from a temp copy")
+                with open(record, encoding="utf-8") as handle:
+                    handed = json.load(handle)
+                self.assertEqual((handed["staged_path"], handed["handed_over"], "tray_progress" in handed), (staged, True, False),
+                                 "the new helper installs the download already made and never hands over again")
+                self.assertEqual(closed, [True])
+                with open(running, "w", encoding="utf-8") as handle:
+                    handle.write("new helper")
+                self.assertFalse(h._hand_to_new_helper(record, metadata, staged, progress, start=lambda cmd, **kw: started.append(cmd)),
+                                 "the same helper installs it itself")
+            self.assertFalse(h._hand_to_new_helper(record, metadata, staged, progress, start=lambda cmd, **kw: started.append(cmd)),
+                             "the script (not a built helper) installs it itself")
+        body = inspect.getsource(h.apply_update)
+        self.assertLess(body.index("Timed out waiting for the old application to exit"), body.index("_hand_to_new_helper("),
+                        "the hand-over waits for the program or the tray to close first")
+        self.assertLess(body.index("_hand_to_new_helper("), body.index("_stop_server_service(install_dir)"))
+        self.assertIn('if not metadata.get("handed_over") and _hand_to_new_helper(', body)
 
     def test_an_unchanged_file_is_left_alone_by_the_rollback(self):
         import update_helper as h

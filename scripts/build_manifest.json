@@ -40,7 +40,7 @@
   "modules/organizer_scrapers.py": "8d3554405ef0a59a7af9df4bf38269fc6b07226ee1699258d9886383f1bf08fc",
   "modules/organizer_window.py": "0e60a57c57ea1fd9254442f7e30e022bc2116d2a4f2b94eb1b90fdd1b9070461",
   "modules/pc_heat.py": "fe015d3b41d52e19ff83da8be0eebda8529107417ab05e373b4b25deddfd3128",
-  "modules/performance_governor.py": "94b55dd4ebd4bad877ee776ccd6aa55d8f629f0c03d147e048f631c818939968",
+  "modules/performance_governor.py": "6ad12de1a635e62effc95a87bdcf063f0f75fcac31d51eb2a3bd12b8898691b0",
   "modules/rom_database.py": "066489fd879dafaa93bbab7c461bbe0cf58c640c27524aa05dc681f9e486dabb",
   "modules/schedule_planner.py": "a87bb03f3934b46a23b0d19481e342dcf3e623585dd2c119f9782309382f3826",
   "modules/station_clock.py": "a83486494468b0d07acbf5a1849ce1e70cef0193d4ae7a8c094297933a61d2cd",
@@ -101,11 +101,11 @@
   "server/server_tray.py": "b8224b0f0fdbdd6d5824931ade7aec8ed2fdd3968a503e63adeb1a182cadf47e",
   "updater/auto_updater.py": "9ee1b9275f1766f31309b8688067cd0f1cd99819a96c8eab55f38eb60ef89753",
   "updater/build_check.py": "bafd8dafd6b43fecee5b49cff81f2d38f01615c41cec0ec52f27151977042882",
-  "updater/build_info.py": "8a86f5011e2ff787b1d60749fed814d40cf61270f962ad4882df35766c04f6c3",
+  "updater/build_info.py": "78fe37fe58e8db9466677c4d9f6d937542c13984f05395f069447bc5ec9342ed",
   "updater/cacert.pem": "d87887200c9a705dccc937b9b83b5e67e47024c4a4b7f9dd15700c72e0f55453",
   "updater/make_manifest.py": "39ed738e24f1b08b73b9a9b14cccaf5f0b7fcbbc0002d9430966cdbaf1c367b4",
-  "updater/update_helper.py": "83b53675edc4f72bba78d04d2addabd866136286ed3a0cae1632dc3905181430",
+  "updater/update_helper.py": "81b979002ebfacec2e5b23a2ff3ef304b94410361f50fd20b1d5ab48bca0e28a",
   "updater/write_build_info.py": "d07a1f617808cb605230941931240f876446a731af3218e178bac5089ef3255d"
  },
- "stamp": "3.4.0-078a366e4788"
+ "stamp": "3.4.1-9ff678cb4be0"
 }

@@ -121,7 +121,19 @@ def _write_error_note(message, include_traceback=False):
 
 
 def _sweep_update_leftovers(install_dir):
-    """After a good swap, removes every download-* folder left in logs/.retro_tv_updates by earlier updates that never finished (each holds a whole unpacked copy of the app, close to 1 GiB). The app is closed and no download is running, so all of them are leftovers; the staged and pending records are removed by the caller."""
+    """After a good swap, removes every download-* folder left in logs/.retro_tv_updates by earlier updates that never finished (each holds a whole unpacked copy of the app, close to 1 GiB). The app is closed and no download is running, so all of them are leftovers; the staged and pending records are removed by the caller. Also removes each <name>.exe.old an install moved aside, once nothing holds it."""
+    # WARNING: owner 2026-12-29 (send_logs110 and 111): an exe still held when it was replaced is moved aside as <name>.exe.old (_move_aside_and_copy); it is removed here once nothing holds it, and stays for the next sweep while something still does.
+    logs_folder = os.path.normcase(os.path.abspath(os.path.join(install_dir, "logs")))
+    for folder, _dirs, names in os.walk(install_dir):
+        if os.path.normcase(os.path.abspath(folder)).startswith(logs_folder):
+            continue
+        for name in names:
+            if name.lower().endswith(".exe.old"):
+                try:
+                    os.remove(_long(os.path.join(folder, name)))
+                except OSError:
+                    # WARNING: the normal case while the old program still runs; the next sweep takes it.
+                    pass
     try:
         update_dir = os.path.join(install_dir, "logs", ".retro_tv_updates")
         for name in os.listdir(update_dir):
@@ -354,17 +366,70 @@ def _move_running_helper_aside(target):
         _log_swallowed("update_helper: moving the running helper aside so the new one can be written", aside_error)
 
 
+def _holders_of(path):
+    """[(pid, name)] of the programs Windows' Restart Manager says hold `path` open (a running program file too); [] when it cannot say."""
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _UniqueProcess(ctypes.Structure):
+            _fields_ = [("dwProcessId", wintypes.DWORD), ("ProcessStartTime", wintypes.FILETIME)]
+
+        class _ProcessInfo(ctypes.Structure):
+            _fields_ = [("Process", _UniqueProcess), ("strAppName", ctypes.c_wchar * 256), ("strServiceShortName", ctypes.c_wchar * 64),
+                        ("ApplicationType", ctypes.c_int), ("AppStatus", wintypes.ULONG), ("TSSessionId", wintypes.DWORD), ("bRestartable", wintypes.BOOL)]
+
+        rstrtmgr = ctypes.windll.rstrtmgr
+        session = wintypes.DWORD()
+        key = ctypes.create_unicode_buffer(64)
+        if rstrtmgr.RmStartSession(ctypes.byref(session), 0, key) != 0:
+            return []
+        try:
+            files = (ctypes.c_wchar_p * 1)(os.path.abspath(path))
+            if rstrtmgr.RmRegisterResources(session, 1, files, 0, None, 0, None) != 0:
+                return []
+            needed, count, reasons = wintypes.UINT(0), wintypes.UINT(16), wintypes.DWORD()
+            infos = (_ProcessInfo * 16)()
+            if rstrtmgr.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), infos, ctypes.byref(reasons)) != 0:
+                return []
+            return [(int(infos[i].Process.dwProcessId), infos[i].strAppName or "?") for i in range(count.value)]
+        finally:
+            rstrtmgr.RmEndSession(session)
+    except Exception as exc:
+        log.info("[UPDATE DIAG] Windows could not say what holds %s (%s)", path, exc)
+        return []
+
+
 def _copy_with_retry(source, target, attempts=40, delay=0.25):
-    """Copies one file, waiting out the short time Windows keeps a just-closed file locked."""
+    """Copies one file, waiting out the short time Windows keeps a just-closed file locked; at the end it names what still holds the file (_holders_of)."""
     for attempt in range(attempts):
         try:
             shutil.copy2(_long(source), _long(target))
             return
-        except PermissionError:
+        except PermissionError as exc:
             if attempt == attempts - 1:
-                log.error("[UPDATE DIAG] Could not replace %s: another program still has it open", target)
+                # WARNING: owner 2026-12-29 (send_logs110 and 111: "the update failed through the tray", "it failed again in app"): the line names the program that holds the file and how Windows refused it, so the next failure says who it was.
+                holders = _holders_of(target)
+                log.error("[UPDATE DIAG] Could not replace %s: %s; held by %s%s", target, exc,
+                          ", ".join("pid=%s (%s)" % h for h in holders) or "no program Windows can name",
+                          "; the file is marked read-only" if os.path.exists(_long(target)) and not os.access(_long(target), os.W_OK) else "")
                 raise
             time.sleep(delay)
+
+
+def _move_aside_and_copy(source, target):
+    """Moves a program file that is still held (a running .exe can be renamed but not overwritten) to <name>.old and copies the new one in its place; _sweep_update_leftovers removes the .old copy once nothing holds it."""
+    aside = target + ".old"
+    try:
+        os.remove(_long(aside))
+    except FileNotFoundError:
+        # WARNING: the normal case: no copy left from an earlier update.
+        pass
+    os.replace(_long(target), _long(aside))
+    log.info("[UPDATE DIAG] %s was still held; the old one was moved aside to %s and the new one put in its place", os.path.basename(target), os.path.basename(aside))
+    _copy_with_retry(source, target)
 
 
 VLC_PLUGINS_MARK = "tools/vlc/plugins/"
@@ -409,7 +474,13 @@ def _apply_payload(install_dir, files, on_file=None):
             # WARNING: owner 2026-11-14: the server service can be started again by the computer's own watchdog after it was ended once; end it again and try the file once more before giving up.
             _stop_server_service(install_dir)
             _close_other_programs_of(install_dir, None)
-            _copy_with_retry(source, target)
+            try:
+                _copy_with_retry(source, target)
+            except PermissionError:
+                if not relative.lower().endswith(".exe"):
+                    raise
+                # WARNING: owner 2026-12-29 (send_logs110 and 111): Retro TV Emulator.exe stayed held after every program of the folder was closed, and both installs were undone; a held program file is moved aside and the new one written in its place.
+                _move_aside_and_copy(source, target)
         if on_file is not None:
             on_file(index + 1, len(files))
 
@@ -1972,6 +2043,46 @@ def _repoint_shell_entry(new_exe):
         log.warning("[UPDATE DIAG] Could not check the shell entry: %s", exc)
 
 
+def _staged_helper(staged_path):
+    """The update helper the downloaded version ships, where a build puts it (beside the exe, under _internal, in scripts/updater or updater); None when it has none."""
+    for root in (staged_path, os.path.join(staged_path, "_internal")):
+        for path in (os.path.join(root, HELPER_EXE_NAME), os.path.join(root, "scripts", "updater", HELPER_EXE_NAME), os.path.join(root, "updater", HELPER_EXE_NAME)):
+            if os.path.isfile(_long(path)):
+                return path
+    return None
+
+
+def _hand_to_new_helper(metadata_path, metadata, staged_path, progress, start=None):
+    """Hands the install to the downloaded version's own helper when it differs from this one, so a fix to the helper is used by the very update that brings it; True when the new helper was started and this one should end."""
+    # WARNING: owner 2026-12-29 ("yes fix it so it is right for future updates"): the helper of the installed version used to install every update, so a helper fix (send_logs110 and 111: the held exe) only helped the update after the one that brought it. The hand-over comes after the program and the tray have closed (the program counts a helper that ends at once as a failed start), it runs the new helper from a temp copy like the program does, and the record says handed_over so it never happens twice.
+    if not getattr(sys, "frozen", False) or not staged_path:
+        return False
+    new_helper = _staged_helper(staged_path)
+    if new_helper is None:
+        return False
+    try:
+        import filecmp
+        if filecmp.cmp(_long(new_helper), _long(sys.executable), shallow=False):
+            return False
+        folder = tempfile.mkdtemp(prefix="retro-tv-update-helper-")
+        copy = os.path.join(folder, HELPER_EXE_NAME)
+        shutil.copy2(_long(new_helper), _long(copy))
+        handed = dict(metadata, staged_path=staged_path, handed_over=True)
+        handed.pop("tray_progress", None)
+        tmp_record = metadata_path + ".tmp"
+        with open(tmp_record, "w", encoding="utf-8") as handle:
+            json.dump(handed, handle)
+        os.replace(tmp_record, metadata_path)
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        (start or subprocess.Popen)([copy, "--apply", metadata_path], cwd=tempfile.gettempdir(), close_fds=True, creationflags=flags)
+    except Exception as exc:
+        log.warning("[UPDATE DIAG] The downloaded version's own update helper could not be started (%s); this one installs the update", exc)
+        return False
+    log.info("[UPDATE DIAG] The downloaded version has its own update helper; the install is handed to it (%s)", copy)
+    progress.close()
+    return True
+
+
 def apply_update(metadata_path):
     metadata = _read_json(metadata_path)
     install_dir = os.path.abspath(metadata["install_dir"])
@@ -2011,6 +2122,8 @@ def apply_update(metadata_path):
         progress.fail("INSTALL FAILED - THE APP WOULD NOT CLOSE")
         progress.close()
         raise RuntimeError("Timed out waiting for the old application to exit")
+    if not metadata.get("handed_over") and _hand_to_new_helper(metadata_path, metadata, staged_path, progress):
+        return 0
 
     files = _payload_files(staged_path, install_dir)
     if not files:

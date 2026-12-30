@@ -1559,11 +1559,10 @@ SEND_LOGS_TRAY_COPY_SECONDS = 6.0
 TRAY_UPDATE_PROGRESS_WRITE_S = 0.25
 # VALUES CHANGE HERE (owner 2026-11-26, the tray's file scan progress for the program's load bar: written at least this often (seconds))
 SERVER_SCAN_STATE_WRITE_S = 10.0
-# VALUES CHANGE HERE (retro_tv_emulator.py, a User streaming from a server: seconds the server may stay unreachable before the User is put back on their own channel file with a red Disconnected From Server banner (a short network drop does not trigger it), and seconds the server's computer may keep announcing itself without the picked server before the same fall-back happens (the owner removed or reset it)
-SERVER_OFFLINE_FALLBACK_S = 20.0
+# VALUES CHANGE HERE (retro_tv_emulator.py, a User streaming from a server: seconds the server's computer may keep announcing itself without the picked server before the User is put back on their own channel file with a red Disconnected From Server banner (the owner removed or reset it); a server that does not answer is waited for, owner 2026-12-29)
+SERVER_SLOT_GONE_FALLBACK_S = 15.0
 # VALUES CHANGE HERE (owner 2026-11-11: after a server is picked, on boot or from the menu, its channel file is empty until its first schedule arrives, a second or so; for this many seconds a channel with nothing scheduled shows a blank screen with no Static noise instead of snow; when the schedule has still not come after this long, Static shows as before; a channel with no media still shows Static as soon as the schedule has arrived)
 SERVER_FIRST_SCHEDULE_WAIT_SECONDS = 10.0
-SERVER_SLOT_GONE_FALLBACK_S = 15.0
 # VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-11-20: VLC writes its own log file with no buffering, line by line, and VlcLogReader reads it on its own thread this often, in seconds, so each line's time is at most this late; the file is emptied once it passes this many bytes)
 VLC_NATIVE_LOG_POLL_SECONDS = 0.01
 VLC_NATIVE_LOG_MAX_BYTES = 8000000

@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.4.0-078a366e4788"
+BUILD_STAMP = "3.4.1-9ff678cb4be0"
 import contextlib
 import ntpath
 import os
@@ -7818,10 +7818,9 @@ _missing_media_streak_label = None
 
 _missing_media_live_report = None
 
-# WARNING: the fallback numbers below must match SERVER_OFFLINE_FALLBACK_S, SERVER_SLOT_GONE_FALLBACK_S in performance_governor.py; they are used only when that module fails to import.
-_SERVER_OFFLINE_FALLBACK_MS = int((performance_governor.SERVER_OFFLINE_FALLBACK_S if performance_governor is not None else 20.0) * 1000)
 # WARNING: the fallback number below must match SERVER_FIRST_SCHEDULE_WAIT_SECONDS in performance_governor.py; it is used only when that module fails to import.
 _SERVER_FIRST_SCHEDULE_WAIT_MS = int((performance_governor.SERVER_FIRST_SCHEDULE_WAIT_SECONDS if performance_governor is not None else 10.0) * 1000)
+# WARNING: the fallback number below must match SERVER_SLOT_GONE_FALLBACK_S in performance_governor.py; it is used only when that module fails to import.
 _SERVER_SLOT_GONE_FALLBACK_MS = int((performance_governor.SERVER_SLOT_GONE_FALLBACK_S if performance_governor is not None else 15.0) * 1000)
 _server_streak_signature = None
 _server_streak_consumed = False
@@ -13664,7 +13663,7 @@ def _forget_rows_of_the_setup_left():
     _local_profile_rows_seen.update({"slot": None, "signature": None, "empty_noted": set()})
 
 
-def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None):
+def _restart_playback_after_source_change(reason, restore_channel=False, target_channel=None, fresh_load=True):
     """Stop what is playing and tune the current channel again from the channel file that is loaded now; without this the player keeps the old file's picture, sound and volume until something else retunes it."""
     app_state["loaded_preview_path_cache"] = ""
     app_state["_sched_membership_cache"] = {}
@@ -13691,6 +13690,10 @@ def _restart_playback_after_source_change(reason, restore_channel=False, target_
     _clear_last_video_frame()
     app_state["_server_pick_loading_until_ms"] = max(int(app_state.get("_server_pick_loading_until_ms", 0) or 0),
                                                       pygame.time.get_ticks() + int(1000 * SERVER_PICK_BLANK_MAX_SECONDS))
+    if fresh_load:
+        # WARNING: owner 2026-12-29 (send_logs112: "error messages showed on the server computer (local media) when picking the server. show came right up and it still showed an error"): a change of mode is a fresh load; channel 05 had shown no picture since the start, so the tune clock kept running from the start (28 s), the first-load wait was long over and the 0.3 s before the profile's show opened was taken for a failure with its banner. Only the retune for the server's first schedule keeps the clock (owner 2026-11-13).
+        app_state["_tune_started_ticks"] = 0
+        app_state["_last_new_frame_ticks"] = 0
     try:
         _now_on = str(app_state.get("current_channel", "05")).zfill(2)
         _target = _now_on
@@ -13733,6 +13736,15 @@ def _restart_playback_after_source_change(reason, restore_channel=False, target_
                 if _alt_target:
                     log.info("[SERVER MENU] the remembered channel %s is off in the file now loaded; moving to channel %s", _target, _alt_target)
                     _target = _alt_target
+        if _target in ("03", "04"):
+            # WARNING: owner 2026-12-29 ("i shut off the server. turned it off. and i ended up on channel 03. i should never be sent to the tv guide or channel 03. always default channel 05 or the last channel you were on when last viewing that mode"): a change of mode never opens on 03 or 04, whichever way it got there (the channel kept from before a server, the channel on screen, a server's saved one)
+            _mode_ch = _regular_return_channel() if _regular_file_open() else str(
+                ((db.config.get("server_last_channels") or {}) if db is not None else {}).get(str(app_state.get("user_selected_server_name", "") or "").lower()) or "05").zfill(2)
+            _allowed_mode = [k for k in _allowed_channel_keys() if k not in ("03", "04")]
+            if _mode_ch not in _allowed_mode:
+                _mode_ch = "05" if "05" in _allowed_mode else (_nearest_allowed_channel(_mode_ch, _allowed_mode) or "05")
+            log.info("[SERVER MENU] %s would have opened on channel %s; a change of mode opens on %s, the last channel watched in this mode (else 05)", reason, _target, _mode_ch)
+            _target = _mode_ch
         if _target != "04":
             # WARNING: owner 2026-11-11: a start on the regular channel file probes the first file's length before the first picture (change_channel's boot priming); this retune is an internal advance, which skips that, so a channel file loaded after the start (a saved server profile coming back) sat on Static until a background scan reached its first file. The channel's first file is probed at once here, as at the start.
             try:
@@ -13952,10 +13964,6 @@ def _channel_to_open_on_server(name):
         if _kept and _now_on == _kept[1]:
             return _kept[0]
         return _now_on
-    # WARNING: owner 2026-11-14: a viewer on 03 (games) or 04 (guide) is not dragged to a station of the server they pick; only a viewer on a station of the file they are leaving goes to the server's last channel (else 05).
-    _now_on = str(app_state.get("current_channel", "05")).zfill(2)
-    if _now_on in ("03", "04") and _now_on in _allowed_channel_keys():
-        return _now_on
     saved = (db.config.get("server_last_channels") or {}) if db is not None else {}
     return str(saved.get(str(name).lower()) or "05").zfill(2)
 
@@ -13985,7 +13993,7 @@ def _server_first_tune_tick():
                 return
     except Exception as _skip_err:
         log.warning("[SERVER MENU] could not check the open before the first tune: %s", _skip_err)
-    _restart_playback_after_source_change("the server's first schedule arrived", target_channel=_first_target)
+    _restart_playback_after_source_change("the server's first schedule arrived", target_channel=_first_target, fresh_load=False)
 
 
 def _find_saved_server_entry(pick, local_entries, remote_entries):
@@ -14411,29 +14419,22 @@ def _fall_back_from_remote_server(reason, turned_off=False):
 
 
 def _remote_server_lost_tick(now_ms):
-    """Once a second while streaming from a server: starts the fall-back when the server stayed unreachable for SERVER_OFFLINE_FALLBACK_S or stopped offering the picked server for SERVER_SLOT_GONE_FALLBACK_S."""
+    """Once a second while streaming from a server: starts the fall-back when the server's computer stopped offering the picked server for SERVER_SLOT_GONE_FALLBACK_S; a server that does not answer is waited for, never left."""
+    # WARNING: owner 2026-12-29 ("if you stop looking for it when you have a profile selected but the server is down how do you plan on knowing when it comes back up ... it should wait on the server to come back up"): the fall-back after 20 s unreachable is gone; the channels wait on Static (_server_link_down_for) and the link keeps trying.
     remote = app_state.get("active_remote_server")
     if remote is None:
-        app_state["_srv_offline_since"] = None
         app_state["_srv_gone_since"] = None
         return
     if now_ms - app_state.get("_srv_lost_checked_at", -10**9) < 1000:
         return
     app_state["_srv_lost_checked_at"] = now_ms
-    if app_state.get("remote_server_status") == "offline":
-        if app_state.get("_srv_offline_since") is None:
-            app_state["_srv_offline_since"] = now_ms
-    else:
-        app_state["_srv_offline_since"] = None
     if _remote_slot_missing_from_discovery(remote):
         if app_state.get("_srv_gone_since") is None:
             app_state["_srv_gone_since"] = now_ms
     else:
         app_state["_srv_gone_since"] = None
-    offline_since, gone_since = app_state.get("_srv_offline_since"), app_state.get("_srv_gone_since")
-    if offline_since is not None and now_ms - offline_since >= _SERVER_OFFLINE_FALLBACK_MS:
-        _fall_back_from_remote_server("unreachable for %d s" % ((now_ms - offline_since) // 1000))
-    elif gone_since is not None and now_ms - gone_since >= _SERVER_SLOT_GONE_FALLBACK_MS:
+    gone_since = app_state.get("_srv_gone_since")
+    if gone_since is not None and now_ms - gone_since >= _SERVER_SLOT_GONE_FALLBACK_MS:
         _fall_back_from_remote_server("the server's computer no longer offers it")
 
 
@@ -21527,6 +21528,10 @@ def initialize_vlc_on_demand():
                         if app_state.get("_channel_lock_held_open") != _lock_ch:
                             app_state["_channel_lock_held_open"] = _lock_ch
                             log.info("[CHANNEL LOCK] ch%s: %s is not opened until the PIN is typed", _lock_ch, os.path.basename(str(filepath)))
+                        return _PLAYBACK_STALE
+                    if _server_link_down_for(filepath):
+                        # WARNING: owner 2026-12-29 ("it should wait on the server to come back up"): no show or break is opened, from memory or the share, while the server does not answer; the channel stays on Static and the stall re-tune opens it from the clock once the link is back (_drive_unreachable_for holds the re-tune until then).
+                        _note_drive_unreachable(str(app_state.get("current_channel", "")).zfill(2), filepath, "the server does not answer")
                         return _PLAYBACK_STALE
                     # WARNING: taken first, before the stop, the picture-box wait and the size probe, so _seek_at_open counts every second the open waited.
                     _requested_seek = seek_seconds
@@ -39654,7 +39659,14 @@ def _drive_unreachable_for(path):
     """True when the file's drive is not answering now: a server's share (plan step B4) or a drive of this PC that stopped answering or was pulled; memory only, so the screen thread may call it."""
     # WARNING: owner 2026-11-29
     # WARNING: owner 2026-11-29: "pipeline it into the other wait if needed over creating separate code that does the same thing"; one wait for a share and a drive of this PC alike, only the banner differs.
-    return bool(path) and (media.share_unreachable(path) or bool(media.local_drive_unreachable(path)))
+    return bool(path) and (_server_link_down_for(path) or media.share_unreachable(path) or bool(media.local_drive_unreachable(path)))
+
+
+def _server_link_down_for(path):
+    """True when the file is on a server's share, this PC streams from a server and its link to that server is down (offline, or a new try still waiting for an answer); memory only."""
+    # WARNING: owner 2026-12-29 ("once it goes static, it should not pickup a prebuffered commercial or next show. it should wait on the server to come back up"): send_logs113 played commercials kept in memory 1.5 min before the server was turned back on; the link to the server decides, not the share reads, whose "answers again" came from a read that had not yet been answered.
+    return (str(path or "").startswith("\\\\") and app_state.get("active_remote_server") is not None
+            and app_state.get("remote_server_status") in ("offline", "connecting"))
 
 
 def _unreachable_label(path):
