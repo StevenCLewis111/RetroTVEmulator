@@ -10,7 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.4.5-ecd6ebbd1b47"
+BUILD_STAMP = "3.4.6-c35031fff5c5"
 import ntpath
 import os
 import sys
@@ -29753,6 +29753,7 @@ def _background_subsystem_worker():
         # WARNING: owner 2026-12-22: the folder pictures an older update helper skipped are filled in from the download it left, before any screen draws them.
         try:
             auto_updater.fill_missing_program_art(_update_base_dir())
+            auto_updater.replace_program_files(_update_base_dir(), auto_updater.current_version(_update_base_dir()))
         except Exception as _art_fill_error:
             log.warning("[UPDATE] the program pictures could not be filled in from the last download: %s", _art_fill_error)
     job_manager.start("BootPrewarmWatchdog", _boot_prewarm_watchdog, lane="boot", loop=True)
@@ -32287,7 +32288,8 @@ def _screen_scheduler_answer(channel_key, hub, epoch):
     if held is None:
         return _schedule_pending_state()
     state = held["state"]
-    if (isinstance(state, dict) and state.get("mode") in ("Video", "Commercial") and epoch is not None
+    # WARNING: 3-day test, 2027-01-03 (ch07 13:33): a song's answer was not held to this, so a music channel tuned again was given the song of six minutes before, and that one was loaded over the song the tune had just loaded.
+    if (isinstance(state, dict) and state.get("mode") in ("Video", "Commercial", "Visualizer") and epoch is not None
             and held.get("epoch") is not None and epoch > held["epoch"]):
         state = dict(state)
         state["seek"] = float(state.get("seek", 0) or 0) + (epoch - held["epoch"])
@@ -36533,6 +36535,8 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
             elif track_file_path and (track_file_path != current_playing_track or not music_player.get_busy()):
                 
                 if music_player.get_busy(): music_player.stop()
+                # WARNING: a tune is never the song before it going on; only _content_activate below names the channel the song plays for.
+                app_state["_vis_track_channel"] = ""
                 _load_ok = False
                 _vis_playback_path = _resolve_compressor_playback_path(track_file_path, for_seek=True)
                 try:
@@ -36556,7 +36560,12 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                                           _vis_seek_t0=_vis_seek_t0, _vis_len=track_total_len,
                                           _duck=_vis_duck_for_static,
                                           _dbg_ch=str(new_ch).zfill(2), _dbg_file=track_file_path,
-                                          _dbg_len=track_total_len):
+                                          _dbg_len=track_total_len, _play_path=_vis_playback_path):
+                        # WARNING: play() starts whatever is loaded; a song another job loaded since is replaced by this channel's own.
+                        if app_state.get("_music_loaded_playback_path") != _play_path:
+                            music_player.load(_play_path)
+                            app_state["_music_loaded_playback_path"] = _play_path
+                            app_state["active_music_track_file"] = _dbg_file
                         music_player.set_volume(0.0 if _duck else _real_music_vol)
                         if _duck:
                             app_state["_visualizer_pending_music_vol"] = _real_music_vol
@@ -36567,6 +36576,8 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                             if _start_visualizer_music(_dbg_file, safe_seek_pos) is False:
                                 app_state["active_music_track_file"] = ""
                                 app_state["music_owner"] = ""
+                            else:
+                                app_state["_vis_track_channel"] = _dbg_ch
                         except Exception as play_err:
                             log.warning(f"[VISUALIZER CHANNEL] tune-in play failed for {_dbg_file}: {play_err}")
 

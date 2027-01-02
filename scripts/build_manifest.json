@@ -11,7 +11,7 @@
   "media/found_media.py": "f26a94d7d9a784da7451b75669c6505f55446858ff80120329f5ad660fa15b4b",
   "media/guide_table.py": "99e4658655e9234d2ed117da0938e08c9ae8d064137f0b994978802465aee3f4",
   "media/ignored_media.py": "5835d2c5ac1c0d23ef043607509ee97d9c87ec1d2cbe71f5f062c2a24681523a",
-  "media/media.py": "a5a305cbef6a93fa10d8e7b9ed617ecbd33e881bfb1d599aafee10b802d3ae2e",
+  "media/media.py": "9b62f69e73eda14ad7f42920b5ce3b4a300ae70d2b3084446dd55656ad896db7",
   "media/media_folders.py": "c30f2ec571c875099ba02f23707bc54914f77842fdf8496e2bf711a8ce5481bd",
   "media/media_library.py": "8d8aed95070fc4721d5180856257417db52ea05b37c8d9f64563a2b6419cf6a5",
   "media/menu_nav.py": "7e4c6784a74f621dd54a16905e407db35493f76a090c36f3f1b573356798a67b",
@@ -102,13 +102,13 @@
   "server/server_stream_check.py": "d2aa31aaad8c4a587ab9109cd24c1d4cd181a728de993afc0112b2882cc7f1f8",
   "server/server_sync.py": "f48f9bbfe689d2b93d8ce3b7744a4c9fe9a508bd90622d5265197f6cac03d8bf",
   "server/server_tray.py": "b8224b0f0fdbdd6d5824931ade7aec8ed2fdd3968a503e63adeb1a182cadf47e",
-  "updater/auto_updater.py": "9ee1b9275f1766f31309b8688067cd0f1cd99819a96c8eab55f38eb60ef89753",
+  "updater/auto_updater.py": "9c6d85445356e0f27f622db80f25565033cb2c6127d9dc5cd30cc3d283186779",
   "updater/build_check.py": "bafd8dafd6b43fecee5b49cff81f2d38f01615c41cec0ec52f27151977042882",
-  "updater/build_info.py": "c54a592ba118278c0d8491492ee3e3fcf8c6a422ebcef90c05ce1f79ddb5c71e",
+  "updater/build_info.py": "19d10ddcf682085ad28696695f4962097bc90b8ce1097ff5d0da2714a3315822",
   "updater/cacert.pem": "d87887200c9a705dccc937b9b83b5e67e47024c4a4b7f9dd15700c72e0f55453",
   "updater/make_manifest.py": "39ed738e24f1b08b73b9a9b14cccaf5f0b7fcbbc0002d9430966cdbaf1c367b4",
-  "updater/update_helper.py": "b870c3aff420173cc0c3ca45f56b6f528efc5c38a9e7add1982fbd20a4ce40c0",
+  "updater/update_helper.py": "e19a2486ac86a9bfc8057df2b86720a87aca9f72e83d78382772c140026b477c",
   "updater/write_build_info.py": "d07a1f617808cb605230941931240f876446a731af3218e178bac5089ef3255d"
  },
- "stamp": "3.4.5-ecd6ebbd1b47"
+ "stamp": "3.4.6-c35031fff5c5"
 }

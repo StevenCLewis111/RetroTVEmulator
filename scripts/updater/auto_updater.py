@@ -819,6 +819,66 @@ def fill_missing_program_art(base_dir):
     return copied
 
 
+# WARNING: the files below must match UPDATABLE_MAIN_FILES in update_helper.py.
+PROGRAM_FILES_REPLACED = ("_internal/assets/videos/splash screen videos/DVD/DVD_LoadVideo.mp4",)
+
+
+def _version_of_download(root):
+    """The version of an unpacked download, read from its own build_info.py or version.json; an empty string when it has neither."""
+    try:
+        with open(_long(os.path.join(root, "_internal", "scripts", "updater", "build_info.py")), "r", encoding="utf-8") as handle:
+            found = re.search(r'^BUILD_VERSION\s*=\s*"([^"]+)"', handle.read(), re.M)
+        if found:
+            return found.group(1)
+    except FileNotFoundError:
+        # WARNING: the normal answer for a folder that is not the package's own root.
+        pass
+    except OSError as read_error:
+        _log_swallowed("auto_updater: reading the version of the download %s" % root, read_error)
+    stamp = _read_json(os.path.join(root, VERSION_STAMP_NAME), {})
+    return str(stamp.get("version", "") or "") if isinstance(stamp, dict) else ""
+
+
+def _digest_of(path):
+    """sha256 of a file."""
+    with open(_long(path), "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def replace_program_files(base_dir, version):
+    """Puts in the program's own files that an older update helper left as they were (PROGRAM_FILES_REPLACED), from the unpacked download of this same version; returns how many were replaced."""
+    # WARNING: the helper that installs an update is the one already installed, so the update that first ships a changed file was still put in by a helper that skipped it. Only the download of the running version is used: a leftover of an older one would bring its old file back.
+    update_dir = _update_dir(base_dir)
+    try:
+        names = [n for n in os.listdir(update_dir) if n.startswith("download-")]
+    except OSError:
+        # WARNING: the normal end: no update has been downloaded yet.
+        return 0
+    replaced = 0
+    for name in names:
+        top = os.path.join(update_dir, name)
+        roots = [top] + [os.path.join(top, n) for n in (os.listdir(_long(top)) if os.path.isdir(_long(top)) else [])]
+        roots += [os.path.join(top, "payload", n) for n in (os.listdir(_long(os.path.join(top, "payload"))) if os.path.isdir(_long(os.path.join(top, "payload"))) else [])]
+        for root in roots:
+            sources = [(r, os.path.join(root, *r.split("/"))) for r in PROGRAM_FILES_REPLACED]
+            sources = [(r, s) for r, s in sources if os.path.isfile(_long(s))]
+            if not sources or _version_of_download(root) != str(version):
+                continue
+            for relative, source in sources:
+                target = os.path.join(os.path.abspath(base_dir), *relative.split("/"))
+                try:
+                    if os.path.isfile(_long(target)) and _digest_of(source) == _digest_of(target):
+                        continue
+                    os.makedirs(_long(os.path.dirname(target)), exist_ok=True)
+                    shutil.copy2(_long(source), _long(target) + ".new")
+                    os.replace(_long(target) + ".new", _long(target))
+                    replaced += 1
+                    log.info("[UPDATE] %s was replaced with the one of version %s, which the last update's helper left out", os.path.basename(target), version)
+                except OSError as copy_error:
+                    _log_swallowed("auto_updater: replacing %s" % os.path.basename(target), copy_error)
+    return replaced
+
+
 def stage_update(base_dir, manifest, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None):
     """Download, hash-check, zip-check, and atomically record a staged update."""
     manifest = validate_manifest(manifest)

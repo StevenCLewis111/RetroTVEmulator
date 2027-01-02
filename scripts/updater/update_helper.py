@@ -244,8 +244,16 @@ UPDATABLE_MAIN_FOLDERS = (
 )
 
 
+# VALUES CHANGE HERE: single files of the program inside folders that are otherwise the owner's, which an update replaces too (owner 2027-01-01, the DVD channel's loading video: "just make sure its updated when i update"). Every other file beside them stays as it is. Lower case, forward slashes.
+UPDATABLE_MAIN_FILES = (
+    "_internal/assets/videos/splash screen videos/dvd/dvd_loadvideo.mp4",
+)
+
+
 def _is_protected(relative):
     normalized = relative.replace("\\", "/").lower()
+    if normalized in UPDATABLE_MAIN_FILES:
+        return False
     if any(normalized.startswith(folder + "/") for folder in UPDATABLE_MAIN_FOLDERS):
         return False
     return any(

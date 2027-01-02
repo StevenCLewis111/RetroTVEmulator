@@ -17471,7 +17471,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.4.5", "build_info.py says 3.4.5 (%s)" % vals)
+    check(vals.get("BUILD_VERSION") == "3.4.6", "build_info.py says 3.4.6 (%s)" % vals)
 
 
 def suite_hub_rechecks_off_screen():
@@ -20870,6 +20870,115 @@ class TestDriveCheckWaitsAreNotReportedAsStuckAndLateCuesSayWhere(unittest.TestC
         block = MAIN_SRC[i:i + 900]
         for token in ("picture=%.1fs", "first drawn %d ms after its start", "screen=%dx%d", "_caption_cue_arrival_text"):
             self.assertIn(token, block)
+
+
+class TestTheRegularChannelsComeBackWholeAfterAProfile(unittest.TestCase):
+    """Owner 2027-01-01: "when i leave the server profile and go back to a regular mode that was not setup ... no channels are on at all"; "make sure im not losing my regular mode media when i go watch a profile"; "one channel at all times has to be on"."""
+
+    SERVER = {"Full Day": [{"path": "C:\\srv.mp4"}]}
+    OWN = {"Full Day": [{"path": "C:\\reg.mp4"}]}
+
+    @staticmethod
+    def _on(channels):
+        return {k: sum(map(len, v["schedules"].values())) for k, v in channels.items() if v.get("active")}
+
+    def _go(self, server_channels, own, way):
+        tmp = tempfile.mkdtemp()
+        rdb, restore = _settings_writer_db(tmp, 0.05)
+        try:
+            rdb.channels_db = rdb._build_channels_db({c: {"active": True, "schedules": self.OWN} for c in own})
+            rdb.create_server_slot("Den", "server1")
+            served = {c: {"active": True, "schedules": self.SERVER} for c in server_channels}
+            with open(rdb.get_server_slot_path("server1"), "w") as f:
+                json.dump({"channels": served}, f)
+            want = self._on(rdb.channels_db)
+            for _visit in range(2):
+                self.assertTrue(rdb.open_local_profile_as_user("server1"))
+                self.assertEqual(sorted(self._on(rdb.channels_db)), sorted(server_channels), "only the server's channels while it is on screen")
+                rdb.save_settings(); rdb.save_channels(force=True)
+                rdb.apply_remote_schedule(served, local=True)
+                if way == "restart":
+                    rdb.config.update(server_role="user", server_mode_enabled=True, last_server_pick={"local": True, "slot_id": "server1", "name": "Den"})
+                    rdb._write_settings_now(); rdb.flush_settings()
+                    rdb._remote_schedule_active, rdb._remote_local_channels_snapshot, rdb._remote_locked_channels = False, None, set()
+                    rdb.channels_path, rdb.user_profile_path, rdb.ready_flag = rdb.config_path, None, False
+                    rdb.load_settings_async()
+                elif way == "disconnect":
+                    rdb.disconnect_remote_schedule()
+                rdb.leave_server_slot()
+                rdb._write_settings_now(); rdb.save_channels(force=True)
+                with open(rdb.config_path) as f:
+                    saved = self._on(rdb._build_channels_db(json.load(f)["channels"]))
+                self.assertEqual((self._on(rdb.channels_db), saved), (want, want), (server_channels, own, way))
+                self.assertFalse(rdb._remote_schedule_active, "the server's channels ended with the profile")
+        finally:
+            restore()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_every_way_of_leaving_brings_back_the_same_channels_and_media(self):
+        for server_channels in (("13", "14"), ("05", "13")):
+            for own in ((), ("05", "13", "20"), ("20",)):
+                for way in ("leave", "disconnect", "restart"):
+                    self._go(server_channels, own, way)
+
+    def test_two_profiles_and_regular_keep_their_own_media_whatever_order_they_are_opened_in(self):
+        """Owner 2027-01-01: "make sure we are also not losing our profile media when we go to regular or a different profile"."""
+        media_of = lambda channels: {k: sorted(i["path"] for items in v["schedules"].values() for i in items) for k, v in channels.items() if any(v["schedules"].values())}
+        names = {"server1": "Den", "server2": "Kids"}
+        for seed in range(8):
+            pick, tmp = random.Random(seed), tempfile.mkdtemp()
+            rdb, restore = _settings_writer_db(tmp, 0.05)
+            try:
+                rdb.config["user_copies_cleared"] = 1
+                made = lambda tag, keys: {k: {"active": True, "schedules": {"Full Day": [{"path": "C:\\%s_%s.mp4" % (tag, k)}]}} for k in keys}
+                rdb.channels_db = rdb._build_channels_db(made("regular", ("05", "13", "20")))
+                files = {"server1": made("den", ("05", "13")), "server2": made("kids", ("13", "30"))}
+                for slot, name in names.items():
+                    rdb.create_server_slot(name, slot)
+                    with open(rdb.get_server_slot_path(slot), "w") as f:
+                        json.dump({"channels": files[slot]}, f)
+                rdb._write_settings_now()
+                want = {"regular": media_of(rdb.channels_db), **{s: media_of(rdb._build_channels_db(files[s])) for s in files}}
+                own, on_screen = {"server1": [], "server2": []}, None
+                for step in range(14):
+                    act, slot = pick.choice(("watch", "watch", "edit", "leave", "save", "add")), pick.choice(("server1", "server2"))
+                    if act == "watch":
+                        rdb.open_local_profile_as_user(slot); on_screen = slot
+                    elif act == "edit":
+                        rdb.leave_server_slot(); rdb.make_server_slot_active(slot); on_screen = None
+                    elif act == "leave":
+                        rdb.leave_server_slot(); on_screen = None
+                    elif act == "add" and on_screen:
+                        rdb.channels_db["40"]["active"] = True
+                        rdb.channels_db["40"]["schedules"]["Full Day"].append({"path": "C:\\mine_%02d.mp4" % step})
+                        own[on_screen].append("C:\\mine_%02d.mp4" % step)
+                    rdb.save_channels(force=True); rdb._write_settings_now()
+                    read_back = lambda path: media_of(rdb._build_channels_db(json.load(open(path))["channels"]))
+                    self.assertEqual({"regular": read_back(rdb.config_path), **{s: read_back(rdb.get_server_slot_path(s)) for s in names}}, want, (seed, step, act, slot))
+                    for s, name in names.items():
+                        if os.path.exists(rdb.get_user_profile_path(name)):
+                            self.assertEqual(read_back(rdb.get_user_profile_path(name)).get("40", []), own[s], (seed, step, act, slot))
+                    self.assertTrue(self._on(rdb.channels_db), "one channel is on")
+            finally:
+                restore()
+                shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_one_channel_is_always_on(self):
+        tmp = tempfile.mkdtemp()
+        rdb, restore = _settings_writer_db(tmp, 0.05)
+        try:
+            broken = os.path.join(tmp, "broken.json")
+            with open(broken, "w") as f:
+                json.dump({"channels": {str(n).zfill(2): {"active": False} for n in range(5, 45)}}, f)
+            rdb._load_channels_from_path(broken)
+            self.assertEqual(self._on(rdb.channels_db), {"05": 0}, "a file an earlier build saved with every channel off is put right")
+            rdb.apply_remote_schedule({}, local=True)
+            self.assertEqual(self._on(rdb.channels_db), {"05": 0}, "a server with nothing on it leaves 05 on")
+            rdb.disconnect_remote_schedule()
+            self.assertEqual(self._on(rdb.channels_db), {"05": 0})
+        finally:
+            restore()
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class TestAProfileOnThisComputerOpensAsTheUsersOwnCopy(unittest.TestCase):
@@ -28146,6 +28255,7 @@ class TestPickedLocalProfileStartsThroughTheOneStartLoader(unittest.TestCase):
             config.update({"server_mode_enabled": True, "server_role": "user", "active_server_slot": "server1",
                            "last_server_pick": {"name": "Den", "slot_id": "server1", "local": True}})
             config.update(cfg)
+            rdb.flush_settings()
             with open(rdb.config_path, "w") as f:
                 json.dump({"config": config, "channels": {"05": {"active": True, "name": "MainFive"}}}, f)
         finally:
@@ -28202,6 +28312,7 @@ class TestPickedLocalProfileStartsThroughTheOneStartLoader(unittest.TestCase):
         picked.channels_db["05"]["watermark_path"] = "C:/wm/watermark2.png"
         picked.disconnect_remote_schedule()
         picked.leave_server_slot()
+        picked._write_settings_now(); picked.flush_settings()
         old = sys.argv[0]
         sys.argv[0] = os.path.join(tmp, "Retro TV Emulator.exe")
         try:
@@ -36625,6 +36736,19 @@ class TestTheScreenThreadDoesNotRunTheSchedulerEveryFrame(unittest.TestCase):
 
 class TestAnOutOfDateHeldAnswerIsNeverAired(unittest.TestCase):
     """Owner log 2026-11-23 02:41: in every break a file that aired 16 minutes before was reopened for a moment."""
+
+    def test_a_song_of_an_earlier_visit_is_never_played_again(self):
+        """3-day test, 2027-01-03 13:33: ch07 was tuned again and played the song of six minutes before in place of the one on air."""
+        ns = {"time": types.SimpleNamespace(monotonic=lambda: 10.0), "SCREEN_SCHEDULER_ASK_GAP_S": 0.5, "SCHEDULE_PENDING_REASON": "schedule_pending",
+              "_screen_scheduler_answers": {"07": {"state": {"mode": "Visualizer", "file": "old.mp3", "seek": 4.0, "duration": 254.0}, "at": 9.9, "epoch": 1000.0}},
+              "_ask_scheduler_for_screen": lambda ch, hub: None}
+        for name in ("_screen_scheduler_answer", "_schedule_pending_state"):
+            exec(get_function_source(name), ns)
+        self.assertEqual(ns["_screen_scheduler_answer"]("07", None, 1100.0)["seek"], 104.0, "a song still on goes on by the clock")
+        self.assertEqual(ns["_screen_scheduler_answer"]("07", None, 1600.0)["reason"], "schedule_pending")
+        tune = get_function_source("change_channel")
+        self.assertIn('if app_state.get("_music_loaded_playback_path") != _play_path:', tune)
+        self.assertLess(tune.index('app_state["_vis_track_channel"] = ""'), tune.index("music_player.load(_vis_playback_path)"))
 
     def test_a_held_answer_whose_item_ran_out_draws_the_cover_and_is_asked_again(self):
         asked = []
@@ -53575,6 +53699,29 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         self.assertEqual(open(os.path.join(mine, "file.png"), "rb").read(), b"mine", "a file already there is never replaced")
         self.assertEqual(AU.fill_missing_program_art(root), 0)
         self.assertIn("auto_updater.fill_missing_program_art(_update_base_dir())", MAIN_SRC)
+
+    def test_the_dvd_loading_video_is_replaced_by_an_update_and_no_other_video_is(self):
+        """Owner 2027-01-01, the edited DVD_LoadVideo.mp4: "just make sure its updated when i update"."""
+        import auto_updater as AU
+        import update_helper as UH
+        self.assertEqual(tuple(f.lower() for f in AU.PROGRAM_FILES_REPLACED), UH.UPDATABLE_MAIN_FILES)
+        video = AU.PROGRAM_FILES_REPLACED[0]
+        beside = os.path.dirname(video) + "/My Own.mp4"
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        put = lambda base, rel, text: (os.makedirs(os.path.dirname(os.path.join(base, rel)), exist_ok=True), open(os.path.join(base, rel), "w").write(text))
+        get = lambda rel: open(os.path.join(root, rel)).read()
+        new = os.path.join(root, "staged")
+        put(new, video, "new"); put(new, beside, "shipped"); put(new, "_internal/assets/videos/channels/channel 05/show.mp4", "shipped")
+        taken = [rel.replace("\\", "/") for _src, rel in UH._payload_files(new, root)]
+        self.assertEqual(taken, [video], "the helper writes that one video and leaves the owner's videos alone")
+        put(root, video, "old"); put(root, beside, "mine")
+        for folder, version, text in (("download-old", "3.0.0", "older"), ("download-new", "9.9.9", "new")):
+            base = os.path.join(root, "logs", AU.UPDATE_DIR_NAME, folder, "payload", "Retro TV Emulator")
+            put(base, video, text); put(base, beside, "shipped"); put(base, "_internal/scripts/updater/build_info.py", 'BUILD_VERSION = "%s"\n' % version)
+        self.assertEqual(AU.replace_program_files(root, "1.2.3"), 0, "no download of this version, nothing is touched")
+        self.assertEqual((get(video), AU.replace_program_files(root, "9.9.9"), get(video), get(beside)), ("old", 1, "new", "mine"), "the first start after an older helper puts it in")
+        self.assertEqual(AU.replace_program_files(root, "9.9.9"), 0, "once")
+        self.assertIn("auto_updater.replace_program_files(", MAIN_SRC)
 
     def test_games_and_disc_folders_have_the_disc_picture(self):
         """Owner 2026-12-22: games, DVD backups and a CD or DVD in a drive get the disc, in the explorer and on the game page."""

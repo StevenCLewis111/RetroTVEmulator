@@ -15136,6 +15136,7 @@ class RetroDatabase:
         self._remote_schedule_active = False
         self._remote_local_channels_snapshot = None
         self._remote_locked_channels = set()
+        self._remote_hidden_channels = set()
         self.remote_playback = {}
 
         job_manager.thread("LoadSettingsAsync", self.load_settings_async, lane="writer").start()
@@ -15296,8 +15297,18 @@ class RetroDatabase:
     def _load_channels_from_path(self, path):
         """Load channels_db from `path`, independent of whatever config_path is doing."""
         self.channels_db = self._build_channels_db(self._read_channels_file(path))
+        self._with_a_channel_on(self.channels_db)
         self._lock_channels_of_a_picked_profile()
         self._start_resume_probe(self.channels_db)
+
+    @staticmethod
+    def _with_a_channel_on(channels):
+        """Channel 05 is turned on when no channel is, whatever file the channels came from; the menu never lets the last channel be turned off, so none on is never the owner's choice."""
+        # WARNING: owner 2027-01-01 ("i have no channel 05 on by default. no channel is on by default ... that is not suppose to happen"; "one channel at all times has to be on"): files saved before V3.4.6 may hold every channel off.
+        if "05" in channels and not any(isinstance(c, dict) and c.get("active") for c in channels.values()):
+            channels["05"]["active"] = True
+            log.info("[CHANNELS] no channel was on; channel 05 is on, the default")
+        return channels
 
     def _lock_channels_of_a_picked_profile(self):
         """A User who picked a server profile on this computer sees that server's channels as locked, the same as a streamed server's: the profile is edited only through Manage Server, never from the User side."""
@@ -15344,6 +15355,8 @@ class RetroDatabase:
 
         with self._channels_source_lock:
             old_path = self.channels_path
+            # WARNING: owner 2027-01-01 ("make sure im not losing my regular mode media when i go watch a profile"): a profile left without ending its server's channels first kept them over the Regular channels, and a Regular channel with a number the server also uses was saved without its media. The server's channels always end before another file is opened.
+            self.disconnect_remote_schedule()
             self.save_channels(force=True)
             self.channels_path = target_path
             self._load_channels_from_path(target_path)
@@ -15371,6 +15384,8 @@ class RetroDatabase:
             return True
         return False
 
+    _remote_hidden_channels = frozenset()
+
     def _fold_live_unlocked_into_snapshot_locked(self):
         """Fold live unlocked channel state into the snapshot."""
         # WARNING: caller must hold _remote_schedule_lock.
@@ -15385,6 +15400,9 @@ class RetroDatabase:
                 continue
             clean = copy.deepcopy(rec)
             clean.pop("server_locked", None)
+            if key in self._remote_hidden_channels and not clean.get("active") and isinstance(snap.get(key), dict):
+                # WARNING: owner 2027-01-01: a channel with no media is only hidden while a server is on screen; it was saved as turned off, and the Regular channels came back with none on, 05 included.
+                clean["active"] = bool(snap[key].get("active"))
             snap[key] = clean
 
     def _note_watermark_decision(self, channel_key, text):
@@ -15556,6 +15574,8 @@ class RetroDatabase:
 
             self.channels_db = merged
             self._remote_locked_channels = locked
+            self._remote_hidden_channels = {k for k, c in merged.items() if k not in locked and not c.get("active")}
+            self._with_a_channel_on(merged)
             _mode = str((playback or {}).get("screen_mode", "")).strip().lower() if isinstance(playback, dict) else ""
             self.remote_playback = ({"screen_mode": _mode}
                                     if _mode in ("normal", "stretch", "crop", "panscan") else {})
@@ -15578,10 +15598,11 @@ class RetroDatabase:
                 return False
             self._fold_live_unlocked_into_snapshot_locked()
             restored = copy.deepcopy(self._remote_local_channels_snapshot or {})
-            self.channels_db = restored
+            self.channels_db = self._with_a_channel_on(restored)
             self._remote_schedule_active = False
             self._remote_local_channels_snapshot = None
             self._remote_locked_channels = set()
+            self._remote_hidden_channels = set()
             self.remote_playback = {}
         self._start_resume_probe(self.channels_db)
         return True
@@ -15818,6 +15839,7 @@ class RetroDatabase:
 
     def leave_server_slot(self):
         """Redirect channels_db back to the main project's channel data."""
+        self.disconnect_remote_schedule()
         if self.config.get("active_server_slot") is None and self.channels_path == self.config_path:
             return
         self.reload_channels_from(self.config_path)
@@ -15931,6 +15953,7 @@ class RetroDatabase:
 
                 if _starting:
                     self.channels_db = self._build_channels_db(_start_raw_channels)
+                    self._with_a_channel_on(self.channels_db)
                     self._lock_channels_of_a_picked_profile()
                     if _start_overlay is not None:
                         self.apply_remote_schedule(_start_overlay, None, None, local=True)
@@ -16238,11 +16261,13 @@ class RetroDatabase:
         """Save db.channels_db to wherever channels_path currently points."""
         if not getattr(self, "ready_flag", False):
             return
-        channels_snapshot = self._snapshot_channels()
-        if channels_snapshot is None:
-            return
-        generation = self._next_channels_save_generation()
-        path = self.channels_path
+        # WARNING: owner 2027-01-01 ("make sure we are also not losing our profile media when we go to regular or a different profile"): the channels and the file they belong to are read as one; read apart, a switch between the two put one setup's channels in another's file.
+        with self._channels_source_lock:
+            channels_snapshot = self._snapshot_channels()
+            if channels_snapshot is None:
+                return
+            generation = self._next_channels_save_generation()
+            path = self.channels_path
         if force:
             self._write_channels_snapshot(channels_snapshot, path, generation)
         else:
@@ -16287,6 +16312,8 @@ class RetroDatabase:
                 self._deferred_save_thread.start()
             self._deferred_save_cond.notify_all()
 
+    _deferred_save_busy = False
+
     def _deferred_save_worker(self):
         """SettingsWriter thread: waits for a request, waits out its delay, then writes."""
         while True:
@@ -16299,18 +16326,26 @@ class RetroDatabase:
                     left = due - time.monotonic()
                     if left <= 0:
                         self._deferred_save_due = None
+                        self._deferred_save_busy = True
                         break
                     self._deferred_save_cond.wait(timeout=left)
             try:
                 self._write_settings_now()
             except Exception as write_err:
                 log.error("[SETTINGS SAVE] the settings writer failed: %s: %s", type(write_err).__name__, write_err)
+            finally:
+                with self._deferred_save_cond:
+                    self._deferred_save_busy = False
+                    self._deferred_save_cond.notify_all()
 
     def flush_settings(self):
         """Writes a settings save that is still waiting, now, on the caller's thread, and waits for a write already running; the quit path calls it."""
         if not getattr(self, "ready_flag", False):
             return
         with self._deferred_save_cond:
+            # WARNING: a save the writer has taken but not begun is waited for too, or the quit path ends the program before it is on disk.
+            while self._deferred_save_busy and threading.current_thread() is not self._deferred_save_thread:
+                self._deferred_save_cond.wait()
             waiting = self._deferred_save_due is not None
             self._deferred_save_due = None
         if waiting:
