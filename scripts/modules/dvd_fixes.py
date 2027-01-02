@@ -23,22 +23,32 @@ BUTTONS_IN_TITLES = "buttons_in_titles"
 START_AT_BEGINNING = "start_at_beginning"
 # WARNING: VLC may not grow its read-ahead on this disc: a jump a game makes late grows it to seconds, so VLC reads a whole short clip at once and drops it unplayed at the next jump.
 SHORT_CLIPS = "short_clips"
+# WARNING: The same with a little room: the read-ahead may grow by 0.4 seconds and no more. With none at all, every small delay of a busy PC has VLC throw away what it has and start its clock over, a hiccup in the sound; a disc of songs cannot have that (The Singing Bee: 41 in one song, 1 with this). In place of SHORT_CLIPS.
+SHORT_CLIPS_SMOOTH = "short_clips_smooth"
 # WARNING: VLC draws the picked button only in a disc's menu area. The app draws it on the disc's movie titles, with the disc's own picture of it, read from the disc.
 DISC_HIGHLIGHT = "disc_highlight"
+# WARNING: The same in the disc's menus: VLC draws the picked button there, but takes it away after about 4 seconds. Goes with DISC_HIGHLIGHT.
+MENU_HIGHLIGHT = "menu_highlight"
 # WARNING: VLC shows only the part of a disc's overlay that is under the picked button, and takes that away too after some seconds. A disc that keeps all its choices in the overlay then shows one of them, and soon none. The app draws the whole overlay, picked button and all, on every screen with buttons, menus too.
 WHOLE_OVERLAY = "whole_overlay"
 # WARNING: The app reads and draws the disc's subtitles itself, in the language the disc asks for, and has VLC show none. VLC puts a new line up only with a new picture, and a story disc holds one picture for up to a minute while its lines come and go; on movie titles VLC also takes the first language there is. The words of such a game are in its subtitles.
 DISC_SUBTITLES = "disc_subtitles"
 # WARNING: The app draws a white frame around the picked button, for screens where the disc has no picture of its own to show. Setting `frames`: (title set, clip) -> {button: (left, top, width, height) as parts of the picture}.
 FRAME_HIGHLIGHT = "frame_highlight"
+# WARNING: The same white frame, at the place the disc itself gives the picked button, on every screen with more than one button (menus too) whose own picture of it the app cannot read. Nothing to set by hand.
+FRAME_FROM_DISC = "frame_from_disc"
 # WARNING: VLC starts a screen on a button the screen before it asked for, or on one the new screen does not have (the arrows are then dead and Enter does the wrong thing). The app reads the button the disc asks for and points at it.
 DISC_FIRST_BUTTON = "disc_first_button"
+# WARNING: Goes with DISC_FIRST_BUTTON: a screen made of two clips (one with music, then a still one it waits on) starts on its first button once, not again when its second clip comes up, which put a pick the user had moved back (The Singing Bee: WRONG went back to RIGHT after 11 seconds).
+KEEP_PICK = "keep_pick"
 # WARNING: The same for a screen whose first button is known by hand. Setting `first_buttons`: (title set, clip) -> (the button, the arrow that goes to it).
 FIRST_BUTTON = "first_button"
-# WARNING: VLC drops the one picture of a still screen that follows a clip, so the clip's last picture stays up; the app presses an arrow, which brings the screen up. VLC does not always say that it dropped the picture, so the arrow is pressed every time. Setting `still_screens`: {(title, title set): the arrow}.
+# WARNING: VLC drops the one picture of a still screen that follows a clip, so the clip's last picture stays up; the app presses an arrow, which brings the screen up. VLC does not always say that it dropped the picture, so the arrow is pressed every time. Setting `still_screens`: {(title, title set): the arrow}; None as the title stands for any title of the set.
 SHOW_STILLS = "show_stills"
 # WARNING: The app shows the disc's still screens itself, picture and picked button. VLC's video reader keeps the last picture of the clip before a still screen back until the still arrives, shows that, and never shows the still (VLC 3.0.23, avcodec: it is told of the end of the screen with the still itself, and lets go of one picture only).
 DRAW_STILLS = "draw_stills"
+# WARNING: Goes with DRAW_STILLS: the app also shows the picture of a clip that is one picture with sound under it for some seconds. VLC can miss that one picture without a word, and the last picture of the clip before stays up (The Singing Bee: no RIGHT and WRONG under the picked button of its Karaoke Challenge).
+STILL_CLIPS = "still_clips"
 # WARNING: Clips that follow one another in one file each start their clock over; VLC then drops the pictures of the next one. The app starts that clip again, which has VLC set its clock anew. Setting `clip_runs`: the title sets with such clips (never one whose clip plays round and round from its start by a jump back: a restart would not let it end).
 RESTART_CLIPS = "restart_clips"
 # WARNING: VLC names a clip up to a second before the clip before it is over on screen. With RESTART_CLIPS, the clip is started again only once that one has played out; started again at once, the last words before it are cut off.
@@ -48,9 +58,14 @@ LET_CLIP_END = "let_clip_end"
 CLIP_SKIP = "clip_skip"
 # WARNING: a story disc's titles are pages (short clips, one after the other, with no buttons), which a DVD remote turns with NEXT and PREVIOUS. The rewind and fast-forward buttons turn them here; a screen with buttons is left to the disc.
 PAGE_TURN = "page_turn"
+# WARNING: Goes with PAGE_TURN: turning the last page of a title jumps to its end, and the title after it starts its clock over before VLC has settled after the jump; VLC then holds the new one still until it has read as far as the old one was (Phantom of Inferno: half a minute and more, with the picks ignored). The app starts the new title again once, which has VLC set its clock anew.
+START_AFTER_TURN = "start_after_turn"
+
+# WARNING: How far a clip has played is asked of VLC, not counted from when VLC named it: a jump inside a clip has VLC name it anew, and the count then started over, which held back the buttons that come up late in a clip (Let's Make a Deal: 67 seconds into its opening). With CLIP_SKIP, the skip-forward key goes to where the buttons come up.
+COUNT_FROM_DISC = "count_from_disc"
 
 # WARNING: clock-jitter 0: a late jump resets VLC's clock in place of growing the read-ahead (VLC's own default lets it grow by 5000 ms)
-_VLC_OPTIONS = {START_AT_BEGINNING: ":no-dvdnav-menu", SHORT_CLIPS: ":clock-jitter=0"}
+_VLC_OPTIONS = {START_AT_BEGINNING: ":no-dvdnav-menu", SHORT_CLIPS: ":clock-jitter=0", SHORT_CLIPS_SMOOTH: ":clock-jitter=400"}
 
 Disc = namedtuple("Disc", "name fixes frames first_buttons still_screens clip_runs", defaults=({}, {}, {}, ()))
 
@@ -103,6 +118,36 @@ DISCS = {
     "b714b4fa60d2432917c215c034c2bb99": Disc(
         "Johnny English (2003 movie)",
         frozenset({WHOLE_OVERLAY, DISC_FIRST_BUTTON, BUTTONS_IN_TITLES})),
+    # WARNING: VLC read up to 4 seconds of it ahead, so its choices could be picked before they were on screen, and without that read-ahead it dropped the start of each choice screen (one of the two choices never showed).
+    "2b3383aaf0a8ae43d9b8dd28b93115d5": Disc(
+        "Let's Make a Deal DVD game",
+        frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, SHORT_CLIPS, RESTART_CLIPS, LET_CLIP_END, DISC_HIGHLIGHT, MENU_HIGHLIGHT, DISC_FIRST_BUTTON, CLIP_SKIP, COUNT_FROM_DISC}),
+        clip_runs=tuple(range(1, 13))),
+    "d72c65c3e91683eb49ac09b6939b294f": Disc(
+        "The Singing Bee: The Party Challenge DVD Game",
+        frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, SHORT_CLIPS_SMOOTH, RESTART_CLIPS, LET_CLIP_END, DRAW_STILLS, STILL_CLIPS, DISC_HIGHLIGHT, MENU_HIGHLIGHT, DISC_FIRST_BUTTON, KEEP_PICK, CLIP_SKIP, COUNT_FROM_DISC}),
+        clip_runs=tuple(range(1, 8))),
+    "86aeeb55617ddd0e53a62c847f8956d7": Disc(
+        "Phantom of Inferno (Hirameki)",
+        frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, WHOLE_OVERLAY, DISC_SUBTITLES, DRAW_STILLS, DISC_FIRST_BUTTON, PAGE_TURN, START_AFTER_TURN})),
+    "f7ec4f4b91dbdf2553d1c00e56e8c191": Disc(
+        "Tweenies: Messy Time Magic (BBC)",
+        frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, SHORT_CLIPS_SMOOTH, RESTART_CLIPS, LET_CLIP_END, DISC_HIGHLIGHT, MENU_HIGHLIGHT, DISC_FIRST_BUTTON, CLIP_SKIP, COUNT_FROM_DISC}),
+        clip_runs=tuple(range(1, 23))),
+    "7ef76abdcf7f7c42ee367efb7d605e8a": Disc(
+        "Wallace & Gromit: The Curse of the Were-Rabbit DVD board game",
+        frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, SHORT_CLIPS_SMOOTH, RESTART_CLIPS, LET_CLIP_END, DISC_HIGHLIGHT, DISC_FIRST_BUTTON, CLIP_SKIP, COUNT_FROM_DISC}),
+        clip_runs=tuple(range(1, 23))),
+    "43256bf1884bbcf460be078f089f2724": Disc(
+        "Nickelodeon Scene It? The DVD Game (the small edition)",
+        _SCENE_IT,
+        clip_runs=(1, 2, 3)),
+    # WARNING: owner 2026-12-31 ("set it up based on your knowlege of what it has and what the other discs needed that had the same stuff"): worked out from the disc's own lists of clips and buttons, never played here (its video is protected, so none of it could be read). Every clip starts its clock over (as Deal, Tweenies), sets 3 and 13 have a one-picture screen after a clip (as Deal), and one menu has 11 choices.
+    "8e42bb8eaf9639f28c05b86ab364d5a2": Disc(
+        "Nick Trivia Challenge (Nick DVD Games)",
+        frozenset({BUTTONS_IN_TITLES, START_AT_BEGINNING, SHORT_CLIPS_SMOOTH, SHOW_STILLS, RESTART_CLIPS, LET_CLIP_END, DISC_HIGHLIGHT, MENU_HIGHLIGHT, FRAME_FROM_DISC, DISC_FIRST_BUTTON, CLIP_SKIP, COUNT_FROM_DISC}),
+        still_screens={(None, 3): "up", (None, 13): "up"},
+        clip_runs=tuple(range(1, 21))),
 }
 
 NO_DISC = Disc("", frozenset())
@@ -199,7 +244,7 @@ class DiscScreen:
             return
         if text.endswith("DVDNAV_STILL_FRAME"):
             # WARNING: owner 2026-12-29 (Deal or No Deal: "you have to press enter after the video freezes at the end with no way to know you need to do that"): the arrow was pressed only when VLC had written that the picture was late, 10 of the 25 times in a whole game; the other times the clip stood still.
-            self.show_again = self.disc.still_screens.get((self.title, self.vts), "")
+            self.show_again = self._still_arrow()
             self.still = True
             return
         name, _, value = text.rpartition("=")
@@ -236,13 +281,17 @@ class DiscScreen:
         """True while the clip before the one VLC has just named is not over on screen (LET_CLIP_END)."""
         return self.length >= CLIP_SHORT_S * 90000 and time.monotonic() - self.began < self.clip_before_plays
 
+    def _still_arrow(self):
+        """The arrow the disc's entry has for a still screen in the title playing now, or in any title of its set; "" when it has none."""
+        return self.disc.still_screens.get((self.title, self.vts)) or self.disc.still_screens.get((None, self.vts), "")
+
     def still_move(self):
         """The arrow that brings up the still screen the disc waits on, again every STILL_AGAIN_S until the disc has moved on; "" when there is none to press now."""
         now = time.monotonic()
         arrow = self.show_again
         if not arrow and not self.still and 0 < self.length < _CLIP_MIN_TICKS and now - self.began >= STILL_WAIT_S:
             # WARNING: owner 2026-12-30 (Deal or No Deal: "when you pick cases to remove and the video of the guy comes up, when that video is done ... the video just freezes"): after his videos VLC holds the still screen's picture for a later time and says that the disc waits only once that has passed, 5 to 8 seconds; the clip before it is over by then.
-            arrow = self.disc.still_screens.get((self.title, self.vts), "")
+            arrow = self._still_arrow()
         if not arrow or now < self.show_again_due:
             return ""
         self.show_again_due = now + STILL_AGAIN_S

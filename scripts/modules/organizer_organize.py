@@ -627,6 +627,11 @@ class OrganizePage:
                 bits.append("-> %s" % it["convert"] + (" (Retro TV can't play it)" if RT.needs_converting(path) else ""))
             if it.get("label") and _n(path) in self.changes and it.get("dest") and _n(self.changes[_n(path)]) == _n(it["dest"]):
                 bits.append(it["label"])
+        if it and self.steps.get("convert"):
+            from tools import convert as V, tidy
+            damaged = V.damaged_note(path, tidy._damaged_known)
+            if damaged:
+                bits.append(damaged)
         if _n(path) in OrganizePage.unknown:
             bits.append("not sure what this is: type its name")
         return " | ".join(bits)

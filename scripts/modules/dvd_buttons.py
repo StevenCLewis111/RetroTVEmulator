@@ -38,7 +38,8 @@ Button = namedtuple("Button", "box picture picks")
 # WARNING: after: seconds into the clip before the buttons come up; size: the disc's picture size; first: the button the disc asks to be picked first, or 0 when it leaves the pick as it is
 # WARNING: overlay: the disc's whole overlay as a picture like a button's, in the colours it has while nothing is picked; None unless it was asked for
 # WARNING: before: seconds the clip before this one in its program chain runs, 0 for the first; only read when the overlay was asked for
-Screen = namedtuple("Screen", "after size buttons first overlay before", defaults=(None, 0.0))
+# WARNING: at: sectors into the clip where the buttons come up
+Screen = namedtuple("Screen", "after size buttons first overlay before at", defaults=(None, 0.0, 0))
 # WARNING: VLC's DVD reader numbers the parts of a disc so: its movie titles, its main menu area, and the menus of one title set.
 TITLES, MAIN_MENUS, SET_MENUS = 2, 4, 8
 # WARNING: Which clip of the disc is playing, from what VLC says of it: the area, title set, its program chain's running time in ticks, the clip's number in that chain, the sector it ends before and the sum of those of the clips before it, and the title and chapter (0 when VLC has none: many clips of a game disc have no chapter).
@@ -149,13 +150,18 @@ def _rgb(palette, index):
     return tuple(max(0, min(255, round(v))) for v in (y + 1.596 * cr, y - 0.813 * cr - 0.391 * cb, y + 2.018 * cb))
 
 
+def _unreadable(pack, start):
+    """True for a part of the disc that is marked protected: the app reads none of it, and what would have been drawn from it is left to VLC (or to a white frame)."""
+    return bool(pack[start + 6] & 0x30)
+
+
 def _overlay_bytes(sectors, stream=0):
     """The first whole overlay picture of one of the disc's subtitle streams in these sectors, or b""."""
     data, wanted = b"", 0
     for at in range(0, len(sectors) - SECTOR + 1, SECTOR):
         pack = sectors[at:at + SECTOR]
         start = 14 + (pack[13] & 7)
-        if pack[start:start + 4] != b"\0\0\1\xbd":
+        if pack[start:start + 4] != b"\0\0\1\xbd" or _unreadable(pack, start):
             continue
         body = start + 9 + pack[start + 8]
         end = start + 6 + _u16(pack, start + 4)
@@ -169,12 +175,14 @@ def _overlay_bytes(sectors, stream=0):
 
 
 def _video_bytes(sectors):
-    """The video in these sectors, without the disc's own wrapping."""
+    """The video in these sectors, without the disc's own wrapping; b"" when any of it is protected."""
     parts = []
     for at in range(0, len(sectors) - SECTOR + 1, SECTOR):
         pack = sectors[at:at + SECTOR]
         start = 14 + (pack[13] & 7)
         if pack[start:start + 4] == _VIDEO_PART:
+            if _unreadable(pack, start):
+                return b""
             parts.append(pack[start + 9 + pack[start + 8]:start + 6 + _u16(pack, start + 4)])
     return b"".join(parts)
 
@@ -553,6 +561,20 @@ class DiscButtons:
             log.info("[DVD FIXES] the end of the clip %s could not be read: %s", place, read_error)
             return None
 
+    def buttons_at(self, place):
+        """How far into its title (0.0 to 1.0) the buttons of a clip come up, or None when that is not known."""
+        try:
+            chains, ifo = self._chains(place)
+            screen = self.screen(place)
+            if not chains or screen is None:
+                return None
+            sizes = [last - first + 1 for first, last in self._cells(ifo, chains[0])]
+            # WARNING: one sector in, so that rounding never lands in the step before.
+            return (sum(sizes[:place.cell - 1]) + screen.at + 1) / sum(sizes)
+        except (OSError, IndexError) as read_error:
+            log.info("[DVD FIXES] the buttons of the clip %s could not be found: %s", place, read_error)
+            return None
+
     def page_at(self, place, turn):
         """How far into its title (0.0 to 1.0) the clip after this one (turn 1) or before it (turn -1) starts, or None when that is not known. After the last clip it is that clip's end, before the first its start."""
         try:
@@ -641,6 +663,7 @@ class DiscButtons:
                 return None
         else:
             return None
+        came_up = sector
         # WARNING: The overlay is in the step the buttons come up in, or a step to either side of it.
         overlay = None
         for _step in range(_PICTURE_STEPS):
@@ -659,4 +682,4 @@ class DiscButtons:
             overlay = _overlay(data)
         made = [Button(box, _button_picture(box, colours[group - 1], overlay, palette, whole) if group else None, picks) for box, group, picks in buttons]
         everything = _button_picture((0, 0, 720, height), _overlay_colours(data), overlay, palette) if whole and overlay is not None else None
-        return Screen((starts - began) / _TICKS, (720, height), made, forced or picked, everything)
+        return Screen((starts - began) / _TICKS, (720, height), made, forced or picked, everything, at=came_up - first)

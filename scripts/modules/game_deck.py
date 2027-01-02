@@ -5484,13 +5484,23 @@ class ExternalGameDeck:
             bx = tip if sign > 0 else tip - bar_w
             pygame.draw.rect(screen, white, (round(bx), round(cy - tri_h / 2), round(bar_w), round(tri_h)))
 
+    def _dvd_clip_played_for(self):
+        """Seconds the clip now playing has played: counted from when VLC named it, or asked of VLC for a disc whose fixes say so."""
+        state, place = self._dvd_disc_screen, self._dvd_button_place
+        counted = time.monotonic() - state.began
+        if _dvd_fixes.COUNT_FROM_DISC not in self._dvd_disc.fixes or place is None or place.cell != 1 or place != self._dvd_place_before \
+                or self.vlc_engine is None or self._dvd_button_clip != state.clips:
+            return counted
+        # WARNING: only for a clip VLC named again (a jump in it, or it plays round and round); VLC's time is still that of the clip before for a moment after a new one starts. VLC counts from the start of the title, so only its first clip is told by it.
+        return max(counted, self.vlc_engine.player.get_time() / 1000)
+
     def _dvd_buttons_are_up(self):
         """False while the clip playing has no buttons to move between, on a disc the app reads the buttons of: VLC takes an arrow or Enter there as "go on" and skips. True for every other disc, and for a clip the app cannot tell of."""
         # WARNING: owner 2026-12-28: "dont let other buttons work for stuff it should not. like pressing enter or WASD while a video is up and it cause skipping"
         state, reader = self._dvd_disc_screen, self._dvd_disc_buttons
         if reader is None or _dvd_fixes.BUTTONS_IN_TITLES not in self._dvd_disc.fixes:
             return True
-        playing_for = time.monotonic() - state.began
+        playing_for = self._dvd_clip_played_for()
         if self._dvd_button_clip != state.clips or self._dvd_button_place is None or not reader.known(self._dvd_button_place):
             return playing_for > _dvd_fixes.SCREEN_LOOK_S
         shown = self._dvd_button_screen
@@ -7086,7 +7096,7 @@ class ExternalGameDeck:
         self._dvd_disc_look_until = 0
         self._dvd_button_screen = None
         self._dvd_button_place = None
-        self._dvd_button_before = None
+        self._dvd_button_before = self._dvd_place_before = self._dvd_turned_from = None
         self._dvd_button_began = self._dvd_button_shows_at = 0.0
         self._dvd_button_clip = 0
         self._dvd_clip_restarted = -1
@@ -7100,6 +7110,7 @@ class ExternalGameDeck:
         self._dvd_picture_rect = None
         self._dvd_stills = {}
         self._dvd_still_surface = (None, None)
+        self._dvd_moving_look_at, self._dvd_moving, self._dvd_moving_clip, self._dvd_clips_seen = 0, False, (None, None), set()
 
     def _dvd_find_disc_fixes(self, video_path):
         """Looks up this disc's entry in the DVD fixes, off the main thread (a disc in a drive can take seconds to answer); a disc without an entry has no fix."""
@@ -7126,6 +7137,30 @@ class ExternalGameDeck:
 
         self._dvd_disc_look_until = pygame.time.get_ticks() + _gov.DVD_DISC_LOOK_TIMEOUT_MS
         job_manager.start("DvdDiscFixes", _look, lane="drive", loop=True)
+
+    def dvd_video_is_playing(self):
+        """True while the DVD player shows a video: the disc's movie, or a clip in its menu area that has not played before since the last key or button. A still menu, and a menu whose clip plays round and round, are not."""
+        # WARNING: owner 2026-12-30 ("i dont want it going off when a video is playing"): everything in a disc's menu area counted as a menu for the screen saver, and many discs play their openings and whole games there.
+        if not self.dvd_playback_active or self.dvd_paused or self.vlc_engine is None:
+            return False
+        if not self.dvd_in_menu:
+            return True
+        now = pygame.time.get_ticks()
+        if now >= self._dvd_moving_look_at:
+            self._dvd_moving_look_at = now + _gov.DVD_MOVING_LOOK_EVERY_MS
+            player = self.vlc_engine.player
+            clip, at = (player.get_title(), player.get_length()), player.get_time()
+            before, was_at = self._dvd_moving_clip
+            if clip != before or (at is not None and was_at is not None and at < was_at):
+                # WARNING: the clip before has ended or started over: it has been seen.
+                self._dvd_clips_seen.add(before)
+            self._dvd_moving = clip not in self._dvd_clips_seen and at != was_at
+            self._dvd_moving_clip = (clip, at)
+        return self._dvd_moving
+
+    def dvd_viewer_is_here(self):
+        """A key or a button was pressed: every clip of the disc counts as new again for the screen saver."""
+        self._dvd_clips_seen.clear()
 
     def dvd_buttons_in_titles(self):
         """True while a disc whose fixes send the arrows and Enter to it on its movie titles too is playing."""
@@ -7250,15 +7285,22 @@ class ExternalGameDeck:
         if to is None:
             return
         self._dvd_skip_cooldown = now + _nav.DVD_SKIP_COOLDOWN_MS
+        self._dvd_turned_from = place if _dvd_fixes.START_AFTER_TURN in self._dvd_disc.fixes and turn > 0 else None
         self.vlc_engine.player.set_position(to)
 
     def _skip_dvd_clip(self):
         """Goes to the end of the clip now playing; the disc then goes on as it does after it. A screen with a choice on it stays (one button alone is a clip's own "press OK to skip")."""
         reader, place, now = self._dvd_disc_buttons, self._dvd_button_place, pygame.time.get_ticks()
         if reader is None or place is None or self.vlc_engine is None or self._dvd_button_clip != self._dvd_disc_screen.clips \
-                or self._dvd_button_screen is not None and len(self._dvd_button_screen.buttons) > 1 or _nav.dvd_skip_blocked(now, getattr(self, "_dvd_skip_cooldown", 0)):
+                or _nav.dvd_skip_blocked(now, getattr(self, "_dvd_skip_cooldown", 0)):
             return
-        end = reader.ends_at(place)
+        shown = self._dvd_button_screen
+        if shown is not None and _dvd_fixes.COUNT_FROM_DISC in self._dvd_disc.fixes and self._dvd_clip_played_for() < shown.after:
+            end = reader.buttons_at(place)
+        elif shown is not None and len(shown.buttons) > 1:
+            return
+        else:
+            end = reader.ends_at(place)
         if end is None:
             return
         self._dvd_skip_cooldown = now + _nav.DVD_SKIP_COOLDOWN_MS
@@ -7282,6 +7324,7 @@ class ExternalGameDeck:
             # WARNING: a clip the app itself jumped in is the same screen still; it is told by its number, as the jump can come before this has seen the clip.
             if self._dvd_button_clip != self._dvd_clip_restarted:
                 self._dvd_button_before = self._dvd_button_place
+            self._dvd_place_before = self._dvd_button_place
             self._dvd_button_shows_at, self._dvd_button_began = self._dvd_button_began, state.began
             self._dvd_button_clip = state.clips
             self._dvd_button_place = None
@@ -7292,7 +7335,18 @@ class ExternalGameDeck:
         if before is None or before[:3] != place[:3] or before.cell + 1 != place.cell:
             self._dvd_button_shows_at = 0.0
         self._dvd_button_place, self._dvd_button_screen = place, None
+        turned_from = self._dvd_turned_from
+        if turned_from is not None and place[:3] != turned_from[:3]:
+            self._dvd_turned_from = None
+            if place.cell == 1 and place.length >= _dvd_fixes._CLIP_MIN_TICKS:
+                self._dvd_clip_restarted = state.clips
+                log.info("[DVD FIXES] a page was turned to a new title; it starts again so VLC sets its clock by it")
+                vlc.player.set_position(0.0)
+        elif turned_from is not None and place.cell != turned_from.cell:
+            self._dvd_turned_from = None
         self._dvd_point_left = place != self._dvd_button_before and _dvd_fixes.DISC_FIRST_BUTTON in self._dvd_disc.fixes
+        if _dvd_fixes.KEEP_PICK in self._dvd_disc.fixes and before is not None and before[:3] == place[:3] and before.cell + 1 == place.cell:
+            self._dvd_point_left = False
         reader = self._dvd_disc_buttons
 
         draws, stills = _dvd_fixes.DRAW_STILLS in self._dvd_disc.fixes, self._dvd_stills
@@ -7322,9 +7376,9 @@ class ExternalGameDeck:
         """Points at the button this screen of the disc asks for first, until VLC has it picked; a button the user moved to is left alone."""
         shown, now = self._dvd_button_screen, time.monotonic()
         if not self._dvd_point_left or shown is None or self._dvd_button_clip != state.clips or now < self._dvd_point_at \
-                or now - state.began < shown.after + _dvd_fixes.PICTURE_BEHIND_S:
+                or self._dvd_clip_played_for() < shown.after + _dvd_fixes.PICTURE_BEHIND_S:
             return
-        if now - state.began > shown.after + _dvd_fixes.POINT_FOR_S:
+        if self._dvd_clip_played_for() > shown.after + _dvd_fixes.POINT_FOR_S:
             self._dvd_point_left = False
             return
         there = 1 <= state.button <= len(shown.buttons)
@@ -7341,7 +7395,10 @@ class ExternalGameDeck:
     def _draw_dvd_still(self, screen, target):
         """The still screen the disc waits on, for a disc whose fixes have the app show it. Returns True when it was drawn."""
         state, place = self._dvd_disc_screen, self._dvd_button_place
-        if target is None or not state.still or self._dvd_button_clip != state.clips:
+        if target is None or self._dvd_button_clip != state.clips:
+            return False
+        # WARNING: a clip of one picture is shown once the clip before it is over on screen, as VLC names it before that.
+        if not state.still and (_dvd_fixes.STILL_CLIPS not in self._dvd_disc.fixes or self._dvd_clip_played_for() < state.clip_before_plays):
             return False
         kept = self._dvd_stills.get(place)
         if not kept:
@@ -7376,8 +7433,8 @@ class ExternalGameDeck:
         left, top, width, height = target
         state, shown = self._dvd_disc_screen, self._dvd_button_screen
         still = _dvd_fixes.DRAW_STILLS in self._dvd_disc.fixes and self._draw_dvd_still(screen, target)
-        in_title = state.area == dvd_buttons.TITLES and _dvd_fixes.DISC_HIGHLIGHT in self._dvd_disc.fixes
-        up = shown is not None and self._dvd_button_clip == state.clips and (still or time.monotonic() - state.began >= shown.after + _dvd_fixes.PICTURE_BEHIND_S)
+        in_title = _dvd_fixes.DISC_HIGHLIGHT in self._dvd_disc.fixes and (state.area == dvd_buttons.TITLES or _dvd_fixes.MENU_HIGHLIGHT in self._dvd_disc.fixes)
+        up = shown is not None and self._dvd_button_clip == state.clips and (still or self._dvd_clip_played_for() >= shown.after + _dvd_fixes.PICTURE_BEHIND_S)
         if up and self._dvd_button_shows_at:
             up = time.monotonic() >= self._dvd_button_shows_at + shown.before + _dvd_fixes.PICTURE_BEHIND_S
         if up and shown.overlay is not None:
@@ -7395,6 +7452,11 @@ class ExternalGameDeck:
                     self._dvd_button_surface = (key, pygame.transform.smoothscale(made, size))
                 screen.blit(self._dvd_button_surface[1], (round(left + picture[0] * width / shown.size[0]), round(top + picture[1] * height / shown.size[1])))
         box = state.frame() if _dvd_fixes.FRAME_HIGHLIGHT in self._dvd_disc.fixes else None
+        if box is None and up and _dvd_fixes.FRAME_FROM_DISC in self._dvd_disc.fixes and len(shown.buttons) > 1 and 1 <= state.button <= len(shown.buttons):
+            picked = shown.buttons[state.button - 1]
+            if picked.picture is None:
+                x0, y0, x1, y1 = picked.box
+                box = (x0 / shown.size[0], y0 / shown.size[1], (x1 - x0) / shown.size[0], (y1 - y0) / shown.size[1])
         if box is None:
             return
         frame = pygame.Rect(round(left + box[0] * width), round(top + box[1] * height), round(box[2] * width), round(box[3] * height))

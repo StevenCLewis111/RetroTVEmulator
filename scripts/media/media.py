@@ -3638,75 +3638,9 @@ def _build_pending_tracks_uncached(items, path_exists):
 GUIDE_AIRED_LEDGER_KEY = "guide_aired_ledger"
 
 
-def _ledger_record_end(rec):
-    """The last second a ledger record covers, in absolute seconds."""
-    tl_end = max((e.get("start_time", 0) + e.get("duration", 0) for e in rec.get("timeline") or []), default=0)
-    return rec.get("start", 0) + max(rec.get("total", 0) or 0, tl_end)
-
-
-def aired_ledger_upsert(playback_log, block_name, block_key, cycle_start_abs, timeline, total, now):
-    """Stores one scheduler cycle's timeline in the channel's ledger, replacing the same cycle's older copy, and drops cycles that ended before the previous midnight."""
-    # WARNING: the ledger only records what the scheduler already decided; nothing here may change what airs.
-    if not timeline or not total or total <= 0:
-        return
-    ledger = playback_log.setdefault(GUIDE_AIRED_LEDGER_KEY, {})
-    # WARNING: owner 2026-12-13 ("make it exact"): the cycle's start is kept to the fraction of a second, as the plan has it (a block after an overrun starts where the overrun ended); the record's name keeps the whole second.
-    start = float(cycle_start_abs)
-    rec_id = "%s@%d" % (block_key, int(start))
-    stored = ledger.get(rec_id)
-    fresh = list(timeline)
-    if stored is None or stored.get("start") != start or stored.get("total") != total or stored.get("timeline") != fresh:
-        ledger[rec_id] = {"block": block_name, "start": start, "total": total,
-                          "timeline": copy.deepcopy(fresh)}
-    floor_abs = (now.toordinal() - 1) * 86400
-    for old_id in [k for k, r in ledger.items() if _ledger_record_end(r) < floor_abs]:
-        ledger.pop(old_id, None)
-
-
-def aired_ledger_entries(playback_log, today_ordinal):
-    """The ledger's entries as (entry, start, end, block) with times in seconds from today's midnight, in start order; an entry overlapping an earlier one is dropped."""
-    base = today_ordinal * 86400
-    rows = []
-    for rec in (playback_log.get(GUIDE_AIRED_LEDGER_KEY) or {}).values():
-        for e in rec.get("timeline") or []:
-            start = rec.get("start", 0) - base + e.get("start_time", 0)
-            rows.append((dict(e), start, start + e.get("duration", 0), rec.get("block", "")))
-    rows.sort(key=lambda r: r[1])
-    out, last_end = [], None
-    for row in rows:
-        if last_end is not None and row[1] < last_end - 0.5:
-            continue
-        out.append(row)
-        last_end = row[2]
-    return out
-
-
-
-
-def aired_entry_at(playback_log, today_ordinal, now_seconds, block_name=None):
-    """The entry that the ledger says is airing at a second of today (of the named block when one is given), with the seconds into it, as (entry, seconds into it); None when the ledger holds none."""
-    for entry, start, end, name in aired_ledger_entries(playback_log, today_ordinal):
-        if (block_name is None or name == block_name) and start <= now_seconds < end:
-            return entry, now_seconds - start
-    return None
-
-
-
-
 BLOCK_OVERRUN_KEY = "block_overrun_ends"
 # WARNING: owner 2026-12-13 ("i would prefer more accurate readings over rounding"; "make it exact ... it should recover and adjust bc it sees its off, finish the show completely, and use our slow down speed up to get back on track"): a block that runs past its end by any amount ends where its last entry ends, to the fraction of a second, and the next block starts there; this is only the arithmetic's own noise, never a rule (it was 0.5 s, and the end was rounded up to the whole second).
 OVERRUN_NOISE_S = 1e-6
-
-
-def note_block_overrun(playback_log, block_key, cycle_start_abs, kept_total, cutoff_seconds):
-    """Saves the exact absolute time at which the last entry of a block ends when it runs past the block end, and clears it when the cycle no longer runs past."""
-    ends = playback_log.setdefault(BLOCK_OVERRUN_KEY, {})
-    if cutoff_seconds is not None and kept_total is not None and kept_total > cutoff_seconds + OVERRUN_NOISE_S:
-        ends[block_key] = float(cycle_start_abs) + float(kept_total)
-        for old_key in sorted(ends.keys())[:-12]:
-            ends.pop(old_key, None)
-    else:
-        ends.pop(block_key, None)
 
 
 # ============================================================================
@@ -3893,6 +3827,7 @@ def _catch_up_walk(channel_key, ch_info, show_pos, prev_block_key, block_key, pa
         block_end = end_offset
         for _cycle in range(CATCH_UP_MAX_CYCLES_PER_BLOCK):
             start_pos = copy.deepcopy(sim_pos)
+            _mark = _ledger_mark()
             lineup, sim_pos, used_order = build_block_rotation(
                 raw_tracks, ch_info, sim_pos, day_seed, block_secs, channel_key,
                 show_orders.get(name), order_seed, pending_tracks=pending_tracks)
@@ -3911,6 +3846,8 @@ def _catch_up_walk(channel_key, ch_info, show_pos, prev_block_key, block_key, pa
                 show_orders.get(name), order_seed, lineup, timeline, total,
                 block_end - cursor, sim_pos, pending_tracks=pending_tracks)
             _kept_timeline, kept_total = timeline_through_block_end(timeline, total, block_end - cursor)
+            if _how == "cut":
+                _ledger_back_to(_mark, _kept_timeline)
             if kept_total > block_end - cursor + OVERRUN_NOISE_S:
                 overrun_end = float(origin_abs + cursor) + float(kept_total)
             cursor += total
@@ -3987,6 +3924,7 @@ def replay_missed_blocks(channel_key, ch_info, show_pos, prev_block_key, block_k
         for _cycle in range(64):
             start_pos = copy.deepcopy(sim_pos)
             _ledger_at(cursor_abs)
+            _mark = _ledger_mark()
             lineup, sim_pos, used_order = build_block_rotation(
                 raw_tracks, ch_info, sim_pos, day_seed, block_secs, channel_key,
                 show_orders.get(name), order_seed, pending_tracks=pending_tracks)
@@ -3999,13 +3937,13 @@ def replay_missed_blocks(channel_key, ch_info, show_pos, prev_block_key, block_k
                 commercial_state=sim_commercial)
             if not timeline or total <= 0:
                 break
-            _ledger_was = _ledger_pause()
             sim_pos, _how = cycle_positions_at_block_end(
                 raw_tracks, ch_info, start_pos, day_seed, block_secs, channel_key,
                 show_orders.get(name), order_seed, lineup, timeline, total,
                 block_span - counted, sim_pos, pending_tracks=pending_tracks)
-            _ledger_resume(_ledger_was)
             record_timeline, record_total = timeline_through_block_end(timeline, total, block_span - counted)
+            if _how == "cut":
+                _ledger_back_to(_mark, record_timeline)
             if record_total > block_span - counted + OVERRUN_NOISE_S:
                 overrun_end = float(cursor_abs) + float(record_total)
             if record and cursor_abs + record_total > floor_abs:
@@ -4088,7 +4026,7 @@ def active_block_overrun_end(playback_log, now_epoch):
     return max(active) if active else None
 
 
-def project_holiday_days(channel_key, ch_info, now, path_exists, commercial_tracks, order_seed_for, holiday_key_of, missed_day_seeds, hours_ahead=48.0):
+def project_holiday_days(channel_key, ch_info, now, path_exists, commercial_tracks, order_seed_for, holiday_key_of, missed_day_seeds, hours_ahead=48.0, other_records=()):
     """What the channel will air on its holiday days from the end of the holiday cycle on air (or the start of the first later holiday day) until hours_ahead hours from now, as the same (block name, key, start second, timeline, length) records replay_missed_blocks gives, worked out the way the scheduler builds a holiday day: one cycle after another from the day's saved positions, each day carrying on from the one before; an empty list when today is a holiday day the scheduler has not built or has not caught up on."""
     # WARNING: this works only on copies of the channel's saved holiday state and plays nothing (R16, R18); the scheduler's own holiday branch in calculate_slotted_playback_state is the rule it follows, so a change there must be made here too.
     if ch_info.get("is_visualizer", False) or ch_info.get("scheduling_mode", "random_slots") == "marathon":
@@ -4151,6 +4089,8 @@ def project_holiday_days(channel_key, ch_info, now, path_exists, commercial_trac
                         return []
                     boundary, index = 0.0, 0
                     store_holiday_cycle(state, cycle, block_key, boundary, index)
+                    # WARNING: 3-day test, 2027-01-01: nothing has built this round yet (the holiday begins when the show on air ends), so it is part of the plan; left out, the holiday's first show never aired.
+                    _record(day, block_key, anchor, boundary, cycle, 86400 - anchor)
                 else:
                     boundary, index = float(state.get("cycle_boundary") or 0), int(state.get("cycle_index") or 0)
                     # WARNING: owner 2026-12-27: the rest of the cycle on air has not aired yet, so the record counts it here; the scheduler finds it aired when it builds the next cycle.
@@ -4161,7 +4101,10 @@ def project_holiday_days(channel_key, ch_info, now, path_exists, commercial_trac
                 if now_seconds - anchor >= boundary + float(state.get("total_duration") or 0):
                     return []
             else:
-                anchor = 0 if anchor is None else anchor
+                if anchor is None:
+                    # WARNING: 3-day test, 2027-01-01: a holiday day began at midnight over the show still on from the day before, which was cut off; it begins when that show ends, like any other block.
+                    _ends = [rec[2] + float(rec[4] or 0) for rec in list(other_records) + records if rec[2] < ordinal * 86400]
+                    anchor = max(0, int(math.ceil(max(_ends) - ordinal * 86400))) if _ends else 0
                 seeds = missed_day_seeds(state.get("block_key"), "Holiday_%s" % holiday_key, channel_key, salt,
                                          datetime.datetime.combine(day, datetime.time()))
                 if seeds:
@@ -4392,26 +4335,16 @@ def resolve_lineup_playback(entry, offset_seconds):
     return entry.get("path", ""), 0.0, max(0.0, float(entry.get("duration", 0) or 0.0))
 
 
-def _cached_lineup_durations_stale(cached_durations,
-                                    movie_threshold_seconds=None,
-                                    material_diff_seconds=60):
-    """True if a frozen {path: duration} schedule snapshot has drifted from the lengths the hub holds."""
-    # WARNING: mirrors the same-named helper in retro_tv_emulator.py; keep both in step.
-    if not cached_durations:
-        return False
-    if movie_threshold_seconds is None:
-        movie_threshold_seconds = MOVIE_LENGTH_THRESHOLD_SECONDS
-    for path, frozen in cached_durations.items():
-        if not (frozen and frozen > 0):
-            continue
-        real, real_kind = read_track_duration(path, 0)
-        if real_kind != DURATION_MEASURED or not (real and real > 0):
-            continue
-        crosses_movie_line = (
-            (frozen >= movie_threshold_seconds) != (real >= movie_threshold_seconds))
-        if crosses_movie_line or abs(float(real) - float(frozen)) > material_diff_seconds:
-            return True
-    return False
+def lineup_part_start(entry, path, offset_seconds, seek, length):
+    """For the file resolve_lineup_playback gave at an offset of an entry: (where in that file this entry's showing of it starts, how long that showing is). A pair or bundle holds several files, and its seek_offset counts over all of them."""
+    # WARNING: 3-day test, 2027-01-01 (ch10 20:45): the second of two paired episodes after a break had the pair's own 655 s as its start, so it was asked for 11 minutes in.
+    slot = float(entry.get("seek_offset", 0) or 0)
+    if not (entry.get("is_pair") or entry.get("is_bundle")):
+        return slot, length
+    before = float(offset_seconds or 0) - float(seek)
+    start = max(0.0, slot - before)
+    end = min(float(length), slot + float(entry.get("duration", 0) or 0) - before)
+    return start, (max(0.0, end - start) if start > 0 or entry.get("interior_cut") else length)
 
 
 # WARNING: the fallback words below must match MOVIE_FOLDER_WORDS in performance_governor.py; they are used only when that module fails to import.
@@ -5464,6 +5397,24 @@ def _ledger_resume(was):
         ledger["active"] = was
 
 
+def _ledger_mark():
+    """What the ledger has counted so far, to go back to with _ledger_back_to when a cycle just drawn turns out to be cut by its block's end; None when no ledger counts."""
+    ledger = _current_ledger()
+    if ledger is None or not ledger.get("active"):
+        return None
+    return copy.deepcopy((ledger.get("bundles") or {}, ledger.get("ads") or {}))
+
+
+def _ledger_back_to(mark, entries):
+    """Forgets every draw made since mark and counts only entries, the timeline entries of that cycle that air before the block ends."""
+    # WARNING: 3-day test, 2027-01-01 (ch10 16:25): Night Shift S01E03 and S01E04 were drawn for the last round of 12-4pm, whose end cut them; counted as placed, the guide gave 4-8pm S01E05 while the channel aired S01E03.
+    ledger = _current_ledger()
+    if ledger is None or mark is None:
+        return
+    ledger["bundles"], ledger["ads"] = copy.deepcopy(mark)
+    holiday_record_note(ledger, entries)
+
+
 def _active_bundle(key, entries_files):
     ledger = _current_ledger()
     if ledger is None or not ledger.get("active") or not key:
@@ -6217,41 +6168,6 @@ def pick_first_show_lead(paths, episode_order_mode, seed):
     return ""
 
 
-def seed_first_show_lead(raw_tracks, pending_tracks, show_pos, show_order_by_block, block_name, channel_id, lead_path, order_seed,
-                         movie_threshold_seconds=MOVIE_LENGTH_THRESHOLD_SECONDS):
-    """Puts a channel's first show at the head of its first lineup through the saved state the rotation reads: its series first in the block's show order, or a movie first in the movie bag when that bag is not saved yet. Returns "series", "movie", or None when the lead is in neither."""
-    # WARNING: only saved state is changed, never the rotation itself, so every rebuild of the block from its start positions (guide, re-flavor, cut cycles) deals the same lineup.
-    import random as _random
-    lead_norm = os.path.normcase(os.path.normpath(str(lead_path or "")))
-    if not lead_path:
-        return None
-
-    def _holds_lead(entry):
-        return any(os.path.normcase(os.path.normpath(str(f or ""))) == lead_norm for f in _bag_entry_files(entry))
-
-    raw_tracks = _drop_parts_of_pending_movies(raw_tracks, pending_tracks)
-    movie_pool, show_names, show_episodes = split_movies_and_series(raw_tracks, movie_threshold_seconds, channel_id=channel_id)
-    for show_name in show_names:
-        if any(_holds_lead(ep) for ep in show_episodes.get(show_name) or []):
-            saved = show_order_by_block.get(block_name) or []
-            show_order_by_block[block_name] = [show_name] + [sn for sn in saved if sn != show_name]
-            return "series"
-    pool = sorted(movie_pool, key=lambda t: t.get("path", ""))
-    lead_movie = next((m for m in pool if _holds_lead(m)), None)
-    if lead_movie is None:
-        return None
-    state_key = stable_series_id(MOVIE_ROTATION_KEY, channel_id) if channel_id is not None else MOVIE_ROTATION_KEY
-    if show_pos.get(state_key) is not None or show_pos.get(MOVIE_ROTATION_KEY) is not None:
-        return None
-    keys, _files = _bag_keys_and_files(pool)
-    lead_key = keys[pool.index(lead_movie)]
-    rest = [k for k in keys if k != lead_key]
-    _random.Random("%s:%s:lead" % (order_seed, MOVIE_ROTATION_KEY)).shuffle(rest)
-    show_pos[state_key] = {"v": RANDOM_STATE_VERSION, "bag": [lead_key] + rest, "cycle": 1,
-                           "last": None, "recent": [], "drawn": []}
-    return "movie"
-
-
 # ============================================================================
 # SECTION: Cut cycles
 # ============================================================================
@@ -6291,31 +6207,16 @@ def positions_after_aired_entries(raw_tracks, ch_info, start_pos, day_seed, bloc
                                 pending_tracks=pending_tracks)
     if limits is None:
         return None
-    _rebuilt, positions, _order = build_block_rotation(
-        raw_tracks, ch_info, _copy.deepcopy(start_pos or {}), day_seed, block_duration_seconds,
-        channel_id, fixed_show_order, order_seed, pending_tracks=pending_tracks,
-        entry_limits=limits)
+    # WARNING: 3-day test, 2027-01-01 (ch10): this works out again a lineup already drawn, so the HUB's record must not count it a second time; counted, the episodes already placed were passed over, and Harbor Lane went from S01E03 to S01E06 at a block's end.
+    _ledger_was = _ledger_pause()
+    try:
+        _rebuilt, positions, _order = build_block_rotation(
+            raw_tracks, ch_info, _copy.deepcopy(start_pos or {}), day_seed, block_duration_seconds,
+            channel_id, fixed_show_order, order_seed, pending_tracks=pending_tracks,
+            entry_limits=limits)
+    finally:
+        _ledger_resume(_ledger_was)
     return positions
-
-
-def _entries_ended_before(timeline, position_seconds):
-    """{lineup index: the whole length it aired with} for every entry of a cycle whose parts all ended by position_seconds of the cycle; a Shorts entry (two lineup entries in one) is left out."""
-    index = -1
-    ends, lengths, shorts = {}, {}, set()
-    for item in timeline or []:
-        if not isinstance(item, dict) or item.get("is_commercial"):
-            continue
-        seek = float(item.get("seek_offset", 0) or 0)
-        if not seek:
-            index += 2 if item.get("shorts") else 1
-            if item.get("shorts"):
-                shorts.update((index - 1, index))
-        if index < 0:
-            continue
-        duration = float(item.get("duration", 0) or 0)
-        ends[index] = max(ends.get(index, 0.0), float(item.get("start_time", 0) or 0) + duration)
-        lengths[index] = max(lengths.get(index, 0.0), seek + duration)
-    return {i: lengths[i] for i, end in ends.items() if i not in shorts and lengths[i] > 0 and end <= position_seconds}
 
 
 def entries_started_before(timeline, lineup, cutoff_seconds):
@@ -6582,41 +6483,6 @@ def holiday_cycle_record_ok(h_log, block_key):
         and isinstance(h_log.get("cycle_boundary"), (int, float)))
 
 
-def reflavor_holiday_cycle(raw_tracks, ch_info, commercial_tracks, h_log, position_seconds, seed, channel_id,
-                           order_seed, cutoff_seconds, pending_tracks=None):
-    """Rebuilds the airing cycle of a holiday day after durations changed: every entry that has started stays exactly as it was and the rest is drawn again from the positions after them; None when the saved record is missing or its entries cannot be tied to the timeline or their shows."""
-    record = h_log.get("cycle_start_pos")
-    lineup = h_log.get("cycle_lineup")
-    timeline = h_log.get("timeline")
-    if (not isinstance(record, dict) or not isinstance(record.get("positions"), dict)
-            or not isinstance(lineup, list) or not lineup or not timeline):
-        return None
-    prior = record.get("kept")
-    if not isinstance(prior, int) or prior < 0:
-        return None
-    kept = entries_started_before(timeline, lineup, float(position_seconds) + 0.001)
-    if kept is None or kept < prior:
-        return None
-    kept_lineup = [dict(entry) if isinstance(entry, dict) else entry for entry in lineup[:kept]]
-    for index, length in _entries_ended_before(timeline, float(position_seconds)).items():
-        if index < kept and isinstance(kept_lineup[index], dict) and not kept_lineup[index].get("_aired_duration"):
-            # WARNING: owner 2026-12-02 (S433): an entry that already ended keeps the length it aired with; a longer length measured after it ended would put the clock back inside it and air its last minutes again.
-            kept_lineup[index]["_aired_duration"] = length
-    fixed_order = h_log.get("show_order")
-    if kept == prior:
-        tail_start = copy.deepcopy(record["positions"])
-    else:
-        tail_start = positions_after_aired_entries(
-            raw_tracks, holiday_rotation_settings(ch_info), record["positions"], seed, HOLIDAY_DAY_SECONDS,
-            channel_id, fixed_order, order_seed, lineup[prior:], kept - prior, pending_tracks=pending_tracks)
-        if tail_start is None:
-            return None
-    return build_holiday_cycle(
-        raw_tracks, ch_info, commercial_tracks, tail_start, h_log.get("cycle_start_commercial"), seed,
-        channel_id, fixed_order, order_seed, cutoff_seconds, kept_lineup=kept_lineup,
-        pending_tracks=pending_tracks)
-
-
 def _episode_label(path):
     name = os.path.splitext(os.path.basename(str(path)))[0]
     _tag = movie_tag_parts(name)
@@ -6792,6 +6658,12 @@ def block_key_for(now, block_name):
 def block_day_seed(seed_date, channel_num, block_offset):
     """The date-and-channel seed a block's show order is drawn from; seed_date is any date or datetime."""
     return seed_date.year * 1000 + seed_date.timetuple().tm_yday + int(str(channel_num)) + block_offset
+
+
+def marathon_ad_seed(channel_num):
+    """The seed a marathon's commercials are laid out from: one per channel, the same every day."""
+    # WARNING: 3-day test, 2027-01-02 (ch09 00:00): the commercials were laid out again for each date, so at midnight the whole run had another length and the show on air, and every one after it, moved.
+    return int(str(channel_num)) + block_seed_offset("Marathon", 0)
 
 
 # ============================================================================
@@ -10900,16 +10772,35 @@ def _asr_speech_after(raw_spans, start_sample, end_sample):
     return sum(max(0, min(sp["end"], end_sample) - max(sp["start"], start_sample)) for sp in raw_spans) / 16000.0
 
 
+def _plain_wav_sound(wav_path):
+    """The sound bytes of a WAV file, when it is 16 kHz, one channel, 16 bits, as the app writes its caption chunks; None for any other file."""
+    # WARNING: owner send_logs115 2026-12-30 ("could not be captioned: No module named 'wave'"): Python's own WAV reader is not in the installed .exe, whose Python parts are fixed when it is built, so an update that used it stopped every caption. The file is read by hand: "RIFF", its size, "WAVE", then parts of a name, a size and that many bytes (and one more after an odd size).
+    try:
+        with open(wav_path, "rb") as fh:
+            data = fh.read()
+    except OSError as read_error:
+        log.info("[ASR] the sound file %s could not be read: %s", wav_path, read_error)
+        return None
+    if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return None
+    at, plain = 12, False
+    while at + 8 <= len(data):
+        name, size = data[at:at + 4], int.from_bytes(data[at + 4:at + 8], "little")
+        part = at + 8
+        if name == b"fmt ":
+            numbers = [int.from_bytes(data[part + n:part + n + width], "little") for n, width in ((0, 2), (2, 2), (4, 4), (14, 2))]
+            plain = size >= 16 and numbers == [1, 1, 16000, 16]
+        elif name == b"data":
+            return data[part:part + size] if plain else None
+        at = part + size + (size & 1)
+    return None
+
+
 def _asr_read_wav(wav_path):
     """The sound of a chunk file as the caption model takes it (16 kHz, one channel, -1 to 1), read straight from the file; None when it is not such a plain WAV, so the library's own reader is used."""
     # WARNING: owner send_logs109 2026-12-29: faster-whisper's decode_audio runs a whole garbage collection after every read, which holds every thread, the screen too: the picture stopped about 240 ms at each caption chunk, twice a minute. The app writes its chunks in this format itself, so nothing has to be converted.
-    import wave
-    try:
-        with wave.open(wav_path, "rb") as fh:
-            if (fh.getnchannels(), fh.getsampwidth(), fh.getframerate(), fh.getcomptype()) != (1, 2, 16000, "NONE"):
-                return None
-            data = fh.readframes(fh.getnframes())
-    except (OSError, EOFError, wave.Error, TypeError):
+    data = _plain_wav_sound(wav_path)
+    if data is None:
         # WARNING: the normal end for a file that is not a plain WAV or was cut short: the library's reader decides.
         return None
     import numpy as _np
@@ -11518,7 +11409,6 @@ def caption_speed_test(should_stop=None):
     """The caption speed test: the live caption model reads CAPTION_SPEED_TEST_FILE (real speech, beside the whisper models) played CAPTION_SPEED_TEST_REPEATS times, the same way live captions read a chunk; returns seconds of speech read per second, or None when it could not run (no clip, no model, ffmpeg failed) or should_stop() turned true while it ran."""
     import subprocess
     import tempfile
-    import wave
     sample = os.path.join(resolve_whisper_model_dir(), _CAPTION_SPEED_TEST_FILE)
     if not os.path.isfile(sample):
         log.warning("[CAPTION SPEED] no speech clip at %s; the caption speed test cannot run", sample)
@@ -11538,8 +11428,7 @@ def caption_speed_test(should_stop=None):
         if made.returncode != 0:
             log.warning("[CAPTION SPEED] ffmpeg could not prepare the speech clip (exit %s): %s", made.returncode, _helper_said(made))
             return None
-        with wave.open(wav_path, "rb") as w:
-            speech_sec = w.getnframes() / float(w.getframerate() or 16000)
+        speech_sec = len(_plain_wav_sound(wav_path) or b"") / 32000.0
         with _asr_slot("caption_speed_test"):
             t0 = time.monotonic()
             _asr_transcribe_chunk(model, wav_path, _ASR_LANGUAGE, _ASR_LIVE_BEAM_SIZE, temperature=0.0, should_stop=should_stop, language_check="off", sound_tags=False, thin_recheck=False)
@@ -13304,6 +13193,8 @@ def check_media_truly_ended(
         return False, None
 
     if state in ("ended", "stopped"):
+        # WARNING: owner 2026-12-30 (send_logs121): the time of the first "ended" read, for the buffer wheel; _media_end_glitch_since_ms is 0, not missing, once a show has played, so the wheel never saw the end.
+        tracking["_media_end_first_read_ms"] = tracking.get("_media_end_first_read_ms") or now_ms
         _start = tracking.get("_media_end_check_start_time", 0)
         if not _start:
             tracking["_media_end_check_start_time"] = now_ms
@@ -13331,6 +13222,7 @@ def check_media_truly_ended(
 
     tracking["_media_end_check_start_time"] = 0
     tracking["_media_end_glitch_since_ms"] = 0
+    tracking["_media_end_first_read_ms"] = 0
     tracking["_media_end_confirmed"] = False
     return False, None
 

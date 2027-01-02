@@ -12,6 +12,7 @@ executable locked, so the swap can only happen after the app has exited.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import logging.handlers
@@ -483,6 +484,227 @@ def _apply_payload(install_dir, files, on_file=None):
                 _move_aside_and_copy(source, target)
         if on_file is not None:
             on_file(index + 1, len(files))
+
+
+# ============================================================================
+# SECTION: Files marked for administrators only
+# ============================================================================
+# WARNING: owner 2026-12-30 ("this update fix needs to work for everyone"): Retro TV Emulator.exe on his Windows 11 PC carried Windows' High Mandatory Level mark (send_logs117 and 118: "Access is denied" on every update for two days, with every program closed), so only a program run as administrator could change it. The update looks for that mark before it closes or changes anything, asks through the normal Windows prompt, puts the marked files of the install folder back to the normal level and installs as always; nothing else in Windows is changed.
+
+MARKS_CLEARED = 0x0
+MARKS_LEFT = 0x5
+_LABEL_INFORMATION = 0x10
+_NORMAL_LEVEL = "S:(ML;;NW;;;ME)"
+
+
+def _open_refused(path, folder=False):
+    """True when Windows answers "Access is denied" (error 5) to changing this file, or to adding a file to this folder; nothing is changed. A file in use answers another number."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.CreateFileW(_long(path), 0x2 if folder else 0x40010000, 0x7, None, 0x3, 0x02000000 if folder else 0, None)
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        return ctypes.get_last_error() == 0x5
+    kernel32.CloseHandle(handle)
+    return False
+
+
+def _security_calls():
+    import ctypes
+    from ctypes import wintypes
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+    advapi32.GetKernelObjectSecurity.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    advapi32.SetKernelObjectSecurity.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p]
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    return ctypes, wintypes, advapi32, kernel32
+
+
+def _level_of(descriptor):
+    """The level number in Windows' security record of a file (0x2000 normal, 0x3000 administrators only, 0x4000 Windows itself), 0 when it has no mark or the mark does not stop changes."""
+    # WARNING: the layout is Windows' own (MS-DTYP 2.4.6, 2.4.5 and 2.4.4.13): where the list starts is written at byte 12; the list has an 8 byte head with its count at byte 4; an entry of kind 0x11 is the mark, and its last 4 bytes are the level.
+    if len(descriptor) < 20:
+        return 0
+    start = int.from_bytes(descriptor[12:16], "little")
+    if not start or start + 8 > len(descriptor):
+        return 0
+    entry = start + 8
+    for _number in range(int.from_bytes(descriptor[start + 4:start + 6], "little")):
+        size = int.from_bytes(descriptor[entry + 2:entry + 4], "little")
+        if size < 4:
+            break
+        if descriptor[entry] == 0x11 and descriptor[entry + 4] & 0x1:
+            sid = descriptor[entry + 8:entry + size]
+            if len(sid) >= 12 and sid[1]:
+                return int.from_bytes(sid[8 + 4 * (sid[1] - 1):12 + 4 * (sid[1] - 1)], "little")
+        entry += size
+    return 0
+
+
+def _read_level(handle):
+    """The level number of an open file or folder, None when Windows does not say."""
+    ctypes, wintypes, advapi32, _kernel32 = _security_calls()
+    size = wintypes.DWORD()
+    advapi32.GetKernelObjectSecurity(handle, _LABEL_INFORMATION, None, 0, ctypes.byref(size))
+    if not size.value:
+        return None
+    descriptor = ctypes.create_string_buffer(size.value)
+    if not advapi32.GetKernelObjectSecurity(handle, _LABEL_INFORMATION, descriptor, size.value, ctypes.byref(size)):
+        return None
+    return _level_of(descriptor.raw)
+
+
+def _write_level(handle, level):
+    """Gives an open file or folder this mark; the Windows error number, 0 when it worked."""
+    ctypes, _wintypes, advapi32, kernel32 = _security_calls()
+    descriptor = ctypes.c_void_p()
+    if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(level, 1, ctypes.byref(descriptor), None):
+        return ctypes.get_last_error() or -1
+    try:
+        return 0 if advapi32.SetKernelObjectSecurity(handle, _LABEL_INFORMATION, descriptor) else (ctypes.get_last_error() or -1)
+    finally:
+        kernel32.LocalFree(descriptor)
+
+
+def _open_for_level(path, right):
+    """Opens a file or folder only to read (0x20000) or change (0x80000) its mark, itself and never what a link points to; None when Windows refuses."""
+    _ctypes, wintypes, _advapi32, kernel32 = _security_calls()
+    handle = kernel32.CreateFileW(_long(path), right, 0x7, None, 0x3, 0x02200000, None)
+    return None if handle is None or handle == wintypes.HANDLE(-1).value else handle
+
+
+def _level(path):
+    """The level number of a file or folder (_level_of); None when it cannot be read."""
+    if os.name != "nt":
+        return 0
+    handle = _open_for_level(path, 0x20000)
+    if handle is None:
+        return None
+    try:
+        return _read_level(handle)
+    finally:
+        _security_calls()[3].CloseHandle(handle)
+
+
+def _is_admin_mark(level):
+    """True for a level above the normal one, which keeps a program that runs normally from changing the file."""
+    return bool(level) and level > 0x2000
+
+
+def _set_normal_level(path):
+    """Puts one file or folder back to Windows' normal level, with Windows' own icacls when the direct way does not take; raises OSError when it stays marked."""
+    code = None
+    handle = _open_for_level(path, 0x80000)
+    if handle is not None:
+        try:
+            code = _write_level(handle, _NORMAL_LEVEL)
+        finally:
+            _security_calls()[3].CloseHandle(handle)
+    if code == 0 and not _is_admin_mark(_level(path)):
+        return
+    icacls = os.path.join(os.environ.get("SystemRoot") or "C:\\Windows", "System32", "icacls.exe")
+    subprocess.run([icacls, path, "/setintegritylevel", "M", "/Q"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+    if _is_admin_mark(_level(path)):
+        raise OSError(code or errno.EACCES, "Windows did not change the mark", path)
+
+
+def _admin_only_files(install_dir, files):
+    """The files and folders this update has to change that Windows keeps for administrators only (the mark above); [] on a normal install."""
+    found, folders = [], {install_dir}
+    for _source, relative in files:
+        target = os.path.join(install_dir, relative)
+        folders.add(os.path.dirname(target))
+        if os.path.isfile(_long(target)) and _open_refused(target):
+            found.append(target)
+    found += [folder for folder in sorted(folders) if os.path.isdir(_long(folder)) and _open_refused(folder, folder=True)]
+    return [path for path in found if _is_admin_mark(_level(path))]
+
+
+def clear_admin_marks(install_dir):
+    """Run as administrator (--clear-marks): every marked file and folder of the install folder goes back to the normal level. Links to other places are not followed. Returns MARKS_CLEARED or MARKS_LEFT."""
+    install_dir = os.path.abspath(install_dir)
+    if not any(name.lower().endswith(".exe") for name in os.listdir(install_dir)) or not os.path.isdir(os.path.join(install_dir, "_internal")):
+        return MARKS_LEFT
+    left = 0
+    for folder, names, file_names in os.walk(install_dir):
+        names[:] = [name for name in names if not os.path.islink(os.path.join(folder, name)) and not os.path.isjunction(os.path.join(folder, name))]
+        for path in [folder] + [os.path.join(folder, name) for name in file_names]:
+            if os.path.islink(path) or not _is_admin_mark(_level(path)):
+                continue
+            try:
+                _set_normal_level(path)
+            except OSError as exc:
+                left += 1
+                _log_swallowed("update_helper: putting a file back to the normal level", exc)
+    return MARKS_LEFT if left else MARKS_CLEARED
+
+
+def _run_as_administrator(install_dir):
+    """Starts this helper once through the normal Windows prompt to clear the marks and waits for it; its exit code, or None when the prompt was answered No."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _ExecuteInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND), ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR),
+                    ("lpParameters", wintypes.LPCWSTR), ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
+                    ("lpIDList", ctypes.c_void_p), ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY), ("dwHotKey", wintypes.DWORD),
+                    ("hIcon", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+
+    arguments = ([] if getattr(sys, "frozen", False) else [os.path.abspath(__file__)]) + ["--clear-marks", install_dir]
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_ExecuteInfo)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    info = _ExecuteInfo(cbSize=ctypes.sizeof(_ExecuteInfo), fMask=0x40, lpVerb="runas", lpFile=sys.executable,
+                        lpParameters=subprocess.list2cmdline(arguments), lpDirectory=tempfile.gettempdir(), nShow=0)
+    if not shell32.ShellExecuteExW(ctypes.byref(info)) or not info.hProcess:
+        log.warning("[UPDATE DIAG] The Windows prompt was not accepted (error %d)", ctypes.get_last_error())
+        return None
+    try:
+        kernel32.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
+        code = wintypes.DWORD()
+        kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+        return int(code.value)
+    finally:
+        kernel32.CloseHandle(info.hProcess)
+
+
+def _unlock_admin_files(install_dir, files):
+    """Before an install: clears the administrators-only mark when the install has it, after a box that says why and the Windows prompt. True when the install can go on."""
+    try:
+        marked = _admin_only_files(install_dir, files)
+    except Exception as exc:
+        _log_swallowed("update_helper: looking for files kept for administrators only; the update goes on", exc)
+        return True
+    if not marked:
+        return True
+    log.info("[UPDATE DIAG] %d file(s) and folder(s) are marked for administrators only (first: %s); Windows is asked to put them back to normal", len(marked), marked[0])
+    show_info("WINDOWS NEEDS YOUR OK TO UPDATE\n\nWindows locked the program's files, so the update\ncannot replace them yet.\n\nClick OK, then click Yes when Windows asks.\nThis is only needed once.", install_dir=install_dir)
+    try:
+        code = _run_as_administrator(install_dir)
+        still = _admin_only_files(install_dir, files)
+    except Exception as exc:
+        _log_swallowed("update_helper: asking Windows to put the locked files back to normal", exc)
+        return False
+    if still:
+        log.error("[UPDATE DIAG] %d file(s) and folder(s) are still marked for administrators only (first: %s, answer %s)", len(still), still[0], code)
+        return False
+    log.info("[UPDATE DIAG] The files are back to normal; the update goes on")
+    return True
 
 
 # ============================================================================
@@ -2136,6 +2358,11 @@ def apply_update(metadata_path):
         progress.close()
         _start_again(command, install_dir, False)
         raise RuntimeError("Not enough space on the disk for the update: %s" % short)
+    if not _unlock_admin_files(install_dir, files):
+        progress.fail("NOT INSTALLED - WINDOWS NEEDS YOUR OK")
+        progress.close()
+        _start_again(command, install_dir, False)
+        raise RuntimeError("The program's files are locked for administrators and Windows was not allowed to unlock them; nothing was changed")
     _stop_server_service(install_dir)
     program_was_open = _close_program(install_dir, parent_pid)
     _close_other_programs_of(install_dir, parent_pid)
@@ -2329,11 +2556,14 @@ def main(argv=None):
     parser.add_argument("--preview-bar", action="store_true", dest="preview_bar")
     parser.add_argument("--ask", dest="ask_text")
     parser.add_argument("--inform", dest="inform_text")
+    parser.add_argument("--clear-marks", dest="clear_marks")
     args = parser.parse_args(argv)
     if args.ask_text is not None:
         return ask_yes_no(args.ask_text, install_dir=_theme_install_dir())
     if args.inform_text is not None:
         return show_info(args.inform_text, install_dir=_theme_install_dir())
+    if args.clear_marks is not None:
+        return clear_admin_marks(args.clear_marks)
     if args.preview_bar:
         return preview_progress_bar(install_dir=os.path.dirname(os.path.abspath(sys.argv[0])))
     if not args.metadata_path:

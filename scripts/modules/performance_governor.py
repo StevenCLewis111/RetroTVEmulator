@@ -22,6 +22,7 @@ import ctypes
 import hashlib
 import logging
 import os
+import gc
 import platform
 import re
 import threading
@@ -37,7 +38,34 @@ log = logging.getLogger(__name__)
 # SECTION: Swallowed-failure lines (shared by every script)
 # ============================================================================
 _swallowed_failure_counts = {}
+_memory_cleanup = {"watching": False, "whole_ran": False, "whole_at": 0.0}
 _swallowed_failure_lock = threading.Lock()
+
+
+def _note_memory_cleanup(phase, info):
+    """Python calls this around each of its memory cleanups; one that looked at everything is noted for keep_memory_cleanup_short."""
+    if phase == "stop" and info.get("generation") == 2:
+        _memory_cleanup["whole_ran"] = True
+
+
+def keep_memory_cleanup_short(covered=False):
+    """Called by the main loop every frame. Once Python's memory cleanup has looked at everything the program holds, what it kept is set aside (gc.freeze), so the next one looks only at what is new since; `covered` (a channel change's grey is up) lets one cleanup of everything run again every MEMORY_WHOLE_CLEANUP_EVERY_SECONDS."""
+    # WARNING: owner 2026-12-31 (send_logs122): the guide, the schedule and the library are millions of small objects, and every cleanup went through all of them with the whole program standing still, 110 to 250 ms at a time and many times an hour; the player lost 3 or more pictures in a row each time. Measured with the app's own Python on tables that size: 247 ms at the longest before, 11 ms after.
+    # WARNING: what is set aside is still freed the moment nothing uses it; only things that hold each other in a ring wait for the cleanup of everything.
+    held = _memory_cleanup
+    now = time.monotonic()
+    if not held["watching"]:
+        held.update(watching=True, whole_at=now)
+        gc.callbacks.append(_note_memory_cleanup)
+        return
+    if covered and now - held["whole_at"] >= MEMORY_WHOLE_CLEANUP_EVERY_SECONDS:
+        held["whole_at"] = now
+        gc.unfreeze()
+        freed = gc.collect()
+        log.info("[MEMORY CLEANUP] everything looked at again under a channel change: %d object(s) freed in %.0f ms", freed, (time.monotonic() - now) * 1000.0)
+    if held["whole_ran"]:
+        held["whole_ran"] = False
+        gc.freeze()
 
 
 def log_swallowed(where, error):
@@ -190,6 +218,8 @@ CAPTION_CADENCE = {
 # VALUES CHANGE HERE (DVD player captions for regular video files, in milliseconds: wait for the caption-source lookup, wait for VLC to list a caption track, check interval, keep VLC's own subtitle track off after a burned-in file starts, check interval for that)
 DVD_CAPTIONS_LOOKUP_TIMEOUT_MS = 20000
 # WARNING: the longest the DVD load screen waits for the disc to say which one it is (a drive that has to spin up, or a busy PC); the disc then plays without its fixes.
+# VALUES CHANGE HERE (game_deck.py dvd_video_is_playing: how often the screen saver's check looks whether the DVD picture moves)
+DVD_MOVING_LOOK_EVERY_MS = 500
 DVD_DISC_LOOK_TIMEOUT_MS = 20000
 DVD_CAPTIONS_TRACK_TIMEOUT_MS = 8000
 DVD_CAPTIONS_POLL_MS = 500
@@ -522,9 +552,6 @@ FIRST_SHOW_LEAD_HOLD_SECONDS = 10.0
 NEW_CHANNEL_REASK_SECONDS = 3.0
 NEW_CHANNEL_REASK_EVERY_S = 0.25
 
-# VALUES CHANGE HERE (owner log 2026-11-21: the longest a background scheduler call of a channel waits for the call of that channel already running before it runs beside it)
-SCHED_ONE_BUILD_WAIT_S = 20.0
-
 # VALUES CHANGE HERE (owner 2026-11-21, the playback thread: a channel change or playback step that runs longer than the first number writes one line naming how long it took; one that runs longer than the second is set aside, its call stack is written, and a fresh playback thread takes over so channel changes never stop)
 PLAYBACK_STEP_SLOW_LOG_S = 1.0
 PLAYBACK_STEP_STUCK_S = 10.0
@@ -538,6 +565,8 @@ PLAYBACK_STEP_ASIDE_MAX_S = 5.0
 # VALUES CHANGE HERE (owner 2026-11-21, "STAY ON SCHEDULE AT ALL TIMES": how far ahead, and how many items at most, the scheduler prepares each station's next items with their clock starts, so the next item, a commercial break and a channel change are answered from them; the block on air and the next blocks, up to these)
 HUB_PREPARED_AHEAD_SECONDS = 3600.0
 HUB_PREPARED_ITEMS_MAX = 240
+# VALUES CHANGE HERE (scripts/media/media_library.py _prepared_item: how many seconds before its own start the next item answers for when nothing else holds the moment)
+HUB_PREPARED_GAP_SECONDS = 2.0
 # VALUES CHANGE HERE (owner 2026-11-22: how many hours of each station's projected next blocks or cycles are kept in memory, so the prepared items carry on into the next block, the next day or the next Marathon cycle before it starts)
 HUB_NEXT_BLOCKS_KEEP_HOURS = 26.0
 # VALUES CHANGE HERE (owner 2026-11-21: how many of each station's prepared items get their open facts (length, loudness, picture size, file check) read ahead on a background thread, and how often one file's facts are read again)
@@ -590,9 +619,6 @@ HUB_ROW_GENERATION_START_TOLERANCE_SECONDS = 60.0
 # VALUES CHANGE HERE (schedule hub future rows: how many hours ahead of the clock the background step works out what each channel will air and saves it in the hub for the guide to read; 192 is the guide's seven day span plus one extra day)
 HUB_FUTURE_HOURS_AHEAD = 192.0
 
-# VALUES CHANGE HERE (guide future: the first this many hours ahead are redrawn whenever a file length comes in; past them, each further day of this length is redrawn only once every file in it has a measured length, so the far guide does not keep shifting)
-GUIDE_LIVE_HOURS = 24.0
-
 # VALUES CHANGE HERE (update install: milliseconds the full bar stays up before the app hands over to the updater and restarts)
 UPDATE_INSTALL_HOLD_AT_100_MS = 700
 
@@ -610,12 +636,6 @@ UPDATE_INSTALL_UNPACK_EASE_MS = 2500
 
 # VALUES CHANGE HERE (update install: the fraction the bar stops at while the unpacking is still running)
 UPDATE_INSTALL_UNPACK_HOLD_FRACTION = 0.99
-
-# VALUES CHANGE HERE (schedule hub future rows: seconds the background step waits after working out one channel, before the next channel, so playback is never crowded)
-HUB_FUTURE_BETWEEN_CHANNELS_SECONDS = 4.0
-
-# VALUES CHANGE HERE (schedule hub future rows: seconds after boot before the background step starts, so the future is never worked out during boot)
-HUB_FUTURE_START_DELAY_SECONDS = 45.0
 
 # VALUES CHANGE HERE (schedule hub future rows, owner 2026-11-18: a channel's guide is worked out again only when one of its files got a length, measured or estimated, as the last step of that file's scan; it waits this many seconds after the last such length before it does, so a run of scans makes one update, and it saves this many rows per turn on the database, letting go between turns)
 HUB_FUTURE_SETTLE_SECONDS = 20.0
@@ -642,9 +662,6 @@ HUB_NO_ROWS_RETRY_SECONDS = 60.0
 INDEX_SPEED_MIN_READ_SECONDS = 0.2
 # VALUES CHANGE HERE (owner 2026-11-27: seconds a User waits for the server's copy of a video's header and index before it reads it over the share itself)
 INDEX_FROM_SERVER_WAIT_SECONDS = 20.0
-
-# VALUES CHANGE HERE (schedule hub future rows: seconds the background step waits before looking again while heavy work holds it back; owner 2026-11-24: when every channel is up to date it is woken by countdowns and settings changes, never by this)
-HUB_FUTURE_IDLE_SECONDS = 30.0
 
 # VALUES CHANGE HERE (hub writer tick: seconds between the scheduler's bookkeeping passes for the channel on screen)
 HUB_WRITER_WATCHED_SECONDS = 0.5
@@ -1536,6 +1553,16 @@ GUIDE_PAST_HALF_HOURS = 0
 # VALUES CHANGE HERE (main script, the guide's prepared table, owner 2026-11-23: seconds the table worker waits after the hub notes a change so a run of writes is taken in one build; hours back from now whose aired rows are read again when a show starts or ends (older history is kept as built); the longest it sleeps with no change noted, so midnight and a switch of setup are never missed by more)
 GUIDE_TABLE_SETTLE_SECONDS = 1.0
 GUIDE_TABLE_RECENT_HOURS = 6.0
+
+# VALUES CHANGE HERE (guide table: seconds before its first spot that are read too, so a break the day begins in stays with the show it belongs to)
+GUIDE_TABLE_LOOK_BACK_SECONDS = 3600.0
+
+# VALUES CHANGE HERE (guide table: the longest a changed channel's guide row waits for channel changes and loads to be over, in seconds)
+GUIDE_TABLE_YIELD_MAX_SECONDS = 5.0
+
+# VALUES CHANGE HERE (media library: the longest a background job steps aside for a channel change that waits for the library, in seconds, and how often it looks again)
+LIBRARY_PLAYER_FIRST_MAX_SECONDS = 0.5
+WAIT_MEDIA_LIBRARY_PLAYER_FIRST_SLEEP = 0.01
 # VALUES CHANGE HERE (owner 2026-11-27: "the guide needs to build that once for 8 days. leave day 8 not visible": days the guide's table keeps ready after the 7 it shows; at midnight the table moves on one day and only the new last day is read)
 GUIDE_TABLE_HIDDEN_DAYS = 1
 # VALUES CHANGE HERE (seconds between writes of the guide's saved table, assets/data/guide_table.json, while only shows start and end; a build, a start and a midnight write it at once)
@@ -1546,6 +1573,8 @@ GUIDE_ROW_CACHE_TTL_S = 20.0
 GUIDE_ROW_CACHE_MAX = 24
 # VALUES CHANGE HERE (retro_tv_emulator.py, owner 2026-12-25: seconds of an already-aired item the schedule still names past which the skip is logged as a warning (the server's rows repeat a show))
 PLAY_AHEAD_WARN_S = 60.0
+# VALUES CHANGE HERE (retro_tv_emulator.change_channel, owner 2026-12-31 send_logs124: seconds a server channel may be behind its schedule when a show ends before the next one opens where the clock is instead of from its own start)
+LATE_JOIN_CLOCK_SECONDS = 300.0
 
 # VALUES CHANGE HERE (ui.py, Server Mode toggle: False greys it out in Advanced Settings (the row can still be reached with the keys and controller but cannot be turned on or off); True lets it be switched again)
 SERVER_TOGGLE_ENABLED = True
@@ -1633,6 +1662,11 @@ SHARE_RELAY_LIVE_PROBE_SECONDS = 6.0
 # VALUES CHANGE HERE (owner 2026-11-30: "1 sec of buffer is obviously not enough": a server's repackaged AVI is read into the relay's memory like any other stream, up to STREAM_BUFFER_CEILING_SECONDS ahead; bytes per read of it, and bytes kept behind what the player has taken)
 SHARE_RELAY_LIVE_READ_BYTES = 262144
 SHARE_RELAY_LIVE_KEEP_BEHIND_BYTES = 4194304
+# VALUES CHANGE HERE (owner 2026-12-30, send_logs121: one 10 s silence from the server ended an AVI's stream for good and the show fell to Static 7 minutes later, when what was held had played: seconds between two asks for the stream again; bytes compared where the new stream meets what is held; bytes of a stream's start that differ from ask to ask (its header's own number), never compared; and the part of the expected size under which a stream that ended is asked for once more)
+SHARE_RELAY_LIVE_RESUME_GAP_SECONDS = 2.0
+SHARE_RELAY_LIVE_RESUME_MATCH_BYTES = 65536
+SHARE_RELAY_LIVE_RESUME_HEADER_BYTES = 65536
+SHARE_RELAY_LIVE_SHORT_END_PART = 0.8
 # VALUES CHANGE HERE (owner 2026-11-30: "if you cant seek how are you finding the spot in the video to keep on schedule": a seek this many seconds or more away from where a repackaged AVI plays asks the server for a new stream from the clock (no more than once per LIVE_REMUX_REOPEN_GAP_SECONDS on a channel); a smaller gap, at most one key frame gap, is taken up by the 2% catch-up)
 LIVE_REMUX_REOPEN_MIN_SECONDS = 15.0
 LIVE_REMUX_REOPEN_GAP_SECONDS = 30.0
@@ -1678,8 +1712,13 @@ TRAY_MENU_LETTER_BOX_PAD_Y_PX = 1
 # VALUES CHANGE HERE (owner 2026-11-18, a User keeping time with its server; mirrored in retro_tv_emulator.py: seconds the two clocks may differ before a break or a channel change corrects them by a jump; and, owner 2026-12-13 ("an accurate read of the clock"; "do the check every 2 mins"), how many times the User asks the server for its time at each 2-minute check, the answer with the shortest round trip, the most accurate, being the one used)
 SERVER_CLOCK_DRIFT_TOLERANCE_S = 2.0
 SERVER_CLOCK_SAMPLES = 5
+# VALUES CHANGE HERE (owner 2026-12-31, send_logs122: a check whose five answers were all 2 to 4 s on the way read the server's clock 1 to 2 s wrong, and the show sped up, then slowed down again at the next check; seconds of round trip up to which an answer is exact enough to be used as it is, and seconds added to half a slower answer's round trip, inside which it cannot tell the clock moved)
+SERVER_CLOCK_EXACT_TRIP_S = 0.3
+SERVER_CLOCK_SLOW_SLACK_S = 0.1
 # VALUES CHANGE HERE (owner 2026-12-13; server_sync.py: seconds between the questions of one 2-minute check; each is timed at both ends, so the time it took on the way cancels out)
 SERVER_TIME_ASK_GAP_SECONDS = 0.2
+# VALUES CHANGE HERE (server_sync.py: seconds the thread that reads what the Users send waits before it looks who is connected again; a message is read the moment it comes)
+SERVER_LISTEN_WAIT_SECONDS = 0.25
 # VALUES CHANGE HERE (owner 2026-12-13: seconds past the 2 minutes the answers of a check may come late before the check says no time came from the server)
 SERVER_CLOCK_ANSWER_LATE_SECONDS = 30.0
 # VALUES CHANGE HERE (media_library.py, owner 2026-12-13 "make sure it has the right length measured": seconds before the header's end where the read of a file's real end starts, the least a header may overstate the length before the real end is kept, and seconds that read may take)
@@ -3511,7 +3550,6 @@ PICTURE_BOX_BETWEEN_FILES_SECONDS = 1.0
 PICTURE_BOX_IDLE_SLEEP_SECONDS = 20.0
 SWEEP_SKIP_BACKOFF_SECONDS = 1.0
 PROBE_NOW_STATE_TTL_SECONDS = 3.0
-ONDEMAND_DURATION_PROBE_COOLDOWN_SECONDS = 30.0
 GUIDE_BACKOFF_MULTIPLIER = 2.0
 UPCOMING_PROBE_RESWEEP_COOLDOWN_SECONDS = 30.0
 UPCOMING_PROBE_SAVE_THROTTLE_SECONDS = 10.0
@@ -3525,6 +3563,8 @@ GUIDE_CLOSED_REBUILD_SECONDS = 15.0
 
 # VALUES CHANGE HERE (Python turn-taking: seconds a Python thread may run before it must give another thread a turn; the screen thread waits at most about this long for its turn behind background Python work; Python's own default is 0.005)
 PYTHON_SWITCH_INTERVAL_SECONDS = 0.001
+# VALUES CHANGE HERE (owner 2026-12-31, send_logs122 "audio and video stalling": seconds between two cleanups that look at everything the program holds again, done under the grey of a channel change; see keep_memory_cleanup_short)
+MEMORY_WHOLE_CLEANUP_EVERY_SECONDS = 3600.0
 ORDERED_CONTENT_CACHE_TTL_MS = 8000
 LOUDNESS_TIMEOUT_BACKOFF_SECONDS = (600, 1800, 7200, 21600)
 
@@ -3667,6 +3707,9 @@ SAME_CHANNEL_AUDIO_HOLD_MS = 0
 END_PROXIMITY_MS = 2000
 # VALUES CHANGE HERE (owner 2026-12-29, send_logs114: "move on to the next show and use the slow down/speed up by 2% to get you back on track", "this is only for the end of a movie off by a few secs": milliseconds before a file's known length within which the player's "ended" is the file's real end, so the next item opens at once instead of after the 2.2 s glitch check; the seconds left go to the 2% speed)
 END_SHORT_MS = 10000
+# VALUES CHANGE HERE (retro_tv_emulator._stream_dropped, owner 2026-12-31 send_logs124: a picture that stops with more than this many seconds of its file left, and more than this share of the file, did not finish: its stream dropped)
+STREAM_DROP_LEFT_SECONDS = 45.0
+STREAM_DROP_LEFT_SHARE = 0.08
 # VALUES CHANGE HERE (main script, owner 2026-11-24 "commercial either cut audio off too soon at the end of the commercial or cut commercial short": when the clock moves to the next item while the file on screen has no more than this many milliseconds of its own left, it plays to its end and the next item opens from its first second, instead of being muted and cut)
 CLOCK_SWITCH_FINISH_GRACE_MS = 1500
 WEDGED_STOP_TIMEOUT_SECONDS = 5
@@ -4291,6 +4334,17 @@ PRIME_RECHECK_SECONDS = 600.0
 PRIME_HOLD_MARGIN_SECONDS = 120.0
 # VALUES CHANGE HERE (server_planner.py, owner 2026-11-24: the schedule rows a server sends its Users start this many seconds before now, so the show on air and the ones just before it are in them)
 SERVER_ROWS_BEHIND_S = 10800.0
+# VALUES CHANGE HERE (scripts/modules/regular_planner.py: how long Regular's planner steps aside for the player before one channel, at most, and how often it looks again, in seconds)
+REGULAR_PLAN_YIELD_MAX_SECONDS = 10.0
+REGULAR_PLAN_YIELD_LOOK_SECONDS = 0.25
+# VALUES CHANGE HERE (retro_tv_emulator.py _plan_regular: a channel with nothing planned is asked for again this often, in seconds)
+REGULAR_PLAN_ASK_GAP_SECONDS = 5.0
+# VALUES CHANGE HERE (scripts/media/guide_table.py combine: how many seconds in all a planned show may be moved on past what runs over into it)
+GUIDE_MOVE_ON_MAX_SECONDS = 300.0
+# VALUES CHANGE HERE (scripts/media/guide_table.py tidy_cells: how many seconds two shows that aired may overlap in the saved rows and both stay in the guide)
+GUIDE_AIRED_OVERLAP_MAX_SECONDS = 30.0
+# VALUES CHANGE HERE (scripts/server/server_planner.py with_row_on_air: how many seconds past the moment of reading a row just gone on air is still looked for)
+ROW_ON_AIR_LOOK_S = 60.0
 # VALUES CHANGE HERE (server_planner.py, owner 2026-11-24 "bones is on the server computer and monk is on the user computer. its not on schedule at all": seconds after a planning run that left a served channel with no rows in the HUB before it plans again, instead of waiting for the next midnight or a change of the profile)
 SERVER_PLAN_RETRY_SECONDS = 120.0
 # VALUES CHANGE HERE (owner 2026-12-02, send_logs14: how often the server's planner looks again at channels whose last plan left files out because their length was not measured yet; a channel is planned again only when one of those lengths has been measured since)
@@ -5947,6 +6001,22 @@ def is_marked_time_critical_thread():
     return threading.get_ident() in _time_critical_idents
 
 
+_channel_load_idents = set()
+
+
+def mark_channel_load_thread(on=True):
+    """Marks the calling thread as the one that opens a channel's show now (a tune, a guide preview, the next item), or takes the mark off again."""
+    if on:
+        _channel_load_idents.add(threading.get_ident())
+    else:
+        _channel_load_idents.discard(threading.get_ident())
+
+
+def is_channel_load_thread():
+    """True on a thread that opens a channel's show now: in the library it is served from what was prepared, or before every background reader."""
+    return threading.get_ident() in _channel_load_idents
+
+
 _playback_step = {"running": False}
 
 
@@ -7189,6 +7259,10 @@ GAME_END_CHECK_SECONDS = 5.0
 # ============================================================================
 # VALUES CHANGE HERE (Media Organizer, convert.py: stall seconds)
 ORGANIZER_CONVERT_STALL_SECONDS = 150
+# VALUES CHANGE HERE (Media Organizer, convert.py, owner 2026-12-31 "ive converted these same 110 leftover files that for some reason never stick": the most seconds of picture a damaged file may have lost for the copy made around its bad spots to replace it; with more gone the original stays and its Note says what is missing)
+ORGANIZER_REPAIR_MAX_LOST_SECONDS = 60
+# VALUES CHANGE HERE (Media Organizer, convert.py: a picture that stands still longer than this many seconds in such a copy is a bad spot)
+ORGANIZER_REPAIR_GAP_SECONDS = 1.0
 # VALUES CHANGE HERE (Media Organizer, gpu.py: recheck days)
 ORGANIZER_GPU_RECHECK_DAYS = 30
 # VALUES CHANGE HERE (Media Organizer, lanes.py: seconds a lane must run steadily before one more film is tried)
@@ -7355,6 +7429,8 @@ CAPTION_REPEAT_WHOLE_MAX_GAP_SEC = 10.0
 
 # VALUES CHANGE HERE (server_sync._send_message, owner 2026-12-25 send_logs93: "did you ever figure out why it was disconnecting so much"): the slowest pace in bytes a second a computer on the schedule link may take a message at before the link is dropped; a message bigger than the link's own time limit allows at this pace gets the time it needs (a 1 MB piece of an index copy over Wi-Fi had 2 s and the User was dropped at 03:47:57)
 LINK_SEND_MIN_BYTES_PER_S = 262144
+# VALUES CHANGE HERE (server_sync._send_message, owner 2026-12-31 send_logs124 and 125: 15 dropped links in a day, each after a message of any size had 2 s on a Wi-Fi link that pauses for longer): the least seconds any message gets before the link is dropped
+LINK_SEND_MIN_SECONDS = 8.0
 
 # VALUES CHANGE HERE (retro_tv_emulator._channel_lock_idle_move, owner 2026-12-25: "check this gap for burn in protection and the new password protection ... if you pause on that station and walk away, it jumps to the next channel if you go inactive after 60 secs of no activity"): seconds a locked channel's PIN box may stay up with no key, button or mouse before the TV moves on to the next channel
 CHANNEL_LOCK_IDLE_SECONDS = 60
@@ -7400,7 +7476,7 @@ WAIT_MAIN_COPY_LOGS_WHILE_PAUSED_WAIT = 0.5
 WAIT_MAIN_TIDY_LOGS_FOLDER_WAIT = 60.0
 WAIT_MAIN_BACKGROUND_SUBSYSTEM_WORKER_WAIT = 0.1
 WAIT_MAIN_NEW_CHANNEL_FIRST_SHOW_WORKER_WAIT = 1.0
-WAIT_MAIN_HUB_ROW_SYNC_WORKER_WAIT = 1.0
+WAIT_MAIN_COVER_END_SLEEP = 0.01
 WAIT_MAIN_SCREEN_ASK_LOOP_WAIT = 1.0
 WAIT_MAIN_SERVER_ROWS_PLACE_LOOP_WAIT = 5.0
 WAIT_MAIN_WATCHDOG_HOLD_MUTE_DURING_BUFFERING_SLEEP = 0.1
@@ -7410,7 +7486,6 @@ WAIT_MAIN_ACQUIRE_SINGLE_INSTANCE_SLEEP = 0.2
 WAIT_MAIN_WATCH_SLEEP = 0.75
 WAIT_MAIN_PENDING_PROBE_WORKER_WAIT = 1.0
 WAIT_MAIN_WORKER_TIMEOUT = 1.0
-WAIT_MAIN_RUN_SLEEP = 0.3
 WAIT_MAIN_PROBE_UPCOMING_MEDIA_WAIT_2 = 0.25
 WAIT_MAIN_BOOT_SERVER_CHECK_SLEEP = 0.1
 WAIT_MAIN_WAKE_MEDIA_DRIVES_WAIT = 0.05
@@ -7501,6 +7576,10 @@ WAIT_ORGANIZER_MEDIA_WEB_JSON_TIMEOUT = 8
 # VALUES CHANGE HERE (scripts/organizer/tools/retro_tv_link.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
 WAIT_ORGANIZER_RETRO_TV_LINK_CARRY_HUB_TIMEOUT = 30
 WAIT_ORGANIZER_RETRO_TV_LINK_WATCH_SLEEP = 60
+# VALUES CHANGE HERE (scripts/organizer/tools/in_use.py, owner 2026-12-30 "the organizer is suppose to be the way to remove items that are currently being use or scheduled": seconds between two looks at the files that wait until nothing has them open, the longest wait for the list when another process has it, and how often that is looked at)
+WAIT_ORGANIZER_IN_USE_LOOK_S = 5
+WAIT_ORGANIZER_IN_USE_CLAIM_S = 10
+WAIT_ORGANIZER_IN_USE_CLAIM_LOOK_SLEEP = 0.1
 # VALUES CHANGE HERE (scripts/organizer/tools/scrapers.py, owner 2026-12-27 "update the performance governor to hold the stuff it was suppose to": the fixed waits and time limits of this file, by the function they are in: seconds, except a name ending _MS, which is milliseconds for pygame.time.wait)
 WAIT_ORGANIZER_SCRAPERS_WAIT_SLEEP = 0.4
 WAIT_ORGANIZER_SCRAPERS_PAUSE_SLEEP = 0.02

@@ -63,6 +63,12 @@ def _time_critical():
         return _check()
     return threading.current_thread() is threading.main_thread()
 
+
+def _opens_a_channel():
+    """True on the thread that opens a channel's show now (performance_governor.mark_channel_load_thread)."""
+    _check = getattr(_governor, "is_channel_load_thread", None)
+    return _check is not None and _check()
+
 # ============================================================================
 # SECTION: Storage location & database
 # ============================================================================
@@ -396,6 +402,7 @@ class MediaLibrary:
         self.db_path = db_path
         self._lock = threading.RLock()
         self._screen_memo = {}
+        self._player_waits = 0
         # WARNING: owner logs 2026-11-25 (server PC, profile mode): the screen thread waited 1.5 to 5 s for the database on every tune only to turn a path into its key, while the guide table and the profile rows read it; a key whose size and time still match is answered from memory.
         self._path_key_memo = {}
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
@@ -611,15 +618,29 @@ class MediaLibrary:
         """Takes the database for a read: any background thread waits its turn; the screen thread only takes it when nobody else holds it and gets False otherwise; the playback thread gets False while the database is busy only when the answer for memo_key was prepared ahead, and otherwise waits its turn and reads it."""
         # WARNING: owner log 2026-11-18: the screen thread waited up to 3.7 s here behind the guide's background writes; it never waits, and reads the answer it last saw instead.
         # WARNING: owner 2026-11-21: "it precaches information so it never needs to look last min"; the playback thread uses what was prepared ahead, and a fact nobody prepared is read for real, never guessed, because a wrong fact takes the channel off schedule.
-        if not _time_critical():
+        # WARNING: 3-day test, 2027-01-01 (ch05 23:51): right after a start, with every channel being planned, a channel change waited 11 s in line behind the planner, the guide and the scans for one loudness; the thread that opens a show takes what was prepared, and otherwise goes before them (let_the_player_first).
+        if not _time_critical() and not _opens_a_channel():
+            self.let_the_player_first()
             self._lock.acquire()
             return True
         if self._lock.acquire(blocking=False):
             return True
         if threading.current_thread() is threading.main_thread() or (memo_key is not None and memo_key in self._screen_memo):
             return False
-        self._lock.acquire()
+        self._player_waits += 1
+        try:
+            self._lock.acquire()
+        finally:
+            self._player_waits -= 1
         return True
+
+    def let_the_player_first(self):
+        """A background job steps aside while a channel change or the playback thread waits for the database, for LIBRARY_PLAYER_FIRST_MAX_SECONDS at most."""
+        if self._player_waits <= 0 or _time_critical() or _opens_a_channel():
+            return
+        until = time.monotonic() + _PLAYER_FIRST_MAX_S
+        while self._player_waits > 0 and time.monotonic() < until:
+            time.sleep(_wait_s("WAIT_MEDIA_LIBRARY_PLAYER_FIRST_SLEEP", 0.01))
 
     def _remember_for_screen(self, key, value):
         """Keeps the last answer of a read, for the screen thread to use while the database is busy."""
@@ -1067,6 +1088,8 @@ _SAMPLE_SIZE = 64 * 1024
 _GROWING_FILE_CHECK_DELAY_S = _governor.LIBRARY_GROWING_FILE_CHECK_DELAY_S if _governor is not None else 0.05
 
 
+# WARNING: the fallback number below must match LIBRARY_PLAYER_FIRST_MAX_SECONDS in performance_governor.py; it is used only when that module fails to import.
+_PLAYER_FIRST_MAX_S = _governor.LIBRARY_PLAYER_FIRST_MAX_SECONDS if _governor is not None else 0.5
 # WARNING: the fallback number below must match SCREEN_LIBRARY_MEMO_MAX in performance_governor.py; it is used only when that module fails to import.
 _SCREEN_MEMO_MAX = _governor.SCREEN_LIBRARY_MEMO_MAX if _governor is not None else 20000
 # WARNING: the fallback number below must match PATH_KEY_MEMO_MAX in performance_governor.py; it is used only when that module fails to import.
@@ -3091,11 +3114,6 @@ class DurationHub(_PathMemoHub):
             self._length_changed_at.clear()
         self._length_changed_at[key] = time.monotonic()
 
-    def lengths_changed_since(self, since):
-        """{path key: monotonic time} of every file that got a new length after `since` (a time.monotonic() value)."""
-        with self._lock:
-            return {k: t for k, t in self._length_changed_at.items() if t > since}
-
     def read(self, path):
         """Returns (seconds, kind) for a file: its exact measured length, else its saved estimate in whole seconds, else (None, None)."""
         measured, estimate, _at = self._lookup(_hub_key(path), path)
@@ -3791,6 +3809,9 @@ def shared_play_order_hub() -> "PlayOrderHub":
 # WARNING: the fallback must match HUB_ROW_GENERATION_START_TOLERANCE_SECONDS in performance_governor.py; it is used only when that module fails to import.
 _ROW_GENERATION_START_TOLERANCE_SECONDS = _governor.HUB_ROW_GENERATION_START_TOLERANCE_SECONDS if _governor is not None else 60.0
 
+# WARNING: the fallback must match HUB_PREPARED_GAP_SECONDS in performance_governor.py; it is used only when that module fails to import.
+PREPARED_GAP_S = _governor.HUB_PREPARED_GAP_SECONDS if _governor is not None else 2.0
+
 _GENERATION_MARK = "#g"
 
 SCHEDULE_ROW_STATES = ("planned", "airing", "aired", "static")
@@ -4211,6 +4232,11 @@ class ScheduleHub:
             rows.append(row)
         return rows
 
+    def plan_written(self, channel):
+        """(when the channel's newest planned row was written, the last moment planned): changes when its plan was written again or added to, not when a show airs."""
+        with self.library._lock:
+            return tuple(self.library._conn.execute("SELECT MAX(updated_at), MAX(planned_start) FROM hub_schedule_row WHERE channel = ? AND state = 'planned'", (channel,)).fetchone())
+
     def show_on_air(self, channel, now_epoch):
         """The show (episode or movie) the HUB has on air at now_epoch, planned or airing, from a set that was not put aside: {"path", "slot_key", "planned_start", "show_end", "rows"}, where show_end is the end of the show's last part in its set and rows are the set's rows (commercials included) from the one on air to show_end, each with its guide_entry; None when the HUB holds no show at that moment."""
         moment = float(now_epoch)
@@ -4436,7 +4462,13 @@ class ScheduleHub:
         # WARNING: only the scheduler's door writes these; readers use show_facts().
         self._show_facts[channel] = {"facts": dict(facts), "epoch": float(epoch), "guard": guard}
         if upcoming is not None:
-            self._upcoming[channel] = {"records": [(float(start), dict(item)) for start, item in upcoming], "guard": guard}
+            records = [(float(start), dict(item)) for start, item in upcoming]
+            # WARNING: 3-day test, 2027-01-02 (ch05 03:33:19): a look taken a moment before the next item began read a line-up that already started with it, found nothing and showed Static for a moment; the item before the first one is kept in front of it.
+            held = self._upcoming.get(channel)
+            if records and held is not None and held["guard"] == guard:
+                before = [r for r in held["records"] if r[0] < records[0][0] - 0.05]
+                records[:0] = before[-1:]
+            self._upcoming[channel] = {"records": records, "guard": guard}
 
     def forget_show_facts(self, channel=None):
         """Drops the remembered playback facts and the prepared items of one station, or of all stations."""
@@ -4470,18 +4502,17 @@ class ScheduleHub:
         if ahead is None or ahead["guard"] != guard:
             return None
         # WARNING: owner test 2026-11-23: the item on air is the one that began last; an earlier item whose length runs past the next one's start must never take that one's place.
-        began = None
+        began = following = None
         for start, item in ahead["records"]:
             if start > epoch:
+                following = (start, item)
                 break
             began = (start, item)
-        if began is None:
-            return None
+        if began is None or epoch - began[0] >= float(began[1].get("duration", 0) or 0):
+            # WARNING: 3-day test, 2027-01-02: lengths are rounded, so the next item can begin a fraction of a second after this one ends; that fraction belongs to the next one, never to Static.
+            return dict(following[1]) if following is not None and following[0] - epoch <= PREPARED_GAP_S else None
         start, item = began
         elapsed = epoch - start
-        # WARNING: owner log 2026-11-23 02:41: no margin at the end; the next item begins the moment this one ends, and a gap there sent the screen to an answer 16 minutes old, which reopened a file that had aired long before for a moment in every break.
-        if elapsed >= float(item.get("duration", 0) or 0):
-            return None
         self._show_facts[channel] = {"facts": dict(item), "epoch": start, "guard": guard}
         facts = dict(item)
         facts["seek"] = float(item.get("seek", 0) or 0) + elapsed
@@ -4598,6 +4629,7 @@ class ScheduleHub:
         # WARNING: nothing is deleted and no row moves back (R26); a row of the block on air is left to the caller's own marking, and a set that was put aside keeps its unaired rows (owner answer to Q1).
         moment = float(now_epoch)
         stamp = time.time()
+        passed = 0
         with self.library._lock:
             conn = self.library._conn
             with conn:
@@ -4606,7 +4638,26 @@ class ScheduleHub:
                     "ELSE MAX(0.0, MIN(COALESCE(used_length, ? - planned_start), ? - planned_start)) END, state = 'aired', updated_at = ? "
                     "WHERE channel = ? AND state = 'airing' AND NOT (slot_key = ? AND position = ?)",
                     (moment, moment, stamp, channel, str(current_slot), int(current_position))).rowcount
-                planned = conn.execute(
+                # WARNING: found by the 3-day test of 2026-12-31 (owner: "have you seen anything off in the tv guide"): a block's lineup is written past the block's end; the rows after the next block began never aired, yet they were marked aired, so the guide counted two episodes as seen and named S01E03 where S01E01 then played, and drew both blocks' shows for the same hour. They are left unaired in a set put aside where the next block began.
+                starts = dict(conn.execute(
+                    "SELECT r.slot_key, MIN(r.planned_start) FROM hub_schedule_row r WHERE r.channel = ? AND r.planned_start IS NOT NULL "
+                    "AND NOT EXISTS (SELECT 1 FROM hub_schedule_set s WHERE s.channel = r.channel AND s.slot_key = r.slot_key AND s.state = 'set_aside') "
+                    "GROUP BY r.slot_key", (channel,)).fetchall())
+                for (slot,) in conn.execute("SELECT DISTINCT slot_key FROM hub_schedule_row WHERE channel = ? AND state = 'planned' AND slot_key != ? "
+                                            "AND planned_start IS NOT NULL AND planned_start <= ?", (channel, str(current_slot), moment)).fetchall():
+                    later = [at for other, at in starts.items() if other != slot and slot in starts and starts[slot] + 0.5 < at <= moment]
+                    if not later:
+                        continue
+                    ended = min(later)
+                    if not conn.execute("SELECT 1 FROM hub_schedule_row WHERE channel = ? AND slot_key = ? AND state = 'planned' AND planned_start >= ? LIMIT 1",
+                                        (channel, slot, ended - 0.5)).fetchone():
+                        continue
+                    passed += conn.execute(
+                        "UPDATE hub_schedule_row SET state = 'aired', used_length = MIN(COALESCE(used_length, 0), ? - planned_start), updated_at = ? "
+                        "WHERE channel = ? AND slot_key = ? AND state = 'planned' AND planned_start < ?", (ended, stamp, channel, slot, ended - 0.5)).rowcount
+                    conn.execute("UPDATE hub_schedule_set SET state = 'set_aside', stop_epoch = ?, updated_at = ? WHERE channel = ? AND slot_key = ?",
+                                 (ended, stamp, channel, slot))
+                planned = passed + conn.execute(
                     "UPDATE hub_schedule_row SET state = 'aired', updated_at = ? "
                     "WHERE channel = ? AND state = 'planned' AND slot_key != ? AND planned_start IS NOT NULL "
                     "AND planned_start + COALESCE(used_length, 0) <= ? "
@@ -4678,6 +4729,8 @@ def _scoped_to_setup(method):
             return method(self, channel, *args, **kwargs)
         _schedule_scope_state.inside = True
         try:
+            if getattr(self, "library", None) is not None:
+                self.library.let_the_player_first()
             return method(self, _schedule_scope() + str(channel), *args, **kwargs)
         finally:
             _schedule_scope_state.inside = False
@@ -4740,7 +4793,7 @@ for _noted_name, _noted_kind in _SCHEDULE_CHANGE_KINDS.items():
 for _scoped_name in ("buffer_rows", "place_rows", "set_aside_other_sets", "put_aired_rows", "rows", "rows_between", "planned_rows_between", "replace_future_rows", "future_rows_between",
                      "future_signature", "past_signature", "remember_show_facts", "forget_show_facts", "show_facts", "upcoming", "at", "mark",
                      "mark_airing_static", "restore_static_to_airing", "close_passed_rows", "counts", "clear_channel", "plan_state", "set_plan_state",
-                     "end_planned_airing", "show_on_air", "unlink_channel"):
+                     "end_planned_airing", "show_on_air", "unlink_channel", "plan_written"):
     setattr(ScheduleHub, _scoped_name, _scoped_to_setup(getattr(ScheduleHub, _scoped_name)))
 
 

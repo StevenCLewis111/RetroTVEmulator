@@ -105,6 +105,38 @@ def current_location(path):
     return "\\\\" + alias + "\\" + rest
 
 
+def _is_address(host):
+    parts = str(host).split(".")
+    return len(parts) == 4 and all(p.isdigit() for p in parts)
+
+
+def _names_known_at(address):
+    """The servers this PC knows to be, or to have been, at a network address."""
+    return {name for known in (_share_aliases, _known_addresses) for name, at in list(known.items()) if at == address}
+
+
+def same_file(a, b):
+    """True when two paths name one file of one server, however each of them writes the server: its name, its full network name, or an address it is or was at. Memory only, so any thread may call it."""
+    # WARNING: owner 2026-12-30 (send_logs120, ch23 20:19:01, "shaun of the dead repeated once it was done"): the film was opened under the server's address, the program had just been started again while the server was off, and the schedule that came after named the server; the switch to the address (_share_aliases) is forgotten at a restart, so the two were taken for two files and the film was opened again as "the next one". The same share, folders and file name on a name and an address are one file, unless the address is known to be another server's.
+    first, second = (os.path.normcase(os.path.normpath(current_location(str(path or "")))).lower() for path in (a, b))
+    if not a or not b:
+        return False
+    if first == second:
+        return True
+    if not (first.startswith("\\\\") and second.startswith("\\\\")):
+        return False
+    (host, _sep, rest), (other, _sep, other_rest) = first[2:].partition("\\"), second[2:].partition("\\")
+    if not rest or rest != other_rest:
+        return False
+    if _is_address(host) and _is_address(other):
+        return True
+    if not _is_address(host) and not _is_address(other):
+        return host.split(".")[0] == other.split(".")[0]
+    name, address = (other, host) if _is_address(host) else (host, other)
+    known = _names_known_at(address)
+    return not known or name in known or name.split(".")[0] in {k.split(".")[0] for k in known}
+
+
 def connect_hosts(host):
     """Where to reach the server's schedule link, in order: the name or address its shares are opened under, then its name, then its last known address."""
     out = []
@@ -476,4 +508,4 @@ class RemoteFileMap:
 
 
 __all__ = ["RemoteFileMap", "server_owns", "server_files_in", "server_subfolders", "share_host", "share_hosts", "unc_path", "use_address_if_name_lost",
-           "note_server_address", "add_address_provider", "current_location", "connect_hosts", "use_address_the_link_found"]
+           "note_server_address", "add_address_provider", "current_location", "same_file", "connect_hosts", "use_address_the_link_found"]

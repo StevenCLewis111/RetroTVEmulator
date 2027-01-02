@@ -278,7 +278,7 @@ def end_with_the_organizer(proc):
 
 def _busiest_programs():
     """'name 45%, name 20%' of the busiest programs since the last report (pc_heat.busiest), or ''."""
-    # WARNING: owner 2026-12-20: the busiest programs come from pc_heat's PowerShell reader, outside this process; its first report may name none yet.
+    # WARNING: owner 2026-12-20: the busiest programs come from pc_heat's reader; its first report may name none yet.
     return pc_heat.busiest()
 
 
@@ -621,5 +621,5 @@ def _watch():
 def start():
     job_manager.thread("speed", _watch, lane="organizer", loop=True).start()
     job_manager.thread("speed-throttle", _duty_loop, lane="organizer", loop=True).start()
-    # WARNING: owner 2026-12-27: one PowerShell reads the heat and the other programs' use (pc_heat.start); it ends with the Organizer.
-    pc_heat.start(None, end_with_the_organizer)
+    # WARNING: owner 2026-12-27: one reader takes the heat and the other programs' use (pc_heat.start).
+    pc_heat.start()

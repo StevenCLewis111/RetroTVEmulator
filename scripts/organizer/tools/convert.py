@@ -17,7 +17,7 @@ The converter is FFmpeg: the copy bundled with the imageio-ffmpeg add-on (instal
 import sys
 # WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
 import job_manager
-import os, re, shutil, subprocess, tempfile, time
+import json, os, re, shutil, subprocess, tempfile, time
 import logging
 import config as C, logs, jobs, speed
 
@@ -363,6 +363,9 @@ except Exception as _gov_error:
     _gov = None
 # WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_CONVERT_*); they are used only when that module fails to import.
 STALL_SECONDS = getattr(_gov, "ORGANIZER_CONVERT_STALL_SECONDS", 150) if _gov is not None else 150
+# WARNING: the fallback numbers below must match the values of the same names in performance_governor.py (ORGANIZER_REPAIR_*); they are used only when that module fails to import.
+REPAIR_MAX_LOST_SECONDS = getattr(_gov, "ORGANIZER_REPAIR_MAX_LOST_SECONDS", 60) if _gov is not None else 60
+REPAIR_GAP_SECONDS = getattr(_gov, "ORGANIZER_REPAIR_GAP_SECONDS", 1.0) if _gov is not None else 1.0
 
 def run_ffmpeg(job, src, dst, attempts, duration, progress=None):
     """try each command until one works; progress(percent) hears how far along it is. Returns a note on how it was done."""
@@ -586,6 +589,95 @@ def check_copy(src, copy, height=None):
     if a and abs(a - b) > max(1.0, a * 0.005): return False, "✗ the copy isn't the same length: keeping the original"
     return True, "✓ checked: same length"
 
+class Damaged(ConvertError):
+    """The original has lost too much to be replaced by a copy of what is left; it stays, and no later Scan offers it again until the file itself changes."""
+
+def repair_plans(src, dst, to, info, height=None, **lane):
+    """The commands that make a copy around a damaged file's bad spots: what can't be read is skipped, and the picture and every sound track are made again (a damaged piece can't be copied), first with the captions, then without them."""
+    out = []
+    for subs in ((info["subs"], []) if info["subs"] else ([],)):
+        again = dict(info, audio=["damaged"] * len(info["audio"]), subs=list(subs))
+        for pre, args in plans(src, dst, to, again, codec="h264", height=height, **lane):
+            # WARNING: the graphics card's reader gives up at a bad spot; only the ways where the processor reads the file are used.
+            if "-hwaccel" in pre: continue
+            sound = ["-af", "aresample=async=1000:first_pts=0"] if info["audio"] else []
+            out.append((["-fflags", "+discardcorrupt+genpts", "-err_detect", "ignore_err", "-hwaccel", "none"] + pre, args + sound))
+    return out
+
+def lost_seconds(copy, whole):
+    """Seconds of the picture a copy does not have: where it stands still longer than REPAIR_GAP_SECONDS, and what its end lacks of `whole` seconds."""
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-v", "error", "-i", copy, "-map", "0:v:0", "-c", "copy", "-f", "framecrc", "-"], capture_output=True,
+                       text=True, errors="replace", creationflags=NO_WINDOW, timeout=_wait_s("WAIT_ORGANIZER_SWAP_PLAYS_TO_THE_END_TIMEOUT", 300))
+    base = re.search(r"#tb 0: (\d+)/(\d+)", r.stdout)
+    step = int(base.group(1)) / float(int(base.group(2))) if base else 0.0
+    at = sorted(int(line.split(",")[2]) * step for line in r.stdout.splitlines() if line[:1] == "0" and line.count(",") >= 4)
+    if not at: return float(whole or 0) or 1e9
+    gaps = sum(b - a for a, b in zip([0.0] + at, at) if b - a > REPAIR_GAP_SECONDS)
+    return gaps + max(0.0, float(whole or 0) - at[-1] - REPAIR_GAP_SECONDS)
+
+def _min_sec(seconds): return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+def convert_damaged(job, src, to, height, dst, share, lane, why):
+    """A file whose copies failed or did not pass the check: a copy is made around its bad spots. Returns (copy, how); raises Damaged when too much of the file is gone."""
+    # WARNING: owner 2026-12-31 ("this is like the 20th time ive converted these same 110 leftover files that for some reason never stick"): a file with blank spots in it failed every time in the same place, its copy was thrown away, and the next Scan offered it again.
+    log.warning("[ORGANIZER DAMAGED] %s: %s; a copy is made around its bad spots", src, why)
+    info = probe(src)
+    whole = info["duration"] or 0
+    tmp = partial_path(dst)
+    try:
+        run_ffmpeg(job, src, tmp, repair_plans(src, tmp, to, info, height, **_lane_args(lane)), whole)
+        lost = lost_seconds(tmp, whole)
+    except ConvertError as e:
+        _rm(tmp)
+        raise Damaged(f"the file is damaged and can't be repaired ({e}); it needs a new copy")
+    if lost > REPAIR_MAX_LOST_SECONDS:
+        _rm(tmp)
+        raise Damaged(f"the file is damaged: about {_min_sec(lost)} of its {_min_sec(whole)} is missing; it needs a new copy")
+    os.replace(tmp, dst)
+    log.info("[ORGANIZER DAMAGED] %s: repaired; %.1f s of its %s had no picture left", src, lost, _min_sec(whole))
+    return dst, f"repaired around its damaged spots ({lost:.0f} s of it had no picture left)"
+
+def _damaged_path(): return C.path("logs", "organizer_damaged.json")
+_damaged_lock = __import__("threading").Lock()
+
+def damaged_files():
+    """{file: [size, time, what is wrong]}: the files that are too damaged to convert."""
+    try:
+        with open(_damaged_path(), encoding="utf-8") as fh: return json.load(fh)
+    except FileNotFoundError:
+        # WARNING: the normal end: no file is too damaged.
+        return {}
+    except (OSError, ValueError) as read_error:
+        logs.failed("convert.damaged_files", read_error); return {}
+
+def damaged_note(path, known=None):
+    """What is wrong with a file too damaged to convert, or "": a file that was replaced since (another size or time) is not that file."""
+    e = (damaged_files() if known is None else known).get(os.path.normcase(os.path.normpath(path)))
+    if not e: return ""
+    try: st = os.stat(path)
+    except OSError as stat_error:
+        logs.failed("convert.damaged_note", stat_error); return ""
+    return e[2] if [st.st_size, int(st.st_mtime)] == e[:2] else ""
+
+def _remember_damaged(path, why):
+    with _damaged_lock:
+        known = damaged_files()
+        try:
+            st = os.stat(path)
+            known[os.path.normcase(os.path.normpath(path))] = [st.st_size, int(st.st_mtime), why]
+            os.makedirs(os.path.dirname(_damaged_path()), exist_ok=True)
+            with open(_damaged_path() + ".tmp", "w", encoding="utf-8") as fh: json.dump(known, fh)
+            os.replace(_damaged_path() + ".tmp", _damaged_path())
+        except OSError as write_error: logs.failed("convert._remember_damaged", write_error)
+
+def _put_beside(src, used, final):
+    """Where a checked copy waits while its original is in use: at its own final name when that is another name than the original's, else beside it under an ending no scan takes for a video."""
+    from tools import in_use
+    to = final if os.path.normcase(final) != os.path.normcase(src) and (os.path.normcase(used) == os.path.normcase(final) or not os.path.exists(final)) else final + in_use.WAITING_END
+    if os.path.normcase(to) != os.path.normcase(used):
+        os.makedirs(os.path.dirname(to), exist_ok=True); os.replace(used, to) if os.path.splitdrive(used)[0] == os.path.splitdrive(to)[0] else shutil.move(used, to)
+    return to
+
 def replace_one(job, src, to, quality="normal", height=None, root=None, delete_to=None, share=(0, 1), final=None, wait_if_playing=False, originals="delete", lane=None):
     """convert src (or reuse a copy made before), check it, and put it where the original was (or at `final`), with the new
     type. In this order: convert, check the copy, delete the original (for good, not to the delete folder: storage fills up),
@@ -593,19 +685,29 @@ def replace_one(job, src, to, quality="normal", height=None, root=None, delete_t
     copy fails its check or the original can't be deleted."""
     root = root or os.path.dirname(src); delete_to = delete_to or delete_folder_for(root)
     final = final or os.path.splitext(src)[0] + "." + to
+    from tools import in_use
+    if in_use.is_waiting(src): return None, "converted already; it waits until nothing has the old file open"
     used, how = None, ""
     for c in earlier_copies(src, to, root):
         ok, why = check_copy(src, c, height)
         if ok: used, how = c, "a copy made before, checked"; break
     if used is None:
         tmp = final if (os.path.normcase(final) != os.path.normcase(src) and not os.path.exists(final)) else os.path.splitext(final)[0] + ".new." + to
-        out, how = convert_one(job, src, to, quality or "normal", share=share, dst=tmp, height=height, **({"lane": lane} if lane else {}))
-        ok, why = check_copy(src, out, height)
+        try:
+            out, how = convert_one(job, src, to, quality or "normal", share=share, dst=tmp, height=height, **({"lane": lane} if lane else {}))
+            ok, why = check_copy(src, out, height)
+        except Damaged: raise
+        except ConvertError as e:
+            out, ok, why = None, False, str(e)
         if not ok:
-            try: os.remove(out)
-            except OSError as _caught:
-                logs.failed("convert.replace_one: os.remove(out)", _caught)
-            raise ConvertError(why.lstrip("✗ "))
+            if out is not None:
+                try: os.remove(out)
+                except OSError as _caught:
+                    logs.failed("convert.replace_one: os.remove(out)", _caught)
+            if kind_of(src) != "video" or to not in ("mp4", "m4v", "mov", "mkv"): raise ConvertError(why.lstrip("✗ "))
+            try: out, how = convert_damaged(job, src, to, height, tmp, share, lane, why.lstrip("✗ "))
+            except Damaged as e:
+                _remember_damaged(src, str(e)); raise
         used = out
     try:
         from tools import retro_tv_link
@@ -616,6 +718,8 @@ def replace_one(job, src, to, quality="normal", height=None, root=None, delete_t
         retro_tv_link.hold_swap(src, used, final, delete_to, root)
         return final, how + " (it takes the original's place when the Retro TV Emulator is closed)"
     try:
+        # WARNING: a move of a file that is open copies it and then can't delete it: two full files
+        if not in_use.free(src): raise PermissionError(13, "it is in use")
         # WARNING: your choice: the original goes to the delete folder, and it must be there before the next file
         if originals == "move":
             binned = to_bin(src, delete_to, root)
@@ -623,6 +727,13 @@ def replace_one(job, src, to, quality="normal", height=None, root=None, delete_t
         # WARNING: the copy passed its check: the original is deleted, for good
         else: os.remove(src)
     except OSError as e:
+        # WARNING: owner 2026-12-30: "the organizer is suppose to be the way to remove items that are currently being use or scheduled so it dont mess up the program or get told now bc its being used. it should convert it, update the HUB info for it, direct the program to the new file and remove the old file from the scheduling and then delete it once its no longer attached and the new file has taken its place".
+        if in_use.refused_as_in_use(e) and os.path.normcase(used) != os.path.normcase(src):
+            ready = _put_beside(src, used, final)
+            if in_use.wait_for(src, copy=ready, final=final, originals=originals, delete_to=delete_to, root=root):
+                # WARNING: a new name (another type or folder): the program is sent to the new file now. The same name: it changes over when the old file is let go, since both can't have it.
+                return (final if os.path.normcase(ready) == os.path.normcase(final) else None), how + " (the old file is in use; it goes once nothing has it open)"
+            used = ready
         if os.path.normcase(used) != os.path.normcase(src):
             # WARNING: never two full copies left behind
             try: os.remove(used)

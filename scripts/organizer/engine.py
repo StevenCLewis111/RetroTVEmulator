@@ -74,6 +74,8 @@ def start(base_dir, watch_link=False):
                 from tools import retro_tv_link
                 retro_tv_link.start(lambda text: log.info("[ORGANIZER] %s", text))
             _state.update(started=True, home=home)
+            from tools import in_use
+            in_use.watch()
             log.info("[ORGANIZER] ready in this process; its settings are in %s", home)
             return home
         except Exception as exc:
@@ -92,6 +94,22 @@ def has_unfinished(base_dir):
     except Exception as exc:
         log.warning("[ORGANIZER] whether a run was cut off could not be read: %s", exc)
         return False
+
+
+def has_waiting(base_dir):
+    """True when files wait until nothing has them open (in_use.py's list is there); read without starting the engine."""
+    try:
+        return os.path.isfile(os.path.join(home_for(base_dir), "logs", "organizer_waiting.json"))
+    except Exception as exc:
+        log.warning("[ORGANIZER] whether files in use wait could not be read: %s", exc)
+        return False
+
+
+def watch_waiting(base_dir):
+    """Looks after the files that wait until nothing has them open, in this process."""
+    if start(base_dir):
+        from tools import in_use
+        in_use.watch()
 
 
 def _run_lock_path():

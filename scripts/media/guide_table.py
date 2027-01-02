@@ -61,6 +61,13 @@ def tidy_cells(cells, now_epoch=None):
         to_come = now_epoch is not None and cell[0] >= now_epoch
         if out and cell[0] < out[-1][1] - 0.5:
             if not to_come:
+                # WARNING: 3-day test, 2027-01-01 (ch08 21:30): a show that came on 4 s before the saved end of the movie ahead of it was left out of the guide while it was playing. A few seconds of overlap between two that aired ends the first one early; only a longer one leaves the second out.
+                before = out[-1]
+                over = before[1] - cell[0]
+                if over > AIRED_OVERLAP_MAX_SECONDS or over > (before[1] - before[0]) / 2.0 or cell[1] <= before[1]:
+                    continue
+                out[-1] = (before[0], cell[0], before[2])
+                out.append(cell)
                 continue
             while out and out[-1][0] < now_epoch and cell[0] < out[-1][1] - 0.5:
                 out.pop()
@@ -82,14 +89,26 @@ def _same_airing(a, b):
     return True
 
 
+try:
+    import performance_governor as _governor
+except Exception:
+    _governor = None
+# WARNING: the fallback number below must match GUIDE_MOVE_ON_MAX_SECONDS in performance_governor.py; it is used only when that module fails to import.
+MOVE_ON_MAX_SECONDS = _governor.GUIDE_MOVE_ON_MAX_SECONDS if _governor is not None else 300.0
+# WARNING: the fallback number below must match GUIDE_AIRED_OVERLAP_MAX_SECONDS in performance_governor.py; it is used only when that module fails to import.
+AIRED_OVERLAP_MAX_SECONDS = _governor.GUIDE_AIRED_OVERLAP_MAX_SECONDS if _governor is not None else 30.0
+
+
 def combine(layers, now_epoch=None):
     """The cells of the past, plan and future layers laid together in that order of rank. A lower-ranked cell that starts at or after now_epoch and runs into a higher-ranked cell is moved to begin when that cell ends (the higher one overflows into it), and the cells after it move with it; one that starts before now_epoch is kept only where no higher-ranked cell already claims its time. Returns the cells in start order."""
     # WARNING: owner 2026-11-23: a show that runs over keeps playing and the schedule after it moves to fit; the guide dropped a show that overlapped the one before it by a few seconds and drew OFF AIR in its place.
     kept, starts = [], []
     for name in LAYERS:
+        own = set()
         for cell in sorted(layers.get(name) or [], key=lambda c: c[0]):
             to_come = now_epoch is not None and cell[0] >= now_epoch
             moved = False
+            began = cell[0]
             while True:
                 i = bisect.bisect_right(starts, cell[0])
                 if i > 0 and kept[i - 1][1] > cell[0] + 0.5:
@@ -112,7 +131,12 @@ def combine(layers, now_epoch=None):
                         continue
                     cell = None
                     break
-                if moved or abs(blocker[0] - cell[0]) <= 0.5:
+                if id(blocker) in own:
+                    # WARNING: 3-day test, 2027-01-01 (ch05 21:01): the next round's 7 s intro ran into the outro before it and was moved to where Night Shift S01E02 starts; taken as that show's place being claimed, the show was dropped and the guide had a 22 minute hole. The layer's own cells only push each other on.
+                    cell = _moved_to(cell, blocker[1])
+                    continue
+                # WARNING: 3-day test, 2027-01-01 (ch10 23:18): a round that began 20 s before the break ahead of it was over ran into two commercials, was moved past the first and left out at the second, and the guide had an 11 minute hole; a cell is moved past a few short ones, up to MOVE_ON_MAX_SECONDS in all.
+                if (moved and blocker[1] - began > MOVE_ON_MAX_SECONDS) or (not moved and abs(blocker[0] - cell[0]) <= 0.5):
                     cell = None
                     break
                 cell = _moved_to(cell, blocker[1])
@@ -120,6 +144,7 @@ def combine(layers, now_epoch=None):
             if cell is None:
                 continue
             kept.insert(i, cell)
+            own.add(id(cell))
             starts.insert(i, cell[0])
     return kept
 

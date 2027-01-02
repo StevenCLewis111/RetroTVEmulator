@@ -484,6 +484,9 @@ _probed, _probed_lock = {}, __import__("threading").Lock()
 # WARNING: path -> the HUB's reading of what this Scan read (saved after it)
 _hub_facts = {}
 
+# WARNING: the files too damaged to convert (convert.damaged_files), read fresh by each Scan
+_damaged_known = {}
+
 def _probe_once(path):
     """what convert.probe found in the file, read once per Scan; {} when it could not be read. A file the HUB already read is
     not read again, and what is read is kept for the HUB (retro_tv_link.save_scan_facts)."""
@@ -588,6 +591,8 @@ def convert_choice(path, ext, o):
         all         every video becomes mp4; bigger ones are made the size you picked; none is ever made bigger"""
     which = convert_which(o)
     if which == "off": return None, None
+    from tools import convert as V
+    if V.damaged_note(path, _damaged_known): return None, None
     # WARNING: what it becomes (Convert step: mp4 | mkv | m4v)
     to = (o.get("video_to") or "mp4").lower().lstrip(".")
     # WARNING: Retro TV can't play it at all
@@ -679,6 +684,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     M.forget_parsed()
     # WARNING: and the files' sizes and lengths
     with _probed_lock: _probed.clear(); _hub_facts.clear()
+    from tools import convert as _V
+    _damaged_known.clear(); _damaged_known.update(_V.damaged_files())
     # WARNING: and the folders' shapes
     IP.forget()
     started = time.time()
@@ -876,6 +883,8 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     log.info("Scan: done in %.0f s", time.time() - started)
     _save_hub_facts()
     _halves([i for i in items if i.get("kind") != "junk"])
+    hurt = [os.path.basename(v) for v in vids if _V.damaged_note(v, _damaged_known)] if _damaged_known and convert_which(o) != "off" else []
+    damaged_says = (f"{len(hurt)} damaged file{'s' * (len(hurt) != 1)} can't be converted and need{'s' * (len(hurt) == 1)} a new copy (each one's Note says what is missing): " + ", ".join(hurt)) if hurt else ""
     vto = (o.get("video_to") or "mp4").lower().lstrip(".")
     cinfo = {"which": convert_which(o), "videos": len(vids), "to": vto, "height": o.get("height"),
              "other": sum(1 for v in vids if os.path.splitext(v)[1].lower() != "." + vto),
@@ -884,7 +893,7 @@ def plan(folder, opts=None, progress=lambda text, pct: None):
     cinfo["skipped"] = sum(1 for v in vids if os.path.splitext(v)[1].lower() != "." + vto and v not in done_src
                            and not any(i["src"] == v and i.get("kind") == "junk" for i in items))
     return {"id": time.strftime("%Y%m%d-%H%M%S"), "root": folder, "library": lib, "opts": o, "items": items, "unknown": unknown, "convert_info": cinfo,
-            "notes": notes, "report": ([f"{' and '.join(L.down_hosts())} wasn't answering, so names came from the files, their folders and what was looked up before (nothing was left out because of it)."] if L.down_hosts() else []) +
+            "notes": notes, "report": ([damaged_says] if damaged_says else []) + ([f"{' and '.join(L.down_hosts())} wasn't answering, so names came from the files, their folders and what was looked up before (nothing was left out because of it)."] if L.down_hosts() else []) +
                                       _fresh_note(fresh[0]) + report(shows, movies, artists, unknown, folder)}
 
 def _fresh_note(n):
@@ -1231,6 +1240,14 @@ def run(p, job):
     from tools import convert as V
     o, lib = p["opts"], p["library"]
     moved, problems, converted, recycled = [], [], 0, 0
+    # WARNING: files in use: how many wait (in_use.py) until nothing has them open
+    from tools import in_use
+    in_wait = [0]
+    def wait_for(path, final="", **more):
+        """a rename, move or deletion Windows refused because the file is open: done once nothing has it open"""
+        ok = in_use.wait_for(path, final=final, originals=o.get("originals", "delete") if final else more.pop("originals", "delete"), delete_to=o.get("delete_to") or "", root=root_of(p, path), **more)
+        in_wait[0] += bool(ok)
+        return ok
     # WARNING: src -> where it is now (for the Retro TV Emulator)
     went = {}
     # WARNING: old files left in place while the emulator is open
@@ -1296,7 +1313,10 @@ def run(p, job):
                 # WARNING: an extra copy: the emulator plays the kept one
                 if i.get("copy_of"): copies.append((src, i["copy_of"]))
             except NotAllowed: problems.append(f"{os.path.basename(src)} (outside the folders I may use)")
-            except OSError as e: problems.append(f"{os.path.basename(src)} ({e.strerror or e})")
+            except OSError as e:
+                # WARNING: in use: it goes once nothing has it open
+                if not (os.path.isfile(src) and in_use.refused_as_in_use(e) and wait_for(src)): problems.append(f"{os.path.basename(src)} ({e.strerror or e})")
+                elif i.get("copy_of"): copies.append((src, i["copy_of"]))
             continue
         # WARNING: a whole folder: one rename, instant on the same drive
         if i.get("kind") == "dir":
@@ -1329,6 +1349,7 @@ def run(p, job):
             if not os.path.exists(src): problems.append(f"{os.path.basename(src)} (gone)"); continue
             if i["kind"] == "junk":
                 if o["recycle"]:
+                    if os.path.isfile(src) and not in_use.free(src): raise PermissionError(13, "in use", src)
                     recycle(src, lib, p); binned += 1
                     if i.get("copy_of"): copies.append((src, i["copy_of"]))
                 continue
@@ -1340,7 +1361,10 @@ def run(p, job):
                 # WARNING: the emulator may be playing it: copy, the old one waits
                 if live and not to_bin:
                     shutil.copy2(src, dest); kept_old.append(src)
-                else: shutil.move(src, dest); moved.append([src, dest])
+                else:
+                    # WARNING: shutil.move copies a file it can't rename and then can't delete the old one: two full files
+                    if not in_use.free(src): raise PermissionError(13, "in use", src)
+                    shutil.move(src, dest); moved.append([src, dest])
                 if not to_bin: went[src] = dest
                 else:
                     # WARNING: where it is now, for the HUB's keys
@@ -1355,7 +1379,15 @@ def run(p, job):
                 todo.append((i, src, dest))
             elif i["kind"] == "song": _write_tags(dest, i.get("tags") or {})
         except NotAllowed: problems.append(f"{os.path.basename(src)} (outside the folders I may use)")
-        except PermissionError: problems.append(f"{os.path.basename(src)} (in use: close the app playing it and try again)")
+        except PermissionError as e:
+            waits = in_use.refused_as_in_use(e) and os.path.isfile(src)
+            if waits and i["kind"] == "junk":
+                # WARNING: an extra copy in use: the program plays the kept one from now on, and this one goes once it is let go
+                waits = wait_for(src, originals="move" if o.get("delete_to") else "bin")
+                if waits and i.get("copy_of"): copies.append((src, i["copy_of"]))
+            elif waits and i.get("convert"): i["_final"] = os.path.splitext(i["dest"])[0] + "." + i["convert"]; todo.append((i, src, src))
+            elif waits: waits = wait_for(src, i["dest"])
+            if not waits: problems.append(f"{os.path.basename(src)} (Windows doesn't allow it: {e.strerror or e})")
         except Exception as e:
             log.exception("tidy %s", src); problems.append(f"{os.path.basename(src)} ({e})")
     # WARNING: the renames and moves, before the conversions start
@@ -1365,16 +1397,21 @@ def run(p, job):
         from tools import lanes as L
         def work_one(sub, i, dest, lane):
             home = root_of(p, i.get("src") or dest)
-            return V.replace_one(sub, dest, i["convert"], "normal", i.get("height"), root=home, originals=o.get("originals", "delete"),
+            return V.replace_one(sub, dest, i["convert"], "normal", i.get("height"), root=home, originals=o.get("originals", "delete"), **({"final": i["_final"]} if i.get("_final") else {}),
                                  delete_to=o.get("delete_to") or V.delete_folder_for(home), share=(0, 1), wait_if_playing=False, lane=lane)
         def ok(i, src, dest, res):
             nonlocal converted, recycled
             out, how = res
+            if in_use.is_waiting(src if i.get("_final") else dest):
+                in_wait[0] += 1
+                if out is None: return
             if i["kind"] == "song": _write_tags(out, i.get("tags") or {})
             converted += 1; recycled += 1; went[src] = out
             follow_now()
         def bad(i, src, dest, e):
-            if isinstance(e, V.ConvertError): problems.append(f"{os.path.basename(dest)} (kept as it was: {e})")
+            if isinstance(e, V.ConvertError):
+                log.warning("[ORGANIZER KEPT] %s was not converted: %s", dest, e)
+                problems.append(f"{os.path.basename(dest)} (kept as it was: {e})")
             else: log.error("convert %s", dest, exc_info=e); problems.append(f"{os.path.basename(dest)} ({e})")
         L.run_phase(job, todo, work_one, L.discover(), ok, bad, heights=_height, to=todo[0][0]["convert"])
     removed = []
@@ -1390,6 +1427,7 @@ def run(p, job):
     where = (f"moved to {o['delete_to']}" if o.get("delete_to") else "sent to the Recycle Bin")
     msg = (f"Done: {len(moved) - binned_moved} moved and renamed"
            + (f", {converted} converted" if converted else "") + (" (each copy checked, then its original " + ("moved to the delete folder)" if o.get("originals") == "move" else "deleted)") if converted else "")
+           + (f", {in_wait[0]} in use right now: {'each takes its' if in_wait[0] != 1 else 'it takes its'} new place by itself as soon as nothing has the old file open" if in_wait[0] else "")
            + (f", {binned} extra cop{'ies' if binned != 1 else 'y'} and leftovers {where}" if binned else "")
            + (f", {cleaned} clean-up file{'s' * (cleaned != 1)} deleted" if cleaned else "") + ".")
     try:

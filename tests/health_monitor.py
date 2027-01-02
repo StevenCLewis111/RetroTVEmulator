@@ -84,7 +84,7 @@ _JOB_STARTS = tuple(_governor.HEALTH_JOB_THREAD_STARTS) if _governor is not None
 # WARNING: a stall is named by the innermost frame in one of these scripts; a script left out here is passed over and the stall is put on whoever called it. TestHelpersFolderAudit checks that every script of the program is listed.
 _APP_MODULES = frozenset((
     "retro_tv_emulator", "__main__", "performance_governor", "broadcast_clock", "audio_analysis", "game_deck", "dvd_fixes", "dvd_buttons", "libretro_core", "libretro_gl", "libretro_d3d11", "core_options", "ui",
-    "visualizers", "station_clock", "schedule_planner", "cache_manager", "cover_art", "menu_skin", "game_library", "caption_check", "caption_words", "cd_audio", "cd_player", "ignored_media", "media_folders", "found_media", "window_shape", "core_download", "server_http_files",
+    "visualizers", "station_clock", "schedule_planner", "regular_planner", "windows_sensors", "cache_manager", "cover_art", "menu_skin", "game_library", "caption_check", "caption_words", "cd_audio", "cd_player", "ignored_media", "media_folders", "found_media", "window_shape", "core_download", "server_http_files",
     "d3d11_gpu_core", "d3d11_gpu_frame", "d3d11_gpu_gate", "d3d11_gpu_reference", "build_check", "organizer_menu", "organizer_window", "organizer_scrapers", "organizer_organize", "buffer_wheel", "organizer_explorer", "pc_heat", "name_reader", "job_manager", "folder_watch", "timeline", "window_pin", "rom_database",
     "media", "media_library", "menu_nav", "guide_table", "saved_captions",
     "loudness_pipeline", "music_pipeline", "scan_capacity", "scan_pipeline", "share_relay",
@@ -900,35 +900,18 @@ class _Monitor:
         """Temperatures and the CPU clock Windows reports without administrator rights, as text parts; empty when it reports none."""
         if os.name != "nt":
             return []
-        script = ("$ErrorActionPreference='SilentlyContinue';$o=@{};"
-                  "$o.thermal=@(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,Temperature);"
-                  "$o.cpu=@(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter \"Name='_Total'\" | Select-Object PercentofMaximumFrequency,PercentProcessorPerformance);"
-                  "$o.acpi=@(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature);"
-                  "$o | ConvertTo-Json -Depth 4 -Compress")
-        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
-                              timeout=_VITALS_TIMEOUT_S, creationflags=0x08000000)
-        _helper_failed_once("the Windows sensor read (PowerShell)", done)
-        out = (done.stdout or "").strip()
-        if not out:
-            return []
-        data = json.loads(out)
+        import windows_sensors
+        if getattr(self, "sensors", None) is None:
+            self.sensors = windows_sensors.Counters((windows_sensors.HEAT, windows_sensors.CLOCK))
+        data = self.sensors.read()
         parts, hottest = [], 0.0
-        for zone in data.get("thermal") or []:
-            kelvin = zone.get("Temperature")
+        for zone, kelvin in sorted((data.get(windows_sensors.HEAT) or {}).items()):
             if kelvin:
                 celsius = float(kelvin) - 273.15
                 hottest = max(hottest, celsius)
-                parts.append("thermal zone %s %.0f C" % (str(zone.get("Name", "?")).split("\\")[-1], celsius))
-        for zone in data.get("acpi") or []:
-            tenths = zone.get("CurrentTemperature")
-            if tenths:
-                celsius = float(tenths) / 10.0 - 273.15
-                hottest = max(hottest, celsius)
-                parts.append("ACPI zone %s %.0f C" % (str(zone.get("InstanceName", "?")).split("\\")[-1][-8:], celsius))
-        for cpu in data.get("cpu") or []:
-            clock = cpu.get("PercentofMaximumFrequency")
-            if clock is not None:
-                parts.append("CPU clock %s%% of its maximum%s" % (clock, " (SLOWED DOWN)" if float(clock) < _CPU_SLOWED_PERCENT else ""))
+                parts.append("thermal zone %s %.0f C" % (str(zone).split("\\")[-1], celsius))
+        for clock in (data.get(windows_sensors.CLOCK) or {}).values():
+            parts.append("CPU clock %.0f%% of its maximum%s" % (clock, " (SLOWED DOWN)" if float(clock) < _CPU_SLOWED_PERCENT else ""))
         self.hottest = hottest
         return parts
 

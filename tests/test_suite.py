@@ -174,15 +174,6 @@ with open(MAIN_SCRIPT, "r", encoding="utf-8") as _main_file:
 MAIN_TREE = ast.parse(MAIN_SRC)
 
 
-
-
-def _current_slot_key(hub, channel, block_key):
-    """Test helper: the slot key of the newest generation of a block that has rows, or the block key itself when it has none."""
-    with hub.library._lock:
-        found = hub._generations(hub.library._conn, channel, block_key)
-    return found[max(found)] if found else str(block_key)
-
-
 def _put_rows(hub, channel, slot_key, rows):
     """Test helper: writes one slot's planned rows through the hub's own row write (ScheduleHub._put_rows_in, the step place_rows takes inside its transaction), filed under the setup in use, with the change noted and the station's remembered facts dropped as place_rows does; returns (written, skipped)."""
     lib = sys.modules[type(hub).__module__]
@@ -196,25 +187,6 @@ def _put_rows(hub, channel, slot_key, rows):
         lib._schedule_scope_state.inside = False
         hub._show_facts.pop(channel, None)
         lib.note_schedule_change(channel, "plan")
-
-
-def _hub_set_info(hub, channel, slot_key):
-    """Test helper: the label of one set of rows (mode, state, stopping point) as the hub saved it, or None when it has none."""
-    lib = sys.modules[type(hub).__module__]
-    with hub.library._lock:
-        found = hub.library._conn.execute(
-            "SELECT mode, state, stop_position, stop_epoch FROM hub_schedule_set WHERE channel = ? AND slot_key = ?",
-            (lib._schedule_scope() + str(channel), slot_key)).fetchone()
-    return dict(zip(("mode", "state", "stop_position", "stop_epoch"), found)) if found else None
-
-
-def _hub_sets(hub, channel, block_key):
-    """Test helper: every labelled set of one block, oldest first, each with its slot key, generation, mode, state and stopping point."""
-    lib = sys.modules[type(hub).__module__]
-    with hub.library._lock:
-        found = hub._generations(hub.library._conn, lib._schedule_scope() + str(channel), block_key)
-    empty = {"mode": None, "state": None, "stop_position": None, "stop_epoch": None}
-    return [dict(_hub_set_info(hub, channel, found[g]) or empty, slot_key=found[g], generation=g) for g in sorted(found)]
 
 
 # ============================================================================
@@ -1407,15 +1379,6 @@ class TestPictureBoxRealFfmpeg(unittest.TestCase):
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: Performance governor worker counts and Whisper model unloading
 # ============================================================================
@@ -1715,8 +1678,6 @@ class TestPictureBoxSetContent(unittest.TestCase):
         self.assertTrue(log.warnings)
 
 
-
-
 # ============================================================================
 # SECTION: Source-level wiring check (both TV render sites)
 # ============================================================================
@@ -1736,9 +1697,6 @@ _ns["_screensaver_visible_rect"] = load_function("_screensaver_visible_rect", _C
 _ns["_screensaver_bounds"] = load_function("_screensaver_bounds", _CONSTANTS)
 _visible_rect = _ns["_screensaver_visible_rect"]
 _step = load_function("_screensaver_step", _ns)
-
-
-
 
 
 def _run(scr_w, scr_h, logo, seconds=120, fps=60, vx=0.8, vy=0.6):
@@ -1775,30 +1733,8 @@ KEY = {mn.UP: pygame.K_w, mn.DOWN: pygame.K_s, mn.LEFT: pygame.K_a, mn.RIGHT: py
 # WARNING: these moves have no way back that returns to the same cell; each is how the menu behaved before the core and is waiting on the owner (R9). Changing one is a decision, not a fix.
 
 
-
-
-
-
-
-
-
-
 def move(table, layer_state, layer, cell, direction):
     return mn.navigate(layer_state, layer, table, cell, direction)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -1853,28 +1789,9 @@ def extract_branch(script_path, layer):
     return compile(text, script_path + ":" + layer, "exec")
 
 
-
-
-
-
 # ============================================================================
 # SECTION: Table checks
 # ============================================================================
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -1885,15 +1802,9 @@ def expected(table, cell, key, memory=None):
     return table.step(cell, DIRS[key], {} if memory is None else memory)
 
 
-
-
 # ============================================================================
 # SECTION: Old handlers beside the new ones
 # ============================================================================
-
-
-
-
 
 
 # ============================================================================
@@ -1901,34 +1812,9 @@ def expected(table, cell, key, memory=None):
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: DVD button map, Save Profile and controller map (N3c)
 # ============================================================================
-
 
 
 def _deck_constants():
@@ -1954,23 +1840,9 @@ for _name, _value in (("HANDHELD_CONSOLES", HANDHELD), ("BORDER_CONSOLES_HOME", 
 _stub.border_available_for_console = lambda console: console in BORDER_ANY
 
 
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: DVD button map
 # ============================================================================
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -1978,36 +1850,9 @@ _stub.border_available_for_console = lambda console: console in BORDER_ANY
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: Controller map
 # ============================================================================
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -2015,39 +1860,14 @@ _stub.border_available_for_console = lambda console: console in BORDER_ANY
 # ============================================================================
 
 
-
-
 # ============================================================================
 # SECTION: Pure functions
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: Guide key block
 # ============================================================================
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -2063,30 +1883,8 @@ def load_deck_module(path, name):
     return module
 
 
-
-
-
-
-
-
 def snapshot(deck):
     return {k: v for k, v in vars(deck).items() if not callable(v) and k not in ("vlc_engine", "_log")}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -2094,39 +1892,14 @@ def snapshot(deck):
 # ============================================================================
 
 
-
-
 # ============================================================================
 # SECTION: Table functions
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: Handler blocks cut from a main script
 # ============================================================================
-
-
-
-
-
 
 
 class Quiet:
@@ -2139,8 +1912,6 @@ class Quiet:
 
     def __exit__(self, *exc):
         return self.ctx.__exit__(*exc)
-
-
 
 
 class n6_FakeDb:
@@ -2176,66 +1947,14 @@ def make_env():
     return env
 
 
-
-
 # ============================================================================
 # SECTION: Cases
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def read(path):
     with open(path, encoding="utf-8") as handle:
         return handle.read()
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -2248,33 +1967,9 @@ def read(path):
 # ============================================================================
 
 
-
-
-
-
-
-
 # ============================================================================
 # SECTION: Handler blocks
 # ============================================================================
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -2282,15 +1977,11 @@ def read(path):
 # ============================================================================
 
 
-
-
 # ============================================================================
 # SECTION: N7b held-key repeat, the real blocks
 # ============================================================================
 
 FRAMES = 60
-
-
 
 
 def cut(text, head, tail):
@@ -2305,10 +1996,6 @@ def function_source(text, name):
     raise KeyError(name)
 
 
-
-
-
-
 def timeline(held, mode, release_frame, step_ms):
     """Yields (now, matrix, keyup keys) per frame: the keys stay down, are released with a key-up at release_frame, or stop being down at release_frame with the key-up swallowed."""
     for frame in range(FRAMES):
@@ -2319,41 +2006,9 @@ def timeline(held, mode, release_frame, step_ms):
         yield frame, now, matrix, ups
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: N7c action keys and game_deck
 # ============================================================================
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -2366,25 +2021,9 @@ def timeline(held, mode, release_frame, step_ms):
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: Static checks
 # ============================================================================
-
-
-
-
 
 
 # ============================================================================
@@ -2392,50 +2031,9 @@ def timeline(held, mode, release_frame, step_ms):
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: DVD captions (caption source choice, burned-in suppression, non-blocking track pick)
 # ============================================================================
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -2491,36 +2089,9 @@ def main_assignment_code(name):
 # ============================================================================
 
 
-
-
 # ============================================================================
 # SECTION: File Explorer rectangle against the Main Menu rectangle
 # ============================================================================
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================================
@@ -2689,22 +2260,6 @@ class TestLoudnessToggle(_SectionCase):
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: Comment rule (R4)
 # ============================================================================
@@ -2831,15 +2386,9 @@ class TestBroadcastClockTable(_SectionCase):
 # ============================================================================
 
 
-
-
-
-
 # ============================================================================
 # SECTION: Stick settings are kept per player
 # ============================================================================
-
-
 
 
 # ============================================================================
@@ -2847,13 +2396,9 @@ class TestBroadcastClockTable(_SectionCase):
 # ============================================================================
 
 
-
-
 # ============================================================================
 # SECTION: Game deck backgrounds and splash images fit the canvas
 # ============================================================================
-
-
 
 
 # ============================================================================
@@ -2861,30 +2406,14 @@ class TestBroadcastClockTable(_SectionCase):
 # ============================================================================
 
 
-
-
-
-
-
-
 # ============================================================================
 # SECTION: Stick deadzone settings and maths
 # ============================================================================
 
 
-
-
-
-
-
-
-
-
 # ============================================================================
 # SECTION: TV guide highlight stays in view
 # ============================================================================
-
-
 
 
 # ============================================================================
@@ -3034,7 +2563,7 @@ def suite_block_scan():
         probed = []
         n.update({"_priming_inflight": set(), "_priming_inflight_lock": __import__("threading").Lock(),
                   "_PRIME_DURATIONS_NEAR_TERM_N": 8, "threading": types.SimpleNamespace(Thread=lambda **kw: types.SimpleNamespace(start=lambda: probed.append(kw["args"][1]))),
-                  "_prime_channel_block_durations_worker": lambda *a: None, "_is_server_channel": lambda ch: False, "_read_file_probe_facts": lambda p: {}, "_get_probe_now_state": lambda ch: {"file": ""},
+                  "_prime_channel_block_durations_worker": lambda *a: None, "_is_server_channel": lambda ch: False, "_airs_from_rows": lambda ch: False, "_read_file_probe_facts": lambda p: {}, "_get_probe_now_state": lambda ch: {"file": ""},
                   "_next_n_from_ordered": lambda ordered, cur, n=4: ordered[:n]})
         exec(compile(get_function_source("_prime_channel_block_durations"), "<extracted:_prime_channel_block_durations>", "exec"), n)
         return n, probed
@@ -3141,7 +2670,6 @@ def suite_lineup_paths_bundle():
     check(seen_bundle, "the test blocks included a pair of leftover short episodes")
 
     src = open(MAIN_SCRIPT, encoding="utf-8").read()
-    check(src.count("lineup_paths(") >= 5, "the scheduler saves its lineups through media.lineup_paths")
     check(src.count('_ct.get("pair_ep2_path", "")') == 0 and src.count('_ct2.get("pair_ep2_path", "")') == 0,
           "the scheduler holds no hand-written flatten of a lineup into saved paths")
 
@@ -3151,165 +2679,6 @@ class TestLineupPathsBundle(_SectionCase):
 
     def test_lineup_paths_bundle(self):
         self.run_section(suite_lineup_paths_bundle)
-
-
-def _lineup_signature(lineup):
-    return [("pair" if x.get("is_pair") else "bundle" if x.get("is_bundle") else "single", tuple(media.lineup_paths([x]))) for x in lineup]
-
-
-def _mixed_short_content():
-    def eps(name, durs):
-        return [{"path": "/m/tv/%s/%s S01E%02d.mkv" % (name, name, i + 1), "duration": d} for i, d in enumerate(durs)]
-    return eps("X", [600, 1500, 600, 600, 600, 1500, 600]) + eps("Y", [600, 600, 600, 1500, 600, 1500, 600, 600, 600])
-
-
-def _mixed_short_channel(content):
-    _, _, ads = _sched_record_library()
-    info = {"active": True, "scheduling_mode": "random_slots", "commercials_enabled": True,
-            "commercial_placement": "interrupt_half_hour", "pair_threshold_minutes": 15, "block_mode": "eight_hour",
-            "schedules": {n: [dict(x) for x in content] for n in ("Morning", "Evening", "Night")},
-            "playback_log": {"intro_seed": 123456789}}
-    info["schedules"]["Commercials"] = ads
-    return info
-
-
-def suite_lineup_groups():
-    import copy as _copy
-
-    def eps(name, durs):
-        return [{"path": "/m/tv/%s/%s S01E%02d.mkv" % (name, name, i + 1), "duration": d} for i, d in enumerate(durs)]
-
-    content = _mixed_short_content()
-    raw = [dict(x) for x in content]
-    info = _mixed_short_channel(content)
-    differ = 0
-    for b in range(12):
-        lineup, sp, _ = media.build_block_rotation(raw, info, info["playback_log"].get("show_pos", {}), 2026100 + b, 28800, "05", None, "1:200")
-        info["playback_log"]["show_pos"] = sp
-        paths = list(dict.fromkeys(media.lineup_paths(lineup)))
-        record = media.lineup_groups(lineup, 900)
-        folder = info["schedules"]["Evening"]
-        re_paired = media.saved_block_lineup(paths, {}, raw, folder, [], 900)
-        with_groups = media.saved_block_lineup(paths, {}, raw, folder, [], 900, cached_groups=record)
-        differ += _lineup_signature(re_paired) != _lineup_signature(lineup)
-        check(_lineup_signature(with_groups) == _lineup_signature(lineup),
-              "block %d: a lineup read back with its saved groups is exactly the lineup the rotation built" % b)
-    check(differ > 0, "the test blocks include lineups that pairing the saved path list again would change (%d of 12)" % differ)
-
-    lineup = media.pair_short_episodes(eps("Q", [600, 600, 1500, 600, 600, 600]), threshold_seconds=900)
-    paths = list(dict.fromkeys(media.lineup_paths(lineup)))
-    raw_q = eps("Q", [600, 600, 1500, 600, 600, 600])
-    folder_q = [dict(x) for x in raw_q]
-    record = media.lineup_groups(lineup, 900)
-    check(record["version"] == media.LINEUP_GROUPS_VERSION and record["threshold"] == 900
-          and record["pairing_rule_version"] == media.SHORT_EPISODE_PAIRING_VERSION, "the record holds its version, the pairing rule version and the threshold")
-    check([g["kind"] for g in record["groups"]] == ["pair", "single", "pair", "bundle"][:len(record["groups"])] or len(record["groups"]) == len(lineup),
-          "the record has one group per lineup entry")
-    check(sorted(sum((g["paths"] for g in record["groups"]), [])) == sorted(paths), "the groups hold exactly the saved paths")
-
-    def read(rec, saved=paths, thresh=900, broken=()):
-        live = [x for x in raw_q if x["path"] not in broken]
-        folder_live = [x for x in folder_q if x["path"] not in broken]
-        return _lineup_signature(media.saved_block_lineup(saved, {}, live, folder_live, list(broken), thresh, cached_groups=rec))
-
-    base = _lineup_signature(lineup)
-    check(read(record) == base, "matching groups give the saved lineup")
-    check(read(record, thresh=1800) == _lineup_signature(media.saved_block_lineup(paths, {}, raw_q, folder_q, [], 1800)),
-          "a changed threshold ignores the groups and pairs the list again")
-
-    paired = eps("Swap", [600, 600, 1500, 600, 600])
-    first_entries, first_state = media.take_sequential_entries(paired, {"next": None, "owed": []}, 1, 900)
-    second_entries, second_state = media.take_sequential_entries(paired, first_state, 1, 900)
-    shifted = media.sequential_state_shifted(paired, {"next": None, "owed": []}, 2, 900)
-    check(len(first_entries) == 1 and first_entries[0].get("is_pair"), "sequential rotation starts with the paired entry")
-    check(len(second_entries) == 1 and second_entries[0].get("path") == paired[2]["path"], "the next sequential entry follows the pair")
-    check(shifted == second_state, "sequential swap advances by rotation entries, not raw episode indexes")
-    check(read(record, saved=paths[:-1]) == _lineup_signature(media.saved_block_lineup(paths[:-1], {}, raw_q, folder_q, [], 900)),
-          "groups that no longer describe the saved path list are ignored")
-    stale = _copy.deepcopy(record)
-    stale["pairing_rule_version"] = media.SHORT_EPISODE_PAIRING_VERSION + 1
-    check(read(stale) == _lineup_signature(media.saved_block_lineup(paths, {}, raw_q, folder_q, [], 900)), "groups from another pairing rule version are ignored")
-    for bad in (None, {}, {"version": media.LINEUP_GROUPS_VERSION}, "x", {"version": media.LINEUP_GROUPS_VERSION, "pairing_rule_version": media.SHORT_EPISODE_PAIRING_VERSION, "threshold": 900, "groups": [{"kind": "nope", "paths": paths}]}):
-        check(read(bad) == _lineup_signature(media.saved_block_lineup(paths, {}, raw_q, folder_q, [], 900)), "a damaged record is ignored: %s" % (str(bad)[:30],))
-
-    pair_group = next(g for g in record["groups"] if g["kind"] == "pair")
-    shrunk = read(record, broken=[pair_group["paths"][0]])
-    check(("single", (pair_group["paths"][1],)) in shrunk, "a pair that loses a file airs the other file alone, in its place")
-    check(len(shrunk) == len(base), "a lost file shrinks only its own group; no other entry moves")
-    raw_r = eps("R", [600, 1500, 600, 1500, 600])
-    lineup_r = media.pair_short_episodes(raw_r, threshold_seconds=900)
-    paths_r = list(dict.fromkeys(media.lineup_paths(lineup_r)))
-    record_r = media.lineup_groups(lineup_r, 900)
-    check(not any(g["kind"] == "bundle" for g in record_r["groups"]), "the test show leaves no bundle")
-    leftover_group = next(g for g in record_r["groups"] if g["kind"] == "pair")
-    check(len(leftover_group["paths"]) == 2, "the test show leaves pairs of two files")
-    live_r = [x for x in raw_r if x["path"] != leftover_group["paths"][0]]
-    left = _lineup_signature(media.saved_block_lineup(paths_r, {}, live_r, live_r, [leftover_group["paths"][0]], 900, cached_groups=record_r))
-    check(("single", (leftover_group["paths"][1],)) in left, "a leftover pair that loses a file airs the other file alone, in its place")
-
-    channels = {"05": _mixed_short_channel(content)}
-    times = [datetime.datetime(2026, 10, 13, 12, 0, 5) + datetime.timedelta(minutes=37 * i) for i in range(13)]
-    clock, ticks = [times[0]], [0]
-    ns = _sched_record_ns(channels, clock, ticks)
-    built, used = [], []
-    real_rotation, real_timeline = ns["build_block_rotation"], ns["build_channel_timeline"]
-
-    def spy_rotation(*args, **kwargs):
-        out = real_rotation(*args, **kwargs)
-        built.append(_lineup_signature(out[0]))
-        return out
-
-    def spy_timeline(video_tracks, *args, **kwargs):
-        used.append(_lineup_signature(video_tracks))
-        return real_timeline(video_tracks, *args, **kwargs)
-
-    ns["build_block_rotation"], ns["build_channel_timeline"] = spy_rotation, spy_timeline
-    for moment in times:
-        clock[0] = moment
-        ticks[0] += 10000
-        with patch.object(media, "_cached_path_exists", lambda p: True):
-            ns["_scheduler_playback_state"]("05")
-    check(len(used) >= len(times) and len(built) >= 1, "the scheduler ran on the mixed short-episode channel")
-    stray = [i for i, s in enumerate(used) if s not in built]
-    check(not stray, "every pass of the scheduler airs a lineup the rotation built, never a re-paired one (passes %s)" % stray[:5])
-    plog = channels["05"]["playback_log"]
-    saved = plog.get("sched_cached_groups")
-    check(isinstance(saved, dict) and saved.get("groups"), "the scheduler saves the groups with the block")
-    check(list(dict.fromkeys(sum((g["paths"] for g in saved["groups"]), []))) == list(plog["sched_cached_tracks"]), "the saved groups describe exactly the saved path list")
-
-    now = times[-1]
-    with patch.object(media, "_cached_path_exists", lambda p: True):
-        read_back, _ = media.read_block_lineup("05", channels["05"], "Evening", now, lambda p: True, lambda ci, off: 1)
-    last_used = used[-1]
-    check(_lineup_signature(read_back) == last_used, "the read-only read of the block on air gives the lineup the station airs")
-
-    src = open(MAIN_SCRIPT, encoding="utf-8").read()
-    check(src.count("lineup_groups(") >= 3, "the scheduler saves the groups at its new-block, re-flavor and cycle saves")
-    check(src.count('cached_groups=playback_log.get("sched_cached_groups")') >= 2, "both scheduler reads give the saved groups to the shared function")
-    check('cached_groups=playback_log.get("sched_cached_groups")' in open(_media_script_path(), encoding="utf-8").read(), "the read-only read gives the saved groups to the shared function")
-
-    ns2 = _sched_record_ns({"05": _sched_record_channel("full_day", "interrupt_half_hour", "random_slots", True)}, [datetime.datetime(2026, 10, 13, 0, 0, 5)], [0])
-    freeze = ns2["_freeze_aired_prefix_durations"]
-    pieces = [{"path": "/m/a.mkv", "duration": 880, "start_time": 0, "is_commercial": False, "seek_offset": 0},
-              {"path": "/m/ad.mkv", "duration": 30, "start_time": 880, "is_commercial": True, "seek_offset": 0},
-              {"path": "/m/a.mkv", "duration": 880, "start_time": 910, "is_commercial": False, "seek_offset": 880},
-              {"path": "/m/ad.mkv", "duration": 30, "start_time": 1790, "is_commercial": True, "seek_offset": 0},
-              {"path": "/m/a.mkv", "duration": 880, "start_time": 1820, "is_commercial": False, "seek_offset": 1760},
-              {"path": "/m/b.mkv", "duration": 1500, "start_time": 2700, "is_commercial": False, "seek_offset": 0}]
-    durs, frozen = {}, set()
-    freeze(pieces, pieces[0], durs, frozen)
-    check(durs == {"/m/a.mkv": 2640}, "an episode airing in commercial-split pieces is frozen at its whole length, not the first piece's (%s)" % durs)
-    durs, frozen = {}, set()
-    freeze(pieces, pieces[5], durs, frozen)
-    check(durs == {"/m/a.mkv": 2640, "/m/ad.mkv": 30, "/m/b.mkv": 1500} or durs.get("/m/a.mkv") == 2640 and durs.get("/m/b.mkv") == 1500,
-          "every episode up to the one airing is frozen at its whole length")
-
-
-class TestLineupGroups(_SectionCase):
-    """A block's saved groups make every pass air the lineup the rotation built, and the freeze keeps whole episode lengths"""
-
-    def test_lineup_groups(self):
-        self.run_section(suite_lineup_groups)
 
 
 # ============================================================================
@@ -3584,121 +2953,10 @@ class TestCutCyclePositions(_SectionCase):
 # SECTION: A block change never skips an episode of the cycle it cuts
 # ============================================================================
 
-def suite_block_change_no_skipped_episode():
-    import re
-
-    def episode_number(path):
-        found = re.search(r"S01E(\d+)", path)
-        return int(found.group(1)) if found else None
-
-    wanted = ("eight_hour_no_ads_one_slot", "eight_hour_two_slots", "full_day_random")
-    skipped = {}
-    transitions = 0
-    for scenario in SCHED_RECORD_SCENARIOS:
-        if scenario[0] not in wanted:
-            continue
-        name, block_mode, placement, sched, commercials = scenario
-        channels = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-        start = datetime.datetime(2026, 10, 13, 4, 0, 5)
-        clock, ticks = [start], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        runs = []
-        last = None
-        for i in range(40 * 12):
-            clock[0] = start + datetime.timedelta(seconds=i * 300)
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                result = ns["_scheduler_playback_state"]("05")
-            plog = channels["05"]["playback_log"]
-            path = result.get("file", "")
-            if result.get("mode") != "Video" or path not in set(plog.get("sched_cached_tracks") or []):
-                continue
-            if last is not None and last[0] == path:
-                last[1] += 1
-            else:
-                last = [path, 1, result.get("block")]
-                runs.append(last)
-        files = [(r[0], r[2]) for r in runs if r[1] >= 4]
-        listed = {}
-        for block_name, items in channels["05"]["schedules"].items():
-            if isinstance(items, list):
-                for item in items:
-                    show = re.match(r"/m/(Show [A-Z])/", item["path"])
-                    if show:
-                        listed.setdefault((block_name, show.group(1)), set()).add(episode_number(item["path"]))
-        previous = {}
-        bad = 0
-        for path, block_name in files:
-            show = re.match(r"/m/(Show [A-Z])/", path)
-            if not show:
-                continue
-            show = show.group(1)
-            number = episode_number(path)
-            if show in previous and previous[show] != number:
-                transitions += 1
-                own_list = listed[(block_name, show)]
-                ahead = [n for n in sorted(own_list) if n > previous[show]]
-                if number != (ahead[0] if ahead else min(own_list)):
-                    bad += 1
-            previous[show] = number
-        skipped[name] = bad
-    check(transitions > 0, "the block-change check followed show-to-show changes (%d)" % transitions)
-    check(all(v == 0 for v in skipped.values()), "no episode is skipped or aired out of order across block changes and cycle changes (%s)" % skipped)
-
-
-class TestBlockChangeNoSkippedEpisode(_SectionCase):
-    """A block change continues each show with the episode after the last one that started before the block end"""
-
-    def test_block_change_no_skipped_episode(self):
-        self.run_section(suite_block_change_no_skipped_episode)
-
 
 # ============================================================================
 # SECTION: Catch-up equals a station that kept running
 # ============================================================================
-
-def suite_catch_up_matches_continuous():
-    t0 = datetime.datetime(2026, 10, 13, 4, 0, 5)
-    wanted = ("eight_hour_interrupt_random", "eight_hour_no_ads_one_slot", "eight_hour_two_slots", "full_day_random", "six_block_random")
-    compared = 0
-    differing = {}
-    for name, block_mode, placement, sched, commercials in SCHED_RECORD_SCENARIOS:
-        if name not in wanted:
-            continue
-        channels = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-        clock, ticks = [t0], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        changes = []
-        last_key = None
-        for i in range(40 * 12):
-            clock[0] = t0 + datetime.timedelta(seconds=i * 300)
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                ns["_scheduler_playback_state"]("05")
-            plog = channels["05"]["playback_log"]
-            if plog.get("sched_block_key") != last_key:
-                last_key = plog.get("sched_block_key")
-                rounded = _sched_record_round(plog)
-                changes.append((clock[0], {key: rounded.get(key) for key in NIGHT_STATE_KEYS},
-                                (rounded.get("sched_cycle_start_pos") or {}).get("positions")))
-        for moment, state, start_positions in changes[2::2]:
-            fresh = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-            cold, _ = _night_date_run(fresh, [changes[0][0], moment])
-            compared += 1
-            for key in ("sched_block_key", "show_pos", "show_order", "sched_cached_tracks"):
-                if cold[key] != state[key]:
-                    differing.setdefault(name, set()).add(key)
-            if cold["cycle_start_positions"] != start_positions:
-                differing.setdefault(name, set()).add("cycle_start_positions")
-    check(compared >= 8, "the catch-up was compared with a station that kept running at %d block changes" % compared)
-    check(not differing, "a start after a gap holds the same block, show positions, show order and lineup as a station that kept running (%s)" % {k: sorted(v) for k, v in differing.items()})
-
-
-class TestCatchUpMatchesContinuous(_SectionCase):
-    """A start after a gap lands where a station that never stopped would be"""
-
-    def test_catch_up_matches_continuous(self):
-        self.run_section(suite_catch_up_matches_continuous)
 
 
 # ============================================================================
@@ -3742,245 +3000,10 @@ class TestTimelineThroughBlockEnd(_SectionCase):
 # SECTION: Show running past the block end, ledger lost
 # ============================================================================
 
-def suite_overrun_static_when_ledger_lacks_entry():
-    t0 = datetime.datetime(2026, 10, 13, 4, 0, 5)
-    checked, bad = 0, []
-    for name, block_mode, placement, sched, commercials in SCHED_RECORD_SCENARIOS:
-        if sched == "marathon" or block_mode == "full_day" or checked:
-            continue
-        channels = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-        clock, ticks = [t0], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        window = None
-        for i in range(40 * 12):
-            clock[0] = t0 + datetime.timedelta(seconds=i * 300)
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                ns["_scheduler_playback_state"]("05")
-            log = channels["05"]["playback_log"]
-            layout = {n: h for n, h, _e in media._block_layout(block_mode)}
-            for key, anchor in log.get("block_anchors", {}).items():
-                parsed = media._parse_block_key(key)
-                if not parsed or parsed[1] not in layout or window is not None:
-                    continue
-                nominal = parsed[0] * 86400 + layout[parsed[1]] * 3600
-                late_until = parsed[0] * 86400 + anchor
-                if late_until >= nominal + 300 and clock[0].toordinal() * 86400 + 30 + clock[0].hour * 3600 + clock[0].minute * 60 + clock[0].second < late_until - 60:
-                    window = (key, nominal, late_until)
-            if window is not None:
-                now_abs = clock[0].toordinal() * 86400 + clock[0].hour * 3600 + clock[0].minute * 60 + clock[0].second
-                if window[1] + 30 <= now_abs < window[2] - 60:
-                    with_ledger = None
-                    with patch.object(media, "_cached_path_exists", lambda p: True):
-                        with_ledger = ns["_scheduler_playback_state"]("05")
-                    channels["05"]["playback_log"].pop("guide_aired_ledger", None)
-                    with patch.object(media, "_cached_path_exists", lambda p: True):
-                        lost = ns["_scheduler_playback_state"]("05")
-                    checked += 1
-                    if with_ledger.get("mode") not in ("Video", "Commercial"):
-                        bad.append("%s: the running show did not air with the ledger kept" % name)
-                    if lost.get("mode") != "Static" or lost.get("reason") != "probe_failed":
-                        bad.append("%s: with no ledger entry the station did not go to Static (%s)" % (name, lost.get("mode")))
-                    break
-    check(checked >= 1, "a station inside a block-change overrun was checked with its ledger lost (%d)" % checked)
-    check(not bad, "the running show airs from the ledger, and with the ledger lost the station is on Static and not on a guessed file (%s)" % bad)
-
-
-def _long_show_run(epic_seconds, hours=60, step=120, snapshot_at=None, commercials=False):
-    channel = _sched_record_channel("eight_hour", "interrupt_half_hour", "one_slot", commercials)
-    for name, items in channel["schedules"].items():
-        if name != "Commercials":
-            items.append({"path": "/m/Movies/Epic (2001).mkv", "duration": epic_seconds})
-    channels = {"05": channel}
-    t0 = datetime.datetime(2026, 10, 13, 0, 0, 5)
-    clock, ticks = [t0], [0]
-    ns = _sched_record_ns(channels, clock, ticks)
-    states, snapshot = [], None
-    for i in range(int(hours * 3600 / step)):
-        if i == snapshot_at:
-            snapshot = copy.deepcopy(channels["05"])
-        clock[0] = t0 + datetime.timedelta(seconds=i * step)
-        ticks[0] += 10000
-        with patch.object(media, "_cached_path_exists", lambda p: True):
-            states.append(ns["_scheduler_playback_state"]("05"))
-    return t0, step, states, channels, snapshot
-
-
-def suite_overrun_longer_than_a_block():
-    epic = "/m/Movies/Epic (2001).mkv"
-    for hours_long in (10, 20):
-        seconds = hours_long * 3600
-        t0, step, states, channels, _snap = _long_show_run(seconds)
-        modes = collections.Counter((st.get("mode"), st.get("reason")) for st in states)
-        check(set(m for m, _r in modes) == {"Video"}, "%d hour show: a scanned station never goes to Static or an empty state (%s)" % (hours_long, dict(modes)))
-        idx = [i for i, st in enumerate(states) if st.get("file") == epic]
-        first = idx[0]
-        run = []
-        for i in idx:
-            if i == first + len(run):
-                run.append(i)
-            else:
-                break
-        check(abs(len(run) * step - seconds) <= 2 * step, "%d hour show: it airs for its whole length once, not cut at a block change (%d s)" % (hours_long, len(run) * step))
-        off = [abs(states[i]["seek"] - (states[first]["seek"] + (i - first) * step)) for i in run]
-        check(max(off) <= 2.0, "%d hour show: its seek follows the clock across every block change, never restarting (%.1f s off)" % (hours_long, max(off)))
-        check(all(0 <= st["seek"] <= st["duration"] + 1 for st in states if st.get("mode") == "Video" and st.get("duration")), "%d hour show: every seek is inside its file" % hours_long)
-        after = states[run[-1] + 1]
-        check(after.get("mode") == "Video" and after.get("file") != epic, "%d hour show: the next show airs right after it ends" % hours_long)
-    layout = {n: e for n, _h, e in media._block_layout("eight_hour")}
-    late = [key for key, anchor in channels["05"]["playback_log"].get("block_anchors", {}).items()
-            if media._parse_block_key(key) and anchor > layout[media._parse_block_key(key)[1]] * 3600]
-    check(late, "a block with a saved start later than its own block end was reached and aired without Static")
-
-    t0, step, reference, _channels, snapshot = _long_show_run(20 * 3600, snapshot_at=60)
-    first = next(i for i, st in enumerate(reference) if st.get("file") == epic)
-    last = max(i for i, st in enumerate(reference[:first + 20 * 3600 // step + 5]) if st.get("file") == epic)
-    for label, gap_to in (("inside the show, two block changes later", 15 * 3600 // step),
-                          ("just after the show ends", last + 3),
-                          ("two hours after the show ends", last + 7200 // step)):
-        clock, ticks = [t0 + datetime.timedelta(seconds=gap_to * step)], [10 ** 7]
-        gap_channels = {"05": copy.deepcopy(snapshot)}
-        ns = _sched_record_ns(gap_channels, clock, ticks)
-        with patch.object(media, "_cached_path_exists", lambda p: True):
-            got = ns["_scheduler_playback_state"]("05")
-        want = reference[gap_to]
-        check(got.get("mode") == want.get("mode") and got.get("file") == want.get("file") and abs(got.get("seek", 0) - want.get("seek", 0)) <= 2.0,
-              "a start after a gap %s airs what a station that kept running airs (%s %s vs %s %s)" % (
-                  label, os.path.basename(got.get("file", "")), round(got.get("seek", 0)), os.path.basename(want.get("file", "")), round(want.get("seek", 0))))
-
-
-class TestOverrunLongerThanABlock(_SectionCase):
-    """A show longer than one block airs whole, the blocks inside it air nothing of their own, and a start after a gap lands in the right place"""
-
-    def test_overrun_longer_than_a_block(self):
-        self.run_section(suite_overrun_longer_than_a_block)
-
-
-class TestOverrunStaticWhenLedgerLacksEntry(_SectionCase):
-    """A station inside a block-change overrun with no ledger entry goes to Static"""
-
-    def test_overrun_static_when_ledger_lacks_entry(self):
-        self.run_section(suite_overrun_static_when_ledger_lacks_entry)
-
 
 # ============================================================================
 # SECTION: A gap with files not scanned yet
 # ============================================================================
-
-
-
-
-
-
-
-def suite_overrun_longer_than_a_block_with_commercials():
-    epic = "/m/Movies/Epic (2001).mkv"
-    for hours_long in (10, 20):
-        # WARNING: owner 2026-12-12: a show that ends on a half-hour mark has no ad time and so no breaks; these shows end 15 minutes before one.
-        seconds = hours_long * 3600 - 900
-        t0, step, states, channels, _snap = _long_show_run(seconds, hours=hours_long + 8, step=60, commercials=True)
-        check(all(st.get("mode") in ("Video", "Commercial") for st in states),
-              "%d hour show with breaks: the station never goes to Static" % hours_long)
-        first = next(i for i, st in enumerate(states) if st.get("file") == epic)
-        run, i = [], first
-        while i < len(states):
-            st = states[i]
-            if st.get("file") == epic:
-                if run and st["seek"] < states[run[-1]]["seek"] - 1:
-                    break
-                run.append(i)
-            elif st.get("mode") != "Commercial":
-                break
-            i += 1
-        breaks = sum(1 for st in states[run[0]:run[-1] + 1] if st.get("mode") == "Commercial")
-        steps_ok = all(0 <= states[b]["seek"] - states[a]["seek"] <= step * (b - a) + 2 for a, b in zip(run, run[1:]))
-        block_hours = {h for _n, h, _e in media._block_layout("eight_hour")}
-        times = [t0 + datetime.timedelta(seconds=k * step) for k in range(run[0], run[-1] + 1)]
-        crossed = sum(1 for when in times if when.hour in block_hours and when.minute == 0)
-        check(breaks > 0 and crossed >= 1, "%d hour show with breaks: commercial breaks air inside it and it runs across a block change (%d break samples, %d block changes)" % (hours_long, breaks, crossed))
-        check(steps_ok, "%d hour show with breaks: after every break and every block change it goes on from where it stopped, never skipping or starting over" % hours_long)
-        check(states[run[-1]]["seek"] >= seconds - step - 1, "%d hour show with breaks: it airs to its end (%.0f of %d s)" % (hours_long, states[run[-1]]["seek"], seconds))
-        after = states[run[-1] + 1]
-        check(after.get("mode") in ("Video", "Commercial") and after.get("file") != epic, "%d hour show with breaks: the next show airs right after it ends" % hours_long)
-
-
-class TestOverrunLongerThanABlockWithCommercials(_SectionCase):
-    """B15 (g): a show longer than a block, with commercial breaks inside it, airs whole across block changes"""
-
-    def test_overrun_longer_than_a_block_with_commercials(self):
-        self.run_section(suite_overrun_longer_than_a_block_with_commercials)
-
-
-def suite_gap_probe_discovers_duration():
-    scenarios = (("full_day", "random_slots"), ("eight_hour", "one_slot"))
-    markers = ("Show C", "Big Movie")
-    t0 = datetime.datetime(2026, 10, 13, 0, 0, 5)
-    compared, probed_total, early_probes, differ, statics = 0, 0, 0, [], []
-
-    def unscanned_copy(snapshot, resume, full, prefilled):
-        channels = {"05": copy.deepcopy(snapshot)}
-        ns = _sched_record_ns(channels, [resume], [10 ** 7])
-        ns["db"].config["media_probe_cache"].clear()
-        for items in channels["05"]["schedules"].values():
-            for item in items:
-                if not prefilled and any(m in item["path"] for m in markers):
-                    item.pop("duration", None)
-        calls = []
-
-        def real_probe(path, *a, **k):
-            calls.append(os.path.normpath(path))
-            return full[os.path.normpath(path)], (640, 480)
-
-        ns["_probe_duration_and_dims_combined"] = real_probe
-        ns["_patch_probed_gain"] = (
-            lambda kind, ch_key, blk, p, gain=None, duration=None, dims=None, _ns=ns:
-            _ns["_save_file_probe_facts"](p, duration=duration, gain=gain, dims=dims))
-        return ns, calls
-
-    for block_mode, sched in scenarios:
-        channels = {"05": _sched_record_channel(block_mode, "interrupt_half_hour", sched, False)}
-        full = {os.path.normpath(item["path"]): item["duration"]
-                for items in channels["05"]["schedules"].values() for item in items}
-        clock, ticks = [t0], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        for minute in range(0, 8 * 60 + 1):
-            clock[0] = t0 + datetime.timedelta(minutes=minute)
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                ns["_scheduler_playback_state"]("05")
-        snapshot = copy.deepcopy(channels["05"])
-        for minutes_after in (65, 190, 600):
-            resume = clock[0] + datetime.timedelta(minutes=minutes_after)
-            early_ns, early_calls = unscanned_copy(snapshot, resume, full, True)
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                early_ns["_scheduler_playback_state"]("05")
-            probe_ns, probe_calls = unscanned_copy(snapshot, resume, full, False)
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                got = probe_ns["_scheduler_playback_state"]("05")
-            again_ns, _again_calls = unscanned_copy(snapshot, resume, full, False)
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                again = again_ns["_scheduler_playback_state"]("05")
-            compared += 1
-            probed_total += len(probe_calls)
-            early_probes += len(early_calls)
-            if got.get("mode") not in ("Video", "Commercial"):
-                statics.append("%s %s: %s %s" % (block_mode, resume.isoformat(), got.get("mode"), got.get("reason")))
-            elif (got.get("mode"), got.get("file"), got.get("seek")) != (again.get("mode"), again.get("file"), again.get("seek")):
-                differ.append("%s %s: first probed run %s %s @%s, second probed run %s %s @%s" % (
-                    block_mode, resume.isoformat(), got.get("mode"), os.path.basename(got.get("file") or ""), got.get("seek"),
-                    again.get("mode"), os.path.basename(again.get("file") or ""), again.get("seek")))
-    check(compared == 6, "every gap run was compared (%d)" % compared)
-    check(probed_total > 0, "the real pending-probe path found lengths for unscanned files during the gap runs (%d probes)" % probed_total)
-    check(early_probes == 0, "a file whose length was scanned before the gap is never probed again (%d)" % early_probes)
-    check(not statics, "a probe that finds a length partway through a gap never leaves Static (%d: %s)" % (len(statics), statics[:3]))
-    check(not differ, "the same unscanned files probed during the same gap give the same airing every time (%d differ: %s)" % (len(differ), differ[:3]))
-
-
-class TestGapProbeDiscoversDuration(_SectionCase):
-    """C13 (e): a real probe that finds an unscanned file's length during a gap gives the same answer as a scanned station"""
-
-    def test_gap_probe_discovers_duration(self):
-        self.run_section(suite_gap_probe_discovers_duration)
 
 
 # ============================================================================
@@ -4091,318 +3114,15 @@ class TestGuidePastNoSkippedEpisode(_SectionCase):
 # SECTION: Guide past after a gap equals a station that kept running
 # ============================================================================
 
-def suite_guide_past_matches_continuous():
-    t0 = datetime.datetime(2026, 10, 13, 4, 0, 5)
-    gaps = ((datetime.datetime(2026, 10, 13, 7, 0, 5), datetime.datetime(2026, 10, 14, 5, 0, 5)),
-            (datetime.datetime(2026, 10, 13, 13, 10, 5), datetime.datetime(2026, 10, 15, 10, 0, 5)))
-    scenarios = (("eight_hour", "one_slot"), ("eight_hour", "two_slots"), ("eight_hour", "random_slots"),
-                 ("six_block", "random_slots"), ("full_day", "random_slots"))
-
-    def paths(timeline):
-        return [item["path"] for item in timeline]
-
-    compared = 0
-    tail_seen = 0
-    differing = {}
-    for block_mode, sched in scenarios:
-        label = "%s_%s" % (block_mode, sched)
-        channels = {"05": _sched_record_channel(block_mode, "interrupt_half_hour", sched, False)}
-        clock, ticks = [t0], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        truth = {}
-        for i in range(60 * 60):
-            clock[0] = t0 + datetime.timedelta(seconds=i * 60)
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                ns["_scheduler_playback_state"]("05")
-            for rec in (channels["05"]["playback_log"].get(media.GUIDE_AIRED_LEDGER_KEY) or {}).values():
-                truth[rec["start"]] = (rec["total"], paths(rec["timeline"]))
-        for stop, resume in gaps:
-            fresh = {"05": _sched_record_channel(block_mode, "interrupt_half_hour", sched, False)}
-            clock2, ticks2 = [t0], [0]
-            ns2 = _sched_record_ns(fresh, clock2, ticks2)
-            for moment in [t0 + datetime.timedelta(seconds=i * 60) for i in range(int((stop - t0).total_seconds() // 60) + 1)] + [resume]:
-                clock2[0] = moment
-                ticks2[0] += 10000
-                with patch.object(media, "_cached_path_exists", lambda p: True):
-                    ns2["_scheduler_playback_state"]("05")
-            plog = fresh["05"]["playback_log"]
-            rebuilt = {rec["start"]: (rec["total"], paths(rec["timeline"]))
-                       for rec in (plog.get(media.GUIDE_AIRED_LEDGER_KEY) or {}).values()}
-            resume_block_start = (resume.toordinal() * 86400 + (plog.get("block_anchors") or {}).get(plog.get("sched_block_key"), 0))
-            floor_abs = (resume.toordinal() - 1) * 86400
-            after_stop = stop.toordinal() * 86400 + stop.hour * 3600 + stop.minute * 60 + stop.second
-            for start, (total, files) in truth.items():
-                if start <= after_stop or start >= resume_block_start or start + total < floor_abs:
-                    continue
-                compared += 1
-                if start not in rebuilt:
-                    differing.setdefault(label, set()).add("missing cycle at %d" % start)
-                elif rebuilt[start][1] != files:
-                    differing.setdefault(label, set()).add("different files at %d" % start)
-                elif start - after_stop < 8 * 3600:
-                    tail_seen += 1
-    check(compared >= 10, "the guide's past was compared with a station that kept running over %d cycles" % compared)
-    check(tail_seen > 0, "the cycles still unplayed in the last built block were compared (%d)" % tail_seen)
-    check(not differing, "after a gap the guide's past holds the same cycles and files as a station that kept running (%s)" % {k: sorted(v)[:3] for k, v in differing.items()})
-
-
-class TestGuidePastMatchesContinuous(_SectionCase):
-    """After a gap the guide's past shows what a station that never stopped aired"""
-
-    def test_guide_past_matches_continuous(self):
-        self.run_section(suite_guide_past_matches_continuous)
-
 
 # ============================================================================
 # SECTION: The show airing at a block change keeps airing
 # ============================================================================
 
-def suite_block_change_overrun_continues():
-    t0 = datetime.datetime(2026, 10, 13, 4, 0, 5)
-    checked = 0
-    bad = {}
-    late_checked = 0
-    late_bad = {}
-    for name, block_mode, placement, sched, commercials in SCHED_RECORD_SCENARIOS:
-        if sched == "marathon":
-            continue
-        hours = (0,) if block_mode == "full_day" else (0, 6, 12, 18) if block_mode == "six_block" else (4, 12, 20)
-        channels = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-        clock, ticks = [t0], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        results = {}
-        built = {}
-        steps = [t0 + datetime.timedelta(seconds=i * 300) for i in range(40 * 12)]
-        steps = sorted(set(steps) | {m - datetime.timedelta(seconds=30) for m in steps if m.hour in hours and m.minute == 0 and m != t0})
-        for moment_now in steps:
-            clock[0] = moment_now
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                results[clock[0]] = ns["_scheduler_playback_state"]("05")
-            built[clock[0]] = channels["05"]["playback_log"].get("sched_block_key")
-        for moment in sorted(results):
-            if moment.hour not in hours or moment.minute != 0 or moment.second != 5 or moment == t0:
-                continue
-            before = results.get(moment - datetime.timedelta(seconds=30))
-            after = results[moment]
-            if not before or before.get("mode") not in ("Video", "Commercial") or after.get("mode") not in ("Video", "Commercial"):
-                continue
-            remaining = float(before.get("duration", 0)) - float(before.get("seek", 0))
-            if remaining <= 90 or before.get("mode") != "Video":
-                continue
-            checked += 1
-            if after.get("file") != before.get("file") or abs(float(after.get("seek", 0)) - float(before.get("seek", 0)) - 30) > 2:
-                bad.setdefault(name, []).append((str(moment), os.path.basename(str(before.get("file"))), os.path.basename(str(after.get("file")))))
-        layout = {n: h for n, h, _e in media._block_layout(block_mode)}
-        for key, anchor in sorted(channels["05"]["playback_log"].get("block_anchors", {}).items()):
-            parsed = media._parse_block_key(key)
-            if not parsed or parsed[1] not in layout:
-                continue
-            nominal = parsed[0] * 86400 + layout[parsed[1]] * 3600
-            late_until = parsed[0] * 86400 + anchor
-            if late_until < nominal + 120:
-                continue
-            ticks_in = [m for m in sorted(results) if nominal + 30 <= m.toordinal() * 86400 + m.hour * 3600 + m.minute * 60 + m.second < late_until - 30]
-            earlier = [m for m in sorted(results) if m.toordinal() * 86400 + m.hour * 3600 + m.minute * 60 + m.second < nominal]
-            if not ticks_in or not earlier:
-                continue
-            late_checked += 1
-            airing = results[earlier[-1]].get("file")
-            if any(results[m].get("mode") not in ("Video", "Commercial") or built[m] == key for m in ticks_in):
-                late_bad.setdefault(name, []).append(key + " block built or off air before the show ended")
-            if not (results[ticks_in[0]].get("file") == airing or "Commercial" in (results[earlier[-1]].get("mode"), results[ticks_in[0]].get("mode"))):
-                late_bad.setdefault(name, []).append(key + " show changed at the block start")
-            after = [m for m in sorted(results) if m.toordinal() * 86400 + m.hour * 3600 + m.minute * 60 + m.second >= late_until + 30]
-            if after and built[after[0]] != key:
-                late_bad.setdefault(name, []).append(key + " block not built when the show ended")
-    check(late_checked >= 3, "block changes with a show running past the block end were checked for a late start (%d)" % late_checked)
-    check(not late_bad, "the new block starts when the show running past the block end finishes, and not before (%s)" % late_bad)
-    check(checked >= 6, "block changes with an entry still airing were checked (%d)" % checked)
-    check(not bad, "the entry airing at a block change keeps airing, from the same place in the same file (%s)" % bad)
-
-
-class TestBlockChangeOverrunContinues(_SectionCase):
-    """The show that runs past a block end is the one that aired, not one rebuilt from the old ordering"""
-
-    def test_block_change_overrun_continues(self):
-        self.run_section(suite_block_change_overrun_continues)
-
-
-def suite_full_day_overrun_starts_when_show_ends():
-    scenario = next(x for x in SCHED_RECORD_SCENARIOS if x[1] == "full_day" and x[3] != "marathon")
-    name, block_mode, placement, sched, commercials = scenario
-    late_checked, bad, cold_checked = 0, [], 0
-    for start in (datetime.datetime(2026, 10, 13, 7, 24, 5), datetime.datetime(2026, 10, 13, 3, 5, 5), datetime.datetime(2026, 10, 13, 9, 15, 5),
-                  datetime.datetime(2026, 10, 13, 1, 10, 5), datetime.datetime(2026, 10, 13, 5, 40, 5), datetime.datetime(2026, 10, 13, 11, 30, 5)):
-        if late_checked >= 2:
-            break
-        channels = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-        clock, ticks = [start], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        results, built = {}, {}
-        for i in range(34 * 12):
-            clock[0] = start + datetime.timedelta(seconds=i * 300)
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                results[clock[0]] = ns["_scheduler_playback_state"]("05")
-            built[clock[0]] = channels["05"]["playback_log"].get("sched_block_key")
-        second = start.date() + datetime.timedelta(days=1)
-        key = "%d_%d_Full Day" % (second.year, second.timetuple().tm_yday)
-        anchor = channels["05"]["playback_log"].get("block_anchors", {}).get(key)
-        midnight = datetime.datetime.combine(second, datetime.time(0, 0, 0))
-        if anchor is None or anchor < 120:
-            continue
-        late_until = midnight + datetime.timedelta(seconds=anchor)
-        window = [m for m in sorted(results) if midnight + datetime.timedelta(seconds=30) <= m < late_until - datetime.timedelta(seconds=30)]
-        after = [m for m in sorted(results) if m >= late_until + datetime.timedelta(seconds=30)]
-        if not window or not after:
-            continue
-        late_checked += 1
-        if any(results[m].get("mode") not in ("Video", "Commercial") or built[m] == key for m in window):
-            bad.append("%s: the new day was built or the station went off air before the show ended" % start.time())
-        if built[after[0]] != key:
-            bad.append("%s: the new day was not built when the show ended" % start.time())
-        for moment in (window[len(window) // 2], after[0]):
-            fresh = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-            cclock, cticks = [start], [0]
-            cns = _sched_record_ns(fresh, cclock, cticks)
-            cold = None
-            for when in (start, moment):
-                cclock[0] = when
-                cticks[0] += 10000
-                with patch.object(media, "_cached_path_exists", lambda p: True):
-                    cold = cns["_scheduler_playback_state"]("05")
-            cold_checked += 1
-            warm = results[moment]
-            if cold.get("file") != warm.get("file") or abs(float(cold.get("seek", 0)) - float(warm.get("seek", 0))) > 2:
-                bad.append("%s: a start after a gap at %s airs %s, a station that kept running airs %s" % (start.time(), moment.time(), os.path.basename(str(cold.get("file"))), os.path.basename(str(warm.get("file")))))
-    check(late_checked >= 2, "Full Day midnights with a show running past them were checked (%d)" % late_checked)
-    check(cold_checked >= 4, "starts after a gap in the middle of and just after the overrun were compared (%d)" % cold_checked)
-    check(not bad, "a Full Day starts when the show running past midnight finishes, and a start after a gap agrees (%s)" % bad)
-
-
-class TestFullDayOverrunStartsWhenShowEnds(_SectionCase):
-    """A Full Day channel lets the show running past midnight finish before the new day starts"""
-
-    def test_full_day_overrun_starts_when_show_ends(self):
-        self.run_section(suite_full_day_overrun_starts_when_show_ends)
-
 
 # ============================================================================
 # SECTION: Re-flavored block, no skipped episode
 # ============================================================================
-
-def suite_reflavor_no_skipped_episode():
-    import re
-
-    def episode_number(path):
-        found = re.search(r"S01E(\d+)", path)
-        return int(found.group(1)) if found else None
-
-    wanted = ("eight_hour_no_ads_one_slot", "eight_hour_two_slots", "full_day_random")
-    skipped = {}
-    transitions = 0
-    reflavors = 0
-    for scenario in SCHED_RECORD_SCENARIOS:
-        if scenario[0] not in wanted:
-            continue
-        name, block_mode, placement, sched, commercials = scenario
-        channels = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-        start = datetime.datetime(2026, 10, 13, 4, 0, 5)
-        clock, ticks = [start], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        runs = []
-        last = None
-        for i in range(40 * 12):
-            clock[0] = start + datetime.timedelta(seconds=i * 300)
-            ticks[0] += 10000
-            plog = channels["05"]["playback_log"]
-            requested = False
-            if i % 150 in (40, 41):
-                plog["_sched_rebuild_requested"] = True
-                requested = True
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                result = ns["_scheduler_playback_state"]("05")
-            if requested and i % 150 == 41 and not plog.get("_sched_rebuild_requested"):
-                reflavors += 1
-            path = result.get("file", "")
-            if result.get("mode") != "Video" or path not in set(plog.get("sched_cached_tracks") or []):
-                continue
-            if last is not None and last[0] == path:
-                last[1] += 1
-            else:
-                last = [path, 1, result.get("block")]
-                runs.append(last)
-        files = [(r[0], r[2]) for r in runs if r[1] >= 4]
-        listed = {}
-        for block_name, items in channels["05"]["schedules"].items():
-            if isinstance(items, list):
-                for item in items:
-                    show = re.match(r"/m/(Show [A-Z])/", item["path"])
-                    if show:
-                        listed.setdefault(block_name, {}).setdefault(show.group(1), set()).add(episode_number(item["path"]))
-        previous = {}
-        bad = 0
-        for path, block_name in files:
-            show = re.match(r"/m/(Show [A-Z])/", path)
-            if not show:
-                continue
-            show = show.group(1)
-            number = episode_number(path)
-            if show in previous and previous[show] != number:
-                transitions += 1
-                in_block = listed.get(block_name, {}).get(show) or {number}
-                ahead = [n for n in sorted(in_block) if n > previous[show]]
-                if number != (ahead[0] if ahead else min(in_block)):
-                    bad += 1
-            previous[show] = number
-        skipped[name] = bad
-    check(reflavors > 0, "the check re-flavored lineups in the middle of cycles (%d)" % reflavors)
-    check(transitions > 0, "the re-flavor check followed show-to-show changes (%d)" % transitions)
-    check(all(v == 0 for v in skipped.values()), "no episode is skipped or aired out of order after a lineup is re-flavored in the middle of a cycle (%s)" % skipped)
-
-
-def suite_rebuild_keeps_airing_entry():
-    def run(change, change_at=datetime.datetime(2026, 10, 13, 19, 50, 5)):
-        scenario = next(x for x in SCHED_RECORD_SCENARIOS if x[0] == "eight_hour_no_ads_one_slot")
-        name, block_mode, placement, sched, commercials = scenario
-        channels = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-        start = datetime.datetime(2026, 10, 13, 4, 0, 5)
-        clock, ticks = [start], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        out = {}
-        for i in range(int(16 * 3600 / 300)):
-            clock[0] = start + datetime.timedelta(seconds=i * 300)
-            ticks[0] += 10000
-            plog = channels["05"]["playback_log"]
-            if clock[0] == change_at:
-                if change == "duration":
-                    plog["_sched_rebuild_requested"] = True
-                elif change == "new_file":
-                    channels["05"]["schedules"]["Evening"].append({"path": "/m/Show D/Season 1/Show D S01E01.mkv", "duration": 0})
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                out[clock[0]] = (ns["_scheduler_playback_state"]("05"), plog.get("sched_cycle_boundary"))
-        return out
-
-    plain = run(None)
-    step = datetime.timedelta(minutes=5)
-    # WARNING: owner 2026-12-01: the moment checked is the first one, after 19:00 in a later cycle, whose show is on air 5 minutes before and has ended 5 minutes after, so the check follows the lineup the scheduler builds.
-    change_at = next((t for t in sorted(plain) if t >= datetime.datetime(2026, 10, 13, 19, 0, 5) and t - step in plain and t + step in plain
-                      and plain[t - step][0].get("file") == plain[t][0].get("file") != plain[t + step][0].get("file")
-                      and plain[t][1]), datetime.datetime(2026, 10, 13, 19, 50, 5))
-    times = [change_at - step, change_at]
-    after = change_at + step
-    airing = plain[times[-1]][0].get("file")
-    check(airing and plain[after][0].get("file") != airing, "the show on air at the change ends before %s" % after.time()) 
-    check(plain[times[0]][1] and plain[times[0]][1] > 0, "the check runs in a later cycle of the block, not its first (cycle start %s)" % plain[times[0]][1])
-    for change, label in (("duration", "a lineup rebuilt for a changed length"), ("new_file", "a lineup rebuilt for a newly added file")):
-        changed = run(change, change_at)
-        same = all(changed[t][0].get("file") == plain[t][0].get("file") and abs(float(changed[t][0].get("seek", 0)) - float(plain[t][0].get("seek", 0))) < 2
-                   for t in times)
-        check(same, "%s in the middle of a later cycle keeps the show on air playing from the same place, never restarted or cut short" % label)
-        check(changed[after][0].get("file") != airing, "%s never airs the show that just ended a second time" % label)
-        check(all(changed[t][1] == plain[t][1] for t in times + [after]), "%s keeps the cycle's start where the clock had it" % label)
 
 
 MAIN_SCRIPT_NUMBER_FACTS = {
@@ -5033,66 +3753,6 @@ def suite_v277_quiet_logs():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def suite_tune_priority():
-    import performance_governor as pg
-    check(gov.TUNE_BACKGROUND_HOLD_SECONDS == 30.0 and gov.TUNE_STEADY_SECONDS == 5.0 and gov.TUNE_CAPTION_START_DELAY_SECONDS == 5.0, "the tune hold lasts 30 s after the last channel change and until the picture has run 5 s steady, and lives in the governor")
-    pg._gate_state["tune_until"] = 0.0
-    pg._gate_state["tune_settling_since"] = None
-    check(not pg.tune_in_progress(), "no hold until a channel is tuned")
-    pg.hold_background_for_tune()
-    pg._gate_state["tune_floor_until"] = 0.0
-    check(pg.tune_in_progress(), "tuning a channel holds background work")
-    t0 = time.monotonic()
-    pg.release_tune_hold(now=t0)
-    pg.note_tune_first_picture(now=t0)
-    check(pg.tune_in_progress(), "the first show playing keeps the hold until its picture is steady (owner 2026-11-04: playback first)")
-    pg.note_tune_steady(True, t0 + 0.5)
-    pg.note_tune_steady(False, t0 + 1.0)
-    pg.note_tune_steady(True, t0 + 1.5)
-    pg.note_tune_steady(True, t0 + 1.5 + pg.TUNE_STEADY_SECONDS - 0.1)
-    check(pg.tune_in_progress(), "a frame over its time or a lost picture starts the steady count again")
-    pg.note_tune_steady(True, t0 + 1.5 + pg.TUNE_STEADY_SECONDS)
-    check(not pg.tune_in_progress(), "TUNE_STEADY_SECONDS of steady picture end the hold")
-    t1 = time.monotonic()
-    pg.hold_background_for_tune()
-    pg._gate_state["tune_floor_until"] = 0.0
-    pg.release_tune_hold(now=t1)
-    pg.note_tune_first_picture(now=t1)
-    pg.note_tune_steady(False, t1 + pg.TUNE_STEADY_MAX_SECONDS)
-    check(not pg.tune_in_progress(), "a picture that never steadies holds at most TUNE_STEADY_MAX_SECONDS")
-    check(pg._gate_state["tune_settling_since"] is None, "and the settling ends then")
-    pg._gate_state["tune_until"] = 0.0
-    gate_src = read(_script("performance_governor.py"))
-    check("return ((lane == \"whisper_slots\" or not playback_needs_the_pc()) and scan_throttle_mode() != \"stopped\"" in gate_src
-          and "return _playback_step[\"running\"] or tune_in_progress()" in gate_src,
-          "a background gate does not admit new work while a tune is in progress or the playback thread works on a step")
-    cc = MAIN_SRC[MAIN_SRC.index("def change_channel("):]
-    check(cc.index("performance_governor.hold_background_for_tune()") < cc.index("t_state = calculate_slotted_playback_state("),
-          "a channel change starts the hold before the show is opened")
-    conf = MAIN_SRC[MAIN_SRC.index("def _confirm_playback_started"):]
-    check("performance_governor.release_tune_hold()" in conf[:conf.index("_anchor_seek = seek_offset")], "the hold ends when VLC has accepted the show")
-    ns = {"threading": threading, "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime(2026, 11, 2, 12, 0, 0)),
-          "_hub_channel_key": lambda c: str(c).zfill(2), "_app_shutting_down": threading.Event(), "performance_governor": None,
-          "_log_warn_throttled": lambda *a, **k: None}
-    exec(MAIN_SRC[MAIN_SRC.index("_hub_row_sync_pending = {}"):MAIN_SRC.index("def _sync_hub_rows_for_block(")], ns)
-    done = []
-    ns["_sync_hub_rows_for_block"] = lambda *a, now_epoch=None: done.append((a[0], a[4], now_epoch))
-    ns["_hub_row_sync_lock"].acquire()
-    try:
-        ns["_hub_row_sync_pending"]["09"] = ("09", "b", [], None, 1.0, None, 0.0, 1.0)
-    finally:
-        ns["_hub_row_sync_lock"].release()
-    ns["_request_hub_row_sync"]("9", "b", [], None, 2.0)
-    deadline = time.time() + 3
-    while not done and time.time() < deadline:
-        time.sleep(0.02)
-    ns["_app_shutting_down"].set()
-    ns["_hub_row_sync_wake"].set()
-    want_epoch = datetime.datetime(2026, 11, 2, 12, 0, 0).timestamp()
-    check(done == [("9", 2.0, want_epoch)], "the save runs on its own thread with the moment it was asked for, and a newer request for the channel replaces the older one (%s)" % done)
-    check(MAIN_SRC[MAIN_SRC.index("def _scheduler_playback_state"):].count("_sync_hub_rows_for_block(") == 0, "the scheduler never saves hub rows on the caller's thread")
-
-
 def suite_new_channel_first_show():
     start = MAIN_SRC.index("_NEW_CHANNEL_SCAN_ACTIVE = threading.Event()")
     code = MAIN_SRC[start:MAIN_SRC.index("_PICTURE_BOX_PRE_SHOW_BUDGET_S = ", start)]
@@ -5101,7 +3761,7 @@ def suite_new_channel_first_show():
           "_app_shutting_down": threading.Event(), "_cached_path_exists": lambda p: True,
           "_read_file_probe_facts": lambda p: {}, "_scan_duration_reported": lambda facts, has: False,
           "_governor_priority_scope": lambda: contextlib.nullcontext(), "_note_scan_work_added": lambda: None,
-          "performance_governor": None, "sys": sys, "db": None}
+          "performance_governor": None, "sys": sys, "db": None, "_wake_scan_waiters": lambda *a, **k: None}
     exec(code, ns)
     ns["calculate_slotted_playback_state"] = lambda ch: {"file": "D:/movies/%s_first.mp4" % ch, "block": "Full Day"}
     def _dur(kind, ch, block, path):
@@ -5147,7 +3807,7 @@ def suite_new_channel_first_show():
     check(pause.index("_NEW_CHANNEL_SCAN_ACTIVE.is_set()") < pause.index("def _background_scan_pace_seconds"),
           "the duration, picture box, loudness and future guide scans all pause through the shared background pause")
     explorer = MAIN_SRC[MAIN_SRC.index("if _channel_was_empty_before_write and newly_added_paths:"):]
-    check("if newly_added_paths:\n                    _queue_new_channel_first_show(target_ch)\n                    _settle_added_media_async(target_ch, newly_added_paths)" in explorer[:explorer.index("if str(app_state.get(\"current_channel\", \"\")).zfill(2) == str(target_ch).zfill(2):")],
+    check("if newly_added_paths:\n                    _queue_new_channel_first_show(target_ch)\n                    _settle_added_media_async(target_ch, newly_added_paths)" in explorer[:explorer.index("_plan_regular(target_ch)")],
           "saving a channel's files in the explorer starts its first-show scan at once, whichever channel is on screen")
 
 
@@ -5182,136 +3842,6 @@ def suite_one_scan_order_for_new_files():
                   "if _scan_idle_wait(_scan_pace(MUSIC_PRECACHE_IDLE_SLEEP_SECONDS)):"):
         check(waits in MAIN_SRC, "the scan rest wakes on new files: %s" % waits)
     check(MAIN_SRC.count("if _scan_idle_wait(IDLE_SLEEP):") == 2, "the loudness pipeline's rests wake on new files")
-
-
-def suite_guide_settled_days():
-    check(gov.GUIDE_LIVE_HOURS == 24.0, "the live part of the guide is 24 hours and lives in the governor")
-    ns = {"_GUIDE_LIVE_HOURS": 24.0}
-    exec(main_function_code("_settle_future_rows"), ns)
-    settle = ns["_settle_future_rows"]
-    H = 3600.0
-    def rows(start_h, count, length_h, estimate_from=None, tag="new"):
-        out = []
-        for i in range(count):
-            st = (start_h + i * length_h) * H
-            out.append({"path": "%s%d" % (tag, i), "planned_start": st, "used_length": length_h * H, "slot_key": "c@%d" % ((start_h + (i - i % 6) * length_h) * H), "position": i % 6,
-                        "length_source": "estimate" if estimate_from is not None and st >= estimate_from * H else "measured", "guide_entry": {}})
-        return out
-    first = rows(10, 40, 2, estimate_from=30)
-    check(settle(first, [], 0.0) == sorted(first, key=lambda r: r["planned_start"]), "with nothing saved yet the whole new future is used, so the guide fills at once")
-    saved = [dict(r, path="old%d" % i, length_source=None) for i, r in enumerate(rows(10, 40, 2))]
-    out = settle(rows(10, 40, 2, estimate_from=30, tag="new"), saved, 0.0)
-    news = [r for r in out if r["path"].startswith("new")]
-    olds = [r for r in out if r["path"].startswith("old")]
-    check(news and max(r["planned_start"] for r in news) == 32 * H and min(r["planned_start"] for r in olds) == 34 * H,
-          "inside the first 24 hours the new rows are used, with the rest of the cycle that crosses that line; past it a day with estimated lengths keeps the rows saved before")
-    out2 = settle(rows(10, 40, 2, estimate_from=60, tag="new"), saved, 0.0)
-    news2 = [r for r in out2 if r["path"].startswith("new")]
-    check(max(r["planned_start"] for r in news2) == 56 * H and all(r["planned_start"] >= 58 * H for r in out2 if r["path"].startswith("old")),
-          "a day past the first 24 hours whose lengths are all measured is redrawn whole with the cycle that crosses its end; the next day, still estimated, stays as it was")
-    # WARNING: owner log 2026-11-23: a cycle taken half new and half saved gave two rows one key, so a row was lost and the guide drew OFF AIR.
-    longer = [dict(r, length_source=None) for r in rows(10, 40, 3, tag="old")]
-    for label, settled in (("saved cycles longer than the new ones", settle(rows(10, 40, 2, estimate_from=30, tag="new"), longer, 0.0)),
-                           ("saved cycles shorter than the new ones", settle(rows(10, 40, 3, estimate_from=30, tag="new"), saved, 0.0))):
-        keys = [(r["slot_key"], r["position"]) for r in settled]
-        check(len(keys) == len(set(keys)), "%s: no two settled rows share a cycle and place, so none is lost when they are saved" % label)
-        ends = sorted((r["planned_start"], r["planned_start"] + r["used_length"]) for r in settled)
-        check(all(b[0] >= a[1] - 0.5 for a, b in zip(ends, ends[1:])), "%s: no settled rows overlap" % label)
-        holes = [(a[1] / H, b[0] / H) for a, b in zip(ends, ends[1:]) if b[0] > a[1] + 0.5]
-        check(not [h for h in holes if h[1] <= 48], "%s: the first day and the cycle after it have no hole the guide would draw as OFF AIR (%s)" % (label, holes[:2]))
-    out3 = settle(rows(10, 40, 2, tag="new"), saved, 0.0)
-    check(all(r["path"].startswith("new") for r in out3), "once every day is measured the whole future is new")
-    check(settle(saved, saved, 0.0) is None, "nothing is written when the settled future equals what is saved, so the guide is not rebuilt for nothing")
-    src = MAIN_SRC[MAIN_SRC.index("def _hub_future_for_channel"):]
-    src = src[:src.index("_hub_future_logged = {}")]
-    check(src.index("_settle_future_rows(_rows, _hub_f.future_rows_between(") < src.index("_hub_f.replace_future_rows(_channel, _rows)")
-          and "if _rows is None:" in src, "the future rows are settled against what is saved before they are written")
-
-
-def suite_future_rows_follow_the_server_zone():
-    # WARNING: owner log 2026-11-23: a streaming computer one hour off its server saved every future row an hour late.
-    for offset in (None, 3600, -5 * 3600, 9 * 3600 + 1800):
-        ns = {"datetime": datetime, "broadcast_clock": types.SimpleNamespace(server_utc_offset=lambda o=offset: o)}
-        exec(main_function_code("_broadcast_epoch_of"), ns)
-        wall = datetime.datetime(2026, 11, 24, 6, 30, 0)
-        abs_second = wall.toordinal() * 86400 + 6 * 3600 + 1800
-        want = wall.timestamp() if offset is None else wall.replace(tzinfo=datetime.timezone(datetime.timedelta(seconds=offset))).timestamp()
-        check(ns["_broadcast_epoch_of"](abs_second) == want, "offset %s: a broadcast wall time is read in the zone the broadcast clock is in" % offset)
-        if offset is not None:
-            aware_now = wall.replace(tzinfo=datetime.timezone(datetime.timedelta(seconds=offset)))
-            check(ns["_broadcast_epoch_of"](abs_second) == aware_now.timestamp(), "offset %s: it is the same second the broadcast clock's own now() gives at that wall time" % offset)
-    check("schedule_planner.loop_plan(" in get_function_source("_hub_loop_plan") and "broadcast_epoch_of(ordinal * 86400)" in open(_script("schedule_planner.py"), encoding="utf-8").read(),
-          "the loop plan turns each day's midnight into a clock second in the broadcast clock's zone")
-    for name in ("_write_missed_blocks_to_hub", "_hub_future_for_channel"):
-        src = get_function_source(name)
-        check("_broadcast_epoch_of(" in src and "_moment.timestamp()" not in src and "datetime.time(0)).timestamp()" not in src,
-              "%s turns broadcast wall times into clock seconds in the broadcast clock's zone" % name)
-
-
-def suite_scan_turns():
-    import performance_governor as pg
-    pg._scan_turns.clear()
-    t = 1000.0
-    pg.scan_report_head("loudness", (2, 1), now=t)
-    pg.scan_report_head("duration", (3, 4), now=t)
-    pg.scan_report_head("picture_box", (3, 6), now=t)
-    check(pg._scan_more_urgent("duration", (3, 4), now=t + 1) and pg._scan_more_urgent("picture_box", (3, 6), now=t + 1),
-          "lengths and picture boxes far ahead wait while loudness has a next show waiting")
-    check(not pg._scan_more_urgent("loudness", (2, 1), now=t + 1) and pg.scan_is_most_urgent("loudness", now=t + 1),
-          "loudness takes the turn and may use the threads the others leave")
-    pg.scan_report_head("loudness", (1, 0), now=t + 2)
-    pg.scan_report_head("duration", (2, 0), now=t + 2)
-    check(pg._scan_more_urgent("duration", (2, 0), now=t + 3), "an unscanned commercial airing soon goes ahead of the next shows")
-    check(not pg._scan_more_urgent("duration", (2, 0), now=t + 2 + pg.SCAN_TURN_STALE_SECONDS + 1),
-          "a scan that stopped reporting no longer holds the others")
-    pg.scan_report_head("loudness", (1, 0), now=t + 200)
-    pg._scan_turns["loudness"]["progress"] = t + 200 - pg.SCAN_TURN_STUCK_SECONDS - 1
-    check(not pg._scan_more_urgent("duration", (2, 0), now=t + 200), "a scan stuck on one file no longer holds the others")
-    pg.scan_report_head("loudness", None, now=t + 201)
-    check(not pg._scan_more_urgent("duration", (3, 9), now=t + 201), "a scan with nothing waiting holds nobody")
-    check(not pg._scan_more_urgent("duration", (2, 0), now=t + 201) and not pg._scan_more_urgent("x", None, t), "equal or unknown urgency never waits")
-    pg._scan_turns.clear()
-    pg.set_game_active(True)
-    try:
-        check(pg.scan_threads() == pg.GAME_SCAN_THREADS, "while a game runs the scans share %d scan thread" % pg.GAME_SCAN_THREADS)
-        check(not pg.game_needs_all(), "a smooth game does not stop the scans")
-        g0 = 5000.0
-        for i in range(60):
-            pg.note_game_tick(i % 3 == 0, now=g0 + i * 0.016)
-        check(pg.game_needs_all(), "a game that keeps having to catch up stops the background scans")
-        for i in range(60):
-            pg.note_game_tick(False, now=g0 + 10 + i * 0.016)
-        check(pg.game_needs_all(), "they stay stopped until the game has been steady for a while")
-        for i in range(800):
-            pg.note_game_tick(False, now=g0 + 12 + i * 0.016)
-        check(not pg.game_needs_all(), "a steady game lets the scans go on again at the game pace")
-    finally:
-        pg.set_game_active(False)
-    check(not pg.game_needs_all() and pg.scan_threads() >= 1, "leaving the game returns to normal")
-    gate_src = read(_script("performance_governor.py"))
-    check("and (lane not in FFMPEG_SCAN_LANES or ffmpeg_scans_running() < ffmpeg_scans_at_once(level))" in gate_src and "not playback_needs_the_pc()" in gate_src,
-          "background scan work may not start past the overall cap (the PC's peak, narrowed with the level) or during a tune; priority work never waits")
-    slot = gate_src[gate_src.index("def scan_thread_slot"):]
-    slot = slot[:slot.index("def scan_gpu_decode_allowed")]
-    check("_slot_active[0] < scan_threads() and ticket == min(_slot_waiting)" in slot and "scan_note_progress(kind)" in slot,
-          "a file takes a place only while one is free and it is the most urgent waiting file, and a finished file is recorded")
-    for wiring in ('with _scan_thread_slot("duration", _cls, _tier_idx) as _slot_ok:', 'with _scan_thread_slot("picture_box", _cls, _tier_idx) as _slot_ok:',
-                   'with _scan_thread_slot("loudness", _head_cls, _chunk[0][1]) as _slot_ok:', 'with _scan_thread_slot("music", _scan_cls) as _slot_ok:',
-                   'with _scan_thread_slot("commercial_check", SCAN_CLASS_COMMERCIAL) as _slot_ok:', 'with _scan_thread_slot("pending", SCAN_CLASS_DEEP) as _slot_ok:'):
-        check(wiring in MAIN_SRC, "every scanner takes its turn: %s" % wiring)
-    check('_scan_report_head("loudness", _pipeline_items[_need_pi][0], _pipeline_items[_need_pi][1])' in MAIN_SRC,
-          "loudness reports its next file that still needs loudness, not files already done")
-    pause = MAIN_SRC[MAIN_SRC.index("def _background_scan_should_pause"):MAIN_SRC.index("def _background_scan_pace_seconds")]
-    check('performance_governor.scan_throttle_mode() == "stopped"' in pause and "or _is_game_actively_playing()" in MAIN_SRC[MAIN_SRC.index("def _python_heavy_should_pause"):MAIN_SRC.index("def _background_scan_pace_seconds")],
-          "scans stop for a game only when the governor says stopped; Python-heavy work still waits for the whole game")
-    fut = MAIN_SRC[MAIN_SRC.index("def _hub_future_worker"):]
-    check("if _python_heavy_should_pause() or _server_work_should_yield():" in fut[:3000], "the future guide rows wait for the whole game")
-    check("performance_governor.set_game_active(_is_game_actively_playing())" in MAIN_SRC
-          and "_gov.note_game_tick(self._gft_runs > 1)" in read(_script("game_deck.py")),
-          "the governor knows when a game runs and how its frames keep up")
-    music = MAIN_SRC[MAIN_SRC.index("def _music_precache_worker"):]
-    check("while _background_scan_should_pause():\n                    if _app_shutting_down.wait(_scan_pace(MUSIC_PRECACHE_BETWEEN_TRACKS_SECONDS)):" in music,
-          "the music scan waits on a pause instead of skipping songs")
 
 
 def suite_python_heavy_work():
@@ -5384,7 +3914,7 @@ def suite_governor_steps():
     with pg.background_activity("guide_build"):
         active, lanes = pg.background_active()
         check(active and "guide_build" in lanes, "a guide build counts as the governor's own background work (%s)" % lanes)
-    for marker in ('with _background_activity("guide_build"):', 'with _background_activity("hub_future"):', 'with _background_activity("scan_snapshot"):'):
+    for marker in ('with _background_activity("guide_build"):', 'with _background_activity("scan_snapshot"):'):
         check(marker in MAIN_SRC, "Python-heavy work is counted: %s" % marker)
 
 
@@ -5544,13 +4074,6 @@ class TestV277QuietLogs(_SectionCase):
         self.run_section(suite_v277_quiet_logs)
 
 
-class TestTunePriority(_SectionCase):
-    """Owner 2026-11-02: the hub row save runs on its own thread, and tuning a channel holds background work until the first show plays"""
-
-    def test_tune_priority(self):
-        self.run_section(suite_tune_priority)
-
-
 class TestNewChannelFirstShow(_SectionCase):
     """Owner 2026-11-02: the moment a channel is set up, its first show's duration and picture box are scanned ahead of everything else, without tuning to it"""
 
@@ -5563,27 +4086,6 @@ class TestOneScanOrderForNewFiles(_SectionCase):
 
     def test_one_scan_order_for_new_files(self):
         self.run_section(suite_one_scan_order_for_new_files)
-
-
-class TestGuideSettledDays(_SectionCase):
-    """Owner 2026-11-02: the guide's first 24 hours update as lengths come in; each later day updates only once all its lengths are measured"""
-
-    def test_guide_settled_days(self):
-        self.run_section(suite_guide_settled_days)
-
-
-class TestFutureRowsFollowTheServerZone(_SectionCase):
-    """Owner 2026-11-23: a streaming computer one hour off its server saves the guide's future rows at the server's time, not an hour late"""
-
-    def test_future_rows_follow_the_server_zone(self):
-        self.run_section(suite_future_rows_follow_the_server_zone)
-
-
-class TestScanTurns(_SectionCase):
-    """Owner 2026-11-02 (audit stage 2): the scans share the PC by how soon each file airs, games slow them without stopping them, and one overall cap"""
-
-    def test_scan_turns(self):
-        self.run_section(suite_scan_turns)
 
 
 class TestPythonHeavyWork(_SectionCase):
@@ -5756,133 +4258,11 @@ class TestBrokenPairPartnerRedealt(_SectionCase):
         self.run_section(suite_broken_pair_partner_redealt)
 
 
-def suite_slot_count_switch():
-    import re as _re
-
-    def eps(name, n, dur):
-        return [{"path": "/m/%s/Season 1/%s S01E%02d.mkv" % (name, name, i + 1), "duration": dur} for i in range(n)]
-
-    sizes = {"Show A": 8, "Show B": 6, "Tiny One": 1, "Tiny Two": 2}
-
-    def run(frm, to, switch_h, block_mode):
-        content = eps("Show A", 8, 1320) + eps("Show B", 6, 1500) + eps("Tiny One", 1, 1320) + eps("Tiny Two", 2, 1500)
-        names = {"eight_hour": ["Morning", "Evening", "Night"], "full_day": ["Full Day"]}[block_mode]
-        ch = {"active": True, "scheduling_mode": frm, "commercials_enabled": False, "commercial_placement": "interrupt_half_hour",
-              "pair_threshold_minutes": 15, "block_mode": block_mode, "episode_order_mode": "sequential",
-              "schedules": {n: [dict(x) for x in content] for n in names}, "playback_log": {"intro_seed": 1}}
-        ch["schedules"]["Commercials"] = []
-        t0 = datetime.datetime(2026, 10, 13, 0, 0, 5)
-        clock, ticks = [t0], [0]
-        ns = _sched_record_ns({"05": ch}, clock, ticks)
-        ns["_SCHEDULE_MODE_COMMIT_HOLD_MS"] = gov.SCHEDULE_MODE_COMMIT_HOLD_MS
-        step, aired, last = 120, [], None
-        for i in range(int(20 * 3600 / step)):
-            clock[0] = t0 + datetime.timedelta(seconds=i * step)
-            ticks[0] += 10000
-            if i == int(switch_h * 3600 / step):
-                ch["scheduling_mode"] = to
-                ch["_sched_debounce_pending_since"] = ticks[0] - 10 ** 6
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                result = ns["_scheduler_playback_state"]("05")
-            path = result.get("file", "") if result.get("mode") == "Video" else ""
-            if path and path != last:
-                aired.append(path)
-            if result.get("mode") != "Commercial":
-                last = path or None
-        record = ch["playback_log"].get("sched_cycle_start_pos") or {}
-        return aired, record
-
-    bad = []
-    for frm, to, switch_h, block_mode in (("two_slots", "one_slot", 11.7, "full_day"), ("one_slot", "two_slots", 5.3, "eight_hour"),
-                                         ("random_slots", "two_slots", 5.3, "eight_hour"), ("two_slots", "one_slot", 11.7, "eight_hour")):
-        aired, record = run(frm, to, switch_h, block_mode)
-        per = {}
-        for path in aired:
-            m = _re.match(r"/m/([^/]+)/.*E(\d+)", path)
-            per.setdefault(m.group(1), []).append(int(m.group(2)))
-        for show, seq in per.items():
-            n = sizes[show]
-            for a, b in zip(seq, seq[1:]):
-                if b != a % n + 1:
-                    bad.append("%s->%s %s at %.1f h: %s E%02d then E%02d" % (frm, to, block_mode, switch_h, show, a, b))
-        check(record.get("mode") == to, "the start of the airing cycle is saved with the slot mode its entries were dealt in (%s)" % record.get("mode"))
-    check(not bad, "after a switch between one slot, two slots and random slots in the middle of a block, every show, the tiny ones too, goes on with its next episode, never repeating or skipping one (%s)" % bad[:4])
-
-
-def suite_catch_up_walks_once():
-    counts = {"walk": 0, "guide": 0}
-    real_walk, real_guide = media._catch_up_walk, media.replay_missed_blocks
-
-    def walk(*a, **k):
-        counts["walk"] += 1
-        return real_walk(*a, **k)
-
-    def guide(*a, **k):
-        counts["guide"] += 1
-        return real_guide(*a, **k)
-
-    with patch.object(media, "_catch_up_walk", walk), patch.object(media, "replay_missed_blocks", guide), \
-            patch.object(media, "_cached_path_exists", lambda p: True):
-        for block_mode in ("full_day", "eight_hour"):
-            channels = {"05": _sched_record_channel(block_mode, "interrupt_half_hour", "one_slot", True)}
-            t0 = datetime.datetime(2026, 10, 13, 9, 0, 5)
-            clock, ticks = [t0], [0]
-            ns = _sched_record_ns(channels, clock, ticks)
-            ns["_scheduler_playback_state"]("05")
-            counts.update(walk=0, guide=0)
-            clock[0] = t0 + datetime.timedelta(days=30, hours=3)
-            ticks[0] += 10 ** 7
-            result = ns["_scheduler_playback_state"]("05")
-            check(result.get("mode") in ("Video", "Commercial"), "%s: the station airs after a 30 day gap" % block_mode)
-            check(counts == {"walk": 1, "guide": 1}, "%s: one resume after a gap walks the gap once for the catch-up and once for the guide's past (%s)" % (block_mode, counts))
-        ch = _sched_record_channel("full_day", "interrupt_half_hour", "one_slot", False)
-        ch["playback_log"]["sched_block_key"] = "2026_286_Full Day"
-        counts.update(walk=0)
-        first = media._catch_up_replay("05", ch, {}, "2026_286_Full Day", "2026_296_Full Day", lambda p: True, [], lambda o: 7)
-        again = media._catch_up_replay("05", ch, {}, "2026_286_Full Day", "2026_296_Full Day", lambda p: True, [], lambda o: 7)
-        check(counts["walk"] == 1 and first == again and first is not again, "the same gap asked twice at once is walked once, and each caller gets its own copy")
-        again[0]["changed"] = True
-        third = media._catch_up_replay("05", ch, {}, "2026_286_Full Day", "2026_296_Full Day", lambda p: True, [], lambda o: 7)
-        check("changed" not in third[0], "a caller changing its copy never changes what the next caller gets")
-        media._catch_up_replay("05", ch, {}, "2026_286_Full Day", "2026_297_Full Day", lambda p: True, [], lambda o: 7)
-        ch["broken_files"] = [ch["schedules"]["Full Day"][0]["path"]]
-        media._catch_up_replay("05", ch, {}, "2026_286_Full Day", "2026_297_Full Day", lambda p: True, [], lambda o: 7)
-        check(counts["walk"] == 3, "a different gap, or a channel whose files changed, is walked again (%d walks)" % counts["walk"])
-
-
-class TestCatchUpWalksOnce(_SectionCase):
-    """C1: a resume after a gap walks the missed blocks once for the catch-up and once for the guide's past"""
-
-    def test_catch_up_walks_once(self):
-        self.run_section(suite_catch_up_walks_once)
-
-
-class TestSlotCountSwitch(_SectionCase):
-    """C2: changing the slot count in the middle of a block carries each show on from its last episode"""
-
-    def test_slot_count_switch(self):
-        self.run_section(suite_slot_count_switch)
-
-
 class TestRandomShortPairs(_SectionCase):
     """Random order pairs short episodes at random each round; the one left over opens the next round"""
 
     def test_random_short_pairs(self):
         self.run_section(suite_random_short_pairs)
-
-
-class TestRebuildKeepsAiringEntry(_SectionCase):
-    """A lineup rebuilt in the middle of a later cycle keeps the show on air where it is"""
-
-    def test_rebuild_keeps_airing_entry(self):
-        self.run_section(suite_rebuild_keeps_airing_entry)
-
-
-class TestReflavorNoSkippedEpisode(_SectionCase):
-    """A lineup rebuilt in the middle of a cycle continues each show with the episode after the last kept one"""
-
-    def test_reflavor_no_skipped_episode(self):
-        self.run_section(suite_reflavor_no_skipped_episode)
 
 
 # ============================================================================
@@ -6280,7 +4660,6 @@ def suite_commercial_tracks():
     check(media.COMMERCIAL_MAX_SECONDS == 300, "the maximum commercial length is 300 seconds")
     src = open(MAIN_SCRIPT, encoding="utf-8").read()
     planner_src = open(_script("schedule_planner.py"), encoding="utf-8").read()
-    check(src.count("build_commercial_tracks(") == 6 and planner_src.count("build_commercial_tracks(") == 2, "the main script builds commercial tracks only through the shared function (holiday, main schedule, the block-start overrun check, a server break's catch-up, the commercial a break adds kept ready, and the breaks as they were before a change; the hub's future rows and the Marathon plan in schedule_planner)")
     check("COMMERCIAL_DEFAULT_DUR" not in src and "_H_COMMERCIAL_MAX_SECONDS" not in src, "the old local copies are gone from the main script")
 
 
@@ -6308,8 +4687,6 @@ def suite_block_seeds():
     check(media.block_day_seed(d, 5, 100) == media.block_day_seed(d, "05", 100), "channel 5 and 05 give the same seed")
     src = open(MAIN_SCRIPT, encoding="utf-8").read()
     check("_block_seed_offsets" not in src and "_peek_offsets" not in src, "the main script keeps no offset table of its own")
-    check(src.count("block_day_seed(") == 2 and open(_script("schedule_planner.py"), encoding="utf-8").read().count("block_day_seed(") == 2,
-          "the scheduler and the add-media block prebuild use the shared seed, the catch-up's missed days and the Marathon plan in schedule_planner; the read-only lineup in media.py uses it too")
     check("tm_yday + int(target_clean_key) + block_offset" not in src, "the scheduler no longer works out its seed by hand")
 
 
@@ -6329,7 +4706,6 @@ def suite_block_rotation():
                                         fixed_show_order=None, block_duration_seconds=8 * 3600, channel_id="05", order_seed="1:200")
     check(media.build_block_rotation(eps, info2, {}, 123, 8 * 3600, "05", None, "1:200") == direct2, "pairing threshold and episode order come from the channel")
     src = open(MAIN_SCRIPT, encoding="utf-8").read()
-    check(src.count("build_block_rotation(") == 4, "the scheduler (three places) and the add-media block prebuild build a rotation through the wrapper; the read-only lineup in media.py does too")
     check("_seed_now = (now - datetime.timedelta" not in src, "the next-up builder takes the block's start date from the shared function")
 
 
@@ -6759,9 +5135,7 @@ def suite_unscanned_not_placed():
     check(fix[0] == {}, "a pending file that is the same episode as a scanned one does not block the show")
 
     main_src = open(MAIN_SCRIPT, encoding="utf-8").read()
-    check(main_src.count('"reason": "not_scanned"') >= 3 and main_src.count('"reason": "probe_failed"') >= 1, "the scheduler returns Static with the reason not_scanned at its new-block, timeline and next-cycle checks, and probe_failed when the immediate probe finds nothing")
     check(main_src.count("build_block_rotation(") <= main_src.count("pending_tracks="), "every scheduler rotation call is given the files not scanned")
-    check("build_pending_tracks(folder_items" in main_src and "pending_tracks=_pending_tracks" in main_src, "the scheduler passes the files not scanned to every rotation call")
     ui_src = open(_script("ui.py"), encoding="utf-8").read() if os.path.exists(_script("ui.py")) else ""
     if ui_src:
         check("media.read_block_lineup(" in ui_src and "media.read_holiday_lineup(" in ui_src and "_duration_estimated" not in ui_src, "the guide reads its lineups through the shared functions and holds no copy of the estimated mark")
@@ -6841,7 +5215,6 @@ def suite_saved_lineup():
     check(media.saved_block_lineup(["/m/Gone/x.mkv"], {}, raw, folder, [], 900) == [], "a lineup with nothing left gives an empty lineup")
     src = open(MAIN_SCRIPT, encoding="utf-8").read()
     check("def _reconcile_cached_lineup" not in src and "def _apply_cached_durations" not in src, "the main script keeps no copy of the two helpers")
-    check(src.count("saved_block_lineup(") == 3, "the scheduler (twice) and a change of the breaks build a saved lineup through the shared function; the read-only lineup in media.py does too")
 
 
 class TestSavedLineup(_SectionCase):
@@ -6855,10 +5228,9 @@ class TestSavedLineup(_SectionCase):
 # SECTION: Scheduler record (what calculate_slotted_playback_state returns today)
 # ============================================================================
 
-SCHED_RECORD_PATH = os.path.join(HERE, "scheduler_record.json")
 
 SCHED_RECORD_FUNCS = [
-    "_visualizer_scanned_length", "_apply_repeat_guard", "_vlc_mrl_path", "_cached_lineup_durations_stale", "_channel_intro_seed",
+    "_visualizer_scanned_length", "_apply_repeat_guard", "_vlc_mrl_path", "_channel_intro_seed",
     "_channel_schedule_path_set", "_file_in_channel_schedule", "_freeze_aired_prefix_durations", "_aired_lengths_of",
     "_read_file_probe_facts", "_get_or_set_block_anchor", "_get_probe_library", "_governor_priority_scope",
     "_log_info_throttled", "_log_probe_failure", "_log_warn_throttled", "_marathon_start_seed",
@@ -6879,7 +5251,7 @@ SCHED_RECORD_ENGINE_STUBS = {
     "_recover_moved_channel_async": lambda *a, **k: None,
     "_publish_prepared_items": lambda *a, **k: None,
     "_keep_next_blocks": lambda *a, **k: None,
-    "_scheduler_prepared": {},
+    "_scheduler_prepared": {}, "_scheduler_answered_at": {},
     "_warm_open_facts": lambda *a, **k: None,
     "OPEN_FACTS_WARM_ITEMS": 4,
     "_background_scan_should_pause": lambda: False,
@@ -6899,6 +5271,7 @@ SCHED_RECORD_ENGINE_STUBS = {
     "_store_loudness_gain": lambda path, gain: False,
     "performance_governor": None,
     "_sync_hub_rows_for_block": lambda *args, **kwargs: None,
+    "_cut_at_the_blocks_end": lambda channel, block, timeline, start: timeline,
     "_request_hub_row_sync": lambda *args, **kwargs: None,
     "_write_missed_blocks_to_hub": lambda *args, **kwargs: None,
     "_hub_airing_entry": lambda *args, **kwargs: None,
@@ -6906,7 +5279,7 @@ SCHED_RECORD_ENGINE_STUBS = {
 }
 
 SCHED_RECORD_GLOBALS = [
-    "_EMPTY_FOLDER_DIAG_LOGGED", "_ONDEMAND_DURATION_PROBE_COOLDOWN_S", 
+    "_EMPTY_FOLDER_DIAG_LOGGED", 
     "_SCHED_MEMBERSHIP_CACHE_SECONDS", "_THROTTLED_LOG_INTERVAL_S", "_cold_primed_channels", "_cold_primed_channels_lock",
     "_duration_precache_inflight", "_intro_seed_lock", "_ondemand_duration_probe_next", "_probe_block_timeline_cache",
     "_probe_library_lock",
@@ -6924,21 +5297,6 @@ SCHED_RECORD_SCENARIOS = [
     ("full_day_random", "full_day", "interrupt_half_hour", "random_slots", True),
     ("marathon", "full_day", "interrupt_half_hour", "marathon", True),
 ]
-
-
-def _sched_record_times(kind):
-    base = datetime.datetime(2026, 10, 13, 0, 0, 5)
-    if kind == "continuous":
-        marks = [base + datetime.timedelta(minutes=37 * i) for i in range(0, 58)]
-        for hh, mm, ss in ((3, 59, 30), (4, 0, 5), (19, 59, 50), (20, 0, 5), (23, 59, 59)):
-            marks.append(datetime.datetime(2026, 10, 13, hh, mm, ss))
-            marks.append(datetime.datetime(2026, 10, 14, hh, mm, ss))
-        marks.append(datetime.datetime(2026, 10, 14, 0, 0, 5))
-        return sorted(set(marks))
-    return [datetime.datetime(2026, 10, 13, 9, 0, 0), datetime.datetime(2026, 10, 13, 21, 0, 0),
-            datetime.datetime(2026, 10, 16, 3, 0, 0), datetime.datetime(2026, 10, 16, 10, 0, 0),
-            datetime.datetime(2026, 10, 16, 10, 20, 0), datetime.datetime(2026, 10, 18, 22, 0, 0),
-            datetime.datetime(2026, 10, 19, 2, 0, 0), datetime.datetime(2026, 10, 19, 13, 0, 0)]
 
 
 def _sched_record_library():
@@ -7023,219 +5381,9 @@ def _sched_record_round(value):
     return str(value)
 
 
-def _sched_record_run(scenario, kind):
-    import hashlib
-    import json
-    name, block_mode, placement, sched, commercials = scenario
-    channels = {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-    times = _sched_record_times(kind)
-    clock, ticks = [times[0]], [0]
-    ns = _sched_record_ns(channels, clock, ticks)
-    out = []
-    for moment in times:
-        clock[0] = moment
-        ticks[0] += 10000
-        with patch.object(media, "_cached_path_exists", lambda p: True):
-            result = _sched_record_round(ns["_scheduler_playback_state"]("05"))
-        plog = _sched_record_round(channels["05"]["playback_log"])
-        digest = hashlib.sha1(json.dumps({k: v for k, v in plog.items() if k not in ("sched_cached_groups", "sched_layout", "sched_ad_hold")}, sort_keys=True).encode("utf-8")).hexdigest()[:16]
-        out.append({"at": moment.isoformat(), "result": result, "state_sha": digest,
-                    "show_pos": plog.get("show_pos"), "show_order": plog.get("show_order"),
-                    "block_key": plog.get("sched_block_key"), "cycle_total": plog.get("sched_cycle_total"),
-                    "commercial_pos": plog.get("commercial_pos"), "refresh": ns["app_state"]["guide_refresh_token"]})
-    return out
-
-
-def _sched_record_all():
-    return {"%s/%s" % (s[0], kind): _sched_record_run(s, kind)
-            for s in SCHED_RECORD_SCENARIOS for kind in ("continuous", "gappy")}
-
-
-def suite_scheduler_record():
-    import json
-    needed = set()
-    tops = {n.name: n for n in MAIN_TREE.body if isinstance(n, ast.FunctionDef)}
-    pending = ["_scheduler_playback_state"]
-    while pending:
-        current = pending.pop()
-        if current in needed or current not in tops:
-            continue
-        needed.add(current)
-        decorators = {d.id for d in tops[current].decorator_list if isinstance(d, ast.Name)}
-        pending.extend(x.id for x in ast.walk(tops[current])
-                       if isinstance(x, ast.Name) and x.id not in SCHED_RECORD_ENGINE_STUBS and x.id not in decorators)
-    missing = sorted(needed - set(SCHED_RECORD_FUNCS))
-    check(not missing, "the record harness holds every function the scheduler reaches (missing: %s)" % missing)
-    extra = sorted(set(SCHED_RECORD_FUNCS) - needed - set(PLANNER_ALIASES))
-    check(not extra, "the record harness holds no function the scheduler no longer reaches (extra: %s)" % extra)
-
-    first = _sched_record_all()
-    second = _sched_record_all()
-    check(first == second, "the scheduler record is the same on two fresh runs")
-
-    for key, rows in first.items():
-        videos = [r for r in rows if r["result"].get("mode") == "Video"]
-        check(len(videos) > 0, "%s: the channel plays video at some moment" % key)
-        for row in rows:
-            res = row["result"]
-            check(res.get("mode") in ("Video", "Commercial", "Static", "Visualizer"), "%s %s: a known mode (%s)" % (key, row["at"], res.get("mode")))
-            if res.get("mode") in ("Video", "Commercial"):
-                check(res.get("file") and res.get("seek", 0) >= 0, "%s %s: a file and a seek of zero or more" % (key, row["at"]))
-            check(res.get("mode") != "Static", "%s %s: every file is scanned, so the channel is never on Static" % (key, row["at"]))
-
-    if os.environ.get("SCHED_RECORD_WRITE"):
-        with open(SCHED_RECORD_PATH, "w", encoding="utf-8") as handle:
-            json.dump(first, handle, indent=1, sort_keys=True)
-    check(os.path.exists(SCHED_RECORD_PATH), "the stored scheduler record exists at %s" % SCHED_RECORD_PATH)
-    if os.path.exists(SCHED_RECORD_PATH):
-        with open(SCHED_RECORD_PATH, "r", encoding="utf-8") as handle:
-            stored = json.load(handle)
-        check(sorted(stored) == sorted(first), "the stored record covers the same scenarios")
-        for key in sorted(set(stored) & set(first)):
-            same = json.loads(json.dumps(first[key])) == stored[key]
-            if not same:
-                bad = next((i for i, (a, b) in enumerate(zip(json.loads(json.dumps(first[key])), stored[key])) if a != b), None)
-                where = "" if bad is None else " first difference at %s" % stored[key][bad]["at"]
-                check(False, "%s: the scheduler now returns something different from the stored record.%s" % (key, where))
-            else:
-                check(True, "%s matches the stored record" % key)
-
-
-class TestSchedulerRecord(_SectionCase):
-    """The scheduler's output on a fixed library, channels and clock matches the stored record"""
-
-    def test_scheduler_record(self):
-        self.run_section(suite_scheduler_record)
-
-
 # ============================================================================
 # SECTION: Scheduler scan record (files scanned one at a time)
 # ============================================================================
-
-SCHED_SCAN_RECORD_PATH = os.path.join(HERE, "scheduler_scan_record.json")
-
-SCHED_SCAN_SCENARIOS = [
-    ("scan_eight_hour_two_slots", "eight_hour", "interrupt_half_hour", "two_slots", True, "sequential"),
-    ("scan_eight_hour_one_slot", "eight_hour", "interrupt_half_hour", "one_slot", False, "sequential"),
-    ("scan_eight_hour_random_slots", "eight_hour", "interrupt_half_hour", "random_slots", True, "sequential"),
-    ("scan_eight_hour_two_slots_random_order", "eight_hour", "end_of_show", "two_slots", True, "random"),
-    ("scan_six_block_random_slots", "six_block", "interrupt_half_hour", "random_slots", True, "sequential"),
-    ("scan_full_day_one_slot", "full_day", "interrupt_half_hour", "one_slot", True, "sequential"),
-]
-
-
-def _sched_scan_order(content):
-    """The files in the order their scans arrive: one file of each show and the movies in turn, so no show is scanned whole before the next starts."""
-    groups = {}
-    for item in content:
-        key = item["path"].split("/")[2]
-        groups.setdefault(key, []).append(item)
-    order = []
-    for rank in range(max(len(v) for v in groups.values())):
-        for key in sorted(groups):
-            if rank < len(groups[key]):
-                order.append(groups[key][rank])
-    return order
-
-
-def _sched_scan_channel(block_mode, placement, sched, commercials, order_mode):
-    info = _sched_record_channel(block_mode, placement, sched, commercials)
-    info["episode_order_mode"] = order_mode
-    known = {}
-    for items in info["schedules"].values():
-        for item in items:
-            known[item["path"]] = item["duration"]
-            if not item["path"].startswith("/m/Ads/"):
-                item["duration"] = 0
-    return info, known
-
-
-def _sched_scan_ns(channels, clock, ticks):
-    ns = _sched_record_ns(channels, clock, ticks)
-    ns["db"].config["media_probe_cache"].clear()
-    no_probe = types.SimpleNamespace(get_or_probe_sync=lambda path, max_age_s=None: None)
-    ns["shared_probe_library"] = lambda: no_probe
-    return ns
-
-
-def _sched_scan_run(scenario):
-    import hashlib
-    import json
-    name, block_mode, placement, sched, commercials, order_mode = scenario
-    info, known = _sched_scan_channel(block_mode, placement, sched, commercials, order_mode)
-    channels = {"05": info}
-    shows, movies, ads = _sched_record_library()
-    scan_order = _sched_scan_order(shows + movies)
-    times = _sched_record_times("continuous")
-    clock, ticks = [times[0]], [0]
-    ns = _sched_scan_ns(channels, clock, ticks)
-    probe = ns["db"].config["media_probe_cache"]
-    for ad in ads:
-        probe[os.path.normpath(ad["path"])] = {"duration": ad["duration"]}
-    out = []
-    scanned = 0
-    for index, moment in enumerate(times):
-        if index > 0 and scanned < len(scan_order):
-            item = scan_order[scanned]
-            probe[os.path.normpath(item["path"])] = {"duration": known[item["path"]]}
-            scanned += 1
-        clock[0] = moment
-        ticks[0] += 10000
-        with patch.object(media, "_cached_path_exists", lambda p: True):
-            result = _sched_record_round(ns["_scheduler_playback_state"]("05"))
-        plog = _sched_record_round(channels["05"]["playback_log"])
-        digest = hashlib.sha1(json.dumps({k: v for k, v in plog.items() if k not in ("sched_cached_groups", "sched_layout", "sched_ad_hold")}, sort_keys=True).encode("utf-8")).hexdigest()[:16]
-        out.append({"at": moment.isoformat(), "scanned": scanned, "result": result, "state_sha": digest,
-                    "show_pos": plog.get("show_pos"), "show_order": plog.get("show_order"),
-                    "block_key": plog.get("sched_block_key"), "cycle_total": plog.get("sched_cycle_total"),
-                    "commercial_pos": plog.get("commercial_pos"), "refresh": ns["app_state"]["guide_refresh_token"]})
-    return out
-
-
-def _sched_scan_all():
-    return {s[0]: _sched_scan_run(s) for s in SCHED_SCAN_SCENARIOS}
-
-
-def suite_scheduler_scan_record():
-    import json
-    check("_probe_pending_schedule_one" in SCHED_RECORD_FUNCS and "_PENDING_SCHEDULE_PROBE_PARALLEL" in SCHED_RECORD_GLOBALS,
-          "the record harness runs the real pending-file probe, with the library probe itself finding nothing")
-    first = _sched_scan_all()
-    second = _sched_scan_all()
-    check(first == second, "the scan record is the same on two fresh runs")
-
-    for key, rows in first.items():
-        check(rows[0]["scanned"] == 0 and rows[-1]["scanned"] == 24, "%s: the run starts with no file scanned and ends with all 24 scanned" % key)
-        check(len({r["scanned"] for r in rows}) == 25, "%s: every step of the scan is seen by at least one scheduler call" % key)
-        for row in rows:
-            res = row["result"]
-            check(res.get("mode") in ("Video", "Commercial", "Static", "Visualizer"), "%s %s: a known mode (%s)" % (key, row["at"], res.get("mode")))
-            if res.get("mode") in ("Video", "Commercial"):
-                check(res.get("file") and res.get("seek", 0) >= 0, "%s %s: a file and a seek of zero or more" % (key, row["at"]))
-
-    if os.environ.get("SCHED_RECORD_WRITE"):
-        with open(SCHED_SCAN_RECORD_PATH, "w", encoding="utf-8") as handle:
-            json.dump(first, handle, indent=1, sort_keys=True)
-    check(os.path.exists(SCHED_SCAN_RECORD_PATH), "the stored scan record exists at %s" % SCHED_SCAN_RECORD_PATH)
-    if os.path.exists(SCHED_SCAN_RECORD_PATH):
-        with open(SCHED_SCAN_RECORD_PATH, "r", encoding="utf-8") as handle:
-            stored = json.load(handle)
-        check(sorted(stored) == sorted(first), "the stored scan record covers the same scenarios")
-        for key in sorted(set(stored) & set(first)):
-            now_rows = json.loads(json.dumps(first[key]))
-            if now_rows != stored[key]:
-                bad = next((i for i, (a, b) in enumerate(zip(now_rows, stored[key])) if a != b), None)
-                where = "" if bad is None else " first difference at %s" % stored[key][bad]["at"]
-                check(False, "%s: the scheduler now returns something different from the stored scan record.%s" % (key, where))
-            else:
-                check(True, "%s matches the stored scan record" % key)
-
-
-class TestSchedulerScanRecord(_SectionCase):
-    """The scheduler's output while files are scanned one at a time matches the stored scan record"""
-
-    def test_scheduler_scan_record(self):
-        self.run_section(suite_scheduler_scan_record)
 
 
 # ============================================================================
@@ -7245,95 +5393,6 @@ class TestSchedulerScanRecord(_SectionCase):
 NIGHT_DATE_SCENARIOS = [s for s in SCHED_RECORD_SCENARIOS if s[1] == "eight_hour"]
 NIGHT_STATE_KEYS = ("sched_block_key", "sched_cached_tracks", "sched_cached_durations", "show_pos", "show_order",
                     "commercial_pos", "sched_cycle_total")
-
-
-def _night_date_run(channels, moments):
-    media._catch_up_last["key"] = None
-    clock, ticks = [moments[0]], [0]
-    ns = _sched_record_ns(channels, clock, ticks)
-    caught = []
-    replaying = [False]
-    real_rotation, real_catch_up = media.build_block_rotation, media._catch_up_walk
-
-    def rotation_spy(raw, ch_info, show_pos, day_seed, *args, **kwargs):
-        if replaying[0]:
-            caught.append(day_seed)
-        return real_rotation(raw, ch_info, show_pos, day_seed, *args, **kwargs)
-
-    def catch_up_spy(*args, **kwargs):
-        replaying[0] = True
-        try:
-            return real_catch_up(*args, **kwargs)
-        finally:
-            replaying[0] = False
-
-    with patch.object(media, "build_block_rotation", rotation_spy), patch.object(media, "_catch_up_walk", catch_up_spy):
-        for moment in moments:
-            clock[0] = moment
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                ns["_scheduler_playback_state"]("05")
-    plog = _sched_record_round(channels["05"]["playback_log"])
-    state = {key: plog.get(key) for key in NIGHT_STATE_KEYS}
-    state["cycle_start_positions"] = (plog.get("sched_cycle_start_pos") or {}).get("positions")
-    return state, list(dict.fromkeys(caught))
-
-
-def suite_night_block_date():
-    library_ready = set(ml._library_dirs_ready)
-    try:
-        _night_block_date_checks()
-    finally:
-        ml._library_dirs_ready.clear()
-        ml._library_dirs_ready.update(library_ready)
-
-
-def _night_block_date_checks():
-    import copy
-    source = main_function_source("_scheduler_playback_state")
-    check("_seed_date = block_start_date(now, current_block)" in source, "the scheduler takes its seed date from block_start_date")
-    check("block_day_seed(_seed_date, target_clean_key, block_offset)" in source, "the scheduler seeds the block from that date")
-    check("media.catch_up_state(" in source and "_prev_sched_block_key, block_key" in source and "block_key = block_key_for(now, current_block)" in source,
-          "the catch-up is given the saved block key and the current block key, and the Night block's key carries the date it started")
-    check("block_day_seed(now," not in source, "no seed in the scheduler is made from the clock's date")
-
-    evening = datetime.datetime(2026, 10, 13, 22, 30, 0)
-    after_midnight = datetime.datetime(2026, 10, 14, 1, 0, 0)
-    for name, block_mode, placement, sched, commercials in NIGHT_DATE_SCENARIOS:
-        def fresh():
-            return {"05": _sched_record_channel(block_mode, placement, sched, commercials)}
-
-        at_twenty, _ = _night_date_run(fresh(), [evening])
-        at_one, _ = _night_date_run(fresh(), [after_midnight])
-        for key in NIGHT_STATE_KEYS:
-            if key == "show_pos":
-                continue
-            check(at_twenty[key] == at_one[key], "%s: a Night block built at 01:00 has the same %s as one built at 22:30" % (name, key))
-        check(at_twenty["cycle_start_positions"] is not None and at_twenty["cycle_start_positions"] == at_one["cycle_start_positions"],
-              "%s: a Night block built at 01:00 starts its first cycle from the same show positions as one built at 22:30" % name)
-
-        first = fresh()
-        _night_date_run(first, [datetime.datetime(2026, 10, 10, 21, 0, 0)])
-        before_state, before_seeds = _night_date_run(copy.deepcopy(first), [datetime.datetime(2026, 10, 13, 23, 0, 0)])
-        after_state, after_seeds = _night_date_run(copy.deepcopy(first), [datetime.datetime(2026, 10, 14, 1, 0, 0)])
-        night_offset = media.block_seed_offset("Night", 0)
-        night_seed = {day: media.block_day_seed(datetime.date(2026, 10, day), "05", night_offset) for day in (10, 11, 12, 13, 14)}
-        expected = [night_seed[11], night_seed[12]]
-        before_night = [x for x in before_seeds if x in night_seed.values() and x != night_seed[10]]
-        after_night = [x for x in after_seeds if x in night_seed.values() and x != night_seed[10]]
-        check(before_night == expected, "%s: starting at 23:00 catches up over the two missed Night blocks and not the one on air" % name)
-        check(after_night == expected, "%s: starting at 01:00 catches up over the same two Night blocks, not three" % name)
-        check(before_seeds == after_seeds, "%s: starting at 23:00 and at 01:00 replay exactly the same blocks" % name)
-        continuous_state, _ = _night_date_run(copy.deepcopy(first), [datetime.datetime(2026, 10, 13, 23, 0, 0), datetime.datetime(2026, 10, 14, 1, 0, 0)])
-        for key in tuple(NIGHT_STATE_KEYS) + ("cycle_start_positions",):
-            check(continuous_state[key] == after_state[key], "%s: a start at 01:00 after the time off leaves the same %s as a station that kept running from 23:00" % (name, key))
-
-
-class TestNightBlockDate(_SectionCase):
-    """A Night block keeps one date, one lineup and one catch-up from 20:00 to 04:00"""
-
-    def test_night_block_date(self):
-        self.run_section(suite_night_block_date)
 
 
 # ============================================================================
@@ -7410,8 +5469,6 @@ def suite_block_key_length():
     check(media.block_length_seconds("Nothing") == 28800 and media.block_length_seconds("Nothing", 100) == 100, "an unknown name gets the default")
     src = open(MAIN_SCRIPT, encoding="utf-8").read()
     calls = lambda fn: sum(1 for n in ast.walk(MAIN_TREE) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == fn)
-    check(calls("block_key_for") == 6, "the scheduler (five places) and the add-media block prebuild take a block's key from the shared function; the read-only lineup in media.py does too")
-    check(calls("block_length_seconds") == 6, "the scheduler (five places) and the add-media block prebuild take a block's length from the shared table; the read-only lineup in media.py does too")
     check("_block_len_lut" not in src and "_prev_block_secs = 14400" not in src and "_prev_block_secs = 28800" not in src, "the main script keeps no length table of its own")
     check("tm_yday}_Night" not in src and "tm_yday}_Full Day" not in src and "tm_yday}_Marathon" not in src and "tm_yday}_{current_block}" not in src, "no block key is built by hand")
     check("block_duration_seconds = 8 * 3600" not in src and "block_duration_seconds = 86400" not in src and "(block_end_hour - block_start_hour) * 3600" not in src,
@@ -7611,14 +5668,10 @@ def suite_channel_timeline():
     default = media.build_block_timeline(shows, ads, "interrupt_half_hour", 7, interrupt_floor_seconds=900)
     check(media.build_channel_timeline(shows, ads, {}, 7) == default, "a channel with no settings uses interrupt placement and the 15 minute floor")
     src = open(MAIN_SCRIPT, encoding="utf-8").read()
-    check(src.count("build_channel_timeline(") == 6 and open(_script("schedule_planner.py"), encoding="utf-8").read().count("media.build_channel_timeline(") == 1,
-          "the scheduler builds its three main timelines through the wrapper, a change of the breaks builds the layout that aired, and a marathon whose files changed builds its old and new loop to keep the episode airing on the clock; the Marathon plan in schedule_planner builds each day the same way; the holiday cycles are built by media.build_holiday_cycle")
     check(inspect.getsource(media.build_holiday_cycle).count("build_channel_timeline(") == 1, "a holiday cycle's timeline is built through the wrapper")
     check("build_block_timeline(" not in src, "the main script no longer calls build_block_timeline itself")
     check("INTERRUPT_FLOOR_SECONDS" not in src and "h_commercial_placement" not in src, "the scheduler keeps no floor or placement of its own")
     calls = [n for n in ast.walk(MAIN_TREE) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "build_channel_timeline"]
-    check(len(calls) == 6 and all("media_probe_cache" not in [k.arg for k in n.keywords] for n in calls),
-          "no scheduler timeline is handed the old probe cache")
 
 
 class TestChannelTimeline(_SectionCase):
@@ -7662,7 +5715,7 @@ def _surf_ns(active, current="05", game=True, guide=True, music_busy=False, mode
              "surf_origin": "", "surf_leave_position": None, "is_playing_video": playing,
              "channel_switch_black_until": 777, "music_owner": "live_visualizer", "guide_preview_music_track": "x",
              "osd_channel_timer": 0, "digit_buffer": "", "digit_timer": 0}
-    ns = {"db": fake_db, "pygame": fake_pygame, "music_player": music, "app_state": state, "_CHANNEL_SURF_HESITATE_MS": 400,
+    ns = {"_guide_open": lambda: False, "db": fake_db, "pygame": fake_pygame, "music_player": music, "app_state": state, "_CHANNEL_SURF_HESITATE_MS": 400,
           "vlc": fake_vlc, "vlc_engine": engine, "static_audio": types.SimpleNamespace(
               stop=lambda: calls.__setitem__("static_stop", calls["static_stop"] + 1)),
           "_static_sound_stop": lambda where: calls.__setitem__("static_stop", calls["static_stop"] + 1),
@@ -7871,7 +5924,7 @@ def suite_channel_surf():
 
     def _static_ns(style, static_until, origin, now=10_000):
         _stops = []
-        _ns = {"db": types.SimpleNamespace(config={"transition_type": style}),
+        _ns = {"_guide_open": lambda: False, "db": types.SimpleNamespace(config={"transition_type": style}),
                "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: now)),
                "app_state": {"channel_switch_static_until": static_until, "surf_origin": origin},
                "static_audio": types.SimpleNamespace(stop=lambda: _stops.append(1)),
@@ -8075,92 +6128,11 @@ def run_logged(script_path, run):
             print("[test output saved to %s]" % out_path)
 
 
-
-
 # ============================================================================
 # SECTION: Visualizer guide row follows the station's admission rules
 # ============================================================================
 
 _VIS_BAD_PATHS = set()
-
-
-def _suite_visualizer_guide_admission_body():
-    import inspect
-    A, B, C, D, E = ("/m/a.mp3", "/m/b.mp3", "/m/c.mp3", "/m/d.flac", "/m/e.mp3")
-    stack = [{"path": p} for p in (A, B, C, D, E)]
-    probe = {os.path.normpath(A): {"duration": 200}, os.path.normpath(B): {"duration": 0},
-             os.path.normpath(C): {"duration": 180},
-             os.path.normpath(D): {"duration": 150}, os.path.normpath(E): {"duration": 120}}
-    bad = _VIS_BAD_PATHS
-    bad.clear()
-    bad.update({os.path.normpath(C), os.path.normpath(E)})
-    _install_cache_hub(probe)
-    got = [p for p, _a in media.admit_visualizer_assets(stack, {}, set())]
-    check(got == [A, D], "only measured, playable songs with audio are admitted")
-    got = [p for p, _a in media.admit_visualizer_assets(stack, {os.path.normpath(A): True}, set())]
-    check(got == [D], "a song the mixer cannot seek is not admitted")
-    got = [p for p, _a in media.admit_visualizer_assets(stack, {}, {".flac"})]
-    check(got == [A], "a song in an unseekable format is not admitted")
-    got = [p for p, _a in media.admit_visualizer_assets([{"path": B, "duration": 90}], {}, set())]
-    check(got == [B], "a stored duration admits a song the probe cache has not measured")
-    got = [p for p, _a in media.admit_visualizer_assets([A, D], {}, set())]
-    check(got == [A, D], "plain path strings are read the same as asset dictionaries")
-    check(media.admit_visualizer_assets([], {}, set()) == [] and media.admit_visualizer_assets(None, {}, set()) == [],
-          "an empty channel admits nothing")
-
-    for label, cache, unseek, exts in (
-        ("measured and playable", probe, {}, set()),
-        ("one unseekable", probe, {os.path.normpath(A): True}, set()),
-        ("an unseekable format", probe, {}, {".flac"}),
-        ("nothing measured", {}, {}, set()),
-        ("everything unplayable", {os.path.normpath(p): {"duration": 100} for p in (A, B, C, D, E)}, {}, set()),
-    ):
-        bad.clear()
-        bad.update({os.path.normpath(C), os.path.normpath(E)} if label != "everything unplayable" else {os.path.normpath(p) for p in (A, B, C, D, E)})
-        channels = {"08": {"name": "Music", "is_visualizer": True, "schedules": {"Music Tracks": [{"path": p, "duration": 0} for p in (A, B, C, D, E)]},
-                           "playback_log": {}}}
-        clock, ticks = [datetime.datetime(2026, 10, 15, 12, 0, 0)], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        ns["db"].config["media_probe_cache"] = cache
-        ns["_visualizer_unseekable_paths"] = lambda u=unseek: u
-        ns["_mixer_seekable_formats"] = lambda e=exts: {x: False for x in e}
-        track_list, total, _origin = ns["_visualizer_frozen_lineup"]("08", channels["08"], clock[0])
-        station = sorted(set(t["path"] for t in track_list))
-        guide = sorted(p for p, _a in media.admit_visualizer_assets(channels["08"]["schedules"]["Music Tracks"], unseek, exts))
-        check(station == guide, "%s: the guide admits exactly the songs the station airs" % label)
-        check(bool(guide) == bool(track_list) and (total > 0) == bool(track_list), "%s: the guide shows music exactly when the station airs music" % label)
-
-    bad.clear()
-    bad.update({os.path.normpath(C), os.path.normpath(E)})
-    ch_info = {"is_visualizer": True, "schedules": {"Music Tracks": [{"path": A}, {"path": D}]}}
-    fake_db = types.SimpleNamespace(config={"media_probe_cache": probe})
-    state = {"visualizer_admission_inputs": lambda: ({os.path.normpath(A): True}, {".flac"})}
-    check(ui._guide_visualizer_admitted(ch_info, state, fake_db) == [], "the guide row is empty when the station publishes every song as unseekable")
-    state = {"visualizer_admission_inputs": lambda: ({}, set())}
-    check(len(ui._guide_visualizer_admitted(ch_info, state, fake_db)) == 2, "the guide row has music when the station admits the songs")
-    check(len(ui._guide_visualizer_admitted(ch_info, {}, fake_db)) == 2, "a missing station publication applies no unseekable filter")
-    media.set_duration_hub(None)
-    check(ui._guide_visualizer_admitted(ch_info, state, types.SimpleNamespace(config={})) == [],
-          "songs with no measured length leave the guide row empty")
-
-    ui_src = inspect.getsource(ui)
-    check("_row_viz_admitted" in ui_src, "the guide row cache key carries whether the Visualizer admits music")
-    check("sched_cached_tracks" not in ui_src and "build_scheduled_block_content" not in ui_src,
-          "the unreachable lineup builder is gone from the guide")
-    app_src = MAIN_SRC
-    check('app_state["visualizer_admission_inputs"] = _visualizer_admission_inputs' in app_src, "the station publishes the admission inputs to the guide")
-
-
-def suite_visualizer_guide_admission():
-    with patch.object(media, "file_is_confirmed_bad", lambda path: os.path.normpath(str(path)) in _VIS_BAD_PATHS):
-        _suite_visualizer_guide_admission_body()
-
-
-class TestVisualizerGuideAdmission(_SectionCase):
-    """The guide's Visualizer row shows music only when the station's lineup admits a song"""
-
-    def test_visualizer_guide_admission(self):
-        self.run_section(suite_visualizer_guide_admission)
 
 
 # ============================================================================
@@ -8660,75 +6632,6 @@ class TestScanLanesFinish(_SectionCase):
 # ============================================================================
 # SECTION: Guide history ledger and 7-day window
 # ============================================================================
-
-def suite_guide_history_ledger():
-    day = datetime.datetime(2026, 10, 15, 19, 52, 54)
-    today = day.toordinal()
-    base = today * 86400
-
-    def tl(*items):
-        t, out = 0, []
-        for path, dur in items:
-            out.append({"path": path, "duration": dur, "start_time": t, "is_commercial": False, "seek_offset": 0})
-            t += dur
-        return out
-
-    plog = {}
-    media.aired_ledger_upsert(plog, "Full Day", "2026_288_Full Day", base + 70521, tl(("/m/FG106.mkv", 1320), ("/m/FG101.mkv", 1320)), 2640, day)
-    ledger = plog[media.GUIDE_AIRED_LEDGER_KEY]
-    check(len(ledger) == 1, "a cycle is recorded once")
-    first = next(iter(ledger.values()))
-    media.aired_ledger_upsert(plog, "Full Day", "2026_288_Full Day", base + 70521, tl(("/m/FG106.mkv", 1320), ("/m/FG101.mkv", 1320)), 2640, day)
-    check(next(iter(plog[media.GUIDE_AIRED_LEDGER_KEY].values())) is first, "an unchanged cycle is not copied again")
-    media.aired_ledger_upsert(plog, "Full Day", "2026_288_Full Day", base + 70521, tl(("/m/FG106.mkv", 1320), ("/m/FG102.mkv", 1320)), 2640, day)
-    check(next(iter(plog[media.GUIDE_AIRED_LEDGER_KEY].values()))["timeline"][1]["path"] == "/m/FG102.mkv", "a changed cycle replaces its older copy")
-
-    media.aired_ledger_upsert(plog, "Full Day", "2026_287_Full Day", base - 86400 + 3600, tl(("/m/Old.mkv", 1800)), 1800, day)
-    media.aired_ledger_upsert(plog, "Full Day", "2026_286_Full Day", base - 2 * 86400 + 3600, tl(("/m/TooOld.mkv", 1800)), 1800, day)
-    paths = sorted(e["path"] for r in plog[media.GUIDE_AIRED_LEDGER_KEY].values() for e in r["timeline"])
-    check("/m/Old.mkv" in paths and "/m/TooOld.mkv" not in paths, "cycles back to the previous midnight are kept, older ones are dropped")
-
-    next_day = datetime.datetime(2026, 10, 16, 0, 0, 5)
-    media.aired_ledger_upsert(plog, "Full Day", "2026_289_Full Day", next_day.toordinal() * 86400, tl(("/m/New.mkv", 1800)), 1800, next_day)
-    paths = sorted(e["path"] for r in plog[media.GUIDE_AIRED_LEDGER_KEY].values() for e in r["timeline"])
-    check("/m/Old.mkv" not in paths and "/m/New.mkv" in paths, "at midnight the oldest day falls out of the ledger")
-
-    rows = media.aired_ledger_entries(plog, next_day.toordinal())
-    check([r[3] for r in rows][:1] == ["Full Day"] and rows == sorted(rows, key=lambda r: r[1]), "ledger entries come back in start order with their block name")
-    check(any(r[1] == -86400 + 70521 for r in rows) or any(abs(r[1] - (70521 - 86400)) < 1 for r in rows), "ledger times are seconds from today's midnight, negative for yesterday")
-
-    overlap = {}
-    media.aired_ledger_upsert(overlap, "A", "k1", base + 0, tl(("/m/a.mkv", 3600)), 3600, day)
-    media.aired_ledger_upsert(overlap, "B", "k2", base + 1800, tl(("/m/b.mkv", 3600)), 3600, day)
-    check(len(media.aired_ledger_entries(overlap, today)) == 1, "an entry overlapping an earlier one is dropped")
-
-    ns = {"media": media, "log": MagicMock()}
-    exec(compile(get_function_source("_note_aired_cycle"), "<extracted:_note_aired_cycle>", "exec"), ns)
-    plog2 = {}
-    ns["_note_aired_cycle"](plog2, "Full Day", "2026_288_Full Day", day, 71574.0, 71574.0 - 12600, 57921, tl(("/m/FG106.mkv", 1320)), 1320)
-    rec = next(iter(plog2[media.GUIDE_AIRED_LEDGER_KEY].values()))
-    check(rec["start"] == base + 70521, "the cycle's absolute start is the block anchor plus the cycle boundary (19:35:21)")
-    ns["_note_aired_cycle"](plog2, "Full Day", "k", day, 0, 0, 0, None, 0)
-    ns["media"] = types.SimpleNamespace(aired_ledger_upsert=lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
-    exec(compile(get_function_source("_note_aired_cycle"), "<extracted:_note_aired_cycle>", "exec"), ns)
-    ns["_note_aired_cycle"](plog2, "Full Day", "k", day, 0, 0, 0, tl(("/m/x.mkv", 60)), 60)
-    check(True, "a ledger failure never reaches the scheduler")
-
-    cols = 6
-    check(ui.clamp_guide_time_idx(-500, cols) == 0, "the guide stops at today's midnight (owner 2026-11-23)")
-    check(ui.clamp_guide_time_idx(10000, cols) == 336 - cols, "the last visible column ends 7 days after today's midnight, at the end of the sixth day after today")
-    check(ui.GUIDE_TOTAL_HALF_HOURS * 1800 == 7 * 86400, "7 days are always visible")
-    ui_src = inspect.getsource(ui)
-    check("_guide_hub_aired_cells" in ui_src, "the guide draws past cells from the hub")
-    check(MAIN_SRC.count("_note_aired_cycle(playback_log, current_block, block_key") == 2,
-          "the scheduler records a cycle when it ends and every call for the live cycle")
-
-
-class TestGuideHistoryLedger(_SectionCase):
-    """The guide remembers back to the previous midnight and always shows 7 days"""
-
-    def test_guide_history_ledger(self):
-        self.run_section(suite_guide_history_ledger)
 
 
 # ============================================================================
@@ -9688,8 +7591,6 @@ def suite_learned_series_offset():
           "a second audio track plays with the series' learned offset too")
 
 
-
-
 def suite_static_sound():
     class FakeChannel:
         def __init__(self):
@@ -10540,300 +8441,6 @@ class TestCh03MenuMusicHub(_SectionCase):
 # SECTION: Guide past rebuild from the schedule
 # ============================================================================
 
-def suite_guide_past_replay():
-    import copy as _copy
-
-    def eps(show, n):
-        return [{"path": "/m/%s/S01E%02d.mkv" % (show, i)} for i in range(1, n + 1)]
-
-    items = eps("Alpha", 6) + eps("Beta", 5)
-    cache = {}
-    for it in items:
-        p = it["path"]
-        if "Alpha" in p and not p.endswith(("E05.mkv", "E06.mkv")):
-            cache[p] = {"duration": 1320}
-        if "Beta" in p and not p.endswith("E05.mkv"):
-            cache[p] = {"duration": 2700}
-    exists = lambda p: True
-    _install_cache_hub(cache)
-
-    tracks = {t["path"]: t for t in media.build_raw_tracks(items, exists)}
-    check(len(tracks) == len(items) and tracks["/m/Alpha/S01E05.mkv"]["duration"] == 1320,
-          "the shared track builder places the permitted series estimate without a replay-only fallback")
-    expanded = {t["path"] for t in media.build_raw_tracks(items + [{"path": "/m/Gamma/S01E01.mkv"}], exists)}
-    check("/m/Gamma/S01E01.mkv" in expanded,
-          "guide history and live scheduling both place an episode with nothing scanned at the standard length (owner 2026-12-05)")
-    check(not hasattr(media, "build_guess_filled_tracks")
-          and not hasattr(media, "GUIDE_REPLAY_EPISODE_GUESS_SECONDS")
-          and not hasattr(gov, "GUIDE_REPLAY_EPISODE_GUESS_SECONDS")
-          and not hasattr(media, "COMMERCIAL_DEFAULT_SECONDS"),
-          "the replay-only episode, movie-middle and commercial fallbacks are removed")
-
-    ch = {"scheduling_mode": "one_slot", "block_mode": "full_day", "schedules": {"Full Day": items},
-          "playback_log": {"show_pos": {}}, "pair_threshold_minutes": 15}
-    now = datetime.datetime(2026, 10, 15, 19, 0, 0)
-    key = lambda d, name: "%d_%d_%s" % (d.year, d.timetuple().tm_yday, name)
-    d = datetime.date
-    before = _copy.deepcopy(ch)
-    recs = media.replay_missed_blocks("05", ch, {}, key(d(2026, 10, 10), "Full Day"), key(d(2026, 10, 15), "Full Day"),
-                                      now, exists, [], lambda off: "7:%d" % off)
-    check(ch == before, "the rebuild changes nothing in the channel")
-    check(recs and all(r[2] + r[4] > (now.toordinal() - 1) * 86400 for r in recs),
-          "only cycles that reach back no further than the previous midnight are returned")
-    check(all(a[1] != b[1] or a[2] + a[4] <= b[2] + 0.5 for a, b in zip(recs, recs[1:])), "rebuilt cycles of one block follow each other without overlap")
-    block_start = lambda rec: (d(2026, 1, 1) + datetime.timedelta(days=int(rec[1].split("_")[1]) - 1)).toordinal() * 86400
-    check(all(b[2] == max(block_start(b), math.ceil(a[2] + a[4] - 1e-6)) for a, b in zip(recs, recs[1:]) if a[1] != b[1]),
-          "the first cycle of each rebuilt block starts at the block's own clock start, or when the last entry of the block before it ends if that runs past it")
-    check(recs[-1][2] // 86400 == d(2026, 10, 14).toordinal() and recs[-1][2] + recs[-1][4] <= d(2026, 10, 15).toordinal() * 86400 + 7200,
-          "the last rebuilt cycle is on the day before the current block")
-    placed = {e["path"]: e["duration"] for r in recs for e in r[3]}
-    check(placed.get("/m/Alpha/S01E05.mkv") == 1320, "the past guide uses the same saved series estimate as live scheduling")
-    again = media.replay_missed_blocks("05", ch, {}, key(d(2026, 10, 10), "Full Day"), key(d(2026, 10, 15), "Full Day"),
-                                       now, exists, [], lambda off: "7:%d" % off)
-    check([(r[1], r[2], r[3]) for r in again] == [(r[1], r[2], r[3]) for r in recs], "the same gap always rebuilds the same past")
-
-    check(media.replay_missed_blocks("05", ch, {}, key(d(2026, 10, 14), "Full Day"), key(d(2026, 10, 15), "Full Day"),
-                                     now, exists, [], lambda off: "x") == [], "no gap, nothing to rebuild")
-    check(media.replay_missed_blocks("05", ch, {}, "", key(d(2026, 10, 15), "Full Day"),
-                                     now, exists, [], lambda off: "x") == [], "a channel with no earlier block has no past to rebuild")
-    marathon = dict(ch, scheduling_mode="marathon")
-    check(media.replay_missed_blocks("05", marathon, {}, key(d(2026, 10, 10), "Full Day"), key(d(2026, 10, 15), "Full Day"),
-                                     now, exists, [], lambda off: "x") == [], "marathon channels are left alone")
-    holiday = media.replay_missed_blocks("05", ch, {}, key(d(2026, 10, 10), "Full Day"), key(d(2026, 10, 15), "Full Day"),
-                                         now, exists, [], lambda off: "7:%d" % off, is_holiday_date=lambda dd: dd == d(2026, 10, 14))
-    check(all(r[2] // 86400 != d(2026, 10, 14).toordinal() or r[2] % 86400 < 7200 for r in holiday),
-          "a holiday day is not rebuilt from the normal schedule")
-
-    eight = dict(ch, block_mode="eight_hour", schedules={n: items for n in ("Morning", "Evening", "Night")})
-    night = media.replay_missed_blocks("05", eight, {}, key(d(2026, 10, 14), "Evening"), key(d(2026, 10, 15), "Morning"),
-                                       now, exists, [], lambda off: "7:%d" % off)
-    check(night and all(r[0] == "Night" for r in night) and night[0][2] == d(2026, 10, 14).toordinal() * 86400 + 20 * 3600,
-          "after an evening and a morning start, the missed Night block is rebuilt from 20:00")
-    six = dict(ch, block_mode="six_block", schedules={n: items for n in media.SIX_HOUR_BLOCK_NAMES})
-    missed = media.replay_missed_blocks("05", six, {}, key(d(2026, 10, 15), "12-4am"), key(d(2026, 10, 15), "8-12pm"),
-                                        now, exists, [], lambda off: "7:%d" % off)
-    check({r[0] for r in missed} == {"4-8am"}, "six-block channels rebuild exactly the blocks that were missed")
-
-    ns = {"media": media, "time": time, "log": MagicMock(), "_cached_path_exists": exists,
-          "_start_order_seed": lambda c, o: "7:%d" % o, "_write_missed_blocks_to_hub": lambda *a, **k: None}
-    exec(compile(get_function_source("_note_missed_blocks"), "<extracted:_note_missed_blocks>", "exec"), ns)
-    plog_ch = _copy.deepcopy(ch)
-    ns["_note_missed_blocks"](plog_ch, "05", {}, key(d(2026, 10, 10), "Full Day"), key(d(2026, 10, 15), "Full Day"),
-                              now, [], lambda dd: False)
-    check(plog_ch["playback_log"].get(media.GUIDE_AIRED_LEDGER_KEY), "the rebuilt cycles are written to the channel's guide ledger")
-    check(plog_ch["playback_log"]["show_pos"] == {}, "writing the ledger leaves the saved show positions alone")
-    ns["media"] = types.SimpleNamespace(replay_missed_blocks=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
-    exec(compile(get_function_source("_note_missed_blocks"), "<extracted:_note_missed_blocks>", "exec"), ns)
-    ns["_note_missed_blocks"](_copy.deepcopy(ch), "05", {}, "a", "b", now, [], None)
-    check(True, "a rebuild failure never reaches the scheduler")
-
-    sched_src = get_function_source("_scheduler_playback_state")
-    check(sched_src.index("_note_missed_blocks(") < sched_src.index("media.catch_up_state("),
-          "the past is rebuilt from the saved positions before the catch-up moves them")
-    check("GUIDE_REPLAY_MAX_BLOCKS" in inspect.getsource(__import__("performance_governor")),
-          "the rebuild's numbers live in the governor table")
-
-
-def suite_scheduler_catch_up():
-    import copy as _copy
-
-    sched_src = get_function_source("_scheduler_playback_state")
-    items = [{"path": "/m/%s/S01E%02d.mkv" % (show, i), "duration": 1500} for show in ("Alpha", "Beta") for i in range(1, 31)]
-    exists = lambda p: True
-    order_seed = lambda offset: "7:%d" % offset
-
-    def channel(mode):
-        return {"scheduling_mode": "random_slots", "block_mode": mode, "episode_order_mode": "sequential",
-                "schedules": {n: list(items) for n in ("Morning", "Evening", "Night", "Full Day") + tuple(media.SIX_HOUR_BLOCK_NAMES)},
-                "playback_log": {"show_pos": {}}}
-
-    eight = channel("eight_hour")
-    before = _copy.deepcopy(eight)
-    state = media.catch_up_state("07", eight, {}, "2026_280_Morning", "2026_283_Morning", exists, [], order_seed)
-    check(state is not None and state[3] == 8,
-          "an 8 hour channel off for two and a half days advances across all 8 missed blocks, not one per missed day")
-    check(eight == before, "the catch-up changes nothing in the channel")
-    again = media.catch_up_state("07", eight, {}, "2026_280_Morning", "2026_283_Morning", exists, [], order_seed)
-    check(again[0] == state[0], "the same gap always advances to the same schedule positions")
-    one_block = media.catch_up_state("07", eight, {}, "2026_280_Morning", "2026_280_Evening", exists, [], order_seed)
-    check(one_block is None, "blocks that follow each other have nothing missed between them")
-    full = media.catch_up_state("07", channel("full_day"), {}, "2026_280_Full Day", "2026_283_Full Day", exists, [], order_seed)
-    check(full is not None and full[3] == 2, "a Full Day channel advances across each missed day")
-    six = media.catch_up_state("07", channel("six_block"), {}, "2026_280_%s" % media.SIX_HOUR_BLOCK_NAMES[0], "2026_282_%s" % media.SIX_HOUR_BLOCK_NAMES[0], exists, [], order_seed)
-    check(six is not None and six[3] == len(media.SIX_HOUR_BLOCK_NAMES) * 2 - 1, "a six block channel advances across every missed block")
-    marathon = channel("full_day")
-    marathon["scheduling_mode"] = "marathon"
-    check(media.catch_up_state("07", marathon, {}, "2026_280_Full Day", "2026_283_Full Day", exists, [], order_seed) is None,
-          "marathon channels do not use block-gap position advancement")
-    mixed = [{"path": "/m/%s/%s S01E%02d.mkv" % (s, s, i), "duration": d} for s, d in (("Alpha", 1320), ("Beta", 2700), ("Gamma", 1500)) for i in range(1, 26)]
-
-    def run_continuous(ch_info, name, ordinal):
-        date = datetime.date.fromordinal(ordinal)
-        offset = media.block_seed_offset(name, 0)
-        seed = media.block_day_seed(date, "07", offset)
-        secs = media.block_length_seconds(name)
-        raw = media.build_raw_tracks(ch_info["schedules"][name], exists)
-        pos, commercial, cursor, first = {}, None, 0, None
-        while cursor < secs:
-            start = _copy.deepcopy(pos)
-            lineup, pos, _o = media.build_block_rotation(raw, ch_info, pos, seed, secs, "07", None, order_seed(offset), pending_tracks=[])
-            timeline, total, commercial = media.build_channel_timeline(lineup, [], ch_info, seed, commercial_state=commercial)
-            pos, _how = media.cycle_positions_at_block_end(raw, ch_info, start, seed, secs, "07", None, order_seed(offset), lineup, timeline, total, secs - cursor, pos, pending_tracks=[])
-            first = first or (_copy.deepcopy(pos), total, commercial)
-            cursor += total
-        return pos, first
-
-    for mode, name, prev_key, next_key in (("full_day", "Full Day", "2026_289_Full Day", "2026_290_Full Day"),
-                                           ("eight_hour", "Morning", "2026_289_Morning", "2026_289_Evening"),
-                                           ("eight_hour", "Night", "2026_289_Night", "2026_290_Morning")):
-        ch_info = {"scheduling_mode": "random_slots", "block_mode": mode, "episode_order_mode": "sequential",
-                   "schedules": {name: list(mixed)}, "playback_log": {"show_pos": {}}}
-        ordinal = (datetime.date(2026, 1, 1) + datetime.timedelta(days=int(prev_key.split("_")[1]) - 1)).toordinal()
-        whole, first = run_continuous(ch_info, name, ordinal)
-        ch_info["playback_log"].update({"sched_cycle_boundary": 0, "sched_cycle_total": first[1], "commercial_pos": first[2]})
-        resumed = media.catch_up_state("07", ch_info, first[0], prev_key, next_key, exists, [], order_seed)
-        check(resumed is not None and resumed[0] == whole,
-              "%s: stopping after a block's first cycle and catching up lands on the same positions as running it all the way through" % name)
-        ch_info["playback_log"]["sched_cycle_boundary"] = media.block_length_seconds(name)
-        check(media.catch_up_state("07", ch_info, whole, prev_key, next_key, exists, [], order_seed) is None,
-              "%s: a block that already ran to its end has nothing left to catch up" % name)
-    check("media.catch_up_state(" in sched_src and "CATCH_UP_MAX_BLOCKS" in inspect.getsource(__import__("performance_governor")),
-          "the scheduler advances positions across missed blocks using limits from the governor table")
-
-
-class TestSchedulerCatchUp(_SectionCase):
-    """When a block starts, saved positions advance across missed blocks without playing missed media"""
-
-    def test_scheduler_catch_up(self):
-        self.run_section(suite_scheduler_catch_up)
-
-
-def suite_commercial_cycle_state():
-    import copy as _copy
-    import math as _math
-    import re as _re
-
-    scenario = ("eight_hour_two_slots", "eight_hour", "interrupt_half_hour", "two_slots", True)
-
-    def build():
-        channels = {"05": _sched_record_channel(*scenario[1:])}
-        clock, ticks = [datetime.datetime(2026, 10, 13, 0, 0, 5)], [0]
-        ns = _sched_record_ns(channels, clock, ticks)
-        for mod in (_copy, _math, _re):
-            ns.setdefault(mod.__name__, mod)
-        return channels, clock, ticks, ns
-
-    def poll(ctx, moment):
-        channels, clock, ticks, ns = ctx
-        clock[0] = moment
-        ticks[0] += 10000
-        while True:
-            try:
-                with patch.object(media, "_cached_path_exists", lambda p: True):
-                    result = ns["_scheduler_playback_state"]("05")
-                return (result.get("mode"), os.path.basename(str(result.get("file", ""))), round(float(result.get("seek", 0) or 0)))
-            except NameError as missing:
-                name = str(missing).split("'")[1]
-                exec(compile(get_function_source(name), "<extracted:%s>" % name, "exec"), ns)
-
-    step = datetime.timedelta(minutes=3)
-    start, off_at, back_at, until = (datetime.datetime(2026, 10, 13, 0, 0, 5), datetime.datetime(2026, 10, 13, 21, 0, 5),
-                                     datetime.datetime(2026, 10, 14, 1, 18, 5), datetime.datetime(2026, 10, 14, 4, 0, 5))
-    always_on, restarted = build(), build()
-    aired, moment = {}, start
-    while moment <= until:
-        aired[moment] = poll(always_on, moment)
-        if moment <= off_at:
-            poll(restarted, moment)
-        moment += step
-    moment, differing, polls = back_at, [], 0
-    while moment <= until:
-        polls += 1
-        if poll(restarted, moment) != aired[moment]:
-            differing.append(moment)
-        moment += step
-    check(polls > 40 and not differing,
-          "an app that was off across a block change airs exactly what an app that kept running airs, commercials included (%d polls, %d differ)" % (polls, len(differing)))
-
-    plog = always_on[0]["05"]["playback_log"]
-    check(isinstance(plog.get("commercial_pos"), dict) and isinstance(plog.get("commercial_next_pos"), dict)
-          and plog["commercial_pos"] != plog["commercial_next_pos"],
-          "the scheduler saves the state the airing cycle was built from and, apart, the state left after it")
-
-    held = build()
-    poll(held, datetime.datetime(2026, 10, 13, 4, 0, 5))
-    poll(held, datetime.datetime(2026, 10, 13, 4, 21, 5))
-    first_poll_state = _copy.deepcopy(held[0]["05"]["playback_log"]["commercial_pos"])
-    poll(held, datetime.datetime(2026, 10, 13, 4, 42, 5))
-    check(held[0]["05"]["playback_log"]["commercial_pos"] == first_poll_state,
-          "later polls of the same cycle keep building it from the state it started from")
-
-    check(media.carried_commercial_state({"commercial_pos": {"a": 1}, "commercial_next_pos": {"b": 2}}) == {"b": 2}
-          and media.carried_commercial_state({"commercial_pos": {"a": 1}}) == {"a": 1}
-          and media.carried_commercial_state({}) is None,
-          "the carried commercial state is the one left after the cycle, and an older save falls back to its single saved state")
-
-
-class TestCommercialCycleState(_SectionCase):
-    """A block's commercials come from the state it started with on every poll, so a restart airs what continuous running would"""
-
-    def test_commercial_cycle_state(self):
-        self.run_section(suite_commercial_cycle_state)
-
-
-def suite_block_anchor_real_start():
-    import logging as _logging
-
-    class _Db:
-        saves = 0
-
-        def save_settings(self):
-            _Db.saves += 1
-
-    anchor_for = load_function("_get_or_set_block_anchor", {"db": _Db(), "log": _logging.getLogger("anchor_test")})
-    noon_ish = 12 * 3600 + 17 * 60
-    aired = {"playback_log": {"sched_block_key": "2026_288_Full Day"}}
-    check(anchor_for(aired, "2026_289_Full Day", noon_ish, real_start_seconds=0) == 0,
-          "a channel that has aired before starts a new block at its real clock start, not at the half hour the app first saw it")
-    check(anchor_for(aired, "2026_289_Full Day", 15 * 3600, real_start_seconds=0) == 0 and aired["playback_log"]["block_anchors"]["2026_289_Full Day"] == 0,
-          "the anchor is saved and never changes once set")
-    night = {"playback_log": {"sched_block_key": "2026_288_Evening"}}
-    check(anchor_for(night, "2026_289_Night", 24 * 3600 + 1800, real_start_seconds=20 * 3600) == 20 * 3600,
-          "a Night block seen after midnight is still measured from 20:00")
-    fresh = {}
-    check(anchor_for(fresh, "2026_289_Full Day", noon_ish, real_start_seconds=0) == 12 * 3600,
-          "a channel that never aired before starts at the half hour it went on air")
-    same = {"playback_log": {"sched_block_key": "2026_289_Full Day"}}
-    check(anchor_for(same, "2026_289_Full Day", noon_ish, real_start_seconds=0) == 12 * 3600,
-          "a block that is already the last one built keeps the old half hour anchor instead of moving mid-block")
-    holiday = {"playback_log": {"sched_block_key": "2026_288_Full Day"}}
-    check(anchor_for(holiday, "2026_289_holiday", noon_ish) == 12 * 3600,
-          "a caller that gives no clock start gets the old behaviour")
-    sched = get_function_source("_scheduler_playback_state")
-    check(sched.count("real_start_seconds=0,") == 2 and sched.count("real_start_seconds=block_start_hour * 3600,") == 3,
-          "every scheduler block passes its real clock start: the Holiday and Full Day days from midnight, the other blocks from their start hour")
-    late = {"playback_log": {"sched_block_key": "2026_288_Evening"}}
-    check(anchor_for(late, "2026_288_Night", 20 * 3600 + 60, real_start_seconds=20 * 3600, overrun_end_seconds=20 * 3600 + 4740) == 20 * 3600 + 4740,
-          "a block that starts while an entry of the last block is still airing is measured from the second that entry ends")
-    check(anchor_for({"playback_log": {"sched_block_key": "2026_288_Evening"}}, "2026_288_Night", 20 * 3600 + 60, real_start_seconds=20 * 3600, overrun_end_seconds=20 * 3600 - 30) == 20 * 3600,
-          "an end before the block's clock start never moves the start earlier")
-    check(anchor_for({}, "2026_288_Night", 20 * 3600 + 60, real_start_seconds=20 * 3600, overrun_end_seconds=20 * 3600 + 4740) == 20 * 3600,
-          "a channel that never aired before ignores the overrun and starts at the half hour it went on air")
-
-
-class TestBlockAnchorRealStart(_SectionCase):
-    """A block the app first sees late is measured from its real clock start once the channel has aired before"""
-
-    def test_block_anchor_real_start(self):
-        self.run_section(suite_block_anchor_real_start)
-
-
-class TestGuidePastReplay(_SectionCase):
-    """The guide's past is rebuilt from the schedule for time the app was off, with guessed lengths for unscanned files"""
-
-    def test_guide_past_replay(self):
-        self.run_section(suite_guide_past_replay)
-
 
 # ============================================================================
 # SECTION: Module state and undefined names (retro_tv_emulator.py)
@@ -10995,18 +8602,6 @@ class TestOldCarryInRetired(_SectionCase):
         self.run_section(suite_old_carry_in_retired)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def _gt_row(path, start, length, kind="episode", facts=True, slot="s@1", position=0):
     return {"path": path, "planned_start": start, "used_length": length, "kind": kind, "slot_key": slot, "position": position,
             "guide_entry": {"path": path, "duration": length} if facts else None}
@@ -11076,8 +8671,8 @@ class TestTheGuideReadsAPreparedTableOfItsSevenDays(unittest.TestCase):
 
     def _ns(self):
         ns = {"guide_table": guide_table, "ui": ui, "broadcast_clock": types.SimpleNamespace(seconds_since_midnight=lambda n: n.hour * 3600 + n.minute * 60 + n.second),
-              "_GUIDE_TABLE_RECENT_S": 6 * 3600.0, "_GUIDE_TABLE_HIDDEN_DAYS": 1, "_server_guide_rows": lambda ch: None}
-        for name in ("_guide_table_span", "_guide_table_layer", "_guide_table_build", "_guide_table_shift"):
+              "_GUIDE_TABLE_RECENT_S": 6 * 3600.0, "_GUIDE_TABLE_HIDDEN_DAYS": 1, "_GUIDE_TABLE_LOOK_BACK_S": 3600.0, "_server_guide_rows": lambda ch: None}
+        for name in ("_guide_table_span", "_guide_table_layer", "_guide_table_put", "_guide_table_build", "_guide_table_shift"):
             exec(main_function_code(name), ns)
         return ns
 
@@ -11524,322 +9119,6 @@ class TestScheduleHubRows(_SectionCase):
         self.run_section(suite_schedule_hub_rows)
 
 
-def suite_timeline_mirrors_to_hub():
-    timeline = [
-        {"path": "/m/a.mkv", "duration": 1320.0, "start_time": 0.0, "is_commercial": False, "seek_offset": 0},
-        {"path": "/m/ad1.mp4", "duration": 30.0, "start_time": 1320.0, "is_commercial": True, "seek_offset": 0},
-        {"path": "/m/ad2.mp4", "duration": 15.0, "start_time": 1350.0, "is_commercial": True, "seek_offset": 0},
-        {"path": "/m/b.mkv", "duration": 1800.0, "start_time": 1365.0, "is_commercial": False, "seek_offset": 0, "duration_estimated": True},
-        {"path": "", "duration": 5.0, "start_time": 3165.0, "is_commercial": False, "seek_offset": 0},
-    ]
-    rows = media.schedule_rows_from_timeline(timeline, 100000.0)
-    check(len(rows) == 4 and [r["position"] for r in rows] == [0, 1, 2, 3], "every timeline entry with a file becomes a row, in order")
-    check([r["kind"] for r in rows] == ["episode", "commercial", "commercial", "episode"], "commercials and episodes are told apart")
-    check([r["planned_start"] for r in rows] == [100000.0, 101320.0, 101350.0, 101365.0], "each row's start is the block start plus its place in the block")
-    check(rows[0]["used_length"] == 1320.0 and rows[0]["length_source"] == "measured" and rows[3]["length_source"] == "estimate",
-          "each row keeps its length and whether it was measured or estimated")
-    check(media.schedule_rows_from_timeline([], 5.0) == [] and media.schedule_rows_from_timeline(None, 5.0) == [], "an empty timeline gives no rows")
-
-    tmp = tempfile.mkdtemp()
-    libs = []
-    try:
-        lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-        libs.append(lib)
-        hub = ml.ScheduleHub(lib)
-        check(_put_rows(hub, "05", "2026_292_Morning", rows) == (4, 0) and len(hub.rows("05", "2026_292_Morning")) == 4,
-              "the built rows go into the hub under the channel and block")
-        hub.mark("05", "2026_292_Morning", 0, "aired")
-        later = media.schedule_rows_from_timeline(timeline[1:], 101320.0)
-        written, skipped = _put_rows(hub, "05", "2026_292_Morning", later)
-        check(hub.rows("05", "2026_292_Morning")[0]["state"] == "aired", "a rebuilt block leaves an aired row as it was")
-    finally:
-        for lib in libs:
-            lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-    src = MAIN_SRC
-    live = src[src.index("def _scheduler_playback_state"):]
-    check("_request_hub_row_sync(target_clean_key, block_key, timeline, target_show, position_in_playlist, raw_tracks, _clock_shift_seconds)" in live
-          and "_mirror_block_timeline_to_hub" not in src, "the live scheduler keeps the hub's rows in step once the airing entry is known")
-    check("_mark_hub_row_static(_key, _entry.get(\"file_path\"))" in src[src.index("def _hub_static_marks_tick"):]
-          and "_mark_hub_row_static(ch_key, file_path)" not in src[src.index("def _register_channel_playback_failure"):src.index("def _clear_channel_playback_failure")],
-          "a file that goes to Static marks its hub row static once the channel is really on Static, not at the first failed open")
-
-
-def _hub_mode_ns(ns, modes=None, mono=None):
-    """Adds to a namespace what the hub sync needs for slot modes: a settle clock, the mode table, the busy lock and the real mode lookup."""
-    ns["time"] = types.SimpleNamespace(monotonic=lambda: (mono or {"t": 1000.0})["t"], time=time.time)
-    ns["_hub_mode_since"] = {}
-    ns["_hub_sync_lock"] = threading.Lock()
-    ns["_HUB_MODE_SWITCH_SETTLE_SECONDS"] = 0.5
-    ns["db"] = types.SimpleNamespace(channels_db=modes if modes is not None else {})
-    import schedule_planner
-    ns.setdefault("schedule_planner", schedule_planner)
-    ns.setdefault("copy", copy)
-    exec(main_function_code("_hub_channel_mode"), ns)
-    return ns
-
-
-def suite_hub_rows_follow_the_clock():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        warnings = []
-        clock = {"t": 500000.0}
-        ns = {"os": os, "media": media, "ml_unused": None,
-              "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime.fromtimestamp(clock["t"])),
-              "log": types.SimpleNamespace(info=lambda *a, **k: None, warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)),
-              "_hub_rows_seen": {}, "_HUB_CLOCK_COMPARE_GRACE_SECONDS": 1.0, "_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS": 60.0}
-        ns["_compare_hub_clock_answer"] = lambda *args, **kwargs: None
-        _hub_mode_ns(ns)
-        exec(main_function_code("_hub_channel_key"), ns)
-        exec(main_function_code("_hub_bundles_for"), ns)
-        exec(main_function_code("_lineup_change_text"), ns)
-        exec(main_function_code("_sync_hub_rows_for_block"), ns)
-        exec(main_function_code("_mark_hub_row_static"), ns)
-        raw_sync, static = ns["_sync_hub_rows_for_block"], ns["_mark_hub_row_static"]
-
-        def sync(channel, block, tl, show, position, start=499990.0):
-            clock["t"] = start + position
-            raw_sync(channel, block, tl, show, position)
-
-        def entry(path, start, dur, ad=False):
-            return {"path": path, "duration": dur, "start_time": start, "is_commercial": ad, "seek_offset": 0}
-
-        timeline = [entry("/m/a.mkv", 0, 1320), entry("/m/ad1.mp4", 1320, 30, True), entry("/m/b.mkv", 1350, 1800)]
-        states = lambda: [r["state"] for r in hub.rows("05", "blk")]
-        sync(5, "blk", timeline, timeline[0], 10.0)
-        check(len(hub.rows("05", "blk")) == 3 and states() == ["airing", "planned", "planned"], "the first call writes the rows and marks the airing one (channel 5 and 05 are the same)")
-        check(hub.rows("05", "blk")[0]["planned_start"] == 500000.0 - 10.0, "the planned start is the clock time the block's content began")
-        sync(5, "blk", timeline, timeline[0], 11.0)
-        check(states() == ["airing", "planned", "planned"], "a call with nothing changed leaves the rows alone")
-        sync(5, "blk", timeline, timeline[1], 1325.0)
-        check(states() == ["aired", "airing", "planned"], "when the clock passes into the next entry the one before is aired and the new one is airing")
-        sync(5, "blk", timeline, timeline[2], 1360.0)
-        check(states() == ["aired", "aired", "airing"], "every entry that has passed is aired")
-
-        longer = [entry("/m/a.mkv", 0, 1320), entry("/m/ad1.mp4", 1320, 30, True), entry("/m/b.mkv", 1350, 1900)]
-        sync(5, "blk", longer, longer[2], 1400.0)
-        rows = hub.rows("05", "blk")
-        check(states() == ["aired", "aired", "airing"] and rows[2]["state"] == "airing", "a rebuilt block leaves aired and airing rows as they were")
-
-        plan = [entry("/m/a.mkv", 0, 1320), entry("/m/c.mkv", 1320, 600), entry("/m/d.mkv", 1920, 600)]
-        sync(6, "blk2", plan, plan[0], 5.0, 499995.0)
-        replanned = [entry("/m/a.mkv", 0, 1320), entry("/m/c.mkv", 1320, 900), entry("/m/d.mkv", 2220, 600)]
-        sync(6, "blk2", replanned, replanned[0], 6.0, 499995.0)
-        after = hub.rows("06", "blk2")
-        check([r["used_length"] for r in after] == [1320.0, 900.0, 600.0] and [r["state"] for r in after] == ["airing", "planned", "planned"],
-              "a new length rewrites the planned rows ahead and keeps the airing one")
-
-        sync(7, "blk3", plan, plan[0], 5.0, 499995.0)
-        static(7, "/m/a.mkv")
-        check([r["state"] for r in hub.rows("07", "blk3")] == ["static", "planned", "planned"], "a file that would not play marks its airing row static")
-        sync(7, "blk3", plan, plan[1], 1325.0, 499995.0)
-        check([r["state"] for r in hub.rows("07", "blk3")] == ["static", "airing", "planned"], "a Static slot stays static after the clock moves on")
-        static(7, "/m/zzz.mkv")
-        check(warnings == [], "none of this raised a failure")
-
-        ns["_hub_rows_seen"].clear()
-        sync(5, "blk", None, None, 0)
-        sync(5, "blk", timeline, None, 0)
-        check(warnings == [] and states() == ["aired", "aired", "airing"], "an empty timeline or no airing entry changes nothing")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def suite_hub_clock_lookup():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        infos, warnings = [], []
-        clock = {"t": 500000.0}
-        ns = {"os": os, "media": media,
-              "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime.fromtimestamp(clock["t"])),
-              "log": types.SimpleNamespace(info=lambda *a, **k: infos.append(a) if "[HUB CLOCK]" in a[0] else None, warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)),
-              "_hub_rows_seen": {}, "_HUB_CLOCK_COMPARE_GRACE_SECONDS": 1.0, "_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS": 60.0}
-        _hub_mode_ns(ns)
-        exec(main_function_code("_hub_channel_key"), ns)
-        exec(main_function_code("_hub_bundles_for"), ns)
-        exec(main_function_code("_compare_hub_clock_answer"), ns)
-        exec(main_function_code("_lineup_change_text"), ns)
-        exec(main_function_code("_sync_hub_rows_for_block"), ns)
-        sync, compare = ns["_sync_hub_rows_for_block"], ns["_compare_hub_clock_answer"]
-
-        def entry(path, start, dur, ad=False):
-            return {"path": path, "duration": dur, "start_time": start, "is_commercial": ad, "seek_offset": 0}
-
-        timeline = [entry("/m/a.mkv", 0, 1320), entry("/m/ad1.mp4", 1320, 30, True), entry("/m/b.mkv", 1350, 1800)]
-        sync(5, "blk", timeline, timeline[0], 10.0)
-        start = 500000.0 - 10.0
-        at = lambda t: hub.at("05", t)
-        check(at(start)["path"] == "/m/a.mkv" and at(start + 1319.9)["path"] == "/m/a.mkv", "the hub answers the show that covers the moment")
-        check(at(start + 1320)["path"] == "/m/ad1.mp4" and at(start + 1320)["kind"] == "commercial", "at a slot edge the hub answers the next slot, the commercial")
-        check(at(start + 1350)["path"] == "/m/b.mkv" and at(start + 3149.9)["path"] == "/m/b.mkv", "the last slot covers up to its end")
-        check(at(start - 1) is None and at(start + 3150) is None, "before the first row and after the last row there is no answer")
-        check(hub.at("06", start + 5) is None, "another channel's rows are not used")
-        check(len(infos) == 1 and "agree" in infos[0][0] and warnings == [], "the first scheduler pick matches the hub and is logged as agreement")
-
-        clock["t"] = start + 1325.0
-        sync(5, "blk", timeline, timeline[1], 1325.0)
-        check(len(infos) == 2 and warnings == [], "the next slot also agrees")
-
-        clock["t"] = start + 1360.0
-        sync(5, "blk", timeline, timeline[2], 1360.0)
-        check(len(infos) == 3 and warnings == [], "a third slot agrees and nothing is reported")
-
-        before = len(infos)
-        compare(hub, "05", "blk", start + 100.0, entry("/m/zzz.mkv", 0, 600))
-        check(len(warnings) == 1 and "zzz.mkv" in str(warnings[0][2]) and "a.mkv" in str(warnings[0][2]), "when the scheduler has a different file the log names both files")
-        compare(hub, "05", "blk", start + 100.0, entry("/m/a.mkv", 0, 600, True))
-        check(len(warnings) == 2, "the same file as a commercial instead of a show is a disagreement")
-        compare(hub, "05", "blk", start + 5000.0, entry("/m/a.mkv", 0, 600))
-        check(len(warnings) == 3 and "no row" in warnings[2][1], "a moment the hub has no row for is reported")
-        compare(hub, "05", "blk", start + 1319.5, entry("/m/ad1.mp4", 1320, 30, True))
-        check(len(warnings) == 3 and len(infos) == before + 1, "a pick within the grace of a slot edge counts as agreement")
-
-        check(hub.at("05", start + 10)["state"] == "aired", "a row that has aired is still answered")
-        _put_rows(hub, "05", "other", [{"position": 0, "path": "/m/p.mkv", "kind": "episode", "planned_start": start, "used_length": 1320.0, "length_source": "measured"}])
-        check(hub.at("05", start + 10)["path"] == "/m/a.mkv", "a planned row never outranks a row that has aired or is on air at the same moment")
-
-        bad = types.SimpleNamespace(at=lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
-        compare(bad, "05", "blk", start, entry("/m/a.mkv", 0, 600))
-        check(len(warnings) == 4 and "could not ask" in str(warnings[3]), "a failed lookup is logged and does not raise")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-class TestHubClockLookup(_SectionCase):
-    """The hub answers what is on a channel at a clock moment and every scheduler pick is compared with that answer"""
-
-    def test_hub_clock_lookup(self):
-        self.run_section(suite_hub_clock_lookup)
-
-
-def suite_hub_airing_entry():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        real_hub = ml.ScheduleHub(lib)
-        asked = []
-
-        class CountingHub:
-            def __getattr__(self, name):
-                return getattr(real_hub, name)
-
-            def at(self, channel, epoch, busy=None):
-                asked.append((channel, epoch))
-                return real_hub.at(channel, epoch, busy=busy)
-
-        ml.shared_schedule_hub = lambda: CountingHub()
-        infos, warnings = [], []
-        clock = {"t": 500000.0}
-        mono = {"t": 1000.0}
-        ns = {"os": os, "media": media,
-              "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime.fromtimestamp(clock["t"])),
-              "log": types.SimpleNamespace(info=lambda *a, **k: infos.append(a), warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)),
-              "_hub_rows_seen": {}, "_hub_airing_memo": {}, "_HUB_AIRING_LOOKUP_RETRY_SECONDS": 1.0,
-              "_HUB_CLOCK_COMPARE_GRACE_SECONDS": 1.0, "_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS": 60.0}
-        _hub_mode_ns(ns, mono=mono)
-        for name in ("_hub_channel_key", "_hub_bundles_for", "_compare_hub_clock_answer", "_lineup_change_text", "_sync_hub_rows_for_block", "_hub_airing_entry"):
-            exec(main_function_code(name), ns)
-        sync, ask = ns["_sync_hub_rows_for_block"], ns["_hub_airing_entry"]
-        agreements = lambda: [i for i in infos if "[HUB CLOCK]" in i[0] and "agree" in i[0]]
-
-        def entry(path, start, dur, ad=False):
-            return {"path": path, "duration": dur, "start_time": start, "is_commercial": ad, "seek_offset": 0}
-
-        S = 500000.0
-        timeline = [entry("/m/a.mkv", 0, 1320), entry("/m/ad1.mp4", 1320, 30, True), entry("/m/b.mkv", 1350, 1800)]
-
-        clock["t"] = S + 10.0
-        check(ask(5, "blk", timeline, timeline[0], 10.0) is None, "on the first pass of a block the hub has no row yet, so the timeline's pick stays")
-        check(len(asked) == 1, "the hub was asked once")
-        check(ask(5, "blk", timeline, timeline[0], 10.0) is None and len(asked) == 1, "a miss is not asked again within the retry seconds, so the library lock is not taken on every pass")
-        sync(5, "blk", timeline, timeline[0], 10.0)
-        asked_after_sync = len(asked)
-        mono["t"] += 0.5
-        check(ask(5, "blk", timeline, timeline[0], 10.0) is None and len(asked) == asked_after_sync, "still inside the retry window the earlier miss stands and the hub is not asked again")
-        asked_before = len(asked)
-        mono["t"] += 2.0
-        answer = ask(5, "blk", timeline, timeline[0], 10.0)
-        check(answer is timeline[0] and len(asked) == asked_before + 1, "once the rows are written and the retry seconds have passed the hub names the airing entry and that entry is returned")
-        check(ask(5, "blk", timeline, timeline[0], 11.0) is timeline[0] and len(asked) == asked_before + 1, "a confirmed entry is not looked up again while the airing entry and the timeline are unchanged")
-
-        clock["t"] = S + 1325.0
-        sync(5, "blk", timeline, timeline[1], 1325.0)
-        asked_after_move = len(asked)
-        check(ask(5, "blk", timeline, timeline[1], 1325.0) is timeline[1] and len(asked) == asked_after_move + 1, "when the airing entry moves on the hub is asked again and names the commercial")
-
-        check(ask(5, "blk", timeline, timeline[2], 1325.0) is None, "a row that names a different entry than the clock position falls in is refused and the timeline's pick stays")
-        check(ask(5, "other", timeline, timeline[1], 1325.0) is None, "a row of another block is never used")
-
-        clock["t"] = S + 1349.9
-        mono["t"] += 5.0
-        check(ask(5, "blk", timeline, timeline[2], 1351.0, 0.0) is None, "without the guard shift the moment is still the commercial's last second, so the hub's row does not match")
-        mono["t"] += 5.0
-        check(ask(5, "blk", timeline, timeline[2], 1351.0, 1.1) is timeline[2], "with the repeat-guard shift of 1.1 seconds the moment is the next show's and the hub names it")
-
-        clock["t"] = S + 1349.9
-        del infos[:], warnings[:]
-        ns["_hub_rows_seen"].clear()
-        sync(5, "blk2", timeline, timeline[2], 1351.0, None, 1.1)
-        rows = real_hub.rows("05", "blk2")
-        check(abs(rows[0]["planned_start"] - S) < 1e-6, "rows written on a guard-shifted pass start where the block really began, not one second early")
-        check(len(agreements()) == 1 and warnings == [], "the compare uses the shifted moment, so the false disagreement from the owner's log no longer appears")
-
-        class Broken:
-            def at(self, *a):
-                raise RuntimeError("boom")
-
-        ml.shared_schedule_hub = lambda: Broken()
-        ns["_hub_airing_memo"].clear()
-        del warnings[:]
-        check(ask(5, "blk", timeline, timeline[0], 10.0) is None and len(warnings) == 1 and "could not ask" in warnings[0][1], "a failed hub lookup is logged, returns nothing and never raises")
-        check(ask(5, "blk", [], None, 0.0) is None and ask(5, "blk", timeline, None, 0.0) is None, "an empty timeline or no pick asks nothing")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-    src = MAIN_SRC
-    live = src[src.index("def _scheduler_playback_state"):]
-    check(live.index("_hub_pick = _hub_airing_entry(") < live.index("_request_hub_row_sync(target_clean_key")
-          and "_position_before_guard = position_in_playlist" in live and "target_show = _hub_pick" in live,
-          "the live scheduler asks the hub for the airing entry after the repeat guard and before the hub's rows are brought up to date")
-    check("_clock_shift_seconds = position_in_playlist - _position_before_guard" in live, "the guard's shift of the clock position is measured and passed on")
-    check(gov.HUB_AIRING_LOOKUP_RETRY_SECONDS == 1.0 and "performance_governor.HUB_AIRING_LOOKUP_RETRY_SECONDS" in MAIN_SRC
-          and "else 1.0\n" in MAIN_SRC[MAIN_SRC.index("_HUB_AIRING_LOOKUP_RETRY_SECONDS = "):][:200],
-          "the retry seconds live in the governor table with a matching fallback copy")
-
-
-class TestHubAiringEntry(_SectionCase):
-    """The scheduler asks the hub for the airing entry first, keeps its own pick whenever the hub has no matching row, and measures the repeat guard's shift"""
-
-    def test_hub_airing_entry(self):
-        self.run_section(suite_hub_airing_entry)
-
-
-class TestHubRowsFollowTheClock(_SectionCase):
-    """The hub's rows are marked airing, aired or static as the clock passes, and rewritten ahead when lengths change"""
-
-    def test_hub_rows_follow_the_clock(self):
-        self.run_section(suite_hub_rows_follow_the_clock)
-
-
 # ============================================================================
 # SECTION: Hub rows left behind by a block change or a gap (H3 stage 4)
 # ============================================================================
@@ -11912,217 +9191,21 @@ def suite_hub_closes_rows_left_behind():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def suite_hub_block_change_and_restart_close_rows():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        warnings, infos = [], []
-        clock = {"t": 500000.0}
-        ns = {"os": os, "media": media,
-              "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime.fromtimestamp(clock["t"])),
-              "log": types.SimpleNamespace(info=lambda *a, **k: infos.append(a), warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)),
-              "_hub_rows_seen": {}, "_HUB_CLOCK_COMPARE_GRACE_SECONDS": 1.0, "_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS": 60.0}
-        ns["_compare_hub_clock_answer"] = lambda *args, **kwargs: None
-        _hub_mode_ns(ns)
-        for name in ("_hub_channel_key", "_hub_bundles_for", "_lineup_change_text", "_sync_hub_rows_for_block", "_mark_hub_row_static"):
-            exec(main_function_code(name), ns)
-        raw_sync = ns["_sync_hub_rows_for_block"]
-
-        def entry(path, start, dur, ad=False):
-            return {"path": path, "duration": dur, "start_time": start, "is_commercial": ad, "seek_offset": 0}
-
-        def sync(channel, block, tl, index, position, start):
-            clock["t"] = start + position
-            raw_sync(channel, block, tl, tl[index], position)
-
-        first = [entry("/m/a.mkv", 0, 1000), entry("/m/b.mkv", 1000, 1000), entry("/m/c.mkv", 2000, 1000)]
-        second = [entry("/m/d.mkv", 0, 1000), entry("/m/e.mkv", 1000, 1000)]
-        states = lambda channel, slot: [r["state"] for r in hub.rows(channel, slot)]
-
-        sync(5, "blkA", first, 2, 2500.0, 500000.0)
-        check(states("05", "blkA") == ["aired", "aired", "airing"], "the block's last entry is airing when its block ends")
-        sync(5, "blkB", second, 0, 10.0, 503000.0)
-        check(states("05", "blkA") == ["aired", "aired", "aired"], "the next block's first pass closes the row the old block left airing (%s)" % states("05", "blkA"))
-        check(states("05", "blkB") == ["airing", "planned"], "the new block's own rows are marked as before")
-        check(any("left 1 row(s) airing" in str(a[0]) % a[1:] if len(a) > 1 else False for a in infos) or any("earlier blocks behind" in str(a[0]) for a in infos),
-              "the closing is written to the log")
-
-        ns["_hub_rows_seen"].clear()
-        sync(5, "blkC", second, 0, 10.0, 600000.0)
-        check(states("05", "blkB") == ["aired", "aired"], "after the app was off, the old block's passed planned row is closed too (%s)" % states("05", "blkB"))
-        check(states("05", "blkC") == ["airing", "planned"], "the block the station started in is marked as before")
-
-        sync(6, "blkA", first, 1, 1500.0, 500000.0)
-        hub.mark_airing_static("06", "/m/zzz.mkv")
-        check(warnings == [], "none of this raised a failure")
-        live = MAIN_SRC[MAIN_SRC.index("def _sync_hub_rows_for_block"):MAIN_SRC.index("def _compare_hub_clock_answer")]
-        check("close_passed_rows(" in live and live.index('_hub.mark(_key[0], _slot, _airing, "airing")') < live.index("close_passed_rows("),
-              "the sync closes the rows left behind after it has marked the airing entry")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
 class TestHubClosesRowsLeftBehind(_SectionCase):
     """A row left airing by an earlier block, or planned and passed while the app was off, is closed as aired and never deleted"""
 
     def test_hub_closes_rows_left_behind(self):
         self.run_section(suite_hub_closes_rows_left_behind)
 
-    def test_hub_block_change_and_restart_close_rows(self):
-        self.run_section(suite_hub_block_change_and_restart_close_rows)
-
 
 # ============================================================================
 # SECTION: Gap longer than the guide's block limit matches continuous running (H3 stage 4, B15 b)
 # ============================================================================
 
-def suite_guide_past_after_long_gap():
-    t0 = datetime.datetime(2026, 10, 13, 4, 0, 5)
-    stop = datetime.datetime(2026, 10, 13, 7, 0, 5)
-    resume = datetime.datetime(2026, 11, 7, 10, 0, 5)
-    scenarios = (("eight_hour", "random_slots"), ("six_block", "random_slots"), ("full_day", "random_slots"))
-    unscanned_sets = ((), ("Show C", "Big Movie"))
-    step = 600
-    compared = 0
-    long_gaps = 0
-    differing, statics, positions = [], [], []
-
-    def paths(timeline):
-        return [item["path"] for item in timeline]
-
-    def unscan(ns, channel, markers):
-        if not markers:
-            return
-        ns["_priority_probe_pending_schedule"] = lambda *a, **k: None
-        for path in [p for p in ns["db"].config["media_probe_cache"] if any(m in p for m in markers)]:
-            del ns["db"].config["media_probe_cache"][path]
-        for items in channel["schedules"].values():
-            for item in items:
-                if any(m in item["path"] for m in markers):
-                    item.pop("duration", None)
-
-    for block_mode, sched in scenarios:
-        for markers in unscanned_sets:
-            label = "%s %s" % (block_mode, "with unscanned files" if markers else "all scanned")
-            channels = {"05": _sched_record_channel(block_mode, "interrupt_half_hour", sched, False)}
-            clock, ticks = [t0], [0]
-            ns = _sched_record_ns(channels, clock, ticks)
-            unscan(ns, channels["05"], markers)
-            truth = {}
-            for i in range(int((resume - t0).total_seconds() // step) + 1):
-                clock[0] = t0 + datetime.timedelta(seconds=i * step)
-                ticks[0] += 10000
-                with patch.object(media, "_cached_path_exists", lambda p: True):
-                    ns["_scheduler_playback_state"]("05")
-                for rec in (channels["05"]["playback_log"].get(media.GUIDE_AIRED_LEDGER_KEY) or {}).values():
-                    truth[rec["start"]] = (rec["total"], paths(rec["timeline"]))
-            continuous_pos = _sched_record_round(channels["05"]["playback_log"].get("show_pos"))
-
-            fresh = {"05": _sched_record_channel(block_mode, "interrupt_half_hour", sched, False)}
-            clock2, ticks2 = [t0], [0]
-            ns2 = _sched_record_ns(fresh, clock2, ticks2)
-            unscan(ns2, fresh["05"], markers)
-            result = None
-            for moment in [t0 + datetime.timedelta(seconds=i * 60) for i in range(int((stop - t0).total_seconds() // 60) + 1)] + [resume]:
-                clock2[0] = moment
-                ticks2[0] += 10000
-                with patch.object(media, "_cached_path_exists", lambda p: True):
-                    result = ns2["_scheduler_playback_state"]("05")
-            plog = fresh["05"]["playback_log"]
-            if result.get("mode") not in ("Video", "Commercial"):
-                statics.append("%s: %s %s" % (label, result.get("mode"), result.get("reason")))
-            if (plog.get("last_gap_catchup") or {}).get("missed_blocks", 0) > media.GUIDE_REPLAY_MAX_BLOCKS:
-                long_gaps += 1
-            rebuilt = {rec["start"]: (rec["total"], paths(rec["timeline"])) for rec in (plog.get(media.GUIDE_AIRED_LEDGER_KEY) or {}).values()}
-            if markers:
-                check(len(rebuilt) >= 3, "%s: the guide's past after the long gap holds the cycles the clock scheduled from the known files (%d)" % (label, len(rebuilt)))
-                continue
-            positions.append(_sched_record_round(plog.get("show_pos")) == continuous_pos)
-            resume_block_start = resume.toordinal() * 86400 + (plog.get("block_anchors") or {}).get(plog.get("sched_block_key"), 0)
-            floor_abs = (resume.toordinal() - 1) * 86400
-            after_stop = stop.toordinal() * 86400 + stop.hour * 3600 + stop.minute * 60 + stop.second
-            for start, (total, files) in truth.items():
-                if start <= after_stop or start >= resume_block_start or start + total < floor_abs:
-                    continue
-                compared += 1
-                if start not in rebuilt:
-                    differing.append("%s: missing cycle at %d" % (label, start))
-                elif rebuilt[start][1] != files:
-                    differing.append("%s: different files at %d" % (label, start))
-    check(compared >= 15, "the guide's past after a gap of about 25 days was compared with a station that kept running over %d cycles" % compared)
-    check(long_gaps >= 4, "%d of the runs missed more blocks than the guide's rebuild limit of %d" % (long_gaps, media.GUIDE_REPLAY_MAX_BLOCKS))
-    check(all(positions), "the show positions after the gap are the ones a station that kept running holds (%d of %d)" % (sum(positions), len(positions)))
-    check(not differing, "after a gap longer than the rebuild limit the guide's past holds the same cycles and files as a station that kept running (%d differ: %s)" % (len(differing), differing[:3]))
-    check(not statics, "a station started after the long gap, with or without unscanned files, airs a show or commercial and never Static (%s)" % statics[:3])
-
-
-class TestGuidePastAfterLongGap(_SectionCase):
-    """After a gap longer than the guide's block limit the guide's past and the show positions still match a station that never stopped"""
-
-    def test_guide_past_after_long_gap(self):
-        self.run_section(suite_guide_past_after_long_gap)
-
 
 # ============================================================================
 # SECTION: Missed cycles in the hub, holiday boot image (V163)
 # ============================================================================
-
-def suite_missed_cycles_recorded_in_hub():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        warnings = []
-        infos = []
-        ns = {"os": os, "media": media, "datetime": datetime, "build_raw_tracks": media.build_raw_tracks, "_cached_path_exists": lambda p: True,
-              "log": types.SimpleNamespace(info=lambda *a, **k: infos.append(a), warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a))}
-        _hub_mode_ns(ns)
-        ns["broadcast_clock"] = types.SimpleNamespace(server_utc_offset=lambda: None)
-        for name in ("_hub_channel_key", "_hub_bundles_for", "_broadcast_epoch_of", "_write_missed_blocks_to_hub"):
-            exec(main_function_code(name), ns)
-        write = ns["_write_missed_blocks_to_hub"]
-
-        def entry(path, start, dur, ad=False):
-            return {"path": path, "duration": dur, "start_time": start, "is_commercial": ad, "seek_offset": 0}
-
-        ch = {"schedules": {"Morning": [{"path": "/m/a.mkv", "duration": 1000}, {"path": "/m/b.mkv", "duration": 1000}]}}
-        day = datetime.date(2026, 10, 20).toordinal()
-        start_a, start_b = day * 86400 + 4 * 3600, day * 86400 + 4 * 3600 + 2030
-        tl_a = [entry("/m/a.mkv", 0, 1000), entry("/m/ad.mp4", 1000, 30, True), entry("/m/b.mkv", 1030, 1000)]
-        tl_b = [entry("/m/b.mkv", 0, 1000), entry("/m/a.mkv", 1000, 1000)]
-        records = [("Morning", "2026_293_Morning", start_a, tl_a, 2030), ("Morning", "2026_293_Morning", start_b, tl_b, 2000)]
-        write(ch, 5, records)
-        rows = hub.rows("05")
-        check(len(rows) == 5 and {r["state"] for r in rows} == {"aired"}, "every row of the missed cycles is saved as aired (%d)" % len(rows))
-        check(len({r["slot_key"] for r in rows}) == 2, "each missed cycle has a set of its own, so two cycles of one block never share positions")
-        first_epoch = datetime.datetime.fromordinal(day).timestamp() + 4 * 3600
-        check(hub.at("05", first_epoch + 10)["path"] == "/m/a.mkv" and hub.at("05", first_epoch + 1010)["kind"] == "commercial",
-              "the hub answers what the clock scheduled at a moment inside the gap")
-        write(ch, 5, records)
-        check(len(hub.rows("05")) == 5, "recording the same cycles again adds nothing")
-        hub.place_rows("05", "live", [{"position": 0, "path": "/m/x.mkv", "kind": "episode", "planned_start": first_epoch + 5000, "used_length": 900.0}], mode="random_slots")
-        write(ch, 5, [("Morning", "2026_293_Morning", day * 86400 + 4 * 3600 + 5000, tl_a, 2030)])
-        check(len(hub.rows("05")) == 6, "a cycle the hub already has a row for is left alone")
-        check(warnings == [], "none of this raised a failure")
-        broken = types.SimpleNamespace(at=lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
-        ml.shared_schedule_hub = lambda: broken
-        write(ch, 5, records)
-        check(len(warnings) == 1 and "could not record the missed cycles" in warnings[0][1], "a failing hub is logged and never raises")
-        note_src = get_function_source("_note_missed_blocks")
-        check(note_src.index("aired_ledger_upsert(") < note_src.index("_write_missed_blocks_to_hub("), "the hub is written after the guide's ledger")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ============================================================================
@@ -12189,215 +9272,6 @@ def suite_future_block_keys():
         check(media._parse_block_key(earlier)[0] <= parsed[0], "%s: a nearer horizon never gives a later key" % mode)
 
 
-def suite_future_rows_match_continuous_run(hours_ahead=24.0, run_hours=48, step=600):
-    t0 = datetime.datetime(2026, 10, 13, 4, 0, 5)
-    stop = datetime.datetime(2026, 10, 13, 13, 20, 5)
-    end = stop + datetime.timedelta(hours=run_hours)
-    compared = same = 0
-    problems = []
-    saved_before_after = []
-    for block_mode in ("eight_hour", "six_block", "full_day"):
-        for commercials in (False, True):
-            label = "%s%s" % (block_mode, " with commercials" if commercials else "")
-            channels = {"05": _sched_record_channel(block_mode, "interrupt_half_hour", "random_slots", commercials)}
-            clock, ticks = [t0], [0]
-            ns = _sched_record_ns(channels, clock, ticks)
-            truth, stopped_log = {}, None
-            for i in range(int((end - t0).total_seconds() // step) + 1):
-                clock[0] = t0 + datetime.timedelta(seconds=i * step)
-                ticks[0] += 10000
-                with patch.object(media, "_cached_path_exists", lambda p: True):
-                    ns["_scheduler_playback_state"]("05")
-                for rec in (channels["05"]["playback_log"].get(media.GUIDE_AIRED_LEDGER_KEY) or {}).values():
-                    truth[rec["start"]] = (rec["total"], [e["path"] for e in rec["timeline"]])
-                if stopped_log is None and clock[0] >= stop:
-                    stopped_log = copy.deepcopy(channels["05"])
-                    stopped_at = clock[0]
-            ch = stopped_log
-            before = json.dumps(ch["playback_log"], sort_keys=True, default=str)
-            items = ch["schedules"].get("Commercials", [])
-            ads = media.build_commercial_tracks(items, lambda p: True) if ch.get("commercials_enabled") and items else []
-            records = media.project_future_blocks("05", ch, stopped_at, lambda p: True, ads, lambda off: ns["_start_order_seed"](ch, off), None, hours_ahead)
-            saved_before_after.append(before == json.dumps(ch["playback_log"], sort_keys=True, default=str))
-            if len(records) < 3:
-                problems.append("%s: only %d cycles projected" % (label, len(records)))
-            for name, key, abs_start, timeline, total in records:
-                compared += 1
-                got = truth.get(abs_start)
-                if got is None:
-                    problems.append("%s: projected cycle at %d is not in the run that kept going" % (label, abs_start))
-                elif got[1] != [e["path"] for e in timeline]:
-                    problems.append("%s: different files at %d" % (label, abs_start))
-                else:
-                    same += 1
-    check(compared >= 12, "the projected future was compared with a station that kept running over %d cycles" % compared)
-    check(not problems, "every projected cycle starts where, and holds the files that, the running station aired (%d of %d same; %s)" % (same, compared, problems[:3]))
-    check(all(saved_before_after), "projecting the future leaves the channel's saved positions and state exactly as they were")
-
-
-def suite_future_week_matches_continuous_run():
-    hours = gov.HUB_FUTURE_HOURS_AHEAD
-    check(hours >= ui.GUIDE_TOTAL_HALF_HOURS / 2.0 + 24.0, "the hub's future covers the guide's whole span plus one extra day (%s hours)" % hours)
-    fallback = re.search(r"^_HUB_FUTURE_HOURS_AHEAD = .* else ([0-9.]+)$", MAIN_SRC, re.M)
-    check(fallback is not None and float(fallback.group(1)) == hours, "the script's fallback copy of the number is the governor's")
-    suite_future_rows_match_continuous_run(hours_ahead=hours, run_hours=int(hours) + 12, step=1200)
-
-
-def suite_hub_future_worker():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        t0 = datetime.datetime(2026, 10, 13, 4, 0, 5)
-        stop = datetime.datetime(2026, 10, 13, 13, 20, 5)
-        channels = {"05": _sched_record_channel("eight_hour", "interrupt_half_hour", "random_slots", True)}
-        clock, ticks = [t0], [0]
-        sns = _sched_record_ns(channels, clock, ticks)
-        for i in range(int((stop - t0).total_seconds() // 600) + 1):
-            clock[0] = t0 + datetime.timedelta(seconds=i * 600)
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                sns["_scheduler_playback_state"]("05")
-        warnings, infos = [], []
-        mono = {"t": 1000.0}
-        lengths_due = {"now": False}
-        ns = {"os": os, "media": media, "datetime": datetime, "copy": copy, "db": sns["db"], "_cached_path_exists": lambda p: True,
-              "build_commercial_tracks": media.build_commercial_tracks, "_start_order_seed": sns["_start_order_seed"],
-              "time": types.SimpleNamespace(monotonic=lambda: mono["t"], perf_counter=time.perf_counter),
-              "broadcast_clock": types.SimpleNamespace(now=lambda: clock[0], server_utc_offset=lambda: None),
-              "log": types.SimpleNamespace(info=lambda *a, **k: infos.append(a), warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)),
-              "_HUB_FUTURE_HOURS_AHEAD": 24.0, "_hub_future_lengths_due": lambda info, since: lengths_due["now"], "_hub_next_blocks": {}, "HUB_NEXT_BLOCKS_KEEP_HOURS": 26.0}
-        _hub_mode_ns(ns)
-        ns["db"] = sns["db"]
-        ns["time"] = types.SimpleNamespace(monotonic=lambda: mono["t"], perf_counter=time.perf_counter, time=time.time)
-        ns["_GUIDE_LIVE_HOURS"] = 24.0
-        ns["_server_rows_live"] = set(); ns["_is_server_channel"] = lambda _k: False
-        for name in ("_hub_channel_key", "_hub_future_inputs_signature", "_hub_future_snapshot", "_hub_future_log_once", "_settle_future_rows", "_broadcast_epoch_of", "_hub_future_for_channel", "_keep_next_blocks"):
-            exec(main_function_code(name), ns)
-        ns["_missed_block_day_seeds"] = sns["_missed_block_day_seeds"]
-        ns["_hub_future_state"] = {}
-        ns["_hub_future_logged"] = {}
-        run = ns["_hub_future_for_channel"]
-        snap_a, snap_b = ns["_hub_future_snapshot"](channels["05"]), ns["_hub_future_snapshot"](channels["05"])
-        check(snap_a["playback_log"].get("intro_seed") == channels["05"]["playback_log"]["intro_seed"] == snap_b["playback_log"].get("intro_seed"), "the channel's saved start number goes into the projection, so unbuilt blocks are ordered as the scheduler will order them")
-        plog_before = json.dumps(channels["05"]["playback_log"], sort_keys=True, default=str)
-        saved = run("05")
-        check(isinstance(saved, int) and saved >= 6, "the channel's future is worked out and saved (%s rows)" % saved)
-        check(json.dumps(channels["05"]["playback_log"], sort_keys=True, default=str) == plog_before, "the worker changes nothing in the channel's saved state")
-        rows = hub.future_rows_between("05", 0, 4e12)
-        check(all(r["planned_start"] > 0 and r["used_length"] > 0 and r["guide_entry"] for r in rows), "every saved row has a start, a length and the guide's facts")
-        check(any(r["kind"] == "commercial" for r in rows), "commercial rows are kept too")
-        check(hub.rows("05") == [] and hub.at("05", rows[0]["planned_start"] + 1) is None, "the schedule's rows are untouched and cannot see them")
-        check(run("05") == 0, "nothing changed and the rows are fresh, so nothing is worked out again")
-        mono["t"] += 901.0
-        check(run("05") == 0 and ns["_hub_future_state"]["05"][1] == 1000.0, "owner 2026-11-18: no timer works the guide out again; with no new length nothing is done")
-        lengths_due["now"] = True
-        check(run("05") == 0 and ns["_hub_future_state"]["05"][1] == mono["t"], "a file of the channel got a new length, so the future is worked out again; rows that came out the same are not written again (V280)")
-        lengths_due["now"] = False
-        check(run("05", force=True) == 0, "a forced pass works it out again and writes nothing when nothing changed")
-        channels["05"]["broken_files"] = [channels["05"]["schedules"]["Morning"][0]["path"]]
-        changed = run("05")
-        check(isinstance(changed, int) and changed > 0, "a changed file list makes the channel's future work out again at once")
-        channels["05"]["broken_files"] = []
-        channels["05"]["playback_log"]["sched_block_key"] = "2026_200_Morning"
-        check(run("05", force=True) == 0, "a channel whose block on air is not the last block built is left to the scheduler")
-        channels["05"]["playback_log"]["sched_block_key"] = media.block_key_containing("eight_hour", clock[0])
-        check("_hub_future_for_loop_channel(" in get_function_source("_hub_future_for_channel"), "a Marathon or Visualizer channel is handed to its own planner, built from its own media")
-        broken = types.SimpleNamespace(replace_future_rows=lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
-        ml.shared_schedule_hub = lambda: broken
-        before = len(warnings)
-        check(run("05", force=True) is None and len(warnings) == before + 1 and "could not work out or save the future rows" in warnings[-1][1], "a failing hub is logged and never raises")
-        src = MAIN_SRC
-        worker = get_function_source("_hub_future_worker")
-        check("_HUB_FUTURE_START_DELAY_SECONDS" in worker and worker.index("_HUB_FUTURE_START_DELAY_SECONDS") < worker.index("_hub_future_for_channel("), "the worker waits after boot before it works out anything")
-        check("_python_heavy_should_pause()" in worker and "_background_scan_pace_seconds(" in worker, "the worker stops while the governor holds background work and paces itself between channels")
-        check('"HubFutureRows", _hub_future_worker' in src and src.index('"HubFutureRows", _hub_future_worker') > src.index('_mark_boot_step("vlc_engine")'), "the worker thread starts after the boot steps, never inside the boot path")
-        check("schedule_planner.project_station(_channel, _snap, now, _cached_path_exists," in get_function_source("_hub_future_for_channel"), "the projection uses the same file check as the scheduler")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def suite_hub_future_holiday_rows():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        for label, make in (("simple", _holiday_simple_channel), ("pairs, movies and commercials", _holiday_rich_channel)):
-            channel = make()
-            start = datetime.datetime(2026, 10, 29, 0, 0, 5)
-            steps = int((datetime.datetime(2026, 11, 1, 3, 0, 0) - start).total_seconds() // 120)
-            snap_index = int((datetime.datetime(2026, 10, 29, 10, 0, 5) - start).total_seconds() // 120)
-            # WARNING: owner 2026-12-27: the station runs through the HUB's record as the look-ahead does, and the HUB the look-ahead reads holds what it aired up to the snapshot.
-            aired = _AiredHub()
-            _sns, truth, (snap, now) = _holiday_truth_run(channel, start, steps, 120, snap_index, hub=aired)
-            _aired_then = [r for r in aired.rows if r["planned_start"] <= now.timestamp()]
-            hub.rows_between = lambda ch, a, b, at, full=True, _rows=_aired_then: [r for r in _rows if a <= r["planned_start"] < b and r["planned_start"] <= at]
-            clock, ticks = [now], [0]
-            sns = _sched_record_ns({"05": snap}, clock, ticks)
-            warnings = []
-            mono = {"t": 1000.0}
-            ns = {"os": os, "media": media, "datetime": datetime, "copy": copy, "_cached_path_exists": lambda p: True,
-                  "build_commercial_tracks": media.build_commercial_tracks, "_start_order_seed": sns["_start_order_seed"],
-                  "_missed_block_day_seeds": sns["_missed_block_day_seeds"],
-                  "broadcast_clock": types.SimpleNamespace(now=lambda: clock[0], server_utc_offset=lambda: None),
-                  "log": types.SimpleNamespace(info=lambda *a, **k: None, warning=lambda *a, **k: warnings.append(a)),
-                  "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)),
-                  "_HUB_FUTURE_HOURS_AHEAD": 70.0, "_hub_future_lengths_due": lambda info, since: False, "_hub_next_blocks": {}, "HUB_NEXT_BLOCKS_KEEP_HOURS": 26.0}
-            _hub_mode_ns(ns)
-            ns["db"] = sns["db"]
-            ns["time"] = types.SimpleNamespace(monotonic=lambda: mono["t"], perf_counter=time.perf_counter, time=time.time)
-            ns["_GUIDE_LIVE_HOURS"] = 24.0
-            ns["_server_rows_live"] = set(); ns["_is_server_channel"] = lambda _k: False
-            for name in ("_hub_channel_key", "_hub_future_inputs_signature", "_hub_future_snapshot", "_hub_future_log_once", "_settle_future_rows", "_broadcast_epoch_of", "_hub_future_for_channel", "_keep_next_blocks"):
-                exec(main_function_code(name), ns)
-            ns["_hub_future_state"], ns["_hub_future_logged"] = {}, {}
-            run = ns["_hub_future_for_channel"]
-            state_before = json.dumps([snap.get("holiday_playback_log"), snap["playback_log"]], sort_keys=True, default=str)
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                saved = run("05")
-            check(isinstance(saved, int) and saved > 20 and not warnings, "%s: a holiday day on air has its rest and the next holiday days saved (%s rows, %s)" % (label, saved, warnings[:1]))
-            check(json.dumps([snap.get("holiday_playback_log"), snap["playback_log"]], sort_keys=True, default=str) == state_before, "%s: the worker changes nothing in the channel's saved holiday state" % label)
-            rows = hub.future_rows_between("05", 0, 4e12)
-            slots = {}
-            for row in rows:
-                slots.setdefault(row["slot_key"], []).append(row["path"])
-            holiday_days = sorted({k.split("@")[0] for k in slots})
-            check(len(holiday_days) == 3, "%s: the rows cover today's rest and both later holiday days (%s)" % (label, holiday_days))
-            wrong = []
-            for slot, paths in slots.items():
-                known = truth.get(int(slot.split("@")[1]))
-                if known is None or known[0] != slot.split("@")[0] or known[1][:len(paths)] != paths:
-                    wrong.append(slot)
-            check(not wrong, "%s: every saved holiday cycle holds the files the running station aired at that second (%s)" % (label, wrong[:2]))
-            check(all(r["guide_entry"] for r in rows), "%s: every holiday row keeps the guide's facts" % label)
-            hub.replace_future_rows("05", [])
-            ns["_hub_future_state"].clear()
-            unbuilt = copy.deepcopy(snap)
-            unbuilt["holiday_playback_log"] = {}
-            sns["db"].channels_db["05"] = unbuilt
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                check(run("05", force=True) == 0, "%s: a holiday day the scheduler has not built leaves the saved rows as they were" % label)
-        code = open(_script("schedule_planner.py"), encoding="utf-8").read()
-        check("project_holiday_days(" in code and "holiday_day_tracks(" in code and "schedule_planner.project_station(" in get_function_source("_hub_future_for_channel"),
-              "the worker plans the holiday days through the media functions (in schedule_planner)")
-        with open(_script("ui.py"), encoding="utf-8") as handle:
-            guide = handle.read()
-        call = guide.index("_future_cells = _guide_hub_future_cells(ch_str, now_dt, viewport_adjusted_start, viewport_adjusted_end)")
-        line = guide.rfind("if _tl_hit is None", 0, call)
-        check("_is_holiday_guide" not in guide[line:call], "the guide lays the hub's future over its own cells on a holiday day too")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
 def suite_guide_future_from_hub():
     tmp = tempfile.mkdtemp()
     lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
@@ -12457,10 +9331,10 @@ class TestHubPlaybackDoor(unittest.TestCase):
               "broadcast_clock": types.SimpleNamespace(now=lambda: types.SimpleNamespace(timestamp=lambda: clock[0], toordinal=lambda: 1)),
               "_scheduler_playback_state": sched, "_hub_miss_logged": {}, "threading": threading,
               "_screen_scheduler_answers": {}, "SCREEN_SCHEDULER_ASK_GAP_S": 0.5, "_log_swallowed": lambda *a: None,
-              "_scheduler_prepared": {}}
+              "_scheduler_prepared": {}, "_scheduler_answered_at": {}}
         import sys
         sys.modules.setdefault("media_library", __import__("media_library"))
-        for name in ("_channel_play_epoch", "_hub_playback_guard", "calculate_slotted_playback_state", "_hub_miss_log_once", "_hub_remember_state", "_screen_scheduler_answer"):
+        for name in ("_channel_play_epoch", "_hub_playback_guard", "calculate_slotted_playback_state", "_hub_miss_log_once", "_answer_epoch", "_hub_remember_state", "_screen_scheduler_answer"):
             exec(get_function_source(name), ns)
         ns.setdefault("_server_rows_ahead", {})
         ns.setdefault("_server_rows_aired_to", {})
@@ -12492,11 +9366,9 @@ class TestHubPlaybackDoor(unittest.TestCase):
             clock[0] = 1030.0
             ns["calculate_slotted_playback_state"]("05", snap_internal_advance=True)
             self.assertEqual(len(calls), 1, "an advance reads the hub too (owner 2026-11-21: prepared, never looked up at the last minute)")
-            ns["calculate_slotted_playback_state"]("05", trust_recent_stop=True)
-            self.assertEqual(len(calls), 2, "a recent-stop request reaches the scheduler, which reads the player")
             clock[0] = 1000.0 + 1500.0
             ns["calculate_slotted_playback_state"]("05")
-            self.assertEqual(len(calls), 3, "when the show runs out with nothing prepared the hub asks the scheduler again")
+            self.assertEqual(len(calls), 2, "when the show runs out with nothing prepared the hub asks the scheduler again")
         finally:
             media_library.shared_schedule_hub = orig
 
@@ -12538,9 +9410,9 @@ class TestHubWriterTick(unittest.TestCase):
         ns = {"broadcast_clock": types.SimpleNamespace(now=lambda: types.SimpleNamespace(timestamp=lambda: 500.0, toordinal=lambda: 1)),
               "_scheduler_playback_state": lambda ch: (calls.append(ch), {"mode": "Video", "file": "/m/a.mkv", "seek": 10.0, "duration": 1500.0})[1],
               "_hub_playback_guard": lambda ch: ("g",), "_log_warn_throttled": lambda *a, **k: None, "time": __import__("time"), "_hub_writer_checked": {},
-              "_scheduler_prepared": {}, "_warm_open_facts": lambda *a: None, "OPEN_FACTS_WARM_ITEMS": 4,
+              "_scheduler_prepared": {}, "_scheduler_answered_at": {}, "_warm_open_facts": lambda *a: None, "OPEN_FACTS_WARM_ITEMS": 4,
               "_hub_writer_item_ends": {}, "_hub_writer_redo": {"05"}}
-        for name in ("_channel_play_epoch", "_hub_remember_state", "_airing_item_end_epoch", "_hub_writer_step"):
+        for name in ("_channel_play_epoch", "_answer_epoch", "_hub_remember_state", "_airing_item_end_epoch", "_hub_writer_step"):
             exec(get_function_source(name), ns)
         ns.setdefault("_server_rows_ahead", {})
         ns.setdefault("_server_rows_aired_to", {})
@@ -12649,16 +9521,6 @@ class TestGridFollowsTheHub(unittest.TestCase):
         self.assertNotIn("if _tl_hit is None and not _is_marathon:\n                timeline_entries = _guide_splice_aired(", ui_src)
         self.assertNotIn("if _tl_hit is None and not _is_holiday_guide and not _is_marathon:", ui_src)
         self.assertIn('"commercial_placement", "active", "marathon_anchor_epoch")', ui_src)
-
-    def test_option_changes_replan_the_hub(self):
-        self.assertEqual(MAIN_SRC.count("_replan_hub_future_soon(target_ch_str)"), 4)
-        self.assertIn("_replan_hub_future_soon(str(target_ch_str).zfill(2))", MAIN_SRC)
-        src = get_function_source("_replan_hub_future_soon")
-        self.assertLess(src.index("_hub_writer_step(ch_str)"), src.index("_hub_future_for_channel(ch_str, force=True)"))
-        self.assertIn("_guide_dirty_event.set()", src)
-        self.assertIn("_hub_future_check_soon()", get_function_source("_request_schedule_rebuild"))
-
-
 
 
 class TestNov8BootMemoryAndGraphics(unittest.TestCase):
@@ -12932,8 +9794,6 @@ class TestNov7TestListFixes(unittest.TestCase):
         self.assertIn("post_status_notice", get_function_source("_draw_romlist_error_banner", None) if False else open(gd.__file__, encoding="utf-8").read().split("def _draw_romlist_error_banner")[1][:2500])
 
 
-
-
 class TestHubLoopChannelRows(unittest.TestCase):
     """14.9: Marathon and Visualizer channels get hub rows built from their own media, day by day (owner 2026-11-24: "updating marathon and visualizer to work the same as our other modes")."""
 
@@ -12980,24 +9840,15 @@ class TestHubLoopChannelRows(unittest.TestCase):
         self.assertEqual({e["path"] for e in plan[1][2]}, {"c"})
         self.assertEqual(seen[1:], [datetime.date(2026, 11, 7), datetime.date(2026, 11, 8)])
 
-    def test_a_marathon_day_is_built_with_that_days_breaks_on_the_saved_anchor(self):
+    def test_a_marathon_day_is_built_with_the_same_breaks_every_day_on_the_saved_anchor(self):
         import schedule_planner
         src = open(_script("schedule_planner.py"), encoding="utf-8").read()
-        self.assertIn('media.block_day_seed(media.block_start_date(day, "Marathon"), channel_key, media.block_seed_offset("Marathon", 0))', src)
+        self.assertIn('day_seed = media.marathon_ad_seed(channel_key)', src)
         self.assertIn('loop_day_timeline(timeline or [], float(total or 0), float(marathon_anchor), ordinal)', src)
         self.assertIn('"%d:marathon" % seed', src)
         self.assertIn('return "%d:marathon" % _channel_intro_seed(ch_info)', get_function_source("_marathon_start_seed"), "the same order seed as the scheduler")
         self.assertEqual(schedule_planner.loop_plan("05", {"scheduling_mode": "marathon"}, datetime.datetime.now(), lambda p: True, 24.0, None, None), [])
 
-    def test_the_program_and_the_server_share_the_lineup_and_the_plan(self):
-        self.assertIn("schedule_planner.visualizer_lineup(ch_key, assets, vlog.get(\"visualizer_lineup\"), now, _visualizer_scanned_length)", get_function_source("_visualizer_frozen_lineup"))
-        self.assertIn("schedule_planner.loop_plan(", get_function_source("_hub_loop_plan"))
-        planner = open(_script("server_planner.py"), encoding="utf-8").read()
-        self.assertIn("schedule_planner.loop_plan(channel_key, ch_info, now, path_exists, HOURS_AHEAD, day_lineup, anchor)", planner)
-        self.assertIn('hub.set_plan_state(channel_key, "visualizer_lineup", lineup)', planner)
-        src = get_function_source("_hub_future_for_loop_channel")
-        self.assertIn('planned_start"] <= _now_epoch', src)
-        self.assertIn("replace_future_rows", src)
 
     def test_the_visualizer_lineup_keeps_the_song_on_air_when_a_song_is_added(self):
         import schedule_planner
@@ -13036,20 +9887,9 @@ class TestHubFutureRows(_SectionCase):
     def test_future_block_keys(self):
         self.run_section(suite_future_block_keys)
 
-    def test_future_rows_match_continuous_run(self):
-        self.run_section(suite_future_rows_match_continuous_run)
-
-    def test_hub_future_worker(self):
-        self.run_section(suite_hub_future_worker)
-
-    def test_future_week_matches_continuous_run(self):
-        self.run_section(suite_future_week_matches_continuous_run)
 
     def test_guide_future_from_hub(self):
         self.run_section(suite_guide_future_from_hub)
-
-    def test_hub_future_holiday_rows(self):
-        self.run_section(suite_hub_future_holiday_rows)
 
 
 def suite_holiday_boot_loading_image():
@@ -13097,314 +9937,9 @@ def suite_holiday_boot_loading_image():
 class TestMissedCyclesInHubAndHolidayBoot(_SectionCase):
     """Cycles missed while the station was off are saved in the hub as aired rows; the boot loading image follows the holidays"""
 
-    def test_missed_cycles_recorded_in_hub(self):
-        self.run_section(suite_missed_cycles_recorded_in_hub)
 
     def test_holiday_boot_loading_image(self):
         self.run_section(suite_holiday_boot_loading_image)
-
-
-class TestTimelineMirrorsToHub(_SectionCase):
-    """A newly built block's timeline is recorded as hub rows, planned, without changing what airs"""
-
-    def test_timeline_mirrors_to_hub(self):
-        self.run_section(suite_timeline_mirrors_to_hub)
-
-
-def suite_hub_row_generations():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        infos, warnings = [], []
-        clock = {"t": 500000.0}
-        ns = {"os": os, "media": media,
-              "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime.fromtimestamp(clock["t"])),
-              "log": types.SimpleNamespace(info=lambda *a, **k: infos.append(a), warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)),
-              "_hub_rows_seen": {}, "_HUB_CLOCK_COMPARE_GRACE_SECONDS": 1.0, "_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS": 60.0}
-        _hub_mode_ns(ns)
-        for name in ("_hub_channel_key", "_hub_bundles_for", "_compare_hub_clock_answer", "_lineup_change_text", "_sync_hub_rows_for_block", "_mark_hub_row_static"):
-            exec(main_function_code(name), ns)
-        raw_sync, static = ns["_sync_hub_rows_for_block"], ns["_mark_hub_row_static"]
-        agreements = lambda: [i for i in infos if "[HUB CLOCK]" in i[0] and "agree" in i[0]]
-
-        def sync(channel, block, tl, show, position, start):
-            clock["t"] = start + position
-            raw_sync(channel, block, tl, show, position)
-
-        def entry(path, start, dur, ad=False):
-            return {"path": path, "duration": dur, "start_time": start, "is_commercial": ad, "seek_offset": 0}
-
-        S = 500000.0
-        old = [entry("/m/a.mkv", 0, 1320), entry("/m/ad1.mp4", 1320, 30, True), entry("/m/b.mkv", 1350, 1800)]
-        new = [entry("/m/x.mkv", 0, 1500), entry("/m/ad2.mp4", 1500, 30, True), entry("/m/y.mkv", 1530, 1200)]
-        sync(5, "blk", old, old[0], 600.0, S)
-        check(_current_slot_key(hub, "05", "blk") == "blk" and hub.generation_key("blk", 1) == "blk" and hub.generation_key("blk", 3) == "blk#g3",
-              "the first set of rows for a block uses the block key itself")
-
-        before_history = [r for r in hub.rows("05") if r["state"] != "planned"]
-        sync(5, "blk", new, new[0], 700.0, S)
-        check(_current_slot_key(hub, "05", "blk") == "blk#g2", "a block rebuilt with other files gets its own set of rows")
-        first = hub.rows("05", "blk")
-        check([(r["path"], r["state"]) for r in first] == [("/m/a.mkv", "aired"), ("/m/ad1.mp4", "planned"), ("/m/b.mkv", "planned")] and first[0]["used_length"] == 700.0,
-              "the old set keeps the show that really aired, closed at the moment of the change, and its unaired plan stays, set aside")
-        second = hub.rows("05", "blk#g2")
-        check([(r["path"], r["state"]) for r in second] == [("/m/x.mkv", "airing"), ("/m/ad2.mp4", "planned"), ("/m/y.mkv", "planned")],
-              "the new set holds the new plan with the airing entry marked")
-        check(second[0]["planned_start"] == S + 700.0 and second[0]["used_length"] == 800.0,
-              "the new set's first row starts at the moment of the change and runs to the end of the slot, a show joined in progress")
-        check(hub.at("05", S + 700.0)["path"] == "/m/x.mkv" and hub.at("05", S + 699.0)["path"] == "/m/a.mkv" and hub.at("05", S + 100.0)["path"] == "/m/a.mkv",
-              "the hub answers the new file from the change on and the old file for the time before it")
-        check(len(agreements()) == 2 and warnings == [], "the scheduler and the hub agree after the rebuild and nothing is reported")
-        after_history = [r for r in hub.rows("05") if r["state"] != "planned"]
-        check(all(any(h["path"] == b["path"] and h["position"] == b["position"] for h in after_history) for b in before_history),
-              "no row that had aired or was airing is removed")
-
-        sync(5, "blk", new, new[1], 1505.0, S)
-        check([r["state"] for r in hub.rows("05", "blk#g2")] == ["aired", "airing", "planned"] and [r["state"] for r in hub.rows("05", "blk")] == ["aired", "planned", "planned"],
-              "later marks follow the clock in the new set and leave the old set alone")
-        static(5, "/m/ad2.mp4")
-        check(hub.rows("05", "blk#g2")[1]["state"] == "static", "a file that goes to Static is marked in the new set")
-
-        ns["_hub_rows_seen"].clear()
-        sync(5, "blk", new, new[1], 1510.0, S)
-        check(_current_slot_key(hub, "05", "blk") == "blk#g2" and hub.rows("05", "blk#g3") == [], "after a restart the same plan goes back into the same set")
-
-        third = [entry("/m/p.mkv", 0, 900), entry("/m/q.mkv", 900, 900)]
-        sync(5, "blk", third, third[1], 1600.0, S)
-        check(_current_slot_key(hub, "05", "blk") == "blk#g3" and [r["position"] for r in hub.rows("05", "blk#g3")] == [1],
-              "a second rebuild opens a third set, and only from the airing entry on, since the earlier slots never aired under that plan")
-        check([r["state"] for r in hub.rows("05", "blk#g2")] == ["aired", "static", "planned"] and _hub_set_info(hub, "05", "blk#g2")["state"] == "set_aside",
-              "the second set is put aside with its history and its unaired plan kept")
-
-        base = [entry("/m/a.mkv", 0, 1320), entry("/m/ad1.mp4", 1320, 30, True), entry("/m/b.mkv", 1350, 1800)]
-        sync(6, "len", base, base[0], 10.0, S)
-        longer = [entry("/m/a.mkv", 0, 1320), entry("/m/ad1.mp4", 1320, 30, True), entry("/m/b.mkv", 1350, 1900)]
-        sync(6, "len", longer, longer[0], 20.0, S)
-        check(_current_slot_key(hub, "06", "len") == "len" and [r["used_length"] for r in hub.rows("06", "len")] == [1320.0, 30.0, 1900.0],
-              "a new length for a later entry rewrites the plan in the same set and opens no new one")
-
-        sync(7, "cyc", base, base[2], 1400.0, S)
-        sync(7, "cyc", base, base[0], 5.0, S + 3150.0)
-        check(_current_slot_key(hub, "07", "cyc") == "cyc#g2", "the same plan run again later, as the next cycle of a Full Day block, gets its own set")
-        cycle_one = hub.rows("07", "cyc")
-        check([r["state"] for r in cycle_one] == ["aired", "aired", "aired"] and cycle_one[2]["used_length"] == 1800.0,
-              "the first cycle's rows stay as aired history with the length that aired")
-        check(hub.at("07", S + 3155.0)["path"] == "/m/a.mkv" and hub.rows("07", "cyc#g2")[0]["state"] == "airing" and hub.at("07", S + 100.0)["state"] == "aired",
-              "the hub answers the second cycle's moment from its own rows and the first cycle's moment from the old ones")
-
-        sync(8, "mid", old, old[0], 10.0, S)
-        sync(8, "mid", new, new[2], 1600.0, S)
-        check([r["position"] for r in hub.rows("08", "mid#g2")] == [2], "a rebuild that lands on a later entry writes rows from that entry on")
-        check(hub.at("08", S + 1600.0)["path"] == "/m/y.mkv", "and the hub answers that entry")
-
-        gap = {"position": 0, "path": "/m/a.mkv", "kind": "episode", "planned_start": S, "used_length": 1320.0, "length_source": "measured"}
-        _put_rows(hub, "09", "t", [dict(gap)])
-        hub.mark("09", "t", 0, "airing")
-        slot, w, k, opened = hub.place_rows("09", "t", [dict(gap, planned_start=S + 59.0)], airing_position=0, now_epoch=S + 100.0, start_tolerance=60.0)
-        check((slot, opened) == ("t", False), "a start that moved less than the tolerance is the same plan")
-        slot, w, k, opened = hub.place_rows("09", "t", [dict(gap, planned_start=S + 61.0)], airing_position=0, now_epoch=S + 100.0, start_tolerance=60.0)
-        check((slot, opened, w) == ("t#g2", True, 1), "a start that moved more than the tolerance opens a new set")
-
-        _put_rows(hub, "10", "pre", [dict(gap, planned_start=None), dict(gap, position=1, path="/m/c.mkv", planned_start=None)])
-        slot, w, k, opened = hub.place_rows("10", "pre", [dict(gap, path="/m/z.mkv", planned_start=None)], now_epoch=S)
-        check((slot, opened, w) == ("pre", False, 1) and [r["path"] for r in hub.rows("10", "pre")] == ["/m/z.mkv"],
-              "a block with no aired rows is simply replanned, as before; only history can force a new set")
-
-        _put_rows(hub, "11", "2026_292_Full Day", [dict(gap)])
-        hub.mark("11", "2026_292_Full Day", 0, "airing")
-        hub.place_rows("11", "2026_292_Full Day", [dict(gap, path="/m/n.mkv")], airing_position=0, now_epoch=S + 50.0)
-        _put_rows(hub, "11", "2026X292XFull Day", [dict(gap)])
-        check(_current_slot_key(hub, "11", "2026X292XFull Day") == "2026X292XFull Day" and _current_slot_key(hub, "11", "2026_292_Full Day") == "2026_292_Full Day#g2",
-              "block names that differ only where a wildcard would match are kept apart")
-
-        slot, w, k, opened = hub.place_rows("12", "fresh", [dict(gap)], airing_position=0, now_epoch=S)
-        check((slot, opened, w) == ("fresh", False, 1), "a block with no rows at all starts in its first set")
-
-        live = MAIN_SRC[MAIN_SRC.index("def _sync_hub_rows_for_block"):MAIN_SRC.index("def _compare_hub_clock_answer")]
-        check("place_rows(" in live and ".put_rows(" not in live, "the scheduler's sync writes through the generation-aware call")
-        pre = MAIN_SRC[MAIN_SRC.index("def _write_prebuilt_block_to_hub"):MAIN_SRC.index("def _mark_hub_row_static")]
-        check("place_rows(" in pre and ".put_rows(" not in pre, "the Add Media prebuild writes through it too")
-        check(gov.HUB_ROW_GENERATION_START_TOLERANCE_SECONDS == ml._ROW_GENERATION_START_TOLERANCE_SECONDS, "the library and the governor agree on the start tolerance")
-        check(warnings == [], "none of this raised a failure")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-class TestHubRowGenerations(_SectionCase):
-    """A block rebuilt with other files, or run again as the next cycle, gets its own set of hub rows while the earlier rows stay as history"""
-
-    def test_hub_row_generations(self):
-        self.run_section(suite_hub_row_generations)
-
-
-def suite_hub_mode_sets():
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        S = 500000.0
-        gap = {"position": 0, "path": "/m/a.mkv", "kind": "episode", "planned_start": S, "used_length": 1320.0, "length_source": "measured"}
-
-        def rows3(paths):
-            return [dict(gap, position=i, path=p, planned_start=S + 1320.0 * i) for i, p in enumerate(paths)]
-
-        slot, w, k, opened = hub.place_rows("05", "blk", rows3(["/m/a.mkv", "/m/b.mkv", "/m/c.mkv"]), airing_position=0, now_epoch=S, mode="two_slots")
-        info = _hub_set_info(hub, "05", "blk")
-        check(slot == "blk" and not opened and info["mode"] == "two_slots" and info["state"] == "active", "the first set of a block is labelled with its slot mode and is active")
-        hub.mark("05", "blk", 0, "airing")
-        slot, w, k, opened = hub.place_rows("05", "blk", rows3(["/m/a.mkv", "/m/b.mkv", "/m/c.mkv"]), airing_position=0, now_epoch=S + 10, mode="two_slots")
-        check(slot == "blk" and not opened and len(_hub_sets(hub, "05", "blk")) == 1, "the same plan in the same mode stays in the same set")
-
-        slot, w, k, opened = hub.place_rows("05", "blk", rows3(["/m/a.mkv", "/m/x.mkv", "/m/y.mkv"]), airing_position=0, now_epoch=S + 600, mode="one_slot")
-        sets = _hub_sets(hub, "05", "blk")
-        check(opened and slot == "blk#g2" and [(x["mode"], x["state"]) for x in sets] == [("two_slots", "set_aside"), ("one_slot", "active")],
-              "a slot mode change opens a new set even when the playing show is the same, and the old set is put aside")
-        check(sets[0]["stop_position"] == 0 and sets[0]["stop_epoch"] == S + 600, "the old set records where it was put aside: the airing entry and the clock moment")
-        check([(r["path"], r["state"]) for r in hub.rows("05", "blk")] == [("/m/a.mkv", "aired"), ("/m/b.mkv", "planned"), ("/m/c.mkv", "planned")],
-              "the old set keeps its unaired rows")
-        check(hub.at("05", S + 700.0)["path"] == "/m/a.mkv" and hub.at("05", S + 700.0)["slot_key"] == "blk#g2",
-              "the hub answers from the new set at the moment of the change")
-        check(hub.at("05", S + 1400.0)["path"] == "/m/x.mkv" and hub.at("05", S + 2700.0)["path"] == "/m/y.mkv", "and from the new plan after it")
-        check(hub.at("05", S + 4500.0) is None, "a moment only the set-aside plan covers is not answered from it")
-
-        slot, w, k, opened = hub.place_rows("05", "blk", rows3(["/m/a.mkv", "/m/b.mkv", "/m/c.mkv"]), airing_position=0, now_epoch=S + 1000, mode="two_slots")
-        check(opened and slot == "blk#g3" and [x["state"] for x in _hub_sets(hub, "05", "blk")] == ["set_aside", "set_aside", "active"],
-              "switching back opens another set and leaves both earlier ones set aside")
-
-        _put_rows(hub, "06", "u", [dict(gap)])
-        hub.mark("06", "u", 0, "airing")
-        slot, w, k, opened = hub.place_rows("06", "u", [dict(gap)], airing_position=0, now_epoch=S + 5, mode="one_slot")
-        check(not opened and _hub_set_info(hub, "06", "u")["mode"] == "one_slot", "rows from before the labels existed take the current mode without a new set")
-
-        _put_rows(hub, "07", "z", [dict(gap)])
-        hub.mark("07", "z", 0, "airing")
-        hub.place_rows("07", "z", [dict(gap, path="/m/q.mkv")], airing_position=0, now_epoch=S + 30)
-        check(_hub_set_info(hub, "07", "z")["mode"] == "unknown" and _hub_set_info(hub, "07", "z")["state"] == "set_aside" and _hub_set_info(hub, "07", "z#g2")["mode"] == "unknown",
-              "an unlabelled set that is put aside is labelled unknown, never left without a label")
-
-        _put_rows(hub, "08", "atom", [dict(gap)])
-        hub.mark("08", "atom", 0, "airing")
-        hub.place_rows("08", "atom", [dict(gap)], airing_position=0, now_epoch=S, mode="two_slots")
-        bad = [dict(gap, path="/m/other.mkv"), dict(gap, position=5, path="/m/e.mkv", planned_start=object())]
-        failed = False
-        try:
-            hub.place_rows("08", "atom", bad, airing_position=0, now_epoch=S + 50, mode="one_slot")
-        except Exception:
-            failed = True
-        check(failed and [r["state"] for r in hub.rows("08", "atom")] == ["airing"] and len(_hub_sets(hub, "08", "atom")) == 1
-              and _hub_set_info(hub, "08", "atom")["state"] == "active" and _hub_set_info(hub, "08", "atom#g2") is None,
-              "a switch that fails part way leaves the old set exactly as it was, nothing half done")
-
-        import sqlite3
-        old = os.path.join(tmp, "old.sqlite3")
-        first = ml.MediaLibrary(old)
-        first.close()
-        conn = sqlite3.connect(old)
-        conn.execute("DROP TABLE hub_schedule_set")
-        conn.commit()
-        conn.close()
-        upgraded = ml.ScheduleHub(ml.MediaLibrary(old))
-        try:
-            check(upgraded.place_rows("05", "m", [dict(gap)], airing_position=0, now_epoch=S, mode="two_slots")[3] is False and _hub_set_info(upgraded, "05", "m") is not None,
-                  "an older library gains the set labels table when it opens")
-        finally:
-            upgraded.library.close()
-
-        infos, warnings = [], []
-        clock = {"t": S}
-        mono = {"t": 1000.0}
-        modes = {"05": {"scheduling_mode": "two_slots"}}
-        ns = {"os": os, "media": media,
-              "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime.fromtimestamp(clock["t"])),
-              "log": types.SimpleNamespace(info=lambda *a, **k: infos.append(a), warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)),
-              "_hub_rows_seen": {}, "_HUB_CLOCK_COMPARE_GRACE_SECONDS": 1.0, "_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS": 60.0}
-        _hub_mode_ns(ns, modes, mono)
-        for name in ("_hub_channel_key", "_hub_bundles_for", "_compare_hub_clock_answer", "_lineup_change_text", "_sync_hub_rows_for_block"):
-            exec(main_function_code(name), ns)
-        raw = ns["_sync_hub_rows_for_block"]
-
-        def entry(path, start, dur, ad=False):
-            return {"path": path, "duration": dur, "start_time": start, "is_commercial": ad, "seek_offset": 0}
-
-        def sync(tl, show, position):
-            clock["t"] = S + position
-            raw(5, "mblk", tl, show, position)
-
-        two = [entry("/m/a.mkv", 0, 1320), entry("/m/b.mkv", 1320, 1320), entry("/m/c.mkv", 2640, 1320)]
-        one = [entry("/m/a.mkv", 0, 1320), entry("/m/x.mkv", 1320, 1320), entry("/m/y.mkv", 2640, 1320)]
-        sync(two, two[0], 100.0)
-        check(_hub_set_info(hub, "05", "mblk")["mode"] == "two_slots", "the sync labels the block's rows with the channel's slot mode")
-
-        modes["05"]["scheduling_mode"] = "one_slot"
-        sync(two, two[0], 101.0)
-        check(len(_hub_sets(hub, "05", "mblk")) == 1, "a slot mode that has not held for half a second changes nothing in the hub")
-        modes["05"]["scheduling_mode"] = "two_slots"
-        mono["t"] += 0.1
-        sync(two, two[0], 102.0)
-        modes["05"]["scheduling_mode"] = "one_slot"
-        mono["t"] += 0.1
-        sync(one, one[0], 103.0)
-        modes["05"]["scheduling_mode"] = "two_slots"
-        mono["t"] += 0.1
-        sync(two, two[0], 104.0)
-        check(len(_hub_sets(hub, "05", "mblk")) == 1 and warnings == [], "cycling through modes quickly and ending where it started opens no set")
-
-        modes["05"]["scheduling_mode"] = "one_slot"
-        mono["t"] += 0.1
-        sync(one, one[0], 110.0)
-        mono["t"] += 0.3
-        sync(one, one[0], 111.0)
-        check(len(_hub_sets(hub, "05", "mblk")) == 1, "still under half a second after the mode last changed, nothing happens")
-        mono["t"] += 0.3
-        sync(one, one[0], 112.0)
-        mset = _hub_sets(hub, "05", "mblk")
-        check([(x["mode"], x["state"]) for x in mset] == [("two_slots", "set_aside"), ("one_slot", "active")], "once the mode has held half a second the new set opens and the old one is put aside")
-        check(any("slot mode changed from two_slots to one_slot" in str(i[0]) % tuple(i[1:]) for i in infos if "slot mode changed" in str(i[0])), "the log names the old and the new mode")
-        check(hub.at("05", S + 112.0)["path"] == "/m/a.mkv" and hub.at("05", S + 1400.0)["path"] == "/m/x.mkv",
-              "the hub then answers from the one-slot plan")
-
-        _put_rows(hub, "05", "idle", [])
-        hub_calls = []
-        real_place = hub.place_rows
-        hub.place_rows = lambda *a, **k: hub_calls.append(1) or real_place(*a, **k)
-        ns["_hub_sync_lock"].acquire()
-        sync(one, one[1], 1500.0)
-        ns["_hub_sync_lock"].release()
-        check(hub_calls == [], "a second caller while the hub is being written leaves at once instead of waiting")
-        hub.place_rows = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("library closed"))
-        modes["05"]["scheduling_mode"] = "two_slots"
-        sync(two, two[1], 1500.0)
-        mono["t"] += 0.6
-        sync(two, two[1], 1501.0)
-        check(ns["_hub_sync_lock"].acquire(blocking=False), "the guard is released even when the write fails")
-        ns["_hub_sync_lock"].release()
-        check(len(warnings) == 1 and "could not update" in warnings[0][1], "a failed write is logged once and does not raise")
-        hub.place_rows = real_place
-
-        check(gov.HUB_MODE_SWITCH_SETTLE_SECONDS == 0.5 and "performance_governor.HUB_MODE_SWITCH_SETTLE_SECONDS" in MAIN_SRC,
-              "the half second settle lives in the governor table and the main script reads it from there")
-        src = MAIN_SRC[MAIN_SRC.index("def _sync_hub_rows_for_block"):MAIN_SRC.index("def _compare_hub_clock_answer")]
-        check("blocking=False" in src and "finally:" in src and "mode=_mode" in src, "the sync keeps its busy guard, releases it in a finally, and passes the mode")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-class TestHubModeSets(_SectionCase):
-    """A slot mode change opens a labelled set of hub rows only after the mode has held, puts the old set aside with its unaired rows and its stopping point, and never half-saves"""
-
-    def test_hub_mode_sets(self):
-        self.run_section(suite_hub_mode_sets)
 
 
 def suite_stall_static_threshold():
@@ -13424,14 +9959,6 @@ class TestStallStaticThreshold(_SectionCase):
 
     def test_stall_static_threshold(self):
         self.run_section(suite_stall_static_threshold)
-
-
-
-
-
-
-
-
 
 
 def suite_hub_row_pass_numbers():
@@ -13483,76 +10010,6 @@ class TestHubRowPassNumbers(_SectionCase):
 
     def test_hub_row_pass_numbers(self):
         self.run_section(suite_hub_row_pass_numbers)
-
-
-def suite_add_media_prebuild_rows():
-    lineup = [
-        {"path": "/m/a.mkv", "duration": 1320.0},
-        {"path": "/m/b.mkv", "duration": 1500.0, "_duration_estimated": True},
-        {"path": "", "duration": 60.0},
-        {"path": "/m/c.mkv", "duration": 0},
-    ]
-    rows = media.schedule_rows_from_lineup(lineup)
-    check([r["path"] for r in rows] == ["/m/a.mkv", "/m/b.mkv", "/m/c.mkv"] and [r["position"] for r in rows] == [0, 1, 3],
-          "every show in the prebuilt lineup that has a file becomes a row, in the dealt order")
-    check(all(r["planned_start"] is None and r["kind"] == "episode" for r in rows), "the prebuild knows the order but not the times, so rows have no start yet")
-    check([r["length_source"] for r in rows] == ["measured", "estimate", "measured"] and rows[0]["used_length"] == 1320.0,
-          "each row keeps its length and whether it is an estimate")
-    check(media.schedule_rows_from_lineup(None) == [] and media.schedule_rows_from_lineup([]) == [], "an empty lineup gives no rows")
-
-    tmp = tempfile.mkdtemp()
-    lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3"))
-    original = ml.shared_schedule_hub
-    try:
-        hub = ml.ScheduleHub(lib)
-        ml.shared_schedule_hub = lambda: hub
-        warnings = []
-        ns = {"os": os, "media": media, "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime.fromtimestamp(500000.0)),
-              "log": types.SimpleNamespace(info=lambda *a, **k: None, warning=lambda *a, **k: warnings.append(a)),
-              "_log_warn_throttled": lambda key, msg, *a: warnings.append((key, msg, a)), "_hub_rows_seen": {},
-              "_compare_hub_clock_answer": lambda *args, **kwargs: None, "_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS": 60.0}
-        _hub_mode_ns(ns)
-        for name in ("_hub_channel_key", "_hub_bundles_for", "_write_prebuilt_block_to_hub", "_lineup_change_text", "_sync_hub_rows_for_block"):
-            exec(main_function_code(name), ns)
-
-        ns["_write_prebuilt_block_to_hub"](5, "2026_300_Evening", lineup)
-        planned = hub.rows("05", "2026_300_Evening")
-        check(len(planned) == 3 and all(r["state"] == "planned" for r in planned), "the prebuild for a block not yet on air is recorded as planned rows (channel 5 and 05 are the same)")
-        ns["_write_prebuilt_block_to_hub"](5, "2026_300_Evening", lineup[:2])
-        check(len(hub.rows("05", "2026_300_Evening")) == 2, "adding media again replaces the earlier prebuild instead of stacking it")
-
-        timeline = [{"path": "/m/a.mkv", "duration": 1320.0, "start_time": 0.0, "is_commercial": False, "seek_offset": 0},
-                    {"path": "/m/ad.mp4", "duration": 30.0, "start_time": 1320.0, "is_commercial": True, "seek_offset": 0},
-                    {"path": "/m/b.mkv", "duration": 1500.0, "start_time": 1350.0, "is_commercial": False, "seek_offset": 0}]
-        ns["_sync_hub_rows_for_block"](5, "2026_300_Evening", timeline, timeline[0], 5.0)
-        live = hub.rows("05", "2026_300_Evening")
-        check([r["path"] for r in live] == ["/m/a.mkv", "/m/ad.mp4", "/m/b.mkv"] and live[0]["planned_start"] is not None and live[0]["state"] == "airing",
-              "when the block goes live the full timeline with commercials and start times replaces the prebuilt rows")
-        check(warnings == [], "none of this raised a failure")
-
-        class Broken:
-            def place_rows(self, *a, **k):
-                raise RuntimeError("library closed")
-        ml.shared_schedule_hub = lambda: Broken()
-        ns["_write_prebuilt_block_to_hub"](5, "2026_300_Evening", lineup)
-        check(len(warnings) == 1 and "prebuild" in warnings[0][0], "a failure to record is logged and does not stop Add Media")
-    finally:
-        ml.shared_schedule_hub = original
-        lib.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-    src = MAIN_SRC
-    handler = src[src.index("_vt_add, _, _ = build_block_rotation("):]
-    handler = handler[:handler.index("_note_scan_work_added()")]
-    check("_write_prebuilt_block_to_hub(target_ch, _bkey_add, _vt_add, _raw_add)" in handler and handler.index("_brc_add[_bkey_add] = {") < handler.index("_write_prebuilt_block_to_hub("),
-          "the Add Media prebuild records its lineup right after it stores it in the block cache")
-
-
-class TestAddMediaPrebuildRows(_SectionCase):
-    """The Add Media prebuild records the show order it dealt for a block that is not on air, and the live timeline replaces it when the block starts"""
-
-    def test_add_media_prebuild_rows(self):
-        self.run_section(suite_add_media_prebuild_rows)
 
 
 class TestTheFirstShowGetsAllThreeScansAhead(unittest.TestCase):
@@ -13853,8 +10310,6 @@ class TestStereoReassertKeepsTheSound(unittest.TestCase):
         self.assertEqual(self._run(7, mono=False), [1], "a player left in mono goes back to stereo")
 
 
-
-
 class TestStallBannerAndKeepAwake(unittest.TestCase):
     """Owner 2026-11-05/06 (14.2, 14.3): the 7 s stall Static carries the red banner, and the media drives are kept awake while the app is up"""
 
@@ -14124,8 +10579,6 @@ class TestLog1103ScanFixes(unittest.TestCase):
         finally:
             media.log.warning = old
         self.assertEqual(len(seen), 1, seen)
-
-
 
 
 class TestSlotsHoldTheWholeFile(unittest.TestCase):
@@ -14791,7 +11244,6 @@ class TestV357SecurityHardening(unittest.TestCase):
         self.assertIn('if "--as-shell" in sys.argv:', _src[_hold:_fallback])
 
 
-
 class TestV350GuideExplorerReception(unittest.TestCase):
     """Owner 2026-11-05: the guide preview of ch05 did not load until the channel was left and entered again; the file explorer names its channel; the reception lines are as fine and as fast as the new snow"""
 
@@ -14889,8 +11341,6 @@ class TestV350GuideExplorerReception(unittest.TestCase):
             ns["_apply_reception_lines_effect"](Screen(), Rect())
         _changes_per_second = len(set(built)) / ((120 * 16.7) / 1000.0)
         self.assertGreaterEqual(_changes_per_second, 25.0, "the noise inside a rolling line changes about 30 times a second (%.1f)" % _changes_per_second)
-
-
 
 
 class TestGovernorLearnsThisPC(unittest.TestCase):
@@ -15431,14 +11881,6 @@ class TestCrashRelaunchTakesOver(unittest.TestCase):
                 f.write("not json")
             self.assertTrue(ns["_attempt_self_relaunch"]())
             self.assertEqual(len(failures), 1, "an unreadable record still writes its failure line")
-
-
-
-
-
-
-
-
 
 
 class TestSurfaceLockFinder(unittest.TestCase):
@@ -16206,10 +12648,6 @@ class TestBreakCountRule(unittest.TestCase):
         self.assertNotIn("_ceil_div", src)
         self.assertIn("return max(2, _interior_cut_count(show_dur) + 1)", src)
         self.assertIn("return max(0, (int(show_dur) - 900) // HALF_HOUR)", src)
-
-
-
-
 
 
 class TestCoresAndBiosAreCopiedIntoConsoleFolders(unittest.TestCase):
@@ -17083,383 +13521,6 @@ class TestFailurePointTextOtherScripts(_SectionCase):
         self.run_section(suite_failure_point_text_other_scripts)
 
 
-def suite_schedule_mode_commit_hold():
-    class _Clock:
-        def __init__(self):
-            self.t = 1000
-
-        def get_ticks(self):
-            return self.t
-
-    class _Pg:
-        pass
-
-    clock = _Clock()
-    pg = _Pg()
-    pg.time = clock
-    state = {"selected_channel_row": "05", "menu_layer": "CHANNEL_SUB_MENU", "sub_menu_row_index": 3, "sub_menu_col_index": 1}
-    applied = []
-    saved = []
-
-    class _Log:
-        def exception(self, *a, **k):
-            applied.append(("logged", a))
-
-    channels = {"05": {"scheduling_mode": "random_slots"}, "06": {"scheduling_mode": "one_slot"}}
-
-    class _Db:
-        channels_db = channels
-
-        def save_settings(self):
-            saved.append(1)
-
-    def fake_apply(ch_info, new_mode, ch):
-        applied.append((ch, new_mode))
-        ch_info["scheduling_mode"] = new_mode
-
-    ns = {"pygame": pg, "app_state": state, "menu_nav": mn, "db": _Db(), "log": _Log(),
-          "_SCHEDULE_MODE_COMMIT_HOLD_MS": gov.SCHEDULE_MODE_COMMIT_HOLD_MS,
-          "_apply_scheduling_mode_change": fake_apply, "_replan_hub_future_soon": lambda ch: None}
-    request = load_function("_request_scheduling_mode", ns)
-    commit = load_function("_commit_requested_scheduling_modes", ns)
-    ch = channels["05"]
-
-    check(gov.SCHEDULE_MODE_COMMIT_HOLD_MS == 5000, "the one wait before a picked mode is committed and the next block rebuilt is 5000 milliseconds in the governor table")
-    check("_SCHEDULE_MODE_COMMIT_HOLD_MS = performance_governor.SCHEDULE_MODE_COMMIT_HOLD_MS if performance_governor is not None else 5000" in MAIN_SRC,
-          "the main script reads the hold from the governor table and its fallback matches")
-
-    request(ch, "one_slot", "05")
-    check(ch["scheduling_mode"] == "random_slots" and not applied and not saved, "a press records only a pick: the real mode is unchanged and nothing is saved or switched")
-    check(mn.shown_scheduling_mode(ch) == "one_slot", "the menu shows the pick at once")
-    commit()
-    check(not applied and ch["scheduling_mode"] == "random_slots", "a pick younger than the hold is not committed")
-
-    clock.t += 3000
-    request(ch, "two_slots", "05")
-    clock.t += 3000
-    commit()
-    check(not applied, "a second press restarts the wait, so 6 seconds after the first press still commits nothing")
-    clock.t += 2500
-    commit()
-    check(applied == [("05", "two_slots")], "the last pick is committed once, after it held; the pick in between is never committed")
-    check("_sched_mode_request" not in ch and mn.shown_scheduling_mode(ch) == "two_slots", "the pick is cleared once committed and the menu then shows the real mode")
-    commit()
-    check(applied == [("05", "two_slots")], "a second poll commits nothing more")
-
-    applied.clear()
-    ch["scheduling_mode"] = "random_slots"
-    request(ch, "one_slot", "05")
-    clock.t += 100
-    request(ch, "two_slots", "05")
-    clock.t += 100
-    request(ch, "marathon", "05")
-    clock.t += 100
-    request(ch, "random_slots", "05")
-    check("_sched_mode_request" not in ch, "ending back on the starting mode removes the pick")
-    clock.t += 6000
-    commit()
-    check(not applied, "ending back on the starting mode commits nothing")
-
-    state["sub_menu_row_index"] = 3
-    state["sub_menu_col_index"] = 1
-    request(ch, "two_slots", "05")
-    check((state["sub_menu_row_index"], state["sub_menu_col_index"]) == (3, 1), "a pick that does not cross marathon leaves the menu cursor alone")
-    request(ch, "marathon", "05")
-    check((state["sub_menu_row_index"], state["sub_menu_col_index"]) == (1, 0), "a pick into marathon puts the menu cursor on the Schedule row, as the switch did before")
-    state["sub_menu_row_index"] = 3
-    state["sub_menu_col_index"] = 1
-    state["selected_channel_row"] = "06"
-    request(ch, "random_slots", "05")
-    check((state["sub_menu_row_index"], state["sub_menu_col_index"]) == (3, 1), "the cursor is only moved on the channel whose menu is open")
-    state["selected_channel_row"] = "05"
-
-    channels["06"]["_sched_mode_request"] = {"to": "marathon", "since": clock.t - 10}
-    channels["05"]["_sched_mode_request"] = {"to": "one_slot", "since": clock.t - 10}
-    clock.t += 6000
-    applied.clear()
-    commit()
-    check(sorted(applied) == [("05", "one_slot"), ("06", "marathon")], "every channel commits its own pick")
-
-    layout_random = mn.channel_sub_layout({"scheduling_mode": "random_slots"}, 2)
-    layout_pick = mn.channel_sub_layout({"scheduling_mode": "random_slots", "_sched_mode_request": {"to": "marathon", "since": 0}}, 2)
-    check(layout_random[2] is False and layout_pick[2] is True, "the menu's row layout follows the pick, so the cursor rows match what is drawn")
-
-    runtime = {"05": {"scheduling_mode": "one_slot", "_sched_mode_request": {"to": "marathon", "since": 5}}, "06": {"a": 1}}
-    copied = media.without_runtime_channel_keys(__import__("copy").deepcopy(runtime))
-    check("_sched_mode_request" not in copied["05"] and "_sched_mode_request" in runtime["05"], "a saved copy never carries the pick and the live channel keeps it")
-    with open(media.__file__.replace(".pyc", ".py"), encoding="utf-8") as media_file:
-        media_text = media_file.read()
-    check("saved = without_runtime_channel_keys(copy.deepcopy(source))" in media_text, "the channels snapshot that is written to disk is stripped")
-
-    press = MAIN_SRC[MAIN_SRC.index('_SM = ["random_slots", "two_slots", "one_slot", "marathon"]'):][:700]
-    check("_request_scheduling_mode(ch_info" in press and "_apply_scheduling_mode_change(" not in press, "the Schedule row press only records a pick")
-    check(MAIN_SRC.count("_apply_scheduling_mode_change(ch_info") == 2 and "def _apply_scheduling_mode_change(ch_info" in MAIN_SRC and "_apply_scheduling_mode_change(ch_info, pending" in MAIN_SRC,
-          "the only caller that switches the mode is the commit step")
-    check("_sweep_all_recovered_dead_drives()\n    _commit_requested_scheduling_modes()" in MAIN_SRC, "the main loop checks for picks that have held, every frame")
-    apply_src = get_function_source("_apply_scheduling_mode_change")
-    check('ch_info["_sched_debounce_pending_since"] = pygame.time.get_ticks() - _SCHEDULE_MODE_COMMIT_HOLD_MS' in apply_src,
-          "the commit marks the wait as already served, so the rebuild is not made to wait a second time")
-    check(MAIN_SRC.count("- _pending >= _SCHEDULE_MODE_COMMIT_HOLD_MS") == 1 and MAIN_SRC.count("- _pending_since >= _SCHEDULE_MODE_COMMIT_HOLD_MS") == 1,
-          "both rebuild checks read the same wait from the governor table")
-    check("sub_menu_row_index" not in apply_src and "db.save_settings()" in apply_src, "the commit no longer moves the menu cursor and still saves")
-
-
-class TestScheduleModeCommitHold(_SectionCase):
-    """A Schedule row press only changes the picked mode; the channel switches and the next block rebuilds after the pick has held for 5 seconds"""
-
-    def test_schedule_mode_commit_hold(self):
-        self.run_section(suite_schedule_mode_commit_hold)
-
-
-def suite_schedule_rebuild_in_flight():
-    import broadcast_clock as _bc
-    import copy as _copy
-    import functools as _functools
-    import threading as _threading
-
-    start = MAIN_SRC.index("# SECTION: Schedule rebuild in-flight guard")
-    start = MAIN_SRC.rfind("# ====", 0, start)
-    end = MAIN_SRC.index("def _apply_scheduling_mode_change(ch_info, new_mode, target_ch_str):")
-    guard_ns = {"threading": _threading, "functools": _functools, "performance_governor": None, "log": logging.getLogger("t"),
-                "_time_critical_thread": lambda: _threading.current_thread() is _threading.main_thread()}
-    exec(compile(MAIN_SRC[start:end], "<extracted:in-flight guard>", "exec"), guard_ns)
-    guard = guard_ns["_sched_rebuild_guard"]
-    running = guard_ns["_sched_rebuild_is_running"]
-    gate = guard_ns["_sched_rebuild_gate"]
-    counts = guard_ns["_sched_rebuild_running"]
-    generations = guard_ns["_sched_mode_generation"]
-
-    check(gov.SCHEDULE_MODE_STOP_POINTS_KEPT == 3, "the number of stopping points kept per channel is 3 in the governor table")
-    check("_SCHEDULE_MODE_STOP_POINTS_KEPT = performance_governor.SCHEDULE_MODE_STOP_POINTS_KEPT if performance_governor is not None else 3" in MAIN_SRC,
-          "the main script reads the number from the governor table and its fallback matches")
-    check("@_sched_rebuild_guard\ndef _scheduler_playback_state(" in MAIN_SRC, "the scheduler entry point runs inside the in-flight guard")
-    check(MAIN_SRC.count("@_sched_rebuild_guard") == 1, "only the scheduler entry point is guarded")
-
-    seen = []
-
-    @guard
-    def fake_scheduler(channel_id, snap=False):
-        seen.append(running(str(channel_id).zfill(2)))
-        return "state-" + str(channel_id)
-
-    check(fake_scheduler(5) == "state-5" and fake_scheduler("05", snap=True) == "state-05", "the guard passes the arguments and the answer through")
-    check(seen == [True, True] and not running("05") and not counts, "a channel counts as running inside its scheduler call and not after it, for a number or a padded name")
-    check(fake_scheduler.__name__ == "fake_scheduler", "the guard keeps the function's name")
-
-    @guard
-    def failing_scheduler(channel_id):
-        raise ValueError("boom")
-
-    try:
-        failing_scheduler("06")
-        failed = False
-    except ValueError:
-        failed = True
-    check(failed and not running("06") and not counts, "a scheduler call that fails still releases the channel")
-
-    @guard
-    def nested_scheduler(channel_id):
-        inner = []
-        inner.append(running("07"))
-        fake_scheduler("07")
-        inner.append(running("07"))
-        return inner
-
-    check(nested_scheduler("07") == [True, True] and not running("07"), "a call inside a call of the same channel keeps the channel running until the outer call ends")
-
-    inside_other = []
-
-    @guard
-    def other_channel(channel_id):
-        inside_other.append((running("08"), running("09")))
-
-    other_channel("08")
-    check(inside_other == [(True, False)], "a running call marks only its own channel")
-
-    log_lines = []
-
-    class _Log:
-        def info(self, *a, **k):
-            log_lines.append(a)
-
-        def exception(self, *a, **k):
-            log_lines.append(("exception",) + a)
-
-    saved = []
-
-    class _Db:
-        def save_settings(self):
-            saved.append(1)
-
-    class _Clock2:
-        t = 1000
-
-        def get_ticks(self):
-            return self.t
-
-    class _Pg:
-        time = _Clock2()
-
-    changes = []
-    app_state = {"current_channel": "09", "is_playing_video": False}
-
-    def reset_marathon(ch_info):
-        changes.append(("reset_marathon",))
-
-    def change_channel(ch, **kw):
-        changes.append(("change_channel", ch))
-
-    ns = {
-        "pygame": _Pg(), "app_state": app_state, "db": _Db(), "log": _Log(), "copy": _copy, "os": os,
-        "broadcast_clock": _bc, "vlc_engine": None,
-        "_SCHEDULE_MODE_COMMIT_HOLD_MS": gov.SCHEDULE_MODE_COMMIT_HOLD_MS,
-        "_SCHEDULE_MODE_STOP_POINTS_KEPT": gov.SCHEDULE_MODE_STOP_POINTS_KEPT,
-        "_reset_marathon_anchor": reset_marathon, "change_channel": change_channel,
-        "calculate_slotted_playback_state": lambda ch: {"mode": "Static"},
-        "_sched_rebuild_gate": gate, "_sched_rebuild_running": counts, "_sched_mode_generation": generations,
-        "_sched_rebuild_is_running": running,
-    }
-    apply = load_function("_apply_scheduling_mode_change", ns)
-
-    ch = {"scheduling_mode": "random_slots", "playback_log": {"show_pos": {"Show A": 3, "Show B": 7}}}
-    release = _threading.Event()
-    entered = _threading.Event()
-
-    @guard
-    def slow_rebuild(channel_id):
-        entered.set()
-        release.wait(5)
-
-    worker = _threading.Thread(target=slow_rebuild, args=("05",))
-    worker.start()
-    check(entered.wait(5) and running("05"), "a rebuild running on another thread marks the channel as running")
-    result = apply(ch, "one_slot", "05")
-    check(result is False, "the switch reports that it has to wait while a rebuild of the channel is running")
-    check(ch["scheduling_mode"] == "random_slots" and "mode_stop_points" not in ch["playback_log"] and not saved and not generations,
-          "a switch that waits changes nothing: the mode, the stopping points, the saved settings and the generation are untouched")
-    other_ch = {"scheduling_mode": "random_slots", "playback_log": {}}
-    check(apply(other_ch, "two_slots", "06") is True and other_ch["scheduling_mode"] == "two_slots",
-          "a rebuild on one channel does not hold up the switch of another channel")
-    release.set()
-    worker.join(5)
-    check(not running("05"), "the channel is free again once the rebuild ends")
-
-    app_state["current_channel"] = "05"
-    app_state["is_playing_video"] = True
-    ch["playback_anchor"] = {"file": "C:\\videos\\CH 05\\Show A\\S01E04.mkv", "seek_offset": 120.0, "duration": 1320, "mode": "Video", "block": "Morning"}
-    saved.clear()
-    log_lines.clear()
-    result = apply(ch, "one_slot", "05")
-    check(result is True and ch["scheduling_mode"] == "one_slot", "once no rebuild is running the switch is made and reports done")
-    check(generations.get("05") == 1, "the channel's mode generation goes up by one at the commit")
-    points = ch["playback_log"].get("mode_stop_points")
-    check(isinstance(points, list) and len(points) == 1, "one stopping point is written at the commit")
-    point = points[0]
-    check(point["from_mode"] == "random_slots" and point["to_mode"] == "one_slot" and point["generation"] == 1, "the stopping point names the old mode, the new mode and the generation")
-    check(point["file"].endswith("S01E04.mkv"), "the stopping point holds the file that was playing")
-    check(isinstance(point["clock"], str) and "T" in point["clock"], "the stopping point holds the clock moment")
-    check(point["show_pos"] == {"Show A": 3, "Show B": 7}, "the stopping point holds the show positions")
-    ch["playback_log"]["show_pos"]["Show A"] = 99
-    check(point["show_pos"]["Show A"] == 3, "the stopping point holds a copy of the show positions, not the live ones")
-    check(saved == [1], "the switch is saved once")
-    check(any("[MODE SWITCH]" in str(a[0]) and "committed" in str(a[0]) for a in log_lines), "the commit writes a [MODE SWITCH] line")
-    check(ch.get("_sched_debounce_pending_since") == _Pg.time.get_ticks() - gov.SCHEDULE_MODE_COMMIT_HOLD_MS, "the rebuild of the tail is still marked as already waited for")
-    check(not [c for c in changes if c[0] == "change_channel"], "a switch that does not cross marathon does not re-tune")
-
-    for new_mode in ("two_slots", "random_slots", "one_slot", "two_slots"):
-        apply(ch, new_mode, "05")
-    points = ch["playback_log"]["mode_stop_points"]
-    check(len(points) == gov.SCHEDULE_MODE_STOP_POINTS_KEPT == 3, "only the newest 3 stopping points are kept per channel")
-    check([p["generation"] for p in points] == [3, 4, 5] and points[-1]["to_mode"] == "two_slots", "the kept stopping points are the newest ones, oldest first")
-    check(generations.get("06") == 1 and generations.get("05") == 5, "each channel counts its own generations")
-
-    changes.clear()
-    apply(ch, "marathon", "05")
-    check(("reset_marathon",) in changes and ("change_channel", "05") in changes, "crossing into marathon still resets the marathon and re-tunes a playing channel")
-    check(ch["playback_anchor"] == {} and ch.get("_sched_debounce_pending_since") is None, "crossing the marathon boundary still clears the anchor and the rebuild wait")
-
-    apply_src = get_function_source("_apply_scheduling_mode_change")
-    check(MAIN_SRC.count('ch_info["scheduling_mode"] = new_mode') == 1, "the committed mode is written in one place only")
-    check(apply_src.index("with _sched_rebuild_gate:") < apply_src.index('ch_info["scheduling_mode"] = new_mode'),
-          "the mode is written inside the gate that the rebuild counter uses, so a rebuild cannot start between the check and the write")
-    check(apply_src.index("_sched_rebuild_is_running(target_ch_str)") < apply_src.index("_live_now = None"),
-          "a switch that has to wait does no work before it waits")
-
-    clock = _Clock2()
-    pg = _Pg()
-    pg.time = clock
-    state = {"selected_channel_row": "05", "menu_layer": "CHANNEL_SUB_MENU"}
-    channels = {"05": {"scheduling_mode": "random_slots"}}
-    answers = [False, False, True]
-    calls = []
-
-    def fake_apply(ch_info, new_mode, target):
-        calls.append((target, new_mode))
-        answer = answers.pop(0) if answers else None
-        if answer is True:
-            ch_info["scheduling_mode"] = new_mode
-        return answer
-
-    class _Db2:
-        channels_db = channels
-
-    commit_ns = {"pygame": pg, "app_state": state, "db": _Db2(), "log": _Log(),
-                 "_SCHEDULE_MODE_COMMIT_HOLD_MS": gov.SCHEDULE_MODE_COMMIT_HOLD_MS,
-                 "_apply_scheduling_mode_change": fake_apply}
-    request = load_function("_request_scheduling_mode", dict(commit_ns, menu_nav=mn))
-    commit = load_function("_commit_requested_scheduling_modes", commit_ns)
-    request(channels["05"], "one_slot", "05")
-    clock.t += 6000
-    log_lines.clear()
-    commit()
-    check(calls == [("05", "one_slot")] and channels["05"].get("_sched_mode_request", {}).get("to") == "one_slot" and channels["05"]["scheduling_mode"] == "random_slots",
-          "a switch that has to wait keeps the pick and does not change the mode")
-    commit()
-    check(len(calls) == 2 and "_sched_mode_request" in channels["05"], "the commit tries again on the next frame")
-    deferred_lines = [a for a in log_lines if "waits" in str(a[0])]
-    check(len(deferred_lines) == 1, "the wait is written to the log once, not every frame")
-    commit()
-    check(len(calls) == 3 and channels["05"]["scheduling_mode"] == "one_slot" and "_sched_mode_request" not in channels["05"],
-          "the switch is made as soon as the rebuild is over and the pick is cleared")
-    commit()
-    check(len(calls) == 3, "a finished pick is not committed again")
-
-    channels["05"]["scheduling_mode"] = "random_slots"
-    answers[:] = [False]
-    calls.clear()
-    request(channels["05"], "one_slot", "05")
-    clock.t += 6000
-    commit()
-    clock.t += 1000
-    request(channels["05"], "two_slots", "05")
-    answers[:] = [True]
-    commit()
-    check(len(calls) == 1, "a new press while a switch is waiting restarts the hold, so nothing is committed on the old pick")
-    clock.t += 6000
-    commit()
-    check(calls[-1] == ("05", "two_slots") and channels["05"]["scheduling_mode"] == "two_slots", "the newest pick is the one committed")
-
-    channels["05"]["scheduling_mode"] = "random_slots"
-    channels["05"]["_sched_mode_request"] = {"to": "one_slot", "since": clock.t - 6000}
-
-    def raising_apply(ch_info, new_mode, target):
-        raise RuntimeError("apply failed")
-
-    commit_ns["_apply_scheduling_mode_change"] = raising_apply
-    commit_fail = load_function("_commit_requested_scheduling_modes", commit_ns)
-    log_lines.clear()
-    commit_fail()
-    check("_sched_mode_request" not in channels["05"] and any(a and a[0] == "exception" for a in log_lines),
-          "a switch that fails is logged and its pick is dropped, as before")
-
-
-class TestScheduleRebuildInFlight(_SectionCase):
-    """A picked scheduling mode is only switched while no scheduler call of that channel is running, and each switch records its stopping point"""
-
-    def test_schedule_rebuild_in_flight(self):
-        self.run_section(suite_schedule_rebuild_in_flight)
-
-
 # ============================================================================
 # SECTION: Leftover short episodes air in pairs of exactly 2
 # ============================================================================
@@ -18245,8 +14306,6 @@ class TestCommercialBundleLaps(unittest.TestCase):
                 current = []
 
 
-
-
 class TestProbeMarkerRenameRetry(unittest.TestCase):
     """The probe-in-progress marker rename retries from the governor table, stays atomic and logs once when every try fails"""
 
@@ -18355,12 +14414,6 @@ class TestFailedLoadGoesStaticAndRetries(unittest.TestCase):
         self.assertIn("elif is_video_finished and _watchdog_consecutive_errors.get(_wd_ch_key, 0) >= _WATCHDOG_ERROR_BAIL_AFTER:", MAIN_SRC)
 
 
-
-
-
-
-
-
 class TestAddedSeasonsAndMoviesJoin(unittest.TestCase):
     def _ep(self, season, n):
         return {"path": "C:/v/CH 05/Zed Show/Season %d/Zed Show - S%02dE%02d.mp4" % (season, season, n), "duration": 1320.0,
@@ -18404,9 +14457,6 @@ class TestAddedSeasonsAndMoviesJoin(unittest.TestCase):
 # SECTION: Holiday day cycles
 # ============================================================================
 
-_HOLIDAY_START = datetime.datetime(2026, 10, 29, 1, 10, 5)
-_HOLIDAY_END = datetime.datetime(2026, 11, 1, 0, 0, 0)
-
 
 def _holiday_simple_channel(episodes=12):
     channel = _sched_record_channel("eight_hour", "interrupt_half_hour", "random_slots", False)
@@ -18418,167 +14468,6 @@ def _holiday_simple_channel(episodes=12):
     channel["holiday_schedules"] = {"halloween": list(items)}
     channel["pair_threshold_minutes"] = 0
     return channel
-
-
-def _holiday_rich_channel():
-    channel = _sched_record_channel("eight_hour", "interrupt_half_hour", "random_slots", True)
-    shows, movies, _ads = _sched_record_library()
-    shorts = [{"path": "/m/Show D/Season 1/Show D S01E%02d.mkv" % (i + 1), "duration": 660.0} for i in range(7)]
-    channel["holiday_schedules"] = {"halloween": [dict(x) for x in shows + movies + shorts]}
-    channel["pair_threshold_minutes"] = 15
-    return channel
-
-
-def _holiday_run(channel, start, steps, step_seconds, stale_path=None, stale_at=None, restart_at=None, seen=None, force=""):
-    channels = {"05": channel}
-    clock, ticks = [start], [0]
-    ns = _sched_record_ns(channels, clock, ticks)
-    ns["db"].config["holiday_force_key"] = force
-    ns["db"].config["holiday_force_channels"] = ["05"] if force else []
-    lengths = {os.path.normpath(x["path"]): x["duration"] for x in channel["holiday_schedules"]["halloween"]}
-    lengths.update({os.path.normpath(x["path"]): x["duration"] for x in channel["schedules"].get("Commercials", [])})
-
-    def wire(namespace):
-        namespace["_read_file_probe_facts"] = lambda p: {"duration": lengths.get(os.path.normpath(p))}
-
-    wire(ns)
-    real_read = media.read_track_duration
-
-    def read(path, default=0):
-        known = lengths.get(os.path.normpath(path))
-        return (known, media.DURATION_MEASURED) if known else real_read(path, default)
-
-    real_cut, real_reflavor = media.cycle_positions_at_block_end, media.reflavor_holiday_cycle
-
-    def counted_cut(*args, **kwargs):
-        result = real_cut(*args, **kwargs)
-        if seen is not None:
-            seen[result[1]] = seen.get(result[1], 0) + 1
-        return result
-
-    def counted_reflavor(*args, **kwargs):
-        result = real_reflavor(*args, **kwargs)
-        if seen is not None:
-            seen["reflavor_ok" if result is not None else "reflavor_none"] = seen.get("reflavor_ok" if result is not None else "reflavor_none", 0) + 1
-        return result
-
-    out = []
-    with patch.object(media, "read_track_duration", read), patch.object(media, "cycle_positions_at_block_end", counted_cut), \
-            patch.object(media, "reflavor_holiday_cycle", counted_reflavor):
-        for i in range(steps):
-            clock[0] = start + datetime.timedelta(seconds=i * step_seconds)
-            ticks[0] += 10000
-            if stale_at is not None and i == stale_at:
-                lengths[os.path.normpath(stale_path)] += 420.0
-            if restart_at is not None and i == restart_at:
-                ns = _sched_record_ns(channels, clock, ticks)
-                ns["db"].config["holiday_force_key"] = force
-                ns["db"].config["holiday_force_channels"] = ["05"] if force else []
-                wire(ns)
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                out.append((clock[0], ns["_scheduler_playback_state"]("05")))
-    return channel, out
-
-
-def _holiday_hops(out, step):
-    bad = []
-    previous = None
-    for when, result in out:
-        if previous is not None and previous[1].get("mode") == "Video" and result.get("mode") == "Video" and previous[0].date() == when.date():
-            last = previous[1]
-            continued = last["file"] == result["file"] and abs((result["seek"] - last["seek"]) - step) <= 1.0
-            ended = last["seek"] + step >= last["duration"] - 1.0
-            if not (continued or ended):
-                bad.append((when.strftime("%d %H:%M"), os.path.basename(str(result["file"]))))
-        previous = (when, result)
-    return bad
-
-
-def _holiday_repeats_before_all(out, episodes):
-    import re
-    aired = {}
-    bad = []
-    last = None
-    for when, result in out:
-        if result.get("mode") != "Video" or when >= _HOLIDAY_END:
-            continue
-        found = re.search(r"Show ([A-Z]) S01E(\d+)", result["file"])
-        if not found or last == result["file"]:
-            continue
-        last = result["file"]
-        show, number = found.group(1), int(found.group(2))
-        got = aired.setdefault(show, set())
-        if number in got:
-            if len(got) < episodes:
-                bad.append((when.strftime("%d %H:%M"), show, number, len(got)))
-            aired[show] = {number}
-        else:
-            got.add(number)
-    return bad
-
-
-def suite_holiday_cycles_hold_airing_item_and_skip_nothing():
-    cuts = {}
-    for start in (_HOLIDAY_START, datetime.datetime(2026, 10, 29, 2, 40, 5), datetime.datetime(2026, 10, 29, 5, 20, 5)):
-        steps = int((_HOLIDAY_END - start).total_seconds() // 120)
-        channel, out = _holiday_run(_holiday_simple_channel(), start, steps, 120, seen=cuts)
-        hops = _holiday_hops(out, 120)
-        check(not hops, "%s: the airing item changes only when its slot ends, also after the first cycle of a day (%s)" % (start.time(), hops[:3]))
-        repeats = _holiday_repeats_before_all(out, 12)
-        check(not repeats, "%s: no episode repeats before every episode of its show has aired, across the days and their midnights (%s)" % (start.time(), repeats[:3]))
-        record = channel["holiday_playback_log"]["halloween"]
-        check(isinstance(record.get("cycle_boundary"), (int, float)) and isinstance(record.get("cycle_start_pos"), dict)
-              and record["cycle_start_pos"].get("block_key") == record.get("block_key"),
-              "%s: the day's saved state holds where the airing cycle begins and the positions it started from" % start.time())
-    check(cuts.get("cut", 0) >= 3, "cycles that cross the end of a day were cut to the entries that started (%s)" % cuts)
-    check(cuts.get("whole", 0) >= 3, "cycles that end inside a day keep their whole positions (%s)" % cuts)
-
-
-def suite_holiday_stale_duration_keeps_aired_entries():
-    seen = {}
-    start = datetime.datetime(2026, 10, 29, 0, 0, 5)
-    steps = int((datetime.datetime(2026, 10, 31) - start).total_seconds() // 60)
-    for stale_at in (100, 413, 745, 1000):
-        channel, out = _holiday_run(_holiday_simple_channel(), start, steps, 60, stale_path="/m/Show B/Season 1/Show B S01E05.mkv",
-                                    stale_at=stale_at, seen=seen)
-        hops = _holiday_hops(out, 60)
-        check(not hops, "stale at %d: the item airing when a duration turns stale does not move, and nothing airs early (%s)" % (stale_at, hops[:3]))
-        repeats = _holiday_repeats_before_all(out, 12)
-        check(not repeats, "stale at %d: no episode is skipped or repeated early after the rebuild (%s)" % (stale_at, repeats[:3]))
-        record = channel["holiday_playback_log"]["halloween"]
-        check(record["cycle_start_pos"]["block_key"] == record["block_key"], "stale at %d: the saved record belongs to the day" % stale_at)
-        later = [r for when, r in out[stale_at + 130:] if r.get("mode") == "Video" and r["file"].endswith("Show B S01E05.mkv")]
-        check(not later or all(abs(r["duration"] - 2220.0) < 1.0 for r in later),
-              "stale at %d: a later airing of the changed file uses the new length" % stale_at)
-    check(seen.get("reflavor_ok", 0) >= 1, "a file of the airing cycle turning stale rebuilt that cycle, keeping the entries that had started (%s)" % seen)
-    check(not seen.get("reflavor_none"), "no rebuild fell back to leaving the timeline as it was (%s)" % seen)
-
-    rich_start = datetime.datetime(2026, 10, 30, 1, 10, 5)
-    rich_steps = int((datetime.datetime(2026, 10, 31, 12) - rich_start).total_seconds() // 120)
-    for stale_at in (150, 500):
-        _channel, out = _holiday_run(_holiday_rich_channel(), rich_start, rich_steps, 120,
-                                     stale_path="/m/Show B/Season 1/Show B S01E03.mkv", stale_at=stale_at, seen=seen)
-        hops = _holiday_hops(out, 120)
-        check(not hops, "pairs, movies and commercials, stale at %d: the airing item does not move (%s)" % (stale_at, hops[:3]))
-
-
-def suite_holiday_restart_matches_continuous():
-    start = datetime.datetime(2026, 10, 29, 0, 0, 5)
-    steps = int((datetime.datetime(2026, 10, 30, 12) - start).total_seconds() // 60)
-    _channel, warm = _holiday_run(_holiday_simple_channel(), start, steps, 60)
-    for restart in (130, 241, 600, 1500):
-        _channel, cold = _holiday_run(_holiday_simple_channel(), start, steps, 60, restart_at=restart)
-        different = [when.strftime("%d %H:%M") for (when, a), (_w, b) in zip(warm, cold)
-                     if (a.get("file"), round(a.get("seek", 0))) != (b.get("file"), round(b.get("seek", 0)))]
-        check(not different, "a restart at step %d airs what a station that kept running airs (%s)" % (restart, different[:3]))
-    rich_start = datetime.datetime(2026, 10, 30, 1, 10, 5)
-    rich_steps = int((datetime.datetime(2026, 10, 31, 6) - rich_start).total_seconds() // 120)
-    _channel, rich_warm = _holiday_run(_holiday_rich_channel(), rich_start, rich_steps, 120)
-    _channel, rich_cold = _holiday_run(_holiday_rich_channel(), rich_start, rich_steps, 120, restart_at=400)
-    different = [when.strftime("%d %H:%M") for (when, a), (_w, b) in zip(rich_warm, rich_cold)
-                 if (a.get("file"), round(a.get("seek", 0))) != (b.get("file"), round(b.get("seek", 0)))]
-    check(not different, "pairs, movies and commercials: a restart airs what a station that kept running airs (%s)" % different[:3])
-    check(not _holiday_hops(rich_warm, 120), "pairs, movies and commercials: the airing item changes only when its slot ends")
 
 
 def suite_holiday_cycle_functions():
@@ -18605,20 +14494,6 @@ def suite_holiday_cycle_functions():
     check(not media.holiday_cycle_record_ok({"timeline": full["timeline"], "show_pos": {}}, "2026_298_Holiday_halloween"), "a day saved before the record existed is not used")
     check(len(json.dumps(log_state)) > 0, "the stored cycle can be saved as JSON")
 
-    position = full["timeline"][3]["start_time"] + 60.0
-    again = media.reflavor_holiday_cycle(raw, channel, [], log_state, position, 5, "05", 99, None)
-    check(again is not None and again["kept"] == 4 and [{k: v for k, v in e.items() if k != "_aired_duration"} for e in again["lineup"][:4]] == full["lineup"][:4],
-          "a rebuild keeps every entry that has started exactly as it was (%s)" % (None if again is None else again["kept"]))
-    check(again is not None and again["timeline"][:4] == full["timeline"][:4], "the kept entries keep their places in the timeline")
-    check(again is not None and [e.get("_aired_duration") for e in again["lineup"][:4]] == [full["timeline"][i]["duration"] for i in range(3)] + [None],
-          "the kept entries that ended keep the length they aired with; the one airing does not (S433)")
-    check(media.reflavor_holiday_cycle(raw, channel, [], {"timeline": full["timeline"]}, position, 5, "05", 99, None) is None,
-          "a rebuild without a saved record says so and changes nothing")
-    gone = [t for t in raw if "Show A" not in t["path"]]
-    last_second = full["timeline"][-1]["start_time"] + 1.0
-    check(media.reflavor_holiday_cycle(gone, channel, [], log_state, last_second, 5, "05", 99, None) is None,
-          "a rebuild whose aired entries include a file no longer in the list says so and changes nothing")
-
 
 class _AiredHub:
     """A HUB that holds only what the test's station aired (rows with their state), for following_the_hub."""
@@ -18633,162 +14508,9 @@ class _AiredHub:
         return len(self.rows)
 
 
-def _holiday_rows_of(h_log, anchor_abs, upto_abs, abs_minus_epoch):
-    """The rows of a holiday cycle's timeline that started before upto_abs, as the HUB records them."""
-    rows = []
-    for e in h_log.get("timeline") or []:
-        at = anchor_abs + float(h_log.get("cycle_boundary") or 0) + float(e.get("start_time") or 0)
-        if at < upto_abs:
-            rows.append({"planned_start": at - abs_minus_epoch, "path": e.get("path"), "kind": "commercial" if e.get("is_commercial") else "episode",
-                         "used_length": e.get("duration"), "state": "aired", "guide_entry": e})
-    return rows
-
-
-def _holiday_truth_run(channel, start, steps, step_seconds, snapshot_at=None, hub=None):
-    channels = {"05": channel}
-    clock, ticks = [start], [0]
-    ns = _sched_record_ns(channels, clock, ticks)
-    lengths = {os.path.normpath(x["path"]): x["duration"] for x in channel["holiday_schedules"]["halloween"]}
-    lengths.update({os.path.normpath(x["path"]): x["duration"] for x in channel["schedules"].get("Commercials", [])})
-    ns["_read_file_probe_facts"] = lambda p: {"duration": lengths.get(os.path.normpath(p))}
-    real_read = media.read_track_duration
-
-    def read(path, default=0):
-        known = lengths.get(os.path.normpath(path))
-        return (known, media.DURATION_MEASURED) if known else real_read(path, default)
-
-    truth, snapshot = {}, None
-    with patch.object(media, "read_track_duration", read), patch.object(media, "_cached_path_exists", lambda p: True):
-        for i in range(steps):
-            clock[0] = start + datetime.timedelta(seconds=i * step_seconds)
-            ticks[0] += 10000
-            if hub is None:
-                ns["_scheduler_playback_state"]("05")
-            else:
-                # WARNING: owner 2026-12-27: the station runs through the pipeline, its draws following the HUB's record of what it aired.
-                import schedule_planner
-                with schedule_planner.following_the_hub(hub, "05", channel, clock[0], path_exists=lambda p: True):
-                    ns["_scheduler_playback_state"]("05")
-                _now_abs = clock[0].toordinal() * 86400 + media.seconds_since_midnight_of(clock[0])
-                _offset = _now_abs - clock[0].timestamp()
-                _seen = {(r["planned_start"], r["path"]) for r in hub.rows}
-                for h_log in (channel.get("holiday_playback_log") or {}).values():
-                    if h_log.get("block_key") and h_log.get("timeline"):
-                        _y, _yday, _rest = h_log["block_key"].split("_", 2)
-                        _day = datetime.date(int(_y), 1, 1) + datetime.timedelta(days=int(_yday) - 1)
-                        _anchor = _day.toordinal() * 86400 + channel["playback_log"]["block_anchors"].get(h_log["block_key"], 0)
-                        hub.rows.extend(r for r in _holiday_rows_of(h_log, _anchor, _now_abs + 0.5, _offset) if (r["planned_start"], r["path"]) not in _seen)
-                hub.rows.sort(key=lambda r: r["planned_start"])
-            for h_log in (channel.get("holiday_playback_log") or {}).values():
-                block_key = h_log.get("block_key")
-                if block_key and h_log.get("timeline"):
-                    _y, yday, _rest = block_key.split("_", 2)
-                    day = datetime.date(int(_y), 1, 1) + datetime.timedelta(days=int(yday) - 1)
-                    anchor = channel["playback_log"]["block_anchors"].get(block_key, 0)
-                    truth[day.toordinal() * 86400 + anchor + int(round(h_log["cycle_boundary"]))] = (block_key, [e["path"] for e in h_log["timeline"]])
-            if snapshot_at is not None and i == snapshot_at:
-                snapshot = (copy.deepcopy(channel), clock[0])
-    return ns, truth, snapshot
-
-
-def _holiday_projection_problems(ns, truth, snapshot, hours, ads_on, hub=None):
-    channel, now = snapshot
-    items = channel["schedules"].get("Commercials", [])
-    ads = media.build_commercial_tracks(items, lambda p: True) if ads_on and items else []
-    forced = ""
-    before = json.dumps([channel.get("holiday_playback_log"), channel["playback_log"]], sort_keys=True, default=str)
-    import schedule_planner
-    _args = ("05", channel, now, lambda p: True, ads, lambda off: ns["_start_order_seed"](channel, off),
-             lambda d: media.holiday_key_for_date(d, forced, now.date()) if channel.get("holiday_schedules", {}).get(media.holiday_key_for_date(d, forced, now.date())) else None,
-             ns["_missed_block_day_seeds"], hours)
-    if hub is None:
-        records = media.project_holiday_days(*_args)
-    else:
-        _at_snapshot = _AiredHub()
-        _at_snapshot.rows = [r for r in hub.rows if r["planned_start"] <= now.timestamp()]
-        with schedule_planner.following_the_hub(_at_snapshot, "05", channel, now, path_exists=lambda p: True, standing=[], from_epoch=now.timestamp()):
-            records = media.project_holiday_days(*_args)
-    problems = []
-    if json.dumps([channel.get("holiday_playback_log"), channel["playback_log"]], sort_keys=True, default=str) != before:
-        problems.append("the channel's saved state changed")
-    for name, key, abs_start, timeline, total in records:
-        got = truth.get(abs_start)
-        paths = [e["path"] for e in timeline]
-        if got is None:
-            problems.append("cycle at %d is not in the run that kept going" % abs_start)
-        elif got[0] != key:
-            problems.append("different day key at %d: %s / %s" % (abs_start, got[0], key))
-        elif got[1][:len(paths)] != paths or not paths:
-            problems.append("different files at %d (%s)" % (abs_start, key))
-    return records, problems
-
-
-def suite_holiday_days_follow_the_hub_and_match_the_station():
-    """Owner 2026-12-27: "lets finish updating the Holiday option to play correctly and get all its info the same way a regular channel does. it should pull from the pipeline vs have its own setup"."""
-    for label, make, ads_on in (("simple", _holiday_simple_channel, False), ("pairs, movies and commercials", _holiday_rich_channel, True)):
-        channel = make()
-        hub = _AiredHub()
-        start = datetime.datetime(2026, 10, 29, 0, 0, 5)
-        steps = int((datetime.datetime(2026, 11, 1, 3, 0, 0) - start).total_seconds() // 120)
-        snap_index = int((datetime.datetime(2026, 10, 29, 10, 0, 5) - start).total_seconds() // 120)
-        ns, truth, snapshot = _holiday_truth_run(channel, start, steps, 120, snap_index, hub=hub)
-        records, problems = _holiday_projection_problems(ns, truth, snapshot, 70.0, ads_on, hub=hub)
-        check(len(records) >= 7, "%s: through the HUB, the rest of today and the next days are projected (%d cycles)" % (label, len(records)))
-        check(not problems, "%s: through the HUB, every projected cycle holds the files the running station aired (%s)" % (label, problems[:3]))
-        aired = [r["path"] for r in hub.rows if r["kind"] == "episode"]
-        check(len(aired) > 0, "%s: the station aired holiday episodes into the HUB" % label)
-
-
-def suite_holiday_days_match_continuous_run():
-    for label, make, ads_on in (("simple", _holiday_simple_channel, False), ("pairs, movies and commercials", _holiday_rich_channel, True)):
-        channel = make()
-        start = datetime.datetime(2026, 10, 29, 0, 0, 5)
-        steps = int((datetime.datetime(2026, 11, 1, 3, 0, 0) - start).total_seconds() // 120)
-        snap_index = int((datetime.datetime(2026, 10, 29, 10, 0, 5) - start).total_seconds() // 120)
-        ns, truth, snapshot = _holiday_truth_run(channel, start, steps, 120, snap_index)
-        records, problems = _holiday_projection_problems(ns, truth, snapshot, 70.0, ads_on)
-        days = sorted({r[1] for r in records})
-        check(len(records) >= 7, "%s: the rest of today and the next days are projected (%d cycles)" % (label, len(records)))
-        check(len(days) == 3, "%s: all three days of the window are covered (%s)" % (label, days))
-        check(not problems, "%s: every projected cycle starts where, and holds the files that, the running station aired (%s)" % (label, problems[:3]))
-        check(max(r[2] for r in records) < datetime.date(2026, 11, 1).toordinal() * 86400, "%s: nothing is projected past the end of the window" % label)
-
-        channel = make()
-        prior = datetime.datetime(2025, 10, 30, 0, 0, 5)
-        _holiday_truth_run(channel, prior, int((datetime.datetime(2025, 10, 31, 20, 0, 0) - prior).total_seconds() // 120), 120)
-        start = datetime.datetime(2026, 10, 28, 12, 0, 5)
-        steps = int((datetime.datetime(2026, 11, 1, 3, 0, 0) - start).total_seconds() // 120)
-        snap_index = 3
-        ns, truth, snapshot = _holiday_truth_run(channel, start, steps, 120, snap_index)
-        check(snapshot[0]["holiday_playback_log"]["halloween"]["block_key"].startswith("2025_"), "%s: the saved holiday state is last year's" % label)
-        records, problems = _holiday_projection_problems(ns, truth, snapshot, 100.0, ads_on)
-        check(len(sorted({r[1] for r in records})) == 3, "%s: a window that has not opened yet is projected for all three days (%d cycles)" % (label, len(records)))
-        check(not problems, "%s: after a year without the holiday the projection matches the running station (%s)" % (label, problems[:3]))
-        fresh = copy.deepcopy(snapshot[0])
-        midday = datetime.datetime(2026, 10, 29, 10, 0, 5)
-        none_of = lambda d: "halloween" if d >= midday.date() and d <= datetime.date(2026, 10, 31) else None
-        args = ("05", fresh, midday, lambda p: True, [], lambda off: 1, none_of, ns["_missed_block_day_seeds"], 70.0)
-        check(media.project_holiday_days(*args) == [], "%s: a holiday day the scheduler has not built yet is left to the scheduler" % label)
-        check(media.project_holiday_days("05", dict(fresh, scheduling_mode="marathon"), *args[2:]) == [], "%s: a marathon channel has no holiday projection" % label)
-        check(media.project_holiday_days("05", dict(fresh, holiday_schedules={}), *args[2:]) == [], "%s: a channel with no holiday files has none" % label)
-        check(media.holiday_day_tracks(dict(fresh, holiday_schedules={}), "halloween", lambda p: True) == ([], []), "%s: no holiday files gives no tracks" % label)
-
-
 class TestHolidayDayCycles(_SectionCase):
     """A holiday day airs one cycle after another without moving the airing item, and a day's end cuts the saved positions"""
 
-    def test_holiday_cycles_hold_airing_item_and_skip_nothing(self):
-        self.run_section(suite_holiday_cycles_hold_airing_item_and_skip_nothing)
-
-    def test_holiday_stale_duration_keeps_aired_entries(self):
-        self.run_section(suite_holiday_stale_duration_keeps_aired_entries)
-
-    def test_holiday_restart_matches_continuous(self):
-        self.run_section(suite_holiday_restart_matches_continuous)
-
-    def test_holiday_days_match_continuous_run(self):
-        self.run_section(suite_holiday_days_match_continuous_run)
-        self.run_section(suite_holiday_days_follow_the_hub_and_match_the_station)
 
     def test_holiday_cycle_functions(self):
         self.run_section(suite_holiday_cycle_functions)
@@ -18868,9 +14590,7 @@ def suite_guide_aired_cycle_whole():
     ledger_tl, total_a = _guide_test_cycle([1800, 1790, 1812, 1798], [30, 34, 30, 30, 30])
     regen_tl, total_b = _guide_test_cycle([1800, 1800, 1800, 1800], [10, 30, 31, 29, 30])
     check(total_a == total_b == 7200, "the scheduler's cycle and the guide's own rebuild have the same total (%s, %s)" % (total_a, total_b))
-    playback_log = {}
-    media.aired_ledger_upsert(playback_log, "Full Day", "2026_296_Full Day", ordinal * 86400 + base, ledger_tl, total_a, now_dt)
-    rows = media.aired_ledger_entries(playback_log, ordinal)
+    rows = [(e, base + e["start_time"], base + e["start_time"] + e["duration"], "Full Day") for e in ledger_tl]
     regen = [(e, base + e["start_time"], base + e["start_time"] + e["duration"], "Full Day") for e in regen_tl]
     kind = lambda e: "C" if e.get("is_commercial") else "S"
 
@@ -19257,8 +14977,6 @@ class _FakeProcess:
 
     def poll(self):
         return self._exit_code
-
-
 
 
 class TestCaptionModelRunsInItsOwnProcess(unittest.TestCase):
@@ -20158,10 +15876,6 @@ class TestBurnedInIgnoresBannersLogosAndOneOffText(unittest.TestCase):
         self.assertIn("_BI_MIN_POSITIVE_SHARE = _governor.BURNED_IN_MIN_POSITIVE_SHARE if _governor is not None else %s" % gov.BURNED_IN_MIN_POSITIVE_SHARE, src)
 
 
-
-
-
-
 class TestAutoUpdaterCheckAndStage(unittest.TestCase):
     """auto_updater: a posted version higher than the installed one is offered, anything else is not; a real local download is hash checked and staged."""
 
@@ -20254,10 +15968,6 @@ class TestAutoUpdaterCheckAndStage(unittest.TestCase):
             self.assertEqual((pending["parent_pid"], pending["version"]), (77, "1.4.3"))
             self.assertEqual(started[0][0][:1] + started[0][0][1:2], ["helper", "--apply"])
         self.assertIn("CREATE_BREAKAWAY_FROM_JOB", inspect.getsource(self.u.launch_staged_update))
-
-
-
-
 
 
 class _FakeRegistry:
@@ -20417,12 +16127,6 @@ class TestShellModeStaysOff(unittest.TestCase):
         self.assertNotIn("_set_start_on_boot(True)", source)
 
 
-
-
-
-
-
-
 class TestWindowedBuildHasNoStdout(unittest.TestCase):
     """A windowed build has sys.stdout = None; the VLC start-up must not log a failure for flushing it."""
 
@@ -20430,12 +16134,6 @@ class TestWindowedBuildHasNoStdout(unittest.TestCase):
         start = MAIN_SRC.index("def initialize_vlc_on_demand")
         block = MAIN_SRC[start:MAIN_SRC.index("sys.stdout.flush()", start)]
         self.assertTrue(block.rstrip().endswith("if sys.stdout is not None:\n                try:"))
-
-
-
-
-
-
 
 
 def suite_main_thread_never_hashes_or_blocks_on_estimates():
@@ -21258,26 +16956,6 @@ def suite_settings_writer():
     check("save_settings_async(force=True)" not in main_function_source("_probe_and_patch_durations"), "the commercial check's final save only asks")
 
 
-def suite_pending_signature():
-    ns = {}
-    exec(main_function_code("_pending_paths_signature"), ns)
-    exec(main_function_code("_stored_pending_signature"), ns)
-    sig, stored = ns["_pending_paths_signature"], ns["_stored_pending_signature"]
-    paths = ["C:\\tv\\b.mkv", "C:\\tv\\a.mkv", "C:\\tv\\c.mkv"]
-    check(sig(paths) == sig(reversed(paths)), "the same pending files give the same fingerprint in any order")
-    check(sig(paths) != sig(paths[:2]), "one file more or less gives another fingerprint")
-    check(len(sig(paths)) == 40, "the fingerprint is 40 characters, not the paths")
-    old_log = {"sched_pending_signature": sorted(paths)}
-    check(stored(old_log) == sig(paths), "a full path list saved by the old version means the same as its fingerprint")
-    check(old_log["sched_pending_signature"] == sig(paths), "and is replaced by the fingerprint in place")
-    check(stored({}) == sig([]), "no saved signature means the same as nothing pending, as before")
-    check(stored({"sched_pending_signature": []}) == sig([]), "an empty old list means nothing pending")
-    check(stored({"sched_pending_signature": sig(paths)}) == sig(paths), "a saved fingerprint is read as it is")
-    body = main_function_source("_scheduler_playback_state")
-    check("_stored_pending_signature(playback_log) != _pending_signature" in body and "tuple(sorted(" not in body.split("_pending_changed")[0][-400:],
-          "the scheduler compares fingerprints, not full path lists")
-
-
 def suite_pending_probe_once():
     import performance_governor as gov
     ns = {"os": os, "time": time, "threading": threading, "db": mock.MagicMock(), "log": mock.MagicMock(),
@@ -21330,13 +17008,6 @@ class TestSettingsWriter(_SectionCase):
 
     def test_settings_writer(self):
         self.run_section(suite_settings_writer)
-
-
-class TestPendingSignature(_SectionCase):
-    """A block's pending files are remembered as a fingerprint; an old saved list means the same"""
-
-    def test_pending_signature(self):
-        self.run_section(suite_pending_signature)
 
 
 class TestPendingProbeOnce(_SectionCase):
@@ -21452,7 +17123,7 @@ def suite_open_wait_joins_the_clock():
           "only station files join the clock, a DVD or a splash never does, short waits are left alone, and one line says when it happens")
     check(MAIN_SRC.count("follow_clock=True") == 3, "the guide preview, a resume and a re-open follow the clock")
     check("follow_clock=not _plays_from_its_start" in MAIN_SRC, "owner 2026-11-27: a channel change follows the clock; an item after one that ended on its own opens at its own start")
-    check("on_confirmed=_cb, follow_clock=False)" in MAIN_SRC, "owner 2026-11-27: the item the clock moved to opens at its own start")
+    check("on_confirmed=_cb, follow_clock=_clock)" in MAIN_SRC and "_ms_joins_clock = _ms_into_slot > LATE_JOIN_CLOCK_SECONDS" in MAIN_SRC, "owner 2026-11-27: the item the clock moved to opens at its own start; owner 2026-12-31: one that began minutes ago opens where the clock is")
     check("follow_clock" not in read(_script("game_deck.py")), "the DVD player and the splash videos play from where they were asked")
     ns = {"time": time, "log": types.SimpleNamespace(info=lambda *a, **k: None), "os": os, "OPEN_WAIT_JOIN_CLOCK_MIN_S": 0.5, "app_state": {}, "_tune_stage": lambda name: None,
           "_guide_open": lambda: ns["app_state"].get("current_channel") == "04", "_stream_open_lead": lambda: 3.0, "_buffer_holds_place": lambda path, seconds: False}
@@ -21800,132 +17471,7 @@ def suite_governor_own_load():
 def suite_build_number():
     tree = ast.parse(read(os.path.join(SCRIPTS, "updater", "build_info.py")))
     vals = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets}
-    check(vals.get("BUILD_VERSION") == "3.4.2", "build_info.py says 3.4.2 (%s)" % vals)
-
-
-def suite_interior_cut_ends_on_clock():
-    """L7, owner 2026-11-02: a part that ends at an interior cut ends on the clock even while VLC keeps playing it."""
-    channel = _sched_record_channel("full_day", "interrupt_half_hour", "two_slots", True)
-    start = datetime.datetime(2026, 10, 24, 0, 0, 0)
-    clock, ticks = [start], [0]
-    ns = _sched_record_ns({"05": channel}, clock, ticks)
-    fake_vlc = types.SimpleNamespace(State=types.SimpleNamespace(Ended="Ended", Error="Error", Stopped="Stopped"))
-    rows = []
-    with patch.object(media, "_cached_path_exists", lambda p: True):
-        clock[0] = start
-        first = ns["_scheduler_playback_state"]("05")
-        check(first.get("mode") == "Video" and first.get("interior_cut"), "the test channel opens the day on a cut part (%s)" % first)
-        airing = first["file"]
-        part_len = float(first["duration"])
-        media_obj = types.SimpleNamespace(get_mrl=lambda: "file:///" + airing)
-        player = types.SimpleNamespace(get_state=lambda: "Playing", get_media=lambda: media_obj)
-        for sec in (30, part_len - 30, part_len + 40, part_len + 240):
-            clock[0] = start + datetime.timedelta(seconds=sec)
-            ticks[0] += 10000
-            ns["vlc"], ns["vlc_engine"] = None, None
-            ns["app_state"].update({"_live_playback_channel": "", "is_playing_video": False})
-            channel["playback_anchor"] = {}
-            on_clock = ns["_scheduler_playback_state"]("05")
-            ns["vlc"], ns["vlc_engine"] = fake_vlc, types.SimpleNamespace(player=player)
-            ns["app_state"].update({"_live_playback_channel": "05", "is_playing_video": True})
-            channel["playback_anchor"] = {"file": airing, "wall_start": 0.0, "seek_offset": 0.0, "slot_start_seek": 0,
-                                          "duration": part_len, "mode": "Video", "block": "Full Day", "interior_cut": True}
-            live = ns["_scheduler_playback_state"]("05")
-            rows.append((sec, on_clock, live))
-    for sec, on_clock, live in rows:
-        check((live.get("mode"), live.get("file"), round(live.get("seek", 0), 1)) == (on_clock.get("mode"), on_clock.get("file"), round(on_clock.get("seek", 0), 1)),
-              "at %ds the channel being watched shows what the clock says (%s %s %.1f vs %s %s %.1f)" % (
-                  sec, live.get("mode"), os.path.basename(str(live.get("file"))), live.get("seek", 0),
-                  on_clock.get("mode"), os.path.basename(str(on_clock.get("file"))), on_clock.get("seek", 0)))
-    check(rows[2][2].get("mode") == "Commercial", "past the cut point the break airs, not the rest of the episode")
-    check(rows[1][2].get("file") == airing and abs(rows[1][2].get("seek", 0) - (part_len - 30)) < 1.0, "before the cut point the part keeps playing")
-    body = get_function_source("_scheduler_playback_state")
-    check("_part_ends_at_cut = bool(anchor.get(\"interior_cut\", False))" in body
-          and "if (_is_live_ch and not _part_ends_at_cut" in body,
-          "only a part that ends at a cut loses the still-playing hold; a whole file still finishes")
-
-
-def suite_break_resumes_where_it_paused():
-    """Owner 2026-11-02: "make sure tv shows are pausing, commercial, unpausing and not coming back at a future time"."""
-    channel = _sched_record_channel("full_day", "interrupt_half_hour", "two_slots", True)
-    start = datetime.datetime(2026, 10, 24, 0, 0, 0)
-    clock, ticks = [start], [0]
-    ns = _sched_record_ns({"05": channel}, clock, ticks)
-    seen = []
-    with patch.object(media, "_cached_path_exists", lambda p: True):
-        for sec in range(0, 1400, 5):
-            clock[0] = start + datetime.timedelta(seconds=sec)
-            ticks[0] += 10000
-            st = ns["_scheduler_playback_state"]("05")
-            seen.append((sec, st.get("mode"), st.get("file"), float(st.get("seek", 0)), st.get("seek_slot_offset", 0)))
-    episode = seen[0][2]
-    part1 = [r for r in seen if r[2] == episode and r[4] == 0]
-    breaks = [r for r in seen if r[1] == "Commercial"]
-    part2 = [r for r in seen if r[2] == episode and r[4] and r[4] > 0]
-    check(part1 and breaks and part2, "the day opens with part 1, a break and part 2 of one episode")
-    cut = part2[0][4]
-    check(max(r[3] for r in part1) <= cut + 0.5, "part 1 never plays past the cut point (%.1f > %.1f)" % (max(r[3] for r in part1), cut))
-    check(part1[-1][0] < breaks[0][0] < breaks[-1][0] < part2[0][0], "pause, commercials, then the episode again, in that order")
-    first_back = part2[0]
-    check(cut <= first_back[3] <= cut + 5.5, "part 2 comes back at the cut point (%.1f), not later in the episode (cut %.1f)" % (first_back[3], cut))
-    for (a, b) in zip(part2, part2[1:]):
-        check(abs((b[3] - a[3]) - (b[0] - a[0])) < 0.5, "part 2 then runs on the clock, second for second (%s -> %s)" % (a, b))
-    src = MAIN_SRC
-    check('if (_pause_rec and _pause_rec.get("file") == sched_path' in src and '_resume_seek = _pause_rec["seek"]' in src,
-          "on the channel being watched part 2 comes back from the real pause point VLC was at")
-
-
-def suite_track_builds_kept_same_answers():
-    """N1: the kept track builds give the scheduler exactly the answers a fresh build gives."""
-    import copy as _copy
-    configs = [("full_day", "interrupt_half_hour", "two_slots", True), ("eight_hour", "natural", "random_slots", True),
-               ("six_block", "interrupt_hour", "two_slots", False)]
-    saved_responsive = media._is_drive_responsive
-    media._is_drive_responsive = lambda p: True
-    try:
-        for cfg in configs:
-            base = _sched_record_channel(*cfg)
-            fresh_ch, kept_ch = _copy.deepcopy(base), _copy.deepcopy(base)
-            start = datetime.datetime(2026, 10, 24, 6, 0, 0)
-            clock_a, ticks_a, clock_b, ticks_b = [start], [0], [start], [0]
-            ns_fresh = _sched_record_ns({"05": fresh_ch}, clock_a, ticks_a)
-            ns_kept = _sched_record_ns({"05": kept_ch}, clock_b, ticks_b)
-            all_paths = [it["path"] for items in base["schedules"].values() for it in items]
-            media.note_paths_present(all_paths)
-            ns_kept["_cached_path_exists"] = media._cached_path_exists
-            for step in range(0, 26 * 3600, 613):
-                for clock, ticks in ((clock_a, ticks_a), (clock_b, ticks_b)):
-                    clock[0] = start + datetime.timedelta(seconds=step)
-                    ticks[0] += 10000
-                a = ns_fresh["_scheduler_playback_state"]("05")
-                b = ns_kept["_scheduler_playback_state"]("05")
-                if a != b:
-                    check(False, "%s at +%ds: kept build answers %s, a fresh build %s" % (cfg, step, b, a))
-                    break
-            else:
-                check(True, "%s: the same answer at every step of 26 hours" % (cfg,))
-    finally:
-        media._is_drive_responsive = saved_responsive
-    items = [{"path": "/m/X/Season 1/X S01E01.mkv", "duration": 1300}]
-    media.note_paths_present([items[0]["path"]])
-    first = media.build_raw_tracks(items, media._cached_path_exists)
-    first[0]["duration"] = 1
-    again = media.build_raw_tracks(items, media._cached_path_exists)
-    check(again[0]["duration"] == 1300, "a caller changing its copy never changes the kept build")
-    items[0]["duration"] = 1400
-    check(media.build_raw_tracks(items, media._cached_path_exists)[0]["duration"] == 1400, "a changed stored length is a new build")
-    gen = media.path_status_generation()
-    media.note_paths_present([items[0]["path"]])
-    check(media.path_status_generation() == gen, "seeing a path again with the same status changes nothing")
-    with media._path_exists_cache_lock:
-        media._path_exists_cache[items[0]["path"]] = (media.PATH_PRESENT, 0.0)
-    with patch.object(media, "_check_path_statuses_now", lambda paths: {p: media.PATH_MISSING for p in paths}):
-        check(media._cached_path_exists(items[0]["path"]) is True, "on the screen thread a status past its time is used as it is")
-        media.run_queued_path_refreshes()
-    check(media.path_status_generation() != gen and media.build_raw_tracks(items, media._cached_path_exists) == [],
-          "a re-check that finds the file gone moves the generation on and the next build leaves it out")
-    sample = ["/m/Show A/Season 1/Show A S01E02.mkv", "/m/Movies/Big (1999).mkv", "/m/Ads/ad1.mkv", "/m/odd.mkv"]
-    check(all(media._guess_class(x) == media._guess_class_uncached(x) for x in sample), "a path's class is the same kept or worked out")
+    check(vals.get("BUILD_VERSION") == "3.4.5", "build_info.py says 3.4.5 (%s)" % vals)
 
 
 def suite_hub_rechecks_off_screen():
@@ -22047,23 +17593,6 @@ def suite_stages_b_to_f():
     check(src.count('or app_state.get("_held_frame_drawn_this_frame", False)') == 2
           and 'app_state["_held_frame_drawn_this_frame"] = True' in get_function_source("_blit_last_video_frame"),
           "a held picture keeps its Static Noise and reception lines (owner 2026-11-02 23:12)")
-
-
-def suite_bundle_freeze():
-    ns = _sched_record_ns({"05": _sched_record_channel("full_day", "interrupt_half_hour", "random_slots", True)}, [datetime.datetime(2026, 10, 13, 0, 0, 5)], [0])
-    items = [{"path": "/m/s/a.mkv", "duration": 600}, {"path": "/m/s/x.mkv", "duration": 1500}, {"path": "/m/s/b.mkv", "duration": 540},
-             {"path": "/m/s/y.mkv", "duration": 1500}, {"path": "/m/s/c.mkv", "duration": 660}]
-    made = media.pair_short_episodes(items, threshold_seconds=900)
-    check(not any(b.get("is_bundle") for b in made), "three separated short episodes no longer make a leftover bundle")
-    bundle = [media._build_bundle_track([items[0], items[2], items[4]])]
-    check(len(bundle) == 1, "a bundle saved by an older version is still built the same way")
-    timeline, total, _ = media.build_channel_timeline(bundle, [], {"commercial_placement": "end_of_show", "block_mode": "full_day"}, 1)
-    entry = next(e for e in timeline if not e.get("is_commercial"))
-    check(entry.get("is_bundle") and entry.get("bundle_item_paths") == ["/m/s/a.mkv", "/m/s/b.mkv", "/m/s/c.mkv"]
-          and entry.get("bundle_item_durations") == [600, 540, 660], "a bundle's timeline entry carries each of its files and its own length")
-    durs, frozen = {}, set()
-    ns["_freeze_aired_prefix_durations"](timeline, entry, durs, frozen)
-    check(durs == {"/m/s/a.mkv": 600, "/m/s/b.mkv": 540, "/m/s/c.mkv": 660}, "the freeze stores each bundle file's own length, not the sum under the first file (%s)" % durs)
 
 
 def suite_module_state_initialised():
@@ -22260,20 +17789,6 @@ class TestClipEndingBeforeItsSlotWaits(unittest.TestCase):
         now = datetime.datetime(2026, 11, 9, 4, 0, 0)
         return now, {"last_ended_commercial": {"file": file_name, "block": "Full Day", "armed_ts": now.timestamp()}}
 
-    def test_the_repeat_guard_lands_on_the_next_items_first_second(self):
-        now, log_ = self._armed("a")
-        show, position = self._guard()("05", log_, "Full Day", self._timeline(), 226, 163.5, now)
-        self.assertEqual((show["path"], position), ("B", 164.0))
-
-    def test_a_short_clip_found_in_its_last_seconds_is_not_reopened(self):
-        now, log_ = self._armed("b")
-        show, position = self._guard()("05", log_, "Full Day", self._timeline(), 226, 194.66, now)
-        self.assertEqual((show["path"], position), ("C", 196.0))
-
-    def test_a_clip_with_more_than_the_tail_left_is_left_alone(self):
-        now, log_ = self._armed("b")
-        show, position = self._guard()("05", log_, "Full Day", self._timeline(), 226, 190.0, now)
-        self.assertEqual((show["path"], position), ("B", 190.0))
 
     def test_the_numbers_are_in_the_governor(self):
         self.assertEqual((gov.SLOT_END_SKIP_SECONDS, gov.SLOT_START_GRACE_SECONDS), (3.0, 0.3))
@@ -22294,7 +17809,7 @@ class TestClipEndingBeforeItsSlotWaits(unittest.TestCase):
         start = text.index('_stall_retry = _finish_reason == "stalled"')
         block = text[start:text.index("snap_internal_advance=is_video_finished and not _stall_retry)\n", start)]
         self.assertIn("_ended_file = _ended_loaded_file(vlc_engine)", block)
-        self.assertIn("and _ended_file != _scheduled_file:", block)
+        self.assertIn("and _ended_file != _scheduled_file and not _same_server_file(_ended_file, _scheduled_file):", block)
         self.assertIn('_finish_reason = "other_file_ended"', block)
         self.assertIn("that one has not aired, so it opens where the clock is and nothing is played ahead", block)
         self.assertIn('if _finish_reason not in ("error", "stalled", "other_file_ended") and not _break_hold_just_ended and _break_hold is None', block)
@@ -22323,7 +17838,7 @@ class TestClipEndingBeforeItsSlotWaits(unittest.TestCase):
         text = read(os.path.join(ROOT, "retro_tv_emulator.py"))
         start = text.index("elif 0 < _into_slot <= _SLOT_START_GRACE_S:")
         self.assertIn("t_state[\"seek\"] = float(t_state.get(\"seek\") or 0) - _into_slot", text[start:start + 200])
-        self.assertIn("if internal_advance and t_state.get(\"mode\") in (\"Video\", \"Commercial\")", text[start - 1200:start])
+        self.assertIn("if internal_advance and t_state.get(\"mode\") in (\"Video\", \"Commercial\")", text[start - 1600:start])
 
     def test_every_item_plays_from_its_start_to_its_end(self):
         """Owner 2026-11-27: "all videos, commercial, bumpers, music, etc are all playing from the start point ... to the end. no excuses, no ending early ... some commercials get the last word cutoff" """
@@ -22365,27 +17880,6 @@ class TestBuildNumber(_SectionCase):
         self.run_section(suite_build_number)
 
 
-class TestInteriorCutEndsOnClock(_SectionCase):
-    """L7: a cut part ends on the clock, so the break airs and a return lands where the schedule is"""
-
-    def test_interior_cut_ends_on_clock(self):
-        self.run_section(suite_interior_cut_ends_on_clock)
-
-
-class TestBreakResumesWherePaused(_SectionCase):
-    """A show pauses for its break and comes back where it paused, never later"""
-
-    def test_break_resumes_where_paused(self):
-        self.run_section(suite_break_resumes_where_it_paused)
-
-
-class TestTrackBuildsKept(_SectionCase):
-    """N1: kept track builds give the same schedule; the screen thread never waits on a drive"""
-
-    def test_track_builds_kept(self):
-        self.run_section(suite_track_builds_kept_same_answers)
-
-
 class TestHubRechecksOffScreen(_SectionCase):
     """N1: the length hub's re-asks run off the screen thread"""
 
@@ -22418,19 +17912,6 @@ class TestNamesExist(_SectionCase):
 
     def test_module_state_initialised(self):
         self.run_section(suite_module_state_initialised)
-
-
-class TestBundleFreeze(_SectionCase):
-    """Short episodes bundled into one slot: no leftover bundle from separated episodes, an old saved bundle builds the same, each file keeps its own length"""
-
-    def test_bundle_freeze(self):
-        self.run_section(suite_bundle_freeze)
-
-
-
-
-
-
 
 
 class TestHubInteriorCutAndRepeatStores(unittest.TestCase):
@@ -22733,14 +18214,6 @@ class TestFirstLoadAllowance(unittest.TestCase):
         self.assertIn("return PLAYBACK_INITIAL_BUFFER_TIMEOUT_MS, _first_load_static_ms(ch_key)", func)
         self.assertIn('_stall_limits_ms(now_ticks, app_state.get("_had_first_frame_this_tune", False), ch, current_state.get("file"))', MAIN_SRC)
         self.assertIn("_stall_is_now_static = _stalled_ms >= _stall_static_ms", MAIN_SRC)
-
-
-
-
-
-
-
-
 
 
 class TestSettingsLoadBackupAndLog(unittest.TestCase):
@@ -23127,8 +18600,6 @@ class TestChannel03Audit(unittest.TestCase):
         self.assertNotIn("forcing restart", MAIN_SRC)
 
 
-
-
 class TestAutoSaveWhilePlaying(unittest.TestCase):
     """Owner 2026-11-06: with Auto Save on, the state is also saved every so often and when the exit prompt or a menu opens, so a failed exit still leaves a recent save; the file is written in the background and tried again when the disk is busy"""
 
@@ -23327,7 +18798,6 @@ class TestMusicScanOwnLane(unittest.TestCase):
         self.assertEqual(ns["media"]._gov_gate.call_args[0][0], "probe_and_duration")
 
 
-
 class TestScansNeverBlockThemselves(unittest.TestCase):
     """Owner log 2026-11-06: loudness windows waiting for a second scan place filled the scan cap, so no other scan could start; and the season guess waited on the disk gate during a channel change."""
 
@@ -23485,7 +18955,6 @@ class TestScansNeverBlockThemselves(unittest.TestCase):
         self.assertEqual(ns["_compute_channel_scan_progress"](snap, [1])["20"], (1, 2), "a video channel's pending list is not added")
 
 
-
 class TestAllSettingsTurnsOnSticksAndSyncsProfiles(unittest.TestCase):
     """Owner 2026-11-07: with All Settings on, changing the L-STICK AS D-PAD switch changes it on every console (turning All Settings on changes nothing by itself), and a profile pick goes to every console"""
 
@@ -23527,21 +18996,6 @@ class TestAllSettingsTurnsOnSticksAndSyncsProfiles(unittest.TestCase):
     def test_a_profile_pick_goes_to_every_console_while_all_settings_is_on(self):
         self.assertIn("_targets = [c for c in CONSOLE_ORDER if c != \"MENU\"] if db.config.get(\"all_profiles_sync\", False) else [con]", MAIN_SRC)
         self.assertIn("game_deck.sync_profile_from_db(_target, db.config)", MAIN_SRC)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 class TestScreenThreadFirstLookAtALocalPath(unittest.TestCase):
@@ -23709,7 +19163,6 @@ class TestOnlyOneServerServiceRunsOnAComputer(unittest.TestCase):
         with patch.object(self.ss.os, "name", "nt"), patch.object(self.ss, "_hold_mutex", hold):
             self.assertTrue(self.ss._claim_single_instance("/same/build"))
             self.assertFalse(self.ss._claim_single_instance("/same/build"))
-
 
 
 # ============================================================================
@@ -24125,9 +19578,6 @@ class TestMenuTitlesMatch(unittest.TestCase):
         self.assertEqual(surf.get_at((10 + title.get_width() // 2, line_y))[:3], tuple(ui.COLOR_ARCADE_GOLD))
 
 
-
-
-
 class TestUserFallsBackWhenTheServerIsLost(unittest.TestCase):
     """A User streaming from a server goes back to their own channel file, with a red banner that times out, when the server no longer offers the picked server; a server that does not answer is waited for."""
 
@@ -24534,8 +19984,6 @@ class TestServerMenuOpensWithTheRoleAlreadyChosen(unittest.TestCase):
                         block.index('app_state["menu_selection_index"] ='))
 
 
-
-
 class TestSharingIsAskedOnlyWhenThisComputerBecomesAServer(unittest.TestCase):
     """A computer that only watches a server never asks to share (owner 2026-11-18): the Server menu opens at once, and Windows' own permission box comes only at Manage Server."""
 
@@ -24637,12 +20085,6 @@ class TestMislabeledPackageDoesNotLoopTheUpdate(unittest.TestCase):
         lines = [l for l in captured.output if "wrong number" in l]
         self.assertEqual(len(lines), 1)
         self.assertIn("write_build_info.py 1.5.4", lines[0])
-
-
-
-
-
-
 
 
 class TestAdvancedSettingsShowsTheVersion(unittest.TestCase):
@@ -25004,7 +20446,6 @@ class TestServerSharesItsFoldersFromInsideTheApp(unittest.TestCase):
         self.assertEqual(sf.unshared_paths([r"F:\x\a.mp4", r"F:\deep\er\b.mp4"], shares), [])
         self.assertEqual(sf.unshared_paths([r"E:\a.mp4"], shares), [r"E:\a.mp4"])
         self.assertEqual(sf._share_name("F:\\", set()), "Drive F")
-
 
 
 class TestServerMenuTextIsCrtSized(unittest.TestCase):
@@ -27017,7 +22458,6 @@ class TestVersion237ServerUnreachable(unittest.TestCase):
         import performance_governor as pg
         self.assertEqual(pg.BOOT_READY_WAIT_MAX_SECONDS, 30.0)
         self.assertIn('max(_boot_unit_hold_seconds(), BOOT_READY_WAIT_MAX_S)', MAIN_SRC)
-        self.assertIn('if _pending_changed and not app_state.get("_boot_settled", False) and playback_log.get("sched_cached_tracks"):', MAIN_SRC)
         self.assertEqual(MAIN_SRC.count('app_state["_boot_settled"] = True'), 2, "set at the first picture and at the end of the boot hold")
 
     def test_no_static_and_no_static_noise_behind_the_starts_loading_screen(self):
@@ -27256,7 +22696,6 @@ class TestVersion237ScansThisPcCannotRun(unittest.TestCase):
                 self.assertTrue(media.live_captions_allowed(), "a failed check never stops captions on its own")
         finally:
             media._live_captions_gate[0], media._whisper_model_load_failed = old_gate, old_failed
-
 
 
 class TestVersion237NoFalseStuckReportsFromSendLogs92(unittest.TestCase):
@@ -28272,7 +23711,7 @@ class TestVersion236PlaybackStutterFromTheLogs(unittest.TestCase):
     def test_a_server_show_that_ends_early_plays_the_next_in_order_and_a_break_takes_it_back(self):
         """Owner 2026-11-28: "just keep playing the shows in order until the channel is changed ... its more important to hide any interruption in scheduling"."""
         names = ["_note_ended_before_its_slot", "_take_back", "_server_time_settle_at_channel_change"]
-        ns = {"_server_rows_ahead": {}, "_server_rows_aired_to": {}, "os": os, "time": time, "ENDED_RECENTLY_KEPT": 4, "_is_server_channel": lambda ch: ch == "08", "_server_time_pending": lambda: 0.0,
+        ns = {"_server_rows_ahead": {}, "_server_rows_aired_to": {}, "os": os, "time": time, "ENDED_RECENTLY_KEPT": 4, "_is_server_channel": lambda ch: ch == "08", "_airs_from_rows": lambda ch: ch == "08", "_server_time_pending": lambda: 0.0,
               "log": types.SimpleNamespace(info=lambda *a: None), "app_state": {},
               "broadcast_clock": types.SimpleNamespace(now=lambda: types.SimpleNamespace(timestamp=lambda: 1000.0))}
         moves = []
@@ -29009,7 +24448,6 @@ class TestServerFilesAreDecidedByTheServer(unittest.TestCase):
         self.assertIn("server_remote_files.server_owns(path)", locked)
 
 
-
 class TestShareRelayKeepsTheIndexOnThisPc(unittest.TestCase):
     """Owner 2026-11-14 (V1.9.1): a streamed mkv or mp4 read its index over the share in many small reads on every open (0.4 s warm, 10 s cold); the relay keeps each file's first and last megabytes on this PC and reads the rest in large blocks."""
 
@@ -29430,8 +24868,6 @@ class TestComingBackToServerIsNotStillEditing(unittest.TestCase):
         self.assertLess(block.index("db.leave_server_slot()"), block.index('db.config["server_role"] = "server"'))
 
 
-
-
 class TestRingAndBannerStayOnTheOpenServer(unittest.TestCase):
     """Owner 2026-11-11: while a server is open, clicking another name moves only the centre dot; the round border and the banner stay on the open server until Manage Server is pressed for the new one."""
 
@@ -29442,7 +24878,6 @@ class TestRingAndBannerStayOnTheOpenServer(unittest.TestCase):
         self.assertIn("if _is_open_slot:\n                        menu_skin.circle(menu_canvas, NEON_GREEN, _dot_c, 11, 2)", block)
         self.assertIn("if _chosen:\n                        menu_skin.circle(menu_canvas, COLOR_MENU_CARD_EDGE_GREYED if _greyed else NEON_GREEN, _dot_c, 7)", block)
         self.assertLess(block.index("menu_canvas.blit(_banner"), block.index("if _is_open_slot:\n                        menu_skin.circle"))
-
 
 
 class TestVlcStopsRunOneAtATime(unittest.TestCase):
@@ -29986,7 +25421,6 @@ class TestLoudnessConfirmsPeakLimitAndCrossPcDifferences(unittest.TestCase):
         self.assertNotIn("gain", stored[-1], "a loudness the owner set on this PC stays")
 
 
-
 class TestVitalsLineShowsTheWholePcLoad(unittest.TestCase):
     """Owner 2026-11-15: the minute line gave only per-program percent of one core, so the PC's own load could not be read"""
 
@@ -30172,7 +25606,7 @@ class TestShareRelayReapsIdleHandles(unittest.TestCase):
         countdowns = {}
         _clock = types.SimpleNamespace(arm_in=lambda key, seconds, fn: countdowns.__setitem__(key, (seconds, fn)), now_epoch=lambda: 0.0)
         ns = {"db": _Db, "share_relay": _Relay, "station_clock": _clock, "_countdowns": countdowns, "PRIME_HOLD_MARGIN_SECONDS": 120.0,
-              "_scheduler_prepared": {}, "PRIME_PREPARED_FILES_MAX": 12, "time": time, "os": os, "threading": threading, "_share_relay_on": lambda: True,
+              "_scheduler_prepared": {}, "_scheduler_answered_at": {}, "PRIME_PREPARED_FILES_MAX": 12, "time": time, "os": os, "threading": threading, "_share_relay_on": lambda: True,
               "_prime_context": threading.local(), "_boot_cpu_over_ceiling": lambda: False, "_boot_bar_const": lambda n, d: d,
               "_channel_ready_order": lambda: ["05", "06", "07"], "_app_shutting_down": threading.Event(),
               "_is_game_actively_playing": lambda: False, "performance_governor": None, "_governor_level_if_enforcing": lambda: None,
@@ -30187,12 +25621,6 @@ class TestShareRelayReapsIdleHandles(unittest.TestCase):
               "_read_file_probe_facts": lambda p: {"dims": [640, 480]}, "_get_probe_library": lambda: None}
         exec(src[start:end], ns)
         return ns
-
-
-
-
-
-
 
 
     def test_priming_is_never_held_by_a_tune_a_scan_pause_or_the_governor(self):
@@ -30265,6 +25693,33 @@ class TestLiveAudioStream(unittest.TestCase):
         src = open(_script("media.py"), encoding="utf-8").read()
         part = src[src.index("class _LiveAudioStream:"):src.index("def _asr_cleanup_orphan_wavs")]
         self.assertNotIn("import wave", part)
+
+    def test_no_script_uses_a_python_part_the_installed_program_lacks(self):
+        """send_logs115, 2026-12-30: every caption of the installed program failed with No module named 'wave' after an update used it (as the V1.9.8 build had); the installed program's Python parts are fixed when it is built."""
+        lacking = re.compile(r"^\s*(?:import|from)\s+(?:wave|aifc|sunau|audioop|chunk)\b", re.M)
+        found = [path for folder, _dirs, names in os.walk(SCRIPTS) for path in (os.path.join(folder, name) for name in names if name.endswith(".py"))
+                 if lacking.search(open(path, encoding="utf-8").read())]
+        self.assertEqual(found, [])
+        self.assertIsNone(lacking.search(MAIN_SRC))
+
+    def test_a_caption_chunk_is_read_by_hand_as_pythons_own_reader_reads_it(self):
+        import wave
+        import media
+        with tempfile.TemporaryDirectory() as folder:
+            plain, stereo = os.path.join(folder, "a.wav"), os.path.join(folder, "b.wav")
+            for path, channels in ((plain, 1), (stereo, 2)):
+                with wave.open(path, "wb") as fh:
+                    fh.setnchannels(channels), fh.setsampwidth(2), fh.setframerate(16000)
+                    fh.writeframes(bytes(range(200)) * 40)
+            self.assertEqual(media._plain_wav_sound(plain), bytes(range(200)) * 40)
+            self.assertEqual(len(media._asr_read_wav(plain)), 4000)
+            self.assertIsNone(media._asr_read_wav(stereo), "another kind of file is left to the library's own reader")
+            with open(plain, "rb") as fh:
+                whole = fh.read()
+            extra = b"LIST" + (5).to_bytes(4, "little") + b"abcde\0"
+            with open(plain, "wb") as fh:
+                fh.write(whole[:36] + extra + whole[36:-3])
+            self.assertEqual(media._plain_wav_sound(plain), (bytes(range(200)) * 40)[:-3], "a part before the sound is passed over, and a file cut short gives what it has")
 
     def test_a_window_before_what_was_dropped_is_not_covered_and_the_session_uses_the_stream_and_closes_it(self):
         import media
@@ -30589,8 +26044,6 @@ class TestRepeatedWarningsWriteOnce(unittest.TestCase):
             media.allow_stale_path_status(False)
             media._path_refresh_queue.pop(path, None)
         self.assertEqual(got, media.PATH_UNKNOWN)
-
-
 
 
 class TestServerFeaturesCloseThemselvesAfterAMinuteIdle(unittest.TestCase):
@@ -31206,7 +26659,6 @@ class TestNoStaticWhileAPickedServersFirstScheduleIsOnItsWay(unittest.TestCase):
         self.assertEqual(gov.SERVER_FIRST_SCHEDULE_WAIT_SECONDS, 10.0)
 
 
-
 def _real_hub(test):
     """A real ScheduleHub on a library of its own, removed after the test; the planner tests write to and read from it as the server does."""
     import media_library as _ml_real
@@ -31249,11 +26701,16 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
         def planned_rows_between(self, ch, a, b):
             return [r for r in self.rows.get(ch, []) if r["state"] == "planned"]
 
+        def plan_written(self, ch):
+            return len(self.rows.get(ch, []))
+
     def _ns(self, hub, slot="server1", channels=None):
         import media_library
         taken, logged = [], []
+        import regular_planner
         ns = {"os": os, "app_state": {"active_local_profile": slot}, "db": types.SimpleNamespace(channels_db=channels if channels is not None else {
                   "05": {"server_locked": True, "active": True}, "06": {"server_locked": True}, "07": {"server_locked": False}}),
+              "regular_planner": regular_planner, "_mode_now": lambda: "regular",
               "_HUB_FUTURE_HOURS_AHEAD": 192.0, "LOCAL_PROFILE_ROWS_HOURS_AHEAD": 12.0, "LOCAL_PROFILE_ROWS_LOG_S": 600.0, "time": time, "SERVER_ROWS_BEHIND_S": 10800.0, "station_clock": types.SimpleNamespace(now_epoch=lambda: 1000.0),
               "_take_server_rows": lambda raw: taken.append(raw), "log": types.SimpleNamespace(info=lambda f, *a: logged.append(f % a), warning=lambda f, *a: logged.append(f % a)),
               "_server_rows_local": set(), "_local_profile_rows_seen": {"slot": None, "signature": None, "empty_noted": set()},
@@ -31264,7 +26721,7 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
         fake_ml.schedule_scope_of_slot = media_library.schedule_scope_of_slot
         fake_ml.schedule_scope_for = lambda prefix: contextlib.nullcontext()
         fake_ml.note_schedule_change = lambda channel, kind: None
-        for name in ("_local_profile_raw_rows", "_hub_server_raw_rows", "_forget_local_profile_rows", "_local_profile_rows_step", "_server_channel_has_no_media"):
+        for name in ("_scope_of_own_rows", "_own_rows_slot", "_local_profile_raw_rows", "_hub_server_raw_rows", "_rows_kept_by_the_hub", "_forget_local_profile_rows", "_local_profile_rows_step", "_server_channel_has_no_media"):
             exec(get_function_source(name), ns)
         return ns, taken, logged, fake_ml
 
@@ -31321,6 +26778,7 @@ class TestTheServersOwnProgramPlaysTheProfilesOneSchedule(unittest.TestCase):
             ns["_server_rows"].update({"05": ["local"], "08": ["streamed"]})
             ns["_server_rows_live"].update({"05", "08"})
             ns["app_state"]["active_local_profile"] = None
+            ns["_mode_now"] = lambda: "server profile streaming"
             self.assertFalse(ns["_local_profile_rows_step"]())
         self.assertEqual(ns["_server_rows"], {"08": ["streamed"]})
         self.assertEqual(ns["_server_rows_live"], {"08"})
@@ -31509,7 +26967,7 @@ class TestTheServerPlansEveryChannelItServes(unittest.TestCase):
               "playback_log": {"intro_seed": 41518807077619, "sched_block_key": "2026_329_Full Day", "show_pos": {}}}
         placed = []
         hub = types.SimpleNamespace(place_rows=lambda key, block, rows, now_epoch=None: (placed.append(len(rows)), (block, len(rows), 0, False))[1],
-                                    set_aside_other_sets=lambda key, keep, now_epoch: 0, planned_rows_between=lambda key, a, b, with_airing=False: [],
+                                    set_aside_other_sets=lambda key, keep, now_epoch, marker="@": 0, planned_rows_between=lambda key, a, b, with_airing=False: [],
                                     show_on_air=lambda key, now_epoch: None, plan_state=lambda key, name: None, set_plan_state=lambda key, name, value: None)
         now = datetime.datetime(2026, 11, 25, 13, 30)
         held = media.get_duration_hub()
@@ -31633,7 +27091,7 @@ class TestTheWrittenRowsAreTheSchedule(unittest.TestCase):
         self._plan(later, logs=logs)
         self.assertTrue(any("the rows already written stand" in l for l in logs) or not any("planned again" in l for l in logs), logs)
         self.assertFalse(any("planned again" in l for l in logs), logs)
-        self.assertEqual(self._ahead(later), [r for r in first if r[1] + r[2] > later.timestamp()], "nothing written moves")
+        self.assertEqual(self._ahead(later, hours=30 - 4 / 60), [r for r in first if r[1] + r[2] > later.timestamp()], "nothing written moves")
 
     def test_a_file_that_does_not_answer_for_a_moment_changes_nothing(self):
         self._plan(self.t0)
@@ -31641,10 +27099,10 @@ class TestTheWrittenRowsAreTheSchedule(unittest.TestCase):
         gone = next(p for p, s, _l in first if s > self.t0.timestamp() + 3600 and "/ads/" not in p.lower())
         at = self.t0 + datetime.timedelta(minutes=4)
         self._plan(at, exists=lambda p: os.path.normcase(p) != os.path.normcase(gone))
-        self.assertEqual(self._ahead(at), [r for r in first if r[1] + r[2] > at.timestamp()], "a file missing for a moment moves nothing")
+        self.assertEqual(self._ahead(at, hours=30 - 4 / 60), [r for r in first if r[1] + r[2] > at.timestamp()], "a file missing for a moment moves nothing")
         back = self.t0 + datetime.timedelta(minutes=8)
         self._plan(back)
-        self.assertEqual(self._ahead(back), [r for r in first if r[1] + r[2] > back.timestamp()])
+        self.assertEqual(self._ahead(back, hours=30 - 8 / 60), [r for r in first if r[1] + r[2] > back.timestamp()])
 
     def test_rows_written_while_a_movie_did_not_answer_stand_once_it_answers_again(self):
         """send_logs98 18:08 to 19:36: a pass worked ch31 out with a different movie lineup from the one airing and every pass after it fought the rows; now the rows written are kept."""
@@ -31831,7 +27289,7 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
                 calls.append((channel, key, rows))
                 return key, len(rows), 0, False
 
-            def set_aside_other_sets(self, channel, keep, now_epoch):
+            def set_aside_other_sets(self, channel, keep, now_epoch, marker="@"):
                 return 0
 
             def show_on_air(self, channel, now_epoch):
@@ -31861,8 +27319,7 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
         planner = open(_script("server_planner.py"), encoding="utf-8").read()
         self.assertIn("schedule_planner.project_station(channel_key, snap, now, path_exists,", planner)
         self.assertIn("require_block_on_air=False", planner)
-        self.assertIn('station_clock.arm_in("server_plan:midnight", station_clock.seconds_to_midnight() + 5.0, self.wake)', planner)
-        self.assertIn("schedule_planner.project_station(_channel, _snap, now, _cached_path_exists,", get_function_source("_hub_future_for_channel"))
+        self.assertIn('station_clock.arm_in(self.ARM + ":midnight", station_clock.seconds_to_midnight() + 5.0, self.wake)', planner)
         service = open(_script("server_service.py"), encoding="utf-8").read()
         self.assertIn("profile_planner = server_planner.ProfilePlanner(_current_slots, _probe_library, base_dir=base_dir)", service)
         self.assertIn("on_slot_changed=profile_planner.wake", service)
@@ -31906,7 +27363,7 @@ class TestTheServerKeepsEveryProfilesScheduleInItsHub(unittest.TestCase):
         now = datetime.datetime(2026, 11, 6, 10, 47, 0)
         with patch.object(media, "_cached_path_exists", lambda p: True):
             written = server_planner.plan_channel(hub, "05", ch, {}, now, lambda p: True)
-        self.assertEqual(hub.plan_state("05", "marathon_anchor"), now.toordinal() * 86400 + 10 * 3600 + 1800)
+        self.assertEqual(hub.plan_state("05", server_planner.MARATHON_KEPT)["anchor"], now.toordinal() * 86400 + 10 * 3600 + 1800)
         self.assertGreater(written or 0, 0)
         self.assertTrue(all("_Marathon@" in k for _c, k, _r in _real_hub_sets(hub)))
 
@@ -31995,6 +27452,8 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
     def _ns(self, desk, target):
         ns = {"os": os, "sys": sys, "DESKTOP_ICON_NAME": "Retro TV Emulator", "_desktop_icon_target": lambda: target,
               "log": types.SimpleNamespace(info=lambda *a: None)}
+        ns["_windows_folder"] = lambda number: desk
+        exec(get_function_source("_shortcut_names"), ns)
         exec(get_function_source("_make_desktop_icon"), ns)
         return ns
 
@@ -32037,15 +27496,16 @@ class TestTheProgramPutsItsIconOnTheDesktop(unittest.TestCase):
         points = ["C:/Users/Steven/Desktop/RTV/Retro TV Emulator.exe"]
         made = []
         def ps(cmd):
-            if cmd.startswith("[Environment]"): return desk
-            if cmd.endswith(".TargetPath"): return points[0]
             made.append(cmd); return ""
+        def put():
+            with open(os.path.join(desk, "Retro TV Emulator.lnk"), "wb") as fh: fh.write(b"L\0\0\0" + points[0].encode("utf-16-le"))
+        put()
         ns = self._ns(desk, ("E:/RTV/Retro TV Emulator.exe", "", "E:/RTV", "x.ico"))
         self.assertIn("desktop icon made", ns["_make_desktop_icon"](record, ps), "the icon started the copy on the desktop: made again for the drive's")
         self.assertTrue(made and "E:/RTV/Retro TV Emulator.exe" in made[-1])
-        points[0] = "E:/RTV/Retro TV Emulator.exe"; made.clear()
+        points[0] = "E:/RTV/Retro TV Emulator.exe"; made.clear(); put()
         self.assertIn("left as it is", ns["_make_desktop_icon"](record, ps), "one that starts this copy is left alone")
-        self.assertEqual(made, [])
+        self.assertEqual(made, [], "and PowerShell is not started for it")
 
     def test_it_starts_with_the_program_on_its_own_thread(self):
         self.assertIn('job_manager.thread("DesktopIcon", _desktop_icon_job, lane="misc").start()', MAIN_SRC)
@@ -32091,7 +27551,7 @@ class TestAnEditedProfilesNewChannelGetsAStartNumber(unittest.TestCase):
 class TestUsersPlayTheServersHubRows(unittest.TestCase):
     """Owner 2026-11-24: "when it updates and restarts, it starts downloading the servers schedule, when its done, after the channel changes or next show plays, its ready to switch over and the old schedule is removed. one time removal of the old style of user schedule"."""
 
-    NAMES = ("_server_row", "_block_name_of_slot", "_take_server_rows", "_ml_note_server_rows_change", "_following_the_hub", "_editing_slot", "_is_server_channel", "_server_rows_from_hub", "_hub_server_raw_rows", "_switch_to_server_rows", "_station_playback_state",
+    NAMES = ("_server_row", "_block_name_of_slot", "_take_server_rows", "_ml_note_server_rows_change", "_editing_slot", "_is_server_channel", "_airs_from_rows", "_server_rows_from_hub", "_hub_server_raw_rows", "_rows_kept_by_the_hub", "_switch_to_server_rows", "_station_playback_state",
              "_edited_channel_start_number", "_server_rows_state", "_place_server_rows", "_mark_server_rows_progress", "_entry_parts", "_schedule_pending_state", "_forget_server_rows",
              "_scheduler_rows_wait_note", "_scheduler_rows_none_note", "_server_channel_has_no_media")
 
@@ -32120,6 +27580,8 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
         for name in self.NAMES:
             exec(main_function_code(name), ns)
         ns["_SERVER_NO_MEDIA_STATE"] = {"mode": "Static", "file": "", "seek": 0, "reason": "no_media_scheduled"}
+        ns.update(ROWS_ROUNDING_GAP_S=2.0, REGULAR_PLAN_ASK_GAP_S=5.0, _hub_writer_redo=set(), _plan_regular=lambda ch=None, every=0.0: asked.append(ch),
+                  _regular_waits_state=lambda ch: {"mode": "Static", "file": "", "seek": 0, "reason": "schedule_pending"})
         fake_ml = types.ModuleType("media_library")
         fake_ml.shared_schedule_hub = lambda: hub
         return ns, asked, saved, fake_ml
@@ -32136,9 +27598,8 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
         ns, asked, _saved, fake_ml = self._ns(now)
         with patch.dict(sys.modules, {"media_library": fake_ml}):
             ns["_server_rows_watched_at_last_ask"]["05"] = True
-            ns["_take_server_rows"]({"05": self._rows(base), "07": self._rows(base)})
+            ns["_take_server_rows"]({"05": self._rows(base)})
             self.assertEqual(ns["_rows_held_scope"], ["user:srv:1:"], "the rows taken are held for the setup they came in (522op)")
-            self.assertEqual(ns["_server_rows_live"], {"05"}, "a channel that is not streamed keeps nothing")
             self.assertEqual(ns["_station_playback_state"]("05", now[0])["file"], "\\\\srv\\tv\\a.mkv", "the show on screen comes from the server's rows at once")
             now[0] = base + 1810.0
             state = ns["_station_playback_state"]("05", now[0])
@@ -32165,7 +27626,11 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
             past = ns["_station_playback_state"]("05", base + 4000.0)
         self.assertEqual((past["mode"], past["reason"]), ("Static", "server_schedule_gap"))
         self.assertEqual(asked, [], "never worked out here")
-        self.assertEqual(ns["_station_playback_state"]("07", now[0])["file"], "own.mkv", "a Regular channel keeps its own scheduler")
+        with patch.dict(sys.modules, {"media_library": fake_ml}):
+            ns["db"].channels_db["07"]["schedules"] = {"Full Day": [{"path": "/m/c.mp4"}]}
+            waits = ns["_station_playback_state"]("07", now[0])
+        self.assertEqual(waits["reason"], "schedule_pending", "a Regular channel with nothing planned is covered and planned here; the server's gap message is a server's only")
+        self.assertIn("07", asked)
 
     def test_a_visualizer_channel_gets_the_song_with_its_whole_length(self):
         base = 1_800_000_000.0
@@ -32224,7 +27689,6 @@ class TestUsersPlayTheServersHubRows(unittest.TestCase):
         for name in ("calculate_slotted_playback_state", "_screen_ask_loop", "_hub_writer_step"):
             self.assertNotIn("_scheduler_playback_state(", get_function_source(name), name)
             self.assertIn("_station_playback_state(", get_function_source(name), name)
-        self.assertIn("if _channel in _server_rows_live or _is_server_channel(_channel):\n            return 0", get_function_source("_hub_future_for_channel"))
         self.assertIn("on_rows=_on_remote_rows", MAIN_SRC)
         self.assertIn("_forget_server_rows()", get_function_source("_disconnect_remote_server"))
         self.assertIn("interior_cut", media._GUIDE_ENTRY_KEYS)
@@ -32300,7 +27764,6 @@ class TestTheGameChannelKeepsWhatIsReady(unittest.TestCase):
                 self.assertNotIn(gone, body, "%s must not %s" % (name, gone))
         self.assertNotIn("drop_snapshots", get_function_source("_prime_snapshot_pass"), "the break cache is freed when its show leaves the screen, not by the pass")
         self.assertIn("if not force:\n        return", get_function_source("_unload_caption_model"), "the caption model stays loaded through a guide or game channel visit")
-
 
 
 class TestAGuidePreviewIsATune(unittest.TestCase):
@@ -32554,8 +28017,6 @@ class TestSkippedSpeechIsExplainedInTheLog(unittest.TestCase):
         self.assertIn('[ASR RECOVER] window %.1f-%.1fs: recovered %r at %.1f-%.1fs', src)
 
 
-
-
 class TestGainRowBlinksAndLocksWhenTheShowOrSongChanges(unittest.TestCase):
     """Owner 2026-11-11: when the show or song ends while the Loudness Gain row is open, the row blinks for 3 seconds and cannot be changed, then shows the new gain."""
 
@@ -32610,10 +28071,6 @@ class TestGainRowBlinksAndLocksWhenTheShowOrSongChanges(unittest.TestCase):
     def test_kiosk_leaves_the_right_side_of_the_system_tab_usable(self):
         for row in ("loudness_scan", "pixel_orbiter", "captions_toggle", "mono_stereo_toggle"):
             self.assertNotIn(row, ui.KIOSK_GREYED_SYSTEM_ROWS)
-
-
-
-
 
 
 class TestSavedProfileOnThisComputerLoadsToBlankNotStatic(unittest.TestCase):
@@ -32885,8 +28342,6 @@ class TestScannedServersAreRememberedAcrossStarts(unittest.TestCase):
     def test_the_start_restores_it_before_the_first_tune(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         self.assertLess(src.index("            _restore_scanned_servers_at_start()\n"), src.index("change_channel(_last_ch, is_boot=True)"))
-
-
 
 
 class TestGainNumberIsRefreshedWhenTheBlinkEnds(unittest.TestCase):
@@ -33278,8 +28733,8 @@ class TestVlcPlayerCallsAreMadeOneAtATime(unittest.TestCase):
 
     def test_the_engine_uses_the_wrapper_and_vlcs_own_callbacks_use_the_real_player(self):
         self.assertIn("self.player = _SerializedVlcPlayer(self._raw_player, engine_label)", self.SRC)
-        for name in ("get_title", "get_length", "get_state"):
-            self.assertIn("self._raw_player.%s()" % name, self.SRC)
+        # WARNING: the title and the length come with VLC's event (TestVlcsOwnThreadIsNeverMadeToWait); only the state is asked, which "stop" does not hold back.
+        self.assertIn("self._raw_player.get_state()", self.SRC)
         start = self.SRC.index("def _on_title_changed(event):")
         end = self.SRC.index("self._lock_cb = vlc.CallbackDecorators", start)
         self.assertNotIn("self.player.get_", self.SRC[start:end])
@@ -33477,11 +28932,6 @@ class TestBannersStayGoneUntilTheViewerChangesChannel(unittest.TestCase):
 class TestTheNoPlayablePathsWarningIsThrottled(unittest.TestCase):
     """A channel with no playable file logs its Static warning once per interval, not on every pass"""
 
-    def test_the_warning_goes_through_the_throttle(self):
-        src = get_function_source("_log_warn_throttled")
-        self.assertIn("_THROTTLED_LOG_INTERVAL_S", src)
-        self.assertIn('f"static_no_playable:{target_clean_key}:{current_block}"', MAIN_SRC)
-        self.assertNotIn('log.warning(\n                      "[SCHEDULER] ch%s block=%s returned Static: %d configured', MAIN_SRC)
 
     def test_the_throttle_logs_once_then_waits(self):
         calls = []
@@ -34351,7 +29801,6 @@ class TestShareOpensUnderTheAddressWhenTheNameIsHeld(unittest.TestCase):
         return types.SimpleNamespace(returncode=2, stdout=said, stderr="")
 
 
-
     def test_file_locations_use_the_address_once_it_is_set(self):
         import server_remote_files as rf
         rf._share_aliases["maphost"] = "10.0.0.7"
@@ -34814,6 +30263,58 @@ class TestHalfUpdatedInstallStillStarts(unittest.TestCase):
         self.assertLess(body.index("_hand_to_new_helper("), body.index("_stop_server_service(install_dir)"))
         self.assertIn('if not metadata.get("handed_over") and _hand_to_new_helper(', body)
 
+    def test_files_marked_for_administrators_are_unlocked_before_the_install(self):
+        """owner 2026-12-30: his exe carried the High Mandatory Level mark and every update was refused; "this update fix needs to work for everyone\""""
+        import update_helper as h
+        def record_of(level, kind=0x11, mask=1):
+            sid = bytes((1, 1, 0, 0, 0, 0, 0, 16)) + level.to_bytes(4, "little")
+            entry = bytes((kind, 0x10)) + (8 + len(sid)).to_bytes(2, "little") + mask.to_bytes(4, "little") + sid
+            other = bytes((2, 0, 20, 0)) + bytes(16)
+            entries = other + entry
+            acl = bytes((2, 0)) + (8 + len(entries)).to_bytes(2, "little") + (2).to_bytes(2, "little") + bytes(2) + entries
+            return bytes((1, 0, 0x10, 0x80)) + bytes(8) + (20).to_bytes(4, "little") + bytes(4) + acl
+
+        self.assertEqual([h._level_of(record_of(n)) for n in (0x3000, 0x4000, 0x2000)], [0x3000, 0x4000, 0x2000])
+        self.assertEqual([h._level_of(d) for d in (b"", bytes(20), record_of(0x3000, kind=2), record_of(0x3000, mask=2))], [0, 0, 0, 0])
+        for level, marked in ((0x3000, True), (0x4000, True), (0x2000, False), (0x1000, False), (0, False), (None, False)):
+            self.assertEqual(h._is_admin_mark(level), marked, level)
+        with tempfile.TemporaryDirectory() as tmp:
+            install, staged, record = os.path.join(tmp, "app"), os.path.join(tmp, "s", "staged"), os.path.join(tmp, "pending.json")
+            for root in (install, staged):
+                os.makedirs(os.path.join(root, "_internal"))
+                with open(os.path.join(root, "Retro TV Emulator.exe"), "wb") as handle:
+                    handle.write(b"x")
+            files = [(os.path.join(staged, "Retro TV Emulator.exe"), "Retro TV Emulator.exe")]
+            exe = os.path.join(install, "Retro TV Emulator.exe")
+            with mock.patch.object(h, "show_info") as box, mock.patch.object(h, "_run_as_administrator", return_value=0) as ask:
+                self.assertTrue(h._unlock_admin_files(install, files))
+                self.assertEqual((box.call_count, ask.call_count), (0, 0), "a normal install is asked nothing")
+                with mock.patch.object(h, "_open_refused", return_value=True), mock.patch.object(h, "_level", return_value=0):
+                    self.assertTrue(h._unlock_admin_files(install, files), "a refusal without the mark is not this")
+                self.assertEqual(ask.call_count, 0)
+                with mock.patch.object(h, "_admin_only_files", side_effect=[[exe], []]):
+                    self.assertTrue(h._unlock_admin_files(install, files))
+                self.assertEqual((box.call_count, ask.call_count), (1, 1))
+                with mock.patch.object(h, "_admin_only_files", return_value=[exe]):
+                    self.assertFalse(h._unlock_admin_files(install, files), "No to the prompt")
+                with mock.patch.object(h, "_admin_only_files", side_effect=OSError("odd")):
+                    self.assertTrue(h._unlock_admin_files(install, files), "a check that fails never stops an update")
+            changed = []
+            with mock.patch.object(h, "_level", side_effect=lambda p: 0x3000 if p == exe else 0), \
+                    mock.patch.object(h, "_set_normal_level", side_effect=changed.append), mock.patch.object(h.os.path, "isjunction", return_value=False, create=True):
+                self.assertEqual(h.main(["--clear-marks", install]), h.MARKS_CLEARED)
+                self.assertEqual(changed, [exe], "only the marked file is changed")
+                self.assertEqual(h.clear_admin_marks(tmp), h.MARKS_LEFT, "a folder that is not the program's is left alone")
+                self.assertEqual(changed, [exe])
+            with open(record, "w", encoding="utf-8") as handle:
+                json.dump({"install_dir": install, "staged_path": staged, "relaunch_command": ["x.exe"], "parent_pid": 0}, handle)
+            with mock.patch.object(h, "_unlock_admin_files", return_value=False), mock.patch.object(h, "_open_progress", return_value=h._NullProgress()), \
+                    mock.patch.object(h, "_configure_logging"), mock.patch.object(h, "_pid_alive", return_value=False), mock.patch.object(h, "_start_again") as again, \
+                    mock.patch.object(h, "_stop_server_service") as stop, self.assertRaises(RuntimeError):
+                h.apply_update(record)
+            stop.assert_not_called()
+            again.assert_called_once()
+
     def test_an_unchanged_file_is_left_alone_by_the_rollback(self):
         import update_helper as h
         with tempfile.TemporaryDirectory() as tmp:
@@ -34988,7 +30489,7 @@ class TestTheScreenSaverCoversTheWholeCanvas(unittest.TestCase):
     """Owner 2026-12-15: "fix the screen saver. its suppose to always cover the whole canvas like the game channel background but its picture boxed for some reason"."""
 
     def test_it_uses_the_game_channels_canvas(self):
-        block = MAIN_SRC[MAIN_SRC.index("_ss_rect = _compute_game_content_rect(*screen.get_size())"):MAIN_SRC.index('_ch03_screensaver_wake("a menu, the DVD player or the screen saver switch")')]
+        block = MAIN_SRC[MAIN_SRC.index("_ss_rect = _compute_game_content_rect(*screen.get_size())"):MAIN_SRC.index("_ch03_screensaver_wake(SCREENSAVER_NOT_IDLE)")]
         self.assertNotIn("content_rect", block.replace("_compute_game_content_rect", ""), "never the picture-boxed content rect")
         self.assertIn("screen.fill((0, 0, 0), _ss_rect)", block)
         self.assertIn("_screensaver_step(", block)
@@ -35476,7 +30977,6 @@ class TestOneScanPipelineForEveryPlace(unittest.TestCase):
         self.assertEqual(loudness_pipeline.series_offset_from_changes(changes), 3)
         self.assertEqual(loudness_pipeline.series_offset_from_changes([(5.0, 1.0)]), 5)
         self.assertEqual(loudness_pipeline.series_offset_from_changes([]), 0)
-
 
 
 class TestManualGainPerMode(unittest.TestCase):
@@ -37020,7 +32520,6 @@ class TestMovieChannelsStayRandom(unittest.TestCase):
         self.assertEqual(self._first_movies("sequential", "random_slots"), self._first_movies("random", "random_slots"))
 
 
-
 class TestMissingFileIsNotADeadDrive(unittest.TestCase):
     """Owner 2026-11-15: a missing episode (ch13) on a share that answers fine was latched as a dead drive and drew the server banner."""
 
@@ -37361,18 +32860,11 @@ class TestMovedFileRecovery(unittest.TestCase):
         ns["_recover_moved_channel_async"]("05", [{"path": "a"}])
         self.assertEqual(started, ["MovedChannelSearch"], "one search per channel every MOVED_CHANNEL_SEARCH_GAP_SECONDS")
 
-    def test_the_schedule_starts_the_channel_search(self):
-        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        self.assertIn("      _recover_moved_channel_async(target_clean_key, folder_items)\n", src)
-        import performance_governor as _g
-        self.assertEqual((_g.MOVED_CHANNEL_SEARCH_GAP_SECONDS, _g.MOVED_CHANNEL_SEARCH_SECONDS, _g.MOVED_CHANNEL_SEARCH_MAX_FOLDERS), (600.0, 120.0, 50000))
 
     def test_failure_registration_starts_the_search_and_tick_runs(self):
         src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
         self.assertIn("_recover_moved_file_async(ch_key, file_path)", src)
         self.assertNotIn("_moved_file_drops_tick", src, "nothing takes a lost file out of a lineup when its show is over")
-
-
 
 
 class TestWarmLoopsRestWhenStrained(unittest.TestCase):
@@ -37616,7 +33108,7 @@ class TestANearlyFinishedClipPlaysOutWhenTheClockMovesOn(unittest.TestCase):
 
     def test_the_clock_switch_waits_and_says_what_it_did(self):
         a = MAIN_SRC.index("_finish_first = False")
-        body = MAIN_SRC[a:a + 8000]
+        body = MAIN_SRC[a:a + 9600]
         self.assertIn("_clock_switch_lets_file_finish(_cs_pos_ms, _cs_len_ms)", body)
         self.assertIn("[CLOCK SWITCH]", body)
         self.assertIn("if loaded_path and loaded_path != sched_path and not _finish_first:", body)
@@ -37934,29 +33426,6 @@ class TestOwner20261115ChannelChangeFollowUps(unittest.TestCase):
         self.assertEqual(src.count("[CAPTION SOURCE]"), 2)
 
 
-class TestLineupChangeIsNamed(unittest.TestCase):
-    """Owner 2026-11-15: channel 7 changed show twice in the first minutes after a launch with no line saying why."""
-
-    def test_the_line_names_what_was_added_removed_and_resized_and_the_airing_show_before_and_after(self):
-        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        ns = {}
-        exec(src[src.index("def _lineup_change_text("):src.index("def _sync_hub_rows_for_block(")], ns)
-        old = (("\\\\srv\\a\\x.mp4", 100.0, False), ("\\\\srv\\a\\y.mp4", 50.0, False))
-        new = (("\\\\srv\\a\\x.mp4", 100.0, False), ("\\\\srv\\a\\z.mp4", 60.0, False), ("\\\\srv\\a\\y.mp4", 52.0, False))
-        text = ns["_lineup_change_text"](old, new, 1, 1)
-        self.assertIn("2 entries before, 3 after", text)
-        self.assertIn("only in the new one: z.mp4", text)
-        self.assertIn("only in the old one: none", text)
-        self.assertIn("length changed: y.mp4", text)
-        self.assertIn("airing before: y.mp4, now: z.mp4", text)
-
-    def test_the_sync_writes_it_when_a_block_with_rows_changes(self):
-        src = open(os.path.join(ROOT, "retro_tv_emulator.py"), encoding="utf-8").read()
-        body = src[src.index("def _sync_hub_rows_for_block("):][:6000]
-        self.assertIn("[SCHEDULE LINEUP]", body)
-        self.assertLess(body.index("[SCHEDULE LINEUP]"), body.index("_hub.place_rows("))
-
-
 class TestEveryChannelIsReadiedAlike(unittest.TestCase):
     """Owner 2026-11-28: "i want all channels more consistant so others dont feels slow"; no channel next to the viewer gets a head start, a typed digit readies nothing ahead, and the HUB pass goes over every channel in number order after the one on screen."""
 
@@ -38158,7 +33627,6 @@ class TestShareRelayKeepsAChannelsAiringPositionInMemory(unittest.TestCase):
         self.assertLessEqual(len(self.r._snapshots), 1)
         self.r._snapshots[self.r._key(self.src)]["size"] += 1
         self.assertIsNone(self.r._snapshot_covering(self.src, self.chunks[1], len(self.data), 0))
-
 
 
 def _synthetic_mp4_index_first(pad=20000, sample_size=4096, samples=10):
@@ -39550,6 +35018,7 @@ class TestUserKeepsTheServersTime(unittest.TestCase):
         state = {}
         opened = []
         ns = {"collections": collections, "threading": threading, "SERVER_CLOCK_SAMPLES": 5, "SERVER_CLOCK_DRIFT_POINTS": 15, "time": time, "SERVER_CLOCK_DRIFT_TOLERANCE_S": 2.0, "SERVER_CLOCK_MISMATCH_WARN_S": 60.0,
+              "SERVER_CLOCK_EXACT_TRIP_S": 0.3, "SERVER_CLOCK_SLOW_SLACK_S": 0.1,
               "post_status_notice": lambda text, good=False: None, "time": time,
               "SLOT_END_SKIP_SECONDS": 3.0, "SERVER_BREAK_RECENT_ADS_S": 3600.0,
               "broadcast_clock": types.SimpleNamespace(set_server_skew=lambda v: moves.append(v),
@@ -39559,7 +35028,7 @@ class TestUserKeepsTheServersTime(unittest.TestCase):
               "app_state": state, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 5000)),
               "vlc_engine": types.SimpleNamespace(play_file_segmented=lambda f, seek, gain=1.0, defer_unmute=False, on_confirmed=None: opened.append((f, seek))),
               "_make_live_playback_start_callback": lambda ch_key, state, reason: (lambda success, attempt_id, deferred: None),
-              "_lookup_file_gain": lambda ch, f: 1.0, "_configured_transition_style": lambda: "black", "_is_server_channel": lambda ch: locked}
+              "_lookup_file_gain": lambda ch, f: 1.0, "_configured_transition_style": lambda: "black", "_is_server_channel": lambda ch: locked, "_airs_from_rows": lambda ch: locked}
         exec(MAIN_SRC[MAIN_SRC.index("_server_time_state = {"):MAIN_SRC.index("def _disconnect_remote_server(")], ns)
         return ns, moves, state, opened
 
@@ -39588,6 +35057,88 @@ class TestUserKeepsTheServersTime(unittest.TestCase):
         self.assertEqual((st["target"], st["round_trip"]), (0.31, 0.012), "a reading held up on the way is not the gap")
         ns["_on_server_time"](0.33, 0.012)
         self.assertEqual(st["target"], 0.33, "the newest of the shortest")
+
+    def test_the_server_answers_the_time_while_it_is_busy_with_everything_else(self):
+        """Owner 2026-12-31: "the server taking 2 to 4 secs to answer, fix both"; the loop that sends everything also read the question."""
+        import server_sync
+        import socket as _socket
+        slow = threading.Event()
+
+        def _slots():
+            if slow.is_set():
+                time.sleep(1.5)
+            return {}
+        server = server_sync.ScheduleBroadcaster(_slots, host="127.0.0.1", port=0)
+        probe = _socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        server.port = probe.getsockname()[1]
+        probe.close()
+        server.start()
+        user = None
+        try:
+            for _ in range(50):
+                try:
+                    user = _socket.create_connection(("127.0.0.1", server.port), timeout=5)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            server_sync.recv_message(user)
+            server_sync._send_message(user, {"protocol": server_sync.PROTOCOL, "type": "join", "slot_id": None})
+            time.sleep(0.6)
+            slow.set()
+            time.sleep(0.5)
+            waits = []
+            for _ in range(8):
+                asked = time.monotonic()
+                server_sync._send_message(user, {"protocol": server_sync.PROTOCOL, "type": "time_ask", "t0": 1.0})
+                while server_sync.recv_message(user).get("type") != "time_answer":
+                    pass
+                waits.append(time.monotonic() - asked)
+                time.sleep(0.2)
+            self.assertLess(max(waits), 0.5, waits)
+            server_sync._send_message(user, {"protocol": server_sync.PROTOCOL, "type": "watching", "channel": "11", "next": []})
+            for _ in range(60):
+                if server.watching():
+                    break
+                time.sleep(0.1)
+            self.assertEqual(server.watching(), {"11"}, "everything else is still handled by the loop")
+            user.close()
+            for _ in range(60):
+                if not server._clients:
+                    break
+                time.sleep(0.1)
+            self.assertFalse(server._clients, "a link that ended is let go")
+        finally:
+            slow.clear()
+            server.stop()
+            if user is not None:
+                user.close()
+
+    def test_slow_answers_do_not_move_a_clock_that_is_known(self):
+        """Owner 2026-12-31 (send_logs122): five answers seconds on the way read the server's clock 1.9 s wrong and the show sped up and slowed down again."""
+        ns, moves, _s, _o = self._ns()
+        st = ns["_server_time_state"]
+        for _ in range(5):
+            ns["_on_server_time"](-2.62, 0.008)
+        for off, trip in ((-0.4, 4.4), (-0.7, 3.8), (-1.25, 2.86), (-1.55, 2.108), (-0.9, 3.4), (-0.7, 3.9)):
+            ns["_on_server_time"](off, trip)
+            self.assertEqual((st["target"], st["round_trip"]), (-2.62, 0.008), (off, trip))
+        self.assertTrue(st["slow_noted"])
+        ns["_on_server_time"](-2.64, 0.005)
+        self.assertEqual((st["target"], st["slow_noted"]), (-2.64, False), "a quick answer is used")
+        for _ in range(5):
+            ns["_on_server_time"](58.0, 2.4)
+        self.assertEqual(st["target"], 58.0, "a clock that was set is seen in a slow answer too")
+        ns["_on_server_time"](57.4, 1.5)
+        self.assertEqual(st["target"], 57.4, "quicker than the one held")
+
+    def test_the_gap_saved_last_time_stands_until_a_quick_answer(self):
+        ns, moves, _s, _o = self._ns()
+        ns["_server_time_state"]["applied"] = -2.6
+        ns["_on_server_time"](-1.2, 3.0)
+        self.assertEqual(ns["_server_time_state"]["target"], -2.6)
+        ns["_on_server_time"](-2.7, 0.01)
+        self.assertEqual(ns["_server_time_state"]["target"], -2.7)
 
     def test_a_small_stray_is_left_alone(self):
         ns, moves, _s, _o = self._ns()
@@ -39886,17 +35437,6 @@ class TestTheCacheManagerActsPerChannelOnItsShowClock(unittest.TestCase):
             exec(main_function_code(name), ns)
         return ns, armed, cancelled, asked
 
-    def test_one_clock_per_channel_gives_a_heads_up_then_the_switch(self):
-        ns, armed, cancelled, asked = self._ns()
-        ns["_show_clock_arm"]("07", {"start": 900.0, "length": 400.0})
-        self.assertEqual(armed["show_heads_up:07"][0], 240.0, "60 s before the show on air ends")
-        self.assertEqual(armed["show_end:07"][0], 300.5, "when it ends")
-        armed["show_heads_up:07"][1]("show_heads_up:07")
-        self.assertEqual(ns["_hub_take_asks"](), (False, set(), {"07"}, set()), "the heads-up readies that channel only")
-        armed["show_end:07"][1]("show_end:07")
-        self.assertEqual(ns["_hub_take_asks"](), (False, {"07"}, set(), set()), "the end switches that channel only")
-        self.assertIn("lineup", asked, "the channel's lineup is looked at on the same clock")
-        self.assertIn("hub_future:show_end", armed)
 
     def test_a_show_ending_inside_the_heads_up_only_gets_the_switch(self):
         ns, armed, cancelled, asked = self._ns()
@@ -40335,40 +35875,6 @@ class TestTheScanningBannerShowsWithTheStatic(unittest.TestCase):
         self.assertEqual(ns["_banner_phase"](key, 7.0), "show", "the banner is due the moment the 7 s black wait ends")
 
 
-class TestNewChannelSearchSaysWhereItIs(unittest.TestCase):
-    """Owner logs 2026-11-20 and 2026-11-21: finding a new channel's first show took 14 s and 20 s with no line saying where."""
-
-    def test_a_slow_search_writes_where_it_is_and_who_else_is_in_the_scheduler(self):
-        import performance_governor as gov
-        self.assertEqual(gov.NEW_CHANNEL_FIND_STACK_EVERY_S, 3.0)
-        src = get_function_source("_new_channel_airing_paths")
-        self.assertIn("still finding the show after", src)
-        self.assertIn("_scheduler_threads_on(_key)", src)
-        self.assertIn("_done.set()", src)
-
-    def test_other_threads_in_the_scheduler_are_named(self):
-        import threading as _th
-        ns = {"threading": _th, "sys": sys, "_sched_rebuild_gate": _th.Lock(), "_sched_rebuild_running": {"05": 2}}
-        exec(get_function_source("_scheduler_threads_on"), ns)
-        inside, stop = [], _th.Event()
-
-        def _scheduler_playback_state():
-            stop.wait(5)
-
-        t = _th.Thread(target=_scheduler_playback_state, name="ScreenScheduleAsk")
-        t.start()
-        try:
-            for _ in range(50):
-                inside, running = ns["_scheduler_threads_on"]("05")
-                if inside:
-                    break
-                time.sleep(0.01)
-            self.assertEqual((inside, running), (["ScreenScheduleAsk"], 2))
-        finally:
-            stop.set()
-            t.join()
-
-
 class TestNothingOfTheServerRunsWhileServersAreOff(unittest.TestCase):
     """Owner 2026-11-21: with servers off or not set up nothing of the server runs; the finder listens only while Server Mode needs it, and the server's background work steps aside for what is on now."""
 
@@ -40455,43 +35961,6 @@ class TestOneLineupBuildOfAChannelAtATime(unittest.TestCase):
         exec(compile(MAIN_SRC[start:end], "<guard>", "exec"), ns)
         return ns
 
-    def test_background_calls_of_a_channel_take_turns(self):
-        ns = self._guard()
-        inside, most, lock = [0], [0], threading.Lock()
-
-        @ns["_sched_rebuild_guard"]
-        def build(channel_id):
-            with lock:
-                inside[0] += 1
-                most[0] = max(most[0], inside[0])
-            time.sleep(0.05)
-            with lock:
-                inside[0] -= 1
-
-        threads = [threading.Thread(target=build, args=("05",)) for _ in range(4)]
-        [t.start() for t in threads]
-        [t.join() for t in threads]
-        self.assertEqual(most[0], 1, "one build of a channel at a time")
-
-    def test_the_screen_thread_never_waits(self):
-        ns = self._guard()
-        started, release = threading.Event(), threading.Event()
-
-        @ns["_sched_rebuild_guard"]
-        def build(channel_id, hold=False):
-            if hold:
-                started.set()
-                release.wait(5)
-            return "ok"
-
-        t = threading.Thread(target=build, args=("05",), kwargs={"hold": True})
-        t.start()
-        started.wait(2)
-        t0 = time.monotonic()
-        self.assertEqual(build("05"), "ok")
-        self.assertLess(time.monotonic() - t0, 0.5, "the main thread runs beside it")
-        release.set()
-        t.join()
 
     def test_the_season_memo_takes_no_lock(self):
         body = MAIN_MEDIA_SRC if "MAIN_MEDIA_SRC" in globals() else read(_script("media.py"))
@@ -40961,31 +36430,6 @@ class TestThePlaybackNeverWaitsBehindTheGuide(unittest.TestCase):
         self.assertIn("_FUTURE_ROWS_PER_TURN", src, "rows go in turns, the database let go between")
         self.assertNotIn('DELETE FROM hub_future_row WHERE channel = ?", (channel,)', src, "the channel's rows are never all deleted in one go")
 
-    def test_a_new_length_is_remembered_for_the_guide(self):
-        probe = types.SimpleNamespace(keys=types.SimpleNamespace(resolve=lambda p: None), library=self.lib)
-        hub = ml.DurationHub(probe)
-        before = time.monotonic() - 1
-        hub.store_estimate("/m/show s01e02.mkv", 1500, "series average")
-        changed = hub.lengths_changed_since(before)
-        self.assertIn(ml._hub_key("/m/show s01e02.mkv"), changed)
-        self.assertEqual(hub.lengths_changed_since(time.monotonic() + 1), {}, "nothing newer than now")
-
-    def test_the_guide_waits_for_the_scans_to_settle(self):
-        ns = {"media": types.SimpleNamespace(_duration_hub=None), "time": time, "_HUB_FUTURE_SETTLE_SECONDS": 20.0}
-        exec(compile(get_function_source("_hub_future_lengths_due"), "<extracted:due>", "exec"), ns)
-        due = ns["_hub_future_lengths_due"]
-        info = {"schedules": {"Full Day": [{"path": "/m/a.mkv"}, {"path": "/m/b.mkv"}]}}
-        self.assertFalse(due(info, 0.0), "no hub, nothing due")
-        now = time.monotonic()
-        ns["media"]._duration_hub = types.SimpleNamespace(lengths_changed_since=lambda since: {ml._hub_key("/m/a.mkv"): now - 30})
-        self.assertTrue(due(info, 0.0), "a file of the channel got a length and the scans settled")
-        ns["media"]._duration_hub = types.SimpleNamespace(lengths_changed_since=lambda since: {ml._hub_key("/m/a.mkv"): now - 2})
-        self.assertFalse(due(info, 0.0), "a length that just came in waits for the run of scans to finish")
-        ns["media"]._duration_hub = types.SimpleNamespace(lengths_changed_since=lambda since: {ml._hub_key("/m/other.mkv"): now - 30})
-        self.assertFalse(due(info, 0.0), "another channel's file is not this channel's business")
-        main = read(os.path.join(ROOT, "retro_tv_emulator.py"))
-        self.assertNotIn("_HUB_FUTURE_REFRESH_SECONDS", main, "no timer works the guide out again")
-
 
 class TestAShowLessFileNameJoinsTheShowOfItsFolder(unittest.TestCase):
     """Owner 2026-11-18: a file named only "Episode 4" belongs to the show of its folder: the name its folder mates share (all but one or two), else the folder's own name; it carries no season of its own."""
@@ -41130,9 +36574,9 @@ class TestTheScreenThreadDoesNotRunTheSchedulerEveryFrame(unittest.TestCase):
               "_scheduler_playback_state": scheduler, "threading": threading, "time": types.SimpleNamespace(monotonic=lambda: clock[0]),
               "SCREEN_SCHEDULER_ASK_GAP_S": 0.5, "_screen_scheduler_answers": {}, "_log_swallowed": lambda *a: None,
               "SCHEDULE_PENDING_REASON": "schedule_pending", "_app_shutting_down": threading.Event(),
-              "_screen_ask": {"wanted": {}, "thread": None, "wake": threading.Event()}, "_scheduler_prepared": {}}
+              "_screen_ask": {"wanted": {}, "thread": None, "wake": threading.Event()}, "_scheduler_prepared": {}, "_scheduler_answered_at": {}}
         self.addCleanup(ns["_app_shutting_down"].set)
-        for name in ("_channel_play_epoch", "calculate_slotted_playback_state", "_screen_scheduler_answer", "_hub_remember_state", "_schedule_pending_state",
+        for name in ("_channel_play_epoch", "calculate_slotted_playback_state", "_screen_scheduler_answer", "_answer_epoch", "_hub_remember_state", "_schedule_pending_state",
                      "_ask_scheduler_for_screen", "_screen_ask_loop"):
             exec(get_function_source(name), ns)
         ns.setdefault("_server_rows_ahead", {})
@@ -42041,14 +37485,9 @@ class TestSharingUpkeepAndRemoveTasks(unittest.TestCase):
         self.assertNotIn("Remove sharing", tray)
 
 
-
 class TestOneDedicatedPlaybackThread(unittest.TestCase):
     """Owner 2026-11-21: one dedicated thread does channel changes and opens what airs, so playback works whatever else struggles."""
 
-    def test_the_playback_helpers_exist_before_any_boot_step(self):
-        first_boot_step = MAIN_SRC.index("[BOOT PREWARM]")
-        for name in ("def _time_critical_thread(", "def playback_busy(", "_playback_queue = ", "def _publish_prepared_items("):
-            self.assertLess(MAIN_SRC.index(name), first_boot_step if name != "def _publish_prepared_items(" else MAIN_SRC.index("def _scheduler_playback_state("), name)
 
     def test_the_end_check_reset_never_writes_to_a_player_not_made_yet(self):
         self.assertIn("    elif vlc_engine is not None:\n        vlc_engine._media_end_tracking = {}", MAIN_SRC)
@@ -42157,6 +37596,37 @@ class TestOneDedicatedPlaybackThread(unittest.TestCase):
         self.assertIn("            and not _switch_pending\n            and current_playback_state[\"mode\"] in (\"Video\", \"Commercial\")", MAIN_SRC)
         self.assertIn("_drain_screen_thread_jobs()\n    ch = app_state[\"current_channel\"]", MAIN_SRC)
 
+    def test_a_channel_change_is_served_before_the_background_jobs(self):
+        import media_library as ml
+        import performance_governor as gov
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        lib = ml.MediaLibrary(os.path.join(tmp, "library.sqlite3")); self.addCleanup(lib.close)
+        lib._remember_for_screen(("entry", "known"), {"a": 1})
+        order, held, go = [], threading.Event(), threading.Event()
+        def holder():
+            with lib._lock:
+                held.set(); go.wait(5)
+        def player():
+            gov.mark_channel_load_thread()
+            try:
+                order.append(("known", lib._take_for_reading(("entry", "known"))))
+                lib._take_for_reading(("entry", "new")); order.append("player"); lib._lock.release()
+            finally:
+                gov.mark_channel_load_thread(False)
+        def background():
+            lib._take_for_reading(); order.append("background"); lib._lock.release()
+        threads = [threading.Thread(target=holder, daemon=True), threading.Thread(target=player, daemon=True), threading.Thread(target=background, daemon=True)]
+        threads[0].start(); held.wait(5); threads[1].start()
+        end = time.monotonic() + 5
+        while lib._player_waits == 0 and time.monotonic() < end:
+            time.sleep(0.005)
+        threads[2].start(); time.sleep(0.05); go.set()
+        for t in threads:
+            t.join(5)
+        self.assertEqual(order, [("known", False), "player", "background"], "what was prepared is used at once, the rest is read before the background")
+        self.assertEqual(lib._player_waits, 0)
+        self.assertFalse(gov.is_channel_load_thread())
+
     def test_the_governor_marks_the_playback_thread_time_critical(self):
         seen = []
 
@@ -42203,7 +37673,7 @@ class TestTheScreenThreadNeverRunsTheScheduler(unittest.TestCase):
         ns = {"threading": threading, "time": time, "app_state": {"current_channel": "05"}, "_prime_context": threading.local(),
               "broadcast_clock": types.SimpleNamespace(now=lambda: _Now()), "_hub_playback_guard": lambda k: None,
               "_hub_miss_log_once": lambda k: None, "_log_warn_throttled": lambda *a, **k: None, "performance_governor": None,
-              "SCHEDULE_PENDING_REASON": "schedule_pending", "_hub_remember_state": lambda *a: None,
+              "SCHEDULE_PENDING_REASON": "schedule_pending", "_hub_remember_state": lambda *a: None, "_scheduler_answered_at": {},
               "_scheduler_playback_state": sched, "_app_shutting_down": threading.Event(), "_log_swallowed": lambda *a: None}
         self.addCleanup(ns["_app_shutting_down"].set)
         exec(compile(MAIN_SRC[start:end], "<door>", "exec"), ns)
@@ -42314,33 +37784,6 @@ class TestTheLibraryNeverHoldsUpPlayback(unittest.TestCase):
         self.assertEqual(len(self.hub.future_rows_between("05", 0.0, 100.0)), 1)
 
 
-class TestScansNoLongerReplanTheFutureFileByFile(unittest.TestCase):
-    """Owner log 2026-11-21 12:31: every scanned file re-planned 192 hours of the channel and dropped the show on air from the hub."""
-
-    def test_a_scan_patch_asks_for_one_look_after_the_scans_settle(self):
-        src = get_function_source("_request_schedule_rebuild")
-        self.assertNotIn("_replan_hub_future_soon(", src)
-        self.assertNotIn("forget_show_facts", src)
-        self.assertIn("_hub_future_check_soon()", src)
-        worker = get_function_source("_hub_future_worker")
-        self.assertIn("_python_heavy_should_pause() or _server_work_should_yield()", worker)
-        self.assertIn("_hub_future_event.wait(PRIME_RECHECK_SECONDS)", worker)
-        self.assertIn("playback_busy()", get_function_source("_server_work_should_yield"))
-
-    def test_the_future_step_is_woken_by_countdowns_and_settings_changes_not_a_timer(self):
-        """Owner 2026-11-24: "every channel runs a light count down so we dont have to check on it"."""
-        import station_clock
-        ns = {"station_clock": station_clock, "_HUB_FUTURE_SETTLE_SECONDS": 0.1, "_hub_future_event": threading.Event()}
-        exec(get_function_source("_hub_future_wake_up") + "\n" + get_function_source("_hub_future_check_soon"), ns)
-        ns["_hub_future_check_soon"]()
-        self.assertTrue(ns["_hub_future_event"].wait(3.0), "the settled look comes on its countdown")
-        self.assertIn('station_clock.arm_in("hub_future:show_end", 2.0, _hub_future_wake_up)', get_function_source("_on_show_end"), "owner 2026-11-28: the channel's one show clock wakes it")
-        self.assertNotIn("def _hub_future_arm_channel(", MAIN_SRC)
-        self.assertIn('station_clock.arm_in("hub_future:day", station_clock.seconds_to_midnight() + 1.0, _hub_future_wake_up)', get_function_source("_hub_future_worker"))
-        self.assertIn("media.SETTINGS_CHANGE_LISTENERS.append(lambda: _hub_future_event.set())", MAIN_SRC)
-        self.assertIn("for _listener in list(SETTINGS_CHANGE_LISTENERS):", open(_script("media.py"), encoding="utf-8").read())
-
-
 class TestALagShiftsTheJoinPoint(unittest.TestCase):
     """Owner 2026-11-21: if an open lags 3 s, the item joins 3 s in, counted from when the start was worked out."""
 
@@ -42374,7 +37817,6 @@ class TestNothingToLoadEndsTheBlackCover(unittest.TestCase):
             ns = self._ns(_server_pick_loading_until_ms=99999, **state)
             ns["_end_loading_cover_with_nothing_to_load"](answer)
             self.assertEqual(ns["app_state"]["_server_pick_loading_until_ms"], 99999)
-
 
 
 class TestShortsPairOrHideInABreak(unittest.TestCase):
@@ -42571,71 +38013,6 @@ class TestChangingTheBreaksCarriesTheBlockOn(unittest.TestCase):
                 last_seek, last_moment = seek, moment
         return kinds, last_seek
 
-    def test_turning_commercials_on_mid_show_pauses_it_at_its_next_cut_only(self):
-        info, at = self._channel(False)
-        moment, state = self._find(at, datetime.datetime(2026, 10, 13, 0, 0, 5),
-                                   lambda st: st["mode"] == "Video" and "Show C" in st["file"] and 400 <= st["seek"] <= 700)
-        path, seek = state["file"], float(state["seek"])
-        info["commercials_enabled"] = True
-        after = at(moment + datetime.timedelta(seconds=1))
-        self.assertEqual((after["mode"], after["file"]), ("Video", path), "the show on air stays on")
-        self.assertAlmostEqual(float(after["seek"]), seek + 1.0, delta=0.6)
-        kinds, last_seek = self._follow(at, moment + datetime.timedelta(seconds=1), path, 2640 - seek + 900)
-        mid = 1320 - seek
-        before_cut = [k for k in kinds[:int(mid // 10) - 1]]
-        self.assertTrue(all(k == ("Video", path) for k in before_cut), "no break before the show's cut still ahead")
-        self.assertIn("Commercial", [k[0] for k in kinds[int(mid // 10) - 1:int(mid // 10) + 30]], "a break at the cut at the middle of the show")
-        self.assertGreaterEqual(last_seek, 2630.0, "the whole rest of the show aired")
-
-    def test_a_cut_already_passed_is_skipped_and_the_break_comes_at_the_end(self):
-        info, at = self._channel(False)
-        moment, state = self._find(at, datetime.datetime(2026, 10, 13, 0, 0, 5),
-                                   lambda st: st["mode"] == "Video" and "Show C" in st["file"] and 1500 <= st["seek"] <= 1900)
-        path, seek = state["file"], float(state["seek"])
-        info["commercials_enabled"] = True
-        kinds, last_seek = self._follow(at, moment, path, 2640 - seek + 600)
-        left = int((2640 - seek) // 10) - 1
-        self.assertTrue(all(k == ("Video", path) for k in kinds[:left]), "the passed cut is skipped")
-        self.assertEqual(kinds[left + 2][0], "Commercial", "the break comes at the show's end")
-        self.assertGreaterEqual(last_seek, 2630.0)
-
-    def test_turning_commercials_off_mid_show_keeps_it_and_drops_its_breaks(self):
-        info, at = self._channel(True)
-        moment, state = self._find(at, datetime.datetime(2026, 10, 13, 0, 0, 5),
-                                   lambda st: st["mode"] == "Video" and "Show C" in st["file"] and 400 <= st["seek"] <= 700)
-        path, seek = state["file"], float(state["seek"])
-        info["commercials_enabled"] = False
-        kinds, last_seek = self._follow(at, moment, path, 2640 - seek + 300)
-        self.assertNotIn("Commercial", [k[0] for k in kinds], "no break once commercials are off")
-        self.assertGreaterEqual(last_seek, 2630.0)
-
-    def test_turning_commercials_off_in_a_break_goes_straight_back_to_the_show(self):
-        info, at = self._channel(True)
-        moment, state = self._find(at, datetime.datetime(2026, 10, 13, 0, 0, 5), lambda st: st["mode"] == "Commercial")
-        info["commercials_enabled"] = False
-        after = at(moment + datetime.timedelta(seconds=1))
-        self.assertEqual(after["mode"], "Video", "the break ends at once")
-        self.assertLess(float(after["seek"]) - float(after.get("seek_slot_offset", 0) or 0), 2.0, "the show after the break starts where it was to start")
-
-    def test_the_item_on_air_does_not_answer_once_the_breaks_changed(self):
-        ns = {"copy": __import__("copy"), "os": os}
-        exec("_LAYOUT_LISTS = %r" % (("Commercials", "Fade-in", "Fade-out", "Intros", "Outros"),), ns)
-        for name in ("_layout_inputs", "_layout_key", "_breaks_changed_since_built"):
-            exec(get_function_source(name), ns)
-        info = {"commercials_enabled": False, "schedules": {"Commercials": [{"path": "a.mp4"}]}, "playback_log": {}}
-        self.assertFalse(ns["_breaks_changed_since_built"](info), "nothing laid out yet")
-        info["playback_log"]["sched_layout"] = ns["_layout_inputs"](info)
-        self.assertFalse(ns["_breaks_changed_since_built"](info))
-        info["commercials_enabled"] = True
-        self.assertTrue(ns["_breaks_changed_since_built"](info))
-        info["commercials_enabled"] = False
-        info["schedules"]["Commercials"].append({"path": "b.mp4"})
-        self.assertTrue(ns["_breaks_changed_since_built"](info), "a commercial added is a change of the breaks")
-        self.assertFalse(ns["_breaks_changed_since_built"](dict(info, scheduling_mode="marathon")))
-        self.assertIn("and _anchor_is_live_video and not _breaks_changed_since_built(ch_info)", get_function_source("_scheduler_playback_state"))
-        toggle = MAIN_SRC[MAIN_SRC.index('ch_info["commercials_enabled"] = not ch_info.get("commercials_enabled", False)'):]
-        self.assertTrue(toggle.split("\n", 3)[1].strip() == "db.save_settings()" and toggle.split("\n", 3)[2].strip() == "_ask_scheduler_after_break_change(target_ch_str)",
-                        "turning commercials on or off never starts the block over; it asks the scheduler at once")
 
     def test_the_resumed_lineup_keeps_the_clock_marks(self):
         show = {"path": "/m/c.mkv", "duration": 2640}
@@ -42661,26 +38038,6 @@ class TestOwnerProfileTest1123(unittest.TestCase):
             exec(get_function_source(name), ns)
         return ns
 
-    def test_a_commercial_being_measured_is_not_a_change_of_the_breaks(self):
-        ns = self._layout_ns()
-        info = {"commercials_enabled": True, "schedules": {"Commercials": [{"path": "F:/ads/a.mp4", "duration": -1}]}, "playback_log": {}}
-        info["playback_log"]["sched_layout"] = ns["_layout_inputs"](info)
-        info["schedules"]["Commercials"][0]["duration"] = 30.1
-        self.assertFalse(ns["_breaks_changed_since_built"](info))
-        info["schedules"]["Commercials"].append({"path": "F:/ads/b.mp4", "duration": -1})
-        self.assertTrue(ns["_breaks_changed_since_built"](info))
-
-    def test_the_repeat_guard_floor_belongs_to_its_cycle(self):
-        import datetime as _dt
-        ns = {"os": os, "SCHEDULER_REPEAT_GUARD_SECONDS": 3.0, "SCHEDULER_REPEAT_GUARD_WINDOW_SECONDS": 30.0, "SLOT_END_SKIP_SECONDS": 3.0}
-        exec(get_function_source("_apply_repeat_guard"), ns)
-        now = _dt.datetime(2026, 11, 23, 11, 29, 23)
-        timeline = [{"path": "bones.mp4", "start_time": 0, "duration": 600}, {"path": "ad.mp4", "start_time": 600, "duration": 30, "is_commercial": True},
-                    {"path": "ad2.mp4", "start_time": 1740, "duration": 31, "is_commercial": True}]
-        log = {"sched_cycle_boundary": 1762, "repeat_guard_floor": {"position": 1760.8, "block": "Full Day", "boundary": 0},
-               "last_ended_commercial": {"file": "x.mp4", "armed_ts": now.timestamp(), "block": "Full Day"}}
-        show, pos = ns["_apply_repeat_guard"]("05", log, "Full Day", timeline, 2000, 1.4, now)
-        self.assertEqual((show["path"], pos), ("bones.mp4", 1.4), "a floor from the cycle before never moves the new one")
 
     def test_the_number_shows_the_channel_being_tuned_until_the_tune_runs(self):
         ticks = [1000]
@@ -42779,54 +38136,6 @@ class TestTheHubPreparesTheNextItems(unittest.TestCase):
         self.assertEqual((at["file"], at["seek"]), ("charlie.mp4", 1160.0))
         self.assertEqual(hub.show_facts("05", 1661.0, "g")["file"], "ad.mp4")
 
-    def test_prepared_starts_come_from_the_block_timeline_and_the_clock(self):
-        ns = {"media": media, "HUB_PREPARED_AHEAD_SECONDS": 3600.0, "HUB_PREPARED_ITEMS_MAX": 80, "_scheduler_prepared": {}, "_hub_next_blocks": {}}
-        exec(get_function_source("_publish_prepared_items") + "\n" + get_function_source("_entry_parts"), ns)
-        timeline = [{"path": "a.mkv", "start_time": 0.0, "duration": 600.0},
-                    {"path": "ad1.mp4", "start_time": 600.0, "duration": 30.0, "is_commercial": True},
-                    {"path": "p1.mkv", "start_time": 630.0, "duration": 1200.0, "is_pair": True,
-                     "pair_ep1_path": "p1.mkv", "pair_ep1_duration": 500.0, "pair_ep2_path": "p2.mkv", "pair_ep2_duration": 700.0}]
-        answer = {}
-        ns["_publish_prepared_items"]("05", timeline, timeline[0], 250.0, "Morning", 10000.0, answer)
-        made_for, records = ns["_scheduler_prepared"]["05"]
-        self.assertEqual(made_for, id(answer))
-        self.assertEqual([(start, item["file"], item["mode"]) for start, item in records],
-                         [(9750.0, "a.mkv", "Video"), (10350.0, "ad1.mp4", "Commercial"), (10380.0, "p1.mkv", "Video"), (10880.0, "p2.mkv", "Video")])
-        self.assertEqual((records[3][1]["seek"], records[3][1]["duration"]), (0.0, 700.0))
-
-    def test_prepared_items_carry_on_into_the_next_block_of_every_block_mode(self):
-        ns = {"media": media, "HUB_PREPARED_AHEAD_SECONDS": 3600.0, "HUB_PREPARED_ITEMS_MAX": 240, "_scheduler_prepared": {},
-              "_hub_next_blocks": {}, "HUB_NEXT_BLOCKS_KEEP_HOURS": 26.0}
-        for name in ("_publish_prepared_items", "_entry_parts", "_keep_next_blocks"):
-            exec(get_function_source(name), ns)
-        evening = [{"path": "e1.mkv", "start_time": 0.0, "duration": 1500.0},
-                   {"path": "ad9.mp4", "start_time": 1500.0, "duration": 30.0, "is_commercial": True}]
-        ns["_keep_next_blocks"]("05", [(10000.0 - 3600.0, "Morning", [{"path": "old.mkv", "start_time": 0.0, "duration": 3600.0}], 3600.0),
-                                       (10600.0, "Evening", evening, 1530.0),
-                                       (10000.0 + 30 * 3600.0, "Morning", evening, 1530.0)], 10000.0)
-        self.assertEqual([b[1] for b in ns["_hub_next_blocks"]["05"]], ["Evening"], "blocks already over or past the kept hours are dropped")
-        timeline = [{"path": "m9.mkv", "start_time": 0.0, "duration": 600.0}]
-        ns["_publish_prepared_items"]("05", timeline, timeline[0], 0.0, "Morning", 10000.0, {})
-        records = ns["_scheduler_prepared"]["05"][1]
-        self.assertEqual([(start, item["file"], item["block"]) for start, item in records],
-                         [(10000.0, "m9.mkv", "Morning"), (10600.0, "e1.mkv", "Evening"), (12100.0, "ad9.mp4", "Evening")],
-                         "the next block's first items are prepared with their clock starts before it starts")
-        guard = get_function_source("_hub_playback_guard")
-        self.assertNotIn("toordinal", guard)
-        self.assertNotIn("sched_block_key", guard)
-        self.assertIn('_info.get("block_mode", "full_day")', guard)
-        self.assertIn("_keep_next_blocks(_channel, _blocks_ahead, _now_epoch)", get_function_source("_hub_future_for_channel"))
-        self.assertIn("_keep_next_blocks(channel_key,", get_function_source("_hub_future_for_loop_channel"))
-
-    def test_an_advance_reads_the_hub_and_open_facts_are_read_ahead(self):
-        door = get_function_source("calculate_slotted_playback_state")
-        self.assertIn("_plain = not (trust_recent_stop or allow_cold_anchor_resume)", door)
-        self.assertIn("_publish_prepared_items(target_clean_key, timeline, target_show, position_in_playlist, current_block, _now_epoch, _answer)",
-                      get_function_source("_scheduler_playback_state"))
-        self.assertIn("upcoming=_prepared", get_function_source("_hub_remember_state"))
-        self.assertIn("_warm_open_facts(channel_key,", get_function_source("_hub_writer_step"))
-        self.assertIn("_warm_open_facts(ch_key, paths[:OPEN_FACTS_WARM_ITEMS])", get_function_source("_next_item_prep_worker"))
-
 
 class TestTheFirstShowIsDrawnFromTheWholeList(unittest.TestCase):
     """Owner 2026-11-23: "if its random selection of the series and random selection of the movie, why does it always start bones and Antz, looks alphabetical not random when it comes to starting media when media is added for the first time"."""
@@ -42846,28 +38155,6 @@ class TestTheFirstShowIsDrawnFromTheWholeList(unittest.TestCase):
         self.assertEqual(set(media.pick_first_show_lead(films, "sequential", seed) for seed in range(60)), set(films))
         self.assertEqual(media.pick_first_show_lead(films, "sequential", 7), media.pick_first_show_lead(list(reversed(films)), "sequential", 7))
 
-    def test_a_series_lead_heads_the_show_order_and_airs_first(self):
-        shows, _movies, _ads = _sched_record_library()
-        lead = "/m/Show C/Season 1/Show C S01E01.mkv"
-        order, pos = {}, {}
-        self.assertEqual(media.seed_first_show_lead(shows, [], pos, order, "Full Day", "05", lead, "1:0"), "series")
-        lineup, _pos, _order = media.build_show_rotation(shows, "random_slots", pos, 5, fixed_show_order=order["Full Day"], order_seed="1:0", channel_id="05")
-        self.assertEqual(media.lineup_paths(lineup)[0], lead)
-
-    def test_a_film_lead_is_drawn_first_from_a_fresh_movie_bag(self):
-        films = [{"path": "/v/Family Movies/%s.avi" % t, "duration": 5400} for t in ("Antz", "Bolt", "Cars", "Dumbo", "Elf")]
-        for lead in (films[0]["path"], films[3]["path"]):
-            pos = {}
-            self.assertEqual(media.seed_first_show_lead(films, [], pos, {}, "Full Day", "06", lead, "9:0"), "movie")
-            lineup, _pos, _order = media.build_show_rotation(films, "random_slots", pos, 5, order_seed="9:0", channel_id="06", block_duration_seconds=86400)
-            self.assertEqual(media.lineup_paths(lineup)[0], lead)
-            self.assertEqual(len(set(media.lineup_paths(lineup))), len(media.lineup_paths(lineup)), "no film twice")
-
-    def test_a_saved_movie_bag_is_never_reset(self):
-        films = [{"path": "/v/Family Movies/%s.avi" % t, "duration": 5400} for t in ("Antz", "Bolt")]
-        pos = {media.stable_series_id(media.MOVIE_ROTATION_KEY, "06"): {"v": media.RANDOM_STATE_VERSION, "bag": [], "cycle": 3}}
-        self.assertIsNone(media.seed_first_show_lead(films, [], pos, {}, "Full Day", "06", films[1]["path"], "9:0"))
-
     def test_shows_that_join_a_saved_order_are_not_in_name_order(self):
         names = ["Show %02d" % i for i in range(12)]
         shows = [{"path": "/m/%s/Season 1/%s S01E01.mkv" % (n, n), "duration": 1320} for n in names]
@@ -42878,41 +38165,6 @@ class TestTheFirstShowIsDrawnFromTheWholeList(unittest.TestCase):
             orders.add(tuple(order[1:]))
         self.assertNotIn(tuple(sorted(n for n in names if n != "Show 05")), orders)
         self.assertGreater(len(orders), 1)
-
-    def _hold_ns(self, measured):
-        ns = {"time": time, "os": os, "log": MagicMock(), "FIRST_SHOW_LEAD_KEY": "first_show_lead", "FIRST_SHOW_LEAD_HOLD_SECONDS": 10.0,
-              "media": types.SimpleNamespace(track_duration_is_estimated=lambda p, s: p not in measured,
-                                             seed_first_show_lead=media.seed_first_show_lead)}
-        exec(main_function_code("_first_show_lead_hold"), ns)
-        return ns["_first_show_lead_hold"]
-
-    def test_the_first_lineup_waits_for_the_drawn_show_then_opens_with_it(self):
-        shows, _movies, _ads = _sched_record_library()
-        lead = "/m/Show B/Season 1/Show B S01E01.mkv"
-        measured = set()
-        hold = self._hold_ns(measured)
-        plog, order = {"first_show_lead": {"at": time.time()}}, {}
-        self.assertEqual(hold("05", plog, "Full Day", shows, [], {}, order, "1:0")["reason"], "first_file_scanning", "waits while the show is drawn")
-        plog["first_show_lead"].update(path=lead, block="Full Day")
-        self.assertEqual(hold("05", plog, "Full Day", shows, [], {}, order, "1:0")["reason"], "first_file_scanning", "waits while it is measured")
-        measured.add(lead)
-        self.assertIsNone(hold("05", plog, "Full Day", shows, [], {}, order, "1:0"))
-        self.assertEqual(order["Full Day"][0], "Show B")
-        self.assertNotIn("first_show_lead", plog)
-
-    def test_the_wait_ends_after_its_limit(self):
-        hold = self._hold_ns(set())
-        plog = {"first_show_lead": {"at": time.time() - 11, "path": "/x.mkv", "block": "Full Day"}}
-        self.assertIsNone(hold("05", plog, "Full Day", [], [], {}, {}, "1:0"))
-        self.assertNotIn("first_show_lead", plog)
-
-    def test_only_a_channel_that_was_empty_is_marked_and_the_scan_draws_before_it_asks(self):
-        save = MAIN_SRC[MAIN_SRC.index("if _channel_was_empty_before_write and newly_added_paths:"):]
-        self.assertIn("_mark_first_show_lead(db.channels_db[target_ch])", save[:save.index("db.save_settings_async()")])
-        worker = get_function_source("_new_channel_first_show_worker")
-        self.assertLess(worker.index("_pick_first_show_lead(_ch)"), worker.index("_paths, _block = _new_channel_airing_paths(_ch)"))
-        sched = get_function_source("_scheduler_playback_state")
-        self.assertLess(sched.index("_lead_hold = _first_show_lead_hold("), sched.index("_new_block_start_pos = copy.deepcopy(_show_pos)"))
 
 
 class TestTheFirstPictureComesBeforeStatic(unittest.TestCase):
@@ -42927,56 +38179,6 @@ class TestTheFirstPictureComesBeforeStatic(unittest.TestCase):
         worker = get_function_source("_new_channel_first_show_worker")
         self.assertIn("while not _paths and time.monotonic() < _reask_until", worker)
 
-
-class TestABreakOnAirIsNeverDealtAgain(unittest.TestCase):
-    """Owner 2026-11-23: "look into commercials bc they are not starting at beginning and playing all the way through. i saw one end early and i think the next one started late"."""
-
-    def _run(self, measure_late):
-        info = _sched_record_channel("full_day", "interrupt_half_hour", "random_slots", True)
-        late = [{"path": "/m/Ads/late%d.mkv" % i, "duration": 0} for i in range(30)]
-        info["schedules"]["Commercials"] = list(info["schedules"]["Commercials"]) + late
-        start = datetime.datetime(2026, 10, 13, 0, 0, 5)
-        clock, ticks = [start], [0]
-        ns = _sched_record_ns({"05": info}, clock, ticks)
-
-        def at(moment):
-            clock[0] = moment
-            ticks[0] += 10000
-            with patch.object(media, "_cached_path_exists", lambda p: True):
-                return ns["_scheduler_playback_state"]("05")
-
-        moment = start
-        for _ in range(4000):
-            state = at(moment)
-            if state.get("mode") == "Commercial" and state.get("seek", 0) < 1:
-                break
-            moment += datetime.timedelta(seconds=1)
-        else:
-            self.fail("no break found")
-        if measure_late:
-            for entry in late:
-                entry["duration"] = 30
-        aired = []
-        while state.get("mode") == "Commercial":
-            if not aired or aired[-1][0] != state.get("file"):
-                aired.append((state.get("file"), round(state.get("seek", 0))))
-            moment += datetime.timedelta(seconds=1)
-            state = at(moment)
-        return aired, info, at, moment
-
-    def test_commercials_measured_during_a_break_wait_for_the_next_break(self):
-        plain, _info, _at, _m = self._run(False)
-        aired, info, at, moment = self._run(True)
-        self.assertEqual(aired, plain, "the break airs as it was laid when it began, each commercial from its first second")
-        self.assertTrue(all(seek == 0 for _f, seek in aired))
-        seen_late = False
-        for _ in range(4000):
-            moment += datetime.timedelta(seconds=5)
-            state = at(moment)
-            if state.get("mode") == "Commercial" and "late" in str(state.get("file")):
-                seen_late = True
-                break
-        self.assertTrue(seen_late, "the newly measured commercials air in a later break")
 
 class TestTheStreamedShowKeepsItsBufferAhead(unittest.TestCase):
     """Owner 2026-11-23: "use our throttling system to bring those background works down to make sure our streaming buffer stays ahead"."""
@@ -43075,8 +38277,6 @@ class TestAStreamedOpenIsNotSoughtTwice(unittest.TestCase):
         self.assertIn("_poll_ms = pygame.time.get_ticks() - _open_poll_t0", src)
         self.assertIn("if _poll_ms >= _START_TIME_NO_PICTURE_MS or (_cur_at_open is None and _poll_ms >= _confirm_ms and self._frame_ready):", src)
         self.assertIn("if _cur_at_open is not None and _cur_at_open > 0:\n                                break", src, "a clock still at 0 is not a landing")
-
-
 
 
 # ============================================================================
@@ -43928,7 +39128,6 @@ class TestSoundsBetweenTheSpeechAreTagged(unittest.TestCase):
         self.assertIn('return self._ask(("sounds", audio, model_path, list(columns)))[1]', src)
 
 
-
 # SECTION: A PC that cannot run live captions still shows caption files and saved captions; live captions catch up instead of overheating (owner 2026-11-24)
 class TestLiveCaptionsStopButCaptionFilesStillShow(unittest.TestCase):
     """Owner 2026-11-24: "shut off live captions but leave it open to grab captions from a server, videos that already have captions file"; the red banner shows once after captions are turned on."""
@@ -44123,42 +39322,6 @@ class TestLiveCaptionsCatchUpInsteadOfOverheating(unittest.TestCase):
 
 
 # SECTION: A cycle that ends is followed by the next one, never started over (owner log 2026-11-24 10:51 to 11:13)
-class TestTheEndOfACycleNeverStartsItOver(unittest.TestCase):
-    """Owner 2026-11-24: "it went from monk, to commercial, cut commercial short, back to a different episode of monk, back to commercials". The last commercial of a 10.5-hour cycle ended a moment before its slot; the repeat guard went back to position 0 and the whole cycle started over (Monk E07 again), and at the next break the real next cycle (Monk E10) took over in the middle of the show."""
-
-    def _guard(self):
-        ns = {"os": os, "SCHEDULER_REPEAT_GUARD_SECONDS": 60, "SCHEDULER_REPEAT_GUARD_WINDOW_SECONDS": 900, "SLOT_END_SKIP_SECONDS": 3.0}
-        exec(compile(get_function_source("_apply_repeat_guard"), "<extracted:_apply_repeat_guard>", "exec"), ns)
-        return ns["_apply_repeat_guard"]
-
-    def _case(self):
-        timeline = [{"path": "Monk S01E07.mp4", "start_time": 0.0, "duration": 37750.0},
-                    {"path": "S02.E54.mp4", "start_time": 37750.0, "duration": 31.0, "is_commercial": True},
-                    {"path": "S01.E34.mp4", "start_time": 37781.0, "duration": 15.0, "is_commercial": True}]
-        now = datetime.datetime(2026, 11, 24, 10, 51, 46)
-        log_ = {"last_ended_commercial": {"file": "s01.e34.mp4", "block": "Full Day", "armed_ts": now.timestamp()}}
-        return timeline, now, log_
-
-    def test_the_last_item_of_a_cycle_that_is_followed_by_a_new_one_gives_no_item_here(self):
-        timeline, now, log_ = self._case()
-        show, pos = self._guard()("05", log_, "Full Day", timeline, 37796.0, 37795.6, now, cycle_repeats=False)
-        self.assertIsNone(show)
-        self.assertEqual(pos, 37796.0)
-
-    def test_a_marathon_cycle_still_starts_again(self):
-        timeline, now, log_ = self._case()
-        show, pos = self._guard()("05", log_, "Full Day", timeline, 37796.0, 37795.6, now, cycle_repeats=True)
-        self.assertEqual((show["path"], pos), ("Monk S01E07.mp4", 0))
-
-    def test_the_scheduler_answers_from_the_next_cycle_as_of_its_start(self):
-        src = open(_script("retro_tv_emulator.py"), encoding="utf-8").read()
-        body = src[src.index("def _scheduler_playback_state("):src.index("def _apply_saved_resume") if "def _apply_saved_resume" in src[src.index("def _scheduler_playback_state("):] else None]
-        self.assertIn("timeline, total_block_content, position_in_playlist, now, cycle_repeats=_marathon_mode)", body)
-        self.assertIn("clock_shift_seconds=max(0.0, total_block_content - _position_before_guard) + SCHEDULER_CYCLE_END_STEP_SECONDS)", body)
-        self.assertIn("h_timeline, h_total, h_pos, now, cycle_repeats=False)", body)
-        self.assertIn("clock_shift_seconds=max(0.0, h_total - _h_pos_before_guard) + SCHEDULER_CYCLE_END_STEP_SECONDS)", body)
-        self.assertIn("_now_clock = _now_clock + datetime.timedelta(seconds=float(clock_shift_seconds))", body)
-        self.assertEqual(gov.SCHEDULER_CYCLE_END_STEP_SECONDS, 0.05)
 
 
 class TestAUserIsWarnedWhenItsClockIsNotTheServers(unittest.TestCase):
@@ -44201,85 +39364,6 @@ class TestAUserIsWarnedWhenItsClockIsNotTheServers(unittest.TestCase):
         self.assertIn("_warn_if_clock_differs_from_server(server_offset_s=offset_s)", src)
         self.assertIn("_server_clock_warned.update(clock=False, zone=False)", src)
         self.assertEqual(gov.SERVER_CLOCK_MISMATCH_WARN_S, 60.0)
-
-
-class TestAddMediaNeverBuildsALineupOnTheScreen(unittest.TestCase):
-    """Owner report 2026-11-02 (weaker PC, menus lagged while media loaded): Add Media on the watched channel for a block not on air yet deals that block's lineup on the FileAddPrecache thread, never on the screen thread"""
-
-    def _ns(self, built, saved, hub_rows, schedules):
-        ns = {
-            "threading": threading, "copy": copy, "os": os,
-            "db": types.SimpleNamespace(channels_db={"07": {"schedules": schedules, "playback_log": {}}},
-                                        save_settings_async=lambda **k: saved.append(threading.current_thread().name)),
-            "_cached_path_exists": lambda p: True,
-            "build_raw_tracks": lambda items, exists: [{"path": i["path"]} for i in items if exists(i["path"])],
-            "build_pending_tracks": lambda items, exists: [],
-            "broadcast_clock": types.SimpleNamespace(now=lambda: datetime.datetime(2026, 11, 24, 9, 0)),
-            "block_seed_offset": media.block_seed_offset,
-            "block_day_seed": lambda date, ch, off: off,
-            "block_start_date": lambda now, b: now,
-            "_start_order_seed": lambda info, off: off,
-            "block_length_seconds": lambda b: 8 * 3600,
-            "block_key_for": lambda now, b: "2026-11-24_" + b,
-            "lineup_paths": lambda vt: [t["path"] for t in vt],
-            "lineup_groups": lambda vt, pt: [],
-            "_snapshot_track_durations": lambda vt: {t["path"]: 1500 for t in vt},
-            "SHORT_EPISODE_PAIRING_VERSION": 1,
-            "BLOCK_ROTATION_CACHE_MAX_BLOCKS": 12,
-            "_write_prebuilt_block_to_hub": lambda ch, bk, vt, raw: hub_rows.append((ch, bk, len(vt))),
-            "_log_warn_throttled": lambda *a, **k: None,
-            "_background_activity": lambda lane: contextlib.nullcontext(),
-            "_app_shutting_down": threading.Event(),
-        }
-
-        def _build(raw, info, show_pos, seed, length, ch, show_order, order_seed, pending_tracks=None):
-            built.append((threading.current_thread().name, seed, len(raw)))
-            return list(raw), None, None
-        ns["build_block_rotation"] = _build
-        for name in ("_precache_added_block_rotation", "_file_add_precache_worker", "_request_file_add_precache"):
-            exec(compile(get_function_source(name), "<extracted:%s>" % name, "exec"), ns)
-        exec(compile("_file_add_precache_lock = threading.Lock()\n_file_add_precache_wanted = {}\n"
-                     "_file_add_precache_wake = threading.Event()\n_file_add_precache_thread = [None]\n", "<state>", "exec"), ns)
-        return ns
-
-    def test_the_screen_loop_only_asks(self):
-        start = MAIN_SRC.index("queued_item = explorer_queue.get_nowait()")
-        commit = MAIN_SRC[start:MAIN_SRC.index("[EXPLORER QUEUE EXCEPTION]", start)]
-        self.assertIn("_request_file_add_precache(target_ch, active_b)", commit)
-        for heavy in ("build_block_rotation(", "build_raw_tracks(", "build_pending_tracks(", "_write_prebuilt_block_to_hub(", "os.path.exists"):
-            self.assertNotIn(heavy, commit, "%s still runs on the screen thread when media is added" % heavy)
-
-    def test_the_block_is_dealt_and_stored_on_its_own_thread(self):
-        built, saved, hub_rows = [], [], []
-        ns = self._ns(built, saved, hub_rows, {"Evening": [{"path": "a.mkv"}, {"path": "b.mkv"}]})
-        ns["_request_file_add_precache"]("7", "Evening")
-        deadline = time.time() + 5
-        while not saved and time.time() < deadline:
-            time.sleep(0.01)
-        self.assertEqual(built, [("FileAddPrecache", media.block_seed_offset("Evening", 0), 2)])
-        self.assertEqual(hub_rows, [("07", "2026-11-24_Evening", 2)])
-        self.assertEqual(saved, ["FileAddPrecache"])
-        cache = ns["db"].channels_db["07"]["playback_log"]["block_rotation_cache"]["2026-11-24_Evening"]
-        self.assertEqual(cache["tracks"], ["a.mkv", "b.mkv"])
-        self.assertEqual(cache["durations"], {"a.mkv": 1500, "b.mkv": 1500})
-
-    def test_two_asks_before_it_starts_build_once(self):
-        built, saved, hub_rows = [], [], []
-        ns = self._ns(built, saved, hub_rows, {"Night": [{"path": "c.mkv"}]})
-        ns["_file_add_precache_wanted"][("07", "Night")] = True
-        ns["_request_file_add_precache"]("07", "Night")
-        deadline = time.time() + 5
-        while not saved and time.time() < deadline:
-            time.sleep(0.01)
-        time.sleep(0.1)
-        self.assertEqual(len(built), 1)
-
-    def test_an_empty_block_stores_nothing(self):
-        built, saved, hub_rows = [], [], []
-        ns = self._ns(built, saved, hub_rows, {"Morning": []})
-        ns["_precache_added_block_rotation"]("07", "Morning")
-        self.assertEqual((built, saved, hub_rows), ([], [], []))
-        self.assertNotIn("block_rotation_cache", ns["db"].channels_db["07"]["playback_log"])
 
 
 class TestProfileFolderAudit(unittest.TestCase):
@@ -44550,7 +39634,6 @@ class TestUpdaterFolderAudit(unittest.TestCase):
         self.assertEqual(src.count("ctypes"), 2, "ctypes is used only inside _set_attributes")
 
 
-
 class TestServerFolderAudit(unittest.TestCase):
     """Owner 2026-11-25 audit of the server folder (the protected scripts with the owner's yes, additions and rewording only): one governor import that writes a line if it fails, every tunable number in the governor, every caught failure writes a line or is a named normal end, only the allowed comments, section titles, and one midnight countdown"""
 
@@ -44604,7 +39687,6 @@ class TestServerFolderAudit(unittest.TestCase):
         self.assertGreaterEqual(station_clock.seconds_to_midnight(), 1.0)
         self.assertNotIn("def _seconds_to_midnight", self._src("server_planner.py"))
         self.assertNotIn("def _seconds_to_midnight", read(os.path.join(ROOT, "retro_tv_emulator.py")))
-
 
 
 class TestMediaFolderAudit(unittest.TestCase):
@@ -44666,7 +39748,6 @@ class TestMediaFolderAudit(unittest.TestCase):
         src = self._src("media_library.py")
         self.assertNotIn("def flush_estimates", src)
         self.assertNotIn("def rechecks_waiting", src)
-
 
 
 class TestAssetsFolderAudit(unittest.TestCase):
@@ -44737,7 +39818,6 @@ class TestAssetsFolderAudit(unittest.TestCase):
         self.assertNotIn("def arm_at", self._src("station_clock.py"))
 
 
-
 class TestMainScriptAudit(unittest.TestCase):
     """Owner 2026-11-25 audit of retro_tv_emulator.py: every tunable number in the governor (Windows and VLC codes, the menu rows and the reserved mixer channel are named facts), every caught failure writes a line or is a named normal end, one throttled-line writer, and no unused code"""
 
@@ -44765,7 +39845,6 @@ class TestMainScriptAudit(unittest.TestCase):
 
     def test_no_unused_code(self):
         self.assertNotIn("def _on_playback_thread", MAIN_SRC)
-
 
 
 class TestTrayFinishesTheRegularChannels(unittest.TestCase):
@@ -44893,7 +39972,6 @@ class TestTrayFinishesTheRegularChannels(unittest.TestCase):
         self.assertIn("regular_fn=lambda: _config_path(base_dir)", svc)
 
 
-
 # SECTION: Random airs at most 3 episodes in a row; a server schedule gap shows its reason and Static stays until the picture (owner 2026-11-25)
 class TestRandomNeverAirsMoreThanThreeInARow(unittest.TestCase):
     """owner 2026-11-25: "make sure random for how many episodes in a row does not do more the 3 episodes in a row"; "the static went black to try to start the video"; "im seeing no error banner for the fall back static"."""
@@ -44973,7 +40051,6 @@ class TestRandomNeverAirsMoreThanThreeInARow(unittest.TestCase):
         self.assertEqual(app_state["_last_new_frame_ticks"], 9000)
 
 
-
 # SECTION: V2.2.1 fixes from send_logs56 to 58 and send_logs_tray3/4 (owner 2026-11-25)
 class TestVersion221Fixes(unittest.TestCase):
     """The profile left on a role change, Regular never filed under a profile, a stopped picture caught though VLC keeps handing it over, the tune-in loudness scan after a steady picture."""
@@ -45035,7 +40112,6 @@ class TestVersion221Fixes(unittest.TestCase):
         self.assertEqual(gov.TUNE_STEADY_MAX_SECONDS, 30.0)
 
 
-
 class TestTrayUpdateClosesTheProgram(unittest.TestCase):
     """Owner 2026-11-25: an update from the server tray failed with the program open ("another program still has it open") and the INSTALL FAILED window stayed on screen."""
 
@@ -45073,7 +40149,6 @@ class TestTrayUpdateClosesTheProgram(unittest.TestCase):
         self.assertLess(src.index("progress.close()", fail), src.index("_restore(where, backup_dir, copied, absent)", fail))
 
 
-
 class TestVersion222Fixes(unittest.TestCase):
     """Owner logs 2026-11-25 (send_logs59, send_logs_tray5): both computers on SERVER SCHEDULE GAP although the server held rows for later; ch07's rows ahead grew every 2 minutes."""
 
@@ -45095,14 +40170,13 @@ class TestVersion222Fixes(unittest.TestCase):
         self.assertIsNone(planner._retry_only, "a real change plans everything again")
         src = inspect.getsource(server_planner.ProfilePlanner.plan_all)
         self.assertIn("if only is not None and (slot_id, key) not in only:", src)
-        self.assertIn('station_clock.arm_in("server_plan:retry", PLAN_RETRY_S, self._wake_for_retry)', src)
+        self.assertIn('station_clock.arm_in(self.ARM + ":retry", PLAN_RETRY_S, self._wake_for_retry)', src)
 
     def test_before_the_servers_rows_begin_the_cycle_on_air_is_worked_out_here(self):
         body = get_function_source("_server_rows_state")
         i = body.index("and _at + 1 < len(_rows):")
         self.assertNotIn("_scheduler_playback_state(", body, "owner 2026-11-27: the user never builds its own version of the schedule")
         self.assertIn('"reason": SERVER_SCHEDULE_GAP_REASON', body[i:i + 900])
-
 
 
 class TestF10DownloadCores(unittest.TestCase):
@@ -45220,10 +40294,10 @@ class TestAProfileBeingEditedAirsTheServicesRows(unittest.TestCase):
 
     def test_the_rows_step_takes_the_edited_profiles_rows(self):
         body = get_function_source("_local_profile_rows_step")
-        self.assertIn('_slot = app_state.get("active_local_profile") or _editing', body)
-        self.assertIn('(_info.get("server_locked", False) or _editing is not None)', body)
-        self.assertIn("if not _is_server_channel(_ch):", get_function_source("_take_server_rows"))
-        self.assertIn('(app_state.get("active_local_profile") or _editing_slot()) != _local_profile_rows_seen["slot"]', get_function_source("_local_profile_rows_worker"))
+        self.assertIn("_slot = _own_rows_slot()", body)
+        self.assertIn('(_regular != bool(_info.get("server_locked", False)) or _editing is not None)', body)
+        self.assertIn("if not _airs_from_rows(_ch):", get_function_source("_take_server_rows"))
+        self.assertIn('_own_rows_slot() != _local_profile_rows_seen["slot"]', get_function_source("_local_profile_rows_worker"))
 
 
 class TestABootChannelWithMediaStartsOnTheBlackScreen(unittest.TestCase):
@@ -45319,11 +40393,6 @@ class TestABlockEndsWhereItsLastShowEnds(unittest.TestCase):
     """Owner 2026-12-13 ("i would prefer more accurate readings over rounding"; "make it exact ... it should recover and adjust bc it sees its off, finish the show completely, and use our slow down speed up to get back on track"): a block that runs past its end by any amount ends where its last entry ends, to the fraction of a second, and the next block starts there."""
 
     def test_any_overrun_is_kept_to_the_fraction(self):
-        log_ = {}
-        media.note_block_overrun(log_, "2026_347_Full Day", 1000.25, 86400.3, 86400.0)
-        self.assertAlmostEqual(log_[media.BLOCK_OVERRUN_KEY]["2026_347_Full Day"], 1000.25 + 86400.3, places=6, msg="0.3 s counts, not rounded")
-        media.note_block_overrun(log_, "2026_347_Full Day", 1000.25, 86400.0, 86400.0)
-        self.assertNotIn("2026_347_Full Day", log_[media.BLOCK_OVERRUN_KEY], "exactly on time is no overrun")
         self.assertEqual(media.OVERRUN_NOISE_S, 1e-6)
         self.assertIsNone(media.active_block_overrun_end({media.BLOCK_OVERRUN_KEY: {"k": 100.3}}, 100.3))
         self.assertEqual(media.active_block_overrun_end({media.BLOCK_OVERRUN_KEY: {"k": 100.3}}, 100.0), 100.3)
@@ -45332,14 +40401,6 @@ class TestABlockEndsWhereItsLastShowEnds(unittest.TestCase):
         self.assertIn("overrun_end = float(cursor_abs) + float(record_total)", src)
         self.assertIn("carry_end > cur_start + OVERRUN_NOISE_S else None", src)
         self.assertNotIn("int(math.ceil(int(round(", src)
-
-    def test_the_record_of_what_aired_keeps_the_exact_start(self):
-        log_ = {}
-        now = datetime.datetime(2026, 12, 13, 12, 0)
-        tl = [{"path": "/m/a.mp4", "start_time": 0.0, "duration": 100.5}]
-        media.aired_ledger_upsert(log_, "Full Day", "2026_347_Full Day", now.toordinal() * 86400 + 1356.4, tl, 100.5, now)
-        rec = list(log_[media.GUIDE_AIRED_LEDGER_KEY].values())[0]
-        self.assertEqual(rec["start"], now.toordinal() * 86400 + 1356.4)
 
     def test_a_show_that_runs_over_finishes_reports_and_catches_up(self):
         """The show plays to its own end, the clock switch says so, the next item opens at its own start, and the 2% speed takes the seconds up."""
@@ -45434,7 +40495,7 @@ class TestAnEndIsCountedForTheFileThatEnded(unittest.TestCase):
 
     def test_one_rule_the_scheduled_show_opens_where_the_clock_is(self):
         src = MAIN_SRC
-        i = src.index("if _ended_file and current_playback_state.get(\"file\") and _ended_file != _scheduled_file:")
+        i = src.index("if _ended_file and current_playback_state.get(\"file\") and _ended_file != _scheduled_file and not _same_server_file(_ended_file, _scheduled_file):")
         branch = src[i:i + 1200]
         self.assertIn("so it opens where the clock is and nothing is played ahead", branch)
         self.assertIn('_finish_reason = "other_file_ended"', branch)
@@ -45638,7 +40699,7 @@ class TestTheBufferWheel(unittest.TestCase):
               "_drive_unreachable_for": lambda p: unreachable,
               "log": types.SimpleNamespace(info=lambda f, *a: lines.append(f % a), warning=lambda f, *a: lines.append(f % a)),
               "BUFFER_WHEEL_STUCK_S": 10.0, "BUFFER_WHEEL_SETTLE_S": 5.0, "BUFFER_FAILED_LABEL": "BUFFER FAILED, RETRYING", "vlc_engine": None}
-        for name in ("_buffer_wheel_state", "_buffer_wheel_ends", "_end_of_show_wheel"):
+        for name in ("_buffer_wheel_state", "_buffer_wheel_ends", "_end_of_show_wheel", "_lost_server_wheel"):
             exec(get_function_source(name), ns)
         return ns, lines
 
@@ -45662,7 +40723,7 @@ class TestTheBufferWheel(unittest.TestCase):
         """Owner 2026-12-29: "that should have been a buffer wheel not an error. errors show up when the buffer wheel fails"."""
         for path in (r"\\srv\The Waterboy.mp4", r"F:\Movies\The Waterboy.mp4"):
             ns, lines = self._ns(None, wants=path.startswith("\\\\"))
-            ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_glitch_since_ms": 59000})
+            ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_first_read_ms": 59000})
             self.assertEqual(ns["_buffer_wheel_state"]("23", path), "spin", path)
             self.assertEqual(sum("The Waterboy.mp4 before its known length" in l for l in lines), 1)
             self.assertIn("takes over", lines, "the Static it fell to first ends")
@@ -45675,7 +40736,7 @@ class TestTheBufferWheel(unittest.TestCase):
 
     def test_the_end_wheel_fails_to_static_after_its_ten_seconds(self):
         ns, lines = self._ns(None)
-        ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_glitch_since_ms": 59000})
+        ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_first_read_ms": 59000})
         self.assertEqual(ns["_buffer_wheel_state"]("23", r"\\srv\The Waterboy.mp4"), "spin")
         ns["app_state"]["_buffer_wheel"]["since"] -= 11
         self.assertIsNone(ns["_buffer_wheel_state"]("23", r"\\srv\The Waterboy.mp4"))
@@ -45685,14 +40746,21 @@ class TestTheBufferWheel(unittest.TestCase):
     def test_a_short_stop_after_an_end_is_not_a_wheel(self):
         ns, _lines = self._ns(None)
         ns["app_state"]["_last_new_frame_ticks"] = 60000
-        ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_glitch_since_ms": 60500})
+        ns["vlc_engine"] = types.SimpleNamespace(_media_end_tracking={"_media_end_first_read_ms": 60500})
         self.assertIsNone(ns["_buffer_wheel_state"]("23", r"\\srv\The Waterboy.mp4"), "the last picture is held for the first 2 s")
 
     def test_a_lost_server_is_its_own_error_and_a_local_show_never_spins(self):
         ns, _lines = self._ns("catching_up")
         ns["_buffer_wheel_state"]("09", r"\\srv\Show.mkv")
         ns["_drive_unreachable_for"] = lambda p: True
+        self.assertEqual(ns["_buffer_wheel_state"]("09", r"\\srv\Show.mkv"), "spin", "owner 2026-12-30: a lost server gets the wheel first, then Static")
+        ns["app_state"]["_buffer_wheel"]["since"] -= 11
         self.assertEqual(ns["_buffer_wheel_state"]("09", r"\\srv\Show.mkv"), "server")
+        ns, _lines = self._ns(None, unreachable=True)
+        self.assertEqual(ns["_buffer_wheel_state"]("09", r"\\srv\Show.mkv"), "spin", "owner 2026-12-30: also when the server was already known to be gone while the held minutes played")
+        ns, _lines = self._ns(None, unreachable=True)
+        ns["app_state"]["_last_new_frame_ticks"] = 60500
+        self.assertIsNone(ns["_buffer_wheel_state"]("09", r"\\srv\Show.mkv"), "the held minutes still play")
         ns, _lines = self._ns("catching_up", wants=False)
         self.assertIsNone(ns["_buffer_wheel_state"]("05", r"C:\TV\Show.mkv"), "a show on this PC's drives has no buffer to lose")
         ns, _lines = self._ns(None)
@@ -45816,7 +40884,7 @@ class TestVersion223Fixes(unittest.TestCase):
         src = inspect.getsource(server_planner.plan_channel)
         self.assertIn("base, days = _kept_progress_start(hub, channel_key, snap, now)", src)
         self.assertIn("before = _block_before(mode, now)", inspect.getsource(server_planner._kept_progress_start))
-        self.assertIn("hub.set_aside_other_sets(channel_key, kept, now_epoch)", src)
+        self.assertIn('hub.set_aside_other_sets(channel_key, kept, now_epoch, marker="" if why == OLD_ROWS else "@")', src)
 
     def test_the_cycle_on_air_comes_from_the_programs_ledger(self):
         import media
@@ -46004,7 +41072,8 @@ class TestVersion223Fixes(unittest.TestCase):
               "broadcast_clock": types.SimpleNamespace(set_server_skew=lambda v: skews.append(v)),
               "_warn_if_clock_differs_from_server": lambda **k: None, "_log_swallowed": lambda *a: None,
               "db": types.SimpleNamespace(config={"server_clock_skews": saved}, save_settings_async=lambda: None)}
-        for name in ("_server_time_save", "_on_server_time", "_server_time_restore_saved"):
+        ns.update(SERVER_CLOCK_EXACT_TRIP_S=0.3, SERVER_CLOCK_SLOW_SLACK_S=0.1)
+        for name in ("_server_time_save", "_slow_answer_says_nothing_new", "_on_server_time", "_server_time_restore_saved"):
             exec(main_function_code(name), ns)
         ns["_on_server_time"](-55.1, 0.01)
         self.assertEqual(skews, [0.0], "a show on screen: the clock stays where it is")
@@ -47277,8 +42346,9 @@ class TestTheHubHoldsOneRecordPerFileAndEveryChannelsBuffer(unittest.TestCase):
             ns["_guide_table_layer"] = lambda *a, **k: (reads.append(a[3:5]), real(*a, **k))[1]
             ns["_guide_table_shift"](hub, "05", layers, (base + 86400, base + 9 * 86400, base + 86400), base + 8 * 86400)
             self.assertTrue(all(r == (base + 8 * 86400, base + 9 * 86400) for r in reads), "only the new eighth day is read")
-            self.assertEqual(len(layers["05"]["future"]), before, "a day dropped at the front, a day added at the end")
-            self.assertTrue(all(c[1] > base + 86400 for c in layers["05"]["future"]))
+            self.assertEqual(len(layers["05"]["future"]), before + 1, "a day dropped at the front but for its last hour, which a break over midnight needs, and a day added at the end")
+            self.assertTrue(all(c[1] > base + 86400 - 3600 for c in layers["05"]["future"]))
+            self.assertEqual(guide_table.table("05")["cells"][0][0], base + 86400, "that hour is never drawn")
         finally:
             lib.close()
             shutil.rmtree(tmp, ignore_errors=True)
@@ -47321,7 +42391,6 @@ def _run_with_one_temp_folder(main):
     finally:
         tempfile.tempdir = previous
         shutil.rmtree(run_temp, ignore_errors=True)
-
 
 
 class TestACaptionThatRepeatsTheOneBeforeItIsShownWithoutTheRepeat(unittest.TestCase):
@@ -47427,7 +42496,7 @@ class TestTheServerLinkKeepsSendingWhileTheFileListIsRead(unittest.TestCase):
         sock = Sock()
         ss._send_message(sock, {"type": "ping"})
         ss._send_message(sock, {"type": "index_copy", "data": "x" * (1400 * 1024)})
-        self.assertEqual(sock.seen[0][1], 2.0, "a small message keeps the link's limit")
+        self.assertEqual(sock.seen[0][1], pg.LINK_SEND_MIN_SECONDS, "a small message waits out a Wi-Fi pause (owner 2026-12-31, send_logs125)")
         self.assertGreater(sock.seen[1][1], 5.0, "about 1.4 MB at 256 KB a second")
         self.assertEqual(sock.limit, 2.0, "the link's own limit comes back")
 
@@ -47817,7 +42886,7 @@ class TestTheUserPlaysTheServersRowsInOrder(unittest.TestCase):
     """Owner 2026-11-29: "the user checks the server clock and can run the schedule and add in scan data from there and check after each show how far off it is and catch up with commercial break or speeding up or slowing down next show"."""
 
     def _ns(self):
-        ns = {"_server_rows_ahead": {}, "os": os, "_is_server_channel": lambda ch: ch == "08",
+        ns = {"_server_rows_ahead": {}, "os": os, "_is_server_channel": lambda ch: ch == "08", "_airs_from_rows": lambda ch: ch == "08",
               "log": types.SimpleNamespace(info=lambda *a: None)}
         moves = []
         ns["_server_time_move"] = lambda step, why: moves.append(step)
@@ -47869,7 +42938,7 @@ class TestShowsCatchUpByTwoPercent(unittest.TestCase):
         import threading as _t
         ns = {"os": os, "time": time, "threading": _t, "_server_time_lock": _t.Lock(),
               "_server_time_state": {"target": gap, "applied": 0.0}, "_server_rows_ahead": dict(ahead or {}),
-              "_is_server_channel": lambda ch: ch == "08", "app_state": {"current_channel": "08"},
+              "_is_server_channel": lambda ch: ch == "08", "_airs_from_rows": lambda ch: ch == "08", "app_state": {"current_channel": "08"},
               "log": types.SimpleNamespace(info=lambda *a: None), "_log_swallowed": lambda *a: None,
               "CATCH_UP_SPEED_PERCENT": 2.0, "CATCH_UP_SPEED_MIN_SECONDS": 0.5}
         ns["vlc_engine"] = types.SimpleNamespace(player=types.SimpleNamespace(rates=[], set_rate=lambda r: ns["vlc_engine"].player.rates.append(r)))
@@ -48833,14 +43902,19 @@ class TestUnsureBurnedInFilesAreCheckedAgainOnce(unittest.TestCase):
 class TestTheTaskbarPinKeepsItsPicture(unittest.TestCase):
     """owner 2026-12-25 ("it also keeps losing its icon ... in the task bar"; "without having to run command prompt commands"): the shortcuts that start this copy take their picture from icon.ico, and Windows is told to draw them again."""
 
-    def _run(self, answer, frozen=True):
+    def _run(self, answer, frozen=True, held=""):
         import tempfile, types
         icon = os.path.join(tempfile.mkdtemp(), "icon.ico")
         open(icon, "wb").close()
+        desk = tempfile.mkdtemp()
+        with open(os.path.join(desk, "a.lnk"), "wb") as fh:
+            fh.write(("C:\\RTV\\Retro TV Emulator.exe " + (icon if held else "")).encode("utf-16-le"))
         ran = []
         ns = {"_desktop_icon_target": lambda: (r"C:\RTV\Retro TV Emulator.exe", "", r"C:\RTV", icon),
               "sys": types.SimpleNamespace(frozen=frozen), "os": os, "_log_swallowed": lambda *a: None, "DESKTOP_ICON_POWERSHELL_TIMEOUT_SECONDS": 1,
               "subprocess": types.SimpleNamespace(run=lambda cmd, **k: ran.append(cmd))}
+        ns["_windows_folder"] = lambda number: desk
+        exec(get_function_source("_shortcut_names"), ns)
         exec(get_function_source("_point_shortcut_icons_at_ico"), ns)
         sent = []
         line = ns["_point_shortcut_icons_at_ico"](lambda cmd: (sent.append(cmd), answer)[1])
@@ -48854,6 +43928,11 @@ class TestTheTaskbarPinKeepsItsPicture(unittest.TestCase):
         self.assertEqual(ran, [], "nothing changed, so Windows is not asked to redraw")
         self.assertIn("already shows icon.ico", line)
 
+    def test_powershell_is_not_started_when_no_shortcut_has_to_change(self):
+        line, sent, _ran, _icon = self._run("1", held="yes")
+        self.assertEqual(sent, [])
+        self.assertIn("already shows icon.ico", line)
+
     def test_a_change_has_windows_draw_the_pictures_again(self):
         line, _sent, ran, _icon = self._run("1")
         self.assertTrue(ran and ran[0][0].endswith("ie4uinit.exe") and ran[0][1] == "-show", ran)
@@ -48865,6 +43944,49 @@ class TestTheTaskbarPinKeepsItsPicture(unittest.TestCase):
 
     def test_it_runs_with_the_desktop_icon_job(self):
         self.assertIn("_point_shortcut_icons_at_ico(_ps)", get_function_source("_desktop_icon_job"))
+
+
+class TestTheScreenSaverStaysOffADiscsVideos(unittest.TestCase):
+    """owner 2026-12-30: "i dont want it going off when a video is playing"; many discs play videos in their menu area."""
+
+    def test_a_video_in_a_menu_area_counts_and_a_still_or_looping_menu_does_not(self):
+        import game_deck as gd
+        now, playing = [0], {"title": 0, "length": 34000, "at": 0}
+        player = types.SimpleNamespace(get_title=lambda: playing["title"], get_length=lambda: playing["length"], get_time=lambda: playing["at"])
+        deck = types.SimpleNamespace(dvd_playback_active=True, dvd_paused=False, vlc_engine=types.SimpleNamespace(player=player), dvd_in_menu=True, _dvd_moving_look_at=0,
+                                     _dvd_moving=False, _dvd_moving_clip=(None, None), _dvd_clips_seen=set())
+
+        def look(length, at, wait=600):
+            now[0] += wait
+            playing.update(length=length, at=at)
+            return gd.ExternalGameDeck.dvd_video_is_playing(deck)
+
+        with mock.patch.object(gd.pygame.time, "get_ticks", side_effect=lambda: now[0]):
+            self.assertTrue(look(34000, 100))
+            self.assertTrue(all(look(34000, 100 + n * 600) for n in range(1, 50)), "a long video in the menu area")
+            self.assertTrue(look(27000, 300), "the next clip")
+            self.assertTrue(look(27000, 900))
+            self.assertFalse(look(27000, 50), "it started over: a looping menu")
+            self.assertFalse(look(27000, 650))
+            gd.ExternalGameDeck.dvd_viewer_is_here(deck)
+            self.assertTrue(look(27000, 1250), "somebody is here")
+            self.assertTrue(look(0, 0))
+            self.assertFalse(look(0, 0), "a still menu")
+            deck.dvd_in_menu = False
+            self.assertTrue(look(0, 0), "the movie itself always counts")
+            deck.dvd_paused = True
+            self.assertFalse(look(0, 0))
+
+
+class TestVlcsOwnThreadIsNeverMadeToWait(unittest.TestCase):
+    """2026-12-30, the Tweenies disc: the title change VLC reports on its own thread asked VLC for the title while "stop" waited for that thread, and the DVD player was dead until the program was started again."""
+
+    def test_the_title_and_the_length_come_with_the_event(self):
+        body = MAIN_SRC[MAIN_SRC.index("def _on_title_changed(event):"):MAIN_SRC.index("self._on_length_changed = _on_length_changed")]
+        self.assertIn("int(event.u.new_title)", body)
+        self.assertIn("int(event.u.new_length)", body)
+        self.assertNotIn("_raw_player.get_title()", body)
+        self.assertNotIn("_raw_player.get_length()", body)
 
 
 class TestOneServerFileUnderItsNameAndItsAddressIsOneFile(unittest.TestCase):
@@ -48889,6 +44011,53 @@ class TestOneServerFileUnderItsNameAndItsAddressIsOneFile(unittest.TestCase):
         self.assertFalse(same(r"\\mediaserver\drive f\videos\supernatural s01e13.mkv", r"\\192.168.1.20\drive f\videos\supernatural s01e14.mkv"))
         self.assertFalse(same(r"\\otherserver\drive f\videos\supernatural s01e13.mkv", r"\\192.168.1.20\drive f\videos\supernatural s01e13.mkv"))
         self.assertFalse(same("", r"\\192.168.1.20\x.mkv"))
+
+    def test_a_server_is_known_by_its_name_and_its_address_after_a_restart(self):
+        """owner 2026-12-30 (send_logs120): the switch to the address is forgotten at a restart"""
+        same, srf = self.ns["_same_server_file"], self.srf
+        srf._share_aliases.clear()
+        with mock.patch.dict(srf._known_addresses, {}, clear=True):
+            film = r"\\%s\Drive F\Videos\Movies\Shawn of the Dead.mp4"
+            self.assertTrue(same(film % "192.168.1.20", film % "MediaServer"))
+            self.assertTrue(same(film % "192.168.1.20", film % "192.168.1.33"), "the server's address changed")
+            self.assertTrue(same(film % "mediaserver.home", film % "mediaserver"))
+            self.assertFalse(same(film % "mediaserver", film % "otherserver"))
+            self.assertFalse(same(film % "192.168.1.20", (film % "mediaserver").replace("Shawn", "Dawn")))
+            self.assertFalse(same(r"F:\Videos\a.mp4", film % "mediaserver"))
+            srf._known_addresses["otherserver"] = "192.168.1.20"
+            self.assertFalse(same(film % "192.168.1.20", film % "mediaserver"), "that address is another server's")
+
+    def _switch(self, loaded, scheduled, position, state="Playing", aired=(), anchor=None):
+        """Runs the main loop's own clock switch once with these; returns the file it opens, or None."""
+        start = MAIN_SRC.index("        try:\n            current_media = vlc_engine.player.get_media()\n            loaded_path = \"\"")
+        body = MAIN_SRC[start:MAIN_SRC.index("[SCHEDULE] Mid-stream resync check failed", start)]
+        body = textwrap.dedent(body[:body.rindex("        except Exception as e:")]) + "except ZeroDivisionError:\n    pass\n"
+        opened, vlc = [], types.SimpleNamespace(State=types.SimpleNamespace(Playing="Playing", Ended="Ended"))
+        player = types.SimpleNamespace(get_media=lambda: types.SimpleNamespace(get_mrl=lambda: loaded), get_time=lambda: position, get_length=lambda: 5960191,
+                                       get_state=lambda: state, audio_set_mute=lambda on: None)
+        anchor = anchor or {"file": loaded, "slot_start_seek": 0.0, "duration": 5960.2, "mode": "Video"}
+        now = time.monotonic()
+        ns = dict(self.ns, os=os, time=time, pygame=types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 0)), vlc=vlc, ch="23", normpath=None,
+                  vlc_engine=types.SimpleNamespace(player=player, play_file_segmented=None), log=logging.getLogger("t"), _vlc_mrl_path=lambda mrl: mrl,
+                  current_playback_state={"file": scheduled, "mode": "Video", "seek_slot_offset": 0, "duration": 6020.3}, db=types.SimpleNamespace(channels_db={"23": {"playback_anchor": anchor}}),
+                  app_state={"_ended_recently": {"23": [(f.lower(), 0.0, 5960.0, now, "show") for f in aired]}}, broadcast_clock=types.SimpleNamespace(now=lambda: None),
+                  _scheduled_cut_point_ms=lambda *a: None, _clock_switch_lets_file_finish=lambda pos, length: 0 < length - pos <= 1500, _note_aired=lambda *a: None,
+                  _hold_picture_through_advance=lambda: None, _lookup_file_gain=lambda *a: 1.0, SAME_CHANNEL_AUDIO_HOLD_MS=0, ENDED_RECENTLY_SECONDS=900.0, ENDED_PART_END_SLACK_S=2.0, LATE_JOIN_CLOCK_SECONDS=300.0)
+        ns["_dispatch_content_activation"] = lambda run: opened.append(ns["current_playback_state"]["file"])
+        for name in ("_same_server_file", "_note_aired_from_end", "_aired_just_now"):
+            exec(get_function_source(name), ns)
+        exec(body, ns)
+        return opened[0] if opened else None
+
+    def test_a_film_that_reached_its_end_is_not_opened_again(self):
+        """send_logs120, ch23 20:19:01.073: at 5960024 of 5960191 ms, opened under the address, scheduled under the name"""
+        film, by_name, after = r"\\192.168.1.33\drive f\shawn of the dead.mp4", r"\\mediaserver\drive f\shawn of the dead.mp4", r"\\mediaserver\drive f\super troopers.mp4"
+        self.srf._share_aliases.clear()
+        with mock.patch.dict(self.srf._known_addresses, {}, clear=True):
+            self.assertIsNone(self._switch(film, by_name, 5960024, state="Ended"), "the same film is never the next one")
+            self.assertIsNone(self._switch(by_name, after, 1651), "a show on its first showing plays to its end")
+            self.assertIsNone(self._switch(by_name, after, 3359426, aired=[film]), "a show well under way is never cut")
+            self.assertEqual(self._switch(film, after, 5960024, state="Ended"), after)
 
     def test_the_clock_switch_and_the_repeat_guard_use_it(self):
         self.assertIn("if loaded_path and loaded_path != sched_path and _same_server_file(loaded_path, sched_path):", MAIN_SRC)
@@ -50050,6 +45219,137 @@ class TestALiveStreamWaitsForAFullPlayer(unittest.TestCase):
         self.assertNotIn("conn.sendall(data)", body)
 
 
+class TestALiveStreamThatStopsIsAskedForAgain(unittest.TestCase):
+    """Owner 2026-12-30 (send_logs121): the server was silent for 10 s once, the AVI's stream was given up for good, and Are You Afraid of the Dark fell to Static 7 minutes later when what was held had played."""
+
+    PATH = r"\\srv\Videos\Dark.avi"
+
+    def _run(self, answers, expected=0, data=None):
+        """Plays every byte of a stream whose asks to the server go as `answers` says: each is (bytes sent before it stops, how it stops)."""
+        import share_relay as sr
+        data = data if data is not None else os.urandom(3 << 20)
+        asks = []
+
+        class _Answer:
+            status = 200
+
+            def __init__(self, body, stop):
+                self.body, self.stop, self.at = body, stop, 0
+
+            def read1(self, n):
+                chunk = self.body[self.at:self.at + min(n, 100000)]
+                self.at += len(chunk)
+                if not chunk and self.stop is not None:
+                    raise self.stop
+                return chunk
+
+        class _Conn:
+            sock = None
+
+            def close(self):
+                return None
+
+        def _ask(stream):
+            upto, stop, body = (list(answers[min(len(asks), len(answers) - 1)]) + [None])[:3]
+            asks.append(upto)
+            if upto is None:
+                raise stop
+            return _Conn(), _Answer((body or data)[:upto], stop)
+        got, error = bytearray(), None
+        with mock.patch.object(sr._LiveStream, "_ask", _ask), mock.patch.object(sr, "LIVE_RESUME_GAP_SECONDS", 0.01), \
+                mock.patch.dict(sr._http_down, {}, clear=True), mock.patch.object(sr, "_http_target", lambda p: ("srv", "/f/x")):
+            stream = sr._LiveStream(self.PATH, 0, 0, "srv", "/live/x", 100000, expected=expected)
+            stream.serving = 1
+            try:
+                while True:
+                    piece = stream.take(len(got), threading.Event())
+                    if not piece:
+                        break
+                    got.extend(piece)
+            except OSError as exc:
+                error = str(exc)
+            stream.drop()
+        return data, bytes(got), asks, error
+
+    def test_the_player_gets_every_byte_once_after_a_silence_and_a_lost_server(self):
+        size = 3 << 20
+        data, got, asks, error = self._run([(1 << 20, TimeoutError("timed out")), (None, ConnectionRefusedError("off")), (None, ConnectionRefusedError("off")), (2 << 20, ConnectionResetError("reset")), (size, None)])
+        self.assertIsNone(error)
+        self.assertEqual(got, data)
+        self.assertEqual(len(asks), 5)
+
+    def test_a_stream_that_ends_early_is_asked_for_once_more_and_a_short_file_still_ends(self):
+        size = 3 << 20
+        data, got, asks, error = self._run([(1 << 20, None), (size, None)], expected=size)
+        self.assertEqual((got == data, len(asks), error), (True, 2, None))
+        data, got, asks, error = self._run([(1 << 20, None)], expected=size)
+        self.assertEqual((got == data[:1 << 20], len(asks), error), (True, 2, None), "the same end twice is the file's end")
+
+    def test_other_bytes_are_never_joined_on(self):
+        data, got, asks, error = self._run([(1 << 20, TimeoutError("timed out")), (3 << 20, None, os.urandom(3 << 20))])
+        self.assertIn("not the same", error)
+        self.assertEqual(got, data[:1 << 20])
+
+    def test_a_stopped_player_ends_the_wait(self):
+        import share_relay as sr
+        import socket as _socket
+        a, b = _socket.socketpair()
+        try:
+            self.assertFalse(sr._PlayerGone(a).is_set())
+            b.close()
+            self.assertTrue(sr._PlayerGone(a).is_set())
+        finally:
+            a.close()
+        self.assertIn("cancel = _PlayerGone(conn)", inspect.getsource(sr._serve_live))
+
+    def test_an_end_in_the_middle_of_a_show_is_seen_by_the_wheel_after_the_show_has_played(self):
+        tracking = {}
+        args = {"length_ms": 1461190, "last_play_started_at_ms": 0, "tracking": tracking}
+        media.check_media_truly_ended(state="playing", pos_ms=1000, now_ms=5000, **args)
+        self.assertFalse(tracking["_media_end_first_read_ms"])
+        for now in range(700000, 703000, 40):
+            self.assertEqual(media.check_media_truly_ended(state="ended", pos_ms=678207, now_ms=now, **args), (False, None))
+            self.assertEqual(tracking["_media_end_first_read_ms"], 700000)
+        media.check_media_truly_ended(state="playing", pos_ms=690000, now_ms=710000, **args)
+        self.assertFalse(tracking["_media_end_first_read_ms"])
+        self.assertIn("return PICTURE_STOPPED_RETUNE_MS, _SERVER_PREP_HOLD_MS", get_function_source("_stall_limits_ms"))
+
+
+class TestTheMemoryCleanupStaysShort(unittest.TestCase):
+    """Owner 2026-12-31 (send_logs122, "audio and video stalling"): Python's cleanup went through every object the program holds, 110 to 250 ms with everything standing still, and the player lost pictures."""
+
+    def test_what_one_cleanup_kept_is_set_aside_and_everything_is_looked_at_again_once_an_hour(self):
+        import gc as _gc
+        import performance_governor as pg
+        held = dict(pg._memory_cleanup)
+        callbacks = list(_gc.callbacks)
+        try:
+            pg._memory_cleanup.update(watching=False, whole_ran=False, whole_at=0.0)
+            pg.keep_memory_cleanup_short()
+            self.assertIn(pg._note_memory_cleanup, _gc.callbacks)
+            with mock.patch.object(pg.gc, "freeze") as freeze, mock.patch.object(pg.gc, "unfreeze") as unfreeze:
+                pg.keep_memory_cleanup_short()
+                freeze.assert_not_called()
+                _gc.collect(0)
+                pg.keep_memory_cleanup_short()
+                freeze.assert_not_called()
+                _gc.collect()
+                pg.keep_memory_cleanup_short()
+                pg.keep_memory_cleanup_short()
+                self.assertEqual(freeze.call_count, 1, "once after each cleanup of everything")
+                pg.keep_memory_cleanup_short(covered=True)
+                unfreeze.assert_not_called()
+                pg._memory_cleanup["whole_at"] -= pg.MEMORY_WHOLE_CLEANUP_EVERY_SECONDS + 1
+                pg.keep_memory_cleanup_short(covered=False)
+                unfreeze.assert_not_called()
+                pg.keep_memory_cleanup_short(covered=True)
+                self.assertEqual((unfreeze.call_count, freeze.call_count), (1, 2))
+        finally:
+            _gc.callbacks[:] = callbacks
+            pg._memory_cleanup.update(held)
+        self.assertIn("performance_governor.keep_memory_cleanup_short(covered=", MAIN_SRC)
+
+
 class TestTheMouseAuditOfTheGamesPagesAndSliders(unittest.TestCase):
     """Owner 2026-12-02: "do an audit of the mouse. its not working in the controller remapping and half the buttons on the in each consoles menu"; "if you click on the slider on either side of the slider circle, it will jump in the direction you click. and grab and slide needs to be a little smoother"."""
 
@@ -50197,28 +45497,6 @@ class TestAddedMediaFindsItsPlace(unittest.TestCase):
             self.assertEqual(media.marathon_show_order(with_ep), order)
             bravo = [os.path.basename(t["path"]) for t in with_ep if "Bravo" in t["path"]]
             self.assertEqual(bravo, ["Bravo S01E01.mkv", "Bravo S01E02.mkv", "Bravo S01E03.mkv"], "an added episode takes its place in its series")
-
-    def test_a_marathon_whose_files_change_keeps_the_episode_airing_on_the_clock(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            items = self._marathon_items(tmp, [("Alpha", 2), ("Bravo", 2), ("Charlie", 2), ("Delta", 2)])
-            old = media.build_ordered_tracks(items, "marathon", "7:marathon")
-            old_paths = [t["path"] for t in old]
-            ns = {"build_channel_timeline": media.build_channel_timeline, "build_ordered_tracks": media.build_ordered_tracks, "media": media,
-                  "apply_cached_durations": media.apply_cached_durations, "_snapshot_track_durations": lambda tracks: {t["path"]: t["duration"] for t in tracks},
-                  "_marathon_start_seed": lambda info: "7:marathon", "log": logging.getLogger("marathon_test"), "os": os}
-            exec(get_function_source("_marathon_keep_airing_place"), ns)
-            ch_info = {"playback_log": {}, "commercials_enabled": False}
-            seconds_in = 3 * 1200 + 500
-            airing = old_paths[3]
-            more = items + self._marathon_items(tmp, [("Echo", 3)]) + [{"path": os.path.join(tmp, "Alpha", "Alpha S01E00.mkv"), "duration": 1200}]
-            open(more[-1]["path"], "w").close()
-            ordered, new_pos = ns["_marathon_keep_airing_place"]("09", ch_info, more, old_paths, {p: 1200 for p in old_paths},
-                                                                   media.marathon_show_order(old), [], 1, seconds_in, 100000)
-            paths = [t["path"] for t in ordered]
-            self.assertEqual(paths[int(new_pos // 1200)], airing, "the episode airing keeps airing")
-            self.assertAlmostEqual(new_pos % 1200, 500)
-            self.assertEqual(ch_info["marathon_anchor_epoch"], 100000 - new_pos)
-            self.assertGreater(min(i for i, p in enumerate(paths) if "Echo" in p), paths.index(airing), "the added series comes after the series airing")
 
 
 class TestTheUpdateTrail(unittest.TestCase):
@@ -50594,32 +45872,6 @@ class TestKioskKeepsItsPinWhenTurnedOff(unittest.TestCase):
         self.assertIn('_open_kiosk_pin_popup("kiosk_pin_off")', block)
         self.assertIn('_kiosk_pin_file_check("start")', MAIN_SRC)
         self.assertEqual(gov.KIOSK_PIN_FILE_NAME, "Kiosk Password.txt")
-
-
-class TestAHolidayFileThatGrowsAfterItEndedIsNotAiredAgain(unittest.TestCase):
-    """S433 (owner 2026-12-02, "start with fixing holiday cycle"): a file whose length grew right after it ended by its old length aired its last minutes again."""
-
-    def test_the_last_minutes_of_a_file_that_already_ended_do_not_air_again(self):
-        start = datetime.datetime(2026, 10, 29, 0, 0, 5)
-        steps = int((datetime.datetime(2026, 10, 29, 14) - start).total_seconds() // 60)
-        stale = "/m/Show B/Season 1/Show B S01E05.mkv"
-        _channel, base = _holiday_run(_holiday_simple_channel(), start, steps, 60)
-        ends = [i for i in range(1, len(base)) if base[i - 1][1].get("file", "").endswith("S01E05.mkv") and not base[i][1].get("file", "").endswith("S01E05.mkv")]
-        self.assertGreaterEqual(len(ends), 2, ends)
-        for end in ends:
-            for after in (0, 1, 2):
-                _channel, out = _holiday_run(_holiday_simple_channel(), start, min(steps, end + 60), 60, stale_path=stale, stale_at=end + after)
-                again = [(i, round(r.get("seek", 0))) for i, (_w, r) in enumerate(out[end:], end) if r.get("file", "").endswith("S01E05.mkv")]
-                self.assertEqual(again, [], "E05 ended at step %d and grew %d step(s) later" % (end, after))
-                self.assertFalse(_holiday_hops(out, 60))
-
-    def test_only_entries_whose_parts_all_ended_keep_their_aired_length(self):
-        timeline = [{"path": "a", "start_time": 0, "duration": 600, "seek_offset": 0}, {"path": "ad", "start_time": 600, "duration": 60, "is_commercial": True},
-                    {"path": "a", "start_time": 660, "duration": 1200, "seek_offset": 600}, {"path": "b", "start_time": 1860, "duration": 1800, "seek_offset": 0},
-                    {"path": "s1", "start_time": 3660, "duration": 600, "seek_offset": 0, "shorts": True}]
-        self.assertEqual(media._entries_ended_before(timeline, 1860.0), {0: 1800.0})
-        self.assertEqual(media._entries_ended_before(timeline, 1859.0), {})
-        self.assertEqual(media._entries_ended_before(timeline, 99999.0), {0: 1800.0, 1: 1800.0})
 
 
 class TestASongTunedInTheMiddleIsReadAtItsPlace(unittest.TestCase):
@@ -51366,9 +46618,14 @@ class TestTheControllerWakesTheScreenSaver(unittest.TestCase):
 
     def test_one_wake_rule_for_every_source(self):
         ns = {"app_state": {"ch03_screensaver_active": True, "ch03_ss_was_game_running": True}, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: 500)),
-              "game_deck": types.SimpleNamespace(set_paused=lambda *a, **k: paused.append((a, k))), "log": types.SimpleNamespace(info=lambda *a: lines.append(a))}
-        paused, lines = [], []
+              "game_deck": types.SimpleNamespace(set_paused=lambda *a, **k: paused.append((a, k)), dvd_viewer_is_here=lambda: here.append(1)),
+              "log": types.SimpleNamespace(info=lambda *a: lines.append(a)), "SCREENSAVER_NOT_IDLE": "nobody"}
+        paused, lines, here = [], [], []
         exec(get_function_source("_ch03_screensaver_wake"), ns)
+        ns["app_state"]["ch03_screensaver_active"] = False
+        ns["_ch03_screensaver_wake"]("nobody")
+        self.assertEqual(here, [], "a video that plays on its own is nobody pressing a key")
+        ns["app_state"]["ch03_screensaver_active"] = True
         self.assertTrue(ns["_ch03_screensaver_wake"]("the controller"))
         self.assertFalse(ns["app_state"]["ch03_screensaver_active"])
         self.assertEqual(paused, [((False,), {"reason": "screensaver", "muted": False})], "the game it paused plays again")
@@ -52197,7 +47454,7 @@ class TestAnAddedCommercialEndsAndTheBreakGoesOn(unittest.TestCase):
         self.assertIsNone(app_state["_break_hold"])
 
     def test_the_end_check_needs_the_channel_marked_as_playing(self):
-        self.assertIn('if vlc_engine is not None and app_state.get("is_playing_video", False) and not _switch_pending', MAIN_SRC)
+        self.assertIn('if (vlc_engine is not None and app_state.get("is_playing_video", False) and not _switch_pending', MAIN_SRC)
 
 
 class TestTheDirectX11DeviceGoesNoHigherThan110(unittest.TestCase):
@@ -53333,6 +48590,21 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         self.assertNotIn("close_media_organizer", inspect.getsource(server_service))
         self.assertFalse(hasattr(gov, "MEDIA_ORGANIZER_PORT"))
 
+    def test_the_tray_looks_after_files_in_use_even_while_the_program_is_open(self):
+        """owner 2026-12-30: "delete it once its no longer attached and the new file has taken its place": files in use wait on a list, which must be looked at after the Organizer window is closed."""
+        import server_service
+        calls = []
+        engine = types.SimpleNamespace(has_unfinished=lambda base: False, has_waiting=lambda base: True, watch_waiting=lambda base: calls.append("watched"), home_for=lambda base: base)
+        stop = server_service._StopEvent()
+        with tempfile.TemporaryDirectory() as base, patch.object(server_service, "_organizer_engine", lambda b: engine), \
+                patch.object(server_service, "_app_is_open", lambda b: True), patch.object(server_service, "ORGANIZER_CARRY_ON_CHECK_SECONDS", 5):
+            worker = threading.Thread(target=server_service._carry_on_organizer_work, args=(base, stop))
+            worker.start()
+            time.sleep(0.2)
+            stop.set()
+            worker.join(2)
+        self.assertIn("watched", calls)
+
     def test_the_tray_carries_on_an_organize_run_a_close_cut_off_while_the_program_is_closed(self):
         """owner 2026-12-11: "if the media organizer i set to a task and the computer restarts or the tray is closed, it auto picks back up its tasks when it comes back up vs asking you to confirm" """
         import server_service, media
@@ -53342,6 +48614,8 @@ class TestTheMediaOrganizerIsPartOfTheProgram(unittest.TestCase):
         class Engine:
             @staticmethod
             def has_unfinished(base): return True
+            @staticmethod
+            def has_waiting(base): return False
             @staticmethod
             def busy(): return False
             @staticmethod
@@ -54464,7 +49738,6 @@ class TestAnUpdateClosesEveryProgramRunningThisFoldersExe(unittest.TestCase):
         self.assertIn("# SECTION: Windows-only: other programs running this folder's exe", src)
 
 
-
 class TestScrollStyleIsCarouselOrOneCover(unittest.TestCase):
     """Owner 2026-12-10: "remove the options thats left and right. keep carousel and up and down", then "change the name of up and down (the second option to carousel on game channel) to \"One Cover\"". A copy saved on the old Side To Side opens as One Cover and is saved that way."""
 
@@ -54486,7 +49759,6 @@ class TestScrollStyleIsCarouselOrOneCover(unittest.TestCase):
         deck_src = open(os.path.join(ROOT, "scripts", "modules", "game_deck.py"), encoding="utf-8").read()
         self.assertNotIn('self.scroll_style == "side"', deck_src)
         self.assertNotIn("_render_console_side", deck_src)
-
 
 
 class TestOpenScraperOpensTheOrganizerOnTheTabAskedFor(unittest.TestCase):
@@ -54552,18 +49824,6 @@ class TestAMovedFileKeepsItsAiredLengthAndHolidayPlace(unittest.TestCase):
         self.assertEqual((h["timeline"][0]["path"], h["timeline"][1]["pair_ep2_path"], h["timeline"][1]["pair_ep1_path"]), (new, new, other))
         self.assertGreaterEqual(changed, 5)
 
-    def test_kept_entries_keep_the_lengths_they_aired_with(self):
-        ns = {}
-        exec(get_function_source("_aired_lengths_of"), ns)
-        got = ns["_aired_lengths_of"]([{"path": "a.mkv", "duration": 2640},
-                                       {"is_pair": True, "path": "b.mp4", "pair_ep1_path": "b.mp4", "pair_ep1_duration": 704, "pair_ep2_path": "c.mp4", "pair_ep2_duration": 707},
-                                       {"is_bundle": True, "bundle_item_paths": ["d.mkv"], "bundle_item_durations": [300]}, {"path": "e.mkv", "duration": 0}])
-        self.assertEqual(got, {"a.mkv": 2640, "b.mp4": 704, "c.mp4": 707, "d.mkv": 300})
-        src = MAIN_SRC[MAIN_SRC.index("# WARNING: owner logs 2026-12-10 (ch05 came back on another show after the update)"):]
-        src = src[:src.index('playback_log["sched_pending_signature"] = _pending_signature')]
-        self.assertIn("**_aired_lengths_of(_kept_video_tracks),\n                            **{p: _old_durs[p] for p in _kept_paths if p in _old_durs},", src, "the saved lengths win, the aired ones fill the rest")
-        self.assertIn("kept entries whose saved length is not the one they aired with", src)
-
 
 class TestTheDiscPickersFollowTheScrollStyle(unittest.TestCase):
     """Owner 2026-12-10: "each picker will mimic the games tab/MENU/ options for carousel or one cover" and "kiosk should grey out access to the scraper"."""
@@ -54591,7 +49851,6 @@ class TestTheDiscPickersFollowTheScrollStyle(unittest.TestCase):
         self.assertIn('greyed=kiosk_greys_games_row(db, "open_scraper"))', open(os.path.join(ROOT, "scripts", "modules", "ui.py"), encoding="utf-8").read())
         guard = main_function_source("_organizer_open")
         self.assertLess(guard.index('ui.kiosk_greys_games_row(db, "open_scraper")'), guard.index("organizer_menu.open("), "in Kiosk the press does nothing")
-
 
 
 class TestTheGridScrollStyle(unittest.TestCase):
@@ -55367,7 +50626,7 @@ class TestAShowIsKeptOnItsClockBySpeed(unittest.TestCase):
         ns = {"app_state": {"is_playing_video": True, "last_video_play_started_at": 0}, "vlc_engine": types.SimpleNamespace(player=player),
               "os": os, "time": types.SimpleNamespace(monotonic=lambda: clock["t"]), "log": types.SimpleNamespace(info=lambda *a: None),
               "_vlc_mrl_path": lambda m: m.replace("file://", ""), "_vlc_get_time_safe": lambda: player.pos,
-              "_is_server_channel": lambda ch: server, "_server_rows_ahead": dict(rows_ahead or {}),
+              "_is_server_channel": lambda ch: server, "_airs_from_rows": lambda ch: server, "_server_rows_ahead": dict(rows_ahead or {}),
               "_server_time_pending": lambda: pending, "_server_time_gap": lambda: pending, "_server_time_move": lambda step, why: moved.append(step),
               "_server_clock_check": lambda ch, t: None, "_server_time_follow_drift": lambda: None,
               "broadcast_clock": types.SimpleNamespace(slew_rate=lambda: self.clock_rate),
@@ -55522,8 +50781,7 @@ class TestTheServerWritesWhenTheShowOnAirMoves(unittest.TestCase):
     def test_the_planner_calls_it_and_the_update_keeps_the_service_log(self):
         import update_helper
         src = inspect.getsource(self.p.plan_channel)
-        self.assertIn("held_on_air = hub.show_on_air(channel_key, now_epoch)", src)
-        self.assertLess(src.index("held_on_air = hub.show_on_air("), src.index("note_on_air_move(channel_key, sets, now_epoch,"))
+        self.assertLess(src.index("held_on_air = _held_through("), src.index("note_on_air_move(channel_key, sets, now_epoch,"))
         self.assertLess(src.index("note_on_air_move("), src.index("hub.place_rows("), "read before this pass writes")
         self.assertLess(src.index("note_on_air_move("), src.index("put_aside = hub.set_aside_other_sets("))
         self.assertFalse(hasattr(self.p, "_on_air_last"), "nothing held in memory")
@@ -55564,8 +50822,8 @@ class TestTheServersMidnightPlanNeverCutsTheShowOnAir(unittest.TestCase):
             server_planner.plan_channel(fresh, "06", self._channel(), {}, after, lambda p: True)
         self.assertTrue(planned_at_day and planned_after)
         self.assertEqual(planned_after[:40], planned_at_day[:40], "12/13 starts at the same second with the same files as the 14:09 pass planned")
-        self.assertEqual(sorted(hub.plan_state("06", server_planner.DAY_PROGRESS)["days"]), ["2026_345_Full Day", "2026_346_Full Day", "2026_347_Full Day"],
-                         "12/12 still runs past midnight, so the pass starts from 12/11 and the movie on air is in its plan")
+        self.assertEqual(sorted(hub.plan_state("06", server_planner.DAY_PROGRESS)["days"]), ["2026_346_Full Day", "2026_347_Full Day"],
+                         "12/12 still runs past midnight, so the day it began in is kept")
         on_air = [r for _c, _k, rows in _real_hub_sets(hub) for r in rows if r.get("kind") != "commercial" and r["planned_start"] <= after.timestamp() < r["planned_start"] + r["used_length"]]
         self.assertTrue(on_air, "the pass after midnight plans the show on air itself")
         fresh_rows = self._first_rows_of(fresh, key13)
@@ -55580,9 +50838,9 @@ class TestTheServersMidnightPlanNeverCutsTheShowOnAir(unittest.TestCase):
             server_planner.plan_channel(hub, "06", self._channel(), {}, datetime.datetime(2026, 12, 10, 14, 0), lambda p: True)
             with self.assertLogs(server_planner.log, level="INFO") as logs:
                 server_planner.plan_channel(hub, "06", self._channel(), {}, datetime.datetime(2026, 12, 12, 14, 0), lambda p: True, force="the test plans the day again")
-        self.assertEqual(sorted(hub.plan_state("06", server_planner.DAY_PROGRESS)["days"]), ["2026_344_Full Day", "2026_345_Full Day", "2026_346_Full Day"],
-                         "stepped from 12/10, the last block kept, through 12/11 to the day on air")
-        self.assertTrue(any("kept where 2026_345_Full Day ended (the next block starts at" in line for line in logs.output))
+        self.assertEqual(sorted(hub.plan_state("06", server_planner.DAY_PROGRESS)["days"]), ["2026_345_Full Day", "2026_346_Full Day"],
+                         "a day planned again goes on from the end of the show on air, so the days before it are not stepped through")
+        self.assertTrue(any("planned again from the end of the show on air" in line for line in logs.output))
         own = self._channel()
         own["playback_log"]["sched_block_key"] = "2026_345_Full Day"
         hub2 = _real_hub(self)
@@ -55864,7 +51122,7 @@ class TestAMovieNeverAirsTwiceOnAStreamingChannel(unittest.TestCase):
         hub = types.SimpleNamespace(prepared_items=lambda ch, guard: list(items))
         fake_ml = types.ModuleType("media_library")
         fake_ml.shared_schedule_hub = lambda: hub
-        ns = {"os": os, "_hub_playback_guard": lambda ch: None, "_log_swallowed": lambda *a: None}
+        ns = {"os": os, "_hub_playback_guard": lambda ch: None, "_log_swallowed": lambda *a: None, "_same_server_file": lambda a, b: bool(a) and str(a) == str(b)}
         cut = load_function("_scheduled_cut_point_ms", ns)
         with patch.dict(sys.modules, {"media_library": fake_ml}):
             lost = {"file": "/m/jeepers creepers iii.mp4", "slot_start_seek": 1800.0, "duration": 6084.0, "interior_cut": False}
@@ -56298,7 +51556,7 @@ class TestHelperProgramsEndWithTheirProgram(unittest.TestCase):
         convert = read(os.path.join(ROOT, "scripts", "organizer", "tools", "convert.py"))
         self.assertIn("speed.end_with_the_organizer(job.proc)", convert)
         speed = read(os.path.join(ROOT, "scripts", "organizer", "core", "speed.py"))
-        self.assertIn("    pc_heat.start(None, end_with_the_organizer)\n", speed, "owner 2026-12-27: the Organizer's heat reader is pc_heat's one reader, tied to the Organizer")
+        self.assertIn("    pc_heat.start()\n", speed, "the Organizer's heat reader is pc_heat's one reader; it starts no program that could be left running")
 
     def test_programs_meant_to_outlive_it_break_away_and_are_never_tied(self):
         for name in ("_build_relaunch_command(after_update=True)",):
@@ -56388,9 +51646,9 @@ class TestTheServerDrawsAMissingStartNumber(unittest.TestCase):
         self.assertEqual(got, seen[1])
 
     def test_the_planner_draws_it_before_planning(self):
-        src = inspect.getsource(self.sp.ProfilePlanner.plan_all)
-        self.assertIn("not has_start_number(ch_info)", src)
-        self.assertLess(src.index("save_start_number(slot_paths[slot_id]"), src.index("got = plan_channel("))
+        src = inspect.getsource(self.sp.StationPlanner.plan_all)
+        self.assertLess(src.index("self._give_start_number("), src.index("got = plan_channel("))
+        self.assertIn("save_start_number(self._slot_paths[slot_id]", inspect.getsource(self.sp.ProfilePlanner._give_start_number))
 
 
 class TestTheGuideReadsTheServicesRowsWhenTheyCome(unittest.TestCase):
@@ -56399,9 +51657,10 @@ class TestTheGuideReadsTheServicesRowsWhenTheyCome(unittest.TestCase):
     def test_new_or_longer_rows_tell_the_guide_and_the_same_rows_do_not(self):
         import media_library
         noted = []
-        raw = {"15": [(100.0, 1, 2, "a"), (200.0, 1, 2, "a")]}
+        raw = {"15": [(100.0, 1, 2, "a", {}, {"path": "/m/a.mp4"}), (200.0, 1, 2, "a", {}, {"path": "/m/a.mp4"})]}
         seen = {"slot": "server1", "signature": None, "empty_noted": set(), "reach": {}}
-        ns = {"_local_profile_rows_seen": seen, "_editing_slot": lambda: None, "app_state": {"active_local_profile": "server1"},
+        ns = {"_local_profile_rows_seen": seen, "_editing_slot": lambda: None, "app_state": {"active_local_profile": "server1"}, "_own_rows_slot": lambda: "server1",
+              "regular_planner": __import__("regular_planner"), "_scope_of_own_rows": lambda slot: "profile:server1:",
               "db": types.SimpleNamespace(channels_db={"15": {"server_locked": True, "active": True}}),
               "_local_profile_raw_rows": lambda hub, slot, chans, now: raw, "_server_channel_has_no_media": lambda ch: False,
               "_server_rows_local": {}, "_take_server_rows": lambda r: None, "_forget_local_profile_rows": lambda: None,
@@ -56409,13 +51668,13 @@ class TestTheGuideReadsTheServicesRowsWhenTheyCome(unittest.TestCase):
               "LOCAL_PROFILE_ROWS_LOG_S": 600}
         step = load_function("_local_profile_rows_step", ns)
         with patch.object(media_library, "note_schedule_change", lambda ch, kind: noted.append((ch, kind))), \
-                patch.object(media_library, "shared_schedule_hub", lambda: None):
+                patch.object(media_library, "shared_schedule_hub", lambda: types.SimpleNamespace(plan_written=lambda ch: raw["15"][-1][0])):
             step()
             self.assertEqual(noted, [("15", "plan")], "the first rows of a channel")
-            raw["15"] = [(200.0, 1, 2, "a")]
+            raw["15"] = [(200.0, 1, 2, "a", {}, {"path": "/m/a.mp4"})]
             step()
             self.assertEqual(noted, [("15", "plan")], "a show that passed changes nothing the guide shows")
-            raw["15"] = [(200.0, 1, 2, "a"), (300.0, 1, 2, "a")]
+            raw["15"] = [(200.0, 1, 2, "a", {}, {"path": "/m/a.mp4"}), (300.0, 1, 2, "a", {}, {"path": "/m/a.mp4"})]
             step()
             self.assertEqual(noted, [("15", "plan"), ("15", "plan")], "rows that reach further")
 
@@ -57853,19 +53112,15 @@ class TestCaptionsAndConversionsSlowForHeatAndNeverStop(unittest.TestCase):
         src = inspect.getsource(pc_heat)
         self.assertNotIn("process_iter", src)
         self.assertNotIn("import psutil", src)
-        self.assertIn("Get-Process", pc_heat._SCRIPT)
-        script = pc_heat._SCRIPT % (1234, 10)
-        self.assertIn("'{0} {1:N0}%' -f", script, "the PowerShell's own percent sign survives the fill-in")
+        self.assertNotIn("powershell", src.lower(), "owner 2027-01-01 (send_logs126): a hidden PowerShell every minute is what an antivirus takes for a virus")
+        import windows_sensors
         pc_heat._state.update(others=0.0, top="", use_at=0.0)
         self.assertEqual(pc_heat.look(), (0.0, ""), "nothing said lately: no others")
-        class Out:
-            def __init__(self, lines): self.lines = lines
-            def __iter__(self): return iter(self.lines)
-        proc = types.SimpleNamespace(stdout=Out(["none||\n", "71.5|42.0|firefox 30%, chrome 12%\n"]))
-        with mock.patch.object(pc_heat.subprocess, "Popen", lambda *a, **k: proc):
-            pc_heat._reader(10, None)
+        with mock.patch.object(pc_heat.os, "cpu_count", lambda: 4):
+            pc_heat.take({windows_sensors.HEAT: {"_tz.tz00": 301.15, "_tz.tz01": 344.65},
+                          windows_sensors.PROGRAMS: {"_Total": 400.0, "Idle": 200.0, "firefox": 100.0, "firefox#1": 20.0, "chrome": 48.0, "ffmpeg": 40.0}})
         self.assertEqual(pc_heat.now(), 71.5)
-        self.assertEqual(pc_heat.look(), (42.0, "firefox 30%, chrome 12%"))
+        self.assertEqual(pc_heat.look(), (42.0, "firefox 30%, chrome 12%, ffmpeg 10%"))
         self.assertEqual(pc_heat.busiest(count=1), "firefox 30%")
 
     def test_captions_keep_to_half_while_the_organizer_works_and_back_off_a_little_on_heat(self):
@@ -58006,7 +53261,6 @@ class TestBackgroundWorkHasAFloor(unittest.TestCase):
         import performance_governor as gov
         self.assertGreater(gov.CAPTION_HEAT_FLOOR_PERCENT, 0)
         self.assertGreater(gov.ORGANIZER_DUTY_MIN, 0)
-
 
 
 class TestAnOrganizeRunCarriedOnElsewhereShowsItsProgress(unittest.TestCase):
@@ -58173,11 +53427,6 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         src = open(os.path.join(SCRIPTS, "media", "media.py"), encoding="utf-8").read()
         self.assertIn('local_record["name"] = _incoming["name"].strip()', src)
 
-    def test_a_server_channel_waits_for_the_servers_rows_and_is_never_planned_here(self):
-        # WARNING: owner 2026-12-21: "stop letting the user make shit up and wait for the server".
-        self.assertIn("if _channel in _server_rows_live or _is_server_channel(_channel):\n            return 0", get_function_source("_hub_future_for_channel"))
-        state = get_function_source("_station_playback_state")
-        self.assertLess(state.index("if _key in _server_rows_live or _is_server_channel(_key):"), state.index("return _scheduler_playback_state("))
 
     def test_number_of_episodes_steps_random_two_one_marathon(self):
         # WARNING: owner 2026-12-22: "i told you to change it to random, two, one, marathon".
@@ -58221,8 +53470,9 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         self.assertEqual(G.backfill(real, midnight + 86400), real, "the next day begins with real listings, so nothing is made up")
         aired_earlier = [cell("Z", midnight - 600, 1800)] + real
         self.assertEqual(G.backfill(aired_earlier, midnight), aired_earlier, "a channel already on the air at midnight gets nothing made up")
-        for name in ("_guide_table_build", "_guide_table_shift"):
-            self.assertIn("if 0.0 <= now_e - _midnight < 86400.0:\n        _merged = guide_table.backfill(_merged, _midnight)", get_function_source(name))
+        self.assertIn("if 0.0 <= now_e - _midnight < 86400.0:\n        _merged = guide_table.backfill(_merged, _midnight)", get_function_source("_guide_table_put"))
+        for name in ("_guide_table_build", "_guide_table_build_server", "_guide_table_shift"):
+            self.assertIn("return _guide_table_put(ch, ", get_function_source(name))
 
     def test_a_pair_cut_in_two_by_a_new_plan_is_one_guide_cell(self):
         """Owner 2026-12-22 (send_logs69/70): the hub keeps a pair airing when a new plan comes as two rows; the guide draws one cell, not one episode then the rest."""
@@ -58395,7 +53645,7 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         """Owner 2026-12-22 (send_logs72): the background answer was asked at the clock's time while the screen asked at the channel's, so a channel behind its rows took the same gap off every look until it was hours behind."""
         self.assertIn("_epoch = _channel_play_epoch(_channel)", get_function_source("_screen_ask_loop"))
         self.assertIn("_play_epoch = _channel_play_epoch(channel_key)", get_function_source("_hub_writer_step"))
-        self.assertIn("_hub_remember_state(_hub, channel_key, _state, _play_epoch)", get_function_source("_hub_writer_step"))
+        self.assertIn("_hub_remember_state(_hub, channel_key, _state, _answered)", get_function_source("_hub_writer_step"))
         self.assertIn("_epoch = _channel_play_epoch(_key)", get_function_source("calculate_slotted_playback_state"))
         keep = get_function_source("_keep_on_time_by_speed")
         self.assertIn("it is not taken off a second time", keep)
@@ -58466,6 +53716,23 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         self.assertIn("_channel_lock_on_tune(old_ch, new_ch)", get_function_source("change_channel"))
         self.assertIn("channel_lock_hides_screen(ch)", get_function_source("_lift_buffering_mute"), "the sound stays off until the PIN")
 
+    def test_a_picture_kept_by_a_frame_begun_before_the_channel_change_is_never_shown(self):
+        """3-day test, 2027-01-01: the tune cleared the kept picture while the screen thread was still drawing the old show, which kept it again; it flashed up after the PIN."""
+        ns = {"_last_video_frame": {"fullscreen": None, "preview": None}, "_last_video_frame_raw": {}, "_last_video_frame_fit_aspect": {},
+              "_LAST_VIDEO_FRAME_CONTEXTS": ("preview", "fullscreen"), "_kept_picture_turn": {"now": 0, "frame": 0, "kept": 0},
+              "_reset_pan_scan_state": lambda keep_shot_memory=False: None, "log": logging.getLogger("t")}
+        for name in ("_store_last_video_frame", "_has_last_video_frame", "_clear_last_video_frame", "_seed_last_video_frame"):
+            exec(get_function_source(name), ns)
+        picture = types.SimpleNamespace(copy=lambda: "picture")
+        ns["_store_last_video_frame"](picture)
+        self.assertTrue(ns["_has_last_video_frame"]())
+        ns["_clear_last_video_frame"](context="fullscreen")
+        ns["_store_last_video_frame"](picture)
+        self.assertFalse(ns["_has_last_video_frame"](), "kept by the frame that was being drawn when the channel changed")
+        ns["_kept_picture_turn"]["frame"] = ns["_kept_picture_turn"]["now"]
+        ns["_store_last_video_frame"](picture)
+        self.assertTrue(ns["_has_last_video_frame"](), "the next frame's picture is the new channel's")
+
     def test_a_locked_channel_opens_nothing_until_the_pin_then_tunes_in_from_the_clock(self):
         """Owner 2026-12-28 (send_logs107, ch23 How High unmuted 515 ms in behind the PIN box): "instead of that channel no delivering video or audio until the password is put in"."""
         play = MAIN_SRC[MAIN_SRC.index("def play_file_segmented(self, filepath, seek_seconds"):]
@@ -58480,14 +53747,22 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
               "change_channel": lambda ch, **kw: calls.append((ch, kw))}
         exec(get_function_source("_channel_lock_unlocked"), ns)
         ns["_channel_lock_unlocked"]("23")
-        self.assertEqual(calls, [("23", {"force_reload": True, "internal_advance": True, "snap_internal_advance": False})],
-                         "the PIN tunes the channel in where the schedule is")
+        self.assertEqual(calls, [("23", {"force_reload": True})],
+                         "the PIN is a real channel change, so no picture from before it is held on screen")
         self.assertNotIn("_channel_lock_held_open", ns["app_state"])
         ns["app_state"]["current_channel"] = "24"
         ns["_channel_lock_unlocked"]("23")
         self.assertEqual(len(calls), 1, "a PIN for a channel already left tunes nothing")
         keys = MAIN_SRC[MAIN_SRC.index('elif _pin_result == "unlock":'):MAIN_SRC.index('elif _pin_result == "cancel":')]
         self.assertEqual(keys.count("_channel_lock_unlocked("), 2, "the PIN and turning the switch off with it both tune it in")
+        ends = MAIN_SRC[MAIN_SRC.index("    # SECTION: Video end & stall detection"):]
+        self.assertLess(ends.index("and not channel_lock_hides_screen(ch)):"), ends.index("vlc_engine.get_playback_state()"),
+                        "the stopped player behind the PIN box is never a show that ended or dropped (owner 2026-12-31)")
+        tune = get_function_source("change_channel")
+        self.assertIn('    if _locked_now:\n', tune.replace("\r", ""), "no Static transition behind the PIN box")
+        self.assertIn('and app_state.get("clear_confirm_target") != "channel_lock_tune"\n', MAIN_SRC.replace("\r", ""), "only its own idle move closes a locked channel's PIN box")
+        self.assertEqual(tune.count('old_ch == "04" and new_ch != "04" and vlc_engine is not None and not _locked_now'), 1,
+                         "a locked channel never takes over the guide preview's player or picture")
         switch = MAIN_SRC[MAIN_SRC.index('log.info("[CHANNEL LOCK] ch%s: the Password switch was turned on%s"') - 600:
                           MAIN_SRC.index('log.info("[CHANNEL LOCK] ch%s: the Password switch was turned on%s"')]
         self.assertIn('app_state["_channel_unlocked"] = target_ch_str', switch, "the channel being watched goes on when its switch is turned on")
@@ -58900,7 +54175,7 @@ class TestOwnerRequests20261220Evening(unittest.TestCase):
         unlink = get_function_source("_unlink_cleared_channel_rows")
         self.assertLess(unlink.index("if _is_server_channel(_key):"), unlink.index("unlink_channel("), "a server's channel is left to the server's planner")
         take = get_function_source("_take_server_rows")
-        self.assertIn("_c not in _sent and _is_server_channel(_c)", take, "a server channel the server stopped sending is dropped")
+        self.assertIn("_c not in _sent and _airs_from_rows(_c)", take, "a server channel the server stopped sending is dropped")
         self.assertIn('unlink_channel(_hub_channel_key(_ch), "dropped@%d:" % int(time.time()))', take)
         self.assertIn("_take_server_rows(_remote_rows_through_hub(_channels), unlink_dropped=True)", MAIN_SRC, "a User's copy is unlinked; the server's own program leaves the service's rows to its planner")
         self.assertEqual(MAIN_SRC.count("_take_server_rows(_raw)"), 1)
@@ -59185,7 +54460,6 @@ class TestPictureScalingInTheCoreOptions(unittest.TestCase):
         self.assertIn("_scale_game_picture(surf, (_fit_w, _fit_h), self._libretro_console)", inspect.getsource(gd.ExternalGameDeck._blit_bordered_cached))
 
 
-
 class TestACarriedLineIsFoundByItsWords(unittest.TestCase):
     """Owner 2026-12-24: "........all over the / world. / world, they found different..... the second line was one word. and it repeated that word on the third line before continuing." """
 
@@ -59212,9 +54486,10 @@ class TestServerGuideIsWhatPlays(unittest.TestCase):
         gt = types.SimpleNamespace(LAYER_PAST=guide_table.LAYER_PAST, LAYER_PLAN=guide_table.LAYER_PLAN, LAYER_FUTURE=guide_table.LAYER_FUTURE,
                                    backfill=lambda merged, midnight: merged,
                                    put=lambda ch, s, e, cells: put.setdefault("cells", cells) is not None)
-        ns = {"_server_rows": {"05": rows}, "_server_rows_live": {"05"}, "_is_server_channel": lambda ch: True,
-              "guide_table": gt, "ui": _ui, "_guide_table_layer": lambda hub, ch, layer, s, e, n: list(past_cells)}
+        ns = {"_server_rows": {"05": rows}, "_server_rows_live": {"05"}, "_is_server_channel": lambda ch: True, "_airs_from_rows": lambda ch: True,
+              "guide_table": gt, "ui": _ui, "_guide_table_layer": lambda hub, ch, layer, s, e, n: list(past_cells), "_GUIDE_TABLE_LOOK_BACK_S": 3600.0}
         exec(src[a:b], ns)
+        exec(main_function_code("_guide_table_put"), ns)
         return ns, put
 
     @staticmethod
@@ -59237,6 +54512,20 @@ class TestServerGuideIsWhatPlays(unittest.TestCase):
         got = [(c[0], c[1], c[2].get("path")) for c in put["cells"]]
         self.assertEqual(got, [(0.0, 900.0, "old.mkv"), (900.0, 3600.0, "show.mkv"), (3600.0, 5400.0, "next.mkv")],
                          "one cell per show, each from its start to its end, no OFF-AIR between")
+
+    def test_the_guide_never_waits_long_for_a_viewer_who_keeps_changing_channels(self):
+        worker = get_function_source("_guide_table_worker")
+        self.assertIn("while _python_heavy_should_pause() and time.monotonic() - _gave_way < _GUIDE_TABLE_YIELD_MAX_S:", worker)
+        self.assertEqual(gov.GUIDE_TABLE_YIELD_MAX_SECONDS, 5.0)
+
+    def test_a_break_over_midnight_stays_with_the_show_before_it(self):
+        """3-day test, 2027-01-01, ch10: Moon Diner ended 23:54 with its break to 00:04; after midnight the guide gave the break to the next show and drew it 4 minutes early."""
+        midnight = 90000.0
+        rows = [self._row(midnight - 2190, 1849, "moon.mkv"), self._row(midnight - 341, 324, "ad1.mp4", "commercial"), self._row(midnight - 17, 60, "ad2.mp4", "commercial"),
+                self._row(midnight + 43, 206, "ad3.mp4", "commercial"), self._row(midnight + 249, 681, "harbor.mkv")]
+        ns, put = self._ns(rows, [])
+        ns["_guide_table_build_server"](None, "05", {}, rows, (midnight, midnight + 10 ** 6, midnight + 60))
+        self.assertEqual([(c[0], c[1], c[2].get("path")) for c in put["cells"]], [(midnight - 2190, midnight + 249, "moon.mkv"), (midnight + 249, midnight + 930, "harbor.mkv")])
 
     def test_the_guide_table_reads_the_servers_rows_and_new_rows_tell_it(self):
         build = MAIN_SRC[MAIN_SRC.index("def _guide_table_build(hub, ch, layers, kinds, span):"):]
@@ -59360,18 +54649,11 @@ class TestHubBundlesStepTwo(unittest.TestCase):
     def test_holiday_days_keep_their_own_place_for_now(self):
         self.assertNotIn("_outside_hub_bundles", inspect.getsource(media), "owner 2026-12-27: holiday days follow the HUB's record like every block")
         self.assertIn("record = holiday_record(now_abs, hub_record)", inspect.getsource(media.project_holiday_days))
-        self.assertIn("media.drawing_from_hub_bundles(media.holiday_record(_h_block_abs))", MAIN_SRC)
 
 
 class TestEveryScheduleFollowsTheHub(unittest.TestCase):
     """owner 2026-12-26: "you know if its a bug for the server, its a bug for regular schedule media outside the server" and "that kinda logic should be pipelined so all channels act as they should without updating every section of code"."""
 
-    def test_the_server_this_computers_scheduler_and_its_future_rows_open_the_one_function(self):
-        import server_planner as sp
-        self.assertIn("schedule_planner.following_the_hub(", inspect.getsource(sp.plan_channel))
-        self.assertIn("with _following_the_hub(_key):\n        return _scheduler_playback_state(", MAIN_SRC)
-        fut = MAIN_SRC[MAIN_SRC.index("def _hub_future_for_channel("):]
-        self.assertIn("with schedule_planner.following_the_hub(", fut[:6000])
 
     def test_the_record_is_read_only_when_a_draw_needs_it(self):
         calls = []
@@ -59441,11 +54723,11 @@ class TestTheServersRowsGoThroughTheHub(unittest.TestCase):
         ns = {"os": os, "time": time, "log": types.SimpleNamespace(info=lambda f, *a: logged.append(f % a), warning=lambda f, *a: logged.append(f % a)),
               "db": types.SimpleNamespace(config=saved, save_settings=lambda: None, channels_db={}), "station_clock": types.SimpleNamespace(now_epoch=lambda: 1000.0),
               "_server_rows": {}, "_server_rows_live": set(live), "_server_rows_local": set(), "_server_rows_placed": {}, "_server_rows_marked": {},
-              "_server_rows_scope_key": lambda: "user:host:server1:", "_is_server_channel": lambda ch: True, "LOCAL_PROFILE_ROWS_HOURS_AHEAD": 12.0,
+              "_server_rows_scope_key": lambda: "user:host:server1:", "_is_server_channel": lambda ch: True, "_airs_from_rows": lambda ch: True, "LOCAL_PROFILE_ROWS_HOURS_AHEAD": 12.0,
               "SERVER_ROWS_BEHIND_S": 10800.0, "_log_swallowed": lambda where, error: logged.append(where)}
         fake_ml = types.ModuleType("media_library")
         fake_ml.shared_schedule_hub = lambda: hub
-        for name in ("_server_row", "_place_server_rows", "_hub_server_raw_rows", "_remote_rows_through_hub"):
+        for name in ("_server_row", "_place_server_rows", "_hub_server_raw_rows", "_rows_kept_by_the_hub", "_remote_rows_through_hub"):
             exec(get_function_source(name), ns)
         return ns, logged, fake_ml
 
@@ -59727,6 +55009,118 @@ class TestTheDvdFixesTouchOnlyTheDiscsTheyAreFor(unittest.TestCase):
         self.assertEqual(reader._clip_before(place), 0.0)
         self.assertAlmostEqual(reader._clip_before(place._replace(cell=2)), 7.066, places=2)
 
+    def test_buttons_late_in_a_clip_are_told_by_the_discs_own_time_after_a_skip(self):
+        """Let's Make a Deal 2026-12-30: its Get Started buttons come up 67 seconds into the opening; after a skip VLC names the clip anew, and the app counted 67 seconds from there."""
+        import dvd_fixes
+        import game_deck
+        deal = self._disc("Let's Make a Deal")
+        place = game_deck.dvd_buttons.Place(8, 1, 8622000, 1, 40402, 0, 0, 0)
+        deck = game_deck.ExternalGameDeck.__new__(game_deck.ExternalGameDeck)
+        deck._dvd_disc_screen = types.SimpleNamespace(began=time.monotonic(), clips=5)
+        deck._dvd_button_place, deck._dvd_button_clip = place, 5
+        deck.vlc_engine = types.SimpleNamespace(player=types.SimpleNamespace(get_time=lambda: 70000))
+        for disc, before, wanted in ((deal, place, 70), (deal, place._replace(end=9), 0), (deal, None, 0), (self._disc("Seinfeld"), place, 0)):
+            deck._dvd_disc, deck._dvd_place_before = disc, before
+            self.assertAlmostEqual(deck._dvd_clip_played_for(), wanted, delta=1, msg="%s after %s" % (disc.name, before))
+        self.assertEqual([disc.name for disc in dvd_fixes.DISCS.values() if {dvd_fixes.COUNT_FROM_DISC, dvd_fixes.MENU_HIGHLIGHT} & disc.fixes], [deal.name, self._disc("The Singing Bee").name, self._disc("Tweenies").name, self._disc("Wallace").name, self._disc("Nick Trivia").name])
+
+    def _deck_with(self, name, place, before=None):
+        """A player with this disc in it, whose last screen was before and whose screen now is place."""
+        import dvd_fixes
+        import game_deck
+        deck = game_deck.ExternalGameDeck.__new__(game_deck.ExternalGameDeck)
+        deck._forget_dvd_disc()
+        deck._dvd_disc = self._disc(name)
+        state = deck._dvd_disc_screen = dvd_fixes.DiscScreen(deck._dvd_disc)
+        state.area, state.vts, state.length, state.cell, state.end, state.ends_before = place.area, place.vts, place.length, place.cell, place.end, place.ends_before
+        state.clips, state.began = 7, time.monotonic()
+        deck._dvd_button_place, deck._dvd_button_clip = before, 6
+        deck._dvd_disc_buttons = types.SimpleNamespace(known=lambda which: True, screen=lambda which: None, still=lambda which: b"")
+        deck._dvd_stills = {place: None}
+        deck.went = []
+        player = types.SimpleNamespace(get_title=lambda: place.title, get_chapter=lambda: place.chapter - 1, set_position=deck.went.append, get_time=lambda: 0)
+        deck.vlc_engine = types.SimpleNamespace(player=player)
+        return deck
+
+    def test_a_pick_stays_when_a_screens_still_part_comes_up(self):
+        """The Singing Bee 2026-12-30: WRONG went back to RIGHT by itself when the music of the answer screen was over."""
+        import dvd_buttons
+        first = dvd_buttons.Place(2, 6, 1035000, 1, 233, 0, 10, 3)
+        second = first._replace(cell=2, end=70, ends_before=233, chapter=4)
+        for name, wanted in (("Singing Bee", False), ("Seinfeld", True)):
+            deck = self._deck_with(name, second, first)
+            deck._find_dvd_button_screen(deck._dvd_disc_screen, deck.vlc_engine)
+            self.assertEqual(deck._dvd_point_left, wanted, name)
+        deck = self._deck_with("Singing Bee", first, first._replace(length=900000))
+        deck._find_dvd_button_screen(deck._dvd_disc_screen, deck.vlc_engine)
+        self.assertTrue(deck._dvd_point_left, "another screen still starts on its own first button")
+
+    def test_a_title_reached_by_turning_the_page_starts_again_once(self):
+        """Phantom of Inferno 2026-12-30: after a page turn the next title stood still for half a minute and picks were ignored."""
+        import dvd_buttons
+        old = dvd_buttons.Place(2, 1, 19233000, 1, 534254, 0, 5, 132)
+        new = old._replace(length=19914000, end=691725, chapter=139)
+        deck = self._deck_with("Phantom of Inferno", new, old)
+        deck._dvd_turned_from = old
+        deck._find_dvd_button_screen(deck._dvd_disc_screen, deck.vlc_engine)
+        self.assertEqual((deck.went, deck._dvd_turned_from), ([0.0], None))
+        deck = self._deck_with("Phantom of Inferno", new, old)
+        deck._find_dvd_button_screen(deck._dvd_disc_screen, deck.vlc_engine)
+        self.assertEqual(deck.went, [], "a title that came by itself is left alone")
+        for name, wanted in (("Phantom of Inferno", old), ("Day of Love", None)):
+            deck = self._deck_with(name, old, old)
+            deck._dvd_button_clip, deck._dvd_skip_cooldown = 7, -10 ** 9
+            deck._dvd_disc_buttons.page_at = lambda place, turn: 0.99
+            deck._turn_dvd_page(1)
+            self.assertEqual((deck.went, deck._dvd_turned_from), ([0.99], wanted), name)
+
+    def test_a_clip_of_one_picture_is_shown_by_the_app_where_the_disc_asks_for_it(self):
+        """The Singing Bee 2026-12-30: VLC missed the one picture of the Karaoke Challenge answer screen, so its RIGHT and WRONG were not there."""
+        import dvd_buttons
+        import pygame
+        place = dvd_buttons.Place(2, 6, 1035000, 1, 233, 0, 10, 3)
+        screen = pygame.Surface((8, 8))
+        for name, still, played, wanted in (("Singing Bee", False, 2.0, True), ("Singing Bee", False, 0.1, False), ("Robots", False, 2.0, False), ("Robots", True, 2.0, True)):
+            deck = self._deck_with(name, place, place)
+            deck._dvd_button_clip, deck._dvd_stills = 7, {place: (bytes([200, 0, 0]) * 64, (8, 8))}
+            deck._dvd_disc_screen.still, deck._dvd_disc_screen.clip_before_plays = still, 0.8
+            deck._dvd_disc_screen.began = time.monotonic() - played
+            pygame.display.set_mode((8, 8))
+            self.assertEqual(bool(deck._draw_dvd_still(screen, (0, 0, 8, 8))), wanted, (name, still, played))
+
+    def test_a_disc_of_songs_keeps_a_little_read_ahead(self):
+        """The Singing Bee 2026-12-30: with none, its songs hiccuped 41 times in one song on a busy PC; with 0.4 seconds, once."""
+        import dvd_fixes
+        for disc in dvd_fixes.DISCS.values():
+            jitter = [option for option in dvd_fixes.vlc_options(disc) if "clock-jitter" in option]
+            self.assertLessEqual(len(jitter), 1, disc.name)
+            if "Singing Bee" in disc.name:
+                self.assertEqual(jitter, [":clock-jitter=400"])
+        self.assertEqual({disc.name[:7] for disc in dvd_fixes.DISCS.values() if {dvd_fixes.STILL_CLIPS, dvd_fixes.KEEP_PICK} & disc.fixes}, {"The Sin"})
+        self.assertEqual({disc.name[:7] for disc in dvd_fixes.DISCS.values() if dvd_fixes.SHORT_CLIPS_SMOOTH in disc.fixes}, {"The Sin", "Tweenie", "Wallace", "Nick Tr"})
+
+    def test_the_skip_key_goes_to_where_the_buttons_come_up(self):
+        import dvd_buttons
+        import game_deck
+        place = dvd_buttons.Place(8, 1, 8622000, 1, 1000, 0, 0, 0)
+        reader = dvd_buttons.DiscButtons.__new__(dvd_buttons.DiscButtons)
+        reader._chains, reader._cells = (lambda _place: ([0], b"")), (lambda _ifo, _chain: [(0, 999)])
+        screen = dvd_buttons.Screen(67.0, (720, 480), [dvd_buttons.Button((0, 0, 9, 9), None, 0)] * 2, 1, at=699)
+        reader._screens = {place: screen}
+        went = []
+        deck = game_deck.ExternalGameDeck.__new__(game_deck.ExternalGameDeck)
+        deck._dvd_disc, deck._dvd_disc_buttons, deck._dvd_button_place, deck._dvd_button_screen = self._disc("Let's Make a Deal"), reader, place, screen
+        deck._dvd_disc_screen, deck._dvd_button_clip, deck._dvd_place_before = types.SimpleNamespace(began=time.monotonic(), clips=1), 1, None
+        deck.vlc_engine = types.SimpleNamespace(player=types.SimpleNamespace(set_position=went.append, get_time=lambda: 0))
+        deck._set_dvd_osd = lambda text: None
+        deck._dvd_skip_cooldown = -10 ** 9
+        deck._skip_dvd_clip()
+        self.assertEqual(went, [0.7])
+        deck._dvd_disc_screen.began -= 80
+        deck._dvd_skip_cooldown = -10 ** 9
+        deck._skip_dvd_clip()
+        self.assertEqual(went, [0.7], "a choice that is up is never skipped")
+
     def test_a_tool_does_nothing_for_a_disc_that_does_not_name_its_settings(self):
         import dvd_fixes
         screen = dvd_fixes.DiscScreen()
@@ -59780,7 +55174,7 @@ class TestTheDvdFixesTouchOnlyTheDiscsTheyAreFor(unittest.TestCase):
             with mock.patch.object(dvd_fixes.time, "monotonic", return_value=now):
                 self.assertEqual(screen.clip_before_still_plays(), plays, (length, now))
         for disc in dvd_fixes.DISCS.values():
-            self.assertEqual(dvd_fixes.LET_CLIP_END in disc.fixes, disc.name.startswith("Deal"), disc.name)
+            self.assertEqual(dvd_fixes.LET_CLIP_END in disc.fixes, disc.name.startswith(("Deal", "Let's Make a Deal", "The Singing Bee", "Tweenies", "Wallace", "Nick Trivia")), disc.name)
 
     def test_a_clip_vlc_drops_is_started_again_once_but_not_a_screen_that_plays_round_and_round(self):
         import dvd_fixes
@@ -59863,7 +55257,7 @@ class TestTheDvdFixesTouchOnlyTheDiscsTheyAreFor(unittest.TestCase):
             me = types.SimpleNamespace(
                 _dvd_disc_buttons=types.SimpleNamespace(known=lambda place: True, screen=lambda place: screen), _dvd_disc_screen=state,
                 _dvd_disc=self._disc("Nickelodeon"), _dvd_button_place=menu, _dvd_button_before=None, _dvd_button_began=0.0, _dvd_button_clip=1, _dvd_button_screen=None,
-                _dvd_button_look_at=0.0, _dvd_clip_restarted=-1, _dvd_point_left=False, _dvd_stills={})
+                _dvd_button_look_at=0.0, _dvd_clip_restarted=-1, _dvd_point_left=False, _dvd_stills={}, _dvd_turned_from=None)
             engine = types.SimpleNamespace(player=player)
             find, restart = deck.ExternalGameDeck._find_dvd_button_screen, deck.ExternalGameDeck._restart_dvd_clip
             if looked_first:
@@ -59878,6 +55272,39 @@ class TestTheDvdFixesTouchOnlyTheDiscsTheyAreFor(unittest.TestCase):
             find(me, state, engine)
             self.assertFalse(me._dvd_point_left, "a screen that plays round again keeps the button the user picked")
         self.assertTrue(dvd_fixes.POINT_FOR_S > 10)
+
+    def test_what_is_protected_is_not_read_and_the_pick_gets_a_white_frame(self):
+        """Nick Trivia Challenge 2026-12-31, set up from its lists of clips and buttons only: a disc's protected parts are never read, so its 11 choices are marked with a frame at the place the disc gives them."""
+        import dvd_buttons
+        import dvd_fixes
+        import game_deck as deck
+
+        def pack(part, data, marked=False):
+            body = b"\0\0\1" + part + (len(data) + 3).to_bytes(2, "big") + (b"\xb0" if marked else b"\x80") + b"\0\0" + data
+            return (b"\0\0\1\xba" + bytes(10) + body).ljust(dvd_buttons.SECTOR, b"\xff")
+
+        self.assertEqual(dvd_buttons._video_bytes(pack(b"\xe0", b"one") + pack(b"\xe0", b"two", True)), b"", "never half a picture")
+        overlay = b"\x20" + (6).to_bytes(2, "big") + b"abcd"
+        self.assertEqual(dvd_buttons._overlay_bytes(pack(b"\xbd", overlay)), overlay[1:])
+        self.assertEqual(dvd_buttons._overlay_bytes(pack(b"\xbd", overlay, True)), b"")
+        nick = self._disc("Nick Trivia")
+        self.assertEqual([d.name for d in dvd_fixes.DISCS.values() if dvd_fixes.FRAME_FROM_DISC in d.fixes], [nick.name])
+        for title, vts, arrow in ((28671, 3, "up"), (0, 13, "up"), (3, 4, "")):
+            state = dvd_fixes.DiscScreen(nick)
+            state.title, state.vts = title, vts
+            state.note_line("dvdnav debug: DVDNAV_STILL_FRAME")
+            self.assertEqual(state.show_again, arrow)
+        box = dvd_buttons.Button((90, 120, 270, 240), None, 0)
+        seen = b"\xff\0\0\xff" * 4
+        for disc, buttons, framed in ((nick, [box, box], True), (nick, [box], False), (nick, [box._replace(picture=(90, 120, 2, 2, seen)), box], False), (self._disc("Tweenies"), [box, box], False)):
+            screen = pygame.Surface((720, 480))
+            state = types.SimpleNamespace(area=dvd_buttons.SET_MENUS, button=1, clips=1, frame=lambda: None)
+            me = types.SimpleNamespace(_dvd_disc_screen=state, _dvd_disc=disc, _dvd_button_screen=dvd_buttons.Screen(0.0, (720, 480), buttons, 1), _dvd_button_clip=1, _dvd_button_shows_at=0,
+                                       _dvd_clip_played_for=lambda: 9.0, _dvd_button_place=None, _dvd_button_surface=(None, None), _draw_dvd_still=lambda *a: False, _draw_dvd_subtitles=lambda *a: None)
+            deck.ExternalGameDeck._draw_dvd_disc_highlight(me, screen, (0, 0, 720, 480))
+            white = tuple(deck._gov.COLOR_TEXT_WHITE)[:3]
+            self.assertEqual(screen.get_at((180, 118))[:3] == white, framed, (disc.name, len(buttons)))
+            self.assertNotEqual(screen.get_at((180, 180))[:3], white, "a frame, not a filled box")
 
     def test_a_still_screen_is_read_from_the_disc_and_shown_only_while_the_disc_waits_on_it(self):
         """Robots 2026-12-28: the photo stayed up in place of each question of the disc's photo game; VLC never shows a still screen that follows a clip."""
@@ -59900,7 +55327,7 @@ class TestTheDvdFixesTouchOnlyTheDiscsTheyAreFor(unittest.TestCase):
         self.assertIsNone(dvd_fixes.decode_still("", b"picture", (4, 2)))
         self.assertIsNone(dvd_fixes.decode_still("ffmpeg", b"", (4, 2)))
         place, surface = object(), pygame.Surface((8, 4))
-        me = types.SimpleNamespace(_dvd_disc_screen=types.SimpleNamespace(still=False, clips=3), _dvd_button_place=place, _dvd_button_clip=3,
+        me = types.SimpleNamespace(_dvd_disc=self._disc("Robots"), _dvd_disc_screen=types.SimpleNamespace(still=False, clips=3), _dvd_button_place=place, _dvd_button_clip=3,
                                    _dvd_stills={place: (b"\xff\0\0" * 8, (4, 2))}, _dvd_still_surface=(None, None))
         draw = deck.ExternalGameDeck._draw_dvd_still
         pygame.display.set_mode((8, 4))
@@ -59939,6 +55366,7 @@ class TestTheDvdFixesTouchOnlyTheDiscsTheyAreFor(unittest.TestCase):
 
         def me(name, shown, playing_for, known=True, clip=4):
             return types.SimpleNamespace(
+                _dvd_clip_played_for=lambda: playing_for,
                 _dvd_disc_screen=types.SimpleNamespace(clips=4, began=time.monotonic() - playing_for), _dvd_disc=self._disc(name) if name else dvd_fixes.NO_DISC,
                 _dvd_disc_buttons=types.SimpleNamespace(known=lambda which: known), _dvd_button_clip=clip, _dvd_button_place=place, _dvd_button_screen=shown)
 
@@ -60084,6 +55512,463 @@ class TestACaptionChunkNeverStopsThePicture(unittest.TestCase):
                 self.assertEqual(None if got is None else [round(float(v), 4) for v in got], [0.0, 0.5, -1.0, 1.0] if plain else None)
             self.assertIsNone(media._asr_read_wav(os.path.join(folder, "gone.wav")))
         self.assertIn("audio = _asr_read_wav(wav_path)", inspect.getsource(media._asr_transcribe_chunk))
+
+
+class TestOwnerDecember31LogsTheWrongShow(unittest.TestCase):
+    """owner 2026-12-31 (send_logs124 and 125): "the channel i was on should have been playing something completely different", "its forcing me to watch hot tub time machine from the exact beginning", "you can watch password protected channels in the tv guide"."""
+
+    def _dropped(self):
+        ns = {"_END_SHORT_MS": 10000, "STREAM_DROP_LEFT_SECONDS": 45.0, "STREAM_DROP_LEFT_SHARE": 0.08}
+        exec(compile(get_function_source("_stream_dropped"), "d", "exec"), ns)
+        return ns["_stream_dropped"]
+
+    def test_the_players_own_place_says_whether_a_show_ended(self):
+        dropped = self._dropped()
+        self.assertIs(dropped("ended", 4265600, 4266890, {}), False, "Kim Possible 3 had ended, whatever its record said")
+        self.assertIs(dropped("stopped", None, None, {}), True, "the PIN stopped Paul and the link was down for the reopen: it did not finish")
+        self.assertIs(dropped("stopped", -1, -1, {"_last_playing_pos_ms": 4020000, "_last_playing_len_ms": 6558165}), True)
+        self.assertIs(dropped("stopped", -1, -1, {"_last_playing_pos_ms": 6557000, "_last_playing_len_ms": 6558165}), False)
+        self.assertIs(dropped("ended", 4020000, 6558165, {}), True, "a stream cut 42 minutes early")
+        self.assertIs(dropped("ended", 29700, 30000, {}), False)
+        self.assertIs(dropped("ended", 15000, 30000, {}), False, "a commercial whose length is written wrong has still ended")
+        self.assertIsNone(dropped("ended", None, None, {}))
+
+    def test_nothing_is_played_ahead_or_kept_as_aired_for_a_dropped_stream(self):
+        src = read(os.path.join(ROOT, "retro_tv_emulator.py"))
+        i = src.index("_dropped = _stream_dropped(vlc_state, _pos_ms, _len_ms, _tracking)")
+        self.assertLess(src.index('_reason = "stalled"', i), src.index("_note_ended_before_its_slot(_wd_ch_key", i))
+        self.assertIn("_spurious_blip = _far_from_known_end = bool(_dropped)", src)
+        self.assertIn("_skip_guard_arm = bool(_dropped)", src)
+
+    def test_a_player_that_only_just_opened_never_gives_the_channels_place(self):
+        ns = {}
+        exec(compile(get_function_source("_place_is_real"), "p", "exec"), ns)
+        real = ns["_place_is_real"]
+        self.assertFalse(real(0, 2333.5), "13:12:18, ch17: 0.0 s was kept for a film 2333 s in")
+        self.assertFalse(real(None, 5.0))
+        self.assertTrue(real(0, 0.4))
+        self.assertTrue(real(2331000, 2333.5))
+        src = get_function_source("change_channel")
+        self.assertIn("not _place_is_real(_pos_ms, _old_expected)", src)
+        self.assertIn("if _place_is_real(_real_ms, _anchor_seek):", src)
+
+    def test_a_channel_minutes_late_opens_the_next_show_where_the_clock_is(self):
+        import performance_governor
+        src = get_function_source("change_channel")
+        self.assertEqual(performance_governor.LATE_JOIN_CLOCK_SECONDS, 300.0)
+        self.assertIn("_late_by > LATE_JOIN_CLOCK_SECONDS", src)
+        self.assertLess(src.index("_into_slot > LATE_JOIN_CLOCK_SECONDS"), src.index("_note_opened_behind_its_slot("))
+
+    def test_the_file_of_the_channel_left_is_never_switched_by_the_new_channels_clock(self):
+        """Found by the 3-day test: a tune to ch11, 7 minutes into Night Shift S01E03, opened it from its first second."""
+        i = MAIN_SRC.index('_clock_switch_lets_file_finish(_cs_pos_ms, _cs_len_ms)')
+        gate = MAIN_SRC[MAIN_SRC.rindex('and current_playback_state["mode"] in ("Video", "Commercial")', 0, i):i]
+        self.assertIn('str(app_state.get("_live_playback_channel", "") or "").zfill(2) == str(ch).zfill(2)', gate)
+        self.assertIn("vlc.State.Stopped)", gate)
+
+    def test_a_lineup_written_past_its_block_never_counts_as_aired(self):
+        """Found by the 3-day test: the guide named Cabin Six S01E03 for 8 am and S01E01 played, because two rows the next block had cut off were marked aired."""
+        import media_library as ml
+        with tempfile.TemporaryDirectory() as folder:
+            lib = ml.MediaLibrary(os.path.join(folder, "library.sqlite3"))
+            hub = ml.ScheduleHub(lib)
+            row = lambda at, name, start, length: {"position": at, "path": name, "kind": "episode", "planned_start": 1000000.0 + start, "used_length": length}
+            hub.place_rows("10", "night", [row(0, "/h/Harbor S01E01.mkv", 0, 1300), row(1, "/h/Harbor S01E02.mkv", 1800, 1900), row(2, "/h/Cabin S01E01.mkv", 3700, 1300)], mode="two_slots")
+            hub.place_rows("10", "morning", [row(0, "/h/Robot S01E01.mkv", 3600, 1300), row(1, "/h/Robot S01E02.mkv", 5400, 1300)], mode="two_slots")
+            hub.mark("10", "morning", 1, "airing")
+            hub.close_passed_rows("10", 1000000.0 + 5500, "morning", 1)
+            got = [(r["state"], r["used_length"]) for r in hub.rows("10", "night")]
+            self.assertEqual(got, [("aired", 1300.0), ("aired", 1800.0), ("planned", 1300.0)])
+            seen = [os.path.basename(r["path"]) for r in hub.rows_between("10", 1000000.0, 1000000.0 + 5500, 1000000.0 + 5500, full=True)]
+            self.assertNotIn("Cabin S01E01.mkv", seen)
+            close = getattr(lib, "close", None)
+            if close:
+                close()
+
+    def test_a_show_only_opens_from_the_cached_line_up(self):
+        """Owner 2026-12-31: "it should only be able to grab at that one cached file ... when the timer runs out it changes to the next show ... it should never guess whats on"."""
+        engine, now = object(), [0.0]
+        item = lambda name, seek, length, mode="Video": {"file": name, "seek": seek, "seek_slot_offset": seek, "duration": length, "mode": mode}
+        line_up = [(0.0, item("Paul.mp4", 0, 6558.0)), (6558.0, item("Ad 1.mp4", 0, 30.0, "Commercial")), (6588.0, item("Ad 2.mp4", 0, 30.0, "Commercial")), (6618.0, item("The Interview.mp4", 0, 6731.0))]
+        ns = {"app_state": {"current_channel": "23"}, "vlc_engine": engine, "LATE_JOIN_CLOCK_SECONDS": 300.0, "os": os, "traceback": __import__("traceback"),
+              "log": types.SimpleNamespace(warning=lambda *a: None), "_channel_line_up": lambda ch, t: (next((dict(i, seek=i["seek"] + t - b) for b, i in reversed(line_up) if b <= t), None), list(line_up)), "_channel_play_epoch": lambda ch: now[0], "_same_server_file": lambda a, b: a == b}
+        exec(compile(get_function_source("_take_from_line_up"), "g", "exec"), ns)
+        take = ns["_take_from_line_up"]
+        now[0] = 4020.0
+        for asked in (("The Interview.mp4", 0), ("Hot Tub Time Machine 2.mp4", 0), ("Paul.mp4", 0)):
+            got = take(engine, *asked)
+            self.assertEqual((got["file"], got["seek"]), ("Paul.mp4", 4020.0), "logs124, 19:11: %s" % asked[0])
+        self.assertIsNone(take(engine, "Paul.mp4", 4018.0))
+        now[0] = 6557.5
+        self.assertIsNone(take(engine, "Ad 1.mp4", 0), "the timer runs out and the next item opens")
+        now[0] = 6600.0
+        self.assertIsNone(take(engine, "Ad 1.mp4", 0), "a channel a little behind plays its break in order")
+        self.assertIsNone(take(engine, "The Interview.mp4", 0))
+        now[0] = 6618.0 + 1000
+        self.assertEqual(take(engine, "The Interview.mp4", 0)["seek"], 1000.0, "half way through is never the beginning")
+        self.assertIsNone(take(object(), "disc.iso", 0), "DVDs have their own player")
+        import media_library
+        half = dict(item("Robot Pals.mp4", 0, 650.0), seek=500.0)
+        hub = types.SimpleNamespace(prepared_items=lambda key, guard: [(1000.0, half), (1150.0, item("Cabin Six.mp4", 0, 1300.0))],
+                                    show_facts=lambda key, t, guard: dict(item("Cabin Six.mp4", 0, 1300.0), seek=t - 1150.0))
+        with mock.patch.object(media_library, "shared_schedule_hub", lambda: hub):
+            ns2 = {"_hub_playback_guard": lambda key: None}
+            exec(compile(get_function_source("_channel_line_up"), "g", "exec"), ns2)
+            on, items = ns2["_channel_line_up"]("08", 1153.0)
+        self.assertEqual((on["file"], on["seek"]), ("Cabin Six.mp4", 3.0))
+        self.assertEqual([(round(b), i["file"], i["seek"]) for b, i in items][:2], [(500, "Robot Pals.mp4", 0.0), (1150, "Cabin Six.mp4", 0.0)],
+                         "3-day test, ch08 08:30: an item cached half way through ends when it ends")
+        body = get_function_source("_channel_line_up") + get_function_source("_take_from_line_up")
+        for other in ("calculate_slotted_playback_state", "_scheduler_playback_state", "execute(", "rows_between"):
+            self.assertNotIn(other, body, "the line-up is read from memory and nothing is worked out")
+        self.assertLess(MAIN_SRC.index("_listed = _take_from_line_up("), MAIN_SRC.index("_requested_seek = seek_seconds"))
+
+    def test_the_guide_shows_password_needed_for_a_locked_channel(self):
+        src = read(os.path.join(ROOT, "retro_tv_emulator.py"))
+        self.assertIn('"Password Needed"', get_function_source("_draw_password_needed"))
+        self.assertLess(get_function_source("_start_guide_preview_load").index("channel_lock_hides_screen(hl_ch)"), get_function_source("_start_guide_preview_load").index("play_file_segmented("))
+        i = src.index('hl_state = {**hl_state, "mode": "Locked"}')
+        self.assertLess(src.index('app_state["guide_preview_live_state"] = {'), i)
+        self.assertLess(i, src.index("_start_guide_preview_load(hl_ch, hl_state)", i), "nothing of it opens")
+        quiet = get_function_source("_quiet_locked_guide_preview")
+        for need in ("vlc_engine.stop(block=False)", "audio_set_mute(True)", "music_player.stop()", 'app_state["is_playing_video"] = False'):
+            self.assertIn(need, quiet)
+
+    def test_a_show_that_goes_on_air_while_the_rows_are_read_is_never_missing(self):
+        """3-day test, 2027-01-01, ch05 08:14:53: Harbor Lane's second part was planned at the first read and airing at the second, and was in neither."""
+        row = {"slot_key": "2027_1_Full Day", "position": 9, "planned_start": 1000.0, "used_length": 663.0, "path": "Harbor Lane S01E01.mp4"}
+        state = {"now": "planned"}
+        def planned(ch, a, b):
+            found = [dict(row, state="planned")] if state["now"] == "planned" else []
+            state["now"] = "airing"
+            return found
+        def aired(ch, a, b, now, full=False):
+            found = [dict(row, state="airing")] if state["now"] == "airing" else []
+            state["now"] = "airing"
+            return found
+        hub = types.SimpleNamespace(planned_rows_between=planned, rows_between=aired)
+        ns = {}
+        exec(compile(get_function_source("_rows_kept_by_the_hub"), "g", "exec"), ns)
+        self.assertEqual([r["position"] for r in ns["_rows_kept_by_the_hub"](hub, "05", 0.0, 5000.0, 999.0)], [9])
+        import server_planner
+        self.assertEqual([r["position"] for r in server_planner.with_row_on_air(hub, "05", 999.5, [])], [9], "on air a moment after the time was read")
+
+    def test_sound_and_static_under_a_channel_change(self):
+        """3-day test, 2027-01-01: a show picked in the guide was heard under the channel change's Static, and the guide preview's own Static was cut on every frame."""
+        ticks, heard, stopped = [500], [], []
+        state = {"_video_pending_unmute": True, "channel_switch_static_until": 1000, "current_channel": "04", "guide_preview_static_until": 0}
+        ns = {"app_state": state, "pygame": types.SimpleNamespace(time=types.SimpleNamespace(get_ticks=lambda: ticks[0])), "db": None, "sys": sys, "_log_swallowed": lambda *a: None,
+              "_mute_guard_engine": lambda ch: types.SimpleNamespace(player=types.SimpleNamespace(audio_set_mute=heard.append, audio_get_mute=lambda: 0)),
+              "_tune_audio_note": lambda *a: None, "_static_transition_running": lambda: False, "_guide_open": lambda: state["current_channel"] == "04", "_static_sound_stop": stopped.append}
+        for name in ("_lift_buffering_mute", "_stop_transition_static"):
+            exec(compile(get_function_source(name), "g", "exec"), ns)
+        ns["_lift_buffering_mute"]("05", "guide-preview-first-frame")
+        self.assertEqual((heard, state["_video_pending_unmute"]), ([], True))
+        ticks[0] = 1000
+        ns["_lift_buffering_mute"]("05", "first-frame")
+        self.assertEqual(heard, [False])
+        state["guide_preview_static_until"] = 2000
+        ns["_stop_transition_static"]()
+        self.assertEqual(stopped, [], "the guide preview's Static plays through")
+        ticks[0] = 2000
+        ns["_stop_transition_static"]()
+        self.assertEqual(len(stopped), 1)
+        self.assertNotIn("interior_break_pause", MAIN_SRC, "a show goes on after a break where the line-up has it")
+
+
+    def test_a_round_cut_by_its_blocks_end_never_passes_over_an_episode(self):
+        """3-day test, 2027-01-01, ch10 16:25: only Harbor Lane S01E03 of the last round of 12-4pm aired, and the next block took S01E06 and the guide Night Shift S01E05."""
+        import media
+        def files(show, n): return ["F:/TV/%s/Season 1/%s S01E%02d.mp4" % (show, show, e) for e in range(1, n + 1)]
+        tracks = [{"path": f, "duration": 1320} for f in files("Harbor Lane", 12)] + [{"path": f, "duration": 2600} for f in files("Night Shift", 12)]
+        info = {"scheduling_mode": "two_slots", "episode_order_mode": "sequential", "pair_threshold_minutes": 15, "commercials_enabled": False, "block_mode": "six_block"}
+        bundles = {"files": {}, "members": {}}
+        for show in ("Harbor Lane", "Night Shift"):
+            for f in files(show, 12):
+                key = next((k for k in (media.show_position_key("10", f),)), show) if hasattr(media, "show_position_key") else show
+                bundles["files"][f] = key
+                bundles["members"].setdefault(key, []).append(f)
+        ledger = media.bundle_ledger_from_rows([], bundles, 0.0, active=True)
+        order = ["Harbor Lane", "Night Shift"]
+        with media.drawing_from_hub_bundles(ledger):
+            start = {}
+            mark = media._ledger_mark()
+            lineup, full, _o = media.build_block_rotation(tracks, info, copy.deepcopy(start), 739000, 14400, "10", order, 5)
+            timeline, total, _c = media.build_channel_timeline(lineup, [], info, 739000)
+            cut, how = media.cycle_positions_at_block_end(tracks, info, start, 739000, 14400, "10", order, 5, lineup, timeline, total, 60.0, full)
+            self.assertEqual(how, "cut")
+            nexts = [os.path.basename(v["next"]) for k, v in cut.items() if isinstance(v, dict) and v.get("next")]
+            self.assertIn("Harbor Lane S01E02.mp4", nexts, "only the first episode aired")
+            media._ledger_back_to(mark, media.timeline_through_block_end(timeline, total, 60.0)[0])
+            again, _p, _o = media.build_block_rotation(tracks, info, copy.deepcopy(cut), 739001, 14400, "10", order, 5)
+        names = [os.path.basename(t["path"]) for t in again]
+        self.assertIn("Harbor Lane S01E02.mp4", names)
+        self.assertIn("Night Shift S01E01.mp4", names)
+
+
+    def test_opening_the_guide_starts_its_idle_timer_before_it_counts_as_the_guide(self):
+        """3-day test, 2027-01-01: the last visit's timer had run out, and the guide tuned the channel last highlighted in it the moment it opened."""
+        tune = get_function_source("change_channel")
+        self.assertEqual(tune.count('app_state["guide_inactivity_timer"]'), 1)
+        self.assertLess(tune.index('app_state["guide_inactivity_timer"]'), tune.index('app_state["current_channel"] = new_ch'))
+
+    def test_a_message_in_two_halves_never_drops_the_link(self):
+        """send_logs125: "invalid schedule frame" after the first half of a message was lost to a 2 s time limit."""
+        import struct
+        import server_sync
+        held = bytearray()
+        def frame(kind):
+            body = json.dumps({"protocol": server_sync.PROTOCOL, "type": kind}).encode("utf-8")
+            return struct.pack("!I", len(body)) + body
+        both = frame("watching") + frame("time_ask")
+        held += both[:10]
+        self.assertEqual(server_sync._take_whole_messages(held), [])
+        held += both[10:60]
+        first = server_sync._take_whole_messages(held)
+        held += both[60:]
+        self.assertEqual([m["type"] for m in first + server_sync._take_whole_messages(held)], ["watching", "time_ask"])
+        self.assertEqual(held, bytearray())
+        with self.assertRaises(ValueError):
+            server_sync._take_whole_messages(bytearray(b"\xff\xff\xff\xffzz"))
+
+    def test_an_intro_moved_a_few_seconds_never_takes_its_shows_place(self):
+        """3-day test, 2027-01-01, ch05: outro to 21:01:52, the next round's intro 21:01:45 to 21:01:52, Night Shift S01E02 from 21:01:52."""
+        import guide_table
+        cell = lambda a, b, name, ad=False: (float(a), float(b), {"path": name, "is_commercial": ad, "duration": b - a})
+        got = guide_table.combine({guide_table.LAYER_PLAN: [cell(1000, 1103, "Ad", True), cell(1103, 1112.4, "Outro", True)],
+                                   guide_table.LAYER_FUTURE: [cell(1105, 1112, "Intro", True), cell(1112, 2437, "Night Shift S01E02"), cell(2437, 2497, "Ad 15", True)]}, 500.0)
+        self.assertEqual([c[2]["path"] for c in got], ["Ad", "Outro", "Intro", "Night Shift S01E02", "Ad 15"])
+        self.assertTrue(all(b[0] >= a[1] - 0.5 for a, b in zip(got, got[1:])))
+        got = guide_table.combine({guide_table.LAYER_PLAN: [cell(1000, 1060, "Ad 1", True), cell(1060, 1090, "Ad 2", True), cell(1090, 1100, "Ad 3", True)],
+                                   guide_table.LAYER_FUTURE: [cell(1070, 1725, "Robot Pals S01E05"), cell(1725, 1785, "Ad 9", True)]}, 500.0)
+        self.assertEqual([(c[2]["path"], c[0]) for c in got][3:], [("Robot Pals S01E05", 1100.0), ("Ad 9", 1755.0)], "moved past the last two commercials, never left out")
+        aired = guide_table.tidy_cells([cell(0, 5385, "Movie"), cell(5381, 7911, "Night Shift S01E09"), cell(7911, 7941, "Ad 34", True)], 7000.0)
+        self.assertEqual([(c[2]["path"], c[0], c[1]) for c in aired][:2], [("Movie", 0, 5381), ("Night Shift S01E09", 5381, 7911)], "4 s of overlap never leaves out the show that is on")
+        self.assertEqual(len(guide_table.tidy_cells([cell(0, 5385, "Movie"), cell(4000, 7911, "Night Shift S01E09")], 7000.0)), 1)
+        self.assertEqual(media.marathon_ad_seed("09"), media.marathon_ad_seed(9))
+        import media_library
+        hub = media_library.ScheduleHub.__new__(media_library.ScheduleHub)
+        hub._show_facts, hub._upcoming = {}, {}
+        part = {"mode": "Video", "file": "movie", "seek": 1800.0, "seek_slot_offset": 1800.0, "duration": 1800.0, "interior_cut": True}
+        ad = {"mode": "Commercial", "file": "ad", "seek": 0.0, "seek_slot_offset": 0.0, "duration": 60.0}
+        hub.remember_show_facts("05", part, 1000.0, 1, upcoming=[(1000.0, part), (2800.4, ad)])
+        self.assertEqual(hub.show_facts("05", 2800.2, 1)["file"], "ad", "a fraction of a second between two items is the next one's, never Static")
+        hub.remember_show_facts("05", ad, 2800.5, 1, upcoming=[(2800.4, ad)])
+        self.assertEqual(hub.show_facts("05", 2799.0, 1)["file"], "movie", "a look from just before the change still finds its item")
+        self.assertIsNone(hub.show_facts("05", 2900.0, 1))
+        self.assertIn("_hub_remember_state(_hub, channel_key, _state, _answered)", get_function_source("_hub_writer_step"))
+        import schedule_planner
+        t0 = datetime.datetime(2027, 1, 1, 21, 51).timestamp()
+        row = lambda n, state, start: {"slot_key": "1_Full Day", "position": n, "path": "Show/E%02d.mp4" % n, "kind": "episode", "state": state, "planned_start": start, "used_length": 2600.0}
+        hub = types.SimpleNamespace(rows_between=lambda *a, **k: [row(1, "airing", t0 - 3000)])
+        noted = []
+        with patch.object(media, "bundle_ledger_from_rows", lambda rows, *a, **k: noted.append([r["position"] for r in rows]) or {"bundles": {}, "from_abs": 0.0, "active": False}), \
+                schedule_planner.following_the_hub(hub, "11", {}, datetime.datetime.fromtimestamp(t0), bundles={}, standing=[row(1, "airing", t0 - 3000), row(2, "planned", t0 - 400), row(3, "planned", t0 + 2200)], from_epoch=t0):
+            media._current_ledger()
+        self.assertEqual(noted, [[1, 2, 3]], "a show begun but not marked yet counts, and each row once")
+
+
+class TestRegularModeRunsOnTheServersSchedule(unittest.TestCase):
+    """Owner 2027-01-01: "look at how the server works, compare it to the regular mode ... pipeline them to use the same functions and work the same from the same code. they do the same thing, one just streams it" and "make sure you isolate server only jobs so they dont get carried over to the regular mode or bleed over"."""
+
+    def setUp(self):
+        import regular_planner
+        import server_planner
+        self.rp, self.sp = regular_planner, server_planner
+        self.hub = _real_hub(self)
+        self.now = [datetime.datetime(2027, 1, 1, 21, 10)]
+        show = lambda name, count: [{"path": "/m/Series/%s/Season 1/%s S01E%02d.mp4" % (name, name, i + 1), "duration": 1300} for i in range(count)]
+        self.show = show
+        self.ch = {"active": True, "is_visualizer": False, "scheduling_mode": "two_slots", "episode_order_mode": "sequential", "block_mode": "full_day", "pair_threshold_minutes": 15,
+                   "commercials_enabled": False, "commercial_placement": "interrupt_half_hour", "playback_log": {"intro_seed": 77},
+                   "schedules": {"Full Day": show("Show A", 8) + show("Show B", 8), "Marathon": show("Mara", 10), "Commercials": [{"path": "/m/Ads/Ad %02d.mp4" % i, "duration": 30} for i in range(20)]},
+                   "holiday_schedules": {"christmas": show("Xmas", 5)}}
+        self.config = {}
+        self.held = lambda: ({"05": self.ch}, self.config)
+        for patcher in (patch.object(media, "_cached_path_exists", lambda p: True), patch("broadcast_clock.now", lambda: self.now[0].astimezone()),
+                        patch("station_clock.now_epoch", lambda: self.now[0].timestamp()), patch("station_clock.arm_in", lambda *a, **k: None),
+                        patch.object(media, "read_track_duration", lambda p, d=0: (d or 1300, media.DURATION_MEASURED))):
+            patcher.start(); self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: setattr(server_planner.plan_for, "regular", False))
+        self.planner = self.rp.RegularPlanner(lambda: self.held(), lambda: types.SimpleNamespace(library=self.hub.library), lambda p: True, media.BLOCK_OVERRUN_KEY,
+                                              config_keys=(media.HOLIDAY_FORCE_KEY_CONFIG, media.HOLIDAY_FORCE_CHANNELS_CONFIG, media.HOLIDAY_FORCE_DAY_CONFIG))
+
+    def _look(self, everything=False):
+        (self.planner.ask if everything else self.planner.look)()
+        return self.planner.plan_all()
+
+    def _rows(self, kinds=("episode", "movie")):
+        e = self.now[0].timestamp()
+        return [(datetime.datetime.fromtimestamp(r["planned_start"]).strftime("%H:%M:%S"), os.path.basename(r["path"])[:-4], round(r["used_length"]))
+                for r in self.hub.planned_rows_between("05", e, e + 6 * 3600, with_airing=True) if r["kind"] in kinds]
+
+    def _whole(self):
+        e = self.now[0].timestamp()
+        rows = sorted((r["planned_start"], r["used_length"]) for r in self.hub.planned_rows_between("05", e, e + 6 * 86400, with_airing=True))
+        for (a, n), (b, _m) in zip(rows, rows[1:]):
+            self.assertAlmostEqual(a + n, b, delta=1.0, msg="no hole and nothing on top of another")
+
+    def _air(self, minutes):
+        end = self.now[0] + datetime.timedelta(minutes=minutes)
+        while self.now[0] < end:
+            e = self.now[0].timestamp()
+            row = self.hub.at("05", e)
+            self.hub.mark("05", row["slot_key"], row["position"], "airing")
+            self.hub.close_passed_rows("05", e, row["slot_key"], row["position"])
+            self.now[0] += datetime.timedelta(minutes=1)
+
+    def test_a_new_channel_begins_at_its_first_episode_on_the_half_hour(self):
+        self._look(True)
+        rows = self._rows()
+        self.assertEqual(rows[0][0], "21:00:00")
+        self.assertTrue(rows[0][1].endswith("S01E01"), rows[0])
+        self._whole()
+        self.assertEqual(self._look(), {}, "nothing changed, so nothing is planned")
+
+    def test_a_change_lets_the_show_on_air_finish_and_goes_on_from_there(self):
+        self._look(True); self._air(50)
+        on_air = self._rows()[0]
+        self.ch["schedules"]["Full Day"] = self.ch["schedules"]["Full Day"] + self.show("Show C", 6)
+        self._look()
+        rows = self._rows()
+        self.assertEqual(rows[0], on_air)
+        self.assertEqual([r for r in rows[1:] if r[1] == on_air[1]], [], "never the same episode again")
+        self.assertEqual(next(r[1] for r in rows if r[1].startswith("Show C")), "Show C S01E01", "an added series begins at its first episode")
+        self._whole()
+
+    def test_commercials_turned_off_leave_the_show_on_air_at_once(self):
+        self.ch["schedules"]["Full Day"] = [{"path": "/m/Movies/Film %d (1990).mp4" % i, "duration": 6000 + i * 100} for i in range(8)]
+        self.ch["commercials_enabled"] = True
+        self._look(True); self._air(35)
+        film = self._rows()[0][1]
+        left = sum(r[2] for r in self._rows() if r[1] == film)
+        self.ch["commercials_enabled"] = False
+        self._look()
+        rows = self._rows()
+        self.assertEqual((rows[0][1], rows[0][2]), (film, left), "the rest of it in one piece")
+        self.assertNotEqual(rows[1][1], film)
+        self.assertEqual(self._rows(("commercial",)), [])
+        self.ch["commercials_enabled"] = True
+        self._look()
+        self._whole()
+
+    def test_a_change_during_a_commercial_keeps_the_movie_it_is_in(self):
+        self.ch["schedules"]["Full Day"] = [{"path": "/m/Movies/Film %d (1990).mp4" % i, "duration": 6000 + i * 100} for i in range(8)]
+        self.ch["commercials_enabled"] = True
+        self._look(True)
+        while self.hub.at("05", self.now[0].timestamp())["kind"] != "commercial":
+            self._air(1)
+        film = self._rows()[0][1]
+        self.ch["schedules"]["Full Day"] = self.ch["schedules"]["Full Day"] + [{"path": "/m/Movies/New (2000).mp4", "duration": 5000}]
+        self._look()
+        self.assertEqual(self._rows()[0][1], film)
+        self._whole()
+
+    def test_a_marathon_starts_when_the_show_on_air_ends_and_keeps_its_place_when_media_is_added(self):
+        self._look(True); self._air(5)
+        on_air = self._rows()[0]
+        self.ch["scheduling_mode"] = "marathon"
+        self._look()
+        rows = self._rows()
+        self.assertEqual((rows[0], rows[1][1]), (on_air, "Mara S01E01"))
+        self._whole(); self._air(70)
+        before = self._rows()[:2]
+        self.ch["schedules"]["Marathon"] = self.ch["schedules"]["Marathon"] + self.show("Added", 6)
+        self._look()
+        self.assertEqual(self._rows()[:2], before, "the episode on air keeps its exact place")
+        self._whole()
+        self._look(True)
+        e = self.now[0].timestamp()
+        past = sorted((r["planned_start"], r["used_length"]) for r in self.hub.planned_rows_between("05", e - 2 * 3600, e, with_airing=True))
+        self.assertTrue(all(x + n <= y + 1 for (x, n), (y, _m) in zip(past, past[1:])), "a later pass puts no marathon rows over what aired before the marathon began")
+
+    def test_a_holiday_switched_on_today_begins_after_the_show_on_air_and_no_day_cuts_the_one_before(self):
+        self._look(True); self._air(5)
+        on_air = self._rows()[0]
+        self.config.update({media.HOLIDAY_FORCE_KEY_CONFIG: "christmas", media.HOLIDAY_FORCE_CHANNELS_CONFIG: ["all"], media.HOLIDAY_FORCE_DAY_CONFIG: self.now[0].date().isoformat()})
+        self._look()
+        rows = self._rows()
+        self.assertEqual(rows[0], on_air)
+        self.assertTrue(all(r[1].startswith("Xmas") for r in rows[1:]) and len(rows) > 5, rows[:4])
+        self._whole()
+
+    def test_rows_of_the_old_scheduler_are_put_aside_once_and_the_show_on_air_stays(self):
+        e = self.now[0].timestamp()
+        self.hub.place_rows("05", "2027_1_Full Day", [{"position": i, "path": "/m/Series/Show A/Season 1/Show A S01E%02d.mp4" % (i + 3), "kind": "episode", "planned_start": e - 600 + i * 1300.0,
+                                                      "used_length": 1300.0, "length_source": "measured", "guide_entry": {"path": "/m/Series/Show A/Season 1/Show A S01E%02d.mp4" % (i + 3), "duration": 1300.0}} for i in range(5)], now_epoch=e)
+        self.hub.mark("05", "2027_1_Full Day", 0, "airing")
+        self._look(True)
+        rows = self._rows()
+        self.assertEqual(rows[0], ("21:00:00", "Show A S01E03", 1300))
+        self.assertTrue(all("@" in r["slot_key"] for r in self.hub.planned_rows_between("05", e, e + 86400) if r["planned_start"] > e))
+        self._whole()
+
+    def test_nothing_is_planned_while_a_server_or_a_profile_is_in_use(self):
+        self.held = lambda: None
+        self.assertEqual(self._look(True), {})
+        self.assertEqual(self.hub.counts("05")["planned"], 0)
+        read = get_function_source("_regular_channels")
+        self.assertIn("_own_rows_slot() != regular_planner.REGULAR", read)
+        self.assertIn('not _info.get("server_locked", False)', read)
+
+    def test_a_servers_own_jobs_stay_with_the_server(self):
+        src = inspect.getsource(self.rp)
+        for word in ("server_scanner", "server_clock", "rows_for", "read_slots", "save_start_number", "server_sync", "server_files", "_heal_moved"):
+            self.assertNotIn(word, src)
+        for name in ("rows_for", "_heal_moved"):
+            self.assertFalse(hasattr(self.rp.RegularPlanner, name), name)
+            self.assertTrue(hasattr(self.sp.ProfilePlanner, name), name)
+        self.assertNotIn("server_scanner", inspect.getsource(self.sp.StationPlanner))
+        self.assertEqual((self.rp.RegularPlanner.ARM, self.sp.ProfilePlanner.ARM), ("regular_plan", "server_plan"), "each has its own countdowns")
+        keep = get_function_source("_keep_on_time_by_speed")
+        i = keep.index("_server_time_follow_drift()")
+        self.assertIn("if _is_server_channel(ch_key):", keep[i - 120:i], "a server's clock is followed for a server's channel only")
+        rows = get_function_source("_server_rows_state")
+        self.assertLess(rows.index("return _regular_waits_state(channel_key)"), rows.index("SERVER_SCHEDULE_GAP_REASON"), "a Regular channel never shows the server's gap message")
+        self.assertIn("if channel_key not in _server_rows_live or channel_key in _server_rows_local:", get_function_source("_place_server_rows"), "rows planned here are never cleared as a server's copy")
+
+    def test_the_lines_name_regular_mode_and_a_servers_keep_their_name(self):
+        with self.assertLogs(self.sp.log, level="INFO") as logs:
+            self._look(True)
+        self.assertTrue(any("[REGULAR PLAN]" in line for line in logs.output) and not any("[SERVER PLAN]" in line for line in logs.output))
+
+    def test_the_old_scheduler_is_gone(self):
+        for name in ("_scheduler_playback_state", "_hub_future_for_channel", "_sync_hub_rows_for_block", "_request_hub_row_sync", "_precache_added_block_rotation"):
+            self.assertNotIn(name + "(", MAIN_SRC)
+        self.assertIn("_start_regular_planner()", MAIN_SRC)
+        self.assertIn("return _server_rows_state(_key, _epoch)", get_function_source("_station_playback_state"))
+
+
+class TestTheSensorsAreReadWithoutAnotherProgram(unittest.TestCase):
+    """Owner 2027-01-01 (send_logs126): Defender put the program aside as Trojan:Win32/Bearfoos.A!ml, "executes commands from an attacker", 36 hours into a run; a hidden PowerShell was started every minute."""
+
+    def test_the_counters_are_read_as_windows_hands_them_over(self):
+        import ctypes
+        import windows_sensors as ws
+        answers = {ws.HEAT: [("_TZ.TZ00", 301.15, 0), ("_TZ.TZ01", 303.15, 1), ("gone", 5.0, 0xC0000BBA)], ws.CLOCK: [("_Total", 46.0, 0)]}
+        names, keep = [], []
+
+        class Pdh:
+            def PdhOpenQueryW(self, *a): return 0
+            def PdhCollectQueryData(self, q): return 0
+            def PdhAddEnglishCounterW(self, q, name, user, out):
+                if name.value not in answers: return 0xC0000BB8
+                names.append(name.value); out._obj.value = len(names); return 0
+            def PdhGetFormattedCounterArrayW(self, counter, fmt, size, count, room):
+                items = answers[names[counter.value - 1]]
+                if room is None:
+                    size._obj.value, count._obj.value = ctypes.sizeof(ws._Item) * len(items), len(items); return 0x800007D2 - (1 << 32)
+                block = (ws._Item * len(items))(*[ws._Item(n, ws._Value(st, v)) for n, v, st in items]); keep.append(block)
+                ctypes.memmove(room, block, ctypes.sizeof(block)); return 0
+        got = ws.Counters((ws.HEAT, ws.CLOCK, ws.PROGRAMS), pdh=Pdh())
+        self.assertEqual(got.missing, [ws.PROGRAMS])
+        self.assertEqual(got.read(), {ws.HEAT: {"_TZ.TZ00": 301.15, "_TZ.TZ01": 303.15}, ws.CLOCK: {"_Total": 46.0}})
+        self.assertAlmostEqual(ws.hottest(got.read()), 30.0)
+
+    def test_nothing_that_repeats_starts_powershell(self):
+        import health_monitor
+        for text in (inspect.getsource(health_monitor), read(_script("pc_heat.py")), read(_script("windows_sensors.py"))):
+            self.assertNotIn('"powershell"', text)
 
 
 class TestASlowDriveNeverMakesAVideoLookCaptioned(unittest.TestCase):

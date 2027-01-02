@@ -876,7 +876,9 @@ def open_organizer_window(base_dir):
         log.warning("[ORGANIZER] the Organizer window could not be started: retro_tv_emulator.py is not beside the server folder")
         return
     try:
-        subprocess.Popen(command, cwd=base_dir, close_fds=True)
+        # WARNING: owner 2026-12-30 ("why does it now take so long to open the tray version of the organizer"): Windows starts a program at the priority of the one that starts it when that is below normal, and the tray can be; the window is started at normal priority.
+        normal = {"creationflags": subprocess.NORMAL_PRIORITY_CLASS} if os.name == "nt" else {}
+        subprocess.Popen(command, cwd=base_dir, close_fds=True, **normal)
         log.info("[ORGANIZER] the tray opened the Organizer window")
     except OSError as exc:
         log.warning("[ORGANIZER] the Organizer window could not be started: %s", exc)
@@ -924,8 +926,10 @@ def _carry_on_organizer_work(base_dir, stop_event):
         log.warning("[ORGANIZER] Windows could not be asked to tell the tray of a cut-off run; it is looked at on its timer: %s", exc)
     while True:
         try:
+            engine = engine or _organizer_engine(base_dir)
+            if engine is not None and engine.has_waiting(base_dir):
+                engine.watch_waiting(base_dir)
             if not _app_is_open(base_dir):
-                engine = engine or _organizer_engine(base_dir)
                 if engine is not None and engine.has_unfinished(base_dir) and not engine.busy():
                     engine.start(base_dir, watch_link=True)
                     engine.carry_on_unfinished(base_dir)

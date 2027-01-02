@@ -1,7 +1,6 @@
-"""The PC's hottest temperature, read by one PowerShell kept running (the same Windows zones the Organizer's throttle and the health line read), and the busiest programs on the PC, for the caption models' heat follower and the logs."""
+"""The PC's hottest temperature, asked from Windows itself (windows_sensors, the same Windows zones the health line reads), and the busiest programs on the PC, for the caption models' heat follower and the logs."""
 import logging
 import os
-import subprocess
 import sys
 import threading
 # WARNING: owner 2026-12-27 ("i want every job named and given its spot when it runs, on its thread, on its core"): background threads are made by job_manager (named, in a lane, off the playback processors).
@@ -10,20 +9,10 @@ import time
 
 log = logging.getLogger(__name__)
 
-# WARNING: owner 2026-12-20 ("you better not be changing how my playback core/thread works ... did something get added yet again"): live logs 2026-12-20 showed the caption heat follower's look at every running program (psutil, in this program) holding Python 1.5 s of every 2 s, so the screen thread stood still 300-1400 ms; the PowerShell that reads the heat now also adds up the other programs' processor use, outside this program.
-_SCRIPT = ("$ErrorActionPreference='SilentlyContinue';$n=[Environment]::ProcessorCount;$prev=@{};$tp=[DateTime]::Now;"
-           "$ours=@('retro tv emulator','ffmpeg','ffprobe','retrotvupdatehelper','python','pythonw','idle','powershell');"
-           "while($true){if(-not (Get-Process -Id %d)){exit};$t=@();"
-           "foreach($z in @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation)){if($z.Temperature){$t+=[double]$z.Temperature-273.15}};"
-           "foreach($z in @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature)){if($z.CurrentTemperature){$t+=[double]$z.CurrentTemperature/10-273.15}};"
-           "$heat='none';if($t.Count){$heat=($t|Measure-Object -Maximum).Maximum};"
-           "$now=[DateTime]::Now;$span=($now-$tp).TotalSeconds;$tp=$now;$cur=@{};$use=@{};"
-           "foreach($q in Get-Process){if($q.CPU -ne $null){$cur[$q.Id]=$q.CPU;if($prev.ContainsKey($q.Id) -and $span -gt 0){$d=($q.CPU-$prev[$q.Id])/$span/$n*100;if($d -gt 0){$use[$q.ProcessName]=[double]$use[$q.ProcessName]+$d}}}};"
-           "$prev=$cur;$oth=0;foreach($k in @($use.Keys)){if($ours -notcontains $k.ToLower()){$oth+=$use[$k]}};"
-           "$top=(@($use.GetEnumerator()|Where-Object{$_.Value -ge 3}|Sort-Object Value -Descending|Select-Object -First 3|ForEach-Object{'{0} {1:N0}%%' -f $_.Key,$_.Value}) -join ', ');"
-           "[Console]::Out.WriteLine(('{0}|{1:N1}|{2}' -f $heat,$oth,$top));[Console]::Out.Flush();Start-Sleep -Seconds %d}")
+# WARNING: owner 2026-12-20 ("you better not be changing how my playback core/thread works ... did something get added yet again"): live logs 2026-12-20 showed the caption heat follower's look at every running program (psutil, in this program) holding Python 1.5 s of every 2 s, so the screen thread stood still 300-1400 ms; Windows' own counters now add up the other programs' processor use (windows_sensors), and Python is not held while they do.
+OURS = ("retro tv emulator", "ffmpeg", "ffprobe", "retrotvupdatehelper", "python", "pythonw", "idle")
 
-_state = {"heat": None, "at": 0.0, "started": False, "none_said": False, "proc": None, "others": 0.0, "top": "", "use_at": 0.0}
+_state = {"heat": None, "at": 0.0, "started": False, "none_said": False, "others": 0.0, "top": "", "use_at": 0.0}
 _lock = threading.Lock()
 
 
@@ -93,46 +82,40 @@ def cooled_down(was_hot, state):
     return was_hot and not state.get("hot")
 
 
-def start(read_seconds=None, end_with=None):
-    """Starts the reader once (Windows only); end_with(proc) puts the PowerShell in the program's kill-on-close job."""
+def start(read_seconds=None, _end_with=None):
+    """Starts the reader once (Windows only)."""
     with _lock:
         if _state["started"] or sys.platform != "win32":
             return
         _state["started"] = True
-    job_manager.thread("PcHeat", _reader, args=(heat_rule()['read_s'] if read_seconds is None else read_seconds, end_with), lane="misc").start()
+    job_manager.thread("PcHeat", _reader, args=(heat_rule()['read_s'] if read_seconds is None else read_seconds,), lane="misc").start()
 
 
-def _reader(read_seconds, end_with):
+def _reader(read_seconds):
+    import windows_sensors
     try:
-        proc = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SCRIPT % (os.getpid(), max(2, int(read_seconds)))],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, creationflags=0x08000000 | 0x00004000)
-    except OSError as exc:
+        counters = windows_sensors.Counters((windows_sensors.HEAT, windows_sensors.PROGRAMS))
+    except Exception as exc:
         log.warning("[PC HEAT] the PC's temperature can't be read here (%s); the caption models keep their cap", exc)
         return
-    _state["proc"] = proc
-    if end_with is not None:
-        try:
-            end_with(proc)
-        except Exception as exc:
-            log.warning("[PC HEAT] the temperature reader could not be tied to this program's end: %s", exc)
-    for line in proc.stdout:
-        heat, _, rest = line.strip().partition("|")
-        others, _, top = rest.partition("|")
-        try:
-            _state["others"], _state["top"], _state["use_at"] = max(0.0, float(others.replace(",", "."))), top.strip(), time.time()
-        except ValueError:
-            # WARNING: the first reading has no use yet, and an older reader answers the heat alone.
-            pass
-        try:
-            t = float(heat.replace(",", "."))
-        except ValueError:
-            # WARNING: the normal answer of a PC whose Windows gives no temperature ('none'); said once.
-            t = None
-        if t is not None and 0 < t < 150:
-            _state["heat"], _state["at"] = t, time.time()
-        elif not _state["none_said"]:
-            _state["none_said"] = True
-            log.info("[PC HEAT] Windows gives no temperature on this PC; the caption models keep their cap")
+    while True:
+        time.sleep(max(2, int(read_seconds)))
+        take(counters.read())
+
+
+def take(values):
+    """Keeps one reading of windows_sensors: the hottest zone and what the other programs use."""
+    import windows_sensors
+    if values.get(windows_sensors.PROGRAMS):
+        others, top = windows_sensors.busiest(values, OURS, os.cpu_count() or 1)
+        _state["others"], _state["top"], _state["use_at"] = max(0.0, others), top, time.time()
+    heat = windows_sensors.hottest(values)
+    if heat is not None:
+        _state["heat"], _state["at"] = heat, time.time()
+    elif not _state["none_said"]:
+        # WARNING: the normal answer of a PC whose Windows gives no temperature; said once.
+        _state["none_said"] = True
+        log.info("[PC HEAT] Windows gives no temperature on this PC; the caption models keep their cap")
 
 
 def now(stale_seconds=None):
@@ -187,7 +170,7 @@ def follower_values(gov):
 
 
 def look(count=3, at_least=3.0, stale_seconds=None):
-    """(percent of the PC the other programs used over the reader's last span, 'name 45%, name 20%' of the busiest programs), from the PowerShell that reads the heat; (0.0, '') when it has said nothing lately. Nothing here looks at the running programs itself."""
+    """(percent of the PC the other programs used over the reader's last span, 'name 45%, name 20%' of the busiest programs), from the reader of the heat; (0.0, '') when it has said nothing lately. Nothing here looks at the running programs itself."""
     stale_seconds = heat_rule()["stale_s"] if stale_seconds is None else stale_seconds
     if time.time() - _state["use_at"] > stale_seconds:
         return 0.0, ""

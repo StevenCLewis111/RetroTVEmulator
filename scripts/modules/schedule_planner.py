@@ -162,7 +162,9 @@ def following_the_hub(hub, channel_key, ch_info, now, bundles=None, standing=Non
         except Exception as error:
             _log_swallowed("following_the_hub: reading what the channel aired", error)
         if from_epoch is not None:
-            rows = aired + [r for r in standing or () if float(r.get("planned_start") or 0) >= now_epoch - 0.5 or r.get("state") == "airing"]
+            # WARNING: 3-day test, 2027-01-01 (ch11 21:51): a show that had begun and was not marked as on air yet was neither aired nor still to come here, so the guide listed it once more in the next round; every standing row counts, each once.
+            have = {(str(r.get("slot_key")), r.get("position")) for r in aired if r.get("slot_key") is not None}
+            rows = aired + [r for r in standing or () if r.get("slot_key") is None or (str(r.get("slot_key")), r.get("position")) not in have]
             return media.bundle_ledger_from_rows(rows, bundles, now_abs + (float(from_epoch) - now_epoch), abs_minus_epoch=now_abs - now_epoch)
         mode = ch_info.get("block_mode", "full_day")
         key = media.block_key_containing(mode, now) or ""
@@ -193,7 +195,7 @@ def project_station(channel_key, snap, now, path_exists, order_seed_for, forced_
     _records = [] if _holiday_today else media.project_future_blocks(
         channel_key, snap, now, path_exists, _commercials, order_seed_for, _is_holiday, hours_ahead)
     _records = _records + media.project_holiday_days(
-        channel_key, snap, now, path_exists, _commercials, order_seed_for, _holiday_of, missed_block_day_seeds, hours_ahead)
+        channel_key, snap, now, path_exists, _commercials, order_seed_for, _holiday_of, missed_block_day_seeds, hours_ahead, other_records=_records)
     _records.sort(key=lambda _r: _r[2])
     return _records, _holiday_today
 
@@ -540,7 +542,7 @@ def loop_plan(channel_key, ch_info, now, path_exists, hours_ahead, day_lineup, m
     state = copy.deepcopy((ch_info.get("playback_log") or {}).get("commercial_pos"))
     for ordinal in range(first, last + 1):
         day = datetime.datetime.fromordinal(ordinal)
-        day_seed = media.block_day_seed(media.block_start_date(day, "Marathon"), channel_key, media.block_seed_offset("Marathon", 0))
+        day_seed = media.marathon_ad_seed(channel_key)
         timeline, total, _next_state = media.build_channel_timeline(tracks, commercials, ch_info, day_seed, commercial_state=copy.deepcopy(state))
         day_tl = loop_day_timeline(timeline or [], float(total or 0), float(marathon_anchor), ordinal)
         if day_tl:

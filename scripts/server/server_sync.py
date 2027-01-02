@@ -17,6 +17,7 @@ folders over the server's HTTP file server (server_http_files.py).
 from __future__ import annotations
 
 import base64
+import collections
 import copy
 import hashlib
 import json
@@ -73,6 +74,8 @@ SERVER_SYNC_REPEAT_LOG_SECONDS = _gov.SERVER_SYNC_REPEAT_LOG_SECONDS if _gov is 
 SERVER_LINK_STEP_WARN_SECONDS = getattr(_gov, "SERVER_LINK_STEP_WARN_SECONDS", 10.0) if _gov is not None else 10.0
 # WARNING: the fallback number below must match LINK_SEND_MIN_BYTES_PER_S in performance_governor.py; it is used only when that module fails to import.
 LINK_SEND_MIN_BYTES_PER_S = _gov.LINK_SEND_MIN_BYTES_PER_S if _gov is not None else 262144
+# WARNING: the fallback number below must match LINK_SEND_MIN_SECONDS in performance_governor.py; it is used only when that module fails to import.
+LINK_SEND_MIN_SECONDS = _gov.LINK_SEND_MIN_SECONDS if _gov is not None else 8.0
 _counted_lines = {}
 _counted_lock = threading.Lock()
 
@@ -121,6 +124,8 @@ WATCHING_REPORT_S = _gov.WATCHING_REPORT_S if _gov is not None else 5.0
 # WARNING: the fallbacks must match SERVER_CLOCK_CHECK_EVERY_SECONDS, SERVER_CLOCK_SAMPLES and SERVER_TIME_ASK_GAP_SECONDS in performance_governor.py; they are used only when that module fails to import.
 TIME_CHECK_EVERY_S = getattr(_gov, "SERVER_CLOCK_CHECK_EVERY_SECONDS", 120.0) if _gov is not None else 120.0
 TIME_ASKS_PER_CHECK = getattr(_gov, "SERVER_CLOCK_SAMPLES", 5) if _gov is not None else 5
+# WARNING: the fallback number below must match SERVER_LISTEN_WAIT_SECONDS in performance_governor.py; it is used only when that module fails to import.
+LISTEN_WAIT_S = getattr(_gov, "SERVER_LISTEN_WAIT_SECONDS", 0.25) if _gov is not None else 0.25
 TIME_ASK_GAP_S = getattr(_gov, "SERVER_TIME_ASK_GAP_SECONDS", 0.2) if _gov is not None else 0.2
 WATCHING_FRESH_S = _gov.WATCHING_FRESH_S if _gov is not None else 30.0
 WATCHING_NEXT_FILES = _gov.WATCHING_NEXT_FILES if _gov is not None else 12
@@ -347,7 +352,7 @@ def _send_message(sock: socket.socket, message: dict) -> None:
     frame = struct.pack("!I", len(payload)) + payload
     # WARNING: owner 2026-12-25 (send_logs93, 03:47:57: part 3 of 14 of an index copy, about 1.4 MB, had the link's 2 s and the User was dropped): the time limit covers the whole message, so a big one gets the time it needs at LINK_SEND_MIN_BYTES_PER_S.
     limit = sock.gettimeout()
-    need = len(frame) / float(max(1, LINK_SEND_MIN_BYTES_PER_S))
+    need = max(LINK_SEND_MIN_SECONDS, len(frame) / float(max(1, LINK_SEND_MIN_BYTES_PER_S)))
     if limit is None or need <= limit:
         sock.sendall(frame)
         return
@@ -373,10 +378,28 @@ def recv_message(sock: socket.socket) -> dict:
     length = struct.unpack("!I", _recv_exact(sock, 4))[0]
     if length <= 0 or length > MAX_FRAME:
         raise ValueError("invalid schedule frame")
-    message = json.loads(_recv_exact(sock, length).decode("utf-8"))
+    return _read_payload(_recv_exact(sock, length))
+
+
+def _read_payload(payload) -> dict:
+    message = json.loads(bytes(payload).decode("utf-8"))
     if message.get("protocol") != PROTOCOL:
         raise ValueError("unsupported schedule protocol")
     return message
+
+
+def _take_whole_messages(held: bytearray) -> list:
+    """The messages that have fully arrived in the bytes held for one link, oldest first; they are taken out of it and the start of one still on its way stays."""
+    whole = []
+    while len(held) >= 4:
+        length = struct.unpack("!I", held[:4])[0]
+        if length <= 0 or length > MAX_FRAME:
+            raise ValueError("invalid schedule frame")
+        if len(held) < 4 + length:
+            break
+        whole.append(_read_payload(held[4:4 + length]))
+        del held[:4 + length]
+    return whole
 
 
 # ============================================================================
@@ -464,6 +487,69 @@ class ScheduleBroadcaster:
         self._last_update_beat = -1e9
         # WARNING: {client socket: (slot id or None, channel, monotonic time reported, [files of that channel the User named, on air first])}
         self._watching = {}
+        # WARNING: what the Users sent and the loop has not handled yet, oldest first: (client, message) or (client, the error that ended its link), put there by _listen.
+        self._heard = collections.deque()
+        self._heard_one = threading.Event()
+        self._link_ended = set()
+        # WARNING: one lock a User: the loop and _listen both send to it, and one message is never written in the middle of another.
+        self._send_locks = {}
+        self._ears = None
+        # WARNING: the bytes of each User's next message that have arrived so far; only _listen touches it.
+        self._arrived = {}
+
+    def _send_lock_of(self, client):
+        with self._lock:
+            held = self._send_locks.get(client)
+            if held is None:
+                for gone in [c for c in self._send_locks if c not in self._clients]:
+                    del self._send_locks[gone]
+                held = self._send_locks[client] = threading.Lock()
+            return held
+
+    def _send_to(self, client, message):
+        """Sends one message to a User, never in the middle of another."""
+        with self._send_lock_of(client):
+            _send_message(client, message)
+
+    def _listen(self):
+        """Its own thread: reads what the Users send the moment it arrives. A question for the time is answered here at once; everything else waits in _heard for the link's loop."""
+        # WARNING: owner 2026-12-31 (send_logs122 and 123: "the server taking 2 to 4 secs to answer"): the loop that sends the file lists, clocks, rows, captions and index copies also read the Users' questions, so a question for the time waited until what it was sending was done.
+        while not self._stop.is_set():
+            with self._lock:
+                self._link_ended &= self._clients
+                clients = [c for c in self._clients if c not in self._link_ended]
+            for gone in [c for c in self._arrived if c not in clients]:
+                del self._arrived[gone]
+            if not clients:
+                self._stop.wait(LISTEN_WAIT_S)
+                continue
+            try:
+                ready, _w, _x = select.select(clients, [], [], LISTEN_WAIT_S)
+            except (OSError, ValueError):
+                # WARNING: the normal end: a link was closed while it was waited on; the next pass has the ones still open.
+                self._stop.wait(LISTEN_WAIT_S / 10.0)
+                continue
+            for client in ready:
+                # WARNING: owner 2026-12-31 (send_logs124 and 125: "invalid schedule frame", the link dropped and everything sent again): a message that came in two halves more than 2 s apart lost its first half to the read's time limit, and the rest was read as a new message; what has arrived is kept until the whole message is here.
+                try:
+                    data = client.recv(65536)
+                    if not data:
+                        raise ConnectionError("peer disconnected")
+                    held = self._arrived.setdefault(client, bytearray())
+                    held += data
+                    messages = _take_whole_messages(held)
+                except socket.timeout:
+                    # WARNING: the normal end: nothing was there after all; it is read again on the next pass.
+                    continue
+                except (OSError, ConnectionError, ValueError, json.JSONDecodeError) as read_error:
+                    self._link_ended.add(client)
+                    messages = [read_error]
+                for message in messages:
+                    if isinstance(message, dict) and message.get("type") == "time_ask":
+                        self._answer_time(client, message, station_clock.now_epoch())
+                        continue
+                    self._heard.append((client, message))
+                    self._heard_one.set()
 
     def start(self):
         if self._thread and self._thread.is_alive(): return
@@ -473,6 +559,9 @@ class ScheduleBroadcaster:
         if getattr(self, "_step_watch", None) is None or not self._step_watch.is_alive():
             self._step_watch = job_manager.thread("retro-tv-schedule-watch", self._watch_steps, lane="server", loop=True)
             self._step_watch.start()
+        if self._ears is None or not self._ears.is_alive():
+            self._ears = job_manager.thread("retro-tv-schedule-ears", self._listen, lane="server", loop=True)
+            self._ears.start()
 
     def _step(self, name):
         """Marks the step the schedule link's loop is on now (None while it waits between passes); a step that ran SERVER_LINK_STEP_WARN_SECONDS or more writes its whole time when it ends."""
@@ -519,6 +608,7 @@ class ScheduleBroadcaster:
             except (OSError, ValueError):
                 # WARNING: the normal end: the link was already closed.
                 pass
+        self._heard_one.set()
         if self._thread: self._thread.join(timeout=_wait_s("WAIT_SERVER_SYNC_STOP_TIMEOUT", 2.0))
         self._thread = None
 
@@ -545,23 +635,14 @@ class ScheduleBroadcaster:
         return found
 
     def _read_watching(self):
-        """Takes in the 'watching' messages Users have sent; never blocks and never drops a client for anything but a closed connection."""
-        with self._lock:
-            clients = list(self._clients)
-        if not clients:
-            return
-        try:
-            ready, _w, _x = select.select(clients, [], [], 0)
-        except (OSError, ValueError) as caught_error:
-            _log_swallowed("server_sync: checking the connected computers for messages", caught_error)
-            return
-        for client in ready:
-            try:
-                message = recv_message(client)
-            except socket.timeout:
-                # WARNING: the normal end: nothing arrived from this computer within its read wait; it is read again on the next pass.
-                continue
-            except (OSError, ConnectionError, ValueError, json.JSONDecodeError) as read_error:
+        """Takes in what the Users have sent (_listen reads it); never blocks and never drops a client for anything but a closed connection."""
+        while self._heard:
+            client, message = self._heard.popleft()
+            with self._lock:
+                if client not in self._clients:
+                    continue
+            if isinstance(message, Exception):
+                read_error = message
                 _peer = self._peer_of.get(client, "unknown")
                 _log_counted(("read ended", _peer, type(read_error).__name__), "[SERVER DIAG] the schedule link from %s ended or sent something unreadable; it is dropped: %s (%s: %s)",
                              _peer, _who_ended(read_error), type(read_error).__name__, read_error)
@@ -582,9 +663,6 @@ class ScheduleBroadcaster:
                 except OSError:
                     # WARNING: the normal end: the link was already closed.
                     pass
-                continue
-            if message.get("type") == "time_ask":
-                self._answer_time(client, message, station_clock.now_epoch())
                 continue
             if message.get("type") == "captions_have":
                 self._take_captions_have(client, message)
@@ -628,30 +706,22 @@ class ScheduleBroadcaster:
         """Answers a User's question for the server's time at once: the User's own send time back, the server's time when the question was read and when the answer goes out."""
         # WARNING: owner 2026-12-13 ("why would you have started with my very accurate clock being a prediction ... instead of an accurate read of the clock"): the ping's time was taken when the User got round to reading it, seconds late behind a big schedule message; a question timed at both ends lets the time on the way cancel out.
         try:
-            _send_message(client, {"protocol": PROTOCOL, "type": "time_answer", "t0": message.get("t0"),
-                                   "t1": read_at, "t2": station_clock.now_epoch()})
+            with self._send_lock_of(client):
+                # WARNING: the time it goes out is read once the User's link is free, so a wait for another message to finish counts as the server's own time, not as time on the way.
+                _send_message(client, {"protocol": PROTOCOL, "type": "time_answer", "t0": message.get("t0"),
+                                       "t1": read_at, "t2": station_clock.now_epoch()})
         except (OSError, ConnectionError, ValueError) as send_error:
             _log_swallowed("server_sync: answering a User's question for the time", send_error)
 
     def _wait_answering(self, seconds):
-        """The pause between two passes of the loop, during which a User's message (its question for the time above all) is read the moment it arrives instead of at the next pass."""
+        """The pause between two passes of the loop, during which a User's message is handled the moment it arrives instead of at the next pass."""
         end = time.monotonic() + float(seconds)
         while not self._stop.is_set():
             left = end - time.monotonic()
             if left <= 0:
                 return
-            with self._lock:
-                clients = list(self._clients)
-            if not clients:
-                self._stop.wait(left)
-                return
-            try:
-                ready, _w, _x = select.select(clients, [], [], left)
-            except (OSError, ValueError) as caught_error:
-                _log_swallowed("server_sync: waiting for the connected computers' messages", caught_error)
-                self._stop.wait(left)
-                return
-            if ready:
+            if self._heard_one.wait(left):
+                self._heard_one.clear()
                 self._read_watching()
 
     def live_caption_keys(self):
@@ -836,7 +906,7 @@ class ScheduleBroadcaster:
             if slot_of_message not in (None, "") and not self._may_see(client, slot_of_message):
                 continue
             try:
-                _send_message(client, message)
+                self._send_to(client, message)
                 sent.append(client)
             except (OSError, ConnectionError, ValueError) as send_error:
                 _peer = self._peer_of.get(client, "unknown")

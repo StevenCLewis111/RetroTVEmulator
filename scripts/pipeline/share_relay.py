@@ -446,6 +446,11 @@ LIVE_READ_BYTES = getattr(_governor, "SHARE_RELAY_LIVE_READ_BYTES", 262144) if _
 LIVE_START_HEADER, LIVE_LENGTH_HEADER, LIVE_SIZE_HEADER = "X-RetroTV-Live-Start", "X-RetroTV-Live-Length", "X-RetroTV-Live-Size"
 LIVE_SEEK_HEADER = "X-RetroTV-Live-Seek"
 LIVE_KEEP_BEHIND_BYTES = getattr(_governor, "SHARE_RELAY_LIVE_KEEP_BEHIND_BYTES", 4194304) if _governor is not None else 4194304
+# WARNING: the fallback numbers below must match the SHARE_RELAY_LIVE_RESUME_ values and SHARE_RELAY_LIVE_SHORT_END_PART in performance_governor.py; they are used only when that module fails to import.
+LIVE_RESUME_GAP_SECONDS = getattr(_governor, "SHARE_RELAY_LIVE_RESUME_GAP_SECONDS", 2.0) if _governor is not None else 2.0
+LIVE_RESUME_MATCH_BYTES = getattr(_governor, "SHARE_RELAY_LIVE_RESUME_MATCH_BYTES", 65536) if _governor is not None else 65536
+LIVE_RESUME_HEADER_BYTES = getattr(_governor, "SHARE_RELAY_LIVE_RESUME_HEADER_BYTES", 65536) if _governor is not None else 65536
+LIVE_SHORT_END_PART = getattr(_governor, "SHARE_RELAY_LIVE_SHORT_END_PART", 0.8) if _governor is not None else 0.8
 _live_lock = threading.Lock()
 _live_streams = collections.OrderedDict()
 
@@ -453,7 +458,7 @@ _live_streams = collections.OrderedDict()
 class _LiveStream:
     """One server stream of a repackaged AVI, read into memory ahead of the player like any other buffer (up to BUFFER_CEILING_SECONDS of it, the server's ffmpeg waiting while it is full) and handed to the player from the relay's loopback address."""
 
-    def __init__(self, path, asked_s, start_s, address, url, rate, opened=None):
+    def __init__(self, path, asked_s, start_s, address, url, rate, opened=None, expected=0):
         self.path, self.key = str(path), _key(path)
         self.asked_s, self.start_s = float(asked_s), float(start_s)
         self.address, self.url = address, url
@@ -475,6 +480,8 @@ class _LiveStream:
         self.player_waiting = 0
         self.began = time.monotonic()
         self._opened = opened
+        self.expected = max(0, int(expected))
+        self.resumes = 0
         threading.Thread(target=self._fill, daemon=True, name="LiveRemuxBuffer").start()
 
     def held_bytes(self):
@@ -487,57 +494,123 @@ class _LiveStream:
         return (self.serving <= 0 and now - self.used_at > BUFFER_IDLE_DROP_SECONDS
                 and (self.next_until is None or now > self.next_until))
 
-    def _fill(self):
-        name = ntpath.basename(self.path)
-        conn = None
-        try:
-            if self._opened is not None:
-                conn, answer = self._opened
-                self._opened = None
-                if conn.sock is not None:
-                    conn.sock.settimeout(HTTP_READ_SECONDS)
-            else:
-                conn = http.client.HTTPConnection(self.address, HTTP_PORT, timeout=HTTP_CONNECT_SECONDS)
+    def _ask(self):
+        """(connection, answer) of the stream asked for from its start; raises OSError or HTTPException when the server does not send it."""
+        if self._opened is not None:
+            conn, answer = self._opened
+            self._opened = None
+            if conn.sock is not None:
+                conn.sock.settimeout(HTTP_READ_SECONDS)
+        else:
+            conn = http.client.HTTPConnection(self.address, HTTP_PORT, timeout=HTTP_CONNECT_SECONDS)
+            try:
                 conn.request("GET", self.url)
                 if conn.sock is not None:
                     conn.sock.settimeout(HTTP_READ_SECONDS)
                 answer = conn.getresponse()
-            if answer.status != 200:
-                raise OSError("the server answered %s" % answer.status)
-            while True:
-                with self.cond:
-                    while not self.dropped and self.held_bytes() >= self._ceiling():
-                        if self._idle(time.monotonic()):
-                            self.dropped = True
-                        self.cond.wait(WAIT_STEP_SECONDS)
-                    if self.dropped or self._idle(time.monotonic()):
+            except (OSError, http.client.HTTPException):
+                conn.close()
+                raise
+        if answer.status != 200:
+            conn.close()
+            raise http.client.HTTPException("the server answered %s" % answer.status)
+        return conn, answer
+
+    def _same_as_held(self, at, chunk):
+        """True when chunk, which starts at byte `at` of the stream asked for again, is the same as what is held there; bytes no longer held and the header's are not compared."""
+        if at + len(chunk) <= self.received - LIVE_RESUME_MATCH_BYTES:
+            return True
+        with self.cond:
+            low = max(at, self.base, LIVE_RESUME_HEADER_BYTES, self.received - LIVE_RESUME_MATCH_BYTES)
+            high = min(at + len(chunk), self.received)
+            pos = self.base
+            for held in self.chunks:
+                first, last = max(low, pos), min(high, pos + len(held))
+                if first < last and held[first - pos:last - pos] != chunk[first - at:last - at]:
+                    return False
+                pos += len(held)
+        return True
+
+    def _read(self, answer, name):
+        """Reads one answer of the server into memory until the stream ends (True) or is dropped (False); the bytes already here are read past, checked where the two meet."""
+        at, again = 0, self.received
+        while True:
+            with self.cond:
+                while not self.dropped and at >= self.received and self.held_bytes() >= self._ceiling():
+                    if self._idle(time.monotonic()):
                         self.dropped = True
-                        return
-                chunk = answer.read1(LIVE_READ_BYTES) if hasattr(answer, "read1") else answer.read(LIVE_READ_BYTES)
-                if not chunk:
-                    break
-                with self.cond:
+                    self.cond.wait(WAIT_STEP_SECONDS)
+                if self.dropped or self._idle(time.monotonic()):
+                    self.dropped = True
+                    return False
+            chunk = answer.read1(LIVE_READ_BYTES) if hasattr(answer, "read1") else answer.read(LIVE_READ_BYTES)
+            if not chunk:
+                return True
+            if at < again and not self._same_as_held(at, chunk):
+                raise ValueError("the stream asked for again is not the same one")
+            fresh = chunk[max(0, self.received - at):]
+            at += len(chunk)
+            with self.cond:
+                self.bytes_at = time.monotonic()
+                if fresh:
                     if self.received == 0:
-                        log.info("[LIVE REMUX] %s: the server's first %d KB came %.0f ms after the stream was asked for", name, len(chunk) // 1024,
+                        log.info("[LIVE REMUX] %s: the server's first %d KB came %.0f ms after the stream was asked for", name, len(fresh) // 1024,
                                  (time.monotonic() - self.began) * 1000.0)
-                    self.chunks.append(chunk)
-                    self.received += len(chunk)
-                    self.bytes_at = time.monotonic()
+                    elif again and self.received == again:
+                        log.info("[LIVE REMUX] %s: the stream goes on from %.1f MB, where it stopped; %.0f MB were still held for the player", name,
+                                 again / 1048576.0, self.held_bytes() / 1048576.0)
+                    self.chunks.append(fresh)
+                    self.received += len(fresh)
                     while self.chunks and self.base + len(self.chunks[0]) < self.taken - LIVE_KEEP_BEHIND_BYTES:
                         self.base += len(self.chunks.popleft())
+                self.cond.notify_all()
+
+    def _fill(self):
+        """LiveRemuxBuffer thread: reads the stream ahead of the player; a stream that stops is asked for again, for as long as the player wants it, and goes on at the byte it stopped at."""
+        # WARNING: owner 2026-12-30 (send_logs121, 22:39:25, and 2026-12-24 22:10:08): the server was silent for 10 s once and the stream was given up for good; what was held played on for 7 minutes, then the show fell to Static with PLAYBACK STALLED. The server sends the same bytes for the same ask, so it is asked again while the held minutes play; when they run out first, the player waits and the buffer wheel shows.
+        name = ntpath.basename(self.path)
+        target = _http_target(self.path)
+        host = target[0] if target else None
+        ended_at = None
+        while True:
+            conn = None
+            try:
+                conn, answer = self._ask()
+                if self.resumes and host in _http_down:
+                    _http_down.pop(host, None)
+                    _http_down_count.pop(host, None)
+                if not self._read(answer, name):
+                    return
+                if self.received < self.expected * LIVE_SHORT_END_PART and ended_at != self.received:
+                    ended_at = self.received
+                    raise OSError("it ended early")
+                with self.cond:
+                    self.done = True
                     self.cond.notify_all()
+                return
+            except (OSError, http.client.HTTPException, ValueError) as exc:
+                if self.dropped:
+                    return
+                if self.received == 0 or isinstance(exc, ValueError):
+                    with self.cond:
+                        self.failed = str(exc)
+                        self.cond.notify_all()
+                    log.warning("[LIVE REMUX] %s: the server's stream stopped after %.1f MB: %s", name, self.received / 1048576.0, exc)
+                    return
+                self.resumes += 1
+                if conn is None and host and isinstance(exc, OSError):
+                    _http_mark_down(host, exc)
+                log.warning("[LIVE REMUX] %s: the server's stream stopped after %.1f MB (%s); %.0f MB are held for the player and the stream is asked for again (try %d)", name,
+                            self.received / 1048576.0, exc, self.held_bytes() / 1048576.0, self.resumes)
+            finally:
+                if conn is not None:
+                    conn.close()
             with self.cond:
-                self.done = True
-                self.cond.notify_all()
-        except (OSError, http.client.HTTPException) as exc:
-            with self.cond:
-                self.failed = str(exc)
-                self.cond.notify_all()
-            if not self.dropped:
-                log.warning("[LIVE REMUX] %s: the server's stream stopped after %.1f MB: %s", name, self.received / 1048576.0, exc)
-        finally:
-            if conn is not None:
-                conn.close()
+                if not self.dropped:
+                    self.cond.wait_for(lambda: self.dropped, LIVE_RESUME_GAP_SECONDS)
+                if self.dropped or self._idle(time.monotonic()):
+                    self.dropped = True
+                    return
 
     def take(self, offset, cancel):
         """The bytes at offset (at most HANDOFF_BYTES), waiting while they are on their way; b"" at the stream's end; None when the stream was dropped or the bytes were trimmed away. Raises OSError when the stream failed."""
@@ -640,7 +713,8 @@ def _start_live(path, seconds):
         rate = size / length if size > 0 and length > 0 else float(BUFFER_FALLBACK_BYTES_PER_SECOND)
         log.info("[LIVE REMUX] %s: the server repackages it from the key frame at %.1fs (asked %.1fs), found and started in %.0f ms",
                  ntpath.basename(str(path)), start, float(seconds), (time.monotonic() - began) * 1000.0)
-        stream = _LiveStream(path, seconds, start, _host_address(host), "%s?t=%.3f" % (live_url, seek), rate, opened=(conn, answer))
+        stream = _LiveStream(path, seconds, start, _host_address(host), "%s?t=%.3f" % (live_url, seek), rate, opened=(conn, answer),
+                             expected=size * max(0.0, 1.0 - start / length) if size > 0 and length > 0 else 0)
         with _live_lock:
             _live_streams[stream.token] = stream
         return stream
@@ -677,7 +751,8 @@ def _start_live(path, seconds):
     rate = size / length if size > 0 and length > 0 else float(BUFFER_FALLBACK_BYTES_PER_SECOND)
     log.info("[LIVE REMUX] %s: the server repackages it from the key frame at %.1fs (asked %.1fs), found in %.0f ms",
              ntpath.basename(str(path)), start, float(seconds), (time.monotonic() - began) * 1000.0)
-    stream = _LiveStream(path, seconds, start, address, "%s?t=%.3f" % (live_url, seek), rate)
+    stream = _LiveStream(path, seconds, start, address, "%s?t=%.3f" % (live_url, seek), rate,
+                         expected=size * max(0.0, 1.0 - start / length) if size > 0 and length > 0 else 0)
     with _live_lock:
         _live_streams[stream.token] = stream
     return stream
@@ -733,6 +808,16 @@ def _send_live(conn, data, stream):
         view = view[sent:]
 
 
+class _PlayerGone:
+    """is_set() is True once the player closed its side: a stopped player's wait for a stream that is being asked for again ends."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def is_set(self):
+        return _player_hung_up(self.conn)
+
+
 def _serve_live(conn, head_only, token):
     """Hands the player a live stream from its start, as it comes; the player cannot seek in it."""
     with _live_lock:
@@ -743,7 +828,7 @@ def _serve_live(conn, head_only, token):
     _send_head(conn, 200, [("Content-Type", "video/mp2t" if str(stream.path).lower().endswith((".ts", ".m2ts")) else "video/x-matroska")])
     if head_only:
         return
-    cancel = threading.Event()
+    cancel = _PlayerGone(conn)
     offset = 0
     with stream.cond:
         stream.serving += 1
@@ -759,7 +844,6 @@ def _serve_live(conn, head_only, token):
     except OSError as exc:
         log.warning("[LIVE REMUX] %s: handing the stream to the player stopped: %s", ntpath.basename(stream.path), exc)
     finally:
-        cancel.set()
         with stream.cond:
             stream.serving -= 1
             stream.used_at = time.monotonic()

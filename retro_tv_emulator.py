@@ -10,8 +10,7 @@ together with their tests.
 # ============================================================================
 
 # WARNING: set for every delivered build, the same as "stamp" in scripts/build_manifest.json (build_check.py); a program built from an older main script carries another stamp.
-BUILD_STAMP = "3.4.2-f59982f4d0a3"
-import contextlib
+BUILD_STAMP = "3.4.5-ecd6ebbd1b47"
 import ntpath
 import os
 import sys
@@ -22,7 +21,6 @@ import collections
 import gc
 import types
 import copy
-import functools
 import itertools
 import datetime
 import ctypes
@@ -319,6 +317,12 @@ if getattr(sys, "frozen", False) and os.path.normcase(os.path.dirname(sys.execut
     for _subfolder in SCRIPT_FOLDERS:
         sys.path.append(os.path.join(os.path.dirname(sys.executable), "scripts", _subfolder))
 
+if "--organizer-window" in sys.argv:
+    # WARNING: owner 2026-12-18: the tray's Media Organizer item opens the Organizer in a window of its own, without the program.
+    # WARNING: owner 2026-12-30 ("why does it now take so long to open the tray version of the organizer"): it opens before the clean-ups and the server's parts below, which the program and the tray have done already and this window has no use for.
+    import organizer_window
+    raise SystemExit(organizer_window.main(sys.argv))
+
 # WARNING: owner 2026-11-26: "updates should have deleted the old folders and it did not"; at every start the old folders the scripts move left (their scripts, __pycache__, the old helper exe, then the emptied folder) are removed from this copy, installed or source, by the same function the update helper runs after a swap, because the helper that installs a build is the one from the build before.
 _BOOT_MOVED_FOLDERS_REMOVED, _BOOT_MOVED_FOLDERS_KEPT = [], []
 _BOOT_FOLDER_RENAME_RESULT = (0, [])
@@ -402,11 +406,6 @@ def _app_log_files_dir():
     os.makedirs(_dir, exist_ok=True)
     return _dir
 
-
-if "--organizer-window" in sys.argv:
-    # WARNING: owner 2026-12-18: the tray's Media Organizer item opens the Organizer in a window of its own, without the program.
-    import organizer_window
-    raise SystemExit(organizer_window.main(sys.argv))
 
 if "--server-service" in sys.argv:
     _service_base_dir = None
@@ -775,8 +774,8 @@ import pc_heat
 # WARNING: owner 2026-12-27: background jobs are started through job_manager (named, in a lane, off the playback processors).
 import job_manager
 import schedule_planner
+import regular_planner
 # WARNING: owner 2026-11-24: these live in schedule_planner so the server service works a station out exactly as the program does.
-from schedule_planner import snapshot as _hub_future_snapshot, broadcast_epoch_of as _broadcast_epoch_of, missed_block_day_seeds as _missed_block_day_seeds
 import menu_nav
 import guide_table
 try:
@@ -823,27 +822,18 @@ _SCHEDULE_MODE_COMMIT_HOLD_MS = performance_governor.SCHEDULE_MODE_COMMIT_HOLD_M
 # WARNING: the 3 fallback must match SCHEDULE_MODE_STOP_POINTS_KEPT in performance_governor.py; it is used only when that module fails to import.
 _SCHEDULE_MODE_STOP_POINTS_KEPT = performance_governor.SCHEDULE_MODE_STOP_POINTS_KEPT if performance_governor is not None else 3
 # WARNING: the 60.0 fallback must match HUB_CLOCK_COMPARE_GRACE_SECONDS in performance_governor.py; it is used only when that module fails to import.
-_HUB_CLOCK_COMPARE_GRACE_SECONDS = performance_governor.HUB_CLOCK_COMPARE_GRACE_SECONDS if performance_governor is not None else 60.0
 # WARNING: the 1.0 fallback must match HUB_AIRING_LOOKUP_RETRY_SECONDS in performance_governor.py; it is used only when that module fails to import.
-_HUB_AIRING_LOOKUP_RETRY_SECONDS = performance_governor.HUB_AIRING_LOOKUP_RETRY_SECONDS if performance_governor is not None else 1.0
 # WARNING: the 60.0 fallback must match HUB_ROW_GENERATION_START_TOLERANCE_SECONDS in performance_governor.py; it is used only when that module fails to import.
-_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS = performance_governor.HUB_ROW_GENERATION_START_TOLERANCE_SECONDS if performance_governor is not None else 60.0
 # WARNING: the 2 and 2.0 fallbacks must match FILE_EXPLORER_EMPTY_WALK_RETRIES and FILE_EXPLORER_EMPTY_WALK_RETRY_SECONDS in performance_governor.py; they are used only when that module fails to import.
 _FE_EMPTY_WALK_RETRIES = performance_governor.FILE_EXPLORER_EMPTY_WALK_RETRIES if performance_governor is not None else 2
 _FE_EMPTY_WALK_RETRY_SECONDS = performance_governor.FILE_EXPLORER_EMPTY_WALK_RETRY_SECONDS if performance_governor is not None else 2.0
-# WARNING: the fallbacks below must match HUB_FUTURE_* in performance_governor.py (192.0, 4.0, 45.0, 20.0); they are used only when that module fails to import.
+# WARNING: the fallbacks below must match HUB_FUTURE_* in performance_governor.py (192.0, 20.0); they are used only when that module fails to import.
 _HUB_FUTURE_HOURS_AHEAD = performance_governor.HUB_FUTURE_HOURS_AHEAD if performance_governor is not None else 192.0
-_HUB_FUTURE_BETWEEN_CHANNELS_SECONDS = performance_governor.HUB_FUTURE_BETWEEN_CHANNELS_SECONDS if performance_governor is not None else 4.0
-_HUB_FUTURE_START_DELAY_SECONDS = performance_governor.HUB_FUTURE_START_DELAY_SECONDS if performance_governor is not None else 45.0
 _HUB_FUTURE_SETTLE_SECONDS = performance_governor.HUB_FUTURE_SETTLE_SECONDS if performance_governor is not None else 20.0
 # WARNING: the fallback numbers below must match HUB_WRITER_WATCHED_SECONDS, HUB_WRITER_OTHER_CHANNEL_SECONDS in performance_governor.py; they are used only when that module fails to import.
 _HUB_WRITER_WATCHED_SECONDS = performance_governor.HUB_WRITER_WATCHED_SECONDS if performance_governor is not None else 0.5
 _HUB_WRITER_OTHER_CHANNEL_SECONDS = performance_governor.HUB_WRITER_OTHER_CHANNEL_SECONDS if performance_governor is not None else 20.0
-_HUB_FUTURE_IDLE_SECONDS = performance_governor.HUB_FUTURE_IDLE_SECONDS if performance_governor is not None else 30.0
-# WARNING: the fallback number below must match GUIDE_LIVE_HOURS in performance_governor.py; it is used only when that module fails to import.
-_GUIDE_LIVE_HOURS = performance_governor.GUIDE_LIVE_HOURS if performance_governor is not None else 24.0
 # WARNING: the 0.5 fallback must match HUB_MODE_SWITCH_SETTLE_SECONDS in performance_governor.py; it is used only when that module fails to import.
-_HUB_MODE_SWITCH_SETTLE_SECONDS = performance_governor.HUB_MODE_SWITCH_SETTLE_SECONDS if performance_governor is not None else 0.5
 # WARNING: the 500 fallback must match LOOP_BLOCKED_GAP_MS in performance_governor.py; it is used only when that module fails to import.
 _LOOP_BLOCKED_GAP_MS = performance_governor.LOOP_BLOCKED_GAP_MS if performance_governor is not None else 500
 # WARNING: the 5000 fallback must match WEDGED_ENGINE_REPLACE_RETRY_MS in performance_governor.py; it is used only when that module fails to import.
@@ -860,7 +850,7 @@ from media import resolve_main_dir, resolve_loudness_dir, resolve_bezel_dir, dis
 media.set_native_libraries_reporter(_loaded_native_libraries_note)
 media.set_caption_memory_refusal_handler(lambda total_gb, available_gb, needed_gb: _on_caption_memory_refused(total_gb, available_gb, needed_gb))
 media.set_captions_watched_check(lambda: _captions_switched_on() and not _is_game_actively_playing())
-media.SETTINGS_CHANGE_LISTENERS.append(lambda: _hub_future_event.set())
+media.SETTINGS_CHANGE_LISTENERS.append(lambda: _plan_regular_soon())
 _timeline_settings_seen = {}
 
 
@@ -1040,7 +1030,27 @@ def _desktop_icon_target():
     return (pythonw if os.path.isfile(pythonw) else sys.executable), '"%s"' % os.path.abspath(sys.argv[0]), root, icon
 
 
-def _make_desktop_icon(record_path, run_powershell):
+def _shortcut_names(link, text):
+    """True when a Windows shortcut file holds this path, read from the file itself."""
+    # WARNING: owner 2027-01-01 (send_logs126, the antivirus put the program aside as one that "executes commands"): every start asked PowerShell about the shortcuts; they are read here, and PowerShell runs only when one has to be made or changed.
+    try:
+        with open(link, "rb") as handle:
+            data = handle.read().lower()
+    except OSError:
+        # WARNING: the normal end for a shortcut that is not there.
+        return False
+    low = str(text).lower()
+    return any(low.encode(code, "ignore") in data for code in ("utf-16-le", "mbcs" if os.name == "nt" else "latin-1"))
+
+
+def _windows_folder(number):
+    """A Windows folder of this user (0 the desktop, 2 the Start menu's programs), or ''."""
+    import ctypes
+    room = ctypes.create_unicode_buffer(1024)
+    return room.value if ctypes.windll.shell32.SHGetFolderPathW(None, number, None, 0, room) == 0 else ""
+
+
+def _make_desktop_icon(record_path, run_powershell, desk=None):
     """Puts "Retro TV Emulator" on the desktop when it is not there or starts another copy; returns a line for the log."""
     import json
     program, args, start_in, icon = _desktop_icon_target()
@@ -1050,7 +1060,7 @@ def _make_desktop_icon(record_path, run_powershell):
     except (OSError, ValueError, AttributeError):
         # WARNING: the normal end the first time from this folder (no record yet); an unreadable record is treated the same: the icon is made again.
         made_for = None
-    desk = run_powershell("[Environment]::GetFolderPath('Desktop')")
+    desk = _windows_folder(0) if desk is None else desk
     if not desk or not os.path.isdir(desk):
         return "no desktop folder found (Windows answered %r); no desktop icon made for %s" % (desk, program)
     link = os.path.join(desk, DESKTOP_ICON_NAME + ".lnk")
@@ -1060,10 +1070,9 @@ def _make_desktop_icon(record_path, run_powershell):
         return "desktop icon was made for this copy (%s) and is not on the desktop now; it was deleted, so it is not made again (Reset All Settings makes it again)" % program
     elif made_for and os.path.normcase(made_for) == os.path.normcase(program + " " + args):
         # WARNING: owner 2026-12-12 ("when i open the retro tv emulator in the external drive its not creating a shortcut on desktop"): a desktop icon that starts another copy (the folder it was moved from) is made again for this one.
-        points_to = run_powershell("(New-Object -ComObject WScript.Shell).CreateShortcut('%s').TargetPath" % q(link))
-        if os.path.normcase(str(points_to or "").strip()) == os.path.normcase(program):
+        if _shortcut_names(link, program):
             return "desktop icon %s starts this copy (%s); left as it is" % (link, program)
-        log.info("[DESKTOP ICON] %s starts %r, not this copy (%s): made again", link, points_to, program)
+        log.info("[DESKTOP ICON] %s does not start this copy (%s): made again", link, program)
     elif made_for:
         log.info("[DESKTOP ICON] made before for %s; this copy runs from %s: made again", made_for, program)
     run_powershell("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s'); $s.TargetPath='%s'; $s.Arguments='%s'; $s.WorkingDirectory='%s'; "
@@ -1104,6 +1113,10 @@ def _point_shortcut_icons_at_ico(run_powershell):
     program, _args, _start_in, icon = _desktop_icon_target()
     if not getattr(sys, "frozen", False) or not os.path.isfile(icon):
         return "the shortcuts' pictures are left as they are (%s)" % ("a source run" if not getattr(sys, "frozen", False) else "no icon.ico at %s" % icon)
+    _roots = [os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"), _windows_folder(0), _windows_folder(2)]
+    _links = [os.path.join(_folder, _name) for _root in _roots if _root and os.path.isdir(_root) for _folder, _subs, _names in os.walk(_root) for _name in _names if _name.lower().endswith(".lnk")]
+    if not any(_shortcut_names(_link, program) and not _shortcut_names(_link, icon) for _link in _links):
+        return "every shortcut that starts this copy already shows icon.ico"
     q = lambda text: str(text).replace("'", "''")
     script = ("$sh=New-Object -ComObject WScript.Shell; $n=0; "
               "$roots=@((Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'), [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')); "
@@ -1128,8 +1141,6 @@ def _point_shortcut_icons_at_ico(run_powershell):
     except Exception as _swallowed_error:
         _log_swallowed("_point_shortcut_icons_at_ico: ie4uinit -show", _swallowed_error)
     return "%d shortcut(s) that start this copy (a taskbar pin among them, when there is one) now take their picture from %s; Windows was told to draw them again" % (changed, icon)
-
-
 
 
 # ============================================================================
@@ -2116,7 +2127,6 @@ if vlc is not None:
         log.warning(f"[BOOT ENV] Could not read libvlc version: {_vlc_ver_err}")
 
 
-
 pygame.display.init()
 pygame.font.init()
 
@@ -2494,8 +2504,6 @@ def _get_channel_visualizer_style(ch_conf):
     if style != "Random" and deck is not None and style not in deck.render_styles:
         return "Random"
     return style
-
-
 
 
 def _read_boot_fullscreen_pref():
@@ -5689,7 +5697,7 @@ def _buffer_wheel_state(ch_key, file_path):
         if share_relay is None or not _path or not share_relay.wants(_path):
             return None
         if _drive_unreachable_for(_path):
-            return "server" if _held else None
+            return _lost_server_wheel(ch_key, _path, _held)
         _state = share_relay.buffer_state(_path, BUFFER_WHEEL_STUCK_S, BUFFER_WHEEL_RECENT_WAIT_S)
     except Exception as _swallowed_error:
         _log_swallowed("_buffer_wheel_state: asking the relay", _swallowed_error)
@@ -5726,6 +5734,21 @@ def _buffer_wheel_state(ch_key, file_path):
     return None
 
 
+def _lost_server_wheel(ch_key, path, held):
+    """The wheel while the server of a streamed show whose picture has stopped does not answer: "spin" for its whole BUFFER_WHEEL_STUCK_S, then "server" (Static and its banner); None while the picture still comes from what is held."""
+    # WARNING: owner 2026-12-30 (send_logs121): "if it was a drop out of the server, it should have had the buffer wheel then when static".
+    _now = time.monotonic()
+    _ticks = pygame.time.get_ticks()
+    if held is None:
+        if _ticks - int(app_state.get("_last_new_frame_ticks") or _ticks) < STALL_FORCES_STATIC_MS:
+            return None
+        log.info("[BUFFER WHEEL] ch%s: the server of %s does not answer and what was held has played; the wheel spins before Static", str(ch_key).zfill(2), os.path.basename(path))
+        _wheel_takes_over_from_static(ch_key)
+        app_state["_buffer_wheel"] = {"ch": str(ch_key).zfill(2), "file": path, "since": _now, "waited_at": _now}
+        return "spin"
+    return "spin" if not held.get("failed_noted") and _now - held.get("since", _now) < BUFFER_WHEEL_STUCK_S else "server"
+
+
 def _end_of_show_wheel(ch_key, path, held):
     """The wheel while a show the player ended before its known length waits for its end to be confirmed and the next item's first picture: "spin" for up to BUFFER_WHEEL_STUCK_S, None after (Static and its banner), False when no show has ended (the buffer rules decide)."""
     # WARNING: owner 2026-12-29 (send_logs114, 22:01:46: The Waterboy ended 4.7 s before its known length, the end is confirmed only after 2.2 s and Static with its banner came at 2.0 s, 1.1 s before Hot Tub Time Machine 2's picture): "that should have been a buffer wheel not an error. errors show up when the buffer wheel fails".
@@ -5744,7 +5767,7 @@ def _end_of_show_wheel(ch_key, path, held):
         app_state["_buffer_wheel"] = dict(held, failed_noted=True)
         return None
     _tracking = getattr(vlc_engine, "_media_end_tracking", None) if vlc_engine is not None else None
-    if not (isinstance(_tracking, dict) and _tracking.get("_media_end_glitch_since_ms")) or _stopped_ms < STALL_FORCES_STATIC_MS:
+    if not (isinstance(_tracking, dict) and _tracking.get("_media_end_first_read_ms")) or _stopped_ms < STALL_FORCES_STATIC_MS:
         return False
     log.info("[BUFFER WHEEL] ch%s: the player ended %s before its known length; the wheel spins while its end is confirmed and the next item opens", _key, os.path.basename(path))
     _wheel_takes_over_from_static(ch_key)
@@ -9483,6 +9506,8 @@ _last_vlc_play_exception = {}
 
 # WARNING: owner 2026-11-25: "im seeing no error banner for the fall back static so i have no idea why its doing it"; a streamed channel whose server rows hold nothing shows its own reason, not the silent Static of a channel with no media.
 SERVER_SCHEDULE_GAP_REASON = "server_schedule_gap"
+# WARNING: the fallback number below must match HUB_PREPARED_GAP_SECONDS in performance_governor.py; it is used only when that module fails to import.
+ROWS_ROUNDING_GAP_S = performance_governor.HUB_PREPARED_GAP_SECONDS if performance_governor is not None else 2.0
 
 STATIC_FALLBACK_BANNER_PREFIX = {
     SERVER_SCHEDULE_GAP_REASON: "SERVER SCHEDULE GAP",
@@ -9723,6 +9748,51 @@ def _confirm_playback_started(ch_key, attempt_id, file_path, seek_offset, slot_s
             _request_next_item_prep(ch_key, file_path)
 
 
+def _channel_line_up(ch_key, now):
+    """The channel's cached line-up, and the only source of what it may open: (the item on air with its place now, or None; [(clock start, item from its own start)] of that item, those after it and those just before it), as they were put there ahead of time. Memory only: nothing is looked up, worked out or asked of the scheduler here."""
+    import media_library as _ml
+    _hub = _ml.shared_schedule_hub()
+    _key = str(ch_key).zfill(2)
+    _guard = _hub_playback_guard(_key)
+    _on = _hub.show_facts(_key, now, _guard)
+    _items = _hub.prepared_items(_key, _guard)
+    if _on is not None:
+        _items.append((now, _on))
+    _from_start = []
+    for _start, _item in _items:
+        # WARNING: 3-day test, 2027-01-01 (ch08 08:30): an item put in the line-up while it was already on air holds its place at that moment; its own start is that much earlier, or its time runs past its end and it is opened beyond the end of its file.
+        _offset = float(_item.get("seek_slot_offset", 0) or 0)
+        _from_start.append((_start - (float(_item.get("seek", 0) or 0) - _offset), dict(_item, seek=_offset)))
+    return _on, sorted(_from_start, key=lambda entry: entry[0])
+
+
+def _take_from_line_up(engine, filepath, seek_seconds):
+    """The one way a show gets on a TV channel: it is taken from the channel's cached line-up. None when what was asked for is the line-up's item (the one on air, or the one just before or after it while a channel finishes what it is showing); the line-up's own item, at the place its timer is, when something else was asked for."""
+    # WARNING: owner 2026-12-31: "it should only be able to grab at that one cached file and thats what the timer is for, the timer starts at the length of the show, and when the timer runs out it changes to the next show. shows are cached 4 shows in advance. so it should never guess whats on". The channel change, the guide, the end of a show, the clock and a stall all open through here.
+    _ch = str(app_state.get("current_channel", "")).zfill(2)
+    if engine is not vlc_engine or _ch in ("03", "04") or app_state.get("_break_hold"):
+        return None
+    try:
+        _now = _channel_play_epoch(_ch)
+        _on, _items = _channel_line_up(_ch, _now)
+    except Exception as _line_up_error:
+        log.warning("[LINE-UP] ch%s: its cached line-up could not be read, so %s opens as asked: %s", _ch, os.path.basename(str(filepath)), _line_up_error)
+        return None
+    if _on is None or _on.get("mode") not in ("Video", "Commercial") or not _on.get("file"):
+        # WARNING: the normal end: a channel's very first open, before its line-up has been put in the cache.
+        return None
+    for _from, _near in _items:
+        _length = float(_near.get("duration", 0) or 0)
+        if not _same_server_file(_near.get("file"), filepath) or not (_from - LATE_JOIN_CLOCK_SECONDS <= _now <= _from + _length + LATE_JOIN_CLOCK_SECONDS):
+            continue
+        _near_place = float(_near.get("seek", 0) or 0) + min(max(0.0, _now - _from), _length)
+        if abs(float(seek_seconds or 0) - _near_place) <= LATE_JOIN_CLOCK_SECONDS:
+            return None
+    log.warning("[LINE-UP] ch%s: %s at %.1f s was asked for by %s and is not what the line-up has on; %s opens at %.1f s, where its timer is", _ch, os.path.basename(str(filepath)), float(seek_seconds or 0),
+                " < ".join(f.name for f in reversed(traceback.extract_stack(limit=5)[:-2])), os.path.basename(str(_on["file"])), float(_on.get("seek", 0) or 0))
+    return dict(_on)
+
+
 def _make_live_playback_start_callback(ch_key, state, start_reason):
     _state = dict(state)
     _key = str(ch_key).zfill(2)
@@ -9856,6 +9926,8 @@ _LAST_VIDEO_FRAME_CONTEXTS = ("preview", "fullscreen")
 _last_video_frame = {ctx: None for ctx in _LAST_VIDEO_FRAME_CONTEXTS}
 _last_video_frame_raw = {ctx: None for ctx in _LAST_VIDEO_FRAME_CONTEXTS}
 _last_video_frame_fit_aspect = {ctx: None for ctx in _LAST_VIDEO_FRAME_CONTEXTS}
+# WARNING: 3-day test, owner 2026-12-31 ("you get a freeze frame of that old load before it catches up"): a tune clears the kept picture on the playback thread while the screen thread may be half way through drawing the old show and keep that one again. Every clear raises "now"; a picture kept by a frame that began before it ("frame") is never shown.
+_kept_picture_turn = {"now": 0, "frame": 0, "kept": 0}
 
 
 # ============================================================================
@@ -9870,6 +9942,8 @@ def _store_last_video_frame(surf, raw_surf=None, context="fullscreen", fit_aspec
     try:
         # WARNING: copy is required; VLC reuses its byte buffer.
         _last_video_frame[context] = surf.copy()
+        if context == "fullscreen":
+            _kept_picture_turn["kept"] = _kept_picture_turn["frame"]
     except Exception as e:
         log.warning("_store_last_video_frame: surf.copy() failed: %s", e)
     try:
@@ -9878,7 +9952,7 @@ def _store_last_video_frame(surf, raw_surf=None, context="fullscreen", fit_aspec
         log.warning("_store_last_video_frame: raw_surf.copy() failed: %s", e)
 def _blit_last_video_frame(screen, x, y, w, h, apply_screen_mode=True, context="fullscreen", outer_rect=None):
     frame = _last_video_frame.get(context)
-    if frame is None:
+    if frame is None or not _has_last_video_frame(context):
         return False
     if context == "fullscreen":
         app_state["_held_frame_drawn_this_frame"] = True
@@ -9907,9 +9981,11 @@ def _blit_last_video_frame(screen, x, y, w, h, apply_screen_mode=True, context="
         _log_swallowed("_blit_last_video_frame: _pa = 1.0 _fit_a = _last_video_frame_fit_aspect.get(context)", _swallowed_error)
         return False
 def _has_last_video_frame(context="fullscreen"):
-    return _last_video_frame.get(context) is not None
+    return _last_video_frame.get(context) is not None and (context != "fullscreen" or _kept_picture_turn["kept"] == _kept_picture_turn["now"])
 def _clear_last_video_frame(keep_shot_memory=False, context=None):
     """Clears the bridge-frame cache; context=None clears both the preview and fullscreen caches."""
+    if context != "preview":
+        _kept_picture_turn["now"] += 1
     if context is None:
         for ctx in _LAST_VIDEO_FRAME_CONTEXTS:
             _last_video_frame[ctx] = None
@@ -9926,6 +10002,8 @@ def _seed_last_video_frame(dst_context, src_context):
     try:
         if _last_video_frame.get(src_context) is not None:
             _last_video_frame[dst_context] = _last_video_frame[src_context].copy()
+            if dst_context == "fullscreen":
+                _kept_picture_turn["kept"] = _kept_picture_turn["now"]
         if _last_video_frame_raw.get(src_context) is not None:
             _last_video_frame_raw[dst_context] = _last_video_frame_raw[src_context].copy()
         _last_video_frame_fit_aspect[dst_context] = _last_video_frame_fit_aspect.get(src_context)
@@ -9939,6 +10017,9 @@ BLACK_TRANSITION_MS = performance_governor.BLACK_TRANSITION_MS if performance_go
 # WARNING: the fallback numbers below must match SERVER_CLOCK_DRIFT_TOLERANCE_S and SERVER_CLOCK_SAMPLES in performance_governor.py; they are used only when that module fails to import.
 SERVER_CLOCK_DRIFT_TOLERANCE_S = performance_governor.SERVER_CLOCK_DRIFT_TOLERANCE_S if performance_governor is not None else 2.0
 SERVER_CLOCK_SAMPLES = performance_governor.SERVER_CLOCK_SAMPLES if performance_governor is not None else 5
+# WARNING: the fallback numbers below must match SERVER_CLOCK_EXACT_TRIP_S and SERVER_CLOCK_SLOW_SLACK_S in performance_governor.py; they are used only when that module fails to import.
+SERVER_CLOCK_EXACT_TRIP_S = performance_governor.SERVER_CLOCK_EXACT_TRIP_S if performance_governor is not None else 0.3
+SERVER_CLOCK_SLOW_SLACK_S = performance_governor.SERVER_CLOCK_SLOW_SLACK_S if performance_governor is not None else 0.1
 # WARNING: the fallback number below must match SERVER_CLOCK_MISMATCH_WARN_S in performance_governor.py; it is used only when that module fails to import.
 SERVER_CLOCK_MISMATCH_WARN_S = performance_governor.SERVER_CLOCK_MISMATCH_WARN_S if performance_governor is not None else 60.0
 # WARNING: the fallback number below must match SERVER_BREAK_RECENT_ADS_S in performance_governor.py; it is used only when that module fails to import.
@@ -9963,7 +10044,6 @@ def _configured_transition_style():
 
 
 _guide_dirty_event = threading.Event()
-
 
 
 # WARNING: the fallback number below must match GUIDE_PREVIEW_BOUNDARY_HOLD_MS in performance_governor.py; it is used only when that module fails to import.
@@ -10035,6 +10115,9 @@ def _stall_limits_ms(now_ticks, had_first_frame, ch_key=None, file_path=None):
         app_state["_buffer_wheel_failed"] = _wheel if _wheel in ("failed", "server") else None
         if _wheel == "spin":
             # WARNING: owner 2026-11-29: the buffer wheel replaces the fall to Static while a streamed show catches up on its buffer; no Static and no re-tune while the bytes keep coming.
+            if (app_state.get("_buffer_wheel") or {}).get("kind") == "end" and (getattr(vlc_engine, "_media_end_tracking", None) or {}).get("_media_end_first_read_ms"):
+                # WARNING: owner 2026-12-30 (send_logs121): the player ended in the middle of a show and no bytes will come to it; the show is opened again from the clock under the wheel.
+                return PICTURE_STOPPED_RETUNE_MS, _SERVER_PREP_HOLD_MS
             return _SERVER_PREP_HOLD_MS, _SERVER_PREP_HOLD_MS
     if had_first_frame and app_state.get("_vlc_pictures_stopped_ticks"):
         # WARNING: owner logs 2026-11-25 (send_logs61): ch06's picture stopped while VLC played on with the sound; the re-tune that cured it came only after 10 s of Static. A picture VLC stopped showing is re-tuned sooner.
@@ -10097,6 +10180,30 @@ _END_SHORT_MS = performance_governor.END_SHORT_MS if performance_governor is not
 _CLOCK_SWITCH_FINISH_GRACE_MS = performance_governor.CLOCK_SWITCH_FINISH_GRACE_MS if performance_governor is not None else 1500
 
 
+# WARNING: the fallback numbers below must match STREAM_DROP_LEFT_SECONDS and STREAM_DROP_LEFT_SHARE in performance_governor.py; they are used only when that module fails to import.
+STREAM_DROP_LEFT_SECONDS = performance_governor.STREAM_DROP_LEFT_SECONDS if performance_governor is not None else 45.0
+STREAM_DROP_LEFT_SHARE = performance_governor.STREAM_DROP_LEFT_SHARE if performance_governor is not None else 0.08
+
+
+def _stream_dropped(state, pos_ms, length_ms, tracking):
+    """What the player's own place says about a file that is no longer playing: True when it was stopped or cut off far from its end (it did not air to its end), False when it reached its end, None when the player gives no place to go by."""
+    # WARNING: owner 2026-12-31 (send_logs124, ch17 13:44:33 and ch23 19:11:03): the end was judged from the channel's record of when the show opened; a record that began at 0 took Kim Possible 3's real end for a stop half way and aired its last 39 minutes again, and a show the PIN had stopped was counted as finished, so the channel jumped 42 minutes and then two films ahead. The player's own place decides.
+    if pos_ms is None or pos_ms <= 0 or not length_ms or length_ms <= 0:
+        pos_ms, length_ms = tracking.get("_last_playing_pos_ms"), tracking.get("_last_playing_len_ms")
+    if not pos_ms or not length_ms:
+        return True if state == "stopped" else None
+    _left_ms = length_ms - pos_ms
+    if state == "stopped":
+        return _left_ms > _END_SHORT_MS
+    return _left_ms > max(STREAM_DROP_LEFT_SECONDS * 1000.0, length_ms * STREAM_DROP_LEFT_SHARE)
+
+
+def _place_is_real(pos_ms, expected_s):
+    """True when the player's place can be kept as the channel's place; a player that only just opened says 0 until it has reached the place it was asked for."""
+    # WARNING: owner 2026-12-31 (send_logs124, ch17 13:12:18): leaving the guide half a second after the preview opened kept 0.0 s as the place of a film that was 2333 s in.
+    return pos_ms is not None and pos_ms >= 0 and (pos_ms > 1000 or float(expected_s or 0) <= 2.0)
+
+
 def _clock_switch_lets_file_finish(pos_ms, length_ms, grace_ms=None):
     """True when the file on screen is this close to its own end (at most grace_ms left) as the clock moves to the next item, so it plays to its end instead of being cut; unknown position or length never counts."""
     grace_ms = _CLOCK_SWITCH_FINISH_GRACE_MS if grace_ms is None else grace_ms
@@ -10116,11 +10223,11 @@ def _scheduled_cut_point_ms(ch_key, loaded_path, anchor=None):
         return None
     _loaded = os.path.normcase(os.path.normpath(str(loaded_path or "")))
     # WARNING: the part on screen is known only from its own record; without one for this file, a later part's start could be behind a part already past it, and it would be cut at once.
-    if not isinstance(anchor, dict) or os.path.normcase(os.path.normpath(str(anchor.get("file") or ""))) != _loaded:
+    if not isinstance(anchor, dict) or not _same_server_file(anchor.get("file"), _loaded):
         return None
     _from = float(anchor.get("slot_start_seek", 0) or 0)
     _cuts = [float(_facts.get("seek_slot_offset", 0) or 0) for _start, _facts in _items
-             if _facts.get("mode") == "Video" and os.path.normcase(os.path.normpath(str(_facts.get("file") or ""))) == _loaded
+             if _facts.get("mode") == "Video" and _same_server_file(_facts.get("file"), _loaded)
              and float(_facts.get("seek_slot_offset", 0) or 0) > _from + 0.5]
     return int(min(_cuts) * 1000) if _cuts else None
 
@@ -10207,6 +10314,8 @@ ENDED_RECENTLY_KEPT = int(getattr(performance_governor, "ENDED_RECENTLY_KEPT", 4
 ENDED_RECENTLY_SECONDS = float(getattr(performance_governor, "ENDED_RECENTLY_SECONDS", 900.0)) if performance_governor is not None else 900.0
 # WARNING: the fallback number below must match PLAY_AHEAD_WARN_S in performance_governor.py; it is used only when that module fails to import.
 PLAY_AHEAD_WARN_S = performance_governor.PLAY_AHEAD_WARN_S if performance_governor is not None else 60.0
+# WARNING: the fallback number below must match LATE_JOIN_CLOCK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+LATE_JOIN_CLOCK_SECONDS = performance_governor.LATE_JOIN_CLOCK_SECONDS if performance_governor is not None else 300.0
 # WARNING: the fallback number below must match ENDED_PART_END_SLACK_S in performance_governor.py; it is used only when that module fails to import.
 ENDED_PART_END_SLACK_S = float(getattr(performance_governor, "ENDED_PART_END_SLACK_S", 2.0)) if performance_governor is not None else 2.0
 # WARNING: the fallback number below must match KEEP_ON_TIME_COUNT_LOG_SECONDS in performance_governor.py; it is used only when that module fails to import.
@@ -10237,8 +10346,46 @@ VLC_LOG_STALL_WARN_MS = performance_governor.VLC_LOG_STALL_WARN_MS if performanc
 # ============================================================================
 
 
+def _quiet_locked_guide_preview(hl_ch):
+    """Each frame a password-locked channel is highlighted in the guide: nothing of it plays. Whatever the preview window was playing or opening is stopped, its sound with it."""
+    # WARNING: owner 2026-12-31 (send_logs124): "I then realize you can watch password protected channels in the tv guide......maybe no. have the preview show text that says Password Needed."
+    if app_state.get("_guide_preview_locked_ch") != hl_ch:
+        app_state["_guide_preview_locked_ch"] = hl_ch
+        _drop_channel_loads("ch%s is locked; the guide shows no preview of it" % hl_ch)
+        _clear_last_video_frame(context="preview")
+        log.info("[CHANNEL LOCK] ch%s: the guide preview shows Password Needed, no picture and no sound", hl_ch)
+    app_state["loaded_preview_path_cache"] = ""
+    app_state["guide_preview_loading"] = False
+    app_state["is_playing_video"] = False
+    app_state["_live_playback_channel"] = ""
+    _stop_transition_static()
+    if music_player.get_busy():
+        music_player.stop()
+    app_state["music_owner"] = ""
+    app_state["guide_preview_music_track"] = ""
+    if vlc_engine is None:
+        return
+    try:
+        _state = vlc_engine.get_playback_state()[0]
+        _now = pygame.time.get_ticks()
+        if _state in ("playing", "paused", "opening", "buffering") and _now - app_state.get("_guide_preview_lock_stop_ms", -10000) >= 250:
+            app_state["_guide_preview_lock_stop_ms"] = _now
+            vlc_engine.player.audio_set_mute(True)
+            vlc_engine.stop(block=False)
+    except Exception as _swallowed_error:
+        _log_swallowed("_quiet_locked_guide_preview: stopping the preview", _swallowed_error)
+
+
+def _draw_password_needed(screen, rect, color):
+    """The guide preview of a password-locked channel: the words Password Needed in the middle of the preview window."""
+    _text = _cached_sys_font("Arial", max(12, round(rect.height * 0.09)), bold=True).render("Password Needed", True, color)
+    screen.blit(_text, _text.get_rect(center=rect.center))
+
+
 def _start_guide_preview_load(hl_ch, hl_state):
     """Starts a guide-preview VLC load of hl_ch/hl_state's file, or registers the failure for a confirmed-dead channel."""
+    if channel_lock_hides_screen(hl_ch):
+        return
     _gp_dead_root = _station_confirmed_dead_drive.get(hl_ch)
     if _gp_dead_root is not None and _drive_confirmed_recovered(_gp_dead_root):
         _station_confirmed_dead_drive.pop(hl_ch, None)
@@ -10313,10 +10460,17 @@ def _arm_warm_transition_shield(engine, burst_ms):
     except Exception as _swallowed_error:
         _log_swallowed("_arm_warm_transition_shield: engine.player.audio_set_mute(True)", _swallowed_error)
 
+    _tuned = str(app_state.get("current_channel", "")).zfill(2)
+
     def _do_unmute():
         time.sleep(max(0, burst_ms - 1) / 1000.0)
+        # WARNING: 3-day test, 2027-01-01: the tune starts the cover's time again a little later, so the sound waits for the cover that is really on screen, or the show is heard under the last of the Static.
+        while pygame.time.get_ticks() < max(app_state.get("channel_switch_static_until", 0), app_state.get("channel_switch_black_until", 0)):
+            time.sleep(_wait_s("WAIT_MAIN_COVER_END_SLEEP", 0.01))
+        if str(app_state.get("current_channel", "")).zfill(2) != _tuned:
+            return
         try:
-            engine.player.audio_set_mute(False)
+            engine.player.audio_set_mute(bool(db is not None and db.config.get("is_muted", False)) or channel_lock_hides_screen())
         except Exception as _swallowed_error:
             _log_swallowed("_arm_warm_transition_shield._do_unmute: engine.player.audio_set_mute(False)", _swallowed_error)
 
@@ -10815,8 +10969,6 @@ def _draw_boot_loading_screen(screen, progress):
         render_loading_screen(screen, progress, green_loading_theme)
 
 
-
-
 pygame.event.pump()
 
 
@@ -10829,8 +10981,6 @@ from media import (
     _path_status,
     PATH_MISSING,
     PATH_UNKNOWN,
-    _path_exists_cache,
-    _path_exists_cache_lock,
     _is_drive_responsive,
     _unresponsive_drive_roots,
     _failed_drive_roots,
@@ -11050,6 +11200,8 @@ def _server_time_reset():
     with _server_time_lock:
         _server_time_state["samples"].clear()
         _server_time_state["target"] = None
+        _server_time_state["round_trip"] = None
+        _server_time_state["slow_noted"] = False
         _server_time_state["applied"] = None
         _server_time_state["drift_points"].clear()
         _server_time_state["drift_ppm"] = 0.0
@@ -11099,6 +11251,14 @@ def _server_time_save(applied):
         _log_swallowed("_server_time_save", _swallowed_error)
 
 
+def _slow_answer_says_nothing_new(gap_s, trip_s, held_gap_s, held_trip_s):
+    """True when the best answer of a check was so long on the way that it cannot tell the server's clock from where it was already known to be: it can be off by up to half its round trip, and the gap held lies inside that. A quicker answer than the held one, or one that rules the held gap out (a clock was set), is used."""
+    # WARNING: owner 2026-12-31 (send_logs122, 00:34:22: the server's clock read 1.9 s late from answers seconds on the way, the show played 2% faster for 80 s, then 2% slower for 80 s once an answer came in 5 ms; 68 of 587 checks were that slow, and each change of speed breaks the sound and picture for a moment).
+    if held_gap_s is None or trip_s <= SERVER_CLOCK_EXACT_TRIP_S or trip_s < held_trip_s:
+        return False
+    return abs(gap_s - held_gap_s) <= trip_s / 2.0 + SERVER_CLOCK_SLOW_SLACK_S
+
+
 def _on_server_time(offset_s, round_trip_s):
     """One reading of the server's clock (server_sync's question timed at both ends): how far it is ahead of this computer's and the round trip it took. Of the last SERVER_CLOCK_SAMPLES readings the one with the shortest round trip, the most accurate, is the gap kept. The first one is applied at once only while no show of the server's is on screen; with one playing the clock stays where it is and the 2% speed takes the gap up."""
     # WARNING: owner logs 2026-11-25 (send_logs65): the first ping moved the clock back 55 s in the middle of a show; the end of Pokémon 2 aired again and Rock A Doodle started over ("its a tv station. it should never repeat anything").
@@ -11108,13 +11268,25 @@ def _on_server_time(offset_s, round_trip_s):
         _server_time_state["heard_at"] = time.monotonic()
         _readings = list(_server_time_state["samples"])
         _best = _readings[max(range(len(_readings)), key=lambda i: (-_readings[i][1], i))]
-        _server_time_state["target"] = _best[0]
-        _server_time_state["round_trip"] = _best[1]
+        _held, _held_trip = _server_time_state["target"], _server_time_state.get("round_trip") or 0.0
+        if _held is None and _server_time_state["applied"] is not None:
+            # WARNING: the gap saved last time is what is known until an answer says otherwise.
+            _held = _server_time_state["applied"]
+        if _slow_answer_says_nothing_new(_best[0], _best[1], _held, _held_trip):
+            _server_time_state["target"] = _held
+            _slow = len(_readings) >= int(SERVER_CLOCK_SAMPLES) and not _server_time_state.get("slow_noted")
+            _server_time_state["slow_noted"] = _slow or _server_time_state.get("slow_noted")
+        else:
+            _server_time_state["target"] = _best[0]
+            _server_time_state["round_trip"] = _best[1]
+            _slow = _server_time_state["slow_noted"] = False
         _first = _server_time_state["applied"] is None
         _playing = bool(app_state.get("is_playing_video", False))
         if _first:
             _server_time_state["applied"] = 0.0 if _playing else _server_time_state["target"]
         _target_now = _server_time_state["target"]
+    if _slow:
+        log.info("[SERVER TIME] the server's answers are slow (the best took %.1f s and says %+.2f s), too slow to tell the time by; its clock stays at %+.2f s from this computer's until a quick answer comes", _best[1], _best[0], _target_now)
     if len(_server_time_state["samples"]) >= int(SERVER_CLOCK_SAMPLES):
         _warn_if_clock_differs_from_server(skew_s=_target_now)
         _server_time_save(_target_now)
@@ -11274,7 +11446,7 @@ def _note_ended_before_its_slot(ch_key, ended_state):
     _left = float(ended_state.get("duration") or 0) - (float(ended_state.get("seek") or 0) - float(ended_state.get("seek_slot_offset") or 0))
     if _left <= 0.05:
         return None
-    if _is_server_channel(ch_key):
+    if _airs_from_rows(ch_key):
         _server_rows_ahead[ch_key] = _server_rows_ahead.get(ch_key, 0.0) + _left
         log.info("[PLAY AHEAD] ch%s: %s ended %.2f s before its slot; the next show opens now and the channel plays %.2f s ahead of its rows until a break takes it up or the channel is changed",
                  ch_key, os.path.basename(str(ended_state.get("file") or "")), _left, _server_rows_ahead[ch_key])
@@ -11304,7 +11476,7 @@ def _note_aired_from_end(ch_key, file_key, state, pos_ms):
     _anchor = (db.channels_db.get(ch_key, {}).get("playback_anchor") or {}) if db is not None else {}
     _src = None
     for _cand in (_anchor, state):
-        if isinstance(_cand, dict) and _cand.get("file") and os.path.normcase(os.path.normpath(str(_cand.get("file")))) == file_key:
+        if isinstance(_cand, dict) and _cand.get("file") and (os.path.normcase(os.path.normpath(str(_cand.get("file")))) == file_key or _same_server_file(_cand.get("file"), file_key)):
             _src = _cand
             break
     if _src is None:
@@ -11331,7 +11503,7 @@ def _aired_just_now(ch_key, t_state):
 def _note_opened_behind_its_slot(ch_key, seconds, file_path):
     """An item opened from its own start after its slot began: a server channel plays that far behind its rows (_server_rows_ahead below zero), so the item after it is the next row and never one the clock has moved on to."""
     # WARNING: owner 2026-11-29: "the server sets up scan data, scheduling, etc and sends it to the user. the user checks the server clock and can run the schedule ... and check after each show how far off it is and catch up with commercial break or speeding up or slowing down next show"; a show that ended late opened the next item from its start, but nothing kept the seconds it was behind, so each later item was read at the clock's own time and the items the clock had passed were left out.
-    if not _is_server_channel(ch_key) or float(seconds) <= 0.05:
+    if not _airs_from_rows(ch_key) or float(seconds) <= 0.05:
         return
     _now_at = _server_rows_ahead.get(ch_key, 0.0) - float(seconds)
     if abs(_now_at) <= 0.01:
@@ -11354,7 +11526,7 @@ def _plan_show_speed(ch_key, file_path):
     """A show opening on a server channel: plays CATCH_UP_SPEED_PERCENT faster while the channel is behind, that much slower while it is ahead, for as long as the seconds off take; the next open of this file takes the speed (_open_rate_for)."""
     # WARNING: owner 2026-11-29: "use the speed up and slow down with pitch control for shows without commercials and commercial break catch up by adding and removing commercials to catch up with slight speed ups or slow downs to catch up on a few seconds left behind by commercials that didnt quite match how far we were off"; "2% is the only number to use, slower or faster".
     app_state["_catch_up_plan"] = None
-    if not _is_server_channel(ch_key) or not file_path:
+    if not _airs_from_rows(ch_key) or not file_path:
         return None
     _off = _seconds_off_schedule(ch_key)
     if abs(_off) < CATCH_UP_SPEED_MIN_SECONDS:
@@ -12251,7 +12423,6 @@ def _on_show_end(key):
     """The show clock ran out: the channel's cards move on to the next show, and its lineup and future rows are looked at again."""
     _hub_cache_ask([key.split(":", 1)[1]], "switch")
     _channel_ready_wake_up()
-    station_clock.arm_in("hub_future:show_end", 2.0, _hub_future_wake_up)
 
 
 def _hub_note_schedule_change(channel, kind):
@@ -14534,7 +14705,7 @@ print("Basic app state created.")
 
 print("Starting minimal imports...")
 
-from media import read_block_lineup, build_raw_tracks, build_pending_tracks, build_commercial_tracks, block_seed_offset, block_day_seed, block_start_date, block_key_for, block_length_seconds, build_block_rotation, build_channel_timeline, reconcile_cached_lineup, apply_cached_durations, saved_block_lineup, lineup_paths, lineup_groups, RetroDatabase, get_media_duration, get_media_video_dimensions, get_media_loudness_gain, get_pair_loudness_gain, fast_forward_show_pos, build_ordered_tracks, split_movies_and_series, resolve_track_duration, SIX_HOUR_BLOCKS, SIX_HOUR_BLOCK_NAMES, NoAudioStreamError, UnplayableMediaError, LoudnessProbeTimeoutError, LOUDNESS_GAIN_CEILING, _probe_duration_seconds_fast, SHORT_EPISODE_PAIRING_VERSION, check_media_truly_ended
+from media import read_block_lineup, build_raw_tracks, build_pending_tracks, build_commercial_tracks, block_seed_offset, RetroDatabase, get_media_duration, get_media_video_dimensions, get_media_loudness_gain, get_pair_loudness_gain, build_ordered_tracks, split_movies_and_series, resolve_track_duration, SIX_HOUR_BLOCKS, SIX_HOUR_BLOCK_NAMES, NoAudioStreamError, UnplayableMediaError, LoudnessProbeTimeoutError, LOUDNESS_GAIN_CEILING, _probe_duration_seconds_fast, check_media_truly_ended
 from media import (
     set_live_playback_priority,
     COMPRESSOR_ATTACK_MS,
@@ -15180,8 +15351,6 @@ _ch03_music_sound_cache = cache_manager.small_memo("game menu music (decoded)", 
 def _get_ch03_music_channel():
     """Return the dedicated pygame Channel used for ch03 menu music."""
     return pygame.mixer.Channel(CH03_MUSIC_CHANNEL_ID)
-
-
 
 
 def _resolve_compressor_playback_path(path, for_seek=False):
@@ -17860,7 +18029,6 @@ def _pick_disc_cover_folder(turn_on=False):
                  start=(_added[-1] if _added else None))
 
 
-
 def _console_on_by_default(console):
     """True when a console with no on/off saved starts on: the DVD player, not the CD player."""
     # WARNING: owner 2026-12-12: "make the cd player default off"; game_deck.console_on_by_default
@@ -19803,7 +19971,6 @@ def _fe_draw_busy_overlay(screen, fx, fy, fw, fh, ui_c, panel_c, bg_c, label="PR
 print("Imports completed.")
 
 
-
 db = None
 # WARNING: owner 2026-12-27 ("i want to get ride of any constant check we can in place of stuff that lets it know when instead"): set once db is made, so what waits for the settings waits on this and then on db.ready_event, not a look every 50 ms.
 _db_made = threading.Event()
@@ -21258,12 +21425,13 @@ def initialize_vlc_on_demand():
                     self._dvd_sig_veto_evidence = {}
                     self._dvd_flag_override_titles = set()
 
+                    # WARNING: owner's Tweenies disc, 2026-12-30: VLC calls these on its own thread and "stop" waits for that thread; asking VLC for its title or length in here waits for "stop" in turn, and both waited for ever when a disc changed its title as it was closed (the DVD player then opened nothing until the program was started again). VLC sends both numbers with the event, so nothing is asked.
                     def _on_title_changed(event):
                         with self._state_cond:
                             try:
-                                self._current_title = self._raw_player.get_title()
+                                self._current_title = int(event.u.new_title)
                             except Exception as _swallowed_error:
-                                _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper.__init__._on_title_changed: self._current_title = self._raw_player.get_title()", _swallowed_error)
+                                _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper.__init__._on_title_changed: self._current_title = int(event.u.new_title)", _swallowed_error)
                             self._vlc_event_count += 1
                             self._state_cond.notify_all()
                         self._dvd_title_entered_at = pygame.time.get_ticks()
@@ -21271,12 +21439,12 @@ def initialize_vlc_on_demand():
                     def _on_length_changed(event):
                         with self._state_cond:
                             try:
-                                self._current_length = self._raw_player.get_length()
+                                self._current_length = int(event.u.new_length)
                                 _shift = getattr(self.player, "_shift", None)
                                 if _shift is not None and _shift[1] > 0:
                                     self._current_length = _shift[1]
                             except Exception as _swallowed_error:
-                                _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper.__init__._on_length_changed: self._current_length = self._raw_player.get_length()", _swallowed_error)
+                                _log_swallowed("initialize_vlc_on_demand.VLCEngineWrapper.__init__._on_length_changed: self._current_length = int(event.u.new_length)", _swallowed_error)
                             self._vlc_event_count += 1
                             self._state_cond.notify_all()
 
@@ -21565,6 +21733,12 @@ def initialize_vlc_on_demand():
                         # WARNING: owner 2026-12-29 ("it should wait on the server to come back up"): no show or break is opened, from memory or the share, while the server does not answer; the channel stays on Static and the stall re-tune opens it from the clock once the link is back (_drive_unreachable_for holds the re-tune until then).
                         _note_drive_unreachable(str(app_state.get("current_channel", "")).zfill(2), filepath, "the server does not answer")
                         return _PLAYBACK_STALE
+                    _listed = _take_from_line_up(self, filepath, seek_seconds)
+                    if _listed is not None:
+                        filepath, seek_seconds = _listed["file"], float(_listed.get("seek", 0) or 0)
+                        gain = _lookup_file_gain(str(app_state.get("current_channel", "")).zfill(2), filepath)
+                        on_confirmed = _make_live_playback_start_callback(str(app_state.get("current_channel", "")).zfill(2), _listed, "line_up_open_failed")
+                        follow_clock, clock_from = True, None
                     # WARNING: taken first, before the stop, the picture-box wait and the size probe, so _seek_at_open counts every second the open waited.
                     _requested_seek = seek_seconds
                     _requested_at = time.monotonic() if clock_from is None else min(time.monotonic(), float(clock_from))
@@ -22278,9 +22452,6 @@ def initialize_vlc_on_demand():
                     self._run_clip_open_steps([("DVD picture size", self._dvd_native_dims_steps(generation, timeout_ms))])
 
 
-
-
-
                 def _native_dims_steps(self, filepath, norm_fp, generation, timeout_ms=1200):
                     """Polls the open VLC player for the source's real pixel size."""
                     deadline = pygame.time.get_ticks() + timeout_ms
@@ -22371,7 +22542,9 @@ def initialize_vlc_on_demand():
                                         db.config.get("global_volume", 70) if db else 70,
                                         db.config.get("is_muted", False) if db else False,
                                     )
-                                    if app_state.get("_video_pending_unmute", False):
+                                    # WARNING: 3-day test, 2027-01-01: setting the volume lifts the mute, so a show taken over from the guide preview was heard under the channel change's Static; it is held muted until the cover is over.
+                                    if app_state.get("_video_pending_unmute", False) or pygame.time.get_ticks() < max(
+                                            app_state.get("channel_switch_static_until", 0), app_state.get("channel_switch_black_until", 0)):
                                         try:
                                             self.player.audio_set_mute(True)
                                         except Exception as _swallowed_error:
@@ -23549,81 +23722,6 @@ def _fe_existing_schedule_paths(context):
 # SECTION: Add Media: lineup of a block not on air yet
 # ============================================================================
 
-_file_add_precache_lock = threading.Lock()
-_file_add_precache_wanted = {}
-_file_add_precache_wake = threading.Event()
-_file_add_precache_thread = [None]
-
-
-def _request_file_add_precache(channel_key, block_name):
-    """Asks the FileAddPrecache thread to build and store the lineup of a block that was just given files on the watched channel and is not on air yet; a second ask for the same block before it starts is done once."""
-    with _file_add_precache_lock:
-        _file_add_precache_wanted[(str(channel_key).zfill(2), str(block_name))] = True
-        _thread = _file_add_precache_thread[0]
-        if _thread is None or not _thread.is_alive():
-            _thread = job_manager.thread("FileAddPrecache", _file_add_precache_worker, lane="probe", loop=True)
-            _file_add_precache_thread[0] = _thread
-            _thread.start()
-    _file_add_precache_wake.set()
-
-
-def _file_add_precache_worker():
-    """FileAddPrecache thread: builds each asked-for block lineup, one at a time, in the order asked."""
-    while not _app_shutting_down.is_set():
-        _file_add_precache_wake.wait()
-        _file_add_precache_wake.clear()
-        while not _app_shutting_down.is_set():
-            with _file_add_precache_lock:
-                if not _file_add_precache_wanted:
-                    break
-                _channel_key, _block_name = next(iter(_file_add_precache_wanted))
-                _file_add_precache_wanted.pop((_channel_key, _block_name), None)
-            with _background_activity("file_add_precache"):
-                _precache_added_block_rotation(_channel_key, _block_name)
-
-
-def _precache_added_block_rotation(target_ch, active_b):
-    """Deals the lineup of a block not on air yet from its saved files, the way the scheduler deals it, and stores it in the block rotation cache and as planned hub rows, so the block is ready when it starts."""
-    try:
-        _ch_info_add = db.channels_db.get(target_ch, {})
-        _plog_add = _ch_info_add.setdefault("playback_log", {})
-        _items_add = list(_ch_info_add.get("schedules", {}).get(active_b, []))
-        _raw_add = build_raw_tracks(_items_add, _cached_path_exists)
-        _pend_add = build_pending_tracks(_items_add, _cached_path_exists)
-        if not _raw_add:
-            return
-        _now_add = broadcast_clock.now().replace(tzinfo=None)
-        _boff_add = block_seed_offset(active_b, 0)
-        _seed_add = block_day_seed(block_start_date(_now_add, active_b), target_ch, _boff_add)
-        _order_seed_add = _start_order_seed(_ch_info_add, _boff_add)
-        _sp_snap_add = copy.deepcopy(_plog_add.get("show_pos", {}))
-        _pt_add = max(0, _ch_info_add.get("pair_threshold_minutes", 15)) * 60
-        _so_add = _plog_add.get("show_order", {}).get(active_b)
-        _vt_add, _, _ = build_block_rotation(
-            _raw_add, _ch_info_add, _sp_snap_add,
-            _seed_add, block_length_seconds(active_b), target_ch,
-            _so_add, _order_seed_add,
-            pending_tracks=_pend_add,
-        )
-        if not _vt_add:
-            return
-        _bkey_add = block_key_for(_now_add, active_b)
-        _brc_add = _plog_add.setdefault("block_rotation_cache", {})
-        _brc_add[_bkey_add] = {
-            "tracks": [p for p in lineup_paths(_vt_add) if p],
-            "durations": _snapshot_track_durations(_vt_add),
-            "groups": lineup_groups(_vt_add, _pt_add),
-            "pairing_rule_version": SHORT_EPISODE_PAIRING_VERSION,
-        }
-        _write_prebuilt_block_to_hub(target_ch, _bkey_add, _vt_add, _raw_add)
-        if len(_brc_add) > BLOCK_ROTATION_CACHE_MAX_BLOCKS:
-            for _k_prune in sorted(_brc_add)[:len(_brc_add) - BLOCK_ROTATION_CACHE_MAX_BLOCKS]:
-                _brc_add.pop(_k_prune, None)
-        db.save_settings_async()
-    except Exception as _pre_err:
-        _log_warn_throttled("rtv_L14717", f"[FILE ADD] Warning: pre-cache rotation failed "
-              f"for '{active_b}' ch{target_ch}: {_pre_err}")
-
 
 def _reconcile_schedule_entries(existing_entries, final_paths):
     """Turns a file-explorer session's desired file list into the new entries list for that schedule bucket; kept files retain their existing dict."""
@@ -24051,37 +24149,6 @@ def _channel_intro_seed(ch_info):
 def _start_order_seed(ch_info, block_offset):
     """The seed for a block's first show order and first movie draw: the channel's saved start number plus the block, never the date."""
     return "%d:%d" % (_channel_intro_seed(ch_info), int(block_offset))
-
-
-def _marathon_keep_airing_place(ch_key, ch_info, raw_tracks, old_paths, old_durations, saved_order, commercial_tracks, day_seed, seconds_into_block, epoch_now):
-    """After a marathon's files changed: (the new airing order, seconds into the loop) with each added series placed after the series airing now and marathon_anchor_epoch moved so the episode airing now keeps its exact place; None when the airing episode is gone or cannot be found."""
-    old_video = [{"path": _p, "duration": (old_durations or {}).get(_p) or 1800} for _p in old_paths if _p]
-    playback_log = ch_info.setdefault("playback_log", {})
-    old_tl, old_total, _state = build_channel_timeline(old_video, commercial_tracks, ch_info, day_seed, commercial_state=playback_log.get("commercial_pos"))
-    if not old_tl or old_total <= 0:
-        return None
-    pos = seconds_into_block % old_total
-    airing, airing_start = None, 0.0
-    for item in old_tl:
-        if item["start_time"] > pos:
-            break
-        if not item.get("is_commercial") and item.get("path") != airing:
-            airing, airing_start = item.get("path"), item["start_time"]
-    series_of = media.marathon_series_by_path(raw_tracks)
-    if airing is None or airing not in series_of:
-        return None
-    ordered = build_ordered_tracks(raw_tracks, "marathon", _marathon_start_seed(ch_info), show_order=saved_order, after_show=series_of[airing])
-    new_video = apply_cached_durations(ordered, _snapshot_track_durations(ordered))
-    new_tl, new_total, _state = build_channel_timeline(new_video, commercial_tracks, ch_info, day_seed, commercial_state=playback_log.get("commercial_pos"))
-    new_start = next((item["start_time"] for item in new_tl or () if not item.get("is_commercial") and item.get("path") == airing), None)
-    if new_start is None or new_total <= 0:
-        return None
-    new_pos = new_start + (pos - airing_start)
-    ch_info["marathon_anchor_epoch"] = epoch_now - new_pos
-    _old_set, _new_set = set(old_paths), {t["path"] for t in ordered}
-    log.info("[SCHEDULER] ch%s marathon: its files changed (%d added, %d gone); %s keeps its place and each added series goes in after %s",
-             ch_key, len(_new_set - _old_set), len(_old_set - _new_set), os.path.basename(str(airing)), series_of[airing])
-    return ordered, new_pos
 
 
 def _marathon_start_seed(ch_info):
@@ -25404,15 +25471,11 @@ def _gather_deep_backlog_queue():
 
 
 def _request_schedule_rebuild(ch_key, block_key):
-    """Mark one channel block for an immediate unaired-tail schedule rebuild."""
+    """A file of one channel block was measured: what was worked out from its old length is dropped and the channel is planned again once the scans settle."""
     if db is None or not ch_key or not block_key:
         return
     ch_str = str(ch_key).zfill(2)
     ch_info = db.channels_db.get(ch_str, {})
-    playback_log = ch_info.get("playback_log") if isinstance(ch_info, dict) else None
-    if isinstance(playback_log, dict):
-        playback_log["_sched_rebuild_requested"] = True
-        playback_log["_sched_rebuild_block"] = block_key
     for cache_key in list(_ORDERED_CONTENT_CACHE):
         if str(cache_key[0]).zfill(2) == ch_str:
             _ORDERED_CONTENT_CACHE.pop(cache_key, None)
@@ -25421,45 +25484,7 @@ def _request_schedule_rebuild(ch_key, block_key):
     app_state["guide_channel_stamps"][ch_str] = app_state["guide_channel_stamps"].get(ch_str, 0) + 1
     _guide_dirty_event.set()
     # WARNING: owner log 2026-11-21 12:31: every scanned file re-planned 192 hours of the channel's future at once (2,000 to 6,000 rows, 13 to 60 s each) and dropped the show on air from the hub, so channel changes and commercials waited on the library and went to Static; the hub future step re-plans the channel once its scans have settled for HUB_FUTURE_SETTLE_SECONDS, and the show on air stays in the hub.
-    _hub_future_check_soon()
-
-
-_hub_replan_pending = set()
-# WARNING: owner 2026-11-24: the hub future step is woken, never on a timer: by each channel's show clock running out (_on_show_end: its saved positions move on then), the countdown to midnight, a run of scans that settled, or a change to the settings.
-_hub_future_event = threading.Event()
-
-
-def _hub_future_wake_up(_key=None):
-    _hub_future_event.set()
-
-
-def _hub_future_check_soon():
-    """Has the hub future step look at the channels again HUB_FUTURE_SETTLE_SECONDS from now (just after a run of scans settles); each new call starts the countdown again."""
-    station_clock.arm_in("hub_future:settle", _HUB_FUTURE_SETTLE_SECONDS + 1.0, _hub_future_wake_up)
-
-
-def _replan_hub_future_soon(ch_str):
-    """Re-plans one station's hub future rows on a short background thread right after its scheduling or station options changed, so the guide grid shows the new schedule without waiting for the slow background step."""
-    # WARNING: this only plans; the scheduler (the hub's writer) rebuilds the station first, the remembered playback facts are dropped so the next read asks again, a second request while one is waiting is folded into it, and the caller is never blocked.
-    if ch_str in _hub_replan_pending:
-        return
-    _hub_replan_pending.add(ch_str)
-
-    def _run():
-        try:
-            time.sleep(_wait_s("WAIT_MAIN_RUN_SLEEP", 0.3))
-            import media_library as _ml
-            _ml.shared_schedule_hub().forget_show_facts(ch_str)
-            _hub_writer_step(ch_str)
-            _hub_future_for_channel(ch_str, force=True)
-            app_state["guide_channel_stamps"] = dict(app_state.get("guide_channel_stamps", {}))
-            app_state["guide_channel_stamps"][ch_str] = app_state["guide_channel_stamps"].get(ch_str, 0) + 1
-            _guide_dirty_event.set()
-        except Exception as _e:
-            _log_warn_throttled("hub_replan_" + ch_str, "[HUB FUTURE] ch%s: could not re-plan after an option change: %s", ch_str, _e)
-        finally:
-            _hub_replan_pending.discard(ch_str)
-    job_manager.thread('HubReplan' + ch_str, _run, lane="hub", loop=True).start()
+    _plan_regular_soon()
 
 
 def _patch_probed_gain(kind, ch_key, block_key, norm_p, gain=None, duration=None, dims=None):
@@ -25507,16 +25532,6 @@ def _patch_probed_gain(kind, ch_key, block_key, norm_p, gain=None, duration=None
                     _anchor["duration"] = _real_dur
             except Exception as _swallowed_error:
                 _log_swallowed("_patch_probed_gain: if os.path.normpath(str(_anchor['file'])) == norm_p:", _swallowed_error)
-        _plog = ch_info.get("playback_log")
-        if isinstance(_plog, dict):
-            _scd = _plog.get("sched_cached_durations")
-            if isinstance(_scd, dict):
-                for _k in list(_scd.keys()):
-                    try:
-                        if os.path.normpath(str(_k)) == norm_p and _scd.get(_k) != _real_dur:
-                            _scd[_k] = _real_dur
-                    except Exception as _swallowed_error:
-                        _log_swallowed("_patch_probed_gain: if os.path.normpath(str(_k)) == norm_p and _scd.get(_k) != _real_dur:", _swallowed_error)
 
     _COMMERCIAL_MAX_SECONDS = media.COMMERCIAL_MAX_SECONDS
     if (block_key == "Commercials" and duration is not None and duration > 0
@@ -29275,7 +29290,8 @@ def _channel_lock_unlocked(ch):
     if str(app_state.get("current_channel", "")).zfill(2) != _ch:
         return
     try:
-        change_channel(_ch, force_reload=True, internal_advance=True, snap_internal_advance=False)
+        # WARNING: owner 2026-12-31: a real channel change, never "the next item": that one holds the last picture on screen until the show opens, and here the last picture is one from before the PIN.
+        change_channel(_ch, force_reload=True)
     except Exception:
         log.exception("[CHANNEL LOCK] ch%s: tuning in after the PIN failed", _ch)
 
@@ -29832,7 +29848,7 @@ def _background_subsystem_worker():
     job_manager.thread("PictureBoxScan", _picture_box_scan_worker, lane="misc", loop=True).start()
 
     # WARNING: the hub's future rows are worked out on their own low-priority thread after boot, one channel per pass, only while the governor allows background work; boot never waits for them.
-    job_manager.thread("HubFutureRows", _hub_future_worker, lane="hub", loop=True).start()
+    _start_regular_planner()
 
     # WARNING: owner 2026-11-23: the guide's 7 days are built once here at boot, moved on at midnight and built again for a channel only when its schedule changes; the guide reads them and works nothing out itself.
     job_manager.thread("GuideTable", _guide_table_worker, lane="hub", loop=True).start()
@@ -30083,133 +30099,14 @@ def _owner_set_gain(norm_path):
         return False
 
 
-def _reset_marathon_anchor(ch_info):
-    _n = broadcast_clock.now().replace(tzinfo=None)
-    _cs = _n.hour * 3600 + _n.minute * 60 + _n.second
-    ch_info["marathon_anchor_epoch"] = _n.toordinal() * 86400 + (_cs // 1800) * 1800
-
-
-def _block_overrun_anchor(ch_info, channel_key, block_key, now, current_seconds, blk_clock_now, real_start_seconds, is_holiday_date):
-    """The second on the block clock at which an entry still airing across a block's start ends, for a block seen for the first time; None when the block has its start saved, the channel has not aired before, or nothing runs across the start."""
-    playback_log = ch_info.setdefault("playback_log", {})
-    if block_key in (playback_log.get("block_anchors") or {}):
-        return None
-    _last_built = playback_log.get("sched_block_key")
-    if not _last_built or _last_built == block_key:
-        return None
-    _items = ch_info.get("schedules", {}).get("Commercials", [])
-    _commercials = (build_commercial_tracks(_items, _cached_path_exists)
-                    if ch_info.get("commercials_enabled", False) and _items else [])
-    try:
-        _run_end_abs = media.catch_up_overrun_end(
-            channel_key, ch_info, playback_log.get("show_pos") or {}, _last_built, block_key, _cached_path_exists, _commercials,
-            lambda _offset: _start_order_seed(ch_info, _offset), is_holiday_date)
-    except Exception as _overrun_err:
-        log.warning("[SCHEDULER] ch%s block %s could not tell whether an entry runs across its start, so it starts at its clock start: %s",
-                    channel_key, block_key, _overrun_err)
-        return None
-    if _run_end_abs is None:
-        return None
-    _ordinal = now.toordinal()
-    _shift = blk_clock_now - current_seconds
-    _boundary = real_start_seconds - _shift
-    if not any(_start < _boundary and _end > _boundary - 0.5
-               for _e, _start, _end, _n in media.aired_ledger_entries(playback_log, _ordinal)):
-        _note_missed_blocks(
-            ch_info, channel_key, playback_log.setdefault("show_pos", {}), _last_built, block_key, now, _commercials, is_holiday_date)
-    return (_run_end_abs - _ordinal * 86400) + _shift
-
-
-def _get_or_set_block_anchor(ch_info, block_key, blk_clock_now, real_start_seconds=None, overrun_end_seconds=None, exact_start=False):
-    """The second of the day a block's schedule is measured from, saved on first sight: the end of the entry still airing across the block's start, else its real clock start for a channel that has aired before, the half hour the channel first went on air for a new channel."""
-    # WARNING: the saved anchor must never change once set; the scheduler and the guide both measure the block from it.
-    playback_log = ch_info.setdefault("playback_log", {})
-    anchors = playback_log.setdefault("block_anchors", {})
-    anchor = anchors.get(block_key)
-    if anchor is None:
-        _last_built = playback_log.get("sched_block_key")
-        if real_start_seconds is not None and _last_built and _last_built != block_key:
-            anchor = int(real_start_seconds)
-            if overrun_end_seconds is not None and overrun_end_seconds > anchor:
-                anchor = int(overrun_end_seconds)
-        elif exact_start:
-            anchor = int(blk_clock_now)
-        else:
-            anchor = (int(blk_clock_now) // 1800) * 1800
-        anchors[block_key] = anchor
-        if len(anchors) > 12:
-            for _old_key in sorted(anchors.keys())[:-12]:
-                anchors.pop(_old_key, None)
-        try:
-            db.save_settings()
-        except Exception as e:
-            log.warning("_get_or_set_block_anchor: failed to persist anchor for %s: %s", block_key, e)
-    return anchor
-
-
 # ============================================================================
-# SECTION: Schedule rebuild in-flight guard
+# SECTION: Changing a channel's scheduling mode
 # ============================================================================
-# WARNING: the running count must always be released in the finally of the guard, or a picked scheduling mode would wait for ever.
-# WARNING: a mode switch may only write the mode while no scheduler call of that channel is running, or one lineup can be built from two modes.
-_sched_rebuild_gate = threading.Lock()
-_sched_rebuild_running = {}
 _sched_mode_generation = {}
 
 
-# WARNING: the fallback number below must match SCHED_ONE_BUILD_WAIT_S in performance_governor.py; it is used only when that module fails to import.
-SCHED_ONE_BUILD_WAIT_S = performance_governor.SCHED_ONE_BUILD_WAIT_S if performance_governor is not None else 20.0
-_sched_channel_turns = {}
-
-
-def _sched_channel_turn(key):
-    """The channel's one-at-a-time lock for scheduler calls (re-entrant, so a call inside a call of the same thread goes on)."""
-    with _sched_rebuild_gate:
-        turn = _sched_channel_turns.get(key)
-        if turn is None:
-            turn = _sched_channel_turns[key] = threading.RLock()
-        return turn
-
-
-def _sched_rebuild_guard(scheduler_call):
-    """Counts each running scheduler call of a channel so a mode switch can tell whether a rebuild is in progress, and runs a background thread's call of a channel only when no other call of that channel runs."""
-    # WARNING: owner log 2026-11-21 11:59: five threads (ScreenScheduleAsk, NewChannelFirstShow, HubWriter, PrimeSnapshot, ScanSnapshot) built channel 05's lineup at the same time and queued on the same per-file locks for 15 s; a background call waits its turn (at most SCHED_ONE_BUILD_WAIT_S) and then finds the caches the call before it filled. The screen thread and the playback thread never wait.
-    @functools.wraps(scheduler_call)
-    def _guarded(channel_id, *args, **kwargs):
-        _key = str(channel_id).zfill(2)
-        _turn = _sched_channel_turn(_key)
-        if _time_critical_thread():
-            _held = _turn.acquire(False)
-        else:
-            _held = _turn.acquire(True, SCHED_ONE_BUILD_WAIT_S)
-            if not _held:
-                log.warning("[SCHEDULER] ch%s: a scheduler call waited %.0f s for the one before it and runs beside it", _key, SCHED_ONE_BUILD_WAIT_S)
-        with _sched_rebuild_gate:
-            _sched_rebuild_running[_key] = _sched_rebuild_running.get(_key, 0) + 1
-        try:
-            return scheduler_call(channel_id, *args, **kwargs)
-        finally:
-            with _sched_rebuild_gate:
-                _left = _sched_rebuild_running.get(_key, 1) - 1
-                if _left > 0:
-                    _sched_rebuild_running[_key] = _left
-                else:
-                    _sched_rebuild_running.pop(_key, None)
-            if _held:
-                _turn.release()
-    return _guarded
-
-
-def _sched_rebuild_is_running(target_ch_str):
-    """True while any scheduler call of the channel is running."""
-    with _sched_rebuild_gate:
-        return _sched_rebuild_running.get(target_ch_str, 0) > 0
-
-
 def _apply_scheduling_mode_change(ch_info, new_mode, target_ch_str):
-    """Switches a channel to a committed scheduling mode and records the stopping point; returns False, changing nothing, while a rebuild of the channel is running."""
-    if _sched_rebuild_is_running(target_ch_str):
-        return False
+    """Switches a channel to a committed scheduling mode and records the stopping point."""
     old_mode = ch_info.get("scheduling_mode", "random_slots")
 
     _live_now = None
@@ -30246,12 +30143,9 @@ def _apply_scheduling_mode_change(ch_info, new_mode, target_ch_str):
         except Exception as e:
             log.warning("_apply_scheduling_mode_change: failed to read current VLC position for seek_offset: %s", e)
 
-    with _sched_rebuild_gate:
-        if _sched_rebuild_running.get(target_ch_str, 0) > 0:
-            return False
-        ch_info["scheduling_mode"] = new_mode
-        _generation = _sched_mode_generation.get(target_ch_str, 0) + 1
-        _sched_mode_generation[target_ch_str] = _generation
+    ch_info["scheduling_mode"] = new_mode
+    _generation = _sched_mode_generation.get(target_ch_str, 0) + 1
+    _sched_mode_generation[target_ch_str] = _generation
     if old_mode != new_mode:
         _stop_log = ch_info.setdefault("playback_log", {})
         _stop_points = _stop_log.setdefault("mode_stop_points", [])
@@ -30267,26 +30161,14 @@ def _apply_scheduling_mode_change(ch_info, new_mode, target_ch_str):
         log.info("[MODE SWITCH] ch%s committed %s -> %s (mode generation %d); stopping point kept: file=%s",
                  target_ch_str, old_mode, new_mode, _generation, os.path.basename(str((_live_now or {}).get("file", ""))) or "none")
     crossing_marathon_boundary = (old_mode == "marathon") != (new_mode == "marathon")
-    entering_marathon = (old_mode != "marathon") and (new_mode == "marathon")
 
     if old_mode != new_mode:
         if crossing_marathon_boundary:
-            if entering_marathon:
-                _reset_marathon_anchor(ch_info)
+            ch_info.pop("marathon_anchor_epoch", None)
             ch_info["playback_anchor"] = {}
-            ch_info["_sched_debounce_pending_since"] = None
         else:
             if _live_now and _live_now.get("file"):
                 ch_info["playback_anchor"] = dict(_live_now)
-            ch_info["_sched_debounce_pending_since"] = pygame.time.get_ticks() - _SCHEDULE_MODE_COMMIT_HOLD_MS
-
-    if crossing_marathon_boundary and str(app_state.get("current_channel", "")).zfill(2) == target_ch_str:
-        app_state["is_playing_video"] = False
-        try:
-            change_channel(target_ch_str, is_surfing=False, force_reload=True,
-                            internal_advance=True, snap_internal_advance=False)
-        except Exception:
-            log.exception("[MARATHON] Boundary re-tune failed")
 
     db.save_settings()
     return True
@@ -30321,18 +30203,10 @@ def _commit_requested_scheduling_modes():
         ch_info.pop("_sched_mode_request", None)
         if pending.get("to") and pending["to"] != ch_info.get("scheduling_mode", "random_slots"):
             try:
-                _applied = _apply_scheduling_mode_change(ch_info, pending["to"], str(target_ch_str).zfill(2))
-                if _applied is not False:
-                    _replan_hub_future_soon(str(target_ch_str).zfill(2))
+                _apply_scheduling_mode_change(ch_info, pending["to"], str(target_ch_str).zfill(2))
+                _plan_regular(str(target_ch_str).zfill(2))
             except Exception:
                 log.exception("[SCHEDULE MODE] ch%s: switching to %s failed", target_ch_str, pending.get("to"))
-                _applied = True
-            if _applied is False:
-                ch_info["_sched_mode_request"] = pending
-                if not pending.get("deferred_logged"):
-                    pending["deferred_logged"] = True
-                    log.info("[MODE SWITCH] ch%s: the switch to %s waits, a schedule rebuild of this channel is running; trying again next frame",
-                             target_ch_str, pending.get("to"))
 
 
 # ============================================================================
@@ -30340,271 +30214,12 @@ def _commit_requested_scheduling_modes():
 # ============================================================================
 
 
-def _snapshot_track_durations(video_tracks):
-    """Freezes each track's already-probed real duration as the baseline for later stale checks; fallback guesses are not frozen."""
-    out = {}
-
-    def _best_dur(path):
-        try:
-            _c = _read_file_probe_facts(os.path.normpath(str(path))).get("duration")
-            if _c and _c > 0:
-                return int(_c)
-        except Exception as _swallowed_error:
-            _log_swallowed("_snapshot_track_durations._best_dur: _c = _read_file_probe_facts(os.path.normpath(str(path))).get('duration')", _swallowed_error)
-        return None
-
-    for t in video_tracks:
-        if t.get("is_pair"):
-            p1, p2 = t.get("pair_ep1_path", t.get("path")), t.get("pair_ep2_path", "")
-            if p1:
-                _d1 = _best_dur(p1)
-                if _d1 is not None:
-                    out[p1] = _d1
-            if p2:
-                _d2 = _best_dur(p2)
-                if _d2 is not None:
-                    out[p2] = _d2
-        elif t.get("is_bundle"):
-            for p in lineup_paths([t]):
-                _d = _best_dur(p)
-                if _d is not None:
-                    out[p] = _d
-        else:
-            p = t.get("path", "")
-            if p:
-                _d = _best_dur(p)
-                if _d is not None:
-                    out[p] = _d
-    return out
-
-
-def _timeline_whole_episode_durations(timeline):
-    """Maps the index of each non-pair show entry to the whole length of the episode it belongs to, adding up its commercial-split pieces."""
-    whole = {}
-    open_run = {}
-    for idx, entry in enumerate(timeline or []):
-        if entry.get("is_commercial") or entry.get("is_pair") or entry.get("is_bundle"):
-            continue
-        p = entry.get("path", "")
-        if not p:
-            continue
-        end = (entry.get("seek_offset", 0) or 0) + (entry.get("duration", 0) or 0)
-        run = open_run.get(p)
-        if run is None or not (entry.get("seek_offset", 0) or 0):
-            run = {"indexes": [], "end": 0}
-            open_run[p] = run
-        run["indexes"].append(idx)
-        run["end"] = max(run["end"], end)
-        for i in run["indexes"]:
-            whole[i] = run["end"]
-    return whole
-
-
-def _pending_paths_signature(paths):
-    """A short fingerprint of a block's pending file paths, the same for the same set of paths in any order."""
-    import hashlib
-    joined = "\n".join(sorted(str(p) for p in paths if p))
-    return hashlib.sha1(joined.encode("utf-8", "surrogatepass")).hexdigest()
-
-
-def _stored_pending_signature(playback_log):
-    """The block's saved pending fingerprint; a full path list saved by an older version is turned into its fingerprint and stored that way, with the same meaning."""
-    stored = playback_log.get("sched_pending_signature")
-    if isinstance(stored, str):
-        return stored
-    signature = _pending_paths_signature(stored or ())
-    if stored is not None:
-        playback_log["sched_pending_signature"] = signature
-    return signature
-
-
-def _aired_lengths_of(tracks):
-    """{path: the length each file of these lineup entries aired with} (a pair's and a bundle's own files too); for entries kept at a rebuild that had no saved length, so a length measured later never moves them (R18)."""
-    out = {}
-    for t in tracks or []:
-        if t.get("is_pair"):
-            pairs = ((t.get("pair_ep1_path"), t.get("pair_ep1_duration")), (t.get("pair_ep2_path"), t.get("pair_ep2_duration")))
-        elif t.get("is_bundle"):
-            pairs = tuple(zip(t.get("bundle_item_paths", []), t.get("bundle_item_durations", [])))
-        else:
-            pairs = ((t.get("path"), t.get("duration")),)
-        for p, d in pairs:
-            if p and d and d > 0:
-                out[p] = d
-    return out
-
-
-def _freeze_aired_prefix_durations(timeline, target_show, cached_durations,
-                                    frozen_paths):
-    """Freezes the whole duration of every episode at or before the one airing so it never changes."""
-    changed = False
-    _whole = _timeline_whole_episode_durations(timeline)
-    for _idx, entry in enumerate(timeline or []):
-        if entry.get("is_pair"):
-            for p, d in ((entry.get("pair_ep1_path", ""), entry.get("pair_ep1_duration", 0)),
-                         (entry.get("pair_ep2_path", ""), entry.get("pair_ep2_duration", 0))):
-                if p and p not in frozen_paths and d and d > 0:
-                    cached_durations[p] = d
-                    frozen_paths.add(p)
-                    changed = True
-        elif entry.get("is_bundle"):
-            for p, d in zip(entry.get("bundle_item_paths", []), entry.get("bundle_item_durations", [])):
-                if p and p not in frozen_paths and d and d > 0:
-                    cached_durations[p] = d
-                    frozen_paths.add(p)
-                    changed = True
-        else:
-            p = entry.get("path", "")
-            d = _whole.get(_idx, entry.get("duration", 0))
-            if p and p not in frozen_paths and d and d > 0:
-                cached_durations[p] = d
-                frozen_paths.add(p)
-                changed = True
-        if entry is target_show or (
-                entry.get("start_time") == target_show.get("start_time")
-                and entry.get("path") == target_show.get("path")):
-            break
-    return cached_durations, frozen_paths, changed
-
-
-def _cached_lineup_durations_stale(cached_durations,
-                                   movie_threshold_seconds=None,
-                                   material_diff_seconds=60,
-                                   frozen_aired_paths=None):
-    if not cached_durations:
-        return False
-    if movie_threshold_seconds is None:
-        try:
-            from media import MOVIE_LENGTH_THRESHOLD_SECONDS as movie_threshold_seconds
-        except Exception as _swallowed_error:
-            _log_swallowed("_cached_lineup_durations_stale: from media import MOVIE_LENGTH_THRESHOLD_SECONDS as movie_threshold...", _swallowed_error)
-            movie_threshold_seconds = 4800
-    _frozen_aired = frozen_aired_paths or ()
-    for path, frozen in cached_durations.items():
-        if not (frozen and frozen > 0):
-            continue
-        if path in _frozen_aired:
-            # WARNING: a position already committed by _freeze_aired_prefix_durations must never be moved by a later real probe.
-            continue
-        real, real_kind = media.read_track_duration(path, 0)
-        if real_kind != media.DURATION_MEASURED or not (real and real > 0):
-            continue
-        crosses_movie_line = (
-            (frozen >= movie_threshold_seconds) != (real >= movie_threshold_seconds))
-        if crosses_movie_line or abs(float(real) - float(frozen)) > material_diff_seconds:
-            return True
-    return False
-
-
-# ============================================================================
-# SECTION: Repeat guard
-# ============================================================================
-
-
-def _apply_repeat_guard(target_clean_key, playback_log, block_label, timeline,
-                         total_block_content, position_in_playlist, now, cycle_repeats=True):
-    """(item airing, position) after keeping a file that just ended from opening again: an item found to be the one that just ended moves the answer on to the next item's first second. cycle_repeats False (a cycle that is followed by a newly built one) means an item that just ended as the last of the cycle gives (None, total_block_content): the caller answers from the next cycle, never from this cycle's start."""
-    target_show = None
-    for item in timeline:
-        if item["start_time"] <= position_in_playlist < (item["start_time"] + item["duration"]):
-            target_show = item
-            break
-
-    _distinct_paths = {os.path.normpath(str(it.get("path", ""))).lower() for it in timeline}
-    if len(_distinct_paths) <= 1:
-        return target_show, position_in_playlist
-
-    _REPEAT_GUARD_SEC = SCHEDULER_REPEAT_GUARD_SECONDS
-    _REPEAT_GUARD_WINDOW = SCHEDULER_REPEAT_GUARD_WINDOW_SECONDS
-
-    _je_slot = playback_log.get("just_ended_slot")
-    if _je_slot:
-        if (now.timestamp() - _je_slot.get("armed_ts", 0) > _REPEAT_GUARD_WINDOW
-                or _je_slot.get("block") != block_label):
-            playback_log.pop("just_ended_slot", None)
-            _je_slot = None
-    _lec_slot = playback_log.get("last_ended_commercial")
-    if _lec_slot:
-        if (now.timestamp() - _lec_slot.get("armed_ts", 0) > _REPEAT_GUARD_WINDOW
-                or _lec_slot.get("block") != block_label):
-            playback_log.pop("last_ended_commercial", None)
-            _lec_slot = None
-
-    _floor_slot = playback_log.get("repeat_guard_floor")
-    # WARNING: owner log 2026-11-23 11:29: a floor is a place in one cycle's timeline; after the cycle moved (a change of the breaks, the next cycle) the old place pushed the clock about 29 minutes ahead and the same commercial opened over and over near its end.
-    if _floor_slot and (not (_je_slot or _lec_slot) or _floor_slot.get("block") != block_label
-                        or _floor_slot.get("boundary") != playback_log.get("sched_cycle_boundary")):
-        playback_log.pop("repeat_guard_floor", None)
-        _floor_slot = None
-    if _floor_slot and total_block_content > 0 and _floor_slot.get("position", 0) >= total_block_content:
-        playback_log.pop("repeat_guard_floor", None)
-        _floor_slot = None
-    _used_floor = False
-    if _floor_slot and _floor_slot.get("position", 0) > position_in_playlist:
-        position_in_playlist = _floor_slot["position"]
-        _used_floor = True
-        target_show = None
-        for item in timeline:
-            if item["start_time"] <= position_in_playlist < (item["start_time"] + item["duration"]):
-                target_show = item
-                break
-
-    if (_je_slot or _lec_slot) and target_show is not None and timeline and total_block_content > 0:
-        _je_file  = _je_slot.get("file") if _je_slot else None
-        _lec_file = _lec_slot.get("file") if _lec_slot else None
-        _guard_iters = 0
-        while target_show is not None and _guard_iters <= len(timeline):
-            _cand_seek = (position_in_playlist - target_show["start_time"]) + target_show.get("seek_offset", 0)
-            _cand_file = target_show["path"]
-            _cand_is_commercial = bool(target_show.get("is_commercial"))
-            if target_show.get("is_pair") and not _cand_is_commercial:
-                if _cand_seek >= target_show.get("pair_ep1_duration", 0):
-                    _cand_file = target_show.get("pair_ep2_path", _cand_file)
-            _guard_file = _lec_file if _cand_is_commercial else _je_file
-            _floor_forced_self = _used_floor and _guard_iters == 0
-            _cand_left = float(target_show.get("duration", 0) or 0) - (_cand_seek - target_show.get("seek_offset", 0))
-            _in_tail = 0 < _cand_left <= SLOT_END_SKIP_SECONDS
-            if (not _guard_file
-                    or os.path.normpath(str(_cand_file)).lower() != _guard_file
-                    or (_cand_seek <= _REPEAT_GUARD_SEC and not _floor_forced_self and not _in_tail)):
-                break
-            _next_at = next((_i + 1 for _i, _it in enumerate(timeline) if _it is target_show), len(timeline))
-            position_in_playlist = timeline[_next_at]["start_time"] if _next_at < len(timeline) else total_block_content
-            if position_in_playlist >= total_block_content:
-                # WARNING: owner log 2026-11-24 10:51: the last commercial of a 10.5-hour cycle ended a moment before its slot, and going back to position 0 started the whole cycle over (Monk E07 again); 22 minutes later the next cycle took over at a break and the show changed to another episode. Only a cycle that repeats itself (a marathon) starts again here.
-                if not cycle_repeats:
-                    return None, float(total_block_content)
-                position_in_playlist = 0
-            target_show = None
-            for _it in timeline:
-                if _it["start_time"] <= position_in_playlist < (_it["start_time"] + _it["duration"]):
-                    target_show = _it
-                    break
-            _guard_iters += 1
-
-    if _je_slot or _lec_slot:
-        _prev_floor_pos = _floor_slot.get("position", -1) if _floor_slot else -1
-        if position_in_playlist > _prev_floor_pos:
-            playback_log["repeat_guard_floor"] = {
-                "position": position_in_playlist,
-                "block": block_label,
-                "boundary": playback_log.get("sched_cycle_boundary"),
-            }
-    else:
-        playback_log.pop("repeat_guard_floor", None)
-
-    return target_show, position_in_playlist
-
-
 # ============================================================================
 # SECTION: Probe library singleton
 # ============================================================================
-# WARNING: never compute a seek from an estimated duration; see _maybe_correct_estimated_target_duration.
+# WARNING: never compute a seek from an estimated duration; a length that is a guess is planned again once it is measured (server_planner._why_plan_again).
 _probe_library_singleton = None
 _probe_library_lock = threading.Lock()
-
-_cold_primed_channels = set()
-_cold_primed_channels_lock = threading.Lock()
 
 
 def _get_probe_library():
@@ -30647,144 +30262,9 @@ def _hub_forget_path(norm_path):
         log.warning("[SCHEDULE HUB] could not forget the lengths of %s: %s", os.path.basename(str(norm_path)), e)
 
 
-# WARNING: the fallback numbers below must match ONDEMAND_DURATION_PROBE_COOLDOWN_SECONDS in performance_governor.py; they are used only when that module fails to import.
-_ONDEMAND_DURATION_PROBE_COOLDOWN_S = performance_governor.ONDEMAND_DURATION_PROBE_COOLDOWN_SECONDS if performance_governor is not None else 30.0
-_ondemand_duration_probe_next = cache_manager.show_memo("length probes waiting")
-_duration_precache_inflight = media._InFlightGuard()
-
-
-def _probe_and_persist_duration(path):
-    """Probe one file and save its duration in the library."""
-    if not _duration_precache_inflight.try_claim(path):
-        return None
-    try:
-        probe_lib = _get_probe_library()
-        entry = probe_lib.get_or_probe_sync(path)
-        real_dur = entry.get("duration") if entry else None
-    except Exception as e:
-        _log_probe_failure("duration_probe_import", e, "[DURATION PROBE] on-demand probe failed for %s: %s",
-                           os.path.basename(str(path)), e)
-        return None
-    finally:
-        _duration_precache_inflight.release(path)
-    if not real_dur or real_dur <= 0:
-        return None
-    try:
-        _save_file_probe_facts(os.path.normpath(str(path)), duration=real_dur)
-    except Exception as e:
-        log.warning("[DURATION PROBE] failed to persist duration for %s: %s",
-                    os.path.basename(str(path)), e)
-    return real_dur
-
-
-def _maybe_correct_estimated_target_duration(target_clean_key, current_block, timeline,
-                                              target_show, position_in_playlist, now):
-    """Starts a background probe for a track whose duration is still an estimate."""
-    # WARNING: do not make this probe synchronous; it runs on the main thread during channel changes and would freeze video, audio and input.
-    if not target_show or not target_show.get("duration_estimated"):
-        return target_show, position_in_playlist
-    if target_show.get("is_pair"):
-        return target_show, position_in_playlist
-    path = target_show.get("path")
-    if not path:
-        return target_show, position_in_playlist
-    _now_mono = time.monotonic()
-    if _ondemand_duration_probe_next.get(path, 0.0) > _now_mono:
-        return target_show, position_in_playlist
-    _ondemand_duration_probe_next[path] = _now_mono + _ONDEMAND_DURATION_PROBE_COOLDOWN_S
-    try:
-        threading.Thread(
-            target=_probe_and_persist_duration, args=(path,),
-            daemon=True, name="OnDemandDurationProbe",
-        ).start()
-    except Exception as e:
-        log.warning(
-            "[SCHEDULER] ch%s: could not start on-demand duration probe for "
-            "%s, keeping the estimated duration: %s",
-            target_clean_key, os.path.basename(str(path)), e,
-        )
-    return target_show, position_in_playlist
-
-
 # ============================================================================
 # SECTION: Cold-start duration priming
 # ============================================================================
-
-
-def _prime_block_durations_on_cold_start(target_clean_key, current_block, video_tracks,
-                                          seconds_into_block):
-    """Synchronously probes, in parallel, every still-estimated track from the start of the block to one track past the current position, once per channel per session."""
-    with _cold_primed_channels_lock:
-        if target_clean_key in _cold_primed_channels:
-            return
-        _cold_primed_channels.add(target_clean_key)
-
-    try:
-        probe_lib = _get_probe_library()
-    except Exception as e:
-        _log_probe_failure("cold_prime_import", e, "[COLD PRIME] ch%s: could not get probe library, skipping: %s",
-                           target_clean_key, e)
-        return
-
-    to_probe = []
-    running = 0.0
-    _threshold_reached = False
-    for t in (video_tracks or []):
-        if t.get("is_pair"):
-            running += t.get("duration", 0) or 0
-        else:
-            if t.get("_duration_estimated") and t.get("path"):
-                to_probe.append(t)
-            running += t.get("duration", 0) or 0
-        if running >= seconds_into_block:
-            if _threshold_reached:
-                break
-            _threshold_reached = True
-
-    to_probe = [t for t in to_probe if _is_drive_responsive(t.get("path"))]
-    if not to_probe:
-        return
-
-    log.info(
-        "[COLD PRIME] ch%s block=%s: first resolve this session -- "
-        "synchronously probing %d still-estimated track(s) up through the "
-        "current position before trusting the schedule.",
-        target_clean_key, current_block, len(to_probe),
-    )
-
-    def _probe_one(track):
-        path = track.get("path")
-        try:
-            with _governor_priority_scope():
-                entry = probe_lib.get_or_probe_sync(path)
-            real_dur = entry.get("duration") if entry else None
-        except Exception as e:
-            log.warning("[COLD PRIME] ch%s: probe failed for %s: %s",
-                        target_clean_key, os.path.basename(str(path)), e)
-            return
-        if not real_dur or real_dur <= 0:
-            return
-        track["duration"] = real_dur
-        track["_duration_estimated"] = False
-        try:
-            _save_file_probe_facts(os.path.normpath(str(path)), duration=real_dur)
-        except Exception as e:
-            log.warning("[COLD PRIME] ch%s: failed to persist probed duration for %s: %s",
-                        target_clean_key, os.path.basename(str(path)), e)
-
-    try:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=min(8, len(to_probe)), thread_name_prefix="ColdPrime") as ex:
-            list(ex.map(_probe_one, to_probe))
-    except Exception as e:
-        log.warning("[COLD PRIME] ch%s: parallel priming failed, tracks left as-is: %s",
-                    target_clean_key, e)
-        return
-
-    log.info(
-        "[COLD PRIME] ch%s block=%s: done -- %d track(s) now have real durations.",
-        target_clean_key, current_block, len(to_probe),
-    )
 
 
 # ============================================================================
@@ -31676,50 +31156,6 @@ def _pick_first_show_lead(ch):
     return path
 
 
-def _first_show_lead_hold(ch, playback_log, block_name, raw_tracks, pending_tracks, show_pos, show_order_by_block, order_seed):
-    """For a channel whose first media was just added: the scanning Static while its first show, drawn at random from the whole list, is still being drawn or measured; once it is measured, puts it at the head of the block's first lineup and returns None."""
-    lead = playback_log.get(FIRST_SHOW_LEAD_KEY)
-    if not isinstance(lead, dict):
-        return None
-    if time.time() - float(lead.get("at", 0) or 0) > FIRST_SHOW_LEAD_HOLD_SECONDS:
-        playback_log.pop(FIRST_SHOW_LEAD_KEY, None)
-        log.info("[NEW CHANNEL] ch%s: the first show drawn at random was not measured within %.0fs; the first lineup starts with the shows measured so far",
-                 ch, FIRST_SHOW_LEAD_HOLD_SECONDS)
-        return None
-    if "path" in lead:
-        path = lead.get("path")
-        if not path or lead.get("block") != block_name:
-            playback_log.pop(FIRST_SHOW_LEAD_KEY, None)
-            return None
-        if not media.track_duration_is_estimated(path, 0):
-            playback_log.pop(FIRST_SHOW_LEAD_KEY, None)
-            kind = media.seed_first_show_lead(raw_tracks, pending_tracks, show_pos, show_order_by_block, block_name, ch, path, order_seed)
-            log.info("[NEW CHANNEL] ch%s: the first lineup opens with %s, drawn at random from the whole list (%s)",
-                     ch, os.path.basename(path), {"series": "its series leads the show order", "movie": "it leads the movie draw"}.get(kind, "not placed, too short or held back"))
-            return None
-    return {"mode": "Static", "file": "", "seek": 0, "reason": "first_file_scanning",
-            "reason_detail": f"CH{ch} {block_name}: waiting for the first show drawn at random to be measured"}
-
-
-def _scheduler_threads_on(ch_key):
-    """Names of the threads whose stack is inside the scheduler right now, other than the calling one, and the channel's count of running scheduler calls."""
-    _names = {t.ident: t.name for t in threading.enumerate()}
-    _me = threading.get_ident()
-    _inside = []
-    for _ident, _frame in sys._current_frames().items():
-        if _ident == _me:
-            continue
-        _f = _frame
-        while _f is not None:
-            if _f.f_code.co_name == "_scheduler_playback_state":
-                _inside.append(_names.get(_ident, str(_ident)))
-                break
-            _f = _f.f_back
-    with _sched_rebuild_gate:
-        _running = _sched_rebuild_running.get(ch_key, 0)
-    return _inside, _running
-
-
 def _new_channel_airing_paths(ch):
     """The file the channel would be airing right now, exactly as a tune would open it, and its block; while the answer takes longer than NEW_CHANNEL_FIND_STACK_EVERY_S, a line names where the scheduler is and which other threads are in it."""
     # WARNING: owner logs 2026-11-20 15:57 and 2026-11-21 05:31: finding a new channel's first show took 14 s and 20 s and no line said where the time went.
@@ -31733,9 +31169,8 @@ def _new_channel_airing_paths(ch):
             _frame = sys._current_frames().get(_asker)
             if _frame is None:
                 return
-            _others, _running = _scheduler_threads_on(_key)
-            log.warning("[NEW CHANNEL] ch%s: still finding the show after %.1fs; scheduler calls of this channel running: %d; other threads in the scheduler: %s; this one is in: %s",
-                        _key, time.monotonic() - _t0, _running, ", ".join(_others) or "none", _stall_stack_text(_frame, STALL_STACK_DEPTH))
+            log.warning("[NEW CHANNEL] ch%s: still finding the show after %.1fs; this thread is in: %s",
+                        _key, time.monotonic() - _t0, _stall_stack_text(_frame, STALL_STACK_DEPTH))
 
     job_manager.thread("NewChannelFindWatch", _watch, lane="misc", loop=True).start()
     try:
@@ -32452,329 +31887,12 @@ def _picture_box_scan_worker():
             return
 
 
-_EMPTY_FOLDER_DIAG_LOGGED = set()
-
-
 # ============================================================================
 # SECTION: Slotted playback state
 # ============================================================================
 
 
-_resolve_log_state = {}
 # WARNING: the 15.0 fallback must match RESOLVE_LOG_EVERY_SECONDS in performance_governor.py; it is used only when that module fails to import.
-RESOLVE_LOG_EVERY_S = getattr(performance_governor, "RESOLVE_LOG_EVERY_SECONDS", 15.0) if performance_governor is not None else 15.0
-
-
-def _note_aired_cycle(playback_log, block_name, block_key, now, current_seconds, seconds_into_block, cycle_boundary, timeline, total, block_end_offset=None):
-    """Records one scheduler cycle in the channel's guide ledger, cut to what airs before the block ends, and saves where the entry running past the block end finishes; a failure is logged and never reaches the scheduler."""
-    try:
-        _block_abs_start = now.toordinal() * 86400 + current_seconds - seconds_into_block
-        if block_end_offset is not None:
-            timeline, total = media.timeline_through_block_end(timeline, total, block_end_offset - cycle_boundary)
-            media.note_block_overrun(playback_log, block_key, _block_abs_start + cycle_boundary, total, block_end_offset - cycle_boundary)
-        media.aired_ledger_upsert(playback_log, block_name, block_key, _block_abs_start + cycle_boundary, timeline, total, now)
-    except Exception as e:
-        log.warning("[SCHEDULER] guide ledger record failed (non-fatal): %s", e)
-
-
-def _note_missed_blocks(ch_info, channel_key, show_pos, prev_block_key, block_key, now,
-                        commercial_tracks, is_holiday_date):
-    """Records in the channel's guide ledger the cycles that should have aired since the last block the scheduler built; a failure is logged and never reaches the scheduler."""
-    try:
-        playback_log = ch_info.setdefault("playback_log", {})
-        # WARNING: the block-start check and the scheduler both ask for the same gap in one pass; its records are already in the ledger and the hub after the first, so the second walk is skipped.
-        if playback_log.get("_missed_blocks_noted") == [prev_block_key, block_key]:
-            return
-        playback_log["_missed_blocks_noted"] = [prev_block_key, block_key]
-        records = media.replay_missed_blocks(
-            channel_key, ch_info, show_pos, prev_block_key, block_key, now,
-            _cached_path_exists, commercial_tracks, lambda _offset: _start_order_seed(ch_info, _offset),
-            is_holiday_date)
-        for _name, _key, _abs_start, _timeline, _total in records:
-            media.aired_ledger_upsert(playback_log, _name, _key, _abs_start, _timeline, _total, now)
-        if _time_critical_thread():
-            # WARNING: owner 2026-11-21: writing the missed cycles to the hub waits for the library; on the playback thread it is handed to its own thread so a channel change never waits for it.
-            job_manager.thread("HubMissedBlocks", _write_missed_blocks_to_hub, args=(ch_info, channel_key, records), lane="hub", loop=True).start()
-        else:
-            _write_missed_blocks_to_hub(ch_info, channel_key, records)
-    except Exception as e:
-        log.warning("[SCHEDULER] guide past rebuild failed (non-fatal): %s", e)
-
-
-def _write_missed_blocks_to_hub(ch_info, channel_key, records):
-    """Records in the hub, as aired rows, the cycles the clock scheduled while the station was off (the same cycles the guide's past is rebuilt from); a cycle the hub already has a row for is left alone."""
-    # WARNING: this only records; a failure here must never stop the scheduler, and nothing already in the hub is changed or removed (R26).
-    try:
-        import media_library as _ml
-        _hub = _ml.shared_schedule_hub()
-        _channel = _hub_channel_key(channel_key)
-        _mode = _hub_channel_mode(channel_key)
-        _written_total = 0
-        for _name, _key, _abs_start, _timeline, _total in records:
-            _epoch = _broadcast_epoch_of(_abs_start)
-            if _hub.at(_channel, _epoch + 1.0) is not None:
-                continue
-            _items = ch_info.get("schedules", {}).get(_name, [])
-            _bundles = _hub_bundles_for(_channel, build_raw_tracks(_items, _cached_path_exists))
-            _written_total += _hub.put_aired_rows(
-                _channel, "%s@%d" % (_key, int(_abs_start)), media.schedule_rows_from_timeline(_timeline, _epoch, _bundles), mode=_mode)
-        if _written_total:
-            log.info("[HUB SCHEDULE] ch%s: %d aired row(s) recorded for the cycles the clock scheduled while the station was off", _channel, _written_total)
-    except Exception as _e:
-        _log_warn_throttled("hub_schedule_missed", "[HUB SCHEDULE] ch%s: could not record the missed cycles in the hub: %s", channel_key, _e)
-
-
-_hub_future_state = {}
-
-
-def _hub_future_inputs_signature(ch_info):
-    """A short text that changes when anything the channel's future depends on (the saved show positions and cycle, the files of every block, the settings that shape a block) changes."""
-    import hashlib
-    import json
-    _log = ch_info.get("playback_log", {}) or {}
-    _parts = {
-        "block": _log.get("sched_block_key"), "boundary": _log.get("sched_cycle_boundary"), "total": _log.get("sched_cycle_total"),
-        "pos": _log.get("show_pos"), "orders": _log.get("show_order"), "commercial": _log.get("commercial_next_pos", _log.get("commercial_pos")),
-        "files": {name: [(a.get("path", a.get("file", "")) if isinstance(a, dict) else str(a)) for a in items]
-                  for name, items in (ch_info.get("schedules", {}) or {}).items()},
-        "broken": sorted(ch_info.get("broken_files", []) or []),
-        "settings": [ch_info.get(k) for k in ("block_mode", "scheduling_mode", "commercials_enabled", "commercial_placement", "pair_threshold_minutes", "active")],
-        "holiday_files": {name: [(a.get("path", a.get("file", "")) if isinstance(a, dict) else str(a)) for a in items]
-                          for name, items in (ch_info.get("holiday_schedules", {}) or {}).items()},
-        "holiday_state": {name: {k: (h or {}).get(k) for k in ("block_key", "cycle_boundary", "cycle_index", "total_duration", "show_pos", "show_order", "commercial_pos")}
-                          for name, h in (ch_info.get("holiday_playback_log", {}) or {}).items()},
-        "anchors": _log.get("block_anchors"),
-    }
-    return hashlib.md5(json.dumps(_parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
-
-
-def _hub_future_lengths_due(ch_info, since):
-    """True when a file of the channel got a new length (measured or estimated, the last step of its scan) after `since` and no other file of it has got one for HUB_FUTURE_SETTLE_SECONDS, so a run of scans makes one guide update."""
-    # WARNING: owner 2026-11-18: the guide is updated as the last step of a file's scan, never on a timer; a channel whose files got no new length is never worked out again.
-    _hub_d = getattr(media, "_duration_hub", None)
-    if _hub_d is None:
-        return False
-    _changed = _hub_d.lengths_changed_since(since)
-    if not _changed:
-        return False
-    import media_library as _ml
-    _times = []
-    for _items in list((ch_info.get("schedules", {}) or {}).values()) + list((ch_info.get("holiday_schedules", {}) or {}).values()):
-        for _item in _items or ():
-            _path = _item.get("path", _item.get("file", "")) if isinstance(_item, dict) else str(_item)
-            _at = _changed.get(_ml._hub_key(_path)) if _path else None
-            if _at is not None:
-                _times.append(_at)
-    return bool(_times) and time.monotonic() - max(_times) >= _HUB_FUTURE_SETTLE_SECONDS
-
-
-def _settle_future_rows(new_rows, saved_rows, now_epoch, live_hours=None):
-    """The future rows to save: every new row inside the live hours and the rest of each cycle that starts there, then whole further days of new rows while every row of the day has a measured length, then the rows saved before for what lies beyond; None when that is exactly what is saved already."""
-    # WARNING: owner order 2026-11-02: the first GUIDE_LIVE_HOURS are always up to date, and each day past them is redrawn only once all its lengths are measured, so estimates being replaced one by one never keep moving the far guide; with nothing saved yet, the new rows are used whole so the guide fills at once.
-    _day = 3600.0 * float(_GUIDE_LIVE_HOURS if live_hours is None else live_hours)
-    _new = sorted(new_rows, key=lambda r: float(r["planned_start"]))
-    _horizon = float(now_epoch) + _day
-    _last_start = max((float(r["planned_start"]) for r in _new), default=_horizon)
-    if saved_rows:
-        while _horizon <= _last_start:
-            _window = [r for r in _new if _horizon <= float(r["planned_start"]) < _horizon + _day]
-            if not _window or any(r.get("length_source") == "estimate" for r in _window):
-                break
-            _horizon += _day
-        # WARNING: owner log 2026-11-23: rows are saved by cycle and place in it, so a cycle that crosses the line taken half new and half saved gave two rows one key; one was lost, the guide drew OFF AIR and a cut cell there. The cycle that crosses the line is taken whole from the new rows, and no saved row of a cycle the new rows hold is kept.
-        _crossing = {str(r.get("slot_key")) for r in _new if float(r["planned_start"]) < _horizon}
-        _kept_new = [r for r in _new if float(r["planned_start"]) < _horizon or str(r.get("slot_key")) in _crossing]
-        _seam = max([_horizon] + [float(r["planned_start"]) + float(r["used_length"] or 0) for r in _kept_new])
-        _saved_after = [dict(r) for r in sorted(saved_rows, key=lambda r: float(r["planned_start"]))
-                        if float(r["planned_start"]) >= _seam - 0.5 and str(r.get("slot_key")) not in _crossing]
-        # WARNING: where the saved plan's next row starts later than the seam, the new rows that fit wholly in between are drawn there, so the guide shows no OFF AIR the station will never air; none of them shares a cycle with a saved row that is kept.
-        _saved_slots = {str(r.get("slot_key")) for r in _saved_after}
-        _gap_end = float(_saved_after[0]["planned_start"]) if _saved_after else None
-        _filler = [] if _gap_end is None else [
-            r for r in _new if float(r["planned_start"]) >= _seam - 0.5 and str(r.get("slot_key")) not in _saved_slots | _crossing
-            and float(r["planned_start"]) + float(r["used_length"] or 0) <= _gap_end + 0.5]
-        _settled = _kept_new + _filler + _saved_after
-    else:
-        _settled = _new
-    _key = lambda r: (str(r.get("path")), round(float(r["planned_start"]), 1), round(float(r.get("used_length") or 0), 1))
-    if saved_rows and [_key(r) for r in _settled] == [_key(r) for r in sorted(saved_rows, key=lambda r: float(r["planned_start"]))]:
-        return None
-    return _settled
-
-
-def _hub_loop_plan(channel_key, ch_info, now):
-    """What a Marathon or Visualizer channel will air from the start of today until HUB_FUTURE_HOURS_AHEAD, as (slot_key, the day's midnight clock second, the day's timeline) for each day, worked out by schedule_planner.loop_plan (the server service uses it too) with each day's own lineup."""
-    # WARNING: this only plans; it never changes what airs, and the scheduler stays the writer of what is airing now. Today's Visualizer lineup is the scheduler's own (_visualizer_frozen_lineup); a later day's is that day's fresh lineup, worked out without saving anything.
-    _naive = now.replace(tzinfo=None)
-    _today = _naive.date()
-    _stack = ch_info.get("schedules", {}).get("Music Tracks", [])
-
-    def _day_lineup(_day):
-        if _day == _today:
-            return _visualizer_frozen_lineup(channel_key, ch_info, _naive)
-        _assets = media.admit_visualizer_assets(_stack, *_visualizer_admission_inputs())
-        if not _assets:
-            return [], 0, 0.0
-        # WARNING: owner 2026-12-16: a music channel's schedule is one chain of rounds with nothing at midnight; any other day is read from the same chain (schedule_planner.visualizer_tracks), so the guide shows what airs.
-        _visualizer_frozen_lineup(channel_key, ch_info, _naive)
-        _chain = ch_info.get("playback_log", {}).get("visualizer_lineup")
-        return schedule_planner.visualizer_tracks(_chain, datetime.datetime.combine(_day, datetime.time(0, 0)))
-    if not ch_info.get("is_visualizer", False):
-        _channel_intro_seed(ch_info)
-    return schedule_planner.loop_plan(channel_key, ch_info, now, _cached_path_exists, _HUB_FUTURE_HOURS_AHEAD, _day_lineup,
-                                      ch_info.get("marathon_anchor_epoch"))
-
-
-def _hub_future_for_loop_channel(channel_key, ch_info, now=None, force=False):
-    """Saves the hub's future rows for a Marathon or Visualizer channel, built from that mode's own media; only entries that start after now are kept, so the airing row stays the scheduler's."""
-    try:
-        now = now or broadcast_clock.now()
-        _signature = "loop|" + _hub_future_inputs_signature(ch_info) + "|" + str(now.toordinal()) + "|" + str(ch_info.get("marathon_anchor_epoch"))
-        _state = _hub_future_state.get(channel_key)
-        _mono = time.monotonic()
-        if not force and _state and _state[0] == _signature and not _hub_future_lengths_due(ch_info, _state[1]):
-            return 0
-        _plan = _hub_loop_plan(channel_key, ch_info, now)
-        _now_epoch = now.timestamp()
-        if not ch_info.get("is_visualizer", False):
-            _keep_next_blocks(channel_key, [(_pass_start, "Marathon", _timeline, sum(float(_e.get("duration", 0) or 0) for _e in _timeline))
-                                            for _slot, _pass_start, _timeline in _plan], _now_epoch)
-        _rows = []
-        for _slot, _pass_start, _timeline in _plan:
-            for _row in media.schedule_rows_from_timeline(_timeline, _pass_start):
-                if _row["planned_start"] <= _now_epoch:
-                    continue
-                _row["slot_key"] = _slot
-                _rows.append(_row)
-        import media_library as _ml
-        _hub_f = _ml.shared_schedule_hub()
-        _written = _hub_f.replace_future_rows(channel_key, _rows)
-        _hub_future_state[channel_key] = (_signature, _mono)
-        if not _rows:
-            return 0
-        _hub_future_log_once(channel_key, "loop", "[HUB FUTURE] ch%s: %d row(s) saved for the next %.0f hours from its own %s media",
-                             channel_key, _written, _HUB_FUTURE_HOURS_AHEAD, "Visualizer" if ch_info.get("is_visualizer", False) else "Marathon")
-        return _written
-    except Exception as _e:
-        _log_warn_throttled("hub_future_loop_" + str(channel_key), "[HUB FUTURE] ch%s: could not plan the looping channel's future rows: %s", channel_key, _e)
-        return None
-
-
-def _hub_future_for_channel(channel_key, now=None, force=False):
-    """Works out what one channel will air from the end of the cycle on air until HUB_FUTURE_HOURS_AHEAD from now, from the prebuilt order and the saved show positions, and saves it in the hub as future rows. Returns the number of rows saved, 0 when nothing needed doing, or None when it could not be done."""
-    # WARNING: this only plans; it never changes the channel's saved positions or what airs, a channel whose block on air is not the last block built is left to the scheduler (R16, R18), and a failure is logged once and never reaches the scheduler.
-    try:
-        _channel = _hub_channel_key(channel_key)
-        _info = db.channels_db.get(_channel, {}) if db is not None else {}
-        if not _info or not _info.get("active", True):
-            return 0
-        # WARNING: owner 2026-11-24: a channel on the server's rows takes its whole schedule from the server's HUB; this computer works none of it out.
-        # WARNING: owner 2026-12-21 ("stop letting the user make shit up and wait for the server"): a server's channel whose rows have not come yet is not worked out here either; it waits for the server's.
-        if _channel in _server_rows_live or _is_server_channel(_channel):
-            return 0
-        if _info.get("is_visualizer", False) or _info.get("scheduling_mode", "random_slots") == "marathon":
-            return _hub_future_for_loop_channel(_channel, _info, now, force)
-        now = now or broadcast_clock.now()
-        _forced = media.holiday_forced_key_for_channel(db.config, _channel)
-        _signature = _hub_future_inputs_signature(_info) + "|" + str(now.toordinal()) + "|" + str(_forced)
-        _state = _hub_future_state.get(_channel)
-        _mono = time.monotonic()
-        if not force and _state and _state[0] == _signature and not _hub_future_lengths_due(_info, _state[1]):
-            return 0
-        _t0 = time.perf_counter()
-        _snap = _hub_future_snapshot(_info)
-        import media_library as _ml_future
-        _hub_now = _ml_future.shared_schedule_hub()
-        _now_e = now.timestamp()
-        with schedule_planner.following_the_hub(_hub_now, _channel, _snap, now, path_exists=_cached_path_exists,
-                                                standing=_hub_now.planned_rows_between(_hub_channel_key(_channel), _now_e, _now_e + 9 * 86400.0, with_airing=True),
-                                                from_epoch=_now_e):
-            _projected = schedule_planner.project_station(_channel, _snap, now, _cached_path_exists, lambda _offset: _start_order_seed(_snap, _offset),
-                                                          _forced, _HUB_FUTURE_HOURS_AHEAD)
-        if _projected is None:
-            return 0
-        _records, _holiday_today = _projected
-        if _holiday_today and not _records:
-            return 0
-        _rows = []
-        _now_epoch = now.timestamp()
-        _blocks_ahead = []
-        for _name, _key, _abs_start, _timeline, _total in _records:
-            _epoch = _broadcast_epoch_of(_abs_start)
-            if _epoch + _total <= _now_epoch:
-                continue
-            _blocks_ahead.append((_epoch, _name, _timeline, _total))
-            _slot = "%s@%d" % (_key, int(_abs_start))
-            for _row in media.schedule_rows_from_timeline(_timeline, _epoch):
-                _row["slot_key"] = _slot
-                _rows.append(_row)
-        _keep_next_blocks(_channel, _blocks_ahead, _now_epoch)
-        import media_library as _ml
-        _hub_f = _ml.shared_schedule_hub()
-        _rows = _settle_future_rows(_rows, _hub_f.future_rows_between(_channel, _now_epoch, _now_epoch + 3600.0 * (_HUB_FUTURE_HOURS_AHEAD + 48.0)), _now_epoch)
-        if _rows is None:
-            _hub_future_state[_channel] = (_signature, _mono)
-            return 0
-        _written = _hub_f.replace_future_rows(_channel, _rows)
-        _hub_future_state[_channel] = (_signature, _mono)
-        _hub_future_log_once(_channel, "ok", "[HUB FUTURE] ch%s: %d row(s) saved for the next %.0f hours from the prebuilt order in %.0f ms",
-                             _channel, _written, _HUB_FUTURE_HOURS_AHEAD, (time.perf_counter() - _t0) * 1000.0)
-        return _written
-    except Exception as _e:
-        _log_warn_throttled("hub_future_" + str(channel_key), "[HUB FUTURE] ch%s: could not work out or save the future rows, the guide draws its own future: %s", channel_key, _e)
-        return None
-
-
-_hub_future_logged = {}
-
-
-def _hub_future_log_once(channel, kind, message, *args):
-    """Writes an informational line for a channel only when its row count changed, so the log is not filled every pass."""
-    _k = (channel, kind)
-    if _hub_future_logged.get(_k) != args[1:2]:
-        _hub_future_logged[_k] = args[1:2]
-        log.info(message, *args)
-
-
-def _hub_future_worker():
-    """Background thread: after boot, one channel per pass, saves what each channel will air in the next hours as hub future rows, only while the governor allows background work."""
-    # WARNING: nothing here may run during boot or crowd playback: it waits HUB_FUTURE_START_DELAY_SECONDS, stops while _python_heavy_should_pause() says so, and sleeps between channels.
-    if db is None:
-        return
-    if _app_shutting_down.wait(_HUB_FUTURE_START_DELAY_SECONDS):
-        return
-    log.info("[HUB FUTURE] background step starting: one channel per pass, %.0f hours ahead", _HUB_FUTURE_HOURS_AHEAD)
-    while not _app_shutting_down.is_set():
-        _did = 0
-        try:
-            _watched = str(app_state.get("current_channel", "")).zfill(2)
-            _channels = sorted((str(i).zfill(2) for i in range(5, 45)), key=lambda c: (c != _watched, c))
-        except Exception as _swallowed_error:
-            _log_swallowed("_hub_future_worker: _watched = str(app_state.get('current_channel', '')).zfill(2)", _swallowed_error)
-            _channels = [str(i).zfill(2) for i in range(5, 45)]
-        for _ch in _channels:
-            if _app_shutting_down.is_set():
-                return
-            # WARNING: owner 2026-11-21: the future step steps aside while the playback thread changes a channel or opens the next item, a channel is tuning, or a new channel's first show is being found.
-            if _python_heavy_should_pause() or _server_work_should_yield():
-                if _app_shutting_down.wait(_HUB_FUTURE_IDLE_SECONDS if _python_heavy_should_pause() else 1.0):
-                    return
-                continue
-            with _background_activity("hub_future"):
-                _written = _hub_future_for_channel(_ch)
-            if _written:
-                _did += 1
-                if _app_shutting_down.wait(_background_scan_pace_seconds(_HUB_FUTURE_BETWEEN_CHANNELS_SECONDS)):
-                    return
-        station_clock.arm_in("hub_future:day", station_clock.seconds_to_midnight() + 1.0, _hub_future_wake_up)
-        if _did == 0:
-            _hub_future_event.wait(PRIME_RECHECK_SECONDS)
-            _hub_future_event.clear()
-
-
-_hub_rows_seen = {}
-_hub_mode_since = {}
-_hub_sync_lock = threading.Lock()
 
 
 # WARNING: the fallback numbers below must match GUIDE_TABLE_SETTLE_SECONDS, GUIDE_TABLE_RECENT_HOURS and GUIDE_TABLE_IDLE_WAKE_SECONDS in performance_governor.py; they are used only when that module fails to import.
@@ -32783,6 +31901,10 @@ _GUIDE_TABLE_RECENT_S = 3600.0 * (performance_governor.GUIDE_TABLE_RECENT_HOURS 
 _GUIDE_TABLE_IDLE_WAKE_S = performance_governor.GUIDE_TABLE_IDLE_WAKE_SECONDS if performance_governor is not None else 60.0
 # WARNING: the fallback number below must match GUIDE_TABLE_HIDDEN_DAYS in performance_governor.py; it is used only when that module fails to import.
 _GUIDE_TABLE_HIDDEN_DAYS = getattr(performance_governor, "GUIDE_TABLE_HIDDEN_DAYS", 1) if performance_governor is not None else 1
+# WARNING: the fallback number below must match GUIDE_TABLE_YIELD_MAX_SECONDS in performance_governor.py; it is used only when that module fails to import.
+_GUIDE_TABLE_YIELD_MAX_S = performance_governor.GUIDE_TABLE_YIELD_MAX_SECONDS if performance_governor is not None else 5.0
+# WARNING: the fallback number below must match GUIDE_TABLE_LOOK_BACK_SECONDS in performance_governor.py; it is used only when that module fails to import.
+_GUIDE_TABLE_LOOK_BACK_S = performance_governor.GUIDE_TABLE_LOOK_BACK_SECONDS if performance_governor is not None else 3600.0
 # WARNING: the fallback number below must match GUIDE_TABLE_SAVE_EVERY_SECONDS in performance_governor.py; it is used only when that module fails to import.
 _GUIDE_TABLE_SAVE_EVERY_S = getattr(performance_governor, "GUIDE_TABLE_SAVE_EVERY_SECONDS", 300.0) if performance_governor is not None else 300.0
 
@@ -32805,6 +31927,18 @@ def _guide_table_layer(hub, ch, layer, start, end, now_e, since=None):
     return guide_table.layer_cells(hub.future_rows_between(ch, start, end), now_e)
 
 
+def _guide_table_put(ch, cells, span):
+    """Joins a channel's cells (start, end, entry) into the spots the guide draws and puts them in its table; returns (the table's cell count, True when a cell changed)."""
+    start, end, now_e = span
+    # WARNING: 3-day test, 2027-01-01 (ch10 00:00): the day began in the middle of the break after Moon Diner, the show itself had ended before midnight and was not read, so its last commercials went to the show after them, which then stood 4 minutes early in the guide. The layers are read from GUIDE_TABLE_LOOK_BACK_SECONDS before the first spot, and what ended before it is left out here, after the joining.
+    _merged = [c for c in ui._guide_merge_cells([(e, s, en, "") for s, en, e in cells]) if c[2] > start + 0.5]
+    # WARNING: owner 2026-12-22: a channel set up today has made-up listings from midnight up to its first show, in its own order (guide_table.backfill); they are drawn only, and the next midnight's day is all real.
+    _midnight = start + ui.GUIDE_PAST_HALF_HOURS * 1800.0
+    if 0.0 <= now_e - _midnight < 86400.0:
+        _merged = guide_table.backfill(_merged, _midnight)
+    return len(_merged), guide_table.put(ch, start, end, [(s, en, e) for e, s, en, _b in _merged])
+
+
 def _guide_table_shift(hub, ch, layers, span, old_end):
     """Midnight for one channel: the cells of the day that ended are dropped, every other cell stays as built, and only the new last day, from old_end to the span's end, is read from the hub. Returns (cell count, True when a cell changed)."""
     # WARNING: owner 2026-11-27: "when today ends at midnight. clear that days schedule, shift day 2 to day one ... and add day 8 to day 7. one shift in the already known schedule. then buffer in one new day at the end"
@@ -32813,17 +31947,12 @@ def _guide_table_shift(hub, ch, layers, span, old_end):
     if _have is None or _server_guide_rows(ch) is not None:
         return _guide_table_build(hub, ch, layers, {"all"}, span)
     for name in guide_table.LAYERS:
-        kept = [c for c in (_have.get(name) or []) if c[1] > start]
+        kept = [c for c in (_have.get(name) or []) if c[1] > start - _GUIDE_TABLE_LOOK_BACK_S]
         if old_end < end:
             kept += _guide_table_layer(hub, ch, name, max(start, old_end), end, now_e)
         _have[name] = guide_table.tidy_cells(kept, now_e if name != guide_table.LAYER_PAST else None)
     layers[ch] = _have
-    _merged = ui._guide_merge_cells([(e, s, en, "") for s, en, e in guide_table.combine(_have, now_e)])
-    # WARNING: owner 2026-12-22: a channel set up today has made-up listings from midnight up to its first show, in its own order (guide_table.backfill); they are drawn only, and the next midnight's day is all real.
-    _midnight = start + ui.GUIDE_PAST_HALF_HOURS * 1800.0
-    if 0.0 <= now_e - _midnight < 86400.0:
-        _merged = guide_table.backfill(_merged, _midnight)
-    return len(_merged), guide_table.put(ch, start, end, [(s, en, e) for e, s, en, _b in _merged])
+    return _guide_table_put(ch, guide_table.combine(_have, now_e), span)
 
 
 def _guide_table_saved_path():
@@ -32882,9 +32011,34 @@ def _guide_table_load(scope):
 def _server_guide_rows(ch):
     """The rows the server sent for a channel that airs from them (the same list playback reads), or None for a channel this computer plans itself."""
     _rows = _server_rows.get(ch)
-    if not _rows or not (ch in _server_rows_live or _is_server_channel(ch)):
+    if not _rows or not (ch in _server_rows_live or _airs_from_rows(ch)):
         return None
+    if ch in _server_rows_local:
+        return _guide_rows_of_the_hub(ch, _rows)
     return _rows
+
+
+_guide_rows_kept = {}
+
+
+def _guide_rows_of_the_hub(ch, playback_rows):
+    """All the rows this computer's HUB holds for a channel it plans itself (Regular's, or one of its own server profiles'), for the guide's whole week; read again only when the plan was written again."""
+    # WARNING: 3-day test, 2027-01-01: playback keeps the next LOCAL_PROFILE_ROWS_HOURS_AHEAD hours, and the guide took that list, so a profile looked at on the server's own computer had a guide of 12 hours and nothing after.
+    import media_library as _ml
+    _slot = _local_profile_rows_seen["slot"]
+    try:
+        with _ml.schedule_scope_for(_scope_of_own_rows(_slot)):
+            _hub = _ml.shared_schedule_hub()
+            _written = (_slot, _hub.plan_written(ch))
+            _held = _guide_rows_kept.get(ch)
+            if _held is None or _held[0] != _written:
+                _now = station_clock.now_epoch()
+                _raw = _hub_server_raw_rows(_hub, [ch], _now, end_epoch=_now + 3600.0 * (_HUB_FUTURE_HOURS_AHEAD + 24.0)).get(ch) or []
+                _held = _guide_rows_kept[ch] = (_written, sorted((r for r in (_server_row(x) for x in _raw) if r is not None), key=lambda r: (r["start"], r["slot"], r["position"])))
+        return _held[1] or playback_rows
+    except Exception as _swallowed_error:
+        _log_swallowed("_guide_rows_of_the_hub", _swallowed_error)
+        return playback_rows
 
 
 def _server_guide_cells(rows, start, end):
@@ -32909,7 +32063,7 @@ def _guide_table_build_server(hub, ch, layers, rows, span):
     start, end, now_e = span
     _first = float(rows[0]["start"])
     _past = []
-    for _s, _e, _entry in _guide_table_layer(hub, ch, guide_table.LAYER_PAST, start, end, now_e):
+    for _s, _e, _entry in _guide_table_layer(hub, ch, guide_table.LAYER_PAST, start - _GUIDE_TABLE_LOOK_BACK_S, end, now_e):
         if _s >= _first - 0.5:
             continue
         if _e > _first:
@@ -32917,13 +32071,9 @@ def _guide_table_build_server(hub, ch, layers, rows, span):
             _entry["duration"] = _first - _s
             _e = _first
         _past.append((_s, _e, _entry))
-    _plan = _server_guide_cells(rows, start, end)
+    _plan = _server_guide_cells(rows, start - _GUIDE_TABLE_LOOK_BACK_S, end)
     layers[ch] = {guide_table.LAYER_PAST: _past, guide_table.LAYER_PLAN: _plan, guide_table.LAYER_FUTURE: []}
-    _merged = ui._guide_merge_cells([(e, s, en, "") for s, en, e in _past + _plan])
-    _midnight = start + ui.GUIDE_PAST_HALF_HOURS * 1800.0
-    if 0.0 <= now_e - _midnight < 86400.0:
-        _merged = guide_table.backfill(_merged, _midnight)
-    return len(_merged), guide_table.put(ch, start, end, [(s, en, e) for e, s, en, _b in _merged])
+    return _guide_table_put(ch, _past + _plan, span)
 
 
 def _guide_table_build(hub, ch, layers, kinds, span):
@@ -32932,26 +32082,24 @@ def _guide_table_build(hub, ch, layers, kinds, span):
     if _srv_rows is not None:
         return _guide_table_build_server(hub, ch, layers, _srv_rows, span)
     start, end, now_e = span
+    start -= _GUIDE_TABLE_LOOK_BACK_S
     _have = layers.get(ch)
     if _have is None or "all" in kinds or "history" in kinds:
-        _have = {name: _guide_table_layer(hub, ch, name, start, end, now_e) for name in guide_table.LAYERS}
+        # WARNING: 3-day test, 2027-01-01 (ch05 16:45): the plan is read before the history, so a show that goes on air between the two reads is in both of them and never in neither (_rows_kept_by_the_hub does the same).
+        _have = {name: _guide_table_layer(hub, ch, name, start, end, now_e) for name in (guide_table.LAYER_PLAN, guide_table.LAYER_PAST, guide_table.LAYER_FUTURE)}
     else:
         if "progress" in kinds or "plan" in kinds:
             # WARNING: a show starting or ending only moves the newest rows from plan to history; the history older than GUIDE_TABLE_RECENT_HOURS is kept as built and the rest is read again.
             _since = max(start, now_e - _GUIDE_TABLE_RECENT_S)
+            _plan_first = _guide_table_layer(hub, ch, guide_table.LAYER_PLAN, start, end, now_e)
             _have[guide_table.LAYER_PAST] = guide_table.tidy_cells(
                 [c for c in _have[guide_table.LAYER_PAST] if c[1] <= _since]
                 + _guide_table_layer(hub, ch, guide_table.LAYER_PAST, start, end, now_e, since=_since))
-            _have[guide_table.LAYER_PLAN] = _guide_table_layer(hub, ch, guide_table.LAYER_PLAN, start, end, now_e)
+            _have[guide_table.LAYER_PLAN] = _plan_first
         if "future" in kinds:
             _have[guide_table.LAYER_FUTURE] = _guide_table_layer(hub, ch, guide_table.LAYER_FUTURE, start, end, now_e)
     layers[ch] = _have
-    _merged = ui._guide_merge_cells([(e, s, en, "") for s, en, e in guide_table.combine(_have, now_e)])
-    # WARNING: owner 2026-12-22: a channel set up today has made-up listings from midnight up to its first show, in its own order (guide_table.backfill); they are drawn only, and the next midnight's day is all real.
-    _midnight = start + ui.GUIDE_PAST_HALF_HOURS * 1800.0
-    if 0.0 <= now_e - _midnight < 86400.0:
-        _merged = guide_table.backfill(_merged, _midnight)
-    return len(_merged), guide_table.put(ch, start, end, [(s, en, e) for e, s, en, _b in _merged])
+    return _guide_table_put(ch, guide_table.combine(_have, now_e), span)
 
 
 def _guide_table_worker():
@@ -32969,7 +32117,9 @@ def _guide_table_worker():
                 return
             continue
         try:
-            while _python_heavy_should_pause():
+            # WARNING: 3-day test, 2027-01-01 (ch08 to ch11 OFF-AIR in the guide for 8 minutes after their schedule was written): the guide gives way to channel changes and loads, but never longer than GUIDE_TABLE_YIELD_MAX_SECONDS, or a viewer who keeps changing channels keeps an old guide.
+            _gave_way = time.monotonic()
+            while _python_heavy_should_pause() and time.monotonic() - _gave_way < _GUIDE_TABLE_YIELD_MAX_S:
                 if _app_shutting_down.wait(_wait_s("WAIT_MAIN_GUIDE_TABLE_WORKER_WAIT_2", 0.25)):
                     return
             _now = broadcast_clock.now()
@@ -33043,240 +32193,6 @@ def _hub_channel_key(channel_key):
     return str(channel_key).zfill(2)
 
 
-def _hub_channel_mode(channel_key):
-    """The slot mode the hub labels a channel's rows with: its scheduling mode, or visualizer for a visualizer channel."""
-    _info = db.channels_db.get(_hub_channel_key(channel_key), {}) if db is not None else {}
-    return "visualizer" if _info.get("is_visualizer", False) else str(_info.get("scheduling_mode", "random_slots"))
-
-
-def _hub_bundles_for(channel, raw_tracks):
-    """The series and movie bundles of a channel's active files, or None when they cannot be worked out, so a row is then saved without a bundle."""
-    if not raw_tracks:
-        return None
-    try:
-        return media.bundles_of_tracks(raw_tracks)
-    except Exception as _e:
-        _log_warn_throttled("hub_bundles_" + str(channel), "[HUB SCHEDULE] ch%s: could not work out the bundles for the round number: %s", channel, _e)
-        return None
-
-
-_hub_row_sync_pending = {}
-_hub_row_sync_lock = threading.Lock()
-_hub_row_sync_wake = threading.Event()
-_hub_row_sync_thread = None
-
-
-def _request_hub_row_sync(channel_key, block_key, timeline, target_show, position_in_playlist, bundle_tracks=None, clock_shift_seconds=0.0):
-    """Hands the hub row save for a block to the HubRowSync thread with the moment it was asked for; a newer request for the same channel replaces one not saved yet."""
-    # WARNING: saving a block's rows took about 0.3 s per save on the thread that draws the screen (owner log 2026-11-01 22:03:16, a 1448 ms freeze tuning to ch09); it runs on its own thread and goes through the governor's gate, so it waits while a channel is being tuned.
-    global _hub_row_sync_thread
-    _now_epoch = broadcast_clock.now().timestamp()
-    with _hub_row_sync_lock:
-        _hub_row_sync_pending[_hub_channel_key(channel_key)] = (
-            channel_key, block_key, timeline, target_show, position_in_playlist, bundle_tracks, clock_shift_seconds, _now_epoch)
-        if _hub_row_sync_thread is None or not _hub_row_sync_thread.is_alive():
-            _hub_row_sync_thread = threading.Thread(target=_hub_row_sync_worker, daemon=True, name="HubRowSync")
-            _hub_row_sync_thread.start()
-    _hub_row_sync_wake.set()
-
-
-def _hub_row_sync_worker():
-    """Saves the requested hub rows one channel at a time, each inside the governor's gate."""
-    while not _app_shutting_down.is_set():
-        _hub_row_sync_wake.wait(_wait_s("WAIT_MAIN_HUB_ROW_SYNC_WORKER_WAIT", 1.0))
-        _hub_row_sync_wake.clear()
-        while True:
-            with _hub_row_sync_lock:
-                if not _hub_row_sync_pending:
-                    break
-                _channel = next(iter(_hub_row_sync_pending))
-                _args = _hub_row_sync_pending.pop(_channel)
-            try:
-                if performance_governor is None:
-                    _sync_hub_rows_for_block(*_args[:7], now_epoch=_args[7])
-                else:
-                    with performance_governor.gate("hub_rows", label="ch%s" % _channel):
-                        _sync_hub_rows_for_block(*_args[:7], now_epoch=_args[7])
-            except Exception as _hub_row_sync_error:
-                _log_warn_throttled("hub_row_sync_" + _channel, "[HUB SCHEDULE] ch%s: the rows could not be saved: %s", _channel, _hub_row_sync_error)
-
-
-def _lineup_change_text(old_signature, new_signature, old_airing, new_airing):
-    """One line saying what differs between two block timelines: how many entries each has, the files only in one of them, the entries whose length changed, and the show airing before and after."""
-    def _name(path):
-        return str(path or "").replace("\\", "/").rsplit("/", 1)[-1] or "?"
-    old_by = {}
-    for _e in old_signature:
-        old_by.setdefault(_e[0], _e[1])
-    new_by = {}
-    for _e in new_signature:
-        new_by.setdefault(_e[0], _e[1])
-    added = [_name(p) for p in new_by if p not in old_by]
-    removed = [_name(p) for p in old_by if p not in new_by]
-    resized = [_name(p) for p in new_by if p in old_by and abs(new_by[p] - old_by[p]) >= 0.5]
-    def _some(names):
-        return ", ".join(names[:4]) + (" and %d more" % (len(names) - 4) if len(names) > 4 else "") if names else "none"
-    def _airing_name(sig, idx):
-        return _name(sig[idx][0]) if isinstance(idx, int) and 0 <= idx < len(sig) else "?"
-    return "%d entries before, %d after; only in the new one: %s; only in the old one: %s; length changed: %s; airing before: %s, now: %s" % (
-        len(old_signature), len(new_signature), _some(added), _some(removed), _some(resized),
-        _airing_name(old_signature, old_airing), _airing_name(new_signature, new_airing))
-
-
-def _sync_hub_rows_for_block(channel_key, block_key, timeline, target_show, position_in_playlist, bundle_tracks=None, clock_shift_seconds=0.0, now_epoch=None):
-    """Keeps the hub's rows for the block in step with the clock: writes the planned rows, rewrites the planned ones when lengths change, opens a new set of rows when the block was rebuilt with other files, run again, or its slot mode changed and held, marks what has passed as aired and what is on now as airing."""
-    # WARNING: this only records; nothing reads the rows yet, so a failure here must never stop the scheduler, it acts only when the timeline, the airing entry, the block's start or the slot mode changed so it costs nothing on most calls, a second caller while one is writing leaves at once instead of waiting, and a slot mode that has not held for HUB_MODE_SWITCH_SETTLE_SECONDS changes nothing yet.
-    if not _hub_sync_lock.acquire(blocking=False):
-        return
-    try:
-        if not timeline or target_show is None:
-            return
-        _key = (_hub_channel_key(channel_key), str(block_key))
-        _signature = tuple((e.get("path"), round(float(e.get("duration", 0) or 0), 1), bool(e.get("is_commercial"))) for e in timeline)
-        _airing = next((i for i, e in enumerate(timeline) if e is target_show), None)
-        if _airing is None:
-            _airing = next((i for i, e in enumerate(timeline)
-                            if e.get("path") == target_show.get("path") and e.get("start_time") == target_show.get("start_time")), None)
-        if _airing is None:
-            return
-        _mode = _hub_channel_mode(channel_key)
-        _mono = time.monotonic()
-        _tracked = _hub_mode_since.get(_key[0])
-        if _tracked is None:
-            _hub_mode_since[_key[0]] = (_mode, _mono - _HUB_MODE_SWITCH_SETTLE_SECONDS)
-        elif _tracked[0] != _mode:
-            _hub_mode_since[_key[0]] = (_mode, _mono)
-        _seen = _hub_rows_seen.get(_key)
-        if _seen is not None and _seen[4] != _mode and _mono - _hub_mode_since[_key[0]][1] < _HUB_MODE_SWITCH_SETTLE_SECONDS:
-            return
-        _now_epoch = broadcast_clock.now().timestamp() if now_epoch is None else float(now_epoch)
-        _clock_moment = _now_epoch + float(clock_shift_seconds or 0)
-        _start_epoch = _clock_moment - float(position_in_playlist or 0)
-        if (_seen is not None and _seen[0] == _signature and _seen[1] == _airing and _seen[4] == _mode
-                and abs(_seen[2] - _start_epoch) <= _HUB_ROW_GENERATION_START_TOLERANCE_SECONDS):
-            return
-        import media_library as _ml
-        _hub = _ml.shared_schedule_hub()
-        if (_seen is None or _seen[0] != _signature or _seen[4] != _mode
-                or abs(_seen[2] - _start_epoch) > _HUB_ROW_GENERATION_START_TOLERANCE_SECONDS):
-            if _seen is not None and _seen[0] != _signature:
-                log.info("[SCHEDULE LINEUP] ch%s block=%s: the lineup changed while it was airing: %s",
-                         _key[0], _key[1], _lineup_change_text(_seen[0], _signature, _seen[1], _airing))
-            _bundles = _hub_bundles_for(_key[0], bundle_tracks)
-            _slot, _written, _skipped, _opened = _hub.place_rows(
-                _key[0], _key[1], media.schedule_rows_from_timeline(timeline, _start_epoch, _bundles),
-                airing_position=_airing, now_epoch=_now_epoch, start_tolerance=_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS, mode=_mode)
-            if _opened and _seen is not None and _seen[4] != _mode:
-                log.info("[HUB SCHEDULE] ch%s block=%s: the slot mode changed from %s to %s and held; the old set of rows is put aside with its unaired rows kept, the new rows go to %s, %d planned rows written",
-                         _key[0], _key[1], _seen[4], _mode, _slot, _written)
-            elif _opened:
-                log.info("[HUB SCHEDULE] ch%s block=%s: the block was rebuilt with other files or started again; its rows now go to %s, %d planned rows written, the earlier rows stay as history", _key[0], _key[1], _slot, _written)
-            if _opened:
-                _first_unmarked = _airing
-            else:
-                _first_unmarked = 0
-        else:
-            _slot = _seen[3]
-            _first_unmarked = _seen[1]
-        for _position in range(_first_unmarked, _airing):
-            _hub.mark(_key[0], _slot, _position, "aired")
-        _hub.mark(_key[0], _slot, _airing, "airing")
-        _left_airing, _left_planned = _hub.close_passed_rows(_key[0], _now_epoch, _slot, _airing)
-        if _left_airing or _left_planned:
-            log.info("[HUB SCHEDULE] ch%s block=%s: the clock has left %d row(s) airing and %d planned row(s) of earlier blocks behind (block change, or the app was off); they are marked aired",
-                     _key[0], _key[1], _left_airing, _left_planned)
-        _hub_rows_seen[_key] = (_signature, _airing, _start_epoch, _slot, _mode)
-        _compare_hub_clock_answer(_hub, _key[0], _key[1], _clock_moment, target_show)
-        if len(_hub_rows_seen) > 60:
-            for _old_key in list(_hub_rows_seen)[:-40]:
-                _hub_rows_seen.pop(_old_key, None)
-    except Exception as _e:
-        _log_warn_throttled("hub_schedule_sync", "[HUB SCHEDULE] ch%s block=%s: could not update the hub's rows: %s", channel_key, block_key, _e)
-    finally:
-        _hub_sync_lock.release()
-
-
-def _compare_hub_clock_answer(hub, channel, block_key, epoch, target_show):
-    """Asks the hub what is on this channel at this clock moment and compares it with the scheduler's pick; a disagreement is written to the log and nothing on air changes."""
-    # WARNING: this only reports; it must never change what airs or stop the scheduler, and it runs only when the airing entry or the timeline changed.
-    try:
-        _path = str(target_show.get("path") or "")
-        _kind = "commercial" if target_show.get("is_commercial") else "episode"
-
-        def _same(_row):
-            return _row is not None and _row["path"] == _path and _row["kind"] == _kind
-
-        _row = hub.at(channel, epoch)
-        if _same(_row) or _same(hub.at(channel, epoch - _HUB_CLOCK_COMPARE_GRACE_SECONDS)) or _same(hub.at(channel, epoch + _HUB_CLOCK_COMPARE_GRACE_SECONDS)):
-            log.info("[HUB CLOCK] ch%s block=%s: the hub and the scheduler agree on %s", channel, block_key, os.path.basename(_path))
-        elif _row is None:
-            _log_warn_throttled("hub_clock_" + str(channel), "[HUB CLOCK] ch%s block=%s: the scheduler has %s on air and the hub has no row for this moment", channel, block_key, os.path.basename(_path))
-        else:
-            _log_warn_throttled(
-                "hub_clock_" + str(channel),
-                "[HUB CLOCK] ch%s block=%s: the scheduler has %s (%s) on air and the hub says %s (%s), slot=%s position=%s starts=%.0f length=%.0f state=%s",
-                channel, block_key, os.path.basename(_path), _kind, os.path.basename(str(_row["path"])), _row["kind"],
-                _row["slot_key"], _row["position"], float(_row["planned_start"] or 0), float(_row["used_length"] or 0), _row["state"])
-    except Exception as _e:
-        _log_warn_throttled("hub_clock_compare", "[HUB CLOCK] ch%s block=%s: could not ask the hub what is on air: %s", channel, block_key, _e)
-
-
-_hub_airing_memo = {}
-
-
-def _hub_airing_entry(channel_key, block_key, timeline, target_show, position_in_playlist, clock_shift_seconds=0.0):
-    """Asks the hub which row covers the clock moment of the scheduler's pick and returns the block timeline entry that row names, or None when the hub has no row for that moment or its row does not name the entry the clock position falls in."""
-    # WARNING: this only reads; whenever it returns None the caller keeps the timeline's own pick, so a failure here must never stop the scheduler or change what airs (R16, R18); the hub is asked only when the airing entry or the timeline changed, or once per HUB_AIRING_LOOKUP_RETRY_SECONDS after a miss, so the library lock is not taken on every pass.
-    try:
-        if not timeline or target_show is None:
-            return None
-        _airing = next((i for i, e in enumerate(timeline) if e is target_show), None)
-        if _airing is None:
-            return None
-        _key = (_hub_channel_key(channel_key), str(block_key))
-        _signature = tuple((e.get("path"), round(float(e.get("duration", 0) or 0), 1), bool(e.get("is_commercial"))) for e in timeline)
-        _memo = _hub_airing_memo.get(_key)
-        _mono = time.monotonic()
-        if _memo is not None and _memo[0] == _signature and _memo[1] == _airing:
-            if _memo[2]:
-                return timeline[_airing]
-            if _mono - _memo[3] < _HUB_AIRING_LOOKUP_RETRY_SECONDS:
-                return None
-        import media_library as _ml
-        _epoch = broadcast_clock.now().timestamp() + float(clock_shift_seconds or 0)
-        _row = _ml.shared_schedule_hub().at(_key[0], _epoch, busy=_ml.LIBRARY_BUSY)
-        if _row is _ml.LIBRARY_BUSY:
-            return None
-        _entry = None
-        if _row is not None and str(_row["slot_key"]).split("#g")[0] == _key[1]:
-            _kind = "commercial" if timeline[_airing].get("is_commercial") else "episode"
-            _index = int(_row["position"])
-            if 0 <= _index < len(timeline) and _index == _airing and _row["path"] == timeline[_airing].get("path") and _row["kind"] == _kind:
-                _entry = timeline[_airing]
-        _hub_airing_memo[_key] = (_signature, _airing, _entry is not None, _mono)
-        if len(_hub_airing_memo) > 60:
-            for _old_key in list(_hub_airing_memo)[:-40]:
-                _hub_airing_memo.pop(_old_key, None)
-        return _entry
-    except Exception as _e:
-        _log_warn_throttled("hub_airing_entry", "[HUB CLOCK] ch%s block=%s: could not ask the hub for the airing entry, the timeline's pick stays: %s", channel_key, block_key, _e)
-        return None
-
-
-def _write_prebuilt_block_to_hub(channel_key, block_key, lineup, raw_tracks=None):
-    """Records the show order the Add Media prebuild dealt for a block that is not on air yet, as planned rows with no start times."""
-    # WARNING: when the block goes live _sync_hub_rows_for_block writes the full timeline over these planned rows; nothing reads them yet, so a failure here must never stop Add Media.
-    try:
-        import media_library as _ml
-        _slot, _written, _skipped, _opened = _ml.shared_schedule_hub().place_rows(
-            _hub_channel_key(channel_key), str(block_key), media.schedule_rows_from_lineup(lineup, _hub_bundles_for(_hub_channel_key(channel_key), raw_tracks)),
-            now_epoch=broadcast_clock.now().timestamp(), start_tolerance=_HUB_ROW_GENERATION_START_TOLERANCE_SECONDS,
-            mode=_hub_channel_mode(channel_key))
-        log.info("[HUB SCHEDULE] ch%s block=%s: Add Media prebuild recorded %d planned rows, %d kept as history", channel_key, block_key, _written, _skipped)
-    except Exception as _e:
-        _log_warn_throttled("hub_schedule_prebuild", "[HUB SCHEDULE] ch%s block=%s: could not record the Add Media prebuild: %s", channel_key, block_key, _e)
-
-
 def _mark_hub_row_static(channel_key, file_path):
     """Marks the hub's airing row for a file that would not play as a Static slot."""
     try:
@@ -33310,7 +32226,7 @@ def _hub_playback_guard(channel_key):
 _prime_context = threading.local()
 
 
-def calculate_slotted_playback_state(channel_id, snap_internal_advance=False, trust_recent_stop=False,
+def calculate_slotted_playback_state(channel_id, snap_internal_advance=False,
                                      allow_cold_anchor_resume=False):
     """What a station is airing now. Everything that wants to know (channel change, previews, the watchdog) asks here; the answer comes from the hub's record of the show on air with the seek moved forward by the clock. When the hub has nothing valid for this moment it reaches out to the scheduler, which stays the writer, and remembers the reply."""
     # WARNING: playback talks to the hub and the hub talks to the scheduler; a Static answer is never remembered; the next item (an advance) is answered from the items the scheduler prepared ahead (owner 2026-11-21: "STAY ON SCHEDULE AT ALL TIMES"), and only a recent-stop or cold-anchor request always goes to the scheduler because it reads the player.
@@ -33320,7 +32236,8 @@ def calculate_slotted_playback_state(channel_id, snap_internal_advance=False, tr
         # WARNING: owner 2026-11-11: while the saved server is being found nothing of the regular channels is aired; the screen stays blank and the pick is used the moment the server is seen.
         return {"mode": "Static", "file": "", "seek": 0, "reason": "awaiting_server_pick",
                 "reason_detail": "waiting for the saved server"}
-    _plain = not (trust_recent_stop or allow_cold_anchor_resume)
+    # WARNING: owner 2026-12-31: a channel tuned again is answered from its cached line-up like any other tune; only a start, when nothing is cached yet, asks the scheduler for the place it was left at.
+    _plain = not allow_cold_anchor_resume
     _on_screen = threading.current_thread() is threading.main_thread()
     _hub = None
     _epoch = None
@@ -33342,7 +32259,8 @@ def calculate_slotted_playback_state(channel_id, snap_internal_advance=False, tr
     if _on_screen:
         # WARNING: owner 2026-11-21: the screen thread never runs the scheduler, whatever it asks for; it reads what the hub and the scheduler's last answer hold, and the playback thread does every advance that moves saved positions.
         return _screen_scheduler_answer(_key, _hub, _epoch)
-    _state = _station_playback_state(_key, _epoch, snap_internal_advance, trust_recent_stop, allow_cold_anchor_resume)
+    _state = _station_playback_state(_key, _epoch, snap_internal_advance, allow_cold_anchor_resume)
+    _epoch = _answer_epoch(_key, _state, _epoch)
     _hub_remember_state(_hub, _key, _state, _epoch)
     _screen_scheduler_answers[_key] = {"state": _state, "at": time.monotonic(), "epoch": _epoch}
     return _state
@@ -33413,10 +32331,18 @@ def _screen_ask_loop():
                 # WARNING: owner 2026-12-22 (send_logs72: "static playback stall after a show ended instead of that show being ready to play and already buffered"): this answer was asked at the clock's own time, while the screen asks at the time the channel plays at (_channel_play_epoch); for a channel playing behind its rows the screen then got this clock-time answer back, its schedule place never moved with the count, and every keep-on-time look took the same gap off again (ch05 -0.17 s, -7.5, -14.3 ... -15,886 s, 4.4 hours), so the clock flipped between two items and opened ones nothing had buffered.
                 _epoch = _channel_play_epoch(_channel)
                 _fresh = _station_playback_state(_channel, _epoch)
+                _epoch = _answer_epoch(_channel, _fresh, _epoch)
                 _hub_remember_state(_hub, _channel, _fresh, _epoch)
                 _screen_scheduler_answers[_channel] = {"state": _fresh, "at": time.monotonic(), "epoch": _epoch}
             except Exception as _swallowed_error:
                 _log_swallowed("_screen_ask_loop: asking the scheduler for the screen", _swallowed_error)
+
+
+def _answer_epoch(channel_key, state, epoch):
+    """The clock moment a scheduler answer holds for: the one the scheduler read itself, or epoch for an answer that was worked out for epoch."""
+    # WARNING: 3-day test, 2027-01-01 (ch10 22:28): the answer was kept under the moment before the work began, so the show on air ran ahead of its own clock by as long as the work took.
+    _held = _scheduler_answered_at.get(channel_key)
+    return _held[1] if _held is not None and _held[0] == id(state) else epoch
 
 
 def _hub_remember_state(hub, channel_key, state, epoch):
@@ -33442,10 +32368,11 @@ def _hub_writer_step(channel_key):
     _state = _station_playback_state(channel_key, _play_epoch)
     _hub_writer_checked[channel_key] = time.monotonic()
     # WARNING: owner 2026-12-23 (send_logs78): a channel with nothing on air has no end; taking the play time from it failed every pass ("unsupported operand type(s) for -: 'NoneType' and 'float'"), so its empty answer never reached the hub and the guide kept its old plan.
-    _ends = _airing_item_end_epoch(_state, _play_epoch)
+    _answered = _answer_epoch(channel_key, _state, _play_epoch)
+    _ends = _airing_item_end_epoch(_state, _answered)
     _hub_writer_item_ends[channel_key] = None if _ends is None else _ends - (_play_epoch - _epoch)
     _hub = _ml.shared_schedule_hub()
-    _hub_remember_state(_hub, channel_key, _state, _play_epoch)
+    _hub_remember_state(_hub, channel_key, _state, _answered)
     _mark_server_rows_progress(_hub, _hub_channel_key(channel_key), _epoch)
     # WARNING: owner 2026-11-21: what opening the show on air and the next items needs is read here, on the writer's beat, so a channel change or the next item never looks it up at the last minute.
     _warm_open_facts(channel_key, [_item.get("file") for _start, _item in _hub.prepared_items(channel_key, _hub_playback_guard(channel_key))
@@ -33540,7 +32467,7 @@ def _take_server_rows(channels, unlink_dropped=False):
     _ready = []
     for _ch, _raw in (channels or {}).items():
         _ch = str(_ch).zfill(2)
-        if not _is_server_channel(_ch):
+        if not _airs_from_rows(_ch):
             continue
         _rows = sorted((r for r in (_server_row(x) for x in (_raw or [])) if r is not None), key=lambda r: (r["start"], r["slot"], r["position"]))
         if not _rows:
@@ -33548,19 +32475,22 @@ def _take_server_rows(channels, unlink_dropped=False):
         _was = _server_rows.get(_ch)
         _server_rows[_ch] = _rows
         _server_rows_on_air.pop(_ch, None)
+        _hub_writer_redo.add(_ch)
         if _was is None or [(r["start"], r["length"], r["entry"].get("path")) for r in _was] != [(r["start"], r["length"], r["entry"].get("path")) for r in _rows]:
             # WARNING: the guide reads a server channel's rows from this list (_guide_table_build_server), so a new list tells the guide's table at once.
-            _ml_note_server_rows_change(_ch)
+            if _ch not in _server_rows_local:
+                _ml_note_server_rows_change(_ch)
         if _ch in _server_rows_live:
             _queue_server_rows_place(_ch)
         else:
             _switch_to_server_rows(_ch)
-            _ready.append(_ch)
+            if _is_server_channel(_ch):
+                _ready.append(_ch)
     if _ready:
         log.info("[SERVER ROWS] the server's schedule is here for %s; they air from it now", ", ".join("ch" + c for c in sorted(_ready)))
     # WARNING: owner 2026-12-23 (send_logs78: "check regular mode to see if it has the same issues. then streaming"): the server sends only channels it has rows for, and a channel it stopped sending kept the rows held here, so it went on airing and listing its old plan until the program was restarted.
     _sent = {str(_ch).zfill(2) for _ch, _raw in (channels or {}).items() if _raw}
-    for _ch in sorted(_c for _c in list(_server_rows) if _c not in _sent and _is_server_channel(_c)):
+    for _ch in sorted(_c for _c in list(_server_rows) if _c not in _sent and _airs_from_rows(_c)):
         for _held in (_server_rows, _server_rows_starts, _server_rows_on_air, _server_rows_placed, _server_rows_marked, _server_rows_watched_at_last_ask):
             _held.pop(_ch, None)
         _screen_scheduler_answers.pop(_ch, None)
@@ -33601,7 +32531,7 @@ def _resume_server_rows_in_scope(_ml, _scope):
         if _ch in _server_rows:
             continue
         try:
-            _held = _hub.rows_between(_ch, _now - SERVER_ROWS_BEHIND_S, _end, _now, full=True) + _hub.planned_rows_between(_ch, _now - SERVER_ROWS_BEHIND_S, _end)
+            _held = _rows_kept_by_the_hub(_hub, _ch, _now - SERVER_ROWS_BEHIND_S, _end, _now)
             _rows = [_server_row([r["planned_start"], r.get("used_length"), r.get("kind"), r.get("slot_key"), r.get("position"),
                                   r.get("guide_entry") or {"path": r.get("path")}]) for r in _held]
             _server_rows.setdefault(_ch, sorted((r for r in _rows if r is not None), key=lambda r: (r["start"], r["slot"], r["position"])))
@@ -33669,8 +32599,31 @@ _local_profile_slot_noted = [None]
 def _local_profile_raw_rows(hub, slot_id, channel_keys, now_epoch):
     """{channel: [[start, length, kind, slot key, position, guide entry], ...]} of the rows the HUB keeps for one of this computer's server profiles, the shape a server sends its Users; a channel with no rows is left out."""
     import media_library as _ml
-    with _ml.schedule_scope_for(_ml.schedule_scope_of_slot(slot_id)):
+    with _ml.schedule_scope_for(_scope_of_own_rows(slot_id)):
         return _hub_server_raw_rows(hub, channel_keys, now_epoch)
+
+
+def _scope_of_own_rows(slot_id):
+    """The HUB's place the rows planned on this computer are filed under: a server profile's own, or Regular's."""
+    import media_library as _ml
+    return "" if slot_id == regular_planner.REGULAR else _ml.schedule_scope_of_slot(slot_id)
+
+
+def _own_rows_slot():
+    """Whose rows planned on this computer are on screen: a server profile's slot, regular_planner.REGULAR for this computer's own channels, or None while a server is streamed."""
+    _slot = app_state.get("active_local_profile") or _editing_slot()
+    if _slot is not None:
+        return _slot
+    return regular_planner.REGULAR if _mode_now() == "regular" and not app_state.get("_server_pick_hold") else None
+
+
+def _rows_kept_by_the_hub(hub, channel_key, start_epoch, end_epoch, now_epoch):
+    """The channel's aired, airing and planned rows over a time span, each once."""
+    # WARNING: 3-day test, 2027-01-01 (ch05 08:14:53): the planned rows are read first, so a show that goes on air between the two reads is in both of them; read second, it would be in neither, missing from the guide, and the channel on Static.
+    _planned = hub.planned_rows_between(channel_key, start_epoch, end_epoch)
+    _aired = hub.rows_between(channel_key, start_epoch, end_epoch, now_epoch, full=True)
+    _have = {(str(r.get("slot_key")), int(r.get("position") or 0)) for r in _aired}
+    return _aired + [r for r in _planned if (str(r.get("slot_key")), int(r.get("position") or 0)) not in _have]
 
 
 def _hub_server_raw_rows(hub, channel_keys, now_epoch, start_epoch=None, end_epoch=None, lineup_filter=True):
@@ -33680,7 +32633,7 @@ def _hub_server_raw_rows(hub, channel_keys, now_epoch, start_epoch=None, end_epo
     _end = now_epoch + 3600.0 * LOCAL_PROFILE_ROWS_HOURS_AHEAD if end_epoch is None else end_epoch
     _start = now_epoch - SERVER_ROWS_BEHIND_S if start_epoch is None else start_epoch
     for _ch in channel_keys:
-        _held = hub.rows_between(_ch, _start, _end, now_epoch, full=True) + hub.planned_rows_between(_ch, _start, _end)
+        _held = _rows_kept_by_the_hub(hub, _ch, _start, _end, now_epoch)
         _media = set()
         if lineup_filter:
             try:
@@ -33728,7 +32681,8 @@ def _local_profile_rows_step():
     import media_library as _ml
     _seen = _local_profile_rows_seen
     _editing = _editing_slot()
-    _slot = app_state.get("active_local_profile") or _editing
+    _slot = _own_rows_slot()
+    _regular = _slot == regular_planner.REGULAR
     if _slot != _seen["slot"]:
         if _seen["slot"] is not None:
             _forget_local_profile_rows()
@@ -33737,15 +32691,16 @@ def _local_profile_rows_step():
     if _slot is None or db is None:
         return False
     _channels = sorted(_ch for _ch, _info in db.channels_db.items()
-                       if isinstance(_info, dict) and (_info.get("server_locked", False) or _editing is not None) and _info.get("active", True) and str(_ch).isdigit() and 5 <= int(_ch) <= 44)
+                       if isinstance(_info, dict) and (_regular != bool(_info.get("server_locked", False)) or _editing is not None) and _info.get("active", True) and str(_ch).isdigit() and 5 <= int(_ch) <= 44)
     _raw = _local_profile_raw_rows(_ml.shared_schedule_hub(), _slot, _channels, station_clock.now_epoch())
     for _ch in _channels:
         if _ch not in _raw and _ch not in _seen["empty_noted"]:
             _seen["empty_noted"].add(_ch)
-            if _server_channel_has_no_media(_ch):
+            if _regular or _server_channel_has_no_media(_ch):
                 continue
             log.warning("[SERVER ROWS] profile %s ch%s: the server service has no rows for it in this computer's HUB yet; it waits for them (this program never works one out itself)", _slot, _ch)
-    _signature = tuple((_ch, len(_rows), _rows[0][0], _rows[-1][0]) for _ch, _rows in sorted(_raw.items()))
+    # WARNING: every row's start and file count: a plan written again can have as many rows over the same hours as the one before it.
+    _signature = tuple((_ch, hash(tuple((_r[0], str((_r[5] or {}).get("path"))) for _r in _rows))) for _ch, _rows in sorted(_raw.items()))
     if _signature == _seen["signature"]:
         return False
     _seen["signature"] = _signature
@@ -33753,18 +32708,23 @@ def _local_profile_rows_step():
     _take_server_rows(_raw)
     # WARNING: owner 2026-12-14 (the guide showed OFF-AIR on every channel of the profile while each channel played): the service writes its rows into the HUB from its own process, so this program's guide was never told and kept the empty table it built before they came; a channel whose rows from the service are new or reach further is read again by the guide.
     _reach = _seen.setdefault("reach", {})
-    for _ch, _rows in _raw.items():
-        _ends = (len(_rows), _rows[-1][0])
-        if _reach.get(_ch) is None or _reach[_ch][1] != _ends[1]:
-            _ml.note_schedule_change(_ch, "plan")
-        _reach[_ch] = _ends
+    with _ml.schedule_scope_for(_scope_of_own_rows(_slot)):
+        for _ch in _raw:
+            _written = _ml.shared_schedule_hub().plan_written(_ch)
+            if _reach.get(_ch) != _written:
+                _ml.note_schedule_change(_ch, "plan")
+            _reach[_ch] = _written
     _taken = ", ".join("ch" + c for c in sorted(_raw)) or "no channel"
     # WARNING: owner 2026-12-04 ("for sure anything that repeats in the logs"): the rows are taken again each time the service's window moves on (about every 30 s); the line is written when the profile or its channels change and otherwise once per LOCAL_PROFILE_ROWS_LOG_SECONDS.
     _now = time.monotonic()
     if _seen.get("logged_channels") != (_slot, _taken) or _now - _seen.get("logged_at", -1e9) >= LOCAL_PROFILE_ROWS_LOG_S:
         _seen.update({"logged_channels": (_slot, _taken), "logged_at": _now})
-        log.info("[SERVER ROWS] profile %s: the service's rows for %s taken from this computer's HUB (%d row(s)); the same rows its Users play (taken again as they move on, this line at most once per %d s)",
-                 _slot, _taken, sum(len(v) for v in _raw.values()), int(LOCAL_PROFILE_ROWS_LOG_S))
+        if _regular:
+            log.info("[REGULAR PLAN] %s air the schedule this computer planned, from its HUB (%d row(s) for the next hours; this line at most once per %d s)",
+                     _taken, sum(len(v) for v in _raw.values()), int(LOCAL_PROFILE_ROWS_LOG_S))
+        else:
+            log.info("[SERVER ROWS] profile %s: the service's rows for %s taken from this computer's HUB (%d row(s)); the same rows its Users play (taken again as they move on, this line at most once per %d s)",
+                     _slot, _taken, sum(len(v) for v in _raw.values()), int(LOCAL_PROFILE_ROWS_LOG_S))
     return True
 
 
@@ -33775,7 +32735,7 @@ def _local_profile_rows_worker():
             _local_profile_rows_step()
         except Exception as _rows_error:
             _log_warn_throttled("local_profile_rows", "[SERVER ROWS] the profile's rows could not be read from this computer's HUB: %s", _rows_error)
-        _wait = 2.0 if (app_state.get("active_local_profile") or _editing_slot()) != _local_profile_rows_seen["slot"] else LOCAL_PROFILE_ROWS_LOOK_SECONDS
+        _wait = 2.0 if _own_rows_slot() != _local_profile_rows_seen["slot"] else LOCAL_PROFILE_ROWS_LOOK_SECONDS
         _local_profile_rows_wake.wait(_wait)
         _local_profile_rows_wake.clear()
 
@@ -33802,10 +32762,12 @@ def _note_mode_change():
     except Exception as _swallowed_error:
         _log_swallowed("_note_mode_change: reading the mode", _swallowed_error)
         return
-    _slot = app_state.get("active_local_profile") or _editing_slot()
+    _slot = _own_rows_slot()
     if _slot != _local_profile_slot_noted[0]:
         _local_profile_slot_noted[0] = _slot
         _local_profile_rows_wake.set()
+        if _slot == regular_planner.REGULAR:
+            _plan_regular()
     if mode != _mode_logged[0]:
         log.info("[MODE] %s%s", mode, "" if _mode_logged[0] is None else " (was %s)" % _mode_logged[0])
         timeline.note("mode", "mode: %s" % mode)
@@ -33832,6 +32794,70 @@ def _is_server_channel(channel_key):
     return bool(_editing_slot() is not None and _key.isdigit() and 5 <= int(_key) <= 44)
 
 
+def _airs_from_rows(channel_key):
+    """True for a channel that airs from its schedule's rows in the HUB: every TV channel, whoever planned them (a server for its own channels, this computer for Regular's)."""
+    # WARNING: owner 2027-01-01: playing from the rows is shared; anything that is a server's job (its clock, its Users, its messages, streaming) asks _is_server_channel instead and never runs for a Regular channel.
+    _key = str(channel_key).zfill(2)
+    return db is not None and _key.isdigit() and 5 <= int(_key) <= 44
+
+
+def _regular_channels():
+    """(channels, settings) while this computer's own channels are loaded, for the RegularPlanner; None while a server or a profile is in use."""
+    if db is None or not getattr(db, "ready_flag", False) or _own_rows_slot() != regular_planner.REGULAR:
+        return None
+    return {str(_ch).zfill(2): _info for _ch, _info in list(db.channels_db.items())
+            if isinstance(_info, dict) and not _info.get("server_locked", False)}, db.config
+
+
+def _regular_before_channel(channel_key, ch_info):
+    """Before a Regular channel is planned: its files that moved are looked for, and the ones waiting for a length are measured first."""
+    for _container in ("schedules", "holiday_schedules"):
+        for _name, _items in ((ch_info.get(_container) or {}).items()):
+            if not _items:
+                continue
+            _recover_moved_channel_async(channel_key, _items)
+            _waiting = build_pending_tracks(_items, _cached_path_exists)
+            if _waiting or (channel_key, _container, _name) in _pending_probe_state["requests"]:
+                _priority_probe_pending_schedule(channel_key, _container, _name, _waiting)
+
+
+_regular_planner = [None]
+_regular_asked_at = {}
+# WARNING: the fallback number below must match REGULAR_PLAN_ASK_GAP_SECONDS in performance_governor.py; it is used only when that module fails to import.
+REGULAR_PLAN_ASK_GAP_S = performance_governor.REGULAR_PLAN_ASK_GAP_SECONDS if performance_governor is not None else 5.0
+
+
+def _plan_regular(channel_key=None, every=0.0):
+    """Has Regular's planner look at one channel (or all of them) now, at most once every `every` seconds for one channel; nothing happens while a server or a profile is in use, whose channels this computer never plans here."""
+    if _regular_planner[0] is None:
+        return
+    if channel_key is not None and every > 0.0:
+        _now = time.monotonic()
+        if _now - _regular_asked_at.get(channel_key, -1e9) < every:
+            return
+        _regular_asked_at[channel_key] = _now
+    _regular_planner[0].ask(channel_key)
+
+
+def _plan_regular_soon():
+    """Has Regular's planner look at what changed once the settings or a run of scans have been quiet for HUB_FUTURE_SETTLE_SECONDS."""
+    station_clock.arm_in("regular_plan:settle", _HUB_FUTURE_SETTLE_SECONDS + 1.0, lambda _key=None: _regular_planner[0].look() if _regular_planner[0] is not None else None)
+
+
+def _start_regular_planner():
+    import media_library as _ml
+    _regular_planner[0] = regular_planner.RegularPlanner(
+        _regular_channels, _ml.shared_probe_library, _cached_path_exists, media.BLOCK_OVERRUN_KEY,
+        config_keys=(media.HOLIDAY_FORCE_KEY_CONFIG, media.HOLIDAY_FORCE_CHANNELS_CONFIG, media.HOLIDAY_FORCE_DAY_CONFIG),
+        number=_channel_intro_seed, before=_regular_before_channel, busy=_python_heavy_should_pause, done=_regular_planned)
+    _regular_planner[0].start()
+
+
+def _regular_planned(_channels):
+    """Regular's planner wrote rows: playback and the guide read them at once."""
+    _local_profile_rows_wake.set()
+
+
 # WARNING: the fallback number below must match SERVER_ROWS_HUB_RETRY_SECONDS in performance_governor.py; it is used only when that module fails to import.
 SERVER_ROWS_HUB_RETRY_S = getattr(performance_governor, "SERVER_ROWS_HUB_RETRY_SECONDS", 15.0) if performance_governor is not None else 15.0
 _server_rows_hub_tried = {}
@@ -33853,6 +32879,10 @@ def _server_rows_from_hub(channel_key):
         return False
     if not _rows and _server_channel_has_no_media(_key):
         return False
+    if not _rows and not _is_server_channel(_key):
+        _log_info_throttled("regular_rows_none:" + _key, "[REGULAR PLAN] ch%s: no schedule of it is in the HUB yet; it is being planned", _key)
+        _plan_regular(_key)
+        return False
     if not _rows:
         _log_info_throttled("server_rows_hub_none:" + _key, "[SERVER ROWS] ch%s: no rows of the server's schedule are kept in this computer's HUB yet; it waits for the server's schedule (it never works one out itself)", _key)
         return False
@@ -33862,7 +32892,10 @@ def _server_rows_from_hub(channel_key):
         _server_rows_ready.discard(_key)
         _scheduler_prepared.pop(_key, None)
         _screen_scheduler_answers.pop(_key, None)
-    log.info("[SERVER ROWS] ch%s: airs the server's schedule kept in this computer's HUB (%d row(s)) until the server sends it again", _key, len(_rows))
+    if _is_server_channel(_key):
+        log.info("[SERVER ROWS] ch%s: airs the server's schedule kept in this computer's HUB (%d row(s)) until the server sends it again", _key, len(_rows))
+    else:
+        _server_rows_local.add(_key)
     return True
 
 
@@ -33896,37 +32929,25 @@ def _switch_to_server_rows(channel_key):
     _ml.shared_schedule_hub().forget_show_facts(channel_key)
     _screen_scheduler_answers.pop(channel_key, None)
     _scheduler_prepared.pop(channel_key, None)
-    log.info("[SERVER ROWS] ch%s: switched over; it now plays the server's schedule from the HUB", channel_key)
-    _queue_server_rows_place(channel_key)
+    if _is_server_channel(channel_key):
+        log.info("[SERVER ROWS] ch%s: switched over; it now plays the server's schedule from the HUB", channel_key)
+        _queue_server_rows_place(channel_key)
 
 
-def _station_playback_state(channel_key, epoch=None, snap_internal_advance=False, trust_recent_stop=False, allow_cold_anchor_resume=False):
+def _station_playback_state(channel_key, epoch=None, snap_internal_advance=False, allow_cold_anchor_resume=False):
     """What a station airs now, for the hub's writers: from the server's rows for a channel that moved over to them, otherwise from this computer's scheduler; a channel whose server rows are ready switches here when its time has come."""
     _key = str(channel_key).zfill(2)
     _epoch = station_clock.now_epoch() if epoch is None else float(epoch)
     if _key in _server_rows_ready:
         _switch_to_server_rows(_key)
     _server_rows_watched_at_last_ask[_key] = str(app_state.get("current_channel", "")).zfill(2) == _key
-    if _key not in _server_rows_live and _is_server_channel(_key):
+    if _key not in _server_rows_live and _airs_from_rows(_key):
         _edited_channel_start_number(_key)
         _server_rows_from_hub(_key)
-    if _key in _server_rows_live or _is_server_channel(_key):
+    if _key in _server_rows_live or _airs_from_rows(_key):
         # WARNING: owner 2026-11-27: a server's channel is never worked out by this computer's scheduler, not even for a moment while the rows load.
         return _server_rows_state(_key, _epoch)
-    with _following_the_hub(_key):
-        return _scheduler_playback_state(_key, snap_internal_advance, trust_recent_stop, allow_cold_anchor_resume)
-
-
-def _following_the_hub(channel_key):
-    """The context this computer's scheduler works a channel out in: every draw follows the HUB's record of each bundle (schedule_planner.following_the_hub), the same rule the server's plan follows."""
-    _info = db.channels_db.get(str(channel_key).zfill(2), {}) if db is not None else {}
-    try:
-        import media_library as _ml_sched
-        return schedule_planner.following_the_hub(_ml_sched.shared_schedule_hub(), str(channel_key).zfill(2), _info, datetime.datetime.now(),
-                                                  path_exists=_cached_path_exists)
-    except Exception as _swallowed_error:
-        _log_swallowed("_following_the_hub: opening the HUB's bundles", _swallowed_error)
-        return contextlib.nullcontext()
+    return {"mode": "Static", "file": "", "seek": 0, "reason": "channel_inactive", "reason_detail": "CH%s is not a TV channel with a schedule" % _key}
 
 
 _rows_wait_noted = {}
@@ -33959,6 +32980,18 @@ def _server_channel_has_no_media(channel_key):
 _SERVER_NO_MEDIA_STATE = {"mode": "Static", "file": "", "seek": 0, "reason": "no_media_scheduled", "reason_detail": "no media added to this channel yet"}
 
 
+def _regular_waits_state(channel_key):
+    """What a Regular channel with media shows while the HUB holds nothing for it: the cover while it is planned, and what it waits for while none of its files has a length yet."""
+    _info = (db.channels_db.get(channel_key) if db is not None else None) or {}
+    if not _info.get("active", True):
+        return {"mode": "Static", "file": "", "seek": 0, "reason": "channel_inactive", "reason_detail": "CH%s: channel is disabled" % channel_key}
+    _waiting = regular_planner.waiting(_regular_planner[0], channel_key)
+    if _waiting:
+        return {"mode": "Static", "file": "", "seek": 0, "reason": "first_file_scanning",
+                "reason_detail": "CH%s: waiting for the first file's length; %d scheduled file(s) are scanned one at a time" % (channel_key, _waiting)}
+    return _schedule_pending_state()
+
+
 def _server_rows_state(channel_key, epoch):
     """The playback facts of what the server's rows have on air at epoch, with the items after it prepared for the hub, the same facts the scheduler gives; the schedule-pending answer while no rows are kept yet, and a silent Static where the rows hold nothing."""
     import bisect
@@ -33968,6 +33001,8 @@ def _server_rows_state(channel_key, epoch):
     if not _rows and _server_channel_has_no_media(channel_key):
         # WARNING: owner 2026-12-11: "server scheduling gap erron on a freshly created profile. no error message needed with no media added yet": a channel with no media added is the silent Static of a Regular channel with none, not a schedule gap with its banner.
         return dict(_SERVER_NO_MEDIA_STATE)
+    if not _rows and not _is_server_channel(channel_key):
+        return _regular_waits_state(channel_key)
     if not _rows:
         # WARNING: owner 2026-11-29: "my rule has always been static fall back and an error banner ... 10 sec fall back for server mode ... server boot has a preparing server load bar that when at 100% will start a 20 sec count down to fall back static"; with no rows of the server's schedule on this computer the channel is a schedule gap: the grey cover for its first-load time (or under the PREPARING SERVER bar and its 20 s), then Static and its banner. It never works out its own schedule.
         return {"mode": "Static", "file": "", "seek": 0, "reason": SERVER_SCHEDULE_GAP_REASON,
@@ -33978,6 +33013,15 @@ def _server_rows_state(channel_key, epoch):
     _starts = _kept[1]
     # WARNING: owner test 2026-11-23: the item on air is the one that began last; an earlier row whose length runs past the next one's start never takes its place.
     _at = bisect.bisect_right(_starts, epoch) - 1
+    if _at < 0 or _rows[_at]["start"] + _rows[_at]["length"] <= epoch:
+        _next = _rows[_at + 1] if _at + 1 < len(_rows) else None
+        if _next is not None and _next["start"] - epoch <= ROWS_ROUNDING_GAP_S:
+            # WARNING: 3-day test, 2027-01-02: lengths are rounded, so the next row can begin a fraction of a second after this one ends; that fraction is the next one's, never Static.
+            _at, epoch = _at + 1, _next["start"]
+        elif not _is_server_channel(channel_key):
+            # WARNING: a moment no row of a Regular channel holds is planned at once by this computer; the server's gap message is a server's only.
+            _plan_regular(channel_key, every=REGULAR_PLAN_ASK_GAP_S)
+            return _regular_waits_state(channel_key)
     if (_at < 0 or _rows[_at]["start"] + _rows[_at]["length"] <= epoch) and _at + 1 < len(_rows):
         # WARNING: owner 2026-11-27: the server's planner writes the cycle on air too (server_planner._cycle_on_air_rows); a gap before its rows begin is the server's to fill, never this computer's.
         _scheduler_rows_wait_note(channel_key, _rows[_at + 1]["start"] - epoch)
@@ -34185,62 +33229,7 @@ OPEN_FACTS_WARM_AGAIN_SECONDS = performance_governor.OPEN_FACTS_WARM_AGAIN_SECON
 # WARNING: the fallback number below must match HUB_NEXT_BLOCKS_KEEP_HOURS in performance_governor.py; it is used only when that module fails to import.
 HUB_NEXT_BLOCKS_KEEP_HOURS = performance_governor.HUB_NEXT_BLOCKS_KEEP_HOURS if performance_governor is not None else 26.0
 _scheduler_prepared = {}
-_hub_next_blocks = {}
-
-
-def _keep_next_blocks(channel_key, blocks, now_epoch):
-    """Keeps, for the prepared items, the projected blocks or cycles of a station that start within HUB_NEXT_BLOCKS_KEEP_HOURS, as (clock start, block name, timeline) in start order."""
-    _until = now_epoch + 3600.0 * HUB_NEXT_BLOCKS_KEEP_HOURS
-    _hub_next_blocks[channel_key] = sorted(((float(start), name, timeline) for start, name, timeline, total in blocks
-                                            if float(start) + float(total or 0) > now_epoch and float(start) < _until and timeline),
-                                           key=lambda block: block[0])
-
-
-def _publish_prepared_items(channel_key, timeline, target_show, position_in_playlist, block, now_epoch, answer):
-    """Keeps, for the hub, the clock start and playback facts of the item on air and of the items after it in this block (up to HUB_PREPARED_AHEAD_SECONDS ahead and HUB_PREPARED_ITEMS_MAX items), worked out exactly as the scheduler answers for each of them; the hub takes them with this answer."""
-    # WARNING: owner 2026-11-21: "STAY ON SCHEDULE AT ALL TIMES"; every start comes from the block's own timeline and the clock, so a prepared item airs at the same moment and place the scheduler would have given it.
-    _scheduler_prepared.pop(channel_key, None)
-    if not timeline or target_show is None:
-        return
-    start_at = None
-    for i, entry in enumerate(timeline):
-        if entry is target_show:
-            start_at = i
-            break
-    if start_at is None:
-        for i, entry in enumerate(timeline):
-            if (isinstance(entry, dict) and entry.get("path") == target_show.get("path")
-                    and entry.get("start_time") == target_show.get("start_time")):
-                start_at = i
-                break
-    if start_at is None:
-        return
-    records = [(now_epoch + (float(target_show.get("start_time", 0) or 0) - position_in_playlist) + part_at, facts)
-               for part_at, facts in _entry_parts(target_show, block)]
-    for entry in timeline[start_at + 1:]:
-        if not isinstance(entry, dict) or not entry.get("path"):
-            continue
-        offset = float(entry.get("start_time", 0) or 0) - position_in_playlist
-        if offset > HUB_PREPARED_AHEAD_SECONDS or len(records) >= HUB_PREPARED_ITEMS_MAX:
-            break
-        records.extend((now_epoch + offset + part_at, facts) for part_at, facts in _entry_parts(entry, block))
-    # WARNING: owner 2026-11-22: every block mode (Full Day, Six Block, Segmented, Marathon) carries its prepared items on into the next block or cycle, from that block's own projected timeline (built by its own scheduling rules), so the first items after a block starts are ready before it starts.
-    _until = now_epoch + HUB_PREPARED_AHEAD_SECONDS
-    _covered = max((start + float(item.get("duration", 0) or 0) for start, item in records), default=now_epoch)
-    for _block_epoch, _block_name, _block_timeline in _hub_next_blocks.get(channel_key, []):
-        if _covered >= _until or len(records) >= HUB_PREPARED_ITEMS_MAX:
-            break
-        for entry in _block_timeline:
-            if not isinstance(entry, dict) or not entry.get("path"):
-                continue
-            begins = _block_epoch + float(entry.get("start_time", 0) or 0)
-            if begins + float(entry.get("duration", 0) or 0) <= _covered + 0.5:
-                continue
-            if begins > _until or len(records) >= HUB_PREPARED_ITEMS_MAX:
-                break
-            records.extend((begins + part_at, facts) for part_at, facts in _entry_parts(entry, _block_name))
-            _covered = max(_covered, begins + float(entry.get("duration", 0) or 0))
-    _scheduler_prepared[channel_key] = (id(answer), records)
+_scheduler_answered_at = {}
 
 
 def _entry_parts(entry, block):
@@ -34254,7 +33243,8 @@ def _entry_parts(entry, block):
     into = 0.0
     while True:
         path, seek, length = media.resolve_lineup_playback(entry, slot + into)
-        parts.append((into, dict(base, mode="Video", file=path, seek=seek, duration=length)))
+        _part_start, _part_length = media.lineup_part_start(entry, path, slot + into, seek, length)
+        parts.append((into, dict(base, mode="Video", file=path, seek=seek, duration=_part_length, seek_slot_offset=_part_start)))
         left = float(length) - float(seek)
         if not (entry.get("is_pair") or entry.get("is_bundle")) or left <= 0.05 or into + left >= total - 0.05:
             return parts
@@ -34290,76 +33280,9 @@ def _warm_open_facts(channel_key, paths):
 # ============================================================================
 
 # WARNING: owner 2026-11-23: "you should not be losing part of a show, it should just be pausing and adding commercials at the interrupt point, if that point has passed, its skipped and then at the end. the show should have picked up where it left off after commercials and shows in front of it move forward to compensate for new commercial times".
-_LAYOUT_LISTS = ("Commercials", "Fade-in", "Fade-out", "Intros", "Outros")
-
-
-def _layout_inputs(ch_info, copy_lists=True):
-    """What a station's breaks are laid out from: commercials on or off, where they go and the commercial and fade lists; copy_lists=False only to compare."""
-    # WARNING: the pairing threshold is left out: it also regroups the shows themselves, which the scheduler's own rebuild handles.
-    schedules = ch_info.get("schedules", {}) or {}
-    return {"commercials_enabled": bool(ch_info.get("commercials_enabled", False)),
-            "commercial_placement": ch_info.get("commercial_placement", "interrupt_half_hour"),
-            "schedules": {name: (copy.deepcopy(schedules[name]) if copy_lists else schedules[name]) for name in _LAYOUT_LISTS if name in schedules}}
-
-
-def _breaks_changed_since_built(ch_info):
-    """True when a station's breaks were changed since its block was last laid out, so its next answer must carry the block on with the new breaks rather than come from the item on air."""
-    if ch_info.get("is_visualizer", False) or ch_info.get("scheduling_mode", "random_slots") == "marathon":
-        return False
-    was = (ch_info.get("playback_log") or {}).get("sched_layout")
-    return isinstance(was, dict) and isinstance(was.get("schedules"), dict) and _layout_key(was) != _layout_key(_layout_inputs(ch_info, copy_lists=False))
-
-
-def _layout_key(layout):
-    """What makes two break layouts different: commercials on or off, where they go, and which files each list holds; a file's length being measured is not a change of the breaks."""
-    # WARNING: owner log 2026-11-23 11:29-11:33: the lists' entries carry each file's length, which the scans fill in one by one; compared whole, every measured commercial counted as a change, and the block was carried on again every few seconds, jumping the show.
-    def _path(entry):
-        return os.path.normcase(os.path.normpath(str(entry.get("path", entry.get("file", "")) if isinstance(entry, dict) else entry)))
-    return (bool(layout.get("commercials_enabled")), layout.get("commercial_placement"),
-            tuple(sorted((name, tuple(sorted(_path(e) for e in (entries or []))))
-                         for name, entries in (layout.get("schedules") or {}).items())))
 
 
 # WARNING: owner 2026-11-23 (log 12:21): the playback_log key of the break on air: the commercials it was laid from and when it ends (epoch seconds).
-AD_HOLD_KEY = "sched_ad_hold"
-
-
-def _ad_path_key(path):
-    return os.path.normcase(os.path.normpath(str(path or "")))
-
-
-def _ads_held_for_airing_break(playback_log, commercial_tracks, now_epoch):
-    """The measured commercials the breaks are laid from: while a break is on air, only those it was laid from, so a commercial measured during the break never deals it again; at any other time every measured one."""
-    # WARNING: owner log 2026-11-23 12:21: the scans measured more commercials while a break aired, the break was dealt again from the bigger list, and the commercial on air was cut off 11 s in for one that started part way.
-    hold = playback_log.get(AD_HOLD_KEY)
-    if not isinstance(hold, dict):
-        return commercial_tracks
-    if now_epoch >= float(hold.get("until", 0) or 0):
-        playback_log.pop(AD_HOLD_KEY, None)
-        return commercial_tracks
-    held = set(hold.get("paths") or [])
-    return [t for t in commercial_tracks if _ad_path_key(t.get("path")) in held]
-
-
-def _hold_ads_through_break(playback_log, commercial_tracks, timeline, target_show, position_in_playlist, now_epoch):
-    """When the item on air is in a break: saves the commercials the break was laid from and when the break ends, for _ads_held_for_airing_break."""
-    if not target_show.get("is_commercial"):
-        return
-    start = float(target_show.get("start_time", 0) or 0)
-    index = next((i for i, e in enumerate(timeline or []) if e.get("is_commercial") and abs(float(e.get("start_time", 0) or 0) - start) < 0.01
-                  and e.get("path") == target_show.get("path")), None)
-    end = start + float(target_show.get("duration", 0) or 0)
-    if index is not None:
-        for entry in timeline[index + 1:]:
-            if not entry.get("is_commercial"):
-                break
-            end = float(entry.get("start_time", 0) or 0) + float(entry.get("duration", 0) or 0)
-    until = now_epoch + max(0.0, end - position_in_playlist)
-    hold = playback_log.get(AD_HOLD_KEY)
-    if isinstance(hold, dict) and now_epoch < float(hold.get("until", 0) or 0):
-        hold["until"] = until
-        return
-    playback_log[AD_HOLD_KEY] = {"paths": sorted(_ad_path_key(t.get("path")) for t in commercial_tracks), "until": until}
 
 
 def _ask_scheduler_after_break_change(channel_key):
@@ -34369,1513 +33292,6 @@ def _ask_scheduler_after_break_change(channel_key):
         _ask_scheduler_for_screen(str(channel_key).zfill(2), _ml.shared_schedule_hub())
     except Exception as _swallowed_error:
         _log_swallowed("_ask_scheduler_after_break_change: asking the scheduler", _swallowed_error)
-
-
-def _apply_saved_resume(playback_log, block_key, tracks):
-    """Marks the first show of a lineup that carries on part-way in (saved by a change of the breaks while the block aired) with where it resumes and the clock's half-hour phase, as long as the cycle it was saved for is the one on air."""
-    resume = playback_log.get("sched_resume")
-    if (not isinstance(resume, dict) or not tracks or resume.get("block_key") != block_key
-            or resume.get("boundary") != playback_log.get("sched_cycle_boundary") or tracks[0].get("path") != resume.get("path")):
-        return tracks
-    tracks[0] = dict(tracks[0], resume_from=float(resume.get("from", 0) or 0), mark_phase=int(resume.get("phase", 0) or 0))
-    return tracks
-
-
-def _old_layout_info(ch_info, old):
-    """A copy of the station's settings with the break settings and lists it had before the owner changed them."""
-    info = dict(ch_info)
-    for name in ("commercials_enabled", "commercial_placement"):
-        info[name] = old.get(name, info.get(name))
-    schedules = dict(ch_info.get("schedules", {}) or {})
-    for name in _LAYOUT_LISTS:
-        if name in old.get("schedules", {}):
-            schedules[name] = old["schedules"][name]
-        else:
-            schedules.pop(name, None)
-    info["schedules"] = schedules
-    return info
-
-
-def _mark_aired_ads(state, entries):
-    """The commercial lap state with the commercials in entries counted as aired, so the breaks laid after a change of the breaks do not deal them again first."""
-    state = copy.deepcopy(state or {})
-    bundles = state.setdefault("bundles", {})
-    for entry in entries:
-        if not entry.get("is_commercial") or entry.get("is_fade_in") or entry.get("is_fade_out") or not entry.get("path"):
-            continue
-        lap = bundles.setdefault(str(media.commercial_bundle_ceiling(float(entry.get("duration", 0) or 0))), {"cycle": 0, "recent": [], "drawn": []})
-        lap.setdefault("drawn", []).append(entry["path"])
-        lap["recent"] = (list(lap.get("recent", [])) + [entry["path"]])[-media.RANDOM_REPEAT_HOLD_BACK:]
-        state["last"] = entry["path"]
-    return state
-
-
-def _splice_layout_now(channel_key, ch_info, playback_log, block_key, current_block, seconds_into_block, raw_tracks, folder_items,
-                       day_seed, block_duration_seconds, order_seed, pending_tracks, pair_threshold_seconds, old_layout):
-    """Carries a block on from this moment after the owner changed its breaks (old_layout is how they were laid out): what aired stays as it aired, the show on air goes on from where it is (or, in a break, the show after it from where it paused), with breaks only at its cuts still ahead and at its end, and the shows after it move to fit. Returns the start record of the cycle that now airs, for the saved positions, or None when nothing was changed."""
-    durations = playback_log.get("sched_cached_durations", {})
-    tracks = saved_block_lineup(playback_log.get("sched_cached_tracks", []), durations, raw_tracks, folder_items,
-                                ch_info.get("broken_files", []), pair_threshold_seconds,
-                                log_label="ch%s block=%s (breaks changed)" % (channel_key, current_block),
-                                cached_groups=playback_log.get("sched_cached_groups"))
-    _apply_saved_resume(playback_log, block_key, tracks)
-    if not tracks:
-        return None
-    old_info = _old_layout_info(ch_info, old_layout)
-    old_items = old_info["schedules"].get("Commercials", [])
-    old_ads = build_commercial_tracks(old_items, _cached_path_exists) if old_info.get("commercials_enabled") and old_items else []
-    old_timeline, old_total, _ = build_channel_timeline(tracks, old_ads, old_info, day_seed, commercial_state=playback_log.get("commercial_pos"))
-    boundary = playback_log.get("sched_cycle_boundary", 0) or 0
-    if boundary > seconds_into_block:
-        boundary = 0
-    new_boundary = int(seconds_into_block)
-    old_pos = new_boundary - boundary
-    if not old_timeline or old_total <= 0 or not 0 <= old_pos < old_total:
-        return None
-    track_of = []
-    index = -1
-    for entry in old_timeline:
-        if not entry.get("is_commercial") and (index < 0 or not float(entry.get("seek_offset", 0) or 0)):
-            # WARNING: a Shorts entry airs two lone shorts of the lineup; it is tied to the first.
-            index += 2 if entry.get("shorts") else 1
-        track_of.append(index - 1 if entry.get("shorts") else index)
-    airing = next((j for j, e in enumerate(old_timeline) if e["start_time"] <= old_pos < e["start_time"] + e["duration"]), None)
-    if airing is None:
-        return None
-    entry = old_timeline[airing]
-    # WARNING: a part with under a second left is treated as over, so its show is never laid again from its very end.
-    if not entry.get("is_commercial") and entry["start_time"] + entry["duration"] - old_pos >= 1.0:
-        resume_index, resume_from = track_of[airing], float(entry.get("seek_offset", 0) or 0) + (old_pos - entry["start_time"])
-    else:
-        after = next((j for j in range(airing + 1, len(old_timeline)) if not old_timeline[j].get("is_commercial")), None)
-        if after is None:
-            return None
-        resume_index, resume_from = track_of[after], float(old_timeline[after].get("seek_offset", 0) or 0)
-    if resume_index < 0 or resume_index >= len(tracks):
-        return None
-    resume_from = float(round(resume_from))
-    new_tracks = list(tracks[resume_index:])
-    new_tracks[0] = {k: v for k, v in new_tracks[0].items() if k not in ("resume_from", "mark_phase")}
-    paths = lineup_paths(new_tracks)
-    _set_saved_lineup(playback_log, paths, {p: durations[p] for p in paths if p in durations}, lineup_groups(new_tracks, pair_threshold_seconds))
-    playback_log["sched_resume"] = {"block_key": block_key, "boundary": new_boundary, "path": new_tracks[0].get("path"),
-                                    "from": resume_from, "phase": new_boundary % 1800}
-    playback_log["sched_cycle_boundary"] = new_boundary
-    playback_log["sched_cycle_total"] = 0
-    playback_log["commercial_pos"] = _mark_aired_ads(playback_log.get("commercial_pos"), [e for e in old_timeline if e["start_time"] < old_pos])
-    _kept = set(paths)
-    playback_log["sched_frozen_aired_paths"] = [p for p in playback_log.get("sched_frozen_aired_paths", []) if p in _kept]
-    _rotation = playback_log.setdefault("block_rotation_cache", {})
-    _rotation[block_key] = {"tracks": list(playback_log["sched_cached_tracks"]), "durations": dict(playback_log["sched_cached_durations"]),
-                            "groups": copy.deepcopy(playback_log.get("sched_cached_groups")), "pairing_rule_version": SHORT_EPISODE_PAIRING_VERSION}
-    cycle_rec = None
-    start_rec = playback_log.get("sched_cycle_start_pos")
-    prior = start_rec.get("kept") if isinstance(start_rec, dict) else None
-    if (isinstance(start_rec, dict) and start_rec.get("block_key") == block_key and isinstance(start_rec.get("positions"), dict)
-            and isinstance(prior, int) and 0 <= prior <= resume_index):
-        replay_info = dict(ch_info)
-        for rec_field, info_field in (("mode", "scheduling_mode"), ("order", "episode_order_mode")):
-            if start_rec.get(rec_field):
-                replay_info[info_field] = start_rec[rec_field]
-        positions = media.positions_after_aired_entries(
-            raw_tracks, replay_info, start_rec["positions"], day_seed, block_duration_seconds, channel_key,
-            playback_log.setdefault("show_order", {}).get(current_block), order_seed, tracks[prior:], resume_index - prior,
-            pending_tracks=pending_tracks)
-        if positions is not None:
-            cycle_rec = {"block_key": block_key, "positions": copy.deepcopy(positions), "kept": 0,
-                         "mode": ch_info.get("scheduling_mode"), "order": ch_info.get("episode_order_mode")}
-    if cycle_rec is not None:
-        playback_log["sched_cycle_start_pos"] = cycle_rec
-    else:
-        playback_log.pop("sched_cycle_start_pos", None)
-        log.warning("[SCHEDULER] ch%s block=%s the shows before the change could not be tied to their positions; the positions stay as saved", channel_key, current_block)
-    log.info("[SCHEDULER] ch%s block=%s: the breaks were changed while it aired; %s carries on from %.0fs with the new breaks from now and the %d show(s) after it move to fit",
-             channel_key, current_block, os.path.basename(str(new_tracks[0].get("path", ""))), resume_from, len(new_tracks) - 1)
-    try:
-        db.save_settings()
-    except Exception as e:
-        log.warning("_splice_layout_now: failed to persist the carried-on block for ch%s: %s", channel_key, e)
-    return cycle_rec
-
-
-@_sched_rebuild_guard
-def _scheduler_playback_state(channel_id, snap_internal_advance=False, trust_recent_stop=False,
-                              allow_cold_anchor_resume=False, clock_shift_seconds=0.0):
-      """clock_shift_seconds answers as of that many seconds from now; it is used only when the item that just ended was the last of its cycle, so the next cycle is built and its first item opens from its start."""
-      target_clean_key = str(channel_id).zfill(2)
-      ch_info = db.channels_db.get(target_clean_key, {}) if db is not None else {}
-
-      if not ch_info or not ch_info.get("active", True):
-          if not ch_info:
-              if target_clean_key in ("03", "04"):
-                  return {
-                      "mode": "Static", "file": "", "seek": 0,
-                      "reason": "channel_inactive",
-                      "reason_detail": f"CH{target_clean_key}: reserved channel, no schedule",
-                  }
-              log.warning(
-                  "[SCHEDULER] ch%s returned Static: no channel config found "
-                  "for this key (db_is_none=%s)", target_clean_key, db is None,
-              )
-              return {
-                  "mode": "Static", "file": "", "seek": 0,
-                  "reason": "channel_config_missing",
-                  "reason_detail": f"CH{target_clean_key}: no channel configuration found",
-              }
-          log.info(
-              "[SCHEDULER] ch%s is inactive (disabled) -- Static is expected.",
-              target_clean_key,
-          )
-          return {
-              "mode": "Static", "file": "", "seek": 0,
-              "reason": "channel_inactive",
-              "reason_detail": f"CH{target_clean_key}: channel is disabled",
-          }
-
-      playback_log = ch_info.setdefault("playback_log", {})
-
-      _now_clock = broadcast_clock.now()
-      if clock_shift_seconds:
-          _now_clock = _now_clock + datetime.timedelta(seconds=float(clock_shift_seconds))
-      now = _now_clock.replace(tzinfo=None)
-      _now_epoch = _now_clock.timestamp()
-      today = now.date()
-      current_seconds = (now.hour * 3600 + now.minute * 60 + now.second
-                          + now.microsecond / 1_000_000.0)
-
-      _deferred_anchor_state = None
-      anchor = ch_info.get("playback_anchor", {})
-      _anchor_is_live_video = False
-      if anchor and anchor.get("file"):
-          try:
-              if (str(app_state.get("_live_playback_channel", "")).zfill(2) == target_clean_key
-                      and app_state.get("is_playing_video", False)
-                      and vlc is not None
-                      and vlc_engine is not None
-                      and getattr(vlc_engine, "player", None) is not None):
-                  _astate = vlc_engine.player.get_state()
-                  _state_ok = _astate not in (vlc.State.Ended, vlc.State.Error) and (
-                      _astate != vlc.State.Stopped or trust_recent_stop)
-                  if _state_ok:
-                      _amedia = vlc_engine.player.get_media()
-                      if _amedia:
-                          _aloaded = os.path.normpath(_vlc_mrl_path(_amedia.get_mrl())).lower()
-                          _afile   = os.path.normpath(str(anchor.get("file", ""))).lower()
-                          _anchor_is_live_video = (_aloaded == _afile)
-                      else:
-                          pass
-                  else:
-                      pass
-          except Exception as e:
-              log.warning("calculate_slotted_playback_state: anchor live-match check failed: %s", e)
-
-      if allow_cold_anchor_resume and anchor and anchor.get("file") and not _anchor_is_live_video:
-          log.info("BOOT: ch%s -- rejoining live wall-clock schedule (no personal resume; "
-                    "this is a broadcast emulator, not a DVR)", target_clean_key)
-
-      # WARNING: owner test 2026-11-23: after the breaks were changed the item on air is not trusted to answer, so the block carries on with the new breaks at once; trusted, the change waited for the item to end and the show on air lost its breaks.
-      _anchor_trusted = bool(
-          anchor and anchor.get("file") and _cached_path_exists(str(anchor.get("file", "")))
-          and _anchor_is_live_video and not _breaks_changed_since_built(ch_info)
-      )
-      if _anchor_trusted and not _file_in_channel_schedule(target_clean_key, anchor.get("file")):
-          _log_info_throttled("anchor_unscheduled:" + target_clean_key,
-                              "[ANCHOR] ch%s ignoring saved anchor: %s is not in this channel's schedule",
-                              target_clean_key, os.path.basename(str(anchor.get("file", ""))))
-          ch_info["playback_anchor"] = {}
-          _anchor_trusted = False
-      if _anchor_trusted:
-          wall_start = anchor.get("wall_start", 0)
-          seek_off   = anchor.get("seek_offset", 0)
-          duration   = anchor.get("duration", 1800)
-          elapsed    = current_seconds - wall_start
-          if elapsed < 0:
-              elapsed += 86400
-          _slot_start = anchor.get("slot_start_seek", 0)
-          remaining = duration - (seek_off - _slot_start) - elapsed
-          if remaining > 0:
-              _anchor_state = {
-                  "mode":             anchor.get("mode", "Video"),
-                  "file":             anchor["file"],
-                  "seek":             seek_off + elapsed,
-                  "duration":         duration,
-                  "block":            anchor.get("block", "Morning"),
-                  "seek_slot_offset": anchor.get("slot_start_seek", 0),
-                  "interior_cut":     bool(anchor.get("interior_cut", False)),
-              }
-              _pending = ch_info.get("_sched_debounce_pending_since")
-              if (_pending is not None
-                      and not ch_info.get("is_visualizer", False)
-                      and ch_info.get("scheduling_mode", "random_slots") != "marathon"
-                      and pygame.time.get_ticks() - _pending >= _SCHEDULE_MODE_COMMIT_HOLD_MS):
-                  # WARNING: do not rebuild the entire schedule from the render loop.
-                  ch_info["_sched_debounce_pending_since"] = None
-              return _anchor_state
-          else:
-              _is_live_ch = (str(app_state.get("_live_playback_channel", "")).zfill(2) == target_clean_key
-                             and app_state.get("is_playing_video", False))
-              _still_playing_live = False
-              _part_ends_at_cut = bool(anchor.get("interior_cut", False))
-              if _part_ends_at_cut and _is_live_ch:
-                  # WARNING: a part that ends at an interior cut ends on the clock, not when VLC stops; holding it while VLC plays on skips the break and puts the screen ahead of the schedule (L7, owner 2026-11-02: "always on schedule is the most important").
-                  _log_info_throttled(
-                      "interior_cut_end:%s:%s" % (target_clean_key, anchor.get("anchor_written_at")),
-                      "[INTERIOR-BREAK] ch%s: %s reached the planned end of its part (%.1fs past it); the clock's next item airs now",
-                      target_clean_key, os.path.basename(str(anchor.get("file", ""))), -remaining)
-              if (_is_live_ch and not _part_ends_at_cut
-                      and vlc_engine is not None and getattr(vlc_engine, "player", None) is not None):
-                  try:
-                      _vstate = vlc_engine.player.get_state()
-                      _state_ok2 = vlc is not None and _vstate not in (vlc.State.Ended, vlc.State.Error) and (
-                          _vstate != vlc.State.Stopped or trust_recent_stop)
-                      if _state_ok2:
-                          _media = vlc_engine.player.get_media()
-                          if _media:
-                              _loaded_p = os.path.normpath(_vlc_mrl_path(_media.get_mrl())).lower()
-                              _anchor_p = os.path.normpath(str(anchor["file"])).lower()
-                              if _loaded_p == _anchor_p:
-                                  _still_playing_live = True
-                  except Exception as e:
-                      log.warning("calculate_slotted_playback_state: live-playback verification failed: %s", e)
-              if _still_playing_live:
-                  return {
-                      "mode":             anchor.get("mode", "Video"),
-                      "file":             anchor["file"],
-                      "seek":             seek_off + elapsed,
-                      "duration":         duration,
-                      "block":            anchor.get("block", "Morning"),
-                      "seek_slot_offset": anchor.get("slot_start_seek", 0),
-                      "interior_cut":     bool(anchor.get("interior_cut", False)),
-                  }
-
-      if ch_info.get("is_visualizer", False):
-          # WARNING: the schedule is the only authority on what plays and where; no mixer state, skip, or resume position may feed back into it.
-          track_list, total_playlist_seconds, _lineup_origin = _visualizer_frozen_lineup(target_clean_key, ch_info, now)
-          if not track_list or total_playlist_seconds <= 0:
-              _vis_stack = ch_info.get("schedules", {}).get("Music Tracks", [])
-              if not _vis_stack:
-                  return {
-                      "mode": "Static", "file": "", "seek": 0,
-                      "reason": "no_media_scheduled",
-                  }
-              _vis_unseekable, _vis_unseekable_exts = _visualizer_admission_inputs()
-              _vis_pending = media.pending_visualizer_paths(
-                  _vis_stack,
-                  _vis_unseekable, _vis_unseekable_exts)
-              if _vis_pending:
-                  return {
-                      "mode": "Static", "file": "", "seek": 0,
-                      "reason": "visualizer_scanning",
-                      "reason_detail": f"CH{target_clean_key}: measuring song lengths, {len(_vis_pending)} song(s) waiting",
-                  }
-              return {
-                  "mode": "Static", "file": "", "seek": 0,
-                  "reason": "visualizer_no_admitted_media",
-                  "reason_detail": f"CH{target_clean_key}: no song can play (unplayable, silent or not seekable)",
-              }
-
-          position_in_playlist = (current_seconds - _lineup_origin) % total_playlist_seconds
-
-          elapsed = 0
-          for track in track_list:
-              if elapsed + track["duration"] > position_in_playlist:
-                  return {
-                      "mode": "Visualizer",
-                      "file": track["path"],
-                      "seek": position_in_playlist - elapsed,
-                      "duration": track["duration"],
-                  }
-              elapsed += track["duration"]
-
-          return {"mode": "Visualizer", "file": track_list[0]["path"], "seek": 0, "duration": track_list[0]["duration"]}
-
-      _holiday_forced = media.holiday_forced_key_for_channel(db.config, target_clean_key) if db is not None else ""
-
-      def _get_holiday_key(d):
-          """Return holiday key if the day falls in a holiday window, or is today and forced on, else None."""
-          return media.holiday_key_for_date(d, _holiday_forced, today)
-
-      holiday_key = _get_holiday_key(today)
-      holiday_schedules = ch_info.get("holiday_schedules", {})
-      _ch_is_marathon = ch_info.get("scheduling_mode", "random_slots") == "marathon"
-      # WARNING: a normal-day show that crosses midnight owns the broadcast until it ends; the holiday branch must not replace it.
-      _normal_overrun_end = media.active_block_overrun_end(
-          playback_log, today.toordinal() * 86400)
-      _normal_overrun_active = bool(
-          _normal_overrun_end is not None
-          and _normal_overrun_end > today.toordinal() * 86400 + current_seconds
-      )
-
-      if (not _normal_overrun_active and not _ch_is_marathon
-              and holiday_key and holiday_key in holiday_schedules and holiday_schedules[holiday_key]):
-          h_entries = holiday_schedules[holiday_key]
-
-          h_raw_tracks = build_raw_tracks(h_entries, _cached_path_exists)
-          h_pending_tracks = build_pending_tracks(h_entries, _cached_path_exists)
-          if h_pending_tracks:
-              _priority_probe_pending_schedule(
-                  target_clean_key, "holiday_schedules", holiday_key, h_pending_tracks
-              )
-              h_raw_tracks = build_raw_tracks(h_entries, _cached_path_exists)
-              h_pending_tracks = build_pending_tracks(h_entries, _cached_path_exists)
-              if not h_raw_tracks and h_pending_tracks:
-                  return {
-                      "mode": "Static", "file": "", "seek": 0,
-                      "reason": "first_file_scanning",
-                      "reason_detail": (
-                          f"CH{target_clean_key} holiday {holiday_key}: waiting for the first file's length; "
-                          f"{len(h_pending_tracks)} scheduled file(s) are scanned one at a time"
-                      ),
-                  }
-
-
-          if h_raw_tracks:
-              h_log = ch_info.setdefault("holiday_playback_log", {}).setdefault(holiday_key, {})
-              h_show_pos = h_log.setdefault("show_pos", {})
-
-              h_block_key = f"{now.year}_{now.timetuple().tm_yday}_Holiday_{holiday_key}"
-              _holiday_overrun_end = None
-              if h_block_key not in (playback_log.get("block_anchors") or {}):
-                  _holiday_overrun_end = media.active_block_overrun_end(
-                      playback_log, today.toordinal() * 86400)
-              h_block_start = _get_or_set_block_anchor(
-                  ch_info, h_block_key, current_seconds, real_start_seconds=0,
-                  overrun_end_seconds=(
-                      _holiday_overrun_end - today.toordinal() * 86400
-                      if _holiday_overrun_end is not None else None),
-                  exact_start=bool(_holiday_forced) and media.holiday_force_started_today(db.config, today))
-              h_seconds_into_block = current_seconds - h_block_start
-              if h_seconds_into_block < 0:
-                  h_seconds_into_block += 86400
-
-              h_commercials_enabled  = ch_info.get("commercials_enabled", False)
-              h_commercial_items     = ch_info.get("schedules", {}).get("Commercials", [])
-
-              h_commercial_tracks = []
-              if h_commercials_enabled and h_commercial_items:
-                  h_commercial_tracks = build_commercial_tracks(h_commercial_items, _cached_path_exists)
-
-              _pair_thresh_sec_h = max(0, ch_info.get("pair_threshold_minutes", 15)) * 60
-
-              h_day_seed = (now.year * 1000 + now.timetuple().tm_yday + int(target_clean_key)
-                            + 9000 + (sum(ord(c) for c in holiday_key) % 1000))
-              _h_order_seed = _start_order_seed(ch_info, 9000 + (sum(ord(c) for c in holiday_key) % 1000))
-
-              _prev_h_block_key = h_log.get("block_key")
-              h_is_new_block = _prev_h_block_key != h_block_key
-              if not h_is_new_block and not media.holiday_cycle_record_ok(h_log, h_block_key):
-                  h_is_new_block = True
-              h_block_end_offset = 86400 - h_block_start
-              _h_reflavor = False
-              _h_advanced = False
-              _h_durations_stale_raw = (not h_is_new_block) and _cached_lineup_durations_stale(
-                      h_log.get("cached_durations", {}),
-                      frozen_aired_paths=set(h_log.get("frozen_aired_paths", [])))
-              if _h_durations_stale_raw:
-                  _h_stale_since = h_log.get("_durations_stale_since")
-                  if _h_stale_since is None:
-                      h_log["_durations_stale_since"] = pygame.time.get_ticks()
-                  elif pygame.time.get_ticks() - _h_stale_since >= 5000:
-                      h_log["_durations_stale_since"] = None
-                      _h_reflavor = True
-              else:
-                  h_log["_durations_stale_since"] = None
-
-              def _h_note_cut(_cycle):
-                  if _cycle["how"] == "unmapped":
-                      log.warning("[SCHEDULER] ch%s holiday %s: the cycle's entries could not be tied to its timeline; positions stay as the whole cycle left them",
-                                  target_clean_key, holiday_key)
-
-              # WARNING: owner 2026-12-27 ("lets finish updating the Holiday option to play correctly and get all its info the same way a regular channel does. it should pull from the pipeline vs have its own setup"): each holiday cycle draws from the HUB's record of every row that aired before it starts (media.holiday_record), the same record the guide's look-ahead draws from; the day still builds its own cycles from its own saved holiday state.
-              _h_block_abs = now.toordinal() * 86400 + current_seconds - h_seconds_into_block
-              if h_is_new_block or not h_log.get("timeline"):
-                  _missed_h_seeds = _missed_block_day_seeds(
-                      _prev_h_block_key, f"Holiday_{holiday_key}", target_clean_key,
-                      9000 + (sum(ord(c) for c in holiday_key) % 1000), now)
-                  if _missed_h_seeds:
-                      # WARNING: owner 2026-12-27: the missed days did not air, so the catch-up runs without the HUB's record, as the look-ahead's does.
-                      with media.drawing_from_hub_bundles(None):
-                          _fwd_h_show_pos, _fwd_h_order, _h_catchup_report = fast_forward_show_pos(
-                              h_raw_tracks, "random_slots", h_show_pos, _missed_h_seeds,
-                              pair_threshold_seconds=_pair_thresh_sec_h,
-                              episode_order_mode="random",
-                              fixed_show_order=h_log.get("show_order"),
-                              block_duration_seconds=86400,
-                              channel_id=target_clean_key,
-                              order_seed=_h_order_seed,
-                              pending_tracks=h_pending_tracks,
-                          )
-                      h_show_pos.clear()
-                      h_show_pos.update(_fwd_h_show_pos)
-                      h_log["show_pos"] = h_show_pos
-                      h_log["last_gap_catchup"] = {
-                          "channel": target_clean_key,
-                          "holiday": holiday_key,
-                          "missed_occurrences": len(_missed_h_seeds),
-                          "caught_up_at": now.isoformat(),
-                          "shows": _h_catchup_report,
-                      }
-                      log.info(
-                          "[CATCH-UP] ch%s holiday=%s was offline across %d missed "
-                          "occurrence(s) -- fast-forwarded show_pos: %s",
-                          target_clean_key, holiday_key, len(_missed_h_seeds), _h_catchup_report,
-                      )
-                  with media.drawing_from_hub_bundles(media.holiday_record(_h_block_abs)):
-                      h_cycle = media.build_holiday_cycle(
-                          h_raw_tracks, ch_info, h_commercial_tracks, h_show_pos, h_log.get("commercial_pos"),
-                          h_day_seed, target_clean_key, h_log.get("show_order"), _h_order_seed,
-                          h_block_end_offset, pending_tracks=h_pending_tracks)
-                  _h_note_cut(h_cycle)
-                  media.store_holiday_cycle(h_log, h_cycle, h_block_key, 0, 0)
-                  h_log["cached_durations"] = _snapshot_track_durations(h_cycle["lineup"])
-                  h_timeline, h_total = h_cycle["timeline"], h_cycle["total"]
-                  try: db.save_settings_async()
-                  except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist holiday rotation: %s", e)
-              else:
-                  h_timeline = h_log.get("timeline", [])
-                  h_total = h_log.get("total_duration", 0)
-
-              if h_timeline and h_total > 0:
-                  h_cyc_boundary = float(h_log.get("cycle_boundary") or 0)
-                  _h_cyc_index = int(h_log.get("cycle_index") or 0)
-                  _h_guard = 0
-                  _h_rec = media.holiday_record(_h_block_abs + h_cyc_boundary + h_total) if h_seconds_into_block >= h_cyc_boundary + h_total else None
-                  while h_total > 0 and h_seconds_into_block >= h_cyc_boundary + h_total and _h_guard < 500:
-                      _h_guard += 1
-                      _h_next_boundary = h_cyc_boundary + h_total
-                      with media.drawing_from_hub_bundles(_h_rec):
-                          h_cycle = media.build_holiday_cycle(
-                              h_raw_tracks, ch_info, h_commercial_tracks, h_log.get("show_pos", {}),
-                              h_log.get("commercial_pos"), h_day_seed + _h_cyc_index + 1, target_clean_key,
-                              h_log.get("show_order"), _h_order_seed, h_block_end_offset - _h_next_boundary,
-                              pending_tracks=h_pending_tracks)
-                      if not h_cycle["timeline"] or h_cycle["total"] <= 0:
-                          log.warning("[SCHEDULER] ch%s holiday %s: the next cycle came back empty; the last cycle is kept",
-                                      target_clean_key, holiday_key)
-                          break
-                      _h_note_cut(h_cycle)
-                      h_cyc_boundary = _h_next_boundary
-                      _h_cyc_index += 1
-                      media.store_holiday_cycle(h_log, h_cycle, h_block_key, h_cyc_boundary, _h_cyc_index)
-                      h_log["cached_durations"] = _snapshot_track_durations(h_cycle["lineup"])
-                      h_timeline, h_total = h_cycle["timeline"], h_cycle["total"]
-                      _h_advanced = True
-                  if _h_advanced:
-                      try: db.save_settings_async()
-                      except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist holiday cycle advance: %s", e)
-                  elif _h_reflavor:
-                      # WARNING: owner 2026-12-27: a rebuild after lengths changed keeps what started and draws the rest as the cycle was drawn, without the HUB's record (the cycle's own draws are already in it).
-                      with media.drawing_from_hub_bundles(None):
-                          h_cycle = media.reflavor_holiday_cycle(
-                              h_raw_tracks, ch_info, h_commercial_tracks, h_log, h_seconds_into_block - h_cyc_boundary,
-                              h_day_seed + _h_cyc_index, target_clean_key, _h_order_seed,
-                              h_block_end_offset - h_cyc_boundary, pending_tracks=h_pending_tracks)
-                      if h_cycle is not None and h_cycle["timeline"] and h_cycle["total"] > 0:
-                          _h_note_cut(h_cycle)
-                          media.store_holiday_cycle(h_log, h_cycle, h_block_key, h_cyc_boundary, _h_cyc_index)
-                          h_log["cached_durations"] = _snapshot_track_durations(h_cycle["lineup"])
-                          h_timeline, h_total = h_cycle["timeline"], h_cycle["total"]
-                      else:
-                          log.warning("[SCHEDULER] ch%s holiday %s: durations changed but the entries already aired could not be tied to their shows; the timeline stays as it is",
-                                      target_clean_key, holiday_key)
-                          h_log["cached_durations"] = _snapshot_track_durations(h_log.get("cycle_lineup") or [])
-                      try: db.save_settings_async()
-                      except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist holiday re-flavor: %s", e)
-
-                  h_pos = h_seconds_into_block - h_cyc_boundary
-
-                  if h_timeline:
-                      try:
-                          _probe_block_timeline_cache[target_clean_key] = {
-                              "block_key": h_block_key,
-                              "items": [
-                                  {"path": _hte.get("path", ""), "is_commercial": bool(_hte.get("is_commercial")),
-                                   "start_time": _hte.get("start_time")}
-                                  for _hte in h_timeline if isinstance(_hte, dict) and _hte.get("path")
-                              ],
-                          }
-                      except Exception as _htl_cache_err:
-                          log.warning("calculate_slotted_playback_state: failed to cache holiday probe timeline for ch%s: %s",
-                                      target_clean_key, _htl_cache_err)
-
-                  _h_pos_before_guard = h_pos
-                  h_target, h_pos = _apply_repeat_guard(
-                      target_clean_key, playback_log, "Holiday",
-                      h_timeline, h_total, h_pos, now, cycle_repeats=False)
-                  if h_target is None and h_pos >= h_total and not clock_shift_seconds:
-                      log.info("[SCHEDULER] ch%s holiday %s: the item that just ended was the last of this cycle; the next cycle starts in %.2fs and its first item is answered as of then",
-                               target_clean_key, holiday_key, h_total - _h_pos_before_guard)
-                      return _scheduler_playback_state(channel_id, snap_internal_advance, trust_recent_stop, allow_cold_anchor_resume,
-                                                       clock_shift_seconds=max(0.0, h_total - _h_pos_before_guard) + SCHEDULER_CYCLE_END_STEP_SECONDS)
-
-                  if h_target is not None:
-                      h_start = h_target.get("start_time", 0)
-                      h_dur = h_target.get("duration", 0)
-                      h_mode = "Commercial" if h_target.get("is_commercial") else "Video"
-                      return {"mode": h_mode, "file": h_target.get("path", ""),
-                              "seek": h_pos - h_start, "duration": h_dur, "block": "Holiday",
-                              "interior_cut": bool(h_target.get("interior_cut", False))}
-                  h_first = h_timeline[0]
-                  h_first_mode = "Commercial" if h_first.get("is_commercial") else "Video"
-                  return {"mode": h_first_mode, "file": h_first.get("path", ""), "seek": 0,
-                          "duration": h_first.get("duration", 0), "block": "Holiday",
-                          "interior_cut": bool(h_first.get("interior_cut", False))}
-
-      _marathon_mode = (ch_info.get("scheduling_mode", "random_slots") == "marathon")
-      _full_day_mode = (not _marathon_mode) and (ch_info.get("block_mode", "full_day") == "full_day")
-      _six_block_mode = (not _marathon_mode) and (ch_info.get("block_mode", "full_day") == "six_block")
-      if _marathon_mode:
-          current_block = "Marathon"
-          block_start_seconds = 0
-          block_duration_seconds = block_length_seconds(current_block)
-          epoch_now = now.toordinal() * 86400 + current_seconds
-          anchor = ch_info.get("marathon_anchor_epoch")
-          if not anchor:
-              anchor = now.toordinal() * 86400 + (current_seconds // 1800) * 1800
-              ch_info["marathon_anchor_epoch"] = anchor
-              try: db.save_settings()
-              except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist marathon_anchor_epoch: %s", e)
-          seconds_into_block = epoch_now - anchor
-      elif _full_day_mode:
-          current_block = "Full Day"
-          _this_block_key = block_key_for(now, current_block)
-          block_start_seconds = _get_or_set_block_anchor(
-              ch_info, _this_block_key, current_seconds, real_start_seconds=0,
-              overrun_end_seconds=_block_overrun_anchor(
-                  ch_info, target_clean_key, _this_block_key, now, current_seconds, current_seconds, 0,
-                  lambda _d: bool(_get_holiday_key(_d) and holiday_schedules.get(_get_holiday_key(_d)))))
-          seconds_into_block = current_seconds - block_start_seconds
-          if seconds_into_block < 0 and media.aired_entry_at(ch_info.get("playback_log", {}), now.toordinal(), current_seconds) is None:
-              seconds_into_block += 86400
-          block_duration_seconds = block_length_seconds(current_block)
-      elif _six_block_mode:
-          current_hour = now.hour
-          current_block, block_start_hour, _block_end_hour = SIX_HOUR_BLOCKS[current_hour // 4]
-      else:
-          current_hour = now.hour
-          if 4 <= current_hour < 12:
-              current_block = "Morning"
-              block_start_hour = 4
-          elif 12 <= current_hour < 20:
-              current_block = "Evening"
-              block_start_hour = 12
-          else:
-              current_block = "Night"
-              block_start_hour = 20
-
-      if _marathon_mode:
-          pass
-      elif _full_day_mode:
-          pass
-      elif current_block == "Night" and current_hour < 4:
-          _this_block_key = block_key_for(now, current_block)
-          _blk_clock = 24 * 3600 + current_seconds
-          block_start_seconds = _get_or_set_block_anchor(
-              ch_info, _this_block_key, _blk_clock, real_start_seconds=block_start_hour * 3600,
-              overrun_end_seconds=_block_overrun_anchor(
-                  ch_info, target_clean_key, _this_block_key, now, current_seconds, _blk_clock,
-                  block_start_hour * 3600,
-                  lambda _d: bool(_get_holiday_key(_d) and holiday_schedules.get(_get_holiday_key(_d)))))
-          seconds_into_block = _blk_clock - block_start_seconds
-          block_duration_seconds = block_length_seconds(current_block)
-      elif current_block == "Night":
-          _this_block_key = block_key_for(now, current_block)
-          _blk_clock = current_seconds
-          block_start_seconds = _get_or_set_block_anchor(
-              ch_info, _this_block_key, _blk_clock, real_start_seconds=block_start_hour * 3600,
-              overrun_end_seconds=_block_overrun_anchor(
-                  ch_info, target_clean_key, _this_block_key, now, current_seconds, _blk_clock,
-                  block_start_hour * 3600,
-                  lambda _d: bool(_get_holiday_key(_d) and holiday_schedules.get(_get_holiday_key(_d)))))
-          seconds_into_block = _blk_clock - block_start_seconds
-          block_duration_seconds = block_length_seconds(current_block)
-      else:
-          _this_block_key = block_key_for(now, current_block)
-          _blk_clock = current_seconds
-          block_start_seconds = _get_or_set_block_anchor(
-              ch_info, _this_block_key, _blk_clock, real_start_seconds=block_start_hour * 3600,
-              overrun_end_seconds=_block_overrun_anchor(
-                  ch_info, target_clean_key, _this_block_key, now, current_seconds, _blk_clock,
-                  block_start_hour * 3600,
-                  lambda _d: bool(_get_holiday_key(_d) and holiday_schedules.get(_get_holiday_key(_d)))))
-          seconds_into_block = _blk_clock - block_start_seconds
-          block_duration_seconds = block_length_seconds(current_block)
-
-      _block_end_offset = None if _marathon_mode else (
-          (0 if _full_day_mode else block_start_hour * 3600) + block_duration_seconds - block_start_seconds)
-
-      _reflavor_cycle_rec = None
-
-      folder_items = ch_info.get("schedules", {}).get(current_block, [])
-
-      _diag_key = f"{target_clean_key}:{current_block}"
-      if not folder_items:
-          if _diag_key not in _EMPTY_FOLDER_DIAG_LOGGED:
-              _EMPTY_FOLDER_DIAG_LOGGED.add(_diag_key)
-              _disk_count = "?"
-              try:
-                  if db is not None and getattr(db, "config_path", None) and os.path.exists(db.config_path):
-                      import json as _json
-                      with open(db.config_path, "r") as _df:
-                          _disk_data = _json.load(_df)
-                      _disk_count = len(_disk_data.get("channels", {}).get(target_clean_key, {}).get("schedules", {}).get(current_block, []))
-              except Exception as _diag_e:
-                  _disk_count = f"unreadable ({_diag_e})"
-              if _disk_count != 0:
-                  # WARNING: owner 2026-11-15: written once per channel and block until it has shows again (the long dump of keys and ids was removed); it says the saved settings file holds shows the running program does not.
-                  log.warning("[SCHEDULE] ch%s block %s has no shows in memory but the saved settings hold %s", target_clean_key, current_block, _disk_count)
-      else:
-          _EMPTY_FOLDER_DIAG_LOGGED.discard(_diag_key)
-
-      raw_tracks = build_raw_tracks(folder_items, _cached_path_exists)
-      _pending_tracks = build_pending_tracks(folder_items, _cached_path_exists)
-
-      if _deferred_anchor_state is None and not _marathon_mode and seconds_into_block < 0:
-          _ov_hit = media.aired_entry_at(playback_log, now.toordinal(), current_seconds)
-          if _ov_hit is None:
-              return {
-                  "mode": "Static", "file": "", "seek": 0,
-                  "reason": "probe_failed",
-                  "reason_detail": (
-                      f"CH{target_clean_key} {current_block}: the entry airing across the block change "
-                      f"is not in the guide ledger"
-                  ),
-              }
-          _ov_entry, _ov_into = _ov_hit
-          _ov_mode = "Commercial" if _ov_entry.get("is_commercial") else "Video"
-          _ov_file = _ov_entry["path"]
-          _ov_seek = _ov_entry.get("seek_offset", 0) + _ov_into
-          _ov_dur = _ov_entry["duration"]
-          if _ov_mode == "Video":
-              _ov_file, _ov_seek, _ov_dur = media.resolve_lineup_playback(_ov_entry, _ov_seek)
-          return {"mode": _ov_mode, "file": _ov_file, "seek": _ov_seek, "duration": _ov_dur,
-                  "block": current_block, "seek_slot_offset": _ov_entry.get("seek_offset", 0),
-                  "interior_cut": bool(_ov_entry.get("interior_cut", False))}
-
-      if _pending_tracks:
-          _priority_probe_pending_schedule(target_clean_key, "schedules", current_block, _pending_tracks)
-
-      raw_tracks = build_raw_tracks(folder_items, _cached_path_exists)
-      _pending_tracks = build_pending_tracks(folder_items, _cached_path_exists)
-      # WARNING: owner 2026-12-10 ("so that it does not lose track of the media if its reorganized"): the channel's scheduled files are checked on a background thread at most once every MOVED_CHANNEL_SEARCH_GAP_SECONDS, and the missing ones are looked for at their new places; the files that are there keep airing meanwhile.
-      _recover_moved_channel_async(target_clean_key, folder_items)
-      if not raw_tracks and _pending_tracks:
-          return {
-              "mode": "Static", "file": "", "seek": 0,
-              "reason": "first_file_scanning",
-              "reason_detail": (
-                  f"CH{target_clean_key} {current_block}: waiting for the first file's length; "
-                  f"{len(_pending_tracks)} scheduled file(s) are scanned one at a time"
-              ),
-          }
-
-
-      if not raw_tracks:
-          if folder_items:
-              _retry_paths = []
-              _folder_paths = []
-              for _asset in folder_items:
-                  _path = (
-                      _asset.get("path", _asset.get("file", ""))
-                      if isinstance(_asset, dict)
-                      else str(_asset)
-                  )
-                  if _path:
-                      _folder_paths.append(_path)
-              if _folder_paths:
-                  _sample_count = min(12, len(_folder_paths))
-                  _sample_indexes = set(range(_sample_count))
-                  _sample_indexes.update(
-                      range(max(0, len(_folder_paths) - _sample_count), len(_folder_paths))
-                  )
-                  for _idx in sorted(_sample_indexes):
-                      _retry_paths.append(_folder_paths[_idx])
-                  with _path_exists_cache_lock:
-                      for _path in _retry_paths:
-                          _cached = _path_exists_cache.get(_path)
-                          if isinstance(_cached, tuple) and _cached and _cached[0] in (PATH_MISSING, PATH_UNKNOWN):
-                              _path_exists_cache.pop(_path, None)
-                  _retry_found = any(_cached_path_exists(_path) for _path in _retry_paths)
-                  if _retry_found:
-                      raw_tracks = build_raw_tracks(folder_items, _cached_path_exists)
-
-              if raw_tracks:
-                  log.warning(
-                      "[SCHEDULER] ch%s block=%s recovered %d/%d media paths "
-                      "after a transient path check failure",
-                      target_clean_key, current_block, len(raw_tracks), len(folder_items),
-                  )
-              else:
-                  _health_roots = _unresponsive_drive_roots()
-                  # WARNING: this check runs about 50 times a second while the channel has no playable file, so the line is throttled (the 2026-11-13 log held 2,891 copies in 70 seconds).
-                  _log_warn_throttled(
-                      f"static_no_playable:{target_clean_key}:{current_block}",
-                      "[SCHEDULER] ch%s block=%s returned Static: %d configured "
-                      "entries, 0 playable paths; unresponsive drives=%s; "
-                      "sample=%s",
-                      target_clean_key, current_block, len(folder_items),
-                      _health_roots, _folder_paths[:3],
-                  )
-          if not raw_tracks:
-              if folder_items:
-                  return {
-                      "mode": "Static", "file": "", "seek": 0,
-                      "reason": "missing_media",
-                      "reason_detail": (
-                          f"CH{target_clean_key} {current_block}: {len(folder_items)} "
-                          f"file(s) scheduled, 0 found at their configured path"
-                      ),
-                  }
-              _log_info_throttled(
-                  f"empty_schedule:{target_clean_key}:{current_block}",
-                  "[SCHEDULER] ch%s block=%s: nothing scheduled for this block "
-                  "-- Static is expected.", target_clean_key, current_block,
-              )
-              return {
-                  "mode": "Static", "file": "", "seek": 0,
-                  "reason": "no_media_scheduled",
-                  "reason_detail": f"CH{target_clean_key} {current_block}: no media scheduled",
-              }
-
-      scheduling_mode = ch_info.get("scheduling_mode", "random_slots")
-      
-      block_offset = block_seed_offset(current_block, 0)
-      _seed_date = block_start_date(now, current_block)
-      day_seed = block_day_seed(_seed_date, target_clean_key, block_offset)
-      _order_seed = _start_order_seed(ch_info, block_offset)
-
-      playback_log = ch_info.setdefault("playback_log", {})
-      _show_pos = playback_log.setdefault("show_pos", {})
-
-      _pair_thresh_sec = max(0, ch_info.get("pair_threshold_minutes", 15)) * 60
-
-      commercials_enabled  = ch_info.get("commercials_enabled", False)
-      commercial_items     = ch_info.get("schedules", {}).get("Commercials", [])
-
-      commercial_tracks = []
-      if commercials_enabled and commercial_items:
-          commercial_tracks = build_commercial_tracks(commercial_items, _cached_path_exists)
-          commercial_tracks = _ads_held_for_airing_break(playback_log, commercial_tracks, _now_epoch)
-
-      if _marathon_mode:
-        _mara_log = ch_info.setdefault("playback_log", {})
-        _mara_cached_paths = _mara_log.get("marathon_cached_tracks")
-        _mara_cached_durs  = _mara_log.get("marathon_cached_durations", {})
-        _mara_saved_order = _mara_log.get("marathon_show_order")
-        if not _mara_saved_order and _mara_cached_paths:
-            _mara_saved_order = media.marathon_show_order([{"path": _p} for _p in _mara_cached_paths if _p])
-        _marathon_ordered = build_ordered_tracks(raw_tracks, "marathon", _marathon_start_seed(ch_info) if raw_tracks else 0, show_order=_mara_saved_order)
-        _mara_live_paths   = [t["path"] for t in _marathon_ordered] if _marathon_ordered else []
-        if _mara_cached_paths and _marathon_ordered and set(_mara_live_paths) != set(_mara_cached_paths):
-            # WARNING: owner 2026-12-02 ("if you add more media, it needs to find its place not just be stacked at the end"): when a marathon's files change, the episode airing now keeps its exact place on the clock, each added series goes in at a seeded random place after the series airing now, and an added episode takes its place in its own series.
-            _mara_reanchored = _marathon_keep_airing_place(target_clean_key, ch_info, raw_tracks, _mara_cached_paths, _mara_cached_durs, _mara_saved_order,
-                                                           commercial_tracks, day_seed, seconds_into_block, epoch_now)
-            if _mara_reanchored is not None:
-                _marathon_ordered, seconds_into_block = _mara_reanchored
-                _mara_live_paths = [t["path"] for t in _marathon_ordered]
-        if _marathon_ordered and _mara_log.get("marathon_show_order") != media.marathon_show_order(_marathon_ordered):
-            _mara_log["marathon_show_order"] = media.marathon_show_order(_marathon_ordered)
-
-        if _mara_cached_paths is not None:
-            _mara_reconciled_ordered, _mara_dropped_transient = reconcile_cached_lineup(
-                _mara_cached_paths, raw_tracks, folder_items, ch_info.get("broken_files", []),
-                _mara_cached_durs, log_label=f"ch{target_clean_key} marathon",
-            )
-        else:
-            _mara_reconciled_ordered = []
-        _mara_reconciled_paths = [t["path"] for t in _mara_reconciled_ordered]
-
-        _mara_membership_changed = (
-            _mara_cached_paths is None or set(_mara_reconciled_paths) != set(_mara_live_paths)
-        )
-        _mara_stale_raw = (not _mara_membership_changed) and _cached_lineup_durations_stale(
-            _mara_cached_durs
-        )
-        if _mara_stale_raw:
-            _mara_stale_since = _mara_log.get("_marathon_durations_stale_since")
-            if _mara_stale_since is None:
-                _mara_log["_marathon_durations_stale_since"] = pygame.time.get_ticks()
-                _mara_stale = False
-            else:
-                _mara_stale = (pygame.time.get_ticks() - _mara_stale_since) >= 5000
-                if _mara_stale:
-                    _mara_log["_marathon_durations_stale_since"] = None
-        else:
-            _mara_log["_marathon_durations_stale_since"] = None
-            _mara_stale = False
-        if _mara_membership_changed or _mara_stale or not _mara_cached_durs:
-            _mara_cached_durs = _snapshot_track_durations(_marathon_ordered)
-            _mara_log["marathon_cached_tracks"]     = list(_mara_live_paths)
-            _mara_log["marathon_cached_durations"]  = _mara_cached_durs
-            try: db.save_settings_async()
-            except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist marathon_cached_durations: %s", e)
-            video_tracks = apply_cached_durations(_marathon_ordered, _mara_cached_durs) if _marathon_ordered else []
-        else:
-            video_tracks = (apply_cached_durations(_mara_reconciled_ordered, _mara_cached_durs)
-                             if _mara_reconciled_ordered else _marathon_ordered)
-        _is_new_block = False
-        block_key = block_key_for(now, current_block)
-      else:
-        block_key = _this_block_key
-        _prev_sched_block_key = playback_log.get("sched_block_key")
-        _is_new_block = (
-            _prev_sched_block_key != block_key
-            or playback_log.get("sched_pairing_rule_version")
-                != SHORT_EPISODE_PAIRING_VERSION
-        )
-        # WARNING: owner 2026-11-23: the scheduler itself notices that the breaks were changed (commercials on or off, their placement, the commercial or fade lists, from any menu or a server) by the layout it last built with, and carries the block on from now; the menus only ask it soon.
-        _layout_was = playback_log.get("sched_layout")
-        if not _is_new_block and _breaks_changed_since_built(ch_info):
-            _spliced_rec = _splice_layout_now(target_clean_key, ch_info, playback_log, block_key, current_block, seconds_into_block, raw_tracks,
-                                              folder_items, day_seed, block_duration_seconds, _order_seed, _pending_tracks, _pair_thresh_sec, _layout_was)
-            if _spliced_rec is not None:
-                _reflavor_cycle_rec = _spliced_rec
-        # WARNING: the saved layout follows the lists' measured lengths too, so the layout rebuilt at a change of the breaks is the one that aired.
-        if _layout_was != _layout_inputs(ch_info, copy_lists=False):
-            playback_log["sched_layout"] = _layout_inputs(ch_info)
-
-        _pending_signature = _pending_paths_signature(t.get("path", "") for t in _pending_tracks if t.get("path"))
-        _pending_changed = (
-            not _is_new_block
-            and _stored_pending_signature(playback_log) != _pending_signature
-        )
-        if _pending_changed and not app_state.get("_boot_settled", False) and playback_log.get("sched_cached_tracks"):
-            # WARNING: owner 2026-12-18 (send_logs: the lineup was made again 4 times in 6 s at the start while scans finished files, and the channel change waited behind it for 11 s): until the
-            # WARNING: start's first picture (or the end of its hold) the lineup made is kept; the files scanned meanwhile go into it in one rebuild after that.
-            _pending_changed = False
-            if not app_state.get("_boot_rebuild_held_logged"):
-                app_state["_boot_rebuild_held_logged"] = True
-                log.info("[SCHEDULER] ch%s: files scanned during the start wait until its first picture; the lineup is made again once after that", target_clean_key)
-        _durations_stale_raw = (
-            (not _is_new_block)
-            and (
-                bool(playback_log.get("_sched_rebuild_requested"))
-                or _cached_lineup_durations_stale(
-                    playback_log.get("sched_cached_durations", {}),
-                    frozen_aired_paths=set(playback_log.get("sched_frozen_aired_paths", [])))
-            )
-        )
-
-        if _durations_stale_raw:
-            _durations_stale_since = playback_log.get("_sched_durations_stale_since")
-            if _durations_stale_since is None:
-                playback_log["_sched_durations_stale_since"] = pygame.time.get_ticks()
-                _durations_stale = False
-            else:
-                _durations_stale = (pygame.time.get_ticks() - _durations_stale_since) >= 5000
-                if _durations_stale:
-                    playback_log["_sched_durations_stale_since"] = None
-        else:
-            playback_log["_sched_durations_stale_since"] = None
-            _durations_stale = False
-
-        _pending_since = ch_info.get("_sched_debounce_pending_since")
-        _mode_change_ready = (
-            _pending_since is not None
-            and pygame.time.get_ticks() - _pending_since >= _SCHEDULE_MODE_COMMIT_HOLD_MS
-        )
-        if _mode_change_ready or _durations_stale or _pending_changed:
-            if _mode_change_ready:
-                ch_info["_sched_debounce_pending_since"] = None
-            if not _is_new_block:
-                _old_cached = playback_log.get("sched_cached_tracks", [])
-                _old_video_tracks = saved_block_lineup(
-                    _old_cached, playback_log.get("sched_cached_durations", {}), raw_tracks, folder_items,
-                    ch_info.get("broken_files", []), _pair_thresh_sec,
-                    log_label=f"ch{target_clean_key} block={current_block} (re-flavor)",
-                    cached_groups=playback_log.get("sched_cached_groups"),
-                )
-                _apply_saved_resume(playback_log, block_key, _old_video_tracks)
-                _keep_n = 0
-                if _old_video_tracks:
-                    _old_timeline, _old_total, _ = build_channel_timeline(
-                        _old_video_tracks, commercial_tracks, ch_info, day_seed,
-                        commercial_state=playback_log.get("commercial_pos"),
-                    )
-                    if _old_total > 0:
-                        # WARNING: the place in the airing cycle must be found the same way the scheduler finds it below (from the saved cycle start, or the remainder in marathon mode); a remainder of the block time in any other mode keeps the wrong entries once a block has passed its first cycle.
-                        _old_boundary = playback_log.get("sched_cycle_boundary", 0) or 0
-                        if _old_boundary > seconds_into_block:
-                            _old_boundary = 0
-                        _old_pos = seconds_into_block % _old_total if _marathon_mode else seconds_into_block - _old_boundary
-                        _vt_idx = -1
-                        _last_path = None
-                        _found = False
-                        _last_completed_video_idx = -1
-                        for _item in _old_timeline:
-                            if not _item.get("is_commercial"):
-                                if _item["path"] != _last_path:
-                                    # WARNING: a Shorts entry airs two lone shorts of the lineup.
-                                    _vt_idx += 2 if _item.get("shorts") else 1
-                                    _last_path = _item["path"]
-                                if (_item["start_time"] + _item["duration"]) <= _old_pos:
-                                    _last_completed_video_idx = _vt_idx
-                                if _item["start_time"] <= _old_pos < _item["start_time"] + _item["duration"]:
-                                    _keep_n = _vt_idx + 1
-                                    _found = True
-                                    break
-                            elif _item["start_time"] <= _old_pos < _item["start_time"] + _item["duration"]:
-                                _keep_n = max(0, _last_completed_video_idx + 1)
-                                _found = True
-                                break
-                        if not _found:
-                            _keep_n = len(_old_video_tracks)
-                _rebuild_why = ", ".join(_n for _n, _on in (("mode change", _mode_change_ready), ("a file's length changed", _durations_stale),
-                                                           ("files pending or scanned", _pending_changed)) if _on)
-                log.info("[SCHEDULER] ch%s block=%s: rebuilding the lineup while it airs (%s); the first %d of %d entries are kept%s",
-                         target_clean_key, current_block, _rebuild_why or "other", _keep_n, len(_old_video_tracks),
-                         "" if 0 < _keep_n <= len(_old_video_tracks) else ", so the whole block starts over and the show on air can change")
-                if 0 < _keep_n <= len(_old_video_tracks):
-                    _kept_video_tracks = _old_video_tracks[:_keep_n]
-                    _kept_paths = []
-                    _kept_paths.extend(lineup_paths(_kept_video_tracks))
-                    _show_order_by_block = playback_log.setdefault("show_order", {})
-                    _cycle_start_rec = playback_log.get("sched_cycle_start_pos")
-                    _tail_start_pos = _show_pos
-                    _prior_kept = _cycle_start_rec.get("kept") if isinstance(_cycle_start_rec, dict) else None
-                    if (isinstance(_cycle_start_rec, dict) and _cycle_start_rec.get("block_key") == block_key
-                            and isinstance(_cycle_start_rec.get("positions"), dict)
-                            and isinstance(_prior_kept, int) and 0 <= _prior_kept <= _keep_n):
-                        # WARNING: the entries that aired were dealt in the slot mode and episode order saved with the cycle's start; replaying them in a mode just switched to moves each show by the wrong count and a show repeats or skips an episode.
-                        _replay_info = dict(ch_info)
-                        for _rec_field, _info_field in (("mode", "scheduling_mode"), ("order", "episode_order_mode")):
-                            if _cycle_start_rec.get(_rec_field):
-                                _replay_info[_info_field] = _cycle_start_rec[_rec_field]
-                        _kept_pos = media.positions_after_aired_entries(
-                            raw_tracks, _replay_info, _cycle_start_rec["positions"], day_seed, block_duration_seconds,
-                            target_clean_key, _show_order_by_block.get(current_block), _order_seed,
-                            _old_video_tracks[_prior_kept:], _keep_n - _prior_kept, pending_tracks=_pending_tracks)
-                        if _kept_pos is not None:
-                            _tail_start_pos = _kept_pos
-                            _reflavor_cycle_rec = {"block_key": block_key, "positions": copy.deepcopy(_kept_pos), "kept": _keep_n,
-                                                   "mode": ch_info.get("scheduling_mode"), "order": ch_info.get("episode_order_mode")}
-                        else:
-                            log.warning("[SCHEDULER] ch%s block=%s the kept entries could not be tied to their shows; the rebuilt tail starts from the positions as saved",
-                                        target_clean_key, current_block)
-                    else:
-                        log.warning("[SCHEDULER] ch%s block=%s no saved start of the airing cycle; the rebuilt tail starts from the positions as saved",
-                                    target_clean_key, current_block)
-                    if _reflavor_cycle_rec is not None:
-                        playback_log["sched_cycle_start_pos"] = _reflavor_cycle_rec
-                    else:
-                        playback_log.pop("sched_cycle_start_pos", None)
-                    _new_tail_tracks, _new_show_pos, _new_show_order = build_block_rotation(
-                        raw_tracks, ch_info, _tail_start_pos, day_seed, block_duration_seconds,
-                        target_clean_key, _show_order_by_block.get(current_block), _order_seed,
-                        pending_tracks=_pending_tracks,
-                    )
-                    _show_pos = _new_show_pos
-                    playback_log["show_pos"] = _new_show_pos
-                    _show_order_by_block[current_block] = _new_show_order
-                    _tail_paths = []
-                    _tail_paths.extend(lineup_paths(_new_tail_tracks))
-                    _old_durs = playback_log.get("sched_cached_durations", {})
-                    _new_saved_tracks = [p for p in (_kept_paths + _tail_paths) if p]
-                    _new_saved_groups = lineup_groups(
-                        list(_kept_video_tracks) + list(_new_tail_tracks), _pair_thresh_sec)
-                    # WARNING: owner logs 2026-12-10 (ch05 came back on another show after the update): R18 says the entries kept here air with the lengths they had; any kept entry whose length is not the one it aired with is named, so a log shows what moved the show on air.
-                    _kept_moved = [(os.path.basename(str(_kt.get("path", ""))), _kt.get("duration"), _old_durs.get(_kt.get("path", "")))
-                                   for _kt in _kept_video_tracks
-                                   if _kt.get("path") and not _kt.get("is_pair") and not _kt.get("is_bundle")
-                                   and _old_durs.get(_kt["path"]) and abs(float(_old_durs[_kt["path"]]) - float(_kt.get("duration") or 0)) > 1]
-                    _kept_unsaved = [os.path.basename(str(p)) for p in _kept_paths if p and p not in _old_durs]
-                    if _kept_moved or _kept_unsaved:
-                        log.warning("[SCHEDULER] ch%s block=%s: kept entries whose saved length is not the one they aired with: %s; kept entries with no saved length, kept at the length they aired with: %s",
-                                    target_clean_key, current_block,
-                                    ", ".join("%s aired %.0fs, saved %.0fs" % m for m in _kept_moved) or "none",
-                                    ", ".join(_kept_unsaved) or "none")
-                    _set_saved_lineup(
-                        playback_log, _new_saved_tracks,
-                        {
-                            **_aired_lengths_of(_kept_video_tracks),
-                            **{p: _old_durs[p] for p in _kept_paths if p in _old_durs},
-                            **_snapshot_track_durations(_new_tail_tracks),
-                        },
-                        _new_saved_groups,
-                    )
-                    playback_log["sched_pending_signature"] = _pending_signature
-                    playback_log["sched_cycle_total"] = 0
-
-                    _kept_paths_set = set(_kept_paths)
-                    playback_log["sched_frozen_aired_paths"] = [
-                        p for p in playback_log.get("sched_frozen_aired_paths", [])
-                        if p in _kept_paths_set
-                    ]
-                    playback_log["sched_block_key"] = block_key
-                    _blk_rot_cache_d = playback_log.setdefault("block_rotation_cache", {})
-                    _blk_rot_cache_d[block_key] = {
-                        "tracks":    list(playback_log["sched_cached_tracks"]),
-                        "durations": dict(playback_log["sched_cached_durations"]),
-                        "groups":    copy.deepcopy(playback_log.get("sched_cached_groups")),
-                        "pairing_rule_version": SHORT_EPISODE_PAIRING_VERSION,
-                    }
-                    if len(_blk_rot_cache_d) > 12:
-                        for _prune_bk_d in sorted(_blk_rot_cache_d.keys())[:-12]:
-                            _blk_rot_cache_d.pop(_prune_bk_d, None)
-                    playback_log["_sched_rebuild_requested"] = False
-                    if db is not None:
-                        try: db.save_settings()
-                        except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist re-flavored sched_cached_tracks: %s", e)
-                elif _durations_stale and not _mode_change_ready:
-                    _is_new_block = True
-
-        if _deferred_anchor_state is not None:
-            return _deferred_anchor_state
-
-        video_tracks = []
-        _new_block_start_pos = None
-        _new_block_fixed_order = None
-        if not _is_new_block:
-          _cached = playback_log.get("sched_cached_tracks", [])
-          video_tracks = saved_block_lineup(
-              _cached, playback_log.get("sched_cached_durations", {}), raw_tracks, folder_items,
-              ch_info.get("broken_files", []), _pair_thresh_sec,
-              log_label=f"ch{target_clean_key} block={current_block}",
-              cached_groups=playback_log.get("sched_cached_groups"),
-          )
-          _apply_saved_resume(playback_log, block_key, video_tracks)
-          if not video_tracks:
-              _is_new_block = True
-
-        if _is_new_block:
-          _show_order_by_block = playback_log.setdefault("show_order", {})
-          # WARNING: owner 2026-11-23: a channel's first media opens on a show drawn at random from its whole list, not on the shows whose lengths happened to be known; its series or film is put at the head of the saved order before the missed blocks are caught up and the start positions copied.
-          _lead_hold = _first_show_lead_hold(target_clean_key, playback_log, current_block, raw_tracks, _pending_tracks,
-                                             _show_pos, _show_order_by_block, _order_seed)
-          if _lead_hold is not None:
-              return _lead_hold
-
-          _note_missed_blocks(
-              ch_info, target_clean_key, _show_pos, _prev_sched_block_key, block_key, now, commercial_tracks,
-              lambda _d: bool(_get_holiday_key(_d) and holiday_schedules.get(_get_holiday_key(_d))))
-
-          _catch_up_t0 = time.perf_counter()
-          try:
-              _catch_up = media.catch_up_state(
-                  target_clean_key, ch_info, _show_pos, _prev_sched_block_key, block_key, _cached_path_exists, commercial_tracks,
-                  lambda _offset: _start_order_seed(ch_info, _offset),
-                  lambda _d: bool(_get_holiday_key(_d) and holiday_schedules.get(_get_holiday_key(_d))))
-          except Exception as _catch_up_err:
-              _catch_up = None
-              log.warning("[CATCH-UP] ch%s schedule advancement across missed blocks failed, positions left as saved: %s",
-                          target_clean_key, _catch_up_err)
-          if _catch_up is not None:
-              _fwd_show_pos, _fwd_commercial, _fwd_orders, _fwd_blocks = _catch_up
-              _show_pos.clear()
-              _show_pos.update(_fwd_show_pos)
-              playback_log["show_pos"] = _show_pos
-              if _fwd_commercial is not None:
-                  playback_log["commercial_next_pos"] = _fwd_commercial
-              for _fwd_name, _fwd_order in _fwd_orders.items():
-                  _show_order_by_block.setdefault(_fwd_name, _fwd_order)
-              playback_log["last_gap_catchup"] = {
-                  "channel": target_clean_key,
-                  "block": current_block,
-                  "missed_blocks": _fwd_blocks,
-                  "caught_up_at": now.isoformat(),
-              }
-              log.info(
-                  "[CATCH-UP] ch%s block=%s advanced positions across %d missed block(s) since %s in %.1f ms",
-                  target_clean_key, current_block, _fwd_blocks, _prev_sched_block_key,
-                  (time.perf_counter() - _catch_up_t0) * 1000.0,
-              )
-
-          _new_block_start_pos = copy.deepcopy(_show_pos)
-          _new_block_fixed_order = _show_order_by_block.get(current_block)
-          video_tracks, _new_show_pos, _new_show_order = build_block_rotation(
-              raw_tracks, ch_info, _show_pos, day_seed, block_duration_seconds,
-              target_clean_key, _show_order_by_block.get(current_block), _order_seed,
-              pending_tracks=_pending_tracks,
-          )
-          if not video_tracks and _pending_tracks:
-              return {
-                  "mode": "Static", "file": "", "seek": 0,
-                  "reason": "not_scanned",
-                  "reason_detail": (
-                      f"CH{target_clean_key} {current_block}: nothing scanned to air yet, "
-                      f"{len(_pending_tracks)} file(s) not scanned"
-                  ),
-              }
-          playback_log["show_pos"] = _new_show_pos
-          _show_order_by_block[current_block] = _new_show_order
-          playback_log["sched_block_key"] = block_key
-          playback_log["sched_pairing_rule_version"] = SHORT_EPISODE_PAIRING_VERSION
-          _cache_paths = lineup_paths(video_tracks)
-          _set_saved_lineup(
-              playback_log, _cache_paths, _snapshot_track_durations(video_tracks),
-              lineup_groups(video_tracks, _pair_thresh_sec))
-          playback_log["sched_pending_signature"] = _pending_signature
-          playback_log["sched_frozen_aired_paths"] = []
-
-          _blk_rot_cache_n = playback_log.setdefault("block_rotation_cache", {})
-          _blk_rot_cache_n[block_key] = {
-              "tracks":    list(playback_log["sched_cached_tracks"]),
-              "durations": dict(playback_log["sched_cached_durations"]),
-              "groups":    copy.deepcopy(playback_log.get("sched_cached_groups")),
-              "pairing_rule_version": SHORT_EPISODE_PAIRING_VERSION,
-          }
-          if len(_blk_rot_cache_n) > BLOCK_ROTATION_CACHE_MAX_BLOCKS:
-              for _prune_bk_n in sorted(_blk_rot_cache_n.keys())[:-BLOCK_ROTATION_CACHE_MAX_BLOCKS]:
-                  _blk_rot_cache_n.pop(_prune_bk_n, None)
-          playback_log["sched_cycle_boundary"] = 0
-          playback_log["sched_cycle_total"]    = 0
-          playback_log.pop("sched_resume", None)
-          playback_log["sched_cycle_start_pos"] = {"block_key": block_key, "positions": copy.deepcopy(_new_block_start_pos), "kept": 0,
-                                                   "mode": ch_info.get("scheduling_mode"), "order": ch_info.get("episode_order_mode")}
-          try: db.save_settings()
-          except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist sched_cached_tracks: %s", e)
-          app_state["guide_refresh_token"] = app_state.get("guide_refresh_token", 0) + 1
-
-      _prime_block_durations_on_cold_start(
-          target_clean_key, current_block, video_tracks, seconds_into_block,
-      )
-
-      if _is_new_block:
-          playback_log["commercial_pos"] = copy.deepcopy(media.carried_commercial_state(playback_log) or {})
-      timeline, total_block_content, _new_commercial_state = build_channel_timeline(
-          video_tracks, commercial_tracks, ch_info, day_seed,
-          commercial_state=playback_log.get("commercial_pos"),
-      )
-      if _reflavor_cycle_rec is not None and not _is_new_block and timeline and total_block_content > 0:
-          _re_kept = _reflavor_cycle_rec["kept"]
-          _re_aired = len(video_tracks)
-          _re_mapped = True
-          if _block_end_offset is not None:
-              _re_cutoff = _block_end_offset - (playback_log.get("sched_cycle_boundary", 0) or 0)
-              if total_block_content > _re_cutoff:
-                  _re_started = media.entries_started_before(timeline, video_tracks, _re_cutoff)
-                  if _re_started is None:
-                      _re_mapped = False
-                  else:
-                      _re_aired = _re_started
-          _re_pos = None
-          if _re_mapped:
-              _re_pos = media.positions_after_aired_entries(
-                  raw_tracks, ch_info, _reflavor_cycle_rec["positions"], day_seed, block_duration_seconds,
-                  target_clean_key, playback_log.setdefault("show_order", {}).get(current_block), _order_seed,
-                  list(video_tracks)[_re_kept:], max(0, _re_aired - _re_kept), pending_tracks=_pending_tracks)
-          if _re_pos is not None:
-              playback_log["show_pos"] = _re_pos
-              try: db.save_settings()
-              except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist re-flavored show_pos for ch%s: %s", target_clean_key, e)
-          else:
-              log.warning("[SCHEDULER] ch%s block=%s the re-flavored entries could not be tied to their shows or timeline; positions stay as the rebuilt tail left them",
-                          target_clean_key, current_block)
-      if _is_new_block:
-          playback_log["commercial_next_pos"] = _new_commercial_state
-          if _block_end_offset is not None and _new_block_start_pos is not None and timeline and total_block_content > 0:
-              _cut_pos, _cut_how = media.cycle_positions_at_block_end(
-                  raw_tracks, ch_info, _new_block_start_pos, day_seed, block_duration_seconds,
-                  target_clean_key, _new_block_fixed_order, _order_seed,
-                  video_tracks, timeline, total_block_content, _block_end_offset,
-                  playback_log.get("show_pos"), pending_tracks=_pending_tracks)
-              if _cut_how == "cut":
-                  playback_log["show_pos"] = _cut_pos
-                  try: db.save_settings()
-                  except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist cut-cycle show_pos for ch%s: %s", target_clean_key, e)
-              elif _cut_how == "unmapped":
-                  log.warning("[SCHEDULER] ch%s block=%s the new block's entries could not be tied to its timeline; positions stay as the whole cycle left them",
-                              target_clean_key, current_block)
-
-      if timeline:
-          try:
-              _probe_block_timeline_cache[target_clean_key] = {
-                  "block_key": block_key,
-                  "items": [
-                      {"path": _te.get("path", ""), "is_commercial": bool(_te.get("is_commercial")),
-                       "start_time": _te.get("start_time")}
-                      for _te in timeline if isinstance(_te, dict) and _te.get("path")
-                  ],
-              }
-          except Exception as _tl_cache_err:
-              log.warning("calculate_slotted_playback_state: failed to cache probe timeline for ch%s: %s",
-                          target_clean_key, _tl_cache_err)
-
-      if not timeline or total_block_content <= 0:
-          _tl_track_info = [
-              {"path": _t.get("path", ""), "duration": _t.get("duration")}
-              for _t in (video_tracks or [])
-          ]
-          log.warning(
-              "[SCHEDULER] ch%s block=%s returned Static: build_block_timeline "
-              "produced no usable timeline (total_block_content=%s) from %d "
-              "video track(s) and %d commercial track(s); tracks=%s",
-              target_clean_key, current_block, total_block_content,
-              len(video_tracks or []), len(commercial_tracks or []), _tl_track_info,
-          )
-          return {
-              "mode": "Static", "file": "", "seek": 0,
-              "reason": "not_scanned" if _pending_tracks else "timeline_build_failed",
-              "reason_detail": (
-                  f"CH{target_clean_key} {current_block}: schedule builder produced "
-                  f"no playable timeline from {len(video_tracks or [])} track(s)"
-              ),
-          }
-
-      if not _marathon_mode:
-          _cyc_boundary = playback_log.get("sched_cycle_boundary", 0)
-          _cyc_total    = playback_log.get("sched_cycle_total", 0) or total_block_content
-          if _cyc_boundary > seconds_into_block:
-              _cyc_boundary = 0
-              _cyc_total    = total_block_content
-          _distinct_bundle_paths = {
-              os.path.normpath(str(it.get("path", ""))).lower() for it in timeline
-          }
-          _bundle_file_count = len(_distinct_bundle_paths)
-          if (_cyc_boundary == 0
-                  and _bundle_file_count in (1, 2)
-                  and _cyc_total != total_block_content):
-              log.info(
-                  "calculate_slotted_playback_state: ch%s small bundle "
-                  "(%d distinct file(s)) -- resyncing stale sched_cycle_total "
-                  "(%s) to freshly-computed total_block_content (%s) so it "
-                  "loops/repeats instead of running out and going Static.",
-                  target_clean_key, _bundle_file_count, _cyc_total, total_block_content,
-              )
-              _cyc_total = total_block_content
-          _cycle_changed    = False
-          _show_order_by_block2 = playback_log.setdefault("show_order", {})
-          _sp2              = dict(playback_log.get("show_pos", {}))
-          _new_show_order2  = _show_order_by_block2.get(current_block)
-          _cp2              = dict(_new_commercial_state or {})
-          _live_cp2         = playback_log.get("commercial_pos")
-          _good_timeline, _good_total, _good_video_tracks = timeline, total_block_content, video_tracks
-          _good_sp2, _good_show_order2, _good_cyc_total = _sp2, _new_show_order2, _cyc_total
-          _good_cp2 = _cp2
-          _good_live_cp2 = _live_cp2
-          _airing_cycle_start_pos = None
-          while total_block_content > 0 and seconds_into_block >= _cyc_boundary + _cyc_total:
-              _try_boundary = _cyc_boundary + _cyc_total
-              _try_start_pos = copy.deepcopy(_sp2)
-              _try_video_tracks, _try_sp2, _try_show_order2 = build_block_rotation(
-                  raw_tracks, ch_info, _sp2, day_seed, block_duration_seconds,
-                  target_clean_key, _show_order_by_block2.get(current_block), _order_seed,
-                  pending_tracks=_pending_tracks,
-              )
-              _try_timeline, _try_total, _try_cp2 = build_channel_timeline(
-                  _try_video_tracks, commercial_tracks, ch_info, day_seed,
-                  commercial_state=_cp2,
-              )
-              if (not _try_timeline or _try_total <= 0) and _pending_tracks:
-                  return {
-                      "mode": "Static", "file": "", "seek": 0,
-                      "reason": "not_scanned",
-                      "reason_detail": (
-                          f"CH{target_clean_key} {current_block}: the next cycle has nothing "
-                          f"scanned to air, {len(_pending_tracks)} file(s) not scanned"
-                      ),
-                  }
-              if not _try_timeline or _try_total <= 0:
-                  log.warning(
-                      "calculate_slotted_playback_state: ch%s cycle rebuild came back "
-                      "empty (raw_tracks=%d, video_tracks=%d, scheduling_mode=%s, "
-                      "day_seed=%d, show_pos=%s) -- keeping last known-good cycle instead "
-                      "of going to Static.",
-                      target_clean_key, len(raw_tracks), len(_try_video_tracks or []),
-                      scheduling_mode, day_seed, _try_sp2)
-                  break
-              if _block_end_offset is not None:
-                  _try_sp2, _try_cut_how = media.cycle_positions_at_block_end(
-                      raw_tracks, ch_info, _try_start_pos, day_seed, block_duration_seconds,
-                      target_clean_key, _show_order_by_block2.get(current_block), _order_seed,
-                      _try_video_tracks, _try_timeline, _try_total,
-                      _block_end_offset - _try_boundary, _try_sp2, pending_tracks=_pending_tracks)
-                  if _try_cut_how == "unmapped":
-                      log.warning("[SCHEDULER] ch%s block=%s the next cycle's entries could not be tied to its timeline; positions stay as the whole cycle left them",
-                                  target_clean_key, current_block)
-              _note_aired_cycle(playback_log, current_block, block_key, now, current_seconds,
-                                seconds_into_block, _cyc_boundary, timeline, _cyc_total, _block_end_offset)
-              _cyc_boundary = _try_boundary
-              _cycle_changed = True
-              _airing_cycle_start_pos = _try_start_pos
-              video_tracks, timeline, total_block_content = _try_video_tracks, _try_timeline, _try_total
-              _sp2, _new_show_order2 = _try_sp2, _try_show_order2
-              _live_cp2 = _cp2
-              _cp2 = _try_cp2
-              _cyc_total = total_block_content
-              _good_timeline, _good_total, _good_video_tracks = timeline, total_block_content, video_tracks
-              _good_sp2, _good_show_order2, _good_cyc_total = _sp2, _new_show_order2, _cyc_total
-              _good_cp2 = _cp2
-              _good_live_cp2 = _live_cp2
-          if not timeline or total_block_content <= 0:
-              timeline, total_block_content, video_tracks = _good_timeline, _good_total, _good_video_tracks
-              _sp2, _new_show_order2, _cyc_total = _good_sp2, _good_show_order2, _good_cyc_total
-              _cp2 = _good_cp2
-              _live_cp2 = _good_live_cp2
-          if _cycle_changed and timeline and total_block_content > 0:
-              playback_log.pop("sched_resume", None)
-              playback_log["show_pos"] = _sp2
-              if _airing_cycle_start_pos is not None:
-                  playback_log["sched_cycle_start_pos"] = {"block_key": block_key, "positions": copy.deepcopy(_airing_cycle_start_pos), "kept": 0,
-                                                           "mode": ch_info.get("scheduling_mode"), "order": ch_info.get("episode_order_mode")}
-              playback_log["commercial_pos"] = _live_cp2
-              playback_log["commercial_next_pos"] = _cp2
-              if _new_show_order2 is not None:
-                  _show_order_by_block2[current_block] = _new_show_order2
-              _cache_paths2 = lineup_paths(video_tracks)
-              _set_saved_lineup(
-                  playback_log, _cache_paths2, _snapshot_track_durations(video_tracks),
-                  lineup_groups(video_tracks, _pair_thresh_sec))
-              playback_log["sched_frozen_aired_paths"] = []
-              _blk_rot_cache_c = playback_log.setdefault("block_rotation_cache", {})
-              _blk_rot_cache_c[block_key] = {
-                  "tracks":    list(playback_log["sched_cached_tracks"]),
-                  "durations": dict(playback_log["sched_cached_durations"]),
-                  "groups":    copy.deepcopy(playback_log.get("sched_cached_groups")),
-                  "pairing_rule_version": SHORT_EPISODE_PAIRING_VERSION,
-              }
-              if len(_blk_rot_cache_c) > 12:
-                  for _prune_bk_c in sorted(_blk_rot_cache_c.keys())[:-12]:
-                      _blk_rot_cache_c.pop(_prune_bk_c, None)
-              try: db.save_settings()
-              except Exception as e: log.warning("calculate_slotted_playback_state: failed to persist cycle-advanced sched: %s", e)
-              app_state["guide_refresh_token"] = app_state.get("guide_refresh_token", 0) + 1
-          playback_log["sched_cycle_boundary"] = _cyc_boundary
-          playback_log["sched_cycle_total"]    = _cyc_total
-          _note_aired_cycle(playback_log, current_block, block_key, now, current_seconds,
-                            seconds_into_block, _cyc_boundary, timeline, _cyc_total, _block_end_offset)
-          if not timeline or total_block_content <= 0:
-              log.warning(
-                  "[SCHEDULER] ch%s block=%s returned Static: cycle rebuild "
-                  "attempts exhausted with no usable timeline left "
-                  "(cyc_boundary=%s, cyc_total=%s, seconds_into_block=%s)",
-                  target_clean_key, current_block, _cyc_boundary, _cyc_total,
-                  seconds_into_block,
-              )
-              return {
-                  "mode": "Static", "file": "", "seek": 0,
-                  "reason": "schedule_exhausted",
-                  "reason_detail": (
-                      f"CH{target_clean_key} {current_block}: ran out of scheduled "
-                      f"content and couldn't rebuild the next cycle"
-                  ),
-              }
-          position_in_playlist = seconds_into_block - _cyc_boundary
-      else:
-          position_in_playlist = seconds_into_block % total_block_content
-
-      if not _marathon_mode and total_block_content > 0 and position_in_playlist >= total_block_content:
-          log.info(
-              "calculate_slotted_playback_state: ch%s block=%s "
-              "position_in_playlist=%.3f still >= freshly-recomputed "
-              "total_block_content=%s after the cycle-boundary advance loop "
-              "(cached sched_cycle_total was %s) -- resyncing the cycle "
-              "boundary to the current wall-clock position instead of "
-              "returning Static.",
-              target_clean_key, current_block, position_in_playlist,
-              total_block_content, _cyc_total,
-          )
-          _cyc_boundary = seconds_into_block - (seconds_into_block % total_block_content)
-          position_in_playlist = seconds_into_block - _cyc_boundary
-          playback_log["sched_cycle_boundary"] = _cyc_boundary
-          playback_log["sched_cycle_total"] = total_block_content
-          try: db.save_settings()
-          except Exception as e:
-              log.warning("calculate_slotted_playback_state: failed to persist "
-                          "drift-resync boundary for ch%s: %s", target_clean_key, e)
-
-      _position_before_guard = position_in_playlist
-      target_show, position_in_playlist = _apply_repeat_guard(
-          target_clean_key, playback_log, current_block,
-          timeline, total_block_content, position_in_playlist, now, cycle_repeats=_marathon_mode)
-      if target_show is None and position_in_playlist >= total_block_content and not _marathon_mode:
-          if not clock_shift_seconds:
-              log.info("[SCHEDULER] ch%s block=%s: the item that just ended was the last of this cycle; the next cycle starts in %.2fs and its first item is answered as of then, never this cycle from its start",
-                       target_clean_key, current_block, total_block_content - _position_before_guard)
-              return _scheduler_playback_state(channel_id, snap_internal_advance, trust_recent_stop, allow_cold_anchor_resume,
-                                               clock_shift_seconds=max(0.0, total_block_content - _position_before_guard) + SCHEDULER_CYCLE_END_STEP_SECONDS)
-          log.warning("[SCHEDULER] ch%s block=%s: the next cycle also starts with the item that just ended; it opens from its start", target_clean_key, current_block)
-          position_in_playlist = 0.0
-          target_show = timeline[0]
-
-      target_show, position_in_playlist = _maybe_correct_estimated_target_duration(
-          target_clean_key, current_block, timeline, target_show, position_in_playlist, now)
-      _tl_now_cache = _probe_block_timeline_cache.get(target_clean_key)
-      if _tl_now_cache is not None and _tl_now_cache.get("block_key") == block_key and target_show.get("path"):
-          _tl_now_cache["now"] = (os.path.normpath(str(target_show.get("path"))), target_show.get("start_time"))
-      _clock_shift_seconds = position_in_playlist - _position_before_guard
-
-      if target_show is not None:
-          # WARNING: commit (freeze) the duration used for every item at or before what is airing now; a later real probe must never shift an item already airing.
-          _frozen_paths_set = set(playback_log.get("sched_frozen_aired_paths", []))
-          _cached_durs_ref = playback_log.get("sched_cached_durations", {})
-          _, _, _freeze_changed = _freeze_aired_prefix_durations(
-              timeline, target_show, _cached_durs_ref, _frozen_paths_set)
-          if _freeze_changed:
-              _set_saved_lineup(
-                  playback_log,
-                  playback_log.get("sched_cached_tracks", []),
-                  _cached_durs_ref,
-                  playback_log.get("sched_cached_groups"),
-              )
-              playback_log["sched_frozen_aired_paths"] = sorted(_frozen_paths_set)
-              try:
-                  db.save_settings()
-              except Exception as e:
-                  log.warning("calculate_slotted_playback_state: failed to persist "
-                              "frozen-aired durations for ch%s: %s", target_clean_key, e)
-
-      if target_show is None:
-          log.warning(
-              "[SCHEDULER] ch%s block=%s returned Static: repeat-guard/target-show "
-              "resolution found no show for position_in_playlist=%s out of "
-              "total_block_content=%s (timeline has %d entries)",
-              target_clean_key, current_block, position_in_playlist,
-              total_block_content, len(timeline or []),
-          )
-          return {
-              "mode": "Static", "file": "", "seek": 0,
-              "reason": "no_show_selected",
-              "reason_detail": (
-                  f"CH{target_clean_key} {current_block}: no show could be matched "
-                  f"to the current playback position"
-              ),
-          }
-
-      _hub_pick = _hub_airing_entry(target_clean_key, block_key, timeline, target_show, position_in_playlist, _clock_shift_seconds)
-      if _hub_pick is not None:
-          target_show = _hub_pick
-
-      _request_hub_row_sync(target_clean_key, block_key, timeline, target_show, position_in_playlist, raw_tracks, _clock_shift_seconds)
-      _hold_ads_through_break(playback_log, commercial_tracks, timeline, target_show, position_in_playlist, _now_epoch)
-
-      seek_pos    = position_in_playlist - target_show["start_time"]
-      actual_seek = target_show.get("seek_offset", 0) + seek_pos
-      slot_start_seek = target_show.get("seek_offset", 0)
-      mode = "Commercial" if target_show.get("is_commercial") else "Video"
-      resolved_file = target_show["path"]
-      resolved_seek = actual_seek
-      resolved_dur  = target_show["duration"]
-      if mode == "Video":
-          resolved_file, resolved_seek, resolved_dur = media.resolve_lineup_playback(
-              target_show, actual_seek)
-      _resolve_sig = (current_block, resolved_file)
-      _resolve_now = time.monotonic()
-      # WARNING: audit 2026-12-13 (R11, all channels behave the same): this line was written for channel 05 only; every channel writes it, each at its own RESOLVE_LOG_EVERY_S pace or when its block or file changes.
-      _resolve_seen = _resolve_log_state.setdefault(target_clean_key, {})
-      if (_resolve_sig != _resolve_seen.get("sig")
-              or _resolve_now - _resolve_seen.get("ts", -1e9) >= RESOLVE_LOG_EVERY_S):
-          _resolve_seen["sig"] = _resolve_sig
-          _resolve_seen["ts"] = _resolve_now
-          log.info(
-              "[RESOLVE ch" + str(target_clean_key) + "] block=%s pos_in_playlist=%.2f total_block_content=%.2f "
-              "cyc_boundary=%s cyc_total=%s show.path=%s show.start_time=%.2f "
-              "show.seek_offset=%.2f show.slot_remaining_duration=%.2f show.is_pair=%s "
-              "show.interior_cut=%s -> seek_pos=%.2f actual_seek=%.2f "
-              "resolved_file=%s resolved_seek=%.2f resolved_dur=%.2f",
-              current_block, position_in_playlist, total_block_content,
-              playback_log.get("sched_cycle_boundary"), playback_log.get("sched_cycle_total"),
-              target_show.get("path"), target_show.get("start_time", 0),
-              target_show.get("seek_offset", 0), target_show.get("duration", 0),
-              bool(target_show.get("is_pair")), bool(target_show.get("interior_cut", False)),
-              seek_pos, actual_seek, resolved_file, resolved_seek, resolved_dur,
-          )
-      _answer = {"mode": mode, "file": resolved_file, "seek": resolved_seek,
-                 "duration": resolved_dur, "block": current_block,
-                 "seek_slot_offset": slot_start_seek,
-                 "interior_cut": bool(target_show.get("interior_cut", False))}
-      _publish_prepared_items(target_clean_key, timeline, target_show, position_in_playlist, current_block, _now_epoch, _answer)
-      return _answer
 
 
 _MARK_BROKEN_CONFIRMED_REASONS = {"confirmed_missing", "file_corrupt"}
@@ -36096,8 +33512,6 @@ def _effective_loudness_gain(gain):
     except (TypeError, ValueError) as _swallowed_error:
         _log_swallowed("_effective_loudness_gain: return float(gain) if gain and float(gain) > 0 else 1.0", _swallowed_error)
         return 1.0
-
-
 
 
 # ============================================================================
@@ -36488,8 +33902,8 @@ def _static_sound_stop(where):
 
 def _stop_transition_static():
     """Stops the Static noise unless a Static-style burst or flip is running; the stop is named after the function and line that asked for it."""
-    # WARNING: this must do nothing while a Static-style burst or flip is running, or the noise is cut every frame and never heard.
-    if _static_transition_running():
+    # WARNING: this must do nothing while a Static-style burst or flip is running, the guide preview's own burst too (3-day test, 2027-01-01), or the noise is cut every frame and heard as a stutter.
+    if _static_transition_running() or (_guide_open() and pygame.time.get_ticks() < app_state.get("guide_preview_static_until", 0)):
         return
     try:
         _caller = sys._getframe(1)
@@ -36572,6 +33986,9 @@ def _silence_under_static(ch, why):
 
 def _lift_buffering_mute(ch, reason):
     if not app_state.get("_video_pending_unmute", False):
+        return
+    if pygame.time.get_ticks() < max(app_state.get("channel_switch_static_until", 0), app_state.get("channel_switch_black_until", 0)):
+        # WARNING: 3-day test, 2027-01-01: a show opened from the guide gave its first picture to the last guide frame, and its sound came on under the channel change's Static; it stays muted until the cover is over, when the first full-screen picture lifts it.
         return
     app_state["_video_pending_unmute"] = False
     _still_muted = (db.config.get("is_muted", False) or channel_lock_hides_screen(ch)) if db is not None else False
@@ -37906,6 +35323,8 @@ def _dispatch_content_activation(fn):
             _activation_running["token"] = token
         _activation_local.token = token
         set_live_playback_priority(True)
+        if performance_governor is not None:
+            performance_governor.mark_channel_load_thread()
         try:
             fn()
         except Exception as e:
@@ -37913,6 +35332,8 @@ def _dispatch_content_activation(fn):
         finally:
             token["done"] = True
             _activation_local.token = None
+            if performance_governor is not None:
+                performance_governor.mark_channel_load_thread(False)
             with _activation_slot:
                 _still_running = _activation_running["token"] is token
                 if _still_running:
@@ -38040,7 +35461,7 @@ def _advance_background_channel(_bg_ch, ch):
         if _bg_anchor.get("file"):
             _bg_ab = _bg_anchor.get("block", "Morning")
             _bg_guard_key = "last_ended_commercial" if _bg_anchor.get("mode") == "Commercial" else "just_ended_slot"
-            _bg_skip_guard_arm = False
+            _bg_skip_guard_arm = bool(app_state.pop("_bg_stream_dropped", False))
             if _bg_guard_key == "just_ended_slot":
                 try:
                     _bg_ended_show, _bg_ended_eps = _get_show_episode_context(
@@ -38257,7 +35678,13 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
 
     if old_ch == "03" and new_ch != "03" and app_state.get("surf_origin") != "03":
         _run_on_screen_thread(_quiet_game_channel)
-    
+
+    if not internal_advance and str(new_ch).zfill(2) != "04":
+        # WARNING: 3-day test, owner 2026-12-31: the kept picture goes before the channel number changes; let go later in the tune, one frame of the new channel could still show a picture from before it.
+        _clear_last_video_frame(context="fullscreen")
+    if str(new_ch).zfill(2) == "04":
+        # WARNING: 3-day test, 2027-01-01: the guide's idle timer starts before the channel number says guide; started later in the tune, the screen thread could read the last visit's timer as run out and throw the viewer out of the guide at once, to the channel last highlighted in it.
+        app_state["guide_inactivity_timer"] = pygame.time.get_ticks() + MENU_IDLE_CLOSE_MS
     app_state["current_channel"] = new_ch
     
     _note_channel_changed()
@@ -38333,8 +35760,6 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
 
     
 
-    _fresh_self_anchor = False
-
     if (old_ch not in ("03", "04") and vlc_engine is not None
             and app_state.get("is_playing_video", False) and db is not None
             and _snap_vlc_live):
@@ -38374,7 +35799,11 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                         "slot_start_seek": 0,
                     }
 
-                if _old_anc.get("file"):
+                _old_expected = float(_old_anc.get("seek_offset", 0) or 0)
+                if _old_anc.get("file") and not _place_is_real(_pos_ms, _old_expected):
+                    log.info("[PLACE KEPT] ch%s: the player says %.1f s but it has only just opened %s; its record stays at %.1f s",
+                             _old_snap_key, _pos_ms / 1000.0, os.path.basename(str(_old_anc["file"])), _old_expected)
+                elif _old_anc.get("file"):
                     _old_anc["wall_start"]  = (
                         pre_captured_position.get("wall_start", broadcast_clock.seconds_since_midnight())
                         if pre_captured_position is not None else broadcast_clock.seconds_since_midnight())
@@ -38385,8 +35814,6 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                         pre_captured_position.get("written_at", broadcast_clock.now().timestamp())
                         if pre_captured_position is not None else broadcast_clock.now().timestamp())
                     _old_ch_entry["playback_anchor"] = _old_anc
-                    if str(new_ch).zfill(2) == _old_snap_key:
-                        _fresh_self_anchor = True
                     
                 else:
                     pass
@@ -38470,7 +35897,9 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
 
     _guide_exit_warm_skip_stop = False
     app_state["_guide_exit_warm"] = False
-    if _GUIDE_WARM_CONTINUATION_ENABLED and old_ch == "04" and new_ch != "04" and vlc_engine is not None:
+    # WARNING: owner 2026-12-31 ("when password goes in, you get a freeze frame of that old load before it catches up"): a locked channel never takes over the guide preview's player or its last picture; both are let go at the tune and the PIN opens the show fresh.
+    _locked_now = channel_lock_hides_screen(new_ch)
+    if _GUIDE_WARM_CONTINUATION_ENABLED and old_ch == "04" and new_ch != "04" and vlc_engine is not None and not _locked_now:
         try:
             _exit_warm_target = calculate_slotted_playback_state(new_ch)
         except Exception as _swallowed_error:
@@ -38511,7 +35940,7 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                     _arm_warm_transition_shield(vlc_engine, _warm_burst_ms)
 
     _guide_exit_warm_skip_music_stop = False
-    if _GUIDE_WARM_CONTINUATION_ENABLED and old_ch == "04" and new_ch != "04":
+    if _GUIDE_WARM_CONTINUATION_ENABLED and old_ch == "04" and new_ch != "04" and not _locked_now:
         _exit_guide_preview_track = app_state.get("guide_preview_music_track", "")
         if app_state.get("music_owner") == "guide_preview" and _exit_guide_preview_track:
             try:
@@ -38598,15 +36027,24 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         app_state["channel_switch_static_until"] = 0
         if not _guide_exit_warm_skip_stop:
             app_state["channel_switch_black_until"] = pygame.time.get_ticks() + _transition_cover_ms("black")
+    if _locked_now:
+        # WARNING: 3-day test, owner 2026-12-31: no Static transition behind the PIN box ("i should not see or hear anything until the password is put in"): its noise was started and stopped on every frame.
+        app_state["channel_switch_static_until"] = 0
 
     if new_ch != "04" and not internal_advance:
         _prime_channel_block_durations(new_ch, synchronous=is_boot)
 
+    _late_by = -_server_rows_ahead.get(str(new_ch).zfill(2), 0.0)
+    if internal_advance and snap_internal_advance and _late_by > LATE_JOIN_CLOCK_SECONDS:
+        # WARNING: owner 2026-12-31 (send_logs124: "the channel i was on should have been playing something completely different"; 2026-12-13: "if we go of schedule we correct. there should be no case that is playing the wrong show"): ch17 opened each film from its start and stayed 39 minutes late all afternoon.
+        _server_rows_ahead.pop(str(new_ch).zfill(2), None)
+        snap_internal_advance = False
+        log.warning("[BACK ON SCHEDULE] ch%s was %.0f s behind its schedule; the next show opens where the clock is", str(new_ch).zfill(2), _late_by)
     _effective_snap = internal_advance if snap_internal_advance is None else snap_internal_advance
     
     try:
         t_state = calculate_slotted_playback_state(
-            new_ch, snap_internal_advance=_effective_snap, trust_recent_stop=_fresh_self_anchor,
+            new_ch, snap_internal_advance=_effective_snap,
             allow_cold_anchor_resume=is_boot,
         )
     except Exception as _sched_err:
@@ -38626,7 +36064,7 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
     _skips = 0
     _adv_key = str(new_ch).zfill(2)
     # WARNING: owner 2026-12-12 (send_logs18, 16:02:03 and 16:05:46): an advance after an added commercial had no item "just ended", so the guard was never asked and 90s Commercials S02.E54, then Jurassic World's first part, aired again; every advance of a server channel is checked against what it aired.
-    while (internal_advance and snap_internal_advance and _is_server_channel(_adv_key) and t_state.get("file")
+    while (internal_advance and snap_internal_advance and _airs_from_rows(_adv_key) and t_state.get("file")
             and _skips < ENDED_RECENTLY_KEPT + ENDED_RECENTLY_SHOWS_KEPT
             and _aired_just_now(_adv_key, t_state)):
         _skips += 1
@@ -38642,7 +36080,10 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
     if internal_advance and t_state.get("mode") in ("Video", "Commercial") and t_state.get("file"):
         _into_slot = float(t_state.get("seek") or 0) - float(t_state.get("seek_slot_offset") or 0)
         # WARNING: owner 2026-11-27: "all videos, commercial, bumpers, music, etc are all playing from the start point ... to the end ... some commercials get the last word cutoff"; when an item ended on its own the next one opens at its own start (the start of its part), however late the end came, and is not moved on by the time the open takes; only a channel change or a re-tune joins the clock. The channel's lag behind the clock is caught up at the next channel change or break.
-        if snap_internal_advance and _into_slot > 0:
+        if snap_internal_advance and _into_slot > LATE_JOIN_CLOCK_SECONDS and _airs_from_rows(str(new_ch).zfill(2)):
+            log.warning("[BACK ON SCHEDULE] ch%s: %s began %.0f s ago on the schedule; it opens where the clock is, not from its start",
+                        str(new_ch).zfill(2), os.path.basename(str(t_state.get("file"))), _into_slot)
+        elif snap_internal_advance and _into_slot > 0:
             t_state["seek"] = float(t_state.get("seek") or 0) - _into_slot
             _plays_from_its_start = True
             _note_opened_behind_its_slot(str(new_ch).zfill(2), _into_slot, t_state.get("file"))
@@ -38738,7 +36179,6 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
         app_state["guide_selected_abs_time"] = None
         app_state["guide_col_anchor_abs"] = None
         app_state["_guide_live_idx_seen"] = None
-        app_state["guide_inactivity_timer"] = pygame.time.get_ticks() + MENU_IDLE_CLOSE_MS
 
         if not _guide_entry_warm_skip_stop:
             app_state["loaded_preview_path_cache"] = ""
@@ -39020,7 +36460,7 @@ def change_channel(new_ch, is_surfing=False, force_reload=False, internal_advanc
                         _anchor_seek = t_state.get("seek", 0)
                         try:
                             _real_ms = vlc_engine.player.get_time()
-                            if _real_ms is not None and _real_ms >= 0:
+                            if _place_is_real(_real_ms, _anchor_seek):
                                 _anchor_seek = _real_ms / 1000.0
                         except Exception as _pos_err:
                             log.warning(
@@ -39736,10 +37176,9 @@ def _note_drive_unreachable(ch, path, why):
 
 
 def _same_server_file(a, b):
-    """True when two paths name one file of a server, one under the server's name and one under the address its shares are read at now (server_remote_files.current_location)."""
+    """True when two paths name one file, one under the server's name and one under an address of it (server_remote_files.same_file)."""
     try:
-        return bool(a) and bool(b) and os.path.normcase(os.path.normpath(server_remote_files.current_location(str(a)))) == os.path.normcase(
-            os.path.normpath(server_remote_files.current_location(str(b))))
+        return server_remote_files.same_file(a, b)
     except Exception as _swallowed_error:
         _log_swallowed("_same_server_file", _swallowed_error)
         return False
@@ -40680,7 +38119,7 @@ def _keep_on_time_by_speed(ch, state, now_ticks):
         clock_rate = broadcast_clock.slew_rate()
         gained = (rate_now - kt.get("clock_rate", 1.0)) * (now_m - last_at) if (last_at is not None and last_ch == ch_key and now_m - last_at < 10.0) else 0.0
         kt["clock_rate"] = clock_rate
-        server = _is_server_channel(ch_key)
+        server = _airs_from_rows(ch_key)
         same = bool(loaded) and loaded == sched
         settled = now_ticks - app_state.get("last_video_play_started_at", 0) > 3000 and last_file == loaded
         expected = state.get("seek")
@@ -41033,6 +38472,7 @@ def _unlink_cleared_channel_rows(target_ch_str):
         import media_library as _ml
         _moved = _ml.shared_schedule_hub().unlink_channel(_hub_channel_key(_key), "cleared@%d:" % int(time.time()))
         _hub_writer_redo.add(_key)
+        _plan_regular(_key)
         log.info("[CLEAR CHANNEL] ch%s: its schedule rows stay in the HUB but are unlinked (%s)", _key, ", ".join("%s %d" % (k, v) for k, v in _moved.items()))
     except Exception as _unlink_error:
         log.warning("[CLEAR CHANNEL] ch%s: its schedule rows could not be unlinked: %s", _key, _unlink_error)
@@ -41864,9 +39304,15 @@ def _screensaver_visible_rect(surf):
 SCREENSAVER_WAKE_SWALLOW_MS = int(getattr(performance_governor, "SCREENSAVER_WAKE_SWALLOW_MS", 400)) if performance_governor is not None else 400
 
 
+# WARNING: what woke the screen saver when nobody pressed anything: a menu is open, a DVD plays a video, or the screen saver is off
+SCREENSAVER_NOT_IDLE = "a menu, the DVD player or the screen saver switch"
+
+
 def _ch03_screensaver_wake(source, at=None):
     """Channel 03 activity: the idle time starts again from now (or `at`, in pygame ticks), and a screen saver that is up goes away, giving back a game it paused; `source` names what woke it for the log. True when it woke the screen saver."""
     app_state["ch03_screensaver_last_input"] = pygame.time.get_ticks() if at is None else at
+    if game_deck is not None and source != SCREENSAVER_NOT_IDLE:
+        game_deck.dvd_viewer_is_here()
     if not app_state.get("ch03_screensaver_active", False):
         return False
     app_state["ch03_screensaver_active"] = False
@@ -41920,18 +39366,18 @@ except Exception as _health_import_error:
 
 _HEALTH_TIMED_MAIN = (
     "calculate_slotted_playback_state", "change_channel", "_patch_probed_gain", "_save_file_probe_facts", "_read_file_probe_facts",
-    "_request_schedule_rebuild", "_sync_hub_rows_for_block", "_write_missed_blocks_to_hub", "_hub_future_for_channel",
+    "_request_schedule_rebuild", "_local_profile_rows_step",
     "_probe_pending_schedule_one", "_store_pending_probe_results", "_picture_box_scan_one", "_decide_picture_box_before_show",
-    "_probe_loudness_guarded", "_probe_music_loudness_guarded", "_probe_and_persist_duration", "_settle_added_media",
+    "_probe_loudness_guarded", "_probe_music_loudness_guarded", "_settle_added_media",
     "_confirm_playback_started", "_confirm_playback_failed", "_register_channel_playback_failure", "_mark_file_broken",
     "_drop_media_from_pool", "_start_guide_preview_load", "_replace_wedged_vlc_engine", "render_tv_guide_async",
     "guide_preload_tick", "_apply_static_noise_effect", "_draw_video_picture", "_store_last_video_frame",
-    "build_channel_timeline", "build_block_rotation", "build_raw_tracks", "build_pending_tracks", "build_commercial_tracks",
-    "reconcile_cached_lineup", "_probe_duration_seconds_fast", "get_media_duration", "get_media_loudness_gain",
+    "build_raw_tracks", "build_pending_tracks", "build_commercial_tracks",
+    "_probe_duration_seconds_fast", "get_media_duration", "get_media_loudness_gain",
     "get_media_video_dimensions")
 _HEALTH_TIMED_MEDIA = (
-    "build_block_timeline", "build_channel_timeline", "build_block_rotation", "build_raw_tracks", "build_pending_tracks",
-    "build_commercial_tracks", "reconcile_cached_lineup", "read_track_duration", "_probe_duration_seconds_fast",
+    "build_block_timeline", "build_raw_tracks", "build_pending_tracks",
+    "build_commercial_tracks", "read_track_duration", "_probe_duration_seconds_fast",
     "get_media_duration", "get_media_loudness_gain", "get_media_video_dimensions")
 _HEALTH_INSTANCE_LOCKS = (
     ("settings save", lambda: db, "_save_lock"), ("settings save request", lambda: db, "_save_request_lock"),
@@ -42035,6 +39481,8 @@ _MODULE_DEFINED.set()
 while True:
     _main_frame_clock["start"] = time.monotonic()
     _main_frame_clock["n"] += 1
+    if performance_governor is not None:
+        performance_governor.keep_memory_cleanup_short(covered=pygame.time.get_ticks() < app_state.get("channel_switch_black_until", 0))
 
     # ========================================================================
     # SECTION: Frame setup, heartbeat & housekeeping
@@ -42054,6 +39502,7 @@ while True:
     events = pygame.event.get()
     now_ticks = pygame.time.get_ticks()
     app_state["_nav_frame_id"] = app_state.get("_nav_frame_id", 0) + 1
+    _kept_picture_turn["frame"] = _kept_picture_turn["now"]
     _note_mode_change()
     _check_players_belong(now_ticks)
     _channel_lock_idle_move(now_ticks)
@@ -42305,10 +39754,6 @@ while True:
                     db.channels_db[target_ch]["schedules"][active_b] = existing_entries
                     newly_added_paths = deduped_files
 
-                _plog_invalidate = db.channels_db[target_ch].setdefault("playback_log", {})
-                _plog_invalidate["sched_block_key"] = ""
-                _plog_invalidate["sched_cached_tracks"] = []
-                _plog_invalidate["sched_cached_durations"] = {}
 
                 if _channel_was_empty_before_write and newly_added_paths:
                     _now_stamp = broadcast_clock.now().replace(tzinfo=None)
@@ -42328,39 +39773,7 @@ while True:
                     db.save_settings_async()
                 
 
-                if str(app_state.get("current_channel", "")).zfill(2) == str(target_ch).zfill(2):
-                    _ch_info_add = db.channels_db.get(target_ch, {})
-                    _smode_add   = _ch_info_add.get("scheduling_mode", "random_slots")
-                    _bmode_add   = _ch_info_add.get("block_mode", "full_day")
-                    _now_h_add   = broadcast_clock.now().hour
-
-                    if _smode_add == "marathon":
-                        _live_block_add = "Marathon"
-                    elif _bmode_add == "full_day":
-                        _live_block_add = "Full Day"
-                    elif _bmode_add == "six_block":
-                        _live_block_add = SIX_HOUR_BLOCKS[_now_h_add // 4][0]
-                    else:
-                        if 4 <= _now_h_add < 12:
-                            _live_block_add = "Morning"
-                        elif 12 <= _now_h_add < 20:
-                            _live_block_add = "Evening"
-                        else:
-                            _live_block_add = "Night"
-
-                    _always_retune_add = {
-                        "Commercials", "Intros", "Outros",
-                        "Full Day", "Marathon", "Music Tracks",
-                    }
-
-                    if active_b in _always_retune_add or active_b == _live_block_add:
-                        _plog_add = db.channels_db[target_ch].setdefault("playback_log", {})
-                        _plog_add["sched_block_key"] = ""
-                        _plog_add["sched_cached_tracks"] = []
-                        _plog_add["sched_cached_durations"] = {}
-                    else:
-                        # WARNING: owner report 2026-11-02 (weaker PC, menus lagged while media loaded): the lineup of a block that is not on air yet is built on the FileAddPrecache thread; built here it checked every file and dealt the whole block on the screen thread.
-                        _request_file_add_precache(target_ch, active_b)
+                _plan_regular(target_ch)
 
                 # WARNING: no separate scanner for the files just added (removed 2026-11-02, it measured every added file in folder order outside the scan order, the pause and games); the ordered scans are told below and pick them up at once.
                 _note_scan_work_added()
@@ -44448,15 +41861,14 @@ while True:
                                     _pt = ch_info.get("pair_threshold_minutes", 15)
                                     ch_info["pair_threshold_minutes"] = _pt + 1 if _pt < 30 else 0
                                     db.save_settings()
-                                    _replan_hub_future_soon(target_ch_str)
+                                    _plan_regular(target_ch_str)
                                     continue
                                 elif sub_row == 3:
                                     if sub_col == 0:
                                         # WARNING: owner 2026-11-23: turning commercials on or off never starts the block over; the scheduler carries it on from now with the new breaks, so the show on air loses and replays nothing.
                                         ch_info["commercials_enabled"] = not ch_info.get("commercials_enabled", False)
                                         db.save_settings()
-                                        _ask_scheduler_after_break_change(target_ch_str)
-                                        _replan_hub_future_soon(target_ch_str)
+                                        _plan_regular(target_ch_str)
                                     elif sub_col == 1:
                                         _com_on = db.channels_db.get(target_ch_str, {}).get("commercials_enabled", False)
                                         if _com_on:
@@ -44470,8 +41882,7 @@ while True:
                                                 "end_of_show" if _cur_place == "interrupt_half_hour"
                                                 else "interrupt_half_hour")
                                             db.save_settings()
-                                            _replan_hub_future_soon(target_ch_str)
-                                            _ask_scheduler_after_break_change(target_ch_str)
+                                            _plan_regular(target_ch_str)
                                     continue
                                 elif _block_len_row is not None and sub_row == _block_len_row and sub_col == 0:
                                     _BL_CYCLE = ["full_day", "segmented", "six_block"]
@@ -44488,7 +41899,7 @@ while True:
                                     _plog["sched_cached_tracks"] = []
                                     _plog["sched_cached_durations"] = {}
                                     db.save_settings()
-                                    _replan_hub_future_soon(target_ch_str)
+                                    _plan_regular(target_ch_str)
                                     continue
                                 elif (not _sched_is_marathon) and sub_row == 4 and sub_col == 1:
                                     app_state["menu_layer"] = "HOLIDAY_SUB_MENU"
@@ -45612,7 +43023,10 @@ while True:
     _finish_reason = None
     _finish_pos_ms = None
     _finish_len_ms = None
-    if vlc_engine is not None and app_state.get("is_playing_video", False) and not _switch_pending and not _open_confirm_pending and not _engine_wedged_this_frame and not _surf_quiet:
+    _dropped = None
+    # WARNING: owner 2026-12-31 ("it looks like its loading the show"): behind the PIN box the player is stopped on purpose; read as a show that stopped, the channel was opened again every second or so until the PIN was typed.
+    if (vlc_engine is not None and app_state.get("is_playing_video", False) and not _switch_pending and not _open_confirm_pending and not _engine_wedged_this_frame and not _surf_quiet
+            and not channel_lock_hides_screen(ch)):
         try:
             vlc_state, _len_ms = vlc_engine.get_playback_state()
             if vlc_state in ("opening", "buffering"):
@@ -45640,6 +43054,8 @@ while True:
                     _note_playback_succeeded(_playing_file)
             _pos_ms = vlc_engine.get_current_time()
             _tracking = vlc_engine._media_end_tracking
+            if vlc_state == "playing" and _pos_ms and _len_ms:
+                _tracking["_last_playing_pos_ms"], _tracking["_last_playing_len_ms"] = _pos_ms, _len_ms
             _was_debouncing = bool(_tracking.get("_media_end_check_start_time"))
             _finished, _reason = check_media_truly_ended(
                 state=vlc_state,
@@ -45652,6 +43068,19 @@ while True:
                 proximity_ms=_END_PROXIMITY_MS,
                 short_end_ms=_END_SHORT_MS,
             )
+            if _finished and _reason == "ended":
+                _dropped = _stream_dropped(vlc_state, _pos_ms, _len_ms, _tracking)
+                _drop_seen = _watchdog_consecutive_spurious_resumes.get(str(_watchdog_owner_ch).zfill(2)) or {}
+                if (_dropped and vlc_state == "ended" and _drop_seen.get("count", 0) >= _WATCHDOG_SPURIOUS_RESUME_BAIL_AFTER
+                        and pygame.time.get_ticks() - _drop_seen.get("window_start_ms", 0) <= _WATCHDOG_SPURIOUS_RESUME_WINDOW_MS):
+                    # WARNING: a file that stops at the same place however often it is opened has nothing more to play, so that is its end.
+                    log.warning("[STREAM DROPPED] ch%s: %s stopped far from its end %d times in a row; it is taken as ended", _watchdog_owner_ch,
+                                os.path.basename(str(_owner_playback_state.get("file", ""))), _drop_seen["count"] + 1)
+                    _dropped = False
+                if _dropped:
+                    _reason = "stalled"
+                    log.warning("[STREAM DROPPED] ch%s: %s is %s at %s ms of %s ms, far from its end, so it did not finish; it opens again where the clock is and nothing is counted as aired",
+                                _watchdog_owner_ch, os.path.basename(str(_owner_playback_state.get("file", ""))), vlc_state, _pos_ms, _len_ms)
             if _finished and _reason == "ended" and _len_ms and _pos_ms is not None and _len_ms - _pos_ms > _END_PROXIMITY_MS:
                 log.info("[PLAYBACK] the player ended %s %.1f s before its known length (%s of %s ms); that is its end: the next item opens now and the 2%% speed takes up the seconds",
                          os.path.basename(str(_owner_playback_state.get("file", ""))), (_len_ms - _pos_ms) / 1000.0, _pos_ms, _len_ms)
@@ -45690,6 +43119,7 @@ while True:
         _bg_now_ms = pygame.time.get_ticks()
         if _bg_now_ms - app_state.get("_bg_last_vlc_retry_at", 0) > 300:
             app_state["_bg_last_vlc_retry_at"] = _bg_now_ms
+            app_state["_bg_stream_dropped"] = bool(_dropped)
             # WARNING: owner 2026-11-21: opening the next item of the channel playing behind the games channel or the guide is playback work; it runs on the playback thread.
             if not _post_to_playback_thread("job", _advance_background_channel, (_bg_ch, ch), label="next item of ch%s behind ch%s" % (_bg_ch, ch)):
                 _advance_background_channel(_bg_ch, ch)
@@ -45707,6 +43137,7 @@ while True:
             app_state["_break_hold"] = None
             is_video_finished = True
             _finish_reason = "ended"
+            _dropped = None
             _break_hold_just_ended = True
             app_state["last_vlc_retry_at"] = 0
     if (ch not in ("03", "04")
@@ -45731,7 +43162,7 @@ while True:
             # WARNING: owner logs 2026-11-29 (send_logs102, "its not playing what my server is playing"): ch09 fell to the server-schedule-gap Static while World Beyond S01E08 played on under it; when S01E08 reached its end the schedule already named The Walking Dead 04x12, so 04x12 was counted as ended 2590 s before its slot and 04x13 opened while the server aired 04x12. An end is the end of the file the player has loaded; when the channel is held on a Static and the schedule names another file now, that item has not aired: it opens where the clock is and nothing is played ahead.
             _ended_file = _ended_loaded_file(vlc_engine) if is_video_finished and _finish_reason not in ("error", "stalled") else ""
             _scheduled_file = os.path.normcase(os.path.normpath(str(current_playback_state.get("file") or "")))
-            if _ended_file and current_playback_state.get("file") and _ended_file != _scheduled_file:
+            if _ended_file and current_playback_state.get("file") and _ended_file != _scheduled_file and not _same_server_file(_ended_file, _scheduled_file):
                 # WARNING: owner 2026-12-13 ("if it works right we stay on schedule, if we go of schedule we correct. there should be no case that is playing the wrong show"): an end counts only for the file that ended; the show the schedule names opens where the clock is.
                 log.info("[PLAY AHEAD] ch%s: %s ended while the schedule names %s; that one has not aired, so it opens where the clock is and nothing is played ahead",
                          ch, os.path.basename(_ended_file), os.path.basename(str(current_playback_state.get("file", ""))))
@@ -45751,8 +43182,9 @@ while True:
                 if _finish_reason not in ("error", "stalled", "other_file_ended") and not _break_hold_just_ended and _break_hold is None and current_playback_state.get("file"):
                     _left_in_slot = _note_ended_before_its_slot(_wd_ch_key, current_playback_state)
                 if _finish_reason == "stalled":
-                    log.info("[PLAY AHEAD] ch%s: %s stalled while opening, so it did not air; it opens again where the clock is and nothing is played ahead",
-                             ch, os.path.basename(str(current_playback_state.get("file", ""))))
+                    if not _dropped:
+                        log.info("[PLAY AHEAD] ch%s: %s stalled while opening, so it did not air; it opens again where the clock is and nothing is played ahead",
+                                 ch, os.path.basename(str(current_playback_state.get("file", ""))))
                     # WARNING: owner 2026-11-29: "if a wheel failed, it should pick back up on schedule further ahead not where the wheel failed".
                     if _server_rows_ahead.get(_wd_ch_key, 0.0) < 0:
                         log.info("[PLAY BEHIND] ch%s: the open that stalled rejoins the schedule where it is now; the %.2f s it was behind are let go", _wd_ch_key, -_server_rows_ahead.pop(_wd_ch_key))
@@ -45780,8 +43212,7 @@ while True:
                                 _loaded_p_wd = os.path.normpath(
                                     _vlc_mrl_path(_amedia_wd.get_mrl())
                                 ).lower()
-                                _anchor_p_wd = os.path.normpath(str(_anchor["file"])).lower()
-                                _anchor_matches_loaded = (_loaded_p_wd == _anchor_p_wd)
+                                _anchor_matches_loaded = _same_server_file(_loaded_p_wd, _anchor["file"])
                         except Exception as e:
                             log.warning("WATCHDOG: anchor identity check failed for ch%s: %s", ch, e)
 
@@ -45818,6 +43249,10 @@ while True:
                                           and not _too_long
                                           and _finish_reason != "error"
                                           and (_transient_blip or _far_from_known_end))
+                        if _dropped is not None and _finish_reason != "error":
+                            # WARNING: owner 2026-12-31 (send_logs124): the player's own place has already said whether this is the file's end (_stream_dropped); the record of when it opened never overrules it.
+                            _too_long = _transient_blip = False
+                            _spurious_blip = _far_from_known_end = bool(_dropped)
                         _suspicious = (_finish_reason == "error") or _too_long or _transient_blip or _far_from_known_end
                         if _real_dur > 0 and not _suspicious:
                             # WARNING: this estimate must never be written back into the probe cache, the anchor or the frozen schedule durations; only a real ffmpeg/libVLC measurement goes there.
@@ -45893,7 +43328,7 @@ while True:
                         if _real_dur > 0 and not _resume_spurious:
                             _guard_key = "last_ended_commercial" if _anchor.get("mode") == "Commercial" else "just_ended_slot"
 
-                            _skip_guard_arm = False
+                            _skip_guard_arm = bool(_dropped)
                             if _guard_key == "just_ended_slot":
                                 try:
                                     _ended_show, _ended_eps = _get_show_episode_context(
@@ -46006,7 +43441,9 @@ while True:
             and current_playback_state.get("file")
             and not _switch_pending
             and not _open_confirm_pending
-            and vlc_engine.player.get_state() not in (vlc.State.Opening, vlc.State.Buffering)
+            # WARNING: found by the 3-day test of 2026-12-31 (owner: "its forcing me to watch hot tub time machine from the exact beginning"): for a moment in a channel change the player still holds the file of the channel left, stopped; it was taken for this channel's last item, and the show on air, 7 minutes in, was opened from its first second as "the next one". Only a file this channel opened is switched by its clock.
+            and str(app_state.get("_live_playback_channel", "") or "").zfill(2) == str(ch).zfill(2)
+            and vlc_engine.player.get_state() not in (vlc.State.Opening, vlc.State.Buffering, vlc.State.Stopped)
             and pygame.time.get_ticks() - app_state.get("last_video_play_started_at", 0) > 2000):
         try:
             current_media = vlc_engine.player.get_media()
@@ -46033,7 +43470,7 @@ while True:
                 # WARNING: owner 2026-11-27: "no ending early ... fully ended not cut short at the last second. some commercials get the last word cutoff"; a whole file (not a part that ends at an interior break) always plays to its own end, however much of it is left when the clock moves on; only a part cut for a break ends on the clock.
                 _cs_anchor = (db.channels_db.get(str(ch).zfill(2), {}).get("playback_anchor") or {}) if db is not None else {}
                 _cs_end_ms = _cs_len_ms
-                if _cs_anchor.get("interior_cut") and os.path.normpath(str(_cs_anchor.get("file", ""))).lower() == loaded_path:
+                if _cs_anchor.get("interior_cut") and _same_server_file(_cs_anchor.get("file"), loaded_path):
                     # WARNING: a part cut for a break plays to its own cut point in the file (where the break was planned), never only to where the clock is, so a channel running a little behind does not lose the part's last seconds.
                     _cs_end_ms = int((float(_cs_anchor.get("slot_start_seek", 0) or 0) + float(_cs_anchor.get("duration", 0) or 0)) * 1000)
                 # WARNING: owner 2026-12-12 (send_logs18, ch07 14:35 to 15:49): the record of Jeepers Creepers III's first part lost its cut, so the part played on through its break as the whole film and the second part then aired again; a file whose later part the schedule still holds is a part cut for a break, whatever the record says, and it ends at that part's start.
@@ -46061,35 +43498,11 @@ while True:
 
                 # WARNING: owner 2026-11-27: the item the clock moved to opens at its own start (the start of its part), never part way in.
                 _resume_seek = float(current_playback_state.get("seek_slot_offset", 0) or 0)
-                if db is not None:
-                    _ch_entry_ms = db.channels_db.get(str(ch).zfill(2), {})
-                    _plog_ms = _ch_entry_ms.setdefault("playback_log", {})
-                    _old_anchor_ms = _ch_entry_ms.get("playback_anchor", {})
-                    if bool(_old_anchor_ms.get("interior_cut")) and _old_anchor_ms.get("file"):
-                        try:
-                            _leave_pos_ms = vlc_engine.player.get_time()
-                        except Exception as _swallowed_error:
-                            _log_swallowed("module: _leave_pos_ms = vlc_engine.player.get_time()", _swallowed_error)
-                            _leave_pos_ms = None
-                        _seg_start_s = float(_old_anchor_ms.get("seek_offset", 0))
-                        if (_leave_pos_ms is not None and _leave_pos_ms >= 0
-                                and (_leave_pos_ms / 1000.0) > _seg_start_s):
-                            _plog_ms["interior_break_pause"] = {
-                                "file":     os.path.normpath(str(_old_anchor_ms["file"])).lower(),
-                                "seek":     _leave_pos_ms / 1000.0,
-                                "armed_ts": broadcast_clock.now().timestamp(),
-                            }
-                        elif _leave_pos_ms is not None and _leave_pos_ms >= 0:
-                            print(f"[INTERIOR-BREAK] ch{ch}: discarded a bad leave-position "
-                                  f"capture ({_leave_pos_ms / 1000.0:.3f}s, segment started at "
-                                  f"{_seg_start_s:.3f}s) -- keeping the wall-clock resume instead.")
-                            _plog_ms.pop("interior_break_pause", None)
-
-                    _pause_rec = _plog_ms.get("interior_break_pause")
-                    if (_pause_rec and _pause_rec.get("file") == sched_path
-                            and broadcast_clock.now().timestamp() - _pause_rec.get("armed_ts", 0) < 3600):
-                        _resume_seek = _pause_rec["seek"]
-                        _plog_ms.pop("interior_break_pause", None)
+                _ms_into_slot = float(current_playback_state.get("seek", 0) or 0) - _resume_seek
+                _ms_joins_clock = _ms_into_slot > LATE_JOIN_CLOCK_SECONDS
+                if _ms_joins_clock:
+                    log.warning("[BACK ON SCHEDULE] ch%s: %s began %.0f s ago on the schedule; it opens where the clock is, not from its start", ch, os.path.basename(sched_path), _ms_into_slot)
+                    _resume_seek = float(current_playback_state.get("seek", 0) or 0)
 
                 try:
                     vlc_engine.player.audio_set_mute(True)
@@ -46122,8 +43535,8 @@ while True:
                 _ms_file = current_playback_state["file"]
                 _ms_gain = _lookup_file_gain(ch, _ms_file)
 
-                def _ms_open(_file=_ms_file, _seek=_resume_seek, _gain=_ms_gain, _cb=_ms_on_confirmed):
-                    vlc_engine.play_file_segmented(_file, _seek, gain=_gain, defer_unmute=True, on_confirmed=_cb, follow_clock=False)
+                def _ms_open(_file=_ms_file, _seek=_resume_seek, _gain=_ms_gain, _cb=_ms_on_confirmed, _clock=_ms_joins_clock):
+                    vlc_engine.play_file_segmented(_file, _seek, gain=_gain, defer_unmute=True, on_confirmed=_cb, follow_clock=_clock)
                     vlc_engine.set_volume(db.config["global_volume"], db.config.get("is_muted", False))
                     try:
                         vlc_engine.player.audio_set_mute(True)
@@ -46286,7 +43699,7 @@ while True:
                     _blit_last_video_frame(screen, *_screen_mode_boxed_last_frame_rect(content_rect, w_w, w_h), context="fullscreen", outer_rect=content_rect)
                     if app_state.get("_guide_left_on_screen", False):
                         app_state["_guide_exit_held_frames"] = app_state.get("_guide_exit_held_frames", 0) + 1
-            elif (not app_state.get("is_playing_video", False)
+            elif (not app_state.get("is_playing_video", False) and not channel_lock_hides_screen(ch)
                     and _failure_static_is_due(str(ch).zfill(2))):
                 _render_transition_static(screen, _full_window_rect)
                 _mark_fault_static(ch, _fault_static_cause(ch))
@@ -46389,6 +43802,11 @@ while True:
             "block": hl_state.get("block", ""),
             "_resolved_clock_seconds": _guide_now_seconds,
         }
+        if channel_lock_hides_screen(hl_ch):
+            hl_state = {**hl_state, "mode": "Locked"}
+            _quiet_locked_guide_preview(hl_ch)
+        else:
+            app_state["_guide_preview_locked_ch"] = ""
 
         if hl_state["mode"] in ("Video", "Commercial") and vlc_engine is not None:
             try:
@@ -46550,6 +43968,9 @@ while True:
                     _stop_transition_static()
                     if app_state.get("_guide_preview_real_for") == hl_state["file"]:
                         _blit_last_video_frame(screen, px, py, pw, ph, apply_screen_mode=True, context="preview")
+
+        elif hl_state["mode"] == "Locked":
+            _draw_password_needed(screen, pygame.Rect(px, py, pw, ph), active_theme["ui"])
 
         elif hl_state["mode"] == "Visualizer" and visualizer_deck is not None and not _ch04_shield_active:
             try:
@@ -46995,7 +44416,9 @@ while True:
                 app_state["_vis_target_filepath"] = target_file
 
                 _vis_dead_root = _visualizer_confirmed_dead_drive.get(_ch_key_vis)
-                if _vis_dead_root is not None and _drive_confirmed_recovered(_vis_dead_root):
+                # WARNING: 3-day test, 2027-01-01 (ch07 22:35): a drive whose file could be read but that was still listed as not answering was let go here and stopped the song again below, on every frame: the song was opened 15 times a second with bursts of Static between. It counts as back only when it is off that list too.
+                if (_vis_dead_root is not None and _drive_confirmed_recovered(_vis_dead_root)
+                        and _vis_dead_root not in _unresponsive_drive_roots()):
                     _visualizer_confirmed_dead_drive.pop(_ch_key_vis, None)
                     _vis_dead_root = None
                     # WARNING: owner 2026-12-01 (send_logs2: a 17 s network drop at 03:13 left ch10 on Static for 10 hours): the failure a dropped drive wrote is let go when the drive answers again, so the song the clock is on starts part way in, as a video channel re-tunes.
@@ -47314,6 +44737,8 @@ while True:
 
         if app_state.get("_ch03_static_mute_active", False):
             app_state["_ch03_static_mute_active"] = False
+            # WARNING: owner 2026-12-31 ("see if static ever plays ... on channel 03 over the game music"): the Static's noise stops before the game music comes up, never the frame after.
+            _stop_transition_static()
             _still_muted_mm = db.config.get("is_muted", False) if db is not None else False
             try:
                 if _ch03_music_is_playing():
@@ -47447,7 +44872,9 @@ while True:
             app_state["update_prompt_version"] = ""
             _close_update_popup()
     _cc_idle_limit_ms = SERVER_POPUP_IDLE_CLOSE_MS if app_state.get("clear_confirm_target") in _LONG_IDLE_POPUP_TARGETS else CONFIRM_POPUP_IDLE_CLOSE_MS
+    # WARNING: 3-day test, owner 2026-12-31: a locked channel's PIN box is closed only by its own idle move (_channel_lock_idle_move); closed here it left a black channel with no box to type the PIN in, as after an idle move from one locked channel to another.
     if (app_state.get("show_clear_confirm", False) and elapsed_ms >= _cc_idle_limit_ms
+            and app_state.get("clear_confirm_target") != "channel_lock_tune"
             and not app_state.get("update_install_active", False)):
         log.warning("[ANTI-BURN-IN SHIELD] Clear-confirm popup timed out. Cancelling.")
         app_state["show_clear_confirm"]     = False
@@ -47982,8 +45409,7 @@ while True:
         _dvd_playing = (
             game_deck is not None
             and getattr(game_deck, "dvd_playback_active", False)
-            and not getattr(game_deck, "dvd_paused", True)
-            and not getattr(game_deck, "dvd_in_menu", False)
+            and game_deck.dvd_video_is_playing()
         ) or (
             # WARNING: owner 2026-12-09: a CD playing with the visualizer, the screen saver or black keeps the Channel 03 screen saver away; a still cover lets it come after the idle time, against burn-in.
             game_deck is not None
@@ -48094,7 +45520,7 @@ while True:
                 screen.blit(_ss_surf, (_ss_rect.x + int(round(_new_x)), _ss_rect.y + int(round(_new_y))))
 
         else:
-            _ch03_screensaver_wake("a menu, the DVD player or the screen saver switch")
+            _ch03_screensaver_wake(SCREENSAVER_NOT_IDLE)
 
     elif app_state.get("current_channel") != "03":
         if app_state.get("ch03_screensaver_active", False):
